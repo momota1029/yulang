@@ -3,6 +3,8 @@
 use super::super::yumark::{self, InlineStep, Leaf};
 use super::*;
 
+mod cells;
+pub(super) use cells::Cells;
 mod fragment;
 mod path;
 use fragment::Fragment;
@@ -29,6 +31,8 @@ pub(super) struct Saved {
     runs: Rc<Vec<Run>>,
     #[cfg(test)]
     pub classic: bool,
+    #[cfg(test)]
+    pub expand: bool,
 }
 
 struct Run {
@@ -36,6 +40,8 @@ struct Run {
     owner: String,
     depth: usize,
     code: Vec<Option<Rc<Fragment>>>,
+    // Absolute end slot of each postorder operation in this revision.
+    ends: Vec<usize>,
 }
 
 impl Cache {
@@ -63,6 +69,8 @@ impl Cache {
             runs: Rc::new(self.next),
             #[cfg(test)]
             classic: false,
+            #[cfg(test)]
+            expand: false,
         }
     }
 
@@ -86,13 +94,18 @@ impl Cache {
             self.old.runs.get(self.next.len()).filter(|run| {
                 run.owner == *owner && run.depth == d.depth && run.code.len() == size
             });
+        let run = self.next.len();
         self.next.push(Run {
             start: site.text_range().start(),
             owner: owner.clone(),
             depth: d.depth,
             code: Vec::with_capacity(size),
+            ends: Vec::with_capacity(size),
         });
         Some(Cursor {
+            run,
+            #[cfg(test)]
+            expand: self.old.expand,
             previous,
             current: self.next.last_mut()?,
             joins: d.attached.closed_join(d.lib, owner).is_some(),
@@ -102,6 +115,9 @@ impl Cache {
 }
 
 struct Cursor<'a> {
+    run: usize,
+    #[cfg(test)]
+    expand: bool,
     previous: Option<&'a Run>,
     current: &'a mut Run,
     joins: bool,
@@ -150,6 +166,7 @@ impl Cursor<'_> {
             self.reused.joins += 1;
         }
         self.current.code.push(Some(chunk.clone()));
+        self.current.ends.push(d.cells.len());
         Some(value)
     }
 }
@@ -268,6 +285,7 @@ impl Driver<'_> {
                     saved = State::Fresh;
                 }
                 c.current.code.push(part);
+                c.current.ends.push(self.cells.len());
             }
             Ok::<_, Diagnostic>(Drawn {
                 value,

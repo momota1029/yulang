@@ -14,7 +14,7 @@ impl Prelude {
             types: super::super::declarations::Scope::child(self.exports.clone()),
             library: Default::default(),
             link: None,
-            cells: Vec::new(),
+            cells: Default::default(),
             publish: Vec::new(),
             globals: Env::default(),
             with_plans: Default::default(),

@@ -96,6 +96,8 @@ pub(super) fn compile(
     signatures.truncate(public);
     Ok(Program {
         executable,
+        #[cfg(feature = "syntax")]
+        relocation: None,
         signatures,
     })
 }

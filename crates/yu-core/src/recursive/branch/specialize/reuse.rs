@@ -11,6 +11,12 @@ pub(crate) struct Cache {
     pub try_straight: bool,
     #[cfg(feature = "syntax")]
     pub(super) straight: Vec<Arc<Body>>,
+    #[cfg(feature = "syntax")]
+    pub(super) addresses: Arc<[super::super::relocation::Address]>,
+    #[cfg(feature = "syntax")]
+    pub shared_cells: usize,
+    #[cfg(feature = "syntax")]
+    pub shifted_cells: usize,
     pub(super) entries: Vec<Option<Saved>>,
     pub generated: usize,
     pub reused: usize,

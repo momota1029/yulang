@@ -68,6 +68,9 @@ pub struct InferenceStats {
     pub reused_render_cells: usize,
     /// Used the verified straight-line image builder for fixed scalars.
     pub direct_image: bool,
+    /// Previously verified private append initializers, including moved slots.
+    pub shared_render_cells: usize,
+    pub shifted_render_cells: usize,
     /// Sibling subtrees replayed without walking their quoted syntax.
     pub render_siblings: usize,
 }
@@ -155,6 +158,8 @@ impl Incremental {
         self.stats = revision.stats;
         self.stats.generated_bodies = revision.next.bodies.generated;
         self.stats.reused_bodies = revision.next.bodies.reused;
+        self.stats.shared_render_cells = revision.next.bodies.shared_cells;
+        self.stats.shifted_render_cells = revision.next.bodies.shifted_cells;
         self.stats.direct_image = revision.next.bodies.is_straight();
         self.stats.generated_objects = revision.next.objects.generated;
         self.stats.reused_objects = revision.next.objects.reused;

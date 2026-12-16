@@ -118,12 +118,29 @@ impl Cursor<'_> {
     pub(super) fn sibling(&mut self, d: &mut Driver<'_>, leaves: usize) -> Drawn {
         let first = self.current.code.len();
         let end = first + 2 * leaves - 1;
-        let code = &self.previous.expect("prechecked path").code[first..end];
+        let old = self.previous.expect("prechecked path");
+        let code = &old.code[first..end];
+        let root = code.last().unwrap().as_ref().unwrap();
         let origin = d.cells.len();
-        for part in code {
-            part.as_ref().expect("closed subtree").emit_cells(d);
+        let width = root.width();
+        let previous = old.ends[end - 1] - width;
+        #[cfg(test)]
+        let expand = self.expand;
+        #[cfg(not(test))]
+        let expand = false;
+        if expand {
+            for part in code {
+                part.as_ref().expect("closed subtree").emit_cells(d);
+            }
+        } else {
+            d.cells.share(previous, width, self.run, first..end);
+            d.steps.extend((origin..origin + width).map(Step::Eval));
+            d.publish.resize_with(origin + width, || Event::Private);
         }
-        let value = code.last().unwrap().as_ref().unwrap().result(origin);
+        let value = root.result(origin);
+        self.current
+            .ends
+            .extend(old.ends[first..end].iter().map(|i| origin + (i - previous)));
         self.current.code.extend_from_slice(code);
         self.reused.siblings += 1;
         self.reused.cells += d.cells.len() - origin;

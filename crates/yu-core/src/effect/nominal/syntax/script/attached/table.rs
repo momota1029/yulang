@@ -194,7 +194,7 @@ impl Catalog {
         role: u64,
         input: &Data,
         key: &Data,
-        cells: &[Expr],
+        cells: &super::super::render::Cells,
     ) -> Option<Call> {
         let Data::Scalar(Base::Int, Expr::Literal(Value::Num(arg))) = key else {
             return None;

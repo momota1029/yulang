@@ -107,16 +107,22 @@ fn failed_document_keeps_last_good_render_code() {
 #[test]
 #[ignore = "paired range edits with and without saved rendering IR"]
 fn paired_render() {
-    measure(false)
+    measure(false, false)
 }
 
 #[test]
 #[ignore = "paired traversal and image generation"]
 fn paired_path() {
-    measure(true)
+    measure(true, false)
 }
 
-fn measure(classic: bool) {
+#[test]
+#[ignore = "previous expansion and validation versus shared instructions"]
+fn paired_shared() {
+    measure(false, true)
+}
+
+fn measure(classic: bool, expand: bool) {
     use std::time::Instant;
     let (input, start) = super::leaves::render_input();
     let changes = [r"\count;", r"\eq;"];
@@ -135,7 +141,9 @@ fn measure(classic: bool) {
                 .unwrap();
             (now.elapsed().as_nanos(), output)
         };
-        if classic {
+        if expand {
+            fresh.previous.render.expand = true;
+        } else if classic {
             fresh.previous.render.classic = true;
         } else {
             fresh.previous.render = Default::default();
@@ -148,7 +156,14 @@ fn measure(classic: bool) {
         };
         assert_eq!(xt, yt);
         assert_eq!(assert_output(&x, &y).starts_with("42\n"), i == 0);
-        if classic {
+        if expand {
+            assert_eq!(counts(&fresh), counts(&edit));
+            assert!(fresh.stats().direct_image);
+            assert_eq!(fresh.stats().render_siblings, 8);
+            assert_eq!(fresh.stats().shared_render_cells, 0);
+            assert_eq!(edit.stats().shared_render_cells, 1516);
+            assert_eq!(edit.stats().shifted_render_cells > 0, i == 0);
+        } else if classic {
             assert_eq!(counts(&fresh), counts(&edit));
             assert!(!fresh.stats().direct_image);
             assert_eq!(fresh.stats().render_siblings, 0);
@@ -163,8 +178,10 @@ fn measure(classic: bool) {
             assert_eq!(s.stats().changed_requests, 1);
         }
         println!(
-            "doc {pair} fresh_ns={a} replay_ns={b} reused_bodies={}",
-            edit.stats().reused_bodies
+            "doc {pair} fresh_ns={a} replay_ns={b} reused_bodies={} shifted={} generated={}",
+            edit.stats().reused_bodies,
+            edit.stats().shifted_render_cells,
+            edit.stats().generated_bodies
         );
     }
 }
@@ -223,4 +240,54 @@ fn linked_or_recursive_modules_fall_back_to_graph_solving() {
     assert!(change(&mut s, &mut src, "後", "新").ends_with("42\n"));
     assert!(s.stats().render_siblings > 0);
     assert!(!s.stats().direct_image);
+}
+#[test]
+fn older_scripts_survive_relocation_errors_and_editor_drop() {
+    let mut src = super::leaves::source().replace(r"前\eq;中\eq;後", r"前\eq;中\eq;後\eq;終");
+    let lib = Prelude::standard().unwrap();
+    let mut session = Incremental::default();
+    let mut scripts = vec![];
+    let (first, _) = session.inspect_script(src.as_str().into()).unwrap();
+    scripts.push((src.clone(), first));
+    for (from, to) in [
+        (r"\eq;", r"\count;"),
+        (r"\count;", r"\eq;"),
+        ("前", "先"),
+        (r"\eq;", r"\count;"),
+    ] {
+        let start = src.find(from).unwrap();
+        let r = start..start + from.len();
+        src.replace_range(r.clone(), to);
+        let (script, types) = session.inspect_edit(r, to).unwrap();
+        assert!(
+            session.stats().shared_render_cells > 0,
+            "{from} {to} {:?}",
+            session.stats()
+        );
+        if to == r"\count;" {
+            assert!(session.stats().shifted_render_cells > 0);
+        }
+        assert_eq!(types, lib.inspect_script(src.as_str().into()).unwrap().1);
+        scripts.push((src.clone(), script));
+        let bad = src.rfind(r"\eq;").unwrap();
+        assert!(session.inspect_edit(bad..bad + 4, r"\missing;").is_err());
+        assert!(session.matches_source(&src));
+    }
+    drop(session);
+    for (src, script) in scripts.into_iter().rev() {
+        let (batch, _) = lib.inspect_script(src.into()).unwrap();
+        // Execute before asking for a portable image.
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        assert!(matches!(script.run(&mut a, 0), Err(RunError::Timeout)));
+        assert!(a.is_empty());
+        assert_eq!(
+            script.run(&mut a, 1).unwrap(),
+            batch.run(&mut b, 1).unwrap()
+        );
+        assert_eq!(a, b);
+        assert_output(&script, &batch);
+        let image = script.code.into_image();
+        assert!(image.link().is_ok());
+    }
 }

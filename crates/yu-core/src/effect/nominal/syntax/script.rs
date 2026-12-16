@@ -611,27 +611,46 @@ impl Prelude {
             })
             .collect();
         d.stored.finish(&root, &public, &d.attached)?;
-        if let Some(rev) = revision.as_deref_mut() {
-            rev.finish_render(d.render_code.take());
-        }
-        let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
-        let f = Function {
-            bindings: d.cells,
-            body: Expr::Literal(Value::Bit(false)),
-        };
-        d.library.functions.insert(0, f);
-        d.library.sites.insert(0, root.clone());
         let links = crate::recursive::branch::Links {
             equal: d.weak.ties,
             flow,
         };
-        let code = Program::closed(
-            d.library.functions,
-            &slots,
-            links,
-            revision.and_then(|r| r.bodies()),
-        )
-        .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
+        let shared = if d.library.functions.is_empty()
+            && links.equal.is_empty() && links.flow.is_empty()
+            && d.cells.has_spans()
+            // Resume preparation inspects absolute operands, not just types.
+            && !d.steps.iter().any(|step| matches!(step, Step::Handler(_)))
+        {
+            revision
+                .as_deref_mut()
+                .and_then(|r| r.bodies())
+                .and_then(|cache| d.cells.link(cache))
+        } else {
+            None
+        };
+        let assembled = shared.ok_or_else(|| d.cells.expand(d.render_code.as_ref()));
+        if let Some(rev) = revision.as_deref_mut() {
+            rev.finish_render(d.render_code.take());
+        }
+        let code = match assembled {
+            Ok(code) => code,
+            Err(cells) => {
+                let slots: Vec<_> = (0..cells.len()).map(Binding::Value).collect();
+                let f = Function {
+                    bindings: cells,
+                    body: Expr::Literal(Value::Bit(false)),
+                };
+                d.library.functions.insert(0, f);
+                d.library.sites.insert(0, root.clone());
+                Program::closed(
+                    d.library.functions,
+                    &slots,
+                    links,
+                    revision.and_then(|r| r.bodies()),
+                )
+                .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?
+            }
+        };
         if !code.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
         }
@@ -749,7 +768,7 @@ struct Driver<'a> {
     library: super::branch::recursion::Library,
     types: super::declarations::Scope,
     link: Option<&'a super::modules::Link>,
-    cells: Vec<Expr>,
+    cells: render::Cells,
     render_code: Option<render::Cache>,
     publish: Vec<Event>,
     globals: Env,

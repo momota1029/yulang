@@ -176,7 +176,7 @@ impl Program {
             first: plan.first.iter().map(|a| a.target).collect(),
             result,
             cells,
-            code: self.executable,
+            code: self.into_absolute(),
         })
     }
 }

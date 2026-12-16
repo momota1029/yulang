@@ -1,6 +1,6 @@
 use super::*;
 
-fn source() -> String {
+pub(super) fn source() -> String {
     DOC.replace(
         "my eq =",
         r#"impl RenderInline html int:

@@ -5,6 +5,10 @@ use crate::recursive::branch::{Instruction as I, Op, Program, Step};
 
 impl WordPlan {
     pub(crate) fn prepare(program: &Program, steps: &[Step]) -> Option<Self> {
+        if program.relocation.is_some() {
+            // Shared string appends never contain integer operations.
+            return None;
+        }
         if steps.iter().any(|op| {
             !matches!(
                 op,

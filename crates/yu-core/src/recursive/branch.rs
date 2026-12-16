@@ -20,7 +20,11 @@ mod mask;
 mod numbers;
 #[cfg(feature = "syntax")]
 pub(crate) mod recognizer;
+#[cfg(feature = "syntax")]
+mod relocation;
 mod shape;
+#[cfg(feature = "syntax")]
+pub(crate) use relocation::Span;
 mod specialize;
 #[cfg(feature = "syntax")]
 pub(crate) use specialize::Cache as BodyCache;
@@ -147,6 +151,8 @@ pub enum Op {
 #[derive(Debug)]
 pub struct Program {
     executable: Executable,
+    #[cfg(feature = "syntax")]
+    relocation: Option<Box<relocation::Map>>,
     signatures: Vec<infer::Profile>,
 }
 
@@ -228,12 +234,38 @@ impl Program {
         compile::compile(functions, Some(bindings), None, Links::default(), None)
     }
 
+    #[cfg(feature = "syntax")]
+    pub(crate) fn shared(
+        fresh: &[Expr],
+        spans: &[Span],
+        old: &BodyCache,
+        next: &mut BodyCache,
+    ) -> Option<Self> {
+        specialize::straight::shared(fresh, spans, old, next)
+    }
+
     pub fn image(&self) -> &Image {
-        &self.executable.0
+        &self.absolute().0
     }
 
     pub fn into_image(self) -> Image {
-        self.executable.0
+        self.into_absolute().0
+    }
+
+    fn absolute(&self) -> &Executable {
+        #[cfg(feature = "syntax")]
+        if let Some(map) = &self.relocation {
+            return map.export(&self.executable);
+        }
+        &self.executable
+    }
+
+    fn into_absolute(self) -> Executable {
+        #[cfg(feature = "syntax")]
+        if let Some(map) = self.relocation {
+            return map.into_export(self.executable);
+        }
+        self.executable
     }
 
     pub fn signature(&self, i: usize) -> Option<Signature> {

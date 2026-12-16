@@ -66,7 +66,7 @@ impl Slot {
 
 impl Program {
     pub fn run(&self, entry: usize, v: Value, depth: usize) -> Option<Exit<Outcome>> {
-        self.executable.run(entry, v, depth)
+        self.absolute().run(entry, v, depth)
     }
 }
 
@@ -209,7 +209,9 @@ impl Program {
         steps: &mut [Step],
         kind: impl Fn(usize) -> handlers::Kind,
     ) -> bool {
-        let image = self.image();
+        // Step validation reads masks. Only the export API needs
+        // absolute instruction operands for a relocated script.
+        let image = &self.executable.0;
         let mask = |slot: usize| {
             let entry = image.entry(image.public().checked_add(slot)?, super::Base::Bool)?;
             entry.nominal.is_none().then_some(entry.returns)
@@ -346,11 +348,12 @@ impl Program {
                     }
                 }
                 Step::Eval(i) => {
-                    let x = match machine.eval(
+                    let x = match machine.eval_at(
                         exe,
                         first + i,
                         Value::Bit(false),
                         depth - choices.calls(),
+                        self.relocation.as_ref().map_or(0, |m| m.bias(first + i)),
                     )? {
                         Exit::Return(Some(x)) if x.atom()?.tag.is_none() => x,
                         Exit::Return(Some(_)) => return None,
@@ -417,7 +420,19 @@ impl<'a> Machine<'a> {
         exe: &'a Executable,
         index: usize,
         v: Value,
+        depth: usize,
+    ) -> Option<Exit<Option<Slot>>> {
+        self.eval_at(exe, index, v, depth, 0)
+    }
+
+    // Nonzero bias is confined to straight initializers with no calls.
+    fn eval_at(
+        &mut self,
+        exe: &'a Executable,
+        index: usize,
+        v: Value,
         mut depth: usize,
+        bias: isize,
     ) -> Option<Exit<Option<Slot>>> {
         let Self { stack, frames } = self;
         let mut body = exe.0.bodies.get(index)?.as_ref();
@@ -440,7 +455,7 @@ impl<'a> Machine<'a> {
                     _ => return None,
                 },
                 I::Load(i) => stack.push(stack[base + i].clone()),
-                I::Capture(i) => stack.push(stack[*i].clone()),
+                I::Capture(i) => stack.push(stack[i.checked_add_signed(bias)?].clone()),
                 I::Make { owner, tag } => {
                     stack.last_mut()?.atom_mut()?.tag = Some(Key {
                         owner: *owner,

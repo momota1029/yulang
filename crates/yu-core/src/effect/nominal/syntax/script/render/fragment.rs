@@ -21,7 +21,7 @@ impl Fragment {
         let Data::Scalar(Base::Str, output) = result else {
             return None;
         };
-        let generated = &d.cells[start..];
+        let generated = d.cells.tail(start)?;
         if d.steps.len() - steps != generated.len() {
             return None;
         }
@@ -55,6 +55,21 @@ impl Fragment {
 
     pub fn result(&self, origin: usize) -> Data {
         Data::Scalar(Base::Str, self.output.at(origin))
+    }
+
+    pub(super) fn width(&self) -> usize {
+        self.preceding + self.cells.len()
+    }
+
+    pub(super) fn expand(&self, out: &mut Vec<Expr>) {
+        let origin = out.len() - self.preceding;
+        for (a, b) in &self.cells {
+            out.push(Expr::Binary(
+                Op::Append,
+                Box::new(a.at(origin)),
+                Box::new(b.at(origin)),
+            ));
+        }
     }
 
     pub fn emit_cells(&self, d: &mut Driver<'_>) {
