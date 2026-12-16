@@ -1,4 +1,4 @@
-//! Literal edits in an already checked surface. Keep the parser as the
+//! Single-token edits in an already checked surface. Keep the parser as the
 //! authority for every token boundary, newline and recovery decision.
 use super::{GreenToken, K, Node, Surface};
 use rowan::{TextRange, TextSize};
@@ -7,8 +7,15 @@ use yu_syntax::SyntaxToken;
 
 pub(in super::super) struct Update {
     pub surface: Surface,
-    // A single text run changed, with the same blank/nonblank status.
-    pub same_inputs: bool,
+    pub change: Change,
+}
+
+pub(in super::super) enum Change {
+    // Identical source, or a text run with unchanged blank/nonblank status.
+    Text,
+    Literal,
+    // The new IdentifierExpression. Lexical edges may have changed.
+    Reference(Node),
 }
 
 impl Surface {
@@ -23,7 +30,7 @@ impl Surface {
         if first == old.len() && first == new.len() {
             return Some(Update {
                 surface: self.clone(),
-                same_inputs: true,
+                change: Change::Text,
             });
         }
         self.update(first, |token| {
@@ -38,6 +45,32 @@ impl Surface {
     // On a hit, inspect and copy only the old token and its ancestor path.
     pub(in super::super) fn splice(&self, range: Range<usize>, insert: &str) -> Option<Update> {
         self.update(range.start, |token| {
+            // Editors often replace the whole reference, including both
+            // delimiters. Narrow only when the old tokens own them too.
+            let mut insert = insert;
+            let mut range = range.clone();
+            let id;
+            let token = if token.kind() == K::YmBackslash {
+                // update() also probes the preceding token on a miss.
+                // Its slash cannot be consumed by an edit starting after it.
+                if range.start != usize::from(token.text_range().start()) || range.is_empty() {
+                    return None;
+                }
+                insert = insert.strip_prefix('\\')?;
+                range.start += 1;
+                id = token.next_token()?;
+                &id
+            } else {
+                token
+            };
+            let end = usize::from(token.text_range().end());
+            if token.kind() == K::Identifier
+                && range.end.checked_sub(end) == Some(1)
+                && token.next_token()?.kind() == K::Semicolon
+            {
+                insert = insert.strip_suffix(';')?;
+                range.end -= 1;
+            }
             let start = usize::from(token.text_range().start());
             let left = token.text().get(..range.start.checked_sub(start)?)?;
             let right = token.text().get(range.end.checked_sub(start)?..)?;
@@ -125,6 +158,20 @@ impl Surface {
                     return None;
                 }
             }
+            (K::Identifier, K::IdentifierExpression) => {
+                // Only a direct name in a projected inline reference.
+                // The name may precede arguments, but is never inside them.
+                let chain = owner.parent()?;
+                if chain.kind() != K::OperatorChain
+                    || chain.parent()?.kind() != K::YmInlineRef
+                    || token.prev_token()?.kind() != K::YmBackslash
+                    || !yu_syntax::is_yumark_identifier(text)
+                    // Surface::project observes this spelling before projection.
+                    || before == "loop" || text == "loop"
+                {
+                    return None;
+                }
+            }
             (K::YmText, K::YmDoc) => {
                 // A reference without ';' can consume a new identifier suffix.
                 // Keep paragraph, fence, list, and inline markers out entirely.
@@ -174,10 +221,15 @@ impl Surface {
             root: Node::new_root(element.into_node()?),
             ..self.clone()
         };
-        Some(Update {
-            surface,
-            same_inputs: token.kind() == K::YmText
-                && before.trim().is_empty() == text.trim().is_empty(),
-        })
+        let change = match token.kind() {
+            K::Identifier => {
+                let at = TextRange::at(token.text_range().start(), 1.into());
+                let id = surface.root.covering_element(at).into_token()?.parent()?;
+                Change::Reference(id)
+            }
+            K::YmText if before.trim().is_empty() == text.trim().is_empty() => Change::Text,
+            _ => Change::Literal,
+        };
+        Some(Update { surface, change })
     }
 }

@@ -2831,6 +2831,12 @@ fn close_token(close: InlineClose) -> SyntaxKind {
     }
 }
 
+/// Check a replacement for the entire name in an existing Yumark reference.
+/// The caller must preserve the backslash and the token boundary after it.
+pub fn is_yumark_identifier(text: &str) -> bool {
+    !text.is_empty() && identifier_end(text, 0, text.len()) == text.len()
+}
+
 fn identifier_start(character: char) -> bool {
     character == '_' || is_xid_start(character)
 }

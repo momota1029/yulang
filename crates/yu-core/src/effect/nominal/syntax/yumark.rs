@@ -1,8 +1,8 @@
 //! Parse checked quotes into suspended leaves and fold each inline run in source order.
 mod quote;
-pub(super) use quote::run;
+pub(super) use quote::{indexed_run, run};
 mod surface;
-pub(super) use surface::{FORMAT, embed, suspend};
+pub(super) use surface::{FORMAT, embed, piece_index, suspend};
 #[cfg(test)]
 mod tests;
 pub use quote::{Document, Leaf, Paragraph, quotation};

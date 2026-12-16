@@ -6,7 +6,7 @@
 use super::super::super::{
     branch::recursion::Objects,
     modules::FileNames,
-    surface::{Surface, Update},
+    surface::{Change, Surface, Update},
 };
 use super::*;
 use crate::recursive::branch::BodyCache;
@@ -41,6 +41,8 @@ pub struct InferenceStats {
     pub reused_syntax: bool,
     /// Checked quotation initializers whose type inputs survived the edit.
     pub reused_quotes: usize,
+    /// Direct reference edits located without rescanning the quote for type inputs.
+    pub indexed_quotes: usize,
     /// Independent scalar leaf requests carried across a checked quote edit.
     pub reused_requests: usize,
     /// Requests re-keyed in a compatible quote. Full solves count neither.
@@ -112,9 +114,16 @@ impl Incremental {
         };
         let lib = Prelude::standard()?;
         let mut types = Vec::new();
+        let (surface, change) = match update {
+            Some(u) => (u.surface, Some(u.change)),
+            None => (
+                lib.surface(text.as_ref().expect("fresh source").clone())?,
+                None,
+            ),
+        };
         let mut revision = Revision {
             reuse_front,
-            same_inputs: update.as_ref().is_some_and(|u| u.same_inputs),
+            change,
             reuse_code,
             old: &self.previous,
             next: Snapshot::default(),
@@ -123,11 +132,7 @@ impl Incremental {
             compatible: false,
             recordable: false,
         };
-        revision.stats.reused_syntax = update.is_some();
-        let surface = match update {
-            Some(u) => u.surface,
-            None => lib.surface(text.as_ref().expect("fresh source").clone())?,
-        };
+        revision.stats.reused_syntax = revision.change.is_some();
         if reuse_front {
             revision.next.surface = Some((text, surface.clone()));
         }
@@ -189,7 +194,7 @@ impl PartialEq for Interface {
 impl Eq for Interface {}
 
 pub(in super::super) struct Revision<'a> {
-    same_inputs: bool,
+    change: Option<Change>,
     reuse_front: bool,
     reuse_code: bool,
     old: &'a Snapshot,
@@ -219,7 +224,7 @@ impl Revision<'_> {
         if !self.reuse_front {
             return Rc::new(resolve());
         }
-        let edges = if self.stats.reused_syntax
+        let edges = if matches!(self.change, Some(Change::Text | Change::Literal))
             && self.compatible
             && let Some(edges) = &self.old.edges
             && edges.len() == count

@@ -286,7 +286,7 @@ enum Ty {
     List(Id, Box<Ty>, Option<Bound>),
     Enum(Head, Box<Ty>),
     Packed(graph::Packed),
-    Arrow(Arc<Ty>, ArrowRows, Arc<Ty>),
+    Arrow(Arc<Ty>, Arc<ArrowRows>, Arc<Ty>),
     Product(Product<Ty>, Box<Layout>),
 }
 

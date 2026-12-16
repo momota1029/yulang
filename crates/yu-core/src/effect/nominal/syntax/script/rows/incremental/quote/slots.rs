@@ -11,7 +11,7 @@ pub(super) struct Slots {
     paragraph: bool,
     text_at: Option<usize>,
     join: bool,
-    keys: Arc<[Base]>,
+    references: Arc<[u32]>,
 }
 
 fn scalar(d: &Driver<'_>, position: usize, site: &Node, name: &str) -> Option<Base> {
@@ -39,11 +39,17 @@ fn scalar(d: &Driver<'_>, position: usize, site: &Node, name: &str) -> Option<Ba
 }
 
 impl Slots {
-    pub(super) fn read(d: &Driver<'_>, item: &Node, doc: &Node, position: usize) -> Option<Self> {
+    pub(super) fn read(
+        d: &Driver<'_>,
+        item: &Node,
+        doc: &Node,
+        position: usize,
+    ) -> Option<(Self, Vec<Base>)> {
         let head = item.first_child()?;
         let binder = one(&one(&head, K::Pattern).ok()?, K::IdentifierPattern).ok()?;
         plain_identifier(&binder)?;
-        let plan = yumark::run(doc).ok()?;
+        let mut references = Vec::new();
+        let plan = yumark::indexed_run(doc, |index| references.push(index)).ok()?;
         let (renderer, contract) = d.attached.renderer(plan.method)?;
         if renderer.unary.is_some() || contract.wrapper.is_some() {
             return None;
@@ -73,20 +79,23 @@ impl Slots {
             };
             keys.push(base);
         }
-        Some(Self {
-            header: head.green().into_owned(),
-            method: plan.method,
-            paragraph: plan.paragraph,
-            text_at,
-            join,
-            keys: keys.into(),
-        })
+        Some((
+            Self {
+                header: head.green().into_owned(),
+                method: plan.method,
+                paragraph: plan.paragraph,
+                text_at,
+                join,
+                references: references.into(),
+            },
+            keys,
+        ))
     }
 
     // Establish the correspondence once from an ordinary successful
     // solve. The declaration environment and this shape must both agree
     // before a later edit can substitute new scalar keys.
-    pub(super) fn matches(&self, d: &Driver<'_>, s: &Scheme) -> bool {
+    pub(super) fn matches(&self, d: &Driver<'_>, s: &Scheme, keys: &[Base]) -> bool {
         let Ty::Arrow(arg, _, out) = &s.ty else {
             return false;
         };
@@ -94,8 +103,7 @@ impl Slots {
             return false;
         };
         if !matches!(**out, Ty::Output(..))
-            || s.elements.len()
-                != self.keys.len() + usize::from(self.join) + usize::from(self.paragraph)
+            || s.elements.len() != self.len() + usize::from(self.join) + usize::from(self.paragraph)
         {
             return false;
         }
@@ -103,7 +111,7 @@ impl Slots {
             return false;
         };
         let mut demands = s.elements.iter();
-        for &base in self.keys.iter() {
+        for &base in keys {
             let Some(e) = demands.next() else {
                 return false;
             };
@@ -120,30 +128,41 @@ impl Slots {
         true
     }
 
-    pub(super) fn changes(&self, new: &Self) -> Option<usize> {
+    pub(super) fn changes(&self, new: &Self, previous: &Scheme, keys: &[Base]) -> Option<usize> {
         if self.header != new.header
             || self.method != new.method
             || self.paragraph != new.paragraph
             || self.text_at != new.text_at
             || self.join != new.join
-            || self.keys.len() != new.keys.len()
+            || self.len() != keys.len()
         {
             return None;
         }
-        Some(
-            self.keys
-                .iter()
-                .zip(new.keys.iter())
-                .filter(|(a, b)| a != b)
-                .count(),
-        )
+        let mut n = 0;
+        for (e, &base) in previous.elements.iter().zip(keys) {
+            n += usize::from(e.key.as_ref()?.lower != Bound::scalar(base));
+        }
+        Some(n)
     }
 
-    pub(super) fn update(&self, previous: &Arc<Scheme>) -> Option<Arc<Scheme>> {
-        Requirements::rekey(previous, &self.keys)
+    // Quoted.slot_demand. Count preceding embeddings and at most one
+    // preceding text request. Paragraph whitespace may have no request.
+    pub(super) fn revise_one(
+        &self,
+        previous: &Arc<Scheme>,
+        d: &Driver<'_>,
+        doc: &Node,
+        position: usize,
+        id: &Node,
+    ) -> Option<(Arc<Scheme>, usize)> {
+        let piece = yumark::piece_index(doc, id)?;
+        let rank = self.references.binary_search(&piece).ok()?;
+        let slot = rank + usize::from(self.text_at.is_some_and(|at| at <= rank));
+        let base = scalar(d, position, id, plain_identifier(id)?)?;
+        Requirements::rekey_at(previous, slot, base)
     }
 
     pub(super) fn len(&self) -> usize {
-        self.keys.len()
+        self.references.len() + usize::from(self.text_at.is_some())
     }
 }

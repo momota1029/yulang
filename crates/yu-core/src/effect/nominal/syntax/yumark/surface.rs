@@ -1,7 +1,7 @@
 //! Project quotes into ordinary lambdas without changing byte positions.
 //! The apostrophe cannot be spelled as a source identifier. Nested quotes
 //! introduce independent bindings, just as nested lambdas do.
-use super::super::K;
+use super::super::{K, Node};
 use rowan::{GreenNode, GreenToken, NodeOrToken};
 
 pub(in super::super) const FORMAT: &str = "'";
@@ -66,4 +66,29 @@ fn pack(doc: &rowan::GreenNodeData) -> GreenNode {
         layer = next;
     }
     GreenNode::new(doc.kind(), layer)
+}
+
+// pack fills every group except the rightmost group at each level.
+// Hence the path from the outer YmDoc spells the ordinal in base FANOUT.
+// Never use shifted byte offsets as an index into a previous revision.
+pub(in super::super) fn piece_index(doc: &Node, id: &Node) -> Option<u32> {
+    let reference = id.parent()?.parent()?;
+    if reference.kind() != K::YmInlineRef {
+        return None;
+    }
+    let mut node = reference;
+    let mut index = 0u64;
+    let mut stride = 1u64;
+    while let Some(group) = node.parent() {
+        if group.kind() != K::YmDoc {
+            if group != *doc || stride == 1 {
+                return None;
+            }
+            return u32::try_from(index).ok();
+        }
+        index += node.index() as u64 * stride;
+        stride *= FANOUT as u64;
+        node = group;
+    }
+    None
 }

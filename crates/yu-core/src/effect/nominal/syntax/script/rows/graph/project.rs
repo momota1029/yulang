@@ -842,7 +842,7 @@ impl Boundary {
             let replay = g.replay_contract(a.latent, &result);
             Ty::Arrow(
                 Arc::new(self.read(g, a.input, !pos)),
-                ArrowRows {
+                Arc::new(ArrowRows {
                     last: g
                         .last
                         .get(&a.latent)
@@ -858,7 +858,7 @@ impl Boundary {
                     result,
                     families: self.read_families(g, sites),
                     packets,
-                },
+                }),
                 Arc::new(self.read(g, a.output, pos)),
             )
         } else if let Some((head, item)) = g.variants.get(&i) {

@@ -5,7 +5,7 @@ use super::{K, Node};
 use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 
 mod edit;
-pub(super) use edit::Update;
+pub(super) use edit::{Change, Update};
 
 #[derive(Clone)]
 pub(super) struct Surface {

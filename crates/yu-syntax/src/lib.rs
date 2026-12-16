@@ -50,6 +50,7 @@ pub use syntax_environment::{
     SyntaxEnvironmentBuildError, SyntaxEnvironmentKey,
 };
 pub use syntax_kind::{SyntaxKind, SyntaxNode, SyntaxToken, YulangLanguage};
+pub use yumark::is_yumark_identifier;
 
 /// Source text consumed by syntax phase entrypoints.
 pub type SourceText = str;

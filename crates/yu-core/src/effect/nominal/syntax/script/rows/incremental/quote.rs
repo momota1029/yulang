@@ -51,7 +51,8 @@ impl Checked {
         Some(Self {
             name: name.clone(),
             scheme: s.clone(),
-            slots: Slots::read(d, item, doc, index).filter(|x| x.matches(d, s)),
+            slots: Slots::read(d, item, doc, index)
+                .and_then(|(x, keys)| x.matches(d, s, &keys).then_some(x)),
             join,
         })
     }
@@ -64,12 +65,12 @@ impl Checked {
         index: usize,
     ) -> Option<(Self, usize)> {
         let old = self.slots.as_ref()?;
-        let slots = Slots::read(d, item, doc, index)?;
-        let count = old.changes(&slots)?;
+        let (slots, keys) = Slots::read(d, item, doc, index)?;
+        let count = old.changes(&slots, &self.scheme, &keys)?;
         let scheme = if count == 0 {
             self.scheme.clone()
         } else {
-            slots.update(&self.scheme)?
+            Requirements::rekey(&self.scheme, &keys)?
         };
         Some((
             Self {
@@ -103,10 +104,28 @@ impl Revision<'_> {
         if let Some(old) = self.old.quotes.get(&index)
             && old.valid(d)
         {
-            let checked = if self.same_inputs {
+            let checked = if matches!(self.change, Some(Change::Text)) {
                 Some((old.clone(), 0))
             } else if self.compatible {
-                old.revise(d, item, &doc, index)
+                let direct = match &self.change {
+                    Some(Change::Reference(id)) => old
+                        .slots
+                        .as_ref()
+                        .and_then(|slots| slots.revise_one(&old.scheme, d, &doc, index, id)),
+                    _ => None,
+                };
+                if let Some((scheme, count)) = direct {
+                    self.stats.indexed_quotes += 1;
+                    Some((
+                        Checked {
+                            scheme,
+                            ..old.clone()
+                        },
+                        count,
+                    ))
+                } else {
+                    old.revise(d, item, &doc, index)
+                }
             } else {
                 None
             };

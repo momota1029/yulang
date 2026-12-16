@@ -12,11 +12,11 @@ pub(super) enum Requirements {
 #[derive(Debug)]
 pub(super) struct Edits {
     original: Arc<Scheme>,
-    changed: Vec<(usize, Element)>,
+    changed: Vec<(usize, Arc<Element>)>,
 }
 
 impl Requirements {
-    fn parts(&self) -> (&[Element], &[(usize, Element)]) {
+    fn parts(&self) -> (&[Element], &[(usize, Arc<Element>)]) {
         match self {
             Self::All(v) => (v, &[]),
             Self::Edited(e) => {
@@ -43,7 +43,7 @@ impl Requirements {
                 && i == *j
             {
                 changes = tail;
-                replacement
+                replacement.as_ref()
             } else {
                 e
             }
@@ -53,36 +53,68 @@ impl Requirements {
     // Called only for a checked flat quote. slots[i] is the scalar
     // key of demand i, never the output variable of that demand.
     pub(super) fn rekey(previous: &Arc<Scheme>, slots: &[Base]) -> Option<Arc<Scheme>> {
-        let original = match &previous.elements {
-            Self::All(_) => previous,
-            Self::Edited(e) => &e.original,
-        };
-        let Self::All(all) = &original.elements else {
-            return None;
-        };
+        let original = Self::original(previous);
+        let (all, _) = original.elements.parts();
         let mut changed = Vec::new();
         for (i, (d, &base)) in all.get(..slots.len())?.iter().zip(slots).enumerate() {
-            let k = d.key.as_ref()?;
             let lower = Bound::scalar(base);
-            if lower != k.lower {
-                let key = IndexKey {
-                    declaration: k.declaration.clone(),
-                    rows: k.rows.clone(),
-                    lower,
-                    ..IndexKey::default()
-                };
-                changed.push((
-                    i,
-                    Element {
-                        inputs: d.inputs.clone(),
-                        receiver: None,
-                        key: Some(key),
-                        item: d.item,
-                        upper: None,
-                    },
-                ));
+            if lower != d.key.as_ref()?.lower {
+                changed.push((i, Self::replacement(d, lower)?));
             }
         }
+        Self::patch(original, changed)
+    }
+
+    fn original(s: &Arc<Scheme>) -> &Arc<Scheme> {
+        match &s.elements {
+            Self::All(_) => s,
+            Self::Edited(e) => &e.original,
+        }
+    }
+
+    fn replacement(d: &Element, lower: Bound) -> Option<Arc<Element>> {
+        let k = d.key.as_ref()?;
+        Some(Arc::new(Element {
+            inputs: d.inputs.clone(),
+            receiver: None,
+            key: Some(IndexKey {
+                declaration: k.declaration.clone(),
+                rows: k.rows.clone(),
+                lower,
+                ..IndexKey::default()
+            }),
+            item: d.item,
+            upper: None,
+        }))
+    }
+
+    // Copy only the sparse overlay. Returning to an original key deletes
+    // that entry. The row ports and the immutable arrow remain shared.
+    pub(super) fn rekey_at(
+        previous: &Arc<Scheme>,
+        i: usize,
+        base: Base,
+    ) -> Option<(Arc<Scheme>, usize)> {
+        let (all, edits) = previous.elements.parts();
+        let d = all.get(i)?;
+        let lower = Bound::scalar(base);
+        let pos = edits.binary_search_by_key(&i, |(j, _)| *j);
+        let current = pos.map_or(d, |j| edits[j].1.as_ref());
+        if current.key.as_ref()?.lower == lower {
+            return Some((previous.clone(), 0));
+        }
+        let mut next = edits.to_vec();
+        match pos {
+            Ok(j) if d.key.as_ref()?.lower == lower => {
+                next.remove(j);
+            }
+            Ok(j) => next[j].1 = Self::replacement(d, lower)?,
+            Err(j) => next.insert(j, (i, Self::replacement(d, lower)?)),
+        }
+        Some((Self::patch(Self::original(previous), next)?, 1))
+    }
+
+    fn patch(original: &Arc<Scheme>, changed: Vec<(usize, Arc<Element>)>) -> Option<Arc<Scheme>> {
         if changed.is_empty() {
             return Some(original.clone());
         }
@@ -101,21 +133,7 @@ impl Scheme {
         let Ty::Arrow(arg, row, result) = &self.ty else {
             return None;
         };
-        let ty = Ty::Arrow(
-            arg.clone(),
-            ArrowRows {
-                result: row.result.clone(),
-                repeated: row.repeated.clone(),
-                last: row.last,
-                replay: None,
-                arguments: Box::default(),
-                named_input: false,
-                families: Box::default(),
-                packets: Box::default(),
-                suffixes: Box::default(),
-            },
-            result.clone(),
-        );
+        let ty = Ty::Arrow(arg.clone(), row.clone(), result.clone());
         Some(Self {
             ty,
             elements,

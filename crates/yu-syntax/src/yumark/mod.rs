@@ -73,4 +73,5 @@
 pub(crate) mod adapter;
 mod frame;
 mod grammar;
+pub use grammar::is_yumark_identifier;
 pub(crate) mod judge;

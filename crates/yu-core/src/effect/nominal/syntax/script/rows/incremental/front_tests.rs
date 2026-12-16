@@ -221,3 +221,93 @@ fn paired_quote() {
         last = y;
     }
 }
+
+#[test]
+fn reference_edits_preserve_the_identifier_and_lexical_boundaries() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        r"our doc = '[前\name;後]",
+        r"our doc = '{\name}",
+        r"our doc = '[\name(1);]",
+    ] {
+        let before = lib.surface(src.into()).unwrap();
+        let at = src.find("name").unwrap();
+        assert!(before.splice(at..at + 4, r"\other").is_none());
+        assert!(before.splice(at..at, r"\").is_none());
+        for name in [
+            "new_name", "_", "℘", "a\u{301}", "項目3", "net", "file", "clock",
+        ] {
+            let text = src.replace("name", name);
+            let updated = before.edit(src, &text).unwrap();
+            let batch = lib.surface(text.into()).unwrap();
+            assert_eq!(updated.root.green(), batch.root.green(), "{name}");
+            assert_eq!(
+                (updated.files, updated.net, updated.time),
+                (batch.files, batch.net, batch.time)
+            );
+        }
+        for invalid in [
+            "", "assert", "loop", "9", "f()", "a;b", "a b", "x\n", "x}", "\u{301}",
+        ] {
+            assert!(
+                before.edit(src, &src.replace("name", invalid)).is_none(),
+                "{invalid:?}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "paired large document syntax and location only"]
+fn paired_reference_path() {
+    use std::time::Instant;
+    let lib = Prelude::standard().unwrap();
+    let src = quote(8192);
+    let start = src.find(r"中央\a;").unwrap() + "中央".len();
+    let texts: [Arc<str>; 2] = [src.replace(r"中央\a;", r"中央\数式;").into(), src.into()];
+    let names = [r"\数式;", r"\a;"];
+    let mut last = lib.surface(texts[1].clone()).unwrap();
+    for pair in 0..4 {
+        let i = pair % 2;
+        let full = || {
+            let now = Instant::now();
+            let fresh = lib.surface(texts[i].clone()).unwrap();
+            (now.elapsed().as_nanos(), fresh)
+        };
+        let edit = || {
+            let now = Instant::now();
+            let u = last
+                .splice(start..start + names[1 - i].len(), names[i])
+                .unwrap();
+            let Change::Reference(name) = u.change else {
+                panic!()
+            };
+            let doc = name
+                .ancestors()
+                .find(|n| n.kind() == K::InlineDocumentExpression)
+                .unwrap();
+            let index = yumark::piece_index(&doc, &name).unwrap();
+            (now.elapsed().as_nanos(), u.surface, index)
+        };
+        let ((a, x), (b, y, index)) = if i == 0 {
+            (full(), edit())
+        } else {
+            let second = edit();
+            (full(), second)
+        };
+        assert_eq!(x.root.green(), y.root.green());
+        let doc = x
+            .root
+            .descendants()
+            .find(|n| n.kind() == K::InlineDocumentExpression)
+            .unwrap();
+        let mut indices = Vec::new();
+        yumark::indexed_run(&doc, |k| indices.push(k)).unwrap();
+        assert_eq!(indices[8192], index);
+        println!(
+            "path {pair} full_ns={a} path_ns={b} bytes={}",
+            texts[i].len()
+        );
+        last = y;
+    }
+}

@@ -75,6 +75,10 @@ impl Run {
 /// Segment once, before choosing a rendering format. Unsupported inline
 /// constructs are diagnosed at their own node, never flattened into text.
 pub fn quotation(node: &Node) -> Result<Document, Diagnostic> {
+    scan(node, |_| {})
+}
+
+fn scan(node: &Node, mut reference: impl FnMut(u32)) -> Result<Document, Diagnostic> {
     let block = match node.kind() {
         K::InlineDocumentExpression => false,
         K::BlockDocumentExpression => true,
@@ -85,6 +89,9 @@ pub fn quotation(node: &Node) -> Result<Document, Diagnostic> {
     let mut paragraphs = Vec::new();
     // Only the storage nodes are transparent. In particular, do not
     // descend into an embedded expression (it may contain another quote).
+    // A storage piece is one text/newline token or a whole reference.
+    // Each owns at least one byte of the u32-sized source.
+    let mut piece = 0u32;
     let mut walk = doc.preorder_with_tokens();
     while let Some(event) = walk.next() {
         let rowan::WalkEvent::Enter(element) = event else {
@@ -93,12 +100,15 @@ pub fn quotation(node: &Node) -> Result<Document, Diagnostic> {
         match element {
             NodeOrToken::Node(n) if n.kind() == K::YmDoc => continue,
             NodeOrToken::Node(n) if n.kind() == K::YmInlineRef => {
+                reference(piece);
+                piece += 1;
                 walk.skip_subtree();
                 run.newline = None;
                 run.leaves.push(Leaf::Embedded(n));
             }
             NodeOrToken::Node(n) => return Err(unsupported(&n)),
             NodeOrToken::Token(t) => {
+                piece += 1;
                 let start = usize::from(t.text_range().start());
                 match t.kind() {
                     K::Newline if block => {
@@ -137,7 +147,14 @@ pub(in super::super) struct RunPlan {
 }
 
 pub(in super::super) fn run(node: &Node) -> Result<RunPlan, Diagnostic> {
-    let (method, leaves, paragraph) = match quotation(node)? {
+    indexed_run(node, |_| {})
+}
+
+pub(in super::super) fn indexed_run(
+    node: &Node,
+    reference: impl FnMut(u32),
+) -> Result<RunPlan, Diagnostic> {
+    let (method, leaves, paragraph) = match scan(node, reference)? {
         Document::Inline(leaves) => ("render_inline", leaves, false),
         Document::Block(mut paragraphs) if paragraphs.len() == 1 => match paragraphs.pop().unwrap()
         {
