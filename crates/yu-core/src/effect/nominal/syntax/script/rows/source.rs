@@ -704,15 +704,17 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         let center = g.port();
         annotate_value(d, g, center, &one(&arg, K::TypeExpression).ok()?, input)?;
         g.bind_list(id, center, input);
-    } else if let Some(closed) = d.attached.closed_structure(ty) {
+    } else if let Some(closed) = d.attached.closed_structure(ty, d.link) {
         let tuple = g.port();
         let mut fields = Product::new();
-        for (i, (_, bound)) in closed.args.into_iter().enumerate() {
+        for (i, (argument, bound)) in closed.args.into_iter().enumerate() {
             let arg = match bound {
                 attached::Upper::Nominal(key) => products::nominal(d, g, key, false)?,
                 attached::Upper::Scalar(base) => {
                     let value = g.port();
-                    g.annotate(value, Bound::scalar(base));
+                    let bound = Bound::scalar(base);
+                    g.annotate(value, bound);
+                    g.demand_site(d, value, bound, &argument, OriginKind::TypeAnnotation);
                     value
                 }
             };

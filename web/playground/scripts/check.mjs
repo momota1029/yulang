@@ -170,6 +170,21 @@ assert.deepEqual(linked.types, [
     ["two", "any -> [log] int"],
 ]);
 assert.deepEqual(linked.roots, ["10", "20"]);
+const qualifiedStruct = `struct box 'a { value:'a }
+mod m:
+    pub struct box 'a { value:'a }
+pub read (x:m::box int) = x.value`;
+const qualifiedGood = run(qualifiedStruct + "\nread (m::box {value:7})");
+assert.equal(qualifiedGood.error, null);
+assert.deepEqual(qualifiedGood.types, [["read", "m::box int -> int"]]);
+assert.deepEqual(qualifiedGood.roots, ["7"]);
+for (const expression of ["m::box {value:true}", "box {value:7}"]) {
+    const source = qualifiedStruct + `\nread (${expression})`;
+    const { error } = run(source);
+    assert.equal(error.message, "InconsistentTypes");
+    assert.ok(source.slice(error.start, error.end).includes(expression));
+}
+
 const linkedMethod = run(`my answer = 9
 act ask:
     our get: () -> int

@@ -566,13 +566,21 @@ pub(super) struct ClosedStructure {
 }
 
 impl Catalog {
-    pub(super) fn closed_structure(&self, ty: &Node) -> Option<ClosedStructure> {
+    pub(super) fn closed_structure(
+        &self,
+        ty: &Node,
+        link: Option<&super::super::modules::Link>,
+    ) -> Option<ClosedStructure> {
+        let owner = link.and_then(|link| link.applied_structure_annotation(ty));
         let mut parts = ty.children().peekable();
         parts.next_if(|n| n.kind() == K::BracketRow);
+        if owner.is_some() {
+            while parts.next_if(|n| n.kind() == K::TypePathTail).is_some() {}
+        }
         if parts.peek()?.kind() != K::TypeApplyArgument {
             return None;
         }
-        let name = identifier(ty).ok()?;
+        let name = owner.map(str::to_owned).or_else(|| identifier(ty).ok())?;
         let layout = self.layouts.get(&name)?;
         if layout.nested() || layout.fields.is_none() {
             return None;
@@ -583,10 +591,20 @@ impl Catalog {
                     return None;
                 }
                 let item = one(&part, K::TypeExpression).ok()?;
-                let bound = if let Some(id) = self.nominal_key(&item).ok()? {
-                    Upper::Nominal(id)
-                } else {
-                    Upper::Scalar(primitive(&self.aliases, &item).ok()?)
+                let bound = match link.and_then(|link| link.structure_annotation(&item)) {
+                    Some(owner) if let Some(layout) = self.layouts.get(owner) => {
+                        if layout.arity != 0 {
+                            return None;
+                        }
+                        Upper::Nominal(layout.id)
+                    }
+                    // Primitive aliases are collected using their bare
+                    // declaration name. Do not reuse a different owner.
+                    Some(owner) if identifier(&item).as_deref() != Ok(owner) => return None,
+                    _ => match self.nominal_key(&item).ok()? {
+                        Some(id) => Upper::Nominal(id),
+                        None => Upper::Scalar(primitive(&self.aliases, &item).ok()?),
+                    },
                 };
                 Some((item, bound))
             })

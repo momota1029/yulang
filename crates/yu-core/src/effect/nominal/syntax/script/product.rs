@@ -670,7 +670,7 @@ impl Driver<'_> {
             }
             return arg.check_reference(base, site);
         }
-        if let Some(closed) = self.attached.closed_structure(ty) {
+        if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);
         }
         if let Some(attached::OpenStructure { name, .. }) = self.attached.open_structure(ty) {
@@ -793,7 +793,7 @@ impl Driver<'_> {
         if matches!(arg, Data::Never(_)) || identifier(ty).as_deref() == Ok("_") {
             return Ok(arg);
         }
-        if let Some(closed) = self.attached.closed_structure(ty) {
+        if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);
         }
         if matches!(arg, Data::Symbol(..) | Data::Variant(..)) {
