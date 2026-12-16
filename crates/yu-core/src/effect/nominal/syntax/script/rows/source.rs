@@ -1900,6 +1900,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let callee = self.g.arrow(message, result, row);
                 return self.arguments(callee, parts, now);
             }
+            if owner == "builtin" && name == "list_view_raw" {
+                let types = &self.d.types;
+                let owner = types.owner(lists::VIEW)?;
+                let center = self.g.port();
+                let input = self.g.list(center, false);
+                let out = self
+                    .g
+                    .enumeration(owner, types.enum_name(owner), &[center], true);
+                let row = self.g.row();
+                let callee = self.g.arrow(input, out, row);
+                return self.arguments(callee, parts, now);
+            }
             if owner == "builtin" && name == "length" {
                 let center = self.g.port();
                 let input = self.g.list(center, false);

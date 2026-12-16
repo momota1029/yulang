@@ -132,7 +132,7 @@ impl Driver<'_> {
         if case.label.is_none()
             && matches!(
                 subject,
-                Data::Tuple(_) | Data::Record(None, _) | Data::Range(_)
+                Data::Tuple(_) | Data::Record(None, _) | Data::Range(_) | Data::ListView(_)
             )
         {
             return self.caller_case(env, subject, &case.block, false);

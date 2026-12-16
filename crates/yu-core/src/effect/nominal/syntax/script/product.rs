@@ -227,7 +227,9 @@ impl Driver<'_> {
                 text.require(Base::Str, site)
             }
             Data::Range(r) => self.render(&self.range_value(r, site)?, site, mode),
-            Data::Symbol(..) => self.show_constructor(value, site, mode, &mut Vec::new()),
+            Data::Symbol(..) | Data::ListView(_) => {
+                self.show_constructor(value, site, mode, &mut Vec::new())
+            }
             Data::Columns(cols) => Ok(self.show_columns(cols, quoted)),
             Data::Sequence(i) => Ok(self.list_show(*i, quoted)),
             Data::Pending(i) => {

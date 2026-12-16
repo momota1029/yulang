@@ -267,7 +267,7 @@ impl<'lib> Source<'_, 'lib> {
             for (projection, node) in &plan.parts {
                 let id = match projection {
                     Projection::Whole => value,
-                    Projection::Rest => demand,
+                    Projection::Rest | Projection::Half(_) => demand,
                     Projection::Front(_) | Projection::Back(_) => item,
                 };
                 total &= self.payload_part(node, id, &mut frame)?;

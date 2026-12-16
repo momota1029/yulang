@@ -133,6 +133,11 @@ impl Driver<'_> {
                 b @ (Data::Symbol(..) | Data::Variant(..)),
             ) => self.join_boxed(branch, a, b, site),
             (a, b) if a.dispatchable() && b.dispatchable() => self.join_boxed(branch, a, b, site),
+            (Data::ListView(a), Data::ListView(b)) => {
+                let items =
+                    self.merge(branch, Rc::unwrap_or_clone(a), Rc::unwrap_or_clone(b), site)?;
+                Ok(Data::ListView(Rc::new(items)))
+            }
             (Data::Columns(a), Data::Columns(b)) => {
                 if a.shape != b.shape {
                     return Err(mismatch(site));

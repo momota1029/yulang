@@ -152,6 +152,11 @@ impl Prelude {
         }
         let mut module = Self::load(include_str!("../../../../../../lib/std/prelude.yu").into())?;
         module.standard_entry = true;
+        let lists = module.bundled(Module::List)?;
+        let scope = Arc::get_mut(&mut module.exports).unwrap();
+        for item in lists.children().filter(|n| n.kind() == K::EnumDeclaration) {
+            scope.declare_view(&item)?;
+        }
         Ok(LIB.get_or_init(|| module))
     }
 

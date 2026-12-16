@@ -390,6 +390,14 @@ impl Driver<'_> {
             }
             Data::Function(f) => Partial::new(f),
             Data::Partial(p) => Rc::unwrap_or_clone(p),
+            Data::Symbol(Tag::Enum(key), None) if self.types.view_branch(key) => {
+                return Ok(Data::ViewLeft(key, Rc::new(self.view_input(arg, site)?)));
+            }
+            Data::ViewLeft(key, left) => {
+                let right = self.view_input(arg, site)?;
+                let pair = Data::Tuple([Rc::unwrap_or_clone(left), right].into());
+                return Ok(Tag::Enum(key).build(pair));
+            }
             Data::Symbol(Tag::Error(_), None) => return Err(error(site, Cause::Arity)),
             Data::Symbol(Tag::Enum(key), None) if !self.types.unary(key) => {
                 return Err(error(site, Cause::Arity));

@@ -303,6 +303,7 @@ impl Data {
                 | Self::RuleAction(_)
                 | Self::Operation(..)
                 | Self::Partial(_)
+                | Self::ViewLeft(..)
                 | Self::Fold(_)
                 | Self::Keyed(_, _)
                 | Self::Closure(_)
@@ -321,6 +322,7 @@ impl Data {
                     item.fields_mut(declared || owner.is_some(), visit);
                 }
             }
+            Self::ListView(xs) | Self::ViewLeft(_, xs) => Rc::make_mut(xs).fields_mut(false, visit),
             Self::Tuple(_) | Self::List(_) => {
                 for item in self.elements_mut() {
                     item.fields_mut(false, visit);

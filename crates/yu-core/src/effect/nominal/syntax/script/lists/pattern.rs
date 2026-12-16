@@ -20,9 +20,11 @@ pub(in super::super) struct Plan {
     pub parts: Vec<(Projection, Node)>,
 }
 
+#[derive(Clone, Copy)]
 pub(in super::super) enum Projection {
     Front(usize),
     Rest,
+    Half(bool),
     Back(usize),
     Whole,
 }
@@ -78,6 +80,40 @@ impl Plan {
         })
     }
 
+    // A list view is a delayed tag test. Keep the payload projections
+    // behind the length guard, notably index 0 when the list is empty.
+    pub fn view(d: &Driver<'_>, pat: &Node) -> Check<Self> {
+        let Some((tag, payload)) = d.nested_constructor(pat)? else {
+            return Self::read(pat);
+        };
+        let Tag::Enum(key) = tag else {
+            return Err(mismatch(pat));
+        };
+        if Some(key.owner) != d.types.owner(VIEW) {
+            return Err(error(pat, Cause::WrongEnum));
+        }
+        let mut plan = Self::view_shape(key.tag);
+        plan.parts = plan.projections().iter().copied().zip(payload).collect();
+        Ok(plan)
+    }
+
+    fn view_shape(tag: usize) -> Self {
+        Self {
+            front: tag,
+            back: 0,
+            spread: tag == 2,
+            parts: vec![],
+        }
+    }
+
+    fn projections(&self) -> &'static [Projection] {
+        match self.front {
+            0 => &[],
+            1 => &[Projection::Front(0)],
+            _ => &[Projection::Half(false), Projection::Half(true)],
+        }
+    }
+
     pub fn fits(&self, len: usize) -> bool {
         let width = self.front + self.back;
         len == width || (self.spread && len > width)
@@ -126,6 +162,19 @@ impl Plan {
                 Projection::Whole => Ok(value.clone()),
                 Projection::Front(i) => d.packed_item(xs, xs.front(*i), site),
                 Projection::Back(i) => d.packed_item(xs, xs.back(*i), site),
+                Projection::Half(right) => {
+                    let op = ListOp::Midpoint {
+                        lo: xs.lo,
+                        hi: xs.hi,
+                    };
+                    let mid = d.element(op, Expr::Literal(Value::Num(0.into())));
+                    let mid = d.slot(mid);
+                    Ok(Data::Packed(Rc::new(Packed {
+                        lo: if *right { mid } else { xs.lo },
+                        hi: if *right { xs.hi } else { mid },
+                        ..(**xs).clone()
+                    })))
+                }
                 Projection::Rest => Ok(xs.trim(d, self.front, self.back)),
             };
         }
@@ -136,21 +185,34 @@ impl Plan {
                 Projection::Whole => value.clone(),
                 Projection::Front(i) => xs[*i].clone(),
                 Projection::Back(i) => xs[xs.len() - i].clone(),
+                Projection::Half(right) => {
+                    let mid = xs.len() / 2;
+                    Data::List(if *right {
+                        xs.trim(mid, 0)
+                    } else {
+                        xs.trim(0, xs.len() - mid)
+                    })
+                }
                 Projection::Rest => Data::List(xs.trim(self.front, self.back)),
             });
         }
         let index = match position {
             Projection::Whole => return Ok(value.clone()),
-            Projection::Rest => {
+            Projection::Rest | Projection::Half(_) => {
                 let mut trim = |source: usize| {
-                    let to = d.emit_list(
+                    let op = if let Projection::Half(right) = position {
+                        ListOp::Half {
+                            source,
+                            right: *right,
+                        }
+                    } else {
                         ListOp::Trim {
                             source,
                             front: self.front,
                             back: self.back,
-                        },
-                        Expr::Read(source + 1),
-                    );
+                        }
+                    };
+                    let to = d.emit_list(op, Expr::Read(source + 1));
                     d.list_links.push((source, to));
                     to
                 };
@@ -178,6 +240,61 @@ impl Plan {
             }
             _ => Err(mismatch(site)),
         }
+    }
+}
+
+impl Driver<'_> {
+    // Materialize the selected constructor only for observation. Ordinary
+    // cases compile the user's arms once, including a shared fallback.
+    pub(in super::super) fn render_view(
+        &mut self,
+        xs: &Data,
+        site: &Node,
+        mode: product::Rendering,
+        parents: &mut Vec<String>,
+    ) -> Check<Expr> {
+        let owner = self.types.owner(VIEW).ok_or_else(|| mismatch(site))?;
+        let mut exits = Vec::new();
+        let len = Plan::view_shape(0).length(self, xs, site)?;
+        for tag in 0..=2 {
+            let plan = Plan::view_shape(tag);
+            if let Data::List(items) = xs
+                && !plan.fits(items.len())
+            {
+                continue;
+            }
+            let gate = if !matches!(xs, Data::List(_)) && tag != 2 {
+                Some(self.unless(plan.test(len.clone()), site)?)
+            } else {
+                None
+            };
+            let mut args = plan
+                .projections()
+                .iter()
+                .map(|pos| plan.select(self, xs, pos, &len, site))
+                .collect::<Check<Vec<_>>>()?;
+            let payload = match args.len() {
+                0 => None,
+                1 => args.pop(),
+                _ => Some(Data::Tuple(args.into())),
+            };
+            let key = crate::effect::nominal::Key { owner, tag };
+            let value = Data::Symbol(Tag::Enum(key), payload.map(Rc::new));
+            let text = self.show_constructor(&value, site, mode, parents)?;
+            let mut result = self.store(Base::Str, text);
+            if let Some(branch) = gate {
+                exits.push((branch, self.steps.len(), result));
+                self.steps.push(Step::Jump(usize::MAX));
+                self.patch(branch);
+            } else {
+                for (branch, exit, value) in exits.into_iter().rev() {
+                    self.patch(exit);
+                    result = self.merge(branch, value, result, site)?;
+                }
+                return result.require(Base::Str, site);
+            }
+        }
+        Err(mismatch(site))
     }
 }
 

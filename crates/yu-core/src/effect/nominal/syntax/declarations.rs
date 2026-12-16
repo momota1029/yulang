@@ -179,6 +179,56 @@ impl Scope {
         }
     }
 
+    // Cache the view owner alongside opt and result. A library scheme
+    // must still name the same enum after the caller adds declarations.
+    pub(super) const VIEW: &str = "std::data::list::list_view";
+
+    pub(super) fn declare_view(&mut self, node: &Node) -> Result<(), Diagnostic> {
+        let name = identifier(node)?;
+        let [parameters, empty, leaf, branch] = children(
+            node,
+            [
+                K::DeclarationTypeParameterList,
+                K::EnumVariant,
+                K::EnumVariant,
+                K::EnumVariant,
+            ],
+        )?;
+        let [left, right] = children(&branch, [K::StructField, K::StructField])?;
+        let parts = |n: &Node| tokens(n).map(|t| t.text().to_owned()).collect::<Vec<_>>();
+        if name != "list_view"
+            || parts(&parameters) != ["'a"]
+            || parts(&empty) != ["empty"]
+            || empty.first_child().is_some()
+            || identifier(&leaf)? != "leaf"
+            || parts(&one(&leaf, K::TypeExpression)?) != ["'a"]
+            || identifier(&branch)? != "node"
+        {
+            return Err(unsupported(node));
+        }
+        for field in [left, right] {
+            let ty = one(&field, K::TypeExpression)?;
+            let arg = one(&ty, K::TypeApplyArgument)?;
+            if parts(&ty) != ["list"] || parts(&one(&arg, K::TypeExpression)?) != ["'a"] {
+                return Err(unsupported(&field));
+            }
+        }
+        self.owners.insert(Self::VIEW.to_owned(), self.types.len());
+        self.types.push(Arc::new(Definition {
+            name,
+            parameters: vec!["'a".into()],
+            layout: vec![None, Some(0), None],
+            tags: [("empty".into(), 0), ("leaf".into(), 1), ("node".into(), 2)].into(),
+            fixed: vec![false, false, true],
+            payloads: HashMap::new(),
+        }));
+        Ok(())
+    }
+
+    pub(super) fn view_branch(&self, key: Key) -> bool {
+        key.tag == 2 && self.owner(Self::VIEW) == Some(key.owner)
+    }
+
     // A bundled enum has a short name only inside its defining module.
     // Both scopes must refer to the same owner, even under local shadowing.
     pub(super) fn bundled_enum(
@@ -189,6 +239,12 @@ impl Scope {
     ) -> Result<(), Diagnostic> {
         let name = identifier(node)?;
         let full = format!("{path}::{name}");
+        if full == Self::VIEW
+            && let Some(id) = self.owner(&full)
+        {
+            local.owners.insert(name, id);
+            return Ok(());
+        }
         if self.owner(&full).is_some() {
             return Err(error(node, Cause::Duplicate(full)));
         }

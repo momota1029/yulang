@@ -10631,3 +10631,9 @@ run_cmd do
 
 #print axioms Yulang.B4TargetV8.selected_iff
 #print axioms Yulang.B4SkeletonV8.b4_of_bridges
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ListView.Split.branch
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ListView.view_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ListView.indices
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ListView.fold_safe
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ListView.visit_safe
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ListView.sound

@@ -510,6 +510,9 @@ impl Driver<'_> {
             self.construct(key, arg, site)?
         } else if let Some(value) = self.qualified(&name, &path, first) {
             value.clone()
+        } else if name == "builtin" && path == "list_view_raw" && self.lib.standard_entry {
+            let xs = self.argument(env, &mut rest, site)?;
+            Data::ListView(Rc::new(self.view_input(xs, site)?))
         } else if name == "builtin" && path == "length" {
             let xs = self.argument(env, &mut rest, site)?;
             let slot = match self.list_input(xs) {

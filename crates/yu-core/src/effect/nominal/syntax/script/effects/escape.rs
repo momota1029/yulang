@@ -362,6 +362,7 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
         Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
             *i = map(Source::Cell(*i))
         }
+        Data::ListView(xs) | Data::ViewLeft(_, xs) => relocate(Rc::make_mut(xs), site, map)?,
         Data::Packed(xs) => {
             let xs = Rc::make_mut(xs);
             xs.array = map(Source::Cell(xs.array));

@@ -631,6 +631,9 @@ enum Data {
     // Structural elements stay in their original representation. A
     // checked enum center belongs to the list, even when it is empty.
     List(lists::Items),
+    ListView(Rc<Data>),
+    // The first list supplied to the curried node constructor.
+    ViewLeft(crate::effect::nominal::Key, Rc<Data>),
     Packed(Rc<lists::Packed>),
     Sequence(usize),
     // A nonempty, statically known product of equal-length list registers.

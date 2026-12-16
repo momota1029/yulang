@@ -8,6 +8,7 @@ use crate::recursive::branch::{
 };
 
 pub(super) use crate::recursive::branch::lists::RowShape;
+pub(super) const VIEW: &str = super::super::declarations::Scope::VIEW;
 mod columns;
 mod items;
 mod packed;
@@ -54,6 +55,15 @@ pub(super) fn element_type(
 }
 
 impl Driver<'_> {
+    pub(super) fn view_input(&mut self, xs: Data, site: &Node) -> Check<Data> {
+        match self.list_input(xs) {
+            value @ (Data::List(_) | Data::Packed(_) | Data::Columns(_) | Data::Sequence(_)) => {
+                Ok(value)
+            }
+            _ => Err(mismatch(site)),
+        }
+    }
+
     pub(super) fn list_slot(&mut self, ty: Expr) -> usize {
         let id = self.transfer_cell(ty);
         self.publish[id] = Event::List;
@@ -69,6 +79,7 @@ impl Driver<'_> {
             };
             let inherited = match &op {
                 ListOp::Alias(i)
+                | ListOp::Half { source: i, .. }
                 | ListOp::Trim { source: i, .. }
                 | ListOp::Replace { source: i, .. } => tag(*i),
                 ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {

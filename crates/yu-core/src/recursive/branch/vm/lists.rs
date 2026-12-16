@@ -127,6 +127,14 @@ pub(crate) enum Op {
         front: usize,
         back: usize,
     },
+    Half {
+        source: usize,
+        right: bool,
+    },
+    Midpoint {
+        lo: usize,
+        hi: usize,
+    },
     Range(usize, usize),
     Append(usize, usize),
     Select {
@@ -190,6 +198,9 @@ impl Instruction {
                         .all(|i| list(i) && mask(i).is_some_and(|m| m.subset(int)))
             }
             Op::Length(xs) => !list(self.to) && sequence(*xs) && int.subset(out),
+            Op::Midpoint { lo, hi } => {
+                !list(self.to) && input(*lo, int) && input(*hi, int) && int.subset(out)
+            }
             Op::ShowRows(columns, shape, _) => {
                 !list(self.to)
                     && !columns.is_empty()
@@ -211,7 +222,9 @@ impl Instruction {
                     && input(*index, int)
                     && feeds(*values, true)
             }
-            Op::Alias(xs) | Op::Trim { source: xs, .. } => feeds(*xs, true),
+            Op::Alias(xs) | Op::Trim { source: xs, .. } | Op::Half { source: xs, .. } => {
+                feeds(*xs, true)
+            }
             Op::Range(a, b) => fits(int) && input(*a, int) && input(*b, int),
             Op::Pack(xs) => xs.iter().all(|&i| feeds(i, false)),
             Op::Append(a, b) => feeds(*a, true) && feeds(*b, true),
@@ -243,6 +256,19 @@ impl Instruction {
                 front,
                 back,
             } => Slot::List(list(*source)?.trim(*front, *back)?),
+            Op::Half { source, right } => {
+                let xs = list(*source)?;
+                let mid = xs.len() / 2;
+                Slot::List(if *right {
+                    xs.trim(mid, 0)?
+                } else {
+                    xs.trim(0, xs.len() - mid)?
+                })
+            }
+            Op::Midpoint { lo, hi } => {
+                // BigInt addition is exact. An arithmetic shift rounds down.
+                Slot::scalar(Value::Num((number(*lo)? + number(*hi)?) >> 1usize))
+            }
             Op::Pack(xs) => Slot::List(List::leaf(
                 xs.iter()
                     .map(|i| values(*i).cloned())
@@ -562,6 +588,42 @@ impl Drop for List {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn halves_and_packed_ranges_split_at_the_same_offset() {
+        let leaf = List::leaf((0..5).map(|i| Value::Num(i.into())).collect());
+        let xs = leaf.append(&leaf).unwrap();
+        let lo = BigInt::from(1) << 80usize;
+        let mut walks = Walks::default();
+        for len in 0..=xs.len() {
+            let cells = [
+                Slot::List(xs.trim(0, xs.len() - len).unwrap()),
+                Slot::scalar(Value::Num(lo.clone())),
+                Slot::scalar(Value::Num(&lo + len)),
+            ];
+            let mut run = |op| {
+                let inst = Instruction {
+                    to: 3,
+                    cast: None,
+                    op,
+                };
+                let Some(Exit::Return(result)) = inst.execute(&cells, &mut walks) else {
+                    panic!("split failed")
+                };
+                result
+            };
+            let mid = run(Op::Midpoint { lo: 1, hi: 2 });
+            assert_eq!(mid.atom().unwrap().value, Value::Num(&lo + len / 2));
+            let (left, right) = xs.slice()[..len].split_at(len / 2);
+            for (right, expected) in [(false, left), (true, right)] {
+                let Slot::List(part) = run(Op::Half { source: 0, right }) else {
+                    panic!("expected a list")
+                };
+                assert_eq!(part.slice(), expected);
+            }
+        }
+    }
+
     #[test]
     fn a_middle_view_shares_partial_leaves_and_complete_subtrees() {
         let values = List::leaf((0..8).map(|i| Value::Num(i.into())).collect());

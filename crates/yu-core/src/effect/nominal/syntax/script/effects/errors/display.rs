@@ -12,6 +12,7 @@ impl Driver<'_> {
         parents: &mut Vec<String>,
     ) -> Check<Expr> {
         let (tag, arg) = match value {
+            Data::ListView(xs) => return self.render_view(xs, site, mode, parents),
             Data::Variant(i, origin) => {
                 let rendered = self.dispatch_variant(*i, origin.clone(), site, |d, v| {
                     let e = d.show_constructor(&v, site, mode, parents)?;
@@ -73,7 +74,7 @@ impl Driver<'_> {
             // unpack declared products, never a tuple passed to e.g. ok.
             (_, Data::Tuple(items))
                 if matches!(tag,Tag::Error(id) if matches!(self.effects.catalog.signature(*id), Payload::Tuple(_)))
-                    || matches!(tag,Tag::Enum(_) if self.attached.variants.get(tag).is_some_and(|key| self.shapes[key].ordered.len()>1)) =>
+                    || matches!(tag,Tag::Enum(k) if self.types.view_branch(*k) || self.attached.variants.get(tag).is_some_and(|key| self.shapes[key].ordered.len()>1)) =>
             {
                 // Packet columns are scalars, paths or delimited products.
                 let grouped = items.iter().any(bare);

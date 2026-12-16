@@ -23,3 +23,7 @@ pub map xs f =
             else:
                 &out = $out + [f x]
         $out
+
+pub enum list_view 'a = empty | leaf 'a | node(list 'a, list 'a)
+
+pub view_raw xs = builtin::list_view_raw xs

@@ -223,7 +223,9 @@ impl Source<'_, '_> {
                 self.g.flow(id, demand);
             }
             if !payload.is_empty() {
-                let values = if let Some(index) = layout[key.tag] {
+                let values = if types.view_branch(key) {
+                    vec![self.g.list(items[0], true); 2]
+                } else if let Some(index) = layout[key.tag] {
                     vec![items[index]]
                 } else if let Some(name) = self.d.attached.variants.get(&tag) {
                     self.variant_inputs(name, true)?

@@ -249,6 +249,13 @@ impl Source<'_, '_> {
                 self.g
                     .enumeration(key.owner, types.enum_name(key.owner), &items, true)
             };
+        if types.view_branch(key) {
+            let part = self.g.list(items[0], false);
+            let row = self.g.row();
+            let rhs = self.g.arrow(part, out, row);
+            let row = self.g.row();
+            return Some(self.g.arrow(part, rhs, row));
+        }
         if let Some(fields) = types.fixed_types(key) {
             let arg = self.fixed_payload(&fields, false)?;
             let row = self.g.row();

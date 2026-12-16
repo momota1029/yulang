@@ -120,6 +120,7 @@ impl Driver<'_> {
             }
         };
         let arity = match &tag {
+            Tag::Enum(key) if types.view_branch(*key) => 2,
             Tag::Enum(key) => self
                 .attached
                 .variants
@@ -257,14 +258,23 @@ impl Driver<'_> {
         let mut rows = Vec::new();
         let mut fallback = Data::Never(None);
         let mut lengths = lists::pattern::LengthSet::default();
+        let view = if let Data::ListView(xs) = &subject {
+            Some(xs.as_ref())
+        } else {
+            None
+        };
         let is_list = lists::pattern::uses_list(block);
         let mut candidates = Candidates::matching_tags();
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
             let (pat, guard, body) = control::case_arm(&arm)?;
             let mut local = env.clone();
-            let found = if is_list {
-                let plan = lists::pattern::Plan::read(&pat)?;
-                if let Data::List(xs) = &subject
+            let found = if is_list || view.is_some() {
+                let plan = if view.is_some() {
+                    lists::pattern::Plan::view(self, &pat)?
+                } else {
+                    lists::pattern::Plan::read(&pat)?
+                };
+                if let Data::List(xs) = view.unwrap_or(&subject)
                     && !plan.fits(xs.len())
                 {
                     // Keep length coverage independent of this concrete
@@ -579,13 +589,22 @@ impl Driver<'_> {
             missing: false,
         };
         let mut gates = Vec::new();
+        let whole = subject;
+        let subject = match subject {
+            Data::ListView(xs) => xs.as_ref(),
+            _ => subject,
+        };
         let size = plan.length(self, subject, pat)?;
         if !matches!(subject, Data::List(_)) {
             gates.push(self.unless(plan.test(size.clone()), pat)?);
         }
         let mut local = env.clone();
         for (projection, node) in &plan.parts {
-            let value = plan.select(self, subject, projection, &size, node)?;
+            let value = if matches!(projection, lists::pattern::Projection::Whole) {
+                whole.clone()
+            } else {
+                plan.select(self, subject, projection, &size, node)?
+            };
             let part = self.match_pattern(&local, &value, node)?;
             if part.impossible() {
                 result.missing = true;
