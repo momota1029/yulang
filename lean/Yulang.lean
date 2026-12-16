@@ -114,6 +114,7 @@ import Yulang.DictionaryTraversal
 import Yulang.LoadedDictionaries
 import Yulang.FileDiscovery
 import Yulang.ClosedReceivers
+import Yulang.PackedReceivers
 import Yulang.AssociatedOutputs
 import Yulang.MethodArguments
 import Yulang.ReceiverIndex

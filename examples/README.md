@@ -100,6 +100,9 @@ box.handle: box('e, 'a) -> ('a -> ['e1] 'a) -> ['e, 'e1] ()
 ## 呼び出し前に高階関数の型を調べる
 
 `check --types` は `our` と `pub` の型を宣言順に表示する。
+長い型の一部が `...` になったら、同じファイルを `check --types-full` に渡すと全文を読める。
+一方、名前の後に `…` だけが出た場合は公開型を取得できていない。表示を切り替えても変わらない。
+
 [高階関数の例](effect-hygiene/01_higher_order_inference.yu)の `apply`、`twice` と、
 二つの関数を合成する `compose` の定義を渡す。
 

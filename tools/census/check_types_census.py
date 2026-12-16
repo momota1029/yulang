@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run `yulang check --types` over every example we have and tally the outcomes.
+"""Run `yulang check --types-full` over every example we have and tally the outcomes.
 
 Corpora:
   spec        every ```yulang block in spec/*.md (many are fragments with free names)
@@ -85,9 +85,20 @@ def extract(out, *, migrated=False, source_root=REPO):
     return sorted(files)
 
 
-def run_one(binary, path, sources):
+def type_flag(binary):
+    # Older releases always printed full signatures. Detect their usage
+    # error once, before running any corpus entry.
+    p = subprocess.run([binary, "check", "--types-full", "-"], input="our id x = x\n",
+                       capture_output=True, text=True, timeout=30)
+    if p.returncode and "usage: yulang" in p.stderr and "--types-full" not in p.stderr:
+        return "--types"
+    p.check_returncode()
+    return "--types-full"
+
+
+def run_one(binary, path, sources, flag="--types-full"):
     try:
-        p = subprocess.run([binary, "check", "--types", path], capture_output=True, text=True, timeout=30)
+        p = subprocess.run([binary, "check", flag, path], capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
         return dict(file=path, status="timeout", cause="timeout")
     r = dict(file=path, rc=p.returncode, out=p.stdout, err=p.stderr.strip()[-2000:])
@@ -128,7 +139,7 @@ def summarize(res, out):
     def group(r):
         return os.path.relpath(r["file"], os.path.join(out, "corpus")).split(os.sep)[0]
 
-    rows = ["# check --types census", "", "| corpus | files | ok | ok with … | errors by family |", "|---|---|---|---|---|"]
+    rows = ["# Full public types census", "", "| corpus | files | ok | ok with … | errors by family |", "|---|---|---|---|---|"]
     by = collections.defaultdict(list)
     for r in res:
         by[group(r)].append(r)
@@ -175,8 +186,9 @@ def main():
         ap.error("--source-root must point to a Y3 tree containing spec/")
     files = extract(out, migrated=a.migrated, source_root=a.source_root)
     sources = set(files)
+    flag = type_flag(a.bin)
     with ThreadPoolExecutor(8) as ex:
-        res = list(ex.map(lambda f: run_one(a.bin, f, sources), files))
+        res = list(ex.map(lambda f: run_one(a.bin, f, sources, flag), files))
     json.dump(res, open(os.path.join(out, "results.json"), "w"), ensure_ascii=False, indent=1)
     summarize(res, out)
     print(f"{len(res)} files -> {out}/summary.md")

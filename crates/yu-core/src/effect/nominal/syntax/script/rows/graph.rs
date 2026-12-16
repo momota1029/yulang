@@ -214,7 +214,7 @@ impl Graph {
         };
         if matches!(
             demand,
-            Ty::Product(..) | Ty::List(..) | Ty::Enum(..) | Ty::Input(_, Some(_))
+            Ty::Product(..) | Ty::List(..) | Ty::Enum(..) | Ty::Packed(..) | Ty::Input(_, Some(_))
         ) {
             let check = Instance::default().open(self, demand, false);
             self.flow(value, check);
@@ -1106,8 +1106,10 @@ mod joins;
 mod lists;
 mod local;
 mod operators;
+mod packed;
 mod plans;
 mod prerequisites;
+pub(super) use packed::Packed;
 mod project;
 mod projections;
 mod replay;

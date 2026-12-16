@@ -1,4 +1,4 @@
-import Yulang.ClosedReceivers
+import Yulang.PackedReceivers
 
 /-! Compare a graph containing a closed subtree and a free argument with
 the public schemes inferred by the normal CLI. Include independent uses
@@ -13,9 +13,12 @@ private def tree (shared : Bool) : Nat → List Node
     if shared then .nominal 1 [0,0] :: t
     else .nominal 1 [0,t.length] :: (t ++ t)
 
-private def graph (shared swap : Bool) (depth : Nat) : List Node :=
-  .nominal 1 (if swap then [1,0] else [0,1]) :: .input 0 ::
-    .alias 0 :: tree shared depth
+private def chain (left : Bool) : Nat → List Node
+  | 0 => [.nominal 0 []]
+  | d+1 => .nominal 1 (if left then [0,d] else [d,0]) :: chain left d
+
+private def graph (swap : Bool) (t : List Node) : List Node :=
+  .nominal 1 (if swap then [1,0] else [0,1]) :: .input 0 :: .alias 0 :: t
 
 private def source (nodes : List Node) : Option String := do
   let mut text := "struct leaf {v:int}\nstruct group 'a 'b {left:'a,right:'b}\nour build x =\n"
@@ -49,7 +52,7 @@ private def expected (nodes : List Node) : Option String := do
   let specialize := fun (arg : Term) => do
     let σ := fun _ => arg
     let a := param.openAt σ
-    let b := closed.openAt σ
+    let [b] := Packed.reopen (closed.openAt σ) | none
     let output := Term.app 1 [← [a,b][l]?, ← [a,b][r]?]
     guard (output == c.term.subst σ)
     render output
@@ -59,17 +62,19 @@ private def expected (nodes : List Node) : Option String := do
 
 def main (args : List String) : IO Unit := do
   let [cli] := args | throw (IO.userError "expected a release CLI path")
-  IO.println "shared,swap,depth,nodes,scheme_bytes"
+  IO.println "shape,swap,depth,nodes,scheme_bytes"
   IO.FS.withTempDir fun dir => do
     let file := dir / "tree.yu"
-    for shared in [false,true] do
+    for shape in ["balanced","shared","left","right"] do
       for swap in [false,true] do
-        for depth in [0,1,4,7,9] do
-          let nodes := graph shared swap depth
+        let skew := shape == "left" || shape == "right"
+        for depth in (if skew then [65,128,257] else [0,1,4,7,9]) do
+          let t := if skew then chain (shape == "left") depth else tree (shape == "shared") depth
+          let nodes := graph swap t
           let some program := source nodes | throw (IO.userError "invalid node")
           let some want := expected nodes | throw (IO.userError "invalid receiver graph")
           IO.FS.writeFile file program
-          let got ← IO.Process.output {cmd := cli, args := #["check","--types",file.toString]}
+          let got ← IO.Process.output {cmd := cli, args := #["check","--types-full",file.toString]}
           unless got.exitCode == 0 && got.stdout == want && got.stderr.isEmpty do
-            throw (IO.userError s!"{shared} {swap} {depth} {got.stdout.take 160} {got.stderr.take 160}")
-          IO.println s!"{shared},{swap},{depth},{nodes.length},{want.utf8ByteSize}"
+            throw (IO.userError s!"{shape} {swap} {depth} {got.stdout.take 160} {got.stderr.take 160}")
+          IO.println s!"{shape},{swap},{depth},{nodes.length},{want.utf8ByteSize}"

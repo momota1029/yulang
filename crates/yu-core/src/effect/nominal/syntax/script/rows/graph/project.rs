@@ -311,6 +311,7 @@ impl Graph {
 // constants. An internal port of a recursive peer is not an extra input.
 #[derive(Default)]
 pub(super) struct Boundary {
+    packed: HashMap<Id, Packed>,
     demands: Vec<(Id, DemandSite)>,
     pub(super) shared: shared::Ports,
     counts: std::cell::OnceCell<families::count::Projection>,
@@ -348,6 +349,7 @@ impl Boundary {
     fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<(Ty, Formatting)>> {
         fn open(t: &Ty) -> bool {
             match t {
+                Ty::Packed(_) => false,
                 Ty::Output(ids, _) => !ids.is_empty(),
                 Ty::List(_, item, _) | Ty::Enum(_, item) => open(item),
                 Ty::Union(parts) => parts.iter().any(open),
@@ -596,6 +598,10 @@ impl Boundary {
     }
 
     fn scan(&mut self, g: &Graph, i: Id, pos: bool, left: &mut usize, depth: usize) -> Option<()> {
+        if pos && g.closed_nominals.contains(&i) {
+            self.packed.insert(i, Packed::collect(g, i, left)?);
+            return Some(());
+        }
         *left = left.checked_sub(1)?;
         if depth > 128 {
             return None;
@@ -785,6 +791,9 @@ impl Boundary {
     }
 
     pub(super) fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
+        if pos && let Some(t) = self.packed.get(&i) {
+            return Ty::Packed(t.clone());
+        }
         let p = &g.ports[i];
         if let Some(a) = p.arrow {
             let mut arguments = Box::default();

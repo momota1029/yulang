@@ -91,11 +91,47 @@ fn method_error(
     }
 }
 
+// §7.4. Preserve short types verbatim. In a long signature, elide
+// inner arguments first so the rest of the arrow and row stay visible.
+fn abbreviate(ty: &str) -> Option<String> {
+    const LIMIT: usize = 600;
+    ty.chars().nth(LIMIT)?;
+    let mut short = String::new();
+    for keep in (1..=4).rev() {
+        short.clear();
+        let mut depth = 0usize;
+        let mut skipped = false;
+        for ch in ty.chars() {
+            if matches!(ch, ')' | '}' | ']') {
+                depth = depth.saturating_sub(1);
+            }
+            if depth < keep {
+                short.push(ch);
+                skipped = false;
+            } else if !skipped {
+                short.push_str("...");
+                skipped = true;
+            }
+            if matches!(ch, '(' | '{' | '[') {
+                depth += 1;
+            }
+        }
+        if short.chars().nth(LIMIT).is_none() {
+            return Some(short);
+        }
+    }
+    // A long sequence of arrows or constraints can exceed the
+    // budget even after eliding all the delimited parts.
+    let end = short.char_indices().nth(LIMIT - 3)?.0;
+    Some(format!("{}...", short[..end].trim_end()))
+}
+
 fn run() -> Result<ExitCode, String> {
     let mut args = env::args().skip(1);
     let mode = args.next();
-    let usage = "usage: yulang run [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check [--types] FILE | yulang test FILE";
+    let usage = "usage: yulang run [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check [--types | --types-full] FILE | yulang test FILE";
     let mut types = false;
+    let mut full = false;
     let mut print = false;
     let mut depth = None;
     let mut host = None;
@@ -145,7 +181,10 @@ fn run() -> Result<ExitCode, String> {
         }
         Some("check" | "test") => {
             path = args.next();
-            if mode.as_deref() == Some("check") && path.as_deref() == Some("--types") {
+            if mode.as_deref() == Some("check")
+                && matches!(path.as_deref(), Some("--types" | "--types-full"))
+            {
+                full = path.as_deref() == Some("--types-full");
                 types = true;
                 path = args.next();
             }
@@ -223,8 +262,18 @@ fn run() -> Result<ExitCode, String> {
     }
     .map_err(diagnostic)?;
     if mode.as_deref() == Some("check") {
+        let mut abbreviated = false;
         for (name, ty) in report {
-            println!("{name}: {}", ty.as_deref().unwrap_or("…"));
+            let ty = ty.as_deref().unwrap_or("…");
+            if !full && let Some(short) = abbreviate(ty) {
+                abbreviated = true;
+                println!("{name}: {short}");
+            } else {
+                println!("{name}: {ty}");
+            }
+        }
+        if abbreviated {
+            eprintln!("hint: use `yulang check --types-full` to expand `...`");
         }
         return Ok(ExitCode::SUCCESS);
     }

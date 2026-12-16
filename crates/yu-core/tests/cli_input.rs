@@ -101,3 +101,61 @@ fn unsupported_hosts_reject_only_requests_that_reach_them() {
     assert!(out.status.success());
     assert_eq!(out.stdout, b"run roots [true]\n");
 }
+
+fn inspect(flag: &str, source: &str) -> Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["check", flag, "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    cmd.stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    let result = cmd.wait_with_output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    result
+}
+
+#[test]
+fn abbreviating_a_closed_type_preserves_the_reopened_scheme_and_argument_order() {
+    let mut source = String::from(
+        "struct start {v:int}\nstruct leaf {v:int}\nstruct group 'a 'b {left:'a,right:'b}\n\
+         our doc () =\n    my s0 = start {v:42}\n",
+    );
+    for i in 0..130 {
+        source.push_str(&format!(
+            "    my s{} = group {{left:s{i},right:leaf {{v:1}}}}\n",
+            i + 1
+        ));
+    }
+    source.push_str(
+        "    s130\nour relay () = doc()\nour right () = (relay()).right\nour small x = x\n",
+    );
+    let end = "right: () -> leaf\nsmall: 'a -> 'a\n";
+    let short = inspect("--types", &source);
+    let abbreviated = "() -> group(group(group(group(...), leaf), leaf), leaf)";
+    assert_eq!(
+        String::from_utf8(short.stdout).unwrap(),
+        format!("doc: {abbreviated}\nrelay: {abbreviated}\n{end}")
+    );
+    assert!(
+        String::from_utf8(short.stderr)
+            .unwrap()
+            .contains("check --types-full")
+    );
+    let full = inspect("--types-full", &source);
+    let result = format!(
+        "() -> {}start{}",
+        "group(".repeat(130),
+        ", leaf)".repeat(130)
+    );
+    assert_eq!(
+        String::from_utf8(full.stdout).unwrap(),
+        format!("doc: {result}\nrelay: {result}\n{end}")
+    );
+    assert!(full.stderr.is_empty());
+}

@@ -280,6 +280,7 @@ enum Ty {
     Union(Vec<Ty>),
     List(Id, Box<Ty>, Option<Bound>),
     Enum(Head, Box<Ty>),
+    Packed(graph::Packed),
     Arrow(Box<Ty>, ArrowRows, Box<Ty>),
     Product(Product<Ty>, Box<Layout>),
 }
@@ -782,6 +783,7 @@ impl Instance<'_> {
 
     fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
+            Ty::Packed(t) => t.open(g, pos),
             Ty::Enum(head, item) => {
                 let value = if head.layout.is_some()
                     && let Ty::Output(vars, Bound::NEVER) = item.as_ref()

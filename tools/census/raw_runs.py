@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 import time
 import tomllib
 
-from check_types_census import git
+from check_types_census import git, type_flag
 from demo import RUNTIME, expected_diagnostic, materialize
 from inference_time.contract import Y2_REVISION as REVISION
 
@@ -161,7 +161,7 @@ def file_mismatches(checks):
     return failures
 
 
-def measure(binary, root, entry, files, refs, timeout, raw_placeholders=False):
+def measure(binary, root, entry, files, refs, timeout, raw_placeholders=False, type_option="--types-full"):
     name, key, case = entry
     host = case.get("host", "native")
     flags = ["run", "--host", host]
@@ -174,7 +174,7 @@ def measure(binary, root, entry, files, refs, timeout, raw_placeholders=False):
     data = files[root / name]
     verify(root / name, data)
     with execution_source(name, data, case, raw_placeholders) as (path, executed, checks):
-        check = invoke(binary, root, ["check", "--types", path], timeout)
+        check = invoke(binary, root, ["check", type_option, path], timeout)
         verify(root / path, executed)
         result = invoke(binary, root, [*flags, path], timeout)
         verify(root / path, executed)
@@ -261,6 +261,7 @@ def main():
     args = p.parse_args()
     binary = args.bin.resolve(strict=True)
     digest = sha(binary.read_bytes())
+    flag = type_flag(binary)
     reference_digest = sha(args.y2_jsonl.read_bytes())
     refs = references(args.y2_jsonl)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -270,7 +271,7 @@ def main():
         with ThreadPoolExecutor(args.jobs) as workers:
             rows = list(workers.map(
                 lambda entry: measure(binary, root, entry, files, refs, args.timeout,
-                                      args.raw_placeholders), entries))
+                                      args.raw_placeholders, flag), entries))
         for path, data in files.items():
             verify(path, data)
     if sha(binary.read_bytes()) != digest or sha(args.y2_jsonl.read_bytes()) != reference_digest:

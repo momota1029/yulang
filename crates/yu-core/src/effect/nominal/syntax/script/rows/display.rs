@@ -122,8 +122,11 @@ impl fmt::Display for Scheme {
                         continue;
                     }
                     f.write_str("(")?;
-                } else if matches!(demand.receiver.as_deref(),Some(Ty::Enum(h,_)) if h.layout.as_ref().is_some_and(|l|l.arity>0))
-                {
+                } else if demand.receiver.as_deref().is_some_and(|t| match t {
+                    Ty::Enum(h, _) => h.layout.as_ref().is_some_and(|l| l.arity > 0),
+                    Ty::Packed(t) => t.head().layout.as_ref().is_some_and(|l| l.arity > 0),
+                    _ => false,
+                }) {
                     write!(f, "{role}({receiver}, {arg}, ")?;
                 } else {
                     write!(f, "{receiver}: {role}({arg}, ")?;
@@ -305,6 +308,7 @@ impl Names {
         match t {
             Ty::Arrow(..) => self.observe_arrows(t),
             Ty::Output(ids, _) => self.live.extend(ids),
+            Ty::Packed(_) => (),
             Ty::Enum(_, item) => self.observe(item),
             Ty::List(center, item, _) => {
                 if let Some(public) = &mut self.parameters {
@@ -511,6 +515,7 @@ impl Names {
 
     fn ty(&mut self, t: &Ty) -> String {
         match t {
+            Ty::Packed(t) => t.text(),
             Ty::Enum(head, item) if head.owner == Nominal::Reference => {
                 let Ty::Arrow(input, row, output) = item.as_ref() else {
                     unreachable!("reference shape")
@@ -539,8 +544,10 @@ impl Names {
                     }
                     _ => self.ty(center),
                 };
-                if matches!(center.as_ref(), Ty::Arrow(..) | Ty::Enum(..) | Ty::List(..))
-                    || matches!(center.as_ref(), Ty::Output(_, b) if b.scalars.has_alternatives() && !value.starts_with('('))
+                if matches!(
+                    center.as_ref(),
+                    Ty::Arrow(..) | Ty::Enum(..) | Ty::Packed(..) | Ty::List(..)
+                ) || matches!(center.as_ref(), Ty::Output(_, b) if b.scalars.has_alternatives() && !value.starts_with('('))
                 {
                     format!("ref {latent} ({value})")
                 } else {
@@ -555,7 +562,7 @@ impl Names {
                 for arg in items.values() {
                     let part = self.ty(arg);
                     text.push(' ');
-                    if matches!(arg, Ty::Arrow(..) | Ty::List(..))
+                    if matches!(arg, Ty::Arrow(..) | Ty::Packed(..) | Ty::List(..))
                         || matches!(arg,Ty::Enum(h,_) if !matches!(h.owner,Nominal::Error{unary:false,..}|Nominal::Struct{unary:false,..}))
                     {
                         text.push_str(&format!("({part})"));
@@ -610,7 +617,10 @@ impl Names {
                 for arg in items.values() {
                     let part = self.ty(arg);
                     text.push(' ');
-                    if matches!(arg, Ty::Arrow(..) | Ty::Enum(..) | Ty::List(..)) {
+                    if matches!(
+                        arg,
+                        Ty::Arrow(..) | Ty::Enum(..) | Ty::Packed(..) | Ty::List(..)
+                    ) {
                         text.push_str(&format!("({part})"));
                     } else {
                         text.push_str(&part);
@@ -634,8 +644,10 @@ impl Names {
                     _ => "list",
                 };
                 let text = self.ty(item);
-                if matches!(item.as_ref(), Ty::Arrow(..) | Ty::List(..) | Ty::Enum(..))
-                    || matches!(item.as_ref(), Ty::Output(vars, Bound { scalars: u, unit: false, range: false })
+                if matches!(
+                    item.as_ref(),
+                    Ty::Arrow(..) | Ty::Packed(..) | Ty::List(..) | Ty::Enum(..)
+                ) || matches!(item.as_ref(), Ty::Output(vars, Bound { scalars: u, unit: false, range: false })
                         if vars.is_empty() && u.has_alternatives())
                 {
                     format!("{name} ({text})")

@@ -35,7 +35,7 @@ Y2 の Rust の文字列表示と [demo.py](demo.py) の引用符とバックス
 エスケープを一致させるため、一時ディレクトリには印字可能な ASCII のパスを使う。
 
 `input_sha256` は置換前の Git blob の内容、`executed_sha256` は
-`check --types` と実行コマンドに渡す同一ファイルの内容に対するハッシュである。
+`check --types-full`（旧版は `check --types`）と実行コマンドに渡す同一ファイルの内容に対するハッシュである。
 `expanded` が真のときは一時ディレクトリの名前が入るので後者は実行ごとに変わる。
 この 27 本は実行後に `expect_contents` があるファイルだけを改行も含めて照合する。
 `file_checks` に検査数、`file_mismatches` に不一致や読み出し失敗のプレースホルダーを記録する。
@@ -44,7 +44,7 @@ Y2 の Rust の文字列表示と [demo.py](demo.py) の引用符とバックス
 
 ## 判定
 
-- `typed` は `check --types` が成功し、公開型の末尾に `…` がない場合。
+- `typed` は `check --types-full`（旧版は `check --types`）が成功し、公開型の末尾に `…` がない場合。
   検査の成否にかかわらず、別プロセスで実行する。
   `check_ns` と `wall_ns` はそれぞれ CLI 起動を含む経過時間で、推論単体の時間ではない。
 - `exit_zero` は実行コマンドの正常終了。`normal` はそのうち負例を除いたもの。
