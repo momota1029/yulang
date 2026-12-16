@@ -21,6 +21,7 @@ pub(in super::super) struct Catalog {
     pub(super) instances: HashMap<u64, Vec<Node>>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
+    pub(super) replies: HashMap<usize, Payload>,
 }
 
 #[derive(Clone)]
@@ -82,7 +83,8 @@ impl Ty {
     pub(super) fn payload(self) -> Option<rows::Payload> {
         use rows::{Bound, Payload};
         match self {
-            Self::Packet(id) | Self::Tuple(id) => Some(Payload::Packet(id)),
+            Self::Packet(id) => Some(Payload::Packet(id)),
+            Self::Tuple(id) => Some(Payload::Reply(id)),
             Self::Nominal(id) => Some(Payload::Record(id)),
             Self::NetResult(ok) => Some(Payload::NetResult(ok)),
             Self::Handle(id, _)
@@ -340,6 +342,12 @@ impl Catalog {
                 && let Some([(_, attached::Column::Fixed(base))]) = layout.fields.as_deref()
             {
                 Ty::Record(layout.id, *base)
+            } else if let Some(group) = &result_arg
+                && group.kind() == K::ParenthesizedTypeGroup
+                && group.children().nth(1).is_some()
+                && tokens(&result).next().is_none()
+            {
+                self.tuple_output(self.ops.len(), group, types)?
             } else {
                 Ty::signature(types, &result, result_arg, &mut params, &mut locals)?
             };

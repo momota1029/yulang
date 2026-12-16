@@ -108,15 +108,15 @@ impl Source<'_, '_> {
                 provided,
             );
             Some(self.g.enumeration(owner, "result", &[ok, err], provided))
-        } else if let Payload::Packet(op) = ty {
+        } else if let Payload::Packet(op) | Payload::Reply(op) = ty {
+            let catalog = &self.d.effects.catalog;
+            let shape = if matches!(ty, Payload::Reply(_)) {
+                catalog.reply_signature(op)?
+            } else {
+                catalog.signature(op)
+            };
             let record = self.g.port();
-            products::shape(
-                self.d,
-                self.g,
-                record,
-                self.d.effects.catalog.signature(op),
-                provided,
-            )?;
+            products::shape(self.d, self.g, record, shape, provided)?;
             Some(record)
         } else {
             products::leaf(self.g, ty, provided)

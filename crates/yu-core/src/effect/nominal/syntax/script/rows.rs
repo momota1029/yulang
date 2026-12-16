@@ -454,6 +454,7 @@ pub(super) enum Payload {
     Scalar(Bound),
     List(Bound),
     Packet(usize),
+    Reply(usize),
     Record(usize),
     Enum(usize),
     IoResult(Bound),

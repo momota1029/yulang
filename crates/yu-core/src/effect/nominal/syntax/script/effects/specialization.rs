@@ -2,7 +2,6 @@
 //! the arguments once from its annotation, after lexical parent lookup.
 //! The graph and VM then consume the same specialized signatures.
 use super::*;
-use crate::recursive::branch::handlers::Closing;
 
 fn arguments(eff: &Node) -> Check<Vec<Node>> {
     eff.children()
@@ -45,11 +44,6 @@ pub(super) fn check(eff: &Node, count: usize, instance: &[Node]) -> Check<()> {
         }
     }
     Ok(())
-}
-
-pub(super) struct Tuple {
-    recipe: Rc<[escape::Alternative]>,
-    fields: Vec<(Base, usize)>,
 }
 
 impl Driver<'_> {
@@ -104,57 +98,11 @@ impl Driver<'_> {
             return Ok(Ty::Record(layout.id, *base));
         }
         let group = one(arg, K::ParenthesizedTypeGroup)?;
-        let payload = Payload::product(&group, &self.types)?;
-        self.effects.catalog.ops[id].payload = payload;
-        if !reply {
-            return Ok(Ty::Packet(id));
+        if reply {
+            self.effects.catalog.tuple_output(id, &group, &self.types)
+        } else {
+            self.effects.catalog.ops[id].payload = Payload::product(&group, &self.types)?;
+            Ok(Ty::Packet(id))
         }
-        let mut fields = Vec::new();
-        let mut data = Vec::new();
-        for t in group.children() {
-            let Ty::Scalar(base) = Payload::plain(&t, &self.types)? else {
-                return Err(unsupported(&t));
-            };
-            let field = self.fresh_port(Ty::Scalar(base));
-            fields.push((base, field.slot().ok_or_else(|| mismatch(&t))?));
-            data.push(field.data(None));
-        }
-        let recipe = Rc::from([self.recipe(Data::Tuple(data.into()), arg)?]);
-        self.effects.tuples.insert(id, Tuple { recipe, fields });
-        Ok(Ty::Tuple(id))
-    }
-
-    pub(super) fn tuple_reply(&mut self, id: usize) -> Port {
-        let slot = self.opaque(Kind::Closure);
-        self.effects
-            .closures
-            .insert(slot, self.effects.tuples[&id].recipe.clone());
-        Port::Product(slot)
-    }
-
-    pub(super) fn tuple_answer(&mut self, id: usize, v: Data, site: &Node) -> Check<Port> {
-        let Data::Tuple(items) = v else {
-            return Err(mismatch(site));
-        };
-        let layout = &self.effects.tuples[&id];
-        if items.len() != layout.fields.len() {
-            return Err(mismatch(site));
-        }
-        let tag = layout.recipe[0].tag;
-        let fields = layout.fields.clone();
-        let mut sources = Vec::new();
-        for (v, &(base, to)) in items.iter().zip(&fields) {
-            let p = self.typed_port(v.clone(), Ty::Scalar(base), site)?;
-            sources.push((to, p.slot().ok_or_else(|| mismatch(site))?));
-        }
-        for (to, from) in sources {
-            self.steps.push(Step::Set { to, from });
-        }
-        let port = self.tuple_reply(id);
-        self.emit_control(Control::Closing(Closing::Make {
-            tag,
-            to: port.slot().unwrap(),
-        }));
-        Ok(port)
     }
 }

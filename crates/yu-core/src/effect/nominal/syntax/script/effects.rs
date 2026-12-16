@@ -60,7 +60,7 @@ pub(super) struct Effects {
     pub catalog: Catalog,
     testing: HashMap<usize, Option<Data>>,
     file: file::Replies,
-    tuples: HashMap<usize, specialization::Tuple>,
+    tuples: HashMap<usize, packet::Tuple>,
     net: Option<Box<net::Replies>>,
     pub intercept_output: bool,
     pub host_sites: HashMap<usize, host::Location>,
@@ -218,8 +218,7 @@ impl Driver<'_> {
             Ty::Request(_) | Ty::NetResult(_) => return self.net_reply(ty),
             Ty::IoResult(op) => return self.file_reply(op),
             Ty::Metadata(_) => return self.metadata_reply(),
-            Ty::Tuple(id) => return self.tuple_reply(id),
-            Ty::Nominal(_) | Ty::Packet(_) => {
+            Ty::Tuple(_) | Ty::Nominal(_) | Ty::Packet(_) => {
                 unreachable!("packet layouts are selected from visible sends")
             }
             Ty::Never => return Port::Never,
@@ -401,7 +400,10 @@ impl Driver<'_> {
         if matches!(payload, Port::Never) {
             return Ok(Data::Never(None));
         }
-        let reply = self.fresh_port(output);
+        let reply = match output {
+            Ty::Tuple(id) => self.tuple_reply(id, site)?,
+            _ => self.fresh_port(output),
+        };
         // A callback preserves the delimiters visible at its argument
         // boundary. An inner handler with the same parent cannot steal it.
         let hidden: Arc<[_]> = self

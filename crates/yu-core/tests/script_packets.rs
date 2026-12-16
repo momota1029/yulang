@@ -101,3 +101,44 @@ outer (inner (\() -> choose::pair {left:1,right:2}))"#;
     let visible = hidden.replace("inner f", "inner (f: () -> [choose] int)");
     assert_eq!(run(&visible).0, ["1"]);
 }
+
+#[test]
+fn request_and_reply_have_independent_product_shapes() {
+    let src = r#"act exchange:
+    our ask: (int, str) -> (str, (float, int))
+our send x = exchange::ask (x, "saved")
+catch send 3:
+    exchange::ask (a,b), k -> k (b, (a, 7))
+    v -> v"#;
+    assert_eq!(run(src).0, [r#"("saved", (3.0, 7))"#]);
+    for bad in ["(a, (a, 7))", "(b, (a, false))", "(b, a)"] {
+        let wrong = src.replace("(b, (a, 7))", bad);
+        assert_eq!(
+            compile(&wrong).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+    let wrong = src.replace("(b, (a, 7))", "(b, (a, 7, 8))");
+    assert_eq!(compile(&wrong).err().unwrap().cause, Cause::Arity);
+}
+
+#[test]
+fn each_resumption_keeps_its_own_tuple() {
+    let src = r#"act choose:
+    our ask: () -> (int, int)
+my work () =
+    my (x, y) = choose::ask()
+    [x * 10 + y]
+catch work():
+    choose::ask(), k -> k (1, 2) + k (3, 4)"#;
+    assert_eq!(run(src).0, ["[12, 34]"]);
+}
+
+#[test]
+fn reply_fields_can_share_a_list_and_include_unit() {
+    let src = r#"act ret:
+    our give: list int -> (list int, (), list int)
+catch ret::give [1,2]:
+    ret::give xs, k -> k (xs, (), xs)"#;
+    assert_eq!(run(src).0, ["([1, 2], (), [1, 2])"]);
+}

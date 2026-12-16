@@ -193,6 +193,7 @@ pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) 
         Payload::Scalar(b) => g.annotate(id, b),
         Payload::List(item) => g.pin_list(id, item, provided),
         Payload::Packet(_)
+        | Payload::Reply(_)
         | Payload::Record(_)
         | Payload::Enum(_)
         | Payload::IoResult(_)
@@ -220,6 +221,7 @@ pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
             Some(id)
         }
         Payload::Packet(_)
+        | Payload::Reply(_)
         | Payload::Record(_)
         | Payload::Enum(_)
         | Payload::IoResult(_)

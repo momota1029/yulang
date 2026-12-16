@@ -507,3 +507,20 @@ exit::run:
         );
     }
 }
+
+#[test]
+fn the_operation_reply_constrains_an_unused_resumption() {
+    let src = r#"act exchange:
+    our ask: (int, str) -> (str, (float, int))
+our send x = exchange::ask (x, "saved")"#;
+    check(src, &[("send", "int -> [exchange] (str, (float, int))")]);
+    let bad = format!(
+        "{src}\nour receive x = catch send x:\n    exchange::ask (a,b), k -> k (b, (a,true))"
+    );
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
