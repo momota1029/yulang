@@ -49,11 +49,11 @@ def session (cut : Nat) :=
 
 theorem exact (cut : Nat) : session δ p cut = fun Γ ctx src => infer δ p Γ ctx src := by
   funext Γ ctx src
-  unfold session infer
+  unfold session infer inferUsing
   have eq := prepare_append δ p (δ.library.cores.take cut) (δ.library.cores.drop cut)
   rw [List.take_append_drop] at eq
   rw [eq]
-  simp only [bind_assoc, pure_bind]
+  simp only [bind_assoc, pure_bind, RecursiveExecution.infer]
 
 theorem sound (cut : Nat) (Γ : List Layout) (ctx : Ctx n Key (Nat ⊕ α))
     (src : Source n Key Atom) (out : Artifact δ Γ α) (σ : Assignment n Key α)

@@ -679,6 +679,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.DictionaryParameters.closure_unique
 #print axioms Yulang.UnifiedInference.DictionaryParameters.linked
 #print axioms Yulang.UnifiedInference.QualifiedExecution.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.soundUsing
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.roundtrip
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.pack_valid
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.unpack_valid
@@ -692,6 +693,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Scope.Separate.enter
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.binder_order
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.companion_capture
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.prepare_append
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.sound
@@ -1327,6 +1329,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.RecursiveExecution.valid
 #print axioms Yulang.UnifiedInference.RecursiveExecution.prefix_of_valid
 #print axioms Yulang.UnifiedInference.RecursiveExecution.sound
+#print axioms Yulang.UnifiedInference.RecursiveExecution.soundUsing
 #print axioms Yulang.UnifiedInference.PartialEvaluation.term
 #print axioms Yulang.UnifiedInference.PartialEvaluation.block
 #print axioms Yulang.UnifiedInference.PartialEvaluation.handle

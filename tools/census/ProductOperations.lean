@@ -73,8 +73,56 @@ private def source (n a : Nat) (extend : Bool) : String :=
   let body := if extend then "(p, x)" else "p"
   s!"act echo:\n    our ask: {ty} -> {ret}\nmy x = {a}\ncatch echo::ask {arg}:\n    echo::ask p, k -> k {body}\n    v -> v\n"
 
+/-- A companion's receiver is slot zero. Free variables live beyond it
+and any surrounding recursive functions, independently of how many
+adapters the operation signature needs. Check both transport directions
+inside a member, and a plain member that never uses an operation. -/
+private def captured (keys : List Nat) (recGroup sendPair : Bool) : Option String := do
+  let index := 1 + recGroup.toNat
+  let body : T := if sendPair then
+      .handler 1 (.request 1 (.pair (.var index) (.field (.var 0) 99))) (.var 0)
+        (.app (.var 1) (.var 0))
+    else .var index
+  let members := { db with core := { db.core with
+    headers := [⟨0,(99,.atom),[]⟩]
+    members := [⟨(0,0),body⟩]
+    references := fun _ => some (.companion (0,0)) }}
+  let invoke : T := .app (.head 0) (.record 0 (.lit (.leaf 7)))
+  let output := if sendPair then FieldInference.Layout.pair .atom .atom else .atom
+  let program : RecursiveExecution.Program 1 Nat (Data Nat) :=
+    if recGroup then .group (.arrow .atom output) (.lam .atom invoke)
+      (.finish (.last (.app (.var 0) (.lit (.leaf 0)))))
+    else .finish (.last invoke)
+  let sig : Signature Nat Empty := ⟨fun _ => pairTy, fun _ => pairTy⟩
+  let some out := ProductPackets.compile sig keys (fun _ => .int) members [.atom]
+    [.mono (.pure (.base .int))] ⟨[], program⟩ | none
+  let env := OperationalTyping.Env.cons (s := .atom) (F := PartialEvaluation.Result 1 Nat (Data Nat))
+    (PartialEvaluation.done (.leaf 23)) .nil
+  let .pure (some v) ← execute sig keys members [.atom] out assignment env 2 | none
+  showVal out.client.layout.shape v
+
+/-- An unused adapter cannot accidentally satisfy a free variable of a
+companion declared without any enclosing lexical bindings. -/
+private def unbound (keys : List Nat) : Bool :=
+  let members := { db with core := { db.core with
+    headers := [⟨0,(99,.atom),[]⟩]
+    members := [⟨(0,0),.var 1⟩]
+    references := fun _ => some (.companion (0,0)) }}
+  let src : Source 1 Nat (Data Nat) :=
+    ⟨[], .finish (.last (.app (.head 0) (.record 0 (.lit (.leaf 7)))))⟩
+  let sig : Signature Nat Empty := ⟨fun _ => intTy, fun _ => intTy⟩
+  (ProductPackets.compile sig keys (fun _ => .int) members [] [] src).isNone
+
 def main (args : List String) : IO Unit := do
   let [cli] := args | throw (IO.userError "expected a CLI path")
+  unless unbound [] && unbound [1] do
+    throw (IO.userError "unbound companion read an adapter")
+  for recGroup in [false,true] do
+    for keys in [[],[1],[2,1,0]] do
+      unless captured keys recGroup false == some "23" do
+        throw (IO.userError s!"companion capture changed under {keys}, recursive={recGroup}")
+      unless keys.isEmpty || captured keys recGroup true == some "(23, 7)" do
+        throw (IO.userError s!"companion request failed under {keys}, recursive={recGroup}")
   IO.println "depth,leaf,extend,root"
   IO.FS.withTempDir fun dir => do
     let file := dir / "echo.yu"

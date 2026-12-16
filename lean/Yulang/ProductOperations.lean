@@ -124,15 +124,30 @@ def lower (s : Scope) : SourceTerm n Key Leaf → Option (SourceTerm n Key Leaf)
       return .handler k (← lower s x) (← lower s.local y)
         (adaptArm sig k slot (← lower s.arm z))
 
+/-- After placement, a member body binds the receiver followed by the
+earlier companion members. A variable beyond the recursive and dictionary
+slots still points to its original capture behind all the converters. -/
+theorem companion_capture (δ : CompanionInference.Decls n Key (Data Leaf))
+    (names : List CompanionInference.Name) (depth dictionaries i : Nat) :
+    let kept := depth + dictionaries
+    let s := initial kept (slots sig keys).length
+    let body := CompanionInference.link δ names 1 (.var (kept + i + 1))
+    (body.bind (lower sig keys (s.enter names.length 0).local)) =
+      some (.var (kept + names.length + 1 + (slots sig keys).length + i)) := by
+  simp only [CompanionInference.link, Scope.local, Scope.enter, initial,
+    Option.bind_some, lower]
+  congr 2
+  repeat' first | omega | split
+
 def block (s : Scope) : Program n Key (Data Leaf) → Option (Program n Key (Data Leaf))
   | .last x => do return .last (← lower sig keys s x)
   | .bind x y => do return .bind (← lower sig keys s x) (← block s.local y)
 
-def groups (s : Scope) :
-    RecursiveExecution.Program n Key (Data Leaf) → Option (RecursiveExecution.Program n Key (Data Leaf))
-  | .finish body => do return .finish (← block sig keys s body)
-  | .group l rhs tail => do
-      return .group l (← lower sig keys s.local rhs) (← groups s.local tail)
+/-- Each component has its own prefix of recursive slots. The companion
+declarations and the client have already been placed in the same block,
+so the shift applies to both, retaining every local and dictionary. -/
+def conversion (dictionaries : Nat) : RecursiveExecution.Stage n Key (Data Leaf) :=
+  fun depth => block sig keys (initial (depth + dictionaries) (slots sig keys).length)
 
 variable (tag : Leaf → Base) (δ : Decls n Key (Data Leaf)) (Γ : List Layout)
   (ctx : Ctx n Key (Nat ⊕ α)) (src : Source n Key (Data Leaf))
@@ -140,11 +155,8 @@ variable (tag : Leaf → Base) (δ : Decls n Key (Data Leaf)) (Γ : List Layout)
 def layouts := (slots sig keys).map Adapter.layoutOf ++ Γ
 
 def compile : Option (Artifact δ (layouts sig keys Γ) α) :=
-  let s := initial src.requires.length (slots sig keys).length
-  match groups sig keys s src.body with
-  | none => none
-  | some body => infer δ (protocol tag sig) (layouts sig keys Γ)
-      (extendCtx (slots sig keys) ctx) ⟨src.requires,body⟩
+  inferUsing δ (protocol tag sig) (layouts sig keys Γ)
+    (extendCtx (slots sig keys) ctx) src (conversion sig keys src.requires.length)
 
 variable (out : Artifact δ (layouts sig keys Γ) α) (σ : Assignment n Key α)
     (c : CoreComp n Key)
@@ -164,17 +176,12 @@ theorem sound (depth : Nat) (valid : ValidDecls δ)
     Safe sig keys tag δ Γ out σ c env depth ∧
     (∀ g, Reachable δ σ src.requires g → Resolved δ σ g) ∧
     RecursiveExecution.LinkedDecls δ.core := by
-  unfold compile at ok
-  dsimp only at ok
-  split at ok
-  · contradiction
-  rename_i body _
-
   have extra := install_valid tag sig σ.outer (slots sig keys)
     (assign δ σ σ.nominal ∘ Sum.inr) rfl inputs
-  obtain ⟨safe,resolved,linked⟩ := QualifiedExecution.sound δ (protocol tag sig)
-    (layouts sig keys Γ) (extendCtx (slots sig keys) ctx) ⟨src.requires,body⟩
-    out σ c (install env (slots sig keys)) depth valid ok typed extra
+  obtain ⟨safe,resolved,linked⟩ := QualifiedExecution.soundUsing δ (protocol tag sig)
+    (layouts sig keys Γ) (extendCtx (slots sig keys) ctx) src
+    out σ c (install env (slots sig keys))
+    (conversion sig keys src.requires.length) depth valid ok typed extra
   refine ⟨fun k => ?_,resolved,linked⟩
   obtain ⟨x,h,obs⟩ := safe k
   exact ⟨x,h,(observe_iff tag sig σ.outer c depth x).mpr obs⟩

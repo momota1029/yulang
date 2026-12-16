@@ -34,29 +34,30 @@ private theorem part {d : RecursiveExecution.Decls n Key Atom}
     {src : Program n Key Atom} {out : FieldInference.Artifact n Key Atom Γ α}
     (ok : RecursiveExecution.part d p src Γ ctx = some out) :
     Checked d Γ src out.layout := by
-  unfold RecursiveExecution.part at ok
+  unfold RecursiveExecution.part RecursiveExecution.partUsing at ok
   split at ok
   · rename_i dis
     obtain ⟨resolved, placed, ok⟩ := Option.bind_eq_some_iff.mp ok
+    simp only [RecursiveExecution.unchanged, Option.bind_some] at ok
     obtain ⟨block, _, eq⟩ := Option.bind_eq_some_iff.mp ok
     cases Option.some.inj eq
     exact ⟨dis, resolved, block.block, (CompanionInference.place_exact _ _ _ _ _).mp placed,
       block.derives⟩
   · contradiction
 
-theorem groups {d : RecursiveExecution.Decls n Key Atom}
+private theorem groupsAt (depth : Nat) {d : RecursiveExecution.Decls n Key Atom}
     {p : Protocol Key Atom α} {Γ : List Layout} {ctx : Ctx n Key α}
     {src : RecursiveExecution.Program n Key Atom} {out : RecursiveExecution.Artifact n Key Atom Γ α}
-    (ok : RecursiveExecution.infer d p Γ ctx src = some out) :
+    (ok : RecursiveExecution.inferUsing RecursiveExecution.unchanged depth d p Γ ctx src = some out) :
     Groups d Γ src out.layout := by
-  induction src generalizing Γ α with
+  induction src generalizing Γ α depth with
   | finish body =>
-    rw [RecursiveExecution.infer] at ok
+    rw [RecursiveExecution.inferUsing] at ok
     obtain ⟨block, checked, eq⟩ := Option.bind_eq_some_iff.mp ok
     cases Option.some.inj eq
     exact .finish (part checked)
   | group l rhs tail ih =>
-    rw [RecursiveExecution.infer] at ok
+    rw [RecursiveExecution.inferUsing] at ok
     obtain ⟨_, fn, ok⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨group, checked, ok⟩ := Option.bind_eq_some_iff.mp ok
     split at ok
@@ -65,8 +66,15 @@ theorem groups {d : RecursiveExecution.Decls n Key Atom}
       cases Option.some.inj eq
       have ready := part checked
       rw [same] at ready
-      exact .group (by split at fn <;> trivial) ready (ih next)
+      exact .group (by split at fn <;> trivial) ready (ih _ next)
     · contradiction
+
+theorem groups {d : RecursiveExecution.Decls n Key Atom}
+    {p : Protocol Key Atom α} {Γ : List Layout} {ctx : Ctx n Key α}
+    {src : RecursiveExecution.Program n Key Atom} {out : RecursiveExecution.Artifact n Key Atom Γ α}
+    (ok : RecursiveExecution.infer d p Γ ctx src = some out) :
+    Groups d Γ src out.layout :=
+  groupsAt 0 ok
 
 theorem all_checked (δ : Decls n Key Atom) (p : Protocol Key Atom α)
     (Γ : List Layout) (ctx : Ctx n Key (Nat ⊕ α))

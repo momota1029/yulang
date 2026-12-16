@@ -42,11 +42,14 @@ def Instance (s : Scheme n Key α) (σ : Assignment n Key α) (c : CoreComp n Ke
 
 variable [DecidableEq Key]
 
-def infer : Option (Artifact δ Γ α) := do
+def inferUsing (stage : RecursiveExecution.Stage n Key Atom) : Option (Artifact δ Γ α) := do
   let methods ← prepare δ p δ.library.cores
-  let client ← RecursiveExecution.infer δ.core (liftProtocol p) (extend δ src.requires Γ)
+  let client ← RecursiveExecution.inferUsing stage 0 δ.core (liftProtocol p) (extend δ src.requires Γ)
     (context src.requires ctx) src.body
   return ⟨src.requires, methods, client⟩
+
+def infer : Option (Artifact δ Γ α) :=
+  inferUsing δ p Γ ctx src RecursiveExecution.unchanged
 
 variable (out : Artifact δ Γ α) (σ : Assignment n Key α) (c : CoreComp n Key)
   (env : Env (Result n Key Atom) (shapes Γ))
@@ -63,12 +66,12 @@ A cut in the recursive computation is a different, inner none. -/
 def SafePrefix (depth : Nat) :=
   ∀ k, ∃ x, run δ Γ out σ env k = some x ∧ RecursiveExecution.Prefix (p.eval σ.outer) c depth x
 
-theorem sound (depth : Nat)
-    (valid : ValidDecls δ) (ok : infer δ p Γ ctx src = some out)
+theorem soundUsing (stage : RecursiveExecution.Stage n Key Atom) (depth : Nat)
+    (valid : ValidDecls δ) (ok : inferUsing δ p Γ ctx src stage = some out)
     (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env) :
     SafePrefix δ p Γ out σ c env depth ∧
     (∀ g, Reachable δ σ src.requires g → Resolved δ σ g) ∧ RecursiveExecution.LinkedDecls δ.core := by
-  unfold infer at ok
+  unfold inferUsing at ok
   obtain ⟨cat, prepared, next⟩ := Option.bind_eq_some_iff.mp ok
   obtain ⟨client, checked, eq⟩ := Option.bind_eq_some_iff.mp next
   cases Option.some.inj eq
@@ -79,14 +82,21 @@ theorem sound (depth : Nat)
   constructor
   · intro k
     obtain ⟨actual, supplied, related⟩ := args k
-    have good := RecursiveExecution.valid _ _ _ _ _ _ _ _ actual k checked solution related
+    have good := RecursiveExecution.validUsing stage 0 _ _ _ _ _ _ _ _ actual k checked solution related
     rw [protocol_eq] at good
     refine ⟨_, ?_, RecursiveExecution.prefix_of_valid c depth _ good⟩
     simp only [run, supplied]
     rfl
   · obtain ⟨actual, _, related⟩ := args 0
-    exact ⟨fun g h => (all 0 g h).2, (RecursiveExecution.sound _ _ _ _ _ _ _ _ actual depth
+    exact ⟨fun g h => (all 0 g h).2, (RecursiveExecution.soundUsing stage _ _ _ _ _ _ _ _ actual depth
       valid.1 checked solution related).2⟩
+
+theorem sound (depth : Nat)
+    (valid : ValidDecls δ) (ok : infer δ p Γ ctx src = some out)
+    (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env) :
+    SafePrefix δ p Γ out σ c env depth ∧
+    (∀ g, Reachable δ σ src.requires g → Resolved δ σ g) ∧ RecursiveExecution.LinkedDecls δ.core :=
+  soundUsing δ p Γ ctx src out σ c env RecursiveExecution.unchanged depth valid ok typed inputs
 
 omit [DecidableEq Key] in
 /-- Two uses in the same scope can have different outer assignments,

@@ -2617,3 +2617,19 @@ Rust は操作ごとに引数と応答の形を別に保持し、送信式の結
 核には解決済みのキーと形式の指定が必要で、辞書の実装本体は従来の通信表現を使う。
 関数を含む一般の payload、操作内の局所量化、同じ親の行引数の統合、Rust の
 格納表現とスキームの対応は引き続き未証明。
+
+### §6 追補　操作の追加で companion の自由変数を変えない（2026-12-16）
+
+従来の `ProductPackets.compile` はクライアントの変換後に companion を挿入したため、
+メソッドの自由変数が操作のために追加した関数を指し得た。例えば受け手を 0、
+外側の値を 1 とする本体 `.var 1` の結果の形が、未使用の操作を一つ追加すると
+`.atom` から `.arrow .atom .atom` に変わった。
+
+[RecursiveExecution](../../lean/Yulang/RecursiveExecution.lean) の `partUsing` は宣言を
+配置したブロック全体に変換を適用し、その後で式の形と型の制約を求める。
+`inferUsing` は再帰群の数を変換に渡す。群自身の右辺でも自身の束縛を数える。
+[ProductOperations](../../lean/Yulang/ProductOperations.lean) の `companion_capture` は、
+外側の変数の位置に、その手前にある再帰群、辞書、既に配置した宣言、受け手と
+追加した関数の数が正しく反映されることを示す。
+`QualifiedExecution.soundUsing` は変換後のブロックを同じ四つの前提から検査する。
+変換一般について変換前の式との同値を保証するものではない。

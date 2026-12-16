@@ -154,53 +154,73 @@ structure Artifact (n : Nat) (Key Atom : Type) (Γ : List Layout) (α : Type) wh
 
 abbrev Decls := CompanionInference.Decls
 
-def part (δ : Decls n Key Atom) (p : Protocol Key Atom α)
+/-- A layout conversion runs after placing the declarations in the same
+lexical context as the client. Its argument counts the recursive binders,
+including the current group while checking its own right-hand side. -/
+abbrev Stage (n : Nat) (Key Atom : Type) :=
+  Nat → FieldInference.Program n Key Atom → Option (FieldInference.Program n Key Atom)
+
+def unchanged : Stage n Key Atom := fun _ => some
+
+def partUsing (stage : Stage n Key Atom) (depth : Nat) (δ : Decls n Key Atom) (p : Protocol Key Atom α)
     (src : FieldInference.Program n Key Atom) (Γ : List Layout) (ctx : Ctx n Key α) :
     Option (FieldInference.Artifact n Key Atom Γ α) :=
   if CompanionInference.distinct δ then
     (CompanionInference.place δ src [] δ.members).bind fun placed =>
-      (FieldInference.lower (MethodInference.declarations (CompanionInference.roles δ)) Γ placed).bind
+      (stage depth placed).bind fun converted =>
+      (FieldInference.lower (MethodInference.declarations (CompanionInference.roles δ)) Γ converted).bind
         fun block => some ⟨block.layout, code block.block, OperationPackets.compile p ctx block.block⟩
   else none
 
-def infer (δ : Decls n Key Atom) (p : Protocol Key Atom α) (Γ : List Layout) (ctx : Ctx n Key α) :
+def part (δ : Decls n Key Atom) (p : Protocol Key Atom α)
+    (src : FieldInference.Program n Key Atom) (Γ : List Layout) (ctx : Ctx n Key α) :
+    Option (FieldInference.Artifact n Key Atom Γ α) :=
+  partUsing unchanged 0 δ p src Γ ctx
+
+def inferUsing (stage : Stage n Key Atom) (depth : Nat)
+    (δ : Decls n Key Atom) (p : Protocol Key Atom α) (Γ : List Layout) (ctx : Ctx n Key α) :
     Program n Key Atom → Option (Artifact n Key Atom Γ α)
   | .finish body => do
-    let out ← part δ p body Γ ctx
+    let out ← partUsing stage depth δ p body Γ ctx
     return ⟨out.layout, .finish out.code, out.scheme⟩
   | .group l rhs tail => do
     let _ ← (if functions rhs then some PUnit.unit else none : Option PUnit.{2})
-    let group ← part δ (p.rename some) (.last rhs) (l :: Γ) (inside ctx)
+    let group ← partUsing stage (depth+1) δ (p.rename some) (.last rhs) (l :: Γ) (inside ctx)
     if eq : group.layout = l then
       let fixed := tie group.scheme
-      let more ← infer δ p (l :: Γ) (expose fixed :: ctx) tail
+      let more ← inferUsing stage (depth+1) δ p (l :: Γ) (expose fixed :: ctx) tail
       let compiled : Expr n Key Atom (shapes (l :: Γ)) l.shape :=
         cast (congrArg (fun t : Layout => Expr n Key Atom (shapes (l :: Γ)) t.shape) eq) group.code
       return ⟨more.layout, .group compiled more.code, combine fixed more.scheme⟩
     else none
 
-private theorem component {δ : Decls n Key Atom} {Γ : List Layout}
+def infer (δ : Decls n Key Atom) (p : Protocol Key Atom α) (Γ : List Layout) (ctx : Ctx n Key α) :
+    Program n Key Atom → Option (Artifact n Key Atom Γ α) :=
+  inferUsing unchanged 0 δ p Γ ctx
+
+private theorem component {stage : Stage n Key Atom} {depth : Nat} {δ : Decls n Key Atom} {Γ : List Layout}
     {src : FieldInference.Program n Key Atom} {ctx : Ctx n Key α}
     {out : FieldInference.Artifact n Key Atom Γ α} {ρ : α → CoreComp n Key}
     {env : Env (Result n Key Atom) (shapes Γ)} {c : CoreComp n Key}
-    (ok : part δ p src Γ ctx = some out)
+    (ok : partUsing stage depth δ p src Γ ctx = some out)
     (typed : Instance out.scheme ρ c) (inputs : EnvRel (p.eval ρ) ctx ρ env) :
     Good (p.eval ρ) c (PartialEvaluation.run env out.code) := by
-  unfold part at ok
+  unfold partUsing at ok
   split at ok
   · obtain ⟨_, _, success⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨_, _, success⟩ := Option.bind_eq_some_iff.mp success
     obtain ⟨block, _, eq⟩ := Option.bind_eq_some_iff.mp success
     cases Option.some.inj eq
     obtain ⟨bs, rel, h⟩ := inputs
     exact PartialEvaluation.block block.block ((OperationPackets.compile_exact p _ _ _ _ _ rel).mp typed) h
   · contradiction
 
-theorem unroll_valid {δ : Decls n Key Atom} {Γ : List Layout} {l : Layout}
+theorem unroll_validUsing {stage : Stage n Key Atom} {depth : Nat} {δ : Decls n Key Atom} {Γ : List Layout} {l : Layout}
     {rhs : Term n Key Atom} {ctx : Ctx n Key α} {ρ : α → CoreComp n Key}
     {env : Env (Result n Key Atom) (shapes Γ)} {c : CoreComp n Key}
     {expr : Expr n Key Atom (shapes (l :: Γ)) l.shape}
     {scheme : Scheme Key (Fin n) (Option α)}
-    (ok : part δ (p.rename some) (.last rhs) (l :: Γ) (inside ctx) = some ⟨l, expr, scheme⟩)
+    (ok : partUsing stage depth δ (p.rename some) (.last rhs) (l :: Γ) (inside ctx) = some ⟨l, expr, scheme⟩)
     (typed : Instance (tie scheme) ρ c) (inputs : EnvRel (p.eval ρ) ctx ρ env) (k : Nat) :
     Good (p.eval ρ) (pureType c.1) (unroll env expr k) := by
   obtain ⟨bs, rel, h⟩ := inputs
@@ -213,21 +233,32 @@ theorem unroll_valid {δ : Decls n Key Atom} {Γ : List Layout} {l : Layout}
     apply soundStep
     exact ⟨_, (rel.lift c).mono (.pure (.var none)), h.mono _ _ ih⟩
 
-theorem valid (δ : Decls n Key Atom) (p : Protocol Key Atom α) (src : Program n Key Atom) (Γ : List Layout)
+theorem unroll_valid {δ : Decls n Key Atom} {Γ : List Layout} {l : Layout}
+    {rhs : Term n Key Atom} {ctx : Ctx n Key α} {ρ : α → CoreComp n Key}
+    {env : Env (Result n Key Atom) (shapes Γ)} {c : CoreComp n Key}
+    {expr : Expr n Key Atom (shapes (l :: Γ)) l.shape}
+    {scheme : Scheme Key (Fin n) (Option α)}
+    (ok : part δ (p.rename some) (.last rhs) (l :: Γ) (inside ctx) = some ⟨l, expr, scheme⟩)
+    (typed : Instance (tie scheme) ρ c) (inputs : EnvRel (p.eval ρ) ctx ρ env) (k : Nat) :
+    Good (p.eval ρ) (pureType c.1) (unroll env expr k) :=
+  unroll_validUsing (stage := unchanged) (depth := 0) ok typed inputs k
+
+theorem validUsing (stage : Stage n Key Atom) (depth : Nat)
+    (δ : Decls n Key Atom) (p : Protocol Key Atom α) (src : Program n Key Atom) (Γ : List Layout)
     (ctx : Ctx n Key α) (out : Artifact n Key Atom Γ α)
     (ρ : α → CoreComp n Key) (c : CoreComp n Key)
     (env : Env (Result n Key Atom) (shapes Γ)) (k : Nat)
-    (ok : infer δ p Γ ctx src = some out) (typed : Instance out.scheme ρ c)
+    (ok : inferUsing stage depth δ p Γ ctx src = some out) (typed : Instance out.scheme ρ c)
     (inputs : EnvRel (p.eval ρ) ctx ρ env) : Good (p.eval ρ) c (run k env out.code) := by
-  induction src generalizing Γ ctx with
+  induction src generalizing depth Γ ctx with
   | finish body =>
-    rw [infer] at ok
+    rw [inferUsing] at ok
     obtain ⟨part, success, eq⟩ := Option.bind_eq_some_iff.mp ok
     have same := Option.some.inj eq
     subst out
     exact component success typed inputs
   | group l rhs tail ih =>
-    rw [infer] at ok
+    rw [inferUsing] at ok
     obtain ⟨_, _, ok⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨⟨actual, expr, scheme⟩, checked, ok⟩ := Option.bind_eq_some_iff.mp ok
     split at ok
@@ -238,7 +269,7 @@ theorem valid (δ : Decls n Key Atom) (p : Protocol Key Atom α) (src : Program 
       have same := Option.some.inj eq
       subst out
       obtain ⟨one, client⟩ := (combine_exact (tie scheme) rest.scheme ρ c).mp typed
-      have all := fun x hx => unroll_valid (p := p) (c := x) checked hx inputs k
+      have all := fun x hx => unroll_validUsing (p := p) (c := x) checked hx inputs k
       obtain ⟨t, ht⟩ := one
       obtain ⟨o, eq⟩ := PartialEvaluation.Meets.pure (all t ht)
       change Good (p.eval ρ) c (thenDo (unroll env expr k) fun v => run k (Env.cons (done v) env) rest.code)
@@ -246,7 +277,7 @@ theorem valid (δ : Decls n Key Atom) (p : Protocol Key Atom α) (src : Program 
       cases o with
       | none => trivial
       | some v =>
-        apply ih _ _ _ _ compiled client
+        apply ih _ _ _ _ _ compiled client
         apply extend_group inputs ⟨t, ht⟩
         intro x hx
         have value := all x hx
@@ -254,6 +285,13 @@ theorem valid (δ : Decls n Key Atom) (p : Protocol Key Atom α) (src : Program 
         exact value
     · contradiction
 
+theorem valid (δ : Decls n Key Atom) (p : Protocol Key Atom α) (src : Program n Key Atom) (Γ : List Layout)
+    (ctx : Ctx n Key α) (out : Artifact n Key Atom Γ α)
+    (ρ : α → CoreComp n Key) (c : CoreComp n Key)
+    (env : Env (Result n Key Atom) (shapes Γ)) (k : Nat)
+    (ok : infer δ p Γ ctx src = some out) (typed : Instance out.scheme ρ c)
+    (inputs : EnvRel (p.eval ρ) ctx ρ env) : Good (p.eval ρ) c (run k env out.code) :=
+  validUsing unchanged 0 δ p src Γ ctx out ρ c env k ok typed inputs
 
 def Prefix (σ : Interface n Key Atom) (c : CoreComp n Key) : Nat → Result n Key Atom s → Prop
   | 0, _ => True
@@ -289,17 +327,27 @@ def LinkedDecls (δ : Decls n Key Atom) :=
       answer (roles δ) g = some ty ∧ expected (roles δ) g ty = some h.layout ∧
       ∀ rhs, AssocDerives δ.roles.visible δ.roles.roles g (δ.roles.result g.role) rhs → rhs = ty
 
+theorem soundUsing (stage : Stage n Key Atom)
+    (δ : Decls n Key Atom) (p : Protocol Key Atom α) (Γ : List Layout) (ctx : Ctx n Key α)
+    (src : Program n Key Atom) (out : Artifact n Key Atom Γ α)
+    (ρ : α → CoreComp n Key) (c : CoreComp n Key)
+    (env : Env (Result n Key Atom) (shapes Γ)) (depth : Nat)
+    (decls : ValidDecls δ) (ok : inferUsing stage 0 δ p Γ ctx src = some out)
+    (typed : Instance out.scheme ρ c) (inputs : EnvRel (p.eval ρ) ctx ρ env) :
+    SafePrefix (p.eval ρ) c depth (fun k => run k env out.code) ∧ LinkedDecls δ := by
+  refine ⟨fun k => prefix_of_valid c depth _ (validUsing stage 0 δ p src Γ ctx out ρ c env k ok typed inputs), ?_⟩
+  intro id h found
+  obtain ⟨g, ref, hit⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨ty, selected, signature, _, unique⟩ := associated_layout (roles δ) decls g h hit
+  exact ⟨g, ty, ref, (dispatch_evidence (roles δ) g h hit).2, selected, signature, unique⟩
+
 theorem sound (δ : Decls n Key Atom) (p : Protocol Key Atom α) (Γ : List Layout) (ctx : Ctx n Key α)
     (src : Program n Key Atom) (out : Artifact n Key Atom Γ α)
     (ρ : α → CoreComp n Key) (c : CoreComp n Key)
     (env : Env (Result n Key Atom) (shapes Γ)) (depth : Nat)
     (decls : ValidDecls δ) (ok : infer δ p Γ ctx src = some out)
     (typed : Instance out.scheme ρ c) (inputs : EnvRel (p.eval ρ) ctx ρ env) :
-    SafePrefix (p.eval ρ) c depth (fun k => run k env out.code) ∧ LinkedDecls δ := by
-  refine ⟨fun k => prefix_of_valid c depth _ (valid δ p src Γ ctx out ρ c env k ok typed inputs), ?_⟩
-  intro id h found
-  obtain ⟨g, ref, hit⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨ty, selected, signature, _, unique⟩ := associated_layout (roles δ) decls g h hit
-  exact ⟨g, ty, ref, (dispatch_evidence (roles δ) g h hit).2, selected, signature, unique⟩
+    SafePrefix (p.eval ρ) c depth (fun k => run k env out.code) ∧ LinkedDecls δ :=
+  soundUsing unchanged δ p Γ ctx src out ρ c env depth decls ok typed inputs
 
 end Yulang.UnifiedInference.RecursiveExecution
