@@ -110,6 +110,12 @@ impl Signature {
 }
 
 type Goal = (usize, u64, InputKey);
+
+/// Finished answers are valid only while the receiver graph, rigid
+/// assumptions and key projection stay fixed. Active paths stay local
+/// to each root, so a suspended search cannot leave a spurious cycle.
+pub(in super::super) type Completed<T> = HashMap<Goal, Answer<T>>;
+
 struct Frame<'a, T> {
     input: T,
     goal: Goal,
@@ -213,13 +219,28 @@ pub(in super::super) fn resolve<T: Copy>(
     key: InputKey,
     key_of: impl Fn(T) -> Result<InputKey, Selection>,
 ) -> Result<Answer<T>, Selection> {
+    resolve_in(env, input, role, key, key_of, &mut Completed::new())
+}
+
+pub(in super::super) fn resolve_in<T: Copy>(
+    env: &impl Inputs<T>,
+    input: T,
+    role: u64,
+    key: InputKey,
+    key_of: impl Fn(T) -> Result<InputKey, Selection>,
+    done: &mut Completed<T>,
+) -> Result<Answer<T>, Selection> {
+    let goal = (env.identity(input), role, key);
+    if let Some(answer) = done.get(&goal) {
+        return Ok(answer.clone());
+    }
     let rule = match env.lookup(input, role, key)? {
         Found::Given(answer) => return Ok(answer),
         Found::Rule(rule) => rule,
     };
     let root = Frame {
         input,
-        goal: (env.identity(input), role, key),
+        goal,
         rule,
         children: Vec::new(),
     };
@@ -227,7 +248,6 @@ pub(in super::super) fn resolve<T: Copy>(
         return root.finish(env);
     }
     let mut active = HashSet::from([root.goal]);
-    let mut done = HashMap::<Goal, Answer<T>>::new();
     let mut stack = vec![root];
     loop {
         let frame = stack.last_mut().unwrap();
@@ -274,6 +294,7 @@ pub(in super::super) fn resolve<T: Copy>(
             let frame = stack.pop().unwrap();
             let answer = frame.finish(env)?;
             let Some(parent) = stack.last_mut() else {
+                done.insert(frame.goal, answer.clone());
                 return Ok(answer);
             };
             active.remove(&frame.goal);

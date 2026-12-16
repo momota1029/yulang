@@ -134,6 +134,7 @@ import Yulang.NominalRequirements
 import Yulang.PreparedDeclarations
 import Yulang.CheckedGroups
 import Yulang.MethodCallbacks
+import Yulang.SharedDictionaries
 import Yulang.StoredArrows
 import Yulang.StoredLists
 import Yulang.RecursiveTags

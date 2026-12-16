@@ -25,12 +25,17 @@ def instrument(src, original):
           ("ns: [u64; 7]", "ns: [u64; 8]"),
           ("calls: [u64; 7]", "calls: [u64; 8]"),
           ("constraints: [u64; 6]", "constraints: [u64; 9]"))
-    patch(build.SCRIPT + "/attached/evidence",
-          ("    let rule = match env.lookup(input, role, key)? {",
+    # Include a hit on an already completed root in the resolution time.
+    path = build.SCRIPT + "/attached/evidence"
+    start = ("    let goal = (env.identity(input), role, key);"
+             if "fn resolve_in<" in (src / (path + ".rs")).read_text()
+             else "    let rule = match env.lookup(input, role, key)? {")
+    patch(path,
+          (start,
            """    use crate::census_probe::{count, enter, Phase};
     let _scope = enter(Phase::Evidence);
     count(6);
-    let rule = match env.lookup(input, role, key)? {"""),
+""" + start),
           ("            let t = env.premise(frame.input, need, key)?;",
            "            count(7);\n            let t = env.premise(frame.input, need, key)?;"),
           ("                match env.lookup(t, need.role.id, key)? {",

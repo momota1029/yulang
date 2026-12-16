@@ -356,3 +356,52 @@ my doc = group {left:leaf {v:"a"},right:leaf {v:"b"}}
         .unwrap();
     assert_eq!(err.cause, Cause::Unknown("render".into()));
 }
+
+#[test]
+fn shared_subtrees_keep_each_format_and_every_call_site() {
+    let src = r#"struct html {tag:int}
+struct size {tag:int}
+struct leaf {v:str}
+struct group 'a 'b {left:'a,right:'b}
+role Render 'node 'format:
+    type repr
+    our node.render: 'format -> repr
+impl Render leaf html:
+    type repr=str
+    our x.render f = "<p>" + x.v + "</p>"
+impl Render leaf size:
+    type repr=int
+    our x.render f = 1
+impl Render (group 'a 'b) html:
+    type repr=str
+    our x.render f = x.left.render f + x.right.render f
+impl Render (group 'a 'b) size:
+    type repr=int
+    our x.render f = x.left.render f + x.right.render f
+our draw s =
+    my a = leaf {v:s}
+    my b = leaf {v:"b"}
+    my pair = group {left:a,right:b}
+    my triple = group {left:pair,right:a}
+    my h = html {tag:0}
+    my n = size {tag:0}
+    (pair.render h, triple.render n, triple.render h, pair.render n, pair.render h)
+draw "x""#;
+    check(src, &[("draw", "str -> (str, int, str, int, str)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"("<p>x</p><p>b</p>", 3, "<p>x</p><p>b</p><p>x</p>", 2, "<p>x</p><p>b</p>")"#]
+    );
+    // A successful HTML search for pair cannot answer the size
+    // prerequisite reached via triple, even for the very same port.
+    let missing = src.replace(
+        "impl Render leaf size:\n    type repr=int\n    our x.render f = 1\n",
+        "",
+    );
+    let err = Prelude::standard()
+        .unwrap()
+        .inspect_script(missing.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::Unknown("Render".into()));
+}

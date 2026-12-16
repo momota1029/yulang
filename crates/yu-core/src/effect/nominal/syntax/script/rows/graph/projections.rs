@@ -234,6 +234,9 @@ impl Graph {
                 }
             },
         );
+        // During selection only row offers and diagnostics are recorded.
+        // Receiver edges and bounds change after this wave, never within it.
+        let mut done = attached::evidence::Completed::new();
         let mut picked = Vec::new();
         for (source, key, item) in std::mem::take(&mut self.elements) {
             if let Some(selector) = &key
@@ -268,10 +271,14 @@ impl Graph {
                         } else {
                             return Err(attached::Selection::Missing);
                         }
-                        let answer =
-                            evidence::resolve(self, source, role.id, InputKey::Unary, |port| {
-                                self.input_key(port, &inputs)
-                            })?;
+                        let answer = evidence::resolve_in(
+                            self,
+                            source,
+                            role.id,
+                            InputKey::Unary,
+                            |port| self.input_key(port, &inputs),
+                            &mut done,
+                        )?;
                         if self.probing {
                             self.assumed
                                 .selected
@@ -285,9 +292,14 @@ impl Graph {
                         .as_ref()
                         .map_or(attached::INDEX, |r| r.id);
                     self.input_key(selector.port, &inputs).and_then(|key| {
-                        let answer = evidence::resolve(self, source, role, key, |p| {
-                            self.input_key(p, &inputs)
-                        })?;
+                        let answer = evidence::resolve_in(
+                            self,
+                            source,
+                            role,
+                            key,
+                            |p| self.input_key(p, &inputs),
+                            &mut done,
+                        )?;
                         if self.probing && !matches!(key, InputKey::Rigid(_)) {
                             self.assumed.selected.push((source, role, key));
                         }
@@ -329,6 +341,7 @@ impl Graph {
             }
             self.elements.push((source, key, item));
         }
+        drop(done);
         let changed = !picked.is_empty();
         let mut structural = false;
         for (column, item, consumed) in picked {
