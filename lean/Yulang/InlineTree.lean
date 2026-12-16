@@ -281,7 +281,7 @@ theorem sound [DecidableEq Key] (op : Nat) (pair : Term)
   have root : Reachable δ σ (source format (schedule (joinItem op pair) xs) body).requires
       ((request format x).subst σ.nominal) :=
     .root _ (List.mem_map_of_mem mem)
-  obtain ⟨f, _, args, eq⟩ := projections _ root a (proj x mem)
+  obtain ⟨f, _, args, _, eq⟩ := projections _ root a (proj x mem)
   constructor
   · simp [request, Roles.Goal.subst, Roles.substArgs] at args
     rw [args.1]

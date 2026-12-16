@@ -1,0 +1,120 @@
+import Yulang.InlineTree
+
+/-! Adjacent text tokens (including physical newlines) form one leaf.
+Expression boundaries stay observable. Empty quotations have one text leaf. -/
+namespace Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted
+
+variable {X : Type}
+
+abbrev Piece (X : Type) := String ⊕ X
+
+def flush : Option String → List (Piece X) → List (Piece X)
+  | none, xs => xs
+  | some s, xs => .inl s :: xs
+
+def collect : Option String → List (Piece X) → List (Piece X)
+  | pending, [] => flush pending []
+  | pending, .inl s :: tail => collect (some (pending.getD "" ++ s)) tail
+  | pending, .inr x :: tail => flush pending (.inr x :: collect none tail)
+
+def items : List (Piece X) → List (Piece X)
+  | [] => [.inl ""]
+  | x :: tail => collect none (x :: tail)
+
+def embedded : Piece X → Option X
+  | .inl _ => none
+  | .inr x => some x
+
+theorem collect_order (xs : List (Piece X)) (pending : Option String) :
+    (collect pending xs).filterMap embedded = xs.filterMap embedded := by
+  induction xs generalizing pending with
+  | nil => cases pending <;> rfl
+  | cons x xs ih =>
+    cases x with
+    | inl => rw [collect, ih]; rfl
+    | inr x => cases pending <;> exact congrArg (List.cons x) (ih none)
+
+theorem order (xs : List (Piece X)) :
+    (leaves (balance (items xs))).filterMap embedded = xs.filterMap embedded := by
+  rw [leaves_balance]
+  cases xs with
+  | nil => rfl
+  | cons => exact collect_order _ none
+
+theorem empty (join : Piece X) :
+    leaves (plan join (balance (items []))) = [.inl ""] := by
+  simp [items, balance, plan, leaves]
+
+theorem adjacent (a b : String) (tail : List (Piece X)) :
+    items (.inl a :: .inl b :: tail) = items (.inl (a ++ b) :: tail) := by
+  simp [items, collect]
+
+open DictionaryParameters
+open Roles (Goal Term)
+open RecursiveRows (algebra)
+
+variable {n : Nat} {Key Atom α : Type} (format : Term) (join : Nat)
+    (xs : List (Item n Key α))
+
+/-- The rendered children are ordinary arguments, not dictionary keys. -/
+def demands : List Goal :=
+  xs.map (request format) ++ if 1 < xs.length then [⟨join, [format]⟩] else []
+
+def calls : Tree Goal :=
+  plan ⟨join, [format]⟩ (balance (xs.map (request format)))
+
+theorem demands_exact (g : Goal) :
+    g ∈ leaves (calls format join xs) ↔ g ∈ demands format join xs := by
+  unfold calls demands
+  rw [plan_mem, leaves_balance, branches_balance, List.length_map, List.mem_append]
+  rw [show xs.length - 1 > 0 ↔ 1 < xs.length by omega]
+  split <;> simp_all <;> omega
+
+variable (σ : Assignment n Key α)
+
+/-- Collecting the branch demand once preserves the method contribution
+at every signed occurrence, including occurrences under protection. -/
+theorem rows_exact (o : Directed.Occurrence n Key) :
+    (∃ g ∈ leaves (calls format join xs), σ.row (g.subst σ.nominal) o) ↔
+      ∃ g ∈ demands format join xs, σ.row (g.subst σ.nominal) o := by
+  simp only [demands_exact]
+
+theorem sound [DecidableEq Key] (r : ReceiverOutputs.Registry) (δ : Decls n Key Atom)
+    (p : OperationPackets.Protocol Key Atom α)
+    (Γ : List FieldInference.Layout) (ctx : RecursiveExecution.Ctx n Key (Nat ⊕ α))
+    (body : RecursiveExecution.Program n Key Atom) (a : ReceiverOutputs.Projection)
+    (proj : ∀ g ∈ demands format join xs, r.projection g.role = some a)
+    (out : Artifact δ Γ α) (c : InfiniteOperationalCorrespondence.CoreComp n Key)
+    (env : OperationalTyping.Env (PartialEvaluation.Result n Key Atom) (FieldInference.shapes Γ))
+    (depth : Nat) (valid : ValidDecls δ)
+    (ok : ReceiverOutputs.infer r δ p Γ ctx ⟨demands format join xs, body⟩ = some out)
+    (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env) :
+    SafePrefix δ p Γ out σ c env depth ∧
+    ∀ g ∈ leaves (calls format join xs), let goal := g.subst σ.nominal
+      ReceiverOutputs.lookup r δ a (format.subst σ.nominal) = some (σ.output goal) ∧
+      ∃ i, Roles.candidates (scope δ σ).cores goal = [i] ∧ effects δ σ i goal = σ.row goal := by
+  obtain ⟨safe, _, outputs⟩ := ReceiverOutputs.sound r δ p Γ ctx _ out σ c env depth valid ok typed inputs
+  refine ⟨safe, ?_⟩
+  intro g called
+  have mem := (demands_exact format join xs g).mp called
+  have root : Reachable δ σ (demands format join xs) (g.subst σ.nominal) := .root _ mem
+  obtain ⟨f, _, args, _, eq⟩ := outputs _ root a (proj g mem)
+  constructor
+  · unfold demands at mem
+    rcases List.mem_append.mp mem with left | right
+    · obtain ⟨x, _, rfl⟩ := List.mem_map.mp left
+      simp [request, Roles.Goal.subst, Roles.substArgs] at args
+      rw [args.1]
+      exact eq
+    · split at right
+      · obtain rfl := List.mem_singleton.mp right
+        simp [Roles.Goal.subst, Roles.substArgs] at args
+        rw [args.1]
+        exact eq
+      · contradiction
+  · unfold ReceiverOutputs.infer at ok
+    split at ok
+    · exact (resolved_at δ p Γ ctx _ out σ c valid ok typed _ root).2.2.2
+    · contradiction
+
+end Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted

@@ -115,12 +115,14 @@ import Yulang.DictionaryTraversal
 import Yulang.LoadedDictionaries
 import Yulang.FileDiscovery
 import Yulang.ClosedReceivers
+import Yulang.ReceiverSharing
 import Yulang.ProductOperations
 import Yulang.RecursiveForwarding
 import Yulang.PackedReceivers
 import Yulang.AssociatedOutputs
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree
+import Yulang.QuotedInline
 import Yulang.MethodArguments
 import Yulang.ReceiverIndex
 import Yulang.WithScope

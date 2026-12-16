@@ -1,9 +1,9 @@
 import Yulang.AssociatedOutputs
 
-/-! §6.3. A binary role may return a named output of a unary
+/-! §6.3. A unary or binary role may return a named output of a unary
 prerequisite on its receiver. Check every installed ground signature,
 including unused ones, against the type-only declarations in scope.
-The source dictionary key still contains *both* arguments. -/
+Value arguments never enter the key of a unary role. -/
 namespace Yulang.UnifiedInference.QualifiedExecution.ReceiverOutputs
 
 open DictionaryParameters
@@ -44,32 +44,41 @@ def check (i : AssocImpl) : Bool :=
   | none => true
   | some p =>
     match i.impl.head with
-    | [.app f [], .app x []] =>
+    | .app f [] :: tail =>
+      (match tail with
+       | [] | [.app _ []] => true
+       | _ => false) &&
       match lookup r δ p (.app f []) with
       | none => false
       | some v => decide (assocValue i (δ.core.roles.roles i.impl.role)
-          ⟨i.impl.role, [.app f [], .app x []]⟩ (δ.core.roles.result i.impl.role) = some v)
+          ⟨i.impl.role, .app f [] :: tail⟩ (δ.core.roles.result i.impl.role) = some v)
     | _ => false
 
 private theorem checked (i : AssocImpl) (g : Goal) (p : Projection) (v : Term)
     (ok : check r δ i = true) (hit : Roles.Matches i.impl g)
     (proj : r.projection g.role = some p)
     (output : assocValue i (δ.core.roles.roles g.role) g (δ.core.roles.result g.role) = some v) :
-    ∃ f x, g.args = [.app f [], .app x []] ∧ lookup r δ p (.app f []) = some v := by
+    ∃ f tail, g.args = .app f [] :: tail ∧
+      (tail = [] ∨ ∃ x, tail = [.app x []]) ∧ lookup r δ p (.app f []) = some v := by
   obtain ⟨same, θ, matchesHead⟩ := hit
   unfold check at ok
   rw [same, proj] at ok
   simp only at ok
   split at ok
   · rename_i f x head
+    obtain ⟨shape, ok⟩ := Bool.and_eq_true_iff.mp ok
+    have ground : x = [] ∨ ∃ a, x = [.app a []] := by
+      split at shape <;> simp_all
     rw [head] at matchesHead
-    simp [Roles.substArgs, Roles.Term.subst] at matchesHead
-    refine ⟨f, x, matchesHead.symm, ?_⟩
+    have sameArgs : g.args = .app f [] :: x := by
+      rcases ground with rfl | ⟨a, rfl⟩ <;>
+        simpa [Roles.substArgs, Roles.Term.subst] using matchesHead.symm
+    refine ⟨f, x, sameArgs, ground, ?_⟩
     split at ok
     · contradiction
     · rename_i a h
       have result := of_decide_eq_true ok
-      rw [matchesHead] at result
+      rw [← sameArgs] at result
       exact h.trans (result.symm.trans output)
   · contradiction
 
@@ -88,7 +97,7 @@ theorem sound (out : Artifact δ Γ α) (σ : Assignment n Key α)
     SafePrefix δ p Γ out σ c env depth ∧
     (∀ i ∈ δ.library.impls, check r δ i = true) ∧
     ∀ g, Reachable δ σ src.requires g → ∀ a, r.projection g.role = some a →
-      ∃ f x, g.args = [.app f [], .app x []] ∧
+      ∃ f tail, g.args = .app f [] :: tail ∧ (tail = [] ∨ ∃ x, tail = [.app x []]) ∧
         lookup r δ a (.app f []) = some (σ.output g) := by
   unfold infer at ok
   split at ok

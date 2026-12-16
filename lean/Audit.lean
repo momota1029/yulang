@@ -763,6 +763,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Files.Discovery.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Receivers.build_valid
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Receivers.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.Receivers.Sharing.exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.Receivers.Sharing.coherent_hit
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Receivers.Packed.read_args
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Receivers.Packed.term_length
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Receivers.Packed.specialize
@@ -782,6 +784,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.row_plan
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.row_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.order
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.empty
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.adjacent
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.demands_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.rows_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodArguments.linked_application
 #print axioms Yulang.UnifiedInference.DictionaryParameters.Command.key_pack
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodArguments.linked_command
