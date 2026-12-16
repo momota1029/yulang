@@ -46,7 +46,7 @@ mod references;
 mod registers;
 mod rows;
 pub(super) use rows::LibrarySchemes;
-pub use rows::{Activation, Incremental, InferenceStats, Scheme};
+pub use rows::{Activation, EditError, Incremental, InferenceStats, Scheme};
 mod rule;
 mod test_runner;
 pub use test_runner::{TestBinding, TestSuite};
@@ -222,7 +222,7 @@ impl Prelude {
         file: Option<&std::path::Path>,
         test: bool,
     ) -> Result<Script, Diagnostic> {
-        self.compile_reporting(text, file, test, None, None, None)
+        self.compile_reporting(self.surface(text)?, file, test, None, None, None)
     }
 
     /// Render available public types from the same compilation as the image.
@@ -236,18 +236,25 @@ impl Prelude {
         file: Option<&std::path::Path>,
     ) -> Result<(Script, Types), Diagnostic> {
         let mut report = Vec::new();
-        let script = self.compile_reporting(text, file, false, Some(&mut report), None, None)?;
+        let script = self.compile_reporting(
+            self.surface(text)?,
+            file,
+            false,
+            Some(&mut report),
+            None,
+            None,
+        )?;
         Ok((script, report))
     }
 
     fn compile_reporting(
         &self,
-        text: Arc<str>,
+        surface: super::surface::Surface,
         file: Option<&std::path::Path>,
         test: bool,
         report: Option<&mut Types>,
         mut tests: Option<&mut test_runner::Plan>,
-        mut revision: Option<&mut rows::Revision<'_>>,
+        revision: Option<&mut rows::Revision<'_>>,
     ) -> Result<Script, Diagnostic> {
         let super::surface::Surface {
             root,
@@ -258,10 +265,7 @@ impl Prelude {
             net,
             config,
             testing,
-        } = match revision.as_deref_mut() {
-            Some(rev) => rev.surface(self, text)?,
-            None => self.surface(text)?,
-        };
+        } = surface;
         let mut link = root
             .children()
             .any(super::modules::needs_link)
@@ -511,8 +515,11 @@ impl Prelude {
             if let Some(plan) = tests.as_deref_mut() {
                 plan.start(i, &mut d.steps);
             }
-            d.check_root(&item, position)
-                .map_err(|e| d.locate(&item, e))?;
+            match revision.as_deref_mut() {
+                Some(rev) => rev.check_root(&mut d, &item, i),
+                None => d.check_root(&item, position),
+            }
+            .map_err(|e| d.locate(&item, e))?;
             if matches!(
                 item.kind(),
                 K::OperatorChain | K::ForStatement | K::PostfixIfExpression

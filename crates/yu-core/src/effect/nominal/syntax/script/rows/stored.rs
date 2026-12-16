@@ -64,6 +64,21 @@ fn intern(interfaces: &mut HashMap<flat::Interface, Arc<Scheme>>, s: &mut Arc<Sc
 }
 
 impl Store {
+    pub(super) fn quote(&self, item: &Node) -> Option<(&String, &Arc<Scheme>)> {
+        let (site, Some(name), s) = self.pending.as_ref()? else {
+            return None;
+        };
+        if site != item || s.elements.is_empty() {
+            return None;
+        }
+        flat::Interface::read(s)?;
+        Some((name, s))
+    }
+
+    pub(super) fn reuse_quote(&mut self, item: &Node, name: String, scheme: Arc<Scheme>) {
+        self.pending = Some((item.clone(), Some(name), scheme));
+    }
+
     pub(in super::super) fn active(&self) -> bool {
         !self.bindings.is_empty()
     }

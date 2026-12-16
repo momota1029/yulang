@@ -90,9 +90,10 @@ fn changed_quote_uses_the_new_text_in_the_original_join_order() {
     assert!(s.stats().reused_syntax);
     assert_eq!(after, before.replace("前", "冒頭"));
     assert!(s.stats().reused_dictionaries > 0);
+    assert_eq!(s.stats().reused_quotes, 1, "{:?}", s.stats());
 }
 
-fn quote(n: usize) -> String {
+pub(super) fn quote(n: usize) -> String {
     format!(
         "our doc = '[{}中央{}]",
         "字\\a;".repeat(n),

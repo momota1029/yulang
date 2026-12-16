@@ -259,7 +259,16 @@ impl Driver<'_> {
         self.call_plans.extend(g.plans);
         self.method_plans.extend(g.methods);
         self.display_plans.extend(g.display_sites);
-        self.keyed_plans.extend(g.keyed_sites);
+        // Only explicit suffixes consult this table. Quotation calls
+        // already name their dictionaries. They still participate in
+        // method analysis on the graph before plans are published.
+        self.keyed_plans
+            .extend(g.keyed_sites.into_iter().filter(|n| {
+                !matches!(
+                    n.kind(),
+                    K::YmInlineRef | K::InlineDocumentExpression | K::BlockDocumentExpression
+                )
+            }));
         self.buffered_plans.extend(g.settled_buffers);
         self.buffered_plans.extend(
             g.buffered

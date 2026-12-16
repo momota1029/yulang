@@ -3,16 +3,25 @@
 //! when their inputs agree. Relocation and runtime state are always fresh.
 //! Code has separate keys at lowering and specialization.
 //! See QualifiedExecution.Incremental.Code.sound.
-use super::super::super::{branch::recursion::Objects, modules::FileNames, surface::Surface};
+use super::super::super::{
+    branch::recursion::Objects,
+    modules::FileNames,
+    surface::{Surface, Update},
+};
 use super::*;
 use crate::recursive::branch::BodyCache;
 use rowan::GreenNode;
 #[cfg(test)]
 mod code_tests;
+mod edit;
+#[cfg(test)]
+mod edit_tests;
 mod evidence;
+pub use edit::EditError;
 #[cfg(test)]
 mod front_tests;
 mod pool;
+mod quote;
 pub(in super::super) use evidence::Evidence;
 
 /// A single standard-prelude document, in memory. Dropping this value
@@ -30,6 +39,8 @@ pub struct Incremental {
 pub struct InferenceStats {
     /// The previous checked surface could be updated without a full parse.
     pub reused_syntax: bool,
+    /// Checked quotation initializers whose type inputs survived the edit.
+    pub reused_quotes: usize,
     pub reused_names: usize,
     pub reused_edges: usize,
     pub solved: usize,
@@ -66,9 +77,40 @@ impl Incremental {
         reuse_code: bool,
         reuse_front: bool,
     ) -> Result<(Script, Types), Diagnostic> {
+        let update = if reuse_front {
+            self.previous.surface.as_ref().and_then(|(old, s)| {
+                let flat;
+                let before = match old {
+                    Some(t) => t.as_ref(),
+                    None => {
+                        flat = s.root.text().to_string();
+                        &flat
+                    }
+                };
+                s.compare(before, &text)
+            })
+        } else {
+            None
+        };
+        self.compile(Some(text), update, reuse_code, reuse_front)
+    }
+
+    fn compile(
+        &mut self,
+        text: Option<Arc<str>>,
+        update: Option<Update>,
+        reuse_code: bool,
+        reuse_front: bool,
+    ) -> Check<(Script, Types)> {
+        self.stats = InferenceStats {
+            cached: self.previous.entries.len(),
+            ..InferenceStats::default()
+        };
+        let lib = Prelude::standard()?;
         let mut types = Vec::new();
         let mut revision = Revision {
             reuse_front,
+            same_inputs: update.as_ref().is_some_and(|u| u.same_inputs),
             reuse_code,
             old: &self.previous,
             next: Snapshot::default(),
@@ -77,8 +119,16 @@ impl Incremental {
             compatible: false,
             recordable: false,
         };
-        let result = Prelude::standard()?.compile_reporting(
-            text,
+        revision.stats.reused_syntax = update.is_some();
+        let surface = match update {
+            Some(u) => u.surface,
+            None => lib.surface(text.as_ref().expect("fresh source").clone())?,
+        };
+        if reuse_front {
+            revision.next.surface = Some((text, surface.clone()));
+        }
+        let result = lib.compile_reporting(
+            surface,
             None,
             false,
             Some(&mut types),
@@ -102,7 +152,8 @@ impl Incremental {
 
 #[derive(Default)]
 struct Snapshot {
-    surface: Option<(Arc<str>, Surface)>,
+    surface: Option<(Option<Arc<str>>, Surface)>,
+    quotes: HashMap<usize, quote::Checked>,
     names: FileNames,
     edges: Option<Rc<Vec<Vec<usize>>>>,
     bodies: BodyCache,
@@ -134,6 +185,7 @@ impl PartialEq for Interface {
 impl Eq for Interface {}
 
 pub(in super::super) struct Revision<'a> {
+    same_inputs: bool,
     reuse_front: bool,
     reuse_code: bool,
     old: &'a Snapshot,
@@ -145,24 +197,6 @@ pub(in super::super) struct Revision<'a> {
 }
 
 impl Revision<'_> {
-    pub(in super::super) fn surface(&mut self, lib: &Prelude, text: Arc<str>) -> Check<Surface> {
-        if !self.reuse_front {
-            return lib.surface(text);
-        }
-        let updated = self
-            .old
-            .surface
-            .as_ref()
-            .and_then(|(old, s)| s.edit(old, &text));
-        self.stats.reused_syntax = updated.is_some();
-        let surface = match updated {
-            Some(s) => s,
-            None => lib.surface(text.clone())?,
-        };
-        self.next.surface = Some((text, surface.clone()));
-        Ok(surface)
-    }
-
     pub(in super::super) fn names(&mut self) -> Option<(&FileNames, &mut FileNames, &mut usize)> {
         self.reuse_front.then_some((
             &self.old.names,
