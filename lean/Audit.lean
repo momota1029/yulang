@@ -904,6 +904,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.scheme_iff
 #print axioms Yulang.UnifiedInference.SccProjection.sound
 #print axioms Yulang.UnifiedInference.PrefixCache.query_exact
+#print axioms Yulang.UnifiedInference.PrefixCache.representative_exact
+#print axioms Yulang.UnifiedInference.PrefixCache.intern_exact
+#print axioms Yulang.UnifiedInference.PrefixCache.intern_sound
 #print axioms Yulang.UnifiedInference.PrefixCache.sound
 #print axioms Yulang.UnifiedInference.CommandRole.demand_exact
 #print axioms Yulang.UnifiedInference.CommandRole.specialize

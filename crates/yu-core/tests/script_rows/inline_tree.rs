@@ -145,3 +145,31 @@ fn structural_pass_is_linear_in_calls_and_logarithmic_in_depth() {
         assert_eq!(depth, (n > 0).then(|| n.next_power_of_two().ilog2()));
     }
 }
+
+#[test]
+fn separately_defined_words_share_types_but_keep_their_own_values() {
+    let more = concat!(
+        "our e = leaf (\\_ -> formula { n:1, })\n",
+        "our d = leaf (\\_ -> word { text:\"D\", })\n",
+        "my b = leaf",
+    );
+    let src = document(&["a", "d", "d", "a"])
+        .replace("my a = leaf", "our a = leaf")
+        .replace("my c = leaf", "our c = leaf")
+        .replace("my b = leaf", more)
+        .replace("my part", "our part");
+    let image = compile(&src);
+    let scheme = |name: &str| &image.schemes().iter().find(|(n, _)| n == name).unwrap().1;
+    assert!(std::sync::Arc::ptr_eq(scheme("a"), scheme("d")));
+    assert!(std::sync::Arc::ptr_eq(scheme("part0"), scheme("part1")));
+    // Only the effect differs for c, and only the dictionary key for e.
+    for different in ["c", "e"] {
+        assert!(!std::sync::Arc::ptr_eq(scheme("a"), scheme(different)));
+    }
+    let mut out = vec![];
+    image.run(&mut out, 128).unwrap();
+    assert_eq!(
+        out,
+        b"ready\n(A|D)\n(D|A)\n((A|D)|(D|A))\n((A|D)|(D|A))\n4\n"
+    );
+}

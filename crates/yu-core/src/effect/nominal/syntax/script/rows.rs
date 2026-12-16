@@ -396,7 +396,7 @@ enum Atom {
 
 type Key = (u64, u64);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Last {
     Junction,
     Operation(Key),
@@ -429,7 +429,7 @@ impl Default for Grant {
 
 /// Distinguish a callback forwarded as a value from one that runs.
 /// This internal distinction is independent of the public row spelling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Transport {
     Call,
     Forward,
@@ -442,7 +442,7 @@ pub(super) struct Operation {
     pub name: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Bound {
     scalars: Union,
     unit: bool,

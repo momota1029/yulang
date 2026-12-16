@@ -3,26 +3,9 @@
 //! the elaborated value, an open instance or a source-dependent call plan.
 use super::*;
 use crate::inference::Instantiation;
-use std::hash::{Hash, Hasher};
-
-struct Input(Arc<Scheme>);
-
-impl PartialEq for Input {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl Eq for Input {}
-
-impl Hash for Input {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        Arc::as_ptr(&self.0).hash(state);
-    }
-}
 
 #[derive(PartialEq, Eq, Hash)]
-pub(in super::super) struct Prefix(Vec<Input>);
+pub(in super::super) struct Prefix(Vec<Identity<Scheme>>);
 
 impl Driver<'_> {
     pub(in super::super) fn value_prefix(
@@ -79,7 +62,7 @@ impl Driver<'_> {
                 .or_else(|| self.stored.binding(value))
                 .or_else(|| value.row_definition()?.inferred.get())?;
             (s.stored.is_none() && s.captures.is_none() && s.arithmetic.is_empty())
-                .then(|| Input(s.clone()))
+                .then(|| Identity(s.clone()))
         };
         let mut ids = vec![input(&head, true)?];
         for part in std::iter::once(first).chain(parts) {

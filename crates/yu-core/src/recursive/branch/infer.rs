@@ -14,7 +14,7 @@ pub(super) use precision::Precision;
 
 /// A closed union of runtime atoms. An unsolved center instead has
 /// both a lower and an upper bound, and may depend on other centers.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Hash)]
 pub struct Union(u8);
 
 const ATOMS: [Base; 5] = [Base::Int, Base::Str, Base::Bool, Base::Rat, Base::Float];

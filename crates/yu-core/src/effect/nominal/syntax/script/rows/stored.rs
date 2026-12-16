@@ -1,10 +1,30 @@
 //! §4.7. A computed binding has one set of ports for the module. A
 //! scheme that uses it carries constraints on those ports across SCCs.
 //! Reopening such a scheme still freshens all its other parameters.
+mod flat;
 mod partial;
 use super::*;
 pub(super) use partial::Prefix;
 use std::collections::{BTreeMap, HashSet};
+use std::hash::{Hash, Hasher};
+
+// Hold the allocation for the lifetime of the key, including declarations
+// with an attached dictionary table that would be expensive to compare.
+struct Identity<T>(Arc<T>);
+
+impl<T> PartialEq for Identity<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl<T> Eq for Identity<T> {}
+
+impl<T> Hash for Identity<T> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
 
 #[derive(Default)]
 pub(in super::super) struct Store {
@@ -12,6 +32,7 @@ pub(in super::super) struct Store {
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
     pending: Option<(Node, Option<String>, Arc<Scheme>)>,
     prefixes: HashMap<partial::Prefix, Arc<Scheme>>,
+    interfaces: HashMap<flat::Interface, Arc<Scheme>>,
     uses: Vec<Arc<Scheme>>,
     resolved: HashMap<*const Scheme, Arc<Scheme>>,
 }
@@ -59,6 +80,12 @@ impl Store {
                 Arc::get_mut(&mut scheme)
                     .expect("unique weak initializer")
                     .stored = Some(key);
+            } else if Arc::strong_count(&scheme) == 1
+                && let Some(interface) = flat::Interface::read(&scheme)
+            {
+                // A prefix already retained by the application cache has a
+                // stable identity. Only index newly solved, unshared inputs.
+                scheme = self.interfaces.entry(interface).or_insert(scheme).clone();
             }
             if scheme.stored.is_some() || scheme.captures.is_some() {
                 self.uses.push(scheme.clone());

@@ -53,6 +53,46 @@ theorem query_exact (solve : Spine → Option S) (history : List Spine) (k : Spi
   | none => rfl
   | some s => exact (invariant solve history _ (by simp) k s h).symm
 
+/-! A bucket can contain unrelated declarations. An interface is a partial,
+lossless encoding of an input scheme. Unencodable inputs retain their
+original identities. Only the ordered type arguments are redirected. -/
+section
+variable {K : Type} [DecidableEq K]
+variable (encode : S → Option K) (inputs : Nat → S) (bucket : K → List Nat)
+
+def representative (i : Nat) : Nat :=
+  match encode (inputs i) with
+  | none => i
+  | some key =>
+    ((bucket key).find? fun j => decide (encode (inputs j) = some key)).getD i
+
+variable (restore : K → S) (lossless : ∀ s k, encode s = some k → restore k = s)
+
+include lossless in
+theorem representative_exact (i : Nat) :
+    inputs (representative encode inputs bucket i) = inputs i := by
+  unfold representative
+  cases hi : encode (inputs i) with
+  | none => rfl
+  | some k =>
+    dsimp only
+    cases hj : (bucket k).find? (fun j => decide (encode (inputs j) = some k)) with
+    | none => rfl
+    | some j =>
+      have found := List.find?_some hj
+      simp only [decide_eq_true_eq] at found
+      exact (lossless _ k found).symm.trans (lossless _ k hi)
+
+include lossless in
+theorem intern_exact {R : Type u} (solve : List S → Option R)
+    (history : List Spine) (args : Spine) :
+    query (fun js => solve (js.map inputs)) history
+      (args.map (representative encode inputs bucket)) = solve (args.map inputs) := by
+  rw [query_exact]
+  simp [List.map_map, Function.comp_def, representative_exact encode inputs bucket restore lossless]
+
+end
+
 variable {n : Nat} {Key Atom α : Type} [DecidableEq Key]
 
 /-- The same checked signature can be used with independent assignments,
@@ -75,5 +115,35 @@ theorem sound (δ : Decls n Key Atom) (p : Protocol Key Atom α)
   obtain ⟨out, inferred, rfl⟩ := Option.map_eq_some_iff.mp ok
   exact ⟨out, inferred, rfl, fun ρ c env depth =>
     RecursiveExecution.sound δ p Γ ctx (decode k) out ρ c env depth decls inferred⟩
+
+/-- A resolved expression indexes its arguments by position. Look up its
+signature on representatives, then run the original code with the original
+argument schemes. Each use can supply its own environment of values. -/
+theorem intern_sound {K : Type} [DecidableEq K]
+    (δ : Decls n Key Atom) (p : Protocol Key Atom α) (Γ : List Layout)
+    (src : Program n Key Atom)
+    (encode : RecursiveEffects.Scheme Key (Fin n) α → Option K)
+    (restore : K → RecursiveEffects.Scheme Key (Fin n) α)
+    (lossless : ∀ s k, encode s = some k → restore k = s)
+    (inputs : Nat → RecursiveEffects.Scheme Key (Fin n) α) (bucket : K → List Nat)
+    (history : List Spine) (args : Spine)
+    (scheme : RecursiveEffects.Scheme Key (Fin n) α)
+    (decls : CompanionInference.ValidDecls δ)
+    (ok : query (fun js =>
+      (RecursiveExecution.infer δ p Γ (js.map inputs) src).map (·.scheme))
+      history (args.map (representative encode inputs bucket)) = some scheme) :
+    ∃ out : Artifact n Key Atom Γ α,
+      RecursiveExecution.infer δ p Γ (args.map inputs) src = some out ∧
+      out.scheme = scheme ∧ ∀ (ρ : α → CoreComp n Key) (c : CoreComp n Key)
+      (env : Env (PartialEvaluation.Result n Key Atom) (shapes Γ)) (depth : Nat),
+      Instance scheme ρ c → RecursiveExecution.EnvRel (p.eval ρ) (args.map inputs) ρ env →
+      RecursiveExecution.SafePrefix (p.eval ρ) c depth
+        (fun t => RecursiveExecution.run t env out.code) ∧ LinkedDecls δ := by
+  have eq := intern_exact encode inputs bucket restore lossless
+    (fun ctx => (RecursiveExecution.infer δ p Γ ctx src).map (·.scheme)) history args
+  rw [eq] at ok
+  obtain ⟨out, inferred, rfl⟩ := Option.map_eq_some_iff.mp ok
+  exact ⟨out, inferred, rfl, fun ρ c env depth =>
+    RecursiveExecution.sound δ p Γ (args.map inputs) src out ρ c env depth decls inferred⟩
 
 end Yulang.UnifiedInference.PrefixCache

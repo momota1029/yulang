@@ -218,3 +218,21 @@ fn repeated_prefixes_keep_the_weak_input_shared() {
         "{COMPUTED}my apply f x=f x\nmy p=apply id2\nmy q=apply id2\nif p true: q 41 + 1 else: 0"
     ));
 }
+
+#[test]
+fn separate_closures_share_an_interface_without_confusing_result_bounds() {
+    let src = r#"my apply f x = f x
+our a = apply (\_ -> 20)
+our b = apply (\_ -> 22)
+our flag = apply (\_ -> true)
+our same = apply (\x -> x)
+if flag 0: a true + b "B" else: 0"#;
+    let image = compile(src).unwrap();
+    let [(_, a), (_, b), (_, flag), (_, same)] = image.schemes() else {
+        panic!("missing closure schemes")
+    };
+    assert!(std::sync::Arc::ptr_eq(a, b));
+    assert!(!std::sync::Arc::ptr_eq(a, flag));
+    assert!(!std::sync::Arc::ptr_eq(a, same));
+    assert_eq!(image.run(&mut Vec::new(), 100).unwrap(), ["42"]);
+}
