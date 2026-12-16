@@ -611,11 +611,22 @@ impl Catalog {
 pub(super) struct Shape {
     vars: HashMap<String, usize>,
     pub positional: bool,
+    tuple_struct: bool,
     pub ordered: Vec<(String, Option<Node>)>,
     pub types: HashMap<String, Node>,
 }
 
 impl Shape {
+    // Positional storage names are internal. Only a tuple struct exposes
+    // its fields by index, in declaration order.
+    pub(super) fn positional_field(&self, index: usize) -> Option<(&str, &Node)> {
+        if !self.tuple_struct {
+            return None;
+        }
+        let (key, _) = self.ordered.get(index)?;
+        Some((key, self.types.get(key)?))
+    }
+
     pub(super) fn receiver(&self, name: &str, layout: &Arc<Layout>) -> OpenStructure {
         let mut args = vec![None; layout.arity];
         for (key, &index) in &self.vars {
@@ -695,6 +706,7 @@ impl Shape {
         }
         Ok(Self {
             positional,
+            tuple_struct: positional && node.kind() == K::StructDeclaration,
             ordered,
             types,
             vars,

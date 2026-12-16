@@ -787,6 +787,45 @@ pub(super) fn resolve(
                 continue;
             }
             let Field::Name(name) = &dot.key else {
+                let Field::Index(index) = dot.key else {
+                    unreachable!()
+                };
+                if let Some(owner) = solved.declared_owner(dot.value) {
+                    let Some(shape) = d.shapes.get(owner) else {
+                        schedule.invalid = Some(d.locate(&dot.node, mismatch(&dot.node)));
+                        return Some(false);
+                    };
+                    let Some((_, ty)) = shape
+                        .positional_field(index)
+                        .filter(|_| d.bundled.visible(owner, &dot.node))
+                    else {
+                        let mut issue = mismatch(&dot.node);
+                        issue.shape = Some(Box::new(ShapeMismatch {
+                            actual: owner.into(),
+                            required: format!("tuple field .{index}"),
+                            related: None,
+                        }));
+                        schedule.invalid = Some(d.locate(&dot.node, issue));
+                        return Some(false);
+                    };
+                    let layout = d.attached.layouts.get(owner)?;
+                    // Constructor arguments are stored by declaration slot,
+                    // not among the nominal's own type-argument ports.
+                    let field = data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
+                    if shape.quantified(ty)
+                        && let Some(uses) = g.field_uses.remove(&dot.result)
+                    {
+                        for target in uses {
+                            let opened =
+                                data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
+                            g.flow(opened, target);
+                        }
+                    }
+                    g.flow(field, dot.result);
+                    g.include(dot.action, dot.now);
+                    projected = true;
+                    continue;
+                }
                 if solved.products.contains_key(&dot.value) {
                     return Some(false);
                 }

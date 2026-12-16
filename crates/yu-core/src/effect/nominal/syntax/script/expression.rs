@@ -761,10 +761,18 @@ impl Driver<'_> {
                     };
                     rest = &rest[1..];
                     if let Some(i) = product::index(t) {
-                        let Data::Tuple(items) = v else {
-                            return Err(mismatch(t));
-                        };
-                        v = items.get(i).cloned().ok_or_else(|| mismatch(t))?;
+                        v = match &v {
+                            Data::Tuple(items) => items.get(i),
+                            Data::Record(Some(owner), fields) if self.bundled.visible(owner, t) => {
+                                self.shapes
+                                    .get(owner)
+                                    .and_then(|shape| shape.positional_field(i))
+                                    .and_then(|(key, _)| fields.get(key))
+                            }
+                            _ => None,
+                        }
+                        .cloned()
+                        .ok_or_else(|| mismatch(t))?;
                         continue;
                     }
                     let key = identifier(t)?;

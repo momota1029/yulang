@@ -299,3 +299,108 @@ unwrap data.z";
         ["(1,)", "true"]
     );
 }
+
+#[test]
+fn tuple_struct_positions_use_the_declared_fields() {
+    let src = "struct pair(int, str)
+our first(p: pair) = p.0
+our second(p: pair) = p.1
+first (pair(3, \"four\"))
+second (pair(3, \"four\"))";
+    check(src, &[("first", "pair -> int"), ("second", "pair -> str")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["3", "\"four\""]
+    );
+}
+
+#[test]
+fn tuple_struct_positions_are_not_named_fields_or_other_payloads() {
+    for src in [
+        "struct pair(int, int)\n(pair(3, 4)).item0",
+        "struct named {item0:int}\n(named {item0:3,}).0",
+        "enum choice:\n    pair int int\n(choice::pair(3, 4)).0",
+        "struct one(int)\nstruct other(int)\nour read(p: one) = p.0\nread (other 3)",
+    ] {
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(src.into())
+                .is_err(),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn tuple_struct_positions_compose_across_nominal_type_arguments_and_joins() {
+    let src = "struct flipped 'a 'b ('b, 'a)
+struct leaf(int, str)
+struct tree(leaf)
+our choose(b: bool) = (if b: tree(leaf(3, \"four\")) else: tree(leaf(5, \"six\"))).0.1
+my p = flipped(\"left\", 2)
+p.0
+p.1
+choose true
+choose false";
+    check(src, &[("choose", "bool -> str")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["\"left\"", "2", "\"four\"", "\"six\""]
+    );
+}
+
+#[test]
+fn tuple_struct_positions_keep_the_receiver_and_selected_callback_effects() {
+    let src = "act ask:
+    our get: () -> int
+struct action(int -> [ask] int)
+my fetch(x: int) = x + ask::get()
+our build() = {say 7; action(fetch)}
+our read (x: int) = (build()).0 x
+catch read 2: ask::get(), k -> k 40";
+    check(
+        src,
+        &[
+            ("build", "() -> [out] action"),
+            ("read", "int -> [ask, out] int"),
+        ],
+    );
+    let mut stdout = Vec::new();
+    assert_eq!(compile(src).run(&mut stdout, 128).unwrap(), ["42"]);
+    assert_eq!(stdout, b"7\n");
+}
+
+#[test]
+fn tuple_struct_positions_preserve_constructor_visibility() {
+    let src = "mod m:
+    pub struct point(int)
+    pub make x = point(x)
+(m::make 4).0";
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["4"]);
+
+    let hidden = src
+        .replace("pub struct", "my struct")
+        .replace("m::make 4", "m::point(4)");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(hidden.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::Unknown("point".into()));
+}
+
+#[test]
+fn tuple_struct_positions_report_the_missing_position_at_the_dot() {
+    let src = "struct pair(int, int)\n(pair(3, 4)).2";
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    assert_eq!(&src[err.range], ".2");
+    let shape = err.shape.unwrap();
+    assert_eq!(shape.actual, "pair");
+    assert_eq!(shape.required, "tuple field .2");
+}
