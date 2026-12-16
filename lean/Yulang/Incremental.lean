@@ -87,4 +87,60 @@ theorem sound (old : D → Option (Entry solve)) (ds : List D)
   obtain ⟨safe, resolved, _⟩ := QualifiedExecution.sound δ p Γ ctx _ out σ c env depth valid accepted typed inputs
   exact ⟨safe, vs, h, accepted, resolved⟩
 
+/-! Two code generation passes. Symbolic objects can survive changes to
+the set of reachable roots. Resolve addresses and demands in the current
+revision before consulting the cache of specialized bodies. -/
+namespace Code
+
+variable {S L P B : Type} [DecidableEq S] [DecidableEq P]
+    (lower : S → Option L) (link : List L → Option (List P))
+    (emit : P → Option B)
+    (objects : S → Option (Entry lower)) (bodies : P → Option (Entry emit))
+
+def build (source : List S) : Option (List B) := do
+  let ir ← source.mapM lower
+  let relocated ← link ir
+  relocated.mapM emit
+
+def edit (source : List S) : Option (List B) := do
+  let ir ← source.mapM (fun s => reuse lower (objects s) s)
+  let relocated ← link ir
+  relocated.mapM (fun p => reuse emit (bodies p) p)
+
+theorem image_exact (source : List S) :
+    edit lower link emit objects bodies source = build lower link emit source := by
+  have h₁ : (fun s => reuse lower (objects s) s) = lower :=
+    funext (fun s => Incremental.exact lower (objects s) s)
+  have h₂ : (fun p => reuse emit (bodies p) p) = emit :=
+    funext (fun p => Incremental.exact emit (bodies p) p)
+  unfold edit build
+  rw [h₁, h₂]
+
+/-- Combine the two passes with the previous incremental inference
+result. The client consumes this revision's image. No equivalence
+between the VM and the core interpreter is postulated. -/
+theorem sound (old : D → Option (Entry solve)) (ds : List D)
+    (source : List V → List S) (client : List V → List B → Source n Key Atom)
+    (Γ : List Layout) (ctx : Ctx n Key (Nat ⊕ α))
+    (out : Artifact δ Γ α) (σ : Assignment n Key α) (c : CoreComp n Key)
+    (env : Env (Result n Key Atom) (shapes Γ)) (depth : Nat)
+    (valid : ValidDecls δ)
+    (ok : (update solve keyOf old ds []).bind (fun vs =>
+      (edit lower link emit objects bodies (source vs)).bind (fun bs =>
+        infer δ p Γ ctx (client vs bs))) = some out)
+    (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env) :
+    SafePrefix δ p Γ out σ c env depth ∧
+    ∃ vs bs, batch solve keyOf ds [] = some vs ∧
+      build lower link emit (source vs) = some bs ∧
+      infer δ p Γ ctx (client vs bs) = some out ∧
+      ∀ g, Reachable δ σ (client vs bs).requires g → Resolved δ σ g := by
+  rw [update_exact] at ok
+  obtain ⟨vs, hv, accepted⟩ := Option.bind_eq_some_iff.mp ok
+  rw [image_exact] at accepted
+  obtain ⟨bs, hb, h⟩ := Option.bind_eq_some_iff.mp accepted
+  obtain ⟨safe, resolved, _⟩ := QualifiedExecution.sound δ p Γ ctx _ out σ c env depth valid h typed inputs
+  exact ⟨safe, vs, bs, hv, hb, h, resolved⟩
+
+end Code
+
 end Yulang.UnifiedInference.QualifiedExecution.Incremental
