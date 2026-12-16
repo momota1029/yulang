@@ -717,6 +717,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.update_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.lookup_body_edit
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.cut
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.Code.image_exact
@@ -790,6 +791,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.row_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.order
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.rebuild_set
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.edit_plan
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.empty
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.adjacent
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.demands_exact

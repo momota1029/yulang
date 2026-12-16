@@ -7,6 +7,15 @@ namespace Yulang.UnifiedInference.QualifiedExecution.Incremental
 
 variable {K V D : Type} (solve : K → Option V)
 
+/-- A file scope uses the ordered binding headers, including empty slots.
+The lookup can depend on the lexical position and prebound names. -/
+theorem lookup_body_edit {H B Q A : Type}
+    (resolve : List H → Q → A) (q : Q) (before after : List (H × B))
+    (header : H) (x y : B) :
+    resolve ((before ++ (header, x) :: after).map Prod.fst) q =
+      resolve ((before ++ (header, y) :: after).map Prod.fst) q := by
+  simp
+
 /-- No successful entry can contain a rejected inference or a guessed value. -/
 structure Entry where
   key : K

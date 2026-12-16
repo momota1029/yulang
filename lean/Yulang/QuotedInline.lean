@@ -49,6 +49,35 @@ theorem adjacent (a b : String) (tail : List (Piece X)) :
     items (.inl a :: .inl b :: tail) = items (.inl (a ++ b) :: tail) := by
   simp [items, collect]
 
+/- Each frame holds the ordered sibling runs on either side of the
+edited child, nearest parent first. No associativity of join is needed. -/
+abbrev Path (X : Type) := List (List (List (Piece X)) × List (List (Piece X)))
+
+def rebuild : Path X → List (Piece X) → List (Piece X)
+  | [], xs => xs
+  | (ls, rs) :: rest, xs => rebuild rest (ls.flatten ++ xs ++ rs.flatten)
+
+def position : Path X → Nat
+  | [] => 0
+  | (ls, _) :: rest => position rest + ls.flatten.length
+
+theorem rebuild_set (p : Path X) (xs : List (Piece X)) (i : Nat)
+    (h : i < xs.length) (y : Piece X) :
+    rebuild p (xs.set i y) = (rebuild p xs).set (position p + i) y := by
+  induction p generalizing i xs with
+  | nil => simp [rebuild, position]
+  | cons lr rest ih =>
+    obtain ⟨ls, rs⟩ := lr
+    rw [rebuild, rebuild, position, Nat.add_assoc, ← ih _ _ (by simp; omega)]
+    rw [List.set_append_left _ _ (by simp; omega),
+        List.set_append_right _ _ (by omega), Nat.add_sub_cancel_left]
+
+theorem edit_plan (p : Path X) (x y : String) (join : Piece X) :
+    plan join (balance (items (rebuild p [.inl y]))) =
+      plan join (balance (items ((rebuild p [.inl x]).set (position p) (.inl y)))) := by
+  have h := rebuild_set p [.inl x] 0 (by simp) (.inl y)
+  simpa using congrArg (fun xs => plan join (balance (items xs))) h
+
 open DictionaryParameters
 open Roles (Goal Term)
 open RecursiveRows (algebra)
