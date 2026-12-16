@@ -481,3 +481,78 @@ fn shared_region_forgets_sources_and_rechecks_visibility() {
         ]
     );
 }
+
+#[test]
+fn fixed_operation_marks_match_individual_source_walks() {
+    let mut walk = Walk {
+        generation: usize::MAX - 1,
+        ..Walk::default()
+    };
+    for edges in 0..64 {
+        let mut g = Graph::default();
+        for _ in 0..5 {
+            g.row();
+        }
+        for (bit, (from, to)) in [(0, 2), (1, 3), (2, 3), (3, 2), (2, 4), (3, 4)]
+            .into_iter()
+            .enumerate()
+        {
+            if edges & (1 << bit) != 0 {
+                g.include(from, to);
+            }
+        }
+        g.handled.insert(3, vec![(1, 0)]);
+        let op = Operation {
+            parent: 1,
+            op: 0,
+            name: "get".into(),
+        };
+        for from in [0, 1, 0] {
+            g.emit(op.clone(), from);
+        }
+        g.propagate();
+        for to in 0..5 {
+            assert!(g.visible(to).len() <= 1);
+            for key in [(1, 0), (2, 0)] {
+                for skip in 0..=5 {
+                    let mut seen = HashSet::new();
+                    let expected = [0, 1, 0]
+                        .into_iter()
+                        .any(|from| g.filtered(from, key, &mut seen, |i| i == skip, |i| i == to));
+                    assert_eq!(
+                        walk.bypass(&g, key, &[0, 1, 0], to, |i| i == skip),
+                        expected
+                    );
+                    assert!(walk.work.is_empty());
+                    if skip == 5 && key == (1, 0) {
+                        assert_eq!(!g.visible(to).is_empty(), expected);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn scalar_walk_does_not_allocate_per_binding_for_disjoint_ports() {
+    let mut g = Graph::default();
+    for _ in 0..256 {
+        g.port();
+    }
+    g.ports[1].before.push(0);
+    let mut walk = Walk::default();
+    let mut seen = vec![];
+    walk.values(&g, 1, |i| seen.push(i));
+    assert_eq!(seen, [1, 0]);
+    assert!(walk.seen.is_empty());
+
+    let r = g.row();
+    walk.region(&g, r);
+    g.members.extend([0, 1]);
+    walk.values(&g, 1, |i| seen.push(i));
+    assert_eq!(walk.seen.len(), 1);
+    g.members.clear();
+    walk.values(&g, 1, |i| seen.push(i));
+    assert_eq!(seen, [1, 0, 1, 0, 1, 0]);
+    assert_eq!(walk.region(&g, r), [r]);
+}

@@ -19,7 +19,13 @@ pub(super) struct Walk {
 
 impl Walk {
     fn begin(&mut self, g: &Graph) {
-        self.seen.resize(g.rows.len(), 0);
+        self.reserve_marks(g.rows.len());
+    }
+
+    fn reserve_marks(&mut self, size: usize) {
+        if self.seen.len() < size {
+            self.seen.resize(size, 0);
+        }
         if self.generation == usize::MAX {
             self.seen.fill(0);
             self.generation = 0;
@@ -30,6 +36,45 @@ impl Walk {
     fn first(&mut self, i: Id) -> bool {
         std::mem::replace(&mut self.seen[i], self.generation) != self.generation
     }
+
+    pub(super) fn values(&mut self, g: &Graph, start: Id, mut add: impl FnMut(Id)) {
+        // Keep isolated scalar projections sparse. In particular, don't
+        // initialize one graph-sized array per name in a destructuring,
+        // recursive group or module-wide weak solution.
+        if self.seen.is_empty() || g.members.len() > 1 || !g.shared.is_empty() {
+            return visit(start, |i| &g.ports[i].before, add);
+        }
+        self.reserve_marks(g.ports.len());
+        self.work.push(start);
+        while let Some(i) = self.work.pop() {
+            if self.first(i) {
+                add(i);
+                self.work.extend_from_slice(&g.ports[i].before);
+            }
+        }
+    }
+
+    fn bypass(
+        &mut self,
+        g: &Graph,
+        key: Key,
+        sources: &[Id],
+        to: Id,
+        skip: impl Fn(Id) -> bool,
+    ) -> bool {
+        self.begin(g);
+        let stamp = self.generation;
+        let seen = &mut self.seen;
+        self.work.extend(sources.iter().rev().copied());
+        g.traverse(
+            key,
+            &mut self.work,
+            |i| std::mem::replace(&mut seen[i], stamp) != stamp,
+            skip,
+            |i| i == to,
+        )
+    }
+
     // Every later predecessor walk stays within this region. Forget
     // labels left by earlier results, including batch projection.
     pub(super) fn region(&mut self, g: &Graph, root: Id) -> Vec<Id> {
@@ -63,20 +108,12 @@ impl Boundary {
         let sources = &self.emitted[&key];
         // One backwards projection for all emissions of this operation.
         // Each consumer still tests only the paths going through it.
-        let mut seen = HashSet::new();
-        for &from in sources {
-            if g.filtered(
-                from,
-                key,
-                &mut seen,
-                |i| self.consumers.contains_key(&i),
-                |i| i == to,
-            ) {
-                return None;
-            }
+        let mut walk = self.walk.borrow_mut();
+        if walk.bypass(g, key, sources, to, |i| self.consumers.contains_key(&i)) {
+            return None;
         }
         let plan = g.project_region(
-            &mut self.walk.borrow_mut(),
+            &mut walk,
             sources,
             (to, candidates),
             &Permission::Glob,

@@ -99,22 +99,34 @@ impl Graph {
         for i in 0..self.boundaries.len() {
             self.boundary(self.boundaries[i]);
         }
-        let mut visible = HashMap::<Id, Vec<Operation>>::new();
+        let mut visible = if self.operations.is_empty() {
+            Vec::new()
+        } else {
+            vec![Vec::new(); self.rows.len()]
+        };
+        let mut work = Vec::new();
         let mut seen = HashSet::new();
         let mut seeds = self.operations.iter();
         let mut converted = VecDeque::new();
         while let Some((start, op)) = seeds.next().or_else(|| converted.pop_front()) {
             let key = (op.parent, op.op);
-            self.walk(*start, key, &mut seen, |i| {
-                // Each (row, key) is visited once, even on a conversion cycle.
-                if !self.conversions.is_empty()
-                    && let Some(next) = self.conversions.get(&(i, key))
-                {
-                    converted.push_back(next);
-                }
-                visible.entry(i).or_default().push(op.clone());
-                false
-            });
+            work.push(*start);
+            self.traverse(
+                key,
+                &mut work,
+                |i| seen.insert((i, key)),
+                |_| false,
+                |i| {
+                    // Each (row, key) is visited once, even on a conversion cycle.
+                    if !self.conversions.is_empty()
+                        && let Some(next) = self.conversions.get(&(i, key))
+                    {
+                        converted.push_back(next);
+                    }
+                    visible[i].push(op.clone());
+                    false
+                },
+            );
         }
         self.visible = visible;
     }
@@ -172,14 +184,23 @@ impl Graph {
         key: Key,
         seen: &mut HashSet<(Id, Key)>,
         skip: impl Fn(Id) -> bool,
+        hit: impl FnMut(Id) -> bool,
+    ) -> bool {
+        self.traverse(key, &mut vec![from], |i| seen.insert((i, key)), skip, hit)
+    }
+
+    // A fixed operation needs only a row stamp. For propagation with
+    // conversions, callers instead mark the full (row, operation) pair.
+    pub(super) fn traverse(
+        &self,
+        key: Key,
+        work: &mut Vec<Id>,
+        mut first: impl FnMut(Id) -> bool,
+        skip: impl Fn(Id) -> bool,
         mut hit: impl FnMut(Id) -> bool,
     ) -> bool {
-        let mut work = vec![from];
         while let Some(i) = work.pop() {
-            if !seen.insert((i, key))
-                || self.handled.get(&i).is_some_and(|xs| xs.contains(&key))
-                || skip(i)
-            {
+            if !first(i) || self.handled.get(&i).is_some_and(|xs| xs.contains(&key)) || skip(i) {
                 continue;
             }
             if let Some(exits) = self.exits.get(&i)
@@ -189,6 +210,7 @@ impl Graph {
                 continue;
             }
             if hit(i) {
+                work.clear();
                 return true;
             }
             work.extend_from_slice(&self.next[i]);

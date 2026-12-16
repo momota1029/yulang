@@ -764,11 +764,9 @@ impl Boundary {
             // With calls present, collapse_cycles preserves row IDs.
             debug_assert_eq!(g.row_root(row), row);
             region.retain(|i| self.consumers.contains_key(i) || g.handled.contains_key(i));
-            let mut seen = HashSet::new();
+            // propagate emits at most one entry per (row, parent, op).
             for op in g.visible(row) {
-                if seen.insert((op.parent, op.op)) {
-                    atoms.push(Atom::Op(op.clone(), self.operation(g, op, row, &region)));
-                }
+                atoms.push(Atom::Op(op.clone(), self.operation(g, op, row, &region)));
             }
             if share {
                 region.retain(|&i| self.through.live(i));
@@ -792,16 +790,12 @@ impl Boundary {
     fn scalar(&self, g: &Graph, i: Id) -> (Vec<Id>, Bound) {
         let mut vars = Vec::new();
         let mut lower = Bound::default();
-        visit(
-            g.value_root(i),
-            |k| &g.ports[k].before,
-            |k| {
-                if let Some(ids) = self.values.get(&k) {
-                    vars.extend_from_slice(ids);
-                }
-                lower = lower.join(g.ports[k].lower);
-            },
-        );
+        self.walk.borrow_mut().values(g, g.value_root(i), |k| {
+            if let Some(ids) = self.values.get(&k) {
+                vars.extend_from_slice(ids);
+            }
+            lower = lower.join(g.ports[k].lower);
+        });
         vars.sort();
         vars.dedup();
         (vars, lower)

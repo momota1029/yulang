@@ -176,7 +176,7 @@ pub(super) struct Graph {
     operations: Vec<(Id, Operation)>,
     conversions: HashMap<(Id, Key), (Id, Operation)>,
     families: Option<Box<families::Routes>>,
-    visible: HashMap<Id, Vec<Operation>>,
+    visible: Vec<Vec<Operation>>,
     handled: HashMap<Id, Vec<Key>>,
     // Subgraph of value forwarding. Calling the value releases its
     // latent effects, while passing the value on preserves protection.
@@ -528,7 +528,7 @@ impl Graph {
     }
 
     pub fn visible(&self, row: Id) -> &[Operation] {
-        self.visible.get(&row).map_or(&[], Vec::as_slice)
+        self.visible.get(row).map_or(&[], Vec::as_slice)
     }
 
     pub fn arrow(&mut self, input: Id, output: Id, latent: Id) -> Id {
@@ -1122,6 +1122,10 @@ pub(super) use shots::ClausePath;
 mod width;
 
 fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)) {
+    if before(start).is_empty() {
+        add(start);
+        return;
+    }
     let mut seen = HashSet::new();
     let mut todo = vec![start];
     while let Some(i) = todo.pop() {
