@@ -221,6 +221,12 @@ case read_prefix "か\u{3099}!" (token "か\u{3099}"):
     result::err _ -> "bad"`);
 assert.equal(graphemeRule.error, null);
 assert.deepEqual(graphemeRule.roots, ["true", "false", "false", '"!"']);
+const groupedCase = run(`pub choose value = case value:
+    ((n: int)) -> n
+choose 41`);
+assert.equal(groupedCase.error, null);
+assert.deepEqual(groupedCase.types, [["choose", "int -> int"]]);
+assert.deepEqual(groupedCase.roots, ["41"]);
 for (const bad of [
     String.raw`"\u{}"`,
     String.raw`"\u{D800}"`,
