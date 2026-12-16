@@ -79,6 +79,62 @@ theorem image_exact (t : Tree A) (join : A) (start : Nat) :
     funext fun a => funext fun k => funext fun b => replay_exact lower (cache a) k b
   rw [eq]
 
+/- An edit rebuilds one path. Unchanged siblings supply complete
+postorder ranges, including any joins inside them. -/
+inductive Path (A : Type) where
+  | root
+  | left (up : Path A) (right : Tree A)
+  | right (up : Path A) (left : Tree A)
+
+def plug : Path A → Tree A → Tree A
+  | .root, t => t
+  | .left up r, t => plug up (.branch t r)
+  | .right up l, t => plug up (.branch l t)
+
+def splice (j : A) : Path A → List A → List A
+  | .root, xs => xs
+  | .left up r, xs => splice j up ((xs ++ leaves (plan j r)) ++ [j])
+  | .right up l, xs => splice j up ((leaves (plan j l) ++ xs) ++ [j])
+
+theorem splice_exact (j : A) (p : Path A) (t : Tree A) :
+    splice j p (leaves (plan j t)) = leaves (plan j (plug p t)) := by
+  induction p generalizing t with
+  | root => rfl
+  | left up r ih => exact ih (.branch t r)
+  | right up l ih => exact ih (.branch l t)
+
+theorem path_image (p : Path A) (item j : A) (start : Nat) :
+    build current (fun a => replay lower (cache a)) (splice j p [item]) start =
+    build current (fun _ k b => (lower k).map (emit b))
+      (leaves (plan j (plug p (.leaf item)))) start := by
+  rw [← image_exact lower current cache, ← splice_exact]
+  rfl
+
+/- Frame slot zero is reserved. A private append translated directly
+to two pushes/loads and an append reads zero-based globals. -/
+def readArg (cells : List String) : Arg → Option String
+  | .inl s => some s
+  | .inr 0 => none
+  | .inr (i+1) => cells[i]?
+
+def operand : Arg → Option Arg
+  | .inl s => some (.inl s)
+  | .inr 0 => none
+  | .inr (i+1) => some (.inr i)
+
+def loadArg (cells : List String) : Arg → Option String
+  | .inl s => some s
+  | .inr i => cells[i]?
+
+theorem append_exact (cells : List String) (a b : Arg) :
+    ((· ++ ·) <$> ((operand a).bind (loadArg cells)) <*> ((operand b).bind (loadArg cells))) =
+      ((· ++ ·) <$> readArg cells a <*> readArg cells b) := by
+  have same (x : Arg) : (operand x).bind (loadArg cells) = readArg cells x := by
+    cases x with
+    | inl => rfl
+    | inr n => cases n <;> rfl
+  rw [same, same]
+
 open DictionaryParameters
 
 theorem sound {n : Nat} {Key Atom α : Type} [DecidableEq Key]

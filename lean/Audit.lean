@@ -726,6 +726,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.relocate
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.replay_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.image_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.splice_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.path_image
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.append_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.groups
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.all_checked
