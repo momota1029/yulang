@@ -64,6 +64,7 @@ pub(super) struct Catalog {
     pub equalities: HashMap<String, Rc<EqualityBody>>,
     pub variants: HashMap<Tag, String>,
     pub sums: HashMap<String, Arc<Layout>>,
+    pub list_keys: bool,
     pub list_eq: Vec<(Base, Rc<EqualityBody>)>,
     traversals: HashMap<String, Option<fold::Plan>>,
 }
@@ -151,6 +152,8 @@ pub(super) struct Layout {
     pub fields: Option<Vec<(String, Column)>>,
     parameters: Vec<Vec<String>>,
     pub(super) repeated: bool,
+    // An associated output on the receiver is independent of the key.
+    projected: HashMap<u64, Upper>,
     entries: HashMap<(u64, InputKey), Option<Dictionary>>,
 }
 
@@ -170,6 +173,10 @@ impl Layout {
     }
     pub fn in_list(&self, slot: usize) -> bool {
         self.list_slots.get(slot).is_some_and(|xs| !xs.is_empty())
+    }
+
+    pub fn projected(&self, role: u64) -> Option<Upper> {
+        self.projected.get(&role).copied()
     }
 
     pub fn dictionary(&self, role: u64, key: InputKey) -> Result<&Dictionary, Selection> {
@@ -549,6 +556,17 @@ impl Catalog {
         key: &Data,
         site: &Node,
     ) -> Check<(&Method, &Dictionary, u64, InputKey)> {
+        self.select_with(owner, method, key, site, None)
+    }
+
+    fn select_with(
+        &self,
+        owner: &str,
+        method: &str,
+        key: &Data,
+        site: &Node,
+        list: Option<Upper>,
+    ) -> Check<(&Method, &Dictionary, u64, InputKey)> {
         let ambiguous = || error(site, Cause::Ambiguous(method.into()));
         let role = if self.index_method(method) {
             "Index"
@@ -581,6 +599,10 @@ impl Catalog {
             key
         };
         let input = match key {
+            Data::Record(Some(name), _) if let Some(element) = list => InputKey::ListField(
+                self.layouts.get(name).ok_or_else(|| unsupported(site))?.id,
+                element,
+            ),
             Data::Record(Some(name), _) => InputKey::Nominal(
                 self.layouts
                     .get(name)

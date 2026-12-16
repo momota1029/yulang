@@ -31,7 +31,7 @@ impl Catalog {
 
 // Concrete where outputs are caps. Only numeric atoms admit a
 // nontrivial widening here. Nominal identities never compare by shape.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Upper {
     Scalar(Base),
     Nominal(usize),

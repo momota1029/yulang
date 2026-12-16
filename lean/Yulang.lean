@@ -124,6 +124,7 @@ import Yulang.AssociatedOutputs
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree
 import Yulang.QuotedInline
+import Yulang.BlockDocument
 import Yulang.MethodArguments
 import Yulang.ReceiverIndex
 import Yulang.WithScope

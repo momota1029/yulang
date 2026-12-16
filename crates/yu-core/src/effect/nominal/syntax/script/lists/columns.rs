@@ -162,7 +162,7 @@ impl Columns {
 }
 
 impl Driver<'_> {
-    pub(super) fn pack_columns(
+    pub(in super::super) fn pack_columns(
         &mut self,
         values: &mut [Data],
         site: &Node,
@@ -237,71 +237,31 @@ impl Driver<'_> {
 
     pub(in super::super) fn demand_columns(
         &mut self,
-        mut value: Data,
+        value: Data,
         item: &Node,
         site: &Node,
     ) -> Check<Data> {
-        fn annotation(
-            d: &Driver<'_>,
-            ty: &Node,
-            fields: &mut Vec<Option<Node>>,
-            seen: &mut Vec<String>,
-        ) -> Check<RowShape> {
-            if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
-                if group.first_child().is_none() {
-                    fields.push(None);
-                    return Ok(RowShape::Unit);
-                }
-                if !product::comma(&group) {
-                    return annotation(d, &single(&group)?, fields, seen);
-                }
-                let items = group
-                    .children()
-                    .map(|child| annotation(d, &child, fields, seen))
-                    .collect::<Check<_>>()?;
-                return Ok(RowShape::Tuple(items));
-            }
-            let label = identifier(ty)?;
-            if label == "list" {
-                fields.push(None);
-                let arg = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
-                let child = annotation(d, &arg, fields, seen)?;
-                if !child.flat() {
-                    return Err(unsupported(ty));
-                }
-                return Ok(RowShape::List(Rc::new(child)));
-            }
-            let mut parts = ty.children();
-            let name = if let Some(path) = parts.next() {
-                let (module, leaf) = linked::member(label, path, parts)?;
-                format!("{module}::{}", identifier(&leaf)?)
-            } else {
-                d.bundled.annotation(&label, ty).to_owned()
-            };
-            if let Some(decl) = d.column_record(&name) {
-                if seen.contains(&name) {
-                    return Err(unsupported(ty));
-                }
-                seen.push(name.clone());
-                let items = decl
-                    .ordered
-                    .iter()
-                    .map(|(key, field)| {
-                        let ty = field.as_ref().ok_or_else(|| unsupported(ty))?;
-                        Ok((key.clone(), annotation(d, ty, fields, seen)?))
-                    })
-                    .collect::<Check<_>>()?;
-                seen.pop();
-                return Ok(RowShape::Record(name, items));
-            }
-            if ty.first_child().is_some() {
-                return Err(unsupported(ty));
-            }
-            fields.push(Some(ty.clone()));
-            Ok(RowShape::Leaf)
-        }
         let mut fields = Vec::new();
         let shape = annotation(self, item, &mut fields, &mut Vec::new())?;
+        self.checked_columns(value, shape, fields, site)
+    }
+
+    // A projected record type determines the register layout even if
+    // there are no values from which pack_columns could learn it.
+    pub(in super::super) fn empty_record_list(&mut self, name: String, site: &Node) -> Check<Data> {
+        let mut fields = Vec::new();
+        let shape = record_shape(self, site, &mut fields, &mut Vec::new(), name)?;
+        let value = self.empty_columns(shape.clone());
+        self.checked_columns(value, shape, fields, site)
+    }
+
+    fn checked_columns(
+        &mut self,
+        mut value: Data,
+        shape: RowShape,
+        fields: Vec<Option<Node>>,
+        site: &Node,
+    ) -> Check<Data> {
         if let Data::Sequence(i) = value
             && self.general_empty(i)
         {
@@ -331,4 +291,75 @@ impl Driver<'_> {
             slots: result.into(),
         }))
     }
+}
+
+fn annotation(
+    d: &Driver<'_>,
+    ty: &Node,
+    fields: &mut Vec<Option<Node>>,
+    seen: &mut Vec<String>,
+) -> Check<RowShape> {
+    if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
+        if group.first_child().is_none() {
+            fields.push(None);
+            return Ok(RowShape::Unit);
+        }
+        if !product::comma(&group) {
+            return annotation(d, &single(&group)?, fields, seen);
+        }
+        let items = group
+            .children()
+            .map(|child| annotation(d, &child, fields, seen))
+            .collect::<Check<_>>()?;
+        return Ok(RowShape::Tuple(items));
+    }
+    let label = identifier(ty)?;
+    if label == "list" {
+        fields.push(None);
+        let arg = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
+        let child = annotation(d, &arg, fields, seen)?;
+        if !child.flat() {
+            return Err(unsupported(ty));
+        }
+        return Ok(RowShape::List(Rc::new(child)));
+    }
+    let mut parts = ty.children();
+    let name = if let Some(path) = parts.next() {
+        let (module, leaf) = linked::member(label, path, parts)?;
+        format!("{module}::{}", identifier(&leaf)?)
+    } else {
+        d.bundled.annotation(&label, ty).to_owned()
+    };
+    if d.column_record(&name).is_some() {
+        return record_shape(d, ty, fields, seen, name);
+    }
+    if ty.first_child().is_some() {
+        return Err(unsupported(ty));
+    }
+    fields.push(Some(ty.clone()));
+    Ok(RowShape::Leaf)
+}
+
+fn record_shape(
+    d: &Driver<'_>,
+    ty: &Node,
+    fields: &mut Vec<Option<Node>>,
+    seen: &mut Vec<String>,
+    name: String,
+) -> Check<RowShape> {
+    let decl = d.column_record(&name).ok_or_else(|| unsupported(ty))?;
+    if seen.contains(&name) {
+        return Err(unsupported(ty));
+    }
+    seen.push(name.clone());
+    let items = decl
+        .ordered
+        .iter()
+        .map(|(key, field)| {
+            let ty = field.as_ref().ok_or_else(|| unsupported(ty))?;
+            Ok((key.clone(), annotation(d, ty, fields, seen)?))
+        })
+        .collect::<Check<_>>()?;
+    seen.pop();
+    Ok(RowShape::Record(name, items))
 }

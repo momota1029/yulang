@@ -828,6 +828,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.demands_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.rows_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.BlockDocument.ordered
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.BlockDocument.draw_split
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.BlockDocument.collector_injective
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.BlockDocument.requirements_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.BlockDocument.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_demand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_rows
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_sound

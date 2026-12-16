@@ -128,6 +128,7 @@ impl Catalog {
                 fields: columns,
                 repeated: parameters.iter().any(|p| p.len() > 1),
                 parameters,
+                projected: HashMap::new(),
                 entries: HashMap::new(),
             }),
         );
@@ -320,7 +321,14 @@ impl Catalog {
             self.type_roles.defer(owner, head, block, clauses, input);
             return Ok(());
         }
-        self.install_ready(owner, fields, vars, (head, block, clauses), effects, input)
+        self.install_ready(
+            owner,
+            fields,
+            vars,
+            (head, block, clauses),
+            (effects, None),
+            input,
+        )
     }
 
     pub(super) fn install_ready(
@@ -329,7 +337,10 @@ impl Catalog {
         fields: &Shape,
         vars: &HashMap<String, usize>,
         (head, block, mut clauses): (&Node, &Node, Vec<Node>),
-        effects: &effects::Catalog,
+        (effects, scope): (
+            &effects::Catalog,
+            Option<&super::super::super::modules::Link>,
+        ),
         (input, named): (Node, Option<Node>),
     ) -> Check<()> {
         let name = identifier(head)?;
@@ -364,7 +375,33 @@ impl Catalog {
             .roles
             .get(&name)
             .ok_or_else(|| error(head, Cause::Unknown(name)))?;
-        let key = if let Some(id) = self.nominal_key(&input)? {
+        let input = one(&input, K::ParenthesizedTypeGroup)
+            .and_then(|group| one(&group, K::TypeExpression))
+            .unwrap_or(input);
+        let key = if let Ok(arg) = one(&input, K::TypeApplyArgument) {
+            let name = identifier(&input)?;
+            let owner = match scope {
+                Some(link) => link.imported_structure(&name, &input)?.unwrap_or(&name),
+                None => &name,
+            };
+            let layout = self
+                .layouts
+                .get(owner)
+                .filter(|l| {
+                    l.arity == 1
+                        && l.in_list(0)
+                        && l.list_slots[0].len() == 1
+                        && l.parameters[0].is_empty()
+                })
+                .ok_or_else(|| unsupported(&input))?;
+            let ty = one(&arg, K::TypeExpression)?;
+            let element = match self.nominal_key(&ty)? {
+                Some(id) => Upper::Nominal(id),
+                None => Upper::Scalar(primitive(&self.aliases, &ty)?),
+            };
+            self.list_keys = true;
+            InputKey::ListField(layout.id, element)
+        } else if let Some(id) = self.nominal_key(&input)? {
             InputKey::Nominal(id)
         } else {
             InputKey::Fixed(primitive(&self.aliases, &input)?)
@@ -459,7 +496,16 @@ impl Catalog {
             .layouts
             .get_mut(owner)
             .ok_or_else(|| error(head, Cause::Unknown(owner.to_owned())))?;
-        Arc::make_mut(layout)
+        let layout = Arc::make_mut(layout);
+        if role.signature.projection.is_some() {
+            let ty = match output {
+                Output::Direct(Column::Fixed(b)) => Upper::Scalar(b),
+                Output::Nominal(id) => Upper::Nominal(id),
+                _ => return Err(unsupported(head)),
+            };
+            layout.projected.insert(role.signature.id, ty);
+        }
+        layout
             .entries
             .entry((role.signature.id, key))
             .and_modify(|slot| *slot = None)

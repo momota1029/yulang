@@ -78,7 +78,7 @@ impl Driver<'_> {
 
     fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
         let to = self.list_slot(ty);
-        if !self.attached.list_eq.is_empty() {
+        if self.attached.list_keys || !self.attached.list_eq.is_empty() {
             let tag = |id| {
                 self.fixed_list(id)
                     .or_else(|| self.list_tags.get(&id).copied())
@@ -178,7 +178,7 @@ impl Driver<'_> {
     pub(super) fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {
         // Retain the representation of a homogeneous literal for the
         // same dictionary dispatch as a list with a pinned center.
-        let tag = if self.attached.list_eq.is_empty() {
+        let tag = if !self.attached.list_keys && self.attached.list_eq.is_empty() {
             None
         } else {
             items

@@ -74,6 +74,25 @@ HTML の戻り値は `html_node`、Markdown は `str` になる。
 target/debug/yulang run --host native --print-roots examples/yumark_effectful_injection_capstone.yu
 ```
 
+## 一つの引用を HTML と印刷用の段落列に描く
+
+[二段落の例](yumark_blocks.yu)は同じ `doc` を二度描く。`web()` は HTML の本文を
+エスケープし、`layout()` は組版に渡す前の文字列を段落ごとに保存する。
+
+```sh
+target/debug/yulang check --types-full examples/yumark_blocks.yu
+target/debug/yulang run examples/yumark_blocks.yu
+```
+
+```text
+<p>行間と余白</p><p>0 &lt; x &amp;&amp; x &lt; 1</p>
+[行間と余白, 0 < x && x < 1]
+```
+
+二段落の描画結果を受け取るのは、それぞれ `RenderBlock html (blocks str)` と
+`RenderBlock paper (blocks flow_box)` の実装である。空の引用 `'{}` でも
+同じ実装に空リストを渡す。一段落だけのとき、この呼び出しはない。
+
 ## 行内の木を二つの形式に描く
 
 [行内列の実験](yumark_inline_tree.yu) は通常の Y3 の関数と role で

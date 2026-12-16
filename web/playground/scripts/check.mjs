@@ -20,6 +20,39 @@ for (const name of examples) {
 }
 console.log(`Ran ${examples.length} playground examples in Wasm.`);
 
+const blocks = read("../../../examples/yumark_blocks.yu").toString("utf8");
+const rendered = run(blocks);
+assert.equal(rendered.error, null);
+assert.deepEqual(rendered.types.slice(-2), [["layout", "() -> flow_box"], ["web", "() -> str"]]);
+assert.equal(rendered.stdout, "<p>行間と余白</p><p>0 &lt; x &amp;&amp; x &lt; 1</p>\n[行間と余白, 0 < x && x < 1]\n");
+const prose = "行間と余白\n\n0 < x && x < 1";
+const offset = Buffer.byteLength(blocks.slice(0, blocks.indexOf(prose)));
+let previous = prose;
+for (const [next, expected] of [
+    ["一\n\n二\n\n三", "<p>一</p><p>二</p><p>三</p>\n[一, 二, 三]\n"],
+    ["一", "<p>一</p>\n[一]\n"],
+    ["", "\n[]\n"],
+    [prose, rendered.stdout],
+]) {
+    const changed = JSON.parse(playground.run_edit(offset, offset + Buffer.byteLength(previous), next));
+    const fresh = JSON.parse(playground.rerun(blocks.replace(prose, next)));
+    for (const result of [changed, fresh]) {
+        assert.equal(result.error, null);
+        assert.equal(result.stdout, expected);
+    }
+    assert.deepEqual(changed.types, fresh.types);
+    previous = next;
+}
+
+// An edit may reuse the document's type, but must still evaluate each
+// standalone embedding once per rendering, in source order.
+const traced = blocks.replace("our doc =", 'my mark (s:str) = {say s; s}\nour doc =')
+    .replace(prose, '\\mark("A");\n\n\\mark("B");');
+const trace = run(traced);
+assert.equal(trace.error, null);
+assert.deepEqual(trace.types.slice(-2), [["layout", "() -> [out] flow_box"], ["web", "() -> [out] str"]]);
+assert.equal(trace.stdout, "A\nB\n<p>A</p><p>B</p>\nA\nB\n[A, B]\n");
+
 assert.deepEqual(run("6 * 7").roots, ["42"]);
 assert.equal(run('say "前"').stdout, "前\n");
 const edit = (start, end, text) => JSON.parse(playground.run_edit(start, end, text));

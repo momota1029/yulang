@@ -262,6 +262,21 @@ impl Link {
         self.structures.get(key).map(|decl| decl.name.as_str())
     }
 
+    // Standalone impl headers belong to the root module, outside the
+    // initialization stream. Their imports have no statement position.
+    pub fn imported_structure(&self, name: &str, site: &Node) -> Result<Option<&str>, Diagnostic> {
+        let Some(root) = self.scopes.first() else {
+            return Ok(None);
+        };
+        if self.flat || root.local.contains_key(name) {
+            return Ok(None);
+        }
+        Ok(root
+            .imports
+            .lookup(name, site)?
+            .and_then(|key| self.structure(key)))
+    }
+
     pub fn local_structure(
         &self,
         position: Option<usize>,

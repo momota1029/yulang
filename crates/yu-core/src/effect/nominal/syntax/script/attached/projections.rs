@@ -136,6 +136,7 @@ impl Catalog {
         &mut self,
         shapes: &HashMap<String, Rc<Shape>>,
         effects: &effects::Catalog,
+        scope: &super::super::super::modules::Link,
     ) -> Check<()> {
         for (p, node) in std::mem::take(&mut self.type_roles.references) {
             let family = self
@@ -210,7 +211,7 @@ impl Catalog {
                 shape,
                 &shape.vars,
                 (&p.head, &p.block, p.clauses),
-                effects,
+                (effects, Some(scope)),
                 p.input,
             )?;
         }

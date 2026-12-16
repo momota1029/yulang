@@ -336,3 +336,131 @@ my eq = "eq"
         "<span>eq</span>:<span>後</span>\n<span>前</span>:(<span>eq</span>|<span>後</span>)\n<p>(<span>前</span>|(<span>eq</span>|<span>後</span>))</p>\n",
     );
 }
+
+const BLOCKS: &str = include_str!("../../../../examples/yumark_blocks.yu");
+const TEXT: &str = "行間と余白\n\n0 < x && x < 1";
+const MULTI: &str = "'a -> ['e, 'e1, 'e2] 'b where 'a: RenderInline(str, effects = 'e), 'a: Format(inline = 'c), 'a: RenderBlock(blocks 'b, effects = 'e2), 'a: Format(block = 'b), 'a: RenderBlock('c, effects = 'e1)";
+
+#[test]
+fn paragraphs_share_requirements_and_collect_the_chosen_formats_results() {
+    let expected = [
+        ("doc", MULTI),
+        ("layout", "() -> flow_box"),
+        ("web", "() -> str"),
+    ];
+    check(BLOCKS, &expected);
+    output(
+        BLOCKS,
+        "<p>行間と余白</p><p>0 &lt; x &amp;&amp; x &lt; 1</p>\n[行間と余白, 0 < x && x < 1]\n",
+    );
+    let header = BLOCKS.split_once("our layout").unwrap().0;
+    check(
+        &header.replace(TEXT, &vec!["word"; 100].join("\n\n")),
+        &[("doc", MULTI)],
+    );
+}
+
+#[test]
+fn empty_block_has_the_projected_element_type_and_no_phantom_paragraph() {
+    for text in ["", " \n\n \t"] {
+        let src = BLOCKS.replace(TEXT, text);
+        check(
+            &src,
+            &[
+                (
+                    "doc",
+                    "'a -> ['e] 'b where 'a: RenderBlock(blocks 'b, effects = 'e), 'a: Format(block = 'b)",
+                ),
+                ("layout", "() -> flow_box"),
+                ("web", "() -> str"),
+            ],
+        );
+        output(&src, "\n[]\n");
+    }
+}
+
+const BLOCK_ROLE: &str = r#"role RenderBlock 'f 'x:
+    where 'f: Format(block = 'b)
+    type effects
+    our f.render_block: 'x -> [effects] 'b
+"#;
+
+#[test]
+fn paragraph_wrapping_and_standalone_effects_precede_the_single_collection() {
+    let src = format!(
+        "{QUOTE}{BLOCK_ROLE}{}",
+        r#"act watch:
+    our see: str -> str
+my mark (s:str) = {say s; s}
+struct blocks 'b {items:list 'b}
+impl RenderBlock html str:
+    type effects = [out]
+    our f.render_block s = mark ("<p>" + s + "</p>")
+impl RenderBlock html (blocks str):
+    type effects = [watch]
+    our f.render_block s = watch::see (s.items.join "")
+my doc = '{first
+
+\mark("middle");
+
+last}
+our web () = doc (html {tag:0,})
+say "ready"
+say (catch web(): watch::see x, k -> k ("saw:" + x))
+"#
+    );
+    check(&src, &[("web", "() -> [out, watch] str")]);
+    output(
+        &src,
+        concat!(
+            "ready\n<p><span>first</span></p>\nmiddle\n<p>middle</p>\n<p><span>last</span></p>\n",
+            "saw:<p><span>first</span></p><p>middle</p><p><span>last</span></p>\n"
+        ),
+    );
+    let empty = src.replace("first\n\n\\mark(\"middle\");\n\nlast", "");
+    check(&empty, &[("web", "() -> [watch] str")]);
+    output(&empty, "ready\nsaw:\n");
+}
+
+#[test]
+fn blocks_is_scoped_and_checked_only_when_collecting() {
+    let header = format!(
+        "{QUOTE}{BLOCK_ROLE}{}",
+        r#"impl RenderBlock html str:
+    type effects = []
+    our f.render_block s = s
+mod parts:
+    our struct blocks 'b {items:list 'b}
+"#
+    );
+    let call = "\nsay (doc (html {tag:0,}))";
+    output(
+        &format!("{header}my doc = '{{A}}{call}"),
+        "<span>A</span>\n",
+    );
+    let quote = "my doc = '{A\n\nB}";
+    reject(&format!("{header}{quote}"), Cause::Unknown("blocks".into()));
+    let imported = format!("{header}use parts::blocks\n");
+    reject(
+        &format!("{imported}{quote}").replace("items:", "other:"),
+        Cause::InconsistentTypes,
+    );
+    let good = format!(
+        "{imported}{}{}{}",
+        r#"impl RenderBlock html (blocks str):
+    type effects = []
+    our f.render_block s = s.items.join "/"
+"#,
+        quote,
+        call
+    );
+    output(&good, "<span>A</span>/<span>B</span>\n");
+    let bad = good
+        .replace("blocks str", "blocks int")
+        .replace("s.items.join \"/\"", "\"wrong\"");
+    reject(&bad, Cause::Unknown("RenderBlock".into()));
+    reject(
+        &bad.replace("A\n\nB", ""),
+        Cause::Unknown("RenderBlock".into()),
+    );
+}

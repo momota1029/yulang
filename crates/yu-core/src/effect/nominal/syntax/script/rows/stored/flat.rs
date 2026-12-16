@@ -33,6 +33,7 @@ struct RequirementKey {
 
 #[derive(PartialEq, Eq, Hash)]
 struct RoleKey {
+    collection: bool,
     explicit: bool,
     nominal: Option<(Nominal, Arc<str>, Option<Identity<attached::Layout>>)>,
     declaration: Option<Identity<attached::Signature>>,
@@ -128,6 +129,7 @@ impl Interface {
             let key = match key {
                 None => None,
                 Some(IndexKey {
+                    collection,
                     explicit,
                     consumed,
                     nominal,
@@ -147,6 +149,7 @@ impl Interface {
                         },
                     );
                     Some(RoleKey {
+                        collection: *collection,
                         explicit: *explicit,
                         nominal,
                         declaration: declaration.clone().map(Identity),

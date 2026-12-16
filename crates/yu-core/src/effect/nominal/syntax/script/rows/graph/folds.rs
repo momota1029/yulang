@@ -55,7 +55,7 @@ fn fixed_key(d: &Element) -> Option<(Id, u64, attached::PremiseKey)> {
         return None;
     };
     let k = d.key.as_ref()?;
-    if !k.vars.is_empty() {
+    if k.collection || !k.vars.is_empty() {
         return None;
     }
     let role = k.declaration.as_ref()?;
@@ -159,6 +159,7 @@ pub(super) fn group(
         for &j in group {
             if let Some(k) = &demands[j].key {
                 let joined = key.get_or_insert_with(|| IndexKey {
+                    collection: k.collection,
                     nominal: k.nominal.clone(),
                     member: k.member.clone(),
                     declaration: k.declaration.clone(),

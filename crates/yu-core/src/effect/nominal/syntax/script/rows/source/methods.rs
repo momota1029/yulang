@@ -153,6 +153,18 @@ impl Driver<'_> {
                 attached::InputKey::Fixed(base) => g.literal(Bound::scalar(base)),
                 attached::InputKey::Nominal(id) => products::nominal(self, &mut g, id, true)
                     .ok_or_else(|| unsupported(&body.expr))?,
+                attached::InputKey::ListField(id, element) => {
+                    let (name, layout) = self
+                        .attached
+                        .layout_by_id(id)
+                        .ok_or_else(|| unsupported(&body.expr))?;
+                    let inner = match element {
+                        attached::Upper::Scalar(b) => g.literal(Bound::scalar(b)),
+                        attached::Upper::Nominal(id) => products::nominal(self, &mut g, id, true)
+                            .ok_or_else(|| unsupported(&body.expr))?,
+                    };
+                    g.list_field_key(name, layout, inner)
+                }
                 attached::InputKey::Unary | attached::InputKey::Rigid(_) => {
                     return Err(unsupported(&body.expr));
                 }

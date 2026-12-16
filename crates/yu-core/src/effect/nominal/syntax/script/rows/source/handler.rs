@@ -90,6 +90,16 @@ impl Dot {
         signature: Option<(&Arc<attached::Signature>, &attached::Contract)>,
         catalog: &attached::Catalog,
     ) -> Option<()> {
+        self.select_input(g, signature, catalog, false)
+    }
+
+    pub(super) fn select_input(
+        &self,
+        g: &mut Graph,
+        signature: Option<(&Arc<attached::Signature>, &attached::Contract)>,
+        catalog: &attached::Catalog,
+        collection: bool,
+    ) -> Option<()> {
         let mut member = None;
         let mut projected = None;
         let (key, item, latent) = if let Some((role, contract)) = signature
@@ -187,6 +197,7 @@ impl Dot {
                 g.elements.push((
                     self.value,
                     Some(Selector {
+                        collection: false,
                         explicit: true,
                         consumed: Box::default(),
                         member: None,
@@ -202,6 +213,7 @@ impl Dot {
         g.elements.push((
             self.value,
             Some(Selector {
+                collection,
                 explicit: false,
                 consumed,
                 member,

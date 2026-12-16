@@ -141,6 +141,11 @@ enum State {
     Hit,
 }
 
+enum Drawing {
+    Splice(path::Path),
+    Full(yumark::RunPlan),
+}
+
 enum Inputs {
     One(Data),
     Pair(Data, Data),
@@ -189,16 +194,91 @@ impl Driver<'_> {
             .render_code
             .as_ref()
             .and_then(|c| c.path(self, &format, n));
-        let (method, count, paragraph, leaves) = if let Some(p) = &path {
-            (
+        if let Some(path) = path {
+            return self.draw_run(env, n, format, Drawing::Splice(path));
+        }
+        match yumark::plan(n)? {
+            yumark::Plan::Single(plan) => self.draw_run(env, n, format, Drawing::Full(plan)),
+            yumark::Plan::Blocks(ps) => self.draw_blocks(env, n, format, ps),
+        }
+    }
+
+    fn draw_blocks(
+        &mut self,
+        env: &mut Env,
+        n: &Node,
+        format: Data,
+        ps: Vec<yumark::Paragraph>,
+    ) -> Check<Data> {
+        let name = self.block_collection(env.position, n)?.to_string();
+        let mut items = Vec::with_capacity(ps.len());
+        for p in ps {
+            items.push(self.draw_run(env, n, format.clone(), Drawing::Full(p.into()))?);
+        }
+        let Data::Record(Some(owner), _) = &format else {
+            return Err(mismatch(n));
+        };
+        let (role, _) = self
+            .attached
+            .renderer("render_block")
+            .ok_or_else(|| unsupported(n))?;
+        let element = self
+            .attached
+            .layouts
+            .get(owner)
+            .and_then(|l| l.projected(role.id))
+            .ok_or_else(|| mismatch(n))?;
+        let seq = match element {
+            attached::Upper::Nominal(id) if items.is_empty() => {
+                let (owner, _) = self
+                    .attached
+                    .layout_by_id(id)
+                    .ok_or_else(|| unsupported(n))?;
+                self.empty_record_list(owner.to_string(), n)?
+            }
+            attached::Upper::Nominal(_) => Data::Columns(
+                self.pack_columns(&mut items, n)?
+                    .ok_or_else(|| mismatch(n))?,
+            ),
+            attached::Upper::Scalar(base) => {
+                let list = self.pack(items, n)?;
+                Data::Sequence(self.pin_list(list, base, n)?)
+            }
+        };
+        let fields = Fields::from([("items".into(), seq)]);
+        let key = self.construct(name, Data::Record(None, Rc::new(fields)), n)?;
+        self.call_dictionary(env, format, "render_block", key, n, n)
+    }
+
+    pub(super) fn block_collection(&self, position: Option<usize>, n: &Node) -> Check<&str> {
+        let missing = || error(n, Cause::Unknown("blocks".into()));
+        let name = match self.link {
+            Some(link) if !link.flat => link
+                .local_structure(position, "blocks", n)?
+                .ok_or_else(missing)?,
+            _ => "blocks",
+        };
+        let shape = self.shapes.get(name).ok_or_else(missing)?;
+        let layout = self.attached.layouts.get(name).ok_or_else(missing)?;
+        if shape.positional
+            || shape.ordered.len() != 1
+            || shape.ordered[0].0 != "items"
+            || layout.arity != 1
+            || !layout.in_list(0)
+        {
+            return Err(mismatch(n));
+        }
+        Ok(name)
+    }
+
+    fn draw_run(&mut self, env: &mut Env, n: &Node, format: Data, drawing: Drawing) -> Check<Data> {
+        let (method, count, paragraph) = match &drawing {
+            Drawing::Splice(p) => (
                 "render_inline",
                 p.len(),
                 n.kind() == K::BlockDocumentExpression,
-                Vec::new(),
-            )
-        } else {
-            let plan = yumark::run(n)?;
-            (plan.method, plan.leaves.len(), plan.paragraph, plan.leaves)
+            ),
+            Drawing::Full(plan) => (plan.method, plan.leaves.len(), plan.paragraph),
         };
         self.attached
             .renderer(method)
@@ -212,7 +292,13 @@ impl Driver<'_> {
             if method != "render_inline" || count < 2 {
                 return None;
             }
-            c.start(self, &format, n, count, path.is_some())
+            c.start(
+                self,
+                &format,
+                n,
+                count,
+                matches!(drawing, Drawing::Splice(_)),
+            )
         });
         let mut visit = |event: Visit<'_>| {
             let step = match event {
@@ -301,9 +387,11 @@ impl Driver<'_> {
                 state: saved,
             })
         };
-        let result = match path {
-            Some(path) => path.fold(visit).map(Some),
-            None => yumark::fold_inline(&leaves, |step| visit(Visit::Step(step))),
+        let result = match drawing {
+            Drawing::Splice(path) => path.fold(visit).map(Some),
+            Drawing::Full(plan) => {
+                yumark::fold_inline(&plan.leaves, |step| visit(Visit::Step(step)))
+            }
         };
         self.render_code = cache;
         let drawn = result?.ok_or_else(|| unsupported(n))?.value;

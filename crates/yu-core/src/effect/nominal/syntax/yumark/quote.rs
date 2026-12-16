@@ -146,26 +146,51 @@ pub(in super::super) struct RunPlan {
     pub paragraph: bool,
 }
 
-pub(in super::super) fn run(node: &Node) -> Result<RunPlan, Diagnostic> {
-    indexed_run(node, |_| {})
+pub(in super::super) enum Plan {
+    Single(RunPlan),
+    Blocks(Vec<Paragraph>),
 }
 
+impl From<Paragraph> for RunPlan {
+    fn from(p: Paragraph) -> Self {
+        match p {
+            Paragraph::Standalone(n) => Self {
+                method: "render_block",
+                leaves: vec![Leaf::Embedded(n)],
+                paragraph: false,
+            },
+            Paragraph::Inline(leaves) => Self {
+                method: "render_inline",
+                leaves,
+                paragraph: true,
+            },
+        }
+    }
+}
+
+pub(in super::super) fn plan(node: &Node) -> Result<Plan, Diagnostic> {
+    indexed_plan(node, |_| {})
+}
+
+fn indexed_plan(node: &Node, reference: impl FnMut(u32)) -> Result<Plan, Diagnostic> {
+    Ok(match scan(node, reference)? {
+        Document::Inline(leaves) => Plan::Single(RunPlan {
+            method: "render_inline",
+            leaves,
+            paragraph: false,
+        }),
+        Document::Block(mut ps) if ps.len() == 1 => Plan::Single(ps.pop().unwrap().into()),
+        Document::Block(ps) => Plan::Blocks(ps),
+    })
+}
+
+// A splice within one run cannot certify paragraph boundaries.
 pub(in super::super) fn indexed_run(
     node: &Node,
     reference: impl FnMut(u32),
 ) -> Result<RunPlan, Diagnostic> {
-    let (method, leaves, paragraph) = match scan(node, reference)? {
-        Document::Inline(leaves) => ("render_inline", leaves, false),
-        Document::Block(mut paragraphs) if paragraphs.len() == 1 => match paragraphs.pop().unwrap()
-        {
-            Paragraph::Standalone(n) => ("render_block", vec![Leaf::Embedded(n)], false),
-            Paragraph::Inline(leaves) => ("render_inline", leaves, true),
-        },
-        _ => return Err(unsupported(node)),
-    };
-    Ok(RunPlan {
-        method,
-        leaves,
-        paragraph,
-    })
+    match indexed_plan(node, reference)? {
+        Plan::Single(plan) => Ok(plan),
+        Plan::Blocks(_) => Err(unsupported(node)),
+    }
 }

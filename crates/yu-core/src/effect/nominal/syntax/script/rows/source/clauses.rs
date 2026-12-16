@@ -69,6 +69,7 @@ pub(super) fn declare(
         g.elements.push((
             need.param,
             Some(Selector {
+                collection: false,
                 explicit: true,
                 consumed: Box::default(),
                 member: None,

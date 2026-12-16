@@ -518,13 +518,14 @@ impl Boundary {
                 } else {
                     let (head, _) = g.variants.get(&i)?;
                     if !matches!(head.owner, Nominal::Projected(_))
-                        || head.layout.as_ref()?.arity != 0
+                        || head.layout.as_ref()?.arity != usize::from(selector.collection)
                     {
                         return None;
                     }
                     (Some(head.clone()), Vec::new(), Bound::NEVER)
                 };
                 Some(IndexKey {
+                    collection: selector.collection,
                     explicit: selector.explicit,
                     consumed: selector
                         .consumed

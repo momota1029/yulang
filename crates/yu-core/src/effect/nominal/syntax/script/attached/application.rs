@@ -7,6 +7,29 @@ use crate::effect::nominal::syntax::{
 };
 
 impl Driver<'_> {
+    fn collection_element(&self, value: &Data) -> Option<Upper> {
+        let Data::Record(Some(name), fields) = value else {
+            return None;
+        };
+        let layout = self.attached.layouts.get(name)?;
+        if layout.arity != 1 {
+            return None;
+        }
+        let [field] = layout.list_slots.first()?.as_slice() else {
+            return None;
+        };
+        match fields.get(field)? {
+            Data::Sequence(i) => self
+                .fixed_list(*i)
+                .or_else(|| self.list_tags.get(i).copied())
+                .map(Upper::Scalar),
+            Data::Columns(cols) if let lists::RowShape::Record(name, _) = &cols.shape => {
+                Some(Upper::Nominal(self.attached.layouts.get(name)?.id))
+            }
+            _ => None,
+        }
+    }
+
     pub(in super::super) fn call_dictionary(
         &mut self,
         env: &Env,
@@ -28,7 +51,9 @@ impl Driver<'_> {
                 };
                 let label = delegate.as_ref().map_or(method, |d| &d.method);
                 key = key.represented();
-                let (entry, rule, role, base) = self.attached.select(owner, label, &key, site)?;
+                let tag = self.collection_element(&key);
+                let (entry, rule, role, base) =
+                    self.attached.select_with(owner, label, &key, site, tag)?;
                 let has_needs = !rule.needs.is_empty();
                 // Validate every premise once at the root, even if the
                 // selected member is a constant or a field projection.

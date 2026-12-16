@@ -1,6 +1,6 @@
 //! Parse checked quotes into suspended leaves and fold each inline run in source order.
 mod quote;
-pub(super) use quote::{indexed_run, run};
+pub(super) use quote::{Plan, RunPlan, indexed_run, plan};
 mod surface;
 pub(super) use surface::{FORMAT, embed, ordinal, piece_index, suspend};
 #[cfg(test)]

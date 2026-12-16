@@ -107,6 +107,11 @@ impl fmt::Display for Scheme {
                     || names.ty(&Ty::Output(key.vars.clone(), key.lower)),
                     |h| h.name.to_string(),
                 );
+                let arg = if key.collection {
+                    format!("{arg} {}", names.ty(&Ty::Input(demand.item, None)))
+                } else {
+                    arg
+                };
                 let (role, output) = key
                     .declaration
                     .as_ref()

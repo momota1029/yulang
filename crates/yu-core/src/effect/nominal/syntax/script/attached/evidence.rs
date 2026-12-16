@@ -66,6 +66,7 @@ pub(in super::super) enum InputKey {
     Unary,
     Fixed(Base),
     Nominal(usize),
+    ListField(usize, Upper),
     Rigid(usize),
 }
 

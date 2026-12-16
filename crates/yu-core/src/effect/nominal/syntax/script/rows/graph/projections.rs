@@ -17,6 +17,23 @@ impl Graph {
         }
     }
 
+    pub(in super::super) fn list_field_key(
+        &mut self,
+        name: &Arc<str>,
+        layout: &Arc<Receiver>,
+        inner: Id,
+    ) -> Id {
+        let head = Head {
+            owner: Nominal::Projected(layout.id),
+            name: name.clone(),
+            layout: Some(layout.clone()),
+        };
+        let list = self.list(inner, true);
+        let tuple = self.port();
+        self.product(tuple, Product::from([(Field::Index(0), list)]), true);
+        self.variant(head, tuple, true)
+    }
+
     pub(in super::super) fn nominal_output(&mut self, id: usize, provided: bool) -> Option<Id> {
         let (name, layout) = self.outputs.as_ref()?.get(&id)?;
         let head = Head {
@@ -291,7 +308,19 @@ impl Graph {
                         .declaration
                         .as_ref()
                         .map_or(attached::INDEX, |r| r.id);
-                    self.input_key(selector.port, &inputs).and_then(|key| {
+                    let input = if selector.collection {
+                        let (head, _) = self.variants.get(&selector.port)?;
+                        let id = head.layout.as_ref()?.id;
+                        self.variants
+                            .get(&source)
+                            .and_then(|(h, _)| h.layout.as_ref())
+                            .and_then(|l| l.projected(role))
+                            .map(|ty| InputKey::ListField(id, ty))
+                            .ok_or(attached::Selection::Missing)
+                    } else {
+                        self.input_key(selector.port, &inputs)
+                    };
+                    input.and_then(|key| {
                         let answer = evidence::resolve_in(
                             self,
                             source,

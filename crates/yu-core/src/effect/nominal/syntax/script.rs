@@ -463,7 +463,7 @@ impl Prelude {
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
         }
         d.attached
-            .finish_projections(&d.shapes, &d.effects.catalog)?;
+            .finish_projections(&d.shapes, &d.effects.catalog, scope)?;
         d.attached.index_receivers();
         d.attached.index_outputs();
         d.infer_equalities()?;

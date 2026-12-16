@@ -192,6 +192,7 @@ enum ItemBound {
 
 #[derive(Debug, Default)]
 struct IndexKey {
+    collection: bool,
     explicit: bool,
     consumed: Vec<(Arc<Ty>, bool)>,
     nominal: Option<Head>,
@@ -204,6 +205,9 @@ struct IndexKey {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Selector {
+    // The second input wraps the receiver projection in a list-bearing
+    // constructor. It cannot be learned from a sample element.
+    collection: bool,
     explicit: bool,
     // Actual arguments to check against the answer after selection.
     // They must never flow into the inferred result or the lookup key.
@@ -627,6 +631,7 @@ impl Scheme {
                 None => instance.join(g, &demand.inputs),
             };
             let key = demand.key.as_ref().map(|k| Selector {
+                collection: k.collection,
                 explicit: k.explicit,
                 consumed: k
                     .consumed

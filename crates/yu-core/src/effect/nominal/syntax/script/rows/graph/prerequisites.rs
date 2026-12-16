@@ -45,7 +45,7 @@ impl Graph {
                 .map(|i| {
                     let arg = self.parameter(source, i).ok()?;
                     match self.input_key(arg, &open).ok()? {
-                        InputKey::Unary => None,
+                        InputKey::Unary | InputKey::ListField(..) => None,
                         InputKey::Fixed(b) => Some(PremiseKey::Fixed(b)),
                         InputKey::Nominal(id) => Some(PremiseKey::Nominal(id)),
                         InputKey::Rigid(id) => Some(PremiseKey::Parameter(param(id).ok()?)),
@@ -221,11 +221,29 @@ impl Graph {
     pub(super) fn input_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
         if let Some((head, _)) = self.variants.get(&input)
             && let Some(layout) = &head.layout
-            && layout.arity == 0
             && matches!(head.owner, Nominal::Projected(_))
         {
-            return Ok(InputKey::Nominal(layout.id));
+            if layout.arity == 0 {
+                return Ok(InputKey::Nominal(layout.id));
+            }
+            if layout.arity == 1 && layout.in_list(0) {
+                let list = self.parameter(input, 0)?;
+                let center = *self.lists.get(&list).ok_or(Selection::Open)?;
+                let element = if let Some((id, 0)) = self.nominal(center) {
+                    Upper::Nominal(id)
+                } else {
+                    match self.scalar_key(center, open)? {
+                        InputKey::Fixed(base) => Upper::Scalar(base),
+                        _ => return Err(Selection::Open),
+                    }
+                };
+                return Ok(InputKey::ListField(layout.id, element));
+            }
         }
+        self.scalar_key(input, open)
+    }
+
+    fn scalar_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
         let mut lower = Bound::NEVER;
         let mut rigid = None;
         let mut pending = false;

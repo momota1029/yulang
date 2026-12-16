@@ -13,7 +13,8 @@ Status: Draft
 | 確定 | 単独の埋め込みと文中での描き分け、二つの role、形式ごとの出力型、使用箇所での診断、行内列の二等分と描画順、実装ごとの関連行 | [文書値の仕様](../../spec/yumark.md) |
 | 設計方針 | 文書固有の型を消して有限の印刷用データに落とし、Rust 側で組版する。組版用の言語をチューリング完全にしない | 持ち主の設計方針（2026-12-16） |
 | 確定 | 本文中のページ参照には先に幅を確保する。組版後に数字を入れても本文の折り返しを変えない | [ページ参照の決定記録](../questions/yumark-document-expression.md#ページ参照) |
-| 検討中 | ブロック列の具体型、コマンドの記法、組版命令、数値表現、最適化の評価式 | この文書の各提案 |
+| 確定 | 段落がゼロか複数なら `blocks 'b` に描画済みの段落を入れて一度描く | [段落と埋め込み](../../spec/yumark.md#段落と埋め込み確定) |
+| 検討中 | コマンドの記法、組版命令、数値表現、最適化の評価式 | この文書の各提案 |
 
 [既存の文法](../../syntax-reference/en/src/statements/yumark-document.md)と
 [doc コメントの決定](2026-09-01-doc-comment-yumark-addendum.md)の範囲は維持する。
@@ -112,7 +113,30 @@ paper_parts: () -> [ask, read] int
   単独の埋め込みには `RenderBlock` のみを要求する。核では前者は二つの
   `ReceiverOutputs` の要求を持ち、最初の `inline` 出力を次の入力として具体化する。
   段落の分類、具体化時の引き渡し、Rust から核への対応は未証明である。
-  複数段落の描画と空ブロック文書は現時点では受理しない。
+
+### 段落列からの辞書要求と実行
+
+[二段落の文書](../../examples/yumark_blocks.yu)では、HTML の出力は `str`、
+印刷用は `flow_box` である。後者は段落ごとに一つの文字列を持つ検査用の値である。
+`blocks` の宣言は原稿の位置で引く。段落が一つならこの参照は発生しない。
+具体化前の辞書要求は `RenderBlock F (blocks B)` と `Format F (block = B)` を共有し、
+空の列でも `B` を決定できる。たとえば HTML 用の `blocks int` の辞書では
+`blocks str` の要求を満たせない。
+
+- [BlockDocument](../../lean/Yulang/BlockDocument.lean) の `draw_split` は、
+  段落数が一つでないとき、任意の位置で分割しても、左、右の順で各段落を描いて
+  全結果を最後に一度渡す計算に等しいことを任意の `LawfulMonad` で示す。
+  `ordered` は純粋な場合の結果、`requirements_exact` は各段落と全体の要求の所属を扱う。
+- `infer` は解決済みの受け手から関連型を引き、段落列の要求を核のプログラムとともに
+  `QualifiedExecution.infer` に渡す。`sound` は §6 の四つの前提から、
+  そのプログラムの `SafePrefix`、各段落のブロック辞書と必要な場合の集約辞書の解決を導く。
+  本体は別に与える。引用からその本体を生成する過程、実行と `draw` の一致、
+  Rust が同じ辞書要求を共有する変換の正しさは未証明である。
+- Rust では[要求の収集](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/quote.rs)
+  と[描画の命令生成](../../crates/yu-core/src/effect/nominal/syntax/script/render.rs)が
+  同じ段落分類を使う。要求を共有しても評価は省略しない。辞書の入力には構造体の識別子と
+  リストの要素型を保持する。ここで扱う要素型は基本型と引数なしの名前付き型に限る。
+  複数段落の境界を編集した場合は段落を再分類する。
 
 ### 受け手の関連型を共有する検査
 
