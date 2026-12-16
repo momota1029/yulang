@@ -109,7 +109,25 @@ impl Signature {
     }
 }
 
-type Goal = (usize, u64, InputKey);
+// Receivers.Sharing.exact. For a nullary receiver, the declaration
+// determines the entire type. Other receivers keep their own ports
+// (or closed value identities), even when they have the same owner.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in super::super) enum Receiver {
+    Nullary(usize),
+    Occurrence(usize),
+}
+
+impl Receiver {
+    fn of<T: Copy>(env: &impl Inputs<T>, input: T) -> Self {
+        match env.nominal(input) {
+            Some((id, 0)) => Self::Nullary(id),
+            _ => Self::Occurrence(env.identity(input)),
+        }
+    }
+}
+
+type Goal = (Receiver, u64, InputKey);
 
 /// Finished answers are valid only while the receiver graph, rigid
 /// assumptions and key projection stay fixed. Active paths stay local
@@ -230,7 +248,7 @@ pub(in super::super) fn resolve_in<T: Copy>(
     key_of: impl Fn(T) -> Result<InputKey, Selection>,
     done: &mut Completed<T>,
 ) -> Result<Answer<T>, Selection> {
-    let goal = (env.identity(input), role, key);
+    let goal = (Receiver::of(env, input), role, key);
     if let Some(answer) = done.get(&goal) {
         return Ok(answer.clone());
     }
@@ -245,7 +263,14 @@ pub(in super::super) fn resolve_in<T: Copy>(
         children: Vec::new(),
     };
     if rule.needs.is_empty() {
-        return root.finish(env);
+        let answer = root.finish(env)?;
+        // Keep the single lookup path for ordinary, parameterized leaves.
+        // Nullary declarations have no column to project from the caller.
+        if matches!(goal.0, Receiver::Nullary(_)) {
+            debug_assert!(!matches!(answer.value, Some(ValueOf::Input(_))));
+            done.insert(goal, answer.clone());
+        }
+        return Ok(answer);
     }
     let mut active = HashSet::from([root.goal]);
     let mut stack = vec![root];
@@ -266,7 +291,7 @@ pub(in super::super) fn resolve_in<T: Copy>(
                 frame.accept(env, need.role.scalar_answer(b)?)?;
                 continue;
             }
-            let child = (env.identity(t), need.role.id, key);
+            let child = (Receiver::of(env, t), need.role.id, key);
             let answer = if let Some(cached) = done.get(&child) {
                 cached.clone()
             } else {
@@ -371,3 +396,6 @@ pub(super) fn agree<T: Copy>(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
