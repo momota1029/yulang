@@ -122,6 +122,8 @@ import Yulang.FileModules
 import Yulang.LexicalFiles
 import Yulang.Reexports
 import Yulang.OpenedNames
+import Yulang.SiblingModules
+import Yulang.SiblingFiles
 import Yulang.OperatorChains
 import Yulang.RankedFields
 import Yulang.ReferenceRead
