@@ -277,6 +277,18 @@ assert.deepEqual(run("21 * 2").roots, ["42"]);
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");
+assert.equal(error.related, undefined);
+const mismatch = "// 編集 🦋\nmy x: int = true";
+const problem = run(mismatch).error;
+assert.equal(problem.message, "InconsistentTypes");
+assert.deepEqual(
+    problem.related.map(({role, origin, ty, start, end}) =>
+        [role, origin, ty, Buffer.from(mismatch).subarray(start, end).toString()]),
+    [
+        ["expected", "type_annotation", "int", "int"],
+        ["actual", "expression", "bool", "true"],
+    ],
+);
 const listen = read("../../../examples/10_effect_handler.yu").toString();
 const log = run(listen);
 assert.equal(log.error, null);

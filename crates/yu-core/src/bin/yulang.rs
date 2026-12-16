@@ -10,6 +10,36 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, RunError},
 };
 
+fn type_origins(
+    origins: &yu_core::effect::nominal::syntax::TypeOrigins,
+    entry: &Path,
+    text: &str,
+    at: &str,
+) -> String {
+    use std::fmt::Write;
+    let mut result = format!(
+        "type mismatch: {} is not {}\n",
+        origins.actual.ty, origins.expected.ty
+    );
+    for (role, site) in [("expected", &origins.expected), ("actual", &origins.actual)] {
+        let path = site.source.as_deref().unwrap_or(entry);
+        let kind = site.kind.as_str().replace('-', " ");
+        writeln!(
+            result,
+            "note: {role} type comes from this {kind}: {}\n    {}:{:?}",
+            site.ty,
+            path.display(),
+            site.range
+        )
+        .unwrap();
+        if let Some(excerpt) = site.excerpt(text) {
+            writeln!(result, "{excerpt}").unwrap();
+        }
+    }
+    result.push_str(at);
+    result
+}
+
 fn method_error(
     e: &yu_core::effect::nominal::syntax::Diagnostic,
     text: &str,
@@ -134,6 +164,7 @@ fn run() -> Result<ExitCode, String> {
     let prelude = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
     let text: std::sync::Arc<str> = text.into();
     let diagnostic = |e: yu_core::effect::nominal::syntax::Diagnostic| {
+        let entry = source;
         let source = e.source.as_deref().unwrap_or(source);
         let at = format!("{}:{:?}: {:?}", source.display(), e.range, e.cause);
         if let Cause::UnboundRoleRow(name) = &e.cause {
@@ -146,20 +177,24 @@ fn run() -> Result<ExitCode, String> {
         {
             return message;
         }
+        let explain = |summary: String| match e.origins.as_deref() {
+            None => summary,
+            Some(origins) => type_origins(origins, entry, &text, &summary),
+        };
         let Some(first) = e.shape.as_deref() else {
-            return at;
+            return explain(at);
         };
         let details = std::iter::successors(Some(first), |d| d.related.as_deref())
             .map(|d| format!("detail: {d}"))
             .collect::<Vec<_>>();
-        if mode.as_deref() == Some("run") {
+        explain(if mode.as_deref() == Some("run") {
             format!(
                 "compile error [yulang.lowering]: source has lowering errors\n  {}\n  hint: run `yulang check` to see source ranges before running",
                 details.join("\n  ")
             )
         } else {
             format!("{}\n{at}", details.join("\n"))
-        }
+        })
     };
     if mode.as_deref() == Some("test") {
         let suite = prelude

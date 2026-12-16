@@ -6,6 +6,9 @@ use super::super::lists::RowShape;
 use super::*;
 use std::collections::{HashSet, VecDeque};
 
+mod origins;
+pub(super) use origins::DemandSite;
+
 pub(super) type Id = usize;
 
 #[derive(Clone, Copy)]
@@ -41,15 +44,16 @@ impl Port {
 pub(super) enum ProductError {
     Arity,
     Type,
-    Shape(Box<ShapeMismatch>),
+    Shape(Box<ShapeMismatch>, Option<Node>),
 }
 
 impl ProductError {
-    pub fn diagnostic(self, site: &Node) -> Diagnostic {
+    pub fn diagnostic(self, d: &Driver<'_>, site: &Node) -> Diagnostic {
         match self {
             Self::Arity => error(site, Cause::Arity),
             Self::Type => mismatch(site),
-            Self::Shape(shape) => Diagnostic {
+            Self::Shape(shape, callee) => Diagnostic {
+                origins: callee.and_then(|n| origins::application(d, &n, &shape)),
                 shape: Some(shape),
                 ..mismatch(site)
             },
@@ -84,6 +88,10 @@ pub(super) struct Graph {
     #[cfg(test)]
     reads: Vec<(Id, Id, Id)>,
     ports: Vec<Port>,
+    pub direct_demands: Vec<(Id, DemandSite)>,
+    demands: HashMap<Id, DemandSite>,
+    expressions: HashMap<Id, Node>,
+    pub failed_bound: Option<Box<origins::BoundFailure>>,
     signatures: HashMap<Id, Rc<signature::Signature>>,
     named_values: HashMap<Id, Id>,
     // (abstract type, arm result to check for escaping variables).
@@ -1065,13 +1073,17 @@ impl Graph {
         {
             return Some(false);
         }
-        for p in &mut self.ports {
+        for (id, p) in self.ports.iter().enumerate() {
             if p.upper.is_some_and(|u| p.lower.meet(u) != p.lower) {
+                self.failed_bound = self.bound_failure(id);
                 if p.list_pin {
                     self.product_error = Some(ProductError::Type);
                 }
                 return Some(false);
             }
+        }
+        self.trace_demands();
+        for p in &mut self.ports {
             if p.annotated {
                 // Annotations.models. All producers already received
                 // the cap. Project the converted value, keeping the

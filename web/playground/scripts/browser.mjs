@@ -84,6 +84,17 @@ try {
     await source.press("Control+Enter");
     await ready();
     assert.equal(await page.locator(".diagnostic-source-range").textContent(), "bad_name");
+    assert.equal(await result.locator(".diagnostic-related").count(), 0);
+    await source.fill("// 日本語 🦋\nmy x: int = true");
+    await source.press("Control+Enter");
+    await ready();
+    const origins = result.locator(".diagnostic-related-message");
+    assert.deepEqual(await origins.allTextContents(), ["必要な型 int", "実際の型 bool"]);
+    assert.deepEqual(await result.locator(".diagnostic-related-range").allTextContents(), ["int", "true"]);
+    assert.deepEqual(await result.locator(".diagnostic-related .diagnostic-source-gutter").allTextContents(), ["2", "2"]);
+    await page.locator('[data-language-choice="en"]').click();
+    assert.deepEqual(await origins.allTextContents(), ["Expected int", "Actual bool"]);
+    await page.locator('[data-language-choice="ja"]').click();
     await source.fill("for i in 1..1000000000:\n    i + 1");
     await button.click();
     await page.getByRole("button", {name: "停止", exact: true}).click();

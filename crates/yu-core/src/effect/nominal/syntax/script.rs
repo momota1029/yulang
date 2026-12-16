@@ -1,7 +1,7 @@
 //! Specialize closed scripts with known product shapes into ordered
 //! UnionFlow cells. The host only sees committed output and root slots.
-use super::ShapeMismatch;
 use super::{Cause, Diagnostic, K, Node, Prelude, error, identifier, one, tokens, unsupported};
+use super::{OriginKind, ShapeMismatch, TypeOrigin, TypeOrigins};
 use crate::{
     fatal::Exit,
     interval::Base,

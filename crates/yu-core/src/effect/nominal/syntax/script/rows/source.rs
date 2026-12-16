@@ -193,17 +193,17 @@ impl Driver<'_> {
         // A closed call reports the tuple arity at the use site.
         // Unsatisfiable declaration bodies keep their SCC diagnostic.
         if valid == Some(false)
-            && let Some(conflict) = g.product_error
+            && let Some(conflict) = g.product_error.take()
         {
-            return Err(self.locate(&root, conflict.diagnostic(&root)));
+            return Err(self.locate(&root, g.explain(self, conflict.diagnostic(self, &root))));
         }
         if valid == Some(false)
             && (!g.shared.is_empty() || g.has_script_family(self.lib.exports.acts.len()))
         {
-            return Err(self.locate(&root, stored::inconsistent(&root)));
+            return Err(self.locate(&root, g.explain(self, stored::inconsistent(&root))));
         }
         if valid == Some(false) {
-            return Err(self.locate(&root, mismatch(&root)));
+            return Err(self.locate(&root, g.explain(self, mismatch(&root))));
         }
         if valid == Some(true) {
             let mut retained = false;
@@ -467,7 +467,7 @@ fn solve_component(
         {
             issue.shape = field.shape.take();
         }
-        return Some(Err(d.locate(site, issue)));
+        return Some(Err(d.locate(site, g.explain(d, issue))));
     }
     // §5.5b. Check the entire SCC before opening any of its schemes.
     let mut conversions = HashMap::new();
@@ -779,6 +779,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
     } else if row.is_some() || ty.first_child().is_none() {
         if let Some(b) = result_bound(d, ty)? {
             g.annotate(id, b);
+            g.demand_site(d, id, b, ty, OriginKind::TypeAnnotation);
         }
     } else {
         return None;
@@ -987,6 +988,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn expr(&mut self, n: &Node, now: Id) -> Option<Id> {
+        let id = self.expression(n, now)?;
+        self.g.producer_site(id, n);
+        Some(id)
+    }
+
+    fn expression(&mut self, n: &Node, now: Id) -> Option<Id> {
         match n.kind() {
             K::BracedStatementBlockExpression if syntax::record_literal(n) => self.record(n, now),
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),

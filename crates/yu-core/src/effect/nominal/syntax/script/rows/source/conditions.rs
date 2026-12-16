@@ -50,10 +50,24 @@ impl Source<'_, '_> {
         Some(())
     }
 
+    pub(super) fn test_expression(&mut self, now: Id, test: &Node) -> Option<()> {
+        self.condition(now, |s, r| {
+            let id = s.expr(test, r)?;
+            s.g.demand_site(
+                s.d,
+                id,
+                Bound::scalar(Base::Bool),
+                test,
+                OriginKind::Requirement,
+            );
+            Some(id)
+        })
+    }
+
     pub(super) fn conditional(&mut self, n: &Node, now: Id) -> Option<Id> {
         let mut join = None;
         let (values, fallback) = control::branches(n, |test, body| {
-            self.condition(now, |s, r| s.expr(&test, r))
+            self.test_expression(now, &test)
                 .ok_or_else(|| unsupported(&test))?;
             self.branch(&body, now, &mut join)
                 .ok_or_else(|| unsupported(&body))

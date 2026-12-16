@@ -746,6 +746,11 @@ html[data-lang="en"] .lang-ja {
   margin-top: 6px;
 }
 
+.diagnostic-related-range {
+  text-decoration: underline solid var(--accent) 2px;
+  text-underline-offset: 3px;
+}
+
 #result.is-loading,
 #types.is-loading {
   color: var(--loading-text);

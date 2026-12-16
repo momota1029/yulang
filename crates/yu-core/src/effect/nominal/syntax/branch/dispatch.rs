@@ -74,6 +74,7 @@ fn resolve_block(
         Diagnostic {
             constructor: name.map(String::into_boxed_str),
             shape: None,
+            origins: None,
             source: None,
             ..error(block, Cause::Type(e))
         }

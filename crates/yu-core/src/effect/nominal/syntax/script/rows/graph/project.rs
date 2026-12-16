@@ -268,6 +268,7 @@ impl Graph {
             displays,
             arithmetic: super::operators::ordered(arithmetic)?,
             has_origins: !env.origins.is_empty(),
+            demands: env.demands.into_boxed_slice(),
             template,
         })
     }
@@ -310,6 +311,7 @@ impl Graph {
 // constants. An internal port of a recursive peer is not an extra input.
 #[derive(Default)]
 pub(super) struct Boundary {
+    demands: Vec<(Id, DemandSite)>,
     pub(super) shared: shared::Ports,
     counts: std::cell::OnceCell<families::count::Projection>,
     records: HashSet<Id>,
@@ -703,6 +705,12 @@ impl Boundary {
                 }
             }
         } else if !pos {
+            if let Some(site) = g.demands.get(&i)
+                && g.ports[i].upper == Some(site.bound)
+            {
+                self.demands
+                    .push((g.named_values.get(&i).copied().unwrap_or(i), site.clone()));
+            }
             if !g.ports[i].annotated {
                 self.values
                     .entry(g.value_root(i))

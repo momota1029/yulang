@@ -18,6 +18,7 @@ use reexports::{Aliases, Pending};
 
 #[derive(Default)]
 pub(super) struct Link {
+    entry: Option<Node>,
     pub libraries: std::collections::BTreeSet<&'static str>,
     items: Vec<Node>,
     // Single-file scripts can destructure multiple values at one position.
@@ -28,7 +29,7 @@ pub(super) struct Link {
     structures: HashMap<String, String>,
     annotations: HashMap<Node, String>,
     pub headers: Vec<Node>,
-    sources: Vec<(Node, std::sync::Arc<Path>)>,
+    sources: Vec<(Node, super::SourceFile)>,
     owners: Vec<usize>,
     scopes: Vec<Scope>,
     widened: HashSet<usize>,
@@ -108,6 +109,7 @@ impl Link {
             }
         }
         Ok(Self {
+            entry: items.first().and_then(|n| n.ancestors().last()),
             items: items.to_vec(),
             flat: true,
             owners: vec![0; items.len()],
@@ -122,7 +124,10 @@ impl Link {
         path: Option<&Path>,
         test: bool,
     ) -> Result<Self, Diagnostic> {
-        let mut link = Link::default();
+        let mut link = Link {
+            entry: Some(root.clone()),
+            ..Link::default()
+        };
         let mut pending = Vec::new();
         let mut active = HashSet::new();
         let folder = path.and_then(Directories::for_file);
@@ -277,14 +282,21 @@ impl Link {
             .chain(link.into_iter().flat_map(|l| l.items.iter().cloned()))
     }
 
+    // A site from the prelude must not be attributed to the user's file.
+    pub fn source_of(&self, site: &Node) -> Option<Option<super::SourceFile>> {
+        let root = site.ancestors().last()?;
+        if self.entry.as_ref() == Some(&root) {
+            return Some(None);
+        }
+        self.sources
+            .iter()
+            .find(|(n, _)| *n == root)
+            .map(|(_, f)| Some(f.clone()))
+    }
+
     pub fn locate(&self, site: &Node, mut d: Diagnostic) -> Diagnostic {
         if d.source.is_none() && !self.sources.is_empty() {
-            let root = site.ancestors().last().expect("syntax root");
-            d.source = self
-                .sources
-                .iter()
-                .find(|(n, _)| *n == root)
-                .map(|(_, f)| f.clone());
+            d.source = self.source_of(site).flatten();
         }
         d
     }
@@ -649,14 +661,15 @@ impl Loader<'_> {
         if !self.active.insert(path.clone()) {
             return Err(failure(ModuleError::Cycle(file)));
         }
-        let text = fs::read_to_string(&path).map_err(io)?;
+        let text: std::sync::Arc<str> = fs::read_to_string(&path).map_err(io)?.into();
+        let original = super::SourceFile(std::sync::Arc::new((file.clone(), text.clone())));
         let locate = |mut d: Diagnostic| {
             if d.source.is_none() {
-                d.source = Some(file.as_path().into());
+                d.source = Some(original.clone());
             }
             d
         };
-        let source = self.lib.surface(text.into()).map_err(locate)?;
+        let source = self.lib.surface(text).map_err(locate)?;
         if source.net {
             self.link.libraries.insert("std::io::net");
         }
@@ -670,9 +683,7 @@ impl Loader<'_> {
             self.link.libraries.insert("std::time");
         }
         let root = source.root;
-        self.link
-            .sources
-            .push((root.clone(), file.as_path().into()));
+        self.link.sources.push((root.clone(), original.clone()));
         let dirs = Directories::for_file(&file);
         let child = self
             .collect(Some(id), &root, dirs.as_ref())

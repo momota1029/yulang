@@ -2,6 +2,23 @@
 
 use std::process::Command;
 
+fn cli(mode: &str, program: &str) -> std::process::Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args([mode, "-"])
+        .stdin(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(program.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
 #[test]
 fn directed_argument_conflicts_reach_both_cli_renderers() {
     for (program, actual, required) in [
@@ -28,20 +45,7 @@ fn directed_argument_conflicts_reach_both_cli_renderers() {
         let detail =
             format!("type shape `{actual}` is not compatible with required shape `{required}`");
         for mode in ["run", "check"] {
-            let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))
-                .args([mode, "-"])
-                .stdin(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
-            use std::io::Write;
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(program.as_bytes())
-                .unwrap();
-            let output = child.wait_with_output().unwrap();
+            let output = cli(mode, program);
             assert!(!output.status.success(), "{program}");
             let stderr = String::from_utf8(output.stderr).unwrap();
             assert!(stderr.contains(&detail), "{program}\n{stderr}");
@@ -173,6 +177,118 @@ fn overapplied_constructor_reports_both_constraints_in_application_order() {
                 ),
                 "{stderr}"
             );
+        }
+    }
+}
+
+#[test]
+fn scalar_witnesses_follow_the_selected_declaration_and_fresh_calls() {
+    use yu_core::effect::nominal::syntax::{OriginKind, Prelude};
+    let lib = Prelude::standard().unwrap();
+    for (program, required, actual, kind, expected_ty, actual_ty) in [
+        (
+            "my f(x): int = true",
+            "int",
+            "true",
+            OriginKind::TypeAnnotation,
+            "int",
+            "bool",
+        ),
+        (
+            "my f(x: int): bool = x",
+            "bool",
+            "x",
+            OriginKind::TypeAnnotation,
+            "bool",
+            "int",
+        ),
+        (
+            "my id x = x\nmy n: int = id true",
+            "int",
+            "true",
+            OriginKind::TypeAnnotation,
+            "int",
+            "bool",
+        ),
+        (
+            "my f(x: bool) = x\nf true\nf(42)",
+            "bool",
+            "42",
+            OriginKind::TypeAnnotation,
+            "bool",
+            "int",
+        ),
+        (
+            "my f x = if x: 1 else: 2\nmy h y = if y: 1 else: 2\nmy g = h\ng 42",
+            "y",
+            "42",
+            OriginKind::Requirement,
+            "bool",
+            "int",
+        ),
+        (
+            "my h x y = if y: x else: 2\nmy g = h 1\ng 42",
+            "y",
+            "42",
+            OriginKind::Requirement,
+            "bool",
+            "int",
+        ),
+        (
+            "my f x = if x: 1 else: 2\nmy g y = f y\ng 42",
+            "x",
+            "42",
+            OriginKind::Requirement,
+            "bool",
+            "int",
+        ),
+        (
+            "my x = 1 2",
+            "1",
+            "1",
+            OriginKind::Requirement,
+            "function",
+            "int",
+        ),
+    ] {
+        let diagnostic = lib.compile_script(program.into()).err().unwrap();
+        let origins = diagnostic.origins.unwrap_or_else(|| panic!("{program}"));
+        let expected = origins.expected;
+        let got = origins.actual;
+        assert_eq!(expected.kind, kind, "{program}");
+        assert_eq!(got.kind, OriginKind::Expression, "{program}");
+        assert_eq!(expected.ty, expected_ty, "{program}");
+        assert_eq!(got.ty, actual_ty, "{program}");
+        assert_eq!(&program[expected.range.clone()], required, "{program}");
+        assert_eq!(&program[got.range.clone()], actual, "{program}");
+        if kind == OriginKind::Requirement && expected_ty == "bool" {
+            assert_eq!(
+                expected.range.start,
+                program.rfind(&format!("if {required}:")).unwrap() + 3
+            );
+        }
+    }
+    let missing = lib
+        .compile_script("my x: int = missing".into())
+        .err()
+        .unwrap();
+    assert!(missing.origins.is_none());
+    assert!(lib.compile_script("my x: float = 1\nx".into()).is_ok());
+}
+
+#[test]
+fn both_commands_render_utf8_origins_before_the_original_diagnostic() {
+    for mode in ["run", "check"] {
+        let report = cli(mode, r#"my n: int = "あ""#);
+        assert!(!report.status.success());
+        let message = String::from_utf8(report.stderr).unwrap();
+        for expected in [
+            "note: expected type comes from this type annotation: int",
+            "note: actual type comes from this expression: str",
+            "line 1, column 13",
+            "<stdin>.yu:12..17: InconsistentTypes",
+        ] {
+            assert!(message.contains(expected), "{message}");
         }
     }
 }

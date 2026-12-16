@@ -165,6 +165,7 @@ impl Graph {
             let mut probe = self.probe();
             if !probe.solve_defaults()? {
                 self.product_error = probe.product_error;
+                self.failed_bound = probe.failed_bound;
                 return Some(false);
             }
             let count = pending.len();
@@ -217,6 +218,7 @@ impl Graph {
         let mut open = self.clone();
         if !open.solve_inner()? {
             self.product_error = open.product_error;
+            self.failed_bound = open.failed_bound;
             return Some(false);
         }
         open.defaults

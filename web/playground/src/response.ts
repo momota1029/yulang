@@ -1,3 +1,13 @@
+export type RelatedDiagnostic = {
+    message: string;
+    origin: "type_annotation" | "expression" | "requirement";
+    role: "expected" | "actual";
+    ty: string;
+    source?: string;
+    start: number;
+    end: number;
+};
+
 export type Response = {
     failed?: undefined;
     cached: boolean;
@@ -6,7 +16,12 @@ export type Response = {
     roots: string[];
     types: [string, string | null][];
     workerMs: number;
-    error: { message: string; start: number | null; end: number | null } | null;
+    error: {
+        message: string;
+        start: number | null;
+        end: number | null;
+        related?: RelatedDiagnostic[];
+    } | null;
 } | {
     failed: string;
     error?: undefined;

@@ -1,7 +1,59 @@
+import type { RelatedDiagnostic } from "./response";
+
+type OriginLabels = Record<RelatedDiagnostic["origin"] | RelatedDiagnostic["role"] | "heading", string>;
+
+const originLabels: Record<"ja" | "en", OriginLabels> = {
+    ja: {
+        heading: "型が決まった箇所",
+        expected: "必要な型",
+        actual: "実際の型",
+        type_annotation: "型注釈",
+        expression: "式",
+        requirement: "使い方による制約",
+    },
+    en: {
+        heading: "Type origins",
+        expected: "Expected",
+        actual: "Actual",
+        type_annotation: "type annotation",
+        expression: "expression",
+        requirement: "type requirement",
+    },
+};
+
+export function renderRelatedDiagnostics(
+    source: string,
+    related: RelatedDiagnostic[],
+    lang: "ja" | "en",
+): HTMLElement {
+    const labels = originLabels[lang];
+    const group = diagnosticElement("diagnostic-related");
+    group.append(diagnosticElement("diagnostic-related-heading", labels.heading));
+    for (const item of related) {
+        const row = diagnosticElement("diagnostic-related-item");
+        const description = diagnosticElement("diagnostic-related-description");
+        description.append(
+            diagnosticElement("diagnostic-related-message", `${labels[item.role]} ${item.ty}`),
+            " ",
+            diagnosticElement("diagnostic-related-origin", `(${labels[item.origin]})`),
+        );
+        row.append(description);
+        // Byte ranges in another file never index the editor buffer.
+        if (item.source !== undefined) {
+            description.append(` ${item.source} ${item.start}..${item.end}`);
+        } else {
+            row.append(renderDiagnosticSourceFrame(source, item.start, item.end, "related"));
+        }
+        group.append(row);
+    }
+    return group;
+}
+
 export function renderDiagnosticSourceFrame(
     source: string,
     start: number,
     end: number,
+    role: "primary" | "related" = "primary",
 ): HTMLElement {
     const frameData = extractSourceFrame(source, start, end);
     const frame = diagnosticElement("diagnostic-source-frame");
@@ -20,7 +72,10 @@ export function renderDiagnosticSourceFrame(
     sourceText.append(frameData.lineText.slice(0, frameData.startColumn));
     if (markedText.length > 0) {
         sourceText.append(
-            diagnosticElement("diagnostic-source-range", markedText),
+            diagnosticElement(
+                role === "primary" ? "diagnostic-source-range" : "diagnostic-related-range",
+                markedText,
+            ),
         );
     }
     sourceText.append(frameData.lineText.slice(frameData.endColumn));

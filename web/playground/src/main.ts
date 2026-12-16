@@ -1,6 +1,6 @@
 import { examples, type Category, type CategoryFilter } from "./examples";
 import { highlight } from "./highlight";
-import { renderDiagnosticSourceFrame } from "./diagnostic";
+import { renderDiagnosticSourceFrame, renderRelatedDiagnostics } from "./diagnostic";
 import type { Response } from "./response";
 import "./style.css";
 
@@ -221,10 +221,13 @@ function renderRunOutput(): void {
         return;
     }
     if (output.error) {
-        const { start, end, message } = output.error;
+        const { start, end, message, related } = output.error;
         result.textContent = output.stdout + message;
         if (start !== null && end !== null) {
             result.append(renderDiagnosticSourceFrame(source, start, end));
+        }
+        if (related?.length) {
+            result.append(renderRelatedDiagnostics(source, related, activeLang));
         }
         return;
     }

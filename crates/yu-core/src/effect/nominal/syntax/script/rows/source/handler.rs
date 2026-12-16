@@ -277,7 +277,7 @@ impl<'lib> Source<'_, 'lib> {
             }
             let mut scoped = self.scoped(&frame.scope);
             if let Some(guard) = guard {
-                scoped.condition(now, |s, r| s.expr(&guard, r))?;
+                scoped.test_expression(now, &guard)?;
             }
             let current = scoped.branch(&body, now, &mut join)?;
             result = Some(match result {
@@ -340,7 +340,7 @@ impl<'lib> Source<'_, 'lib> {
             }
             let mut nested = self.arm_scope(&env, position);
             if let Some(guard) = &arm.guard {
-                nested.condition(now, |s, r| s.expr(guard, r))?;
+                nested.test_expression(now, guard)?;
             }
             let v = if arms.len() > 1 {
                 nested.branch(&arm.body, now, &mut join)?
@@ -585,7 +585,7 @@ impl<'lib> Source<'_, 'lib> {
             let test_k = if let Some(guard) = &clause.arm.guard {
                 let test_k = bind(self.g, &mut env);
                 self.arm_scope(&env, position)
-                    .condition(attempt.unwrap_or(now), |s, r| s.expr(guard, r))?;
+                    .test_expression(attempt.unwrap_or(now), guard)?;
                 test_k
             } else {
                 None
@@ -729,6 +729,7 @@ pub(super) fn resolve(
         }
         if !solved.solve()? {
             g.product_error = solved.product_error;
+            g.failed_bound = solved.failed_bound;
             g.selection_error = solved.selection_error;
             return Some(false);
         }

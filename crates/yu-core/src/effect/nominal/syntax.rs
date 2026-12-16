@@ -39,15 +39,66 @@ pub struct Checked {
     pub unreachable: Vec<Range<usize>>,
 }
 
+/// A child module's source as it was read during this compilation.
+/// Keep the text and its path together so an excerpt never reopens a file.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SourceFile(Arc<(std::path::PathBuf, Arc<str>)>);
+
+impl std::ops::Deref for SourceFile {
+    type Target = std::path::Path;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0.0
+    }
+}
+
+impl std::fmt::Debug for SourceFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.0.fmt(f)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Diagnostic {
     /// Set for diagnostics originating in an out-of-line child module.
-    pub source: Option<Arc<std::path::Path>>,
+    pub source: Option<SourceFile>,
     pub range: Range<usize>,
     pub cause: Cause,
     pub constructor: Option<Box<str>>,
     /// Evidence for an incompatible shape, if the failing edge is known.
     pub shape: Option<Box<ShapeMismatch>>,
+    pub origins: Option<Box<TypeOrigins>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeOrigins {
+    pub expected: TypeOrigin,
+    pub actual: TypeOrigin,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeOrigin {
+    pub source: Option<SourceFile>,
+    pub range: Range<usize>,
+    pub kind: OriginKind,
+    pub ty: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OriginKind {
+    TypeAnnotation,
+    Expression,
+    Requirement,
+}
+
+impl OriginKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TypeAnnotation => "type-annotation",
+            Self::Expression => "expression",
+            Self::Requirement => "requirement",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,6 +190,7 @@ fn checked_file(
             cause: Cause::Syntax,
             constructor: None,
             shape: None,
+            origins: None,
             source: None,
         });
     }
@@ -147,6 +199,7 @@ fn checked_file(
         cause: Cause::Syntax,
         constructor: None,
         shape: None,
+        origins: None,
         source: None,
     })?;
     if let Some(issue) = issues.first() {
@@ -155,6 +208,7 @@ fn checked_file(
             cause: Cause::Syntax,
             constructor: None,
             shape: None,
+            origins: None,
             source: None,
         });
     }
@@ -224,6 +278,14 @@ fn source_span(source: &str, offset: usize, end: usize) -> String {
     )
 }
 
+impl TypeOrigin {
+    pub fn excerpt(&self, entry: &str) -> Option<String> {
+        let text = self.source.as_ref().map_or(entry, |s| s.0.1.as_ref());
+        text.get(self.range.clone())?;
+        Some(source_span(text, self.range.start, self.range.end))
+    }
+}
+
 impl Diagnostic {
     /// Render the original line for an entry-file diagnostic.
     pub fn excerpt(&self, text: &str) -> Option<String> {
@@ -246,6 +308,7 @@ fn error(node: &Node, cause: Cause) -> Diagnostic {
         cause,
         constructor: None,
         shape: None,
+        origins: None,
         source: None,
     }
 }

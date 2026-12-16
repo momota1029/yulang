@@ -1016,3 +1016,36 @@ fn a_directory_entry_never_looks_under_mod_and_cycles_use_file_identity() {
         assert!(matches!(error.cause, Cause::ModuleLoad(e) if matches!(*e,ModuleError::Cycle(_))));
     }
 }
+
+#[test]
+fn aliased_requirement_and_argument_keep_independent_files() {
+    let dir = std::env::temp_dir().join(format!("yu-origin-test-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let file = dir.join("entry.yu");
+    let helper = dir.join("helper.yu");
+    let body = "// 日本語\npub f x = if x: 1 else: 2\n";
+    let entry = "mod helper;\nmy g = helper::f\ng 42\n";
+    fs::write(&helper, body).unwrap();
+    fs::write(&file, entry).unwrap();
+    let lib = Prelude::standard().unwrap();
+    let err = lib
+        .compile_at(entry.into(), Some(&file), false)
+        .err()
+        .unwrap();
+    let origins = err.origins.unwrap();
+    assert_eq!(origins.expected.source.as_deref(), Some(helper.as_path()));
+    assert_eq!(origins.expected.range.start, body.find("if x").unwrap() + 3);
+    assert_eq!(&body[origins.expected.range], "x");
+    assert!(origins.actual.source.is_none());
+    assert_eq!(&entry[origins.actual.range], "42");
+    let output = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .arg("check")
+        .arg(&file)
+        .output()
+        .unwrap();
+    let message = String::from_utf8(output.stderr).unwrap();
+    for part in ["helper.yu:", "2 | pub f x = if x:", "entry.yu:", "3 | g 42"] {
+        assert!(message.contains(part), "{message}");
+    }
+}

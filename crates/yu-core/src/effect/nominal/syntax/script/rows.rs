@@ -91,6 +91,7 @@ impl Formatting {
 
 #[derive(Debug)]
 pub struct Scheme {
+    demands: Box<[(Id, graph::DemandSite)]>,
     pub(super) error_lifts: Box<[(usize, usize)]>,
     pure_rows: Vec<Vec<Atom>>,
     #[cfg(test)]
@@ -672,10 +673,16 @@ impl Scheme {
             let id = instance.open(g, receiver, true);
             g.displays.push((id, *role));
         }
-        match self.template.as_deref() {
+        let root = match self.template.as_deref() {
             Some(t) => t.instantiate(g, &mut instance),
             None => instance.open(g, &self.ty, true),
+        };
+        for (key, site) in &self.demands {
+            if let Some(&id) = instance.values.get(key) {
+                g.direct_demands.push((id, site.clone()));
+            }
         }
+        root
     }
 }
 

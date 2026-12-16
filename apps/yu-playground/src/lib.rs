@@ -104,11 +104,7 @@ impl Playground {
             Ok(entry) => entry,
             Err(d) => {
                 return Output {
-                    error: Some(Problem {
-                        message: format!("{:?}", d.cause),
-                        start: Some(d.range.start),
-                        end: Some(d.range.end),
-                    }),
+                    error: Some(Problem::from(d)),
                     ..Output::default()
                 };
             }
@@ -137,6 +133,7 @@ impl Playground {
                     },
                     start: None,
                     end: None,
+                    related: Vec::new(),
                 }),
                 ..Output::default()
             },
@@ -165,11 +162,93 @@ struct Problem {
     message: String,
     start: Option<usize>,
     end: Option<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    related: Vec<Related>,
+}
+
+#[derive(Serialize)]
+struct Related {
+    message: String,
+    origin: String,
+    role: &'static str,
+    ty: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
+    start: usize,
+    end: usize,
+}
+
+impl From<Diagnostic> for Problem {
+    fn from(diagnostic: Diagnostic) -> Self {
+        let mut related = Vec::new();
+        if let Some(origins) = diagnostic.origins {
+            for (role, item) in [("expected", origins.expected), ("actual", origins.actual)] {
+                // Keep Y2's origin codes and English wire messages. The UI
+                // can translate them using role and ty without parsing prose.
+                let kind = item.kind.as_str();
+                related.push(Related {
+                    message: format!(
+                        "{role} type comes from this {}: {}",
+                        kind.replace('-', " "),
+                        item.ty
+                    ),
+                    origin: kind.replace('-', "_"),
+                    role,
+                    ty: item.ty,
+                    source: item.source.map(|path| path.display().to_string()),
+                    start: item.range.start,
+                    end: item.range.end,
+                });
+            }
+        }
+        Self {
+            message: format!("{:?}", diagnostic.cause),
+            start: Some(diagnostic.range.start),
+            end: Some(diagnostic.range.end),
+            related,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mismatch_reports_both_type_origins_as_utf8_ranges() {
+        let mut p = Playground::new();
+        let prefix = "// 編集 🦋\n";
+        let source = format!("{prefix}my x: int = true");
+        let out: serde_json::Value = serde_json::from_str(&p.run(&source)).unwrap();
+        let error = &out["error"];
+        assert_eq!(error["message"], "InconsistentTypes");
+        assert_eq!(
+            error["related"],
+            serde_json::json!([
+                {
+                    "role": "expected",
+                    "origin": "type_annotation",
+                    "ty": "int",
+                    "message": "expected type comes from this type annotation: int",
+                    "start": prefix.len() + 6,
+                    "end": prefix.len() + 9,
+                },
+                {
+                    "role": "actual",
+                    "origin": "expression",
+                    "ty": "bool",
+                    "message": "actual type comes from this expression: bool",
+                    "start": prefix.len() + 12,
+                    "end": prefix.len() + 16,
+                }
+            ])
+        );
+        for source in ["unknown_name", "1 / 0"] {
+            let out: serde_json::Value = serde_json::from_str(&p.run(source)).unwrap();
+            assert!(out["error"].is_object());
+            assert!(out["error"].get("related").is_none());
+        }
+    }
 
     #[test]
     fn replay_only_successful_identical_inputs_and_allow_fresh_execution() {

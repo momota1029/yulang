@@ -502,9 +502,16 @@ impl Graph {
                     })
                 });
                 conflict = Some(match (conflict, detail) {
-                    (None, Some(pair)) => ProductError::Shape(pair),
-                    (Some(ProductError::Shape(prev)), Some(pair)) if prev == pair => {
-                        ProductError::Shape(prev)
+                    (None, Some(pair)) => {
+                        let callee = if p.needs_arrow && origin == i {
+                            self.expressions.get(&origin).cloned()
+                        } else {
+                            None
+                        };
+                        ProductError::Shape(pair, callee)
+                    }
+                    (Some(ProductError::Shape(prev, _)), Some(pair)) if prev == pair => {
+                        ProductError::Shape(prev, None)
                     }
                     _ => ProductError::Type,
                 });
