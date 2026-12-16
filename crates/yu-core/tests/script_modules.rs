@@ -944,6 +944,31 @@ fn named_imports_keep_export_positions_and_diagnostic_order() {
 }
 
 #[test]
+fn imported_positional_values_keep_their_own_declaration_order() {
+    let dir = std::env::temp_dir().join(format!("yu-positional-owners-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    fs::write(
+        dir.join("left.yu"),
+        "my struct pair(int, str)\npub make() = pair(4, \"left\")",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("right.yu"),
+        "my struct pair(str, int)\npub make() = pair(\"right\", 8)",
+    )
+    .unwrap();
+    let entry = dir.join("main.yu");
+    let src = "mod left;\nmod right;\n(left::make().0, right::make().0)";
+    let lib = Prelude::standard().unwrap();
+    let script = lib.compile_at(src.into(), Some(&entry), false).unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        [r#"(4, "right")"#],
+    );
+}
+
+#[test]
 fn direct_and_imported_files_use_the_same_candidates_and_binding_positions() {
     let dir = std::env::temp_dir().join(format!("yu-roots-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();

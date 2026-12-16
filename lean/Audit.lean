@@ -1409,6 +1409,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.FieldInference.Slot.lookup
 #print axioms Yulang.UnifiedInference.FieldInference.slot_found
 #print axioms Yulang.UnifiedInference.FieldInference.Slot.eval_emit
+#print axioms Yulang.UnifiedInference.FieldInference.position_exact
+#print axioms Yulang.UnifiedInference.FieldInference.Position.index
+#print axioms Yulang.UnifiedInference.FieldInference.Position.elaborate
+#print axioms Yulang.UnifiedInference.FieldInference.Position.eval
+#print axioms Yulang.UnifiedInference.FieldInference.inferPosition_sound
+#print axioms Yulang.UnifiedInference.FieldInference.IndexedRead.infer_field
+#print axioms Yulang.UnifiedInference.FieldInference.inferPosition_eval
 #print axioms Yulang.UnifiedInference.FieldInference.elaborated
 #print axioms Yulang.UnifiedInference.FieldInference.exact_instances
 #print axioms Yulang.UnifiedInference.FieldInference.sound

@@ -1241,8 +1241,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
         })?;
         // A dot is resolved after the body has emitted its calls. Keep
         // separate use sites until the receiver identifies the binder.
-        if self.dots.last().is_some_and(|dot| dot.result == id && dot.index.is_none()
-            && matches!(&dot.key, Field::Name(name) if self.d.attached.projected_fields.contains(name))) {
+        if self.dots.last().is_some_and(|dot| {
+            dot.result == id
+                && dot.index.is_none()
+                && match &dot.key {
+                    Field::Name(name) => self.d.attached.projected_fields.contains(name),
+                    Field::Index(_) => true,
+                }
+        }) {
             self.g.field_uses.entry(id).or_default();
         }
         self.g.bind_value(id);

@@ -59,6 +59,29 @@ run (poly {call: \x -> x})"#),
 }
 
 #[test]
+fn positional_field_aliases_open_field_binders_but_not_owner_parameters() {
+    let body = r#"
+pub demo(p: poly) = {
+    my f = p.0
+    my g = f
+    my a: int = g 1
+    my b: str = g "x"
+    (a, b)
+}
+demo (poly(\x -> x))"#;
+    assert_eq!(
+        run(&format!("struct poly('a -> 'a)\n{body}")),
+        [r#"(1, "x")"#],
+    );
+    let retained = format!("struct poly 'a ('a)\n{}", body.replace("p: poly", "p"),);
+    reject(&retained);
+    assert_eq!(
+        run(&retained.replace("    my b: str = g \"x\"\n    (a, b)", "    a")),
+        ["1"],
+    );
+}
+
+#[test]
 fn check_all_instances_before_any_client_chooses_one() {
     for (signature, body) in [
         ("'a -> 'a", r#"\x -> 1"#),

@@ -74,6 +74,16 @@ impl Dot {
         g.include(self.action, self.now);
     }
 
+    // Resolve uses in the current wave: an alias can itself be
+    // the receiver of another pending dot.
+    fn share_field_uses(&self, g: &mut Graph) {
+        if let Some(uses) = g.field_uses.remove(&self.result) {
+            for site in uses {
+                g.flow(self.result, site);
+            }
+        }
+    }
+
     fn select_keyed(
         &self,
         g: &mut Graph,
@@ -780,6 +790,7 @@ pub(super) fn resolve(
                         let demand = g.port();
                         g.product(demand, fields, false);
                         g.flow(dot.value, demand);
+                        dot.share_field_uses(g);
                     }
                 }
                 g.include(dot.action, dot.now);
@@ -812,14 +823,16 @@ pub(super) fn resolve(
                     // Constructor arguments are stored by declaration slot,
                     // not among the nominal's own type-argument ports.
                     let field = data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
-                    if shape.quantified(ty)
-                        && let Some(uses) = g.field_uses.remove(&dot.result)
-                    {
-                        for target in uses {
-                            let opened =
-                                data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
-                            g.flow(opened, target);
+                    if shape.quantified(ty) {
+                        if let Some(uses) = g.field_uses.remove(&dot.result) {
+                            for target in uses {
+                                let opened =
+                                    data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
+                                g.flow(opened, target);
+                            }
                         }
+                    } else {
+                        dot.share_field_uses(g);
                     }
                     g.flow(field, dot.result);
                     g.include(dot.action, dot.now);

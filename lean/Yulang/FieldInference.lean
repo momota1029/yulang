@@ -544,4 +544,193 @@ private def openCheck (r : Row 1 Nat) : Option Bool :=
 
 end Checks
 
+/-- Source declaration information kept until an ordinal selection is
+resolved. Named-field access does not use these predicates. -/
+structure PositionAccess where
+  positional : Nat → Bool
+  visible : Nat → Bool
+
+/-- Ordered nominal field selection. The name is the internal label
+corresponding to the index, not a name exposed to source programs. -/
+structure Position (δ : Decls n Key Atom) (access : PositionAccess)
+    (owner : Nat) (fields : Layout) (i : Nat) where
+  names : List Nat
+  declared : δ.fields owner = some names
+  isPositional : access.positional owner = true
+  isVisible : access.visible owner = true
+  distinct : names.Nodup
+  fits : Fits names fields
+  name : Nat
+  atIndex : names[i]? = some name
+  output : Layout
+  path : Slot names fields name output
+  selected : slot name names fields = some ⟨output, path⟩
+
+/-- Resolve an ordinal against the declaration, not a structural
+product or the receiver's type-parameter tuple. -/
+def position (δ : Decls n Key Atom) (access : PositionAccess)
+    (owner : Nat) (fields : Layout) (i : Nat) :
+    Option (Position δ access owner fields i) :=
+  if hPos : access.positional owner = true then
+    if hVis : access.visible owner = true then
+      match decl : δ.fields owner with
+      | none => none
+      | some names =>
+        if h : names.Nodup ∧ Fits names fields then
+          match atIndex : names[i]? with
+          | none => none
+          | some name =>
+            match selected : slot name names fields with
+            | none => none
+            | some ⟨output, path⟩ => some
+              ⟨names, decl, hPos, hVis, h.1, h.2, name, atIndex, output, path, selected⟩
+        else none
+    else none
+  else none
+
+omit [DecidableEq Key] in
+theorem position_exact (δ : Decls n Key Atom) (access : PositionAccess)
+    (owner : Nat) (fields : Layout) (i : Nat) :
+    (position δ access owner fields i).isSome = true ↔
+      access.positional owner = true ∧ access.visible owner = true ∧
+      ∃ names, δ.fields owner = some names ∧ names.Nodup ∧ Fits names fields ∧
+        i < names.length := by
+  unfold position
+  split
+  next hp =>
+    split
+    next hv =>
+      split
+      next hd => simp [hp, hv, hd]
+      next names hd =>
+        split
+        next valid =>
+          split
+          next hi => simp [hp, hv, hd, valid, List.getElem?_eq_none_iff.mp hi]
+          next name hi =>
+            have existsSlot := (slot_found name names fields valid.2).mpr
+              (List.mem_of_getElem? hi)
+            split
+            next hs => simp [hs] at existsSlot
+            next out path hs =>
+              have bound := (List.getElem?_eq_some_iff.mp hi).1
+              simp [hp, hv, hd, valid, bound]
+        next invalid =>
+          simp [hp, hv, hd]
+          intro distinct fits
+          exact False.elim (invalid ⟨distinct, fits⟩)
+    next hv => simp [hv]
+  next hp => simp [hp]
+
+variable {access : PositionAccess} {owner i : Nat} {fields : Layout}
+
+omit [DecidableEq Key] in
+/-- Resolved paths point to the requested ordinal, including the case
+where the single field's type is itself a product. -/
+theorem Position.index (p : Position δ access owner fields i) : p.path.index = i :=
+  (p.distinct.eq_of_getElem?_eq (List.getElem?_eq_some_iff.mp p.atIndex).1
+    (p.atIndex.trans p.path.lookup.symm)).symm
+
+/-- Construct the ordinary field expression once the nominal owner and
+declaration ordinal are known. -/
+def Position.built (p : Position δ access owner fields i)
+    {x : Term n Key Atom} (e : Expr n Key Atom (shapes Γ) fields.shape)
+    (ready : Emits δ Γ x (.record owner fields) e) : Built δ Γ (.field x p.name) :=
+  ⟨p.output, p.path.emit e, .field p.declared p.distinct p.fits p.path ready⟩
+
+omit [DecidableEq Key] in
+/-- The checked positional read yields exactly the ordinary elaborator's
+expression after lowering to its private label. -/
+theorem Position.elaborate (p : Position δ access owner fields i)
+    {x : Term n Key Atom} (e : Expr n Key Atom (shapes Γ) fields.shape)
+    (ready : Emits δ Γ x (.record owner fields) e)
+    (source : elaborate δ Γ x = some ⟨.record owner fields, e, ready⟩) :
+    elaborate δ Γ (.field x p.name) = some (p.built e ready) := by
+  rw [FieldInference.elaborate, source, Option.bind_eq_bind, Option.bind_some]
+  change (match found : δ.fields owner with
+    | none => none
+    | some names =>
+      if h : names.Nodup ∧ Fits names fields then
+        (slot p.name names fields).map fun q =>
+          ⟨q.1, q.2.emit e, .field found h.1 h.2 q.2 ready⟩
+      else none) = some (p.built e ready)
+  split
+  next h => simp [p.declared] at h
+  next names found =>
+    have eq : names = p.names := Option.some.inj (found.symm.trans p.declared)
+    subst names
+    rw [dite_eq_left ⟨p.distinct, p.fits⟩, p.selected]
+    rfl
+
+/-- In each runtime environment, including every continuation of a request
+from the receiver, projection reads the selected component of its value. -/
+theorem Position.eval (p : Position δ access owner fields i)
+    (e : Expr n Key Atom (shapes Γ) fields.shape) (env : Env (Tree n Key Atom) (shapes Γ)) :
+    eval env (p.path.emit e) = (eval env e).bind (fun v => .pure (p.path.read v)) :=
+  p.path.eval_emit e env
+
+/-- Evidence for the entire boundary, including which nominal owner the
+actual receiver elaborated to. -/
+structure IndexedRead (δ : Decls n Key Atom) (access : PositionAccess) (Γ : List Layout)
+    (x : Term n Key Atom) (i : Nat) where
+  owner : Nat
+  fields : Layout
+  receiver : Expr n Key Atom (shapes Γ) fields.shape
+  ready : Emits δ Γ x (.record owner fields) receiver
+  source : elaborate δ Γ x = some ⟨.record owner fields, receiver, ready⟩
+  selection : Position δ access owner fields i
+
+/-- Reject a structural tuple or a named nominal declaration at this
+boundary. Structural tuples use their own projection rule. -/
+def resolvePosition (δ : Decls n Key Atom) (access : PositionAccess) (Γ : List Layout)
+    (x : Term n Key Atom) (i : Nat) : Option (IndexedRead δ access Γ x i) :=
+  match source : elaborate δ Γ x with
+  | some ⟨.record owner fields, e, ready⟩ =>
+    (position δ access owner fields i).map fun p => ⟨owner, fields, e, ready, source, p⟩
+  | _ => none
+
+/-- Use the ordinary inference entry on the selected field. No changes
+to constraint interpretation or to the environmental relation are needed. -/
+def inferPosition (δ : Decls n Key Atom) (access : PositionAccess) (Γ : List Layout)
+    (ctx : SchemeEnv Key (Fin n) α) (x : Term n Key Atom) (i : Nat) :
+    Option (Artifact n Key Atom Γ α) :=
+  (resolvePosition δ access Γ x i).bind fun read =>
+    infer δ Γ ctx (.last (.field x read.selection.name))
+
+theorem inferPosition_sound {x : Term n Key Atom} {out : Artifact n Key Atom Γ α}
+    (ok : inferPosition δ access Γ ctx x i = some out)
+    (ρ : α → CoreComp n Key) (c : CoreComp n Key)
+    (runtime : Env (Tree n Key Atom) (shapes Γ)) (depth : Nat)
+    (typed : Instance out.scheme ρ c) (inputs : EnvRel ctx ρ runtime) :
+    (∃ read : IndexedRead δ access Γ x i, resolvePosition δ access Γ x i = some read ∧
+      read.selection.path.index = i) ∧ SafePrefix c depth (eval runtime out.code) := by
+  obtain ⟨read, resolved, inferred⟩ := Option.bind_eq_some_iff.mp ok
+  exact ⟨⟨read, resolved, read.selection.index⟩, sound inferred ρ c runtime depth typed inputs⟩
+
+/-- Connect the checked declaration index with the very code and scheme
+returned by the ordinary inference entry. -/
+theorem IndexedRead.infer_field {x : Term n Key Atom}
+    (read : IndexedRead δ access Γ x i) (ctx : SchemeEnv Key (Fin n) α) :
+    infer δ Γ ctx (.last (.field x read.selection.name)) =
+      some ⟨read.selection.output, read.selection.path.emit read.receiver,
+        UnifiedInference.infer ctx (.last (read.selection.path.emit read.receiver))⟩ := by
+  unfold infer
+  rw [lower, read.selection.elaborate read.receiver read.ready read.source,
+    Option.bind_eq_bind, Option.bind_some]
+  rfl
+
+theorem inferPosition_eval {x : Term n Key Atom} {out : Artifact n Key Atom Γ α}
+    (ok : inferPosition δ access Γ ctx x i = some out)
+    (env : Env (Tree n Key Atom) (shapes Γ)) :
+    ∃ read : IndexedRead δ access Γ x i,
+      resolvePosition δ access Γ x i = some read ∧ read.selection.path.index = i ∧
+      out.layout = read.selection.output ∧
+      HEq (eval env out.code)
+        ((eval env read.receiver).bind fun v => .pure (read.selection.path.read v)) := by
+  obtain ⟨read, resolved, inferred⟩ := Option.bind_eq_some_iff.mp ok
+  rw [read.infer_field ctx] at inferred
+  have equal := Option.some.inj inferred
+  subst out
+  exact ⟨read, resolved, read.selection.index, rfl, heq_of_eq (read.selection.eval read.receiver env)⟩
+
 end Yulang.UnifiedInference.FieldInference

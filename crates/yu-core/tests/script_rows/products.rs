@@ -372,6 +372,25 @@ catch read 2: ask::get(), k -> k 40";
 }
 
 #[test]
+fn positional_aliases_can_be_projected_in_the_same_body() {
+    let src = "struct inner(int)
+struct outer(inner)
+our nominal(x: outer) =
+    my part = x.0
+    part.0
+our structural () =
+    my part = ((7,),).0
+    part.0
+nominal (outer(inner(5)))
+structural()";
+    check(
+        src,
+        &[("nominal", "outer -> int"), ("structural", "() -> int")],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["5", "7"]);
+}
+
+#[test]
 fn tuple_struct_positions_preserve_constructor_visibility() {
     let src = "mod m:
     pub struct point(int)

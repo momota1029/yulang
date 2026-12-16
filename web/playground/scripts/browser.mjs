@@ -95,6 +95,34 @@ try {
     await page.locator('[data-language-choice="en"]').click();
     assert.deepEqual(await origins.allTextContents(), ["Expected int", "Actual bool"]);
     await page.locator('[data-language-choice="ja"]').click();
+    // The member's declaration order is visible in both the type pane
+    // and the evaluation; indexed access is not a type-argument lookup.
+    await source.fill(`struct pair 'a 'b ('a, 'b)
+our select(x: pair int str) = x.1
+select (pair(7, "selected"))`);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.match(await page.locator("#types").textContent(), /^select: pair\(int, str\) -> str$/m);
+    assert.match(await result.textContent(), /"selected"$/);
+    await source.fill(`struct poly('a -> 'a)
+our demo(p: poly) =
+    my selected = p.0
+    my first: int = selected 1
+    my second: str = selected "one"
+    (first, second)
+demo (poly(\\x -> x))`);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.match(await page.locator("#types").textContent(), /^demo: poly -> \(int, str\)$/m);
+    assert.match(await result.textContent(), /\(1, "one"\)$/);
+    await source.fill(`struct single(int)
+single(7).1`);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
+    assert.equal(await result.locator(".diagnostic-source-range").textContent(), ".1");
     await source.fill("for i in 1..1000000000:\n    i + 1");
     await button.click();
     await page.getByRole("button", {name: "停止", exact: true}).click();
