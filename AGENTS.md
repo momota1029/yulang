@@ -14,8 +14,9 @@ Yulang3 の作業リポジトリ。詳細な方針は [rules/](rules/INDEX.md) �
   機能を実装するときは、核での扱いも一緒に書く。
 - [旧証明の退避と取り出し方](lean/ARCHIVE.md) を参照。2026-11〜12 の旧研究と個別監査は
   退避前の `972ef645e` にそろっている。過去の検証記録と現行の CI を区別する。
-- 開発先は `dev`。取り込みは fast-forward とし、push の依頼があるときは
-  `git push origin HEAD:refs/heads/dev` を使う。`main` の同期は持ち主が行う。
+- 開発先は `main`。取り込みは fast-forward とし、push の依頼があるときは
+  `git push origin HEAD:refs/heads/main` を使う。対象パスの変更を push すると
+  [Pages](.github/workflows/pages.yml) が公開サイトを自動更新する。
   自分の変更だけをパス指定で stage する。[Git の規則](rules/git-concurrency.md) を参照。
   `web/docs/` はガイド執筆者の作業領域。明示的に依頼された README の表だけが例外。
 
