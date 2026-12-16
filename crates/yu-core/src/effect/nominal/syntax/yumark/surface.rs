@@ -76,19 +76,25 @@ pub(in super::super) fn piece_index(doc: &Node, id: &Node) -> Option<u32> {
     if reference.kind() != K::YmInlineRef {
         return None;
     }
-    let mut node = reference;
-    let mut index = 0u64;
-    let mut stride = 1u64;
-    while let Some(group) = node.parent() {
-        if group.kind() != K::YmDoc {
-            if group != *doc || stride == 1 {
+    ordinal(doc, reference.parent()?, reference.index())
+}
+
+pub(in super::super) fn ordinal(doc: &Node, mut group: Node, child: usize) -> Option<u32> {
+    let mut index = child as u64;
+    let mut stride = FANOUT as u64;
+    if group.kind() != K::YmDoc {
+        return None;
+    }
+    while let Some(parent) = group.parent() {
+        if parent.kind() != K::YmDoc {
+            if parent != *doc {
                 return None;
             }
             return u32::try_from(index).ok();
         }
-        index += node.index() as u64 * stride;
+        index += group.index() as u64 * stride;
         stride *= FANOUT as u64;
-        node = group;
+        group = parent;
     }
     None
 }

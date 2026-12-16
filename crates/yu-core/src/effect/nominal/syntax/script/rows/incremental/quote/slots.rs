@@ -11,7 +11,10 @@ pub(super) struct Slots {
     paragraph: bool,
     text_at: Option<usize>,
     join: bool,
-    references: Arc<[u32]>,
+    // Physical piece number and logical leaf rank. Adjacent text tokens
+    // share one leaf, but all embedded references have separate leaves.
+    references: Arc<[(u32, u32)]>,
+    leaves: usize,
 }
 
 fn scalar(d: &Driver<'_>, position: usize, site: &Node, name: &str) -> Option<Base> {
@@ -49,7 +52,7 @@ impl Slots {
         let binder = one(&one(&head, K::Pattern).ok()?, K::IdentifierPattern).ok()?;
         plain_identifier(&binder)?;
         let mut references = Vec::new();
-        let plan = yumark::indexed_run(doc, |index| references.push(index)).ok()?;
+        let plan = yumark::indexed_run(doc, |index| references.push((index, 0))).ok()?;
         let (renderer, contract) = d.attached.renderer(plan.method)?;
         if renderer.unary.is_some() || contract.wrapper.is_some() {
             return None;
@@ -58,7 +61,8 @@ impl Slots {
         let mut keys = Vec::with_capacity(plan.leaves.len());
         let mut text_at = None;
         let mut known = HashMap::new();
-        for leaf in &plan.leaves {
+        let mut rank = 0;
+        for (i, leaf) in plan.leaves.iter().enumerate() {
             let base = match leaf {
                 Leaf::Text { .. } if text_at.is_some() => continue,
                 Leaf::Text { .. } => {
@@ -66,6 +70,8 @@ impl Slots {
                     Base::Str
                 }
                 Leaf::Embedded(n) => {
+                    references[rank].1 = i as u32;
+                    rank += 1;
                     let id = one(&one(n, K::OperatorChain).ok()?, K::IdentifierExpression).ok()?;
                     let name = plain_identifier(&id)?;
                     if let Some(b) = known.get(name) {
@@ -87,6 +93,7 @@ impl Slots {
                 text_at,
                 join,
                 references: references.into(),
+                leaves: plan.leaves.len(),
             },
             keys,
         ))
@@ -154,12 +161,31 @@ impl Slots {
         doc: &Node,
         position: usize,
         id: &Node,
-    ) -> Option<(Arc<Scheme>, usize)> {
+    ) -> Option<(Arc<Scheme>, usize, usize)> {
         let piece = yumark::piece_index(doc, id)?;
-        let rank = self.references.binary_search(&piece).ok()?;
+        let rank = self.references.binary_search_by_key(&piece, |r| r.0).ok()?;
         let slot = rank + usize::from(self.text_at.is_some_and(|at| at <= rank));
         let base = scalar(d, position, id, plain_identifier(id)?)?;
-        Requirements::rekey_at(previous, slot, base)
+        let (scheme, changes) = Requirements::rekey_at(previous, slot, base)?;
+        Some((scheme, changes, self.references[rank].1 as usize))
+    }
+
+    pub(super) fn text_leaf(&self, doc: &Node, t: &yu_syntax::SyntaxToken) -> Option<usize> {
+        // A single changed token must own the whole text leaf. Multi-line
+        // runs use normal segmentation, including paragraph trimming.
+        if [t.prev_token(), t.next_token()]
+            .into_iter()
+            .flatten()
+            .any(|n| matches!(n.kind(), K::Newline | K::YmText))
+        {
+            return None;
+        }
+        let piece = yumark::ordinal(doc, t.parent()?, t.index())?;
+        let next = self.references.partition_point(|r| r.0 < piece);
+        self.references
+            .get(next)
+            .map_or(self.leaves, |r| r.1 as usize)
+            .checked_sub(1)
     }
 
     pub(super) fn len(&self) -> usize {

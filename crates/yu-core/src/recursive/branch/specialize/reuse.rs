@@ -7,6 +7,10 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub(crate) struct Cache {
+    #[cfg(feature = "syntax")]
+    pub try_straight: bool,
+    #[cfg(feature = "syntax")]
+    pub(super) straight: Vec<Arc<Body>>,
     pub(super) entries: Vec<Option<Saved>>,
     pub generated: usize,
     pub reused: usize,
@@ -61,6 +65,11 @@ impl Key {
 }
 
 impl Cache {
+    #[cfg(feature = "syntax")]
+    pub(crate) fn is_straight(&self) -> bool {
+        !self.straight.is_empty()
+    }
+
     pub(super) fn get(&self, i: usize, key: &Key, code: &[I]) -> Option<&Arc<Body>> {
         let old = self.entries.get(i)?.as_ref()?;
         let previous = &old.body.code;

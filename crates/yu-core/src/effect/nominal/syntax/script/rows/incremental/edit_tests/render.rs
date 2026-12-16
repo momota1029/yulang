@@ -107,11 +107,22 @@ fn failed_document_keeps_last_good_render_code() {
 #[test]
 #[ignore = "paired range edits with and without saved rendering IR"]
 fn paired_render() {
+    measure(false)
+}
+
+#[test]
+#[ignore = "paired traversal and image generation"]
+fn paired_path() {
+    measure(true)
+}
+
+fn measure(classic: bool) {
     use std::time::Instant;
     let (input, start) = super::leaves::render_input();
     let changes = [r"\count;", r"\eq;"];
     let mut fresh = Incremental::default();
     let mut edit = Incremental::default();
+    fresh.previous.render.classic = classic;
     for s in [&mut fresh, &mut edit] {
         s.inspect_script(input.as_str().into()).unwrap();
     }
@@ -124,7 +135,11 @@ fn paired_render() {
                 .unwrap();
             (now.elapsed().as_nanos(), output)
         };
-        fresh.previous.render = Default::default();
+        if classic {
+            fresh.previous.render.classic = true;
+        } else {
+            fresh.previous.render = Default::default();
+        }
         let ((a, (x, xt)), (b, (y, yt))) = if i == 0 {
             (time(&mut fresh), time(&mut edit))
         } else {
@@ -133,8 +148,16 @@ fn paired_render() {
         };
         assert_eq!(xt, yt);
         assert_eq!(assert_output(&x, &y).starts_with("42\n"), i == 0);
-        assert_eq!(counts(&fresh), (0, 0, 0));
+        if classic {
+            assert_eq!(counts(&fresh), counts(&edit));
+            assert!(!fresh.stats().direct_image);
+            assert_eq!(fresh.stats().render_siblings, 0);
+        } else {
+            assert_eq!(counts(&fresh), (0, 0, 0));
+        }
         assert_eq!(counts(&edit), (258, 250, 1516));
+        assert_eq!(edit.stats().render_siblings, 8);
+        assert!(edit.stats().direct_image, "{:?}", edit.stats());
         for s in [&fresh, &edit] {
             assert_eq!(s.stats().indexed_quotes, 1);
             assert_eq!(s.stats().changed_requests, 1);
@@ -144,4 +167,60 @@ fn paired_render() {
             edit.stats().reused_bodies
         );
     }
+}
+#[test]
+fn packed_text_and_reference_paths_keep_their_leaf_ranks() {
+    let mut src = DOC
+        .replace(
+            r"前\eq;後",
+            &format!(r"{}境界\eq;末尾", r"字\eq;".repeat(16)),
+        )
+        .replace("my eq =", "my other = \"other\"\nmy eq =");
+    let mut s = Incremental::default();
+    s.inspect_script(src.as_str().into()).unwrap();
+    // The last '字' is piece 30. Its following reference is 31.
+    for (from, to) in [("字", "三十"), ("境界", "右"), ("末尾", "最後")] {
+        assert!(change(&mut s, &mut src, from, to).contains(to));
+        assert!(s.stats().render_siblings > 0);
+        assert_eq!(s.stats().generated_bodies, 1);
+        assert!(s.stats().direct_image);
+    }
+    let first = src.find("三十").unwrap() + "三十".len();
+    let range = first..first + 4;
+    src.replace_range(range.clone(), r"\other;");
+    let (script, types) = s.inspect_edit(range, r"\other;").unwrap();
+    let (batch, expected) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.as_str().into())
+        .unwrap();
+    assert_eq!(types, expected);
+    assert!(assert_output(&script, &batch).contains("other"));
+    assert!(s.stats().render_siblings > 0);
+    assert_eq!(s.stats().generated_bodies, 1);
+}
+
+#[test]
+fn multiline_text_and_active_siblings_use_normal_traversal() {
+    let mut src = DOC.replace(r"前\eq;後", "一行目\n二行目\\eq;後");
+    let mut s = Incremental::default();
+    s.inspect_script(src.as_str().into()).unwrap();
+    assert!(change(&mut s, &mut src, "二行目", "変更").contains("一行目\n変更"));
+    assert_eq!(s.stats().render_siblings, 0);
+
+    let (mut src, _) = super::leaves::render_input();
+    s.inspect_script(src.as_str().into()).unwrap();
+    assert!(change(&mut s, &mut src, r"\eq;", r"\count;").starts_with("42\n"));
+    assert!(s.stats().render_siblings > 0);
+    assert!(change(&mut s, &mut src, "中央", "中").starts_with("42\n"));
+    assert_eq!(s.stats().render_siblings, 0);
+}
+
+#[test]
+fn linked_or_recursive_modules_fall_back_to_graph_solving() {
+    let mut src = format!("our down x = if x == 0: 42 else: down (x-1)\n{DOC}\nsay (down 3)");
+    let mut s = Incremental::default();
+    s.inspect_script(src.as_str().into()).unwrap();
+    assert!(change(&mut s, &mut src, "後", "新").ends_with("42\n"));
+    assert!(s.stats().render_siblings > 0);
+    assert!(!s.stats().direct_image);
 }

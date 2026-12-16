@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) struct Fragment {
     pub input: Option<Arc<str>>,
+    preceding: usize,
     cells: Box<[(Arg, Arg)]>,
     output: Arg,
 }
@@ -41,19 +42,29 @@ impl Fragment {
         }
         Some(Rc::new(Self {
             input,
+            preceding: start - origin,
             cells: cells.into(),
             output: Arg::save(output, origin, d.cells.len())?,
         }))
     }
 
     pub fn emit(&self, d: &mut Driver<'_>, origin: usize) -> Data {
+        self.emit_cells(d);
+        self.result(origin)
+    }
+
+    pub fn result(&self, origin: usize) -> Data {
+        Data::Scalar(Base::Str, self.output.at(origin))
+    }
+
+    pub fn emit_cells(&self, d: &mut Driver<'_>) {
+        let origin = d.cells.len() - self.preceding;
         for (a, b) in &self.cells {
             d.push(
                 Expr::Binary(Op::Append, Box::new(a.at(origin)), Box::new(b.at(origin))),
                 Event::Private,
             );
         }
-        Data::Scalar(Base::Str, self.output.at(origin))
     }
 }
 

@@ -1,14 +1,16 @@
 //! Lower in the ordinary postorder. Cache only the append IR of a
-//! closed string renderer. Each embedding is still compiled in place,
-//! and the VM evaluates every instruction on each invocation.
+//! closed string renderer. The VM still evaluates every instruction.
 use super::super::yumark::{self, InlineStep, Leaf};
 use super::*;
 
 mod fragment;
+mod path;
 use fragment::Fragment;
+use path::Visit;
 
 #[derive(Default)]
 pub(super) struct Cache {
+    edit: Option<path::Edit>,
     old: Saved,
     next: Vec<Run>,
     reused: Reused,
@@ -19,12 +21,18 @@ struct Reused {
     leaves: usize,
     joins: usize,
     cells: usize,
+    siblings: usize,
 }
 
 #[derive(Default, Clone)]
-pub(super) struct Saved(Rc<Vec<Run>>);
+pub(super) struct Saved {
+    runs: Rc<Vec<Run>>,
+    #[cfg(test)]
+    pub classic: bool,
+}
 
 struct Run {
+    start: rowan::TextSize,
     owner: String,
     depth: usize,
     code: Vec<Option<Rc<Fragment>>>,
@@ -38,11 +46,24 @@ impl Cache {
         }
     }
 
+    pub(super) fn recorded(&self) -> bool {
+        #[cfg(test)]
+        if self.old.classic {
+            return false;
+        }
+        !self.next.is_empty()
+    }
+
     pub(super) fn finish(self, stats: &mut InferenceStats) -> Saved {
+        stats.render_siblings = self.reused.siblings;
         stats.reused_render_leaves = self.reused.leaves;
         stats.reused_render_joins = self.reused.joins;
         stats.reused_render_cells = self.reused.cells;
-        Saved(Rc::new(self.next))
+        Saved {
+            runs: Rc::new(self.next),
+            #[cfg(test)]
+            classic: false,
+        }
     }
 
     fn start(
@@ -51,17 +72,22 @@ impl Cache {
         format: &Data,
         site: &Node,
         count: usize,
+        prechecked: bool,
     ) -> Option<Cursor<'_>> {
         let Data::Record(Some(owner), _) = format else {
             return None;
         };
-        d.attached.closed_leaf(d.lib, owner, site)?;
+        // The path preflight checks this before choosing to skip the scan.
+        if !prechecked {
+            d.attached.closed_leaf(d.lib, owner, site)?;
+        }
         let size = count * 2 - 1;
         let previous =
-            self.old.0.get(self.next.len()).filter(|run| {
+            self.old.runs.get(self.next.len()).filter(|run| {
                 run.owner == *owner && run.depth == d.depth && run.code.len() == size
             });
         self.next.push(Run {
+            start: site.text_range().start(),
             owner: owner.clone(),
             depth: d.depth,
             code: Vec::with_capacity(size),
@@ -130,27 +156,46 @@ impl Cursor<'_> {
 
 impl Driver<'_> {
     pub(super) fn render_document(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let plan = yumark::run(n)?;
-        let method = plan.method;
-        self.attached
-            .renderer(method)
-            .ok_or_else(|| unsupported(n))?;
-        if plan.leaves.len() > 1 {
-            self.attached.join_inline().ok_or_else(|| unsupported(n))?;
-        }
         let format = env
             .get(yumark::FORMAT)
             .cloned()
             .ok_or_else(|| unsupported(n))?;
+        let path = self
+            .render_code
+            .as_ref()
+            .and_then(|c| c.path(self, &format, n));
+        let (method, count, paragraph, leaves) = if let Some(p) = &path {
+            (
+                "render_inline",
+                p.len(),
+                n.kind() == K::BlockDocumentExpression,
+                Vec::new(),
+            )
+        } else {
+            let plan = yumark::run(n)?;
+            (plan.method, plan.leaves.len(), plan.paragraph, plan.leaves)
+        };
+        self.attached
+            .renderer(method)
+            .ok_or_else(|| unsupported(n))?;
+        if count > 1 {
+            self.attached.join_inline().ok_or_else(|| unsupported(n))?;
+        }
         // A nested quote cannot borrow its enclosing traversal's cursor.
         let mut cache = self.render_code.take();
         let mut cursor = cache.as_mut().and_then(|c| {
-            if method != "render_inline" || plan.leaves.len() < 2 {
+            if method != "render_inline" || count < 2 {
                 return None;
             }
-            c.start(self, &format, n, plan.leaves.len())
+            c.start(self, &format, n, count, path.is_some())
         });
-        let result = yumark::fold_inline(&plan.leaves, |step: InlineStep<'_, Leaf, Drawn>| {
+        let mut visit = |event: Visit<'_>| {
+            let step = match event {
+                Visit::Step(step) => step,
+                Visit::Sibling(len) => {
+                    return Ok(cursor.as_mut().expect("prechecked path").sibling(self, len));
+                }
+            };
             let origin = self.cells.len();
             let (origin, state, input, args, site) = match step {
                 InlineStep::Leaf(leaf) => {
@@ -229,10 +274,14 @@ impl Driver<'_> {
                 origin,
                 state: saved,
             })
-        });
+        };
+        let result = match path {
+            Some(path) => path.fold(visit).map(Some),
+            None => yumark::fold_inline(&leaves, |step| visit(Visit::Step(step))),
+        };
         self.render_code = cache;
         let drawn = result?.ok_or_else(|| unsupported(n))?.value;
-        if plan.paragraph {
+        if paragraph {
             self.attached
                 .renderer("render_block")
                 .ok_or_else(|| unsupported(n))?;

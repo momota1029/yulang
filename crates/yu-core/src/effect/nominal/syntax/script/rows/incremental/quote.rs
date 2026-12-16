@@ -2,6 +2,7 @@
 //! Quoted.replace_demand also permits a scalar key change after
 //! validating the same ports and role environment. Neither case
 //! carries execution results across revisions.
+use super::super::super::super::yumark::Leaf;
 use super::*;
 mod slots;
 use slots::Slots;
@@ -104,7 +105,19 @@ impl Revision<'_> {
         if let Some(old) = self.old.quotes.get(&index)
             && old.valid(d)
         {
-            let checked = if matches!(self.change, Some(Change::Text)) {
+            let mut patch = None;
+            let checked = if let Some(Change::Text(token)) = &self.change {
+                if let (Some(token), Some(slots)) = (token, &old.slots)
+                    && let Some(i) = slots.text_leaf(&doc, token)
+                {
+                    patch = Some((
+                        i,
+                        Leaf::Text {
+                            value: token.text().to_owned(),
+                            span: token.text_range().into(),
+                        },
+                    ));
+                }
                 Some((old.clone(), 0))
             } else if self.compatible {
                 let direct = match &self.change {
@@ -114,7 +127,12 @@ impl Revision<'_> {
                         .and_then(|slots| slots.revise_one(&old.scheme, d, &doc, index, id)),
                     _ => None,
                 };
-                if let Some((scheme, count)) = direct {
+                if let Some((scheme, count, i)) = direct {
+                    if let Some(Change::Reference(id)) = &self.change
+                        && let Some(node) = id.parent().and_then(|c| c.parent())
+                    {
+                        patch = Some((i, Leaf::Embedded(node)));
+                    }
                     self.stats.indexed_quotes += 1;
                     Some((
                         Checked {
@@ -130,6 +148,9 @@ impl Revision<'_> {
                 None
             };
             if let Some((checked, changes)) = checked {
+                if let (Some(cache), Some((i, leaf))) = (&mut d.render_code, patch) {
+                    cache.edit(doc, i, leaf);
+                }
                 d.stored
                     .reuse_quote(item, checked.name.clone(), checked.scheme.clone());
                 if let Some(slots) = &checked.slots {

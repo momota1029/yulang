@@ -196,6 +196,13 @@ impl Program {
         cache: Option<(&BodyCache, &mut BodyCache)>,
     ) -> Result<Self, Diagnostic> {
         let count = functions.len();
+        let mut cache = cache;
+        if let Some((old, next)) = cache.as_mut()
+            && next.try_straight
+            && let Some(program) = specialize::straight::compile(&functions, &links, old, next)
+        {
+            return Ok(program);
+        }
         compile::compile(
             functions,
             (!bindings.is_empty()).then_some(bindings),

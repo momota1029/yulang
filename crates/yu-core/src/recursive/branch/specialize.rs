@@ -9,6 +9,8 @@ use super::{
 };
 
 mod reuse;
+#[cfg(feature = "syntax")]
+pub(super) mod straight;
 pub(crate) use reuse::Cache;
 
 pub(super) fn link(

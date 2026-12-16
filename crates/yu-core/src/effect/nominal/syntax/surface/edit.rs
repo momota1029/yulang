@@ -12,7 +12,7 @@ pub(in super::super) struct Update {
 
 pub(in super::super) enum Change {
     // Identical source, or a text run with unchanged blank/nonblank status.
-    Text,
+    Text(Option<SyntaxToken>),
     Literal,
     // The new IdentifierExpression. Lexical edges may have changed.
     Reference(Node),
@@ -30,7 +30,7 @@ impl Surface {
         if first == old.len() && first == new.len() {
             return Some(Update {
                 surface: self.clone(),
-                change: Change::Text,
+                change: Change::Text(None),
             });
         }
         self.update(first, |token| {
@@ -227,7 +227,10 @@ impl Surface {
                 let id = surface.root.covering_element(at).into_token()?.parent()?;
                 Change::Reference(id)
             }
-            K::YmText if before.trim().is_empty() == text.trim().is_empty() => Change::Text,
+            K::YmText if before.trim().is_empty() == text.trim().is_empty() => {
+                let at = TextRange::at(token.text_range().start(), 1.into());
+                Change::Text(Some(surface.root.covering_element(at).into_token()?))
+            }
             _ => Change::Literal,
         };
         Some(Update { surface, change })

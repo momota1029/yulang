@@ -2,7 +2,7 @@
 mod quote;
 pub(super) use quote::{indexed_run, run};
 mod surface;
-pub(super) use surface::{FORMAT, embed, piece_index, suspend};
+pub(super) use surface::{FORMAT, embed, ordinal, piece_index, suspend};
 #[cfg(test)]
 mod tests;
 pub use quote::{Document, Leaf, Paragraph, quotation};

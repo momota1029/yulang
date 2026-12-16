@@ -66,6 +66,10 @@ pub struct InferenceStats {
     pub reused_render_leaves: usize,
     pub reused_render_joins: usize,
     pub reused_render_cells: usize,
+    /// Used the verified straight-line image builder for fixed scalars.
+    pub direct_image: bool,
+    /// Sibling subtrees replayed without walking their quoted syntax.
+    pub render_siblings: usize,
 }
 
 impl Incremental {
@@ -151,6 +155,7 @@ impl Incremental {
         self.stats = revision.stats;
         self.stats.generated_bodies = revision.next.bodies.generated;
         self.stats.reused_bodies = revision.next.bodies.reused;
+        self.stats.direct_image = revision.next.bodies.is_straight();
         self.stats.generated_objects = revision.next.objects.generated;
         self.stats.reused_objects = revision.next.objects.reused;
         self.stats.reused_dictionaries = revision.next.evidence.finish();
@@ -229,7 +234,7 @@ impl Revision<'_> {
         if !self.reuse_front {
             return Rc::new(resolve());
         }
-        let edges = if matches!(self.change, Some(Change::Text | Change::Literal))
+        let edges = if matches!(self.change, Some(Change::Text(_) | Change::Literal))
             && self.compatible
             && let Some(edges) = &self.old.edges
             && edges.len() == count
@@ -319,6 +324,7 @@ impl Revision<'_> {
 
     pub(in super::super) fn finish_render(&mut self, cache: Option<render::Cache>) {
         if let Some(cache) = cache {
+            self.next.bodies.try_straight = cache.recorded();
             self.next.render = cache.finish(&mut self.stats);
         }
     }
