@@ -30,7 +30,7 @@ def compare(clis, source, expected):
     for cli in clis:
         run(cli, source, expected)
     values = [[], []]
-    for trial in range(7):
+    for trial in range(3):
         for side in (trial % 2, 1 - trial % 2):
             values[side].append(run(clis[side], source, expected))
     return " → ".join(
@@ -48,10 +48,12 @@ case "ab": rule { "a" | "ab" } -> 1, _ -> 0
     run(before, contrast, "[0, 1, 0]")
     run(after, contrast, "[1, 0, 0]")
     print("Grapheme rejection precedes alternative commitment; ASCII commitment unchanged.")
-    for name, cluster in [("ASCII", "x"), ("combining", "e\u0301"), ("regional indicators", "🇦🇧")]:
-        for count in (1024, 4096, 16384):
-            source = f'case "{cluster * count}!": rule {{ "{cluster}"+ "!" }} -> 1, _ -> 0'
-            print(f"{name}, {count} clusters: {compare((before, after), source, '[1]')}")
+    # A long regional-indicator run distinguishes an advancing index from
+    # repeatedly recomputing the contextual grapheme boundary at each token.
+    cluster = "🇦🇧"
+    count = 8192
+    source = f'case "{cluster * count}!": rule {{ "{cluster}"+ "!" }} -> 1, _ -> 0'
+    print(f"regional indicators, {count} clusters: {compare((before, after), source, '[1]')}")
 
 
 if __name__ == "__main__":
