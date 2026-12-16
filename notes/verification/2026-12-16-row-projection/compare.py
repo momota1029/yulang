@@ -7,12 +7,16 @@ import sys
 import tempfile
 
 
-def program(size):
+def program(size, distinct=False):
     source = Path("examples/yumark_inline_tree.yu").read_text()
     joins = []
 
     def tree(first, count):
         if count == 1:
+            if distinct:
+                name = f"item{first}"
+                joins.append(f'my {name} = leaf (\\_ -> word {{ text:"{first}", }})')
+                return name
             return "abc"[first % 3]
         half = count // 2
         left = tree(first, half)
@@ -27,16 +31,29 @@ def program(size):
     return source.replace(original, "\n".join(joins + [f"my doc = {root}"]))
 
 
-def compare(before, after):
+def workloads():
+    for n in (256, 512, 1024):
+        yield f"balanced{n}", program(n)
+    yield "distinct512", program(512, distinct=True)
+    yield "functions512", (
+        "my apply f x = f x\nmy identity x = x\n"
+        + "".join(f"my p{i} = apply identity\n" for i in range(512))
+        + 'say (p0 true)\nsay (p511 42)\n'
+    )
+
+
+def compare(before, after, inputs=None):
+    if inputs is None:
+        inputs = ((f"balanced{n}", program(n)) for n in [64, 128, 256])
     with tempfile.TemporaryDirectory() as root, ExitStack() as stack:
         runners = [
             stack.enter_context(subprocess.Popen(
                 [exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE
             )) for exe in (before, after)
         ]
-        for n in [64, 128, 256]:
-            path = Path(root) / f"balanced{n}.yu"
-            path.write_text(program(n))
+        for n, source in inputs:
+            path = Path(root) / f"{n}.yu"
+            path.write_text(source)
             samples = [[], []]
             expected = None
             for trial in range(4):
@@ -59,4 +76,7 @@ def compare(before, after):
 
 
 if __name__ == "__main__":
-    compare(*sys.argv[1:])
+    if sys.argv[1:2] == ["--prefixes"]:
+        compare(*sys.argv[2:], inputs=workloads())
+    else:
+        compare(*sys.argv[1:])
