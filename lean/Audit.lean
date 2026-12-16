@@ -722,6 +722,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.Code.image_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.Code.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.relocate
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.replay_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.image_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.groups
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.all_checked
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodCallbacks.residual_iff

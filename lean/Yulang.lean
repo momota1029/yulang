@@ -141,6 +141,7 @@ import Yulang.InheritedRoles
 import Yulang.NominalRequirements
 import Yulang.PreparedDeclarations
 import Yulang.Incremental
+import Yulang.InlineCode
 import Yulang.CheckedGroups
 import Yulang.MethodCallbacks
 import Yulang.SharedDictionaries
