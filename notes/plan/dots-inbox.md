@@ -1,8 +1,8 @@
 # dots への現在の指示（監督役・持ち主が書く）
 
-更新: 2026-12-16 18:23 JST。dots は編集しない。変わったら、更新時刻と指示の ID が変わる。
+更新: 2026-12-16 18:30 JST。dots は編集しない。変わったら、更新時刻と指示の ID が変わる。
 
-- 指示の ID: V2-4
+- 指示の ID: V2-5
 - 状態: ACTIVE（`STOP` と書き換えたら、dots は次のサイクルで止まる）
 - 手順: [常設の指示 v2](dots-standing-orders.md)。2026-11 の M1 用の指示（I-1〜I-116）は git の履歴にあり、無効。
 
@@ -12,9 +12,23 @@
 
 ## 優先項目
 
-[主作業の選び方](dots-standing-orders.md#主作業の選び方) に従い、高速化、統合証明、互換性を順に扱う。
-下記は各分野の着手点。最新の `origin/main` で解消済みなら同じ分野の次の課題を選ぶ。
-判定のたびに分類や既に済んだ検査だけを繰り返さない。
+[主作業の選び方](dots-standing-orders.md#主作業の選び方) に従い、Y3 自身の正しい動作を最優先する。
+まず持ち主やガイド担当の不具合報告、現行の examples・playground、回帰テストを確認する。
+Y3 の不具合は発見元にかかわらず主作業の候補にする。修正できるものがなければ高速化と統合証明を交互に進める。
+
+### Y3 の動作確認
+
+最初の候補は現行の参照型の名前解決。次の例の型名を `ref` と `std::prelude::ref` に変えて比較する。
+短い名前では `"start"`、完全修飾では `Unsupported(TypeExpression)` になる。
+最新の `origin/main` で再現し、[§2](../../spec/02-declarations.md) の公開範囲と
+[§4.6](../../spec/04-types.md) の `run` に従って調べる。存在しない `absent::ref` を末尾の名前だけで受理しない。
+
+```yulang
+{my $buffer = "start"; my r: std::prelude::ref _ str = &buffer; r.get()}
+```
+
+Y2 の `std::control::var::ref` を使う 6 原文とその加工版は、型名を短縮しても旧 `get`・`update_effect` の構築で止まる。
+この 12 件を通すために旧形式を復活させない。
 
 ### 高速化
 
@@ -32,33 +46,19 @@
 [SCC 縮約の検査](../../lean/Yulang/SccProjection.lean) と今回の伝播の検査を区別し、
 解の保存から `Instance` への接続を追う。照合した入力の件数だけで一般の対応を完了扱いにしない。
 
-### 互換性
+### 旧入力の扱い
 
-[既存の理由表](../verification/2026-12-15-check-types-census/recursive-forwarding/reasons.csv) を出発点にする。
+[既存の理由表](../verification/2026-12-15-check-types-census/recursive-forwarding/reasons.csv) を参照する。
 `3ca15a8ce` で再検査した `Unknown` 126 件の内訳は fixture 54、仕様の名前を含む抜粋 46、診断用 12、
-その他の仕様例 5、加工版 5、実行の負例 4。全件を母集団に残し、修正の候補は期待する挙動と照合して選ぶ。
+その他の仕様例 5、加工版 5、実行の負例 4。全件を集計に残し、Y3 での不具合の切り分けに使う。
 
-完全修飾の参照型は、次の最小例の型名を `ref` と `std::prelude::ref` に変えて比較する。
-短い名前では `"start"`、完全修飾では `Unsupported(TypeExpression)` になる。
-存在しない module の `absent::ref` を末尾の名前だけで受理してはならない。
-
-```yulang
-{my $buffer = "start"; my r: std::prelude::ref _ str = &buffer; r.get()}
-```
-
-Y2 の `std::control::var::ref` を使う 6 原文とその加工版は、型名を `ref` に短縮しても全件が旧 `get`・`update_effect` の構築で止まる。
-[§4.6](../../spec/04-types.md) の `run` を使う例と切り分け、旧パスの公開範囲は仕様を確認する。
-原文を書き換えて件数に加えたり、12 件の成功を修正の条件にしたりしない。
-
-以下の副作業は、主作業の代わりにしない。
-
-### 副作業 1: ガイドに書けなかったもの
+### ガイドの例
 
 - [web/docs/README.md](../../web/docs/README.md) の「ガイドに書けなかったもの」の表に残る行。
   一つ直したら、その行を「動く（コミット）」に書き換え、最小の例を回帰テストに加える。
   web/docs/ の中で触ってよいのはこの表だけ。表の全行が片付いたら持ち主に知らせる。
 
-### 副作業 2: 番号つきモジュールの整理
+### 副作業: 番号つきモジュールの整理
 
 - `lean/` に残る、名前に番号・版・指示の ID を含むモジュールと定理（`B4SkeletonV2`〜`V8`、`B4TargetV3Totality`、
   `Cycle…`、`…V<n>` の類）を、[常設の指示](dots-standing-orders.md)の「成果物の質」に合わせて整理する。
@@ -72,5 +72,5 @@ Y2 の `std::control::var::ref` を使う 6 原文とその加工版は、型名
   4. 参照している設計文書・解説・ツールの名前を新しい名前に直す。git の履歴にある過去の記録（`notes/verification/` の
      日付つき記録）は書き換えない。消した版を後から読む方法は [lean/ARCHIVE.md](../../lean/ARCHIVE.md) に追記する。
   5. `lake build --wfail`、`lake env lean --trust=0 Audit.lean`、Lean CI の実行例が通ることを確かめる。
-  この整理は Y2 互換や §6 の項目を進めないので、1 サイクルに 1 系列までとし、主作業の時間を削らない。
+  この整理は Y3 の動作や §6 の項目を進めないので、1 サイクルに 1 系列までとし、主作業の時間を削らない。
   主作業で触るモジュールが番号つきなら、その主作業の中で改名してよい。
