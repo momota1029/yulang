@@ -151,6 +151,7 @@ import Yulang.DeclaredFields
 import Yulang.ParseInterface
 import Yulang.SccProjection
 import Yulang.PrefixCache
+import Yulang.PacketCache
 import Yulang.UnfoldingOrder
 import Yulang.RecursiveExecution
 import Yulang.OperationPackets

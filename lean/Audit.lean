@@ -910,6 +910,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.PrefixCache.intern_exact
 #print axioms Yulang.UnifiedInference.PrefixCache.intern_sound
 #print axioms Yulang.UnifiedInference.PrefixCache.sound
+#print axioms Yulang.UnifiedInference.PacketCache.constraints_eq
+#print axioms Yulang.UnifiedInference.PacketCache.hit
+#print axioms Yulang.UnifiedInference.PacketCache.sound
 #print axioms Yulang.UnifiedInference.CommandRole.demand_exact
 #print axioms Yulang.UnifiedInference.CommandRole.specialize
 #print axioms Yulang.UnifiedInference.CommandRole.choose_exact
