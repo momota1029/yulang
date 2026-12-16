@@ -185,3 +185,50 @@ fn the_outer_handler_observes_exactly_the_rows_and_elements_demanded() {
         "0\n0\n[0]\n1\n10\n[10]\n1\n[1]\n2\n20\n[20]\n2\n[2]\n11\n[11]\n3\n[3]\n3\n30\n[30]\n"
     );
 }
+
+#[test]
+fn a_recursive_callback_can_skip_inner_handlers_and_reach_an_outer_one() {
+    let src = r"act tick:
+    our ping: () -> ()
+    our pong: () -> ()
+my strip(a: [tick] _) = catch a:
+    tick::ping(), k -> strip(k ())
+    v -> v
+my count(a: [tick] _) = catch a:
+    tick::ping(), k -> 1 + count(k ())
+    _ -> 0
+my bounce(n: int, f, x) = if n == 0: x else: strip: f (f (bounce(n - 1, f, x)))
+count: bounce(3, \x -> { tick::ping(); x + 1 }, 0)";
+    let run = |text: &str| compile(text).run(&mut Vec::new(), 32).unwrap();
+    for n in [0, 1, 3, 8] {
+        let program = src.replace("bounce(3", &format!("bounce({n}"));
+        assert_eq!(run(&program), [(n * 2).to_string()]);
+    }
+    assert_eq!(run(&src.replace("tick::ping();", "();")), ["0"]);
+    assert_eq!(run(&src.replace("strip: f", "strip: strip: f")), ["6"]);
+    assert_eq!(
+        run(&src.replace("int, f, x", "int, f: int -> [tick] int, x")),
+        ["0"]
+    );
+    assert_eq!(
+        run(&src.replace("count: bounce", "count: strip: bounce")),
+        ["0"]
+    );
+    for bad in [
+        src.replace(
+            "count: bounce",
+            r"my outer g = count: g()
+outer: \() -> bounce",
+        ),
+        src.replace("1 + count(k ())", "1 + k ()"),
+        src.replace("ping(), k -> 1", "pong(), k -> 1"),
+        src.replace("count: bounce", "bounce"),
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap();
+        assert!(matches!(err.cause, Cause::Unhandled(_)), "{err:?}");
+    }
+}

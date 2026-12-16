@@ -146,15 +146,16 @@ impl Driver<'_> {
                 let local = spec
                     .operations
                     .iter()
-                    .map(|(id, _, _)| (*id, Arc::from([])));
+                    .map(|(id, _, _)| (*id, Arc::from([]), None));
                 let external = self.effects.sends[start..end]
                     .iter()
                     .filter(|q| call.gate < q.pc && q.pc < call.after)
-                    .map(|q| (q.operation, q.hidden.clone()));
+                    .map(|q| (q.operation, q.hidden.clone(), q.assumed_by));
                 let events: Vec<_> = local
                     .chain(external)
                     .filter(|key| seen.insert(key.clone()))
-                    .map(|(operation, hidden)| Occurrence {
+                    .map(|(operation, hidden, assumed_by)| Occurrence {
+                        assumed_by,
                         packet: None,
                         ports: self
                             .effects

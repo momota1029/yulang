@@ -694,6 +694,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.binder_order
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.companion_capture
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.passes_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.forwarded
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.returned
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.possible_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.bypass
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.unchanged
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.backEdge_models
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.support
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.products
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.prepare_append
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.sound

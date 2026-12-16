@@ -176,7 +176,7 @@ impl Driver<'_> {
             for (mut q, before) in item.sends.drain(..).zip(prior) {
                 // Retain distinct payload and reply constraints, union
                 // predecessors when two paths carry the same constraint.
-                let key = (q.operation, q.packet, q.ports);
+                let key = (q.operation, q.packet, q.ports, q.assumed_by);
                 let index = *seen.entry(key).or_insert(row.len());
                 if index == row.len() {
                     q.origin = None;

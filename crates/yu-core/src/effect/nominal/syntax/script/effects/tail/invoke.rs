@@ -64,6 +64,7 @@ impl Driver<'_> {
                 {
                     let ports = self.effects.ports.group(owner, operation, sig);
                     self.effects.sends.push(Occurrence {
+                        assumed_by: Some(owner),
                         packet: None,
                         ports,
                         operation,
@@ -129,11 +130,21 @@ impl Driver<'_> {
     }
 
     fn recursive_requests(&mut self, frame: &Loop, site: &Node) -> Check<()> {
+        // A recursive call is not an independent producer. Discard
+        // its provisional events after routing through local arms.
+        // Below we republish the body's escaping row at each call PC,
+        // including the original visibility and packet of each send.
+        let nested = frame.returns.iter().any(|call| call.nested);
+        if nested {
+            self.effects
+                .sends
+                .extract_if(frame.start.., |q| q.assumed_by == Some(frame.entry - 1))
+                .for_each(drop);
+        }
         let sends = &self.effects.sends[frame.start..];
         if sends.is_empty() {
             return Ok(());
         }
-        let nested = frame.returns.iter().any(|call| call.nested);
         let mut row = std::collections::BTreeMap::new();
         // A new delimiter was compiled with a conservative upper row.
         // Otherwise a finite reachability calculation suffices.
@@ -147,20 +158,19 @@ impl Driver<'_> {
         };
         for (q, before) in sends.iter().zip(prior) {
             let sig = &self.effects.catalog.ops[q.operation];
-            // A host request may cross every recursive delimiter.
-            // Still link its payload below for any intervening handler.
+            // RecursiveForwarding.bypass. A protected callback can skip
+            // every intervening handler and still reach one at entry.
+            // Keep the mask on the row for operation and arm coverage.
             if nested
                 && self.effects.catalog.terminal(q.operation).is_none()
-                && (!q.hidden.is_empty()
-                    || !frame
-                        .active
-                        .iter()
-                        .any(|id| self.effects.parents[id].contains(&sig.mark.parent)))
+                && !frame.active.iter().any(|id| {
+                    self.effects.parents[id].contains(&sig.mark.parent) && !q.hidden.contains(id)
+                })
             {
                 return Err(error(&q.site, Cause::Unhandled(sig.mark.clone())));
             }
             let (group, order) = row
-                .entry((q.operation, q.hidden.clone(), q.packet))
+                .entry((q.operation, q.hidden.clone(), q.packet, q.assumed_by))
                 .or_insert_with(|| {
                     let ports = if nested {
                         self.effects.ports.group(frame.entry - 1, q.operation, sig)
@@ -179,7 +189,8 @@ impl Driver<'_> {
         // handlers altogether. Include that route at the outer join.
         for call in &frame.returns {
             self.effects.sends.extend(row.iter().map(
-                |((operation, hidden, packet), (ports, before))| Occurrence {
+                |((operation, hidden, packet, assumed_by), (ports, before))| Occurrence {
+                    assumed_by: *assumed_by,
                     packet: *packet,
                     ports: *ports,
                     pc: call.pc,

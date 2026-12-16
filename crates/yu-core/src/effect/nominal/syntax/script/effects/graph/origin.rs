@@ -72,7 +72,13 @@ impl Origin {
         let mut representatives = Vec::new();
         for (i, q) in sends.iter().enumerate() {
             if let Some(target) = &mut remap[i] {
-                let key = (q.operation, q.packet, q.ports, q.hidden.as_ref());
+                let key = (
+                    q.operation,
+                    q.packet,
+                    q.ports,
+                    q.hidden.as_ref(),
+                    q.assumed_by,
+                );
                 *target = *slots.entry(key).or_insert_with(|| {
                     representatives.push(q);
                     representatives.len() - 1

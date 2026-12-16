@@ -91,6 +91,9 @@ pub(super) struct Effects {
 
 #[derive(Clone)]
 struct Occurrence {
+    // The owner's back edge assumes this operation for arm checking.
+    // Copies in resumed suffixes still depend on that same assumption.
+    assumed_by: Option<usize>,
     packet: Option<usize>,
     ports: ports::Ends,
     operation: usize,
@@ -420,6 +423,7 @@ impl Driver<'_> {
                 .ports
                 .request(&self.effects.catalog.ops[operation], payload, reply);
         self.effects.sends.push(Occurrence {
+            assumed_by: None,
             packet: if matches!(input, Ty::Packet(_) | Ty::Nominal(_)) {
                 payload.slot()
             } else {
