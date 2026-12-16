@@ -198,4 +198,41 @@ theorem sound [DecidableEq Key] (r : ReceiverOutputs.Registry) (δ : Decls n Key
     · exact (resolved_at δ p Γ ctx _ out σ c valid ok typed _ root).2.2.2
     · contradiction
 
+/- The index is in the ordered vector of requests, before the final
+join requirement. The single shared text requirement, when present, is
+a separate entry. Do not reuse any answer for a changed dictionary key. -/
+theorem replace_demand (i : Nat) (h : i < xs.length) (y : Item n Key α) :
+    (demands format join xs).set i (request format y) =
+      demands format join (xs.set i y) := by
+  unfold demands
+  rw [List.set_append_left _ _ (by simpa using h), List.length_set, List.map_set]
+
+theorem replace_rows (i : Nat) (h : i < xs.length) (y : Item n Key α)
+    (o : Directed.Occurrence n Key) :
+    (∃ g ∈ leaves (calls format join (xs.set i y)), σ.row (g.subst σ.nominal) o) ↔
+      ∃ g ∈ (demands format join xs).set i (request format y), σ.row (g.subst σ.nominal) o := by
+  rw [replace_demand format join xs i h y, rows_exact]
+
+/-- Check the changed program with the patched requests, even when the new
+key has a different effect row. The old instance is not a premise. -/
+theorem replace_sound [DecidableEq Key] (i : Nat) (h : i < xs.length) (y : Item n Key α)
+    (r : ReceiverOutputs.Registry) (δ : Decls n Key Atom)
+    (p : OperationPackets.Protocol Key Atom α)
+    (Γ : List FieldInference.Layout) (ctx : RecursiveExecution.Ctx n Key (Nat ⊕ α))
+    (body : RecursiveExecution.Program n Key Atom) (a : ReceiverOutputs.Projection)
+    (proj : ∀ g ∈ (demands format join xs).set i (request format y),
+      r.projection g.role = some a)
+    (out : Artifact δ Γ α) (c : InfiniteOperationalCorrespondence.CoreComp n Key)
+    (env : OperationalTyping.Env (PartialEvaluation.Result n Key Atom) (FieldInference.shapes Γ))
+    (depth : Nat) (valid : ValidDecls δ)
+    (ok : ReceiverOutputs.infer r δ p Γ ctx
+      ⟨(demands format join xs).set i (request format y), body⟩ = some out)
+    (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env) :
+    SafePrefix δ p Γ out σ c env depth ∧
+    ∀ g ∈ leaves (calls format join (xs.set i y)), let goal := g.subst σ.nominal
+      ReceiverOutputs.lookup r δ a (format.subst σ.nominal) = some (σ.output goal) ∧
+      ∃ j, Roles.candidates (scope δ σ).cores goal = [j] ∧ effects δ σ j goal = σ.row goal := by
+  rw [replace_demand format join xs i h y] at proj ok
+  exact sound format join _ σ r δ p Γ ctx body a proj out c env depth valid ok typed inputs
+
 end Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted
