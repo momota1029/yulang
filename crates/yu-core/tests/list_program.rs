@@ -162,7 +162,8 @@ fn literals_eof_and_invalid_inputs() {
 #[test]
 fn escaped_content_is_never_silently_dropped() {
     let lib = Library::default();
-    assert!(compile(r#"["a\nb"]"#, &lib).is_err());
+    let escaped = compile(r#"["a\nb"]"#, &lib).unwrap();
+    assert_eq!(escaped.run(), Exit::Return(vec![Atom::Text("a\nb".into())]));
     let p = compile(r#"["abc", " x y "]"#, &lib).unwrap();
     assert_eq!(
         p.run(),
