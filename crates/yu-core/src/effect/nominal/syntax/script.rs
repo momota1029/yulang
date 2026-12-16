@@ -717,6 +717,7 @@ struct Driver<'a> {
     local_groups: HashMap<Node, Rc<bindings::Group>>,
     call_plans: HashMap<Node, bool>,
     parameters: HashMap<Node, effects::Parameter>,
+    operands: HashMap<Node, Rc<[Node]>>,
     field_checks: std::collections::HashSet<Node>,
     reference_checks: std::collections::HashSet<Node>,
     column_plans: HashMap<Node, lists::RowShape>,

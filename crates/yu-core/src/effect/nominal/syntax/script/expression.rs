@@ -56,10 +56,19 @@ impl Driver<'_> {
         }
         match n.kind() {
             K::OperatorChain => {
+                // Only the operand list is immutable. Each application
+                // resolves names and effects against the current environment.
+                if self.depth != 0
+                    && let Some(nodes) = self.operands.get(n).cloned()
+                {
+                    return self.apply(env, &nodes, n);
+                }
                 let mut nodes = n.children().collect::<Vec<_>>();
+                let mut reusable = self.depth != 0;
                 let mut local;
                 let env = if let Some(tail) = nodes.pop_if(|t| t.kind() == K::WithBodyTail) {
                     use bindings::with_scope::Step;
+                    reusable = false;
                     let plan = self.with_plan(env.position, &tail, &|key| {
                         !matches!(env.get(key), Some(Data::Computation(_)))
                     })?;
@@ -80,11 +89,12 @@ impl Driver<'_> {
                     let value = self.group(env, group, n)?;
                     return self.expect(value, &ty, n);
                 }
-                if let Some(name) = labels::retry(n, &nodes)
-                    && let Some(Data::Label(labels::Label::Retry(target))) = env.get(&name)
-                {
-                    self.steps.push(Step::Jump(*target));
-                    return Ok(Data::Never(None));
+                if let Some(name) = labels::retry(n, &nodes) {
+                    reusable = false;
+                    if let Some(Data::Label(labels::Label::Retry(target))) = env.get(&name) {
+                        self.steps.push(Step::Jump(*target));
+                        return Ok(Data::Never(None));
+                    }
                 }
                 if nodes.last().is_some_and(|n| n.kind() == K::AssignmentTail) {
                     return self.assign(env, n, &nodes);
@@ -123,6 +133,11 @@ impl Driver<'_> {
                     return self.return_to(id, mark, value, op);
                 }
                 let group = condition::parse(self.lib, &nodes, n)?;
+                if reusable && matches!(group, Group::Operand(_)) {
+                    let operands: Rc<[Node]> = nodes.into();
+                    self.operands.insert(n.clone(), operands.clone());
+                    return self.apply(env, &operands, n);
+                }
                 self.group(env, group, n)
             }
             K::LambdaExpression => {
@@ -694,6 +709,12 @@ impl Driver<'_> {
                 }
             } else if rest[0].kind() == K::PathTail {
                 self.qualified_head(env, first, head.into_owned(), &mut rest, site)?
+            } else if matches!(head, std::borrow::Cow::Borrowed(_))
+                && !matches!(name, "true" | "false")
+                && env.marker.as_ref().is_none_or(|(site, _)| site != first)
+                && let Some(value) = env.get(name)
+            {
+                self.force_argument(env, value.clone())?
             } else if env.get(name).is_none()
                 && let Some(link) = self.link
                 && let Some(owner) = link.local_structure(env.position, name, first)?

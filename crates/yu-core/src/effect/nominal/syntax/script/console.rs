@@ -21,6 +21,7 @@ impl Prelude {
             local_groups: Default::default(),
             call_plans: Default::default(),
             parameters: Default::default(),
+            operands: Default::default(),
             field_checks: Default::default(),
             reference_checks: Default::default(),
             column_plans: Default::default(),
