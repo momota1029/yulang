@@ -90,7 +90,7 @@ impl Prelude {
         captures: &[Binding],
         sites: &[Node],
     ) -> Result<Program, Diagnostic> {
-        Program::closed(functions, captures, Default::default())
+        Program::closed(functions, captures, Default::default(), None)
             .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)))
     }
 

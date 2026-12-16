@@ -420,7 +420,7 @@ impl<'a> Machine<'a> {
         mut depth: usize,
     ) -> Option<Exit<Option<Slot>>> {
         let Self { stack, frames } = self;
-        let mut body = exe.0.bodies.get(index)?;
+        let mut body = exe.0.bodies.get(index)?.as_ref();
         let mut active = body.entries[v.kind() as usize].as_ref()?;
         let (mut pc, mut base) = (0, stack.len());
         stack.push(Slot::scalar(v));

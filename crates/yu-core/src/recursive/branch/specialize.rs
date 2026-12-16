@@ -8,12 +8,16 @@ use super::{
     mask::Mask,
 };
 
+mod reuse;
+pub(crate) use reuse::Cache;
+
 pub(super) fn link(
     code: Vec<(Vec<I>, usize)>,
     rows: Vec<Function>,
     signatures: &[Profile],
     layouts: Layouts,
     public: usize,
+    mut cache: Option<(&Cache, &mut Cache)>,
 ) -> Result<Executable, super::Diagnostic> {
     let mut check = Check::default();
     for (i, sig) in signatures.iter().enumerate().skip(public) {
@@ -31,6 +35,19 @@ pub(super) fn link(
         .zip(rows)
         .enumerate()
         .map(|(i, ((code, invocations), row))| {
+            let key = cache
+                .as_ref()
+                .and_then(|_| reuse::Key::read(i, public, signatures, &row, invocations, &code));
+            if let Some((old, next)) = &mut cache
+                && let Some(body) = key.as_ref().and_then(|k| old.get(i, k, &code))
+            {
+                next.reused += 1;
+                next.entries.push(key.map(|key| reuse::Saved {
+                    key,
+                    body: body.clone(),
+                }));
+                return body.clone();
+            }
             check.has_stop = false;
             let entries = KINDS.map(|a| {
                 if i >= public && a != Base::Bool {
@@ -51,6 +68,14 @@ pub(super) fn link(
             let mut body = Body { code, entries };
             if check.has_stop {
                 cuts.prune(&mut body);
+            }
+            let body = std::sync::Arc::new(body);
+            if let Some((_, next)) = &mut cache {
+                next.generated += 1;
+                next.entries.push(key.map(|key| reuse::Saved {
+                    key,
+                    body: body.clone(),
+                }));
             }
             body
         })

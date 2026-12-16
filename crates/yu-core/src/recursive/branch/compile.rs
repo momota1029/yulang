@@ -14,6 +14,7 @@ pub(super) fn compile(
     module: Option<&[super::Binding]>,
     mut roles: Option<super::demands::Plan>,
     mut links: super::Links,
+    cache: Option<(&specialize::Cache, &mut specialize::Cache)>,
 ) -> Result<Program, Diagnostic> {
     let public = functions.len();
     let bindings = module.unwrap_or_default();
@@ -91,7 +92,7 @@ pub(super) fn compile(
     // Span summaries have no runtime bodies or public signatures.
     signatures.truncate(code.len());
     rows.truncate(code.len());
-    let executable = specialize::link(code, rows, &signatures, layouts, public)?;
+    let executable = specialize::link(code, rows, &signatures, layouts, public, cache)?;
     signatures.truncate(public);
     Ok(Program {
         executable,

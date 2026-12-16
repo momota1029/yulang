@@ -22,6 +22,8 @@ mod numbers;
 pub(crate) mod recognizer;
 mod shape;
 mod specialize;
+#[cfg(feature = "syntax")]
+pub(crate) use specialize::Cache as BodyCache;
 mod vm;
 
 pub use consumer::{Consumer, Instance};
@@ -53,6 +55,7 @@ impl Binding {
     }
 }
 
+#[derive(Clone)]
 pub struct Function<A = Box<action::Closed>> {
     pub bindings: Vec<Expr<A>>,
     pub body: Expr<A>,
@@ -171,7 +174,7 @@ pub(crate) struct Links {
 
 impl Program {
     pub fn compile(functions: Vec<Function>) -> Result<Self, Diagnostic> {
-        compile::compile(functions, None, None, Links::default())
+        compile::compile(functions, None, None, Links::default(), None)
     }
 
     /// Compile with the additional interval constraints of role occurrences.
@@ -182,7 +185,7 @@ impl Program {
         scope: demands::Scope,
     ) -> Result<Self, Diagnostic> {
         let plan = demands::Plan::prepare(functions.len(), scope)?;
-        compile::compile(functions, None, plan, Links::default())
+        compile::compile(functions, None, plan, Links::default(), None)
     }
 
     #[cfg(feature = "syntax")]
@@ -190,6 +193,7 @@ impl Program {
         functions: Vec<Function>,
         bindings: &[Binding],
         links: Links,
+        cache: Option<(&BodyCache, &mut BodyCache)>,
     ) -> Result<Self, Diagnostic> {
         let count = functions.len();
         compile::compile(
@@ -197,6 +201,7 @@ impl Program {
             (!bindings.is_empty()).then_some(bindings),
             None,
             links,
+            cache,
         )
         .map_err(|mut d| {
             if d.function >= count {
@@ -213,7 +218,7 @@ impl Program {
         functions: Vec<Function>,
         bindings: &[Binding],
     ) -> Result<Self, Diagnostic> {
-        compile::compile(functions, Some(bindings), None, Links::default())
+        compile::compile(functions, Some(bindings), None, Links::default(), None)
     }
 
     pub fn image(&self) -> &Image {

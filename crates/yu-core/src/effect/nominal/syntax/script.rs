@@ -285,8 +285,15 @@ impl Prelude {
         d.attached.index = self.standard_index || imports("std::list");
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;
+        let mut revision = revision.filter(|_| {
+            link.is_none() && !testing && !flow && !files && !net && !config && !time && !test
+        });
         if link.is_none() {
-            d.library = self.recursive_library(&root, &d.types)?;
+            d.library = self.recursive_library(
+                &root,
+                &d.types,
+                revision.as_deref_mut().and_then(|r| r.objects()),
+            )?;
         }
         if (testing || link.is_some() || test)
             && let Some(module) = &self.testing
@@ -453,10 +460,11 @@ impl Prelude {
         let mut public = Vec::new();
         let mut external = std::collections::HashSet::new();
         let mut aliases = scope.public_aliases(&mut external).into_iter().peekable();
-        let revision = revision.filter(|_| {
-            link.is_none() && !testing && !flow && !files && !net && !config && !time && !test
-        });
-        let mut headers = d.linked_headers(scope, &statements, revision.map(|r| (r, &root)))?;
+        let mut headers = d.linked_headers(
+            scope,
+            &statements,
+            revision.as_deref_mut().map(|r| (r, &root)),
+        )?;
         let mut cast_headers = cast_headers.into_iter();
         let mut deferred = Vec::new();
         let mut initialized = false;
@@ -600,8 +608,13 @@ impl Prelude {
             equal: d.weak.ties,
             flow,
         };
-        let code = Program::closed(d.library.functions, &slots, links)
-            .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
+        let code = Program::closed(
+            d.library.functions,
+            &slots,
+            links,
+            revision.and_then(|r| r.bodies()),
+        )
+        .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
         if !code.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
         }

@@ -3,7 +3,7 @@
 //! descriptor. It never parses a field while running a loop or a resume.
 use super::{Deserialize, Serialize, Value};
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Kind {
     #[default]
     Display,
@@ -12,7 +12,7 @@ pub enum Kind {
     Upper,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Align {
     Left,
     #[default]
@@ -20,7 +20,7 @@ pub enum Align {
     Center,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Format {
     pub kind: Kind,
     pub align: Align,

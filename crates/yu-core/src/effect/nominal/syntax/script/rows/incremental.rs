@@ -1,8 +1,13 @@
 //! One successful revision per editor. Only the top-level, finalized
-//! component pass participates. Rebuild code, names and runtime state on
-//! every edit. See QualifiedExecution.Incremental.update_exact.
+//! component pass participates. Recompute names, relocation and runtime state on
+//! every edit. Code has separate keys at lowering and specialization.
+//! See QualifiedExecution.Incremental.Code.sound.
+use super::super::super::branch::recursion::Objects;
 use super::*;
+use crate::recursive::branch::BodyCache;
 use rowan::GreenNode;
+#[cfg(test)]
+mod code_tests;
 mod evidence;
 mod pool;
 pub(in super::super) use evidence::Evidence;
@@ -27,6 +32,12 @@ pub struct InferenceStats {
     pub cached: usize,
     /// Distinct closed answers carried across an edit and used again.
     pub reused_dictionaries: usize,
+    /// First-order objects eligible for reuse before relocation.
+    pub generated_objects: usize,
+    pub reused_objects: usize,
+    /// Specialized stack bodies, including the entry and initializers.
+    pub generated_bodies: usize,
+    pub reused_bodies: usize,
 }
 
 impl Incremental {
@@ -35,8 +46,13 @@ impl Incremental {
     }
 
     pub fn inspect_script(&mut self, text: Arc<str>) -> Result<(Script, Types), Diagnostic> {
+        self.inspect(text, true)
+    }
+
+    fn inspect(&mut self, text: Arc<str>, reuse_code: bool) -> Result<(Script, Types), Diagnostic> {
         let mut types = Vec::new();
         let mut revision = Revision {
+            reuse_code,
             old: &self.previous,
             next: Snapshot::default(),
             pool: &mut self.pool,
@@ -53,6 +69,10 @@ impl Incremental {
             Some(&mut revision),
         );
         self.stats = revision.stats;
+        self.stats.generated_bodies = revision.next.bodies.generated;
+        self.stats.reused_bodies = revision.next.bodies.reused;
+        self.stats.generated_objects = revision.next.objects.generated;
+        self.stats.reused_objects = revision.next.objects.reused;
         self.stats.reused_dictionaries = revision.next.evidence.finish();
         if result.is_ok() {
             self.previous = revision.next;
@@ -65,6 +85,8 @@ impl Incremental {
 
 #[derive(Default)]
 struct Snapshot {
+    bodies: BodyCache,
+    objects: Objects,
     environment: Vec<GreenNode>,
     evidence: Rc<Evidence>,
     entries: HashMap<usize, Arc<Component>>,
@@ -92,6 +114,7 @@ impl PartialEq for Interface {
 impl Eq for Interface {}
 
 pub(in super::super) struct Revision<'a> {
+    reuse_code: bool,
     old: &'a Snapshot,
     next: Snapshot,
     pool: &'a mut pool::Pool,
@@ -101,6 +124,16 @@ pub(in super::super) struct Revision<'a> {
 }
 
 impl Revision<'_> {
+    pub(in super::super) fn bodies(&mut self) -> Option<(&BodyCache, &mut BodyCache)> {
+        self.reuse_code
+            .then_some((&self.old.bodies, &mut self.next.bodies))
+    }
+
+    pub(in super::super) fn objects(&mut self) -> Option<(&Objects, &mut Objects)> {
+        self.reuse_code
+            .then_some((&self.old.objects, &mut self.next.objects))
+    }
+
     pub(in super::super) fn prepare(
         &mut self,
         d: &mut Driver<'_>,

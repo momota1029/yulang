@@ -13,7 +13,7 @@ pub const STRIDE: usize = SWITCH + 1;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Image {
-    pub(super) bodies: Vec<Body>,
+    pub(super) bodies: Vec<Arc<Body>>,
     /// The suffix of private bodies evaluated in order before an entry.
     #[serde(default, skip_serializing_if = "no_initializers")]
     pub(super) initializers: usize,

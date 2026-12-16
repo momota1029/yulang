@@ -3,7 +3,10 @@
 //! in the script elaborator. No partly resolved group reaches inference.
 use super::*;
 use crate::recursive::graph;
-use std::collections::HashSet;
+use std::{collections::HashSet, rc::Rc};
+mod objects;
+use objects::Object;
+pub(in super::super) use objects::Objects;
 
 #[derive(Default)]
 pub(in super::super) struct Library {
@@ -12,7 +15,7 @@ pub(in super::super) struct Library {
     // Logical symbols are stable while parsing. Physical addresses are
     // assigned only to roots and their closed dependencies.
     symbols: HashMap<String, (Node, usize)>,
-    objects: Vec<Option<(Function, Node)>>,
+    objects: Vec<Option<(Object, Node)>>,
     addresses: Vec<usize>,
     // Lifted arms belong to their declaring function. Only source
     // declarations can independently require a check at module end.
@@ -69,7 +72,8 @@ impl Library {
 
     pub fn add_case(&mut self, group: Vec<(Function, Node)>) -> Result<usize, Diagnostic> {
         let root = self.next_symbol();
-        self.objects.extend(group.into_iter().map(Some));
+        self.objects
+            .extend(group.into_iter().map(|(f, n)| Some((Object::Owned(f), n))));
         self.addresses.resize(self.objects.len(), 0);
         self.link([root])?;
         Ok(self.addresses[root])
@@ -93,7 +97,8 @@ impl Library {
         }
         let mut cursor = 0;
         while let Some(&id) = queue.get(cursor) {
-            let (mut f, site) = self.objects[id].take().expect("closed dependency");
+            let (object, site) = self.objects[id].take().expect("closed dependency");
+            let mut f = object.relocatable();
             let linked = calls(&mut f, |target| *target = activate(*target, &mut queue));
             if !linked {
                 return Err(unsupported(&site));
@@ -111,12 +116,20 @@ impl Prelude {
         &self,
         root: &Node,
         types: &super::super::declarations::Scope,
+        cache: Option<(&Objects, &mut Objects)>,
     ) -> Result<Library, Diagnostic> {
         let mut seen = HashSet::new();
         let mut shadowed = HashSet::new();
         let mut candidates = Vec::new();
-        for item in root.children().filter(|n| n.kind() == K::BindingStatement) {
-            let binding = self.binding(&item);
+        for (index, item) in root
+            .children()
+            .filter(|n| n.kind() == K::BindingStatement)
+            .enumerate()
+        {
+            let binding = match cache.as_ref().and_then(|(old, _)| old.header(index, &item)) {
+                Some((name, param, rhs)) => Ok((name, Some(param), rhs)),
+                None => self.binding(&item),
+            };
             let name = match &binding {
                 Ok((name, ..)) => Some(name.clone()),
                 Err(_) => item
@@ -138,6 +151,15 @@ impl Prelude {
         if candidates.is_empty() {
             return Ok(Library::default());
         }
+        // The prelude is fixed for an editor. Local aliases change
+        // annotation resolution before the ordinary module link.
+        let mut edits = cache
+            .filter(|_| {
+                !root
+                    .children()
+                    .any(|n| super::super::aliases::declaration(&n))
+            })
+            .map(|(old, next)| next.start(old, &candidates));
         let mut scope = Scope {
             lib: self,
             types,
@@ -158,7 +180,13 @@ impl Prelude {
         };
         let mut bodies = Vec::new();
         let mut sites = Vec::new();
-        for (name, param, rhs) in candidates {
+        for (i, (name, param, rhs)) in candidates.into_iter().enumerate() {
+            if let Some(hit) = edits.as_mut().and_then(|e| e.load(i, &param, &rhs)) {
+                sites.push((Some(name), rhs));
+                bodies.push(Some(hit));
+                continue;
+            }
+            let key = edits.as_ref().map(|_| param.clone());
             let offset = scope.lifted.len();
             let body = match scope.function(param, &rhs) {
                 Ok(body) => Some(body),
@@ -174,19 +202,27 @@ impl Prelude {
             scope.labels.clear();
             scope.layouts.clear();
             sites.push((Some(name), rhs));
-            bodies.push(body);
+            bodies.push(body.map(|f| {
+                if scope.lifted.len() == offset
+                    && let (Some(e), Some(key)) = (&mut edits, key)
+                {
+                    e.save(i, key, &sites[i].1, f)
+                } else {
+                    Object::Owned(f)
+                }
+            }));
         }
         // Nested case collections have their own addresses. Include them
         // in the same graph before identifying closed recursive components.
         for lifted in scope.lifted {
             let (body, site) = lifted.expect("completed lifted body");
             sites.push((None, site));
-            bodies.push(Some(body));
+            bodies.push(Some(Object::Owned(body)));
         }
         let mut edges = vec![Vec::new(); bodies.len()];
         for (i, body) in bodies.iter_mut().enumerate() {
             if let Some(f) = body
-                && !calls(f, |target| edges[i].push(*target))
+                && !f.dependencies(&mut edges[i])
             {
                 *body = None;
             }
