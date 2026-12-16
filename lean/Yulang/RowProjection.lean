@@ -128,4 +128,38 @@ theorem share_suffix [DecidableEq Key] {Index : Type}
     change Program.run (r.program ++ suffix i) input = some output
     simp [Program.run_append, first, last]
 
+/-- A chain uses 0 for the output. The table stores its tests in
+output-to-input order, so table[i] describes the node i+1.
+A test includes both the formal receiver and its effective mask. -/
+inductive Spells {Test : Type} (table : List (Nat × Test)) : Nat → List Test → Prop
+  | done : Spells table 0 []
+  | link {i next gate rest} : table[i]? = some (next, gate) →
+      Spells table next rest → Spells table (i+1) (gate :: rest)
+
+/-- Traversal of an installed chain for a given operation. The caller
+chooses the interpretation of the tests anew at each instantiation. -/
+inductive Passes {Test : Type} (table : List (Nat × Test)) (allow : Test → Bool) :
+    Nat → Prop
+  | done : Passes table allow 0
+  | link {i next gate} : table[i]? = some (next, gate) →
+      allow gate = true → Passes table allow next → Passes table allow (i+1)
+
+/-- Reusing a suffix preserves the individual path decision, including
+when the same test occurs more than once in a path. -/
+theorem chain_exact {Test : Type} {table : List (Nat × Test)} {i : Nat}
+    {gates : List Test} (path : Spells table i gates) (allow : Test → Bool) :
+    Passes table allow i ↔ gates.all allow = true := by
+  induction path with
+  | done => exact ⟨fun _ => rfl, fun _ => .done⟩
+  | link hit _ ih =>
+    simp only [List.all_cons, Bool.and_eq_true]
+    constructor
+    · intro passes
+      cases passes with
+      | link lookup opened tail =>
+        rw [hit] at lookup
+        cases Option.some.inj lookup
+        exact ⟨opened, ih.mp tail⟩
+    · exact fun ⟨opened, tail⟩ => .link hit opened (ih.mpr tail)
+
 end Yulang.RecursiveRowGraph.Projection
