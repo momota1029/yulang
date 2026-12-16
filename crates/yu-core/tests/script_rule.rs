@@ -48,6 +48,35 @@ case "foo": ~"foo{t = ..}" -> t, _ -> "bad"
 }
 
 #[test]
+fn string_patterns_and_rule_tokens_decode_literal_escapes() {
+    let src = r#"our escaped s = case s:
+    "a\nb" -> true
+    _ -> false
+escaped "a\nb"
+escaped "a\\nb"
+escaped "a\nb!"
+case "\t\"": rule { "\t\"" } -> true, _ -> false
+case "x\\tail": rule { "x\\tail" } -> true, _ -> false
+case "a\nb!": rule { "a\nb" } -> true, _ -> false
+"#;
+    let script = compile(src).unwrap();
+    assert_eq!(script.schemes()[0].1.to_string(), "str -> bool");
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        ["true", "false", "false", "true", "true", "false"]
+    );
+    let prefix = r#"use std::text::parse::*
+my next() = word()
+my mark = rule { "a\nb" value = next }
+case read_prefix "a\nbrest!" mark:
+    result::ok found -> (found.value.value, found.rest)
+    result::err _ -> ("", "")"#;
+    assert_eq!(run(prefix).0, [r#"("rest", "!")"#]);
+    assert_eq!(run(r#""a%{1}" == "a1""#).0, ["true"]);
+    assert!(compile(r#"case "a1": rule { "a%{1}" } -> true, _ -> false"#).is_err());
+}
+
+#[test]
 fn choices_backtrack_before_success_and_repetition_is_greedy() {
     for (rule, text, expected) in [
         (r#""a" | "ab""#, "ab", "0"),

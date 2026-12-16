@@ -192,6 +192,18 @@ for (const expression of ["m::box {value:true}", "box {value:7}"]) {
     assert.ok(source.slice(error.start, error.end).includes(expression));
 }
 
+const escapedPattern = run(String.raw`our escaped s = case s:
+    "a\nb" -> true
+    _ -> false
+escaped "a\nb"
+escaped "a\\nb"
+escaped "a\nb!"
+case "\t\"": rule { "\t\"" } -> true, _ -> false
+case "x\\tail": rule { "x\\tail" } -> true, _ -> false`);
+assert.equal(escapedPattern.error, null);
+assert.deepEqual(escapedPattern.types, [["escaped", "str -> bool"]]);
+assert.deepEqual(escapedPattern.roots, ["true", "false", "false", "true", "true"]);
+
 const linkedMethod = run(`my answer = 9
 act ask:
     our get: () -> int
