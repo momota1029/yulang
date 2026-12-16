@@ -44,7 +44,7 @@ spec/01-lexical__L55.yu,check,spec,"Unknown(""cond"")",1,cond,説明用の抜粋
 spec/01-lexical__L67.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
 spec/01-lexical__L88.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
 spec/01-lexical__L97.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
-spec/02-declarations__L120.yu,check,spec,"Unknown(""with"")",4,with,字下げで宣言した構造体に続く独立行の with を名前として解決する。宣言に with を接続した対照は型検査に通る。,companion-layout
+spec/02-declarations__L120.yu,check,spec,"Unknown(""with"")",4,with,字下げで宣言した構造体に続く独立行の with を名前として解決する。§4.4 の波括弧付き構造体に with を接続した対照は型検査に通る。,companion-layout
 spec/02-declarations__L54.yu,check,spec,"Unknown(""map"")",2,map,説明用の抜粋で `map` の束縛か宣言を省略している。,snippet-binding
 spec/02-declarations__L78.yu,check,spec,"Unknown(""compute"")",2,compute,説明用の抜粋で `compute` の束縛か宣言を省略している。,snippet-binding
 spec/03-expressions__L109.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
@@ -65,7 +65,7 @@ spec/03b-patterns__L22.yu,check,spec,"Unknown(""point"")",1, point,説明用の�
 spec/03b-patterns__L42.yu,check,spec,"Unknown(""c"")",3, c,説明用の抜粋で `c` の束縛か宣言を省略している。,snippet-binding
 spec/03b-patterns__L65.yu,check,spec,"Unknown(""config"")",1, config,説明用の抜粋で `config` の束縛か宣言を省略している。,snippet-binding
 spec/03b-patterns__L87.yu,check,spec,"Unknown(""x"")",2,x,"例の {x:3} は §3.1 では単項レコードでなくブロック内の適用。{x:3,} の対照では値 3 が返る。",record-spelling
-spec/03c-control__L165.yu,check,spec,"Unknown(""$a"")",1,&a,新しい参照を束縛する &a::run の本体で $a が解決されない。既に束縛した対照でも PathTail が未対応。,reference-syntax
+spec/03c-control__L165.yu,check,spec,"Unknown(""$a"")",1,&a,"新しい参照を束縛する &a::run の先頭 &a で Unknown(""$a"")。既に束縛した対照でも PathTail が未対応。",reference-syntax
 spec/03c-control__L182.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
 spec/03c-control__L189.yu,check,spec,"Unknown(""effectful"")",1,effectful,説明用の抜粋で `effectful` の束縛か宣言を省略している。,snippet-binding
 spec/04-types__L28.yu,check,spec,"Unknown(""cond"")",1,cond,説明用の抜粋で `cond` の束縛か宣言を省略している。,snippet-binding
@@ -80,7 +80,7 @@ spec/06-roles__L321.yu,check,spec,"Unknown(""get"")",2,.get,&n.get は Unknown(g
 spec/06-roles__L371.yu,check,spec,"Unknown(""c"")",1,c,説明用の抜粋で `c` の束縛か宣言を省略している。,snippet-binding
 spec/06-roles__L379.yu,check,spec,"Unknown(""c"")",1,c,説明用の抜粋で `c` の束縛か宣言を省略している。,snippet-binding
 spec/06-roles__L416.yu,check,spec,"Unknown(""id_value"")",1,id_value,説明用の抜粋で `id_value` の束縛か宣言を省略している。,snippet-binding
-spec/06-roles__L69.yu,check,spec,"Unknown(""int"")",1,int,Add と標準側の文脈が省かれた impl 宣言。role を足す対照は一般の受け手の impl 見出しで別の未対応に達する。,snippet-role
+spec/06-roles__L69.yu,check,spec,"Unknown(""int"")",1,int,Add と標準側の文脈が省かれた impl 宣言。§6.1 の宣言を補う対照は追加した Add の method 署名で別の未対応に達する。,snippet-role
 spec/06-roles__L86.yu,check,spec,"Unknown(""Index"")",2,Index int,Index role の宣言が抜粋にない。同じ抜粋に §6.1 の Index 宣言を先行させた対照は型検査に通る。,snippet-role
 spec/07-display__L183.yu,check,spec,"Unknown(""ask"")",1,ask,説明用の抜粋で effect 名 `ask` の宣言か導入を省略している。,snippet-effect
 spec/07-display__L212.yu,check,spec,"Unknown(""io"")",1,io,説明用の抜粋で effect 名 `io` の宣言か導入を省略している。,snippet-effect
