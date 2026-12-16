@@ -183,6 +183,189 @@ theorem shared_exact (old new i : Nat) (xs : List (Arg × Arg)) (valid : closedR
     rw [shift, arg i l hl, arg i r hr, ih _ tail]
     rfl
 
+/- A page summary records how many preceding cells must belong to
+the same span. Instructions here are already checked backward reads;
+non-appends are excluded before summarizing. -/
+def reach (pc : Nat) : Arg → Nat
+  | .inl _ => 0
+  | .inr j => pc - j
+
+def need : Nat → List (Arg × Arg) → Nat
+  | _, [] => 0
+  | pc, (l,r) :: rest =>
+      max (max (reach pc l) (reach pc r)) (need (pc+1) rest - 1)
+
+theorem need_append (pc : Nat) (xs ys : List (Arg × Arg)) :
+    need pc (xs ++ ys) = max (need pc xs) (need (pc + xs.length) ys - xs.length) := by
+  induction xs generalizing pc with
+  | nil => simp [need]
+  | cons x xs ih =>
+    obtain ⟨l,r⟩ := x
+    rw [List.cons_append, need, need, ih, List.length_cons,
+        show pc + (xs.length + 1) = pc + 1 + xs.length by omega]
+    omega
+
+def inside (lo pc : Nat) : Arg → Prop
+  | .inl _ => True
+  | .inr j => lo ≤ j ∧ j < pc
+
+def withinSpan (lo : Nat) : Nat → List (Arg × Arg) → Prop
+  | _, [] => True
+  | pc, (l,r) :: rest => inside lo pc l ∧ inside lo pc r ∧ withinSpan lo (pc+1) rest
+
+theorem need_exact (lo pc : Nat) (xs : List (Arg × Arg)) (start : lo ≤ pc)
+    (checked : closedRange pc xs) :
+    need pc xs ≤ pc - lo ↔ withinSpan lo pc xs := by
+  have one (pc : Nat) (a : Arg) (h : localArg pc a) : reach pc a ≤ pc - lo ↔ inside lo pc a := by
+    cases a with
+    | inl => simp [reach, inside]
+    | inr j => change j < pc at h; simp only [reach, inside]; omega
+  induction xs generalizing pc with
+  | nil => simp [need, withinSpan]
+  | cons x xs ih =>
+    obtain ⟨l,r⟩ := x
+    obtain ⟨hl,hr,rest⟩ := checked
+    have tail := ih (pc+1) (by omega) rest
+    simp only [need, withinSpan, ← one pc _ hl, ← one pc _ hr, ← tail]
+    omega
+
+def relative (lo : Nat) (xs : List (Arg × Arg)) :=
+  (save lo (xs, .inl "")).1
+
+theorem relative_closed (lo i : Nat) (xs : List (Arg × Arg))
+    (h : withinSpan lo (lo+i) xs) : closedRange i (relative lo xs) := by
+  induction xs generalizing i with
+  | nil => trivial
+  | cons x xs ih =>
+    obtain ⟨l,r⟩ := x
+    obtain ⟨hl,hr,tail⟩ := h
+    have arg (a : Arg) (ok : inside lo (lo+i) a) :
+        localArg i (Sum.map (id : String → String) (· - lo) a) := by
+      cases a with
+      | inl => trivial
+      | inr j => change lo ≤ j ∧ j < lo+i at ok; change j - lo < i; omega
+    exact ⟨arg l hl, arg r hr, ih (i+1) tail⟩
+
+theorem pages_shared (old new : Nat) (xs : List (Arg × Arg))
+    (checked : closedRange old xs) (ok : need old xs = 0) :
+    shift old new 0 (relative old xs) = (emit new (relative old xs, .inl "")).1 := by
+  apply shared_exact
+  apply relative_closed
+  exact (need_exact old old xs (by omega) checked).mp (by omega)
+
+/- The sequence produced by an append span is independent of every
+cell before it. This statement concerns the whole sequence, including
+intermediate strings that an enclosing join might read. -/
+def execute : List String → List (Arg × Arg) → Option (List String)
+  | cells, [] => some cells
+  | cells, (l,r) :: rest => do
+    let a ← loadArg cells l
+    let b ← loadArg cells r
+    execute (cells ++ [a ++ b]) rest
+
+theorem execute_emit (prior cells : List String) (xs : List (Arg × Arg)) :
+    execute (prior ++ cells) (emit prior.length (xs, .inl "")).1 =
+    (execute cells xs).map (prior ++ ·) := by
+  have load (ys : List String) (a : Arg) :
+      loadArg (prior ++ ys) (Sum.map (id : String → String) (prior.length + ·) a) =
+        loadArg ys a := by
+    cases a with
+    | inl => rfl
+    | inr j =>
+      change (prior ++ ys)[prior.length + j]? = ys[j]?
+      rw [List.getElem?_append_right (by omega), Nat.add_sub_cancel_left]
+  induction xs generalizing cells with
+  | nil => rfl
+  | cons x rest ih =>
+    obtain ⟨l,r⟩ := x
+    simp only [emit, rename, Prod.map, List.map_cons, execute, load]
+    cases hl : loadArg cells l with
+    | none => rfl
+    | some a =>
+      cases hr : loadArg cells r with
+      | none => rfl
+      | some b =>
+        simp only [List.append_assoc]
+        exact ih _
+
+theorem execute_total (cells : List String) (xs : List (Arg × Arg))
+    (valid : closedRange cells.length xs) :
+    ∃ final, execute cells xs = some final ∧ final.length = cells.length + xs.length := by
+  induction xs generalizing cells with
+  | nil => exact ⟨cells, rfl, rfl⟩
+  | cons x rest ih =>
+    obtain ⟨l,r⟩ := x
+    obtain ⟨hl,hr,tail⟩ := valid
+    have get (a : Arg) (h : localArg cells.length a) : ∃ v, loadArg cells a = some v := by
+      cases a with
+      | inl s => exact ⟨s,rfl⟩
+      | inr j => exact ⟨cells[j]'h, List.getElem?_eq_getElem h⟩
+    obtain ⟨a, ha⟩ := get l hl
+    obtain ⟨b, hb⟩ := get r hr
+    obtain ⟨ys, run, len⟩ := ih (cells ++ [a ++ b]) (by simpa using tail)
+    refine ⟨ys, ?_, ?_⟩
+    · simp [execute, ha, hb, run]
+    · simp only [List.length_append, List.length_cons, List.length_nil] at len ⊢
+      omega
+
+theorem pages_execute (old : Nat) (xs : List (Arg × Arg))
+    (checked : closedRange old xs) (ok : need old xs = 0) :
+    ∃ results, results.length = xs.length ∧ ∀ prior : List String,
+      execute prior (shift old prior.length 0 (relative old xs)) = some (prior ++ results) := by
+  have closed : closedRange 0 (relative old xs) :=
+    relative_closed old 0 xs ((need_exact old old xs (by omega) checked).mp (by omega))
+  obtain ⟨ys, run, len⟩ := execute_total [] _ closed
+  refine ⟨ys, by simpa [relative, save, rename] using len, ?_⟩
+  intro prior
+  rw [pages_shared old _ xs checked ok]
+  simpa [run] using execute_emit prior [] (relative old xs)
+
+theorem restore (lo pc : Nat) (xs : List (Arg × Arg)) (h : withinSpan lo pc xs) :
+    (emit lo (relative lo xs, .inl "")).1 = xs := by
+  induction xs generalizing pc with
+  | nil => rfl
+  | cons x rest ih =>
+    obtain ⟨l,r⟩ := x
+    obtain ⟨hl,hr,tail⟩ := h
+    have one (a : Arg) (ok : inside lo pc a) :
+        Sum.map (id : String → String) (lo + ·)
+          (Sum.map (id : String → String) (· - lo) a) = a := by
+      cases a with
+      | inl => rfl
+      | inr j => exact congrArg Sum.inr (Nat.add_sub_of_le ok.1)
+    have t := ih (pc + 1) tail
+    simp only [emit, relative, save, rename, List.map_cons, Prod.map, one _ hl, one _ hr] at t ⊢
+    rw [t]
+
+theorem execute_append (cells : List String) (xs ys : List (Arg × Arg)) :
+    execute cells (xs ++ ys) = (execute cells xs).bind (execute · ys) := by
+  induction xs generalizing cells with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨l,r⟩ := x
+    simp only [List.cons_append, execute]
+    cases loadArg cells l with
+    | none => rfl
+    | some a => cases loadArg cells r with
+      | none => rfl
+      | some b => exact ih _
+
+/- Compare the actual old instructions with their replacement. The
+following code is arbitrary and may read even non-final cells. -/
+theorem splice_execution (before after : List String) (xs : List (Arg × Arg))
+    (checked : closedRange before.length xs) (ok : need before.length xs = 0) :
+    ∃ results, execute before xs = some (before ++ results) ∧
+      ∀ tail, execute after (shift before.length after.length 0 (relative before.length xs) ++ tail) =
+        execute (after ++ results) tail := by
+  obtain ⟨ys, _, run⟩ := pages_execute before.length xs checked ok
+  refine ⟨ys, ?_, fun tail => ?_⟩
+  · have original := run before
+    rw [pages_shared _ _ xs checked ok, restore _ _ xs
+      ((need_exact _ _ xs (Nat.le_refl _) checked).mp (by omega))] at original
+    exact original
+  · rw [execute_append, run]
+    rfl
+
 open DictionaryParameters
 
 theorem sound {n : Nat} {Key Atom α : Type} [DecidableEq Key]
