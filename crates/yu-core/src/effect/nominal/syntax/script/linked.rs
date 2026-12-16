@@ -69,6 +69,34 @@ impl Driver<'_> {
         Some(at)
     }
 
+    // Optional inference can leave a known type form untranslated;
+    // it cannot make a missing lexical name valid in a signature.
+    pub(super) fn check_signature_namespace(
+        &self,
+        position: Option<usize>,
+        ty: &Node,
+    ) -> Check<()> {
+        let mut children = ty.children().peekable();
+        children.next_if(|node| node.kind() == K::BracketRow);
+        if !children
+            .peek()
+            .is_some_and(|node| node.kind() == K::TypePathTail)
+        {
+            return Ok(());
+        }
+        let Some(at) = self.link.zip(position).map(|(link, i)| link.at(i)) else {
+            return Ok(());
+        };
+        let name = identifier(ty)?;
+        if matches!(name.as_str(), "std" | "builtin")
+            || at.has_module(&name)
+            || self.implicit_namespace(&name, ty)
+        {
+            return Ok(());
+        }
+        Err(error(ty, Cause::Unknown(name)))
+    }
+
     pub(super) fn linked_headers(
         &mut self,
         link: &modules::Link,

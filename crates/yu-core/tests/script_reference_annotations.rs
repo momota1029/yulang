@@ -226,3 +226,47 @@ client::call (ref {run: \f -> {f "defined here"; ()}})
     );
     assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""defined here""#]);
 }
+
+#[test]
+fn unused_signature_cannot_hide_an_undefined_namespace() {
+    let lib = Prelude::standard().unwrap();
+    for (source, name, annotation) in [
+        (
+            "pub f (x: absent::ref _ str) = x",
+            "absent",
+            "absent::ref _ str",
+        ),
+        ("pub f (): absent::box int = 0", "absent", "absent::box int"),
+        (
+            "mod neighbor:\n    pub n = 1\npub f (x: missing::nest::ref _ str) = x",
+            "missing",
+            "missing::nest::ref _ str",
+        ),
+    ] {
+        let check = lib.inspect_script(source.into()).err().unwrap();
+        let run = lib.compile_script(source.into()).err().unwrap();
+        assert_eq!(check.cause, Cause::Unknown(name.into()), "{source}");
+        assert_eq!(&source[check.range.clone()], annotation);
+        assert_eq!(check, run, "{source}");
+    }
+
+    let source = "pub f (x: std::prelude::ref _ str) = x";
+    let (_, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("ref 'e str -> ref 'e str"));
+}
+
+#[test]
+fn a_qualified_reference_name_in_a_real_module_keeps_its_owner() {
+    let lib = Prelude::standard().unwrap();
+    let src = "pub get (x: local::ref int) = x.value
+mod local:
+    pub struct ref 'a { value: 'a }
+get (local::ref {value: 42})";
+    assert_eq!(
+        lib.compile_script(src.into())
+            .unwrap()
+            .run(&mut vec![], 100)
+            .unwrap(),
+        ["42"]
+    );
+}

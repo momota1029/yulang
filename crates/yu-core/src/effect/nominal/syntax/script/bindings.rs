@@ -463,10 +463,26 @@ impl Driver<'_> {
                             });
                         })?;
                         bound.extend(names);
-                        params.push(Param::read(pat));
+                        let param = Param::read(pat);
+                        if let Param::Pattern { node, .. } = &param
+                            && node
+                                .first_child()
+                                .is_some_and(|n| n.kind() == K::IdentifierPattern)
+                            && let Some(annotation) = node
+                                .last_child()
+                                .filter(|n| n.kind() == K::PatternTypeAnnotation)
+                        {
+                            let ty = one(&annotation, K::TypeExpression)?;
+                            self.check_signature_namespace(position, &ty)?;
+                        }
+                        params.push(param);
                     }
                 }
-                K::PatternTypeAnnotation => result = Some(one(&part, K::TypeExpression)?),
+                K::PatternTypeAnnotation => {
+                    let ty = one(&part, K::TypeExpression)?;
+                    self.check_signature_namespace(position, &ty)?;
+                    result = Some(ty);
+                }
                 _ => return Err(unsupported(&part)),
             }
         }

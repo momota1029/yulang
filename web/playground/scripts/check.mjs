@@ -400,6 +400,23 @@ assert.equal(run(`case 41:
     _ -> 0
     value: str -> 1`).error.message, "InconsistentTypes");
 
+// Header lookup must be repeated after an edit, even for an unused function.
+const signature = "// 編集 🦋\npub f (x: std::prelude::ref _ str) = x";
+const originalSignature = run(signature);
+assert.equal(originalSignature.error, null);
+assert.deepEqual(originalSignature.types, [["f", "ref 'e str -> ref 'e str"]]);
+const signatureStart = Buffer.byteLength(signature.slice(0, signature.indexOf("std::prelude")));
+const signatureEdit = edit(signatureStart, signatureStart + "std::prelude".length, "absent");
+const badSignature = signature.replace("std::prelude", "absent");
+const freshSignature = JSON.parse(new Playground().run(badSignature));
+assert.deepEqual(signatureEdit.error, freshSignature.error);
+assert.equal(signatureEdit.error.message, 'Unknown("absent")');
+assert.equal(Buffer.from(badSignature).subarray(signatureEdit.error.start, signatureEdit.error.end).toString(),
+    "absent::ref _ str");
+// A diagnostic does not replace the last valid editor snapshot.
+assert.deepEqual(edit(signatureStart, signatureStart + "std::prelude".length, "std::prelude").types,
+    originalSignature.types);
+
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");
