@@ -631,6 +631,20 @@ impl Driver<'_> {
         }
     }
 
+    // Scalar ascription for a case binder. The subject was evaluated
+    // separately; this changes only the arm's own view of that value.
+    pub(super) fn case_binding(&mut self, arg: Data, target: Base, site: &Node) -> Check<Data> {
+        match arg {
+            Data::Scalar(base, _) if base == target => Ok(arg),
+            Data::Scalar(base, expr) if base.below(target) => {
+                Ok(self.store(target, Expr::Ascribe(Union::atom(target), Box::new(expr))))
+            }
+            Data::Inferred(..) => Ok(self.store(target, arg.require(target, site)?)),
+            Data::Never(_) => Ok(arg),
+            _ => Err(mismatch(site)),
+        }
+    }
+
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
         // §4.2. A hole can also be one component of a tuple annotation.
         if matches!(arg, Data::Never(_))

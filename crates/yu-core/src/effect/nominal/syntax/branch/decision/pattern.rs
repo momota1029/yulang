@@ -43,6 +43,47 @@ pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> 
     Ok(out)
 }
 
+// §3b.7. This entry point deliberately recognizes only ordinary, top-level
+// case binders. Packet and nested patterns keep their existing lowerers.
+pub(in super::super::super) fn case_annotation(
+    types: &declarations::Scope,
+    pat: &Node,
+) -> Result<Option<(Pattern, Base, Node)>, Diagnostic> {
+    let mut parts = pat.children();
+    let Some(head) = parts.next().filter(|n| n.kind() == K::IdentifierPattern) else {
+        return Ok(None);
+    };
+    let Some(ann) = parts
+        .next()
+        .filter(|n| n.kind() == K::PatternTypeAnnotation)
+    else {
+        return Ok(None);
+    };
+    if parts.next().is_some() {
+        return Err(unsupported(&ann));
+    }
+    let Atom::Bind(name) = Atom::read(types, &head)? else {
+        return Err(unsupported(&head));
+    };
+    if name.is_empty() {
+        return Err(unsupported(&head));
+    }
+    let ty = one(&ann, K::TypeExpression)?;
+    if ty.first_child().is_some() {
+        return Err(unsupported(&ty));
+    }
+    let base = Base::from_name(&super::super::annotations::nominal(types, &ty)?)
+        .ok_or_else(|| unsupported(&ty))?;
+    Ok(Some((
+        Pattern {
+            choices: vec![Atom::Bind(name.clone())],
+            binders: vec![name],
+        },
+        base,
+        ty,
+    )))
+}
+
 impl Pattern {
     pub fn read(types: &declarations::Scope, pat: &Node) -> Result<Self, Diagnostic> {
         let mut choices = Vec::new();

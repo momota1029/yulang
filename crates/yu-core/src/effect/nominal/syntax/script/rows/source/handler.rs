@@ -248,7 +248,15 @@ impl<'lib> Source<'_, 'lib> {
             .collect::<Option<Vec<_>>>()?;
         let value = self.expr(&case.subject, now)?;
         let result = self.g.port();
-        self.value_arms(&arms, value, result, now, self.position, Some(self.params))?;
+        self.value_arms(
+            &arms,
+            value,
+            result,
+            now,
+            self.position,
+            Some(self.params),
+            true,
+        )?;
         Some(result)
     }
 
@@ -311,6 +319,7 @@ impl<'lib> Source<'_, 'lib> {
         now: Id,
         position: Option<usize>,
         context: Option<&HashMap<String, Id>>,
+        typed: bool,
     ) -> Option<()> {
         let mut covered = false;
         let mut patterns = Vec::new();
@@ -340,11 +349,29 @@ impl<'lib> Source<'_, 'lib> {
                 }
                 env = frame.scope;
             } else {
-                let pat = Pattern::read(&self.d.types, node).ok()?;
+                let annotation = if typed {
+                    pattern::case_annotation(self.d.types_at(node), node)
+                        .map_err(|err| self.schedule.invalid = Some(self.d.locate(node, err)))
+                        .ok()?
+                } else {
+                    None
+                };
+                let (pat, bound) = match annotation {
+                    Some((pat, base, ty)) => {
+                        let b = Bound::scalar(base);
+                        let declared = self.g.port();
+                        self.g.annotate(declared, b);
+                        self.g
+                            .demand_site(self.d, declared, b, &ty, OriginKind::TypeAnnotation);
+                        self.g.flow(value, declared);
+                        (pat, declared)
+                    }
+                    None => (Pattern::read(&self.d.types, node).ok()?, value),
+                };
                 let total = self.constrain_pattern(&pat, value);
                 covered |= total && arm.guard.is_none();
                 for name in &pat.binders {
-                    env.insert(name.clone(), value);
+                    env.insert(name.clone(), bound);
                 }
                 patterns.push((pat, arm.guard.is_some()));
             }
@@ -487,7 +514,7 @@ impl<'lib> Source<'_, 'lib> {
         if h.values.is_empty() {
             self.g.flow(value, result);
         } else {
-            self.value_arms(&h.values, value, result, now, position, context)?;
+            self.value_arms(&h.values, value, result, now, position, context, false)?;
         }
         let mut handled = Vec::new();
         let mut paths = Vec::new();

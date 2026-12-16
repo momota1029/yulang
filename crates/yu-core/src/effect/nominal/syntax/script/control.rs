@@ -129,6 +129,26 @@ impl Driver<'_> {
             return self.caller_case(env, subject, &case.block, false);
         }
         let subject = self.scalar_input(subject, &case.subject);
+        let mut typed = false;
+        if case.label.is_none() {
+            for arm in case.block.children().filter(|n| n.kind() == K::CaseArm) {
+                if let Some(pat) = arm.first_child() {
+                    typed |= super::super::branch::decision::pattern::case_annotation(
+                        self.types_at(&pat),
+                        &pat,
+                    )?
+                    .is_some();
+                }
+            }
+        }
+        if typed
+            && !matches!(
+                subject,
+                Data::Scalar(..) | Data::Inferred(..) | Data::Never(_)
+            )
+        {
+            return Err(mismatch(&case.subject));
+        }
         if case.label.is_none()
             && matches!(
                 subject,
@@ -153,7 +173,11 @@ impl Driver<'_> {
         ) {
             let defs = self.lib.script_case(
                 &case,
-                &self.types,
+                if typed {
+                    self.types_at(&case.block)
+                } else {
+                    &self.types
+                },
                 self.library.next_symbol(),
                 &|id, site| {
                     let value = match env.get(id) {
@@ -181,6 +205,26 @@ impl Driver<'_> {
             let defs = match defs {
                 Dispatch::Lifted(defs) => defs,
                 Dispatch::Caller { covered } => {
+                    let subject = if typed {
+                        // A caller-frame case can make several typed views.
+                        // Save the result rather than evaluating the input
+                        // again for each ascription or binder read.
+                        match subject {
+                            Data::Scalar(base, e)
+                                if !matches!(e, Expr::Read(_) | Expr::Literal(_)) =>
+                            {
+                                self.store(base, e)
+                            }
+                            Data::Inferred(e, bound)
+                                if !matches!(e, Expr::Read(_) | Expr::Literal(_)) =>
+                            {
+                                Data::Inferred(self.push(e, Event::Private), bound)
+                            }
+                            other => other,
+                        }
+                    } else {
+                        subject
+                    };
                     return self.caller_case(env, subject, &case.block, covered);
                 }
             };

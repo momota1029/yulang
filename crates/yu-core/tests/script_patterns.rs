@@ -1,5 +1,5 @@
 #![cfg(feature = "syntax")]
-//! §2.1 and §3b.5. Check names at the owning scope and project one value.
+//! Check pattern names, projections, and scalar case annotations.
 use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
 
 fn compile(src: &str) -> Result<Script, Diagnostic> {
@@ -81,4 +81,58 @@ fn duplicate_binders_and_wrong_shapes_are_errors() {
     ] {
         assert!(compile(src).is_err(), "{src}");
     }
+}
+
+#[test]
+fn scalar_annotation_is_a_constraint_not_an_arm_test() {
+    assert_eq!(run("case 41:\n    n: int -> n\n    _ -> 0").0, ["41"]);
+    assert_eq!(
+        run("case 41:\n    n: int if n < 0 -> 87\n    _ -> 42").0,
+        ["42"]
+    );
+    let dead = "case 41:\n    _ -> 0\n    n: str -> 1";
+    assert_eq!(compile(dead).err().unwrap().cause, Cause::InconsistentTypes);
+    for source in [
+        "case 41:\n    n: str -> 0\n    _ -> 1",
+        "case 41:\n    n: str if false -> 0\n    _ -> 1",
+        "case true:\n    n: int -> 0\n    _ -> 1",
+        "pub f (subject: bool) = case subject:\n    n: int -> 0\n    _ -> 1",
+    ] {
+        let err = compile(source)
+            .err()
+            .expect("inconsistent annotation accepted");
+        assert!(!matches!(err.cause, Cause::Unsupported(_)), "{err:?}");
+    }
+}
+
+#[test]
+fn subject_runs_once_and_only_the_typed_binding_is_widened() {
+    let (roots, out) =
+        run("case {say 1; 41}:\n    n: float if {say 2; n > 80.0} -> 87\n    n -> n+1");
+    assert_eq!(roots, ["42"]);
+    assert_eq!(out, "1\n2\n");
+    assert_eq!(
+        run("case 41:\n    n: float -> n / 2.0\n    _ -> 0.0").0,
+        ["20.5"]
+    );
+}
+
+#[test]
+fn exported_types_keep_the_subject_demand_and_the_binder_result() {
+    let source = "pub choose n = case n:
+    value: int -> value
+    _ -> 0";
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(types, [("choose".into(), Some("int -> int".into()))]);
+    assert_eq!(
+        run(&format!(
+            "{source}
+choose 41"
+        ))
+        .0,
+        ["41"]
+    );
 }

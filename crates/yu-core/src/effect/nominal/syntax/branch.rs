@@ -278,7 +278,7 @@ impl Prelude {
                 }
                 Body::Arms(subject, arms) => {
                     scope.names.insert(name, initial);
-                    scope.locals.push(vec![subject]);
+                    scope.locals.push((vec![subject], 0));
                     for (binder, rhs) in arms {
                         functions.push(scope.function(binder.unwrap_or_default(), &rhs)?);
                         sites.push(rhs);
@@ -393,7 +393,7 @@ enum Name {
     Consumer(Arc<Plan>),
     Function(usize),
     Literal(Value),
-    Param,
+    Param(usize),
     Slot(usize, usize),
     Later(usize),
     Capture(usize),
@@ -409,14 +409,14 @@ struct Scope<'a, A = Box<methods::Pending>> {
     read_action: ReadAction<A>,
     order: Option<initialization::Order>,
     names: HashMap<String, Name>,
-    locals: Vec<Vec<String>>,
+    locals: Vec<(Vec<String>, usize)>,
     labels: Vec<(String, usize)>,
     external: Option<&'a decision::Lookup<'a>>,
 }
 
 impl<A> Scope<'_, A> {
     fn function(&mut self, param: String, rhs: &Node) -> Result<Function<A>, Diagnostic> {
-        self.locals.push(vec![param]);
+        self.locals.push((vec![param], 0));
         let mut bindings = Vec::new();
         let body = self.result_expr(&strip(rhs)?, &mut bindings)?;
         self.locals.pop();
@@ -428,10 +428,12 @@ impl<A> Scope<'_, A> {
     }
 
     fn resolve_name(&mut self, id: String, n: &Node) -> Result<Name, Diagnostic> {
-        if self.locals.last().is_some_and(|names| names.contains(&id)) {
-            return Ok(Name::Param);
+        if let Some((names, slot)) = self.locals.last()
+            && names.contains(&id)
+        {
+            return Ok(Name::Param(*slot));
         }
-        if self.locals.iter().any(|names| names.contains(&id)) {
+        if self.locals.iter().any(|(names, _)| names.contains(&id)) {
             return Err(unsupported(n));
         }
         self.lookup(&id, n)

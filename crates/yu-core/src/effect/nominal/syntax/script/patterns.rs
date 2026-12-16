@@ -2,7 +2,7 @@
 //! skips the guard, and a failing guard skips the entire body.
 use super::*;
 
-use super::super::branch::decision::pattern::{Atom, Pattern, alternatives};
+use super::super::branch::decision::pattern::{Atom, Pattern, alternatives, case_annotation};
 use std::collections::BTreeMap;
 mod coverage;
 pub(super) use coverage::Candidates;
@@ -268,7 +268,22 @@ impl Driver<'_> {
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
             let (pat, guard, body) = control::case_arm(&arm)?;
             let mut local = env.clone();
-            let found = if is_list || view.is_some() {
+            let annotation = match &subject {
+                Data::Scalar(..) | Data::Inferred(..) | Data::Never(_) => {
+                    case_annotation(self.types_at(&pat), &pat)?
+                }
+                _ => None,
+            };
+            let found = if let Some((mut p, base, ty)) = annotation {
+                let value = self.case_binding(subject.clone(), base, &ty)?;
+                Match {
+                    test: bit(true),
+                    bindings: BTreeMap::from([(p.binders.remove(0), value)]),
+                    total: true,
+                    optional: vec![],
+                    missing: false,
+                }
+            } else if is_list || view.is_some() {
                 let plan = if view.is_some() {
                     lists::pattern::Plan::view(self, &pat)?
                 } else {

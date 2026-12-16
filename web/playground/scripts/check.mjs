@@ -289,6 +289,24 @@ assert.deepEqual(run(nested).roots, ["1"]);
 const tooDeep = "(".repeat(2048) + "1" + ")".repeat(2048);
 assert.equal(run(tooDeep).error.message, "Syntax");
 assert.deepEqual(run("21 * 2").roots, ["42"]);
+const typedCase = run(`pub choose n = case n:
+    value: int -> value
+    _ -> 0
+choose 41`);
+assert.equal(typedCase.error, null);
+assert.deepEqual(typedCase.types, [["choose", "int -> int"]]);
+assert.deepEqual(typedCase.roots, ["41"]);
+
+const typedCaseEffects = run(`case {say 1; 41}:
+    n: float if {say 2; n > 80.0} -> 87
+    n -> n+1`);
+assert.equal(typedCaseEffects.error, null);
+assert.deepEqual(typedCaseEffects.roots, ["42"]);
+assert.equal(typedCaseEffects.stdout, "1\n2\n");
+assert.equal(run(`case 41:
+    _ -> 0
+    value: str -> 1`).error.message, "InconsistentTypes");
+
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");
