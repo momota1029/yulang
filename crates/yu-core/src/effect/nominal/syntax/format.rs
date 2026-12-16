@@ -5,16 +5,19 @@ use crate::recursive::branch::format::{Align, Format, Kind};
 pub(super) type Chunk = super::message::Part<(Node, Option<Format>)>;
 
 pub(super) fn parts(n: &Node) -> Result<Vec<Chunk>, Node> {
-    super::message::with_escapes(n, field, |s| {
-        Some(match s {
-            "\\0" => "\0",
-            "\\n" => "\n",
-            "\\r" => "\r",
-            "\\t" => "\t",
-            "\\\"" => "\"",
-            "\\\\" => "\\",
-            _ => return None,
-        })
+    super::message::with_escapes(n, field, escape)
+}
+
+/// Decode the same literal escapes in expressions and static tokens.
+pub(super) fn escape(s: &str) -> Option<&'static str> {
+    Some(match s {
+        "\\0" => "\0",
+        "\\n" => "\n",
+        "\\r" => "\r",
+        "\\t" => "\t",
+        "\\\"" => "\"",
+        "\\\\" => "\\",
+        _ => return None,
     })
 }
 

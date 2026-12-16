@@ -352,13 +352,19 @@ fn tokens(node: &Node) -> impl Iterator<Item = SyntaxToken> {
         .filter(|t| !trivia(t))
 }
 
-/// CST trivia can precede a quoted list element. Walk nodes as well
-/// as tokens so that an escape or interpolation is never dropped.
+/// CST trivia can precede a quoted list element. Decode literal escapes
+/// as in expressions, but never evaluate interpolation in a static token.
 fn plain_string(literal: &Node) -> Result<Arc<str>, Node> {
     let mut text = String::new();
-    for part in message::parts::<Node>(literal, Err)? {
-        if let message::Part::Text(s) = part {
-            text.push_str(&s);
+    let parts = message::with_escapes::<std::convert::Infallible>(
+        literal,
+        |node, _| Err(node),
+        format::escape,
+    )?;
+    for part in parts {
+        match part {
+            message::Part::Text(s) => text.push_str(&s),
+            message::Part::Value(value) => match value {},
         }
     }
     Ok(text.into())
