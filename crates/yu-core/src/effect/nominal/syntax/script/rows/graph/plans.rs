@@ -65,7 +65,7 @@ impl Boundary {
         )?;
         // A protection bypass can lie outside the ordinary row edges.
         plan.reaches(|edge| !matches!(edge,Transfer::Remove(keys) if keys.contains(&key)))
-            .then_some(plan)
+            .then(|| Box::new(Plan::Graph(plan)))
     }
 
     // Project only the filters between this particular origin and the
@@ -90,6 +90,7 @@ impl Boundary {
             },
             true,
         )
+        .map(|p| Box::new(Plan::Graph(p)))
     }
 }
 
@@ -110,7 +111,7 @@ impl Graph {
         mask: &Permission,
         consumer: impl Fn(Id) -> Option<Id>,
         require_dynamic: bool,
-    ) -> Option<Box<Plan>> {
+    ) -> Option<GraphPlan> {
         let g = self;
         let mut cuts = Vec::new();
         let mut dynamic = false;
@@ -167,6 +168,6 @@ impl Graph {
             }
             nodes.push((incoming, transfer));
         }
-        Some(Box::new(Plan { nodes }))
+        Some(GraphPlan { nodes })
     }
 }

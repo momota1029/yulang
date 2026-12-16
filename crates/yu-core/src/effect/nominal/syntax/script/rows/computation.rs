@@ -4,7 +4,7 @@
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Plan {
+pub(super) struct GraphPlan {
     // Node 0 is the input and node 1 the output.
     pub nodes: Vec<(Vec<Id>, Transfer)>,
 }
@@ -16,6 +16,15 @@ pub(super) enum Transfer {
     Consume(Id, Permission),
 }
 
+mod chains;
+pub(super) use chains::{ChainBuilder, OpenChains};
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Plan {
+    Graph(GraphPlan),
+    Chain(chains::Chain),
+}
+
 impl Plan {
     // §7.3. The question mark denotes an origin carried only by
     // another result row. Subtraction by itself is not a dependency
@@ -25,12 +34,25 @@ impl Plan {
     }
 
     pub(super) fn needs_release(&self, origin: Id) -> bool {
-        self.nodes.iter().any(|(_, edge)| {
+        let needs = |edge: &Transfer| {
             matches!(edge, Transfer::Consume(other, mask)
                 if *other != origin && !matches!(mask, Permission::Glob))
-        })
+        };
+        match self {
+            Plan::Graph(p) => p.nodes.iter().any(|(_, edge)| needs(edge)),
+            Plan::Chain(c) => c.steps().any(needs),
+        }
     }
 
+    pub(super) fn reaches(&self, pass: impl Fn(&Transfer) -> bool) -> bool {
+        match self {
+            Plan::Graph(p) => p.reaches(pass),
+            Plan::Chain(c) => c.steps().all(pass),
+        }
+    }
+}
+
+impl GraphPlan {
     pub(super) fn reaches(&self, pass: impl Fn(&Transfer) -> bool) -> bool {
         let mut seen = vec![false; self.nodes.len() + 1];
         let mut work = vec![1];
@@ -51,12 +73,12 @@ impl Plan {
 }
 
 impl Instance<'_> {
-    pub(super) fn replay(&mut self, g: &mut Graph, plan: &Plan, from: Id, to: Id) {
+    pub(super) fn replay(&mut self, g: &mut Graph, plan: &GraphPlan, from: Id, to: Id) {
         plan.install(g, from, to, |g, i| self.tail(g, i))
     }
 }
 
-impl Plan {
+impl GraphPlan {
     pub(super) fn install(
         &self,
         g: &mut Graph,

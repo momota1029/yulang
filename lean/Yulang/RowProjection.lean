@@ -101,4 +101,31 @@ theorem relay_exact (dst : Slot) :
     | first segment => exact segment.reached .start
     | relay _ _ segment path => exact segment.reached path
 
+/-- An entry prefix runs at its own origin. Only entries with the same
+suffix index feed the shared continuation. The index can denote an entire
+ordered program, including repeated tests on the same boundary. -/
+theorem share_suffix [DecidableEq Key] {Index : Type}
+    (entries : List (Route n Key Slot × Index))
+    (suffix : Index → Program n Key)
+    (rows : RecursiveRows.Environment n Key Slot)
+    (output : Directed.Occurrence n Key) :
+    routesMean (entries.map fun (r, i) =>
+      ⟨r.source, r.program ++ suffix i⟩) rows output ↔
+    ∃ i mid, (∃ r, (r, i) ∈ entries ∧ r.Accepts rows mid) ∧
+      Program.run (suffix i) mid = some output := by
+  constructor
+  · rintro ⟨route, member, input, source, run⟩
+    obtain ⟨⟨r, i⟩, mem, rfl⟩ := List.mem_map.mp member
+    change Program.run (r.program ++ suffix i) input = some output at run
+    rw [Program.run_append] at run
+    cases first : Program.run r.program input with
+    | none => simp [first] at run
+    | some mid =>
+      exact ⟨i, mid, ⟨r, mem, input, source, first⟩, by simpa [first] using run⟩
+  · rintro ⟨i, mid, ⟨r, mem, input, source, first⟩, last⟩
+    refine ⟨⟨r.source, r.program ++ suffix i⟩, List.mem_map.mpr ⟨(r, i), mem, rfl⟩,
+      input, source, ?_⟩
+    change Program.run (r.program ++ suffix i) input = some output
+    simp [Program.run_append, first, last]
+
 end Yulang.RecursiveRowGraph.Projection

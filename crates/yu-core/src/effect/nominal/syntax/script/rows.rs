@@ -16,7 +16,7 @@ mod context;
 mod defaults;
 use defaults::{Choice, Layout, Template};
 mod display;
-use computation::{Plan, Transfer};
+use computation::{ChainBuilder, GraphPlan, Plan, Transfer};
 mod graph;
 mod library;
 pub(super) use library::LibraryCache;
@@ -708,13 +708,14 @@ impl Instance<'_> {
         suffixes: &[(Id, Resume)],
         repeated: &[usize],
     ) {
+        let mut chains = computation::OpenChains::default();
         for (index, atom) in atoms.iter().enumerate() {
             let many = repeated.binary_search(&index).is_ok();
             match atom {
                 Atom::Op(op, plan) => {
                     let origin = if let Some(plan) = plan {
                         let start = g.row();
-                        self.replay(g, plan, start, emissions);
+                        chains.connect(self, g, plan, start, emissions);
                         start
                     } else {
                         emissions
@@ -757,7 +758,7 @@ impl Instance<'_> {
                         r = repeated;
                     }
                     if let Some(plan) = plan {
-                        self.replay(g, plan, r, latent);
+                        chains.connect(self, g, plan, r, latent);
                     } else if !removed.is_empty() {
                         g.residual(r, removed.clone(), latent);
                     } else if *view == Transport::Forward {

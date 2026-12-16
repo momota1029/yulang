@@ -254,3 +254,117 @@ fn consecutive_projections_forget_labels_but_keep_cycles() {
         .unwrap();
     assert_eq!(plan.nodes, vec![(vec![0, 0], Transfer::Copy)]);
 }
+
+// Three origins traverse two callbacks each. The first two share the
+// outer test. The third passes the same receiver under a different mask.
+// Site numbers deliberately disagree with the direction of evaluation.
+#[test]
+fn shared_suffix_preserves_each_filter_and_freshens_on_every_open() {
+    let mut g = Graph::default();
+    for _ in 0..15 {
+        g.row();
+    }
+    let mut b = Boundary::default();
+    for src in [0, 1, 2, 11, 12, 13, 14] {
+        b.tails.insert(src, vec![src]);
+        g.grants.insert(
+            src,
+            Grant {
+                permission: Permission::Glob,
+                ..Grant::default()
+            },
+        );
+    }
+    for (src, inner, outer, mask) in [
+        (0, 9, 5, Permission::Only(vec![3])),
+        (1, 8, 4, Permission::Only(vec![3])),
+        (2, 6, 7, Permission::Only(vec![7])),
+    ] {
+        g.include(src, inner);
+        g.include(inner, outer);
+        g.include(outer, 10);
+        g.calls.insert(inner, (11 + src, Permission::Glob));
+        g.calls.insert(outer, (14, mask));
+    }
+    b.correlate(&g);
+    let atoms = b.row(&g, 10);
+    assert_eq!(atoms.len(), 3);
+    for a in &atoms {
+        let Atom::Return(src, _, _, Some(plan)) = a else {
+            panic!()
+        };
+        assert!(matches!(**plan, Plan::Chain(_)));
+        let individual = b.plan(&g, *src, 10).unwrap();
+        for subset in 0..16 {
+            for key in [3, 7] {
+                let pass = |edge: &Transfer| match edge {
+                    Transfer::Consume(i, mask) => {
+                        !mask.allows(key) || subset & (1 << (i - 11)) != 0
+                    }
+                    Transfer::Copy => true,
+                    Transfer::Remove(_) => unreachable!(),
+                };
+                assert_eq!(plan.reaches(pass), individual.reaches(pass));
+            }
+        }
+        for id in [*src, 11, 14] {
+            assert_eq!(plan.conditional(id), individual.conditional(id));
+            assert_eq!(plan.needs_release(id), individual.needs_release(id));
+        }
+    }
+
+    let mut opened = Graph::default();
+    let mut previous = None;
+    for copy in 1..=2 {
+        let mut instance = Instance::default();
+        let out = opened.row();
+        instance.open_row(&mut opened, &atoms, (out, out), &[], &[]);
+        assert_eq!(opened.calls.len(), 5 * copy);
+        for src in 0..3 {
+            let from = instance.tails[&src];
+            assert!(opened.depends_on(out, from));
+            if let Some(old) = previous {
+                assert!(!opened.depends_on(old, from));
+            }
+            let mut path = Vec::new();
+            visit(
+                out,
+                |i| &opened.rows[i],
+                |i| {
+                    if let Some(test) = opened.calls.get(&i)
+                        && opened.depends_on(i, from)
+                    {
+                        path.push(test.clone());
+                    }
+                },
+            );
+            assert_eq!(
+                path,
+                vec![
+                    (
+                        instance.tails[&14],
+                        Permission::Only(vec![if src == 2 { 7 } else { 3 }])
+                    ),
+                    (instance.tails[&(11 + src)], Permission::Glob),
+                ]
+            );
+        }
+        previous = Some(out);
+    }
+}
+
+#[test]
+fn a_chain_must_use_every_test_once_with_a_single_predecessor() {
+    let mut index = vec![0; 6];
+    let mut path = Vec::new();
+    assert!(Pending(vec![(5, 4), (2, 0), (4, 2)]).chain(5, 0, &mut index, &mut path));
+    assert_eq!(path, [4, 2]);
+    for edges in [
+        vec![(5, 4), (2, 4), (4, 2)],         // cycle
+        vec![(5, 4), (2, 0), (4, 0)],         // disconnected
+        vec![(5, 4), (2, 0), (4, 0), (4, 2)], // two inputs
+        vec![(5, 4), (2, 0), (3, 2)],         // stale slot for 4
+    ] {
+        assert!(!Pending(edges).chain(5, 0, &mut index, &mut path));
+    }
+}
