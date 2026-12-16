@@ -1,0 +1,8 @@
+file,mismatch,expected_bytes,expected_source,actual_bytes,actual_source,callee_bytes,callee_source
+main__tests_yulang_regressions_diagnostics/missing_implicit_cast_ordinary.yu,type mismatch: int is not bool,8..12,bool,26..28,42,24..25,f
+main__tests_yulang_regressions_diagnostics/missing_implicit_cast_parameter_use_site.yu,type mismatch: int is not bool,13..14,x,28..30,42,26..27,f
+main__tests_yulang_regressions_diagnostics/type_annotation_mismatch.yu,type mismatch: bool is not int,6..9,int,12..16,true,,
+main__tests_yulang_regressions_runtime/not_callable_error.yu,type mismatch: int is not function,7..8,1,7..8,1,,
+playground/yulang2-parameter-provenance.yu,type mismatch: int is not bool,89..94,value,129..131,42,122..128,choose
+playground/yulang2-type-mismatch.yu,type mismatch: bool is not int,66..69,int,72..76,true,,
+stripped__tests_yulang_regressions_runtime/not_callable_error.yu,type mismatch: int is not function,7..8,1,7..8,1,,
