@@ -793,6 +793,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.order
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.rebuild_set
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.edit_plan
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.edit_inputs
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.edit_inference
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.empty
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.adjacent
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.demands_exact

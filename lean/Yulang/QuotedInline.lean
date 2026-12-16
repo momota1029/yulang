@@ -92,6 +92,58 @@ def demands : List Goal :=
 def calls : Tree Goal :=
   plan ⟨join, [format]⟩ (balance (xs.map (request format)))
 
+/- Text bytes are required by evaluation. For typing, a text run
+contributes the same request regardless of the string. Retain every
+embedding, including its row, at the original place in the sequence. -/
+private theorem collect_shape (a b : List (Piece X))
+    (same : a.map embedded = b.map embedded) (u v : Option String)
+    (pending : u.isSome = v.isSome) :
+    (collect u a).map embedded = (collect v b).map embedded := by
+  induction a generalizing b u v with
+  | nil =>
+    cases b with
+    | nil => cases u <;> cases v <;> simp_all [collect, flush, embedded]
+    | cons => simp at same
+  | cons x xs ih =>
+    cases b with
+    | nil => simp at same
+    | cons y ys =>
+      obtain ⟨eq, rest⟩ := List.cons.inj same
+      cases x <;> cases y <;> simp [embedded] at eq
+      · exact ih ys rest _ _ rfl
+      · subst_vars
+        have tail := ih ys rest none none rfl
+        cases u <;> cases v <;> simp_all [collect, flush, embedded]
+
+def inputs (p : Path X) (text : X) (s : String) : List X :=
+  ((items (rebuild p [.inl s])).map embedded).map (fun x => x.getD text)
+
+theorem edit_inputs (p : Path X) (text : X) (x y : String) :
+    inputs p text x = inputs p text y := by
+  have lift (a b : List (Piece X)) (h : a.map embedded = b.map embedded) :
+      (rebuild p a).map embedded = (rebuild p b).map embedded := by
+    induction p generalizing a b with
+    | nil => exact h
+    | cons lr rest ih =>
+      obtain ⟨l, r⟩ := lr
+      apply ih
+      simp [h]
+  have same := lift [.inl x] [.inl y] (by rfl)
+  unfold inputs
+  generalize rebuild p [.inl x] = a at *
+  generalize rebuild p [.inl y] = b at *
+  cases a <;> cases b
+  · rfl
+  · simp at same
+  · simp at same
+  · simp only [items, collect_shape _ _ same none none rfl]
+
+theorem edit_inference (p : Path (Item n Key α)) (text : Item n Key α) (x y : String) :
+    demands format join (inputs p text x) = demands format join (inputs p text y) ∧
+    row format (balance (inputs p text x)) = row format (balance (inputs p text y)) := by
+  rw [edit_inputs p text x y]
+  exact ⟨rfl, rfl⟩
+
 theorem demands_exact (g : Goal) :
     g ∈ leaves (calls format join xs) ↔ g ∈ demands format join xs := by
   unfold calls demands
