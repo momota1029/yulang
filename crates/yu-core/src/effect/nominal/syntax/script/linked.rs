@@ -76,25 +76,40 @@ impl Driver<'_> {
         position: Option<usize>,
         ty: &Node,
     ) -> Check<()> {
-        let mut children = ty.children().peekable();
-        children.next_if(|node| node.kind() == K::BracketRow);
-        if !children
-            .peek()
-            .is_some_and(|node| node.kind() == K::TypePathTail)
-        {
-            return Ok(());
-        }
         let Some(at) = self.link.zip(position).map(|(link, i)| link.at(i)) else {
             return Ok(());
         };
-        let name = identifier(ty)?;
-        if matches!(name.as_str(), "std" | "builtin")
-            || at.has_module(&name)
-            || self.implicit_namespace(&name, ty)
-        {
-            return Ok(());
+        let mut walk = ty.preorder();
+        while let Some(event) = walk.next() {
+            let rowan::WalkEvent::Enter(ty) = event else {
+                continue;
+            };
+            if ty.kind() == K::BracketRow {
+                // Effect names have their own resolver, even when the
+                // grammar represents a row entry as a type expression.
+                walk.skip_subtree();
+                continue;
+            }
+            if ty.kind() != K::TypeExpression {
+                continue;
+            }
+            let mut children = ty.children().peekable();
+            children.next_if(|node| node.kind() == K::BracketRow);
+            if !children
+                .peek()
+                .is_some_and(|node| node.kind() == K::TypePathTail)
+            {
+                continue;
+            }
+            let name = identifier(&ty)?;
+            if !matches!(name.as_str(), "std" | "builtin")
+                && !at.has_module(&name)
+                && !self.implicit_namespace(&name, &ty)
+            {
+                return Err(error(&ty, Cause::Unknown(name)));
+            }
         }
-        Err(error(ty, Cause::Unknown(name)))
+        Ok(())
     }
 
     pub(super) fn linked_headers(

@@ -335,3 +335,53 @@ my ignore x = ()
         Err(RunError::Abort(msg)) if &*msg == "index 1 out of bounds for length 1"
     ));
 }
+
+#[test]
+fn scalar_list_annotations_ignore_transparent_type_groups() {
+    let source = r#"pub keep (xs: list ((int))): list (int) = xs
+my xs: list ((int)) = [42]
+keep xs"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("keep".into(), Some("list int -> list int".into()))]
+    );
+    assert_eq!(script.run(&mut vec![], 32).unwrap(), ["[42]"]);
+
+    let wrong = source.replace("[42]", "[true]");
+    assert!(matches!(
+        compile(&wrong).err().unwrap().cause,
+        yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+    ));
+}
+
+#[test]
+fn scalar_list_groups_keep_empty_values_and_declared_effects() {
+    let source = r#"pub f (): [out] list (int) = {say 1; [42]}
+my empty: list ((int)) = []
+empty
+f()"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(types, [("f".into(), Some("() -> [out] list int".into()))]);
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 32).unwrap(), ["[]", "[42]"]);
+    assert_eq!(out, b"1\n");
+}
+
+#[test]
+fn list_annotations_keep_tuple_commas_and_nested_lists() {
+    let source = r#"my pair (xs: list ((int, str))) = xs
+my singleton (xs: list (int,)) = xs
+my nested (xs: list (list int)) = xs
+pair [(42, "a")]
+singleton [(42,)]
+nested [[42]]"#;
+    assert_eq!(run(source).0, [r#"[(42, "a")]"#, "[(42,)]", "[[42]]"]);
+    assert!(compile(&source.replace("singleton [(42,)]", "singleton [42]")).is_err());
+}

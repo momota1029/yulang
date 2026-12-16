@@ -270,3 +270,58 @@ get (local::ref {value: 42})";
         ["42"]
     );
 }
+
+#[test]
+fn unused_signatures_check_namespaces_in_nested_types() {
+    let lib = Prelude::standard().unwrap();
+    for (source, annotation) in [
+        ("pub f (x: (absent::ref _ str)) = x", "absent::ref _ str"),
+        (
+            "pub f (): list (absent::ref _ str) = []",
+            "absent::ref _ str",
+        ),
+        (
+            "pub f (x: (int, (absent::ref _ str))) = 0",
+            "absent::ref _ str",
+        ),
+        // The arrow result node owns the space before its leading row.
+        (
+            "pub f (x: int -> [out] absent::ref _ str) = 0",
+            " [out] absent::ref _ str",
+        ),
+    ] {
+        let check = lib.inspect_script(source.into()).err().unwrap();
+        let run = lib.compile_script(source.into()).err().unwrap();
+        assert_eq!(check.cause, Cause::Unknown("absent".into()), "{source}");
+        assert_eq!(&source[check.range.clone()], annotation, "{source}");
+        assert_eq!(check, run, "{source}");
+    }
+}
+
+#[test]
+fn nested_signatures_keep_their_lexical_type_scope_and_rows() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"pub reference (x: (std::prelude::ref _ str)) = x
+pub numbers (x: list (int)) = x
+mod m:
+    pub struct box 'a { value: 'a }
+use m::box as alias
+pub get (x: (alias int)) = x.value
+act tick:
+    pub next: () -> int
+pub call (x: () -> [tick] int) = x()
+get (alias {value:42})
+"#;
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("reference", "ref 'e str -> ref 'e str"),
+            ("numbers", "list int -> list int"),
+            ("get", "m::box int -> int"),
+            ("call", "(() -> ['e[tick]] int) -> ['e] int"),
+        ]
+        .map(|(name, ty)| (name.into(), Some(ty.into())))
+    );
+    assert_eq!(script.run(&mut vec![], 100).unwrap(), ["42"]);
+}

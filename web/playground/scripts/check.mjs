@@ -417,6 +417,33 @@ assert.equal(Buffer.from(badSignature).subarray(signatureEdit.error.start, signa
 assert.deepEqual(edit(signatureStart, signatureStart + "std::prelude".length, "std::prelude").types,
     originalSignature.types);
 
+// A nested type name resolves at its declaration, including after a Wasm edit.
+const nestedSignature = "// 編集 🦋\npub f (x: list (std::prelude::ref _ str)) = x";
+const validNested = run(nestedSignature);
+assert.equal(validNested.error, null);
+assert.deepEqual(validNested.types, [["f", "list (ref 'e str) -> list (ref 'e str)"]]);
+const nestedStart = Buffer.byteLength(nestedSignature.slice(0, nestedSignature.indexOf("std::prelude")));
+const nestedEdit = edit(nestedStart, nestedStart + "std::prelude".length, "absent");
+const nestedInvalid = nestedSignature.replace("std::prelude", "absent");
+const freshNested = JSON.parse(new Playground().run(nestedInvalid));
+assert.deepEqual(nestedEdit.error, freshNested.error);
+assert.equal(nestedEdit.error.message, 'Unknown("absent")');
+assert.equal(Buffer.from(nestedInvalid).subarray(nestedEdit.error.start, nestedEdit.error.end).toString(),
+    "absent::ref _ str");
+assert.deepEqual(edit(nestedStart, nestedStart + "std::prelude".length, "std::prelude").types,
+    validNested.types);
+
+const groupedList = "pub f (x: list ((int))): list (int) = x\nf [42]";
+const groupedResult = run(groupedList);
+assert.equal(groupedResult.error, null);
+assert.deepEqual(groupedResult.types, [["f", "list int -> list int"]]);
+assert.deepEqual(groupedResult.roots, ["[42]"]);
+assert.equal(run(groupedList.replace("[42]", "[true]")).error.message, "InconsistentTypes");
+const singletonList = run("pub f (x: list (int,)) = x\nf [(42,)]");
+assert.equal(singletonList.error, null);
+assert.deepEqual(singletonList.types, [["f", "list (int,) -> list (int,)"]]);
+assert.deepEqual(singletonList.roots, ["[(42,)]"]);
+
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");

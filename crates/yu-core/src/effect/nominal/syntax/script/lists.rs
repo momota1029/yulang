@@ -44,7 +44,13 @@ pub(super) fn element_type(
     if !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) || identifier(ty)? != "list" {
         return Err(mismatch(ty));
     }
-    let arg = one(apply, K::TypeExpression)?;
+    let mut arg = one(apply, K::TypeExpression)?;
+    while let Ok(group) = one(&arg, K::ParenthesizedTypeGroup) {
+        if product::comma(&group) {
+            break;
+        }
+        arg = one(&group, K::TypeExpression)?;
+    }
     if arg.first_child().is_some() || !tokens(&arg).map(|t| t.kind()).eq([K::Identifier]) {
         return Err(unsupported(&arg));
     }

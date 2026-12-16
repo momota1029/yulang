@@ -715,7 +715,8 @@ impl Driver<'_> {
             arg,
             Data::List(_) | Data::Packed(_) | Data::Sequence(_) | Data::Columns(_)
         ) && identifier(ty).as_deref() == Ok("list")
-            && let Ok(item) = one(&lists::list_argument(ty)?, K::TypeExpression)
+            && let apply = lists::list_argument(ty)?
+            && let Ok(item) = one(&apply, K::TypeExpression)
         {
             if item.first_child().is_none()
                 && let Ok(name) = identifier(&item)
@@ -724,7 +725,11 @@ impl Driver<'_> {
             {
                 return self.demand_enum_list(arg, owner, site);
             }
-            if matches!(arg, Data::Columns(_)) || item.first_child().is_some() {
+            // Parentheses around a scalar do not make it a column shape.
+            if matches!(arg, Data::Columns(_))
+                || item.first_child().is_some()
+                    && lists::element_type(&self.types, ty, &apply).is_err()
+            {
                 return self.demand_columns(arg, &item, site);
             }
         }
