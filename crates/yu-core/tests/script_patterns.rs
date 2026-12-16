@@ -200,3 +200,81 @@ get true
 get false";
     assert_eq!(run(src).0, ["41", "0"]);
 }
+
+#[test]
+fn unary_nominal_case_payload_annotations_check_even_unselected_arms() {
+    let dead = |body| {
+        format!(
+            "pub f () = case opt::nil:\n    opt::nil -> 0\n    opt::just (n: int) -> {body}\nf()"
+        )
+    };
+    assert_eq!(
+        compile(&dead("missing")).err().unwrap().cause,
+        Cause::Unknown("missing".into())
+    );
+    assert_eq!(
+        compile(&dead("true + 1")).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+    let src = dead("{say n; 1}");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.clone().into())
+        .unwrap();
+    assert_eq!(types, [("f".into(), Some("() -> [out] int".into()))]);
+    assert_eq!(run(&src), (vec!["0".into()], String::new()));
+
+    let guarded = src.replace("(n: int) ->", "(n: int) if n > 0 ->");
+    assert_eq!(
+        compile(&guarded).err().unwrap().cause,
+        Cause::NonExhaustiveCase
+    );
+
+    let live = "pub f () = case opt::just 41:
+    opt::just (n: float) -> n / 2.0
+    _ -> 0.0
+f()";
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(live.into())
+        .unwrap();
+    assert_eq!(types, [("f".into(), Some("() -> float".into()))]);
+    assert_eq!(run(live).0, ["20.5"]);
+    let wrong = live.replace("n: float", "n: str").replace("n / 2.0", "0.0");
+    assert_eq!(
+        compile(&wrong).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn nominal_payload_annotation_keeps_guard_effect_out_of_the_unselected_runtime_arm() {
+    let src = "pub half (choose: bool) = case (if choose: opt::just 41 else: opt::nil):
+    opt::just ((n: float)) if {say 9; n > 20.0} -> n / 2.0
+    _ -> 0.0
+(half(false), half(true), half(false))";
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("half".into(), Some("bool -> [out] float".into()))]);
+    assert_eq!(run(src), (vec!["(0.0, 20.5, 0.0)".into()], "9\n".into()));
+}
+
+#[test]
+fn nominal_payload_annotations_keep_body_effect_on_the_returned_arrow() {
+    let src = r#"pub make () = case opt::nil:
+    opt::nil -> \() -> 0
+    opt::just (n: int) -> \() -> {say n; 1}
+my g = make()
+(g(), g())"#;
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("make".into(), Some("() -> () -> [out] int".into()))]
+    );
+    assert_eq!(run(src), (vec!["(0, 0)".into()], String::new()));
+}

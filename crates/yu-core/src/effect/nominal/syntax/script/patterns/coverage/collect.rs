@@ -7,22 +7,23 @@ pub(super) fn tests(
     pat: &Node,
     path: &mut Vec<Field>,
     row: &mut Vec<Test>,
+    case_payload_annotations: bool,
 ) -> Check<bool> {
     if let Ok(group) = one(pat, K::ParenthesizedPattern)
         && !product::comma(&group)
         && let Ok(inner) = one(&group, K::Pattern)
     {
-        return tests(d, &inner, path, row);
+        return tests(d, &inner, path, row, false);
     }
     if let Some((constructor, payload)) = d.nested_constructor(pat)? {
-        let (column, tag, count) = match constructor {
+        let (column, tag, count) = match &constructor {
             Tag::Enum(key) => (
                 Field::Tag(key.owner),
                 key.tag,
                 d.types_at(pat).count(key.owner),
             ),
             Tag::Error(id) => {
-                let (owner, tag, count) = d.effects.catalog.error_tag(id);
+                let (owner, tag, count) = d.effects.catalog.error_tag(*id);
                 (Field::Error(owner), tag, count)
             }
             _ => return Ok(false),
@@ -42,13 +43,19 @@ pub(super) fn tests(
         if !payload.is_empty() {
             path.push(Field::Payload(tag));
             for (i, child) in payload.iter().enumerate() {
-                if d.payload_binder(child).is_some() {
+                // An admitted annotation constrains the binder above;
+                // it contributes no additional runtime predicate.
+                if d.payload_binder(child).is_some()
+                    || case_payload_annotations
+                        && payload.len() == 1
+                        && d.case_payload_annotation(&constructor, child).is_some()
+                {
                     continue;
                 }
                 if payload.len() > 1 {
                     path.push(Field::Index(i));
                 }
-                if !tests(d, child, path, row)? {
+                if !tests(d, child, path, row, false)? {
                     return Ok(false);
                 }
                 if payload.len() > 1 {
@@ -64,7 +71,7 @@ pub(super) fn tests(
             K::ParenthesizedPattern if product::comma(&head) => {
                 for (i, child) in head.children().enumerate() {
                     path.push(Field::Index(i));
-                    if !tests(d, &child, path, row)? {
+                    if !tests(d, &child, path, row, false)? {
                         return Ok(false);
                     }
                     path.pop();
@@ -77,7 +84,7 @@ pub(super) fn tests(
                     let child = parts.next_if(|n| n.kind() == K::Pattern);
                     if field.kind() == K::RecordPatternSpreadItem {
                         if let Some(child) = child
-                            && !tests(d, &child, path, row)?
+                            && !tests(d, &child, path, row, false)?
                         {
                             return Ok(false);
                         }
@@ -87,7 +94,7 @@ pub(super) fn tests(
                     path.push(Field::Name(identifier(&field)?));
                     let before = row.len();
                     if let Some(child) = child
-                        && !tests(d, &child, path, row)?
+                        && !tests(d, &child, path, row, false)?
                     {
                         return Ok(false);
                     }

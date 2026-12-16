@@ -24,12 +24,20 @@ enum Field {
 pub(in super::super) struct Candidates {
     arms: Vec<(Node, bool)>,
     known_tags: bool,
+    case_payload_annotations: bool,
     // Offsets are local to one match. Specialization can supply a
     // record where a field is already known to be absent.
     optional: HashMap<u32, Missing>,
 }
 
 impl Candidates {
+    pub(in super::super) fn value_arms(case_payload_annotations: bool) -> Self {
+        Self {
+            case_payload_annotations,
+            ..Self::default()
+        }
+    }
+
     // match_pattern has already discarded every arm with a different
     // tag. Each surviving column is now checked on its payload only.
     pub(in super::super) fn matching_tags() -> Self {
@@ -69,7 +77,13 @@ impl Candidates {
         let mut mentions = HashMap::new();
         for (arm, guarded) in self.arms {
             let mut row = Vec::new();
-            if !collect::tests(d, &arm, &mut Vec::new(), &mut row)? {
+            if !collect::tests(
+                d,
+                &arm,
+                &mut Vec::new(),
+                &mut row,
+                self.case_payload_annotations,
+            )? {
                 continue;
             }
             if self.known_tags {

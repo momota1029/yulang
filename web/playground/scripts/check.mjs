@@ -260,6 +260,17 @@ pick (41,)`);
 assert.equal(singletonCase.error, null);
 assert.deepEqual(singletonCase.types, [["pick", "('a,) -> 'a"]]);
 assert.deepEqual(singletonCase.roots, ["41"]);
+const annotatedPayload = `pub f () = case opt::nil:
+    opt::nil -> 0
+    opt::just (n: int) -> {say n; 1}
+f()`;
+const deadPayload = run(annotatedPayload);
+assert.equal(deadPayload.error, null);
+assert.deepEqual(deadPayload.types, [["f", "() -> [out] int"]]);
+assert.deepEqual(deadPayload.roots, ["0"]);
+assert.equal(deadPayload.stdout, "");
+assert.equal(run(annotatedPayload.replace("{say n; 1}", "missing")).error.message, 'Unknown("missing")');
+
 for (const bad of [
     String.raw`"\u{}"`,
     String.raw`"\u{D800}"`,

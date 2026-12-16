@@ -57,6 +57,24 @@ impl Driver<'_> {
         types.unary(key).then(|| identifier(&head).ok()).flatten()
     }
 
+    // An ordinary case can put a scalar view on a unary type-parameter
+    // payload. Solver and coverage consult the same annotation decoder.
+    pub(super) fn case_payload_annotation(
+        &self,
+        tag: &Tag,
+        pat: &Node,
+    ) -> Option<(Pattern, Base, Node)> {
+        let Tag::Enum(key) = tag else {
+            return None;
+        };
+        let types = self.types_at(pat);
+        let (_, layout) = types.layout(key.owner);
+        if layout[key.tag].is_none() || self.attached.variants.contains_key(tag) {
+            return None;
+        }
+        case_annotation(types, pat).ok().flatten()
+    }
+
     // A constructor inside a product uses the same declaration identity
     // as a top-level nominal pattern, including imported short names.
     pub(super) fn nested_constructor(&self, pat: &Node) -> Check<Option<(Tag, Vec<Node>)>> {

@@ -267,6 +267,16 @@ impl<'lib> Source<'_, 'lib> {
         Some(result)
     }
 
+    pub(super) fn annotated_case_port(&mut self, value: Id, base: Base, ty: &Node) -> Id {
+        let bound = Bound::scalar(base);
+        let declared = self.g.port();
+        self.g.annotate(declared, bound);
+        self.g
+            .demand_site(self.d, declared, bound, ty, OriginKind::TypeAnnotation);
+        self.g.flow(value, declared);
+        declared
+    }
+
     // §3b.3. A single element center is shared by every length
     // alternative, including the rest bound to any spread.
     fn list_arms(&mut self, value: Id, block: &Node, now: Id) -> Option<Id> {
@@ -331,7 +341,7 @@ impl<'lib> Source<'_, 'lib> {
         let mut covered = false;
         let mut patterns = Vec::new();
         let mut structured = false;
-        let mut candidates = super::super::super::patterns::Candidates::default();
+        let mut candidates = super::super::super::patterns::Candidates::value_arms(typed);
         let mut open = Vec::new();
         let mut join = None;
         for arm in arms {
@@ -351,6 +361,8 @@ impl<'lib> Source<'_, 'lib> {
                 let mut frame = packets::Frame::new(env, now, position, mode);
                 let total = if let Some((tuple, aliases)) = tuple_alias {
                     self.tuple_case_part(&tuple, aliases, node, value, &mut frame)?
+                } else if typed {
+                    self.case_part(node, value, &mut frame)?
                 } else {
                     self.payload_part(node, value, &mut frame)?
                 };
@@ -372,15 +384,7 @@ impl<'lib> Source<'_, 'lib> {
                     None
                 };
                 let (pat, bound) = match annotation {
-                    Some((pat, base, ty)) => {
-                        let b = Bound::scalar(base);
-                        let declared = self.g.port();
-                        self.g.annotate(declared, b);
-                        self.g
-                            .demand_site(self.d, declared, b, &ty, OriginKind::TypeAnnotation);
-                        self.g.flow(value, declared);
-                        (pat, declared)
-                    }
+                    Some((pat, base, ty)) => (pat, self.annotated_case_port(value, base, &ty)),
                     None => (Pattern::read(&self.d.types, node).ok()?, value),
                 };
                 let total = self.constrain_pattern(&pat, value);
