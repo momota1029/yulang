@@ -32,17 +32,30 @@ pub(in super::super) struct ChainBuilder {
 impl ChainBuilder {
     // Tests arrive output first. A suffix is identified by its exact
     // continuation, receiver variable and intersected permission.
-    pub(in super::super) fn add(&mut self, src: Id, tests: impl Iterator<Item = (Id, Permission)>) {
-        let mut next = 0;
-        for (receiver, mask) in tests {
+    pub(in super::super) fn attach<'a>(
+        &mut self,
+        src: Id,
+        mut next: Id,
+        path: &[Id],
+        mask: &'a Permission,
+        suffixes: &mut HashMap<(Id, &'a Permission), Id>,
+        test: impl Fn(Id) -> (Id, Permission),
+    ) {
+        for &site in path {
+            let (receiver, mask_here) = test(site);
+            let reusable = next != 0;
             next = *self
                 .ids
-                .entry((next, receiver, mask))
+                .entry((next, receiver, mask_here))
                 .or_insert_with_key(|key| {
                     self.links
                         .push((next, Transfer::Consume(receiver, key.2.clone())));
                     self.links.len()
                 });
+            // Single tests keep their original graph representation.
+            if reusable {
+                suffixes.insert((site, mask), next);
+            }
         }
         self.heads.push((src, next));
     }

@@ -11,6 +11,9 @@ pub(super) struct Walk {
     generation: usize,
     seen: Vec<usize>,
     index: Vec<Id>,
+    head: Vec<Id>,
+    #[cfg(test)]
+    traced: usize,
     work: Vec<Id>,
 }
 
@@ -27,13 +30,35 @@ impl Walk {
     fn first(&mut self, i: Id) -> bool {
         std::mem::replace(&mut self.seen[i], self.generation) != self.generation
     }
+    // Every later predecessor walk stays within this region. Forget
+    // labels left by earlier results, including batch projection.
+    pub(super) fn region(&mut self, g: &Graph, root: Id) -> Vec<Id> {
+        self.begin(g);
+        self.index.resize(g.rows.len(), Id::MAX);
+        let mut region = Vec::new();
+        self.work.push(root);
+        while let Some(i) = self.work.pop() {
+            if self.first(i) {
+                self.index[i] = Id::MAX;
+                region.push(i);
+                self.work.extend_from_slice(&g.rows[i]);
+            }
+        }
+        region
+    }
 }
 
 impl Boundary {
     // A concrete origin can still pass through a formal callback, as
     // in f (ask::get()). A separate unconditional emission of the same
     // operation must survive even if this callback discards its argument.
-    pub(super) fn operation(&self, g: &Graph, op: &Operation, to: Id) -> Option<Box<Plan>> {
+    pub(super) fn operation(
+        &self,
+        g: &Graph,
+        op: &Operation,
+        to: Id,
+        candidates: &[Id],
+    ) -> Option<Box<Plan>> {
         let key = (op.parent, op.op);
         let sources = &self.emitted[&key];
         // One backwards projection for all emissions of this operation.
@@ -50,10 +75,10 @@ impl Boundary {
                 return None;
             }
         }
-        let plan = g.project_plan(
+        let plan = g.project_region(
             &mut self.walk.borrow_mut(),
             sources,
-            to,
+            (to, candidates),
             &Permission::Glob,
             |site| {
                 self.consumers
@@ -74,6 +99,10 @@ impl Boundary {
         if self.consumers.is_empty() {
             return None;
         }
+        let reached = self.through.reached(from);
+        if reached.is_empty() {
+            return None;
+        }
         let hidden = Permission::Hidden;
         let mask = g.contract(from).map_or(&hidden, |a| &a.permission);
         g.project_plan(
@@ -82,11 +111,10 @@ impl Boundary {
             to,
             mask,
             |site| {
-                self.consumers.get(&site).copied().filter(|_| {
-                    self.through
-                        .get(&site)
-                        .is_some_and(|origins| origins.contains(&from))
-                })
+                self.consumers
+                    .get(&site)
+                    .copied()
+                    .filter(|_| reached.contains(&site))
             },
             true,
         )
@@ -112,18 +140,33 @@ impl Graph {
         consumer: impl Fn(Id) -> Option<Id>,
         require_dynamic: bool,
     ) -> Option<GraphPlan> {
+        let region = walk.region(self, to);
+        self.project_region(
+            walk,
+            sources,
+            (to, &region),
+            mask,
+            consumer,
+            require_dynamic,
+        )
+    }
+
+    // Project several concrete operations over a single reverse slice.
+    // Calls and subtractions are the only possible cut points. Which
+    // of them actually cut still depends on each operation and mask.
+    fn project_region(
+        &self,
+        walk: &mut Walk,
+        sources: &[Id],
+        (to, candidates): (Id, &[Id]),
+        mask: &Permission,
+        consumer: impl Fn(Id) -> Option<Id>,
+        require_dynamic: bool,
+    ) -> Option<GraphPlan> {
         let g = self;
         let mut cuts = Vec::new();
         let mut dynamic = false;
-        walk.begin(g);
-        walk.index.resize(g.rows.len(), Id::MAX);
-        walk.work.push(to);
-        while let Some(i) = walk.work.pop() {
-            if !walk.first(i) {
-                continue;
-            }
-            // Every predecessor used below is reachable from to, so
-            // clearing only this slice also invalidates old node labels.
+        for &i in candidates {
             walk.index[i] = Id::MAX;
             if let Some(receiver) = consumer(i) {
                 let inner = &g.calls[&i].1;
@@ -135,7 +178,6 @@ impl Graph {
                     cuts.push((i, Transfer::Remove(removed)));
                 }
             }
-            walk.work.extend_from_slice(&g.rows[i]);
         }
         if !dynamic && require_dynamic {
             return None;
@@ -167,6 +209,11 @@ impl Graph {
                 }
             }
             nodes.push((incoming, transfer));
+        }
+        // A source of one operation need not be a candidate for the
+        // next one. It must not remain labelled as that next input.
+        for &src in sources {
+            walk.index[src] = Id::MAX;
         }
         Some(GraphPlan { nodes })
     }

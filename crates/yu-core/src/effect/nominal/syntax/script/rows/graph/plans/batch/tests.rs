@@ -61,7 +61,7 @@ fn simultaneous_projection_matches_individual_walks() {
                     if i < 2 {
                         origins.push(i);
                     }
-                    if b.consumers.contains_key(&i) && b.through.contains_key(&i) {
+                    if b.consumers.contains_key(&i) && b.through.live(i) {
                         sites.push(i);
                     }
                 },
@@ -175,7 +175,15 @@ fn check_correlation(g: &Graph, b: &Boundary) {
         v.sort_unstable();
         v.dedup();
     }
-    let mut actual = b.through.clone();
+    let mut actual = HashMap::<Id, Vec<Id>>::new();
+    for &src in b.tails.keys() {
+        for site in b.through.reached(src) {
+            actual.entry(site).or_default().push(src);
+        }
+    }
+    for &site in g.calls.keys() {
+        assert_eq!(b.through.live(site), through.contains_key(&site));
+    }
     for v in actual.values_mut() {
         v.sort_unstable();
     }
@@ -367,4 +375,109 @@ fn a_chain_must_use_every_test_once_with_a_single_predecessor() {
     ] {
         assert!(!Pending(edges).chain(5, 0, &mut index, &mut path));
     }
+}
+
+// A long common tail must be walked once per distinct input permission.
+// Compare with independent projection and also bound work, since equal
+// results alone do not guard against expanding the Cartesian product.
+#[test]
+fn many_origins_reuse_the_same_suffix_only_with_the_same_permission() {
+    let n = 64;
+    let to = 3 * n;
+    let mut g = Graph::default();
+    let mut b = Boundary::default();
+    for _ in 0..=to {
+        g.row();
+    }
+    let origins: Vec<Id> = (0..n).collect();
+    let sites: Vec<Id> = (n..to).collect();
+    for &src in &origins {
+        b.tails.insert(src, vec![src]);
+        g.grants.insert(
+            src,
+            Grant {
+                permission: if src % 2 == 0 {
+                    Permission::Glob
+                } else {
+                    Permission::Hidden
+                },
+                ..Grant::default()
+            },
+        );
+        g.include(src, n + src);
+        g.include(n + src, 2 * n);
+    }
+    for &site in &sites {
+        g.calls.insert(site, (site % n, Permission::Only(vec![7])));
+        if site >= 2 * n {
+            g.include(site, site + 1);
+        }
+    }
+    b.correlate(&g);
+    check_correlation(&g, &b);
+    let batch = b.batch_plans(&g, to, &origins, sites).unwrap();
+    // Two full traversals, then two edges per remaining origin.
+    assert_eq!(b.walk.borrow().traced, 2 * (n + 2) + 2 * (n - 2));
+    for &src in &origins {
+        let individual = b.plan(&g, src, to).unwrap();
+        for denied in [0, 1, n - 1, n] {
+            let pass = |t: &Transfer| {
+                !matches!(t, Transfer::Consume(i, mask)
+                if *i == denied && mask.allows(7))
+            };
+            assert_eq!(batch[&src].reaches(pass), individual.reaches(pass));
+        }
+    }
+}
+
+// A prior concrete source is an ordinary intermediate vertex on
+// the next route. A stale zero label would silently cut off test 1.
+#[test]
+fn shared_region_forgets_sources_and_rechecks_visibility() {
+    let mut g = Graph::default();
+    for _ in 0..5 {
+        g.row();
+    }
+    for i in 0..4 {
+        g.include(i, i + 1);
+    }
+    g.calls.insert(1, (0, Permission::Glob));
+    g.calls.insert(3, (0, Permission::Hidden));
+    let mut walk = Walk::default();
+    walk.region(&g, 4);
+    let region = (4, &[1, 3][..]);
+    let first = g
+        .project_region(
+            &mut walk,
+            &[2],
+            region,
+            &Permission::Glob,
+            |i| (i == 3).then_some(0),
+            true,
+        )
+        .unwrap();
+    assert_eq!(
+        first.nodes,
+        vec![
+            (vec![2], Transfer::Copy),
+            (vec![0], Transfer::Consume(0, Permission::Hidden))
+        ]
+    );
+    let second = g
+        .project_region(
+            &mut walk,
+            &[0],
+            region,
+            &Permission::Glob,
+            |i| (i == 1).then_some(0),
+            true,
+        )
+        .unwrap();
+    assert_eq!(
+        second.nodes,
+        vec![
+            (vec![2], Transfer::Copy),
+            (vec![0], Transfer::Consume(0, Permission::Glob))
+        ]
+    );
 }

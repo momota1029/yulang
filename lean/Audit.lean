@@ -1217,6 +1217,8 @@ run_cmd do
 #print axioms Yulang.RecursiveRowGraph.compiled_least
 #print axioms Yulang.RecursiveRowGraph.Projection.shared_exact
 #print axioms Yulang.RecursiveRowGraph.Projection.relay_exact
+#print axioms Yulang.RecursiveRowGraph.Projection.live_exact
+#print axioms Yulang.RecursiveRowGraph.Projection.forward_exact
 #print axioms Yulang.RecursiveRowGraph.Projection.share_suffix
 #print axioms Yulang.RecursiveRowGraph.Projection.chain_exact
 #print axioms Yulang.RowTransportNormalForm.normalize_run

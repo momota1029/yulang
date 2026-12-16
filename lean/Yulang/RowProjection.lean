@@ -45,7 +45,7 @@ def shared (i : Slot) : Prop := i = out ∨ input i ∨ test i
 
 /-- Equality of the projected edges for any particular source. Neither
 acyclicity nor a unique path is needed. The predecessor is selected
-using the precomputed origins of each test (Boundary.through). -/
+using reachability from the corresponding input. -/
 theorem shared_exact (origin : input src) (live : From g src out)
     (independent : ∀ i, input i → ∀ j q, ⟨.slot j, q, i⟩ ∉ g)
     (pred dst : Slot) (p : Program n Key) :
@@ -100,6 +100,45 @@ theorem relay_exact (dst : Slot) :
     induction via with
     | first segment => exact segment.reached .start
     | relay _ _ segment path => exact segment.reached path
+
+/-- Propagate one bit per site from all seeds together, using only
+the nearest-test segments. An input may itself be a test. -/
+inductive Live (g : Graph n Key Slot) (input test : Slot → Prop) : Slot → Prop
+  | seed {i} : input i → Live g input test i
+  | first {i j p} : input i → Segment g test i j p → Live g input test j
+  | relay {i j p} : Live g input test i → test i →
+      Segment g test i j p → Live g input test j
+
+theorem live_exact (dst : Slot) :
+    Live g input test dst ↔ ∃ i, input i ∧ From g i dst := by
+  constructor
+  · intro alive
+    induction alive with
+    | seed h => exact ⟨_, h, .start⟩
+    | first h seg => exact ⟨_, h, seg.reached .start⟩
+    | relay _ _ seg ih =>
+      obtain ⟨i, h, reach⟩ := ih
+      exact ⟨i, h, seg.reached reach⟩
+  · rintro ⟨i, h, reach⟩
+    rcases (relay_exact g test i dst).mp reach with rfl | path
+    · exact .seed h
+    clear reach
+    induction path with
+    | first seg => exact .first h seg
+    | relay _ hit seg ih => exact .relay ih hit seg
+
+/-- Forward enumeration can start at the origin on the compressed
+graph. Recover each individual edge without storing the full set of
+origins at any cut. -/
+theorem forward_exact (origin : input src) (live : From g src out)
+    (independent : ∀ i, input i → ∀ j q, ⟨.slot j, q, i⟩ ∉ g)
+    (pred dst : Slot) (p : Program n Key) :
+    (individual g test out src pred ∧
+      Segment g (individual g test out src) pred dst p) ↔
+    ((pred = src ∨ Via g (shared input test out) src pred) ∧
+      shared input test out pred ∧ Segment g (shared input test out) pred dst p) := by
+  rw [shared_exact g input test out src origin live independent pred dst p,
+    relay_exact g (shared input test out) src pred]
 
 /-- An entry prefix runs at its own origin. Only entries with the same
 suffix index feed the shared continuation. The index can denote an entire

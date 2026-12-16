@@ -10,11 +10,13 @@ use super::*;
 #[derive(Default)]
 struct Pending(Vec<(Id, Id)>);
 
-impl Pending {
-    fn edge(&mut self, dst: Id, pred: Id) {
-        self.0.push((dst, pred));
-    }
+struct Edge {
+    pred: Id,
+    dst: Id,
+    prev: usize,
+}
 
+impl Pending {
     // Follow the unique predecessor from the output back to src.
     // Every test must be visited exactly once. Row numbers are not
     // necessarily in path order. Validate stale offsets by destination.
@@ -78,15 +80,17 @@ impl Boundary {
         {
             return None;
         }
-        let mut pending = HashMap::<Id, Pending>::new();
+        // Keep segments in the order used by individual projection. A
+        // linked list per predecessor lets us traverse them forwards
+        // without distributing each edge to every upstream origin.
         sites.sort_unstable();
-        for site in &sites {
-            for &src in &self.through[site] {
-                pending.entry(src).or_default();
-            }
-        }
         let mut walk = self.walk.borrow_mut();
         let mut work = Vec::new();
+        walk.head.resize(g.rows.len(), Id::MAX);
+        for &i in sites.iter().chain(origins).chain([&to]) {
+            walk.head[i] = Id::MAX;
+        }
+        let mut edges = Vec::new();
         for dst in std::iter::once(to).chain(sites.into_iter().filter(|&id| id != to)) {
             walk.begin(g);
             work.extend_from_slice(&g.rows[dst]);
@@ -94,49 +98,88 @@ impl Boundary {
                 if !walk.first(i) {
                     continue;
                 }
-                if i == to {
-                    // A back edge to the output is a cut in every plan.
-                    if dst == to {
-                        for p in pending.values_mut() {
-                            p.edge(dst, i);
+                if i != to {
+                    if self.consumers.contains_key(&i) {
+                        if !self.through.live(i) {
+                            continue;
                         }
-                    } else {
-                        for &src in &self.through[&dst] {
-                            pending.get_mut(&src)?.edge(dst, i);
-                        }
+                    } else if !self.tails.contains_key(&i) {
+                        work.extend_from_slice(&g.rows[i]);
+                        continue;
                     }
-                } else if self.consumers.contains_key(&i) {
-                    if let Some(sources) = self.through.get(&i) {
-                        for &src in sources {
-                            pending.get_mut(&src)?.edge(dst, i);
-                        }
-                    }
-                } else if self.tails.contains_key(&i) {
-                    if let Some(p) = pending.get_mut(&i) {
-                        p.edge(dst, i);
-                    }
-                } else {
-                    work.extend_from_slice(&g.rows[i]);
                 }
+                let prev = std::mem::replace(&mut walk.head[i], edges.len());
+                edges.push(Edge { pred: i, dst, prev });
             }
         }
-        // A cut has a path from each of its origins, hence at least one
-        // incoming edge. Label predecessors only after recording all cuts:
-        // cycles can refer to a site with a larger row ID.
-        let mut plans = HashMap::with_capacity(pending.len());
+
+        let mut plans = HashMap::with_capacity(origins.len());
         let mut chains = ChainBuilder::default();
         let mut path = Vec::new();
+        let mut trace = Vec::new();
+        let mut suffixes = HashMap::new();
         walk.index.resize(g.rows.len(), Id::MAX);
-        for (src, edges) in pending {
+        for &src in origins {
             let mask = g
                 .contract(src)
                 .map_or(&Permission::Hidden, |a| &a.permission);
             let test = |id| (self.consumers[&id], mask.intersect(&g.calls[&id].1));
-            if edges.chain(to, src, &mut walk.index, &mut path) {
-                chains.add(src, path.iter().copied().map(test));
+            let mut linear = true;
+            let mut dynamic = false;
+            let mut suffix = None;
+            trace.clear();
+            work.push(src);
+            walk.begin(g);
+            while let Some(i) = work.pop() {
+                if !walk.first(i) {
+                    continue;
+                }
+                dynamic |= self.consumers.contains_key(&i);
+                if linear
+                    && i != src
+                    && i != to
+                    && let Some(&head) = suffixes.get(&(i, mask))
+                {
+                    suffix = Some(head);
+                    break;
+                }
+                let mut j = walk.head[i];
+                while j != Id::MAX {
+                    let edge = &edges[j];
+                    if edge.prev != Id::MAX || i == to {
+                        linear = false;
+                    }
+                    #[cfg(test)]
+                    {
+                        walk.traced += 1;
+                    }
+                    trace.push(j);
+                    work.push(edge.dst);
+                    j = edge.prev;
+                }
+            }
+            if let Some(head) = suffix {
+                // The last destination is already the cached test.
+                path.clear();
+                path.extend(trace.iter().rev().skip(1).map(|&j| edges[j].dst));
+                chains.attach(src, head, &path, mask, &mut suffixes, test);
                 continue;
             }
-            let entries = edges.grouped(to);
+            if !dynamic {
+                continue;
+            }
+            trace.sort_unstable();
+            let pending = Pending(
+                trace
+                    .iter()
+                    .map(|&j| (edges[j].dst, edges[j].pred))
+                    .collect(),
+            );
+            if pending.chain(to, src, &mut walk.index, &mut path) {
+                chains.attach(src, 0, &path, mask, &mut suffixes, test);
+                continue;
+            }
+            let entries = pending.grouped(to);
             let mut index = HashMap::with_capacity(entries.len() + 1);
             index.insert(src, 0);
             index.extend(entries.iter().enumerate().map(|(i, &(id, _))| (id, i + 1)));

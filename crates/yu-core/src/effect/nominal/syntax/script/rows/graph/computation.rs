@@ -212,6 +212,50 @@ impl Graph {
     }
 }
 
+// The nearest-consumer graph factors the relation between origins
+// and sites. Batch projection needs just the union of live sites.
+// Individual projections request the slice of one origin on demand.
+#[derive(Default)]
+pub(super) struct Relays {
+    starts: HashMap<Id, Vec<Id>>,
+    next: HashMap<Id, Vec<Id>>,
+    live: Vec<bool>,
+}
+
+impl Relays {
+    fn mark(&mut self, size: usize, work: &mut Vec<Id>) {
+        self.live.resize(size, false);
+        work.extend(self.starts.values().flatten().copied());
+        while let Some(site) = work.pop() {
+            if !std::mem::replace(&mut self.live[site], true)
+                && let Some(dests) = self.next.get(&site)
+            {
+                work.extend_from_slice(dests);
+            }
+        }
+    }
+
+    pub(super) fn live(&self, site: Id) -> bool {
+        self.live.get(site).copied().unwrap_or(false)
+    }
+
+    pub(super) fn reached(&self, src: Id) -> HashSet<Id> {
+        let mut seen = HashSet::new();
+        let Some(seeds) = self.starts.get(&src) else {
+            return seen;
+        };
+        let mut work = seeds.clone();
+        while let Some(site) = work.pop() {
+            if seen.insert(site)
+                && let Some(dests) = self.next.get(&site)
+            {
+                work.extend_from_slice(dests);
+            }
+        }
+        seen
+    }
+}
+
 impl Boundary {
     pub(super) fn correlate(&mut self, g: &Graph) {
         if self.tails.is_empty() || g.calls.is_empty() {
@@ -263,8 +307,6 @@ impl Boundary {
         // input of f. Walk only to the nearest intervening consumers.
         let mut seen = vec![Id::MAX; g.rows.len()];
         let mut stack = Vec::new();
-        let mut seeds = HashMap::<Id, Vec<Id>>::new();
-        let mut next = HashMap::<Id, Vec<Id>>::new();
         let mut tail = vec![false; g.rows.len()];
         for &i in self.tails.keys() {
             tail[i] = true;
@@ -282,36 +324,24 @@ impl Boundary {
                     continue;
                 }
                 if tail[i] {
-                    seeds.entry(i).or_default().push(site);
+                    self.through.starts.entry(i).or_default().push(site);
                     for &target in &receivers[&receiver].0 {
                         self.inputs.entry(target).or_default().push(i);
                     }
                 }
                 if i != site && cut[i] {
-                    next.entry(i).or_default().push(site);
+                    self.through.next.entry(i).or_default().push(site);
                 } else {
                     stack.extend_from_slice(&g.rows[i]);
                 }
             }
         }
-        // Projection.relay_exact. Reconstruct full reachability one
-        // origin at a time, visiting each (origin, site) once on cycles.
-        seen.fill(Id::MAX);
-        for (src, mut work) in seeds {
-            while let Some(site) = work.pop() {
-                if std::mem::replace(&mut seen[site], src) == src {
-                    continue;
-                }
-                self.through.entry(site).or_default().push(src);
-                if let Some(destinations) = next.get(&site) {
-                    work.extend_from_slice(destinations);
-                }
-            }
-        }
+        // Projection.live_exact. Mark all sites fed by at least one input.
+        self.through.mark(g.rows.len(), &mut stack);
         // Preserve an empty input set for a receiver fed only via
         // consumers. Normalize once per target, not once per call.
         for (site, receiver) in sites {
-            if self.through.contains_key(&site) {
+            if self.through.live(site) {
                 for &target in &receivers[&receiver].0 {
                     self.inputs.entry(target).or_default();
                 }

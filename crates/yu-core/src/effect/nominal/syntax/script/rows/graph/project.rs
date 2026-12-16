@@ -323,7 +323,7 @@ pub(super) struct Boundary {
     pub(super) tails: HashMap<Id, Vec<Id>>,
     pub(super) inputs: HashMap<Id, Vec<Id>>,
     pub(super) consumers: HashMap<Id, Id>,
-    pub(super) through: HashMap<Id, Vec<Id>>,
+    pub(super) through: computation::Relays,
     pub(super) emitted: HashMap<Key, Vec<Id>>,
 }
 
@@ -749,38 +749,32 @@ impl Boundary {
 
     pub(super) fn row(&self, g: &Graph, row: Id) -> Vec<Atom> {
         let mut atoms = Vec::new();
-        if self.consumers.is_empty() {
-            atoms.extend(g.visible(row).iter().cloned().map(|op| Atom::Op(op, None)));
-        } else {
-            let mut seen = HashSet::new();
-            for op in g.visible(row) {
-                if seen.insert((op.parent, op.op)) {
-                    atoms.push(Atom::Op(op.clone(), self.operation(g, op, row)));
-                }
-            }
-        }
         let share = self.tails.len() > 1 && !self.consumers.is_empty() && g.handled.is_empty();
         let mut origins = Vec::new();
         let mut sites = Vec::new();
-        visit(
-            g.row_root(row),
-            |k| &g.rows[k],
-            |k| {
-                if let Some(vars) = self.tails.get(&k) {
-                    if share {
-                        origins.extend_from_slice(vars);
-                    } else {
-                        atoms.extend(
-                            vars.iter()
-                                .map(|&v| g.returned(v, row, || self.plan(g, v, row))),
-                        );
-                    }
+        let mut region = self.walk.borrow_mut().region(g, g.row_root(row));
+        for &k in &region {
+            if let Some(vars) = self.tails.get(&k) {
+                origins.extend_from_slice(vars);
+            }
+        }
+        if self.consumers.is_empty() {
+            atoms.extend(g.visible(row).iter().cloned().map(|op| Atom::Op(op, None)));
+        } else {
+            // With calls present, collapse_cycles preserves row IDs.
+            debug_assert_eq!(g.row_root(row), row);
+            region.retain(|i| self.consumers.contains_key(i) || g.handled.contains_key(i));
+            let mut seen = HashSet::new();
+            for op in g.visible(row) {
+                if seen.insert((op.parent, op.op)) {
+                    atoms.push(Atom::Op(op.clone(), self.operation(g, op, row, &region)));
                 }
-                if share && self.consumers.contains_key(&k) && self.through.contains_key(&k) {
-                    sites.push(k);
-                }
-            },
-        );
+            }
+            if share {
+                region.retain(|&i| self.through.live(i));
+                sites = region;
+            }
+        }
         origins.sort_unstable();
         origins.dedup();
         let mut batch = self.batch_plans(g, row, &origins, sites);
