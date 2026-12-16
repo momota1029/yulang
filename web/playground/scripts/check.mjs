@@ -221,6 +221,33 @@ case read_prefix "か\u{3099}!" (token "か\u{3099}"):
     result::err _ -> "bad"`);
 assert.equal(graphemeRule.error, null);
 assert.deepEqual(graphemeRule.roots, ["true", "false", "false", '"!"']);
+
+// Cross-check scalar cuts against the host segmenter on stable examples,
+// rather than deriving the expected result from the Wasm implementation.
+const graphemePanels = [
+    "e\u0301", "か\u3099が", "👩‍🔬x", "👨‍👩‍👧‍👦", "🇦🇧🇨🇩🇪", "a\r\nx",
+    "각나", "👍🏽👍🏻", "\u0600Ax", "a\ufe0f\u0308b", "1️⃣2️⃣", "क्ष",
+    "\u0301a", "a\u0301\u0302\u0303b", "❤︎❤️", "x\r\ny\r\nz",
+];
+const graphemeSegmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
+const escapedScalars = text => '"' + [...text].map(c => `\\u{${c.codePointAt(0).toString(16)}}`).join("") + '"';
+for (const text of graphemePanels) {
+    const boundaries = new Set([...graphemeSegmenter.segment(text)].map(segment => segment.index));
+    const cases = [];
+    const expected = [];
+    let cut = 0;
+    for (const scalar of [...text].slice(0, -1)) {
+        cut += scalar.length;
+        const source = escapedScalars(text);
+        const first = escapedScalars(text.slice(0, cut));
+        const second = escapedScalars(text.slice(cut));
+        cases.push(`case ${source}: rule { ${first} ${second} } -> 1, _ -> 0`);
+        expected.push(boundaries.has(cut) ? "1" : "0");
+    }
+    const result = run(cases.join("\n"));
+    assert.equal(result.error, null, text);
+    assert.deepEqual(result.roots, expected, text);
+}
 const groupedCase = run(`pub choose value = case value:
     ((n: int)) -> n
 choose 41`);
