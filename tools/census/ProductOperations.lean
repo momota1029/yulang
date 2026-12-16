@@ -2,7 +2,9 @@ import Yulang.ProductOperations
 
 /-! Compare the same generated product operations through the qualified
 kernel and through the CLI. Inputs use a local binding, the operation is
-not the first slot, and the arm can refer to the binding after opening k. -/
+not the first slot, and the arm can refer to the binding after opening k.
+Also check a handler on either side of a dictionary call, including
+a prerequisite and a product-valued reply. -/
 open Yulang Yulang.UnifiedInference
 open QualifiedExecution QualifiedExecution.ProductPackets
 open OperationalTyping (Shape)
@@ -113,6 +115,112 @@ private def unbound (keys : List Nat) : Bool :=
   let sig : Signature Nat Empty := ⟨fun _ => intTy, fun _ => intTy⟩
   (ProductPackets.compile sig keys (fun _ => .int) members [] [] src).isNone
 
+/- Method calls use two constructor symbols, box and wrap. A single
+field is represented by its value here. The wrapper's where argument
+is a separate closure, selected at link time. -/
+private def box : Roles.Term := .app 0 []
+private def wrap (a : Roles.Term) : Roles.Term := .app 2 [a]
+private def goal (a : Roles.Term) : Roles.Goal := ⟨0,[a]⟩
+private def sender (outer : Bool) : Roles.AssocImpl :=
+  let rule := if outer then Roles.Examples.listImpl else Roles.Examples.intImpl
+  ⟨rule, [(0,.app 1 [])], by decide⟩
+
+private def senders : Roles.AssocEnv where
+  impls := [sender true, sender false]
+  coherent := by
+    intro i hi j hj _
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hi hj
+    rcases hi with rfl | rfl <;> rcases hj with rfl | rfl <;> rfl
+
+private def exchange (a : T) (inside : Bool) : T :=
+  let sent := FieldInference.Term.request 1 (.pair a (.var 0))
+  let reply := if inside then FieldInference.Term.handler 1 sent (.var 0) (.app (.var 1) (.var 0)) else sent
+  .request 2 reply
+
+private def methods (inside recursive : Bool) : DictionaryParameters.Decls 1 Nat (Data Nat) :=
+  { db with
+    core := {db.core with roles := {db.core.roles with roles := fun _ => {
+      arity := 1
+      assoc := fun k => if k = 0 then some none else none
+      defaultsScoped := by intro k t h; split at h <;> simp_all }}}
+    library := senders
+    decreasing := Roles.Examples.goodImpls_wellFormed
+    layout := fun _ => .arrow .atom (.arrow .atom .atom)
+    arguments := fun _ => [.base .int]
+    effects := fun _ _ _ m => m = Directed.raw 1 ∨ m = Directed.raw 2
+    body := fun i =>
+      let child := FieldInference.Term.app (.app (.var (2 + recursive.toNat)) (.var 1)) (.var 0)
+      let body := if i.key == 0 then exchange child inside else FieldInference.Term.var 1
+      let fn := FieldInference.Term.lam .atom (.lam .atom body)
+      if recursive then some (.group (.arrow .atom (.arrow .atom .atom)) fn (.finish (.last (.var 0))))
+      else some (.finish (.last fn)) }
+
+private def channel : Signature Nat Empty :=
+  ⟨fun _ => pairTy, fun k => if k == 1 then pairTy else intTy⟩
+
+private def caller : DictionaryParameters.Assignment 1 Nat Empty :=
+  { assignment with output := fun _ => .app 1 []
+                    row := fun _ m => m = Directed.raw 1 ∨ m = Directed.raw 2 }
+
+private def methodResult (keys : List Nat) (inside recursive right : Bool) : Option String := do
+  let d := methods inside recursive
+  let call := FieldInference.Term.app (.app (.var 0) (.lit (.leaf 23))) (.lit (.leaf 2))
+  let term := if inside then call else FieldInference.Term.handler 1 call (.var 0) (.app (.var 1) (.var 0))
+  let src : Source 1 Nat (Data Nat) := ⟨[goal (wrap box)], .finish (.last term)⟩
+  let some out := ProductPackets.compile channel keys (fun _ => .int) d [] [] src | none
+  let .request m (.pair (.leaf x) (.leaf y)) k ← execute channel keys d [] out caller .nil 2 | none
+  guard (m == Directed.raw 2 && x == 23 && y == 2)
+  let .pure (some v) := k (.leaf (if right then y else x)) | none
+  return "run roots [" ++ (← showVal out.client.layout.shape v) ++ "]\n"
+
+private def methodSource (inside right : Bool) : String :=
+  let sent := "echo::ask (w.v.send z, z)"
+  let reply := if inside then "(catch " ++ sent ++ ": echo::ask p, k -> k p)" else "(" ++ sent ++ ")"
+  let call := "go (wrap {v:box {x:23,},})"
+  let client := if inside then "catch " ++ call else
+    "my inner (a: [echo] _) = catch a:\n    echo::ask p, k -> k p\n    v -> v\ncatch inner (" ++ call ++ ")"
+  "act echo:
+    our ask: (int, int) -> (int, int)
+    our done: (int, int) -> int
+role Send 'r:
+    type value
+    type effects
+    our r.send: int -> [effects] value
+struct box {x:int} with:
+    impl Send:
+        type value = int
+        type effects = [echo]
+        our b.send z = b.x
+struct wrap 'a {v:'a} with:
+    impl Send:
+        type value = int
+        type effects = [echo]
+        our w.send z = echo::done " ++ reply ++ "
+our go x = x.send 2
+" ++ client ++ ":\n    echo::done (x,y), k -> k " ++ (if right then "y" else "x") ++ "\n    v -> v\n"
+
+private def checkMethods (cli : String) (file : System.FilePath) : IO Unit := do
+  for inside in [false,true] do
+    let unused : Source 1 Nat (Data Nat) := ⟨[], .finish (.last (.lit (.leaf 0)))⟩
+    for recursive in [false,true] do
+      for keys in [[1],[2]] do
+        unless (ProductPackets.compile channel keys (fun _ => .int)
+            (methods inside recursive) [] [] unused).isNone do
+          throw (IO.userError "missing operation in an unused impl was accepted")
+    for right in [false,true] do
+      IO.FS.writeFile file (methodSource inside right)
+      let types ← IO.Process.output {cmd := cli, args := #["check","--types-full",file.toString]}
+      let scheme := "go: 'a -> ['e] 'b where 'a: Send(value = 'b, effects = 'e)\n"
+      unless types.exitCode == 0 && types.stdout == scheme && types.stderr.isEmpty do
+        throw (IO.userError s!"method scheme: {types.stdout} {types.stderr}")
+      let got ← IO.Process.output {cmd := cli, args := #["run","--print-roots",file.toString]}
+      for recursive in [false,true] do
+        for keys in [[1,2],[2,0,1]] do
+          let some want := methodResult keys inside recursive right
+            | throw (IO.userError s!"missing method result {keys} {inside} {recursive}")
+          unless got.exitCode == 0 && got.stdout == want && got.stderr.isEmpty do
+            throw (IO.userError s!"method expected {want} got {got.stdout} {got.stderr}")
+
 def main (args : List String) : IO Unit := do
   let [cli] := args | throw (IO.userError "expected a CLI path")
   unless unbound [] && unbound [1] do
@@ -126,6 +234,7 @@ def main (args : List String) : IO Unit := do
   IO.println "depth,leaf,extend,root"
   IO.FS.withTempDir fun dir => do
     let file := dir / "echo.yu"
+    checkMethods cli file
     for depth in [0,1,2,4,8] do
       for leaf in [0,23] do
         for extend in [false,true] do
