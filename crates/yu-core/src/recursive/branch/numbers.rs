@@ -196,14 +196,16 @@ impl Op {
             (Self::Greater, Num(x), Num(y)) => Bit(x > y),
             (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),
             (Self::Rational(op), x, y) => return Some(op.exact(x.rational()?, y.rational()?)),
-            (Self::Append, Text(a), Text(b)) => {
-                let mut s = String::with_capacity(a.len() + b.len());
-                s.push_str(&a);
-                s.push_str(&b);
-                Text(s.into())
-            }
+            (Self::Append, Text(a), Text(b)) => append(&a, &b),
             _ => return None,
         };
         Some(Exit::Return(result))
     }
+}
+
+pub(super) fn append(a: &str, b: &str) -> Value {
+    let mut s = String::with_capacity(a.len() + b.len());
+    s.push_str(a);
+    s.push_str(b);
+    Value::Text(s.into())
 }

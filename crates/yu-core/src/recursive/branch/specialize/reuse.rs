@@ -10,9 +10,7 @@ pub(crate) struct Cache {
     #[cfg(feature = "syntax")]
     pub try_straight: bool,
     #[cfg(feature = "syntax")]
-    pub(super) straight: Vec<Arc<Body>>,
-    #[cfg(feature = "syntax")]
-    pub(super) addresses: Arc<[super::super::relocation::Address]>,
+    pub(super) straight: Arc<super::super::relocation::Pages>,
     #[cfg(feature = "syntax")]
     pub shared_cells: usize,
     #[cfg(feature = "syntax")]
@@ -73,7 +71,7 @@ impl Key {
 impl Cache {
     #[cfg(feature = "syntax")]
     pub(crate) fn is_straight(&self) -> bool {
-        !self.straight.is_empty()
+        self.straight.len() != 0
     }
 
     pub(super) fn get(&self, i: usize, key: &Key, code: &[I]) -> Option<&Arc<Body>> {

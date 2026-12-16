@@ -2,7 +2,7 @@
 //! operation constrains an unknown input. Fresh images pass the full verifier.
 //! Edits check individual initializers and the bounds of previously verified
 //! ranges. Never publish a partial cache on fallback.
-use super::super::relocation::{Address, Map, Span};
+use super::super::relocation::{Map, Pages, Span};
 use super::super::{Expr, Function, Links, Op, Program, Signature, Value, infer::Profile};
 use super::Check;
 use super::{Base, Body, Cache, I, Image, KINDS, Mask, Union};
@@ -21,10 +21,16 @@ pub(in super::super) fn compile(
     let Expr::Literal(value) = &entry.body else {
         return None;
     };
-    let mut bodies = Vec::with_capacity(entry.bindings.len() + 1);
+    let mut bodies: Vec<Arc<Body>> = Vec::with_capacity(entry.bindings.len() + 1);
     let mut reused = 0;
     for expr in std::iter::once(&entry.body).chain(&entry.bindings) {
-        let (body, _) = initializer(expr, &bodies, old, &mut reused)?;
+        let (body, _) = initializer(
+            expr,
+            bodies.len(),
+            |i| result_of(bodies.get(i)?),
+            old,
+            &mut reused,
+        )?;
         bodies.push(body);
     }
     let executable = Image {
@@ -36,13 +42,11 @@ pub(in super::super) fn compile(
     .ok()?;
     next.reused = reused;
     next.generated = executable.0.bodies.len() - reused;
-    next.straight = executable.0.bodies.clone();
-    next.addresses = next
-        .straight
-        .iter()
-        .enumerate()
-        .map(|(i, b)| Address::read(i.saturating_sub(1), b))
-        .collect();
+    let mut pages = Pages::default();
+    for body in &executable.0.bodies {
+        pages.push(body.clone());
+    }
+    next.straight = Arc::new(pages);
     Some(Program {
         executable,
         relocation: None,
@@ -54,16 +58,19 @@ pub(in super::super) fn compile(
     })
 }
 
+fn result_of(body: &Body) -> Option<Union> {
+    Some(body.entries[Base::Bool as usize].as_ref()?.returns)
+}
+
 fn initializer(
     expr: &Expr,
-    bodies: &[Arc<Body>],
+    i: usize,
+    lookup: impl Fn(usize) -> Option<Union> + Copy,
     old: &Cache,
     reused: &mut usize,
 ) -> Option<(Arc<Body>, Union)> {
-    let i = bodies.len();
-    let (op, result) = OpCode::read(expr, bodies)?;
-    let body = if let Some(prev) = old.straight.get(i)
-        && !old.addresses.get(i)?.shifted()
+    let (op, result) = OpCode::read(expr, lookup)?;
+    let body = if let Some((prev, 0)) = old.straight.get(i)
         && prev.entries[Base::Bool as usize].as_ref()?.returns == result
         && op.matches(&prev.code)
     {
@@ -87,17 +94,20 @@ enum OpCode<'a> {
 }
 
 impl<'a> OpCode<'a> {
-    fn read(expr: &'a Expr, bodies: &[Arc<Body>]) -> Option<(Self, Union)> {
+    fn read(
+        expr: &'a Expr,
+        lookup: impl Fn(usize) -> Option<Union> + Copy,
+    ) -> Option<(Self, Union)> {
         let string = Union::atom(Base::Str);
         match expr {
             Expr::Binary(Op::Append, l, r) => {
-                let (a, x) = Source::read(l, bodies)?;
-                let (b, y) = Source::read(r, bodies)?;
+                let (a, x) = Source::read(l, lookup)?;
+                let (b, y) = Source::read(r, lookup)?;
                 (x == string && y == string).then_some((Self::Append(a, b), string))
             }
-            Expr::Display(e) => Some((Self::Display(Source::read(e, bodies)?.0), string)),
+            Expr::Display(e) => Some((Self::Display(Source::read(e, lookup)?.0), string)),
             _ => {
-                let (a, x) = Source::read(expr, bodies)?;
+                let (a, x) = Source::read(expr, lookup)?;
                 Some((Self::Load(a), x))
             }
         }
@@ -130,17 +140,12 @@ enum Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    fn read(e: &'a Expr, bodies: &[Arc<Body>]) -> Option<(Self, Union)> {
+    fn read(e: &'a Expr, lookup: impl Fn(usize) -> Option<Union> + Copy) -> Option<(Self, Union)> {
         match e {
             Expr::Literal(v) => Some((Self::Literal(v), Union::atom(v.kind()))),
             // Body zero is the entry, so a positive frame number is
             // already the index of the corresponding initializer body.
-            Expr::Read(i) => Some((
-                Self::Cell(i.checked_sub(1)?),
-                bodies.get(*i)?.entries[Base::Bool as usize]
-                    .as_ref()?
-                    .returns,
-            )),
+            Expr::Read(i) => Some((Self::Cell(i.checked_sub(1)?), lookup(*i)?)),
             _ => None,
         }
     }
@@ -162,7 +167,7 @@ impl<'a> Source<'a> {
 }
 
 // Validate newly written initializers against this version's prefix.
-// Old ranges are sealed by Address::read and need only a locality check.
+// Old ranges are sealed by Row::read and need only a locality check.
 pub(in super::super) fn shared(
     fresh: &[Expr],
     spans: &[Span],
@@ -174,65 +179,50 @@ pub(in super::super) fn shared(
     }
     let mut spans = spans.iter().peekable();
     let mut fresh = std::iter::once(&Expr::Literal(Value::Bit(false))).chain(fresh);
-    let mut check = Check {
-        globals: Vec::with_capacity(old.straight.len()),
-        ..Default::default()
-    };
-    let mut bodies = Vec::with_capacity(old.straight.len());
-    let mut addresses = Vec::with_capacity(old.addresses.len());
+    let mut check = Check::default();
+    let mut pages = Pages::default();
     let layouts = Default::default();
     let mut reused = 0;
     let mut shared = 0;
     let mut shifted = 0;
-    let text = Mask::Scalar(Union::atom(Base::Str));
     loop {
-        let i = bodies.len();
+        let i = pages.len();
         if let Some(span) = spans.next_if(|s| i == s.start + 1) {
-            let from = span.previous + 1;
-            let range = from..from + span.len;
-            let delta = isize::try_from(i)
-                .ok()?
-                .checked_sub(isize::try_from(from).ok()?)?;
-            for (j, addr) in old.addresses.get(range.clone())?.iter().enumerate() {
-                let placed = addr.moved(j, delta)?;
-                shifted += usize::from(placed.shifted());
-                addresses.push(placed);
-            }
-            bodies.extend_from_slice(old.straight.get(range)?);
-            check
-                .globals
-                .resize(check.globals.len() + span.len, text.clone());
+            shifted += pages.splice(&old.straight, span.previous + 1, span.len)?;
             shared += span.len;
             continue;
         }
         let Some(expr) = fresh.next() else { break };
-        let (body, result) = initializer(expr, &bodies, old, &mut reused)?;
-        let actual = check.scan::<true>(&layouts, &body.code, Base::Bool, |_, _| None)?;
+        let lookup = |index| result_of(pages.get(index)?.0);
+        let (body, result) = initializer(expr, i, lookup, old, &mut reused)?;
+        let actual = check.scan_with::<true>(
+            &layouts,
+            &body.code,
+            Base::Bool,
+            |_, _| None,
+            |_, slot| lookup(slot.checked_add(1)?).map(Mask::Scalar),
+        )?;
         if actual.scalar()? != result {
             return None;
         }
-        if i > 0 {
-            check.globals.push(Mask::Scalar(result));
-        }
-        addresses.push(Address::read(i.saturating_sub(1), &body));
-        bodies.push(body);
+        pages.push(body);
     }
     if spans.next().is_some() || shared == 0 {
         return None;
     }
-    next.addresses = addresses.into();
+    let entry = pages.get(0)?.0.clone();
     next.reused = shared + reused;
-    next.generated = bodies.len() - next.reused;
+    next.generated = pages.len() - next.reused;
     next.shared_cells = shared;
     next.shifted_cells = shifted;
-    next.straight = bodies.clone();
+    next.straight = Arc::new(pages);
     Some(Program {
         executable: super::Executable(Image {
-            initializers: bodies.len() - 1,
-            bodies,
+            initializers: 0,
+            bodies: vec![entry],
             layouts,
         }),
-        relocation: Some(Map::new(next.addresses.clone())),
+        relocation: Some(Map::new(next.straight.clone())),
         signatures: vec![Profile::Scalar(Signature {
             upper: Union::ALL,
             lower: Union::atom(Base::Bool),
@@ -272,7 +262,10 @@ fn sharing_requires_every_load_to_stay_inside_the_range() {
         len: 2,
     };
     let moved = shared(&[text()], &[both], &old, &mut next).unwrap();
-    assert!(Arc::ptr_eq(&old.straight[2], &next.straight[3]));
+    assert!(Arc::ptr_eq(
+        old.straight.get(2).unwrap().0,
+        next.straight.get(3).unwrap().0
+    ));
     assert_eq!(next.shifted_cells, 2);
     let mut last = Cache::default();
     let again = Span {
@@ -281,7 +274,10 @@ fn sharing_requires_every_load_to_stay_inside_the_range() {
         len: 2,
     };
     let moved_again = shared(&[text(), text(), text()], &[again], &next, &mut last).unwrap();
-    assert!(Arc::ptr_eq(&old.straight[2], &last.straight[5]));
+    assert!(Arc::ptr_eq(
+        old.straight.get(2).unwrap().0,
+        last.straight.get(5).unwrap().0
+    ));
     assert!(matches!(
         moved_again.image().bodies[5].code[0],
         I::Capture(3)

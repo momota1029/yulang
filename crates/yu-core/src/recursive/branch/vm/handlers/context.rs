@@ -61,10 +61,16 @@ impl Code {
             && *target < pc
             && matches!(steps.get(*target), Some(Step::Handler(op)) if matches!(op.as_ref(), Op::Yield(id) if *id == owner))
             && *to == value
-            && matches!(body.last(), Some(Step::Eval(last)) if last == from)
-            && body
-                .iter()
-                .all(|s| matches!(s, Step::Eval(i) if (self.body_end..self.limit).contains(i)))
+            && match body.last() {
+                Some(Step::Eval(last)) => last == from,
+                Some(Step::EvalRange { end, .. }) => end.checked_sub(1) == Some(*from),
+                _ => false,
+            }
+            && body.iter().all(|s| match s {
+                Step::Eval(i) => (self.body_end..self.limit).contains(i),
+                Step::EvalRange { start, end } => self.body_end <= *start && *end <= self.limit,
+                _ => false,
+            })
     }
 }
 

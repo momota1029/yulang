@@ -134,7 +134,18 @@ impl Cursor<'_> {
             }
         } else {
             d.cells.share(previous, width, self.run, first..end);
-            d.steps.extend((origin..origin + width).map(Step::Eval));
+            #[cfg(test)]
+            let individual = self.individual;
+            #[cfg(not(test))]
+            let individual = false;
+            if individual {
+                d.steps.extend((origin..origin + width).map(Step::Eval));
+            } else if width > 0 {
+                d.steps.push(Step::EvalRange {
+                    start: origin,
+                    end: origin + width,
+                });
+            }
             d.publish.resize_with(origin + width, || Event::Private);
         }
         let value = root.result(origin);

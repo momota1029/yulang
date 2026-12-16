@@ -179,7 +179,20 @@ impl Check {
         layouts: &Layouts,
         code: &[I],
         input: Base,
+        call: impl FnMut(usize, Union) -> Option<Mask>,
+    ) -> Option<Mask> {
+        self.scan_with::<COMPACT>(layouts, code, input, call, |check, i| {
+            check.globals.get(i).cloned()
+        })
+    }
+
+    fn scan_with<const COMPACT: bool>(
+        &mut self,
+        layouts: &Layouts,
+        code: &[I],
+        input: Base,
         mut call: impl FnMut(usize, Union) -> Option<Mask>,
+        capture: impl Fn(&Self, usize) -> Option<Mask>,
     ) -> Option<Mask> {
         self.stack.clear();
         self.lists.clear();
@@ -191,7 +204,7 @@ impl Check {
                 I::Push(ref v) => Mask::Scalar(Union::atom(v.kind())),
                 I::Action(ref action) => Mask::Scalar(action.result),
                 I::Load(i) => self.stack.get(i)?.clone(),
-                I::Capture(i) => self.globals.get(i)?.clone(),
+                I::Capture(i) => capture(self, i)?,
                 I::CapturedIndex(span) => {
                     self.need(Base::Int)?;
                     let elements = if let Some(&ty) = self.shared.get(&span) {

@@ -33,6 +33,8 @@ pub(super) struct Saved {
     pub classic: bool,
     #[cfg(test)]
     pub expand: bool,
+    #[cfg(test)]
+    pub individual: bool,
 }
 
 struct Run {
@@ -71,6 +73,8 @@ impl Cache {
             classic: false,
             #[cfg(test)]
             expand: false,
+            #[cfg(test)]
+            individual: false,
         }
     }
 
@@ -106,6 +110,8 @@ impl Cache {
             run,
             #[cfg(test)]
             expand: self.old.expand,
+            #[cfg(test)]
+            individual: self.old.individual,
             previous,
             current: self.next.last_mut()?,
             joins: d.attached.closed_join(d.lib, owner).is_some(),
@@ -118,6 +124,8 @@ struct Cursor<'a> {
     run: usize,
     #[cfg(test)]
     expand: bool,
+    #[cfg(test)]
+    individual: bool,
     previous: Option<&'a Run>,
     current: &'a mut Run,
     joins: bool,

@@ -227,6 +227,9 @@ impl Code {
         for (i, step) in steps.iter().enumerate().take(self.after).skip(start) {
             match step {
                 Step::Eval(i) if outside(*i) => (),
+                Step::EvalRange { start, end } if *end <= self.first || *start >= self.body_end => {
+                    ()
+                }
                 Step::Set { to, .. } if outside(*to) => (),
                 Step::Match { result, .. } if *result >= self.body_end => (),
                 Step::Handler(control) => match control.as_ref() {

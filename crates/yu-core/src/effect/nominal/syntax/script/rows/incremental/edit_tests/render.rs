@@ -291,3 +291,108 @@ fn older_scripts_survive_relocation_errors_and_editor_drop() {
         assert!(image.link().is_ok());
     }
 }
+
+#[test]
+#[ignore = "single-reference edit and execution at two document sizes"]
+fn edit_scaling() {
+    use std::time::Instant;
+    let lib = Prelude::standard().unwrap();
+    for n in [64, 512] {
+        let input = super::leaves::source().replace(
+            r"前\eq;中\eq;後",
+            &format!(
+                r"{}中央\eq;中央{}",
+                r"字\eq;".repeat(n),
+                r"\eq;後".repeat(n)
+            ),
+        );
+        let start = input.find("中央").unwrap() + "中央".len();
+        let changes = [r"\count;", r"\eq;"];
+        let expected = changes.map(|s| {
+            lib.inspect_script(input.replacen(r"中央\eq;", &format!("中央{s}"), 1).into())
+                .unwrap()
+        });
+        let mut sessions = [Incremental::default(), Incremental::default()];
+        for s in &mut sessions {
+            s.inspect_script(input.as_str().into()).unwrap();
+        }
+        for pass in 0..4 {
+            for i in 0..2 {
+                let mut check = vec![];
+                for k in [pass % 2, 1 - pass % 2] {
+                    let session = &mut sessions[k];
+                    session.previous.render.individual = k == 0;
+                    let now = Instant::now();
+                    let (script, types) = session
+                        .inspect_edit(start..start + changes[1 - i].len(), changes[i])
+                        .unwrap();
+                    let edit = now.elapsed();
+                    let mut out = Vec::new();
+                    let now = Instant::now();
+                    let result = script.run(&mut out, 512).unwrap();
+                    let run = now.elapsed();
+                    let stats = session.stats();
+                    assert!(stats.shared_render_cells > n);
+                    if pass != 0 {
+                        println!(
+                            "scale {pass} {k} {} {i} {} {} {} {} {}",
+                            4 * n + 3,
+                            edit.as_nanos(),
+                            run.as_nanos(),
+                            stats.shared_render_cells,
+                            stats.generated_bodies,
+                            script.steps.len()
+                        );
+                    }
+                    check.push((script, types, result, out));
+                }
+                let (batch, fields) = &expected[i];
+                let mut stdout = Vec::new();
+                let result = batch.run(&mut stdout, 512).unwrap();
+                let bytes = serde_json::to_vec(batch.code.image()).unwrap();
+                for (script, types, outcome, out) in check {
+                    assert_eq!(&types, fields);
+                    assert_eq!(result, outcome);
+                    assert_eq!(out, stdout);
+                    assert_eq!(serde_json::to_vec(script.code.image()).unwrap(), bytes);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn ranges_follow_the_edit_path_and_replay_every_effect() {
+    use crate::recursive::branch::Step;
+    let (mut input, start) = super::leaves::render_input();
+    let mut s = Incremental::default();
+    s.inspect_script(input.as_str().into()).unwrap();
+    let lib = Prelude::standard().unwrap();
+    for (old, new) in [(r"\eq;", r"\count;"), (r"\count;", r"\eq;")] {
+        let range = start..start + old.len();
+        input.replace_range(range.clone(), new);
+        let (script, types) = s.inspect_edit(range, new).unwrap();
+        let (batch, expected) = lib.inspect_script(input.as_str().into()).unwrap();
+        assert_eq!(types, expected);
+        let widths: Vec<_> = script
+            .steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::EvalRange { start, end } => Some(end - start),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(widths.len(), s.stats().render_siblings);
+        assert_eq!(widths.iter().sum::<usize>(), s.stats().shared_render_cells);
+        for _ in 0..2 {
+            let mut out = Vec::new();
+            let mut expected = Vec::new();
+            assert_eq!(
+                script.run(&mut out, 1).unwrap(),
+                batch.run(&mut expected, 1).unwrap()
+            );
+            assert_eq!(out, expected);
+            assert_eq!(out.starts_with(b"42\n"), new == r"\count;");
+        }
+    }
+}

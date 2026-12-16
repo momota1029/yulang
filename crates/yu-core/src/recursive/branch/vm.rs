@@ -173,6 +173,12 @@ pub(crate) enum Step {
         rule: std::sync::Arc<super::recognizer::Rule>,
     },
     Eval(usize),
+    // Produced only for adjacent private appends of a closed sibling.
+    // No intermediate cell is a control target.
+    EvalRange {
+        start: usize,
+        end: usize,
+    },
     Set {
         to: usize,
         from: usize,
@@ -212,8 +218,15 @@ impl Program {
         // Step validation reads masks. Only the export API needs
         // absolute instruction operands for a relocated script.
         let image = &self.executable.0;
+        let cursor = std::cell::Cell::new(0);
         let mask = |slot: usize| {
-            let entry = image.entry(image.public().checked_add(slot)?, super::Base::Bool)?;
+            let i = image.public().checked_add(slot)?;
+            let entry = match &self.relocation {
+                Some(map) => {
+                    map.lookup(i, &cursor)?.0.entries[super::Base::Bool as usize].as_ref()?
+                }
+                None => image.entry(i, super::Base::Bool)?,
+            };
             entry.nominal.is_none().then_some(entry.returns)
         };
         let list = |i| kind(i) == handlers::Kind::List;
@@ -223,7 +236,7 @@ impl Program {
         };
         (0..steps.len()).all(|pc| match steps[pc] {
             Step::Handler(ref op) => {
-                if !op.valid(pc, steps, &mask, &kind) {
+                if self.relocation.is_some() || !op.valid(pc, steps, &mask, &kind) {
                     return false;
                 }
                 if let handlers::Op::Resume {
@@ -247,6 +260,21 @@ impl Program {
                     && (1..=rule.names.len()).all(|i| mask(result + i) == text)
             }
             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
+            Step::EvalRange { start, end } => {
+                start < end
+                    && match &self.relocation {
+                        Some(map) => {
+                            end < map.pages.len()
+                                && map.pages.appends(start + 1, end + 1)
+                                && (start..end).all(|i| kind(i) == handlers::Kind::Scalar)
+                        }
+                        None => {
+                            end <= image.initializers
+                                && (start..end)
+                                    .all(|i| kind(i) == handlers::Kind::Scalar && mask(i).is_some())
+                        }
+                    }
+            }
             Step::Set { to, from } => {
                 kind(from) == kind(to) && mask(from).zip(mask(to)).is_some_and(|(x, y)| x.subset(y))
             }
@@ -280,9 +308,12 @@ impl Program {
         let mut machine = Machine::default();
         let exe = &self.executable;
         let first = exe.0.public();
-        machine
-            .stack
-            .resize(exe.0.initializers, Slot::scalar(Value::Bit(false)));
+        let cursor = std::cell::Cell::new(0);
+        let slots = self
+            .relocation
+            .as_ref()
+            .map_or(exe.0.initializers, |map| map.pages.len() - first);
+        machine.stack.resize(slots, Slot::scalar(Value::Bit(false)));
         let mut choices = choices::Choices::default();
         let mut handlers = handlers::Runtime::new(&mut provider);
         let mut walks = lists::Walks::default();
@@ -347,23 +378,42 @@ impl Program {
                         }
                     }
                 }
-                Step::Eval(i) => {
-                    let x = match machine.eval_at(
-                        exe,
-                        first + i,
-                        Value::Bit(false),
-                        depth - choices.calls(),
-                        self.relocation.as_ref().map_or(0, |m| m.bias(first + i)),
-                    )? {
-                        Exit::Return(Some(x)) if x.atom()?.tag.is_none() => x,
-                        Exit::Return(Some(_)) => return None,
-                        Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
-                        Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                Step::Eval(_) | Step::EvalRange { .. } => {
+                    let range = match *step {
+                        Step::Eval(i) => i..i + 1,
+                        Step::EvalRange { start, end } => start..end,
+                        _ => unreachable!(),
                     };
-                    publish(Some(i), &x.atom()?.value)?;
-                    let cell = machine.stack.get_mut(i)?;
-                    choices.save(i, cell);
-                    *cell = x;
+                    for i in range {
+                        let (body, bias) = match &self.relocation {
+                            Some(map) => map.lookup(first + i, &cursor)?,
+                            None => (exe.0.bodies.get(first + i)?.as_ref(), 0),
+                        };
+                        let x = if self.relocation.is_some()
+                            && matches!(step, Step::EvalRange { .. })
+                        {
+                            // The interval check ensures both operands are text.
+                            // Keep writes, choice snapshots and observers in order.
+                            machine.append(body, bias)?
+                        } else {
+                            match machine.eval_at(
+                                exe,
+                                body,
+                                Value::Bit(false),
+                                depth - choices.calls(),
+                                bias,
+                            )? {
+                                Exit::Return(Some(x)) if x.atom()?.tag.is_none() => x,
+                                Exit::Return(Some(_)) => return None,
+                                Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
+                                Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                            }
+                        };
+                        publish(Some(i), &x.atom()?.value)?;
+                        let cell = machine.stack.get_mut(i)?;
+                        choices.save(i, cell);
+                        *cell = x;
+                    }
                 }
                 Step::Set { to, from } => {
                     let x = machine.stack.get(from)?.clone();
@@ -422,20 +472,39 @@ impl<'a> Machine<'a> {
         v: Value,
         depth: usize,
     ) -> Option<Exit<Option<Slot>>> {
-        self.eval_at(exe, index, v, depth, 0)
+        self.eval_at(exe, exe.0.bodies.get(index)?, v, depth, 0)
+    }
+
+    #[cfg(feature = "syntax")]
+    fn append(&self, body: &super::image::Body, bias: isize) -> Option<Slot> {
+        fn text<'s>(stack: &'s [Slot], op: &'s I, bias: isize) -> Option<&'s str> {
+            let value = match op {
+                I::Push(v) => v,
+                I::Capture(i) => &stack.get(i.checked_add_signed(bias)?)?.atom()?.value,
+                _ => return None,
+            };
+            let Value::Text(s) = value else { return None };
+            Some(s)
+        }
+        let [l, r, I::Op(super::Op::Append), I::Return] = body.code.as_slice() else {
+            return None;
+        };
+        Some(Slot::scalar(super::numbers::append(
+            text(&self.stack, l, bias)?,
+            text(&self.stack, r, bias)?,
+        )))
     }
 
     // Nonzero bias is confined to straight initializers with no calls.
     fn eval_at(
         &mut self,
         exe: &'a Executable,
-        index: usize,
+        mut body: &'a super::image::Body,
         v: Value,
         mut depth: usize,
         bias: isize,
     ) -> Option<Exit<Option<Slot>>> {
         let Self { stack, frames } = self;
-        let mut body = exe.0.bodies.get(index)?.as_ref();
         let mut active = body.entries[v.kind() as usize].as_ref()?;
         let (mut pc, mut base) = (0, stack.len());
         stack.push(Slot::scalar(v));

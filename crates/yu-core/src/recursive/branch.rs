@@ -150,6 +150,8 @@ pub enum Op {
 
 #[derive(Debug)]
 pub struct Program {
+    // For a paged script this holds just the public entry. The map
+    // supplies its private initializers and the portable full image.
     executable: Executable,
     #[cfg(feature = "syntax")]
     relocation: Option<Box<relocation::Map>>,
@@ -255,7 +257,7 @@ impl Program {
     fn absolute(&self) -> &Executable {
         #[cfg(feature = "syntax")]
         if let Some(map) = &self.relocation {
-            return map.export(&self.executable);
+            return map.export();
         }
         &self.executable
     }
@@ -263,7 +265,7 @@ impl Program {
     fn into_absolute(self) -> Executable {
         #[cfg(feature = "syntax")]
         if let Some(map) = self.relocation {
-            return map.into_export(self.executable);
+            return map.into_export();
         }
         self.executable
     }

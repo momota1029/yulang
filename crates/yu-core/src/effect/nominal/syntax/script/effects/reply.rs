@@ -127,7 +127,7 @@ impl Driver<'_> {
             if self.effects.sends.len() == start
                 && self.steps[first + 1..]
                     .iter()
-                    .all(|s| matches!(s, Step::Eval(_) | Step::Set { .. }))
+                    .all(|s| matches!(s, Step::Eval(_) | Step::EvalRange { .. } | Step::Set { .. }))
             {
                 self.steps.remove(first);
             }
