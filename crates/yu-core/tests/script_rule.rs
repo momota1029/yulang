@@ -153,6 +153,41 @@ fn choices_backtrack_before_success_and_repetition_is_greedy() {
 }
 
 #[test]
+fn literal_tokens_match_only_complete_graphemes_of_the_input() {
+    for (text, rule, expected) in [
+        (r"e\u{301}", r#""e" "\u{301}""#, "0"),
+        (r"e\u{301}", r#"word "\u{301}""#, "0"),
+        (r"か\u{3099}", r#""か" | "か\u{3099}""#, "1"),
+        (r"e\u{301}e\u{301}", r#""e\u{301}"+"#, "1"),
+        (r"\r\n", r#""\r" "\n""#, "0"),
+        (r"\r\n", r#""\r\n""#, "1"),
+        ("👩‍🔬", r#""👩" .."#, "0"),
+        ("🇦🇧🇨", r#""🇦🇧" "🇨""#, "1"),
+        ("🇦🇧🇨", r#""🇦" "🇧🇨""#, "0"),
+        ("が", r#""か\u{3099}""#, "0"),
+    ] {
+        let src = format!(r#"case "{text}": rule {{ {rule} }} -> 1, _ -> 0"#);
+        assert_eq!(run(&src).0, [expected], "{src}");
+    }
+    let src = r#"use std::text::parse::*
+my group = rule { "e" | "e\u{301}" }
+case "Hi e\u{301}!": rule { "Hi " group rest = .. } -> rest, _ -> "bad"
+my mark = rule { "\u{301}" }
+case "e\u{301}!": rule { word mark .. } -> "bad", _ -> "not matched"
+case read_prefix "か\u{3099}!" (token "か\u{3099}"):
+    result::ok found -> found.rest
+    result::err _ -> "bad"
+case read_prefix "か\u{3099}!" (token "か"):
+    result::ok _ -> "bad"
+    result::err _ -> "not matched"
+"#;
+    assert_eq!(
+        run(src).0,
+        [r#""!""#, r#""not matched""#, r#""!""#, r#""not matched""#]
+    );
+}
+
+#[test]
 fn parsers_are_values_and_each_execution_reads_the_current_input() {
     let src = r#"my matches p s = case s: ~"{p}" -> true, _ -> false
 my p = rule { "a" | "z" }

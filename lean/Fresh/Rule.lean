@@ -15,6 +15,40 @@ structure Item where
 def Item.valid (op : Item) :=
   ∀ input word rest, op.take input = some (word,rest) → word ++ rest = input
 
+/-- A literal token may succeed only between boundaries of the original
+input. The boundary predicate is supplied by the text layer; this model
+does not compute Unicode segmentation or choose the index encoding. -/
+def Item.tokenAt (source token : Text) (boundary : Nat → Bool) (name : Option Nat) : Item where
+  name
+  take input :=
+    let offset := source.length - input.length
+    if source.drop offset = input ∧ boundary offset = true ∧
+        boundary (offset + token.length) = true ∧ input.take token.length = token then
+      some (token, input.drop token.length)
+    else none
+
+theorem Item.tokenAt_exact (source token input word rest : Text) (boundary : Nat → Bool)
+    (name : Option Nat) :
+    (Item.tokenAt source token boundary name).take input = some (word, rest) ↔
+      let offset := source.length - input.length
+      source.drop offset = input ∧ boundary offset = true ∧
+        boundary (offset + token.length) = true ∧ input.take token.length = token ∧
+        word = token ∧ rest = input.drop token.length := by
+  simp only [tokenAt]
+  split
+  · rename_i ok
+    obtain ⟨hsource, hstart, hend, hprefix⟩ := ok
+    simp [hsource, hstart, hend, hprefix, eq_comm]
+  · rename_i rejected
+    exact ⟨by simp, fun h => False.elim (rejected ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩)⟩
+
+theorem Item.tokenAt_valid (source token : Text) (boundary : Nat → Bool) (name : Option Nat) :
+    Item.valid (Item.tokenAt source token boundary name) := by
+  intro input word rest h
+  obtain ⟨_, _, _, matched, hw, hr⟩ := (Item.tokenAt_exact _ _ _ _ _ _ _).mp h
+  rw [hw, hr]
+  exact (congrArg (· ++ input.drop token.length) matched.symm).trans (List.take_append_drop _ _)
+
 def Item.save (op : Item) (w : Text) : Captures :=
   match op.name with
   | some k => [(k,w)]
