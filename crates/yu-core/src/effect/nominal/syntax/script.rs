@@ -848,6 +848,7 @@ impl Data {
         let actual = match self {
             Self::Scalar(base, _) => base.name().to_owned(),
             Self::Tuple(items) => format!("tuple({})", items.len()),
+            Self::Record(Some(_), _) if self.is_reference() => "std::prelude::ref".to_owned(),
             Self::Record(Some(owner), _) => owner.clone(),
             Self::Record(None, fields) => {
                 let mut keys = fields.keys().map(String::as_str).collect::<Vec<_>>();
