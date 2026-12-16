@@ -2,6 +2,8 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [Yumark の文書値と組版の境界](yumark-typesetting.md) — Draft。文書の評価と Rust の組版、ページ参照、改ページの検算、証明の範囲を扱う。[論文を書くまでの開発計画](../plan/yumark.md) と [決定記録](../questions/yumark-document-expression.md) を参照。
+
 - [型と符号付き effect 行を一つの制約グラフで解く](2026-12-15-unified-inference.md) — Draft。Simple-sub の境界伝播、符号付き重みと残余、一般化と辞書解決、健全性の目標、位置付き構造体の射影を含む実装・核の照合。
 
 - [要求駆動計算と B2/B3/B5 の今回の結果](../handoff/2026-11-07-common-demand-and-foundations-results.md) — 全量化した主要 theorem、元 §7 の未閉契約、B/C の到達、実根一覧、最終検証と次の着手。
