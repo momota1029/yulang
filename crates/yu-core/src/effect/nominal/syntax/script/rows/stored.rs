@@ -1,14 +1,17 @@
 //! §4.7. A computed binding has one set of ports for the module. A
 //! scheme that uses it carries constraints on those ports across SCCs.
 //! Reopening such a scheme still freshens all its other parameters.
+mod partial;
 use super::*;
+pub(super) use partial::Prefix;
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Default)]
 pub(in super::super) struct Store {
     bindings: HashMap<usize, Arc<Scheme>>,
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
-    pending: Option<(Node, Option<String>, Scheme)>,
+    pending: Option<(Node, Option<String>, Arc<Scheme>)>,
+    prefixes: HashMap<partial::Prefix, Arc<Scheme>>,
     uses: Vec<Arc<Scheme>>,
     resolved: HashMap<*const Scheme, Arc<Scheme>>,
 }
@@ -30,7 +33,7 @@ impl Store {
 
     pub(super) fn initializer(&mut self, item: &Node, name: Option<String>, scheme: Scheme) {
         if item.kind() == K::BindingStatement && matches!(scheme.ty, Ty::Arrow(..)) {
-            self.pending = Some((item.clone(), name, scheme));
+            self.pending = Some((item.clone(), name, Arc::new(scheme)));
         } else if scheme.captures.is_some() {
             self.uses.push(Arc::new(scheme));
         }
@@ -44,7 +47,6 @@ impl Store {
         if value.stored_key().is_none()
             && let Some(name) = name
         {
-            let scheme = Arc::new(scheme);
             self.note(&scheme);
             self.values.insert(name, scheme);
             return;
@@ -53,15 +55,17 @@ impl Store {
             && !self.bindings.contains_key(&key)
         {
             if groups.mode(key) == crate::inference::Instantiation::Shared {
-                scheme.stored = Some(key);
+                // Only fresh value prefixes can have another owner here.
+                Arc::get_mut(&mut scheme)
+                    .expect("unique weak initializer")
+                    .stored = Some(key);
             }
-            let scheme = Arc::new(scheme);
             if scheme.stored.is_some() || scheme.captures.is_some() {
                 self.uses.push(scheme.clone());
             }
             self.bindings.insert(key, scheme);
         } else if scheme.captures.is_some() {
-            self.uses.push(Arc::new(scheme));
+            self.uses.push(scheme);
         }
     }
 

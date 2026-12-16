@@ -81,7 +81,13 @@ impl Driver<'_> {
             }
             _ => return Ok(()),
         };
-        self.check_expression(item, position, root, None)
+        let prefix = self.value_prefix(item, position, &root);
+        if let Some((name, key)) = &prefix
+            && self.stored.reuse_prefix(item, name, key)
+        {
+            return Ok(());
+        }
+        self.check_expression(item, position, root, None, prefix)
     }
 
     pub(in super::super) fn check_cast(
@@ -92,7 +98,7 @@ impl Driver<'_> {
         output: &Node,
         body: &Node,
     ) -> Check<()> {
-        self.check_expression(item, None, body.clone(), Some((name, input, output)))
+        self.check_expression(item, None, body.clone(), Some((name, input, output)), None)
     }
 
     fn check_expression(
@@ -101,6 +107,7 @@ impl Driver<'_> {
         position: Option<usize>,
         root: Node,
         cast: Option<(&str, &Node, &Node)>,
+        prefix: Option<(String, stored::Prefix)>,
     ) -> Check<()> {
         let mut g = Graph::with_casts(self);
         let now = g.row();
@@ -229,6 +236,11 @@ impl Driver<'_> {
                 && let Some(scheme) = g.generalize(result)
             {
                 self.stored.initializer(item, arrow, scheme);
+                if let Some((name, key)) = prefix
+                    && g.independent_prefix()
+                {
+                    self.stored.remember_prefix(item, name, key);
+                }
             }
             if output.is_some() {
                 self.publish_plans(g);

@@ -189,3 +189,32 @@ fn local_partial_aliases_reopen_only_the_remaining_parameters() {
         );
     }
 }
+
+#[test]
+fn repeated_prefixes_share_only_the_closed_interface() {
+    let src = "my apply f x = f x\nmy identity x=x\nour p=apply identity\nour q=apply identity\n";
+    let image = compile(&format!("{src}if p true: q 41 + 1 else: 0")).unwrap();
+    let [(p, left), (q, right)] = image.schemes() else {
+        panic!("missing prefix schemes")
+    };
+    assert_eq!((p.as_str(), q.as_str()), ("p", "q"));
+    assert!(std::sync::Arc::ptr_eq(left, right));
+    assert_eq!(image.run(&mut Vec::new(), 100).unwrap(), ["42"]);
+    assert!(compile(&format!("{src}my bad:int=q true\nbad")).is_err());
+
+    // The same function and arguments, in different order, need different schemes.
+    let order = "my first f g x=f x\nmy yes x=true\nmy number x=42\nour p=first yes number\nour q=first number yes\n";
+    let image = compile(&format!("{order}if p 0: q 0 else: 0")).unwrap();
+    let [(_, left), (_, right)] = image.schemes() else {
+        panic!("missing ordered schemes")
+    };
+    assert!(!std::sync::Arc::ptr_eq(left, right));
+    assert_eq!(image.run(&mut Vec::new(), 100).unwrap(), ["42"]);
+}
+
+#[test]
+fn repeated_prefixes_keep_the_weak_input_shared() {
+    conflict(&format!(
+        "{COMPUTED}my apply f x=f x\nmy p=apply id2\nmy q=apply id2\nif p true: q 41 + 1 else: 0"
+    ));
+}

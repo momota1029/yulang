@@ -903,6 +903,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Ports.equal
 #print axioms Yulang.UnifiedInference.SccProjection.scheme_iff
 #print axioms Yulang.UnifiedInference.SccProjection.sound
+#print axioms Yulang.UnifiedInference.PrefixCache.query_exact
+#print axioms Yulang.UnifiedInference.PrefixCache.sound
 #print axioms Yulang.UnifiedInference.CommandRole.demand_exact
 #print axioms Yulang.UnifiedInference.CommandRole.specialize
 #print axioms Yulang.UnifiedInference.CommandRole.choose_exact
