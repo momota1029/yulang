@@ -74,6 +74,21 @@ HTML の戻り値は `html_node`、Markdown は `str` になる。
 target/debug/yulang run --host native --print-roots examples/yumark_effectful_injection_capstone.yu
 ```
 
+## 行内の木を二つの形式に描く
+
+[行内列の実験](yumark_inline_tree.yu) は通常の Y3 の関数と role で
+[枝の描画](../spec/yumark.md#行内列の木と枝の描画確定)を試す。HTML 側は文字列、印刷側は整数で
+描画結果を模擬する。引用式や組版エンジンは使わない。
+
+```sh
+target/debug/yulang check --types-full examples/yumark_inline_tree.yu
+target/debug/yulang run examples/yumark_inline_tree.yu
+```
+
+`ready` の後で数式を作る `ask` が走る。HTML 側では `log`、`read` に続き、
+右の枝の `(43|C)`、根の `(A|(43|C))` を記録し、最後に根の値を表示する。
+印刷側では `ask` と `read` だけが走り、`1 + (42 + 1)` の結果が `44` になる。
+
 ## 局所の handler が残す行を調べる
 
 ```sh

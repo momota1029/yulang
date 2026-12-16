@@ -1,0 +1,84 @@
+// A prototype using ordinary functions. The output fragments stand in
+// for HTML and print data. No renderer runs while constructing doc.
+act ask:
+    our get: () -> int
+act log:
+    our tell: int -> int
+act read:
+    our next: () -> str
+
+act joined:
+    our wrap: str -> str
+
+role Format 'f:
+    type inline
+    type block
+role RenderInline 'f 'x:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.render_inline: 'x -> [effects] 'i
+
+role JoinInline 'f 'x:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.join_inline: 'x -> [effects] 'i
+
+// Let an enclosing handler see the effects of the suspended calls.
+my leaf (make: () -> [_] _) pack f = f.render_inline (make())
+my branch (left: _ -> [_] _) (right: _ -> [_] _) pack f =
+    f.join_inline (pack (left pack f) (right pack f))
+
+struct word { text:str }
+struct formula { n:int }
+my a = leaf (\_ -> word { text:"A", })
+my b = leaf (\_ -> formula { n:ask::get(), })
+my c = leaf (\_ -> word { text:read::next(), })
+my doc = branch a (branch b c)
+
+struct html { tag:int }
+impl Format html:
+    type inline = str
+    type block = str
+impl RenderInline html word:
+    type effects = []
+    our f.render_inline w = w.text
+impl RenderInline html formula:
+    type effects = [log]
+    our f.render_inline x = (log::tell x.n).show
+
+struct paper { id:int }
+impl Format paper:
+    type inline = int
+    type block = int
+impl RenderInline paper word:
+    type effects = []
+    our p.render_inline x = 1
+impl RenderInline paper formula:
+    type effects = []
+    our p.render_inline x = x.n
+
+// The concrete pairs carry already rendered outputs. The pack functions
+// are ordinary constructors in this prototype.
+struct html_pair { left:str, right:str }
+struct paper_pair { left:int, right:int }
+impl JoinInline html html_pair:
+    type effects = [joined]
+    our f.join_inline p = joined::wrap ("(" + p.left + "|" + p.right + ")")
+impl JoinInline paper paper_pair:
+    type effects = []
+    our f.join_inline p = p.left + p.right
+my html_pack x y = html_pair { left:x, right:y }
+my paper_pack x y = paper_pair { left:x, right:y }
+our html_parts () = doc html_pack (html { tag:0, })
+our paper_parts () = doc paper_pack (paper { id:1, })
+
+my handle (a: [ask, log, read, joined] _) = catch a:
+    ask::get(), k -> { say "ask"; handle (k 42) }
+    log::tell n, k -> { say "log"; handle (k (n + 1)) }
+    read::next(), k -> { say "read"; handle (k "C") }
+    joined::wrap s, k -> { say s; handle (k s) }
+    v -> v
+
+say "ready"
+say (handle (html_parts()))
+say (handle (paper_parts()))

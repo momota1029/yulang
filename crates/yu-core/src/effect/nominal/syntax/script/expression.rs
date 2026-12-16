@@ -19,6 +19,26 @@ pub(super) fn take_ascription(nodes: &mut Vec<Node>) -> Check<Option<Node>> {
 
 impl Driver<'_> {
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
+        // Grouping and ML argument wrappers have no runtime work of their own.
+        // Strip them before entering the recursive compiler. Otherwise a nested
+        // callback keeps an entire expression frame per wrapper on the stack.
+        let mut inner;
+        let mut n = n;
+        loop {
+            inner = match n.kind() {
+                K::MlArgument => single(n)?,
+                K::ParenthesizedExpression if !product::comma(n) => {
+                    let mut children = n.children();
+                    let Some(child) = children.next() else { break };
+                    if children.next().is_some() {
+                        break;
+                    }
+                    child
+                }
+                _ => break,
+            };
+            n = &inner;
+        }
         match n.kind() {
             K::OperatorChain => {
                 let mut nodes = n.children().collect::<Vec<_>>();
@@ -95,7 +115,6 @@ impl Driver<'_> {
                 Ok(Data::Lambda(Rc::new(env.clone()), n.clone(), 0))
             }
             K::ForStatement => self.for_in(env, n),
-            K::MlArgument => self.expr(env, &single(n)?),
             K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),
             K::FloatLiteral => Ok(Data::literal(Value::float(list::float(n)?))),
             K::StringLiteral => self.string(env, n),
@@ -170,15 +189,11 @@ impl Driver<'_> {
             K::IfExpression | K::PostfixIfExpression => self.conditional(env, n),
             K::ListExpression => self.list_literal(env, n),
             K::ParenthesizedExpression => {
-                let mut xs = n
-                    .children()
-                    .map(|c| self.expr(env, &c))
-                    .collect::<Check<Vec<_>>>()?;
-                if xs.len() == 1 && !product::comma(n) {
-                    Ok(xs.pop().unwrap())
-                } else {
-                    Ok(Data::Tuple(xs.into()))
+                let mut xs = Vec::new();
+                for child in n.children() {
+                    xs.push(self.expr(env, &child)?);
                 }
+                Ok(Data::Tuple(xs.into()))
             }
             K::BracedStatementBlockExpression if product::record_literal(n) => self.record(env, n),
             K::BracedStatementBlockExpression | K::IndentedStatementBlock => self.block(env, n),

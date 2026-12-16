@@ -119,6 +119,7 @@ import Yulang.RecursiveForwarding
 import Yulang.PackedReceivers
 import Yulang.AssociatedOutputs
 import Yulang.ReceiverOutputs
+import Yulang.InlineTree
 import Yulang.MethodArguments
 import Yulang.ReceiverIndex
 import Yulang.WithScope

@@ -771,6 +771,15 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Outputs.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ReceiverOutputs.lookup_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ReceiverOutputs.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.leaves_balance
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.visit_leaves
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.branches_balance
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.render_order
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.schedule_mem
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.schedule_size
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.row_plan
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.row_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodArguments.linked_application
 #print axioms Yulang.UnifiedInference.DictionaryParameters.Command.key_pack
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodArguments.linked_command

@@ -28,6 +28,7 @@ mod roles;
 mod scalar;
 pub mod script;
 mod surface;
+pub mod yumark;
 pub use callbacks::Receiver;
 pub use fields::{Argument, FieldError};
 pub use modules::ModuleError;

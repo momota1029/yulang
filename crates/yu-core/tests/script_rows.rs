@@ -50,6 +50,8 @@ mod fresh_callbacks;
 mod index;
 #[path = "script_rows/inherited.rs"]
 mod inherited;
+#[path = "script_rows/inline_tree.rs"]
+mod inline_tree;
 #[path = "script_rows/joined_callbacks.rs"]
 mod joined_callbacks;
 #[path = "script_rows/joined_handlers.rs"]
