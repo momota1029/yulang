@@ -32,9 +32,7 @@ pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> 
         if let Some(tail) = right {
             todo.push((one(&tail, K::Pattern)?, names.clone()));
         }
-        if head.kind() == K::ParenthesizedPattern
-            && let Ok(inner) = one(&head, K::Pattern)
-        {
+        if let Some(inner) = grouped_inner(&head) {
             todo.push((inner, names));
         } else {
             out.push((head, names));
@@ -43,22 +41,32 @@ pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> 
     Ok(out)
 }
 
+fn grouped_inner(head: &Node) -> Option<Node> {
+    if head.kind() != K::ParenthesizedPattern || tokens(head).any(|t| t.kind() == K::Comma) {
+        return None;
+    }
+    one(head, K::Pattern).ok()
+}
+
+pub(in super::super::super) fn ungroup(pat: &Node) -> Node {
+    let mut pat = pat.clone();
+    while let Some(inner) = one(&pat, K::ParenthesizedPattern)
+        .ok()
+        .as_ref()
+        .and_then(grouped_inner)
+    {
+        pat = inner;
+    }
+    pat
+}
+
 // §3b.7. Grouping does not turn the subject into a projection. Tuples,
 // alternative patterns, and packets keep their own lowerers.
 pub(in super::super::super) fn case_annotation(
     types: &declarations::Scope,
     pat: &Node,
 ) -> Result<Option<(Pattern, Base, Node)>, Diagnostic> {
-    let mut pat = pat.clone();
-    while let Ok(group) = one(&pat, K::ParenthesizedPattern) {
-        if tokens(&group).any(|t| t.kind() == K::Comma) {
-            return Ok(None);
-        }
-        let Ok(inner) = one(&group, K::Pattern) else {
-            return Ok(None);
-        };
-        pat = inner;
-    }
+    let pat = ungroup(pat);
     let mut parts = pat.children();
     let Some(head) = parts.next().filter(|n| n.kind() == K::IdentifierPattern) else {
         return Ok(None);

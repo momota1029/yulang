@@ -337,7 +337,11 @@ impl<'lib> Source<'_, 'lib> {
         for arm in arms {
             let node = arm.pattern.as_ref()?;
             let mut env = context.cloned().unwrap_or_default();
-            if structured_pattern(node) || self.constructor_pattern(node)?.is_some() {
+            let tuple_alias = tuple_with_alias(node);
+            if tuple_alias.is_some()
+                || structured_pattern(node)
+                || self.constructor_pattern(node)?.is_some()
+            {
                 structured = true;
                 let mode = if arms.len() == 1 && arm.guard.is_none() {
                     packets::Mode::Sole
@@ -345,7 +349,11 @@ impl<'lib> Source<'_, 'lib> {
                     packets::Mode::Collective
                 };
                 let mut frame = packets::Frame::new(env, now, position, mode);
-                let total = self.payload_part(node, value, &mut frame)?;
+                let total = if let Some((tuple, aliases)) = tuple_alias {
+                    self.tuple_case_part(&tuple, aliases, node, value, &mut frame)?
+                } else {
+                    self.payload_part(node, value, &mut frame)?
+                };
                 if frame.impossible {
                     continue;
                 }
@@ -1197,11 +1205,26 @@ pub(super) fn resolve(
 }
 
 fn structured_pattern(node: &Node) -> bool {
-    packets::string_pattern(node)
-        || single(node).ok().is_some_and(|head| {
+    let node = pattern::ungroup(node);
+    packets::string_pattern(&node)
+        || single(&node).ok().is_some_and(|head| {
             head.kind() == K::RecordPattern
                 || head.kind() == K::ParenthesizedPattern && syntax::comma(&head)
         })
+}
+
+fn tuple_with_alias(node: &Node) -> Option<(Node, Vec<String>)> {
+    let node = pattern::ungroup(node);
+    if node.first_child()?.kind() != K::ParenthesizedPattern
+        || !node
+            .children()
+            .skip(1)
+            .any(|part| part.kind() == K::PatternAliasTail)
+    {
+        return None;
+    }
+    let [(head, aliases)] = pattern::alternatives(&node).ok()?.try_into().ok()?;
+    (head.kind() == K::ParenthesizedPattern && syntax::comma(&head)).then_some((head, aliases))
 }
 
 fn formatting_role(d: &Driver<'_>, name: &str) -> Option<Formatting> {

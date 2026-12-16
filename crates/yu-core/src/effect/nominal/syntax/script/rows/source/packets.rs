@@ -272,43 +272,7 @@ impl Source<'_, '_> {
                 Some(true)
             }
             Some((K::ParenthesizedPattern, head)) if syntax::comma(&head) => {
-                let mut total = true;
-                let demand = self.g.port();
-                let mut fields = Product::new();
-                let mut supplied = Product::new();
-                for (i, child) in head.children().enumerate() {
-                    let key = Field::Index(i);
-                    let item = self
-                        .g
-                        .products
-                        .get(&id)
-                        .and_then(|f| f.get(&key))
-                        .copied()
-                        .unwrap_or_else(|| self.g.port());
-                    let original = if input == id {
-                        item
-                    } else {
-                        let raw = self
-                            .g
-                            .products
-                            .get(&input)
-                            .and_then(|xs| xs.get(&key))
-                            .copied()
-                            .unwrap_or_else(|| self.g.port());
-                        supplied.insert(key.clone(), raw);
-                        raw
-                    };
-                    total &= self.part(&child, item, original, frame)?;
-                    fields.insert(key, item);
-                }
-                self.g.product(demand, fields, false);
-                self.g.flow(id, demand);
-                if input != id {
-                    let raw = self.g.port();
-                    self.g.product(raw, supplied, false);
-                    self.g.flow(input, raw);
-                }
-                Some(total)
+                self.tuple_part(&head, id, input, frame)
             }
             _ => {
                 let p = Pattern::read(&self.d.lib.exports, pat).ok()?;
@@ -326,6 +290,61 @@ impl Source<'_, '_> {
                 Some(total)
             }
         }
+    }
+
+    pub(super) fn tuple_case_part(
+        &mut self,
+        head: &Node,
+        aliases: Vec<String>,
+        site: &Node,
+        id: Id,
+        frame: &mut Frame,
+    ) -> Option<bool> {
+        let total = self.tuple_part(head, id, id, frame)?;
+        for name in aliases {
+            self.bind_payload(frame, name, id, site)?;
+        }
+        Some(total)
+    }
+
+    fn tuple_part(&mut self, head: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
+        let mut total = true;
+        let demand = self.g.port();
+        let mut fields = Product::new();
+        let mut supplied = Product::new();
+        for (i, child) in head.children().enumerate() {
+            let key = Field::Index(i);
+            let item = self
+                .g
+                .products
+                .get(&id)
+                .and_then(|f| f.get(&key))
+                .copied()
+                .unwrap_or_else(|| self.g.port());
+            let original = if input == id {
+                item
+            } else {
+                let raw = self
+                    .g
+                    .products
+                    .get(&input)
+                    .and_then(|xs| xs.get(&key))
+                    .copied()
+                    .unwrap_or_else(|| self.g.port());
+                supplied.insert(key.clone(), raw);
+                raw
+            };
+            total &= self.part(&child, item, original, frame)?;
+            fields.insert(key, item);
+        }
+        self.g.product(demand, fields, false);
+        self.g.flow(id, demand);
+        if input != id {
+            let raw = self.g.port();
+            self.g.product(raw, supplied, false);
+            self.g.flow(input, raw);
+        }
+        Some(total)
     }
 
     // §9.1–3, §3b.6. A parser match may fail after any prefix.
