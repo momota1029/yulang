@@ -123,6 +123,14 @@ single(7).1`);
     await ready();
     assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
     assert.equal(await result.locator(".diagnostic-source-range").textContent(), ".1");
+    // Both standard paths denote the installed prelude reference.
+    await source.fill(`pub read (r: std::control::var::ref _ str) = r.get()
+read (ref {run: \\f -> {f "wasm"; ()}})`);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await page.locator("#types").textContent(), "read: ref 'e str -> ['e] str");
+    assert.match(await result.textContent(), /"wasm"$/);
     await source.fill("for i in 1..1000000000:\n    i + 1");
     await button.click();
     await page.getByRole("button", {name: "停止", exact: true}).click();
