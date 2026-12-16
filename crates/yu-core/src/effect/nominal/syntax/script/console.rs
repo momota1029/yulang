@@ -30,6 +30,7 @@ impl Prelude {
             display_plans: Default::default(),
             keyed_plans: Default::default(),
             evidence: None,
+            render_code: None,
             shapes: HashMap::new(),
             attached: attached::Catalog::default(),
             methods: HashMap::new(),

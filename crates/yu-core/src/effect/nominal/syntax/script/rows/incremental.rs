@@ -62,6 +62,10 @@ pub struct InferenceStats {
     /// Specialized stack bodies, including the entry and initializers.
     pub generated_bodies: usize,
     pub reused_bodies: usize,
+    /// Closed rendering IR fragments copied from the previous revision.
+    pub reused_render_leaves: usize,
+    pub reused_render_joins: usize,
+    pub reused_render_cells: usize,
 }
 
 impl Incremental {
@@ -166,6 +170,7 @@ struct Snapshot {
     names: FileNames,
     edges: Option<Rc<Vec<Vec<usize>>>>,
     bodies: BodyCache,
+    render: render::Saved,
     objects: Objects,
     environment: Vec<GreenNode>,
     evidence: Rc<Evidence>,
@@ -293,6 +298,11 @@ impl Revision<'_> {
         }
         self.compatible = self.old.environment == self.next.environment;
         if roles {
+            if self.reuse_code {
+                d.render_code = Some(render::Cache::new(
+                    self.compatible.then_some(&self.old.render),
+                ));
+            }
             if self.compatible {
                 self.next.evidence.import(&self.old.evidence, &d.attached);
             }
@@ -305,6 +315,12 @@ impl Revision<'_> {
                     .get(f.position.unwrap())
                     .is_some_and(|n| n.kind() == K::BindingStatement)
             })
+    }
+
+    pub(in super::super) fn finish_render(&mut self, cache: Option<render::Cache>) {
+        if let Some(cache) = cache {
+            self.next.render = cache.finish(&mut self.stats);
+        }
     }
 
     pub(super) fn intern(&mut self, s: Scheme) -> Arc<Scheme> {

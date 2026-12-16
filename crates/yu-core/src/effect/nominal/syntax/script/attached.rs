@@ -24,6 +24,7 @@ mod fold;
 mod implementation;
 mod inherited;
 mod receivers;
+mod render;
 pub(super) use receivers::UnaryTable;
 mod premises;
 mod projections;

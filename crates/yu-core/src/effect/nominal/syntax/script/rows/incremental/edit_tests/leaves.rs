@@ -218,10 +218,7 @@ say (doc "initial" (html {tag:0,}))"#;
     assert!(out.contains("<span>bar</span>"));
 }
 
-#[test]
-#[ignore = "parse and scan versus direct reference replacement"]
-fn paired_reference() {
-    use std::time::Instant;
+pub(super) fn render_input() -> (String, usize) {
     let input = source().replace(
         r"前\eq;中\eq;後",
         &format!(
@@ -231,6 +228,14 @@ fn paired_reference() {
         ),
     );
     let start = input.find("中央").unwrap() + "中央".len();
+    (input, start)
+}
+
+#[test]
+#[ignore = "parse and scan versus direct reference replacement"]
+fn paired_reference() {
+    use std::time::Instant;
+    let (input, start) = render_input();
     let changes = [r"\count;", r"\eq;"];
     let other = input.replacen(r"中央\eq;", r"中央\count;", 1);
     let sources: [Arc<str>; 2] = [other.into(), input.into()];

@@ -44,6 +44,7 @@ mod product;
 pub(super) use product::record_literal;
 mod references;
 mod registers;
+mod render;
 mod rows;
 pub(super) use rows::LibrarySchemes;
 pub use rows::{Activation, EditError, Incremental, InferenceStats, Scheme};
@@ -610,6 +611,9 @@ impl Prelude {
             })
             .collect();
         d.stored.finish(&root, &public, &d.attached)?;
+        if let Some(rev) = revision.as_deref_mut() {
+            rev.finish_render(d.render_code.take());
+        }
         let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
         let f = Function {
             bindings: d.cells,
@@ -746,6 +750,7 @@ struct Driver<'a> {
     types: super::declarations::Scope,
     link: Option<&'a super::modules::Link>,
     cells: Vec<Expr>,
+    render_code: Option<render::Cache>,
     publish: Vec<Event>,
     globals: Env,
     with_plans: std::cell::RefCell<HashMap<Node, Rc<bindings::with_scope::Plan>>>,
