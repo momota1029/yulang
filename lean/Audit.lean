@@ -840,6 +840,12 @@ run_cmd do
 #print axioms Yulang.Pagination.Document.unique
 #print axioms Yulang.Pagination.Document.consumes
 #print axioms Yulang.Pagination.Document.compare_pages
+#print axioms Yulang.LineBreaking.Paragraph.correct
+#print axioms Yulang.LineBreaking.Paragraph.optimal
+#print axioms Yulang.LineBreaking.Paragraph.impossible
+#print axioms Yulang.LineBreaking.wrap_iff
+#print axioms Yulang.LineBreaking.layout_iff
+#print axioms Yulang.LineBreaking.impossible
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_demand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_rows
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_sound

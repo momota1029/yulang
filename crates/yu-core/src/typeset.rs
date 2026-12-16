@@ -1,0 +1,231 @@
+//! Fixed-column layout of already rendered paragraphs. See spec/yumark.md
+//! and Yulang.LineBreaking. The input strings remain owned by the caller.
+use crate::pagination::{self, Layout, paginate};
+use std::{cmp::Reverse, num::NonZeroU32, ops::Range};
+use unicode_linebreak::{BreakClass, BreakOpportunity, break_property, linebreaks};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Document {
+    pub paragraphs: Vec<Paragraph>,
+    pub pages: Layout,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Paragraph {
+    pub lines: Vec<Line>,
+    /// Omits the last line of this paragraph, even when it ends on a page break.
+    pub squared_slack: u128,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Line {
+    /// Contiguous byte range in the rendered paragraph, including separators.
+    pub source: Range<usize>,
+    /// Exclusive end of the part to display.
+    pub visible_end: usize,
+    pub columns: u32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    TooWide {
+        paragraph: usize,
+        source: Range<usize>,
+        columns: usize,
+    },
+    NoPagination,
+    PieceLimit,
+    Resource(pagination::Limit),
+}
+
+/// Fix each paragraph's optimal lines before selecting page breaks.
+/// The budget counts indivisible pieces across the whole document.
+/// Each paragraph, even an empty string, contributes at least one.
+pub fn typeset(
+    paragraphs: &[impl AsRef<str>],
+    columns: NonZeroU32,
+    height: NonZeroU32,
+    max_pieces: usize,
+) -> Result<Document, Error> {
+    if paragraphs.len() > max_pieces {
+        return Err(Error::PieceLimit);
+    }
+    let mut output = reserve(paragraphs.len())?;
+    let mut lengths = reserve(paragraphs.len())?;
+    let mut remaining = max_pieces;
+    for (index, paragraph) in paragraphs.iter().enumerate() {
+        let pieces = measure(paragraph.as_ref(), index, columns.get(), remaining)?;
+        remaining -= pieces.len();
+        let wrapped = wrap(&pieces, columns.get())?;
+        lengths.push(
+            u32::try_from(wrapped.lines.len())
+                .ok()
+                .and_then(NonZeroU32::new)
+                .ok_or(Error::Resource(pagination::Limit::Lines))?,
+        );
+        output.push(wrapped);
+    }
+    let pages = paginate(height, &lengths, max_pieces)
+        .map_err(Error::Resource)?
+        .ok_or(Error::NoPagination)?;
+    Ok(Document {
+        paragraphs: output,
+        pages,
+    })
+}
+
+fn reserve<T>(size: usize) -> Result<Vec<T>, Error> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(size)
+        .map_err(|_| Error::Resource(pagination::Limit::Allocation))?;
+    Ok(v)
+}
+
+// Cumulative columns include internal spaces. At a line end the width
+// stops before the final run of ASCII spaces and any hard separator.
+struct Piece {
+    end: usize,
+    visible: usize,
+    start_column: u64,
+    end_column: u64,
+    hard: bool,
+}
+
+fn measure(text: &str, paragraph: usize, width: u32, budget: usize) -> Result<Vec<Piece>, Error> {
+    let mut pieces = Vec::new();
+    let mut boundaries = text
+        .grapheme_indices(true)
+        .map(|(i, _)| i)
+        .chain(std::iter::once(text.len()))
+        .peekable();
+    let mut start = 0;
+    let mut column = 0u64;
+    // The Unicode iterator has no break for the empty string.
+    let empty = text.is_empty().then_some((0, BreakOpportunity::Mandatory));
+    for (end, kind) in linebreaks(text).chain(empty) {
+        while boundaries.next_if(|&i| i < end).is_some() {}
+        if boundaries.peek() != Some(&end) {
+            continue;
+        }
+        if pieces.len() == budget {
+            return Err(Error::PieceLimit);
+        }
+        let hard = kind == BreakOpportunity::Mandatory;
+        let raw = &text[start..end];
+        let content = if hard {
+            raw.strip_suffix("\r\n").unwrap_or_else(|| {
+                raw.strip_suffix(|c: char| {
+                    matches!(
+                        break_property(c as u32),
+                        BreakClass::Mandatory
+                            | BreakClass::CarriageReturn
+                            | BreakClass::LineFeed
+                            | BreakClass::NextLine
+                    )
+                })
+                .unwrap_or(raw)
+            })
+        } else {
+            raw
+        };
+        let body = content.trim_end_matches(' ');
+        let columns = body.width();
+        if columns > width as usize {
+            return Err(Error::TooWide {
+                paragraph,
+                source: start..start + body.len(),
+                columns,
+            });
+        }
+        let end_column = column + columns as u64;
+        pieces
+            .try_reserve(1)
+            .map_err(|_| Error::Resource(pagination::Limit::Allocation))?;
+        pieces.push(Piece {
+            end,
+            visible: start + body.len(),
+            start_column: column,
+            end_column,
+            hard,
+        });
+        column = end_column + (content.len() - body.len()) as u64;
+        start = end;
+    }
+    Ok(pieces)
+}
+
+#[derive(Clone, Copy, Default)]
+struct Choice {
+    lines: usize,
+    cost: u128,
+    next: usize,
+}
+
+impl Choice {
+    fn key(self) -> (usize, u128, Reverse<usize>) {
+        (self.lines, self.cost, Reverse(self.next))
+    }
+}
+
+// Each piece fits on its own, so every suffix is reachable. Moving the
+// start left can only move the furthest legal end left. Shortening the
+// first line of a suffix or dropping it cannot increase its line count.
+fn wrap(pieces: &[Piece], columns: u32) -> Result<Paragraph, Error> {
+    let n = pieces.len();
+    let mut table = reserve(n + 1)?;
+    table.resize(n + 1, Choice::default());
+    let mut end = n;
+    for i in (0..n).rev() {
+        let start = pieces[i].start_column;
+        if pieces[i].hard {
+            end = i + 1;
+        }
+        while pieces[end - 1].end_column - start > columns as u64 {
+            end -= 1;
+        }
+        let candidate = |j: usize| {
+            let used = pieces[j - 1].end_column - start;
+            let penalty = if j == n {
+                0
+            } else {
+                (columns as u128 - used as u128).pow(2)
+            };
+            Choice {
+                lines: 1 + table[j].lines,
+                cost: penalty + table[j].cost,
+                next: j,
+            }
+        };
+        let mut best = candidate(end);
+        for j in (i + 1..end).rev() {
+            if table[j].lines > table[end].lines {
+                break;
+            }
+            let other = candidate(j);
+            if other.key() < best.key() {
+                best = other;
+            }
+        }
+        table[i] = best;
+    }
+    let mut lines = reserve(table[0].lines)?;
+    let mut i = 0;
+    let mut start = 0;
+    while i < n {
+        let next = table[i].next;
+        let last = &pieces[next - 1];
+        lines.push(Line {
+            source: start..last.end,
+            visible_end: last.visible,
+            columns: (last.end_column - pieces[i].start_column) as u32,
+        });
+        i = next;
+        start = last.end;
+    }
+    Ok(Paragraph {
+        lines,
+        squared_slack: table[0].cost,
+    })
+}

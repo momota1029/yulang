@@ -8,3 +8,4 @@ pub mod method;
 pub mod mono;
 pub mod pagination;
 pub mod recursive;
+pub mod typeset;
