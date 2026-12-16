@@ -136,3 +136,23 @@ choose 41"
         ["41"]
     );
 }
+
+#[test]
+fn grouping_preserves_scalar_annotation_and_its_subject() {
+    let src = "pub choose n = case n:\n    ((value: int)) -> value\nchoose 41";
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("choose".into(), Some("int -> int".into()))]);
+    assert_eq!(run(src).0, ["41"]);
+
+    let (roots, out) =
+        run("case {say 1; 41}:\n    ((n: float)) if {say 2; n > 80.0} -> 87\n    n -> n+1");
+    assert_eq!(roots, ["42"]);
+    assert_eq!(out, "1\n2\n");
+
+    let dead = "case 41:\n    _ -> 0\n    ((value: str)) -> 1";
+    assert_eq!(compile(dead).err().unwrap().cause, Cause::InconsistentTypes);
+    assert!(compile("case 41:\n    (value: int,) -> value\n    _ -> 0").is_err());
+}

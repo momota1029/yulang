@@ -43,12 +43,22 @@ pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> 
     Ok(out)
 }
 
-// §3b.7. This entry point deliberately recognizes only ordinary, top-level
-// case binders. Packet and nested patterns keep their existing lowerers.
+// §3b.7. Grouping does not turn the subject into a projection. Tuples,
+// alternative patterns, and packets keep their own lowerers.
 pub(in super::super::super) fn case_annotation(
     types: &declarations::Scope,
     pat: &Node,
 ) -> Result<Option<(Pattern, Base, Node)>, Diagnostic> {
+    let mut pat = pat.clone();
+    while let Ok(group) = one(&pat, K::ParenthesizedPattern) {
+        if tokens(&group).any(|t| t.kind() == K::Comma) {
+            return Ok(None);
+        }
+        let Ok(inner) = one(&group, K::Pattern) else {
+            return Ok(None);
+        };
+        pat = inner;
+    }
     let mut parts = pat.children();
     let Some(head) = parts.next().filter(|n| n.kind() == K::IdentifierPattern) else {
         return Ok(None);
