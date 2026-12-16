@@ -204,3 +204,25 @@ standard.get()
     let error = lib.inspect_script(fake.into()).err().unwrap();
     assert_eq!(error.cause, Cause::Unknown("get".into()));
 }
+
+#[test]
+fn lookup_is_relative_to_the_module_defining_the_annotation() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"mod owner:
+    pub read (r: std::control::var::ref _ str) = r.get()
+mod client:
+    mod std:
+        pub mod control:
+            pub mod var:
+                pub struct ref { own: int }
+    pub call r = owner::read r
+client::call (ref {run: \f -> {f "defined here"; ()}})
+"#;
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        ["owner::read", "client::call"]
+            .map(|name| (name.into(), Some("ref 'e str -> ['e] str".into())))
+    );
+    assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""defined here""#]);
+}
