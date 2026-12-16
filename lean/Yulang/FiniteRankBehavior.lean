@@ -1,7 +1,7 @@
-import Yulang.GeneralRebaseFiniteSlices268
+import Yulang.SublistEnumeration
 
-namespace Yulang.FiniteRankBehavior269
-open GeneralRebaseFiniteSlices268 (slices exact_slices)
+namespace Yulang.FiniteRankBehavior
+open SublistEnumeration (slices exact_slices)
 
 inductive Code (Label : Type) where
  | node (label : Label) (children : List (Code Label))
@@ -68,4 +68,4 @@ theorem represented (label : Source → Label) (move : Source → Source → Pro
    · intro branch included
      exact of_decide_eq_true (List.mem_filter.mp included).2
 
-end Yulang.FiniteRankBehavior269
+end Yulang.FiniteRankBehavior

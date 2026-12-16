@@ -1,8 +1,8 @@
-import Yulang.FiniteBehaviorClassifier269
+import Yulang.FiniteBehaviorClassifier
 
-namespace Yulang.FiniteBehaviorDriver269
-open FiniteRankBehavior269 (Code)
-open FiniteBehaviorClassifier269 (Basis classify child_iff terminal_iff)
+namespace Yulang.FiniteBehaviorDriver
+open FiniteRankBehavior (Code)
+open FiniteBehaviorClassifier (Basis classify child_iff terminal_iff)
 
 def Advances (first last : Code Label) : Prop := last ∈ first.children
 
@@ -69,4 +69,4 @@ theorem drive_correct (basis : Basis Source Label) (fuel : Nat) (source : Source
      · simp only [drive,choice,←atChild]
        omega
 
-end Yulang.FiniteBehaviorDriver269
+end Yulang.FiniteBehaviorDriver

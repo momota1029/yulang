@@ -1,6 +1,6 @@
 import Std
 
-namespace Yulang.GeneralRebaseFiniteSlices268
+namespace Yulang.SublistEnumeration
 
 def slices : List α → List (List α)
  | [] => [[]]
@@ -30,4 +30,4 @@ theorem membership_cover (allowed : chosen ⊆ present) :
  simp only [List.mem_filter,decide_eq_true_eq]
  exact ⟨fun both => both.2,fun yes => ⟨allowed yes,yes⟩⟩
 
-end Yulang.GeneralRebaseFiniteSlices268
+end Yulang.SublistEnumeration

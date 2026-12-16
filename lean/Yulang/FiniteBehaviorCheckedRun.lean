@@ -1,10 +1,10 @@
-import Yulang.FiniteBehaviorKeyGraph269
+import Yulang.FiniteBehaviorKeyGraph
 
-namespace Yulang.FiniteBehaviorCheckedRun269
-open FiniteRankBehavior269 (Code Tracks at_label)
-open FiniteBehaviorSimulation269 (backs terminal)
-open FiniteBehaviorDriver269 (Trace drive)
-open FiniteBehaviorKeyGraph269 (Graph rank valid valid_exact compile Realizes tracks)
+namespace Yulang.FiniteBehaviorCheckedRun
+open FiniteRankBehavior (Code Tracks at_label)
+open FiniteBehaviorSimulation (backs terminal)
+open FiniteBehaviorDriver (Trace drive)
+open FiniteBehaviorKeyGraph (Graph rank valid valid_exact compile Realizes tracks)
 
 theorem execute (observe : Source → Label) (move : Source → Source → Prop) (rank : Source → Nat)
  (decrease : ∀ before after, move before after → rank after < rank before)
@@ -49,4 +49,4 @@ theorem from_checked_graph (g : Graph n Label) (checked : valid g = true)
    (valid_exact g).mp checked _ _ (spec.forward before after advance)) fuel source _
    (tracks g checked key observe move spec fuel source enough) enough
 
-end Yulang.FiniteBehaviorCheckedRun269
+end Yulang.FiniteBehaviorCheckedRun

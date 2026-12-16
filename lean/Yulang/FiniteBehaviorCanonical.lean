@@ -1,8 +1,8 @@
-import Yulang.FiniteBehaviorClassifier269
+import Yulang.FiniteBehaviorClassifier
 
-namespace Yulang.FiniteBehaviorCanonical269
-open FiniteRankBehavior269 (Code catalogue)
-open FiniteBehaviorClassifier269 (Basis classify classifier_label transfer_step)
+namespace Yulang.FiniteBehaviorCanonical
+open FiniteRankBehavior (Code catalogue)
+open FiniteBehaviorClassifier (Basis classify classifier_label transfer_step)
 
 structure Bisimulation (basis : Basis Source Label) (related : Source → Source → Prop) : Prop where
  labels : ∀ a b, related a b → basis.observe a = basis.observe b
@@ -61,4 +61,4 @@ theorem characterizes (basis : Basis Source Label)
  ∃ related : Source → Source → Prop, Bisimulation basis related ∧ related a b :=
  ⟨fun h => ⟨_,equal_is_bisimulation basis fromLabel,h⟩,fun ⟨_,valid,source⟩ => maximal basis _ valid a b source⟩
 
-end Yulang.FiniteBehaviorCanonical269
+end Yulang.FiniteBehaviorCanonical

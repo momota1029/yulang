@@ -1,8 +1,8 @@
-import Yulang.FiniteRankBehavior269
+import Yulang.FiniteRankBehavior
 
-namespace Yulang.FiniteBehaviorSimulation269
-open FiniteRankBehavior269 (Code Tracks catalogue)
-open GeneralRebaseFiniteSlices268 (exact_slices)
+namespace Yulang.FiniteBehaviorSimulation
+open FiniteRankBehavior (Code Tracks catalogue)
+open SublistEnumeration (exact_slices)
 
 theorem up (h : Tracks label move depth source code) : Tracks label move (depth+1) source code := by
  induction depth generalizing source code with
@@ -76,7 +76,7 @@ theorem symmetric (same : Related label move depth one two) : Related label move
 
 theorem label_eq (same : Related label move depth one two) : label one = label two := by
  obtain ⟨code,left,right⟩ := same
- exact (FiniteRankBehavior269.at_label left).trans (FiniteRankBehavior269.at_label right).symm
+ exact (FiniteRankBehavior.at_label left).trans (FiniteRankBehavior.at_label right).symm
 
 theorem bisim (same : Related label move depth one two) (step : move one after) :
  ∃ companion, move two companion ∧ Related label move depth after companion := by
@@ -85,4 +85,4 @@ theorem bisim (same : Related label move depth one two) (step : move one after) 
  obtain ⟨companion,follows,compReal⟩ := backs right listed
  exact ⟨companion,follows,child,real,compReal⟩
 
-end Yulang.FiniteBehaviorSimulation269
+end Yulang.FiniteBehaviorSimulation

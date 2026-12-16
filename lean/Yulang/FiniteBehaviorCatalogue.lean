@@ -1,8 +1,8 @@
-import Yulang.FiniteRankBehavior269
+import Yulang.FiniteRankBehavior
 
-namespace Yulang.FiniteBehaviorCatalogue269
-open FiniteRankBehavior269 (Code catalogue)
-open GeneralRebaseFiniteSlices268 (slices exact_slices)
+namespace Yulang.FiniteBehaviorCatalogue
+open FiniteRankBehavior (Code catalogue)
+open SublistEnumeration (slices exact_slices)
 
 theorem slice_mono (subset : first.Sublist last) : (slices first).Sublist (slices last) := by
  induction subset with
@@ -40,4 +40,4 @@ theorem mono (labels : List Label) (h : first ≤ last) :
  | refl => exact List.Sublist.refl _
  | step _ ih => exact ih.trans (ascending labels _)
 
-end Yulang.FiniteBehaviorCatalogue269
+end Yulang.FiniteBehaviorCatalogue

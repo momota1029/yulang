@@ -1,9 +1,9 @@
-import Yulang.FiniteBehaviorDriver269
+import Yulang.FiniteBehaviorDriver
 
-namespace Yulang.FiniteBehaviorKeyGraph269
-open FiniteRankBehavior269 (Code Tracks)
-open FiniteBehaviorSimulation269 (covers backs)
-open FiniteBehaviorDriver269 (Advances)
+namespace Yulang.FiniteBehaviorKeyGraph
+open FiniteRankBehavior (Code Tracks)
+open FiniteBehaviorSimulation (covers backs)
+open FiniteBehaviorDriver (Advances)
 
 structure Graph (n : Nat) (Label : Type) where
  label : Fin n → Label
@@ -69,4 +69,4 @@ theorem covers_from_source (g : Graph n Label) (checked : valid g = true)
  ∃ target, Advances (compile g fuel (key source)) target ∧ Tracks observe weak fuel after target :=
  covers (tracks g checked key observe weak spec fuel source enough) step
 
-end Yulang.FiniteBehaviorKeyGraph269
+end Yulang.FiniteBehaviorKeyGraph

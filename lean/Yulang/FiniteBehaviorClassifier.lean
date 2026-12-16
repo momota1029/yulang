@@ -1,8 +1,8 @@
-import Yulang.FiniteBehaviorCatalogue269
-import Yulang.FiniteBehaviorSimulation269
+import Yulang.FiniteBehaviorCatalogue
+import Yulang.FiniteBehaviorSimulation
 
-namespace Yulang.FiniteBehaviorClassifier269
-open FiniteRankBehavior269 (Code Tracks catalogue universe_zero universe_succ)
+namespace Yulang.FiniteBehaviorClassifier
+open FiniteRankBehavior (Code Tracks catalogue universe_zero universe_succ)
 
 structure Basis (Source Label : Type) where
  observe : Source → Label
@@ -65,13 +65,13 @@ theorem child_iff (basis : Basis Source Label) (source : Source) (code : Code La
    exact ⟨after.val,after.property,ends⟩
  · rintro ⟨after,step,ends⟩
    have shorter := basis.decreases source after step
-   have allowed := (FiniteBehaviorCatalogue269.mono basis.labels
+   have allowed := (FiniteBehaviorCatalogue.mono basis.labels
      (show basis.rank after ≤ basis.rank source-1 by omega)).subset (in_catalogue basis after)
    exact ⟨ends ▸ allowed,⟨⟨after,step⟩,ends⟩⟩
 
 theorem finite (basis : Basis Source Label) (bound : Nat) (source : Source) (within : basis.rank source ≤ bound) :
  classify basis source ∈ catalogue basis.labels bound :=
- (FiniteBehaviorCatalogue269.mono basis.labels within).subset (in_catalogue basis source)
+ (FiniteBehaviorCatalogue.mono basis.labels within).subset (in_catalogue basis source)
 
 theorem transfer_step (basis : Basis Source Label) {one two after : Source}
  (same : classify basis one = classify basis two) (step : basis.move one after) :
@@ -91,4 +91,4 @@ theorem terminal_iff (basis : Basis Source Label) (source : Source) :
    obtain ⟨after,move,_⟩ := (child_iff basis source child).mp member
    exact quiet after move
 
-end Yulang.FiniteBehaviorClassifier269
+end Yulang.FiniteBehaviorClassifier

@@ -57,3 +57,21 @@ echo "$out"
 
 退避前の `lean/` の Git tree は `1140677fa6fbe8e4aae5fd9e86f5256e0074e025`。
 退避前後を比較するときは [検証記録](../notes/verification/2026-12-16-proof-inventory/archive.md) を参照する。
+
+## 有限ランク遷移の振舞い証明の旧名
+
+有限ランクの遷移系を有限木で分類し、検査済みの有限グラフから実行する証明は、
+現在の `SublistEnumeration`、`FiniteRankBehavior`、`FiniteBehavior*` にある。
+分類は古典論理を使う非計算的な構成であり、グラフの実行に関する定理は
+グラフが元の遷移系を表現するという仮定のもとで成り立つ。
+
+旧名を参照する記録を読むには、改名前のコミット
+`bf041db35e57b2b3b7268aab879cbb7beb8e352d` を使う。
+`GeneralRebaseFiniteSlices268` は `SublistEnumeration`、
+`FiniteRankBehavior269` と、末尾が `269` の `FiniteBehavior*` は
+それぞれ末尾の番号を除いた名前に対応する。どの定理も改名先に同じ主張で残している。
+
+```sh
+rev=bf041db35e57b2b3b7268aab879cbb7beb8e352d
+git show "$rev:lean/Yulang/FiniteBehaviorCheckedRun269.lean"
+```

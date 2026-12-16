@@ -1,3 +1,12 @@
+import Yulang.SublistEnumeration
+import Yulang.FiniteRankBehavior
+import Yulang.FiniteBehaviorSimulation
+import Yulang.FiniteBehaviorCatalogue
+import Yulang.FiniteBehaviorClassifier
+import Yulang.FiniteBehaviorDriver
+import Yulang.FiniteBehaviorCanonical
+import Yulang.FiniteBehaviorKeyGraph
+import Yulang.FiniteBehaviorCheckedRun
 import Yulang.GeneralDictionaryNominalCandidateEvidence
 import Yulang.GeneralDictionaryNominalCandidateReadback
 import Yulang.GeneralDictionaryNominalEquations
@@ -10693,3 +10702,40 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ListView.fold_safe
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ListView.visit_safe
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ListView.sound
+
+#print axioms Yulang.SublistEnumeration.exact_slices
+#print axioms Yulang.SublistEnumeration.membership_cover
+#print axioms Yulang.FiniteRankBehavior.at_label
+#print axioms Yulang.FiniteRankBehavior.universe_zero
+#print axioms Yulang.FiniteRankBehavior.universe_succ
+#print axioms Yulang.FiniteRankBehavior.represented
+#print axioms Yulang.FiniteBehaviorSimulation.up
+#print axioms Yulang.FiniteBehaviorSimulation.covers
+#print axioms Yulang.FiniteBehaviorSimulation.backs
+#print axioms Yulang.FiniteBehaviorSimulation.terminal
+#print axioms Yulang.FiniteBehaviorSimulation.symmetric
+#print axioms Yulang.FiniteBehaviorSimulation.label_eq
+#print axioms Yulang.FiniteBehaviorSimulation.bisim
+#print axioms Yulang.FiniteBehaviorCatalogue.slice_mono
+#print axioms Yulang.FiniteBehaviorCatalogue.flat_zip
+#print axioms Yulang.FiniteBehaviorCatalogue.elementary_supported
+#print axioms Yulang.FiniteBehaviorCatalogue.ascending
+#print axioms Yulang.FiniteBehaviorCatalogue.mono
+#print axioms Yulang.FiniteBehaviorClassifier.classifier_label
+#print axioms Yulang.FiniteBehaviorClassifier.in_catalogue
+#print axioms Yulang.FiniteBehaviorClassifier.child_iff
+#print axioms Yulang.FiniteBehaviorClassifier.finite
+#print axioms Yulang.FiniteBehaviorClassifier.transfer_step
+#print axioms Yulang.FiniteBehaviorClassifier.terminal_iff
+#print axioms Yulang.FiniteBehaviorDriver.reflect_trace
+#print axioms Yulang.FiniteBehaviorDriver.simulate_trace
+#print axioms Yulang.FiniteBehaviorDriver.drive_correct
+#print axioms Yulang.FiniteBehaviorCanonical.equal_is_bisimulation
+#print axioms Yulang.FiniteBehaviorCanonical.maximal
+#print axioms Yulang.FiniteBehaviorCanonical.characterizes
+#print axioms Yulang.FiniteBehaviorKeyGraph.valid_exact
+#print axioms Yulang.FiniteBehaviorKeyGraph.tracks
+#print axioms Yulang.FiniteBehaviorKeyGraph.sound_child
+#print axioms Yulang.FiniteBehaviorKeyGraph.covers_from_source
+#print axioms Yulang.FiniteBehaviorCheckedRun.execute
+#print axioms Yulang.FiniteBehaviorCheckedRun.from_checked_graph
