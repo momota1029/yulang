@@ -1,3 +1,4 @@
+import Fresh.Rule
 import Yulang.SublistEnumeration
 import Yulang.FiniteRankBehavior
 import Yulang.FiniteBehaviorSimulation
@@ -10803,3 +10804,6 @@ run_cmd do
 #print axioms Yulang.FiniteBehaviorKeyGraph.covers_from_source
 #print axioms Yulang.FiniteBehaviorCheckedRun.execute
 #print axioms Yulang.FiniteBehaviorCheckedRun.from_checked_graph
+
+#print axioms Fresh.Rule.Item.tokenAt_exact
+#print axioms Fresh.Rule.Item.tokenAt_valid

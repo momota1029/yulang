@@ -38,6 +38,8 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Modules.aliases
 #print axioms Fresh.Effect.ScriptRows.Modules.all_linked
 #print axioms Fresh.Effect.ScriptRows.Modules.exact
+#print axioms Fresh.Rule.Item.tokenAt_exact
+#print axioms Fresh.Rule.Item.tokenAt_valid
 #print axioms Fresh.Rule.seq_exact
 #print axioms Fresh.Rule.exact
 #print axioms Fresh.Rule.suffix

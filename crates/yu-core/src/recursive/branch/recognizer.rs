@@ -3,6 +3,8 @@
 //! Captures are borrowed until the full match commits. See Fresh.Rule.
 use std::sync::Arc;
 
+use unicode_segmentation::{GraphemeIndices, UnicodeSegmentation};
+
 pub(crate) struct Rule {
     pub names: Vec<String>,
     pub alternatives: Vec<Vec<Item>>,
@@ -31,44 +33,74 @@ pub(crate) enum Repeat {
 }
 
 impl Rule {
-    pub(super) fn whole<'s>(&self, input: &'s str) -> Option<Vec<&'s str>> {
-        let (rest, values) = self.prefix(input)?;
-        rest.is_empty().then_some(values)
+    pub(super) fn whole<'s>(&self, text: &'s str) -> Option<Vec<&'s str>> {
+        let mut input = Input {
+            text,
+            graphemes: text.grapheme_indices(true),
+            boundaries: Vec::new(),
+        };
+        let (end, values) = self.prefix(&mut input, 0)?;
+        (end == text.len()).then_some(values)
     }
 
-    fn prefix<'s>(&self, input: &'s str) -> Option<(&'s str, Vec<&'s str>)> {
+    fn prefix<'s>(&self, input: &mut Input<'s>, start: usize) -> Option<(usize, Vec<&'s str>)> {
         let mut values = vec![""; self.names.len()];
         // Each successful alternative writes all the same capture keys.
         'choice: for sequence in &self.alternatives {
-            let mut rest = input;
+            let mut cursor = start;
             for op in sequence {
-                let Some(next) = op.consume(rest) else {
+                let Some(next) = op.consume(input, cursor) else {
                     continue 'choice;
                 };
                 if let Some(i) = op.save {
-                    values[i] = &rest[..rest.len() - next.len()];
+                    values[i] = &input.text[cursor..next];
                 }
-                rest = next;
+                cursor = next;
             }
-            return Some((rest, values));
+            return Some((cursor, values));
         }
         None
     }
 }
 
+struct Input<'s> {
+    text: &'s str,
+    graphemes: GraphemeIndices<'s>,
+    boundaries: Vec<usize>,
+}
+
+impl Input<'_> {
+    fn boundary(&mut self, offset: usize) -> bool {
+        if offset == 0 || offset == self.text.len() {
+            return true;
+        }
+        // Rules can backtrack or nest. Extend the boundary index from the
+        // original text once, never by resegmenting a suffix at a new cursor.
+        let mut last = self.boundaries.last().copied().unwrap_or(0);
+        while last < offset {
+            let Some((start, grapheme)) = self.graphemes.next() else {
+                return false;
+            };
+            last = start + grapheme.len();
+            self.boundaries.push(last);
+        }
+        last == offset || self.boundaries.binary_search(&offset).is_ok()
+    }
+}
+
 impl Item {
-    fn consume<'s>(&self, mut s: &'s str) -> Option<&'s str> {
+    fn consume(&self, input: &mut Input<'_>, mut cursor: usize) -> Option<usize> {
         let mut any = false;
         loop {
-            let Some(next) = self.atom.consume(s) else {
+            let Some(next) = self.atom.consume(input, cursor) else {
                 return (any || matches!(self.repeat, Repeat::Many | Repeat::Optional))
-                    .then_some(s);
+                    .then_some(cursor);
             };
-            if matches!(self.repeat, Repeat::One | Repeat::Optional) || next.len() == s.len() {
+            if matches!(self.repeat, Repeat::One | Repeat::Optional) || next == cursor {
                 return Some(next);
             }
             any = true;
-            s = next;
+            cursor = next;
         }
     }
 }
@@ -79,15 +111,22 @@ pub(crate) fn word_prefix(s: &str) -> &str {
 }
 
 impl Atom {
-    fn consume<'s>(&self, s: &'s str) -> Option<&'s str> {
+    fn consume(&self, input: &mut Input<'_>, cursor: usize) -> Option<usize> {
         match self {
-            Self::Token(prefix) => s.strip_prefix(prefix.as_ref()),
-            Self::Rest => Some(""),
-            Self::Word => {
-                let prefix = word_prefix(s);
-                (!prefix.is_empty()).then_some(&s[prefix.len()..])
+            Self::Token(prefix) => {
+                let rest = &input.text[cursor..];
+                if !rest.starts_with(prefix.as_ref()) {
+                    return None;
+                }
+                let end = cursor + prefix.len();
+                (input.boundary(cursor) && input.boundary(end)).then_some(end)
             }
-            Self::Rule(rule) => rule.prefix(s).map(|x| x.0),
+            Self::Rest => Some(input.text.len()),
+            Self::Word => {
+                let word = word_prefix(&input.text[cursor..]);
+                (!word.is_empty()).then_some(cursor + word.len())
+            }
+            Self::Rule(rule) => rule.prefix(input, cursor).map(|x| x.0),
         }
     }
 }

@@ -212,6 +212,15 @@ case "好!": rule { "\u{597D}" } -> true, _ -> false`);
 assert.equal(unicodeEscape.error, null);
 assert.deepEqual(unicodeEscape.types, [["face", "() -> str"]]);
 assert.deepEqual(unicodeEscape.roots, ["true", "true", "true", "false"]);
+const graphemeRule = run(String.raw`use std::text::parse::*
+case "か\u{3099}": rule { "か" | "か\u{3099}" } -> true, _ -> false
+case "e\u{301}": rule { word "\u{301}" } -> true, _ -> false
+case "ab": rule { "a" | "ab" } -> true, _ -> false
+case read_prefix "か\u{3099}!" (token "か\u{3099}"):
+    result::ok found -> found.rest
+    result::err _ -> "bad"`);
+assert.equal(graphemeRule.error, null);
+assert.deepEqual(graphemeRule.roots, ["true", "false", "false", '"!"']);
 for (const bad of [
     String.raw`"\u{}"`,
     String.raw`"\u{D800}"`,
