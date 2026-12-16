@@ -18,6 +18,9 @@ Yulang3 の作業リポジトリ。詳細な方針は [rules/](rules/INDEX.md) �
   `git push origin HEAD:refs/heads/main` を使う。対象パスの変更を push すると
   [Pages](.github/workflows/pages.yml) が公開サイトを自動更新する。
   自分の変更だけをパス指定で stage する。[Git の規則](rules/git-concurrency.md) を参照。
+  dots と並行する新機能の開発は、最新の `origin/main` から別の Git worktree または clone で行う。
+  担当パス・ビルド先・計測出力を分ける。公開前に先端が進んでいたら自分の変更を載せ直して再検証する。
+  [dots の分担と公開手順](notes/plan/dots-standing-orders.md#作業場所) を参照。定期作業の順番は dots だけに適用する。
   `web/docs/` はガイド執筆者の作業領域。明示的に依頼された README の表だけが例外。
 
 ## 基本方針
