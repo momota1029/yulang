@@ -643,7 +643,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             // returned untouched. The producer is checked by the incoming edge.
             g.product(id, items, false);
         }
-    } else if let Some((_, base)) = syntax::reference_annotation(ty) {
+    } else if let Some((_, base)) = d.reference_annotation(ty) {
         g.annotate_reference(id, base);
         g.reference_checks.push(ty.clone());
     } else if let Ok(group) = one(ty, K::NamedRecordType) {
@@ -837,7 +837,7 @@ fn annotate_parameter(
             None => g.port(),
         };
         g.bind_list(id, center, true);
-    } else if let Some((row, base)) = syntax::reference_annotation(ty) {
+    } else if let Some((row, base)) = d.reference_annotation(ty) {
         let latent = g.annotate_reference(id, base);
         if let Some(row) = row {
             let shared = *variables.entry(format!("row:{row}")).or_insert(latent);

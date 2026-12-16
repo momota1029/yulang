@@ -97,3 +97,88 @@ pub linked (x: ref 'e str) (y: ref 'e int) = x.get()";
         Some("ref 'e str -> ref 'e1 int -> ['e, 'e1] str")
     );
 }
+
+#[test]
+fn qualified_reference_annotations_use_the_prelude_declaration() {
+    let lib = Prelude::standard().unwrap();
+    for path in ["std::prelude::ref", "std::control::var::ref"] {
+        for shape in [
+            r#"{my r: REF _ str = SOURCE; r.get()}"#,
+            r#"pub r: REF _ str = SOURCE
+r.get()"#,
+            r#"{my raw = SOURCE; my r: REF _ str = raw; r.get()}"#,
+            r#"pub read () = {my r: REF 'e str = SOURCE; r.get()}
+read()"#,
+            r#"pub make (): REF _ str = SOURCE
+make().get()"#,
+            r#"pub read (r: REF 'e str) = r.get()
+read (SOURCE)"#,
+        ] {
+            let declaration = shape.replace("REF", path);
+            let valid = declaration.replace("SOURCE", r#"ref {run: \f -> {f "hello"; ()}}"#);
+            let (script, _) = lib
+                .inspect_script(valid.clone().into())
+                .unwrap_or_else(|e| panic!("{valid}: {e:?}"));
+            assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""hello""#]);
+            let invalid = declaration.replace("SOURCE", r#"ref {run: \f -> {f 42; ()}}"#);
+            assert_eq!(
+                lib.inspect_script(invalid.clone().into())
+                    .err()
+                    .map(|e| e.cause),
+                Some(Cause::InconsistentTypes),
+                "{invalid}"
+            );
+        }
+    }
+}
+
+#[test]
+fn qualified_reference_keeps_the_exported_contents_and_row() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"pub act ask:
+    pub get: () -> int
+pub make (): std::control::var::ref _ int = ref {run: \f -> {f (ask::get()); ()}}
+pub read (r: std::prelude::ref 'e int) = r.get()
+my handle (a:[ask] _) = catch a: ask::get(), k -> k 7
+handle (read (make()))
+"#;
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("() -> ref '[ask] int"));
+    assert_eq!(types[1].1.as_deref(), Some("ref 'e int -> ['e] int"));
+    assert_eq!(script.run(&mut vec![], 100).unwrap(), ["7"]);
+}
+
+#[test]
+fn only_the_resolved_standard_path_can_mean_a_builtin_reference() {
+    let lib = Prelude::standard().unwrap();
+    let module = r#"mod std:
+    pub mod control:
+        pub mod var:
+            pub struct ref { own: int }
+my local: std::control::var::ref = std::control::var::ref {own: 2}
+local.own
+"#;
+    assert_eq!(
+        lib.compile_script(module.into())
+            .unwrap()
+            .run(&mut vec![], 100)
+            .unwrap(),
+        ["2"]
+    );
+    let shadow = r#"mod std:
+    pub mod control:
+        pub mod var:
+            pub struct ref 'e 'a { own: 'a }
+my $s = "x"
+my actual: std::control::var::ref _ str = &s
+actual.get()
+"#;
+    assert!(lib.compile_script(shadow.into()).is_err());
+    let unrelated = r#"mod foreign:
+    pub struct ref 'e 'a { own: 'a }
+my $s = "x"
+my actual: foreign::ref _ str = &s
+actual.get()
+"#;
+    assert!(lib.compile_script(unrelated.into()).is_err());
+}

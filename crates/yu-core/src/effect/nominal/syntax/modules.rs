@@ -28,6 +28,9 @@ pub(super) struct Link {
     // do not execute initializers.
     structures: HashMap<String, String>,
     annotations: HashMap<Node, String>,
+    // Keep this lexical choice at the annotation, not at the site that
+    // later specializes a function carrying the annotation.
+    shadowed_std_types: HashSet<Node>,
     pub headers: Vec<Node>,
     sources: Vec<(Node, super::SourceFile)>,
     owners: Vec<usize>,
@@ -168,18 +171,33 @@ impl Link {
         // Open row inference may defer a type it cannot represent. Resolve
         // names first so a private or ambiguous annotation cannot disappear
         // on that path, even in an unused declaration.
-        if !link.structures.is_empty() {
-            for (i, item) in link.items.iter().enumerate() {
-                for ty in item
-                    .descendants()
-                    .filter(|node| node.kind() == K::TypeExpression)
+        let has_std_shadow = link
+            .scopes
+            .iter()
+            .any(|scope| scope.children.contains_key("std"));
+        for (i, item) in link.items.iter().enumerate() {
+            let shadows_std = has_std_shadow && link.at(i).has_module("std");
+            if !shadows_std && link.structures.is_empty() {
+                continue;
+            }
+            for ty in item
+                .descendants()
+                .filter(|node| node.kind() == K::TypeExpression)
+            {
+                if shadows_std
+                    && ty
+                        .first_child()
+                        .is_some_and(|n| n.kind() == K::TypePathTail)
+                    && identifier(&ty).as_deref() == Ok("std")
                 {
-                    if let Some(owner) = link
+                    link.shadowed_std_types.insert(ty.clone());
+                }
+                if !link.structures.is_empty()
+                    && let Some(owner) = link
                         .resolve_annotation(i, &ty)
                         .map_err(|e| link.locate(&ty, e))?
-                    {
-                        link.annotations.insert(ty, owner.to_owned());
-                    }
+                {
+                    link.annotations.insert(ty, owner.to_owned());
                 }
             }
         }
@@ -210,6 +228,10 @@ impl Link {
     // module. Use the declaration containing the original annotation.
     pub fn structure_annotation(&self, ty: &Node) -> Option<&str> {
         self.annotations.get(ty).map(String::as_str)
+    }
+
+    pub fn shadows_standard_type(&self, ty: &Node) -> bool {
+        self.shadowed_std_types.contains(ty)
     }
 
     fn resolve_annotation(&self, i: usize, ty: &Node) -> Result<Option<&str>, Diagnostic> {

@@ -52,18 +52,35 @@ fn open_argument(item: &Node) -> Option<Option<String>> {
         .then_some(None)
 }
 
-pub(super) fn reference_annotation(ty: &Node) -> Option<(Option<String>, Base)> {
-    if identifier(ty).ok()? != "ref" {
-        return None;
+impl Driver<'_> {
+    pub(super) fn reference_annotation(&self, ty: &Node) -> Option<(Option<String>, Base)> {
+        let name = identifier(ty).ok()?;
+        let mut parts = ty.children().peekable();
+        if let Some(first) = parts.next_if(|part| part.kind() == K::TypePathTail) {
+            if self.link.is_some_and(|link| link.shadows_standard_type(ty)) {
+                return None;
+            }
+            let tails = std::iter::from_fn(|| parts.next_if(|part| part.kind() == K::TypePathTail));
+            let (module, last) = linked::member(name, first, tails).ok()?;
+            if !self.lib.reference_export(&module, &identifier(&last).ok()?) {
+                return None;
+            }
+        } else if name != "ref" {
+            return None;
+        }
+        let (Some(row), Some(value), None) = (parts.next(), parts.next(), parts.next()) else {
+            return None;
+        };
+        if row.kind() != K::TypeApplyArgument || value.kind() != K::TypeApplyArgument {
+            return None;
+        }
+        let key = open_argument(&one(&row, K::TypeExpression).ok()?)?;
+        let value = one(&value, K::TypeExpression).ok()?;
+        if value.first_child().is_some() {
+            return None;
+        }
+        Some((key, Base::from_name(&identifier(&value).ok()?)?))
     }
-    let [row, content] =
-        super::super::children(ty, [K::TypeApplyArgument, K::TypeApplyArgument]).ok()?;
-    let key = open_argument(&one(&row, K::TypeExpression).ok()?)?;
-    let value = one(&content, K::TypeExpression).ok()?;
-    if value.first_child().is_some() {
-        return None;
-    }
-    Some((key, Base::from_name(&identifier(&value).ok()?)?))
 }
 
 pub(super) fn comma(n: &Node) -> bool {
@@ -484,7 +501,7 @@ impl Driver<'_> {
                 }
             } else if parameter
                 && first.kind() == K::IdentifierPattern
-                && let Some((_, base)) = reference_annotation(&ty)
+                && let Some((_, base)) = self.reference_annotation(&ty)
                 && !matches!(arg, Data::Never(_))
             {
                 // A formal is a demand in the caller's arrow. Bundled
@@ -645,7 +662,7 @@ impl Driver<'_> {
                 };
             }
         }
-        if let Some((_, base)) = reference_annotation(ty) {
+        if let Some((_, base)) = self.reference_annotation(ty) {
             // Value ascriptions must have reached a solved graph. A
             // nominal tag alone gives no evidence about the private run.
             if arg.reference_run().is_some() && !self.reference_checks.contains(ty) {
