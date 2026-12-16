@@ -1,0 +1,9 @@
+leaves,old_chars,short,full_chars,html_md_bytes
+16,205,"() -> group(group(group(group(group(group(group(group(group(group(group(group(group(group(group(leaf, leaf), leaf), leaf), leaf), leaf), leaf), leaf), leaf), leaf), leaf), leaf), leaf), leaf), leaf), leaf)",205,177
+64,829,"() -> group(group(group(group(...), leaf), leaf), leaf)",829,705
+128,0,"() -> group(group(group(group(...), leaf), leaf), leaf)",1661,1465
+256,0,"() -> group(group(group(group(...), leaf), leaf), leaf)",3325,3129
+512,0,"() -> group(group(group(group(...), leaf), leaf), leaf)",6653,6457
+1024,0,"() -> group(group(group(group(...), leaf), leaf), leaf)",13309,13161
+2048,0,"() -> group(group(group(group(...), leaf), leaf), leaf)",26621,28521
+4096,0,"() -> group(group(group(group(...), leaf), leaf), leaf)",53245,59241
