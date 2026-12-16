@@ -716,6 +716,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.prepare_append
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.update_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.cut
+#print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.groups
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.all_checked
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodCallbacks.residual_iff
