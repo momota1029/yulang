@@ -41,6 +41,10 @@ pub struct InferenceStats {
     pub reused_syntax: bool,
     /// Checked quotation initializers whose type inputs survived the edit.
     pub reused_quotes: usize,
+    /// Independent scalar leaf requests carried across a checked quote edit.
+    pub reused_requests: usize,
+    /// Requests re-keyed in a compatible quote. Full solves count neither.
+    pub changed_requests: usize,
     pub reused_names: usize,
     pub reused_edges: usize,
     pub solved: usize,

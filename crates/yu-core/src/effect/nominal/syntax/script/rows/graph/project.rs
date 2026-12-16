@@ -264,7 +264,7 @@ impl Graph {
             #[cfg(test)]
             arithmetic_report: self.arithmetic_report(root, &ty, &arithmetic),
             ty,
-            elements,
+            elements: Requirements::All(elements),
             displays,
             arithmetic: super::operators::ordered(arithmetic)?,
             has_origins: !env.origins.is_empty(),

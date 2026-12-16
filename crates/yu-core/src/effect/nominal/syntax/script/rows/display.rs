@@ -51,7 +51,7 @@ impl fmt::Display for Scheme {
                 }
             }
         }
-        for demand in &self.elements {
+        for demand in self.elements.iter() {
             if let Some(ty) = &demand.receiver {
                 names.observe(ty);
             }
@@ -74,7 +74,7 @@ impl fmt::Display for Scheme {
         }
         // A negative leaf used only as an associated argument has
         // exactly the upper bound named by the dictionary projection.
-        for demand in &self.elements {
+        for demand in self.elements.iter() {
             if let Some(key) = &demand.key {
                 for (actual, invariant) in &key.consumed {
                     let actual = match actual.as_ref() {

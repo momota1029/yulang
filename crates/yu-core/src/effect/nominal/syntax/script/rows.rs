@@ -19,6 +19,8 @@ mod display;
 use computation::{ChainBuilder, GraphPlan, Plan, Transfer};
 mod graph;
 mod incremental;
+mod requirements;
+use requirements::Requirements;
 mod library;
 pub use incremental::{EditError, Incremental, InferenceStats};
 pub(super) use incremental::{Evidence, Revision};
@@ -142,7 +144,7 @@ pub struct Scheme {
     stored: Option<usize>,
     captures: Option<Box<graph::shared::Captures>>,
     ty: Ty,
-    elements: Vec<Element>,
+    elements: Requirements,
     displays: Vec<(Ty, Formatting)>,
     arithmetic: Vec<Requirement>,
     has_origins: bool,
@@ -619,7 +621,7 @@ impl Scheme {
             };
             g.request(carrier, result, demand.op);
         }
-        for demand in &self.elements {
+        for demand in self.elements.iter() {
             let container = match &demand.receiver {
                 Some(owner) => instance.open(g, owner, true),
                 None => instance.join(g, &demand.inputs),

@@ -1,12 +1,16 @@
-//! Quoted.edit_inference. A successful single text edit preserves all
-//! embedded inputs and the declarations. Check that no stored evidence
-//! would refer to positions or private state of the previous image.
+//! Quoted.edit_inference keeps all requests on a text splice.
+//! Quoted.replace_demand also permits a scalar key change after
+//! validating the same ports and role environment. Neither case
+//! carries execution results across revisions.
 use super::*;
+mod slots;
+use slots::Slots;
 
 #[derive(Clone)]
 pub(super) struct Checked {
     name: String,
     scheme: Arc<Scheme>,
+    slots: Option<Slots>,
     // Unary dictionaries contain method ranges, which may have shifted
     // even though no declaration was edited.
     join: Option<Arc<attached::Signature>>,
@@ -28,10 +32,10 @@ fn document(item: &Node) -> Option<Node> {
 }
 
 impl Checked {
-    fn read(d: &Driver<'_>, item: &Node) -> Option<Self> {
+    fn read(d: &Driver<'_>, item: &Node, doc: &Node, index: usize) -> Option<Self> {
         let (name, s) = d.stored.quote(item)?;
         let mut join = None;
-        for e in &s.elements {
+        for e in s.elements.iter() {
             let k = e.key.as_ref()?;
             if k.nominal.is_some() {
                 return None;
@@ -47,8 +51,34 @@ impl Checked {
         Some(Self {
             name: name.clone(),
             scheme: s.clone(),
+            slots: Slots::read(d, item, doc, index).filter(|x| x.matches(d, s)),
             join,
         })
+    }
+
+    fn revise(
+        &self,
+        d: &Driver<'_>,
+        item: &Node,
+        doc: &Node,
+        index: usize,
+    ) -> Option<(Self, usize)> {
+        let old = self.slots.as_ref()?;
+        let slots = Slots::read(d, item, doc, index)?;
+        let count = old.changes(&slots)?;
+        let scheme = if count == 0 {
+            self.scheme.clone()
+        } else {
+            slots.update(&self.scheme)?
+        };
+        Some((
+            Self {
+                scheme,
+                slots: Some(slots),
+                ..self.clone()
+            },
+            count,
+        ))
     }
 
     fn valid(&self, d: &Driver<'_>) -> bool {
@@ -67,23 +97,35 @@ impl Revision<'_> {
         item: &Node,
         index: usize,
     ) -> Check<()> {
-        if !self.reuse_front || document(item).is_none() {
+        let Some(doc) = self.reuse_front.then(|| document(item)).flatten() else {
             return d.check_root(item, Some(index));
-        }
-        if self.same_inputs
-            && let Some(old) = self.old.quotes.get(&index)
+        };
+        if let Some(old) = self.old.quotes.get(&index)
             && old.valid(d)
         {
-            d.stored
-                .reuse_quote(item, old.name.clone(), old.scheme.clone());
-            self.next.quotes.insert(index, old.clone());
-            self.stats.reused_quotes += 1;
-            return Ok(());
+            let checked = if self.same_inputs {
+                Some((old.clone(), 0))
+            } else if self.compatible {
+                old.revise(d, item, &doc, index)
+            } else {
+                None
+            };
+            if let Some((checked, changes)) = checked {
+                d.stored
+                    .reuse_quote(item, checked.name.clone(), checked.scheme.clone());
+                if let Some(slots) = &checked.slots {
+                    self.stats.reused_requests += slots.len() - changes;
+                }
+                self.stats.changed_requests += changes;
+                self.stats.reused_quotes += usize::from(changes == 0);
+                self.next.quotes.insert(index, checked);
+                return Ok(());
+            }
         }
         let before = d.plan_count();
         d.check_root(item, Some(index))?;
         if before == d.plan_count()
-            && let Some(checked) = Checked::read(d, item)
+            && let Some(checked) = Checked::read(d, item, &doc, index)
         {
             self.next.quotes.insert(index, checked);
         }

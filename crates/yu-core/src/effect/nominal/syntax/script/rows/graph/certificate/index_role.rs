@@ -290,7 +290,17 @@ role Pick 'c 'k:
         let open = prelude.compile_script(src.as_str().into()).unwrap();
         let scheme = &open.schemes()[0].1;
         let report = scheme.index_report.as_deref().expect(&src);
-        let [(0, origin)] = scheme.elements[0].key.as_ref().unwrap().rows.as_slice() else {
+        let [(0, origin)] = scheme
+            .elements
+            .iter()
+            .next()
+            .unwrap()
+            .key
+            .as_ref()
+            .unwrap()
+            .rows
+            .as_slice()
+        else {
             panic!("{src}");
         };
         let closed = prelude

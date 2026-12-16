@@ -114,7 +114,7 @@ impl Interface {
             return None;
         };
         let mut requirements = Vec::with_capacity(s.elements.len());
-        for element in &s.elements {
+        for element in s.elements.iter() {
             let Element {
                 inputs,
                 receiver: None,
