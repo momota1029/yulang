@@ -150,6 +150,11 @@ impl Prelude {
         if let Some(module) = LIB.get() {
             return Ok(module);
         }
+        let module = Self::load_standard()?;
+        Ok(LIB.get_or_init(|| module))
+    }
+
+    pub(super) fn load_standard() -> Result<Self, Diagnostic> {
         let mut module = Self::load(include_str!("../../../../../../lib/std/prelude.yu").into())?;
         module.standard_entry = true;
         let lists = module.bundled(Module::List)?;
@@ -157,7 +162,7 @@ impl Prelude {
         for item in lists.children().filter(|n| n.kind() == K::EnumDeclaration) {
             scope.declare_view(&item)?;
         }
-        Ok(LIB.get_or_init(|| module))
+        Ok(module)
     }
 
     // §2.4. Opening the same exports twice keeps their original keys.

@@ -102,9 +102,7 @@ impl Driver<'_> {
 
 #[test]
 fn repeated_images_reuse_closed_schemes_but_rebind_display_sites() {
-    let mut lib =
-        Prelude::load(include_str!("../../../../../../../../lib/std/prelude.yu").into()).unwrap();
-    lib.standard_entry = true;
+    let lib = Prelude::load_standard().unwrap();
     let check = || {
         let (program, types) = lib
             .inspect_script(
@@ -141,9 +139,7 @@ say 42
 
 #[test]
 fn closed_host_interfaces_do_not_reuse_a_different_layout_prefix() {
-    let mut lib =
-        Prelude::load(include_str!("../../../../../../../../lib/std/prelude.yu").into()).unwrap();
-    lib.standard_entry = true;
+    let lib = Prelude::load_standard().unwrap();
     let inspect = |s: &str| lib.inspect_script(s.into()).unwrap().1;
     let plain = "our stamp () = std::time::clock::now()";
     let both = "our stamp () = std::time::clock::now()\nour read p = std::io::file::read_text p";

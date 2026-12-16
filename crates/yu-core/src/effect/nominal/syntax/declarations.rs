@@ -213,7 +213,8 @@ impl Scope {
                 return Err(unsupported(&field));
             }
         }
-        self.owners.insert(Self::VIEW.to_owned(), self.types.len());
+        self.owners
+            .insert(Self::VIEW.to_owned(), self.offset() + self.types.len());
         self.types.push(Arc::new(Definition {
             name,
             parameters: vec!["'a".into()],
@@ -239,10 +240,14 @@ impl Scope {
     ) -> Result<(), Diagnostic> {
         let name = identifier(node)?;
         let full = format!("{path}::{name}");
-        if full == Self::VIEW
-            && let Some(id) = self.owner(&full)
-        {
-            local.owners.insert(name, id);
+        if full == Self::VIEW {
+            // A custom prelude has no cached standard interfaces. Register
+            // the qualified type when it explicitly loads the list module.
+            if self.owner(&full).is_none() {
+                self.declare_view(node)?;
+            }
+            local.types.clone_from(&self.types);
+            local.owners.insert(name, self.owner(&full).unwrap());
             return Ok(());
         }
         if self.owner(&full).is_some() {
