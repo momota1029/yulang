@@ -107,11 +107,13 @@ impl Graph {
             return;
         }
         let mut updates = Vec::new();
+        let mut walk = plans::Walk::default();
         for gate in gates {
             let mask = &self.calls[&gate.call].1;
             let mut plans = Vec::new();
             for &(from, to) in &gate.routes {
                 let Some(plan) = self.project_plan(
+                    &mut walk,
                     &[from],
                     to,
                     mask,

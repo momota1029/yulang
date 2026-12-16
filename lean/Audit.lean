@@ -1216,6 +1216,7 @@ run_cmd do
 #print axioms Yulang.RecursiveRowGraph.reachable_iff_derives
 #print axioms Yulang.RecursiveRowGraph.compiled_least
 #print axioms Yulang.RecursiveRowGraph.Projection.shared_exact
+#print axioms Yulang.RecursiveRowGraph.Projection.relay_exact
 #print axioms Yulang.RowTransportNormalForm.normalize_run
 #print axioms Yulang.RowTransportNormalForm.execution_normal_form
 #print axioms Yulang.RowTransportNormalForm.Examples.roundtrip_rejects_debt

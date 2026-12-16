@@ -4,6 +4,31 @@ use super::*;
 use project::Boundary;
 mod batch;
 
+// Scratch for one immutable graph while reading a boundary or staging
+// calls. A new generation costs O(1) even after a very wide frontier.
+#[derive(Default)]
+pub(super) struct Walk {
+    generation: usize,
+    seen: Vec<usize>,
+    index: Vec<Id>,
+    work: Vec<Id>,
+}
+
+impl Walk {
+    fn begin(&mut self, g: &Graph) {
+        self.seen.resize(g.rows.len(), 0);
+        if self.generation == usize::MAX {
+            self.seen.fill(0);
+            self.generation = 0;
+        }
+        self.generation += 1;
+    }
+
+    fn first(&mut self, i: Id) -> bool {
+        std::mem::replace(&mut self.seen[i], self.generation) != self.generation
+    }
+}
+
 impl Boundary {
     // A concrete origin can still pass through a formal callback, as
     // in f (ask::get()). A separate unconditional emission of the same
@@ -26,6 +51,7 @@ impl Boundary {
             }
         }
         let plan = g.project_plan(
+            &mut self.walk.borrow_mut(),
             sources,
             to,
             &Permission::Glob,
@@ -51,6 +77,7 @@ impl Boundary {
         let hidden = Permission::Hidden;
         let mask = g.contract(from).map_or(&hidden, |a| &a.permission);
         g.project_plan(
+            &mut self.walk.borrow_mut(),
             &[from],
             to,
             mask,
@@ -77,6 +104,7 @@ impl Graph {
     // callback is still symbolic when its caller is generalized.
     pub(super) fn project_plan(
         &self,
+        walk: &mut Walk,
         sources: &[Id],
         to: Id,
         mask: &Permission,
@@ -84,54 +112,60 @@ impl Graph {
         require_dynamic: bool,
     ) -> Option<Box<Plan>> {
         let g = self;
-        let mut cuts = HashMap::new();
+        let mut cuts = Vec::new();
         let mut dynamic = false;
-        visit(
-            to,
-            |i| &g.rows[i],
-            |i| {
-                if let Some(receiver) = consumer(i) {
-                    let inner = &g.calls[&i].1;
-                    cuts.insert(i, Transfer::Consume(receiver, mask.intersect(inner)));
-                    dynamic = true;
-                } else if let Some(keys) = g.handled.get(&i) {
-                    let removed: Vec<_> =
-                        keys.iter().copied().filter(|k| mask.allows(k.0)).collect();
-                    if !removed.is_empty() {
-                        cuts.insert(i, Transfer::Remove(removed));
-                    }
+        walk.begin(g);
+        walk.index.resize(g.rows.len(), Id::MAX);
+        walk.work.push(to);
+        while let Some(i) = walk.work.pop() {
+            if !walk.first(i) {
+                continue;
+            }
+            // Every predecessor used below is reachable from to, so
+            // clearing only this slice also invalidates old node labels.
+            walk.index[i] = Id::MAX;
+            if let Some(receiver) = consumer(i) {
+                let inner = &g.calls[&i].1;
+                cuts.push((i, Transfer::Consume(receiver, mask.intersect(inner))));
+                dynamic = true;
+            } else if let Some(keys) = g.handled.get(&i) {
+                let removed: Vec<_> = keys.iter().copied().filter(|k| mask.allows(k.0)).collect();
+                if !removed.is_empty() {
+                    cuts.push((i, Transfer::Remove(removed)));
                 }
-            },
-        );
+            }
+            walk.work.extend_from_slice(&g.rows[i]);
+        }
         if !dynamic && require_dynamic {
             return None;
         }
-        for src in sources {
-            cuts.remove(src);
+
+        // Input 0 takes precedence over output 1 on a back edge.
+        walk.index[to] = 1;
+        for &src in sources {
+            walk.index[src] = 0;
         }
-        cuts.remove(&to);
-        let mut ids = vec![to];
-        ids.extend(cuts.keys().copied());
-        ids[1..].sort_unstable();
-        let mut index: HashMap<_, _> = ids.iter().enumerate().map(|(i, &id)| (id, i + 1)).collect();
-        index.extend(sources.iter().map(|&id| (id, 0)));
-        let mut nodes = Vec::with_capacity(ids.len());
-        let mut seen = HashSet::new();
-        let mut work = Vec::new();
-        for id in ids {
+        cuts.retain(|(i, _)| walk.index[*i] == Id::MAX);
+        cuts.sort_unstable_by_key(|(i, _)| *i);
+        for (j, &(i, _)) in cuts.iter().enumerate() {
+            walk.index[i] = j + 2;
+        }
+        let mut nodes = Vec::with_capacity(cuts.len() + 1);
+        for (id, transfer) in std::iter::once((to, Transfer::Copy)).chain(cuts) {
             let mut incoming = Vec::new();
-            seen.clear();
-            work.extend_from_slice(&g.rows[id]);
-            while let Some(i) = work.pop() {
-                if seen.insert(i) {
-                    if let Some(&j) = index.get(&i) {
-                        incoming.push(j);
+            walk.begin(g);
+            walk.work.extend_from_slice(&g.rows[id]);
+            while let Some(i) = walk.work.pop() {
+                if walk.first(i) {
+                    let j = walk.index[i];
+                    if j == Id::MAX {
+                        walk.work.extend_from_slice(&g.rows[i]);
                     } else {
-                        work.extend_from_slice(&g.rows[i]);
+                        incoming.push(j);
                     }
                 }
             }
-            nodes.push((incoming, cuts.remove(&id).unwrap_or(Transfer::Copy)));
+            nodes.push((incoming, transfer));
         }
         Some(Box::new(Plan { nodes }))
     }

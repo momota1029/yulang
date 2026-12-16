@@ -214,45 +214,41 @@ impl Graph {
 
 impl Boundary {
     pub(super) fn correlate(&mut self, g: &Graph) {
+        if self.tails.is_empty() || g.calls.is_empty() {
+            return;
+        }
+        // Calls sharing a receiver share its targets, not their inputs.
+        let mut receivers = HashMap::new();
         let mut sites = Vec::new();
-        for (&site, (receiver, _)) in &g.calls {
-            let mut targets = Vec::new();
-            let mut bypass = false;
-            visit(
-                *receiver,
-                |i| g.forwarded.get(&i).map_or(&[], Vec::as_slice),
-                |i| {
-                    if self.tails.contains_key(&i) {
-                        targets.push(i);
-                    } else if !g.forwarded.contains_key(&i) {
-                        bypass = true;
-                    }
-                },
-            );
+        for (&site, &(receiver, _)) in &g.calls {
+            let (targets, bypass) = receivers.entry(receiver).or_insert_with(|| {
+                let mut targets = Vec::new();
+                let mut bypass = false;
+                visit(
+                    receiver,
+                    |i| g.forwarded.get(&i).map_or(&[], Vec::as_slice),
+                    |i| {
+                        if self.tails.contains_key(&i) {
+                            targets.push(i);
+                        } else if !g.forwarded.contains_key(&i) {
+                            bypass = true;
+                        }
+                    },
+                );
+                (targets, bypass)
+            });
             if targets.is_empty() {
                 continue;
             }
-            let mut sources = Vec::new();
-            visit(
-                site,
-                |i| &g.rows[i],
-                |i| {
-                    if self.tails.contains_key(&i) {
-                        sources.push(i);
-                    }
-                },
-            );
-            // Concrete operations can also be conditional on a callback
-            // even when no tail variable feeds this particular call.
-            // The argument can be removed by a unique consumer. If a
-            // branch may instead call a strict value it can also escape.
-            if !bypass && let [target] = targets.as_slice() {
+            // Even an argument with only concrete operations may be
+            // consumed. A strict alternative prevents that deduction.
+            if !*bypass && let [target] = targets.as_slice() {
                 self.consumers.insert(site, *target);
             }
-            if !sources.is_empty() {
-                self.through.insert(site, sources);
-                sites.push((site, targets));
-            }
+            sites.push((site, receiver));
+        }
+        if sites.is_empty() {
+            return;
         }
         if !self.consumers.is_empty() {
             for (start, op) in &g.operations {
@@ -262,36 +258,68 @@ impl Boundary {
                     .push(*start);
             }
         }
-        // In f (g x), f receives the result of g. Keep x -> g -> f in
-        // the plan, but x is not another independent input of f.
-        for (site, targets) in sites {
-            let mut immediate = Vec::new();
-            let sources = if self.consumers.len() > 1 {
-                visit(
-                    site,
-                    |i| {
-                        if i != site && self.consumers.contains_key(&i) {
-                            &[]
-                        } else {
-                            &g.rows[i]
-                        }
-                    },
-                    |i| {
-                        if self.tails.contains_key(&i) {
-                            immediate.push(i);
-                        }
-                    },
-                );
-                &immediate
-            } else {
-                &self.through[&site]
-            };
-            for target in targets {
-                let inputs = self.inputs.entry(target).or_default();
-                inputs.extend_from_slice(sources);
-                inputs.sort_unstable();
-                inputs.dedup();
+
+        // In f (g x), x reaches f via g but is not a second direct
+        // input of f. Walk only to the nearest intervening consumers.
+        let mut seen = vec![Id::MAX; g.rows.len()];
+        let mut stack = Vec::new();
+        let mut seeds = HashMap::<Id, Vec<Id>>::new();
+        let mut next = HashMap::<Id, Vec<Id>>::new();
+        let mut tail = vec![false; g.rows.len()];
+        for &i in self.tails.keys() {
+            tail[i] = true;
+        }
+        let mut cut = vec![false; g.rows.len()];
+        if self.consumers.len() > 1 {
+            for &i in self.consumers.keys() {
+                cut[i] = true;
             }
+        }
+        for &(site, receiver) in &sites {
+            stack.push(site);
+            while let Some(i) = stack.pop() {
+                if std::mem::replace(&mut seen[i], site) == site {
+                    continue;
+                }
+                if tail[i] {
+                    seeds.entry(i).or_default().push(site);
+                    for &target in &receivers[&receiver].0 {
+                        self.inputs.entry(target).or_default().push(i);
+                    }
+                }
+                if i != site && cut[i] {
+                    next.entry(i).or_default().push(site);
+                } else {
+                    stack.extend_from_slice(&g.rows[i]);
+                }
+            }
+        }
+        // Projection.relay_exact. Reconstruct full reachability one
+        // origin at a time, visiting each (origin, site) once on cycles.
+        seen.fill(Id::MAX);
+        for (src, mut work) in seeds {
+            while let Some(site) = work.pop() {
+                if std::mem::replace(&mut seen[site], src) == src {
+                    continue;
+                }
+                self.through.entry(site).or_default().push(src);
+                if let Some(destinations) = next.get(&site) {
+                    work.extend_from_slice(destinations);
+                }
+            }
+        }
+        // Preserve an empty input set for a receiver fed only via
+        // consumers. Normalize once per target, not once per call.
+        for (site, receiver) in sites {
+            if self.through.contains_key(&site) {
+                for &target in &receivers[&receiver].0 {
+                    self.inputs.entry(target).or_default();
+                }
+            }
+        }
+        for inputs in self.inputs.values_mut() {
+            inputs.sort_unstable();
+            inputs.dedup();
         }
     }
 }

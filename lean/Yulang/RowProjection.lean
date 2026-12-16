@@ -72,4 +72,33 @@ theorem shared_exact (origin : input src) (live : From g src out)
   · rintro ⟨path, hit, segment⟩
     exact ⟨(same _ path).mpr hit, segment.change path fun i h => (same i h).symm⟩
 
+/-- A reverse walk from each call records the first upstream tests
+and immediate inputs. Forwarding each input along these shorter links
+recovers every consumer that can see it, even on a cycle. -/
+inductive Via (g : Graph n Key Slot) (test : Slot → Prop) (src : Slot) : Slot → Prop
+  | first {j p} : Segment g test src j p → Via g test src j
+  | relay {i j p} : Via g test src i → test i →
+      Segment g test i j p → Via g test src j
+
+theorem relay_exact (dst : Slot) :
+    From g src dst ↔ dst = src ∨ Via g test src dst := by
+  constructor
+  · intro path
+    induction path with
+    | start => exact .inl rfl
+    | @step i j p _ edge ih =>
+      right
+      rcases ih with rfl | via
+      · exact .first (.edge edge)
+      by_cases hit : test i
+      · exact .relay via hit (.edge edge)
+      cases via with
+      | first segment => exact .first (.step segment hit edge)
+      | relay prior cut segment => exact .relay prior cut (.step segment hit edge)
+  · rintro (rfl | via)
+    · exact .start
+    induction via with
+    | first segment => exact segment.reached .start
+    | relay _ _ segment path => exact segment.reached path
+
 end Yulang.RecursiveRowGraph.Projection

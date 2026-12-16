@@ -311,6 +311,7 @@ impl Graph {
 // constants. An internal port of a recursive peer is not an extra input.
 #[derive(Default)]
 pub(super) struct Boundary {
+    pub(super) walk: std::cell::RefCell<plans::Walk>,
     packed: HashMap<Id, Packed>,
     demands: Vec<(Id, DemandSite)>,
     pub(super) shared: shared::Ports,

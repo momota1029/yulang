@@ -44,14 +44,13 @@ impl Boundary {
                     .or_insert_with(|| Pending(vec![(to, Vec::new())]));
             }
         }
-        // Mark by destination so clearing a wide frontier never costs
-        // its full capacity again for every narrow one.
-        let mut seen = HashMap::new();
+        let mut walk = self.walk.borrow_mut();
         let mut work = Vec::new();
         for dst in std::iter::once(to).chain(sites.into_iter().filter(|&id| id != to)) {
+            walk.begin(g);
             work.extend_from_slice(&g.rows[dst]);
             while let Some(i) = work.pop() {
-                if seen.insert(i, dst) == Some(dst) {
+                if !walk.first(i) {
                     continue;
                 }
                 if i == to {

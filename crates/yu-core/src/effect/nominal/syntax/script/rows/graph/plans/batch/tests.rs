@@ -51,6 +51,7 @@ fn simultaneous_projection_matches_individual_walks() {
                 }
             }
             b.correlate(&g);
+            check_correlation(&g, &b);
             let mut origins = Vec::new();
             let mut sites = Vec::new();
             visit(
@@ -109,4 +110,147 @@ fn intermediate_origins_and_subtractions_keep_individual_paths() {
     g.handled.clear();
     g.include(0, 1);
     assert!(b.batch_plans(&g, 3, &[0, 1], vec![2]).is_none());
+}
+
+// Independent reachability oracle. The first walk ignores all cuts, the
+// second walks directly to inputs. Neither uses the relay network.
+fn check_correlation(g: &Graph, b: &Boundary) {
+    let mut through = HashMap::new();
+    let mut inputs = HashMap::<Id, Vec<Id>>::new();
+    let mut consumers = HashMap::new();
+    let mut sites = Vec::new();
+    for (&site, &(receiver, _)) in &g.calls {
+        let mut targets = Vec::new();
+        let mut strict = false;
+        visit(
+            receiver,
+            |i| g.forwarded.get(&i).map_or(&[], Vec::as_slice),
+            |i| {
+                if b.tails.contains_key(&i) {
+                    targets.push(i);
+                } else if !g.forwarded.contains_key(&i) {
+                    strict = true;
+                }
+            },
+        );
+        if !strict && let [target] = targets.as_slice() {
+            consumers.insert(site, *target);
+        }
+        if !targets.is_empty() {
+            sites.push((site, targets));
+        }
+    }
+    assert_eq!(consumers, b.consumers);
+    for (site, targets) in sites {
+        let origins = |stop: bool| {
+            let mut sources = Vec::new();
+            visit(
+                site,
+                |i| {
+                    if stop && i != site && consumers.contains_key(&i) {
+                        &[]
+                    } else {
+                        &g.rows[i]
+                    }
+                },
+                |i| {
+                    if b.tails.contains_key(&i) {
+                        sources.push(i);
+                    }
+                },
+            );
+            sources.sort_unstable();
+            sources
+        };
+        let all = origins(false);
+        if !all.is_empty() {
+            through.insert(site, all);
+            let direct = origins(consumers.len() > 1);
+            for target in targets {
+                inputs.entry(target).or_default().extend_from_slice(&direct);
+            }
+        }
+    }
+    for v in inputs.values_mut() {
+        v.sort_unstable();
+        v.dedup();
+    }
+    let mut actual = b.through.clone();
+    for v in actual.values_mut() {
+        v.sort_unstable();
+    }
+    assert_eq!(actual, through);
+    assert_eq!(b.inputs, inputs);
+}
+
+#[test]
+fn relays_distinguish_aliases_strict_alternatives_and_intermediate_tails() {
+    for alternatives in [vec![0], vec![0, 1], vec![0, 7], vec![6], vec![7]] {
+        for tails in [vec![0, 1], vec![0, 1, 3], vec![]] {
+            let mut g = Graph::default();
+            for _ in 0..8 {
+                g.row();
+            }
+            for (from, to) in [(0, 2), (2, 3), (3, 4), (4, 2), (3, 5)] {
+                g.include(from, to);
+            }
+            g.forwarded.insert(6, alternatives.clone());
+            for (site, receiver) in [(2, 0), (3, 6), (4, 6), (5, 1)] {
+                g.calls.insert(site, (receiver, Permission::Glob));
+            }
+            let mut b = Boundary::default();
+            for src in tails {
+                b.tails.insert(src, vec![src]);
+            }
+            b.correlate(&g);
+            check_correlation(&g, &b);
+        }
+    }
+}
+
+#[test]
+fn consecutive_projections_forget_labels_but_keep_cycles() {
+    let mut g = Graph::default();
+    for _ in 0..6 {
+        g.row();
+    }
+    for (from, to) in [(0, 1), (1, 2), (2, 3), (3, 4), (4, 2), (2, 5)] {
+        g.include(from, to);
+    }
+    g.calls.insert(2, (0, Permission::Glob));
+    g.handled.insert(3, vec![(7, 1)]);
+    let mut walk = Walk::default();
+    let dynamic = |i| (i == 2).then_some(0);
+    let plan = g
+        .project_plan(&mut walk, &[0], 4, &Permission::Glob, dynamic, true)
+        .unwrap();
+    assert_eq!(
+        plan.nodes,
+        vec![
+            (vec![3], Transfer::Copy),
+            (vec![1, 0], Transfer::Consume(0, Permission::Glob)),
+            (vec![2], Transfer::Remove(vec![(7, 1)])),
+        ]
+    );
+    // Neither the old target nor the removed operation is a cut now.
+    // Also exercise an early return and the generation counter wrapping.
+    assert!(
+        g.project_plan(&mut walk, &[1], 5, &Permission::Hidden, |_| None, true)
+            .is_none()
+    );
+    walk.generation = usize::MAX;
+    let plan = g
+        .project_plan(&mut walk, &[1], 5, &Permission::Hidden, dynamic, true)
+        .unwrap();
+    assert_eq!(
+        plan.nodes,
+        vec![
+            (vec![2], Transfer::Copy),
+            (vec![2, 0], Transfer::Consume(0, Permission::Hidden)),
+        ]
+    );
+    let plan = g
+        .project_plan(&mut walk, &[2, 1], 2, &Permission::Hidden, dynamic, true)
+        .unwrap();
+    assert_eq!(plan.nodes, vec![(vec![0, 0], Transfer::Copy)]);
 }
