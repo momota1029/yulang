@@ -1,14 +1,14 @@
 //! DivisionWave. An eager choice of F int loses a value or an effect.
 use super::*;
 
-const VALUES: &str = r#"role F 'a:
+pub(super) const VALUES: &str = r#"role F 'a:
     type v
     our a.f: v
 impl F int {type v=bool; our x.f=true}
 impl F float {type v=int; our x.f=99}
 impl F rat {type v=str; our x.f = "rat"}"#;
 
-const EFFECTS: &str = "act ask:
+pub(super) const EFFECTS: &str = "act ask:
     our get: () -> int
 act log:
     our get: () -> int

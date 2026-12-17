@@ -33,6 +33,12 @@ struct Port {
 }
 
 impl Port {
+    // Both dictionary selection and the scalar shape check must wait for
+    // the same producers, even when a sibling has supplied a literal.
+    fn waiting(&self, open: bool) -> bool {
+        (open || self.dividing) && !self.annotated
+    }
+
     // None is an unconstrained upper bound, including non-scalar types.
     fn meet(a: Option<Bound>, b: Option<Bound>) -> Option<Bound> {
         match (a, b) {

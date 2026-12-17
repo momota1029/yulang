@@ -224,7 +224,7 @@ impl Graph {
                 |i| &self.ports[i].before,
                 |i| {
                     lower = lower.join(self.ports[i].lower);
-                    open |= inputs.contains(&i) && !self.ports[i].annotated;
+                    open |= self.ports[i].waiting(inputs.contains(&i));
                 },
             );
             if key.is_some() {

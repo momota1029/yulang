@@ -181,6 +181,9 @@ struct CallbackState {
 #[derive(Debug)]
 struct Element {
     inputs: Vec<Id>,
+    // RoleReceiver. Keep the concrete alternatives of a scalar owner
+    // separate from variable IDs, which alone can witness sharing.
+    lower: Bound,
     // A constructor can already be known while its key is still
     // polymorphic. Reopen its arguments in the caller's instance.
     receiver: Option<Box<Ty>>,
@@ -643,7 +646,7 @@ impl Scheme {
         for demand in self.elements.iter() {
             let container = match &demand.receiver {
                 Some(owner) => instance.open(g, owner, true),
-                None => instance.join(g, &demand.inputs),
+                None => instance.join(g, &demand.inputs, demand.lower),
             };
             let key = demand.key.as_ref().map(|k| Selector {
                 collection: k.collection,
@@ -669,17 +672,8 @@ impl Scheme {
                         let args = g.port();
                         g.product(args, Product::new(), true);
                         g.variant(head.clone(), args, true)
-                    } else if k.lower == Bound::NEVER {
-                        instance.join(g, &k.vars)
                     } else {
-                        // A concrete alternative belongs to the key expression,
-                        // not to the variable that supplied its other branch.
-                        let key = g.literal(k.lower);
-                        for &id in &k.vars {
-                            let source = instance.value(g, id);
-                            g.flow(source, key);
-                        }
-                        key
+                        instance.join(g, &k.vars, k.lower)
                     }
                 },
             });
@@ -809,11 +803,15 @@ impl Instance<'_> {
         }
     }
 
-    fn join(&mut self, g: &mut Graph, inputs: &[Id]) -> Id {
-        if let &[id] = inputs {
+    // RoleReceiver.reopened. The literal belongs to this occurrence.
+    // Mutating a shared input would change other uses of the argument.
+    fn join(&mut self, g: &mut Graph, inputs: &[Id], lower: Bound) -> Id {
+        if let &[id] = inputs
+            && lower == Bound::NEVER
+        {
             return self.value(g, id);
         }
-        let joined = g.port();
+        let joined = g.literal(lower);
         for &i in inputs {
             let value = self.value(g, i);
             g.flow(value, joined);

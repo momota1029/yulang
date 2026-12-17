@@ -528,7 +528,7 @@ impl Boundary {
         }
         let mut demands = Vec::with_capacity(g.elements.len());
         for &(source, ref key, item) in &g.elements {
-            let inputs = if key.is_some()
+            let (inputs, lower) = if key.is_some()
                 && g.variants
                     .get(&source)
                     .is_some_and(|(head, _)| head.layout.is_some())
@@ -536,7 +536,7 @@ impl Boundary {
                 // Group by the owner port. A parameter of the owner
                 // does not identify the entire receiver.
                 self.scan(g, source, true, left, 0)?;
-                vec![source]
+                (vec![source], Bound::NEVER)
             } else {
                 if !g.leaf(source) {
                     return None;
@@ -544,10 +544,10 @@ impl Boundary {
                 let Ty::Output(inputs, lower) = self.read(g, source, true) else {
                     return None;
                 };
-                if inputs.is_empty() || lower != Bound::default() {
+                if inputs.is_empty() || (lower != Bound::NEVER && key.is_none()) {
                     return None;
                 }
-                inputs
+                (inputs, lower)
             };
             let key = if let Some(selector) = key {
                 for &(_, id) in &selector.rows {
@@ -591,6 +591,7 @@ impl Boundary {
             };
             demands.push(Element {
                 inputs,
+                lower,
                 receiver: None,
                 item,
                 upper: if g.leaf(item) {
@@ -615,6 +616,9 @@ impl Boundary {
             if let [source] = demand.inputs.as_slice()
                 && g.variants.contains_key(source)
             {
+                if demand.lower != Bound::NEVER {
+                    return None;
+                }
                 demand.receiver = Some(Box::new(self.read(g, *source, true)));
                 demand.inputs.clear();
             }

@@ -10,6 +10,8 @@ mod inferred;
 mod inputs;
 #[path = "prerequisites/observations.rs"]
 mod observations;
+#[path = "prerequisites/receivers.rs"]
+mod receivers;
 #[path = "prerequisites/representations.rs"]
 mod representations;
 #[path = "prerequisites/rows.rs"]

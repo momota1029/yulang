@@ -27,6 +27,7 @@ enum Emission {
 #[derive(PartialEq, Eq, Hash)]
 struct RequirementKey {
     inputs: Vec<Id>,
+    lower: Bound,
     item: Id,
     key: Option<RoleKey>,
 }
@@ -121,6 +122,7 @@ impl Interface {
         for element in s.elements.iter() {
             let Element {
                 inputs,
+                lower: owner_lower,
                 receiver: None,
                 key,
                 item,
@@ -165,6 +167,7 @@ impl Interface {
             };
             requirements.push(RequirementKey {
                 inputs: inputs.clone(),
+                lower: *owner_lower,
                 item: *item,
                 key,
             });

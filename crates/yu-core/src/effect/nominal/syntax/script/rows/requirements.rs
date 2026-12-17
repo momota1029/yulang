@@ -76,6 +76,7 @@ impl Requirements {
         let k = d.key.as_ref()?;
         Some(Arc::new(Element {
             inputs: d.inputs.clone(),
+            lower: d.lower,
             receiver: None,
             key: Some(IndexKey {
                 declaration: k.declaration.clone(),

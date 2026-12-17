@@ -206,8 +206,12 @@ pub(super) fn group(
             }
         }
         let (inputs, key) = std::mem::take(&mut arguments[i]);
+        let lower = groups[i]
+            .iter()
+            .fold(Bound::NEVER, |b, &j| b.join(demands[j].lower));
         result.push(Element {
             inputs,
+            lower,
             receiver: None,
             key,
             item: item(i),
@@ -254,7 +258,7 @@ fn share_projections(elements: &mut [Element], values: &mut HashMap<Id, Vec<Id>>
             && let Some(projection) = &role.projection
         {
             let slot = slots
-                .entry((element.inputs.clone(), projection))
+                .entry((element.inputs.clone(), element.lower, projection))
                 .or_insert(element.item);
             if element.item != *slot {
                 aliases.insert(element.item, *slot);

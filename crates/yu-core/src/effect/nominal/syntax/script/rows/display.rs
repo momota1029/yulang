@@ -100,7 +100,7 @@ impl fmt::Display for Scheme {
             f.write_str(if i == 0 { " where " } else { ", " })?;
             let receiver = match demand.receiver.as_deref() {
                 Some(t) => names.ty(t),
-                None => names.ty(&Ty::Output(demand.inputs.clone(), Bound::default())),
+                None => names.ty(&Ty::Output(demand.inputs.clone(), demand.lower)),
             };
             let mut has_value = true;
             if let Some(key) = &demand.key {

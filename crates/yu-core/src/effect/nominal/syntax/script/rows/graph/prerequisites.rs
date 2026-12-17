@@ -297,7 +297,7 @@ impl Graph {
             |i| &self.ports[i].before,
             |i| {
                 let p = &self.ports[i];
-                waiting |= (open.contains(&i) || p.dividing) && !p.annotated;
+                waiting |= p.waiting(open.contains(&i));
                 // A single rigid source may identify a key, but cannot
                 // provide a concrete scalar to a nested constraint.
                 if self.rigid_source(i) {

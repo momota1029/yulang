@@ -124,6 +124,8 @@ impl Slots {
             };
             let Some(k) = &e.key else { return false };
             if e.inputs.as_slice() != [format]
+                || e.lower != Bound::NEVER
+                || e.receiver.is_some()
                 || k.explicit
                 || !k.vars.is_empty()
                 || k.lower != Bound::scalar(base)

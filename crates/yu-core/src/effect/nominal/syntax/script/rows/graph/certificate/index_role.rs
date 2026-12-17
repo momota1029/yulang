@@ -30,6 +30,7 @@ impl Graph {
                 .any(|&from| self.ports[from].lower == Bound::UNIT)
         };
         if demand.inputs != [xs.output]
+            || demand.lower != Bound::NEVER
             || input.vars != [key.output]
             || input.lower != Bound::NEVER
             || demand.item != *item
