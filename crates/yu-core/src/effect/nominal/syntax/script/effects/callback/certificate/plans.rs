@@ -20,7 +20,15 @@ our concrete f = f (ask::get())
 our source () = ask::get()
 our sibling () = ask::other()
 our partial (g: _ -> [ask] _) x = catch (g x): ask::get(), k -> 0
-our sub f (g: _ -> [ask] _) x = f (catch (g x): ask::get(), k -> 0)"
+our sub f (g: _ -> [ask] _) x = f (catch (g x): ask::get(), k -> 0)
+our branch b f g (h: _ -> [_] _) x = (if b: f else: g) (h x)
+my strict x y = x + 1
+my later(x:[_] _) y = x
+my via b f = (if b: f else: strict) (ask::get())
+our mixed b = via b later
+my read {run=later} = run (ask::get())
+our empty () = read ({})
+our recur(n:int, b:bool, f, g, k) = if n == 0: (if b: f else: g) (ask::get()) else: recur(n - 1, b, k, g, k)"
                 .into(),
         )
         .unwrap();

@@ -379,6 +379,11 @@ say (deep (p (\x -> \i -> x i)))",
             "chain display",
             "direct priority",
             "consumer cut",
+            "consumer fork",
+            "strict default",
+            "direct emission",
+            "gated emission",
+            "immediate and deferred",
             "origin plan",
             "relayed input",
             "plan cuts",
@@ -416,6 +421,11 @@ say (deep (p (\x -> \i -> x i)))",
     for name in [
         "Yulang.FormalRoutes.check ",
         "Yulang.ConsumerPlans.check ",
+        "Yulang.ReceiverScope.check ",
+        "Yulang.ReceiverScope.split ",
+        "Yulang.ReceiverScope.defaults ",
+        "Yulang.BypassSearch.check ",
+        "Yulang.PlanBypass.check ",
         "Yulang.PlanReplay.check ",
         "Yulang.PlanDecision.checkGraph ",
         "Yulang.PlanDecision.checkChain ",
@@ -452,7 +462,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large

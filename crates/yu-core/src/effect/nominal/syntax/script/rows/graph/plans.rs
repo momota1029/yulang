@@ -70,13 +70,25 @@ impl Walk {
         let stamp = self.generation;
         let seen = &mut self.seen;
         self.work.extend(sources.iter().rev().copied());
-        g.traverse(
+        #[cfg(test)]
+        let mut visits = Vec::new();
+        let direct = g.traverse(
             key,
             &mut self.work,
-            |i| std::mem::replace(&mut seen[i], stamp) != stamp,
-            skip,
+            |i| {
+                let first = std::mem::replace(&mut seen[i], stamp) != stamp;
+                #[cfg(test)]
+                if first {
+                    visits.push(i);
+                }
+                first
+            },
+            &skip,
             |i| i == to,
-        )
+        );
+        #[cfg(test)]
+        routes::observations::bypass(g, key, sources, to, skip, &visits, direct);
+        direct
     }
 
     // Every later predecessor walk stays within this region. Forget
@@ -115,12 +127,10 @@ impl Boundary {
         // One backwards projection for all emissions of this operation.
         // Each consumer still tests only the paths going through it.
         let mut walk = self.walk.borrow_mut();
-        if walk.bypass(g, key, sources, to, |i| self.consumers.contains_key(&i)) {
-            return None;
-        }
+        let direct = walk.bypass(g, key, sources, to, |i| self.consumers.contains_key(&i));
         #[cfg(test)]
         walk.recorded.restrict(self, g);
-        let plan = g.project_region(
+        let mut plan = g.project_region(
             &mut walk,
             sources,
             (to, candidates),
@@ -133,7 +143,16 @@ impl Boundary {
             },
             true,
         )?;
-        // A protection bypass can lie outside the ordinary row edges.
+        // A direct route entails the current emission, but another
+        // route can still defer that same key to a later arrow. Preserve
+        // both, including direct paths outside the ordinary row edges.
+        #[cfg(test)]
+        let original = observations::before(&plan);
+        if direct && !plan.nodes[0].0.contains(&0) {
+            plan.nodes[0].0.push(0);
+        }
+        #[cfg(test)]
+        observations::bypass(direct, original, &plan);
         plan.reaches(|edge| !matches!(edge,Transfer::Remove(keys) if keys.contains(&key)))
             .then(|| Box::new(Plan::Graph(plan)))
     }

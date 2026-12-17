@@ -28,7 +28,7 @@ impl Graph {
         let mut sites: Vec<_> = self.calls.keys().copied().collect();
         sites.sort_unstable();
         for site in sites {
-            let sources = self.origins(self.calls[&site].0);
+            let sources = self.call_sources(self.calls[&site].0);
             if sources.is_empty() {
                 continue;
             }

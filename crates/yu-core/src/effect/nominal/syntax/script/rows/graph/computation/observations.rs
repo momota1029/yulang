@@ -30,7 +30,10 @@ impl Evidence {
         REPORT.with_borrow_mut(|report| {
             let lines = report.as_mut().unwrap();
             let tails: Vec<_> = table(&b.tails).into_iter().map(|p| p.0).collect();
-            let forwarded = table(&g.forwarded);
+            let forwarded: Vec<_> = table(&g.forwarded)
+                .into_iter()
+                .filter(|(i,_)| g.local_links(**i, &b.tails).is_some())
+                .collect();
             let mut calls = Vec::new();
             let mut masks = Vec::new();
             for (site, (receiver, mask)) in table(&g.calls) {
@@ -58,8 +61,18 @@ impl Evidence {
             lines.cover("target bypass", self.reports.iter().any(|r| r.3 && !r.2.is_empty()));
             lines.cover("consumer cut", !consumers.is_empty());
             lines.cover("empty receiver input", inputs.iter().any(|(_, xs)| xs.is_empty()));
+            let check = if g.receiver_slots.is_empty() {
+                "Yulang.ConsumerPlans.check".to_owned()
+            } else {
+                let mut slots: Vec<_> = g.receiver_slots.iter().copied().collect();
+                slots.sort_unstable();
+                format!(
+                    "Yulang.ReceiverScope.check {:?} {slots:?}",
+                    table(&g.forwarded)
+                )
+            };
             self.group = Some(lines.group(format!(
-                "Yulang.ConsumerPlans.check ⟨{data}, [{}], [{}], {handled:?}⟩",
+                "{check} ⟨{data}, [{}], [{}], {handled:?}⟩",
                 masks.join(", "), contracts.join(", ")
             )));
         });
@@ -97,4 +110,127 @@ impl Origin {
     ) {
         lines.project(&self.group, format!("{}some {trace}⟩", self.start));
     }
+}
+
+// The selection check uses the untranslated forwarding graph. The rows
+// checked for each edit are the exact inputs, the new join and its calls.
+pub(super) struct Split {
+    ports: String,
+    forwarded: String,
+    slots: Vec<Id>,
+    calls: std::collections::BTreeMap<Id, (String, Option<String>)>,
+    visits: std::collections::BTreeMap<Id, Vec<Id>>,
+}
+
+fn call(g: &Graph, i: Id) -> String {
+    g.calls.get(&i).map_or_else(
+        || "none".into(),
+        |(r, m)| format!("some ({r}, {})", grant(m)),
+    )
+}
+
+impl Split {
+    pub(super) fn start(g: &Graph, order: Vec<Id>) -> Self {
+        Self {
+            ports: format!(
+                "{} {:?} {order:?}",
+                routes::observations::ports::full(g),
+                g.members
+            ),
+            forwarded: format!("{:?}", table(&g.forwarded)),
+            slots: {
+                let mut slots: Vec<_> = g.receiver_slots.iter().copied().collect();
+                slots.sort_unstable();
+                slots
+            },
+            calls: g
+                .calls
+                .iter()
+                .filter(|(_, (r, _))| g.forwarded.contains_key(r))
+                .map(|(&i, (r, m))| {
+                    (
+                        i,
+                        (format!("⟨{i}, {r}, {}, {:?}⟩", grant(m), g.rows[i]), None),
+                    )
+                })
+                .collect(),
+            visits: Default::default(),
+        }
+    }
+
+    pub(super) fn visit(&mut self, receiver: Id, at: Id) {
+        self.visits.entry(receiver).or_default().push(at);
+    }
+
+    pub(super) fn fork(&mut self, g: &Graph, site: Id, shared: Id) {
+        let branches: Vec<_> = g.rows[site]
+            .iter()
+            .map(|&i| format!("({:?}, {})", g.rows[i], call(g, i)))
+            .collect();
+        let edit = format!(
+            "some ⟨{shared}, {:?}, {}, {:?}, {}, [{}]⟩",
+            g.rows[site],
+            call(g, site),
+            g.rows[shared],
+            call(g, shared),
+            branches.join(", ")
+        );
+        assert!(self.calls.get_mut(&site).unwrap().1.replace(edit).is_none());
+    }
+
+    pub(super) fn finish(self, cache: &HashMap<Id, Vec<Id>>) {
+        let reports: Vec<_> = self
+            .visits
+            .into_iter()
+            .map(|(r, order)| (r, order, &cache[&r]))
+            .collect();
+        let forked = self.calls.values().any(|(_, edit)| edit.is_some());
+        let entries: Vec<_> = self
+            .calls
+            .into_values()
+            .map(|(site, edit)| format!("({site}, {})", edit.as_deref().unwrap_or("none")))
+            .collect();
+        REPORT.with_borrow_mut(|r| {
+            let lines = r.as_mut().unwrap();
+            lines.cover("consumer fork", forked);
+            lines.cover("shared search", entries.len() > reports.len());
+            lines.insert(format!(
+                "Yulang.ReceiverScope.split {} {:?} {} {reports:?} [{}] = true",
+                self.ports,
+                self.slots,
+                self.forwarded,
+                entries.join(", ")
+            ));
+        });
+    }
+}
+
+// Read both adjacency tables after inserting the strict alternatives.
+// From the unfiltered private thunk ports Lean identifies the functions
+// that need an extra row and the fresh index allocated to each one.
+pub(in super::super) fn defaults(g: &Graph, ports: &[Id], base: Id) {
+    REPORT.with_borrow_mut(|report| {
+        let Some(lines) = report else { return };
+        let arrows: Vec<_> = g
+            .ports
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| {
+                let a = p.arrow?;
+                Some((i, (a.input, a.output, a.latent)))
+            })
+            .collect();
+        let rows: Vec<_> = g
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, xs)| !xs.is_empty())
+            .collect();
+        let n = g.rows.len();
+        lines.cover("strict default", n > base);
+        lines.insert(format!(
+            "Yulang.ReceiverScope.defaults {arrows:?} {ports:?} {base} {n} {rows:?} {:?} = true",
+            table(&g.forwarded)
+        ));
+    });
 }

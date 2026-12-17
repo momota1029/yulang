@@ -110,6 +110,8 @@ mod replay;
 mod shots;
 #[path = "script_rows/spreads.rs"]
 mod spreads;
+#[path = "script_rows/stage_choices.rs"]
+mod stage_choices;
 #[path = "script_rows/stages.rs"]
 mod stages;
 #[path = "script_rows/state.rs"]

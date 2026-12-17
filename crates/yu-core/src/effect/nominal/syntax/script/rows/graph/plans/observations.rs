@@ -150,3 +150,21 @@ pub(super) fn batch(
         });
     }
 }
+
+pub(super) fn before(plan: &GraphPlan) -> Option<String> {
+    REPORT.with_borrow(|report| report.is_some().then(|| graph(&plan.nodes)))
+}
+
+pub(super) fn bypass(direct: bool, before: Option<String>, plan: &GraphPlan) {
+    if let Some(original) = before {
+        REPORT.with_borrow_mut(|r| {
+            let lines = r.as_mut().unwrap();
+            let after = graph(&plan.nodes);
+            lines.cover("immediate and deferred", direct);
+            lines.cover("additional bypass", direct && original != after);
+            lines.insert(format!(
+                "Yulang.PlanBypass.check {direct} {original} {after} = true"
+            ));
+        });
+    }
+}

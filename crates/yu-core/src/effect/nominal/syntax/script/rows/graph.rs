@@ -216,6 +216,10 @@ pub(super) struct Graph {
     replay: Option<Box<routes::observations::Replay>>,
     next: Vec<Vec<Id>>,
     calls: HashMap<Id, (Id, Permission)>,
+    // A recursive slot can itself be selected, as well as receiving
+    // values from other slots. Separate uses name each slot directly.
+    receiver_slots: HashSet<Id>,
+    pub(super) default_thunks: Vec<Id>,
     pending: VecDeque<(Id, Id)>,
 }
 
@@ -1089,7 +1093,26 @@ impl Graph {
     }
 
     fn route_rows(&mut self) {
+        // §3b.3. Choosing a function by a default always permits
+        // immediate argument evaluation. Add a strict alternative at
+        // the default's own output, not on the function's declaration.
+        let ports = std::mem::take(&mut self.default_thunks);
+        #[cfg(test)]
+        let base = self.rows.len();
+        for &port in &ports {
+            if let Some(thunk) = self.ports[port].arrow
+                && let Some(a) = self.ports[thunk.output].arrow
+            {
+                let strict = self.row();
+                self.forward(strict, a.latent);
+            }
+        }
+        #[cfg(test)]
+        if !ports.is_empty() {
+            computation::observations::defaults(self, &ports, base);
+        }
         self.forward_callback_grants();
+        self.split_receivers();
         self.forward_arguments();
         self.resolve_consumers();
         // A cut introduced for a default is not a protection boundary.

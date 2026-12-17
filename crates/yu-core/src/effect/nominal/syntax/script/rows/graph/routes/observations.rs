@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 pub(in super::super) mod application;
 pub(super) mod callbacks;
 pub(super) mod formals;
-pub(super) mod ports;
+pub(in super::super) mod ports;
 mod raw;
 pub(in super::super) mod scheme;
 
@@ -170,6 +170,27 @@ pub(super) fn propagation(g: &mut Graph, order: &[(Id, Key)]) {
         lines.insert(format!(
             "Yulang.RowPropagation.check [{}] {seeds:?} {visible:?} = true",
             table.join(", ")
+        ));
+    });
+}
+
+pub(in super::super) fn bypass(
+    g: &Graph,
+    key: Key,
+    sources: &[Id],
+    to: Id,
+    skip: impl Fn(Id) -> bool,
+    visits: &[Id],
+    direct: bool,
+) {
+    REPORT.with_borrow_mut(|r| {
+        let Some(lines) = r else {return};
+        let consumers: Vec<_> = (0..g.rows.len()).filter(|&i|skip(i)).collect();
+        lines.cover("direct emission", direct);
+        lines.cover("gated emission", !direct);
+        lines.insert(format!(
+            "Yulang.BypassSearch.check {:?} {:?} {:?} [{}] {key:?} {sources:?} {to} {consumers:?} {visits:?} {direct} = true",
+            raw::next(g), raw::handled(g), raw::cells(g), raw::contracts(g)
         ));
     });
 }

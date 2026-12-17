@@ -239,6 +239,8 @@ impl Graph {
     }
 
     fn solve_defaults(&mut self) -> Option<bool> {
+        self.default_thunks
+            .extend(self.defaults.iter().filter(|d| d.thunk).map(|d| d.to));
         if !self.has_structured_bounds() {
             for d in std::mem::take(&mut self.defaults) {
                 self.flow(d.from, d.to);

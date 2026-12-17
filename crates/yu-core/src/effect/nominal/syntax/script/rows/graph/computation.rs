@@ -72,7 +72,7 @@ impl Graph {
         for a in self.ports.iter().filter_map(|p| p.arrow) {
             if let Some(&r) = self.computations.get(&a.input) {
                 actions.insert(a.latent, r);
-            } else if self.forwarded.contains_key(&a.latent) {
+            } else if self.receiver_links(a.latent).is_some() {
                 pending.push(a);
             }
         }
@@ -199,18 +199,145 @@ impl Graph {
         );
     }
 
-    pub(super) fn origins(&self, receiver: Id) -> Vec<Id> {
+    // §5.5c, §7.3. Several functions can share a call site without
+    // sharing the stage at which they use the argument. Keep the whole
+    // argument once, branch at its use and join at the original site.
+    // Do this before a known action can absorb a still-open alternative.
+    pub(super) fn split_receivers(&mut self) {
+        if self.calls.is_empty() || self.forwarded.is_empty() {
+            return;
+        }
+        let mut sites: Vec<_> = self
+            .calls
+            .iter()
+            .filter_map(|(&site, &(receiver, _))| {
+                self.forwarded
+                    .contains_key(&receiver)
+                    .then_some((site, receiver))
+            })
+            .collect();
+        if sites.is_empty() {
+            return;
+        }
+        // A parameter can be callable on the very first entry and be
+        // assigned a different function when the SCC calls itself. Follow
+        // its incoming links as well as recording its own alternative.
+        let mut slots = HashSet::new();
+        #[cfg(test)]
+        let mut visit = observations::active().then(Vec::new);
+        self.interface(self.members.iter().copied(), |i, positive| {
+            #[cfg(test)]
+            if let Some(order) = &mut visit {
+                order.push(2 * i + usize::from(!positive));
+            }
+            if !positive && let Some(a) = self.ports[i].arrow {
+                slots.insert(a.latent);
+            }
+        });
+        // Weak captures name stored values. Unlike negative formal
+        // parameters, they do not add an independent initial choice.
+        self.receiver_slots = slots;
+        if self.receiver_slots.is_empty() {
+            return;
+        }
+
+        sites.sort_unstable();
+        let mut cache = HashMap::new();
+        #[cfg(test)]
+        let mut trace = visit.map(|order| observations::Split::start(self, order));
+        for (site, receiver) in sites {
+            let origins = cache.entry(receiver).or_insert_with(|| {
+                let mut origins = self.sources(
+                    receiver,
+                    |i| self.forwarded.get(&i).map(Vec::as_slice),
+                    |i| {
+                        #[cfg(test)]
+                        if let Some(log) = &mut trace {
+                            log.visit(receiver, i);
+                        }
+                        self.receiver_links(i).is_none()
+                    },
+                );
+                origins.sort_unstable();
+                origins
+            });
+            // Closed choices already have a joint action with one
+            // permission per path. Splitting them again would send a
+            // reopened input through those functions' own protection.
+            if origins.len() < 2 || !origins.iter().any(|id| self.receiver_slots.contains(id)) {
+                continue;
+            }
+            let (_, mask) = self.calls.remove(&site).unwrap();
+            let shared = self.row();
+            self.rows[shared] = std::mem::take(&mut self.rows[site]);
+            for &origin in origins.iter() {
+                self.consume(shared, origin, mask.clone(), site);
+            }
+            #[cfg(test)]
+            if let Some(log) = &mut trace {
+                log.fork(self, site, shared);
+            }
+        }
+        #[cfg(test)]
+        if let Some(log) = trace {
+            log.finish(&cache);
+        }
+    }
+
+    fn sources<'a>(
+        &'a self,
+        receiver: Id,
+        links: impl Fn(Id) -> Option<&'a [Id]>,
+        mut include: impl FnMut(Id) -> bool,
+    ) -> Vec<Id> {
         let mut out = Vec::new();
         visit(
             receiver,
-            |i| self.forwarded.get(&i).map_or(&[], Vec::as_slice),
+            |i| links(i).unwrap_or_default(),
             |i| {
-                if !self.forwarded.contains_key(&i) {
+                if include(i) {
                     out.push(i);
                 }
             },
         );
         out
+    }
+
+    pub(super) fn origins(&self, receiver: Id) -> Vec<Id> {
+        self.sources(
+            receiver,
+            |i| self.forwarded.get(&i).map(Vec::as_slice),
+            |i| !self.forwarded.contains_key(&i),
+        )
+    }
+
+    // After expansion, a call to a slot is just that alternative. Its
+    // forwarding edges remain intact for ordinary row and value flow.
+    fn receiver_links(&self, receiver: Id) -> Option<&[Id]> {
+        if self.receiver_slots.contains(&receiver) {
+            None
+        } else {
+            self.forwarded.get(&receiver).map(Vec::as_slice)
+        }
+    }
+
+    // Only the selected member's own ports are inputs of its public
+    // scheme. A sibling's formal may receive this member's arguments.
+    // Follow such internal links until a local input or strict endpoint.
+    fn local_links(&self, receiver: Id, tails: &HashMap<Id, Vec<Id>>) -> Option<&[Id]> {
+        if tails.contains_key(&receiver) {
+            self.receiver_links(receiver)
+        } else {
+            self.forwarded.get(&receiver).map(Vec::as_slice)
+        }
+    }
+
+    pub(super) fn call_sources(&self, receiver: Id) -> Vec<Id> {
+        self.sources(
+            receiver,
+            |i| self.receiver_links(i),
+            |i| self.receiver_links(i).is_none(),
+        )
     }
 }
 
@@ -299,7 +426,7 @@ impl Boundary {
                 let mut order = Vec::new();
                 visit(
                     receiver,
-                    |i| g.forwarded.get(&i).map_or(&[], Vec::as_slice),
+                    |i| g.local_links(i, &self.tails).unwrap_or_default(),
                     |i| {
                         #[cfg(test)]
                         if self.through.evidence.is_some() {
@@ -307,7 +434,7 @@ impl Boundary {
                         }
                         if self.tails.contains_key(&i) {
                             targets.push(i);
-                        } else if !g.forwarded.contains_key(&i) {
+                        } else if g.local_links(i, &self.tails).is_none() {
                             bypass = true;
                         }
                     },

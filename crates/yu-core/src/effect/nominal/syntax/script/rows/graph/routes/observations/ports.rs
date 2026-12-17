@@ -76,7 +76,7 @@ pub(in super::super) fn interface(
 
 /// Serialize the raw solved tables. Reusing Graph::exposes or the product
 /// traversal here would make the boundary checker assume their answers.
-pub(super) fn full(g: &Graph) -> String {
+pub(in super::super::super) fn full(g: &Graph) -> String {
     let names: BTreeSet<_> = g
         .products
         .values()
