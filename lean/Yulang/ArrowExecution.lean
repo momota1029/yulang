@@ -127,6 +127,8 @@ theorem share {P : CoreType n Key → Prop} {fr : Frame n Key Atom}
   | succ k ih =>
     cases head : next M x with
     | error => exact (noError (all a one) head).elim
+    | abort msg =>
+      exact (aborted (msg := msg) (by rw [next,head,push])).mpr ((aborted head).mp (all a one))
     | request m d stack => exact False.elim ((request head).mp (all a one)).1
     | step y =>
       rw [step (y := .chain y fr) (by rw [next,head,push])]

@@ -55,6 +55,7 @@ theorem Follows.project (path : Follows M σ s t) : Walk M σ s.read t.read := b
 def Progress (M : Machine n Key Atom) (σ : Interface n Key Atom) (c : CoreComp n Key) :
     Pulse n Key Atom → Prop
   | .error => False
+  | .abort a => M.tag a = .str
   | .step t => Typed M σ c t.read
   | .done v => Has M σ c.1 v.read
   | .request m d k =>
@@ -75,6 +76,7 @@ theorem progress (safe : Typed M σ c s.read) : Progress M σ c (tick M s) := by
     · intro w hw
       rw [reply_empty]
       exact good.2.2.2 _ hw
+  · exact good
   · exact good
   · exact good
 

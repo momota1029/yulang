@@ -24,6 +24,7 @@ inductive Pulse (n : Nat) (Key Atom : Type) where
   | request (m : Occurrence n Key) (d : Item n Key Atom) (k : Stack n Key Atom)
   | step (s : State n Key Atom)
   | error
+  | abort (diagnostic : Atom)
 
 def start (j : Job n Key Atom) : State n Key Atom := ⟨load j, []⟩
 
@@ -68,6 +69,7 @@ def call : Item n Key Atom → Work n Key Atom → Work n Key Atom
   | .closure body env, x => .eval body (x :: env)
   | .resume k, x => .frame x (.resume k)
   | .external h, x => load (M.invoke h x.read)
+  | .abort, x => .frame x .abort
   | _, _ => .stuck
 
 def accept (outer : Stack n Key Atom) :
@@ -86,6 +88,7 @@ def accept (outer : Stack n Key Atom) :
   | .variant i, v => ⟨.value (.variant i v), outer⟩
   | .emit i, v => ⟨.ask (raw i) v [], outer⟩
   | .resume k, v => reply k v outer
+  | .abort, .leaf a => ⟨.abort a, outer⟩
   | _, _ => ⟨.stuck, outer⟩
 
 def complete (v : Item n Key Atom) : Stack n Key Atom → Pulse n Key Atom
@@ -125,6 +128,7 @@ def focus : Work n Key Atom → Stack n Key Atom → Pulse n Key Atom
   | .frame y p, s => focus y (push p s)
   | .seal y h, s => focus y (.block [] h :: s)
   | .stuck, _ => .error
+  | .abort a, _ => if M.tag a = .str then .abort a else .error
 
 def tick (s : State n Key Atom) := focus M s.focus s.stack
 

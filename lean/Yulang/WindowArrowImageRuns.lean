@@ -50,6 +50,7 @@ theorem drive_exact (extra : Nat) (s : State n Key Word) :
     · exact h
     · exact h.extend (ih _)
     · exact h
+    · exact h
 
 private theorem reflect {x : Job n Key Word} {h : Head n Key Word}
     (path : Shows (machine R.lib) x h) (fin : Terminal h)

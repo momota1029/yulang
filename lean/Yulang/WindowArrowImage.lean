@@ -79,6 +79,7 @@ def call : Item n Key Word → Work n Key Word → Work n Key Word
   | .closure body env, x => .eval body (x :: env)
   | .resume k, x => .frame x (.resume k)
   | .external h, x => invoke R h x
+  | .abort, x => .frame x .abort
   | _, _ => .stuck
 
 theorem read_handles (ids : List Nat) :
@@ -123,6 +124,7 @@ def accept (outer : Stack n Key Word) :
   | .variant i, v => ⟨.value (.variant i v), outer⟩
   | .emit i, v => ⟨.ask (raw i) v [], outer⟩
   | .resume k, v => reply k v outer
+  | .abort, .leaf a => ⟨.abort a, outer⟩
   | _, _ => ⟨.stuck, outer⟩
 
 def complete (v : Item n Key Word) : Stack n Key Word → Pulse n Key Word
@@ -144,6 +146,7 @@ def focus : Work n Key Word → Stack n Key Word → Pulse n Key Word
   | .frame y p, s => focus y (push p s)
   | .seal y h, s => focus y (.block [] h :: s)
   | .stuck, _ => .error
+  | .abort a, _ => if tag a = .str then .abort a else .error
 
 def tick (s : State n Key Word) := focus R s.focus s.stack
 
@@ -152,7 +155,7 @@ theorem accept_eq (outer : Stack n Key Word) (p : Plain n Key Word) (v : Item n 
     (accept R outer p v).read = (Windows.accept (machine R.lib) outer p v).read := by
   cases p with
   | apply x => simp [accept, Windows.accept, State.read, call_eq, Windows.call_eq]
-  | branch | fst | snd => cases v <;> rfl
+  | branch | fst | snd | abort => cases v <;> rfl
   | _ => rfl
 
 omit [DecidableEq Key] in

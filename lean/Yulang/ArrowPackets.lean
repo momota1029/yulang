@@ -76,6 +76,8 @@ inductive Object (n : Nat) (Key Atom : Type) where
   | closure (body : Term n Key Atom) (env : List (Job n Key Atom))
   | resume (stack : List (Frame n Key Atom))
   | external (handle : Atom)
+  /-- The strict builtin function. Its result is never a value. -/
+  | abort
 
 inductive Job (n : Nat) (Key Atom : Type) where
   | value (v : Object n Key Atom)
@@ -85,6 +87,8 @@ inductive Job (n : Nat) (Key Atom : Type) where
   | fix (body : Term n Key Atom) (env : List (Job n Key Atom))
   | chain (x : Job n Key Atom) (frame : Frame n Key Atom)
   | stuck
+  /-- Pending host diagnostic. Invalid atoms still produce an error. -/
+  | abort (diagnostic : Atom)
 
 inductive Frame (n : Nat) (Key Atom : Type) where
   | group (tail : Program n Key Atom) (env : List (Job n Key Atom))
@@ -103,6 +107,7 @@ inductive Frame (n : Nat) (Key Atom : Type) where
   | boundary (b : Boundary n Key)
   | handle (k : Key) (ret arm : Term n Key Atom) (env : List (Job n Key Atom))
   | resume (stack : List (Frame n Key Atom))
+  | abort
 end
 
 /-- The external callback interpreter may itself issue requests,
@@ -122,7 +127,7 @@ def Object.isRecord : Object n Key Atom → Prop
   | _ => False
 
 def Object.callable : Object n Key Atom → Prop
-  | .closure .. | .resume .. | .external .. => True
+  | .closure .. | .resume .. | .external .. | .abort => True
   | _ => False
 
 /-- The newest skipped frame is outside every previously skipped frame. -/
@@ -138,6 +143,7 @@ def call : Object n Key Atom → Job n Key Atom → Job n Key Atom
   | .closure body env, x => .eval body (x :: env)
   | .resume stack, x => .chain x (.resume stack)
   | .external handle, x => M.invoke handle x
+  | .abort, x => .chain x .abort
   | _, _ => .stuck
 
 def accept : Frame n Key Atom → Object n Key Atom → Job n Key Atom
@@ -157,6 +163,7 @@ def accept : Frame n Key Atom → Object n Key Atom → Job n Key Atom
   | .boundary _, v => .value v
   | .handle _ ret _ env, v => .eval ret (.value v :: env)
   | .resume stack, v => plug stack v
+  | .abort, .leaf a => .abort a
   | _, _ => .stuck
 
 def enter (env : List (Job n Key Atom)) : Term n Key Atom → Job n Key Atom
@@ -195,12 +202,15 @@ inductive Head (n : Nat) (Key Atom : Type) where
   | request (m : Occurrence n Key) (d : Object n Key Atom) (stack : List (Frame n Key Atom))
   | step (y : Job n Key Atom)
   | error
+  /-- Only the host sees this outcome. There is no request or resumption. -/
+  | abort (diagnostic : Atom)
 
 def push (fr : Frame n Key Atom) : Head n Key Atom → Head n Key Atom
   | .done v => .step (accept M fr v)
   | .request m d stack => .step (route m d stack fr)
   | .step y => .step (.chain y fr)
   | .error => .error
+  | .abort a => .abort a
 
 def next : Job n Key Atom → Head n Key Atom
   | .value v => .done v
@@ -211,5 +221,6 @@ def next : Job n Key Atom → Head n Key Atom
   | .fix rhs env => .step (.eval rhs (.fix rhs env :: env))
   | .chain j f => push M f (next j)
   | .stuck => .error
+  | .abort a => if M.tag a = .str then .abort a else .error
 
 end Yulang.UnifiedInference.ArrowPackets

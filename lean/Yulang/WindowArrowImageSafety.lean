@@ -56,6 +56,7 @@ theorem progress (safe : Typed (machine R.lib) σ c s.read) (m : Nat) :
       exact ok.2.2.2 _ hw
   · exact ok
   · exact ok
+  · exact ok
 
 /-- Every legal feed is determined by the interface and the result type.
 This does not assume that executing it will succeed. -/

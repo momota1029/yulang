@@ -30,6 +30,7 @@ inductive Item (n : Nat) (Key Atom : Type) where
   | closure (body : Term n Key Atom) (env : List (Work n Key Atom))
   | resume (stack : List (Segment n Key Atom))
   | external (handle : Atom)
+  | abort
 
 inductive Work (n : Nat) (Key Atom : Type) where
   | value (v : Item n Key Atom)
@@ -40,6 +41,7 @@ inductive Work (n : Nat) (Key Atom : Type) where
   | frame (x : Work n Key Atom) (plain : Plain n Key Atom)
   | seal (x : Work n Key Atom) (wall : Wall n Key Atom)
   | stuck
+  | abort (diagnostic : Atom)
 
 inductive Plain (n : Nat) (Key Atom : Type) where
   | group (tail : Program n Key Atom) (env : List (Work n Key Atom))
@@ -56,6 +58,7 @@ inductive Plain (n : Nat) (Key Atom : Type) where
   | variant (i : Nat)
   | emit (key : Key)
   | resume (stack : List (Segment n Key Atom))
+  | abort
 
 inductive Wall (n : Nat) (Key Atom : Type) where
   | seam
@@ -83,6 +86,7 @@ def Item.read : Item n Key Atom → Object n Key Atom
   | .closure body env => .closure body (env.map Work.read)
   | .resume k => .resume (k.flatMap Segment.read)
   | .external x => .external x
+  | .abort => .abort
 
 def Work.read : Work n Key Atom → Job n Key Atom
   | .value x => .value x.read
@@ -93,6 +97,7 @@ def Work.read : Work n Key Atom → Job n Key Atom
   | .frame x f => .chain x.read f.read
   | .seal x w => fill x.read w.read
   | .stuck => .stuck
+  | .abort x => .abort x
 
 def Plain.read : Plain n Key Atom → Frame n Key Atom
   | .group p env => .group p (env.map Work.read)
@@ -109,6 +114,7 @@ def Plain.read : Plain n Key Atom → Frame n Key Atom
   | .variant i => .variant i
   | .emit k => .emit k
   | .resume k => .resume (k.flatMap Segment.read)
+  | .abort => .abort
 
 def Wall.read : Wall n Key Atom → Option (Frame n Key Atom)
   | .seam => none
@@ -143,6 +149,7 @@ def encode : Object n Key Atom → Item n Key Atom
   | .closure body env => .closure body (env.map load)
   | .resume k => .resume (pack (k.map splitFrame))
   | .external x => .external x
+  | .abort => .abort
 
 def load : Job n Key Atom → Work n Key Atom
   | .value x => .value (encode x)
@@ -152,6 +159,7 @@ def load : Job n Key Atom → Work n Key Atom
   | .fix e env => .fix e (env.map load)
   | .chain x f => enclose (load x) (splitFrame f)
   | .stuck => .stuck
+  | .abort x => .abort x
 
 def splitFrame : Frame n Key Atom → Edge n Key Atom
   | .group p env => .inl (.group p (env.map load))
@@ -170,6 +178,7 @@ def splitFrame : Frame n Key Atom → Edge n Key Atom
   | .boundary b => .inr (.boundary b)
   | .handle k r a env => .inr (.handle k r a (env.map load))
   | .resume k => .inl (.resume (pack (k.map splitFrame)))
+  | .abort => .inl .abort
 end
 
 def edge : Edge n Key Atom → Option (Frame n Key Atom)

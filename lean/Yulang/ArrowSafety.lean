@@ -56,6 +56,7 @@ variable [DecidableEq Key] (σ : Interface n Key Atom)
 private def inspect (k : Nat) (lower : Test n Key Atom (k+1)) (c : CoreComp n Key) :
     Head n Key Atom → Prop
   | .error => False
+  | .abort a => M.tag a = .str
   | .step x => lower k (Nat.lt_succ_self k) c x
   | .done v => valid M lower c.1 v
   | .request m d stack =>
@@ -89,6 +90,9 @@ theorem request {m : Occurrence n Key} {stack : List (Frame n Key Atom)}
     (h : next M x = .request m v stack) :
     Safe M σ (k+1) c x ↔ c.2 m ∧ Member M σ k (σ.input m.key) v ∧ Responds M σ k c m stack := by
   rw [Safe,h,inspect]; rfl
+
+theorem aborted {msg : Atom} (h : next M x = .abort msg) :
+    Safe M σ (k+1) c x ↔ M.tag msg = .str := by rw [Safe,h,inspect]
 
 theorem noError (h : Safe M σ (k+1) c x) : next M x ≠ .error := by
   intro bad
@@ -124,6 +128,7 @@ theorem Safe.shorten (h : Safe M σ k c x) (le : i ≤ k) : Safe M σ i c x := b
     | succ k =>
       cases atHead : next M x with
       | error => exact (noError h atHead).elim
+      | abort _ => exact (aborted atHead).mpr ((aborted atHead).mp h)
       | step y => exact (step atHead).mpr (ih ((step atHead).mp h) (by omega))
       | done v => exact (done atHead).mpr (((done atHead).mp h).shorten le)
       | request m d stack =>
@@ -184,6 +189,7 @@ theorem Safe.widen (h : Safe M σ k c x) (sub : Inference.Comp.le (Model n Key) 
     | succ k =>
       cases atHead : next M x with
       | error => exact (noError h atHead).elim
+      | abort _ => exact (aborted atHead).mpr ((aborted atHead).mp h)
       | step y => exact (step atHead).mpr (ih k (by omega) ((step atHead).mp h) sub)
       | done v =>
         exact (done atHead).mpr (widenMember (fun i hi _ _ le _ hx => ih i hi hx le)
@@ -221,6 +227,8 @@ theorem Safe.frame (h : Safe M σ k c x)
     | succ k =>
       cases head : next M x with
       | error => exact (noError h head).elim
+      | abort msg =>
+        exact (aborted (msg := msg) (by rw [next,head,push])).mpr ((aborted head).mp h)
       | step y =>
         rw [step (y := .chain y fr) (by rw [next,head,push])]
         exact ih k (by omega) ((step head).mp h) (fun i hi => ret i (by omega))
@@ -295,6 +303,7 @@ object of its declared type and an unrestricted callable resumption. -/
 theorem Typed.progress (h : Typed M σ c x) :
     match next M x with
     | .error => False
+    | .abort msg => M.tag msg = .str
     | .step y => Typed M σ c y
     | .done v => Has M σ c.1 v
     | .request m v stack =>
@@ -303,6 +312,7 @@ theorem Typed.progress (h : Typed M σ c x) :
       ∀ w, Has M σ (σ.output m.key) w → Typed M σ c (plug stack w) := by
   cases head : next M x with
   | error => exact noError (h 1) head
+  | abort _ => exact (aborted head).mp (h 1)
   | step y => exact fun k => (step head).mp (h (k+1))
   | done v => exact fun k => ((done head).mp (h (k+1))).shorten (by omega)
   | request m v stack =>

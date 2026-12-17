@@ -31,6 +31,7 @@ def Pulse.read : Pulse n Key Atom → Head n Key Atom
   | .request m d k => .request m d.read (saved k)
   | .step s => .step s.read
   | .error => .error
+  | .abort a => .abort a
 
 theorem start_eq (j : Job n Key Atom) : (start j).read = j := by
   simp [start, State.read, active, saved, attach, read_load]
@@ -68,7 +69,7 @@ theorem accept_eq (outer : Stack n Key Atom) (p : Plain n Key Atom) (v : Item n 
   | branch y z =>
     cases v <;> simp [accept, State.read, ArrowPackets.accept, Plain.read, Item.read, Work.read]
     split <;> rfl
-  | fst | snd =>
+  | fst | snd | abort =>
     cases v <;> simp [accept, State.read, ArrowPackets.accept, Plain.read, Item.read, Work.read]
   | field i =>
     simp only [accept, State.read, ArrowPackets.accept, Plain.read, ← lookup_eq]
@@ -99,6 +100,14 @@ theorem lift_error (frames : List (Frame n Key Atom)) {x : Job n Key Atom}
   | nil => exact h
   | cons f fs ih =>
     change next M (.chain (attach fs x) f) = .error
+    rw [next, ih, ArrowPackets.push]
+
+theorem lift_abort (frames : List (Frame n Key Atom)) {x : Job n Key Atom} {msg : Atom}
+    (h : next M x = .abort msg) : next M (attach frames x) = .abort msg := by
+  induction frames with
+  | nil => exact h
+  | cons f fs ih =>
+    change next M (.chain (attach fs x) f) = .abort msg
     rw [next, ih, ArrowPackets.push]
 
 theorem plain_step (p : Plain n Key Atom) (m : Occurrence n Key) (d : Object n Key Atom)
@@ -223,6 +232,12 @@ theorem focus_exact (x : Work n Key Atom) (s : Stack n Key Atom) :
   | stuck =>
     rw [focus, Work.read, Pulse.read]
     exact Shows.here (lift_error M _ (by rw [next]))
+  | abort a =>
+    rw [focus, Work.read]
+    apply Shows.here
+    split
+    next str => exact lift_abort M _ (by simp [next,str])
+    next bad => exact lift_error M _ (by simp [next,bad])
 
 theorem tick_exact (s : State n Key Atom) : Shows M s.read (tick M s).read :=
   focus_exact M _ _
