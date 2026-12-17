@@ -5,6 +5,7 @@ on:
     paths:
       - 'lean/**'
       - 'notes/verification/2026-12-17-signed-callbacks.py'
+      - 'notes/verification/2026-12-17-deep-callbacks.py'
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'lean/**'
       - 'notes/verification/2026-12-17-signed-callbacks.py'
+      - 'notes/verification/2026-12-17-deep-callbacks.py'
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
@@ -43,6 +45,7 @@ jobs:
         run: |
           cargo build --locked -p yu-core --features syntax --bin yulang
           python3 notes/verification/2026-12-17-signed-callbacks.py target/debug/yulang --lean
+          python3 notes/verification/2026-12-17-deep-callbacks.py target/debug/yulang --lean
       - name: Check mixed grants and nested callbacks
         run: |
           cargo test --locked -p yu-core --features syntax --test script_resumed_hygiene

@@ -236,6 +236,18 @@ fn check_visibility_traces() {
     REPORT.with_borrow_mut(|r| *r = Some(BTreeSet::new()));
     for (body, expected) in [
         (
+            r#"error path_err:
+    not_found str
+    denied str
+error app_err:
+    path from path_err
+    other int
+our read_path(path:str): [path_err] str = fail (path_err::denied path)
+our read_as_app(path:str): [app_err] str = read_path path
+say (catch (read_as_app "x"): app_err::path e, _ -> 42)"#,
+            "42",
+        ),
+        (
             r"our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> 30
 our read i = ask::get()
 our g (x: _ -> [_] _) = x expose
