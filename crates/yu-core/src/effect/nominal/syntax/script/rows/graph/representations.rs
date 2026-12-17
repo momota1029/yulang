@@ -3,6 +3,7 @@
 //! while the common type supplies the key used by later dictionaries.
 use super::*;
 
+mod groups;
 #[cfg(test)]
 mod observations;
 mod transport;
@@ -156,6 +157,7 @@ impl Graph {
                     .into_iter()
                     .map(|(n, link)| (Site::new(&n, 0), link))
                     .collect(),
+                requests: groups::requests(self, &sites),
                 sites: sites
                     .into_iter()
                     .map(|(i, n)| (Site::new(&n, 0), i))
@@ -192,6 +194,7 @@ pub(in super::super) struct Cache {
     snapshot: Option<String>,
     base: Table,
     has_wide: bool,
+    requests: Box<[(Id, Option<Site>)]>,
     sites: HashMap<Site, Id>,
     calls: HashMap<Site, Links>,
 }
@@ -201,12 +204,14 @@ pub(in super::super) struct Bindings {
     cache: Arc<Cache>,
     body: i64,
     inputs: Box<[(String, Id)]>,
+    shared: Option<Arc<groups::Shared>>,
 }
 
 pub(in super::super::super) struct Instance {
     cache: Arc<Cache>,
     delta: i64,
     incoming: Table,
+    shared: Option<Box<groups::Choices>>,
 }
 
 impl Cache {
@@ -214,11 +219,13 @@ impl Cache {
         self: &Arc<Self>,
         f: &Definition,
         params: &HashMap<String, Id>,
+        shared: &[Vec<usize>],
     ) -> Option<Box<Bindings>> {
         (!params.is_empty()).then(|| {
             Box::new(Bindings {
                 cache: self.clone(),
                 body: offset(&f.body),
+                shared: groups::bind(&self.requests, shared),
                 inputs: params.iter().map(|(n, &i)| (n.clone(), i)).collect(),
             })
         })
@@ -257,6 +264,10 @@ impl Scheme {
         observations::instance(&s.cache, entries(), transferred(), Some(&incoming));
         local.representations = Some(Rc::new(Instance {
             cache: s.cache.clone(),
+            shared: s
+                .shared
+                .as_ref()
+                .map(|groups| groups.select(&s.cache.base, &incoming)),
             incoming,
             delta: s.body - offset(&f.body),
         }));
@@ -265,7 +276,11 @@ impl Scheme {
 
 impl Instance {
     fn lookup(&self, node: &Node) -> Option<Option<Base>> {
-        let i = *self.cache.sites.get(&Site::new(node, self.delta))?;
+        let site = Site::new(node, self.delta);
+        if let Some(key) = self.shared.as_ref().and_then(|g| g.get(&site)) {
+            return Some(key);
+        }
+        let i = *self.cache.sites.get(&site)?;
         Some(self.cache.base.read(&self.incoming, i))
     }
 }

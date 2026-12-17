@@ -538,8 +538,9 @@ fn solve_component(
         .zip(fs)
         .zip(g.members.iter())
         .map(|(((params, _, now, ..), f), &public)| {
-            let mut scheme = g.generalize(public)?;
-            scheme.dispatch = dispatch.as_ref().and_then(|p| p.bind(f, &params));
+            let mut shared = Vec::new();
+            let mut scheme = g.generalize_shared(public, dispatch.as_ref().map(|_| &mut shared))?;
+            scheme.dispatch = dispatch.as_ref().and_then(|p| p.bind(f, &params, &shared));
             scheme.error_lifts = conversions.remove(&now).unwrap_or_default();
             scheme.callback_sources = g.callback_sources(&params);
             scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);

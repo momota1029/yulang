@@ -181,11 +181,19 @@ impl Graph {
     }
 
     pub fn generalize(&self, root: Id) -> Option<Scheme> {
+        self.generalize_shared(root, None)
+    }
+
+    pub(in super::super) fn generalize_shared(
+        &self,
+        root: Id,
+        shared: Option<&mut Vec<Vec<usize>>>,
+    ) -> Option<Scheme> {
         let mut env = Boundary::new(self, root);
         let mut left = self.projection_budget();
         env.scan(self, root, true, &mut left, 0)?;
         env.division_outputs(self);
-        let elements = env.elements(self, &mut left)?;
+        let elements = env.elements(self, &mut left, shared)?;
         let arithmetic = env.arithmetic(self, &mut left)?;
         let displays = env.displays(self, &mut left)?;
         env.correlate(self);
@@ -292,7 +300,7 @@ impl Graph {
             env.scan(self, default.to, false, &mut left, 0)?;
         }
         env.division_outputs(self);
-        env.elements(self, &mut left)?;
+        env.elements(self, &mut left, None)?;
         env.arithmetic(self, &mut left)?;
         env.correlate(self);
         Some(Template {
@@ -503,7 +511,12 @@ impl Boundary {
     // Include each associated item before examining any receiver.
     // Otherwise a union can silently lose an input that comes from a
     // later demand, depending on the order of applications.
-    fn elements(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<Element>> {
+    fn elements(
+        &mut self,
+        g: &Graph,
+        left: &mut usize,
+        shared: Option<&mut Vec<Vec<usize>>>,
+    ) -> Option<Vec<Element>> {
         if g.elements.is_empty() {
             return Some(Vec::new());
         }
@@ -609,7 +622,7 @@ impl Boundary {
                 key,
             });
         }
-        let mut grouped = super::folds::group(demands, &mut self.values)?;
+        let mut grouped = super::folds::group(demands, &mut self.values, shared)?;
         // Read type arguments after grouping has identified common
         // associated outputs, including those of preceding demands.
         for demand in &mut grouped {

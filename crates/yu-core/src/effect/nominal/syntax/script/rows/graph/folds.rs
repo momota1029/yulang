@@ -74,6 +74,7 @@ fn fixed_key(d: &Element) -> Option<(Id, u64, attached::PremiseKey)> {
 pub(super) fn group(
     demands: Vec<Element>,
     values: &mut HashMap<Id, Vec<Id>>,
+    shared: Option<&mut Vec<Vec<usize>>>,
 ) -> Option<Vec<Element>> {
     // A single acyclic demand already has the desired representation.
     if let [d] = demands.as_slice() {
@@ -228,6 +229,11 @@ pub(super) fn group(
         return None;
     }
     share_projections(&mut result, values);
+    // Preserve the original request indices for dispatch. Reconstructing
+    // them from the merged result would lose individual field occurrences.
+    if let Some(shared) = shared {
+        shared.extend(groups.into_iter().filter(|group| group.len() > 1));
+    }
     Some(result)
 }
 
