@@ -1,5 +1,6 @@
 //! Observe every pop in an upper pass. Preserve individual demands
 //! at the source port, before Port::meet combines them.
+pub(super) mod history;
 use super::*;
 use crate::effect::nominal::syntax::Prelude;
 use routes::observations::scc::lower;
@@ -11,22 +12,31 @@ thread_local! {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Inputs(Vec<Vec<Bound>>);
+pub(super) struct Inputs {
+    per_port: Vec<Vec<Bound>>,
+    trace: history::Log,
+}
 
 impl Inputs {
+    pub(super) fn fresh(&mut self, i: Id) {
+        self.trace.fresh(i);
+    }
+
     pub(super) fn add(&mut self, i: Id, b: Bound) {
+        self.trace.require(i, b);
         if LOG.with_borrow(Option::is_some) {
-            if i >= self.0.len() {
-                self.0.resize_with(i + 1, Vec::new);
+            if i >= self.per_port.len() {
+                self.per_port.resize_with(i + 1, Vec::new);
             }
-            self.0[i].push(b);
+            self.per_port[i].push(b);
         }
     }
 
     pub(super) fn copy(&mut self, source: Id, to: Id) {
-        if let Some(xs) = self.0.get(source).cloned() {
-            self.0.resize_with(to + 1, Vec::new);
-            self.0[to] = xs;
+        self.trace.copy(source, to);
+        if let Some(xs) = self.per_port.get(source).cloned() {
+            self.per_port.resize_with(to + 1, Vec::new);
+            self.per_port[to] = xs;
         }
     }
 }
@@ -42,9 +52,12 @@ pub(super) struct Sample {
 }
 
 pub(super) fn begin(g: &Graph) -> Option<Sample> {
-    LOG.with_borrow(Option::is_some).then(|| {
-        let mut demands = g.upper_uses.0.clone();
-        demands.resize_with(g.ports.len(), Vec::new);
+    let sample = LOG.with_borrow(Option::is_some);
+    (sample || history::active()).then(|| {
+        let mut demands = g.upper_uses.per_port.clone();
+        if sample {
+            demands.resize_with(g.ports.len(), Vec::new);
+        }
         Sample {
             graph: g.ports.iter().map(|p| p.before.clone()).collect(),
             demands,
@@ -63,10 +76,14 @@ impl Sample {
             self.after.push(p.upper);
             self.comparisons.push(p.accepts_lower());
         }
+        if history::active() {
+            g.upper_uses.trace.finish(&self);
+            return;
+        }
         // A later pass can add edges or uses. Reconstruct prior demand
         // sets by ordinary graph walks, independent of the worklist,
         // without collapsing different masks into one synthetic use.
-        g.upper_uses.0 = self.demands.clone();
+        g.upper_uses.per_port = self.demands.clone();
         for (i, ds) in self.demands.iter().enumerate() {
             if !ds.is_empty() {
                 visit(
@@ -74,8 +91,8 @@ impl Sample {
                     |j| &self.graph[j],
                     |j| {
                         for &d in ds {
-                            if !g.upper_uses.0[j].contains(&d) {
-                                g.upper_uses.0[j].push(d);
+                            if !g.upper_uses.per_port[j].contains(&d) {
+                                g.upper_uses.per_port[j].push(d);
                             }
                         }
                     },

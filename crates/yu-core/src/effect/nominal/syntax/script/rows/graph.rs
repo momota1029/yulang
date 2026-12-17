@@ -351,6 +351,8 @@ impl Graph {
 
     pub fn port(&mut self) -> Id {
         let i = self.ports.len();
+        #[cfg(test)]
+        self.upper_uses.fresh(i);
         self.ports.push(Port::default());
         i
     }

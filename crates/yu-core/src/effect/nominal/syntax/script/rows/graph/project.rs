@@ -208,6 +208,8 @@ impl Graph {
         let displays = env.displays(self, &mut left)?;
         env.correlate(self);
         let ty = env.read(self, root, true);
+        #[cfg(test)]
+        upper_probe::history::ready(self, root, &ty);
         let template = match &self.template {
             None => None,
             Some(g) => Some(Box::new(g.read_defaults(root)?)),
