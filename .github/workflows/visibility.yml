@@ -8,6 +8,8 @@ on:
       - 'crates/yu-core/src/interval/rational/**'
       - 'crates/yu-core/src/interval/list/program.rs'
       - 'crates/yu-core/src/recursive/branch/numbers.rs'
+      - 'crates/yu-core/src/recursive/branch/infer.rs'
+      - 'crates/yu-core/src/recursive/branch/infer/**'
       - 'crates/yu-core/Cargo.toml'
       - 'Cargo.lock'
       - 'notes/verification/2026-12-17-signed-callbacks.py'
@@ -44,6 +46,8 @@ on:
       - 'crates/yu-core/src/interval/rational/**'
       - 'crates/yu-core/src/interval/list/program.rs'
       - 'crates/yu-core/src/recursive/branch/numbers.rs'
+      - 'crates/yu-core/src/recursive/branch/infer.rs'
+      - 'crates/yu-core/src/recursive/branch/infer/**'
       - 'crates/yu-core/Cargo.toml'
       - 'Cargo.lock'
       - 'notes/verification/2026-12-17-signed-callbacks.py'
@@ -133,6 +137,7 @@ jobs:
         run: |
           ./lean/check-outputs.sh
           ./lean/check-dispatch.sh
+          ./lean/check-upper.sh
           ./lean/check-binary64.sh
           ./lean/check-source.sh
           ./lean/check-bytecode.sh
