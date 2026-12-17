@@ -678,8 +678,14 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         && d.types_at(ty).owner("range") == d.lib.exports.owner("range")
     {
         g.annotate(id, Bound::RANGE);
-    } else if let Some((head, bound)) = enums::annotation(d, ty) {
-        g.enum_bound(id, head, bound);
+    } else if let Some((head, arg)) = enums::unary_annotation(d, ty) {
+        if let Some(bound) = primitive(d, &arg) {
+            g.enum_bound(id, head, bound);
+        } else {
+            let payload = g.port();
+            annotate_value(d, g, payload, &arg, input)?;
+            g.annotate_variant(id, head, payload);
+        }
     } else if let Ok(name) = identifier(ty)
         && let Some(owner) = d.types_at(ty).owner(&name)
         && d.types.layout(owner).0 == parts.clone().count()

@@ -260,6 +260,37 @@ pub(super) enum Rendering {
     Debug,
 }
 
+fn transparent_type_group(outer: &Node, row_already_checked: bool) -> Option<Node> {
+    if tokens(outer).next().is_some() {
+        return None;
+    }
+    let mut parts = outer.children().peekable();
+    if row_already_checked {
+        parts.next_if(|part| part.kind() == K::BracketRow);
+    }
+    let group = parts.next()?;
+    if parts.next().is_some() || group.kind() != K::ParenthesizedTypeGroup || comma(&group) {
+        return None;
+    }
+    let mut inner = one(&group, K::TypeExpression).ok()?;
+    while tokens(&inner).next().is_none() {
+        if rows::annotation(&inner).is_some() {
+            return None;
+        }
+        let Ok(group) = one(&inner, K::ParenthesizedTypeGroup) else {
+            break;
+        };
+        if comma(&group) {
+            break;
+        }
+        let Ok(next) = one(&group, K::TypeExpression) else {
+            break;
+        };
+        inner = next;
+    }
+    rows::annotation(&inner).is_none().then_some(inner)
+}
+
 impl Driver<'_> {
     pub(super) fn render(&mut self, value: &Data, site: &Node, mode: Rendering) -> Check<Expr> {
         let quoted = mode != Rendering::Display;
@@ -687,6 +718,11 @@ impl Driver<'_> {
         {
             return Ok(arg);
         }
+        // A grouping does not change the value category. Unwrap before
+        // choosing the list, variant or reference checks; tuples keep commas.
+        if let Some(inner) = transparent_type_group(ty, false) {
+            return self.expect(arg, &inner, site);
+        }
         if let Some(link) = self.link
             && let Some(owner) = link.structure_annotation(ty)
         {
@@ -848,6 +884,9 @@ impl Driver<'_> {
     pub(super) fn checked_result(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
         if matches!(arg, Data::Never(_)) || identifier(ty).as_deref() == Ok("_") {
             return Ok(arg);
+        }
+        if let Some(inner) = transparent_type_group(ty, true) {
+            return self.expect(arg, &inner, site);
         }
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);

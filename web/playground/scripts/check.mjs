@@ -685,6 +685,20 @@ assert.equal(retainedResult.error, null);
 assert.deepEqual(retainedResult.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
 assert.deepEqual(retainedResult.roots, ["623"]);
 
+for (const [ty, shown, value, root, wrong] of [
+    ["((list int))", "list int", "[1,2]", "[1, 2]", "[false]"],
+    ["(opt int)", "opt int", "(opt::just 7)", "opt::just 7", "(opt::just false)"],
+    ["std::data::opt::opt (list int)", "opt (list int)", "(opt::just [1,2])",
+        "opt::just [1, 2]", "(opt::just [false])"],
+]) {
+    const decl = `pub f(x: ${ty}): ${ty} = x`;
+    const valueResult = run(`${decl}\nf ${value}`);
+    assert.equal(valueResult.error, null);
+    assert.deepEqual(valueResult.types, [["f", `${shown} -> ${shown}`]]);
+    assert.deepEqual(valueResult.roots, [root]);
+    assert.equal(run(`${decl}\nf ${wrong}`).error.message, "InconsistentTypes");
+}
+
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");

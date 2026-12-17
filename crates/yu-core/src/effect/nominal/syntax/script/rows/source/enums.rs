@@ -269,7 +269,7 @@ impl Source<'_, '_> {
     }
 }
 
-pub(super) fn annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Bound)> {
+pub(super) fn unary_annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Node)> {
     let mut args = ty.children().peekable();
     args.next_if(|p| p.kind() == K::BracketRow);
     let qualified_opt = d.qualified_opt_annotation(ty);
@@ -292,7 +292,24 @@ pub(super) fn annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Bound)> {
     if d.types.layout(owner).0 != 1 {
         return None;
     }
-    let item = primitive(d, &one(&arg, K::TypeExpression).ok()?)?;
+    let item = one(&arg, K::TypeExpression).ok()?;
+    // The variant's child is a value port, not a suspended computation.
+    let mut shape = item.clone();
+    loop {
+        if super::annotation(&shape).is_some() {
+            return None;
+        }
+        let Ok(group) = one(&shape, K::ParenthesizedTypeGroup) else {
+            break;
+        };
+        if syntax::comma(&group) {
+            break;
+        }
+        let Ok(inner) = one(&group, K::TypeExpression) else {
+            break;
+        };
+        shape = inner;
+    }
     Some((
         Head {
             owner: Nominal::Enum(owner),

@@ -1213,3 +1213,112 @@ f (std::text::str::str { value: 17 })";
     assert_eq!(run(shadow), ["17"]);
     assert!(compile(&shadow.replace("std::text::str::str { value: 17 }", "\"a\"")).is_err());
 }
+
+#[test]
+fn grouping_a_type_keeps_the_original_value_check() {
+    let lib = Prelude::standard().unwrap();
+    for (ty, printed, value, expected, wrong) in [
+        ("((list int))", "list int", "[1,2]", "[1, 2]", "[false]"),
+        (
+            "(std::data::list::list int)",
+            "list int",
+            "[1,2]",
+            "[1, 2]",
+            "[false]",
+        ),
+        (
+            "(opt int)",
+            "opt int",
+            "(opt::just 7)",
+            "opt::just 7",
+            "(opt::just false)",
+        ),
+        (
+            "(list int,)",
+            "(list int,)",
+            "([1,2],)",
+            "([1, 2],)",
+            "[1,2]",
+        ),
+    ] {
+        let declaration = format!("pub f(x: {ty}) = x");
+        let source = format!("{declaration}\nf {value}");
+        let (script, types) = lib.inspect_script(source.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [("f".into(), Some(format!("{printed} -> {printed}")))],
+            "{source}"
+        );
+        assert_eq!(
+            script.run(&mut vec![], 128).unwrap(),
+            [expected],
+            "{source}"
+        );
+        let wrong = format!("{declaration}\nf {wrong}");
+        assert_eq!(
+            compile(&wrong).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{wrong}"
+        );
+    }
+}
+
+#[test]
+fn grouping_the_result_type_does_not_remove_its_effect_check() {
+    let src = "act ask:
+    our get: () -> int
+our run(n: int, a: [ask] _) = catch a:
+    ask::get(), k -> run(n, k n)
+    v -> v
+pub f(): [ask] (opt int) = opt::just (ask::get())
+run(9, f())";
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert!(
+        types
+            .iter()
+            .any(|(n, ty)| n == "f" && ty.as_deref() == Some("() -> [ask] opt int"))
+    );
+    assert_eq!(script.run(&mut vec![], 128).unwrap(), ["opt::just 9"]);
+    let wrong = src.replace("[ask] (opt int)", "[out] (opt int)");
+    assert!(compile(&wrong).is_err());
+}
+
+#[test]
+fn a_unary_enum_annotation_keeps_its_structural_payload_type() {
+    let lib = Prelude::standard().unwrap();
+    for path in ["opt", "std::data::opt::opt"] {
+        for (item, value, roots) in [
+            ("list int", "[1,2]", ["opt::just [1, 2]", "opt::nil"]),
+            (
+                "opt int",
+                "(opt::just 7)",
+                ["opt::just(opt::just 7)", "opt::nil"],
+            ),
+            (
+                "int, list int",
+                "(7,[1,2])",
+                ["opt::just (7, [1, 2])", "opt::nil"],
+            ),
+        ] {
+            let decl = format!("pub f (x: {path} ({item})): {path} ({item}) = x");
+            let src = format!("{decl}\nf (opt::just {value})\nf opt::nil");
+            let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+            let ty = format!("opt ({item})");
+            assert_eq!(
+                types,
+                [("f".into(), Some(format!("{ty} -> {ty}")))],
+                "{src}"
+            );
+            assert_eq!(script.run(&mut vec![], 128).unwrap(), roots, "{src}");
+        }
+        for value in ["opt::just [false]", "opt::just 7"] {
+            let src = format!("pub f (x: {path} (list int)) = x\nf ({value})");
+            assert_eq!(
+                compile(&src).err().unwrap().cause,
+                Cause::InconsistentTypes,
+                "{src}"
+            );
+        }
+    }
+}
