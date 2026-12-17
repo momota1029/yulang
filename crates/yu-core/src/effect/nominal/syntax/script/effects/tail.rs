@@ -118,7 +118,6 @@ impl Driver<'_> {
             let mut staged = None;
             if let Some((name, to)) = fresh {
                 if self.depth != frame.depth + 1
-                    || !tail_position(site, body, member)
                     || frame.active != self.effects.active
                     || !self
                         .effects
@@ -333,6 +332,7 @@ impl Driver<'_> {
             return None;
         }
         let mut formal = None;
+        let mut scalars = std::collections::BTreeSet::new();
         for (i, parameter) in f.params.iter().enumerate() {
             let Param::Pattern {
                 node,
@@ -356,7 +356,11 @@ impl Driver<'_> {
                 {
                     formal = Some((i, key));
                 }
-                Data::Scalar(..) | Data::Inferred(..) => {}
+                Data::Scalar(..) | Data::Inferred(..) => {
+                    if !scalars.insert(key) {
+                        return None;
+                    }
+                }
                 _ => return None,
             }
         }
@@ -368,14 +372,13 @@ impl Driver<'_> {
                 || callee.kind() != K::IdentifierExpression
                 || token.text() != function_name
                 || !f.references.contains(&token)
-                || call.parent()?.first_child()? != callee
             {
                 return None;
             }
             Some(call)
         });
         let call = calls.next()?;
-        if calls.next().is_some() || !tail_position(&call, &f.body, false) {
+        if calls.next().is_some() || !fresh_call_position(&call, &f.body) {
             return None;
         }
         let args = Arguments::read(&call).ok()?;
@@ -430,24 +433,37 @@ impl Driver<'_> {
             }
             _ => return None,
         };
-        if captures.is_empty()
-            || captures.iter().any(|token| {
-                token.text() != formal
-                    || token.parent().is_none_or(|node| {
-                        node.kind() != K::IdentifierExpression
-                            || node
-                                .next_sibling()
-                                .is_some_and(|next| next.kind() == K::PathTail)
-                    })
-            })
-        {
+        let mut extra = std::collections::BTreeSet::new();
+        let mut parent = false;
+        for token in captures {
+            if token.parent().is_none_or(|node| {
+                node.kind() != K::IdentifierExpression
+                    || node
+                        .next_sibling()
+                        .is_some_and(|next| next.kind() == K::PathTail)
+            }) {
+                return None;
+            }
+            if token.text() == formal {
+                parent = true;
+            } else if scalars.contains(token.text()) {
+                extra.insert(token.text().to_owned());
+            } else {
+                return None;
+            }
+        }
+        if !parent {
             return None;
         }
+        // Scalar formals are not yet in their recursive argument slots
+        // during planning. Read their live value at Make, not at entry.
+        let mut captures = vec![(formal.clone(), rows::Capture::Parameter)];
+        captures.extend(extra.into_iter().map(|name| (name, rows::Capture::Value)));
         Some(rows::FreshCallback {
-            name: formal.clone(),
+            name: formal,
             start: wrapper.text_range().start().into(),
             local_binding,
-            captures: vec![(formal, rows::Capture::Parameter)],
+            captures,
         })
     }
 
@@ -711,6 +727,34 @@ pub(in super::super) fn unit_lambda(node: &Node) -> bool {
         && one(&parameter, K::ParenthesizedPattern).is_ok_and(|unit| {
             unit.first_child().is_none()
                 && tokens(&unit).map(|t| t.kind()).eq([K::LParen, K::RParen])
+        })
+}
+
+// A fresh argument must be passed by a complete call in the function
+// body, not inside another call's unevaluated argument. An infix operand
+// uses the same lexical window but keeps a continuation after Invoke.
+fn fresh_call_position(site: &Node, body: &Node) -> bool {
+    if tail_position(site, body, false) {
+        return true;
+    }
+    let Some(chain) = site.parent() else {
+        return false;
+    };
+    chain.kind() == K::OperatorChain
+        && site
+            .next_sibling()
+            .is_none_or(|next| next.kind() == K::InfixOperatorUse)
+        && chain.ancestors().take_while(|n| n != body).all(|n| {
+            matches!(
+                n.kind(),
+                K::OperatorChain
+                    | K::Statement
+                    | K::IndentedStatementBlock
+                    | K::BracedStatementBlockExpression
+                    | K::IfArm
+                    | K::ElseArm
+                    | K::IfExpression
+            )
         })
 }
 

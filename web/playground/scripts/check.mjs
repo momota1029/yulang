@@ -665,6 +665,26 @@ assert.equal(inferredRotationResult.error, null);
 assert.deepEqual(inferredRotationResult.roots, ["12", "21", "12"]);
 assert.equal(run(inferredRotation.replace("-> 2)", "-> false)")).error.message, "InconsistentTypes");
 
+const capturedCounter = String.raw`pub go(n: int, f) = if n == 0: f() else:
+    my g() = f()+n
+    go(n-1, g)
+go(0, \() -> 17)
+go(1, \() -> 17)
+go(3, \() -> 17)
+go(3, \() -> 70)`;
+const counterResult = run(capturedCounter);
+assert.equal(counterResult.error, null);
+assert.deepEqual(counterResult.roots, ["17", "18", "23", "76"]);
+
+const retainedCaller = String.raw`pub go(n: int, f: () -> int): int = if n == 0: f() else:
+    my g() = f()+n
+    (100*n) + go(n-1, g)
+go(3, \() -> 17)`;
+const retainedResult = run(retainedCaller);
+assert.equal(retainedResult.error, null);
+assert.deepEqual(retainedResult.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
+assert.deepEqual(retainedResult.roots, ["623"]);
+
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");

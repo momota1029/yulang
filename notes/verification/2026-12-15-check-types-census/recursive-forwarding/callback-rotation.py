@@ -1,5 +1,5 @@
 """Capture checked public types and exact output for recursive callbacks."""
-import argparse, json, subprocess
+import argparse, json, re, subprocess
 from pathlib import Path
 ask=r"""act ask:
     our get: () -> int
@@ -101,7 +101,7 @@ say: run(9, four(left, right))
 """,
     '(109, 209)\n(209, 101)\n(102, 209)\n(209, 103)\n(104, 209)\n')
 
-# Explicitly typed direct rotation is the single modeled candidate.
+# Both explicitly typed and inferred direct calls use lexical closures.
 typed, target = programs["callback-permutation"]
 programs["typed-callback-permutation"] = (
     typed.replace("our go(n: int, f, g)", "our go(n: int, f: () -> int, g: () -> int): int"),
@@ -114,6 +114,8 @@ programs["pure-callback-permutation"] = (
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("binary", type=Path)
 p.add_argument("--emit-dir", type=Path)
+p.add_argument("--capture-matrix", action="store_true",
+               help="compare recursive scalar captures to their explicit recurrence")
 p.add_argument("--assert-pass", choices=sorted(programs), action="append", default=[])
 args = p.parse_args()
 binary = args.binary.resolve()
@@ -134,3 +136,38 @@ for name, (source,wanted) in programs.items():
         actual, separator, roots = methods["run"]["out"].partition("run roots ")
         assert separator and actual == wanted, (name, wanted, actual)
         assert "…" not in methods["check"]["out"], (name, methods["check"])
+
+if args.capture_matrix:
+    samples = [(n, k, seed) for n in range(7) for k in [2, 11] for seed in [3, 17]]
+    tests = 0
+    for mode in ("tail", "left", "right"):
+        for named in (False, True):
+            for a, b, c in [(1, 1, 0), (2, 3, 1), (3, 2, 5), (0, 4, 2)]:
+                wrapper = f"f()*{a}+n*{b}+k+{c}"
+                new = "g" if named else f"\\() -> {wrapper}"
+                call = f"go(n-1,k+3,{new})"
+                if mode == "left":
+                    call += "+(100*n)"
+                elif mode == "right":
+                    call = "(100*n)+" + call
+                declaration = f"    my g() = {wrapper}\n" if named else ""
+                source = (
+                    "our go(n: int,k: int,f: () -> int): int = if n == 0: f() else:\n"
+                    + declaration + "    " + call + "\n"
+                    + "\n".join(f"go({n},{k},\\() -> {seed})" for n, k, seed in samples)
+                )
+                expected = []
+                for n, k, seed in samples:
+                    x = seed
+                    for i in range(n):
+                        # The newest callback calls the older one first.
+                        x = a * x + (n - i) * b + k + 3 * i + c
+                    expected.append(x if mode == "tail" else x + 100 * n * (n + 1) // 2)
+                run = subprocess.run([str(binary), "run", "--print-roots", "-"],
+                                     input=source, text=True, capture_output=True, timeout=12)
+                case = (mode, named, a, b, c)
+                assert run.returncode == 0, (case, run.stderr)
+                output = re.search(r"^run roots (\[[0-9, ]*\])$", run.stdout, re.M)
+                assert output and json.loads(output[1]) == expected, (case, run.stdout, expected)
+                tests += len(expected)
+    print(json.dumps({"name": "capture-matrix", "roots_checked": tests}), flush=True)

@@ -341,3 +341,53 @@ go(3, \() -> 1, \() -> 2)"#;
         ));
     }
 }
+
+#[test]
+fn a_recursive_wrapper_freezes_the_current_scalar_argument() {
+    let source = r#"our go(n: int, f) = if n == 0: f() else:
+    my g() = f()+n
+    go(n-1, g)
+go(0, \() -> 17)
+go(1, \() -> 17)
+go(3, \() -> 17)
+go(3, \() -> 70)"#;
+    assert_eq!(roots(source), ["17", "18", "23", "76"]);
+}
+
+#[test]
+fn a_fresh_callback_survives_a_recursive_call_that_keeps_a_caller() {
+    let source = r#"our go(n: int, f: () -> int): int =
+    if n == 0: f() else: 100 + go(n-1, \() -> f()+1)
+go(0, \() -> 7)
+go(1, \() -> 7)
+go(3, \() -> 7)"#;
+    assert_eq!(roots(source), ["7", "108", "310"]);
+    let named = r#"our go(n: int, f: () -> int): int = if n == 0: f() else:
+    my g() = f()+n
+    (100*n) + go(n-1, g)
+go(3, \() -> 17)"#;
+    assert_eq!(roots(named), ["623"]);
+    let left = named.replace("(100*n) + go(n-1, g)", "go(n-1, g) + (100*n)");
+    assert_eq!(roots(&left), ["623"]);
+
+    let effects = r#"act ask:
+    our get: () -> int
+our run(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> run(n, k n)
+    v -> v
+our go(n: int, f: () -> int): int = if n == 0: f() else:
+    my g() = f()+n
+    (100*n) + go(n-1, g)
+our z() = ask::get()
+"#;
+    assert_eq!(roots(&format!("{effects}run(9, go(3, z))")), ["615"]);
+    assert!(matches!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(format!("{effects}go(3, z)").into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Unhandled(_)
+    ));
+}
