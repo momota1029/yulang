@@ -637,12 +637,17 @@ fn check_unit(arg: &Data, site: &Node) -> Check<()> {
 
 impl Partial {
     pub(super) fn local_thunk(&self) -> Option<(&Node, &Env)> {
+        self.local_callback()
+            .filter(|_| matches!(self.def.params.as_slice(), [Param::Unit]))
+    }
+
+    pub(super) fn local_callback(&self) -> Option<(&Node, &Env)> {
         (self.next == 0
             && self.bound_at.is_none()
             && self.group.is_none()
             && self.def.receiver.is_none()
             && self.def.clauses.is_empty()
-            && matches!(self.def.params.as_slice(), [Param::Unit]))
+            && ordinary_parameter(&self.def.params))
         .then_some((&self.def.body, &self.local))
     }
 
@@ -789,6 +794,16 @@ impl Data {
         Some(Domain::lambda(self.lambda_params()?.nth(index)?))
     }
 
+    /// A single ordinary strict argument left to supply.
+    pub(super) fn concrete_unary_value(&self) -> bool {
+        matches!(
+            self,
+            Self::Function(_) | Self::Partial(_) | Self::Lambda(..)
+        ) && self.param(0).is_some()
+            && self.param(1).is_none()
+            && !self.needs_syntax(true)
+    }
+
     /// Only a fully unapplied concrete thunk with an actual unit parameter.
     pub(super) fn concrete_unit_thunk(&self) -> bool {
         match self {
@@ -837,6 +852,15 @@ impl Data {
     }
 }
 
+pub(super) fn ordinary_parameter(params: &[Param]) -> bool {
+    matches!(params, [p] if Domain::read(p).ordinary())
+}
+
+pub(super) fn ordinary_lambda(node: &Node) -> bool {
+    let mut params = lambda::parameters(node);
+    params.next().is_some_and(|p| Domain::lambda(p).ordinary()) && params.next().is_none()
+}
+
 // Only these two properties of the next domain affect evaluation
 // before supply. A bare lambda name is an ordinary strict parameter.
 #[derive(Default)]
@@ -846,6 +870,10 @@ struct Domain {
 }
 
 impl Domain {
+    fn ordinary(&self) -> bool {
+        !self.optional_record && self.computation.is_none()
+    }
+
     fn read(param: &Param) -> Self {
         match param {
             Param::Unit => Self::default(),

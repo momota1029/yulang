@@ -3,6 +3,7 @@ use super::Intervening;
 
 mod search;
 pub(super) use search::Search;
+pub(crate) use search::SelectTrace;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},

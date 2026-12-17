@@ -564,7 +564,7 @@ impl Driver<'_> {
                 return Ok(());
             }
             Data::Closure(to) if self.effects.routed(*to) => {
-                args.push(self.route_argument(*to, value, site)?);
+                args.push(self.route_argument(*to, value, None, site)?);
                 return Ok(());
             }
             Data::Callback(original) => {

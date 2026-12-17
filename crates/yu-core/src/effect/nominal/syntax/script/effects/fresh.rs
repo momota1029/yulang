@@ -95,7 +95,7 @@ impl Driver<'_> {
                     let Some(value @ Data::Partial(part)) = env.get(name) else {
                         return Err(unsupported(site));
                     };
-                    let (body, _) = part.local_thunk().ok_or_else(|| unsupported(site))?;
+                    let (body, _) = part.local_callback().ok_or_else(|| unsupported(site))?;
                     (body.clone(), value.clone())
                 } else {
                     (node.clone(), Data::Lambda(Rc::new(env), node, 0))
@@ -189,7 +189,7 @@ impl Driver<'_> {
 pub(super) fn fresh_source(value: &Data) -> Option<(&Node, &Env)> {
     match value {
         Data::Lambda(env, node, 0) => Some((node, env)),
-        Data::Partial(part) => part.local_thunk(),
+        Data::Partial(part) => part.local_callback(),
         _ => None,
     }
 }

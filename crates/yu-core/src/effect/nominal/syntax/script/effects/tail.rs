@@ -13,7 +13,11 @@ pub(super) use tree::Tree;
 
 enum Target {
     Definition(Node, usize),
-    Returned { root: usize, unit: bool },
+    Returned {
+        root: usize,
+        unit: bool,
+        product: Option<Box<Data>>,
+    },
 }
 
 enum Origin<'a> {
@@ -33,7 +37,7 @@ pub(super) struct Loop {
     pub(super) table: Option<late::Table>,
     initial: Env,
     params: Vec<(String, usize)>,
-    callback_swap: Option<[String; 2]>,
+    routed_callbacks: Vec<String>,
     fresh_callback: Option<(String, usize)>,
     products: Vec<String>,
     transferable: bool,
@@ -116,17 +120,17 @@ impl Driver<'_> {
             }
             let entry = frame.entry;
             let fresh = frame.fresh_callback.clone();
+            let tail = self.depth == frame.depth + 1
+                && frame.active == self.effects.active
+                && tail_position(site, body, member);
             let mut staged = Vec::new();
-            if let Some(pair) = &frame.callback_swap {
-                for name in pair.clone() {
-                    let Some(Data::Closure(to)) = self.effects.tails[index].initial.get(&name)
-                    else {
-                        continue;
-                    };
-                    let actual = local.get(&name).ok_or_else(|| unsupported(site))?.clone();
-                    let from = self.route_argument(*to, actual, site)?;
-                    staged.push((name, from));
-                }
+            for name in frame.routed_callbacks.clone() {
+                let Some(Data::Closure(to)) = self.effects.tails[index].initial.get(&name) else {
+                    return Err(unsupported(site));
+                };
+                let actual = local.get(&name).ok_or_else(|| unsupported(site))?.clone();
+                let from = self.route_argument(*to, actual, tail.then_some(entry - 1), site)?;
+                staged.push((name, from));
             }
             let frame = &self.effects.tails[index];
             if let Some((name, to)) = fresh {
@@ -151,10 +155,7 @@ impl Driver<'_> {
             }
             let frame = &self.effects.tails[index];
             let params = frame.arguments(local, &self.effects, site, &staged, member)?;
-            if self.depth != frame.depth + 1
-                || !tail_position(site, body, member)
-                || frame.active != self.effects.active
-            {
+            if !tail {
                 return self.invoke_recursive(index, local, params, site);
             }
             if !self
@@ -209,29 +210,21 @@ impl Driver<'_> {
         }
         let mut installations = Vec::new();
         let mut first = self.cells.len();
-        let mut callback_swap = None;
+        let mut routed_callbacks = Vec::new();
         if let Origin::Function(f) = origin
-            && let Some(pair) = self.direct_callback_swap(f, local)
+            && let Some(routes) = self.direct_callback_routes(f, local)
+            && self.route_callbacks(local, &routes, Some(&mut installations), site)?
         {
-            let routes = [0, 1].map(|i| rows::CallbackRoute {
-                name: pair[i].clone(),
-                direct: vec![pair[1 - i].clone()],
-                sources: Vec::new(),
-            });
-            if self.route_callbacks(local, &routes, Some(&mut installations), site)? {
-                // Prepacked alternatives must outlive every activation.
-                first = pair
-                    .iter()
-                    .filter_map(|n| match local.get(n) {
-                        Some(Data::Closure(i)) => Some(*i),
-                        _ => None,
-                    })
-                    .min()
-                    .ok_or_else(|| unsupported(site))?;
-                callback_swap = Some(pair);
-            } else if self.prepare_callback_swap(local, &pair, site)? {
-                callback_swap = Some(pair);
-            }
+            // Prepacked alternatives must outlive every activation.
+            routed_callbacks = routes.into_iter().map(|r| r.name).collect();
+            first = routed_callbacks
+                .iter()
+                .filter_map(|name| match local.get(name) {
+                    Some(Data::Closure(i)) => Some(*i),
+                    _ => None,
+                })
+                .min()
+                .ok_or_else(|| unsupported(site))?;
         }
         let table = self.prepare_thunks(local, &names, site)?;
         let fresh_callback = if let Origin::Function(f) = origin
@@ -281,9 +274,7 @@ impl Driver<'_> {
                 }
                 Data::Closure(slot)
                     if self.effects.routed(*slot)
-                        && callback_swap
-                            .as_ref()
-                            .is_some_and(|pair| pair.contains(&name)) =>
+                        && routed_callbacks.binary_search(&name).is_ok() =>
                 {
                     params.push((name, *slot));
                 }
@@ -357,7 +348,7 @@ impl Driver<'_> {
             transferable,
             table,
             params,
-            callback_swap,
+            routed_callbacks,
             fresh_callback,
             products,
         });
@@ -399,7 +390,8 @@ impl Driver<'_> {
                 Data::Callback(cb)
                     if formal.is_none()
                         && (annotated_scalar && cb.initial_scalar_callback()
-                            || cb.initial_implicit_unit_callback()) =>
+                            || cb.initial_implicit_unit_callback()
+                            || cb.ordinary_callback()) =>
                 {
                     formal = Some((i, key));
                 }
@@ -429,7 +421,7 @@ impl Driver<'_> {
         }
         let (captures, local_binding) = match wrapper.kind() {
             K::LambdaExpression if one(&arg, K::LambdaExpression).ok()? == wrapper => {
-                if !unit_lambda(&wrapper) {
+                if !apply::ordinary_lambda(&wrapper) {
                     return None;
                 }
                 (super::super::bindings::free_references(&wrapper), None)
@@ -455,7 +447,7 @@ impl Driver<'_> {
                     || name == &function_name
                     || inner.recursive.get()
                     || !inner.clauses.is_empty()
-                    || !matches!(inner.params.as_slice(), [Param::Unit])
+                    || !apply::ordinary_parameter(&inner.params)
                     || identifier(&one(&arg, K::IdentifierExpression).ok()?).ok()? != *name
                 {
                     return None;
@@ -502,20 +494,25 @@ impl Driver<'_> {
         })
     }
 
-    // Look for an actual direct positional self-call, not merely two
-    // compatible arguments. The lexical reads exclude a shadowed self;
-    // bindings and lambdas in the body are outside this narrow gate.
-    fn direct_callback_swap(&self, f: &Definition, local: &Env) -> Option<[String; 2]> {
+    // Match lexical forwarding on positional self-calls only. The target
+    // table consists of cycles, copies and their sources. Each destination
+    // has at most one non-identity predecessor across all back edges.
+    fn direct_callback_routes(
+        &self,
+        f: &Definition,
+        local: &Env,
+    ) -> Option<Vec<rows::CallbackRoute>> {
         use super::super::bindings::Param;
+        use std::collections::{BTreeMap, BTreeSet};
         let declaration = f.body.parent()?.parent()?;
         if declaration.kind() != K::BindingStatement {
             return None;
         }
         let header = one(&declaration.first_child()?, K::Pattern).ok()?;
         let name = identifier(&header.first_child()?).ok()?;
-        let mut parameters = Vec::new();
-        let mut pair = Vec::new();
-        for param in &f.params {
+        let mut positions = BTreeMap::new();
+        let mut roots = BTreeSet::new();
+        for (i, param) in f.params.iter().enumerate() {
             let Param::Pattern {
                 node,
                 optional_record: false,
@@ -531,24 +528,17 @@ impl Driver<'_> {
             }
             let id = identifier(&head).ok()?;
             if let Some(Data::Callback(cb)) = local.get(&id) {
-                if !cb.rotating_unit() || pair.len() == 2 {
+                if !cb.rotating_value() || positions.insert(id, i).is_some() {
                     return None;
                 }
-                pair.push(parameters.len());
+                if let Data::Closure(slot) = cb.callee
+                    && !roots.insert(self.effects.origin(slot))
+                {
+                    return None;
+                }
             }
-            parameters.push(id);
         }
-        let [left, right] = *pair.as_slice() else {
-            return None;
-        };
-        if parameters[left] == parameters[right] {
-            return None;
-        }
-        if let (Some(Data::Callback(a)), Some(Data::Callback(b))) =
-            (local.get(&parameters[left]), local.get(&parameters[right]))
-            && let (Data::Closure(a), Data::Closure(b)) = (&a.callee, &b.callee)
-            && self.effects.origin(*a) == self.effects.origin(*b)
-        {
+        if positions.len() < 2 {
             return None;
         }
         if f.body.descendants().any(|n| {
@@ -559,54 +549,37 @@ impl Driver<'_> {
         }) {
             return None;
         }
+        let mut direct = BTreeMap::new();
         for (_, arguments) in self_calls(f, &name) {
-            let forwards = |from: usize, to: usize| {
-                let expression = &arguments[to];
-                one(expression, K::IdentifierExpression)
-                    .ok()
-                    .and_then(|id| identifier(&id).ok())
-                    .as_ref()
-                    == Some(&parameters[from])
-            };
-            if forwards(left, right) && forwards(right, left) {
-                return Some([parameters[left].clone(), parameters[right].clone()]);
+            for (to, &i) in &positions {
+                let from = identifier(&one(&arguments[i], K::IdentifierExpression).ok()?).ok()?;
+                if !positions.contains_key(&from) {
+                    return None;
+                }
+                if to != &from
+                    && let Some(old) = direct.insert(to.clone(), from.clone())
+                    && old != from
+                {
+                    return None;
+                }
             }
         }
-        None
-    }
-
-    // Materialize only the two alternatives proved to exchange places.
-    // This is not a late thunk table: a new closure is never registered.
-    fn prepare_callback_swap(
-        &mut self,
-        local: &mut Env,
-        names: &[String; 2],
-        site: &Node,
-    ) -> Check<bool> {
-        let (Some(Data::Callback(left)), Some(Data::Callback(right))) =
-            (local.get(&names[0]), local.get(&names[1]))
-        else {
-            return Ok(false);
-        };
-        if !left.interchangeable(right, local, &self.effects) {
-            return Ok(false);
+        if direct.is_empty() {
+            return None;
         }
-        let left = left.callee.clone();
-        let right = right.callee.clone();
-        let ports = [self.port(left, site)?, self.port(right, site)?];
-        let Port::Closure(root) = self.join_closures(&ports, site)? else {
-            return Err(mismatch(site));
-        };
-        for (name, port) in names.iter().zip(ports) {
-            let from = port.slot().ok_or_else(|| mismatch(site))?;
-            let to = self.copy_closure(root, site)?;
-            self.steps.push(Step::Set { to, from });
-            let Some(Data::Callback(cb)) = local.names.get_mut(name) else {
-                return Err(unsupported(site));
-            };
-            Rc::make_mut(cb).callee = Data::Closure(to);
-        }
-        Ok(true)
+        // Include source-only slots. Every use reads the original tag
+        // before any destination is written (ScriptTail.parallel).
+        let names: BTreeSet<_> = direct.keys().chain(direct.values()).cloned().collect();
+        Some(
+            names
+                .into_iter()
+                .map(|name| rows::CallbackRoute {
+                    direct: direct.remove(&name).into_iter().collect(),
+                    name,
+                    sources: Vec::new(),
+                })
+                .collect(),
+        )
     }
 
     fn end_loop(&mut self, result: Check<Data>, site: &Node) -> Check<Data> {
@@ -653,7 +626,7 @@ impl Loop {
         if self.active.len() >= effects.active.len()
             || !effects.active.starts_with(&self.active)
             || self.fresh_callback.is_some()
-            || self.callback_swap.is_some()
+            || !self.routed_callbacks.is_empty()
             || !original.same_hidden_unit_contract(actual)
         {
             return None;
@@ -740,11 +713,6 @@ impl Loop {
                             self.table.as_ref().is_some_and(|t| t.accepts(root))
                         } else {
                             root == effects.origin(*to)
-                                || self
-                                    .callback_swap
-                                    .as_ref()
-                                    .is_some_and(|pair| pair.contains(name))
-                                    && effects.accepts_callback(*to, i)
                         };
                         if !related || !original.interchangeable(f, local, effects) {
                             return Err(unsupported(site));

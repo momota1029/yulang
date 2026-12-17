@@ -13,12 +13,22 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let root = self.effects.origin(from);
         let unit = matches!(&arg, Data::Tuple(t) if t.is_empty());
+        let product = !unit
+            && self.effects.fresh.contains_key(&root)
+            && matches!(arg, Data::Tuple(_) | Data::Record(..));
         if !unit
+            && !product
             && !matches!(
                 arg,
                 Data::Scalar(..) | Data::Inferred(..) | Data::Sequence(_) | Data::Pending(_)
             )
         {
+            // A freshly recursive recipe needs a finite argument layout
+            // before opening its own saved callback. Inline dispatch here
+            // would compile the same alternative again without a frame.
+            if self.effects.fresh.contains_key(&root) {
+                return Err(unsupported(site));
+            }
             return self.dispatch(from, site, |d, v| d.supply_in(scope, v, arg.clone(), site));
         }
         // Once the strict argument is evaluated, different call sites
@@ -40,7 +50,19 @@ impl Driver<'_> {
             let first = frame.first;
             let mut params = Vec::with_capacity(2);
             params.push((Data::Closure(from), first));
-            if !unit {
+            if let Target::Returned {
+                product: Some(initial),
+                ..
+            } = &frame.target
+            {
+                if !products::collect(initial, &arg, scope.body, &self.effects, &mut params) {
+                    return Err(unsupported(site));
+                }
+                params.sort_unstable_by_key(|(_, to)| *to);
+            } else if !unit {
+                if product {
+                    return Err(mismatch(site));
+                }
                 params.push((arg, first + 1));
             }
             return self.invoke_recursive(index, scope.body, params, site);
@@ -50,16 +72,29 @@ impl Driver<'_> {
         self.steps.push(Step::Set { to: first, from });
         // Both operands have private positions. Re-entry reads both
         // sources from the frozen caller, even if the slots overlap.
-        let arg = match arg {
-            Data::Scalar(_, e) | Data::Inferred(e, _) => self.inferred(e),
-            _ => self.snapshot(&arg, site)?,
+        let arg = if product {
+            let mut value = arg;
+            let mut remaining = PRODUCT_LIMIT;
+            if !self.prepare_product(&mut value, &mut remaining, 0, false) {
+                return Err(unsupported(site));
+            }
+            value
+        } else {
+            match arg {
+                Data::Scalar(_, e) | Data::Inferred(e, _) => self.inferred(e),
+                _ => self.snapshot(&arg, site)?,
+            }
         };
         let mut local = scope.body.clone();
         let entry = self.steps.len() + 1;
         local.visible.push(entry - 1);
         self.steps.push(Step::Jump(entry));
         self.effects.tails.push(Loop {
-            target: Target::Returned { root, unit },
+            target: Target::Returned {
+                root,
+                unit,
+                product: product.then(|| Box::new(arg.clone())),
+            },
             first,
             entry,
             start: self.effects.sends.len(),
@@ -74,7 +109,7 @@ impl Driver<'_> {
             transferable: true,
             table: None,
             params: Vec::new(),
-            callback_swap: None,
+            routed_callbacks: Vec::new(),
             fresh_callback: None,
             products: Vec::new(),
         });

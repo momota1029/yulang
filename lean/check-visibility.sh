@@ -16,10 +16,11 @@ fi
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.PortProjection Yulang.GraphReplay Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.RequestSearch Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
+lake build --wfail Yulang.PortProjection Yulang.GraphReplay Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.TransferAudit Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
 lake env lean --trust=0 --run RunRustVisibility.lean
 lake env lean --trust=0 -DwarningAsError=true RunGraphReplay.lean
 lake env lean --trust=0 -DwarningAsError=true RunPlanReplay.lean
+lake env lean --trust=0 -DwarningAsError=true RunRequestSearch.lean
 # Use the same syntax profile as the full yu-core regression suite. Its
 # fixed byte budget can reject valid nested inputs in a debug parser.
 coverage="${YULANG_VISIBILITY_COVERAGE:-$out/inputs.tsv}"

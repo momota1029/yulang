@@ -274,6 +274,36 @@ our go(n: int, f: () -> [ask] _, g) =
 say (top(9, go(2, z, z)))",
             "8",
         ),
+        // Two different grants are lost on two edges. In particular,
+        // selecting the newest denial for both parents would be wrong.
+        (
+            r"act log:
+    our get: () -> int
+our run(n: int, action: [ask,log] _) = catch action:
+    ask::get(), k -> run(n, k n)
+    log::get(), k -> run(n, k (n + 4))
+    v -> v
+our make offset x = ask::get() * 10 + log::get() + x + offset
+our go(n: int, f: int -> [_] _, g: int -> [ask] _, h: int -> [log] _) =
+    if n == 0: f 0 * 1000000 + g 0 * 1000 + h 0 else:
+        if n == 2: go(n - 1, g, h, f) else: run(n, go(n - 1, g, h, f))
+say (run(9, go(3, make 0, make 100, make 200)))",
+            "37143297",
+        ),
+        (
+            r"act num:
+    our get: int -> int
+our top(x: [num] _) = catch x:
+    num::get v, k -> top (k 9)
+    y -> y
+our run(a: int, action: [num] _) = catch action:
+    num::get x, k if a == 2 -> run(6, k 2)
+    num::get x, k if x == 2 -> run(7, k 3)
+    y -> y
+our go(n: int) = if n == 0: num::get 0 else: run(n, go(n - 1) * 10 + num::get n)
+say (top (go 2))",
+            "293",
+        ),
         // A failed guard tries the next clause in the same frame, then
         // exhausts every window and reaches the host writer.
         (
@@ -399,6 +429,10 @@ say (deep (p (\x -> \i -> x i)))",
             "dispatch hit",
             "dispatch end",
             "dispatch retry",
+            "transfer reuse",
+            "transfer allocation",
+            "transfer stamp",
+            "grant chain",
             "indirect route",
             "pending result",
             "empty result",
@@ -459,7 +493,8 @@ say (deep (p (\x -> \i -> x i)))",
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();
     for name in [
-        "Yulang.RequestSearch.check ",
+        "Yulang.MeasuredRequest.checkAfter ",
+        "Yulang.TransferAudit.check ",
         "Yulang.FormalRoutes.check ",
         "Yulang.ConsumerPlans.check ",
         "Yulang.ReceiverScope.check ",
@@ -503,7 +538,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.RequestSearch\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large

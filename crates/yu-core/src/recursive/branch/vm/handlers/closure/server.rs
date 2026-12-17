@@ -66,7 +66,7 @@ pub(in super::super) struct Suspended {
 fn pack(tag: usize, fields: Vec<Slot>) -> Slot {
     Slot::Closure(Rc::new(Closure {
         tag,
-        fields: fields.into_boxed_slice(),
+        fields: Fields::Pack(fields.into_boxed_slice()),
     }))
 }
 

@@ -56,3 +56,63 @@ say (run(9, go(1)))"
     );
     check(&src, "15");
 }
+
+#[test]
+fn passing_a_guard_does_not_replace_the_new_parameter_by_its_callers() {
+    // Depth 2 accepts the first request, then reinstalls its handler at
+    // a = 6. Neither of the other sends may see the old a = 2.
+    let src = "act ask:
+    our get: int -> int
+our top(x: [ask] _) = catch x:
+    ask::get v, k -> top (k 9)
+    y -> y
+our run(a: int, action: [ask] _) = catch action:
+    ask::get x, k if a == 2 -> run(6, k 2)
+    y -> y
+our go(n: int) = if n == 0: ask::get 0 else: run(n, go(n - 1) * 10 + ask::get n)
+say (top (go 2))";
+    check(src, "299");
+    check(
+        &src.replace(
+            "run(6, k 2)",
+            "run(6, k 2)\n    ask::get x, k if x == 2 -> run(7, k 3)",
+        ),
+        "293",
+    );
+}
+
+#[test]
+fn both_shots_keep_their_parameters_when_the_reply_itself_is_forwarded() {
+    check("act ask:
+    our get: int -> int
+our top(x: [ask] _) = catch x:
+    ask::get v, k -> top (k (9 + v))
+    y -> y
+our run(a: int, b: int, action: [ask] _) = catch action:
+    ask::get x, k if false -> run(a + 1, b + 1, k b)
+    ask::get x, k if x < 8 and a == 2 -> run(b, a, k (a + ask::get 8)) + run(a + 1, b + 1, k (b + ask::get 8))
+    ask::get x, k if x == 2 -> run(a + 1, b + 1, k a)
+    y -> y
+our go(n: int) = if n == 0: ask::get 0 else: run(n, n + 4, go(n - 1) * 10 + ask::get n)
+say (top (go 2))", "4409");
+}
+
+#[test]
+fn three_distinct_grants_survive_a_rotation_through_a_tail_jump() {
+    // The row of the first callback loses ask and log on different
+    // moves. The middle move inherits the previous activation.
+    let src = format!(
+        "{ASK}act log:
+    our get: () -> int
+our run(n: int, action: [ask, log] _) = catch action:
+    ask::get(), k -> run(n, k n)
+    log::get(), k -> run(n, k (n + 4))
+    v -> v
+our make offset x = ask::get() * 10 + log::get() + x + offset
+our go(n: int, f: int -> [_] _, g: int -> [ask] _, h: int -> [log] _) =
+    if n == 0: f 0 * 1000000 + g 0 * 1000 + h 0 else:
+        if n == 2: go(n - 1, g, h, f) else: run(n, go(n - 1, g, h, f))
+say (run(9, go(3, make 0, make 100, make 200)))"
+    );
+    check(&src, "37143297");
+}

@@ -17,6 +17,44 @@ impl Ids {
         self.key(Rc::as_ptr(x).cast())
     }
 
+    fn stamp(&mut self, ptr: Option<*const ()>) -> String {
+        ptr.map_or_else(|| "none".into(), |p| format!("some {}", self.key(p)))
+    }
+
+    // Hold the original operands across guard rejections. The source
+    // closures keep their complete histories alive and a weak stamp keeps
+    // the identity of a retired allocation distinct from every live one.
+    fn sources(&mut self, q: &Send, values: &[Rc<Closure>]) -> String {
+        let parent = q.installations.first().map_or(0, |x| x.2);
+        let mut sources = Vec::new();
+        assert_eq!(q.installations.len(), values.len());
+        for (&(owner, _, key), value) in q.installations.iter().zip(values) {
+            assert_eq!(key, parent);
+            let mut at = value;
+            let mut links = Vec::new();
+            while let Some((previous, grant, tail)) = at.transfer() {
+                let allowed = permission(grant);
+                links.push(format!(
+                    "({}, {allowed}, {})",
+                    self.id(at),
+                    self.stamp(tail)
+                ));
+                at = previous;
+            }
+            REPORT.with_borrow_mut(|r| {
+                let report = r.as_mut().unwrap();
+                report.cover("grant link", !links.is_empty());
+                report.cover("grant chain", links.len() > 1);
+            });
+            sources.push(format!(
+                "({owner}, {}, [{}])",
+                self.id(at),
+                links.join(", ")
+            ));
+        }
+        format!("{parent} [{}]", sources.join(", "))
+    }
+
     fn state(&mut self, r: &Request) -> String {
         let installed: Vec<_> = r
             .installations
@@ -24,7 +62,10 @@ impl Ids {
             .map(|(owner, v)| {
                 let value = v.as_ref().map_or_else(
                     || "none".to_owned(),
-                    |c| format!("some ({}, none)", self.id(c)),
+                    |c| {
+                        let stamp = self.stamp(c.transfer().and_then(|x| x.2));
+                        format!("some ({}, {stamp})", self.id(c))
+                    },
                 );
                 format!("({owner}, {value})")
             })
@@ -110,6 +151,20 @@ pub(in super::super) struct Search {
 }
 
 impl Search {
+    pub(in super::super) fn capture(q: &Send, cells: &[Slot]) -> Option<Rc<[Rc<Closure>]>> {
+        REPORT.with_borrow(Option::is_some).then(|| {
+            q.installations
+                .iter()
+                .map(|&(_, index, _)| {
+                    let Slot::Closure(c) = &cells[index] else {
+                        panic!("missing installation")
+                    };
+                    c.clone()
+                })
+                .collect()
+        })
+    }
+
     pub(in super::super) fn begin(
         stack: &Stack<Frame>,
         q: &Send,
@@ -119,13 +174,22 @@ impl Search {
     ) -> Option<Self> {
         REPORT.with_borrow(Option::is_some).then(|| {
             let mut ids = Ids::default();
+            let sources = ids.sources(q, r.sources.as_deref().unwrap());
             let initial = ids.state(r);
+            // Saved stores the last skipped head first. A rejected clause
+            // itself is at the cursor in heads, not in the saved prefix.
+            let mut prior: Vec<_> = r.above.iter().map(|window| {
+                let frame = window.first();
+                format!("⟨{}, {}⟩", frame.owner, ids.mode(frame, steps))
+            }).collect();
+            prior.reverse();
             let heads: Vec<_> = stack
                 .delimiters()
                 .map(|frame| format!("⟨{}, {}⟩", frame.owner, ids.mode(frame, steps)))
                 .collect();
             let inputs = format!(
-                "Yulang.RequestSearch.check {} {:?} {:?} {initial} {start} [{}]",
+                "Yulang.MeasuredRequest.checkAfter {sources} [{}] {} {:?} {:?} {initial} {start} [{}]",
+                prior.join(", "),
                 q.operation,
                 q.hidden,
                 q.protected,
@@ -163,5 +227,62 @@ impl Search {
                 self.visits.join(", ")
             ));
         });
+    }
+}
+
+/// A move has a static edge and observable identity relations. Only the
+/// latter come from execution. Never serialize an address or a slot value.
+#[derive(Clone)]
+pub(crate) struct SelectTrace {
+    pub(crate) group: Rc<str>,
+    pub(crate) index: usize,
+}
+
+impl SelectTrace {
+    pub(in super::super) fn sample(
+        &self,
+        current: &Rc<Closure>,
+        result: &Rc<Closure>,
+        expected_tail: Option<*const ()>,
+    ) {
+        REPORT.with_borrow_mut(|report| {
+            let Some(report) = report else { return };
+            let mut ids = Ids::default();
+            let from = ids.id(current);
+            let to = ids.id(result);
+            let window = ids.stamp(expected_tail);
+            let link = if Rc::ptr_eq(current, result) {
+                "none".into()
+            } else {
+                let (previous, grant, stamp) = result.transfer().expect("missing transfer");
+                format!(
+                    "some ({}, {}, {})",
+                    ids.id(previous),
+                    permission(grant),
+                    ids.stamp(stamp)
+                )
+            };
+            report.cover("transfer reuse", from == to);
+            report.cover("transfer allocation", from != to);
+            report.cover("transfer stamp", from != to && expected_tail.is_some());
+            report.project(
+                &self.group,
+                format!(
+                    "⟨{}, {}, {}, {from}, {to}, {window}, {link}⟩",
+                    self.index,
+                    current.tag(),
+                    result.tag()
+                ),
+            );
+        });
+    }
+}
+
+fn permission(grant: &crate::effect::call::Permission) -> String {
+    use crate::effect::call::Permission;
+    match grant {
+        Permission::Glob => "none".to_owned(),
+        Permission::Hidden => "some []".to_owned(),
+        Permission::Only(keys) => format!("some {keys:?}"),
     }
 }

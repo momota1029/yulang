@@ -205,7 +205,7 @@ impl Intervening {
 #[derive(Clone)]
 pub(crate) struct Send {
     pub protected: Arc<[usize]>,
-    pub installations: Arc<[(usize, usize)]>,
+    pub installations: Arc<[(usize, usize, u64)]>,
     pub operation: usize,
     pub host: Option<HostOp>,
     pub payload: Option<usize>,
@@ -349,7 +349,7 @@ impl Op {
                     .all(|&id| call.owner < id && scope(id).is_some())
             }
             Self::Perform(q) => {
-                let installed = q.installations.iter().all(|&(owner, slot)| {
+                let installed = q.installations.iter().all(|&(owner, slot, _)| {
                     // A pure tail loop retains the entry probe as a
                     // fall-through jump. It has no saved callers to visit.
                     (scope(owner).is_some()
@@ -550,6 +550,10 @@ struct Return {
 pub(super) struct Capture {
     owner: usize,
     request: Request,
+    // A rejected guard reinstates the very same delimiter. Its
+    // parameter snapshot belongs to that activation, independently
+    // of the request being forwarded (GuardActivation.shared).
+    activation: Option<Snapshot>,
     next: usize,
     locals: Option<Body>,
     choices: Choices,
@@ -558,6 +562,8 @@ pub(super) struct Capture {
 #[derive(Clone)]
 struct Request {
     send: usize,
+    #[cfg(test)]
+    sources: Option<Rc<[Rc<Closure>]>>,
     boundaries: usize,
     restores_arm: bool,
     above: Saved<Frame>,
@@ -745,6 +751,8 @@ impl<'a> Runtime<'a> {
             Op::Perform(q) => self.dispatch(
                 Request {
                     send: pc - 1,
+                    #[cfg(test)]
+                    sources: observations::Search::capture(q, cells),
                     boundaries: 0,
                     restores_arm: false,
                     above: Saved::default(),
@@ -756,11 +764,11 @@ impl<'a> Runtime<'a> {
                     installations: q
                         .installations
                         .iter()
-                        .map(|&(owner, slot)| {
+                        .map(|&(owner, slot, parent)| {
                             let Slot::Closure(value) = cells.get(slot)? else {
                                 return None;
                             };
-                            Some((owner, Some(value.clone())))
+                            Some((owner, Some(value.installation(parent))))
                         })
                         .collect::<Option<_>>()?,
                     detached: Vec::new(),
@@ -782,7 +790,7 @@ impl<'a> Runtime<'a> {
                 };
                 choices.restore(&k.choices);
                 self.frames.delimiter(Frame {
-                    mode: Mode::Active(None),
+                    mode: Mode::Active(k.activation.clone()),
                     ..frame
                 });
                 self.dispatch(k.request.clone(), k.next, steps, cells, choices, publish)
@@ -1053,7 +1061,10 @@ impl<'a> Runtime<'a> {
                 } else {
                     None
                 };
-                if let Mode::Active(Some(args)) = &frame.mode {
+                let Mode::Active(activation) = &frame.mode else {
+                    return None;
+                };
+                if let Some(args) = activation {
                     args.restore(cells, choices);
                 }
                 let pending = choices.cut(id, request.boundaries)?;
@@ -1061,6 +1072,7 @@ impl<'a> Runtime<'a> {
                 let capture = Capture {
                     owner: id,
                     request,
+                    activation: activation.clone(),
                     next: i + 1,
                     locals,
                     choices: pending,

@@ -2,6 +2,7 @@
 //! alternative and the layout. A capture keeps no reference to an arm's
 //! mutable registers. Unpack writes a fresh contiguous range on a hit.
 use super::*;
+use crate::effect::call::Permission;
 mod file;
 pub(super) mod server;
 
@@ -35,6 +36,10 @@ pub(crate) enum Closing {
     Select {
         from: usize,
         cases: Rc<[(usize, usize)]>,
+        grant: Option<Rc<Permission>>,
+        tail_owner: Option<usize>,
+        #[cfg(test)]
+        sample: Option<observations::SelectTrace>,
         to: usize,
     },
     // Forward to code for alternatives discovered at the recursive join.
@@ -67,19 +72,95 @@ pub(crate) enum Closing {
 
 pub(in super::super) struct Closure {
     tag: usize,
-    fields: Box<[Slot]>,
+    fields: Fields,
+}
+
+enum Fields {
+    Pack(Box<[Slot]>),
+    Moved(Box<Transfer>),
+}
+
+struct Transfer {
+    packed: Rc<Closure>,
+    previous: Rc<Closure>,
+    grant: Rc<Permission>,
+    // A tail jump makes no new frame. Retain only the identity of the
+    // activation that was already current, never its saved caller data.
+    tail: Option<std::rc::Weak<[Slot]>>,
+}
+
+impl std::ops::Deref for Fields {
+    type Target = [Slot];
+
+    fn deref(&self) -> &[Slot] {
+        match self {
+            Self::Pack(fields) => fields,
+            Self::Moved(transfer) => &transfer.packed.fields,
+        }
+    }
+}
+
+impl Fields {
+    fn take(&mut self) -> Vec<Slot> {
+        match std::mem::replace(self, Self::Pack(Box::default())) {
+            Self::Pack(fields) => fields.into_vec(),
+            Self::Moved(t) => vec![Slot::Closure(t.previous), Slot::Closure(t.packed)],
+        }
+    }
+}
+
+impl Closure {
+    pub(super) fn tail_installation(&self, saved: &Snapshot) -> Option<bool> {
+        let Fields::Moved(step) = &self.fields else {
+            return None;
+        };
+        let stamp = step.tail.as_ref()?;
+        Some(stamp.ptr_eq(&Rc::downgrade(&saved.data)))
+    }
+
+    // A callback may lose different parents in different recursive calls.
+    // Follow only changes of state, preserving the earliest denial per key.
+    pub(super) fn installation(self: &Rc<Self>, parent: u64) -> Rc<Self> {
+        let mut at = self;
+        let mut first = self;
+        while let Fields::Moved(step) = &at.fields {
+            if !step.grant.allows(parent) {
+                first = at;
+            }
+            at = &step.previous;
+        }
+        first.clone()
+    }
+}
+
+#[cfg(test)]
+impl Closure {
+    pub(super) fn tag(&self) -> usize {
+        self.tag
+    }
+
+    pub(super) fn transfer(&self) -> Option<(&Rc<Closure>, &Permission, Option<*const ()>)> {
+        match &self.fields {
+            Fields::Pack(_) => None,
+            Fields::Moved(t) => Some((
+                &t.previous,
+                &t.grant,
+                t.tail.as_ref().map(|w| w.as_ptr().cast()),
+            )),
+        }
+    }
 }
 
 impl Drop for Closure {
     fn drop(&mut self) {
         // A discarded history can be arbitrarily deep, even if never
         // invoked. Leave shared parents to the remaining shots.
-        let mut fields = std::mem::take(&mut self.fields).into_vec();
+        let mut fields = self.fields.take();
         while let Some(field) = fields.pop() {
             if let Slot::Closure(parent) = field
                 && let Some(mut owned) = Rc::into_inner(parent)
             {
-                fields.extend(std::mem::take(&mut owned.fields).into_vec());
+                fields.extend(owned.fields.take());
             }
         }
     }
@@ -111,9 +192,17 @@ impl Closing {
                     && kind(*index) == Kind::Scalar
                     && mask(*index) == Some(Union::atom(crate::interval::Base::Int))
             }
-            Self::Select { from, cases, to } => {
+            Self::Select {
+                from,
+                cases,
+                to,
+                grant,
+                tail_owner,
+                ..
+            } => {
                 closure(*from)
                     && closure(*to)
+                    && tail_owner.is_none_or(|id| id < pc && grant.is_some())
                     && !cases.is_empty()
                     && cases.windows(2).all(|w| w[0].0 < w[1].0)
                     && cases.iter().all(|&(tag, slot)| {
@@ -220,7 +309,15 @@ impl Closing {
                 };
                 put(Some(*to), Some(Slot::Closure(v.clone())), cells, choices)?;
             }
-            Self::Select { from, cases, to } => {
+            Self::Select {
+                from,
+                cases,
+                to,
+                grant,
+                tail_owner,
+                #[cfg(test)]
+                sample,
+            } => {
                 let Slot::Closure(current) = cells.get(*from)? else {
                     return None;
                 };
@@ -228,12 +325,39 @@ impl Closing {
                 let Slot::Closure(selected) = cells.get(cases[index].1)? else {
                     return None;
                 };
-                put(
-                    Some(*to),
-                    Some(Slot::Closure(selected.clone())),
-                    cells,
-                    choices,
-                )?;
+                let result = match grant {
+                    None => selected.clone(),
+                    Some(_) if current.tag == selected.tag => current.clone(),
+                    Some(grant) => Rc::new(Closure {
+                        tag: selected.tag,
+                        fields: Fields::Moved(Box::new(Transfer {
+                            packed: selected.clone(),
+                            previous: current.clone(),
+                            grant: grant.clone(),
+                            tail: tail_owner.and_then(|owner| {
+                                runtime.frames.frames().find_map(|frame| {
+                                    if frame.owner != owner {
+                                        return None;
+                                    }
+                                    let (_, saved) = frame.back.as_ref()?.caller.as_ref()?;
+                                    Some(Rc::downgrade(&saved.main.data))
+                                })
+                            }),
+                        })),
+                    }),
+                };
+                #[cfg(test)]
+                if let Some(s) = sample {
+                    let window = runtime
+                        .frames
+                        .frames()
+                        .filter(|f| Some(f.owner) == *tail_owner)
+                        .filter_map(|f| f.back.as_ref()?.caller.as_ref())
+                        .map(|(_, body)| Rc::as_ptr(&body.main.data).cast())
+                        .next();
+                    s.sample(current, &result, window);
+                }
+                put(Some(*to), Some(Slot::Closure(result)), cells, choices)?;
             }
             Self::Route { from, tags, target } => {
                 let Slot::Closure(c) = cells.get(*from)? else {
@@ -257,7 +381,10 @@ impl Closing {
                         Source::Answer(owner) => runtime.answer(owner).map(Slot::Answer),
                     })
                     .collect::<Option<Box<[_]>>>()?;
-                let value = Slot::Closure(Rc::new(Closure { tag, fields }));
+                let value = Slot::Closure(Rc::new(Closure {
+                    tag,
+                    fields: Fields::Pack(fields),
+                }));
                 put(Some(*to), Some(value), cells, choices)?;
             }
             Self::Open {

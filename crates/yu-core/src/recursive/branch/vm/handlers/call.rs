@@ -15,6 +15,9 @@ pub(crate) struct Call {
 
 impl Call {
     pub(super) fn installed(&self, saved: &Snapshot, value: &Rc<Closure>) -> bool {
+        if let Some(found) = value.tail_installation(saved) {
+            return found;
+        }
         let matches = |slot: usize| {
             slot.checked_sub(saved.first)
                 .and_then(|i| saved.data.get(i))

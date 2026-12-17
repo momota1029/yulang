@@ -6,6 +6,9 @@ use super::*;
 use crate::recursive::branch::handlers::Closing;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+#[cfg(test)]
+mod trace;
+
 type CheckPair = (Option<Endpoint>, Option<Endpoint>);
 type Cases = Rc<[(usize, usize)]>;
 
@@ -15,7 +18,10 @@ pub(in super::super) struct Transfers {
 }
 
 struct Target {
+    #[cfg(test)]
+    samples: BTreeMap<usize, crate::recursive::branch::handlers::observations::SelectTrace>,
     grant: Option<Mask>,
+    recursive_grant: Option<Mask>,
     check: Option<CheckPair>,
     // Source closure table -> (source tag, prepacked destination value).
     incoming: HashMap<usize, Cases>,
@@ -46,7 +52,9 @@ impl Driver<'_> {
                 })
             })
         });
-        if !mixed {
+        // Recursive targets always use Select, even for equal grants.
+        // A handler can instead share its precomputed capture layouts.
+        if !mixed && recursive.is_none() {
             return Ok(false);
         }
         let mut names = BTreeSet::new();
@@ -110,6 +118,7 @@ impl Driver<'_> {
             local.insert(p.name.clone(), Data::Closure(root));
             roots.push(root);
         }
+        let tracked = recursive.is_some();
         if let Some(entries) = recursive {
             for item in &plan.items {
                 let initial = &ports[item.origin].initial.window.mask;
@@ -118,6 +127,8 @@ impl Driver<'_> {
                 }
             }
         }
+        #[cfg(test)]
+        let mut traces = trace::observe(&plan, &ports, &roots);
         for (i, p) in ports.into_iter().enumerate() {
             let mut incoming = HashMap::new();
             for (src, mut cases) in p.cases {
@@ -125,7 +136,10 @@ impl Driver<'_> {
                 incoming.insert(roots[src], Rc::from(cases));
             }
             let target = Target {
+                #[cfg(test)]
+                samples: traces.remove(&i).unwrap_or_default(),
                 grant: p.initial.window.annotation.clone(),
+                recursive_grant: tracked.then(|| p.initial.boundary()),
                 check: p.check,
                 incoming,
             };
@@ -138,6 +152,7 @@ impl Driver<'_> {
         &mut self,
         to: usize,
         value: Data,
+        tail_owner: Option<usize>,
         site: &Node,
     ) -> Check<usize> {
         let Data::Callback(cb) = value else {
@@ -166,12 +181,23 @@ impl Driver<'_> {
                     .clone(),
             )
         };
+        let grant = target.recursive_grant.clone();
+        #[cfg(test)]
+        let sample = target
+            .samples
+            .get(&src)
+            .cloned()
+            .filter(|_| grant.is_some());
         let staged = self.copy_closure(to, site)?;
         match cases {
             None => self.steps.push(Step::Set { to: staged, from }),
             Some(cases) => self.emit_control(Control::Closing(Closing::Select {
                 from,
                 cases,
+                grant,
+                tail_owner,
+                #[cfg(test)]
+                sample,
                 to: staged,
             })),
         }

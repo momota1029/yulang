@@ -246,11 +246,13 @@ impl Visibility {
         }
     }
 
-    pub(super) fn installations(&self, parent: u64) -> Vec<(usize, usize)> {
+    pub(super) fn installations(&self, parent: u64) -> Vec<(usize, usize, u64)> {
         self.frames
             .iter()
             .filter_map(|(id, mask, _)| match *id {
-                Delimiter::Installation(owner, slot) if mask.allows(parent) => Some((owner, slot)),
+                Delimiter::Installation(owner, slot) if mask.allows(parent) => {
+                    Some((owner, slot, parent))
+                }
                 _ => None,
             })
             .collect()
@@ -790,9 +792,24 @@ impl Callback {
         )
     }
 
-    pub(super) fn rotating_unit(&self) -> bool {
+    // The table selects a concrete closure before its single strict
+    // argument is supplied. A missing endpoint adds no conversion.
+    pub(super) fn ordinary_callback(&self) -> bool {
+        let scalar = |t: &Option<Endpoint>| matches!(t, None | Some(Endpoint::Port(Ty::Scalar(_))));
+        self.window.previous.is_none()
+            && self.callee.concrete_unary_value()
+            && !self.callee.concrete_unit_thunk()
+            && match self.checks.as_slice() {
+                [] => true,
+                [(a, b)] => scalar(a) && scalar(b),
+                _ => false,
+            }
+    }
+
+    pub(super) fn rotating_value(&self) -> bool {
         self.initial_implicit_unit_callback()
             || (self.window.previous.is_none() && (self.unit_thunk() || self.unit_scalar()))
+            || self.ordinary_callback()
     }
 
     pub(super) fn same_hidden_unit_contract(&self, wrapper: &Self) -> bool {

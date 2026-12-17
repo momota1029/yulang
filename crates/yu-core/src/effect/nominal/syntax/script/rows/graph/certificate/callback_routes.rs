@@ -112,7 +112,9 @@ outer (run ())"
         let mut current = None;
         for s in &steps[owner..code.after] {
             match op(s) {
-                Some(Op::Closing(Closing::Select { from, cases, to })) => {
+                Some(Op::Closing(Closing::Select {
+                    from, cases, to, ..
+                })) => {
                     let src = from - code.body_end;
                     let keys: Vec<_> = cases.iter().map(|&(tag, _)| tag).collect();
                     assert!(src < 2 && keys.windows(2).all(|w| w[0] < w[1]));

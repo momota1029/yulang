@@ -139,7 +139,7 @@ impl FileOp {
         };
         Some(Some(Slot::Closure(Rc::new(Closure {
             tag: tags?[i],
-            fields: fields.into_boxed_slice(),
+            fields: Fields::Pack(fields.into_boxed_slice()),
         }))))
     }
 }
@@ -182,7 +182,7 @@ impl MetaTags {
         let pack = |tag, fields: Vec<Slot>| {
             Slot::Closure(Rc::new(Closure {
                 tag,
-                fields: fields.into_boxed_slice(),
+                fields: Fields::Pack(fields.into_boxed_slice()),
             }))
         };
         let kind = pack(self.kinds[kind as usize], vec![]);
