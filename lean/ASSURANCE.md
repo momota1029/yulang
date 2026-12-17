@@ -54,10 +54,10 @@ SafePrefix I.code.runtime (Δ.protocol.eval σ.outer) n (run Δ I.code σ env) c
 |---|---|---|
 | 入力からの制約と公開型 | [構造からの推論](STRUCTURAL_SOURCE.md) | 枝、スカラー値、仮引数、操作要求の断片。Rust の観測と再構成した型を比較 |
 | 宣言の依存と一般化 | [強連結成分と選択](DEPENDENCIES.md) | 到達可能性の仕様、線形の走査、生成した Rust の通過記録 |
-| 値の上界と一般化できない表示の制約 | [上界の判断](UPPER.md) | 合流前の型を確定する根拠、二方向の伝播と回数、制約を調べる順によらない結果 |
-| 辞書と関連型、数値の表現 | [選択と値の変換](DISPATCH.md) | 要求の合流と行、伝播、丸め。生成した Rust と呼び出し側の検査を区別 |
+| 値の上界と一般化できない表示の制約 | [上界の判断](UPPER.md) | 合流前の入力を選ぶ条件、符号付き探索と配列への切り替え、二方向の伝播 |
+| 辞書と関連型、数値の表現 | [選択と値の変換](DISPATCH.md) | 既定値や直積を通る弱い入力、連続した式の辞書と行、数値の丸め |
 | 再帰する実行と浅い handler | [実行](EXECUTION.md) と [高階の操作](ARROWS.md) | 継続、符号の付いた境界、複数回の再開、番地による実行 |
-| 命令の配置と実行の記録 | [命令配列の照合](INSTRUCTIONS.md) | 実行予算と観測列、引数・応答の受け渡し、通常の VM の飛び先と命令の融合 |
+| 命令の配置と実行の記録 | [命令配列の照合](INSTRUCTIONS.md) | 解決済みの式からの命令生成、通常の VM の全実行接頭辞、捕捉に要る履歴 |
 | 積を渡す操作 | [積の変換](PRODUCTS.md) | 平坦な操作への変換、展開と共有、基準の意味 |
 
 [Correspondence](Yulang/Correspondence.lean) は各証明の import をこの単位でまとめる。
@@ -76,4 +76,5 @@ Lean の命令を Rust に出力した部分でも、出力器・Rust コンパ�
 [Audit.lean](Audit.lean) では入口の定理の公理を表示し、依存する宣言を検査する。
 個別の Rust の照合手順は各章と [辞書の検証記録](../notes/verification/2026-12-18-outputs/README.md)、
 [上界と命令の検証記録](../notes/verification/2026-12-18-instructions/README.md)、
-[共有した探索と通常の VM の検証記録](../notes/verification/2026-12-18-interface/README.md) にある。
+[共有した探索と通常の VM の検証記録](../notes/verification/2026-12-18-interface/README.md)、
+[入力位置と命令生成の検証記録](../notes/verification/2026-12-18-positions/README.md) にある。
