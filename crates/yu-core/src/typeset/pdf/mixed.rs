@@ -224,10 +224,12 @@ struct Row {
     baseline: u64,
     before: u64,
     inset: f32,
+    right: bool,
     locked: bool,
     extra: u64,
 }
 
+mod columns;
 mod cuts;
 #[cfg(test)]
 use cuts::pages;
@@ -338,13 +340,44 @@ pub fn render_book(
         .map(|d| Shaper::new(d.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
     let geo = Geometry::for_body(s, &shapers[0], book.width(), book.height())?;
+    let narrow = if let Some(c) = book.columns {
+        if !c.gutter.is_finite() || c.gutter < 0. || c.start > paragraphs.len() {
+            return Err(Error::Geometry);
+        }
+        Some(Geometry::for_body(
+            s,
+            &shapers[0],
+            (book.width() - f64::from(c.gutter)) / 2.,
+            book.height(),
+        )?)
+    } else {
+        None
+    };
+    let geometry = |i: usize| {
+        let parent = paragraphs[i].bottom_at.map_or(i, |(anchor, _)| anchor);
+        if let (Some(c), Some(n)) = (book.columns, &narrow)
+            && parent >= c.start
+        {
+            n
+        } else {
+            &geo
+        }
+    };
+    let left = |index, row: &Row| {
+        book.left(index)
+            + if row.right {
+                (book.width() as f32 + book.columns.unwrap().gutter) / 2.
+            } else {
+                0.
+            }
+    };
     let mut rows = Vec::new();
     let mut lengths = Vec::new();
     let mut ranges = Vec::new();
     let mut shaped = Vec::new();
     let mut budget = max_pieces;
     for (i, p) in paragraphs.iter().enumerate() {
-        let (g, len) = prepare(p, i, &mut shapers, &geo, &mut budget, &mut rows)?;
+        let (g, len) = prepare(p, i, &mut shapers, geometry(i), &mut budget, &mut rows)?;
         let start = rows.len() - len.get() as usize;
         if p.bottom_at.is_none() {
             if lengths.len() != i {
@@ -368,17 +401,18 @@ pub fn render_book(
             leading,
             gap: (min_gap * 1000.).ceil() as u32,
         },
+        book.columns,
     )?;
     // Page cuts have settled. Record the top of each destination once,
     // using the same baseline chain as the drawing pass.
     let mut destinations = vec![None; paragraphs.len()];
     let mut first = 0;
-    for (index, &count) in layout.lines.iter().enumerate() {
+    for (index, &count) in layout.iter().enumerate() {
         for row in &rows[first..first + count as usize] {
-            let top = rows[first].up + (row.baseline - rows[first].baseline) - row.up;
+            let top = row.baseline - row.up;
             destinations[row.paragraph].get_or_insert((
                 index,
-                Point::from_xy(book.left(index), s.margin_y + top as f32 / 1000.),
+                Point::from_xy(left(index, row), s.margin_y + top as f32 / 1000.),
             ));
         }
         first += count as usize;
@@ -393,7 +427,7 @@ pub fn render_book(
         .zip(&destinations)
         .filter_map(|(p, dest)| Some((dest.as_ref()?.0, p.heading.as_ref()?)))
         .peekable();
-    for (index, count) in layout.lines.into_iter().enumerate() {
+    for (index, count) in layout.into_iter().enumerate() {
         let mut page =
             pdf.start_page_with(PageSettings::from_wh(s.width, s.height).ok_or(Error::Geometry)?);
         let mut annotations = Vec::<Annotation>::new();
@@ -414,12 +448,13 @@ pub fn render_book(
             }
             .paint(&mut surface, font, &geo, text, &shapers[0].label(text)?)?;
         }
-        let first = &rows[offset];
         for (line, row) in rows[offset..offset + count as usize].iter().enumerate() {
             let runs = &shaped[row.paragraph];
             let g = &runs.glyphs;
             let p = &paragraphs[row.paragraph];
-            let y = s.margin_y + (first.up + (row.baseline - first.baseline)) as f32 / 1000.;
+            let y = s.margin_y + row.baseline as f32 / 1000.;
+            let geo = geometry(row.paragraph);
+            let origin = left(index, row);
             let start = g.position(row.glyphs.start);
             let inset = row.inset;
             // An outline has a separate right-hand page field. Slide
@@ -621,6 +656,7 @@ mod tests {
             baseline: 0,
             before: 0,
             inset: 0.,
+            right: false,
             locked: false,
             extra: 0,
         }
@@ -628,6 +664,84 @@ mod tests {
 
     fn n(value: u32) -> NonZeroU32 {
         NonZeroU32::new(value).unwrap()
+    }
+
+    #[test]
+    fn balance_only_the_last_page_including_notes_and_opening() {
+        let plan = |nrows: usize, opening, note: Option<usize>| {
+            let mut rows: Vec<_> = (0..nrows)
+                .map(|paragraph| Row {
+                    paragraph,
+                    extra: if note == Some(paragraph) { 2 } else { 0 },
+                    ..row(1, 1)
+                })
+                .collect();
+            columns::plan(
+                &mut rows,
+                cuts::Metrics {
+                    height: n(8),
+                    leading: n(2),
+                    gap: 0,
+                },
+                opening,
+                2,
+            )
+            .map(|rs| {
+                rs.into_iter()
+                    .map(|r| (r.end, r.new_page, r.right, r.top))
+                    .collect::<Vec<_>>()
+            })
+        };
+        // Eight lines fill page one, then four split 2+2.
+        assert_eq!(
+            plan(12, 0, None).unwrap(),
+            [
+                (4, true, false, 0),
+                (8, false, true, 0),
+                (10, true, false, 0),
+                (12, false, true, 0)
+            ]
+        );
+        // Notes on the right take one line, making 3+2 the balanced choice.
+        assert_eq!(plan(5, 0, Some(4)).unwrap()[0].0, 3);
+        assert_eq!(plan(5, 0, Some(0)).unwrap()[0].0, 2);
+        assert_eq!(
+            plan(5, 1, None).unwrap(),
+            [
+                (1, true, false, 0),
+                (3, false, false, 4),
+                (5, false, true, 4)
+            ]
+        );
+        assert_eq!(
+            plan(6, 4, None).unwrap(),
+            [
+                (4, true, false, 0),
+                (5, true, false, 0),
+                (6, false, true, 0)
+            ]
+        );
+        assert!(plan(6, 5, None).is_err());
+    }
+
+    #[test]
+    fn two_columns_do_not_split_a_short_paragraph_or_strand_its_heading() {
+        let metrics = cuts::Metrics {
+            height: n(6),
+            leading: n(2),
+            gap: 0,
+        };
+        let mut rows = vec![row(1, 1); 5];
+        rows[0].paragraph = 1;
+        rows[1].locked = true;
+        let plan = columns::plan(&mut rows, metrics, 0, 0).unwrap();
+        assert_eq!(plan.iter().map(|r| r.end).collect::<Vec<_>>(), [3, 5]);
+        // Only one line fits below the opening, which cannot take just
+        // the first line of the next paragraph.
+        let mut rows = vec![row(1, 1); 4];
+        rows[0].paragraph = 1;
+        let plan = columns::plan(&mut rows, metrics, 1, 2).unwrap();
+        assert!(plan[1].new_page && plan[1].end == 4);
     }
 
     #[test]

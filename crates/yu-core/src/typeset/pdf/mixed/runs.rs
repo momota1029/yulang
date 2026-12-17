@@ -285,6 +285,7 @@ pub(super) fn prepare<'a>(
                 0
             },
             inset,
+            right: false,
             locked: line_no > 0 && p.keep_whole,
             extra: 0,
         });

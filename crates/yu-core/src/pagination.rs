@@ -129,7 +129,7 @@ pub(crate) fn paginate_by(
 // Pagination.edges_iff. At a cut inside a paragraph, its fragment on
 // this page must include the adjacent line as well. Check both ends
 // even for pages lying entirely inside a single long paragraph.
-fn legal(inside: &[bool], i: usize, j: usize) -> bool {
+pub(crate) fn legal(inside: &[bool], i: usize, j: usize) -> bool {
     (!inside[i] || (i + 1 < j && inside[i + 1])) && (!inside[j] || (i + 1 < j && inside[j - 1]))
 }
 

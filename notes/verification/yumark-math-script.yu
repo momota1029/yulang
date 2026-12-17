@@ -513,6 +513,7 @@ my chapter name title = division "chapter" name title
 my subsection name title = division "section" name title
 my outline (sample:str) = rows {items:[plain (current()) "outline" sample],}
 my panel kind data = rows {items:[plain (current()) kind data],}
+my two_columns (gutter:int) (before:int) = panel "columns" (xy gutter before)
 // Page dimensions in points. A template may emit one setup block anywhere
 // in the finished document. Only the print backend consumes it.
 struct page_format {width:float,height:float,inner:float,outer:float,top:float,bottom:float,leading:float}
@@ -733,6 +734,7 @@ my write_part (part:span) = {
     case part.kind:
         "text" -> write_text part.content
         "paper" -> print_command ("paper " + field part.content)
+        "columns" -> print_command ("columns " + field part.content)
         "citation" -> say ("citation " + field part.content)
         "catalogue" ->
             say "catalogue"

@@ -134,6 +134,7 @@ import Yulang.GlyphLayout
 import Yulang.BoxPlacement
 import Yulang.SourceMap
 import Yulang.PageSlots
+import Yulang.ColumnLayout
 import Yulang.CitationOrder
 import Yulang.JointLayout
 import Yulang.WeightedLayout

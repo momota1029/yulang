@@ -147,7 +147,7 @@ fn flow_pdf(
     entries: Option<&mut Vec<origins::Entry>>,
 ) -> Result<(Scene, Vec<u8>), String> {
     let mut sites = origins::Origins::new(entries.is_some());
-    let (scene, paragraphs) =
+    let (mut scene, paragraphs) =
         Scene::flow_observed(commands, tables, 1_000_000, Some((source, &mut sites)))?;
     let mut record = entries.map(|entries| {
         let paragraphs = &paragraphs;
@@ -156,10 +156,13 @@ fn flow_pdf(
             sites.project(placement, anchor, entries)
         }
     });
-    let default_book = mixed::book::Book::symmetric(Settings {
-        japanese: true,
-        ..Settings::default()
+    let mut book = scene.book.take().unwrap_or_else(|| {
+        mixed::book::Book::symmetric(Settings {
+            japanese: true,
+            ..Settings::default()
+        })
     });
+    book.columns = scene.columns;
     let painter = Painter { fonts, tables };
     let mut invalid = false;
     let bytes = mixed::render_book(
@@ -168,7 +171,7 @@ fn flow_pdf(
             .iter()
             .map(|body| fs::read(body).map_err(|e| format!("{body:?}: {e}")))
             .collect::<Result<Vec<_>, _>>()?,
-        scene.book.as_ref().unwrap_or(&default_book),
+        &book,
         2.,
         1_000_000,
         |surface, id, x, y, size, ink| {

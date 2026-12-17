@@ -3,6 +3,7 @@
 use super::{Error, NonZeroU32, Paragraph, Row, pagination, runs::Shaped, typeset};
 use std::ops::Range;
 
+#[derive(Clone, Copy)]
 pub(super) struct Metrics {
     pub height: NonZeroU32,
     pub leading: NonZeroU32,
@@ -16,7 +17,8 @@ pub(super) fn place(
     rows: &mut Vec<Row>,
     lengths: &[NonZeroU32],
     metrics: Metrics,
-) -> Result<pagination::Layout, Error> {
+    columns: Option<super::book::Columns>,
+) -> Result<Vec<u32>, Error> {
     let Metrics {
         height,
         leading,
@@ -29,11 +31,8 @@ pub(super) fn place(
     for i in 1..body {
         rows[ranges[i].start].locked = paragraphs[i - 1].keep_next;
     }
-    if body == paragraphs.len() {
-        return pages(rows, lengths, height, leading, gap);
-    }
-    let n = ranges[body].start;
-    let mut attached = vec![Vec::new(); n];
+    let n = ranges[body - 1].end;
+    let mut attached = vec![Vec::new(); if n == rows.len() { 0 } else { n }];
     for i in body..paragraphs.len() {
         let (parent, byte) = paragraphs[i].bottom_at.ok_or(Error::Geometry)?;
         if parent >= body {
@@ -61,36 +60,83 @@ pub(super) fn place(
         rows[r].extra = rows[r].extra.checked_add(extent).ok_or(Error::Overflow)?;
         attached[r].push((i, shift));
     }
-    let mut layout = pages(&mut rows[..n], lengths, height, leading, gap)?;
-    let mut out = Vec::with_capacity(rows.len());
+    let regions = if let Some(c) = columns {
+        let front = ranges.get(c.start).map_or(n, |r| r.start);
+        super::columns::plan(&mut rows[..n], metrics, front, u64::from(c.before) * 1000)?
+    } else {
+        let layout = pages(&mut rows[..n], lengths, height, leading, gap)?;
+        let mut end = 0;
+        layout
+            .lines
+            .into_iter()
+            .map(|len| {
+                end += len as usize;
+                super::columns::Region {
+                    end,
+                    top: 0,
+                    bottom: u64::from(height.get()),
+                    right: false,
+                    new_page: true,
+                }
+            })
+            .collect()
+    };
+    let mut out = if attached.is_empty() {
+        Vec::new()
+    } else {
+        Vec::with_capacity(rows.len())
+    };
+    let mut counts: Vec<u32> = Vec::new();
     let mut a = 0;
-    for count in &mut layout.lines {
-        let b = a + *count as usize;
-        out.extend_from_slice(&rows[a..b]);
+    for region in regions {
+        let b = region.end;
+        if region.new_page {
+            counts.push(0);
+        }
+        let count = counts.last_mut().ok_or(Error::Geometry)?;
+        *count = count
+            .checked_add(u32::try_from(b - a).map_err(|_| Error::Overflow)?)
+            .ok_or(Error::Overflow)?;
         let base = rows[a].baseline;
-        let top = u64::from(height.get()) - rows[a].up - (rows[b - 1].extra - prefix(rows, a));
-        for (r, notes) in attached.iter().enumerate().take(b).skip(a) {
-            let offset = top + (prefix(rows, r) - prefix(rows, a));
-            for &(i, shift) in notes {
-                for line in &rows[ranges[i].clone()] {
-                    let mut line = line.clone();
-                    line.baseline += base + offset + shift;
-                    out.push(line);
-                    *count = count.checked_add(1).ok_or(Error::Overflow)?;
+        let y = region.top + rows[a].up;
+        for row in &mut rows[a..b] {
+            row.baseline = y + (row.baseline - base);
+            row.right = region.right;
+        }
+        if !attached.is_empty() {
+            out.extend_from_slice(&rows[a..b]);
+            let top = region.bottom - (rows[b - 1].extra - prefix(rows, a));
+            for (r, notes) in attached.iter().enumerate().take(b).skip(a) {
+                let offset = top + (prefix(rows, r) - prefix(rows, a));
+                for &(i, shift) in notes {
+                    for line in &rows[ranges[i].clone()] {
+                        let mut line = line.clone();
+                        line.baseline += offset + shift;
+                        line.right = region.right;
+                        out.push(line);
+                        *count = count.checked_add(1).ok_or(Error::Overflow)?;
+                    }
                 }
             }
         }
         a = b;
     }
-    *rows = out;
-    Ok(layout)
+    if !out.is_empty() {
+        *rows = out;
+    }
+    Ok(counts)
 }
 
-fn prefix(rows: &[Row], i: usize) -> u64 {
+pub(super) fn prefix(rows: &[Row], i: usize) -> u64 {
     if i == 0 { 0 } else { rows[i - 1].extra }
 }
 
-fn chain(rows: &mut [Row], height: NonZeroU32, leading: NonZeroU32, gap: u32) -> Result<(), Error> {
+pub(super) fn chain(
+    rows: &mut [Row],
+    height: NonZeroU32,
+    leading: NonZeroU32,
+    gap: u32,
+) -> Result<(), Error> {
     let mut previous: Option<&Row> = None;
     for row in rows.iter_mut() {
         if row.up.saturating_add(row.down) > u64::from(height.get()) {

@@ -1,8 +1,16 @@
-//! Page policy for the mixed renderer. The line breaker sees one
-//! constant body width. Only painting and destinations use the parity.
+//! Page policy for the mixed renderer. The line breaker uses full
+//! width before the column marker and one column afterwards. Only painting and destinations use the parity.
 use super::{Error, Settings};
 
+#[derive(Clone, Copy)]
+pub struct Columns {
+    pub start: usize,
+    pub gutter: f32,
+    pub before: u32,
+}
+
 pub struct Book {
+    pub columns: Option<Columns>,
     /// margin_x is the binding margin and margin_y is the top margin.
     pub settings: Settings,
     pub outside: f32,
@@ -47,6 +55,7 @@ impl Book {
                 .map_or(Head::Off, Head::Fixed)
         };
         Self {
+            columns: None,
             outside: settings.margin_x,
             bottom: settings.margin_y,
             first: 1,

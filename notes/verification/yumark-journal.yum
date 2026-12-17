@@ -1,0 +1,57 @@
+\my stock = page_format {width:595.28,height:841.89,inner:54,outer:54,top:58,bottom:58,leading:17};
+\my setup () = page_setup {left:fixed_head "数理ノート",right: "section",first:1,position: "outside",hide_head:true} stock;
+\my navy = rgb {red:27,green:53,blue:86};
+\my teal = rgb {red:0,green:108,blue:105};
+\my center (d:_ -> [typography] _) n gap = paragraph (with_size (fragment d) n) (para {align:"center",indent:0,before:gap});
+\my title (d:_ -> [typography] _) = color (with_body (center d 20 0) 1) navy;
+\my author (d:_ -> [typography] _) = center d 12 10;
+\my affiliation (d:_ -> [typography] _) = center d 9 4;
+\my small (d:_ -> [typography] _) gap = paragraph (with_size (fragment d) 10) (para {align:"left",indent:0,before:gap});
+\my abstract (d:_ -> [typography] _) = small d 12;
+\my keywords (d:_ -> [typography] _) = color (small d 5) teal;
+\my heading level key title = paragraph (color (with_body (subsection key title) 1) (if level == 1: navy else: teal)) (para {align:"left",indent:0,before:10});
+
+\setup()
+
+\title: 平方数の間隔と平方根の近似
+\author: 結城　澪
+\affiliation: 数理ノート編集室　｜　組版用の架空の論文
+\abstract: 概要　正方形の外周に足すタイルの枚数から、隣り合う平方数の差を求める。次に、\ref:bounds;でこの差を用いて平方根の位置を二つの整数の間に絞り、分数で近似したときの誤差を評価する。
+\keywords: キーワード　平方数、奇数列、平方根、近似誤差
+\two_columns(22,20)
+
+#:tiles 正方形を一回り広げる
+一辺に$n$枚の白いタイルを置いて正方形を作る。右端と下端に一列ずつ青いタイルを加えると、一辺が$n+1$枚の正方形ができる。
+
+新しい二列は右下の隅で重なる。先に右端の$n$枚を置き、次に下端の$n+1$枚を置くと、隅の一枚を二度数えずに済む。
+
+$$(n+1)^2-n^2=2n+1 \label("step")$$
+
+[式]:eq[step]の左辺は面積の差を、右辺は青いタイルの枚数を表す。どちらの方法で数えても同じ奇数になる。
+
+##:examples 小さな数での検算
+一辺を三枚から四枚に伸ばす場合、右に三枚、下に四枚を足す。青いタイルは七枚であり、十六枚から九枚を引いた差に等しい。
+
+$$4^2-3^2=7$$
+
+逆に一辺が四枚の正方形を外から一層ずつ取り除くと、七、五、三、一の順にタイルを取り出せる。順序を反転すれば、最初の四つの奇数の和が平方数になる理由も分かる。
+
+一辺が何枚のときも同じことが言える。そこで、この手順を逆向きに使ってみよう。
+
+#:bounds 平方根を挟む
+隣り合う正の平方数の間に整数$m$があるとき、小さい方の平方数からの差を$r$と書く。
+
+$$m=n^2+r$$
+
+[等式]:eq[step]より、$r$は正で$2n+1$より小さい。このとき平方根の整数部分は$n$に等しい。小数部分を求めるには、平方の差を二つの因数に分ければよい。
+
+$$sqrt(m)-n=r/(sqrt(m)+n) \label("bound")$$
+
+分母の平方根を$n$に置き換えると、真の値より少し大きな近似値が得られる。逆に$n+1$に置き換えれば小さな値が得られる。
+
+##:error 近似の精度
+$m=17$では$n=4$、$r=1$となる。\ref:bound;の分母は八より大きく九より小さい。したがって、近似の幅は次の差で評価できる\bottom_text(9,"＊","ここでいう幅は上限と下限の差を指す。")。
+
+$$1/8-1/9=1/72$$
+
+大きな平方数の近くでは、同じ一枚分の面積を足しても一辺の伸びは小さい。タイルの枚数を数える操作は、平方根の変化を見積もる手掛かりにもなる。

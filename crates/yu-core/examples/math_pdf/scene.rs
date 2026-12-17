@@ -4,7 +4,7 @@ pub(super) mod references;
 use super::{measure::Table, origins::Origins};
 use yu_core::typeset::pdf::mixed::{
     Alignment, Block, Object, PageSlot, Paragraph, QuarterEm, Spacing,
-    book::{Book, Heading},
+    book::{Book, Columns, Heading},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +37,7 @@ pub struct Scene {
     roots: Vec<Placement>,
     pub leaves: usize,
     pub book: Option<Book>,
+    pub columns: Option<Columns>,
 }
 
 impl Scene {
@@ -101,6 +102,18 @@ impl Scene {
                 if let Some((_, origins)) = &mut mapping {
                     origins.leave().map_err(|e| fail(&e))?;
                 }
+            } else if let Some(spec) = line.strip_prefix("columns ") {
+                if scene.columns.is_some() {
+                    return Err(fail("multiple column starts"));
+                }
+                let (gutter, before) = spec
+                    .split_once(' ')
+                    .ok_or_else(|| fail("expected column gutter and space"))?;
+                scene.columns = Some(Columns {
+                    start: paragraphs.len(),
+                    gutter: gutter.parse().map_err(|_| fail("invalid gutter"))?,
+                    before: before.parse().map_err(|_| fail("invalid opening space"))?,
+                });
             } else if let Some(spec) = line.strip_prefix("paper ") {
                 if scene.book.is_some() {
                     return Err(fail("multiple paper settings"));

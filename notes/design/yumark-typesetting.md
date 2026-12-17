@@ -1483,3 +1483,76 @@ T を 1 増やす際には最短の間が 1 増え、その二乗費用の増分
 
 最初の検査では同一内容への再編集、先頭挿入、辞書追加、同じ型の本体変更、
 9 頁から 10 頁への移動を対象にする。キャッシュを無効にした一括処理を比較対象とする。
+
+## 二段組みの論文と参照〔試作、2026-12-17〕
+
+[原稿](../verification/yumark-journal.yum)は冒頭を全幅で組み、`\two_columns(22,20)`
+から段間 22 pt、冒頭との間隔 20 pt で二段に切り替える。HTML は本文の順序を保つ。
+切り替えは一回である。途中で全幅に戻る処理や、段幅を超えた図表の移動は含まない。
+[仕様](../../spec/yumark.md)の決定と、原稿で変更できる書式を区別する。
+
+### 記法と §6 の核
+
+実行用の構文木から解決前の式へ移す際に、見出しは `heading` の三引数適用、
+`\ref:step` は文字列への適用、`\author: 名前` はブロック文書への適用とする。
+`[式]:eq[step]` の二引数はそれぞれ描画先を待つラムダである。後置名が左の引数より
+後にあるため、射影上の先頭に幅ゼロの識別子を置き、名前の診断は原文の位置へ戻す。
+見出しの題名をプログラムとして再解析する処理はない。局所定義と通常の関数を同じ経路で解決する。
+
+見本の `lettering` は `str` と結合の辞書を持ち、数式の辞書を持たない。
+`eq` は二つの文書をこの形式に描き、`eq_name` は二つ目に既に得た文字列を取る。
+関数型を引数に持つ辞書の選択は今後の課題である。テンプレートは採番時に
+`ref-text` で短い表示を指定できる。指定のないラベルには元の表示を使う。
+見本の章節は ID がなくても採番し、参照先と目次には ID のあるものを登録する。
+HTML と PDF は同じラベル表を引く。式専用のリンクは番号を取り出す前に種類を照合する。
+
+§6 の解決済みの核では、これらは既存のラムダ、適用、スカラー、描画の辞書と
+採番などの操作要求を組み合わせる。構文の射影、辞書を含む解決、Rust への対応を
+この変更で証明したとは扱わない。
+
+### 段の分割と字形
+
+一段の幅で折り返した後、通常の段に収まる各接尾辞の最小段数と、右段の最良の
+切れ目を末尾から計算する。左段の候補ごとに右段の結果を引き、残る段数を二で割って
+切り上げたページ数、先のページの本文行数、最終ページの使用高の差の順で選ぶ。
+同点では左段を先に埋める。冒頭の下だけは短い段を使い、脚注の高さも含めて計算する。
+本文が N 行、一段に最大 C 行なら、通常の段は O(NC)、短い冒頭の左右の探索は
+O(min(N,C)²)、分割用の補助領域は O(N) である。
+
+数式の間隔は標準の Yulang プログラムで決める。通常の大きさでは二項演算子に
+4/18 字、関係記号に 5/18 字、区切りの後などに 3/18 字を千分の一字に丸めて入れる。
+先頭の負号は二項演算子に数えない。分数の子は別行から本文、本文から添字の順に
+小さくする。根号内と分母では上付きを抑えるため、Asana Math では従来の
+`sqrt(x^2+1)` も基本の根号に収まる。より背の高い分数で字形の切り替えを検査する。
+
+[ColumnLayout](../../lean/Yulang/ColumnLayout.lean) は段番号からのページ番号、
+段幅の切り捨て、冒頭と脚注のある左右の段の高さ条件、上下添字の不足分の最小性を
+自然数で検査する。分割探索の最適性、実フォントの計測、PDF 出力は定理の範囲外である。
+
+### 再現
+
+リポジトリのルートで以下を実行する。見本の本文を
+[数式の比較原稿](../verification/yumark-math-spacing.yum)に替える場合は
+`yumark-journal.yum` の部分だけを差し替える。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
+bin=${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf
+v=notes/verification
+out=$(mktemp -d)
+sed '/^\.\.\.$/q' "$v/yumark-math-script.yu" > "$out/paper.yu"
+cat "$v/yumark-journal.yum" >> "$out/paper.yu"
+m=/usr/share/fonts/opentype/stix/STIXTwoMath-Regular.otf
+j=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+k=/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
+"$bin" --map --flow "$out/paper.yu" "$out/paper.pdf" '𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧+−=0123456789√()×,⋅≤≥→∑∫' "$m" "$j" --body "$k" > "$out/paper.json"
+"$bin" --html "$out/paper.yu" "$out/paper.html"
+python3 -B tools/census/yumark_preview.py "$out/paper.json" "$out/paper.pdf" "$out/preview.html"
+python3 -B tools/census/yumark_journal.py "$bin" "$m" "$j" "$k"
+echo "$out"
+```
+
+2026-12-17 の検査で、一行コマンド五つと従来の波括弧五つは同一の PDF を生成した。
+原稿から紙面、右段から原稿への移動も Chromium で検査した。実行用のテストは
+`cargo test -p yu-syntax --test quoted_documents` と
+`cargo test -p yu-core --features syntax,pdf --test script_rows manuscript` で再現できる。
