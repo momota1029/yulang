@@ -426,12 +426,15 @@ fn columns(
         _ => return None,
     }
     if matches!(mode, Mode::Annotation) {
-        let present = fields
+        let written = fields
             .keys()
-            .filter(|key| matches!(key, Field::Name(_)) && !g.is_optional(id, key))
-            .cloned()
+            .map(|key| {
+                let required = matches!(key, Field::Name(_)) && !g.is_optional(id, key);
+                (key.clone(), required)
+            })
             .collect();
-        g.declared_record_presence.insert(id, present);
+        g.declared_record_presence
+            .insert(id, Arc::new(defaults::RecordPresence { written }));
     }
     g.product(id, fields, provided);
     Some(())

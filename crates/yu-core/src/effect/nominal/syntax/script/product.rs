@@ -82,8 +82,29 @@ impl Driver<'_> {
     }
 
     pub(super) fn reference_annotation(&self, ty: &Node) -> Option<(Option<String>, Base)> {
+        self.reference_annotation_payload(ty, false)
+    }
+
+    // This mode is only used for the value part of a written call result.
+    // Keep the original node: lexical resolution and the solved check use it.
+    pub(super) fn reference_result_annotation(&self, ty: &Node) -> Option<Base> {
+        self.reference_annotation_payload(ty, true)
+            .map(|(_, base)| base)
+    }
+
+    fn reference_annotation_payload(
+        &self,
+        ty: &Node,
+        after_result_row: bool,
+    ) -> Option<(Option<String>, Base)> {
         let name = identifier(ty).ok()?;
         let mut parts = ty.children().peekable();
+        if after_result_row {
+            if !tokens(ty).map(|token| token.kind()).eq([K::Identifier]) {
+                return None;
+            }
+            parts.next_if(|part| part.kind() == K::BracketRow)?;
+        }
         if let Some(first) = parts.next_if(|part| part.kind() == K::TypePathTail) {
             if self.link.is_some_and(|link| link.shadows_standard_type(ty)) {
                 return None;
@@ -360,6 +381,17 @@ fn transparent_type_group(outer: &Node, row_already_checked: bool) -> Option<Nod
         inner = next;
     }
     rows::annotation(&inner).is_none().then_some(inner)
+}
+
+// The result's leading row is checked independently of its value shape.
+// Match only a directly written named product here; parentheses, arrows,
+// application and all other annotations keep their existing paths.
+pub(super) fn named_record_after_row(ty: &Node) -> Option<Node> {
+    if tokens(ty).next().is_some() {
+        return None;
+    }
+    let [_, record] = super::super::children(ty, [K::BracketRow, K::NamedRecordType]).ok()?;
+    Some(record)
 }
 
 impl Driver<'_> {
@@ -823,12 +855,7 @@ impl Driver<'_> {
             }
         }
         if let Some((_, base)) = self.reference_annotation(ty) {
-            // Value ascriptions must have reached a solved graph. A
-            // nominal tag alone gives no evidence about the private run.
-            if arg.reference_run().is_some() && !self.reference_checks.contains(ty) {
-                return Err(unsupported(site));
-            }
-            return arg.check_reference(base, site);
+            return self.expect_reference(arg, ty, base, site);
         }
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);
@@ -882,6 +909,14 @@ impl Driver<'_> {
             return Err(unsupported(ty));
         }
         self.expect_named(arg, ty, site)
+    }
+
+    fn expect_reference(&self, arg: Data, ty: &Node, base: Base, site: &Node) -> Check<Data> {
+        // A nominal tag alone gives no evidence about the private run.
+        if arg.reference_run().is_some() && !self.reference_checks.contains(ty) {
+            return Err(unsupported(site));
+        }
+        arg.check_reference(base, site)
     }
 
     pub(super) fn expect_group(&mut self, arg: Data, group: &Node, site: &Node) -> Check<Data> {
@@ -958,6 +993,12 @@ impl Driver<'_> {
         }
         if let Some(inner) = transparent_type_group(ty, true) {
             return self.expect(arg, &inner, site);
+        }
+        if let Some(record) = named_record_after_row(ty) {
+            return self.annotated_record(arg, &record, site);
+        }
+        if let Some(base) = self.reference_result_annotation(ty) {
+            return self.expect_reference(arg, ty, base, site);
         }
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);

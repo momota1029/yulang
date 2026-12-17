@@ -94,7 +94,7 @@ impl fmt::Display for Scheme {
                 }
             }
         }
-        f.write_str(&names.ty(&self.ty))?;
+        f.write_str(&names.ty_with_record_view(&self.ty, self.value_record_presence.as_deref()))?;
         let mut projected = HashSet::new();
         for (i, demand) in self.elements.iter().enumerate() {
             f.write_str(if i == 0 { " where " } else { ", " })?;
@@ -551,6 +551,10 @@ impl Names {
     }
 
     fn ty(&mut self, t: &Ty) -> String {
+        self.ty_with_record_view(t, None)
+    }
+
+    fn ty_with_record_view(&mut self, t: &Ty, view: Option<&defaults::RecordResultView>) -> String {
         match t {
             Ty::Packed(t) => t.text(),
             Ty::Enum(head, item) if head.owner == Nominal::Reference => {
@@ -706,28 +710,39 @@ impl Names {
                     .collect(),
             ),
             Ty::Product(fields, layout) => {
+                let tuple = product::tuple(fields);
+                // Use this view only at its own product. Do not invent types
+                // for missing columns, or interpret a tuple as a record.
+                let view = view.filter(|view| {
+                    let written = &view.declared.written;
+                    tuple == product::tuple(written)
+                        && (!tuple || written.len() == fields.len())
+                        && written.keys().all(|key| fields.contains_key(key))
+                });
                 let mut items: Vec<_> = fields
                     .iter()
+                    .filter(|(key, _)| view.is_none_or(|v| v.declared.written.contains_key(*key)))
                     .map(|(key, v)| {
-                        let value = self.ty(v);
+                        let child = view.and_then(|v| v.children.get(key)).map(Arc::as_ref);
+                        let value = self.ty_with_record_view(v, child);
                         match key {
                             Field::Name(name) => {
-                                let mark = if layout.optional.contains(key) {
-                                    "?"
-                                } else {
-                                    ""
-                                };
+                                let optional = view.map_or_else(
+                                    || layout.optional.contains(key),
+                                    |v| !v.declared.requires(key),
+                                );
+                                let mark = if optional { "?" } else { "" };
                                 format!("{name}{mark}: {value}")
                             }
                             Field::Index(_) => value,
                         }
                     })
                     .collect();
-                if layout.open {
+                if layout.open && view.is_none() {
                     items.push("..".into());
                 }
                 let text = items.join(", ");
-                if product::tuple(fields) {
+                if tuple {
                     let comma = if fields.len() == 1 { "," } else { "" };
                     format!("({text}{comma})")
                 } else {
@@ -788,7 +803,7 @@ impl Names {
                     _ => arg,
                 };
                 let row = self.row(r);
-                let result = self.ty(b);
+                let result = self.ty_with_record_view(b, r.output_record_presence.as_deref());
                 format!("{arg} -> {row}{result}")
             }
         }

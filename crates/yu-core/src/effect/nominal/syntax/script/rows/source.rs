@@ -412,7 +412,13 @@ fn solve_component(
             }
             let result = g.port();
             if let Some(ty) = &f.result {
-                annotate_value(d, g, result, ty, false)?;
+                if let Some(record) = syntax::named_record_after_row(ty) {
+                    products::annotate(d, g, result, record, false)?;
+                } else if let Some(base) = d.reference_result_annotation(ty) {
+                    annotate_reference_value(g, result, ty, base);
+                } else {
+                    annotate_value(d, g, result, ty, false)?;
+                }
             }
             if f.result.is_none() {
                 g.pending_result(result);
@@ -652,6 +658,11 @@ fn annotate_structure(
     g.annotate_variant(id, head, tuple);
 }
 
+fn annotate_reference_value(g: &mut Graph, id: Id, ty: &Node, base: Base) {
+    g.annotate_reference(id, base);
+    g.reference_checks.push(ty.clone());
+}
+
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
     let mut parts = ty.children().peekable();
     let row = parts.next_if(|p| p.kind() == K::BracketRow);
@@ -672,7 +683,11 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             }
             // An annotation demands all indices, including on a parameter
             // returned untouched. The producer is checked by the incoming edge.
-            g.declared_record_presence.entry(id).or_default();
+            g.declared_record_presence.entry(id).or_insert_with(|| {
+                // Positions carry nested views but are not named record demands.
+                let written = items.keys().cloned().map(|key| (key, false)).collect();
+                Arc::new(defaults::RecordPresence { written })
+            });
             g.product(id, items, false);
         }
     } else if d.standard_str_annotation(ty) {
@@ -680,8 +695,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         g.annotate(id, bound);
         g.demand_site(d, id, bound, ty, OriginKind::TypeAnnotation);
     } else if let Some((_, base)) = d.reference_annotation(ty) {
-        g.annotate_reference(id, base);
-        g.reference_checks.push(ty.clone());
+        annotate_reference_value(g, id, ty, base);
     } else if let Ok(group) = one(ty, K::NamedRecordType) {
         products::annotate(d, g, id, group, input)?;
     } else if ty.first_child().is_none()

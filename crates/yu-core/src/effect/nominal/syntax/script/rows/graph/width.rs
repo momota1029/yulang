@@ -261,7 +261,7 @@ impl Graph {
         }
         // Only explicitly annotated child shapes extend an annotation.
         // Other solved field edges are runtime producer information.
-        let required = self.declared_record_presence.get(&id)?.clone();
+        let declared = self.declared_record_presence.get(&id)?.clone();
         let mut children = Product::new();
         for (key, &child) in self.products.get(&id)? {
             if self.declared_record_presence.contains_key(&child)
@@ -270,7 +270,7 @@ impl Graph {
                 children.insert(key.clone(), view);
             }
         }
-        Some(Arc::new(defaults::RecordResultView { required, children }))
+        Some(Arc::new(defaults::RecordResultView { declared, children }))
     }
 
     fn opened_result_view(&self, mut id: Id) -> Option<&Arc<defaults::RecordResultView>> {
@@ -323,7 +323,7 @@ impl Graph {
         for key in fields.into_iter().rev() {
             view = view.children.get(key)?;
         }
-        Some(view.required.contains(key))
+        Some(view.declared.requires(key))
     }
 
     pub(in super::super) fn note_result_field_view(&mut self, value: Id, key: &Field, out: Id) {
@@ -500,7 +500,7 @@ impl Graph {
                 if self
                     .declared_record_presence
                     .get(&id)
-                    .is_some_and(|keys| keys.contains(key))
+                    .is_some_and(|view| view.requires(key))
                 {
                     required.push(id);
                 }
@@ -525,9 +525,9 @@ impl Graph {
                 continue;
             }
             let present = if let Some(declared) = self.declared_record_presence.get(&id) {
-                declared.contains(key)
+                declared.requires(key)
             } else if let Some(view) = self.opened_result_view(id) {
-                view.required.contains(key)
+                view.declared.requires(key)
             } else if lambda_inputs.contains_key(&id) {
                 // A caller can put stronger demands on an immediately
                 // applied lambda's result. Those demands do not replace

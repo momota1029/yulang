@@ -2,7 +2,6 @@
 //! at the stage that binds the record. Spread lookups retain an open
 //! condition until the field layout is known.
 use super::*;
-use std::collections::HashSet;
 
 #[derive(Debug)]
 pub(super) struct Layout {
@@ -54,8 +53,21 @@ pub(super) enum BindingPath {
 }
 
 #[derive(Debug)]
+pub(super) struct RecordPresence {
+    // The declared keys, before constraints can introduce producer fields.
+    // Only named keys can be required for record defaults.
+    pub written: Product<bool>,
+}
+
+impl RecordPresence {
+    pub fn requires(&self, key: &Field) -> bool {
+        self.written.get(key).copied().unwrap_or(false)
+    }
+}
+
+#[derive(Debug)]
 pub(super) struct RecordResultView {
-    pub required: HashSet<Field>,
+    pub declared: Arc<RecordPresence>,
     pub children: Product<Arc<Self>>,
 }
 

@@ -133,6 +133,70 @@ read (SOURCE)"#,
 }
 
 #[test]
+fn result_rows_preserve_reference_identity_and_check_the_center() {
+    let lib = Prelude::standard().unwrap();
+    let caller = r#"pub keep(r: ref _ str): [out] REF = {say "seen"; r}
+{my $b = "start"; keep(&b).get()}"#;
+    for path in ["ref", "std::prelude::ref", "std::control::var::ref"] {
+        for ty in [format!("{path} _ str"), format!("({path} _ str)")] {
+            let source = caller.replace("REF", &ty);
+            let (script, types) = lib.inspect_script(source.clone().into()).unwrap();
+            assert_eq!(
+                types,
+                [("keep".into(), Some("ref 'e str -> [out] ref 'e str".into()))],
+            );
+            let mut out = Vec::new();
+            assert_eq!(script.run(&mut out, 100).unwrap(), [r#""start""#]);
+            assert_eq!(out, b"seen\n");
+            assert!(lib.compile_script(source.into()).is_ok());
+        }
+    }
+
+    let custom = r#"act ask:
+    our get: () -> str
+pub make(): [out] REF = {say "seen"; ref {run: \f -> {f (ask::get()); ()}}}
+pub observe() = make().get()
+catch observe(): ask::get(), k -> k "start""#;
+    for ty in ["ref _ str", "(ref _ str)"] {
+        let source = custom.replace("REF", ty);
+        let (script, types) = lib.inspect_script(source.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [
+                ("make".into(), Some("() -> [out] ref '[ask] str".into())),
+                ("observe".into(), Some("() -> [ask, out] str".into())),
+            ],
+        );
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 100).unwrap(), [r#""start""#]);
+        assert_eq!(out, b"seen\n");
+        assert!(lib.compile_script(source.into()).is_ok());
+
+        let wrong_row = caller.replace("REF", ty).replace("[out]", "[]");
+        let wrong_center = caller
+            .replace("REF", ty)
+            .replace("r: ref _ str", "r: ref _ int")
+            .replace(r#""start""#, "42");
+        let wrong_run = custom.replace("REF", ty).replace("f (ask::get())", "f 42");
+        for (source, rejected) in [
+            (wrong_row, "[]"),
+            (wrong_center, r#"{say "seen"; r}"#),
+            (wrong_run, r#"{say "seen"; ref {run: \f -> {f 42; ()}}}"#),
+        ] {
+            let error = lib.inspect_script(source.clone().into()).err().unwrap();
+            assert_eq!(error.cause, Cause::InconsistentTypes, "{source}");
+            assert_eq!(source[error.range].trim(), rejected, "{source}");
+        }
+    }
+    for ty in ["absent::ref _ str", "(absent::ref _ str)"] {
+        let source = caller.replace("REF", ty);
+        let error = lib.inspect_script(source.clone().into()).err().unwrap();
+        assert_eq!(error.cause, Cause::Unknown("absent".into()));
+        assert!(source[error.range].contains("absent::ref"));
+    }
+}
+
+#[test]
 fn reference_contents_use_the_same_scalar_aliases_and_groups_as_annotations() {
     let lib = Prelude::standard().unwrap();
     for path in ["ref", "std::prelude::ref", "std::control::var::ref"] {

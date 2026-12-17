@@ -261,6 +261,69 @@ x",
 }
 
 #[test]
+fn public_types_keep_the_written_record_result_view() {
+    let declarations = r#"pub view(b:bool): {child:{x?:int,y:int},marker:int} =
+    if b: ({child:{x:1,y:8,hidden:20},marker:10,other:90}) else: ({child:{x:3,y:9,hidden:30},marker:11,other:91})
+pub value = view true
+pub alias = value
+pub child = alias.child
+pub forwarded() = {say "called"; alias}
+pub own = {child:{x:7,y:8},marker:0}
+pub carry (b:bool): ({x?:int,y:int},int) =
+    ((if b: ({x:1,y:8,hidden:20}) else: ({x:3,y:9,hidden:30})),10)
+pub tuple_value = carry false
+pub tuple_child = tuple_value.0"#;
+    let source = [
+        declarations,
+        r#"
+my {child:{x:a={say "unwanted";2},y}} = forwarded()
+my {x:b={say "unwanted";2}} = tuple_child
+(a,y,b)"#,
+    ]
+    .concat();
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.clone().into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("view", "bool -> {child: {x?: int, y: int}, marker: int}"),
+            ("value", "{child: {x?: int, y: int}, marker: int}"),
+            ("alias", "{child: {x?: int, y: int}, marker: int}"),
+            ("child", "{x?: int, y: int}"),
+            (
+                "forwarded",
+                "() -> [out] {child: {x?: int, y: int}, marker: int}"
+            ),
+            ("own", "{child: {x: int, y: int}, marker: int}"),
+            ("carry", "bool -> ({x?: int, y: int}, int)"),
+            ("tuple_value", "({x?: int, y: int}, int)"),
+            ("tuple_child", "{x?: int, y: int}"),
+        ]
+        .map(|(name, ty)| (name.into(), Some(ty.into()))),
+    );
+    assert_eq!(run(&source), (vec!["(1, 8, 3)".into()], "called\n".into()));
+    for (usage, cause, site) in [
+        ("child.hidden", Cause::Unknown("hidden".into()), ".hidden"),
+        ("value.other", Cause::Unknown("other".into()), ".other"),
+        (
+            "tuple_child.hidden",
+            Cause::Unknown("hidden".into()),
+            ".hidden",
+        ),
+        ("child.x", Cause::InconsistentTypes, ".x"),
+        ("my {y=2}=child", Cause::InconsistentTypes, "y=2"),
+        ("my {x=2}=own.child", Cause::InconsistentTypes, "x=2"),
+    ] {
+        let source = format!("{declarations}\n{usage}");
+        let error = compile(&source).err().unwrap_or_else(|| panic!("{usage}"));
+        assert_eq!(error.cause, cause, "{usage}");
+        assert_eq!(source[error.range].trim(), site, "{usage}");
+    }
+}
+
+#[test]
 fn duplicate_binders_and_wrong_shapes_are_errors() {
     for src in [
         "my (a,(_,a)) = (1,(2,3))\na",

@@ -613,6 +613,49 @@ assert.deepEqual(canonicalReference.roots, ['"start"']);
 assert.equal(run(referenceCenter.replace('"start"', "7")).error.message, "InconsistentTypes");
 assert.ok(run(referenceCenter.replaceAll("std::prelude::ref", "absent::ref")).error);
 
+const referenceRowCaller = `pub keep(r: ref _ str): [out] REF = {say "seen"; r}
+{my $b = "start"; keep(&b).get()}`;
+for (const name of ["ref", "std::prelude::ref", "std::control::var::ref"]) {
+    for (const ty of [`${name} _ str`, `(${name} _ str)`]) {
+        const result = run(referenceRowCaller.replace("REF", ty));
+        assert.equal(result.error, null);
+        assert.deepEqual(result.types, [["keep", "ref 'e str -> [out] ref 'e str"]]);
+        assert.deepEqual(result.roots, ['"start"']);
+        assert.equal(result.stdout, "seen\n");
+    }
+}
+const referenceRowCustom = `act ask:
+    our get: () -> str
+pub make(): [out] REF = {say "seen"; ref {run: \\f -> {f (ask::get()); ()}}}
+pub observe() = make().get()
+catch observe(): ask::get(), k -> k "start"`;
+for (const ty of ["ref _ str", "(ref _ str)"]) {
+    const result = run(referenceRowCustom.replace("REF", ty));
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["make", "() -> [out] ref '[ask] str"], ["observe", "() -> [ask, out] str"],
+    ]);
+    assert.deepEqual(result.roots, ['"start"']);
+    assert.equal(result.stdout, "seen\n");
+    const caller = referenceRowCaller.replace("REF", ty);
+    for (const [source, bad] of [
+        [caller.replace("[out]", "[]"), "[]"],
+        [caller.replace("r: ref _ str", "r: ref _ int").replace('"start"', "42"), '{say "seen"; r}'],
+        [referenceRowCustom.replace("REF", ty).replace("f (ask::get())", "f 42"),
+            '{say "seen"; ref {run: \\f -> {f 42; ()}}}'],
+    ]) {
+        const error = run(source).error;
+        assert.equal(error.message, "InconsistentTypes");
+        assert.equal(Buffer.from(source).subarray(error.start, error.end).toString().trim(), bad);
+    }
+}
+for (const ty of ["absent::ref _ str", "(absent::ref _ str)"]) {
+    const source = referenceRowCaller.replace("REF", ty);
+    const error = run(source).error;
+    assert.equal(error.message, 'Unknown("absent")');
+    assert.ok(Buffer.from(source).subarray(error.start, error.end).toString().includes("absent::ref"));
+}
+
 // The function in a fresh cell is a value, not a reusable let template.
 const callbackCell = `my loud() = {say "loud"; 1}
 my silent() = 2
@@ -719,6 +762,82 @@ for (const [owner, leaf] of [["std::time", "instant"], ["std::text::bytes", "byt
     assert.equal(updated.error.message, 'Unknown("ghost")');
     assert.equal(Buffer.from(broken).subarray(updated.error.start, updated.error.end).toString(), "::ghost");
     assert.deepEqual(edit(start, start + leaf.length, leaf).types, good.types);
+}
+
+const writtenRecordDeclarations = `pub view(b:bool): {child:{x?:int,y:int},marker:int} =
+    if b: ({child:{x:1,y:8,hidden:20},marker:10,other:90}) else: ({child:{x:3,y:9,hidden:30},marker:11,other:91})
+pub value = view true
+pub alias = value
+pub child = alias.child
+pub forwarded() = {say "called"; alias}
+pub own = {child:{x:7,y:8},marker:0}
+pub carry (b:bool): ({x?:int,y:int},int) =
+    ((if b: ({x:1,y:8,hidden:20}) else: ({x:3,y:9,hidden:30})),10)
+pub tuple_value = carry false
+pub tuple_child = tuple_value.0`;
+const writtenRecord = run(`${writtenRecordDeclarations}
+my {child:{x:a={say "unwanted";2},y}} = forwarded()
+my {x:b={say "unwanted";2}} = tuple_child
+(a,y,b)`);
+assert.equal(writtenRecord.error, null);
+assert.deepEqual(writtenRecord.types, [
+    ["view", "bool -> {child: {x?: int, y: int}, marker: int}"],
+    ["value", "{child: {x?: int, y: int}, marker: int}"],
+    ["alias", "{child: {x?: int, y: int}, marker: int}"],
+    ["child", "{x?: int, y: int}"],
+    ["forwarded", "() -> [out] {child: {x?: int, y: int}, marker: int}"],
+    ["own", "{child: {x: int, y: int}, marker: int}"],
+    ["carry", "bool -> ({x?: int, y: int}, int)"],
+    ["tuple_value", "({x?: int, y: int}, int)"],
+    ["tuple_child", "{x?: int, y: int}"],
+]);
+assert.deepEqual(writtenRecord.roots, ["(1, 8, 3)"]);
+assert.equal(writtenRecord.stdout, "called\n");
+for (const [usage, cause, site] of [
+    ["child.hidden", 'Unknown("hidden")', ".hidden"],
+    ["value.other", 'Unknown("other")', ".other"],
+    ["tuple_child.hidden", 'Unknown("hidden")', ".hidden"],
+    ["child.x", "InconsistentTypes", ".x"],
+    ["my {y=2}=child", "InconsistentTypes", "y=2"],
+    ["my {x=2}=own.child", "InconsistentTypes", "x=2"],
+]) {
+    const source = `${writtenRecordDeclarations}\n${usage}`;
+    const error = run(source).error;
+    assert.equal(error.message, cause);
+    assert.equal(Buffer.from(source).subarray(error.start, error.end).toString().trim(), site);
+}
+
+// Parentheses don't change the written record under a checked result row.
+const bareRecordRow = `pub direct(): [out] {x:int} = {say "plain"; {x:7,extra:99}}
+pub pick(b:bool): [out] {x?:int,y:int} =
+    {say "seen"; if b: ({x:42,y:3,hidden:8}) else: ({y:4,hidden:9})}
+my {x:a=2,y:m}=pick true
+my {x:b=2,y:n}=pick false
+(direct(),a,m,b,n)`;
+const groupedRecordRow = bareRecordRow
+    .replace("[out] {x:int}", "[out] ({x:int})")
+    .replace("[out] {x?:int,y:int}", "[out] ({x?:int,y:int})");
+for (const source of [bareRecordRow, groupedRecordRow]) {
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["direct", "() -> [out] {x: int}"],
+        ["pick", "bool -> [out] {x?: int, y: int}"],
+    ]);
+    assert.deepEqual(result.roots, ["({x: 7}, 42, 3, 2, 4)"]);
+    assert.equal(result.stdout, "seen\nseen\nplain\n");
+}
+for (const [row, body, usage, bad] of [
+    ["[]", '{say "seen"; {x:42,}}', "", "[]"],
+    ["[out]", '{say "seen"; {x:true,}}', "", '{say "seen"; {x:true,}}'],
+    ["[out]", '{say "seen"; {x:42,extra:9}}', "\n(bad()).extra", "(bad()).extra"],
+]) {
+    for (const ty of ["{x:int}", "({x:int})"]) {
+        const source = `pub bad(): ${row} ${ty} = ${body}${usage}`;
+        const error = run(source).error;
+        assert.equal(error.message, "InconsistentTypes");
+        assert.equal(Buffer.from(source).subarray(error.start, error.end).toString().trim(), bad);
+    }
 }
 
 // Structural projections evaluate one receiver before the written selectors.

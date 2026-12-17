@@ -59,6 +59,59 @@ out()";
 }
 
 #[test]
+fn result_rows_keep_a_direct_named_record_annotation() {
+    let direct = r#"pub direct(): [out] {x:int} = {say "plain"; {x:7,extra:99}}
+pub pick(b:bool): [out] {x?:int,y:int} =
+    {say "seen"; if b: ({x:42,y:3,hidden:8}) else: ({y:4,hidden:9})}
+my {x:a=2,y:m}=pick true
+my {x:b=2,y:n}=pick false
+(direct(),a,m,b,n)"#;
+    let grouped = direct
+        .replace("[out] {x:int}", "[out] ({x:int})")
+        .replace("[out] {x?:int,y:int}", "[out] ({x?:int,y:int})");
+    for source in [direct, &grouped] {
+        check(
+            source,
+            &[
+                ("direct", "() -> [out] {x: int}"),
+                ("pick", "bool -> [out] {x?: int, y: int}"),
+            ],
+        );
+        let mut out = Vec::new();
+        assert_eq!(
+            compile(source).run(&mut out, 128).unwrap(),
+            ["({x: 7}, 42, 3, 2, 4)"],
+        );
+        assert_eq!(out, b"seen\nseen\nplain\n");
+    }
+
+    let prelude = Prelude::standard().unwrap();
+    for (row, body, usage, rejected) in [
+        ("[]", r#"{say "seen"; {x:42,}}"#, "", "[]"),
+        (
+            "[out]",
+            r#"{say "seen"; {x:true,}}"#,
+            "",
+            r#"{say "seen"; {x:true,}}"#,
+        ),
+        (
+            "[out]",
+            r#"{say "seen"; {x:42,extra:9}}"#,
+            "\n(bad()).extra",
+            "(bad()).extra",
+        ),
+    ] {
+        let bare = format!("pub bad(): {row} {{x:int}} = {body}{usage}");
+        let grouped = bare.replace(" {x:int} =", " ({x:int}) =");
+        for source in [bare, grouped] {
+            let error = prelude.compile_script(source.clone().into()).err().unwrap();
+            assert_eq!(error.cause, Cause::InconsistentTypes, "{source}");
+            assert_eq!(source[error.range].trim(), rejected, "{source}");
+        }
+    }
+}
+
+#[test]
 fn structural_projections_reuse_the_receiver_and_normal_member_types() {
     let source = r#"pub tuple(r: {x:int, y:int}) = r.(x, y)
 pub record(r: {x:int, y:int}) = r.{first:x, second:y}

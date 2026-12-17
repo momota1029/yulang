@@ -154,7 +154,7 @@ pub(super) struct Graph {
     pub defaults: Vec<Choice<Id>>,
     // Written record views are static boundaries; a producer behind
     // an optional annotation does not make the field required again.
-    pub declared_record_presence: HashMap<Id, HashSet<Field>>,
+    pub declared_record_presence: HashMap<Id, Arc<defaults::RecordPresence>>,
     pub result_record_views: HashMap<Id, Arc<defaults::RecordResultView>>,
     result_record_projections: HashMap<Id, (Id, Field)>,
     pub binding_defaults: Vec<defaults::BindingDefault>,
