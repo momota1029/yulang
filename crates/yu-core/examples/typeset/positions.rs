@@ -23,8 +23,25 @@ struct Entry {
 
 enum Origin {
     Literal(usize),
+    Escaped { base: usize, dollars: Vec<usize> },
     Embedded(Range<usize>),
     Paragraph(Range<usize>),
+}
+
+impl Origin {
+    fn locate(&self, bytes: Range<usize>) -> (Range<usize>, &'static str) {
+        match self {
+            Origin::Literal(base) => (base + bytes.start..base + bytes.end, "literal"),
+            Origin::Escaped { base, dollars } => {
+                // Both ends of a printed dollar map outside the two-byte
+                // escape. Later clusters advance by the omitted slashes.
+                let offset = |i| base + i + dollars.partition_point(|pos| *pos < i);
+                (offset(bytes.start)..offset(bytes.end), "literal")
+            }
+            Origin::Embedded(span) => (span.clone(), "embedding"),
+            Origin::Paragraph(span) => (span.clone(), "paragraph"),
+        }
+    }
 }
 
 impl Map {
@@ -38,14 +55,7 @@ impl Map {
     }
 
     pub fn push(&mut self, placement: Placement) {
-        let (source, kind) = match &self.origins[placement.paragraph] {
-            Origin::Literal(base) => (
-                base + placement.bytes.start..base + placement.bytes.end,
-                "literal",
-            ),
-            Origin::Embedded(span) => (span.clone(), "embedding"),
-            Origin::Paragraph(span) => (span.clone(), "paragraph"),
-        };
+        let (source, kind) = self.origins[placement.paragraph].locate(placement.bytes.clone());
         self.entries.push(Entry {
             source,
             kind,
@@ -72,7 +82,20 @@ fn origins(source: &str, text: &[String]) -> Result<Vec<Origin>, String> {
         .map(|(i, (p, out))| match p {
             Paragraph::Standalone(n) => Ok(Origin::Embedded(n.text_range().into())),
             Paragraph::Inline(items) => match items.as_slice() {
-                [Leaf::Text { value, span }] if value == out => Ok(Origin::Literal(span.start)),
+                [Leaf::Text { value, span }] if value == out => {
+                    if value.len() == span.len() {
+                        return Ok(Origin::Literal(span.start));
+                    }
+                    let dollars = source[span.clone()]
+                        .match_indices(r"\$")
+                        .enumerate()
+                        .map(|(lost, (at, _))| at - lost)
+                        .collect();
+                    Ok(Origin::Escaped {
+                        base: span.start,
+                        dollars,
+                    })
+                }
                 [Leaf::Text { .. }] => Err(format!(
                     "literal paragraph {} differs from its source",
                     i + 1
@@ -102,4 +125,21 @@ fn duplicates_and_generated_text_keep_distinct_sites() {
     assert_eq!(*b, src.rfind('猫').unwrap());
     assert_eq!(&src[site.clone()], "\\title;");
     assert_eq!(&src[mixed.clone()], "値\\x;。");
+}
+
+#[test]
+fn escaped_dollars_preserve_the_source_range_of_each_following_cluster() {
+    let src = "...\n猫\\$山\\$雪\n";
+    let m = origins(src, &["猫$山$雪".into()]).unwrap();
+    for (bytes, expected) in [
+        (0..3, "猫"),
+        (3..4, r"\$"),
+        (4..7, "山"),
+        (7..8, r"\$"),
+        (8..11, "雪"),
+    ] {
+        let (span, kind) = m[0].locate(bytes);
+        assert_eq!(kind, "literal");
+        assert_eq!(&src[span], expected);
+    }
 }
