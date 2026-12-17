@@ -1,4 +1,4 @@
-import Yulang.PlanRelease
+import Yulang.ConsumerPlans
 
 /-!
 Check that changing the shared chain, the candidate slice or the printed
@@ -58,5 +58,41 @@ example : PlanAtom.check none (4,0,[]) (4,0,[0]) [(4,0)] (some (.graph a.graph))
     [] [] [1,3] (some true) (some false) none = false := by decide +kernel
 example : PlanAtom.check none (4,1,[]) (4,1,[0]) [(4,0)] (some (.graph a.graph))
     [] [] [] (some true) none none = false := by decide +kernel
+
+-- Site 7 is live but its receiver has no direct input. Site 3
+-- consumes the original 2 before it can reach 7.
+open ConsumerPlans (Context Probe Attempt)
+
+private def context : Context where
+  data := ⟨[2,10,11], [(6,[10])], [(3,11),(7,6)],
+    [(11,[11],[11],false),(6,[6,10],[10],false)],
+    [(3,11),(7,6)], [(3,11),(7,10)], s.rows, [(3,[3,2]),(7,[7,5,3])],
+    [(2,[3])], [(3,[7])], [3,7], [3,7], [(11,[2]),(10,[])]⟩
+  masks := [(3,none),(7,some [4])]
+  contracts := [(2,some [4,5])]
+  handled := []
+
+private def probe : Probe := ⟨s.to, s.region, s.candidates, s.mask, some a⟩
+private def run : Attempt := ⟨2,[3,7],[3,7],some probe⟩
+
+example : ConsumerPlans.check context [run, ⟨11,[],[],none⟩] = true := by decide +kernel
+example : ConsumerPlans.check context [{run with probe := none}] = false := by decide +kernel
+example : ConsumerPlans.check context [{run with reached := [3]}] = false := by decide +kernel
+example : ConsumerPlans.check context [{run with src := 11}] = false := by decide +kernel
+example : ConsumerPlans.check {context with masks := [(3,none),(7,none)]} [run] = false :=
+  by decide +kernel
+example : ConsumerPlans.check {context with contracts := []} [run] = false := by decide +kernel
+example : ConsumerPlans.check {context with handled := [(5,[(4,1)])]} [run] = false :=
+  by decide +kernel
+example : ConsumerPlans.check
+    {context with data.inputs := [(11,[2]), (10,[2])]} [run] = false := by decide +kernel
+example : ConsumerPlans.check
+    {context with data.inputs := [(11,[2])]} [run] = false := by decide +kernel
+example : ConsumerPlans.check
+    {context with data.forwarded := [(6,[10,9])]} [run] = false := by decide +kernel
+example : ConsumerPlans.check
+    {context with data.next := []} [run] = false := by decide +kernel
+example : ConsumerPlans.check
+    {context with data.consumers := [(3,11)]} [run] = false := by decide +kernel
 
 end Yulang.PlanReplay.Examples

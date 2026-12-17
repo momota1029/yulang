@@ -38,7 +38,11 @@ impl Report {
 
     pub(crate) fn pass(&mut self, data: String) -> Rc<str> {
         self.covered.insert("propagation");
-        let key: Rc<str> = data.into();
+        self.group(format!("Yulang.GraphReplay.check {data}"))
+    }
+
+    pub(crate) fn group(&mut self, prefix: String) -> Rc<str> {
+        let key: Rc<str> = prefix.into();
         self.passes.entry(key.clone()).or_default();
         key
     }
@@ -50,8 +54,7 @@ impl Report {
     pub(crate) fn finish(mut self) -> BTreeSet<String> {
         for (pass, rows) in self.passes {
             let rows = rows.into_iter().collect::<Vec<_>>().join(", ");
-            self.lines
-                .insert(format!("Yulang.GraphReplay.check {pass} [{rows}] = true"));
+            self.lines.insert(format!("{pass} [{rows}] = true"));
         }
         self.lines
     }

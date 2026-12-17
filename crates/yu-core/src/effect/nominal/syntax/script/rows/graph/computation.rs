@@ -2,6 +2,8 @@
 //! callee's own row is never filtered by its treatment of the argument.
 use super::*;
 use project::Boundary;
+#[cfg(test)]
+pub(super) mod observations;
 
 impl Graph {
     // Reopening an arrow preserves its argument contract even inside
@@ -220,6 +222,8 @@ pub(super) struct Relays {
     starts: HashMap<Id, Vec<Id>>,
     next: HashMap<Id, Vec<Id>>,
     live: Vec<bool>,
+    #[cfg(test)]
+    pub(super) evidence: Option<observations::Evidence>,
 }
 
 impl Relays {
@@ -227,9 +231,14 @@ impl Relays {
         self.live.resize(size, false);
         work.extend(self.starts.values().flatten().copied());
         while let Some(site) = work.pop() {
-            if !std::mem::replace(&mut self.live[site], true)
-                && let Some(dests) = self.next.get(&site)
-            {
+            if std::mem::replace(&mut self.live[site], true) {
+                continue;
+            }
+            #[cfg(test)]
+            if let Some(log) = &mut self.evidence {
+                log.order.push(site);
+            }
+            if let Some(dests) = self.next.get(&site) {
                 work.extend_from_slice(dests);
             }
         }
@@ -246,9 +255,14 @@ impl Relays {
         };
         let mut work = seeds.clone();
         while let Some(site) = work.pop() {
-            if seen.insert(site)
-                && let Some(dests) = self.next.get(&site)
-            {
+            if !seen.insert(site) {
+                continue;
+            }
+            #[cfg(test)]
+            if let Some(log) = &self.evidence {
+                log.reached.borrow_mut().push(site);
+            }
+            if let Some(dests) = self.next.get(&site) {
                 work.extend_from_slice(dests);
             }
         }
@@ -258,6 +272,19 @@ impl Relays {
 
 impl Boundary {
     pub(super) fn correlate(&mut self, g: &Graph) {
+        #[cfg(test)]
+        if observations::active() {
+            self.through.evidence = Some(Default::default());
+        }
+        self.relay_inputs(g);
+        #[cfg(test)]
+        if let Some(mut log) = self.through.evidence.take() {
+            log.record(self, g);
+            self.through.evidence = Some(log);
+        }
+    }
+
+    fn relay_inputs(&mut self, g: &Graph) {
         if self.tails.is_empty() || g.calls.is_empty() {
             return;
         }
@@ -268,10 +295,16 @@ impl Boundary {
             let (targets, bypass) = receivers.entry(receiver).or_insert_with(|| {
                 let mut targets = Vec::new();
                 let mut bypass = false;
+                #[cfg(test)]
+                let mut order = Vec::new();
                 visit(
                     receiver,
                     |i| g.forwarded.get(&i).map_or(&[], Vec::as_slice),
                     |i| {
+                        #[cfg(test)]
+                        if self.through.evidence.is_some() {
+                            order.push(i);
+                        }
                         if self.tails.contains_key(&i) {
                             targets.push(i);
                         } else if !g.forwarded.contains_key(&i) {
@@ -279,6 +312,10 @@ impl Boundary {
                         }
                     },
                 );
+                #[cfg(test)]
+                if let Some(log) = &mut self.through.evidence {
+                    log.reports.push((receiver, order, targets.clone(), bypass));
+                }
                 (targets, bypass)
             });
             if targets.is_empty() {
@@ -290,6 +327,10 @@ impl Boundary {
                 self.consumers.insert(site, *target);
             }
             sites.push((site, receiver));
+        }
+        #[cfg(test)]
+        if let Some(log) = &mut self.through.evidence {
+            log.sites.clone_from(&sites);
         }
         if sites.is_empty() {
             return;
@@ -318,10 +359,18 @@ impl Boundary {
             }
         }
         for &(site, receiver) in &sites {
+            #[cfg(test)]
+            if let Some(log) = &mut self.through.evidence {
+                log.visits.push((site, Vec::new()));
+            }
             stack.push(site);
             while let Some(i) = stack.pop() {
                 if std::mem::replace(&mut seen[i], site) == site {
                     continue;
+                }
+                #[cfg(test)]
+                if let Some(log) = &mut self.through.evidence {
+                    log.visits.last_mut().unwrap().1.push(i);
                 }
                 if tail[i] {
                     self.through.starts.entry(i).or_default().push(site);

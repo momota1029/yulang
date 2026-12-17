@@ -378,6 +378,9 @@ say (deep (p (\x -> \i -> x i)))",
             "glob omission",
             "chain display",
             "direct priority",
+            "consumer cut",
+            "origin plan",
+            "relayed input",
             "plan cuts",
             "skipped plan",
             "concrete candidates",
@@ -412,6 +415,7 @@ say (deep (p (\x -> \i -> x i)))",
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();
     for name in [
         "Yulang.FormalRoutes.check ",
+        "Yulang.ConsumerPlans.check ",
         "Yulang.PlanReplay.check ",
         "Yulang.PlanDecision.checkGraph ",
         "Yulang.PlanDecision.checkChain ",
@@ -448,7 +452,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large

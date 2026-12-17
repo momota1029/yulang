@@ -145,13 +145,28 @@ impl Boundary {
             return None;
         }
         let reached = self.through.reached(from);
+        #[cfg(test)]
+        let origin = self
+            .through
+            .evidence
+            .as_ref()
+            .map(|log| log.origin(from, &reached));
         if reached.is_empty() {
+            #[cfg(test)]
+            if let Some(proof) = origin {
+                proof.absent();
+            }
             return None;
         }
         let hidden = Permission::Hidden;
         let mask = g.contract(from).map_or(&hidden, |a| &a.permission);
-        g.project_plan(
-            &mut self.walk.borrow_mut(),
+        let mut walk = self.walk.borrow_mut();
+        #[cfg(test)]
+        {
+            walk.recorded.origin = origin;
+        }
+        let plan = g.project_plan(
+            &mut walk,
             &[from],
             to,
             mask,
@@ -162,8 +177,12 @@ impl Boundary {
                     .filter(|_| reached.contains(&site))
             },
             true,
-        )
-        .map(|p| Box::new(Plan::Graph(p)))
+        );
+        #[cfg(test)]
+        {
+            walk.recorded.origin = None;
+        }
+        plan.map(|p| Box::new(Plan::Graph(p)))
     }
 }
 

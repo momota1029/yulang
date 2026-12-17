@@ -7,6 +7,7 @@ use crate::recursive::branch::handlers::observations::REPORT;
 pub(super) struct Region {
     visited: Vec<Id>,
     eligible: Option<Vec<Id>>,
+    pub(super) origin: Option<super::super::computation::observations::Origin>,
 }
 
 impl Region {
@@ -69,7 +70,6 @@ impl Trace {
         REPORT.with_borrow_mut(|report| {
             let Some(lines) = report else { return };
             let (sources, to) = endpoints;
-            let rows: Vec<_> = g.rows.iter().enumerate().filter(|(_, xs)| !xs.is_empty()).collect();
             let mut candidates = Vec::new();
             for (id, consumer) in self.consumers {
                 let receiver = consumer.map_or_else(|| "none".to_owned(), |index| {
@@ -88,6 +88,16 @@ impl Trace {
                 "none".to_owned()
             };
             lines.cover("concrete candidates", region.eligible.is_some());
+            if let Some(origin) = &region.origin {
+                assert!(region.eligible.is_none() && required);
+                lines.cover("origin plan", plan.is_some());
+                origin.plan(lines, format!(
+                    "⟨{to}, {:?}, [{}], {}, {projected}⟩",
+                    region.visited, candidates.join(", "), grant(mask)
+                ));
+                return;
+            }
+            let rows: Vec<_> = g.rows.iter().enumerate().filter(|(_, xs)| !xs.is_empty()).collect();
             lines.insert(format!(
                 "Yulang.PlanReplay.check ⟨{rows:?}, {sources:?}, {to}, {:?}, {eligible}, [{}], {}, {required}⟩ ({projected}) = true",
                 region.visited, candidates.join(", "), grant(mask)
