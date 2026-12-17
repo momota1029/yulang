@@ -1,0 +1,116 @@
+//! Yulang.DeferredRegisters. Only one contiguous action may still be
+//! backed by live registers. Remember the original value of each overwritten
+//! slot until the next shot. Competing captures use dense snapshots.
+use super::*;
+use std::{cell::OnceCell, collections::HashMap, rc::Weak};
+
+pub(super) enum Locals {
+    Frozen(Body),
+    Live(Rc<OnceCell<Snapshot>>),
+}
+
+impl Locals {
+    pub(super) fn capture(h: &Code, cells: &[Slot], choices: &mut Choices) -> Option<Self> {
+        // A late callback creates a second range. Keep the two together.
+        if h.limit < h.extent {
+            return Some(Self::Frozen(Body::take(h, cells)?));
+        }
+        let span = h.first..h.body_end;
+        cells.get(span.clone())?;
+        choices.watch.freeze(cells);
+        let saved = Rc::new(OnceCell::new());
+        choices.watch = Watch {
+            span,
+            saved: Rc::downgrade(&saved),
+            undo: HashMap::new(),
+        };
+        Some(Self::Live(saved))
+    }
+
+    pub(super) fn restore(&self, cells: &mut [Slot], choices: &mut Choices) {
+        match self {
+            Self::Frozen(body) => body.restore(cells, choices),
+            Self::Live(saved) => {
+                // Even identical writes can populate the junction undo log.
+                if saved.get().is_none() && choices.has_pending() {
+                    choices.watch.freeze(cells);
+                }
+                if let Some(snapshot) = saved.get() {
+                    snapshot.restore(cells, choices);
+                } else {
+                    let watch = &mut choices.watch;
+                    debug_assert!(watch.saved.ptr_eq(&Rc::downgrade(saved)));
+                    // Every key is unique. Once restored, live registers
+                    // again hold the original values for the next shot.
+                    for (i, slot) in std::mem::take(&mut watch.undo) {
+                        cells[i] = slot;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Weak so a discarded or fully consumed continuation never forces a copy.
+/// This belongs to the register file, not to any choice cut out of it.
+#[derive(Default)]
+pub(in super::super) struct Watch {
+    span: Range<usize>,
+    saved: Weak<OnceCell<Snapshot>>,
+    undo: HashMap<usize, Slot>,
+}
+
+impl Watch {
+    #[inline]
+    pub(in super::super) fn before_write(&mut self, cells: &[Slot], i: usize) {
+        if self.span.contains(&i) && self.retained() {
+            self.remember(cells, i);
+        }
+    }
+
+    fn retained(&mut self) -> bool {
+        if self.saved.strong_count() == 0 {
+            *self = Self::default();
+            return false;
+        }
+        true
+    }
+
+    fn remember(&mut self, cells: &[Slot], i: usize) {
+        self.undo.entry(i).or_insert_with(|| cells[i].clone());
+    }
+
+    pub(in super::super) fn before_range(&mut self, cells: &[Slot], range: Range<usize>) {
+        let start = self.span.start.max(range.start);
+        let end = self.span.end.min(range.end);
+        if start >= end || !self.retained() {
+            return;
+        }
+        if start == self.span.start && end == self.span.end {
+            self.freeze(cells);
+        } else {
+            for i in start..end {
+                self.remember(cells, i);
+            }
+        }
+    }
+
+    pub(in super::super) fn freeze(&mut self, cells: &[Slot]) {
+        let watch = std::mem::take(self);
+        if let Some(saved) = watch.saved.upgrade() {
+            // capture checked the span. The register file has fixed size
+            // throughout the execution of this script.
+            saved.get_or_init(|| {
+                let mut snap = Snapshot::copy(watch.span.start, &cells[watch.span]);
+                let data = Rc::make_mut(&mut snap.data);
+                for (i, old) in watch.undo {
+                    data[i - snap.first] = old;
+                }
+                snap
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

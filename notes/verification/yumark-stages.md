@@ -108,3 +108,72 @@ python3 -B tools/census/yumark_stages.py "$bin" "$(kpsewhich STIXTwoMath-Regular
 内容と、同属性が指す原稿のバイト列が両版で一致した（各 31 か所）。ヘッダーの長さが
 変わるため原稿の絶対位置は変わる。`tools/census/yumark_math_pdf.py` で同じ式を二度
 組んだときに、通常の `layout` 二回と描画ノード数、出力 PDF が一致することも検査する。
+
+## 再開時のレジスタの複製（2026-12-18）
+
+`3c30e455e3` を基準に、上の変更後の原稿を固定し、通常のスクリプト VM を比較した。
+検討したのは、捕捉から再開までに一部しか書き換えない action の保存費用である。
+上の測定と今回とでは CPU の割当てと負荷が異なるため、今回の比較には今回の基準値を使う。
+
+### どこで複製が起きていたか
+
+別行式 100 個の原稿で、旧版の `Snapshot::take` に一時的な出力を加え、
+コピー元の開始位置と長さを記録した。全 6,966,358 スロットのうち、
+採番で 45,414 × 100、数式組版で 24,228 × 100、計 6,964,200 スロットを保存していた。
+これは保存時の延べ個数で、復元時の複製は含まない。最初の書込みで全体を保存する
+試作でも同じ個数になった。行内式と別行式を一つずつ組む別の動作確認で、
+どちらの範囲にも再開の前に書込みがあることを確認した。最終版での複製数は未計測。
+
+[VM の保存処理](../../crates/yu-core/src/recursive/branch/vm/handlers/locals.rs)は、
+連続した領域を一つだけ監視する。幅を n、再開までに変更する相異なる位置の数を k とする。
+書込みごとに一つの範囲を比較し、範囲内ではハッシュ表に最初の値だけを保存する。
+操作ごとに期待定数時間、保存と復元に必要な値の数は通常 O(k)。
+次の捕捉と競合するとき、全幅を書き換えるとき、分岐の巻き戻しが必要な再開や
+サーバーの処理を複数の応答に分けるときは O(n) で全体を保存する。
+離れた二領域を持つ action は従来どおり最初から両方を保存する。
+[Lean の対応範囲](../../lean/PRODUCTS.md)と[任意回の再開の補題](../../lean/Yulang/DeferredRegisters.lean)を参照。
+
+### 計測
+
+Linux x86-64（WSL2）、Intel Core i7-12700、rustc 1.100.1、release。
+前節の STIX Two Math と原ノ味明朝を使用。70,457 バイト、式 100 個。
+`old_bin` は `3c30e455e3` で同じビルド手順により作った `math_pdf` のコピー。
+以下は両バイナリを用意した後、通常実行各一回から追試する手順である。
+
+```sh
+cargo build --release --locked -p yu-core --features syntax,pdf --example math_pdf
+bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
+taskset -c 4 python3 -B tools/census/yumark_stages.py "$bin" \
+  "$(kpsewhich STIXTwoMath-Regular.otf)" "$(kpsewhich HaranoAjiMincho-Regular.otf)" \
+  --baseline-binary "$old_bin"
+```
+
+今回の実測では、旧版と最初の試作でコピー数を調べた二回を事前実行に充てた
+（合わせて約 1.4 秒）。`--warm-pdf` に旧版の PDF を渡し、計数用の出力を外した
+旧版と最終版を CPU 4 で旧新・新旧・旧新の順に各三回測定した。
+最終版専用の事前実行はない。計測は 3.12 秒、事前実行込みで計八回、約 4.5 秒。
+すべての PDF は 9,564 バイトで一致した。中央値と最小〜最大をミリ秒で示す。
+
+| 工程 | 旧 | 新 |
+| --- | ---: | ---: |
+| コンパイル | 334.169（333.003〜353.918） | 337.484（318.318〜360.309） |
+| Yulang 実行 | 221.152（213.625〜223.169） | 80.889（78.605〜82.092） |
+| 解放 | 15.956（15.751〜17.330） | 16.151（15.337〜16.301） |
+| 全計測区間の合計 | 578.478（571.857〜598.327） | 439.012（423.662〜464.152） |
+| 実時間 | 584.344（577.223〜610.763） | 445.348（429.425〜469.243） |
+
+この原稿で Yulang 実行の中央値は 63.4%、プロセス全体の中央値は 23.8% 短縮した。
+コンパイルと解放には明瞭な差がない。監視する領域の大半を書き換える場合は
+記録の費用が増える。別の原稿、差分更新、ほかの VM 負荷での時間は未測定。
+
+### 動作の検算
+
+`cargo test --locked -j 4 -p yu-core --features syntax --lib --test junction --test script_handler_state --test script_handlers --test script_poly --test script_resumed_hygiene --test script_queue -- --test-threads=3`
+で 301 件が通過。計測用の既存の 11 件は既定どおり対象外。
+[VM の検査](../../crates/yu-core/src/recursive/branch/vm/handlers/locals/tests.rs)は
+4 位置への書込み、再開、競合する捕捉からなる長さ 4 の 1,296 通りを逐次比較し、
+分岐の巻き戻し、複数出力の組み込み関数、サーバーの応答の分岐も個別に扱う。
+
+`tools/census/` の `yumark_article.py --jlreq`、`yumark_math_pdf.py`、
+`yumark_equations.py`、`yumark_fonts.py` が通過。一段・二段の和文論文は
+それぞれ旧版と PDF、HTML の両方がバイト単位で一致した。

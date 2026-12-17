@@ -176,7 +176,7 @@ impl Runtime<'_> {
                         tag,
                         frames: request.above.clone(),
                         cells: cells.to_vec().into_boxed_slice(),
-                        choices: choices.clone(),
+                        choices: choices.fork(cells),
                         remaining,
                     });
                 }
@@ -202,7 +202,7 @@ impl Runtime<'_> {
         let next = saved.next;
         self.frames.restore(&saved.frames);
         cells.clone_from_slice(&saved.cells);
-        choices.clone_from(&saved.choices);
+        *choices = saved.choices.fork(&saved.cells);
         put(Some(saved.reply), Some(answer), cells, choices)?;
         if saved.remaining.len() == 0 {
             self.events.pop();

@@ -356,9 +356,7 @@ impl Program {
                         Exit::Return(slot) => slot,
                         Exit::Abort(msg) => return Some(Exit::Abort(msg)),
                     };
-                    let cell = machine.stack.get_mut(op.to)?;
-                    choices.save(op.to, cell);
-                    *cell = slot;
+                    *choices.destination(&mut machine.stack, op.to)? = slot;
                 }
                 Step::Match {
                     input,
@@ -369,14 +367,12 @@ impl Program {
                         return None;
                     };
                     let captures = rule.whole(&text);
-                    let mut put = |i: usize, v| {
-                        choices.save(i, &machine.stack[i]);
-                        machine.stack[i] = Slot::scalar(v);
-                    };
-                    put(result, Value::Bit(captures.is_some()));
+                    *choices.destination(&mut machine.stack, result)? =
+                        Slot::scalar(Value::Bit(captures.is_some()));
                     if let Some(fields) = captures {
                         for (i, s) in fields.into_iter().enumerate() {
-                            put(result + 1 + i, Value::Text(s.into()));
+                            *choices.destination(&mut machine.stack, result + 1 + i)? =
+                                Slot::scalar(Value::Text(s.into()));
                         }
                     }
                 }
@@ -412,9 +408,7 @@ impl Program {
                             }
                         };
                         publish(Some(i), &x.atom()?.value)?;
-                        let cell = machine.stack.get_mut(i)?;
-                        choices.save(i, cell);
-                        *cell = x;
+                        *choices.destination(&mut machine.stack, i)? = x;
                     }
                 }
                 Step::Set { to, from } => {
@@ -427,8 +421,7 @@ impl Program {
                     {
                         return None;
                     }
-                    choices.save(to, &machine.stack[to]);
-                    machine.stack[to] = x;
+                    *choices.destination(&mut machine.stack, to)? = x;
                 }
                 Step::Unless { test, target } => {
                     let Value::Bit(b) = machine.stack.get(test)?.atom()?.value else {

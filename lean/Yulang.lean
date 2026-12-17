@@ -148,6 +148,7 @@ import Yulang.BypassSearch
 import Yulang.ReceiverScope
 import Yulang.DispatchKernel
 import Yulang.ResumerRegisters
+import Yulang.DeferredRegisters
 import Yulang.QualifiedJudgmentExecution
 import Yulang.GuardActivation
 import Yulang.TransferAudit

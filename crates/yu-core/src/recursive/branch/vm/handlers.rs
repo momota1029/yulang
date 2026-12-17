@@ -12,8 +12,11 @@ mod call;
 mod context;
 mod dispatch;
 pub(crate) use context::After;
+mod locals;
 #[cfg(test)]
 pub(crate) mod observations;
+use locals::Locals;
+pub(super) use locals::Watch;
 mod registers;
 mod reply;
 #[cfg(test)]
@@ -552,12 +555,11 @@ struct Return {
     caller: Option<(usize, Body)>,
 }
 
-#[derive(Clone)]
 pub(super) struct Capture {
     owner: usize,
     request: Request,
     next: usize,
-    locals: Option<Body>,
+    locals: Option<Locals>,
     choices: Choices,
 }
 
@@ -615,18 +617,20 @@ struct Snapshot {
 
 impl Snapshot {
     fn take(cells: &[Slot], range: Range<usize>) -> Option<Self> {
-        Some(Self {
-            first: range.start,
-            data: Rc::from(cells.get(range)?),
-        })
+        Some(Self::copy(range.start, cells.get(range)?))
+    }
+
+    fn copy(first: usize, data: &[Slot]) -> Self {
+        Self {
+            first,
+            data: Rc::from(data),
+        }
     }
 
     fn restore(&self, cells: &mut [Slot], choices: &mut Choices) {
-        for (i, x) in self.data.iter().enumerate() {
-            let target = self.first + i;
-            choices.save(target, &cells[target]);
-            cells[target] = x.clone();
-        }
+        let span = self.first..self.first + self.data.len();
+        choices.before_writes(cells, span.clone());
+        cells[span].clone_from_slice(&self.data);
     }
 }
 
@@ -643,9 +647,7 @@ fn put(
     match (dst, value) {
         (None, None) => Some(()),
         (Some(i), Some(v)) => {
-            let cell = cells.get_mut(i)?;
-            choices.save(i, cell);
-            *cell = v;
+            *choices.destination(cells, i)? = v;
             Some(())
         }
         _ => None,
@@ -914,8 +916,12 @@ impl<'a> Runtime<'a> {
                     choices.enter(false);
                 }
                 choices.restore(&saved.choices);
+                let next = saved.request.send + 1;
+                // Release the last shot before writing into its action.
+                // A queued or otherwise shared shot still owns its locals.
+                drop(saved);
                 put(q.reply, reply, cells, choices)?;
-                Some(saved.request.send + 1)
+                Some(next)
             }
             Op::Yield(id) => {
                 let mut frame = self.frames.pop()?;
@@ -1082,7 +1088,7 @@ impl<'a> Runtime<'a> {
                         Some(log.finish(Some((id, i, clause.entry)), &request.above, &self.frames));
                 }
                 let locals = if h.snapshot && (h.first < h.body_end || h.limit < h.extent) {
-                    Some(Body::take(h, cells)?)
+                    Some(Locals::capture(h, cells, choices)?)
                 } else {
                     None
                 };

@@ -1,4 +1,4 @@
-"""Measure one printed manuscript, optionally comparing two templates with identical PDF output."""
+"""Measure one printed manuscript, optionally comparing two templates or binaries with identical PDF output."""
 import argparse
 import json
 import statistics
@@ -48,11 +48,11 @@ def render(binary, math, body, root, data, timed):
     return content, row
 
 
-def run(binary, math, body, count, root, baseline=None, warm_pdf=None):
+def run(binary, math, body, count, root, baseline=None, warm_pdf=None, baseline_binary=None):
     versions = {}
-    if baseline:
-        versions["baseline"] = manuscript(baseline, count)
-    versions["current"] = manuscript(TEMPLATE, count)
+    if baseline or baseline_binary:
+        versions["baseline"] = (baseline_binary or binary, manuscript(baseline or TEMPLATE, count))
+    versions["current"] = (binary, manuscript(TEMPLATE, count))
     samples = {name: [] for name in versions}
     start = time.monotonic()
     if warm_pdf:
@@ -60,14 +60,15 @@ def run(binary, math, body, count, root, baseline=None, warm_pdf=None):
         assert expected.startswith(b"%PDF")
     else:
         expected = None
-        for data in versions.values():
-            content, _ = render(binary, math, body, root, data, False)
+        for executable, data in versions.values():
+            content, _ = render(executable, math, body, root, data, False)
             if expected is None:
                 expected = content
             assert content == expected, "plain runs disagree"
     for i in range(3):
         for name in (reversed(versions) if i % 2 else versions):
-            content, row = render(binary, math, body, root, versions[name], True)
+            executable, data = versions[name]
+            content, row = render(executable, math, body, root, data, True)
             if content != expected:
                 raise ValueError(f"{name} render {i + 1} changed the document")
             samples[name].append(row)
@@ -75,7 +76,7 @@ def run(binary, math, body, count, root, baseline=None, warm_pdf=None):
     plain = 0 if warm_pdf else len(versions)
     print(f"{plain} plain + {3*len(versions)} timed renders in {time.monotonic()-start:.2f} s, identical output")
     for name, rows in samples.items():
-        print(f"{name}, {len(versions[name])} source bytes")
+        print(f"{name}, {len(versions[name][1])} source bytes")
         print("stage          median ms     min ms     max ms")
         for key in rows[0]:
             ms = [row[key] / 1e6 for row in rows]
@@ -90,9 +91,11 @@ if __name__ == "__main__":
     parser.add_argument("--count", type=int, default=100, choices=(100, 1000, 10000))
     parser.add_argument("--baseline-template", type=Path,
                         help="compare the current template with an earlier .yu template")
+    parser.add_argument("--baseline-binary", type=Path,
+                        help="run the baseline with an earlier math_pdf binary")
     parser.add_argument("--warm-pdf", type=Path,
                         help="use a PDF from prior warm-ups instead of running them again")
     opts = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         run(opts.binary, opts.math_font, opts.body_font, opts.count, Path(tmp),
-            opts.baseline_template, opts.warm_pdf)
+            opts.baseline_template, opts.warm_pdf, opts.baseline_binary)

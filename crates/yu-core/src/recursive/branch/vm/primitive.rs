@@ -133,6 +133,9 @@ impl Call {
     }
 
     pub(super) fn execute(&self, cells: &mut [Slot], choices: &mut Choices) -> Option<Exit<()>> {
+        let end = self.result.checked_add(self.op.signature().1.len())?;
+        let cells = cells.get_mut(..end)?;
+        choices.before_writes(cells, self.result..end);
         let (inputs, outputs) = cells.split_at_mut_checked(self.result)?;
         let val = |k: usize| Some(&inputs.get(self.args[k])?.atom()?.value);
         let text = |k| match val(k)? {
@@ -145,7 +148,6 @@ impl Call {
         };
         let mut put = |i: usize, slot| {
             let cell = outputs.get_mut(i)?;
-            choices.save(self.result + i, cell);
             *cell = slot;
             Some(())
         };

@@ -109,6 +109,10 @@
   [MeasuredRequest](Yulang/MeasuredRequest.lean) は実際の探索を検査する。
   訪問したフレームと比較した腕の数を評価する。マスク処理と保存の時間は別である。
 * [ResumerRegisters](Yulang/ResumerRegisters.lean) で保存域の重なりを扱う。
+  [DeferredRegisters.multishot](Yulang/DeferredRegisters.lean) は一つの連続した保存域で、
+  変更する位置の元の値だけを控え、必要になったときに全体を保存する方式を扱う。
+  任意の書込み、全体の保存、再開の列で、最初に全体を保存する方式と最終レジスタおよび
+  分岐の巻き戻しに渡す復元書込みが一致する。Rust の全書込みの捕捉とハッシュ表の実装は対象外。
   [Reinstallation](Yulang/Reinstallation.lean) は任意の後続書込みを許し、
   同じ引数の保存をガードの再試行と値の腕に使えることを示す。
   素の継続で腕の保存を省く場合には、他の書込みがその領域を変更しないことが要る。

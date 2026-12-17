@@ -4,8 +4,9 @@
 use super::{Slot, Value, handlers::Alternative};
 use std::collections::HashMap;
 
-#[derive(Default, Clone)]
+#[derive(Default)]
 pub(super) struct Choices {
+    pub(super) watch: super::handlers::Watch,
     pending: Vec<Frame>,
     // A detached resume may jump backwards into an older code region.
     // Lexical PCs are comparable only within one invocation.
@@ -35,6 +36,18 @@ struct Frame {
 }
 
 impl Choices {
+    /// Sibling server events have independent register files. No watch
+    /// may ever be cloned into a different register file.
+    pub(super) fn fork(&mut self, cells: &[Slot]) -> Self {
+        self.watch.freeze(cells);
+        Self {
+            watch: Default::default(),
+            pending: self.pending.clone(),
+            boundaries: self.boundaries.clone(),
+            calls: self.calls,
+        }
+    }
+
     /// Keep the caller's pending junction alternatives in place. Choices
     /// above a delimiter travel with the suspended computation.
     pub fn cut(&mut self, start: usize, detached: usize) -> Option<Self> {
@@ -52,6 +65,7 @@ impl Choices {
         self.calls -= calls;
         Some(Self {
             calls,
+            watch: Default::default(),
             pending: self.pending.split_off(i),
             boundaries,
         })
@@ -126,9 +140,42 @@ impl Choices {
         });
     }
 
+    pub(super) fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// Ordinary writes preserve both suspended actions and choice points.
+    /// Bulk transfers use before_writes instead.
+    #[inline]
+    pub(super) fn destination<'a>(
+        &mut self,
+        cells: &'a mut [Slot],
+        i: usize,
+    ) -> Option<&'a mut Slot> {
+        self.watch.before_write(cells, i);
+        let cell = cells.get_mut(i)?;
+        self.save(i, cell);
+        Some(cell)
+    }
+
+    /// A full range is overwritten without intervening requests. Inspect
+    /// the old register file before changing even the first output.
+    pub(super) fn before_writes(&mut self, cells: &[Slot], range: std::ops::Range<usize>) {
+        self.watch.before_range(cells, range.clone());
+        if let Some(frame) = self.pending.last() {
+            let start = range.start.max(frame.covered.start);
+            let end = range.end.min(frame.covered.end);
+            if start < end {
+                for (offset, cell) in cells[start..end].iter().enumerate() {
+                    self.save(start + offset, cell);
+                }
+            }
+        }
+    }
+
     // First write wins (Fresh.Condition.Backup.snapshot). A cell owned
     // by a surrounding handler remains shared across these resumptions.
-    pub fn save(&mut self, i: usize, slot: &Slot) {
+    fn save(&mut self, i: usize, slot: &Slot) {
         if self.pending.last().is_none_or(|f| !f.covered.contains(&i)) {
             return;
         }
@@ -154,11 +201,13 @@ impl Choices {
         {
             let frame = self.pending.pop().unwrap();
             for (i, old) in frame.saved {
+                // Undo is a write to the register file, but must not
+                // enter a second choice's undo log.
+                self.watch.before_write(cells, i);
                 cells[i] = old;
             }
             if bit != frame.stop {
-                self.save(frame.answer, &cells[frame.answer]);
-                cells[frame.answer] = Slot::scalar(Value::Bit(false));
+                *self.destination(cells, frame.answer)? = Slot::scalar(Value::Bit(false));
                 return Some((frame.resume, frame.handlers));
             }
         }

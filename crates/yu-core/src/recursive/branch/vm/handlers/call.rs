@@ -59,10 +59,8 @@ impl Call {
         let code = table(steps, self.owner)?;
         let caller = Body::take(code, cells)?;
         let owned = code.first..code.body_end;
-        for i in owned.clone() {
-            choices.save(i, &cells[i]);
-            cells[i] = Slot::scalar(super::super::Value::Bit(false));
-        }
+        choices.before_writes(cells, owned.clone());
+        cells[owned.clone()].fill_with(|| Slot::scalar(super::super::Value::Bit(false)));
         for &(to, from) in &self.args {
             cells[to] = if owned.contains(&from) {
                 caller.main.data[from - code.first].clone()
