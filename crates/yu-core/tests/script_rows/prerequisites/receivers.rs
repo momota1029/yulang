@@ -233,3 +233,58 @@ read ()";
         ["((99, 37, 1), 99, 1)"]
     );
 }
+
+#[test]
+fn a_callback_keeps_the_role_selected_before_the_call() {
+    for (definition, call) in [
+        ("my alias=tag", "alias x"),
+        ("my app f y=f y", "app tag x"),
+        ("", "{h:tag,}.h x"),
+        ("", "{my g _=(x.f,x); g ()}"),
+        ("", "{my g _=tag x; g ()}"),
+        ("my outer _=\\z -> tag z", "outer () x"),
+    ] {
+        let source = format!(
+            "{EFFECTS}
+my tag x=(x.f,x)
+{definition}
+my p x=({call},(if true:x else:1.0).f,x)
+our read ()=p 1
+catch read (): ask::get(),k -> k 77"
+        );
+        check(&source, &[("read", "() -> ((int, int), int, int)")]);
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            ["((99, 1), 99, 1)"],
+            "{call}",
+        );
+    }
+}
+
+#[test]
+fn aliased_and_captured_slots_do_not_interfere() {
+    for call in ["apply alias x y", "{my g _=pair x y; g ()}"] {
+        let source = format!(
+            "{VALUES}
+my tag x=(x.f,x)
+my pair a b=(tag a,tag b,a,b)
+my alias=pair
+my apply g a b=g a b
+my p x y=({call},(if true:x else:1.0).f,(if true:y else:1 / 2).f)
+our read ()=p 1 1
+read ()"
+        );
+        check(
+            &source,
+            &[(
+                "read",
+                "() -> (((int, int), (str, int), int, int), int, str)",
+            )],
+        );
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            ["(((99, 1), (\"rat\", 1), 1, 1), 99, \"rat\")"],
+            "{call}",
+        );
+    }
+}

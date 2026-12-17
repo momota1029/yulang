@@ -236,6 +236,38 @@ theorem Route.preserves {start keys : Slots} {src dst : Nat} {b : Base}
   | localUse => exact selected
   | call _ _ unique edge defaults ih => exact delivered unique edge ih defaults
 
+/-! The application where a function eventually runs need not occur in
+the scope which resolved its dictionary. Attach the sparse bundle to
+the function value on lookup. Only an empty bundle permits a fallback at
+the application. An alias must provide the same destination slot as the
+original definition. Allocation and resolution of sites are external. -/
+def capture (keys : Slots) (routes : Routes) : Option Slots :=
+  if routes.any (fun edge => (keys edge.2).isSome)
+    then some (send keys routes)
+    else none
+
+def invoke (saved : Option Slots) (fallback defaults : Slots) : Slots :=
+  receive (saved.getD fallback) defaults
+
+theorem empty_capture (keys : Slots) (routes : Routes)
+    (absent : ∀ edge ∈ routes, keys edge.2 = none) (fallback defaults : Slots) :
+    invoke (capture keys routes) fallback defaults = receive fallback defaults := by
+  have h : routes.any (fun edge => (keys edge.2).isSome) ≠ true := by
+    intro hit
+    obtain ⟨e, mem, present⟩ := List.any_eq_true.mp hit
+    simp [absent e mem] at present
+  simp [invoke, capture, h]
+
+theorem Route.capture_at {start keys : Slots} {src i dst : Nat} {b : Base}
+    (path : Route start src keys i) (selected : start src = some b)
+    {routes : Routes} (unique : (routes.map Prod.fst).Nodup) (edge : (dst,i) ∈ routes)
+    (fallback defaults : Slots) :
+    Route start src (invoke (capture keys routes) fallback defaults) dst := by
+  have hit : routes.any (fun edge => (keys edge.2).isSome) = true := by
+    exact List.any_eq_true.mpr ⟨_, edge, by simp [path.preserves selected]⟩
+  simp only [invoke, capture, hit, ↓reduceIte, Option.getD_some]
+  exact path.call routes unique edge defaults
+
 /-- A forwarded key fixes the method but is never substituted for the
 unrelated payload returned by the callee. The slot map must describe
 the actual calls and the endpoint must be a member of the group. -/

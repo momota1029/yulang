@@ -466,7 +466,10 @@ impl Driver<'_> {
         if let Some(group) = part.group.take() {
             part.local.peers = Some(Rc::new(Partial::peers(group, &part.local)));
         }
+        // GroupedDispatch.Route.capture_at. A higher-order argument can
+        // already carry the choice made at its original lookup site.
         if part.next == 0
+            && part.local.role_slots.is_none()
             && let Some(caller) = &env.representations
         {
             // This call chooses dictionaries independently of the payload
@@ -480,6 +483,7 @@ impl Driver<'_> {
             // Keep it for the default integer dictionary. Wider instances
             // need their own argument slots, including on recursive edges.
             && part.local.numeric.is_none()
+            && part.local.role_slots.is_none()
             && !(matches!(arg.upper_tag(), Some(Base::Rat | Base::Float))
                 && f.inferred.get().is_some_and(|s| s.has_arithmetic_inputs()))
             && let Data::Scalar(_, e) | Data::Inferred(e, _) = &arg
@@ -558,6 +562,8 @@ impl Driver<'_> {
         }
         if let Some(s) = f.inferred.get() {
             s.specialize_operators(f, &mut local);
+            s.specialize_dispatch(f, &mut local);
+        } else if let Some(s) = f.lifted.get() {
             s.specialize_dispatch(f, &mut local);
         }
         let first = self.effects.pending();
@@ -756,6 +762,20 @@ impl Partial {
     }
 }
 
+impl Env {
+    pub(super) fn local_at(&self, name: &str, site: &Node) -> Option<Data> {
+        let mut value = self.get(name)?.clone();
+        if let Some(roles) = self
+            .representations
+            .as_ref()
+            .and_then(|caller| caller.for_call(site))
+        {
+            value.attach_selection(None, None, Some(roles));
+        }
+        Some(value)
+    }
+}
+
 impl Data {
     // Crossing a callback boundary protects the handlers already in
     // scope. Further forwarding cannot replace them with a nearer one.
@@ -780,6 +800,7 @@ impl Data {
         &mut self,
         arithmetic: Option<Rc<rows::arithmetic::Selection>>,
         delivered: Option<rows::Received>,
+        roles: Option<Rc<HashMap<usize, Base>>>,
     ) {
         let mut at = self;
         let part = loop {
@@ -791,6 +812,9 @@ impl Data {
                 _ => return,
             }
         };
+        if roles.is_some() {
+            part.local.role_slots = roles;
+        }
         if let Some(selection) = arithmetic {
             part.local.numeric = Some(selection);
         }

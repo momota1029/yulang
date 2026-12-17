@@ -4,6 +4,7 @@
 use super::*;
 
 mod groups;
+pub(super) use groups::RoleSlots;
 #[cfg(test)]
 mod observations;
 mod packed;
@@ -185,7 +186,7 @@ impl Cache {
         params: &HashMap<String, Id>,
         shared: &[Vec<usize>],
     ) -> Option<Box<Bindings>> {
-        (!params.is_empty()).then(|| {
+        (!params.is_empty() || self.tracks_roles()).then(|| {
             Box::new(Bindings {
                 cache: self.clone(),
                 body: offset(&f.body),

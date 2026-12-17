@@ -105,9 +105,7 @@ pub(super) struct Graph {
     representation_sites: Vec<(Id, Node)>,
     representation_links: Vec<(Node, representations::Links)>,
     pub(super) inner_calls: Vec<(Node, representations::Arguments)>,
-    // Output + method location -> (first formal port, dictionary slot).
-    // Distinct methods can share an associated value port.
-    role_slots: Option<Box<HashMap<(Id, usize), (Id, usize)>>>,
+    role_slots: Option<Box<representations::RoleSlots>>,
     pub(super) inner_representations: Vec<(Node, Base)>,
     calls_at: Vec<(Id, Id, Node)>,
     pub failed_bound: Option<Box<origins::BoundFailure>>,

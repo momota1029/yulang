@@ -529,7 +529,11 @@ fn solve_component(
     }
     // Save the producers before SCC collapse remaps their IDs. Each
     // function gets its own input bindings and shares one reverse graph.
-    let dispatch = g.prepare_dispatch(bodies.iter().any(|(params, ..)| !params.is_empty()));
+    // A body returning a polymorphic closure can have no named
+    // parameters itself and still own open dictionary requirements.
+    let dispatch = g.prepare_dispatch(
+        !g.elements.is_empty() || bodies.iter().any(|(params, ..)| !params.is_empty()),
+    );
     if fs.len() > 1 {
         g.collapse_cycles();
     }
@@ -1416,7 +1420,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         if let Some(p) = self.params.get(name) {
             self.g.mention(name, *p);
             if let Some(local) = self.g.locals.get(p).cloned() {
-                return Some(local.instantiate(self.g));
+                return Some(local.instantiate_at(self.g, Some(site)));
             }
             if self.g.field_uses.contains_key(p) {
                 let use_site = self.g.port();

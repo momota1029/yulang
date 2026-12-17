@@ -170,6 +170,8 @@ impl Source<'_, '_> {
                 let scheme = Arc::new(scheme);
                 if scope.inputs.is_empty() {
                     let _ = f.inferred.set(scheme.clone());
+                } else if scheme.dispatch.is_some() && !scheme.elements.is_empty() {
+                    let _ = f.lifted.set(scheme.clone());
                 }
                 let template = scope.template(scheme, bindings::values::value_prefix(&f.params));
                 let port = template.capture_port(self.g);

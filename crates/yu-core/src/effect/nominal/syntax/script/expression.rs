@@ -723,9 +723,9 @@ impl Driver<'_> {
             } else if matches!(head, std::borrow::Cow::Borrowed(_))
                 && !matches!(name, "true" | "false")
                 && env.marker.as_ref().is_none_or(|(site, _)| site != first)
-                && let Some(value) = env.get(name)
+                && let Some(value) = env.local_at(name, first)
             {
-                self.force_argument(env, value.clone())?
+                self.force_argument(env, value)?
             } else if env.get(name).is_none()
                 && let Some(link) = self.link
                 && let Some(owner) = link.local_structure(env.position, name, first)?

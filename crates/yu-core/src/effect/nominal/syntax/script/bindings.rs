@@ -33,6 +33,9 @@ impl Definition {
 
 pub(super) struct Definition {
     pub inferred: std::cell::OnceCell<Arc<rows::Scheme>>,
+    // A local scheme can have additional arguments for lexical captures.
+    // Its dictionary sites still belong to this body, its arity does not.
+    pub lifted: std::cell::OnceCell<Arc<rows::Scheme>>,
     pub scheme: Option<Rc<poly::Scheme>>,
     pub recursive: std::cell::Cell<bool>,
     pub references: Vec<yu_syntax::SyntaxToken>,
@@ -547,6 +550,7 @@ impl Driver<'_> {
             let definition = Rc::new(Definition {
                 local_loop,
                 inferred: Default::default(),
+                lifted: Default::default(),
                 scheme,
                 recursive: std::cell::Cell::new(reads.recursive),
                 references: reads.references,

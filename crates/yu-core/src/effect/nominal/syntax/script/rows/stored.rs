@@ -323,7 +323,11 @@ pub(super) struct Local {
 
 impl Local {
     pub fn instantiate(&self, graph: &mut Graph) -> Id {
-        let mut f = self.scheme.instantiate(graph);
+        self.instantiate_at(graph, None)
+    }
+
+    pub fn instantiate_at(&self, graph: &mut Graph, site: Option<&Node>) -> Id {
+        let mut f = self.scheme.instantiate_at(graph, site);
         if !self.arguments.is_empty() {
             let pure = graph.row();
             for &(value, row) in &self.arguments {

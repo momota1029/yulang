@@ -976,8 +976,8 @@ impl Driver<'_> {
     // Consult lexical bindings and resolved module keys before considering
     // implicit constructors or prefix projections from the prelude.
     fn lookup_value(&self, env: &Env, name: &str, site: &Node) -> Check<Option<Data>> {
-        if let Some(x) = env.get(name) {
-            return Ok(Some(x.clone()));
+        if let Some(value) = env.local_at(name, site) {
+            return Ok(Some(value));
         }
         let mut value = self.lookup_global(env, name, site)?.cloned();
         if let Some(callee) = &mut value
@@ -988,8 +988,12 @@ impl Driver<'_> {
                 .as_ref()
                 .and_then(|s| s.calls.get(&u32::from(site.text_range().start())));
             let transmitted = self.representation_arguments(env, site, f);
-            if arithmetic.is_some() || transmitted.is_some() {
-                callee.attach_selection(arithmetic.cloned(), transmitted);
+            let roles = env
+                .representations
+                .as_ref()
+                .and_then(|caller| caller.for_call(site));
+            if arithmetic.is_some() || transmitted.is_some() || roles.is_some() {
+                callee.attach_selection(arithmetic.cloned(), transmitted, roles);
             }
         }
         Ok(value)

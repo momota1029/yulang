@@ -2,21 +2,35 @@
 //! Forwarding a key to a named callee leaves the argument value intact.
 use super::*;
 
+#[derive(Clone, Default)]
+pub(in super::super) struct RoleSlots {
+    // Output + method position -> (first formal port, dictionary slot).
+    // Distinct methods can share an associated value port.
+    outgoing: HashMap<(Id, usize), (Id, usize)>,
+    // A reference can be passed to a combinator before invocation.
+    names: HashMap<Site, Id>,
+}
+
 impl Graph {
     pub(in super::super::super) fn open_role_slots(
         &mut self,
         root: Id,
         first: usize,
         count: usize,
+        site: Option<&Node>,
     ) {
         let Some(arrow) = self.ports[root].arrow else {
             return;
         };
         for (slot, (_, key, item)) in self.elements[first..first + count].iter().enumerate() {
             if let Some(m) = key.as_ref().and_then(|k| k.member.as_ref()) {
-                self.role_slots
-                    .get_or_insert_default()
+                let slots = self.role_slots.get_or_insert_default();
+                slots
+                    .outgoing
                     .insert((*item, m.range.start), (arrow.input, slot));
+                if let Some(node) = site {
+                    slots.names.insert(Site::new(node, 0), arrow.input);
+                }
             }
         }
     }
@@ -57,10 +71,11 @@ pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Option<Box<Requests>>
         .collect();
     // Multiple calls can share a formal. Store the destination slot
     // list once per formal, then resolve each site independently.
-    let calls = if g.role_slots.is_some() {
+    let calls = if let Some(roles) = &g.role_slots {
         g.calls_at
             .iter()
             .map(|(_, input, n)| (Site::new(n, 0), *input))
+            .chain(roles.names.iter().map(|(&site, &port)| (site, port)))
             .collect()
     } else {
         HashMap::new()
@@ -75,7 +90,7 @@ pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Option<Box<Requests>>
                 .map(|m| m.range.start);
             let field = start.and_then(|pos| fields.get(&(*id, pos))).copied();
             let call = start
-                .and_then(|pos| g.role_slots.as_ref()?.get(&(*item, pos)))
+                .and_then(|pos| g.role_slots.as_ref()?.outgoing.get(&(*item, pos)))
                 .copied();
             Request {
                 source: *id,
