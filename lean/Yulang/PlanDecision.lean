@@ -31,31 +31,36 @@ private def label (pure conditional release : Bool) : Nat :=
 def checkNone (pure : Bool) (shown : Nat) : Bool :=
   shown == label pure false false
 
-def next (graph : Graph) (origin : Nat) : Nat → List Nat
+def nextBy (graph : Graph) (accept : Test → Bool) : Nat → List Nat
   | 0 => []
   | i + 1 =>
     match graph[i]? with
-    | some (incoming, t) => if pass origin t then incoming else []
+    | some (incoming, t) => if accept t then incoming else []
     | none => []
 
 /-- Graph node 1 is the output. A successful search ends at the input 0.
 A negative search must close every passing predecessor edge. -/
-def checkGraph (graph : Graph) (order : List Nat) (origin : Nat)
-    (pure conditional release : Bool) (shown : Nat) : Bool :=
-  let step := next graph origin
-  let trace := if conditional then
-      ReachCertificate.check step [1] order && !order.contains 0
-    else
+def checkSearch (graph : Graph) (order : List Nat) (accept : Test → Bool) (found : Bool) : Bool :=
+  let step := nextBy graph accept
+  let trace := if found then
       ReachCertificate.sound step [1] order && order.getLast? == some 0
+    else
+      ReachCertificate.check step [1] order && !order.contains 0
   !graph.isEmpty &&
   graph.all (fun node => node.1.all fun i => decide (i ≤ graph.length)) &&
-  order.all (fun i => decide (i ≤ graph.length)) && trace &&
+  order.all (fun i => decide (i ≤ graph.length)) && trace
+
+def next (graph : Graph) (origin : Nat) : Nat → List Nat := nextBy graph (pass origin)
+
+def checkGraph (graph : Graph) (order : List Nat) (origin : Nat)
+    (pure conditional release : Bool) (shown : Nat) : Bool :=
+  checkSearch graph order (pass origin) (!conditional) &&
   release == graph.any (fun node => needs origin node.2) &&
   shown == label pure conditional release
 
 /-- Chain link i + 1 is stored at offset i. The head bounds the number
 of steps because a selected link must point strictly backwards. -/
-private def follow (links : Links) : Nat → Nat → Option (List Test)
+def follow (links : Links) : Nat → Nat → Option (List Test)
   | _, 0 => some []
   | 0, _ + 1 => none
   | fuel + 1, i + 1 =>
@@ -145,10 +150,9 @@ private theorem direct_iff (tests : List Test) :
     | consume r grant => exact beq_iff_eq.mpr (own r grant mem)
     | _ => rfl
 
-private theorem route_iff (i : Nat) :
-    ReachCertificate.Reaches (next graph origin) [1] i ↔
-      ∃ tests, Route graph i tests ∧ Direct origin tests := by
-  simp only [← direct_iff]
+theorem route_iff {accept : Test → Bool} (i : Nat) :
+    ReachCertificate.Reaches (nextBy graph accept) [1] i ↔
+      ∃ tests, Route graph i tests ∧ tests.all accept = true := by
   constructor
   · intro path
     induction path with
@@ -158,9 +162,9 @@ private theorem route_iff (i : Nat) :
     | @step i j _ mem ih =>
       obtain ⟨suffix, route, ok⟩ := ih
       cases i with
-      | zero => simp [next] at mem
+      | zero => simp [nextBy] at mem
       | succ i =>
-        simp only [next] at mem
+        simp only [nextBy] at mem
         split at mem
         · split at mem
           · exact ⟨_, .step route (by assumption) mem, by simp [*]⟩
@@ -171,34 +175,48 @@ private theorem route_iff (i : Nat) :
     | output => exact .seed (by simp)
     | step _ atNode mem ih =>
       simp only [List.all_cons, Bool.and_eq_true_iff] at ok
-      exact .step (ih ok.2) (by simp [next, atNode, ok.1, mem])
+      exact .step (ih ok.2) (by simp [nextBy, atNode, ok.1, mem])
 
-theorem graph_valid (h : checkGraph graph order origin pure conditional release shown = true) :
+variable {accept : Test → Bool} {found : Bool}
+
+theorem search_valid (h : checkSearch graph order accept found = true) :
     graph ≠ [] ∧ ∀ node ∈ graph, ∀ i ∈ node.1, i ≤ graph.length := by
-  simp only [checkGraph, Bool.and_eq_true_iff, Bool.not_eq_true', ← Bool.not_eq_true,
+  simp only [checkSearch, Bool.and_eq_true_iff, Bool.not_eq_true', ← Bool.not_eq_true,
     List.isEmpty_iff, List.all_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1
+  exact h.1.1
 
-theorem graph_reaches (h : checkGraph graph order origin pure conditional release shown = true) :
-    conditional = false ↔ ReachCertificate.Reaches (next graph origin) [1] 0 := by
-  simp only [checkGraph, Bool.and_eq_true_iff] at h
-  have trace := h.1.1.2
-  cases conditional with
-  | true =>
-    simp only [ite_true, Bool.and_eq_true_iff, Bool.not_eq_true', ← Bool.not_eq_true,
+theorem search_reaches (h : checkSearch graph order accept found = true) :
+    found = true ↔ ReachCertificate.Reaches (nextBy graph accept) [1] 0 := by
+  simp only [checkSearch, Bool.and_eq_true_iff] at h
+  have trace := h.2
+  cases found with
+  | false =>
+    simp only [Bool.false_eq_true, ite_false, Bool.and_eq_true_iff, Bool.not_eq_true',
+      ← Bool.not_eq_true,
       List.contains_iff_mem] at trace
     rw [← ReachCertificate.exact_of_check trace.1]
     exact iff_of_false (by decide) trace.2
-  | false =>
-    simp only [Bool.false_eq_true, ite_false, Bool.and_eq_true_iff, beq_iff_eq,
+  | true =>
+    simp only [ite_true, Bool.and_eq_true_iff, beq_iff_eq,
       List.getLast?_eq_some_iff] at trace
     obtain ⟨seen, before, rfl⟩ := trace
     exact iff_of_true rfl (ReachCertificate.reaches_of_sound seen 0 (by simp))
 
+theorem graph_valid (h : checkGraph graph order origin pure conditional release shown = true) :
+    graph ≠ [] ∧ ∀ node ∈ graph, ∀ i ∈ node.1, i ≤ graph.length := by
+  simp only [checkGraph, Bool.and_eq_true_iff] at h
+  exact search_valid h.1.1
+
+theorem graph_reaches (h : checkGraph graph order origin pure conditional release shown = true) :
+    conditional = false ↔ ReachCertificate.Reaches (next graph origin) [1] 0 := by
+  simp only [checkGraph, Bool.and_eq_true_iff] at h
+  simpa only [Bool.not_eq_true', next] using search_reaches h.1.1
+
 theorem graph_exact (h : checkGraph graph order origin pure conditional release shown = true) :
     Decision (∃ tests, Route graph 0 tests ∧ Direct origin tests)
       (NeedsRelease origin (graph.map Prod.snd)) pure conditional release shown := by
-  have direct := (graph_reaches h).trans (route_iff 0)
+  have direct := (graph_reaches h).trans (route_iff (accept := pass origin) 0)
+  simp only [direct_iff] at direct
   simp only [checkGraph, Bool.and_eq_true_iff, beq_iff_eq] at h
   refine decision direct ?_ h.2
   rw [h.1.2, List.any_eq_true]
@@ -209,7 +227,7 @@ theorem graph_exact (h : checkGraph graph order origin pure conditional release 
   · rintro ⟨_, ⟨node, mem, rfl⟩, test⟩
     exact ⟨node, mem, test⟩
 
-private theorem followed {fuel : Nat} {tests : List Test}
+theorem followed {fuel : Nat} {tests : List Test}
     (h : follow links fuel head = some tests) : Chain links head tests := by
   induction fuel generalizing head tests with
   | zero =>
@@ -231,7 +249,7 @@ private theorem followed {fuel : Nat} {tests : List Test}
         · contradiction
       · contradiction
 
-private theorem follow_of_chain {tests : List Test} (path : Chain links head tests)
+theorem follow_of_chain {tests : List Test} (path : Chain links head tests)
     (fuel : Nat) (bound : head ≤ fuel) : follow links fuel head = some tests := by
   induction path generalizing fuel with
   | done => simp [follow]
