@@ -69,7 +69,7 @@ impl Graph {
                     }
                 }
             } else {
-                let env = prerequisites::Wave {
+                let env = super::super::prerequisites::Wave {
                     graph: self,
                     open: &HashSet::new(),
                 };
