@@ -305,4 +305,98 @@ theorem work (ok : Bounded g) (D : Data) :
   have x := pop_bound (fun i => (D i .rat).excluded) ok
   omega
 
+/-- A stored alias opens the same variables under new names. The
+intermediate scheme is a partial function from its published IDs to
+caller ports. Following it once per retained link avoids expanding
+the graph or copying any body. -/
+def rebind (fresh : Nat → Option Nat) (links : Links) : Links :=
+  links.filterMap fun (id, dst) => (fresh id).map (·,dst)
+
+theorem rebind_iff {fresh : Nat → Option Nat} {links : Links} {src dest : Nat} :
+    (src,dest) ∈ rebind fresh links ↔ ∃ j, (j,dest) ∈ links ∧ fresh j = some src := by
+  simp [rebind, List.mem_filterMap, Option.map_eq_some_iff]
+  exact ⟨fun ⟨a,_,e,_,f,rfl,rfl⟩ => ⟨a,e,f⟩,
+    fun ⟨j,e,f⟩ => ⟨j,_,e,_,f,rfl,rfl⟩⟩
+
+def opened (fresh : Nat → Option Nat) (M : Meaning ι) : Meaning ι :=
+  fun j ξ t => ∃ i, fresh j = some i ∧ M i ξ t
+
+theorem through_alias (fresh : Nat → Option Nat) (links : Links) (M : Meaning ι) :
+    transport (rebind fresh links) M = transport links (opened fresh M) := by
+  funext i ξ t
+  apply propext
+  constructor
+  · rintro ⟨p,link,mem⟩
+    obtain ⟨j,edge,r⟩ := rebind_iff.mp link
+    exact ⟨j,edge,p,r,mem⟩
+  · rintro ⟨j,edge,p,r,mem⟩
+    exact ⟨p,rebind_iff.mpr ⟨j,edge,r⟩,mem⟩
+
+theorem Models.rebind {fresh : Nat → Option Nat} {links : Links}
+    (parent : Models cap m M D) (valid : Valid m n (rebind fresh links)) :
+    Models cap n (transport links (opened fresh M))
+      (DispatchTransport.send n (DispatchTransport.rebind fresh links) D) := by
+  rw [← through_alias]
+  exact parent.send valid
+
+/-- If there is no possible hit at a widened key, exclusion bits
+alone cannot select it. This is a local shortcut. Exclusions must still
+be sent to a later call if that body can contribute a new witness. -/
+def Cold (n : Nat) (D : Data) :=
+  ∀ i, i < n → ∀ b, Wider b → (D i b).hit = false
+
+theorem Cold.combine (h : Cold n D) (h' : Cold n E) : Cold n (combine D E) := by
+  intro i hi b w
+  simp [DispatchTransport.combine, add, h i hi b w, h' i hi b w]
+
+theorem Cold.spread (ok : Bounded g) (h : Cold g.size D) :
+    Cold g.size (atPort (pass (transpose g) D)) := by
+  intro i hi b w
+  have unpack : (atPort (pass (transpose g) D) i b).hit =
+      (marks g (fun j => (D j b).hit))[i]?.getD false := by
+    rcases w with rfl|rfl <;> rfl
+  rw [unpack, ← Bool.not_eq_true, marked _ ok hi]
+  rintro ⟨j,p,y⟩
+  exact Bool.eq_false_iff.mp (h j (p.lt ok hi) b w) y
+
+theorem Cold.skip (h : Cold n D) {i : Nat} (hi : i < n) : key D i = none := by
+  simp [key,select,h i hi .float (.inl rfl), h i hi .rat (.inr rfl)]
+
+/-- Negative fields in the stored arrow acquire fresh interface IDs.
+Re-expose each source using all names returned by the same scalar
+projection as the public type. Repeated paths or IDs are harmless. -/
+def projected (names : Nat → List Nat) (links : Links) : Links :=
+  links.flatMap fun (j,i) => (names j).map (·,i)
+
+def published (names : Nat → List Nat) (M : Meaning ι) : Meaning ι :=
+  fun j ξ t => ∃ p ∈ names j, M p ξ t
+
+theorem projected_iff {names : Nat → List Nat} {links : Links} {p i : Nat} :
+    (p,i) ∈ projected names links ↔ ∃ j, (j,i) ∈ links ∧ p ∈ names j := by
+  simp only [projected, List.mem_flatMap, List.mem_map]
+  constructor
+  · rintro ⟨⟨j,k⟩, e, q, a, h⟩
+    cases h
+    exact ⟨j,e,a⟩
+  · rintro ⟨j,e,a⟩
+    exact ⟨(j,i),e,p,a,rfl⟩
+
+theorem through_projection (names : Nat → List Nat) (links : Links) (M : Meaning ι) :
+    transport (projected names links) M = transport links (published names M) := by
+  funext i ξ t
+  apply propext
+  constructor
+  · rintro ⟨p,link,mem⟩
+    obtain ⟨j,edge,r⟩ := projected_iff.mp link
+    exact ⟨j,edge,p,r,mem⟩
+  · rintro ⟨j,edge,p,r,mem⟩
+    exact ⟨p,projected_iff.mpr ⟨j,edge,r⟩,mem⟩
+
+theorem Models.alias {names : Nat → List Nat} {fresh : Nat → Option Nat} {links : Links}
+    (parent : Models cap m M D) (valid : Valid m n (DispatchTransport.rebind fresh (projected names links))) :
+    Models cap n (transport links (published names (opened fresh M)))
+      (DispatchTransport.send n (DispatchTransport.rebind fresh (projected names links)) D) := by
+  rw [← through_projection]
+  exact parent.rebind valid
+
 end Yulang.UnifiedInference.DispatchTransport
