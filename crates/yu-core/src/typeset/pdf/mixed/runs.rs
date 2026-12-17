@@ -23,6 +23,7 @@ pub(super) struct Run {
 }
 
 pub(super) struct Shaped {
+    pub wrapped: Option<Box<super::equations::Wrapped>>,
     pub glyphs: Glyphs,
     pub grid: Option<super::grid::Grid>,
     pub reserved: Vec<u64>,
@@ -131,7 +132,7 @@ pub(super) fn prepare<'a>(
         };
         dims.push((em, up.ceil() as u64, down.ceil() as u64));
     }
-    if (p.end_label.is_some() || !p.multline.is_empty())
+    if (p.end_label.is_some() || !p.multline.is_empty() || p.equation.is_some())
         && !matches!(
             p.runs.as_slice(),
             [Run {
@@ -145,6 +146,7 @@ pub(super) fn prepare<'a>(
         ));
     }
     let mut shaped = Shaped {
+        wrapped: None,
         grid,
         reserved,
         links: Vec::with_capacity(p.references.len()),
@@ -157,6 +159,26 @@ pub(super) fn prepare<'a>(
         owners: vec![],
         colors: Vec::with_capacity(p.colors.len()),
     };
+    let width = geo.width.get();
+    let indent = (p.block.indent as f64 / f64::from(geo.scale)).ceil() as u32;
+    let first_room = width.checked_sub(indent).ok_or(Error::Geometry)?;
+    if let Some(eq) = &p.equation {
+        *budget = budget
+            .checked_sub(eq.len() - 1)
+            .ok_or(typeset::Error::PieceLimit)?;
+        let reserve = shaped.label.as_ref().map_or(0, |(_, w)| *w + base as u64);
+        let Content::Object(whole) = p.runs[0].content else {
+            return Err(Error::Geometry);
+        };
+        let advance = (f64::from(whole.width) * dims[0].0 / 1000.).ceil() as u64;
+        if advance > u64::from(first_room).saturating_sub(reserve) {
+            let layout = eq.layout(first_room, reserve, dims[0].0, index)?;
+            let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));
+            dims[0].1 = (f64::from(layout.envelope.up) * size).ceil() as u64;
+            dims[0].2 = (f64::from(layout.envelope.down) * size).ceil() as u64;
+            shaped.wrapped = Some(Box::new(layout));
+        }
+    }
     let mut k = 0;
     let pieces = typeset::measure(
         &p.text,
@@ -172,7 +194,10 @@ pub(super) fn prepare<'a>(
                     k += 1;
                 }
                 let stop = p.runs.get(k + 1).map_or(end, |r| r.start.min(end));
-                let run = p.runs[k];
+                let mut run = p.runs[k];
+                if let Some(layout) = &shaped.wrapped {
+                    run.content = Content::Object(layout.envelope);
+                }
                 shaped.append(run, &mut shapers[run.face], i, at..stop, &p.text, dims[k].0)?;
                 shaped.owners.resize(shaped.glyphs.items.len(), k);
                 at = stop;
@@ -220,9 +245,7 @@ pub(super) fn prepare<'a>(
             .links
             .push((boundary(range.start)?..boundary(range.end)?, *target));
     }
-    let width = geo.width.get();
-    let indent = (p.block.indent as f64 / f64::from(geo.scale)).ceil() as u32;
-    let first = width.checked_sub(indent).ok_or(Error::Geometry)?;
+    let first = first_room;
     if let Some(piece) = pieces.first() {
         let used = piece.end_column - piece.start_column;
         if used > u64::from(first) {
@@ -247,7 +270,9 @@ pub(super) fn prepare<'a>(
         let room = available(line_no);
         let slack = (room - line.columns) as f32;
         let inset = (width - room) as f32
-            + if let Some((last, _)) = p.multline.last() {
+            + if shaped.wrapped.is_some() {
+                0.
+            } else if let Some((last, _)) = p.multline.last() {
                 let used = (f64::from(last.width) * dims[0].0 / 1000.).ceil() as u64;
                 if let Some((_, label)) = &shaped.label
                     && used + label + base as u64 > u64::from(room)

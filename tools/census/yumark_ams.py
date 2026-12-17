@@ -82,6 +82,55 @@ $$""")
     assert abs(d["right"] - 371.53) < .02 and abs(a["top"] - c["top"]) < .01
     print("Cases, six matrices, body text, multline positions, HTML, source map and diagnostics OK")
 
+    # Both spellings of a single display. One source range and one tag
+    # per formula, even when the two columns need different row counts.
+    sample = (examples / "yumark-wrapping.yum").read_text()
+    entries, marks = render(sample)
+    manuscript = src.read_bytes()
+    groups = {}
+    for e in entries:
+        a, b = e["source"]["start"], e["source"]["end"]
+        if manuscript[a:b].startswith(b"$$"):
+            groups.setdefault((a, b), []).append(e["placement"])
+    square, check1, cube, check2 = groups.values()
+    assert len(square) == 3 and len(cube) == 4 and len(check1) == len(check2) == 1
+    for rows, left in [(square, 48), (cube, 220.76)]:
+        tag = rows[-1]
+        assert abs(rows[0]["left"] - left) < .02
+        assert abs(tag["left"] - rows[-2]["right"] - 11) < .01
+        assert len({b["page"] for b in rows}) == 1
+        assert all(a["bottom"] < b["top"] for a, b in zip(rows, rows[1:-1]))
+        for row in rows[1:-1]:
+            assert any(g == "+" and abs(x - row["left"]) < .01 and row["top"] <= y <= row["bottom"]
+                       for g, x, y, *_ in marks)
+    assert abs(cube[1]["left"] + cube[1]["right"] - cube[0]["left"] - cube[-1]["right"]) < .01
+
+    # Only the number makes the second copy overflow. Preserve the
+    # operator on the next baseline exactly once and keep the tag.
+    columns = "\\two_columns(22,16)\n\n"
+    exact = '"' + "長" * 11 + '"+x'
+    entries, marks = render(columns + f'$${exact}$$\n\n$${exact} \\label("test")$$')
+    short, first, last, tag = [e["placement"] for e in entries]
+    assert first["bottom"] < last["top"] and short["right"] - short["left"] > 130
+    plus = [(x, y) for g, x, y, *_ in marks if g == "+"]
+    assert len(plus) == 2
+    assert any(abs(x - last["left"]) < .01 and last["top"] <= y <= last["bottom"] for x, y in plus)
+    assert abs(tag["left"] - last["right"] - 11) < .01
+
+    # The relation wins over a more even split. No extra operator or
+    # gap is painted at a line head.
+    entries, marks = render(columns + "$$x=a+b+c+d+e+f+a+b$$")
+    first, last = [e["placement"] for e in entries]
+    assert first["right"] - first["left"] < 10
+    assert [g for g, *_ in marks].count("=") == 1
+    assert abs(next(x for g, x, *_ in marks if g == "=") - last["left"]) < .01
+
+    long = "a+b+c+d+e+f+a+b+c+d"
+    for expr in ["(" + long + ")", "gather(" + long + ", x)", "x&=" + long]:
+        render(columns + "$$" + expr + "$$", "TooWide")
+    render(columns + '$$x=-"' + "長" * 10 + '" \\label("u")$$', "no room for display label")
+    print("Automatic display breaks, label clearance, atomic groups and unary minus OK")
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:

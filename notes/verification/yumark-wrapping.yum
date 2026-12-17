@@ -1,0 +1,34 @@
+\my navy = rgb {red:27,green:53,blue:86};
+\my teal = rgb {red:0,green:98,blue:102};
+\my title (d:_ -> [typography] _) = paragraph (color (with_body (with_size (fragment d) 18) 1) navy) (para {align:"left",indent:0,before:0});
+\my heading level key title = paragraph (color (with_body (together (section key title)) 1) teal) (para {align:"left",indent:0,before:14});
+
+\title: 三つの数の和を展開する
+
+括弧を一つずつ開く代わりに、各項が何回現れるかを数えてみよう。三つの数の和を二乗した場合と三乗した場合を比べる。
+
+\two_columns(22,16)
+
+##:second 二乗の場合
+二つの括弧から一文字ずつ選ぶ。同じ文字を選ぶ方法は一通りだが、異なる文字なら順序を入れ替えられる。
+
+$$(a+b+c)^2=a^2+b^2+c^2+2 a b+2 b c+2 c a \label("square")$$
+
+\ref:square;に $a=b=c=1$ を代入して係数を足そう。
+
+$$1+1+1+2+2+2=9$$
+
+左辺は $3^2=9$ で、右辺の係数の総和と一致する。
+
+##:third 三乗の場合
+三文字がすべて違う項では、最初の文字の選び方が三通り、次が二通り、最後が一通りある。
+
+$$:cube
+(a+b+c)^3=a^3+b^3+c^3+3 a^2(b+c)+3 b^2(c+a)+3 c^2(a+b)+6 a b c
+$$
+
+\ref:cube;の最後の項がその六通りに当たる。今度も三文字にそれぞれ $1$ を代入する。
+
+$$1+1+1+6+6+6+6=27$$
+
+左辺は $3^3=27$ となる。三つの括弧から一文字ずつ選ぶ方法はこれで尽きた。

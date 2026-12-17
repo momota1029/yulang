@@ -1906,3 +1906,48 @@ cat notes/verification/yumark-equations.yum >> "$out/paper.yu"
 "$bin" --html "$out/paper.yu" "$out/paper.html"
 "$bin" --flow "$out/paper.yu" "$out/paper.pdf" '𝑥𝑦𝑧𝑎𝑏+−=0123456789()' "$math" "$mincho" --body "$gothic"
 ```
+
+### 段幅に応じた別行式の折り返し（2026-12-17、PDF）
+
+対象と優先順位は [Yumark の仕様](../../spec/yumark.md)「別行式の自動折り返し」に従う。
+[二段組みの見本](../verification/yumark-wrapping.yum) は二乗の展開に通常のラベルを付け、
+三乗の展開には式の冒頭で名前を付けた。いずれも著者による改行位置の指定はない。
+
+1. [印刷用テンプレート](../verification/yumark-math-script.yu) の `math_parts` は、
+   最外の `mrow` の子を閉じるときに、直前の種類で単項と二項を区別する。
+   候補の位置で左側の箱を確定し、直前の空きと演算子の種類を次の箱に添える。
+   `display wrap` は、折らないときの箱と、それと同じ字形を参照する各部分の箱を渡す。
+   受け手は全幅と部分幅の和（空きを含む）、描画する印の総数が一致することを検査する。
+2. 段の幅と式番号の送り幅が確定した時点で、収まる式には元の箱を使う。
+   収まらなければ [equations.rs](../../crates/yu-core/src/typeset/pdf/mixed/equations.rs) が
+   接尾辞ごとに最良の次の切れ目を一つ記録する。式は千分の一 em で測る。
+   部分列の末端と先頭の差を本文書体の単位に換算し、切り上げてから残り幅と比べる。
+   数字と一字分を引くのは末尾まで取った候補だけである。
+3. 残りの式から先頭の部分を取り除いても必要な行数は増えない。
+   そこで一行に入る最長の候補から短くして、残りの行数が増えたら止める。
+   部分の数を n、実際に比較する候補数を合計 k とすると、時間は O(n + k)、作業領域は O(n)。
+   極端に多くの小さな箱が一行に入ると k は二次になり得る。各候補の幅は累積値から求める。
+4. 採用した行の高さを `multline` と同じ手続きで積み、一つの段落として改段・改ページに渡す。
+   各行の描画と原稿位置の記録は同じ座標を使う。各行の参照元は式全体の原稿範囲である。
+
+統合推論の第6節では、原稿の埋め込みと描画関数、`numbering::step` は従来の適用と要求に帰着する。
+候補探索はその結果の有限な箱列を入力とし、埋め込みや採番を再実行しない。
+改行の最適性と PDF の座標は実行検査の対象で、Lean の健全性定理の結論には含まれない。
+
+上の `math_pdf` とフォントの設定で再現できる。
+
+```sh
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu > "$out/paper.yu"
+cat notes/verification/yumark-wrapping.yum >> "$out/paper.yu"
+"$bin" --map --flow "$out/paper.yu" "$out/paper.pdf" '𝑥𝑦𝑧𝑎𝑏𝑐𝑑𝑒𝑓+−=0123456789()' "$math" "$mincho" --body "$gothic" > "$out/map.json"
+python3 -B tools/census/yumark_ams.py "$bin" "$math" "$mincho" "$gothic"
+python3 -B tools/census/yumark_equations.py "$bin" "$math" "$mincho" "$gothic"
+cargo test --locked -p yu-core --features syntax,pdf --lib typeset::
+cargo test --locked -p yu-core --features syntax,pdf --example math_pdf
+```
+
+Latin Modern Math と IPAex で、左段は二行、右段は三行になり、各最終行と番号の間は 11 pt。
+一枚の PDF に二つの参照リンクがある。通常の短い式、一括番号の式、分数、明示した揃え、
+行内式の比較用原稿では `946633fc8` と描画の trace（ファイル名を除く）と配置座標が一致した。
+六つの箱について、境界の種類 32 通り、幅 23 通り、予約幅 4 通りの計 2,944 条件で
+全分割と照合し、解の有無と最適な切れ目が一致した。

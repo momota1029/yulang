@@ -1,0 +1,274 @@
+//! The author supplies measured, indivisible boxes and legal cuts. Only the
+//! layout pass knows the column width and the shaped number's advance.
+use super::{Error, Object, Paragraph};
+use std::cmp::Reverse;
+
+/// Space before the next operator in thousandths of an em, dropped at a cut.
+#[derive(Clone, Copy)]
+pub enum MathBreak {
+    Relation(u32),
+    Binary(u32),
+}
+
+impl MathBreak {
+    fn space(self) -> u32 {
+        match self {
+            Self::Relation(g) | Self::Binary(g) => g,
+        }
+    }
+}
+
+pub(super) struct Equation {
+    parts: Vec<(MathBreak, Object)>,
+    gap: u32,
+}
+
+impl Paragraph {
+    /// One numbered or unnumbered display. Each continuation begins with
+    /// its operator. All continuations stay in the same column.
+    pub fn breakable_display(
+        whole: Object,
+        first: Object,
+        rest: Vec<(MathBreak, Object)>,
+        gap: u32,
+        size: Option<f32>,
+    ) -> Result<Self, Error> {
+        if first.width == 0 || rest.is_empty() || rest.iter().any(|(_, b)| b.width == 0) {
+            return Err(Error::Geometry);
+        }
+        let width = rest.iter().try_fold(first.width, |w, (kind, b)| {
+            w.checked_add(kind.space())?.checked_add(b.width)
+        });
+        if width != Some(whole.width) {
+            return Err(Error::Geometry);
+        }
+        let mut p = Self::styled_display(whole, size);
+        let mut parts = Vec::with_capacity(rest.len() + 1);
+        parts.push((MathBreak::Relation(0), first));
+        parts.extend(rest);
+        p.equation = Some(Box::new(Equation { parts, gap }));
+        Ok(p)
+    }
+}
+
+pub(super) struct Wrapped {
+    pub envelope: Object,
+    pub rows: Vec<(Object, u32)>,
+    pub offsets: Vec<Vec<(usize, u32)>>,
+}
+
+impl Equation {
+    pub fn len(&self) -> usize {
+        self.parts.len()
+    }
+
+    // The final row alone shares its measure with the label. Fit in the
+    // same units (and with the same rounding) as Shaped::append.
+    pub fn layout(&self, room: u32, reserve: u64, em: f64, index: usize) -> Result<Wrapped, Error> {
+        let end_room = u64::from(room).saturating_sub(reserve) as u32;
+        let n = self.len();
+        let mut starts = Vec::with_capacity(n);
+        let mut ends = Vec::with_capacity(n);
+        let mut end = 0u64;
+        for &(kind, b) in &self.parts {
+            let start = end
+                .checked_add(u64::from(kind.space()))
+                .ok_or(Error::Overflow)?;
+            starts.push(start);
+            end = start
+                .checked_add(u64::from(b.width))
+                .ok_or(Error::Overflow)?;
+            ends.push(end);
+        }
+        let advance = |w: u64| (w as f64 * em / 1000.).ceil() as u64;
+        let mut cuts = Vec::new();
+        if advance(end) <= u64::from(end_room) {
+            cuts.push(n);
+        } else {
+            // A legal cut precedes every piece except the first. A single
+            // overwide piece therefore witnesses infeasibility.
+            for (i, (_, b)) in self.parts.iter().enumerate() {
+                let w = advance(u64::from(b.width));
+                if w > u64::from(room) {
+                    return Err(super::typeset::Error::TooWide {
+                        paragraph: index,
+                        source: 0..'\u{fffc}'.len_utf8(),
+                        columns: w as usize,
+                    }
+                    .into());
+                }
+                if i + 1 == n && w > u64::from(end_room) {
+                    return Err(Error::Furniture(format!(
+                        "paragraph {}: no room for display label and one em gap",
+                        index + 1
+                    )));
+                }
+            }
+            // One optimal suffix per cut. Removing a prefix cannot
+            // increase the minimum line count. Stop as soon as a shorter
+            // first row would require another line.
+            let mut best = vec![(0usize, 0usize, 0u128, Reverse(n)); n + 1];
+            let mut right = n;
+            for i in (0..n).rev() {
+                let width = |j: usize| advance(ends[j - 1] - starts[i]);
+                let available = |j: usize| u64::from(if j == n { end_room } else { room });
+                while width(right) > available(right) {
+                    right -= 1;
+                }
+                let score = |j: usize| {
+                    let (rows, binary, cost, _) = best[j];
+                    let bin = j < n && matches!(self.parts[j].0, MathBreak::Binary(_));
+                    (
+                        rows + 1,
+                        binary + usize::from(bin),
+                        cost + u128::from(available(j) - width(j)).pow(2),
+                        Reverse(j),
+                    )
+                };
+                let mut choice = score(right);
+                for j in (i + 1..right).rev() {
+                    if best[j].0 > best[right].0 {
+                        break;
+                    }
+                    choice = choice.min(score(j));
+                }
+                best[i] = choice;
+            }
+            let mut i = 0;
+            while i < n {
+                i = best[i].3.0;
+                cuts.push(i);
+            }
+        }
+        let mut rows = Vec::with_capacity(cuts.len());
+        let mut offsets = Vec::with_capacity(cuts.len());
+        let mut i = 0;
+        for j in cuts {
+            let mut row = self.parts[i].1;
+            let mut marks = Vec::with_capacity(j - i);
+            for k in i..j {
+                let b = self.parts[k].1;
+                row.up = row.up.max(b.up);
+                row.down = row.down.max(b.down);
+                marks.push((
+                    b.id,
+                    u32::try_from(starts[k] - starts[i]).map_err(|_| Error::Overflow)?,
+                ));
+            }
+            row.width = u32::try_from(ends[j - 1] - starts[i]).map_err(|_| Error::Overflow)?;
+            rows.push(row);
+            offsets.push(marks);
+            i = j;
+        }
+        let (envelope, rows) = stack(rows, self.gap)?;
+        Ok(Wrapped {
+            envelope,
+            rows,
+            offsets,
+        })
+    }
+}
+
+// Both authored and automatic breaks use the last baseline for the number.
+pub(super) fn stack(rows: Vec<Object>, gap: u32) -> Result<(Object, Vec<(Object, u32)>), Error> {
+    let mut envelope = *rows.last().ok_or(Error::Geometry)?;
+    let mut offset = 0u32;
+    let mut parts = Vec::with_capacity(rows.len());
+    for row in rows.into_iter().rev() {
+        if !parts.is_empty() {
+            offset = envelope
+                .up
+                .checked_add(gap)
+                .and_then(|h| h.checked_add(row.down))
+                .ok_or(Error::Overflow)?;
+            envelope.up = offset.checked_add(row.up).ok_or(Error::Overflow)?;
+            envelope.width = envelope.width.max(row.width);
+        }
+        parts.push((row, offset));
+    }
+    parts.reverse();
+    Ok((envelope, parts))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn example(mask: usize) -> Equation {
+        let parts = [2, 3, 1, 2, 1, 2]
+            .into_iter()
+            .enumerate()
+            .map(|(id, width)| {
+                let cut = if mask & (1 << id) == 0 {
+                    MathBreak::Relation(1)
+                } else {
+                    MathBreak::Binary(2)
+                };
+                (
+                    if id == 0 { MathBreak::Relation(0) } else { cut },
+                    Object {
+                        id,
+                        width,
+                        up: 3,
+                        down: 1,
+                    },
+                )
+            })
+            .collect();
+        Equation { parts, gap: 2 }
+    }
+
+    #[test]
+    fn compare_all_partitions_including_number_clearance() {
+        for mask in (0..64).step_by(2) {
+            let eq = example(mask);
+            for width in 2u32..=24 {
+                for reserve in 0..=3 {
+                    let expected = (0..32)
+                        .filter_map(|bits| {
+                            let mut lengths = Vec::new();
+                            let mut cost = 0;
+                            let mut binaries = 0;
+                            let mut used = 0;
+                            for (i, &(kind, b)) in eq.parts.iter().enumerate() {
+                                if used > 0 {
+                                    used += kind.space();
+                                }
+                                used += b.width;
+                                if i == 5 || bits & (1 << i) != 0 {
+                                    let slack = width
+                                        .checked_sub(used + if i == 5 { reserve } else { 0 })?;
+                                    cost += slack * slack;
+                                    lengths.push(Reverse(i + 1));
+                                    if i < 5 && matches!(eq.parts[i + 1].0, MathBreak::Binary(_)) {
+                                        binaries += 1;
+                                    }
+                                    used = 0;
+                                }
+                            }
+                            Some((lengths.len(), binaries, cost, lengths))
+                        })
+                        .min()
+                        .map(|(_, _, _, cuts)| cuts);
+                    let actual = eq
+                        .layout(width, u64::from(reserve), 1000., 0)
+                        .ok()
+                        .map(|w| {
+                            let mut n = 0;
+                            assert_eq!(w.rows.last().unwrap().1, 0);
+                            assert_eq!(w.envelope.up, 3 + 6 * (w.rows.len() as u32 - 1));
+                            w.offsets
+                                .iter()
+                                .map(|row| {
+                                    assert_eq!(row[0], (n, 0));
+                                    n += row.len();
+                                    Reverse(n)
+                                })
+                                .collect::<Vec<_>>()
+                        });
+                    assert_eq!(actual, expected, "{mask} {width} {reserve}");
+                }
+            }
+        }
+    }
+}

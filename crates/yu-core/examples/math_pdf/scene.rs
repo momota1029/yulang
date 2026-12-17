@@ -3,7 +3,7 @@ mod paper;
 pub(super) mod references;
 use super::{measure::Table, origins::Origins, texts::Texts};
 use yu_core::typeset::pdf::mixed::{
-    Alignment, Block, Object, PageSlot, Paragraph, QuarterEm, Spacing,
+    Alignment, Block, MathBreak, Object, PageSlot, Paragraph, QuarterEm, Spacing,
     book::{Book, Columns, Heading},
 };
 
@@ -327,6 +327,66 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("break outside paragraph"))?
                     .styled_text("\n", face, size);
+            } else if let Some(spec) = line.strip_prefix("display wrap ") {
+                let mut words = spec.split_whitespace();
+                let gap = words
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| fail("invalid display gap"))?;
+                let object = |words: &mut std::str::SplitWhitespace<'_>| {
+                    let mut next = || {
+                        words
+                            .next()
+                            .and_then(|s| s.parse().ok())
+                            .ok_or_else(|| fail("invalid display part"))
+                    };
+                    let b = Object {
+                        id: next()? as usize,
+                        width: next()?,
+                        up: next()?,
+                        down: next()?,
+                    };
+                    Ok::<_, String>(b)
+                };
+                // Both alternatives reference the same marks. Charge the
+                // visible leaves once, checking both sets of references.
+                let whole = object(&mut words)?;
+                let intact = scene
+                    .nodes
+                    .get(whole.id)
+                    .ok_or_else(|| fail("missing display box"))?
+                    .leaves;
+                let before = scene.leaves;
+                let first = object(&mut words)?;
+                scene.charge(first.id, limit).map_err(fail)?;
+                let mut rest = Vec::new();
+                while let Some(kind) = words.next() {
+                    let space = words
+                        .next()
+                        .and_then(|s| s.parse().ok())
+                        .ok_or_else(|| fail("invalid operator space"))?;
+                    let cut = match kind {
+                        "rel" => MathBreak::Relation(space),
+                        "bin" => MathBreak::Binary(space),
+                        _ => return Err(fail("invalid math break")),
+                    };
+                    let part = object(&mut words)?;
+                    scene.charge(part.id, limit).map_err(fail)?;
+                    rest.push((cut, part));
+                }
+                if scene.leaves - before != intact {
+                    return Err(fail("inconsistent display marks"));
+                }
+                let mut p = Paragraph::breakable_display(whole, first, rest, gap, size)
+                    .map_err(|_| fail("invalid breakable display"))?;
+                p.block = block;
+                if auto {
+                    p.block.align = Alignment::Center;
+                }
+                p.set_initial_ink(ink);
+                p.end_label = tag.take();
+                paragraphs.push(p);
+                open = false;
             } else if let Some(spec) = line.strip_prefix("display multline ") {
                 let mut words = spec.split_whitespace();
                 let gap = words
@@ -575,6 +635,27 @@ mod tests {
         assert!(blocks[1].keep_next && blocks[1].keep_whole);
         let index = references::Index::read(src).unwrap();
         assert_eq!(index.lookup("equation end").unwrap().paragraph, 2);
+    }
+
+    #[test]
+    fn wrapping_checks_both_layouts_but_charges_the_marks_once() {
+        let drawing = "stroke 1 0 1\npair 0 0 0 0 4 0\ndisplay wrap 400 ";
+        let valid = "1 7 1 1 0 3 1 1 bin 1 0 3 1 1";
+        let (scene, blocks) = Scene::flow(&format!("{drawing}{valid}"), &[], 2).unwrap();
+        assert_eq!((scene.leaves, blocks.len()), (2, 1));
+        assert!(Scene::flow(&format!("{drawing}{valid}"), &[], 1).is_err());
+        for bad in [
+            "1 7 1 1 0 3 1 1",
+            "1 7 1 1 0 3 1 1 bin 2 0 3 1 1",
+            "1 7 1 1 0 3 1 1 unary 1 0 3 1 1",
+            "1 7 1 1 0 3 1 1 rel 1 2 3 1 1",
+            "0 7 1 1 0 3 1 1 rel 1 0 3 1 1",
+        ] {
+            assert!(
+                Scene::flow(&format!("{drawing}{bad}"), &[], 10).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
