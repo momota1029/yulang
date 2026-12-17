@@ -8,15 +8,12 @@ use crate::recursive::branch::handlers::visibility;
 mod observations;
 
 #[derive(Clone, Copy)]
-pub(super) enum Parameter {
-    Direct(Arrow),
-    Callback {
-        arrow: Arrow,
-        result: Id,
-        // Rows are append-only. A new row created by solving a shape
-        // aliases a formal elsewhere; it is not a new hidden parameter.
-        declared: usize,
-    },
+pub(super) struct Parameter {
+    arrow: Arrow,
+    direct: bool,
+    // Rows are append-only. Below a callback a newly materialized
+    // domain aliases another formal, not a new protection boundary.
+    declared: usize,
 }
 
 #[derive(Clone)]
@@ -129,7 +126,12 @@ impl Graph {
                 .collect();
             if !self.handled.is_empty() || !listeners.is_empty() {
                 for i in 0..self.parameters.len() {
-                    if let Parameter::Direct(a) = self.parameters[i] {
+                    if let Parameter {
+                        arrow: a,
+                        direct: true,
+                        ..
+                    } = self.parameters[i]
+                    {
                         self.parameter_boundary(a, &[], &listeners);
                     }
                 }
@@ -182,41 +184,39 @@ impl Graph {
     // Record the declared stages before substitution can turn a plain
     // result into a further arrow. In (id expose) cb the argument cb is
     // supplied to expose, after the boundary of id has already closed.
-    pub(in super::super) fn instantiated(&mut self, mut root: Id) {
+    pub(in super::super) fn instantiated(&mut self, root: Id) {
+        self.register_parameters(root, false);
+    }
+
+    pub(in super::super) fn lambda_parameter(&mut self, root: Id) {
+        self.register_parameters(root, true);
+    }
+
+    fn register_parameters(&mut self, mut root: Id, lambda: bool) {
         while let Some(a) = self.ports[root].arrow {
-            if let Some(q) = self.ports[a.input].arrow {
-                self.parameters.push(Parameter::Callback {
-                    arrow: q,
-                    result: a.output,
+            let known = self.ports[a.input].arrow.is_some();
+            if (!lambda && known) || !self.computations.contains_key(&a.input) {
+                self.parameters.push(Parameter {
+                    arrow: a,
+                    direct: lambda || !known,
                     declared: self.rows.len(),
                 });
-            } else if !self.computations.contains_key(&a.input) {
-                self.parameters.push(Parameter::Direct(a));
+            }
+            if lambda {
+                break;
             }
             root = a.output;
         }
     }
 
-    // A lambda has no previously solved scheme. Its body may have
-    // forced a parameter to be a function already.
-    pub(in super::super) fn lambda_parameter(&mut self, root: Id) {
-        if let Some(a) = self.ports[root].arrow
-            && !self.computations.contains_key(&a.input)
-        {
-            self.parameters.push(Parameter::Direct(a));
-            if let Some(q) = self.ports[a.input].arrow {
-                self.parameters.push(Parameter::Callback {
-                    arrow: q,
-                    result: a.output,
-                    declared: self.rows.len(),
-                });
-            }
-        }
+    fn value_arrows(&self, root: Id, emit: impl FnMut(Arrow)) {
+        self.scan_arrows(root, true, emit);
     }
 
-    // Follow values carried by an argument or a result, never the
-    // future arguments of a callback stored inside that value.
-    fn value_arrows(&self, root: Id, mut emit: impl FnMut(Arrow)) {
+    // Products, lists and variants carry the protection of their
+    // parameter. A returned arrow crosses the same boundary only
+    // when called before the return. Never enter a future argument.
+    fn scan_arrows(&self, root: Id, follow_return: bool, mut emit: impl FnMut(Arrow)) {
         let mut work = vec![root];
         let mut seen = HashSet::new();
         while let Some(i) = work.pop() {
@@ -225,7 +225,9 @@ impl Graph {
             }
             if let Some(a) = self.ports[i].arrow {
                 emit(a);
-                work.push(a.output);
+                if follow_return {
+                    work.push(a.output);
+                }
             } else if let Some(fields) = self.products.get(&i) {
                 work.extend(fields.values().copied());
             } else if let Some(&child) = self.lists.get(&i) {
@@ -242,15 +244,27 @@ impl Graph {
     // needs to discover the next pair, which may itself be hidden.
     fn callback_boundaries(&mut self, listeners: &HashSet<Id>) {
         let mut work = Vec::new();
-        for &parameter in &self.parameters {
-            if let Parameter::Callback {
-                arrow: q,
-                result,
-                declared,
-            } = parameter
-            {
-                work.push((q.latent, q, result, declared));
+        for &Parameter {
+            arrow: a, declared, ..
+        } in &self.parameters
+        {
+            // Determine *which* functions arrive only once the shapes
+            // have settled. For a polymorphic identity the entire input
+            // may instead be forwarded out again without being called.
+            if self.leaf(a.input) {
+                continue;
             }
+            let mut returned = HashSet::new();
+            if !self.leaf(a.output) {
+                self.value_arrows(a.output, |r| {
+                    returned.insert(r.latent);
+                });
+            }
+            self.scan_arrows(a.input, false, |q| {
+                if returned.is_empty() || self.called_before_return(q.latent, &returned) {
+                    work.push((q.latent, q, a.output, declared));
+                }
+            });
         }
         let mut seen = HashSet::new();
         let mut cuts = Vec::<(Arrow, Vec<Id>)>::new();

@@ -658,3 +658,35 @@ our called() = call (\i -> \b -> b read) expose",
         ],
     );
 }
+
+#[test]
+fn two_arrow_inputs_follow_the_argument_through_products_and_substitution() {
+    check(
+        r"act ask:
+    our get: () -> int
+my expose (f: _ -> [_] _) = catch (f()): ask::get(), k -> 30
+my through_record r = r.f expose
+my through_tuple r = {my (f,n) = r; f expose}
+my apply c q = c q
+my relay (q: _ -> [_] _) = q expose
+my id x = x
+my before_return (c: _ -> [_] _) q = c q expose
+my project r = r.f
+our field() = through_record {f:\b -> b ask::get,}
+our pair() = through_tuple ((\b -> b ask::get),0)
+our late() = apply relay (\b -> b ask::get)
+our alias() = before_return id (\b -> b ask::get)
+our local() = (\x -> (\z -> z) x expose) (\b -> b ask::get)
+our returned() = (project {f:\b -> b ask::get,}) expose
+our after() = ((\x -> id x) (\b -> b ask::get)) expose",
+        &[
+            ("field", "() -> [ask] int"),
+            ("pair", "() -> [ask] int"),
+            ("late", "() -> [ask] int"),
+            ("alias", "() -> [ask] int"),
+            ("local", "() -> [ask] int"),
+            ("returned", "() -> int"),
+            ("after", "() -> int"),
+        ],
+    );
+}
