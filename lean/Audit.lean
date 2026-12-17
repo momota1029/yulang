@@ -2285,6 +2285,257 @@ run_cmd do
 #print axioms Yulang.WindowPermissions.window_exact
 #print axioms Yulang.WindowPermissions.source
 #print axioms Yulang.WindowPermissions.mask_insufficient
+-- ArrowAssurance
+#print axioms Yulang.UnifiedInference.ArrowPackets.Assurance.run_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Assurance.compile_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Assurance.require_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Assurance.equivalent
+#print axioms Yulang.UnifiedInference.ArrowPackets.Assurance.compile_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Assurance.Typing.execute
+#print axioms Yulang.UnifiedInference.ArrowPackets.Assurance.sound
+-- ArrowCapture
+#print axioms Yulang.UnifiedInference.ArrowPackets.Capture.select_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Capture.Picks.related
+#print axioms Yulang.UnifiedInference.ArrowPackets.Capture.inputs
+-- ArrowCaptureExample
+#print axioms Yulang.UnifiedInference.ArrowPackets.CaptureExample.responds
+-- ArrowHelpers
+#print axioms Yulang.UnifiedInference.ArrowPackets.Helpers.Derives.related
+#print axioms Yulang.UnifiedInference.ArrowPackets.Helpers.Derives.inputs
+#print axioms Yulang.UnifiedInference.ArrowPackets.Helpers.generate_iff
+-- ArrowRequirements
+#print axioms Yulang.UnifiedInference.ArrowPackets.Requirements.position
+#print axioms Yulang.UnifiedInference.ArrowPackets.Requirements.projected
+#print axioms Yulang.UnifiedInference.ArrowPackets.Requirements.closed
+#print axioms Yulang.UnifiedInference.ArrowPackets.Requirements.invalid_capture
+#print axioms Yulang.UnifiedInference.ArrowPackets.Requirements.publishes
+#print axioms Yulang.UnifiedInference.ArrowPackets.Requirements.immediate_request
+-- Binary64Bands
+#print axioms Yulang.Binary64Bands.toWord
+#print axioms Yulang.Binary64Bands.sentinel
+#print axioms Yulang.Binary64Bands.from_bracket
+#print axioms Yulang.Binary64Bands.band
+-- Binary64Cast
+#print axioms Yulang.Binary64Bands.bounded
+#print axioms Yulang.Binary64Bands.pick_eq
+#print axioms Yulang.Binary64Bands.zero
+#print axioms Yulang.Binary64Bands.unsigned_eq
+#print axioms Yulang.Binary64Bands.encode_eq
+#print axioms Yulang.Binary64Bands.convert_eq
+#print axioms Yulang.Binary64Bands.integer
+-- Binary64Guard
+#print axioms Yulang.Binary64Bands.interval
+#print axioms Yulang.Binary64Bands.keep_iff
+#print axioms Yulang.Binary64Bands.nearest_eq
+-- Binary64Instructions
+#print axioms Yulang.Binary64Bands.Plan.test_eq
+#print axioms Yulang.Binary64Bands.Plan.band_eq
+#print axioms Yulang.Binary64Bands.Plan.lane_eq
+#print axioms Yulang.Binary64Bands.Plan.run_eq_pick
+#print axioms Yulang.Binary64Bands.Plan.signed_eq
+#print axioms Yulang.Binary64Bands.Plan.sticky_iff
+#print axioms Yulang.Binary64Bands.Plan.execute_eq
+#print axioms Yulang.Binary64Bands.Plan.compute_eq
+#print axioms Yulang.Binary64Bands.Plan.faithful
+-- Binary64Plan
+#print axioms Yulang.Binary64Bands.Plan.one
+#print axioms Yulang.Binary64Bands.Plan.narrow_eq
+#print axioms Yulang.Binary64Bands.Plan.run_eq
+#print axioms Yulang.Binary64Bands.Plan.exact
+#print axioms Yulang.Binary64Bands.Plan.at_most_one
+#print axioms Yulang.Binary64Bands.Plan.no_division
+#print axioms Yulang.Binary64Bands.Plan.finite_or_infinity
+#print axioms Yulang.Binary64Bands.Plan.fits_output
+#print axioms Yulang.Binary64Bands.Plan.multi_limb
+-- Binary64Scale
+#print axioms Yulang.Binary64Bands.scale_pos
+#print axioms Yulang.Binary64Bands.high
+#print axioms Yulang.Binary64Bands.low
+#print axioms Yulang.Binary64Bands.huge
+#print axioms Yulang.Binary64Bands.cancel
+#print axioms Yulang.Binary64Bands.quotient_eq
+#print axioms Yulang.Binary64Bands.fits
+-- Binary64Word
+#print axioms Yulang.Binary64Bands.clipped_eq
+#print axioms Yulang.Binary64Bands.shift_bounds
+#print axioms Yulang.Binary64Bands.fits_bits
+#print axioms Yulang.Binary64Bands.shifted_lt
+#print axioms Yulang.Binary64Bands.small
+#print axioms Yulang.Binary64Bands.integer_eq
+#print axioms Yulang.Binary64Bands.int_bounds
+#print axioms Yulang.Binary64Bands.leading_word
+#print axioms Yulang.Binary64Bands.lane_bounds
+#print axioms Yulang.Binary64Bands.signed_word
+-- ChainReplay
+#print axioms Yulang.UnifiedInference.ChainReplay.size_eq
+#print axioms Yulang.UnifiedInference.ChainReplay.valid_iff
+#print axioms Yulang.UnifiedInference.ChainReplay.cache_eq
+#print axioms Yulang.UnifiedInference.ChainReplay.nonzero_eq
+#print axioms Yulang.UnifiedInference.ChainReplay.drop_eq
+#print axioms Yulang.UnifiedInference.ChainReplay.step_eq
+#print axioms Yulang.UnifiedInference.ChainReplay.wire_eq
+#print axioms Yulang.UnifiedInference.ChainReplay.replay_eq
+#print axioms Yulang.UnifiedInference.ChainReplay.expected_eq
+#print axioms Yulang.UnifiedInference.ChainReplay.check_iff
+#print axioms Yulang.UnifiedInference.ChainReplay.checked_key
+#print axioms Yulang.UnifiedInference.ChainReplay.checkSend_iff
+-- DispatchChain
+#print axioms Yulang.UnifiedInference.DispatchChain.put_read
+#print axioms Yulang.UnifiedInference.DispatchChain.at_append
+#print axioms Yulang.UnifiedInference.DispatchChain.receive_at
+#print axioms Yulang.UnifiedInference.DispatchChain.receive_correct
+#print axioms Yulang.UnifiedInference.DispatchChain.at_tag
+#print axioms Yulang.UnifiedInference.DispatchChain.direct_correct
+#print axioms Yulang.UnifiedInference.DispatchChain.transmitted
+#print axioms Yulang.UnifiedInference.DispatchChain.transmit_correct
+-- DispatchMachine
+#print axioms Yulang.UnifiedInference.DispatchChain.Machine.unique
+#print axioms Yulang.UnifiedInference.DispatchChain.Machine.repack
+#print axioms Yulang.UnifiedInference.DispatchChain.Machine.launch
+#print axioms Yulang.UnifiedInference.DispatchChain.Machine.total
+#print axioms Yulang.UnifiedInference.DispatchChain.Machine.sound
+#print axioms Yulang.UnifiedInference.DispatchChain.Machine.exact_iff
+-- DispatchProgram
+#print axioms Yulang.UnifiedInference.DispatchChain.run_correct
+#print axioms Yulang.UnifiedInference.DispatchChain.at_group
+#print axioms Yulang.UnifiedInference.DispatchChain.exact_iff
+#print axioms Yulang.UnifiedInference.DispatchChain.faithful
+-- NumericDispatch
+#print axioms Yulang.UnifiedInference.NumericDispatch.kind_iff
+#print axioms Yulang.UnifiedInference.NumericDispatch.identity
+#print axioms Yulang.UnifiedInference.NumericDispatch.fuse
+#print axioms Yulang.UnifiedInference.NumericDispatch.collapse
+#print axioms Yulang.UnifiedInference.NumericDispatch.target
+#print axioms Yulang.UnifiedInference.NumericDispatch.enter
+#print axioms Yulang.UnifiedInference.NumericDispatch.measured
+-- RustArguments
+#print axioms Yulang.UnifiedInference.DispatchChain.Rust.complete
+#print axioms Yulang.UnifiedInference.DispatchChain.Rust.has_hit
+#print axioms Yulang.UnifiedInference.DispatchChain.Rust.schedule_eq
+#print axioms Yulang.UnifiedInference.DispatchChain.Rust.parcel_eq
+#print axioms Yulang.UnifiedInference.DispatchChain.Rust.transmitted_bounds
+-- StoredDispatch
+#print axioms Yulang.UnifiedInference.StoredDispatch.exact_entry
+#print axioms Yulang.UnifiedInference.StoredDispatch.unique
+#print axioms Yulang.UnifiedInference.StoredDispatch.absent
+#print axioms Yulang.UnifiedInference.StoredDispatch.reopen
+#print axioms Yulang.UnifiedInference.StoredDispatch.rename_entry
+#print axioms Yulang.UnifiedInference.StoredDispatch.rename_unique
+#print axioms Yulang.UnifiedInference.StoredDispatch.select_entry
+#print axioms Yulang.UnifiedInference.StoredDispatch.select_unique
+#print axioms Yulang.UnifiedInference.StoredDispatch.reopen_projection
+-- StructuralReadArrows
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.SignedArrows.has_leaf
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.SignedArrows.has_output
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.SignedArrows.has_input
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.SignedArrows.accepts_leaf
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.SignedArrows.apply_leaf
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.SignedArrows.apply_input
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.SignedArrows.program_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.SignedArrows.program
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.SignedArrows.measured_result
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.supported_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.scalar_output
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.base_le_output
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.output_inclusion
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.mask_inclusion
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.mask_equivalent
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.output_join
+-- WindowArrow
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.active_cons
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.active_push
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.active_add
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.pack_exact
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.read_enclose
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.saved_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.read_encode
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.read_load
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.read_edge
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.read_jobs
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.read_stack
+-- WindowArrowAssurance
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.observation_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.implement
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.sound
+-- WindowArrowDescriptors
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.restore_order
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.restore_inside
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.cross_cons
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.through
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Cut.cons
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.dispatch_cut
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.through_prefix
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.cut_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.shallow_order
+-- WindowArrowLink
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.install_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.captured_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.args_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.entry_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.table_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.joint_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.launch_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.batch_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.independent
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.run_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shared.failed_iff
+-- WindowArrowMachine
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.active_restore
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.saved_inside
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.dispatch_cost
+-- WindowArrowObservations
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shows.extend
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Reaches.project
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shows.reflect
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.terminal_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.failure_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.decode_translate
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.read_fresh
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.interact_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.dialogue_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.start_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.silent_iff
+-- WindowArrowSafety
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Shows.path
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Follows.project
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.progress
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.callable
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Uses.preserve
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.safety
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.SafeState.no_error
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.SafeState.preserve
+-- WindowArrowSimulation
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.attach_append
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.attach_one
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.start_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.reply_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.reply_empty
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.lookup_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.enter_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.call_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.accept_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.lift_step
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.lift_error
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.plain_step
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.skip_plain
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.saved_cons
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.dispatch_exact
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.complete_exact
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.focus_exact
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.tick_exact
+-- WindowRecovery
+#print axioms Yulang.WindowPermissions.Recovery.entries
+#print axioms Yulang.WindowPermissions.Recovery.head
+#print axioms Yulang.WindowPermissions.Recovery.offers_at
+#print axioms Yulang.WindowPermissions.Recovery.retained_exact
+#print axioms Yulang.WindowPermissions.Recovery.replay_exact
+#print axioms Yulang.WindowPermissions.Recovery.replay_at
+#print axioms Yulang.WindowPermissions.Recovery.apply_exact
+#print axioms Yulang.WindowPermissions.Recovery.signed
+#print axioms Yulang.WindowPermissions.Recovery.latent
+#print axioms Yulang.WindowPermissions.Recovery.erase_grants
+#print axioms Yulang.WindowPermissions.Recovery.measured
+#print axioms Yulang.WindowPermissions.Recovery.before
 #print axioms Yulang.GraphReplay.parameters
 #print axioms Yulang.GraphReplay.boundary_of_check
 #print axioms Yulang.GraphReplay.projection
