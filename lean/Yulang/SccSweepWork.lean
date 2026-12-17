@@ -51,7 +51,7 @@ theorem scan_once (valid : Bounded g) (order : Schedule g (fun _ => False) as) :
     ← Local.edge_count, Components.edges]
   simp only [List.length_flatMap, List.length_map]
 
-private theorem exits_le (g : Graph) (s : State) (a : Group) :
+theorem exits_le (g : Graph) (s : State) (a : Group) :
     (exits g s a).length ≤ (a.members.flatMap (next g)).length := by
   unfold exits
   induction a.members with
