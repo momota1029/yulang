@@ -31,6 +31,10 @@ permissions:
 
 jobs:
   replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [signed-callbacks, deep-callbacks, callback-carriers]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -41,15 +45,14 @@ jobs:
           lake-package-directory: lean
           auto-config: false
           build: true
-          build-args: '--wfail Yulang.RustVisibility Yulang.RestoredFrames Yulang.PendingBarriers'
+          build-args: '--wfail Yulang.GraphReplay Yulang.PortProjection Yulang.CallEmission Yulang.RestoredFrames Yulang.PendingBarriers'
           use-mathlib-cache: false
       - name: Replay compiler and VM observations in the Lean kernel
         run: |
           cargo build --locked -p yu-core --features syntax --bin yulang
-          python3 notes/verification/2026-12-17-signed-callbacks.py target/debug/yulang --lean
-          python3 notes/verification/2026-12-17-deep-callbacks.py target/debug/yulang --lean
-          python3 notes/verification/2026-12-17-callback-carriers.py target/debug/yulang --lean
+          python3 notes/verification/2026-12-17-${{ matrix.group }}.py target/debug/yulang --lean
       - name: Check mixed grants and nested callbacks
+        if: matrix.group == 'signed-callbacks'
         run: |
           cargo test --locked -p yu-core --features syntax --test script_resumed_hygiene
           cargo test --locked -p yu-core --features syntax --test script_rows two_arrow_inputs

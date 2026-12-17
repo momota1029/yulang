@@ -18,8 +18,29 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.PortProjection Yulang.GraphReplay Yulang.CallEmission Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
 lake env lean --trust=0 --run RunRustVisibility.lean
+lake env lean --trust=0 -DwarningAsError=true RunGraphReplay.lean
 YULANG_VISIBILITY_REPORT="$out/Trace.lean" cargo test --locked -p yu-core \
   --features syntax --lib check_visibility_traces
 test -s "$out/Trace.lean"
-lake env lean --trust=0 "$out/Trace.lean"
+# Each example is one complete declaration. Bound the resident syntax trees
+# and pending proofs without excluding large observations or sampling lines.
+mkdir "$out/parts"
+LC_ALL=C awk -v dir="$out/parts" '
+  !/^example / {
+    if (n) exit 1
+    header = header $0 ORS
+    next
+  }
+  !n || size + length($0) > 262144 {
+    if (n) close(file)
+    file = dir "/Trace" ++batch ".lean"
+    printf "%s", header > file
+    size = 0
+  }
+  { print > file; size += length($0) + 1; n++ }
+  END { if (!n) exit 1 }
+' "$out/Trace.lean"
+LEAN_NUM_THREADS=2 lake env sh -c '
+  printf "%s\0" "$@" | xargs -0 -n1 -P3 lean --trust=0 -DwarningAsError=true
+' sh "$out"/parts/*.lean
 echo "PASS $(grep -c '^example ' "$out/Trace.lean") distinct visibility projections"
