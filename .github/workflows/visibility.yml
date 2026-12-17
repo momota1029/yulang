@@ -11,6 +11,9 @@ on:
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
+      - 'crates/yu-core/tests/script_resumed_hygiene/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/apply.rs'
+      - 'notes/verification/2026-12-18-resumptions/**'
       - 'crates/yu-core/tests/script_rows/callback_routes.rs'
       - 'crates/yu-core/tests/script_rows/stage_choices.rs'
       - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
@@ -27,6 +30,9 @@ on:
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
+      - 'crates/yu-core/tests/script_resumed_hygiene/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/apply.rs'
+      - 'notes/verification/2026-12-18-resumptions/**'
       - 'crates/yu-core/tests/script_rows/callback_routes.rs'
       - 'crates/yu-core/tests/script_rows/stage_choices.rs'
       - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
@@ -58,7 +64,7 @@ jobs:
           lake-package-directory: lean
           auto-config: false
           build: true
-          build-args: '--wfail Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.RequestSearch Yulang.RestoredFrames Yulang.PendingBarriers'
+          build-args: '--wfail Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.TransferAudit Yulang.RestoredFrames Yulang.PendingBarriers'
           use-mathlib-cache: false
       - name: Replay compiler and VM observations in the Lean kernel
         run: |
@@ -69,6 +75,9 @@ jobs:
         run: |
           cargo test --locked -p yu-core --features syntax --test script_resumed_hygiene
           cargo test --locked -p yu-core --features syntax --test script_rows two_arrow_inputs
+      - name: Compare recursive programs with unfoldings and independent handler semantics
+        if: matrix.group == 'deep-callbacks'
+        run: python3 -B notes/verification/2026-12-18-resumptions/run.py target/debug/yulang
       - name: Check which stage evaluates each argument
         if: matrix.group == 'conditional-rows'
         run: cargo test --locked -p yu-core --features syntax --test script_rows stage_choices
