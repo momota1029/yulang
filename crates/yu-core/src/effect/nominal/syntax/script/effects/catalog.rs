@@ -255,7 +255,7 @@ impl Catalog {
         base: usize,
         position: Option<usize>,
         module: Option<(&str, &attached::Catalog)>,
-        allow_named_reply: bool,
+        script_act: bool,
     ) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let mut params = HashMap::new();
@@ -287,6 +287,7 @@ impl Catalog {
                 arity: params.len(),
             })
         });
+        let grouped_atoms = script_act && !tokens(node).any(|t| t.text() == "host");
         let mut entries = HashMap::new();
         for stmt in acts::statements(&block) {
             let binding = one(&stmt, K::BindingStatement)?;
@@ -343,6 +344,11 @@ impl Catalog {
                     net::handle_ty(attached, net::LISTENER, &sig)?,
                     Payload::Single,
                 )
+            } else if grouped_atoms
+                && tokens(&sig).next().is_none()
+                && let Some(input) = arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
+            {
+                (input, Payload::Single)
             } else if let Some(group) = &arg
                 && (group.kind() == K::NamedRecordType
                     || (group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some()))
@@ -391,6 +397,12 @@ impl Catalog {
                 && let Some([(_, attached::Column::Fixed(base))]) = layout.fields.as_deref()
             {
                 Ty::Record(layout.id, *base)
+            } else if grouped_atoms
+                && extra.is_none()
+                && tokens(&result).next().is_none()
+                && let Some(output) = result_arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
+            {
+                output
             } else if let Some(group) = &result_arg
                 && extra.is_none()
                 && group.kind() == K::ParenthesizedTypeGroup
@@ -407,7 +419,7 @@ impl Catalog {
                 match ordinary {
                     Ok(ty) => ty,
                     Err(_)
-                        if allow_named_reply
+                        if script_act
                             && family.is_none()
                             && tokens(&result).map(|t| t.kind()).eq([K::Identifier])
                             && result.children().all(|n| n.kind() == K::TypePathTail) =>
@@ -955,6 +967,31 @@ impl Catalog {
 impl Ty {
     pub(super) fn argument(n: &Node) -> bool {
         matches!(n.kind(), K::ParenthesizedTypeGroup | K::TypeApplyArgument)
+    }
+
+    // A comma-free group around a scalar or unit is the same atom.
+    // Keep products, arrows and type variables in their existing paths.
+    fn grouped_atom(types: &declarations::Scope, group: &Node) -> Option<Self> {
+        let mut group = group.clone();
+        while group.kind() == K::ParenthesizedTypeGroup && !product::comma(&group) {
+            let item = one(&group, K::TypeExpression).ok()?;
+            if types.aliases.unit(&item) {
+                return Some(Self::Unit);
+            }
+            if tokens(&item).next().is_none() {
+                group = one(&item, K::ParenthesizedTypeGroup).ok()?;
+            } else if item.first_child().is_none()
+                && tokens(&item).map(|t| t.kind()).eq([K::Identifier])
+            {
+                return types
+                    .aliases
+                    .primitive(&identifier(&item).ok()?)
+                    .map(Self::Scalar);
+            } else {
+                break;
+            }
+        }
+        None
     }
 
     fn signature(

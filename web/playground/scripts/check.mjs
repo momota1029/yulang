@@ -844,6 +844,41 @@ catch inner ${argument}: query::get(), k -> k 2`);
     }
 }
 
+// Grouped operation endpoints keep the scalar or unit type and its effect.
+const atomicOperation = `type score = int
+type label = str
+act exchange:
+    our show: signature
+pub send n = exchange::show n
+catch send 7:
+    exchange::show n, k -> k "%{n}!"`;
+for (const signature of ["int -> str", "((int)) -> (str)", "(score) -> ((label))"]) {
+    const source = atomicOperation.replace("signature", signature);
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [["send", "int -> [exchange] str"]]);
+    assert.deepEqual(result.roots, ['"7!"']);
+    for (const wrong of [
+        source.replace("= exchange::show n", "= exchange::show true"),
+        source.replace('k "%{n}!"', "k true"),
+    ]) {
+        assert.equal(run(wrong).error.message, "InconsistentTypes");
+    }
+}
+assert.ok(run(atomicOperation.replace("signature", "((score,)) -> ((label))")).error);
+const deferredUnit = `type empty = unit
+act tick:
+    our pulse: ((())) -> ((empty))
+pub defer = tick::pulse
+my ignore f = 7
+ignore defer`;
+const deferredResult = run(deferredUnit);
+assert.equal(deferredResult.error, null);
+assert.deepEqual(deferredResult.types, [["defer", "() -> [tick] ()"]]);
+assert.deepEqual(deferredResult.roots, ["7"]);
+assert.deepEqual(run(deferredUnit + "\ncatch defer(): tick::pulse(), k -> k ()").roots, ["7", "()"]);
+assert.match(run(deferredUnit + "\ndefer()").error.message, /^Unhandled\(/);
+
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");
