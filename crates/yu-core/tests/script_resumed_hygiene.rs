@@ -167,3 +167,40 @@ say (catch (inc 1): ask::get(), k -> k 7)"
         "9",
     );
 }
+
+#[test]
+fn resuming_inside_a_callback_keeps_the_senders_original_handler() {
+    for (middle, body, expected) in [
+        (
+            "",
+            "(catch (ask::get() + f 0): ask::get(), k -> k 5)",
+            "10055",
+        ),
+        ("", "f 0", "10050"),
+        (
+            "our mine h = catch (ask::get() + h 0):
+    ask::get(), k -> catch (k 5):
+        ask::get(), k2 -> k2 50000",
+            "mine f",
+            "10055",
+        ),
+        (
+            "our rec n f = if n == 0: f 0 else:
+    catch (ask::get() - 77 + rec (n - 1) f): ask::get(), k -> k 77",
+            "rec 1 f + 1",
+            "10051",
+        ),
+    ] {
+        check(
+            &format!(
+                r"{ASK}our deep(x: [_] _) = catch x:
+    ask::get(), k -> deep (k 5)
+our g h = catch (h (\j -> ask::get() * 10)):
+    ask::get(), k -> k 1000
+{middle}
+say (deep (g (\f -> {body} + ask::get() * 10)))"
+            ),
+            expected,
+        );
+    }
+}

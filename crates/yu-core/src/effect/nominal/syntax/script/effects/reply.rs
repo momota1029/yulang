@@ -43,16 +43,22 @@ impl Effects {
             op: k.operation,
             pc,
             visible: env.visible.clone(),
-            callers: self.callers().collect(),
-            active: self.active.clone(),
+            // Earlier enclosing delimiters were already checked at each
+            // send. Only the additional frames surrounding this bare shot
+            // inherit the resumer's visibility (same interval as Resume).
+            callers: self.callers().filter(|&id| id > k.owner).collect(),
+            active: self
+                .active
+                .iter()
+                .copied()
+                .filter(|&id| id > k.owner)
+                .collect(),
         }
     }
 
     pub(super) fn note_shot(&mut self, k: &Resumption, shot: Shot) {
         for &id in &shot.active {
-            if id > k.owner {
-                self.replies.entry(id).or_default().waiting.insert(k.owner);
-            }
+            self.replies.entry(id).or_default().waiting.insert(k.owner);
         }
         self.replies.entry(k.owner).or_default().shots.push(shot);
     }
@@ -271,7 +277,7 @@ impl Shot {
         *hidden = self.route(catalog, row).into_iter().collect();
     }
 
-    // A restriction at the shot applies to every send of that operation.
+    // Only newly installed delimiters see the restrictions of this shot.
     // A restriction at capture belongs only to the individual occurrence.
     // The VM makes this second test on the request crossing the bare frame.
     pub(super) fn route(
@@ -295,7 +301,7 @@ impl Shot {
                 if blocked {
                     denied.insert((q.operation, id));
                 }
-                if (blocked || (protected && id > self.owner)) && !skip.contains(&id) {
+                if (blocked || protected) && !skip.contains(&id) {
                     skip.push(id);
                 }
             }
