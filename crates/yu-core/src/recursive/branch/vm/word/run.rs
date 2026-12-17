@@ -11,6 +11,41 @@ impl Source {
             Self::Literal(v) => v.clone(),
         }
     }
+
+    // Jump.after_eq. The unfused first read pushes one temporary.
+    // A checked Load can refer to it even though Pair elides the push.
+    #[inline]
+    fn after(
+        &self,
+        cells: &[Word],
+        stack: &[Word],
+        base: usize,
+        first: &Word,
+    ) -> Result<Word, Fault> {
+        if let Self::Local(i) = self {
+            let at = base + i;
+            return match stack.get(at) {
+                Some(v) => Ok(v.clone()),
+                None if at == stack.len() => Ok(first.clone()),
+                None => Err(Fault::Invalid),
+            };
+        }
+        Ok(self.read(cells, stack, base))
+    }
+}
+
+#[inline]
+fn pair(
+    cells: &[Word],
+    stack: &[Word],
+    base: usize,
+    x: &Source,
+    y: &Source,
+    op: Op,
+) -> Result<Word, Fault> {
+    let x = x.read(cells, stack, base);
+    let y = y.after(cells, stack, base, &x)?;
+    Word::apply(op, x, y)
 }
 
 impl Machine<'_> {
@@ -21,7 +56,9 @@ impl Machine<'_> {
         // allocating an argument slot or pushing their operands.
         match &code[..] {
             [Cmd::Get(x), Cmd::Return] => Ok(self.read(x)),
-            [Cmd::Pair(x, y, op), Cmd::Return] => Word::apply(*op, self.read(x), self.read(y)),
+            [Cmd::Pair(x, y, op), Cmd::Return] => {
+                pair(&self.cells, &[Word::Bit(false)], 0, x, y, *op)
+            }
             _ => self.execute(i, depth),
         }
     }
@@ -47,9 +84,7 @@ impl Machine<'_> {
             match cmd {
                 Cmd::Get(x) => stack.push(x.read(cells, stack, base)),
                 Cmd::Pair(x, y, op) => {
-                    let x = x.read(cells, stack, base);
-                    let y = y.read(cells, stack, base);
-                    stack.push(Word::apply(*op, x, y)?);
+                    stack.push(pair(cells, stack, base, x, y, *op)?);
                 }
                 Cmd::Op(op) => {
                     let y = stack.pop().ok_or(Fault::Invalid)?;

@@ -111,3 +111,6 @@ fn tape(code: &[I], sites: &mut Vec<Site>) -> Option<Vec<Cmd>> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+mod jump_tests;
