@@ -74,40 +74,64 @@ pub(in super::super) fn interface(
     }
 }
 
+/// Serialize the raw solved tables. Reusing Graph::exposes or the product
+/// traversal here would make the boundary checker assume their answers.
 pub(super) fn full(g: &Graph) -> String {
-    let mut rows = Vec::new();
-    for i in 0..g.ports.len() {
-        let a = option(g.ports[i].arrow.map(arrow));
-        let fields = g.products.get(&i);
-        let all = option(fields.map(|fs| fs.values().copied().collect::<Vec<_>>()));
-        let mut exposed = Vec::new();
-        let mut bounds = Vec::new();
-        if let Some(fs) = fields {
-            for (key, &child) in fs {
-                if g.exposes(i, key) {
-                    exposed.push(child);
-                }
+    let names: BTreeSet<_> = g
+        .products
+        .values()
+        .flat_map(|fs| fs.keys())
+        .chain(g.required.values().flatten())
+        .chain(g.optional.values().flatten())
+        .collect();
+    let ids: HashMap<_, _> = names.into_iter().enumerate().map(|(i, f)| (f, i)).collect();
+    let mut arrows = Vec::new();
+    let mut products = Vec::new();
+    let mut required = Vec::new();
+    let mut optional = Vec::new();
+    let mut lists = Vec::new();
+    let mut variants = Vec::new();
+    let mut roots = Vec::new();
+    let mut before = Vec::new();
+    let mut bounds = Vec::new();
+    for (i, port) in g.ports.iter().enumerate() {
+        if let Some(a) = port.arrow {
+            arrows.push((i, arrow(a)));
+        }
+        if let Some(fs) = g.products.get(&i) {
+            products.push((i, fs.iter().map(|(k, &v)| (ids[k], v)).collect::<Vec<_>>()));
+        }
+        if let Some(fs) = g.required.get(&i) {
+            let mut keys: Vec<_> = fs.iter().map(|k| ids[k]).collect();
+            keys.sort_unstable();
+            required.push((i, keys));
+        }
+        if let Some(fs) = g.optional.get(&i) {
+            optional.push((i, fs.iter().map(|k| ids[k]).collect::<Vec<_>>()));
+        }
+        if let Some(&child) = g.lists.get(&i) {
+            lists.push((i, child));
+        }
+        if let Some(&(_, child)) = g.variants.get(&i) {
+            variants.push((i, child));
+        }
+        if !g.product_bounds.is_empty() {
+            if let Some(&root) = g.value_roots.get(i)
+                && root != i
+            {
+                roots.push((i, root));
+            }
+            if !port.before.is_empty() {
+                before.push((i, &port.before));
+            }
+            if let Some(xs) = g.product_bounds.get(&i) {
+                bounds.push((i, xs));
             }
         }
-        if g.leaf(i) && !g.product_bounds.is_empty() {
-            visit(
-                g.value_root(i),
-                |j| &g.ports[j].before,
-                |j| {
-                    if let Some(values) = g.product_bounds.get(&j) {
-                        bounds.extend(values.iter().copied());
-                    }
-                },
-            );
-        }
-        let child: Vec<_> = g
-            .lists
-            .get(&i)
-            .or_else(|| g.variants.get(&i).map(|(_, v)| v))
-            .copied()
-            .into_iter()
-            .collect();
-        rows.push(format!("({a}, {all}, {exposed:?}, {child:?}, {bounds:?})"));
     }
-    format!("[{}]", rows.join(", "))
+    let n = g.ports.len();
+    format!(
+        "(Yulang.PortProjection.project ⟨{n}, {arrows:?}, {products:?}, {required:?}, {optional:?}, \
+         {lists:?}, {variants:?}, {roots:?}, {before:?}, {bounds:?}⟩)"
+    )
 }

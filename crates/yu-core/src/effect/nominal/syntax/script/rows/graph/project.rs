@@ -128,6 +128,8 @@ impl Graph {
                     ),
                 ));
             }
+            #[cfg(test)]
+            routes::observations::scheme::snapshot(self);
             self.row_roots = collapse(&mut self.rows, &tails);
         }
     }

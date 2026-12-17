@@ -29,6 +29,7 @@ pub(in super::super) struct Replay {
     registrations: Vec<String>,
     writes: Vec<Attempt>,
     last: Option<Rc<str>>,
+    original: Option<Rc<[Vec<Id>]>>,
     pass: std::cell::RefCell<Pass>,
 }
 
@@ -103,6 +104,25 @@ pub(super) fn called(g: &Graph, src: Id, results: &HashSet<Id>, order: &[Id], hi
 pub(super) fn propagation(g: &mut Graph, order: &[(Id, Key)]) {
     REPORT.with_borrow_mut(|report| {
         let Some(lines) = report else { return };
+        let log = g.replay.as_ref().unwrap();
+        {
+            let pass = log.pass.borrow();
+            lines.cover("registration", !log.registrations.is_empty());
+            lines.cover("interface", !pass.interfaces.is_empty());
+            lines.cover(
+                "callback",
+                pass.callbacks.is_some() && !pass.bounds.is_empty(),
+            );
+            lines.cover("value", pass.scans.iter().any(|s| s.1));
+            lines.cover("head", pass.scans.iter().any(|s| !s.1));
+            lines.cover("called", !pass.calls.is_empty());
+            lines.cover(
+                "cut",
+                log.writes[pass.previous..]
+                    .iter()
+                    .any(|w| w.3 && !w.2.is_empty()),
+            );
+        }
         let key = lines.pass(raw::pass(g, order));
         g.replay.as_mut().unwrap().last = Some(key);
         let indices: HashMap<_, _> = order

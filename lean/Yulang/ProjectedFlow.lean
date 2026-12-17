@@ -1,5 +1,5 @@
 import Yulang.PropagationReplay
-import Yulang.SchemeRow
+import Yulang.OriginProjection
 import Yulang.RemovedKeys
 
 /-!
@@ -39,6 +39,7 @@ structure View where
   tails : Rows
   forwarded : Rows
   region : List Nat
+  original : List Nat
   ops : List Key
   returns : List Return
 
@@ -78,10 +79,23 @@ private def removal (p : Pass) (to : Nat) : Return → Bool
   | (i, false, _, tests, removed) =>
     RemovedKeys.check i to p.next p.handled p.cells p.contracts tests removed
 
-def verifyView (p : Pass) (v : View) :=
-  SchemeRow.check v.row v.root v.rows v.tails v.forwarded v.region (keys p.visible v.row)
+/-- Keep all buckets here. A tail outside the observed region might have
+been lost if an alias or a collapsed SCC was indexed incorrectly. -/
+def registered (v : View) := v.tails.flatMap Prod.snd
+
+def sources (incoming : Rows) (visible : List Stamp) (v : View) :=
+  SchemeRow.check v.row v.root v.rows v.tails v.forwarded v.region (keys visible v.row)
     v.ops (v.returns.map mode) &&
-  v.returns.all (removal p v.row)
+  OriginProjection.check v.row incoming (registered v) v.original (v.returns.map mode)
+
+def verifyView (p : Pass) (v : View) :=
+  sources p.incoming p.visible v && v.returns.all (removal p v.row)
+
+/-- The early return of propagate leaves no concrete operations or
+candidates to erase. The original inclusion edges still matter. -/
+def idle (incoming : Rows) (v : View) :=
+  sources incoming [] v && v.ops.isEmpty &&
+    v.returns.all (fun (_, _, _, tests, ks) => tests.isEmpty && ks.isEmpty)
 
 def verifyPass (p : Pass) :=
   transpose p.incoming p.next &&
@@ -113,6 +127,30 @@ theorem pass_of_check (h : check p views = true) :
   obtain ⟨seen, exposed, nd, _⟩ := PropagationReplay.exact_of_check valid
   exact ⟨transpose_iff tr, seen, exposed, nd⟩
 
+def Original (incoming : Rows) (v : View) (i : Nat) (b : Bool) :=
+  i ∈ registered v ∧ SchemeRow.Path (SchemeRow.Edge incoming) i v.row ∧
+  (b = true ↔ SchemeRow.Path (SchemeRow.Edge v.forwarded) i v.row)
+
+theorem original_iff {incoming : Rows} {visible : List Stamp} (h : sources incoming visible v = true)
+    (i : Nat) (b : Bool) :
+    (∃ walk probes ks, (i,b,walk,probes,ks) ∈ v.returns) ↔ Original incoming v i b := by
+  obtain ⟨view, raw⟩ := Bool.and_eq_true_iff.mp h
+  rw [Original, ← OriginProjection.exact_of_checks raw view i b]
+  constructor
+  · rintro ⟨walk, tests, ks, has⟩
+    exact ⟨walk, List.mem_map.mpr ⟨(i, b, walk, tests, ks), has, rfl⟩⟩
+  · rintro ⟨walk, has⟩
+    obtain ⟨⟨j, c, path, tests, ks⟩, atRow, eq⟩ := List.mem_map.mp has
+    cases eq
+    exact ⟨_, _, _, atRow⟩
+
+theorem idle_iff {incoming : Rows} (h : idle incoming v = true) :
+    v.ops = [] ∧
+    (∀ i b, (∃ walk probes ks, (i,b,walk,probes,ks) ∈ v.returns) ↔ Original incoming v i b) ∧
+    (∀ i b walk probes ks, (i,b,walk,probes,ks) ∈ v.returns → ks = []) := by
+  simp only [idle, Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true] at h
+  exact ⟨h.1.2, original_iff h.1.1, fun _ _ _ _ _ item => (h.2 _ item).2⟩
+
 /-- Both inclusions, also for cycles, multiple owners and operations
 which can appear at the same row via a conversion. -/
 theorem exact_of_check (h : check p views = true) (mem : v ∈ views) :
@@ -122,18 +160,13 @@ theorem exact_of_check (h : check p views = true) (mem : v ∈ views) :
       ∀ k, k ∈ ks ↔ Erased p i v.row b k) := by
   obtain ⟨view, removed⟩ := Bool.and_eq_true_iff.mp
     (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 v mem)
-  obtain ⟨keysAt, modes⟩ := SchemeRow.exact_of_check view
+  obtain ⟨current, raw⟩ := Bool.and_eq_true_iff.mp view
+  have keysAt := (SchemeRow.exact_of_check current).1
   refine ⟨fun k => ?_, fun i b => ?_, ?_⟩
   · rw [keysAt, ← (pass_of_check h).2.2.1]
     simp [keys, List.mem_filterMap]
-  · rw [Origin, ← modes]
-    constructor
-    · rintro ⟨walk, tests, ks, has⟩
-      exact ⟨walk, List.mem_map.mpr ⟨(i, b, walk, tests, ks), has, rfl⟩⟩
-    · rintro ⟨walk, has⟩
-      obtain ⟨⟨j, c, path, tests, ks⟩, atRow, eq⟩ := List.mem_map.mp has
-      cases eq
-      exact ⟨_, _, _, atRow⟩
+  · rw [original_iff view, Original, Origin,
+      OriginProjection.projection_iff raw current, and_assoc]
   · intro i b walk probes ks has k
     have probe := List.all_eq_true.mp removed _ has
     cases b

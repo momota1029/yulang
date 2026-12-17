@@ -11,10 +11,23 @@ use std::{
 #[derive(Default)]
 pub(crate) struct Report {
     lines: BTreeSet<String>,
+    covered: BTreeSet<&'static str>,
     passes: BTreeMap<Rc<str>, BTreeSet<String>>,
 }
 
 impl Report {
+    pub(crate) fn cover(&mut self, name: &'static str, used: bool) {
+        if used {
+            self.covered.insert(name);
+        }
+    }
+
+    pub(crate) fn require(&self, names: &[&str]) {
+        for &name in names {
+            assert!(self.covered.contains(name), "no observed {name}");
+        }
+    }
+
     pub(crate) fn insert(&mut self, line: String) {
         self.lines.insert(line);
     }

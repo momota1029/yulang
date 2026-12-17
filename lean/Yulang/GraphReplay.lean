@@ -63,7 +63,7 @@ def check (p : Pass) (b : Boundaries) (views : List View) : Bool :=
   (b.observers.isEmpty || callbacks p b) &&
   boundary p b &&
   p.writes == b.history ++ b.writes &&
-  ProjectedFlow.check p views
+  (ProjectedFlow.check p views && views.all (fun v => v.forwarded == b.forwarded))
 
 variable {p : Pass} {b : Boundaries} {views : List View} {v : View}
 local notation "OK" => check p b views = true
@@ -82,7 +82,7 @@ theorem parameters (h : OK) (a : Arrow) (direct : Bool) (n : Nat) :
 theorem boundary_of_check (h : OK) : boundary p b = true ∧
     p.writes = b.history ++ b.writes ∧ ProjectedFlow.check p views = true := by
   simp only [check, Bool.and_eq_true, beq_iff_eq] at h
-  exact ⟨h.1.1.2, h.1.2, h.2⟩
+  exact ⟨h.1.1.2, h.1.2, h.2.1⟩
 
 /-- Concrete keys, open origins, and subtraction on each call origin.
 Plans attached to these atoms are not interpreted here. -/
@@ -93,6 +93,18 @@ theorem projection (h : OK) (mem : v ∈ views) :
     (∀ i fwd walk probes ks, (i, fwd, walk, probes, ks) ∈ v.returns →
       ∀ k, k ∈ ks ↔ ProjectedFlow.Erased p i v.row fwd k) :=
   ProjectedFlow.exact_of_check (boundary_of_check h).2.2 mem
+
+/-- Test open origins before any condensation, and use the same forwarding
+table that distinguished calling an argument from returning it. -/
+theorem origins (h : OK) (mem : v ∈ views) (i : Nat) (f : Bool) :
+    (∃ walk probes ks, (i, f, walk, probes, ks) ∈ v.returns) ↔
+      i ∈ ProjectedFlow.registered v ∧ SchemeRow.Path (SchemeRow.Edge p.incoming) i v.row ∧
+      (f = true ↔ SchemeRow.Path (SchemeRow.Edge b.forwarded) i v.row) := by
+  have same := beq_iff_eq.mp (List.all_eq_true.mp
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).2 _ mem)
+  have sources := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp
+    (Bool.and_eq_true_iff.mp (boundary_of_check h).2.2).2 _ mem)).1
+  rw [ProjectedFlow.original_iff sources, ProjectedFlow.Original, same]
 
 private theorem active {src : Nat} {ts owners : List Nat} (h : OK)
     (last : ExitTable.Last b.writes src ts owners) (outer : owners ≠ []) :

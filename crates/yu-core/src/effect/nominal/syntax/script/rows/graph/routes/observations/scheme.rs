@@ -2,6 +2,14 @@
 //! the actual atoms left after sorting and deduplicating the row.
 use super::*;
 
+/// Keep the original input lists across SCC condensation. Only rows need
+/// to be saved: forwarding never runs on the condensed row identifiers.
+pub(in super::super::super) fn snapshot(g: &mut Graph) {
+    if REPORT.with_borrow(Option::is_some) {
+        g.replay.get_or_insert_default().original = Some(g.rows.clone().into());
+    }
+}
+
 #[derive(Default)]
 pub(in super::super::super) struct Evidence {
     pub(in super::super) order: Vec<Id>,
@@ -20,7 +28,11 @@ pub(in super::super::super) fn project(
     REPORT.with_borrow_mut(|report| {
         let Some(lines) = report else { return };
         let rows: Vec<_> = visited.iter().map(|&i| (i, &g.rows[i])).collect();
-        let tails: Vec<_> = visited.iter().filter_map(|&i| Some((i, tails.get(&i)?))).collect();
+        let mut tails: Vec<_> = tails.iter().map(|(&i, xs)| (i, xs)).collect();
+        tails.sort_unstable_by_key(|&(i, _)| i);
+        let original = g.replay.as_ref().and_then(|r| r.original.as_deref()).unwrap_or(&g.rows);
+        let mut order = Vec::new();
+        visit(row, |i| &original[i], |i| order.push(i));
         let forwarded = raw::forwarded(g);
         let mut ops = Vec::new();
         let mut modes = Vec::new();
@@ -35,15 +47,21 @@ pub(in super::super::super) fn project(
             }
         }
         let view = format!(
-            "⟨{row}, {root}, {rows:?}, {tails:?}, {forwarded:?}, {visited:?}, {ops:?}, {modes:?}⟩"
+            "⟨{row}, {root}, {rows:?}, {tails:?}, {forwarded:?}, {visited:?}, {order:?}, {ops:?}, {modes:?}⟩"
         );
+        lines.cover("subtraction", paths.values().any(|x| !x.probes.is_empty()));
         if let Some(pass) = g.replay.as_ref().and_then(|log| log.last.as_ref()) {
+            lines.cover("projection", !modes.is_empty());
+            lines.cover("condensed", row != root && !modes.is_empty());
             lines.project(pass, view);
         } else {
             // No propagation is needed for a pure graph. An import or
             // removed operation here must not get a vacuous certificate.
-            assert!(g.visible.is_empty());
-            lines.insert(format!("Yulang.ProjectedFlow.check ⟨[], [], [], [], [], [], [], [], [], [], []⟩ [{view}] = true"));
+            lines.cover("idle condensation", row != root && !modes.is_empty());
+            assert!(g.visible.is_empty() && g.operations.is_empty());
+            assert!(g.grants.is_empty() && g.opened.is_empty() && g.families.is_none());
+            let incoming: Vec<_> = original.iter().enumerate().filter(|(_, xs)| !xs.is_empty()).collect();
+            lines.insert(format!("Yulang.ProjectedFlow.idle {incoming:?} {view} = true"));
         }
     });
 }

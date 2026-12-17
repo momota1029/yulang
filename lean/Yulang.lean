@@ -126,6 +126,7 @@ import Yulang.CallEmission
 import Yulang.BoundaryWrites
 import Yulang.SignedProjection
 import Yulang.OriginProjection
+import Yulang.PortProjection
 import Yulang.GraphReplay
 import Yulang.ProjectedFlow
 import Yulang.CallbackEvidence

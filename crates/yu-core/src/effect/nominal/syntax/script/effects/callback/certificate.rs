@@ -235,6 +235,17 @@ fn check_visibility_traces() {
     let prelude = Prelude::standard().unwrap();
     REPORT.with_borrow_mut(|r| *r = Some(Default::default()));
     for (body, expected) in [
+        // Both SCCs redirect aliases. Only the second one has an explicit
+        // permission, so the first exercises the pure early return.
+        (
+            r"our left f = if true: f() else: right f
+our right f = left f
+our first (f: () -> [ask] _) = if true: f() else: second f
+our second (f: () -> [ask] _) = first f
+say (right (\() -> 7))
+say (second (\() -> 8))",
+            "7\n8",
+        ),
         (
             r#"error path_err:
     not_found str
@@ -323,6 +334,23 @@ say (deep (p (\x -> \i -> x i)))",
             .unwrap();
         assert_eq!(String::from_utf8(out).unwrap().trim(), expected);
     }
+    // Check that the built-in examples alone exercise the different
+    // obligations now checked together, even when inputs are supplied.
+    REPORT.with_borrow(|r| {
+        r.as_ref().unwrap().require(&[
+            "registration",
+            "interface",
+            "callback",
+            "value",
+            "head",
+            "called",
+            "cut",
+            "subtraction",
+            "projection",
+            "condensed",
+            "idle condensation",
+        ]);
+    });
     // Optional additional compiler inputs. Do not run arbitrary user programs.
     if let Some(paths) = std::env::var_os("YULANG_VISIBILITY_INPUTS") {
         for source in std::env::split_paths(&paths) {
@@ -337,6 +365,7 @@ say (deep (p (\x -> \i -> x i)))",
         "Yulang.CallEmission.check ",
         "Yulang.CallEmission.checkArgument ",
         "Yulang.GraphReplay.check ",
+        "Yulang.ProjectedFlow.idle ",
         "Yulang.RowPropagation.check [(",
         "checkBlock",
         "Yulang.RestoredFrames.restore",
@@ -363,10 +392,17 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.GraphReplay\nimport Yulang.CallEmission\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallEmission\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
-            source.push_str(&format!("example : {line} := by rfl\n"));
+            // Kernel reduction avoids elaborating a second copy of large
+            // Boolean checks. The window state itself has no DecidableEq.
+            let proof = if line.ends_with(" = true") || line.ends_with(" = false") {
+                "decide +kernel"
+            } else {
+                "rfl"
+            };
+            source.push_str(&format!("example : {line} := by {proof}\n"));
         }
         std::fs::write(path, source).unwrap();
     }
