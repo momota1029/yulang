@@ -27,8 +27,35 @@ impl F (w 't) where F('t,v=int):
     type v=int
     our p.f=9";
 
+pub(super) fn unbound_weak() -> String {
+    format!(
+        "{F}
+my id x=x
+my pick p=(if true: p.0 else: 2.0).f
+my w=id pick"
+    )
+}
+
 pub(super) fn programs() -> Vec<(String, Option<&'static str>)> {
     let mut cases = vec![(format!("{F}\nour read (x:float)=x.f\nread 2"), Some("99"))];
+    cases.push((format!("{}\nw (1,1)", unbound_weak()), Some("99")));
+    cases.push((
+        "act ask:
+    our get: () -> int
+role F 'a:
+    type v
+    type e
+    our a.f: [e] v
+impl F int {type v=int; type e=[]; our x.f=55}
+impl F float {type v=int; type e=[ask]; our x.f=ask::get()}
+my id x=x
+my pick p=(if true: p.0 else: 1).f
+my w=id pick
+our read (): [] int=w (1,1)
+our other ()=w (2.0,1)"
+            .into(),
+        None,
+    ));
     let keyed = "role Pick 'a 'k:
     type v
     type e

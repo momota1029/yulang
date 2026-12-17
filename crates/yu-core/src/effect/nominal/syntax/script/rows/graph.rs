@@ -8,6 +8,7 @@ use std::collections::{HashSet, VecDeque};
 
 mod origins;
 mod positions;
+mod weak_keys;
 pub(super) use origins::DemandSite;
 pub(super) use positions::Position;
 
@@ -84,6 +85,9 @@ pub(super) struct Graph {
     shared_fields: HashMap<(Id, Field), Id>,
     projection_origins: HashMap<Id, Id>,
     pub(super) weak_names: HashSet<Id>,
+    // Set only in the closed module graph, after collecting weak uses.
+    pub(super) weak_unary: Option<Box<HashSet<(u64, Id)>>>,
+    limits: Vec<shared::Limit<Id>>,
     #[cfg(test)]
     shared_rows: Vec<(Id, Id)>,
     #[cfg(test)]

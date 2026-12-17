@@ -247,6 +247,7 @@ impl Graph {
         }
         let inputs = self.element_inputs();
         divisions.advance(self, &inputs);
+        let mut weak = weak_keys::Plan::new(self, &inputs);
         // During selection only row offers and diagnostics are recorded.
         // Receiver edges and bounds change after this wave, never within it.
         let mut done = attached::evidence::Completed::new();
@@ -275,12 +276,17 @@ impl Graph {
                             role.unary_instance(&input)
                                 .inspect_err(|_| receiver = Some(input))?;
                         } else if self.leaf(source) {
-                            if let InputKey::Fixed(b) = self.input_key(source, &inputs)? {
+                            let input = match weak.read(role.id, item) {
+                                Some(key) => InputKey::Fixed(key?),
+                                None => self.input_key(source, &inputs)?,
+                            };
+                            if let InputKey::Fixed(b) = input {
                                 let input = ReceiverKey::Scalar(b);
                                 let answer = role
                                     .scalar_answer(b)
                                     .inspect_err(|_| receiver = Some(input))?;
                                 exact = Some(b);
+                                weak.selected(role.id, item);
                                 return Ok((answer.value, answer.rows));
                             }
                         } else {
@@ -375,6 +381,7 @@ impl Graph {
             self.elements.push((source, key, item));
         }
         drop(done);
+        weak.commit(self);
         let changed = !picked.is_empty();
         let mut structural = false;
         for (column, item, consumed) in picked {

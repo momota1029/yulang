@@ -188,3 +188,83 @@ catch {log} (): log::emit(),_ -> 4"
         reject(&format!("{defs}\n{body}"));
     }
 }
+
+const WEAK_ROLE: &str = "role F 'a:
+    type v
+    type e
+    our a.f: [e] v
+impl F int {type v=int; type e=[]; our x.f=55}
+impl F float {type v=int; type e=[ask]; our x.f=ask::get()}";
+
+#[test]
+fn later_weak_uses_pin_the_receiver_without_freezing_its_literal_neighbor() {
+    for pick in [
+        "my pick p=(if true: p.0 else: 2.0).f",
+        "my pick ((x,y))=(if true: x else: 2.0).f",
+    ] {
+        for alias in ["our w=id pick", "my q=id pick\nour w p=q p"] {
+            let defs = format!("{EFFECTS}{WEAK_ROLE}\nmy id x=x\n{pick}\n{alias}");
+            let read = "our read ()=w (1,1)";
+            let more = "our more ()=w (2.0,true)";
+            let src = format!("{defs}\n{read}\noutside (read ())");
+            check(
+                &src,
+                &[
+                    ("w", "(int, any) -> [ask] int"),
+                    ("read", "() -> [ask] int"),
+                ],
+            );
+            assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["2"]);
+            for (first, second, a, b) in
+                [(read, more, "read", "more"), (more, read, "more", "read")]
+            {
+                let src = format!("{defs}\n{first}\n{second}");
+                check(
+                    &src,
+                    &[
+                        ("w", "(float, any) -> [ask] int"),
+                        (a, "() -> [ask] int"),
+                        (b, "() -> [ask] int"),
+                    ],
+                );
+            }
+            reject(&format!("{defs}\nour bad (): [] int=w (1,1)"));
+        }
+    }
+}
+
+#[test]
+fn the_final_weak_dictionary_rechecks_limits_before_releasing_the_result() {
+    let defs = format!(
+        "{EFFECTS}{WEAK_ROLE}
+my id x=x
+my pick p=(if true: p.0 else: 1).f
+my w=id pick"
+    );
+    let other = "our other ()=w (2.0,1)";
+    for body in [
+        "our read (): [] int=w (1,1)",
+        "my read (): [] int=w (1,1)",
+        "our read (): [log] int=w (1,1)",
+        "our read ()={my go (): [] int=w (1,1); go ()}",
+        "our read ()={my go (): [] int=w (1,1); 0}",
+        "our read={my go (): [] int=w (1,1); 0}",
+        "my relay ()=w (1,1)\nour read (): [] int=relay ()",
+    ] {
+        reject(&format!("{defs}\n{body}\n{other}"));
+        reject(&format!("{defs}\n{other}\n{body}"));
+    }
+    for (body, ty) in [
+        ("our read (): [] int=outside (w (1,1))", "() -> int"),
+        ("our read (): [ask] int=w (1,1)", "() -> [ask] int"),
+        (
+            "our read ()={my go (): [] int=outside (w (1,1)); go ()}",
+            "() -> int",
+        ),
+    ] {
+        check(
+            &format!("{defs}\n{body}\n{other}"),
+            &[("read", ty), ("other", "() -> [ask] int")],
+        );
+    }
+}

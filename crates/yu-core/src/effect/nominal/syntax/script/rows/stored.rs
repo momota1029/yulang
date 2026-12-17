@@ -179,7 +179,13 @@ impl Store {
                 && !matches!(s.template.as_deref(), Some(Template::Positions(_)))
                 && let Some(captures) = &s.captures
             {
-                captures.open(&mut g, &mut Instance::default());
+                captures.open(
+                    &mut g,
+                    &mut Instance {
+                        preserve_boundary: true,
+                        ..Instance::default()
+                    },
+                );
                 continue;
             }
             let root = s.open(&mut g, true, None);
@@ -201,11 +207,19 @@ impl Store {
                 ));
             }
         }
+        for (_, key, item) in &weak_elements {
+            if let Some(role) = key.as_ref().and_then(|k| k.unary()) {
+                g.weak_unary
+                    .get_or_insert_default()
+                    .insert((role.id, *item));
+            }
+        }
         match g.solve_stored() {
             Some(false) => return Err(inconsistent(site)),
             None => return Ok(()),
             Some(true) => (),
         }
+        g.check_limits(site)?;
         // The closed projection has no additional formal parameters.
         // Each wrapper still introduces its own negative leaves.
         g.close_shared();
@@ -256,16 +270,17 @@ impl Store {
     }
 
     pub(in super::super) fn public(&self, s: Arc<Scheme>) -> Option<Arc<Scheme>> {
-        if matches!(s.template.as_deref(), Some(Template::Positions(_))) {
-            // §7 has no notation for a positional field with open
-            // arity. An unqualified arrow would omit the requirement.
+        let public = if s.captures.is_some() || s.stored.is_some() {
+            self.resolved.get(&Arc::as_ptr(&s)).cloned()?
+        } else {
+            s
+        };
+        // §7 has no notation for an unresolved ordinal. A use of a
+        // weak binding may already have fixed the width at module end.
+        if matches!(public.template.as_deref(), Some(Template::Positions(_))) {
             return None;
         }
-        if s.captures.is_some() || s.stored.is_some() {
-            self.resolved.get(&Arc::as_ptr(&s)).cloned()
-        } else {
-            Some(s)
-        }
+        Some(public)
     }
 }
 

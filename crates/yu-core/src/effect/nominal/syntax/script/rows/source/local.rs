@@ -316,6 +316,9 @@ impl stored::Local {
     // function. A capture-free definition needs a name, not an extra
     // copy of its dictionaries with no caller to supply their inputs.
     pub(super) fn capture_port(&self, g: &mut Graph) -> Id {
+        if let Some(captures) = &self.scheme.captures {
+            captures.keep_limits(g);
+        }
         if self.arguments.is_empty() {
             return g.port();
         }

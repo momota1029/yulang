@@ -97,6 +97,11 @@ fn check_output_reads() {
             }
         }
     }
+    let err = prelude
+        .compile_script(cases::unbound_weak().into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::Ambiguous("F".into()));
     let log = REPORT.take().unwrap();
     log.require(&[
         "integer receiver",
@@ -116,13 +121,16 @@ fn check_output_reads() {
         "nonempty intersection",
         "missing position",
         "weak tuple coordinates",
+        "supplied weak role",
+        "unsupplied weak role",
+        "late row rejected",
         "binding argument",
         "stored callback argument",
         "unrelated sibling positions",
     ]);
     if let Some(path) = std::env::var_os("YULANG_OUTPUT_REPORT") {
         let mut proof = String::from(
-            "import Yulang.GroundedDispatch\nimport Yulang.PendingTuple\nimport Yulang.InitializerInputs\nopen Yulang.UnifiedInference.OutputReplay\n",
+            "import Yulang.GroundedDispatch\nimport Yulang.PendingTuple\nimport Yulang.InitializerInputs\nimport Yulang.WeakKeys\nopen Yulang.UnifiedInference.OutputReplay\n",
         );
         for line in log.finish() {
             writeln!(proof, "example : {line} := by decide +kernel").unwrap();

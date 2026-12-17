@@ -5,8 +5,16 @@ use super::*;
 use project::Boundary;
 use std::collections::BTreeSet;
 
+#[derive(Clone, Debug)]
+pub(super) struct Limit<T> {
+    row: T,
+    site: Arc<Diagnostic>,
+    allowed: Permission,
+}
+
 #[derive(Debug)]
 pub(in super::super) struct Captures {
+    limits: Vec<Limit<Vec<Atom>>>,
     roots: stored::Slots,
     shapes: Vec<(Id, Shape)>,
     values: Vec<(Id, Ty, Option<Bound>)>,
@@ -97,6 +105,52 @@ impl Ports {
 }
 
 impl Graph {
+    pub(in super::super) fn defer_limit(
+        &mut self,
+        d: &Driver<'_>,
+        row: Id,
+        site: &Node,
+        allowed: Permission,
+    ) {
+        if !self.shared.is_empty() && allowed != Permission::Glob {
+            let site = Arc::new(d.locate(site, mismatch(site)));
+            self.limits.push(Limit { row, site, allowed });
+        }
+    }
+
+    // WeakKeys.Late.both. A late dictionary can add operations even
+    // to an unused declaration. Observe the pre-return row, never
+    // the released row that appears in the public signature.
+    pub(in super::super) fn check_limits(&self, root: &Node) -> Check<()> {
+        for limit in &self.limits {
+            let ops = self.visible(limit.row);
+            let ok = ops.iter().all(|op| limit.allowed.allows(op.parent));
+            #[cfg(test)]
+            attached::output_replay::observe(|log| {
+                let ids = if let Permission::Only(ids) = &limit.allowed {
+                    ids.as_slice()
+                } else {
+                    &[]
+                };
+                let keys: Vec<_> = ops.iter().map(|op| (op.parent, op.op)).collect();
+                let check = format!(
+                    "Yulang.UnifiedInference.SccProjection.WeakKeys.Late.check {ids:?} {keys:?}"
+                );
+                log.cover("late row rejected", !ok);
+                log.insert(format!("{check} {ok} = true"));
+                log.insert(format!("{check} {} = false", !ok));
+            });
+            if !ok {
+                return Err(Diagnostic {
+                    source: limit.site.source.clone(),
+                    range: limit.site.range.clone(),
+                    ..mismatch(root)
+                });
+            }
+        }
+        Ok(())
+    }
+
     pub(in super::super) fn direct_bound_field(&self, root: Id, key: &Field) -> Option<Id> {
         if !self.provided.contains(&root)
             || self.spreads.contains_key(&root)
@@ -272,7 +326,23 @@ impl Boundary {
                 (id, g.contract(id).cloned(), atoms)
             })
             .collect();
+        let limits = g
+            .limits
+            .iter()
+            .filter_map(|l| {
+                let mut row = self.row(g, l.row);
+                // T3 already checked concrete operations. Reopen only
+                // tails that can acquire new producers in this binding.
+                row.retain(|a| matches!(a, Atom::Return(..)));
+                (!row.is_empty()).then(|| Limit {
+                    row,
+                    site: l.site.clone(),
+                    allowed: l.allowed.clone(),
+                })
+            })
+            .collect();
         Box::new(Captures {
+            limits,
             roots: g.shared.clone(),
             shapes: ports.shapes,
             repeated,
@@ -283,6 +353,21 @@ impl Boundary {
 }
 
 impl Captures {
+    // A local declaration is checked even without a use. Its enclosing
+    // component must retain the weak slots of its T3 checks. Fresh
+    // arguments or local dictionary requirements do not escape here.
+    pub(in super::super) fn keep_limits(&self, g: &mut Graph) {
+        if !self.limits.is_empty() {
+            self.open(
+                g,
+                &mut Instance {
+                    preserve_boundary: true,
+                    ..Instance::default()
+                },
+            );
+        }
+    }
+
     pub(in super::super) fn open(&self, g: &mut Graph, instance: &mut Instance) {
         // Bind every coordinate before replaying any edges, including
         // those from a sibling callback or a mutually recursive use.
@@ -399,6 +484,17 @@ impl Captures {
             } else {
                 let source = instance.open(g, ty, true);
                 g.flow(source, target);
+            }
+        }
+        if instance.preserve_boundary {
+            for limit in &self.limits {
+                let row = g.row();
+                instance.open_row(g, &limit.row, (row, row), &[], &[]);
+                g.limits.push(Limit {
+                    row,
+                    site: limit.site.clone(),
+                    allowed: limit.allowed.clone(),
+                });
             }
         }
         for (local, _, atoms) in &self.tails {

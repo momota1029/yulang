@@ -537,6 +537,7 @@ fn solve_component(
         }) {
             return Some(Err(d.locate(&row, mismatch(&row))));
         }
+        g.defer_limit(d, now, &row, allowed);
         if !lifts.is_empty() {
             conversions.insert(now, lifts.into_boxed_slice());
         }
