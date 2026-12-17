@@ -34,6 +34,8 @@ pub(in super::super::super) struct Links {
 pub(in super::super::super::super) struct Arguments {
     callee: std::sync::Weak<Cache>,
     values: Rc<[(Id, Flags)]>,
+    #[cfg(test)]
+    pub(super) prior: Option<observations::Sent>,
 }
 
 impl Links {
@@ -41,9 +43,18 @@ impl Links {
         self.callee.upgrade().is_some_and(|c| c.has_wide)
     }
 
-    pub(super) fn send(&self, base: &Table, extra: Option<&Table>) -> Option<Arguments> {
+    pub(super) fn send(
+        &self,
+        base: &Table,
+        extra: Option<&Table>,
+        #[cfg(test)] parent: Option<&str>,
+    ) -> Option<Arguments> {
         let values = base.transmit(extra, &self.names);
+        #[cfg(test)]
+        let prior = parent.map(|p| observations::sent(p, &self.names, &values));
         (!values.is_empty()).then(|| Arguments {
+            #[cfg(test)]
+            prior,
             callee: self.callee.clone(),
             values: values.into(),
         })
@@ -136,10 +147,12 @@ impl Graph {
 
 impl Instance {
     fn arguments(&self, node: &Node) -> Option<Arguments> {
-        self.cache
-            .calls
-            .get(&Site::new(node, self.delta))?
-            .send(&self.cache.base, Some(&self.incoming))
+        self.cache.calls.get(&Site::new(node, self.delta))?.send(
+            &self.cache.base,
+            Some(&self.incoming),
+            #[cfg(test)]
+            self.path.as_deref(),
+        )
     }
 }
 

@@ -102,11 +102,19 @@ impl Graph {
             );
         }
         if active && !links.is_empty() {
-            self.inner_calls.extend(
-                links
-                    .iter()
-                    .filter_map(|(n, l)| Some((n.clone(), l.send(&base, None)?))),
-            );
+            #[cfg(test)]
+            let path = snapshot.as_ref().map(|s| format!("⟨{s}, [], []⟩"));
+            self.inner_calls.extend(links.iter().filter_map(|(n, l)| {
+                Some((
+                    n.clone(),
+                    l.send(
+                        &base,
+                        None,
+                        #[cfg(test)]
+                        path.as_deref(),
+                    )?,
+                ))
+            }));
         }
         open.then(|| {
             Arc::new(Cache {
@@ -173,6 +181,8 @@ pub(in super::super::super) struct Instance {
     cache: Arc<Cache>,
     delta: i64,
     incoming: Table,
+    #[cfg(test)]
+    path: Option<String>,
     shared: Option<Box<groups::Choices>>,
 }
 
@@ -216,12 +226,12 @@ impl Scheme {
             && !entries().any(|(_, b)| matches!(b, Base::Float | Base::Rat))
         {
             #[cfg(test)]
-            observations::instance(&s.cache, entries(), transferred(), None);
+            observations::instance(&s.cache, entries(), supplied, None);
             return;
         }
         let incoming = Table::receive(&s.cache.after, entries(), transferred());
         #[cfg(test)]
-        observations::instance(&s.cache, entries(), transferred(), Some(&incoming));
+        let path = observations::instance(&s.cache, entries(), supplied, Some(&incoming));
         local.representations = Some(Rc::new(Instance {
             cache: s.cache.clone(),
             shared: s
@@ -229,6 +239,8 @@ impl Scheme {
                 .as_ref()
                 .map(|groups| groups.select(&s.cache.base, &incoming, roles.as_deref())),
             incoming,
+            #[cfg(test)]
+            path,
             delta: s.body - offset(&f.body),
         }));
     }

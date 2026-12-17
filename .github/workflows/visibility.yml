@@ -111,7 +111,7 @@ jobs:
           lake-package-directory: lean
           auto-config: false
           build: true
-          build-args: '--wfail Yulang.OutputReplay Yulang.InstantiatedReplay Yulang.TransportReplay Yulang.CaptureFrontier Yulang.RustArguments'
+          build-args: '--wfail Yulang.OutputReplay Yulang.InstantiatedReplay Yulang.TransportReplay Yulang.CaptureFrontier Yulang.ChainReplay'
           use-mathlib-cache: false
       - name: Replay associated outputs, specialization tables and capture dependencies
         run: |

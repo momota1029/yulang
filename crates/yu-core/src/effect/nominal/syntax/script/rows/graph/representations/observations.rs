@@ -6,8 +6,12 @@ use crate::effect::nominal::syntax::Prelude;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
+mod chain;
+pub(super) use chain::{Sent, sent};
+
 #[derive(Default)]
 struct Report {
+    paths: chain::Reports,
     checks: BTreeSet<String>,
     instances: BTreeSet<String>,
     damaged: Option<String>,
@@ -99,14 +103,14 @@ fn flags(v: Flags) -> String {
 pub(super) fn instance(
     cache: &Cache,
     entries: impl Iterator<Item = (Id, Base)>,
-    received: impl Iterator<Item = (Id, Flags)>,
+    supplied: Option<&Arguments>,
     incoming: Option<&Table>,
-) {
-    let Some(s) = &cache.snapshot else { return };
+) -> Option<String> {
+    let snapshot = cache.snapshot.as_deref()?;
     REPORT.with_borrow_mut(|report| {
-        let Some(r) = report else { return };
-        observe(r, s, cache, entries, received, incoming);
-    });
+        let r = report.as_mut()?;
+        Some(observe(r, snapshot, cache, entries, supplied, incoming))
+    })
 }
 
 fn observe(
@@ -114,13 +118,15 @@ fn observe(
     s: &str,
     cache: &Cache,
     entries: impl Iterator<Item = (Id, Base)>,
-    received: impl Iterator<Item = (Id, Flags)>,
+    supplied: Option<&Arguments>,
     incoming: Option<&Table>,
-) {
-    let mut facts: Vec<_> = received.collect();
+) -> String {
+    let mut facts: Vec<_> = supplied.into_iter().flat_map(|args| args.iter()).collect();
+    let mut path = chain::Frame::new(supplied, &facts);
     let plain = facts.is_empty();
     let mut args = Vec::new();
     for (i, b) in entries {
+        path.entry(i, b);
         let x = Bound::scalar(b);
         args.push(format!("({i},{})", lower(x)));
         facts.push((i, Flags::encode(x, x)));
@@ -144,6 +150,9 @@ fn observe(
             Some(other) => panic!("unexpected target {other:?}"),
         });
     }
+    let frames = r
+        .paths
+        .observe(s, path, &targets, incoming.map(|_| all.as_slice()));
     if plain {
         args.sort_unstable();
         r.instances.insert(format!(
@@ -194,6 +203,7 @@ fn observe(
         all[i].0 ^= 2;
         r.damaged = Some(example(&supplied, &targets, &all, false));
     }
+    frames
 }
 
 #[test]
@@ -241,6 +251,7 @@ say (f(3, 1))",
         "my call f x y=(f x, f(y))\n(call tag 1 2, call tag 1 2.0)",
         "my call (x:'a) (y:'a)=x.f\n(call 1 2.0, call 1 2)",
         "my pick x y=(case just x: just n -> n, nil -> y).f\npick 1 2.0",
+        "my one x = tag x\nmy two x = one x\nmy three y = two y\nmy via x y=three (case just x: just z -> z, nil -> y)\nvia 1 2.0",
         "my pick x y=tag (case just x: just n -> n, nil -> y)\npick 1 2.0",
         "my pick x y=tag ((cell {a:(x,true),b:(y,true)}).a.0)\npick 1 2.0",
         "my get y {a=y}=a\nmy pick x y=tag (get y {a:x,})\npick 1 2.0",
@@ -262,6 +273,7 @@ my tag x=x.f
     let report = REPORT.with_borrow_mut(|r| r.take().unwrap());
     assert!(report.skipped, "missing skipped table");
     assert!(!report.instances.is_empty());
+    report.paths.write();
     let stale = report.stale.expect("no fresh specialization");
     let forgotten = report.forgotten.expect("no new key");
     let promoted = report.promoted.expect("missing open cap");

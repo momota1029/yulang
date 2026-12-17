@@ -5,14 +5,16 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.InstantiatedReplay Yulang.TransportReplay Yulang.CaptureFrontier Yulang.RustArguments
+lake build --wfail Yulang.InstantiatedReplay Yulang.TransportReplay Yulang.CaptureFrontier Yulang.ChainReplay
 lake env lean --trust=0 --run RunRustPacked.lean
-YULANG_DISPATCH_REPORT="$out/Dispatch.lean" YULANG_FRONTIER_REPORT="$out/Frontier.lean" \
+YULANG_CHAIN_REPORT="$out/Chain.lean" \
+  YULANG_DISPATCH_REPORT="$out/Dispatch.lean" YULANG_FRONTIER_REPORT="$out/Frontier.lean" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
     --features syntax --lib -- check_dispatch_traces
 test "$(grep -c ' = false := by decide +kernel' "$out/Dispatch.lean")" -eq 5
 test "$(grep -c ' = false := by decide +kernel' "$out/Frontier.lean")" -ge 6
-for kind in Dispatch Frontier; do
+test "$(grep -c ' = false := by decide +kernel' "$out/Chain.lean")" -eq 5
+for kind in Dispatch Frontier Chain; do
     file="$out/$kind.lean"
     LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$file"
     echo "PASS $kind $(grep -c ' = true := by decide +kernel' "$file") distinct, $(grep -c ' = false := by decide +kernel' "$file") altered measurements"
