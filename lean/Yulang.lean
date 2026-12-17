@@ -121,6 +121,8 @@ import Yulang.ProductDispatch
 import Yulang.RecursiveForwarding
 import Yulang.ReturnedVisibility
 import Yulang.RustVisibility
+import Yulang.BoundaryCut
+import Yulang.RowPropagation
 import Yulang.BoundarySelection
 import Yulang.SignedCallback
 import Yulang.PendingBarriers

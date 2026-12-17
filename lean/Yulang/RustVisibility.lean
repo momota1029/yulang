@@ -78,6 +78,29 @@ open Directed OperationalTyping
 
 variable {n : Nat} {Key Atom : Type} {s : Shape} [DecidableEq Key]
 
+private theorem all_granted (hs : History) (b : Bool) :
+    window none b [] [] hs = (b && hs.all Prod.snd) := by
+  induction hs generalizing b with
+  | nil => simp [window]
+  | cons w hs ih =>
+    change window none (b && w.2) [] [] hs = _
+    rw [ih]
+    simp [Bool.and_assoc]
+
+omit [DecidableEq Key] in
+/-- A raw request crossing any number of inward masks. Repeated
+coordinates are allowed. This does not collapse signed paths that
+can also contain releases to a conjunction. -/
+theorem bypass_all (coord : Nat → Fin n) (i : Nat) (p : Permission Key)
+    (hs : Masks Key) (k : Key) :
+    bypass.eval #v[p k, (observe k hs).all Prod.snd] = false ↔
+      Capturable [k] (UnifiedInference.SignedHandler.cross
+        (inward coord ((i,p) :: hs)) (raw k)) := by
+  have h := window_exact coord [] [] ((i,p) :: hs) k none true
+  rw [return_cancel, all_granted] at h
+  have keep : hs.filter (fun _ => true) = hs := List.filter_eq_self.mpr (by simp)
+  simpa [keep, observe, bypass, Guard.eval] using h
+
 omit [DecidableEq Key] in
 /-- Graph::protected_exits tests the two grants on a resolved source
 and callback input. For an ordinary direct parameter the second grant
