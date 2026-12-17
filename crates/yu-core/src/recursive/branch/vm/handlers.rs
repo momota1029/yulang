@@ -1047,7 +1047,7 @@ impl<'a> Runtime<'a> {
             let matched = request.probe(q, frame, h, steps, start);
             #[cfg(test)]
             if let Some(log) = &mut trace {
-                log.visit(id, &request);
+                log.visit(frame, &request);
             }
             if let Some((i, clause)) = matched {
                 #[cfg(test)]

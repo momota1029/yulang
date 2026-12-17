@@ -440,6 +440,8 @@ say (deep (p (\x -> \i -> x i)))",
             "dispatch hit",
             "dispatch end",
             "dispatch retry",
+            "dispatch mixed visits",
+            "dispatch skipped active",
             "transfer reuse",
             "transfer allocation",
             "transfer stamp",
@@ -509,6 +511,7 @@ say (deep (p (\x -> \i -> x i)))",
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();
     for name in [
         "Yulang.MeasuredRequest.checkAfter ",
+        "Yulang.UnifiedInference.SequentialExecution.Windows.Bridge.checkVisits ",
         "Yulang.UnifiedInference.SccProjection.Kernel.check ",
         "Yulang.UnifiedInference.SccProjection.Measured.checkValues ",
         "Yulang.UnifiedInference.SccProjection.Measured.checkRows ",
@@ -558,6 +561,7 @@ say (deep (p (\x -> \i -> x i)))",
         let mut source = String::from(
             "import Yulang.StructuralReadReplay\nimport Yulang.SccMeasuredRead\nimport Yulang.SccKernel\nimport Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
+        source.insert_str(0, "import Yulang.WindowDispatch\n");
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large
             // Boolean checks. The window state itself has no DecidableEq.

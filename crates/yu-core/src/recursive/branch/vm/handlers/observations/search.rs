@@ -148,6 +148,7 @@ pub(in super::super) struct Search {
     initial: Vec<usize>,
     inputs: String,
     visits: Vec<String>,
+    active: Vec<bool>,
 }
 
 impl Search {
@@ -178,17 +179,21 @@ impl Search {
             let initial = ids.state(r);
             // Saved stores the last skipped head first. A rejected clause
             // itself is at the cursor in heads, not in the saved prefix.
-            let mut prior: Vec<_> = r.above.iter().map(|window| {
-                let frame = window.first();
-                format!("⟨{}, {}⟩", frame.owner, ids.mode(frame, steps))
-            }).collect();
+            let mut prior: Vec<_> = r
+                .above
+                .iter()
+                .map(|window| {
+                    let frame = window.first();
+                    format!("⟨{}, {}⟩", frame.owner, ids.mode(frame, steps))
+                })
+                .collect();
             prior.reverse();
             let heads: Vec<_> = stack
                 .delimiters()
                 .map(|frame| format!("⟨{}, {}⟩", frame.owner, ids.mode(frame, steps)))
                 .collect();
             let inputs = format!(
-                "Yulang.MeasuredRequest.checkAfter {sources} [{}] {} {:?} {:?} {initial} {start} [{}]",
+                "{sources} [{}] {} {:?} {:?} {initial} {start} [{}]",
                 prior.join(", "),
                 q.operation,
                 q.hidden,
@@ -203,12 +208,17 @@ impl Search {
                 initial: q.hidden.to_vec(),
                 inputs,
                 visits: vec![],
+                active: vec![],
             }
         })
     }
 
-    pub(in super::super) fn visit(&mut self, id: usize, r: &Request) {
-        self.visits.push(format!("({id}, {})", self.ids.state(r)));
+    pub(in super::super) fn visit(&mut self, frame: &Frame, r: &Request) {
+        // Read the actual cut window independently of the input snapshot.
+        // Recursive activations can share the same owner.
+        self.active.push(matches!(frame.mode, Mode::Active(_)));
+        self.visits
+            .push(format!("({}, {})", frame.owner, self.ids.state(r)));
     }
 
     pub(in super::super) fn finish(self, hit: Option<(usize, usize, usize)>) {
@@ -221,10 +231,19 @@ impl Search {
                 hit.is_some_and(|(id, _, _)| self.initial.contains(&id)),
             );
             let answer = hit.map_or_else(|| "none".into(), |tuple| format!("some {tuple:?}"));
+            lines.cover(
+                "dispatch mixed visits",
+                self.active.contains(&true) && self.active.contains(&false),
+            );
+            lines.cover(
+                "dispatch skipped active",
+                hit.is_some() && self.active.iter().filter(|&&a| a).count() > 1,
+            );
+            let request = format!("{} ([{}], {answer})", self.inputs, self.visits.join(", "));
+            lines.insert(format!("Yulang.MeasuredRequest.checkAfter {request} = true"));
             lines.insert(format!(
-                "{} ([{}], {answer}) = true",
-                self.inputs,
-                self.visits.join(", ")
+                "Yulang.UnifiedInference.SequentialExecution.Windows.Bridge.checkVisits {request} {:?} = true",
+                self.active
             ));
         });
     }

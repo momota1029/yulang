@@ -409,4 +409,61 @@ theorem generated (m : Occurrence n Nat) (stack : Stack n Nat Atom a s) (parent 
       Refines (stack.wrap (.ask m d k.cont)) (selection.act d) :=
   send (query _ _ _) (encode_aligned m stack parent)
 
+/-- The test VM records this bit when it actually cuts a window. The
+full input stack was recorded earlier, before the first cut. Recording
+one bit per visit distinguishes inactive windows even when multiple
+occurrences have the same static handler identifier. -/
+def flags : List RequestCrossing.Frame → List Bool
+  | [] => []
+  | ⟨_, .active _⟩ :: rest => true :: flags rest
+  | _ :: rest => false :: flags rest
+
+def observed (active : List Bool) (answer : Option Choice) : Option Nat :=
+  answer.map (fun _ => active.count true)
+
+theorem count_flags (fs : List RequestCrossing.Frame) :
+    (flags fs).count true = activeCount fs := by
+  induction fs with
+  | nil => rfl
+  | cons f fs ih =>
+    obtain ⟨_, mode⟩ := f
+    cases mode <;> simp [flags, activeCount, ih]
+
+def checkVisits (parent : Nat) (sources : List CallbackDenial.GrantSource)
+    (prior : List RequestCrossing.Frame) (op : Nat) (initial guards : List Nat)
+    (current : RequestCrossing.State) (cursor : Nat)
+    (fs : List RequestCrossing.Frame) (actual : Answer) (active : List Bool) : Bool :=
+  checkAfter parent sources prior op initial guards current cursor fs actual &&
+    decide (active = flags (fs.take actual.1.length))
+
+variable {active : List Bool}
+
+theorem visits (ok : checkVisits parent sources prior op initial guards current cursor fs actual
+    active = true) :
+    MeasuredRequest.checkAfter parent sources prior op initial guards current cursor fs actual =
+      true ∧
+    active = flags (fs.take actual.1.length) ∧
+    observed active actual.2 = selected fs actual.1.length actual.2 ∧
+    observed active actual.2 = ordinal (masked op cursor current fs) := by
+  have ⟨checked, bits⟩ := Bool.and_eq_true_iff.mp ok
+  have same := of_decide_eq_true bits
+  have count : observed active actual.2 = selected fs actual.1.length actual.2 := by
+    rw [same, observed, count_flags, selected]
+  exact ⟨check_iff.mp checked, same, count,
+    count.trans (of_decide_eq_true (Bool.and_eq_true_iff.mp checked).2)⟩
+
+/-- Each successful replay relates the observed occurrence index to
+*any* compatible typed stack. The additional signed stack required
+here is not obtained from a successful dynamic check. -/
+theorem visits_aligned
+    (ok : checkVisits parent sources prior op initial guards current cursor fs actual active = true)
+    (paired : align op cursor current fs m stack = true) :
+    observed active actual.2 = ordinal (signed m stack) ∧
+    ∀ k d, cut (observed active actual.2) m k stack = some (dispatch m k stack) ∧
+      Refines (stack.wrap (.ask m d k.cont)) ((dispatch m k stack).act d) := by
+  have chosen := (visits ok).2.2.2.trans
+    (congrArg ordinal (of_decide_eq_true (Bool.and_eq_true_iff.mp paired).2))
+  rw [chosen]
+  exact ⟨rfl, fun k d => ⟨cut_exact _ _ _, dispatch_correct stack m d k⟩⟩
+
 end Yulang.UnifiedInference.SequentialExecution.Windows.Bridge
