@@ -45,6 +45,17 @@ fn cells(ops: &[Op]) -> String {
     ops.iter().map(lower).collect::<Vec<_>>().join(",")
 }
 
+fn report_load(proof: &mut String, ops: &[Op]) {
+    let mut count = 0;
+    let error = match Term::load(ops.to_vec(), || count += 1) {
+        Ok(_) => "none".to_string(),
+        Err(CodeError::Empty) => "some .empty".to_string(),
+        Err(CodeError::Forward { parent, child }) => format!("some (.forward {parent} {child})"),
+    };
+    assert!(count <= 3 * ops.len());
+    writeln!(proof, "example : Decoder.load (n := {DIMS}) (Key := Nat × Nat) #[{}] = ({error},{count}) := by decide +kernel",cells(ops)).unwrap();
+}
+
 fn encode(p: &Program) -> String {
     let entries = p
         .entries()
@@ -63,6 +74,11 @@ fn compare<'p>(
     extra: usize,
     actions: &[Action],
 ) {
+    for code in libs.iter().chain([prog]) {
+        for term in code.entries() {
+            report_load(proof, term.cells());
+        }
+    }
     let library = libs.iter().map(encode).collect::<Vec<_>>().join(",");
     let args = extras
         .iter()
@@ -108,7 +124,7 @@ fn compare_addressed_machine() {
     use super::super::Boundary::{Protect, Release};
     use crate::interval::Rational;
     let mut proof = String::from(
-        "import Yulang.WindowByteReplay\nopen Yulang.UnifiedInference.ArrowPackets.Windows\nopen Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode\n",
+        "import Yulang.WindowByteReplay\nimport Yulang.WindowByteValidate\nopen Yulang.UnifiedInference.ArrowPackets.Windows\nopen Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode\n",
     );
     // Check the loader on inadmissible forward or missing edges too.
     for ops in [
@@ -116,7 +132,10 @@ fn compare_addressed_machine() {
         vec![num(3), App(0, 1)],
         vec![Snd(2)],
         vec![unit(), Handler(A, 0, 2, 0)],
+        vec![unit(), Var(240), Branch(0, 1, 7), App(5, 2)],
+        vec![unit(), Record(73, 5, 6), LetE(9, 3)],
     ] {
+        report_load(&mut proof, &ops);
         let encoded = cells(&ops);
         assert!(Term::new(ops).is_err());
         writeln!(proof,"example : ¬ Replay.valid (n := {DIMS}) (Key := Nat × Nat) #[{encoded}] := by decide +kernel").unwrap();
