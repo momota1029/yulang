@@ -2,6 +2,21 @@
 //! Each term stores its children before their parent in one immutable array.
 //! Its variable operands index the runtime environment, not the code array.
 
+mod call;
+mod control;
+mod data;
+mod decode;
+mod dispatch;
+mod machine;
+mod shared;
+mod tags;
+#[cfg(test)]
+mod tests;
+
+pub use data::{Feed, Item, Job, Pulse, Request, State};
+pub use dispatch::Occurrence;
+pub use machine::Runtime;
+
 use super::call::Permission;
 use crate::recursive::branch::Value;
 
