@@ -197,14 +197,14 @@ theorem follows (h : Typed s xs) (e : edge c pc s = true) : At c pc xs := by
   exact ⟨_,‹_›,h.includeIn e⟩
 
 theorem local_ok (h : validate p c = true) (here : At c pc xs) :
-    ∃ s, Typed s xs ∧ valid p c pc s = true := by
+    ∃ s, c[pc]?.join = some s ∧ Typed s xs ∧ valid p c pc s = true := by
   obtain ⟨s,hit,typed⟩ := here
   have lt : pc < c.size := by
     apply Nat.lt_of_not_ge
     intro ge
     simp [Array.getElem?_eq_none ge] at hit
   have row := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 pc (List.mem_range.mpr lt)
-  exact ⟨s,typed,by simpa [hit] using row⟩
+  exact ⟨s,hit,typed,by simpa [hit] using row⟩
 
 /-- Every syntactic cell load in the evaluated body or any possible
 callee has an initialized slot. This is stronger than merely relying

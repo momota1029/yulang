@@ -31,11 +31,61 @@ def startState (p : Program) : State :=
 def Published (p : Program) (ev : Nat × Value) : Prop :=
   ∃ e, p.entry ev.1 = some e ∧ ev.2.kind ∈ e.results
 
+/-- A join may forget a slot's static availability. Even then the actual
+word is either the unavailable blank or a well-typed value from an earlier
+evaluation, possibly copied through many other slots. -/
+def Accounted (p : Program) (Γ : Types) (xs : Array Value) (events : List (Nat × Value)) :=
+  ∀ i v, xs[i]? = some v →
+    (v = .bit false ∧ Γ.read i = none) ∨ (Published p (i,v) ∧ ∃ j, (j,v) ∈ events)
+
+section
+variable {p : Program} {Γ : Types} {xs : Array Value} {events : List (Nat × Value)}
+
+private theorem Accounted.follow (h : Accounted p Γ xs events)
+    {pc : Nat} (e : edge (infer p) pc Γ = true) :
+    ∀ t, (infer p)[pc]?.join = some t → Accounted p t xs events := by
+  intro t hit i v read
+  rcases h i v read with ⟨blank,unknown⟩ | ok
+  · left
+    refine ⟨blank,?_⟩
+    simp only [edge,hit,included,Bool.and_eq_true] at e
+    cases typed : t.read i with
+    | none => rfl
+    | some m =>
+      have lt : i < t.size := by
+        apply Nat.lt_of_not_ge
+        intro ge
+        simp [Types.read,Array.getElem?_eq_none ge] at typed
+      have item := List.all_eq_true.mp e.2 i (List.mem_range.mpr lt)
+      simp [typed,unknown] at item
+  exact .inr ok
+
+private theorem Accounted.write (h : Accounted p Γ xs events)
+    {i : Nat} {x : Value} {more : List (Nat × Value)}
+    (old : ∀ ev ∈ events, ev ∈ more) (pub : Published p (i,x))
+    (origin : ∃ j, (j,x) ∈ more) (m : Typing.Mask) :
+    Accounted p (Γ.write i m) (xs.setIfInBounds i x) more := by
+  intro j y read
+  rw [Array.getElem?_setIfInBounds] at read
+  by_cases same : i = j
+  · subst j
+    split at read <;> try contradiction
+    split at read <;> cases read
+    exact .inr ⟨pub,origin⟩
+  rw [ite_eq_right same] at read
+  rcases h j y read with ⟨blank,unknown⟩ | ⟨owned,k,found⟩
+  · left
+    exact ⟨blank,by simpa [Types.read,Types.write,Array.getElem?_setIfInBounds,same] using unknown⟩
+  exact .inr ⟨owned,k,old _ found⟩
+
+end
+
 structure Valid (p : Program) (s : State) : Prop where
   size : s.cells.size = p.count
   here : At (infer p) s.pc s.cells
   emitted : ∀ e ∈ s.events, Published p e
   result : s.stop ≠ some .stuck
+  accounted : ∀ Γ, (infer p)[s.pc]?.join = some Γ → Accounted p Γ s.cells s.events
 
 def Eval (p : Program) (budget i : Nat) (xs : Array Value) (out : Outcome) : Engine → Prop
   | .raw =>
@@ -85,7 +135,36 @@ theorem initial (ok : check p = true) : Valid p (startState p) := by
     · intro j m hit
       simp only [Types.read,Program.blank,Array.getElem?_replicate] at hit
       split at hit <;> contradiction
-  exact ⟨by simp [startState],follows blank entry,by simp [startState],by simp [startState]⟩
+  have absent : Accounted p p.blank (startState p).cells [] := by
+    intro i v hit
+    simp only [startState,Array.getElem?_replicate] at hit
+    split at hit <;> cases hit
+    exact .inl ⟨rfl,by simp [Types.read,Program.blank,Array.getElem?_replicate]; split <;> rfl⟩
+  exact ⟨by simp [startState],follows blank entry,by simp [startState],by simp [startState],absent.follow entry⟩
+
+/-- Every load in an initializer or candidate callee has a value from
+some successful evaluation in this very execution. Its type is admitted
+both by the slot's declared mask and by the chart at the current PC. -/
+theorem Valid.load (hs : Valid p s) (ok : check p = true) {i j slot : Nat}
+    (op : p.code[s.pc]? = some (.eval i))
+    (target : j ∈ (p.first+i) :: List.range p.first)
+    {r} (row : p.rows[j]? = some r)
+    (load : Instr.get (.cell slot) ∈ r.raw.toList) :
+    ∃ Γ m v, (infer p)[s.pc]?.join = some Γ ∧ Γ.read slot = some m ∧
+      s.cells[slot]? = some v ∧ v.kind ∈ m ∧ Published p (slot,v) ∧
+      ∃ k, (k,v) ∈ s.events := by
+  obtain ⟨Γ,here,fit,h⟩ := local_ok (Bool.and_eq_true_iff.mp ok).2 hs.here
+  have checked : evalCheck p Γ i = true := by
+    cases e : p.entry i with
+    | none => simp [valid,op,e] at h
+    | some _ =>
+      simp only [valid,op,e,Bool.and_eq_true] at h
+      exact h.1.2
+  obtain ⟨m,v,known,hit,hv⟩ := captured checked fit target row load
+  refine ⟨Γ,m,v,here,known,hit,hv,?_⟩
+  rcases hs.accounted Γ here slot v hit with blank | provided
+  · simp [known] at blank
+  exact provided
 
 private theorem unique {α : Type} {f : Status α → Status α} {x : Status α}
     (fixed : ∀ out, f (.done out) = .done out) {a b}
@@ -130,7 +209,8 @@ private theorem on_eval (ok : check p = true) {Γ : Types} (fit : Typed Γ s.cel
 in *both* machines. No premise describes the result of an Eval. -/
 theorem progress (ok : check p = true) (hs : Valid p s) (live : s.stop = none)
     (budget : Nat) : ∃ t, Valid p t ∧ ∀ engine, Tick p budget engine s t := by
-  obtain ⟨Γ,fit,h⟩ := local_ok (Bool.and_eq_true_iff.mp ok).2 hs.here
+  obtain ⟨Γ,atPc,fit,h⟩ := local_ok (Bool.and_eq_true_iff.mp ok).2 hs.here
+  have source := hs.accounted Γ atPc
   suffices ∃ out t, (∀ e, Responds p budget s out e) ∧ perform p s out = some t ∧ Valid p t by
     obtain ⟨out,t,hout,exec,v⟩ := this
     exact ⟨t,v,fun e => ⟨live,out,hout e,exec⟩⟩
@@ -139,12 +219,12 @@ theorem progress (ok : check p = true) (hs : Valid p s) (live : s.stop = none)
   cases op : p.code[s.pc]? with
   | none =>
     have endPC : s.pc = p.code.size := by simpa [op] using h
-    exact ⟨.ok (.bit false),{s with stop := some (.ok (.bit false))},fun _ => rfl,by simp [endPC],hs.size,hs.here,hs.emitted,by simp⟩
+    exact ⟨.ok (.bit false),{s with stop := some (.ok (.bit false))},fun _ => rfl,by simp [endPC],hs.size,hs.here,hs.emitted,by simp,hs.accounted⟩
   | some step =>
     cases step with
     | jump d =>
-      have to := follows fit (c := infer p) (pc := d) (by simpa [op] using h)
-      exact ⟨_,_,fun _ => rfl,rfl,hs.size,to,hs.emitted,hs.result⟩
+      have edgeTo : edge (infer p) d Γ = true := by simpa [op] using h
+      exact ⟨_,_,fun _ => rfl,rfl,hs.size,follows fit edgeTo,hs.emitted,hs.result,source.follow edgeTo⟩
     | test i d =>
       cases e : Γ.read i with
       | none => simp [op,e] at h
@@ -155,8 +235,9 @@ theorem progress (ok : check p = true) (hs : Valid p s) (live : s.stop = none)
         cases x <;> simp [Value.kind] at bit
         rename_i b
         simp only [r]
-        exact ⟨_,_,fun _ => rfl,rfl,hs.size,
-          follows fit (by cases b; exact h.2; exact h.1.2),hs.emitted,hs.result⟩
+        have next : edge (infer p) (if b then s.pc+1 else d) Γ = true := by
+          cases b; exact h.2; exact h.1.2
+        exact ⟨_,_,fun _ => rfl,rfl,hs.size,follows fit next,hs.emitted,hs.result,source.follow next⟩
     | copy to src =>
       cases r : Γ.read src with
       | none => simp [op,r] at h
@@ -168,8 +249,13 @@ theorem progress (ok : check p = true) (hs : Valid p s) (live : s.stop = none)
           obtain ⟨x,v,hx⟩ := fit.slot src m r
           have hit := Typing.sub_mem h.1.2 hx
           have lt : to < s.cells.size := fit.size ▸ h.1.1
+          have origin : ∃ j, (j,x) ∈ s.events := by
+            rcases source src x v with blank | known
+            · simp [r] at blank
+            exact known.2
+          have copied := source.write (fun _ found => found) (i := to) ⟨e,entry,hit⟩ origin m
           refine ⟨_,store s to x,fun _ => rfl,?_,by simpa [store] using hs.size,
-            follows (fit.update hx to) h.2,hs.emitted,hs.result⟩
+            follows (fit.update hx to) h.2,hs.emitted,hs.result,copied.follow h.2⟩
           simp [v,entry,hit,lt]
     | eval i =>
       cases entry : p.entry i with
@@ -181,11 +267,13 @@ theorem progress (ok : check p = true) (hs : Valid p s) (live : s.stop = none)
         refine ⟨out,?_⟩
         cases out with
         | stuck => contradiction
-        | abort | timeout => exact ⟨_,exec,rfl,hs.size,hs.here,hs.emitted,by simp⟩
+        | abort | timeout => exact ⟨_,exec,rfl,hs.size,hs.here,hs.emitted,by simp,hs.accounted⟩
         | ok v =>
           simp only [ite_eq_left lt]
+          have put := source.write (more := (i,v)::s.events) (i := i) (x := v)
+            (fun _ found => List.mem_cons_of_mem _ found) ⟨e,entry,admit⟩ ⟨i,by simp⟩ e.results
           refine ⟨_,exec,rfl,by simpa [store] using hs.size,
-            follows (fit.update (x := v) (m := e.results) admit i) h.2,?_,hs.result⟩
+            follows (fit.update (x := v) (m := e.results) admit i) h.2,?_,hs.result,put.follow h.2⟩
           intro a ha
           rcases List.mem_cons.mp ha with rfl | prev
           · exact ⟨e,entry,admit⟩
