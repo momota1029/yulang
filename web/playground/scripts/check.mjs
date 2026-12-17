@@ -643,6 +643,34 @@ assert.equal(requestedTextPacket.error, null);
 assert.equal(requestedTextPacket.stdout, "caught\ncaught\n");
 assert.deepEqual(requestedTextPacket.roots, ['"users:7"', '"miss"', '"groups:7"']);
 
+const sharedProductPrefix = 'my keep x y = y\n';
+const sharedProductUse = '\nif p true: p 41+1 else: 0';
+for (const binding of [
+    'my (p, _) = (keep (0+1), ())',
+    'my {p} = {p:keep (0+1),}',
+    'my r = (keep (0+1), ())\nmy (p, _) = r',
+    'my r = {p:keep (0+1),}\nmy p = r.p',
+    'my r={p:(keep (0+1),()),}\nmy (p,_)=r.p',
+]) {
+    assert.equal(run(sharedProductPrefix + binding + sharedProductUse).error.message, "Branch(Inconsistent)");
+}
+const repeatedProjection = run(sharedProductPrefix +
+    'my r={p:keep (0+1),}\nmy p=r.p\nmy q=r.p\nif p true: q 41+1 else: 0');
+assert.equal(repeatedProjection.error.message, "Branch(Inconsistent)");
+const weakProduct = run(sharedProductPrefix + 'pub (p, _) = (keep (0+1), ())');
+assert.equal(weakProduct.error, null);
+assert.deepEqual(weakProduct.types, [["p", "'_a -> '_a"]]);
+const weakProductAlias = run(sharedProductPrefix + 'my r={p:keep (0+1),}\npub {p}=r\npub t=(r,keep 1)');
+assert.equal(weakProductAlias.error, null);
+assert.deepEqual(weakProductAlias.types, [["p", "'_a -> '_a"], ["t", "({p: '_a -> '_a}, 'b -> 'b)"]]);
+const independentProduct = run(sharedProductPrefix +
+    'my (p, q) = (keep (0+1), keep (0+2))\nif p true: q 41+1 else: 0');
+assert.equal(independentProduct.error, null);
+assert.deepEqual(independentProduct.roots, ["42"]);
+const valueProduct = run(sharedProductPrefix + 'my (p, _) = (keep 1, ())' + sharedProductUse);
+assert.equal(valueProduct.error, null);
+assert.deepEqual(valueProduct.roots, ["42"]);
+
 const rotatingCallbacks = `pub go(n: int, f: () -> int, g: () -> int): int =
     if n == 0: f()*10+g() else: go(n-1,g,f)
 go(0, \\() -> 1, \\() -> 2)

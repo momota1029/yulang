@@ -144,6 +144,7 @@ impl Scheme {
             fresh_callbacks: Box::default(),
             stored: None,
             captures: None,
+            weak_names: Box::default(),
             displays: Vec::new(),
             arithmetic: Vec::new(),
             has_origins: false,

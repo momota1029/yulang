@@ -97,6 +97,64 @@ impl Ports {
 }
 
 impl Graph {
+    pub(in super::super) fn direct_bound_field(&self, root: Id, key: &Field) -> Option<Id> {
+        if !self.provided.contains(&root)
+            || self.spreads.contains_key(&root)
+            || self.open_records.contains(&root)
+            || self.is_optional(root, key)
+        {
+            return None;
+        }
+        self.products.get(&root)?.get(key).copied()
+    }
+
+    pub(in super::super) fn name_projection(&mut self, target: Id, actual: Option<Id>) {
+        if let Some(origin) = actual.filter(|&i| i != target) {
+            self.projection_origins.insert(target, origin);
+        }
+    }
+
+    // A pattern demand has its own input ports. Its type names can be
+    // traced to the actual value without equating any inference ports.
+    pub(in super::super) fn mark_weak_projections(&mut self) {
+        if self.projection_origins.is_empty() {
+            return;
+        }
+        let weak = self.weak_value_ports();
+        let mut paths: Vec<_> = self.projection_origins.drain().collect();
+        let mut seen = HashSet::new();
+        while let Some((target, origin)) = paths.pop() {
+            if !seen.insert((target, origin)) {
+                continue;
+            }
+            if weak.contains(&self.value_root(origin)) {
+                self.weak_names.insert(target);
+            } else if let (Some(a), Some(b)) = (self.ports[target].arrow, self.ports[origin].arrow)
+            {
+                paths.extend([(a.input, b.input), (a.output, b.output)]);
+            } else if let (Some(a), Some(b)) =
+                (self.products.get(&target), self.products.get(&origin))
+            {
+                paths.extend(
+                    a.iter()
+                        .filter_map(|(field, &id)| Some((id, *b.get(field)?))),
+                );
+            } else if let (Some(&a), Some(&b)) = (self.lists.get(&target), self.lists.get(&origin))
+            {
+                paths.push((a, b));
+            }
+        }
+    }
+
+    fn weak_value_ports(&self) -> HashSet<Id> {
+        Ports::new(self)
+            .leaves
+            .into_iter()
+            .chain(self.weak_names.iter().copied())
+            .map(|id| self.value_root(id))
+            .collect()
+    }
+
     pub(in super::super) fn share_binding(&mut self, id: Id, groups: &mut weak::Groups) {
         self.share_list(id, groups);
         if let Some((head, tuple)) = self.variants.get(&id)
@@ -116,10 +174,38 @@ impl Graph {
         }
     }
 
+    pub(in super::super) fn product_has_callable_field(&self, root: Id) -> bool {
+        let Some(fields) = self.products.get(&root) else {
+            return false;
+        };
+        if fields.values().any(|&port| self.is_arrow(port)) {
+            return true;
+        }
+        let mut pending: Vec<_> = fields
+            .values()
+            .copied()
+            .filter(|port| self.products.contains_key(port))
+            .collect();
+        let mut seen = HashSet::new();
+        while let Some(port) = pending.pop() {
+            if seen.insert(port) {
+                if self.is_arrow(port) {
+                    return true;
+                }
+                if let Some(fields) = self.products.get(&port) {
+                    pending.extend(fields.values().copied());
+                }
+            }
+        }
+        false
+    }
+
     // Only the final module solution fixes a weak variable's domain.
     // Width has already removed fields absent from some producer.
     pub(in super::super) fn close_shared(&mut self) {
-        for (id, shape) in Ports::new(self).shapes {
+        let ports = Ports::new(self);
+        self.weak_names.extend(ports.leaves);
+        for (id, shape) in ports.shapes {
             match shape {
                 Shape::Variant(..) => {
                     self.enum_sites.entry(id).or_insert(true);

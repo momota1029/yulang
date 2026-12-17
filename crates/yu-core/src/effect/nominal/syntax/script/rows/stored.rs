@@ -126,7 +126,7 @@ impl Store {
     }
 
     pub(super) fn note(&mut self, scheme: &Arc<Scheme>) {
-        if scheme.captures.is_some() {
+        if scheme.stored.is_some() || scheme.captures.is_some() {
             self.uses.push(scheme.clone());
         }
     }

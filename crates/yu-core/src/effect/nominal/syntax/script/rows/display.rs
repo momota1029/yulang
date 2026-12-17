@@ -11,6 +11,7 @@ impl fmt::Display for Scheme {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut names = Names {
             weak: self.stored.is_some(),
+            weak_names: self.weak_names.clone(),
             parameters: self.has_origins.then(HashSet::new),
             ..Names::default()
         };
@@ -248,6 +249,7 @@ fn together(ids: &[Id], inputs: &[Id]) -> bool {
 #[derive(Default)]
 struct Names {
     weak: bool,
+    weak_names: Box<[Id]>,
     multiple_replies: bool,
     aliases: HashMap<Id, Id>,
     nominals: HashMap<Id, Arc<str>>,
@@ -369,7 +371,11 @@ impl Names {
                     (false, false) => b"abcfghijklmnopqstuvwxyz",
                 };
                 let letter = letters[n % letters.len()] as char;
-                let mark = if self.weak { "_" } else { "" };
+                let mark = if self.weak || self.weak_names.binary_search(&i).is_ok() {
+                    "_"
+                } else {
+                    ""
+                };
                 if n < letters.len() {
                     format!("'{mark}{letter}")
                 } else {

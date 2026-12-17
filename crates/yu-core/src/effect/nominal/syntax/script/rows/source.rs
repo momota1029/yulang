@@ -214,16 +214,27 @@ impl Driver<'_> {
             return Err(self.locate(&root, g.explain(self, mismatch(&root))));
         }
         if valid == Some(true) {
+            g.mark_weak_projections();
             let mut retained = false;
             let mut arrow = None;
             if let Some(at) = position.and_then(|i| self.link.map(|l| l.at(i))) {
+                // Each projection uses IDs from the same initializer
+                // graph. Pair each ID with one initializer key, not
+                // one key per binder. Previously captured positions
+                // are installed by Captures::open before this key is used.
+                let weak = (item.kind() == K::BindingStatement
+                    && !bindings.is_empty()
+                    && g.product_has_callable_field(result)
+                    && !self.initializer_is_value(&Env::at(position), &root))
+                .then(|| self.weak.shared_center());
                 for (name, port) in bindings {
                     if g.is_arrow(port) && port == result {
                         arrow = Some(at.binding_key(&name));
                         continue;
                     }
                     g.share_binding(port, &mut self.weak);
-                    if let Some(s) = g.generalize(port) {
+                    if let Some(mut s) = g.generalize(port) {
+                        s.stored = weak;
                         let s = Arc::new(s);
                         self.stored.note(&s);
                         self.stored.values.insert(at.binding_key(&name), s);

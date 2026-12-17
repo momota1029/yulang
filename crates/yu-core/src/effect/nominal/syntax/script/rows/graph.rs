@@ -80,6 +80,8 @@ pub(super) struct Graph {
     pub list_eq: Vec<Base>,
     pub shared: stored::Slots,
     shared_fields: HashMap<(Id, Field), Id>,
+    projection_origins: HashMap<Id, Id>,
+    pub(super) weak_names: HashSet<Id>,
     #[cfg(test)]
     shared_rows: Vec<(Id, Id)>,
     #[cfg(test)]
