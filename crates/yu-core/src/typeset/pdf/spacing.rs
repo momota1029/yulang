@@ -28,6 +28,13 @@ pub(super) fn measure(
                 result.width -= em / 2;
             }
         }
+        if gap == Gap::Stretch {
+            if i == start {
+                result.before = true;
+            } else {
+                result.tracks += 1;
+            }
+        }
         g.gaps.push(gap);
     }
     result

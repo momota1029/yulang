@@ -7,6 +7,16 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 mod joint;
+mod policy;
+pub use policy::Policy;
+use policy::Weighted;
+
+#[derive(Clone, Copy)]
+enum Mode<'a> {
+    Staged,
+    Joint,
+    Weighted(Weighted<'a>),
+}
 
 #[cfg(feature = "pdf")]
 pub mod pdf;
@@ -42,6 +52,7 @@ pub enum Error {
         columns: usize,
     },
     NoPagination,
+    InvalidPolicy,
     /// A joint search would need more than eight million trace entries.
     StateLimit,
     PieceLimit,
@@ -57,9 +68,14 @@ pub fn typeset(
     height: NonZeroU32,
     max_pieces: usize,
 ) -> Result<Document, Error> {
-    layout_by(paragraphs, columns, height, max_pieces, false, |_, _, s| {
-        Ok(Advance::plain(s.width()))
-    })
+    layout_by(
+        paragraphs,
+        columns,
+        height,
+        max_pieces,
+        Mode::Staged,
+        |_, _, s| Ok(Advance::plain(s.width())),
+    )
 }
 
 /// Optimize page count before line count. The original two-stage API
@@ -70,9 +86,40 @@ pub fn typeset_joint(
     height: NonZeroU32,
     max_pieces: usize,
 ) -> Result<Document, Error> {
-    layout_by(paragraphs, columns, height, max_pieces, true, |_, _, s| {
-        Ok(Advance::plain(s.width()))
-    })
+    layout_by(
+        paragraphs,
+        columns,
+        height,
+        max_pieces,
+        Mode::Joint,
+        |_, _, s| Ok(Advance::plain(s.width())),
+    )
+}
+
+/// Use the same policy as the print renderer on fixed columns.
+/// Fixed columns have no expandable tracking positions.
+pub fn typeset_weighted(
+    paragraphs: &[impl AsRef<str>],
+    columns: NonZeroU32,
+    height: NonZeroU32,
+    max_pieces: usize,
+    policy: Policy,
+    headings: &[bool],
+) -> Result<Document, Error> {
+    let weighted = Weighted {
+        policy,
+        headings,
+        em: 0,
+        height: height.get() as u64 * 1000,
+    };
+    layout_by(
+        paragraphs,
+        columns,
+        height,
+        max_pieces,
+        Mode::Weighted(weighted),
+        |_, _, s| Ok(Advance::plain(s.width())),
+    )
 }
 
 // Keep break opportunities, trailing space handling and both optimization
@@ -82,18 +129,25 @@ fn layout_by<'a, E: From<Error>>(
     columns: NonZeroU32,
     height: NonZeroU32,
     max_pieces: usize,
-    joint: bool,
+    mode: Mode<'_>,
     mut advance: impl FnMut(usize, usize, &'a str) -> Result<Advance, E>,
 ) -> Result<Document, E> {
     if paragraphs.len() > max_pieces {
         return Err(Error::PieceLimit.into());
     }
+    let weighted = match mode {
+        Mode::Weighted(w) => {
+            w.validate(paragraphs.len())?;
+            Some(w)
+        }
+        _ => None,
+    };
     let mut output = reserve(paragraphs.len())?;
     let mut lengths = reserve(paragraphs.len())?;
     let mut remaining = max_pieces;
     let mut all = Vec::new();
     for (index, paragraph) in paragraphs.iter().enumerate() {
-        let pieces = measure(
+        let mut pieces = measure(
             paragraph.as_ref(),
             index,
             columns.get(),
@@ -101,28 +155,37 @@ fn layout_by<'a, E: From<Error>>(
             &mut advance,
         )?;
         remaining -= pieces.len();
-        let wrapped = wrap(&pieces, columns.get())?;
-        lengths.push(
-            u32::try_from(wrapped.lines.len())
-                .ok()
-                .and_then(NonZeroU32::new)
-                .ok_or(Error::Resource(pagination::Limit::Lines))?,
-        );
-        output.push(wrapped);
-        if joint {
+        if let Some(w) = weighted {
+            pieces
+                .iter_mut()
+                .for_each(|p| p.heading = w.headings[index]);
+        } else {
+            let wrapped = wrap(&pieces, columns.get())?;
+            lengths.push(
+                u32::try_from(wrapped.lines.len())
+                    .ok()
+                    .and_then(NonZeroU32::new)
+                    .ok_or(Error::Resource(pagination::Limit::Lines))?,
+            );
+            output.push(wrapped);
+        }
+        if !matches!(mode, Mode::Staged) {
             all.try_reserve(pieces.len())
                 .map_err(|_| Error::Resource(pagination::Limit::Allocation))?;
             all.extend(pieces);
         }
     }
+    if weighted.is_some() && !all.is_empty() {
+        return Ok(joint::solve(&all, columns.get(), height.get(), weighted)?);
+    }
     let pages = paginate(height, &lengths, max_pieces).map_err(Error::Resource)?;
-    if joint {
+    if matches!(mode, Mode::Joint) {
         // No reflow can beat this lower bound. At equal total line count,
         // each paragraph must already use its minimum count independently.
         let lines = output.iter().map(|p| p.lines.len()).sum::<usize>();
         let least = lines.div_ceil(height.get() as usize);
         if all.len() > lines && pages.as_ref().is_none_or(|p| p.lines.len() > least) {
-            return Ok(joint::solve(&all, columns.get(), height.get())?);
+            return Ok(joint::solve(&all, columns.get(), height.get(), None)?);
         }
     }
     let pages = pages.ok_or(Error::NoPagination)?;
@@ -148,17 +211,27 @@ struct Piece {
     end_column: u64,
     hard: bool,
     last: bool,
+    heading: bool,
+    tracks_start: u64,
+    tracks_end: u64,
 }
 
 struct Advance {
     width: usize,
     // Savings only when the preceding piece belongs to this line.
     join: usize,
+    tracks: u64,
+    before: bool,
 }
 
 impl Advance {
     fn plain(width: usize) -> Self {
-        Self { width, join: 0 }
+        Self {
+            width,
+            join: 0,
+            tracks: 0,
+            before: false,
+        }
     }
 }
 
@@ -177,6 +250,7 @@ fn measure<'a, E: From<Error>>(
         .peekable();
     let mut start = 0;
     let mut column = 0u64;
+    let mut tracks_end = 0;
     // The Unicode iterator has no break for the empty string.
     let empty = text.is_empty().then_some((0, BreakOpportunity::Mandatory));
     for (end, kind) in linebreaks(text).chain(empty) {
@@ -209,6 +283,8 @@ fn measure<'a, E: From<Error>>(
         let Advance {
             width: columns,
             join,
+            tracks,
+            before,
         } = advance(paragraph, start, body)?;
         if columns > width as usize {
             return Err(Error::TooWide {
@@ -219,6 +295,8 @@ fn measure<'a, E: From<Error>>(
             .into());
         }
         let spaces = advance(paragraph, start + body.len(), &content[body.len()..])?;
+        let tracks_start = tracks_end + u64::from(before);
+        tracks_end = tracks_start + tracks;
         let start_column = column - join as u64;
         let end_column = start_column + columns as u64;
         pieces
@@ -231,6 +309,9 @@ fn measure<'a, E: From<Error>>(
             end_column,
             hard,
             last: end == text.len(),
+            heading: false,
+            tracks_start,
+            tracks_end,
         });
         column = end_column + spaces.width as u64;
         start = end;

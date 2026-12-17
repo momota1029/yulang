@@ -85,7 +85,7 @@ pub(super) struct Row<'a> {
     pub glyphs: &'a Glyphs,
     pub line: &'a Line,
     pub marks: &'a [Mark<'a>],
-    pub row: usize,
+    pub row: f32,
 }
 
 pub(super) fn line(
@@ -96,8 +96,7 @@ pub(super) fn line(
     annotations: &mut Vec<Annotation>,
 ) -> Result<(), Error> {
     let s = geo.settings;
-    let baseline =
-        s.margin_y + s.leading * row.row as f32 + (s.leading + geo.ascent - geo.descent) / 2.;
+    let baseline = s.margin_y + s.leading * row.row + (s.leading + geo.ascent - geo.descent) / 2.;
     let g = row.glyphs;
     // Each chosen end was already a boundary between two shaping runs.
     let a = g.boundary(row.line.source.start).ok_or(Error::Geometry)?;

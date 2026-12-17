@@ -10,6 +10,9 @@ fn preview() -> Result<(), String> {
     if first.as_deref() == Some("--pdf") {
         return paper(args);
     }
+    if first.as_deref() == Some("--check-weighted") {
+        return compare_weighted();
+    }
     let joint = matches!(first.as_deref(), Some("--joint" | "--check-joint"));
     if matches!(first.as_deref(), Some("--check" | "--check-joint")) {
         return compare(joint);
@@ -61,20 +64,106 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-// Each paragraph is emitted by two Yulang calls, one for the UTF-8
-// byte count and one for the string. The separator is outside the count.
-fn read_flow(mut input: &str) -> Result<Vec<String>, String> {
+// The first line of the original format is always an unsigned byte count.
+fn read_flow(input: &str) -> Result<Vec<String>, String> {
+    let mut input = input;
     let mut out = Vec::new();
     while !input.is_empty() {
-        let (count, rest) = input.split_once('\n').ok_or("missing byte count")?;
-        let bytes = count.parse::<usize>().map_err(|e| e.to_string())?;
-        let (text, next) = rest.split_at_checked(bytes).ok_or("invalid UTF-8 extent")?;
-        input = next
-            .strip_prefix('\n')
-            .ok_or("missing paragraph terminator")?;
-        out.push(text.to_owned());
+        out.push(read_text(&mut input)?);
     }
     Ok(out)
+}
+
+fn read_text(input: &mut &str) -> Result<String, String> {
+    let (count, rest) = input.split_once('\n').ok_or("missing byte count")?;
+    let bytes = count.parse::<usize>().map_err(|_| "invalid byte count")?;
+    let (text, next) = rest.split_at_checked(bytes).ok_or("invalid UTF-8 extent")?;
+    *input = next
+        .strip_prefix('\n')
+        .ok_or("missing paragraph terminator")?;
+    Ok(text.to_owned())
+}
+
+#[cfg(feature = "pdf")]
+fn read_manuscript(
+    input: &str,
+    settings: &mut yu_core::typeset::pdf::Settings,
+) -> Result<Vec<String>, String> {
+    use yu_core::typeset::Policy;
+    let Some(mut input) = input.strip_prefix("Yumark/1\n") else {
+        return read_flow(input);
+    };
+    let mut number = |name: &str| -> Result<u16, String> {
+        let (value, next) = input
+            .split_once('\n')
+            .ok_or_else(|| format!("missing {name}"))?;
+        input = next;
+        value.parse().map_err(|_| format!("invalid {name}"))
+    };
+    let policy = Policy {
+        target: number("target")?.try_into().map_err(|_| "invalid target")?,
+        line: number("line")?,
+        tail: number("tail")?,
+        tracking: number("tracking")?,
+        page: number("page")?,
+        gap: number("gap")?,
+        low: number("low")?,
+        normal: number("normal")?,
+        high: number("high")?,
+    };
+    let mut paragraphs = Vec::new();
+    let mut headings = Vec::new();
+    while !input.is_empty() {
+        let (kind, next) = input.split_once('\n').ok_or("missing paragraph type")?;
+        headings.push(match kind {
+            "H" => true,
+            "P" => false,
+            _ => return Err(format!("unknown paragraph type: {kind}")),
+        });
+        input = next;
+        paragraphs.push(read_text(&mut input)?);
+    }
+    settings.manuscript = Some((policy, headings));
+    Ok(paragraphs)
+}
+
+// Compare full line ends and page counts to Yulang.WeightedLayout.
+fn compare_weighted() -> Result<(), String> {
+    use yu_core::typeset::{Policy, typeset_weighted};
+    for line in io::stdin().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let (w, h, text, heads, [line, tail, page, gap, low, normal, high]): (
+            NonZeroU32,
+            NonZeroU32,
+            Vec<String>,
+            Vec<bool>,
+            [u16; 7],
+        ) = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+        let policy = Policy {
+            target: 40,
+            line,
+            tail,
+            tracking: 1,
+            page,
+            gap,
+            low,
+            normal,
+            high,
+        };
+        match typeset_weighted(&text, w, h, 1_000_000, policy, &heads) {
+            Ok(doc) => {
+                let ends: Vec<_> = doc
+                    .paragraphs
+                    .iter()
+                    .flat_map(|p| p.lines.iter().map(|l| l.source.end))
+                    .collect();
+                println!("{ends:?}/{:?}", doc.pages.lines);
+            }
+            Err(Error::NoPagination) => println!("no pages"),
+            Err(e) => return Err(format!("{e:?}")),
+        }
+    }
+    Ok(())
 }
 
 // One JSON problem per line from tools/census/LineBreaking.lean.
@@ -171,9 +260,12 @@ fn paper(args: impl Iterator<Item = String>) -> Result<(), String> {
         return Err("usage: typeset --pdf FONT CONFIG OUTPUT".into());
     };
     let read = |path: &str| fs::read(path).map_err(|e| format!("{path}: {e}"));
-    let options: Options =
+    let mut options: Options =
         serde_json::from_slice(&read(config)?).map_err(|e| format!("{config}: {e}"))?;
-    let paragraphs = read_flow(&io::read_to_string(io::stdin()).map_err(|e| e.to_string())?)?;
+    let paragraphs = read_manuscript(
+        &io::read_to_string(io::stdin()).map_err(|e| e.to_string())?,
+        &mut options.settings,
+    )?;
     let bytes = pdf::render(
         &paragraphs,
         read(font)?,

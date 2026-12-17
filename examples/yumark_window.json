@@ -1,0 +1,13 @@
+{
+  "settings": {
+    "width": 204,
+    "height": 224,
+    "margin_x": 32,
+    "margin_y": 50,
+    "size": 14,
+    "leading": 22,
+    "folios": true,
+    "running_title": "Yumark",
+    "japanese": true
+  }
+}

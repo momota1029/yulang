@@ -853,6 +853,10 @@ run_cmd do
 #print axioms Yulang.JointLayout.distribute
 #print axioms Yulang.JointLayout.Paper.correct
 #print axioms Yulang.JointLayout.Paper.impossible
+#print axioms Yulang.WeightedLayout.balanced
+#print axioms Yulang.WeightedLayout.Gap.best
+#print axioms Yulang.WeightedLayout.Sheet.correct
+#print axioms Yulang.WeightedLayout.Sheet.impossible
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_demand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_rows
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_sound

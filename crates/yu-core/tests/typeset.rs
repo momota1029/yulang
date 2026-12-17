@@ -194,3 +194,105 @@ fn unicode_opportunities_respect_japanese_line_edges() {
     }
     check("あい「う", 4, &["あい", "「う"]);
 }
+
+#[test]
+fn weighted_headings_stay_with_the_next_body() {
+    use yu_core::typeset::{Policy, typeset_weighted};
+    let policy = Policy {
+        target: 40,
+        tail: 16,
+        line: 1,
+        page: 1,
+        tracking: 1,
+        gap: 10,
+        low: 0,
+        normal: 0,
+        high: 0,
+    };
+    let run = |ps: &[&str], heads: &[bool], h, p| typeset_weighted(ps, n(3), n(h), 100, p, heads);
+    assert_eq!(
+        run(&["a", "b", "c"], &[false, true, false], 2, policy)
+            .unwrap()
+            .pages
+            .lines,
+        [1, 2]
+    );
+    assert_eq!(
+        run(&["a\nb", "c"], &[true, false], 2, policy),
+        Err(Error::NoPagination)
+    );
+    assert_eq!(
+        run(&["a\nb\nc\nd", "e"], &[true, false], 3, policy),
+        Err(Error::NoPagination)
+    );
+    assert_eq!(
+        run(&["a", "b"], &[false, true], 2, policy),
+        Err(Error::NoPagination)
+    );
+    assert_eq!(
+        run(&["a", "b"], &[true], 2, policy),
+        Err(Error::InvalidPolicy)
+    );
+    let spaced = Policy {
+        low: 1,
+        normal: 150,
+        high: 300,
+        ..policy
+    };
+    assert_eq!(
+        run(&["a", "b"], &[false, false], 2, spaced)
+            .unwrap()
+            .pages
+            .lines,
+        [1, 1]
+    );
+    assert_eq!(
+        run(&["a", "b"], &[true, false], 2, spaced),
+        Err(Error::NoPagination)
+    );
+    assert_eq!(
+        run(&["a", "b"], &[true, false], 3, spaced)
+            .unwrap()
+            .pages
+            .lines,
+        [2]
+    );
+    assert_eq!(
+        run(
+            &["a"],
+            &[false],
+            1,
+            Policy {
+                target: 101,
+                ..policy
+            }
+        ),
+        Err(Error::InvalidPolicy)
+    );
+}
+
+#[test]
+fn weighted_tail_changes_the_line_break_without_adding_lines() {
+    use yu_core::typeset::{Policy, typeset_weighted};
+    let run = |tail| {
+        let policy = Policy {
+            target: 40,
+            tail,
+            line: 1,
+            page: 1,
+            tracking: 1,
+            gap: 10,
+            low: 0,
+            normal: 0,
+            high: 0,
+        };
+        let doc = typeset_weighted(&["一二三四五六"], n(10), n(2), 6, policy, &[false]).unwrap();
+        doc.paragraphs[0]
+            .lines
+            .iter()
+            .map(|l| l.columns)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(run(0), [10, 2]);
+    assert_eq!(run(16), [8, 4]);
+}

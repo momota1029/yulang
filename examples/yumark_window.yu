@@ -1,0 +1,81 @@
+role Format 'f:
+    type inline
+    type block
+
+role RenderInline 'f 'x:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.render_inline: 'x -> [effects] 'i
+
+role RenderBlock 'f 'x:
+    where 'f: Format(block = 'b)
+    type effects
+    our f.render_block: 'x -> [effects] 'b
+
+struct blocks 'b {items:list 'b}
+
+struct paper {tag:int}
+struct part {head:bool, text:str}
+struct title {text:str}
+struct flow_box {paragraphs:list part}
+impl Format paper:
+    type inline = str
+    type block = flow_box
+impl RenderInline paper str:
+    type effects = []
+    our f.render_inline s = s
+impl RenderBlock paper str:
+    type effects = []
+    our f.render_block s = flow_box {paragraphs:[part {head:false,text:s}],}
+impl RenderBlock paper title:
+    type effects = []
+    our f.render_block t = flow_box {paragraphs:[part {head:true,text:t.text}],}
+impl RenderBlock paper (blocks flow_box):
+    type effects = []
+    our f.render_block xs = flow_box {paragraphs:xs.items.map (\p -> p.paragraphs[0]),}
+
+role JoinInline 'f:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.join_inline: 'i -> 'i -> [effects] 'i
+
+impl JoinInline paper:
+    type effects = []
+    our f.join_inline a b = a + b
+
+struct weights {line:int, tail:int, tracking:int, page:int, gap:int}
+struct spacing {low:int, normal:int, high:int}
+struct policy {target:int, weight:weights, space:spacing}
+my w = weights {line:1, tail:16, tracking:1, page:1, gap:10}
+my s = spacing {low:100, normal:250, high:500}
+my p = policy {target:40, weight:w, space:s}
+my emit_policy (x:policy) = {
+    say "Yumark/1"
+    say x.target
+    say x.weight.line
+    say x.weight.tail
+    say x.weight.tracking
+    say x.weight.page
+    say x.weight.gap
+    say x.space.low
+    say x.space.normal
+    say x.space.high
+}
+emit_policy p
+
+my heading1 = title {text:"窓辺の猫",}
+my heading2 = title {text:"静かな朝",}
+our doc = '{\heading1;
+
+朝の光が差し込むと、窓辺の猫は目を開く。
+
+やがて小鳥が一羽、庭の木へ下りてきた。猫はじっと見ている。
+
+\heading2;
+
+鳥が飛び立つと、猫はまた目を閉じた。}
+
+our layout () = doc (paper {tag:0,})
+my emit (s:str) = {say (std::text::str::to_bytes s).len; say s}
+my emit_part (v:part) = {say (if v.head: "H" else: "P"); emit v.text}
+layout().paragraphs.map emit_part

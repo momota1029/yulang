@@ -141,6 +141,21 @@ print(json.dumps(p))' > "$out/japanese.json"
 "$out/debug/examples/typeset" --joint 4 4 一二三四 一二三四五六 一二三四
 ```
 
+### 原稿で組版方針を指定する
+
+[窓辺の猫](yumark_window.yu)では、見出しを `title`、本文を `str` として描く。
+`policy` の `target:40` と `tail:16` が、末尾の短い行に対する目標と重みを指定する。
+段落間の空きは行送りの 0.1〜0.5 倍で、標準は 0.25 倍である。
+[紙面設定](yumark_window.json)は用紙、余白、文字サイズなどを指定する。
+
+```sh
+"$out/debug/yulang" run examples/yumark_window.yu --host native > "$out/window.flow"
+"$out/debug/examples/typeset" --pdf "$FONT" examples/yumark_window.json "$out/window.pdf" < "$out/window.flow"
+```
+
+`tail` を 0 にしてもう一度原稿を実行すると、段落末の長さに対する費用を外して比較できる。
+[重みの意味と見出しの制約](../spec/yumark.md#重みを指定する組版確定固定行高の選択肢)を参照。
+
 ## 行内の木を二つの形式に描く
 
 [行内列の実験](yumark_inline_tree.yu) は通常の Y3 の関数と role で

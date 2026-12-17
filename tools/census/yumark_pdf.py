@@ -149,6 +149,32 @@ def main():
         assert japanese_lines("あ、いABC", 40, 6, 32.5) == [["あ、い", "ABC"]]
         assert japanese_lines("あい\nうえ", 40, 3, 20) == [["あい", "うえ"]]
         assert japanese_lines("一二三四五六", 20, 15, 10, 40) == [["一二", "三四"], ["五", "六"]]
+        window = SAMPLE.with_name("yumark_window.yu")
+        styled = subprocess.check_output([args.yulang, "run", "--host", "native", window])
+        paper = json.loads(window.with_suffix(".json").read_text())
+        assert styled.startswith(b"Yumark/1\n40\n1\n16\n1\n1\n10\n100\n250\n500\nH\n")
+        pages = inspect(run(styled, paper))
+        assert len(pages) == 2
+        assert [line[0] for line in pages[1][1:4]] == ["た。猫はじっと見", "ている。", "静かな朝"]
+        assert pages[0][1][0] == "窓辺の猫"
+        # Available height is 5636 thousandths. The best two
+        # separations after five rows are 261 each.
+        for page, breaks in zip(pages, [{1, 3}, {2, 3}], strict=True):
+            body = page[1:-1]
+            assert len(body) == 5
+            for i in range(1, 5):
+                dy = body[i][2] - body[i-1][2]
+                assert abs(dy - 22 * (1.261 if i in breaks else 1)) < .001
+        anchor = dict(link(0, 3), paragraph=4)
+        linked = run(styled, dict(paper, links=[anchor]))
+        assert inspect(linked) == pages
+        first, second = links(PdfReader(linked))
+        assert not first and len(second) == 1
+        _, bottom, _, top = second[0]["/Rect"]
+        assert bottom < paper["settings"]["height"] - pages[1][4][2] < top
+        run(styled.replace(b"\n100\n", b"\n300\n", 1), paper, "InvalidPolicy")
+        run(styled.replace(b"\nH\n", b"\nZ\n", 1), paper, "unknown paragraph type")
+        run(styled.replace(b"\nP\n54\n", b"\nH\n54\n"), paper, "NoPagination")
     print("PDF text, positions, font, links, reproducibility and diagnostics passed.")
 
 

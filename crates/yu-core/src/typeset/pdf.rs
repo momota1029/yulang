@@ -1,6 +1,6 @@
 //! Horizontal, single-font PDF output from already rendered text.
 //! Layout uses integer font units. PDF coordinates are points from the top left.
-use super::layout_by;
+use super::{Mode, Policy, Weighted, layout_by};
 use krilla::{Data, metadata::Metadata, page::PageSettings, text::Font};
 use serde::Deserialize;
 use shape::{Glyphs, Shaper};
@@ -24,6 +24,10 @@ pub struct Settings {
     pub folios: bool,
     pub joint: bool,
     pub japanese: bool,
+    /// A typed manuscript always requests the weighted joint optimizer.
+    /// The flags identify headings in paragraph order.
+    #[serde(skip)]
+    pub manuscript: Option<(Policy, Vec<bool>)>,
 }
 
 impl Default for Settings {
@@ -39,6 +43,7 @@ impl Default for Settings {
             folios: true,
             joint: false,
             japanese: false,
+            manuscript: None,
         }
     }
 }
@@ -108,12 +113,22 @@ pub fn render(
     let geometry = Geometry::new(settings, &shaper)?;
     let mut shaped: Vec<_> = (0..paragraphs.len()).map(|_| Glyphs::default()).collect();
     let em = shaper.face.units_per_em() as usize;
+    let mode = match &settings.manuscript {
+        Some((policy, headings)) => Mode::Weighted(Weighted {
+            policy: *policy,
+            headings,
+            em: em as u32,
+            height: geometry.height,
+        }),
+        None if settings.joint => Mode::Joint,
+        None => Mode::Staged,
+    };
     let layout = layout_by(
         paragraphs,
         geometry.width,
         geometry.rows,
         max_pieces,
-        settings.joint,
+        mode,
         |i, offset, text| {
             let g = &mut shaped[i];
             let start = g.items.len();
@@ -154,7 +169,28 @@ pub fn render(
             draw::margin_label(&mut surface, &font, &geometry, title, glyphs, false)?;
         }
         let mut annotations = Vec::new();
+        let mut spacing = 0;
+        let (gap, extra) = if let Mode::Weighted(w) = mode {
+            let num = lines
+                .clone()
+                .take(count as usize)
+                .skip(1)
+                .filter(|(_, j, _)| *j == 0)
+                .count();
+            let (total, _) = w
+                .policy
+                .close(w.height, count as usize, num)
+                .ok_or(Error::Geometry)?;
+            let share = total.checked_div(num as u64).unwrap_or(0);
+            (share, total - share * num as u64)
+        } else {
+            (0, 0)
+        };
         for (row, (i, j, line)) in lines.by_ref().take(count as usize).enumerate() {
+            if row > 0 && j == 0 {
+                spacing += 1;
+            }
+            let offset = spacing * gap + extra.min(spacing);
             draw::line(
                 &mut surface,
                 &font,
@@ -164,7 +200,7 @@ pub fn render(
                     glyphs: &shaped[i],
                     line,
                     marks: &marks[i][j],
-                    row,
+                    row: row as f32 + offset as f32 / 1000.,
                 },
                 &mut annotations,
             )?;
@@ -193,6 +229,7 @@ struct Geometry<'a> {
     settings: &'a Settings,
     width: NonZeroU32,
     rows: NonZeroU32,
+    height: u64,
     scale: f32,
     ascent: f32,
     descent: f32,
@@ -216,7 +253,8 @@ impl<'a> Geometry<'a> {
         let units = ((s.width as f64 - 2. * s.margin_x as f64) * shaper.face.units_per_em() as f64
             / s.size as f64)
             .floor();
-        let count = ((s.height - 2. * s.margin_y) as f64 / s.leading as f64).floor();
+        let available = (s.height - 2. * s.margin_y) as f64 / s.leading as f64;
+        let count = available.floor();
         if units > u32::MAX as f64
             || count > u32::MAX as f64
             || ascent + descent > s.leading
@@ -228,6 +266,7 @@ impl<'a> Geometry<'a> {
         }
         Ok(Self {
             settings: s,
+            height: (available * 1000.).floor() as u64,
             width: NonZeroU32::new(units as u32).ok_or(Error::Geometry)?,
             rows: NonZeroU32::new(count as u32).ok_or(Error::Geometry)?,
             scale,
