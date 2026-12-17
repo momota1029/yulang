@@ -119,6 +119,7 @@ import Yulang.ReceiverSharing
 import Yulang.ProductOperations
 import Yulang.ProductDispatch
 import Yulang.RecursiveForwarding
+import Yulang.ReturnedVisibility
 import Yulang.PackedReceivers
 import Yulang.AssociatedOutputs
 import Yulang.ReceiverOutputs
