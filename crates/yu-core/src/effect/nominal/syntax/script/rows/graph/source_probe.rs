@@ -1,5 +1,7 @@
 //! Inspect strict scalar definitions and their solved interfaces independently.
+mod code;
 use super::*;
+use crate::effect::bytecode::{Program as ByteProgram, Word};
 use crate::effect::nominal::syntax::{
     Prelude, binders,
     branch::condition,
@@ -7,6 +9,8 @@ use crate::effect::nominal::syntax::{
     format, list,
     message::Part,
 };
+use crate::recursive::branch::Value;
+use code::Expr as BodyExpr;
 use routes::observations::scc::lower;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -20,6 +24,7 @@ struct Report {
 struct Measurement {
     name: String,
     source_and_graph: String,
+    program: ByteProgram,
     generalized: String,
     units: Vec<Id>,
     direct: String,
@@ -49,10 +54,10 @@ struct Reader<'a, 'lib> {
 }
 
 impl Reader<'_, '_> {
-    fn read(&mut self, body: &Node) -> Option<String> {
+    fn read(&mut self, body: &Node) -> Option<BodyExpr> {
         let expr = condition::body(body.clone()).ok()?;
         if one(&expr, K::ParenthesizedExpression).is_ok_and(|unit| unit.first_child().is_none()) {
-            return Some(".lit .unit".into());
+            return Some(BodyExpr::Lit(Word::Unit));
         }
         let chain = strip(&expr).ok()?;
         let parts: Vec<_> = chain.children().collect();
@@ -79,7 +84,7 @@ impl Reader<'_, '_> {
                 let key = (op.parent, op.op);
                 self.signatures.insert(key, (input, output));
                 let value = if sequence::unit_arg(tail) {
-                    ".lit .unit".into()
+                    BodyExpr::Lit(Word::Unit)
                 } else {
                     let args = apply::Arguments::read(tail).ok()?;
                     let [(None, x)] = args.items.as_slice() else {
@@ -87,17 +92,17 @@ impl Reader<'_, '_> {
                     };
                     self.read(x)?
                 };
-                Some(format!(".ask {key:?} ({value})"))
+                Some(BodyExpr::Request(key, Box::new(value)))
             }
             [head] => match head.kind() {
                 K::IfExpression => {
                     let (arms, other) = control::branches(head, |c, b| Ok((c, b))).ok()?;
                     let mut result = self.read(&other?)?;
                     for (c, b) in arms.rev() {
-                        result = format!(
-                            ".branch ({}) ({}) ({result})",
-                            self.read(&c)?,
-                            self.read(&b)?
+                        result = BodyExpr::Branch(
+                            Box::new(self.read(&c)?),
+                            Box::new(self.read(&b)?),
+                            Box::new(result),
                         );
                     }
                     Some(result)
@@ -105,29 +110,24 @@ impl Reader<'_, '_> {
                 K::IdentifierExpression => {
                     let name = identifier(head).ok()?;
                     if matches!(name.as_str(), "true" | "false") {
-                        return Some(format!(".lit (.bool {name})"));
+                        return Some(BodyExpr::Lit(Word::Scalar(Value::Bit(name == "true"))));
                     }
                     let i = self.names.iter().position(|v| v.as_ref() == Some(&name))?;
-                    Some(format!(".var {i}"))
+                    Some(BodyExpr::Var(i))
                 }
-                K::IntegerLiteral => Some(format!(".lit (.int {})", number(head).ok()?)),
-                K::FloatLiteral => {
-                    let bits = list::float(head).ok()?.to_bits();
-                    Some(format!(".lit (.float (Yulang.Binary64.ofWord {bits}))"))
+                K::IntegerLiteral => {
+                    Some(BodyExpr::Lit(Word::Scalar(Value::Num(number(head).ok()?))))
                 }
-                K::StringLiteral
-                    if !head.children().any(|p| p.kind() == K::StringInterpolation) =>
-                {
-                    // Use the ordinary decoder, including Unicode and escapes.
-                    // Decimal scalar values cannot inject Lean source text.
-                    let mut chars = Vec::new();
+                K::FloatLiteral => Some(BodyExpr::Lit(Word::Scalar(Value::float(
+                    list::float(head).ok()?,
+                )))),
+                K::StringLiteral => {
+                    let mut text = String::new();
                     for part in format::parts(head).ok()? {
                         let Part::Text(t) = part else { return None };
-                        chars.extend(t.chars().map(u32::from));
+                        text.push_str(&t);
                     }
-                    Some(format!(
-                        ".lit (.str (String.ofList ({chars:?}.map Char.ofNat)))"
-                    ))
+                    Some(BodyExpr::Lit(Word::Scalar(Value::Text(text.into()))))
                 }
                 _ => None,
             },
@@ -165,7 +165,7 @@ pub(in super::super) fn record(
         let names = binders::names(&pat).unwrap();
         assert_eq!(names.len(), 1);
         let name = names.into_iter().next().unwrap();
-        let (source_and_graph, units) = measure(g, d, f, params, root);
+        let (source_and_graph, program, units) = measure(g, d, f, params, root);
         let generalized = interface(scheme);
         let direct = pending
             .into_iter()
@@ -175,6 +175,7 @@ pub(in super::super) fn record(
         r.trials.push(Measurement {
             name,
             source_and_graph,
+            program,
             generalized,
             units,
             direct,
@@ -188,7 +189,7 @@ fn measure(
     f: &Definition,
     params: &HashMap<String, Id>,
     root: Id,
-) -> (String, Vec<Id>) {
+) -> (String, ByteProgram, Vec<Id>) {
     assert!(f.local_loop.is_none() && f.receiver.is_none() && f.clauses.is_empty());
     assert!(f.result.is_none() && !f.params.is_empty());
     assert!(g.calls.is_empty());
@@ -227,9 +228,10 @@ fn measure(
         row = a.latent;
         v = a.output;
     }
-    let expression = reader
+    let body = reader
         .read(&f.body)
         .unwrap_or_else(|| panic!("unsupported {:?} {:#?}", f.body.text(), f.body));
+    let expression = body.tree();
     let signature = reader
         .signatures
         .iter()
@@ -257,7 +259,7 @@ fn measure(
         header.join(","),
         g.rows,
     );
-    (parts, units)
+    (parts, body.program(), units)
 }
 
 // For this fragment Scheme::open reads the arrow spine without
@@ -307,7 +309,7 @@ fn interface(scheme: &Scheme) -> String {
 fn check_structural_source() {
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Yulang.StructuralSourceCertified\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
+        "import Yulang.StructuralSourceBytecode\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
     );
     let sources = [
         "our choose b x y = if b: x else: y",
@@ -363,6 +365,14 @@ fn check_structural_source() {
             "private theorem maximal{i} : maximal d{i} {units:?} := by decide +kernel\n\
              example {{n}} (l r : Reading.Clients n) (cut : Nat) : ∃ I, r{i}.infer l r cut = some I ∧ r{i}.Published {units:?} I :=\n  r{i}.certified l r cut {units:?} checked{i} maximal{i}\n"
         ));
+        let ops = code::instructions(&case.program);
+        proof.push_str(&format!(
+            "private def ops{i} : List Reading.Instruction := [{ops}]\n\
+             private theorem code{i} : r{i}.checkCode ops{i} := by decide +kernel\n\
+             example : Reading.decode ops{i} = some r{i}.body := by rfl'\n\
+             example {{n}} (l r : Reading.Clients n) (cut : Nat) :=\n  r{i}.sound ops{i} code{i} l r cut {units:?} checked{i} maximal{i}\n"
+        ));
+        code::alterations(&case.program, i, &mut proof);
         // The only missing bare representation is Rat in the Int/Float
         // split. Its public numeric closure is still complete.
         let neg = if i == 1 { "¬ " } else { "" };
@@ -382,6 +392,17 @@ example : r8.observe [.bool false, .bool false] 20 0 =
 example : r10.observe [.bool false] 20 0 = some (.done (.leaf (.str "ok"))) := by rfl'
 example : (match r6.observe [.int 42] 20 0 with
   | some (.request _ (.leaf (.int x)) _) => some x
+  | _ => none) = some 42 := by rfl'
+
+-- The program under test is the array read back from Term::cells.
+open Yulang.UnifiedInference.ArrowPackets.Windows
+example : Bytecode.drive (Reading.runtime 0) 20
+    (r1.launch ops1 code1 (Reading.inputs [.bool true])) = .done (.leaf (.int 1)) := by rfl'
+example : Bytecode.drive (Reading.runtime 0) 20
+    (r10.launch ops10 code10 (Reading.inputs [.bool false])) = .done (.leaf (.str "ok")) := by rfl'
+example : (match Bytecode.drive (Reading.runtime 0) 20
+    (r6.launch ops6 code6 (Reading.inputs [.int 42])) with
+  | .request _ (.leaf (.int x)) _ => some x
   | _ => none) = some 42 := by rfl'
 
 private def q1 : Question := ⟨[(0,⟨2,false,false⟩)],⟨16,false,false⟩,[]⟩

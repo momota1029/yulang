@@ -16,9 +16,16 @@ open ArrowPackets.Windows.Image (Word)
 open ArrowPackets.Windows
 open DictionaryParameters (Assignment)
 
-private instance : DecidableEq Word := by
+local instance : DecidableEq Word := by
   intro x y
-  cases x <;> cases y <;> simp <;> infer_instance
+  cases x <;> cases y
+  case unit.unit => exact isTrue rfl
+  case int.int a b => exact decidable_of_iff (a = b) ⟨congrArg Word.int,Word.int.inj⟩
+  case str.str a b => exact decidable_of_iff (a = b) ⟨congrArg Word.str,Word.str.inj⟩
+  case bool.bool a b => exact decidable_of_iff (a = b) ⟨congrArg Word.bool,Word.bool.inj⟩
+  case rat.rat a b => exact decidable_of_iff (a = b) ⟨congrArg Word.rat,Word.rat.inj⟩
+  case float.float a b => exact decidable_of_iff (a = b) ⟨congrArg Word.float,Word.float.inj⟩
+  all_goals exact isFalse (fun h => nomatch h)
 
 inductive Instruction where
   | var (i : Nat)
@@ -45,8 +52,8 @@ def post : Expr Word → Array Instruction → Array Instruction
   | .lit a, xs => xs.push (.lit a)
   | .var i, xs => xs.push (.var i)
   | .ask k x, xs =>
-    let as := post x xs
-    as.push (.request k (as.size-1))
+    let args := post x xs
+    args.push (.request k (args.size-1))
   | .branch c x y, xs =>
     let cs := post c xs
     let ys := post x cs
