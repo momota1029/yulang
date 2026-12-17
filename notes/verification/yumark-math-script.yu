@@ -76,12 +76,12 @@ my args = case args::get():
     xs -> xs
 // Six fraction metrics, two script sizes, four superscript metrics,
 // three radical metrics, three subscript metrics, the range of root
-// variants, then triples of advance/ascent/descent for all slots.
+// variants, eight style metrics, then advance/ascent/descent/italic correction.
 my symbols = case args:
     [s,.._] -> s
     _ -> builtin::abort "use math_pdf --layout"
 my data = if web: [] else: case args:
-    [_,..rest] -> if builtin::length rest < 20: builtin::abort "missing MATH table" else: rest.map number
+    [_,..rest] -> if builtin::length rest < 28: builtin::abort "missing MATH table" else: rest.map number
     _ -> builtin::abort "missing MATH table"
 // Every table ends after the optional radical variants. Resolve the
 // offsets once, independent of how many formulas use the same face.
@@ -89,7 +89,7 @@ struct metrics {slot:int,offset:int}
 my offsets (i:int) = {
     if i == builtin::length data: []
     else:
-        my end = i + 20 + 3*data[i+19]
+        my end = i + 28 + 4*data[i+19]
         if not (i < end) or end > builtin::length data: builtin::abort "invalid MATH table"
         [i] + offsets end
 }
@@ -109,7 +109,7 @@ my pair a x y b u v = drawing::store ("pair " + at a x y + " " + at b u v)
 my empty = box {id:(-1),width:0,up:0,down:0}
 
 my glyph (f:metrics) size (slot:int) = {
-    my i = 20 + slot * 3
+    my i = 28 + slot * 4
     my id = drawing::store ("sized " + f.slot.show + " " + xy slot size)
     box {id:id,width:metric f size i,up:metric f size (i+1),down:metric f size (i+2)}
 }
@@ -139,23 +139,33 @@ my token (f:metrics) size (tag:str) (s:str) = {
     $out
 }
 
-// Script baselines use the shift, minimum clearance and maximum drop
-// of the current face. All children already have their final size.
-my script (f:metrics) size upper (a:box) (b:box) = {
-    my rise = maximum (metric f size 8) (maximum (metric f size 9 + b.down) (a.up - metric f size 10))
-    my drop = maximum (metric f size 15) (maximum (b.up - metric f size 16) (a.down + metric f size 17))
-    my y = if upper: 0-rise else: drop
-    my id = pair a.id 0 0 b.id a.width y
-    box {id:id,width:a.width+b.width+metric f size 11,up:maximum a.up (b.up-y),down:maximum a.down (b.down+y)}
+// Simultaneous scripts share a nucleus. Give the upper script room
+// for the slant; tuck the lower one back under the advance.
+my scripts (f:metrics) size tight italic (a:box) (sub:box) (sup:box) = {
+    my both = sub.id > (-1) and sup.id > (-1)
+    my shift = metric f size (if tight: 25 else: 8)
+    my rise = maximum shift (maximum (metric f size 9 + sup.down) (a.up - metric f size 10))
+    my drop = maximum (metric f size 15) (maximum (sub.up - metric f size 16) (a.down + metric f size 17))
+    my extra = if both: maximum 0 (metric f size 26 + sup.down + sub.up - rise - drop) else: 0
+    my lift = if both: maximum 0 (metric f size 27 + sup.down - rise) else: 0
+    my add = if lift < extra: lift else: extra
+    my u = rise + add
+    my d = drop + extra - add
+    my x = maximum 0 (a.width - italic)
+    my top = if sup.id < 0: a.id else: pair a.id 0 0 sup.id a.width (0-u)
+    my id = if sub.id < 0: top else: pair top 0 0 sub.id x d
+    my width = maximum (a.width + sup.width) (x + sub.width) + metric f size 11
+    my up = if sup.id < 0: a.up else: maximum a.up (sup.up + u)
+    my down = if sub.id < 0: a.down else: maximum a.down (sub.down + d)
+    box {id:id,width:width,up:up,down:down}
 }
-
-my radical (f:metrics) size (a:box) = {
-    my gap = metric f size 12
+my radical (f:metrics) size display (a:box) = {
+    my gap = metric f size (if display: 12 else: 24)
     my weight = metric f size 13
     my top = a.up + gap + weight
     my $chosen = -1
     for i in data[f.offset+18]..<data[f.offset+19]:
-        my h = metric f size (21+i*3) + metric f size (22+i*3)
+        my h = metric f size (29+i*4) + metric f size (30+i*4)
         if ($chosen < 0) and (h > top + a.down - 1):
             &chosen = i
     if $chosen < 0: builtin::abort "no radical large enough"
@@ -166,44 +176,97 @@ my radical (f:metrics) size (a:box) = {
     my id = pair parts 0 0 bar root.width (half weight - top)
     box {id:id,width:root.width+a.width,up:top+metric f size 14,down:y+root.down}
 }
-my frac (f:metrics) size (a:box) (b:box) = {
+my frac (f:metrics) size display (a:box) (b:box) = {
+    my base = if display: 2 else: 20
     my axis = metric f size 0
     my weight = metric f size 1
     my w = maximum a.width b.width + scaled size 200
-    my above = maximum (metric f size 2) (axis + half weight + metric f size 4 + a.down)
-    my below = maximum (metric f size 3) (b.up + metric f size 5 + half weight - axis)
+    my above = maximum (metric f size base) (axis + half weight + metric f size (base+2) + a.down)
+    my below = maximum (metric f size (base+1)) (b.up + metric f size (base+3) + half weight - axis)
     my parts = pair a.id (half (w-a.width)) (0-above) b.id (half (w-b.width)) below
     my bar = stroke w 0 weight
     my id = pair parts 0 0 bar 0 (0-axis)
     box {id:id,width:w,up:above+a.up,down:below+b.down}
 }
 
-// Stack of open elements. Rows combine siblings on arrival. Binary
-// operators retain the first operand until the second one is complete.
-struct frame {tag:str,size:int,a:box,b:box,gap:int}
-my start tag size = frame {tag:tag,size:size,a:empty,b:empty,gap:0}
-my child_size (f:metrics) (p:frame) =
-    if (p.tag == "msup" or p.tag == "msub") and p.a.id > (-1):
-        if p.size == 1000: data[f.offset+6] else: data[f.offset+7]
-    else: p.size
-my push (p:frame) (child:box) gap = {
+// Style 0 is display, 1 is text, 2 and 3 are the two script sizes.
+// Denominators, radicands and subscripts carry cramped style.
+struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,italic:int}
+my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",italic:0}
+my em_at (f:metrics) (level:int) =
+    if level < 2: 1000 else: data[f.offset + (if level == 2: 6 else: 7)]
+my next_level (p:frame) = {
+    my scripted = p.a.id > (-1) and (p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup")
+    if scripted: (if p.level < 2: 2 else: 3)
+    else if p.tag == "mfrac" and p.level < 3: p.level + 1
+    else: p.level
+}
+my cramped (p:frame) = {
+    my lower = p.tag == "msubsup" and p.b.id < 0
+    my den = p.tag == "mfrac" or p.tag == "msub" or lower
+    p.tight or p.tag == "msqrt" or (p.a.id > (-1) and den)
+}
+
+my atom_class (s:str) = case s:
+    "(" -> "open"
+    "[" -> "open"
+    "{" -> "open"
+    ")" -> "close"
+    "]" -> "close"
+    "}" -> "close"
+    "," -> "punct"
+    ";" -> "punct"
+    "+" -> "bin"
+    "−" -> "bin"
+    "×" -> "bin"
+    "⋅" -> "bin"
+    "±" -> "bin"
+    "=" -> "rel"
+    "≠" -> "rel"
+    "<" -> "rel"
+    ">" -> "rel"
+    "≤" -> "rel"
+    "≥" -> "rel"
+    "∈" -> "rel"
+    "→" -> "rel"
+    "⇒" -> "rel"
+    "∑" -> "op"
+    "∏" -> "op"
+    "∫" -> "op"
+    _ -> "ord"
+my normalize_atom prev atom =
+    if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or prev == "bin" or prev == "op" or prev == "punct"): "ord"
+    else: atom
+// Thin, medium and thick spaces are 3, 4 and 5 eighteenths of an em.
+my atom_gap (level:int) left right =
+    if left == "open" or right == "close" or right == "punct": 0
+    else if level > 1: 0
+    else if left == "rel" or right == "rel": 278
+    else if left == "bin" or right == "bin": 222
+    else if left == "punct" or right == "op" or (left == "op" and not (right == "open")): 167
+    else: 0
+my push (p:frame) (child:box) kind italic = {
     my a = p.a
+    my atom = normalize_atom p.atom kind
     if a.id < 0:
-        frame {tag:p.tag,size:p.size,a:child,b:empty,gap:gap}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,italic:italic}
     else if p.tag == "mrow":
-        my row = beside a (maximum gap p.gap) child
-        frame {tag:p.tag,size:p.size,a:row,b:empty,gap:gap}
+        my row = beside a (atom_gap p.level p.atom atom) child
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:atom,italic:italic}
     else if p.b.id < 0:
-        frame {tag:p.tag,size:p.size,a:a,b:child,gap:0}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:child,c:p.c,atom:p.atom,italic:p.italic}
+    else if p.tag == "msubsup" and p.c.id < 0:
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:p.b,c:child,atom:p.atom,italic:p.italic}
     else: builtin::abort ("too many children in " + p.tag)
 }
 my finish (f:metrics) (p:frame) = {
     my a = p.a
     my b = p.b
+    my size = em_at f p.level
     if a.id < 0: builtin::abort ("empty " + p.tag)
     if b.id < 0:
         case p.tag:
-            "msqrt" -> radical f p.size a
+            "msqrt" -> radical f size (p.level == 0) a
             "mrow" -> a
             "mi" -> a
             "mn" -> a
@@ -211,39 +274,54 @@ my finish (f:metrics) (p:frame) = {
             _ -> builtin::abort ("missing child in " + p.tag)
     else:
         case p.tag:
-            "msup" -> script f p.size true a b
-            "msub" -> script f p.size false a b
-            "mfrac" -> frac f p.size a b
+            "msup" -> scripts f size p.tight p.italic a empty b
+            "msub" -> scripts f size p.tight p.italic a b p.c
+            "msubsup" -> if p.c.id < 0: builtin::abort "missing superscript" else: scripts f size p.tight p.italic a b p.c
+            "mfrac" -> frac f size (p.level == 0) a b
             _ -> builtin::abort ("extra child in " + p.tag)
 }
-my open_tag (f:metrics) size (tag:str) (text:str) = {
+my open_tag (f:metrics) level tight (tag:str) (text:str) = {
+    my size = em_at f level
+    my p = start tag level tight
     if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort ("empty " + tag)
         my leaf = token f size tag text
-        my gap = if tag == "mo": scaled size 180 else: 0
-        frame {tag:tag,size:size,a:leaf,b:empty,gap:gap}
+        my atom = if tag == "mo": atom_class text else: "ord"
+        my adj = if tag == "mi" and text.len == 1:
+            my i = find_slot (math_italic text)
+            metric f size (31 + 4*i)
+        else: 0
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:leaf,b:p.b,c:p.c,atom:atom,italic:adj}
     else:
         if text.len > 0: builtin::abort ("unexpected text in " + tag)
         case tag:
-            "mrow" -> start tag size
-            "msqrt" -> start tag size
-            "msup" -> start tag size
-            "msub" -> start tag size
-            "mfrac" -> start tag size
+            "mrow" -> p
+            "msqrt" -> p
+            "msup" -> p
+            "msub" -> p
+            "msubsup" -> p
+            "mfrac" -> p
             _ -> builtin::abort ("unsupported MathML element " + tag)
 }
 my close_tag (f:metrics) (stack:list frame) = case stack:
-    [p,parent,..rest] -> [push parent (finish f p) p.gap] + rest
+    [p,parent,..rest] ->
+        // The front end preserves upper-first evaluation by nesting msup.
+        if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
+            [frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,italic:p.italic}] + rest
+        else:
+            my kind = if p.tag == "mo" or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom else: "ord"
+            my adj = if p.tag == "mi" or p.tag == "mrow": p.italic else: 0
+            [push parent (finish f p) kind adj] + rest
     _ -> builtin::abort "unmatched MathML close"
 my step (f:metrics) (word:str) (stack:list frame) = {
     my p = stack[0]
     if word == "/" + p.tag + ">": close_tag f stack
     else: case word.split ">":
-        [tag,text] -> [open_tag f (child_size f p) tag text] + stack
+        [tag,text] -> [open_tag f (next_level p) (cramped p) tag text] + stack
         _ -> builtin::abort ("invalid MathML " + word)
 }
-my layout_at (f:metrics) (m:math) = {
-    my $stack = [start "mrow" 1000]
+my typeset_math (f:metrics) level (m:math) = {
+    my $stack = [start "mrow" level false]
     for word in (m.mathml.split "<"):
         if word.len > 0:
             &stack = step f word $stack
@@ -253,6 +331,7 @@ my layout_at (f:metrics) (m:math) = {
         _ -> builtin::abort "unclosed MathML"
 }
 
+my layout_at f m = typeset_math f 0 m
 our layout (m:math) = layout_at (face 0) m
 
 role Format 'f:
@@ -511,7 +590,16 @@ my put_display (b:box) (name:str) = {
 }
 // MathML for the display alignment generated by Yumark. Each cell is
 // measured once. Separate rows retain separate labels and page breaks.
-struct aligned {left:box,right:box,name:str}
+struct aligned {left:box,right:box,name:str,gap:int}
+// Keep all right cells on the same axis. An initial relation is
+// preceded by the same space as the relation in an unsplit row.
+my cell_gap (s:str) = {
+    my (found,before,tail) = builtin::str_partition s "<mo>"
+    if found and (before == "" or before == "<mrow>"):
+        my (_,op,_) = builtin::str_partition tail "</mo>"
+        atom_gap 0 "ord" (atom_class op)
+    else: 0
+}
 my measure_row (f:metrics) (raw:str) = {
     my (plain,name) = take_label raw
     my left = "<mtd style='text-align:right;padding-inline:0'>"
@@ -519,13 +607,13 @@ my measure_row (f:metrics) (raw:str) = {
     my (found,prefix,cells) = builtin::str_partition plain left
     if not found or not (prefix == ""): builtin::abort "invalid alignment row"
     case cells.split "</mtd>":
-        [a,""] -> aligned {left:layout_at f (math {mathml:a,}),right:empty,name:name}
+        [a,""] -> aligned {left:layout_at f (math {mathml:a,}),right:empty,name:name,gap:0}
         [a,b,""] -> {
             my (ok,extra,second) = builtin::str_partition b right
             if not ok or not (extra == ""): builtin::abort "invalid alignment cell"
             my x = layout_at f (math {mathml:a,})
             my y = layout_at f (math {mathml:second,})
-            aligned {left:x,right:y,name:name}
+            aligned {left:x,right:y,name:name,gap:cell_gap second}
         }
         _ -> builtin::abort "expected one or two cells per equation row"
 }
@@ -537,18 +625,20 @@ my table_rows (table:str) = {
 my write_table (f:metrics) (table:str) = {
     my $left = 0
     my $right = 0
+    my $gap = 0
     my lines = table_rows table
     my items = lines.map (\row -> measure_row f row)
     for entry in items:
         &left = maximum $left entry.left.width
         &right = maximum $right entry.right.width
+        &gap = maximum $gap entry.gap
     for item in items:
         my a = item.left
         my b = item.right
         if b.id < 0: put_display a item.name
         else:
-            my id = pair a.id ($left - a.width) 0 b.id $left 0
-            my combined = box {id:id,width: $left + $right,up:maximum a.up b.up,down:maximum a.down b.down}
+            my id = pair a.id ($left - a.width) 0 b.id ($left + $gap) 0
+            my combined = box {id:id,width: $left + $gap + $right,up:maximum a.up b.up,down:maximum a.down b.down}
             put_display combined item.name
 }
 my write_display (slot:int) (source:str) = {
@@ -604,7 +694,7 @@ my key (t:citation) = {
     field (t.family + " " + t.name)
 }
 my write_inline (font:style) (source:str) = {
-    my b = layout_at (face font.formula) (math {mathml:source,})
+    my b = typeset_math (face font.formula) 1 (math {mathml:source,})
     say ("inline " + at b.id b.width b.up + " " + b.down.show)
 }
 my page_command kind (part:span) = {

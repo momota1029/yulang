@@ -62,22 +62,24 @@ def check(binary, math_font, body_font, directory):
 
     before, fraction, after = [h for ch, _, h in marks[16:] if ch in "前分次"][:3]
     near(fraction - before, 19)
-    near(after - fraction, 19.522)
+    # Inline fractions now use script-sized children, so the standard
+    # leading suffices for a single fraction next to Japanese text.
+    near(after - fraction, 19)
 
-    tall = "\n".join(f"行{i}　長さは$(1/2)/(1/2)$で表す。" for i in range(1, 15))
+    tall = "\n".join(f"行{i}　長さは$(1/2)/(1/2)$で表す。" for i in range(1, 29))
     first, second = pages(tall)
     for page in (first, second):
         heights = [h for ch, _, h in page if ch == "行"]
-        assert len(heights) == 7
-        near(heights[0], 96.248)
+        assert len(heights) == 14
+        near(heights[0], 86.073)
         for a, b in zip(heights, heights[1:]):
-            near(b - a, 52.424)
+            near(b - a, 32.184)
 
     good = pdf.read_bytes()
     result = render("式$" + "1" * 100 + "$。", "1")
     assert result.returncode != 0 and "TooWide" in result.stderr, result.stderr
     assert pdf.read_bytes() == good
-    print("Mixed sample, quarter-em gaps, punctuation, baseline clearance, 7+7 lines and oversized box OK")
+    print("Mixed sample, quarter-em gaps, punctuation, baseline clearance, 14+14 lines and oversized box OK")
 
 
 if __name__ == "__main__":

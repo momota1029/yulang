@@ -10,7 +10,7 @@ pub struct Glyph {
     pub symbol: char,
     pub id: u16,
     pub advance: f32,
-    dimensions: [i32; 3],
+    dimensions: [i32; 4],
 }
 
 pub struct Table {
@@ -21,10 +21,15 @@ pub struct Table {
 
 impl Table {
     pub fn values(&self) -> impl Iterator<Item = i32> + '_ {
+        let fields = if self.extra.is_empty() { 3 } else { 4 };
         self.constants
             .into_iter()
             .chain(self.extra.iter().copied())
-            .chain(self.glyphs.iter().flat_map(|g| g.dimensions))
+            .chain(
+                self.glyphs
+                    .iter()
+                    .flat_map(move |g| g.dimensions.into_iter().take(fields)),
+            )
     }
 }
 
@@ -46,6 +51,11 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
         constants.fraction_denom_display_style_gap_min(),
     ]
     .map(|v| scale(i32::from(v.value)));
+    let corrections = face
+        .tables()
+        .math
+        .and_then(|m| m.glyph_info)
+        .and_then(|info| info.italic_corrections);
     let read = |id: GlyphId, ch| -> Option<Glyph> {
         let width = face.glyph_hor_advance(id)?;
         let ink = face.glyph_bounding_box(id)?;
@@ -57,6 +67,9 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
                 scale(i32::from(width)),
                 scale(i32::from(ink.y_max).max(0)),
                 scale((-i32::from(ink.y_min)).max(0)),
+                corrections
+                    .and_then(|values| values.get(id))
+                    .map_or(0, |v| scale(i32::from(v.value))),
             ],
         })
     };
@@ -119,6 +132,20 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             }
         }
         extra.extend([start as i32, glyphs.len() as i32]);
+        // The layout program selects the style at each math node.
+        extra.extend(
+            [
+                constants.fraction_numerator_shift_up(),
+                constants.fraction_denominator_shift_down(),
+                constants.fraction_numerator_gap_min(),
+                constants.fraction_denominator_gap_min(),
+                constants.radical_vertical_gap(),
+                constants.superscript_shift_up_cramped(),
+                constants.sub_superscript_gap_min(),
+                constants.superscript_bottom_max_with_subscript(),
+            ]
+            .map(|m| scale(i32::from(m.value))),
+        );
     }
     Ok(Table {
         constants: fraction,

@@ -1,0 +1,22 @@
+\my center = para {align: "center",indent:0,before:12};
+\my title (d:_ -> [typography] _) = paragraph (with_size (fragment d) 17) center;
+
+\title{多項式と平方根}
+
+分配法則を使って、二つの積を展開する。
+
+$$(x+1)(x-1)=x^2-1$$
+
+ここで $x=(a+b)/2$ と置くと、$x$ は二数の平均になる。
+
+$$x=(a+b)/2$$
+
+平方根を含む式 $y=sqrt(1+x^2)$ を考える。
+
+$$y=sqrt(1+x^2)$$
+
+負の数と添字を含む例も見てみよう。
+
+$$-x_1+x_2=-(x_1-x_2)$$
+
+$$f(x)=(x^2+1)/(1+1/x)$$

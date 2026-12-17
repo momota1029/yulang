@@ -76,12 +76,18 @@ def check_script(binary, asana, stix, directory):
             assert abs(size - expected) < 0.001
         assert abs(gs[0][2] - gs[1][2] - shift * 36) < 0.001
         assert gs[10][2] > gs[9][2] and gs[13][2] > gs[12][2]
-        # Asana needs the next radical for the taller radicand.
-        assert (gs[2][3] != gs[4][3]) == (font == asana)
+        # The cramped superscript fits under the original radical.
+        assert gs[2][3] == gs[4][3]
 
     # Change only the manuscript, keeping the layout code fixed.
     preamble = source.read_text(encoding="utf-8").split("\n...\n")[0]
     program = directory / "script.yu"
+    # A nested fraction still requires a larger radical in both faces.
+    program.write_text(preamble + "\n...\n$sqrt(x)$\n\n$sqrt((x^2+1)/2)$\n", encoding="utf-8")
+    for font in (asana, stix):
+        assert render(program, font).returncode == 0
+        short, tall = [g[3] for g in glyphs() if g[0] == "√"]
+        assert short != tall
     program.write_text(preamble + "\n...\n$$y^(x^3)$$\n", encoding="utf-8")
     result = render(program, asana)
     assert result.returncode == 0, result.stderr
