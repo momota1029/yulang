@@ -723,6 +723,7 @@ run_cmd do
 #print axioms Yulang.RustVisibility.vm_eq_checkShot
 #print axioms Yulang.RustVisibility.hit_eq
 #print axioms Yulang.RustVisibility.passes_iff
+#print axioms Yulang.RustVisibility.dispatch_eq
 #print axioms Yulang.UnifiedInference.OrderedCapture.strict
 #print axioms Yulang.UnifiedInference.OrderedCapture.return_continuation
 #print axioms Yulang.UnifiedInference.OrderedCapture.Bounded.bind

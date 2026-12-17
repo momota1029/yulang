@@ -82,6 +82,59 @@ theorem passes_iff (coord : Nat → Fin n) (cs : List (Candidate n Key Atom s)) 
     passes (stack coord cs) (raw k) ↔ ∀ c ∈ cs, hit c k = false := by
   simp only [hit_eq, passes_exactly]
 
+open UnifiedInference.PartialEvaluation (Result)
+open UnifiedInference.SignedHandler (cross back)
+
+/-- Scan the projected candidates nearest first. The skipped prefix is
+reinstalled on resumption, never the matched delimiter itself. The stack
+is the resolved identity-return stack for this operation, not a claim
+that filtering other VM frames commutes with arbitrary future sends. -/
+def dispatch (coord : Nat → Fin n) (cs : List (Candidate n Key Atom s)) (k : Key)
+    (p : Atom) (next : Atom → Result n Key Atom s) : Result n Key Atom s :=
+  let skip := fun c => !hit c k
+  let inner := cs.takeWhile skip
+  match cs.dropWhile skip with
+  | [] => .request (raw k) p (fun a => through (stack coord inner) (next a))
+  | c :: outer =>
+    let path := (c.site.resolve coord c.key).getD []
+    through (stack coord outer) ((c.arm p (fun a =>
+      (through (stack coord inner) (next a)).mapRequests (cross path))).mapRequests (back path))
+
+theorem dispatch_eq (coord : Nat → Fin n) (cs : List (Candidate n Key Atom s)) (k : Key)
+    (p : Atom) (next : Atom → Result n Key Atom s) :
+    dispatch coord cs k p next = through (stack coord cs) (.request (raw k) p next) := by
+  let skip := fun c : Candidate n Key Atom s => !hit c k
+  have skipped : ∀ c ∈ cs.takeWhile skip, c.hit k = false := by
+    induction cs with
+    | nil => simp
+    | cons c cs ih =>
+      by_cases h : skip c = true
+      · rw [List.takeWhile_cons, ite_eq_left h]
+        simp only [List.mem_cons]
+        rintro x (rfl | hx)
+        · simpa [skip, hit_eq] using h
+        exact ih x hx
+      · simp [h]
+  have split : cs.takeWhile skip ++ cs.dropWhile skip = cs := List.takeWhile_append_dropWhile
+  unfold dispatch
+  change (match cs.dropWhile skip with | [] => _ | _ :: _ => _) = _
+  cases eq : cs.dropWhile skip with
+  | nil =>
+    rw [eq, List.append_nil] at split
+    rw [split] at skipped
+    have e := (miss coord cs k p next skipped).symm
+    simp only [skip] at split
+    simpa only [split] using e
+  | cons c outer =>
+    have found := List.head_dropWhile_not (l := cs) skip (by simp [eq])
+    have chosen : c.hit k = true := by
+      simp only [eq, List.head_cons] at found
+      simpa [skip, hit_eq] using found
+    obtain ⟨path, ok, e⟩ := first coord (cs.takeWhile skip) outer c k p next skipped chosen
+    rw [eq] at split
+    rw [split] at e
+    simpa only [ok, Option.getD_some] using e.symm
+
 /-- Parenthesize all nested binary expressions. The root needs no parentheses. -/
 private def Guard.rust (args : Vector (String × Bool) n) : Guard n → String
   | .input i => args[i].1 ++ if args[i].2 then "()" else ""
