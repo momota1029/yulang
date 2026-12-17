@@ -264,6 +264,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.inspected_graph
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.scheme
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.execute
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.maximum_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.public_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.raw_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Question.correct
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.execution
 #print axioms Yulang.WindowPermissions.selected_transfer
 #print axioms Yulang.WindowPermissions.transfer_tree
 #print axioms Yulang.WindowPermissions.Recovery.measured
@@ -318,6 +323,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.StoredReplay.check_iff
 #print axioms Yulang.UnifiedInference.StoredReplay.projection_iff
 #print axioms Yulang.UnifiedInference.StoredReplay.Projection.uses_iff
+#print axioms Yulang.UnifiedInference.StoredReplay.Projection.occurrences
 #print axioms Yulang.UnifiedInference.InstantiatedReplay.check_iff
 #print axioms Yulang.UnifiedInference.DispatchTransport.Models.faithful
 #print axioms Yulang.UnifiedInference.SccProjection.Packed.linear

@@ -5,7 +5,7 @@ import Yulang.WindowArrowAbortClosed
 import Yulang.ArrowByteProgram
 
 -- Structural inference and compiled interface checks
-import Yulang.StructuralSourceReplay
+import Yulang.StructuralSourceInterface
 import Yulang.StructuralReadWitness
 
 -- Dependency analysis, sharing and method resolution
