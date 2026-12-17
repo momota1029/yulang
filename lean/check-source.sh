@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.StructuralSourceInterface
+lake build --wfail Yulang.StructuralSourceCertified
 file="$out/Source.lean"
 YULANG_SOURCE_REPORT="$file" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
@@ -13,7 +13,8 @@ verified=$(grep -c ' = true := by decide +kernel' "$file")
 damaged=$(grep -c ' = false := by decide +kernel' "$file")
 test "$verified" -eq 15
 test "$damaged" -eq 14
-test "$(grep -c '^example : maximal d' "$file")" -eq "$verified"
+test "$(grep -c '\.certified l r cut ' "$file")" -eq "$verified"
+test "$(grep -c '^private theorem maximal' "$file")" -eq "$verified"
 test "$(grep -c '^example : direct d' "$file")" -eq "$verified"
 test "$(grep -c '^example : exactTags d' "$file")" -eq 14
 test "$(grep -c '^example : ¬ exactTags d1 ' "$file")" -eq 1
@@ -21,6 +22,9 @@ test "$(grep -c '∧ ¬ maximal ' "$file")" -eq 4
 test "$(grep -c '^example : ¬ direct ' "$file")" -eq 3
 test "$(grep -c '^example : Question.answer ' "$file")" -eq 4
 test "$(grep -c '^example : ¬ Question.answer ' "$file")" -eq 5
+test "$(grep -c '\.observe ' "$file")" -eq 5
+test "$(grep -c '^example : .*r1\.fits ' "$file")" -eq 4
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$file"
 echo "PASS $verified resolved definitions, $damaged altered measurements"
 echo "PASS input maximality, raw tags, 7 altered constraints and 9 public queries"
+echo "PASS $verified Certified contracts, 5 concrete image observations and 4 argument checks"

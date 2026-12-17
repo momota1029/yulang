@@ -262,5 +262,21 @@ theorem Published.safe {I : Certified.Output n Op Symbols} (h : r.Published unit
   obtain ⟨start,launch,safe⟩ := h.safety q.arguments ws ((r.fits_iff q ws).mp fit) legal
   exact ⟨start,launch,safe _ (public_scalar q.result) le⟩
 
+/-- A computational entry point for checking literal values and
+payloads without reducing the scheme inference algorithm in the kernel.
+Here the captured slots and dictionary requirements are both empty. -/
+def observe (ws : List Word) (extra : Nat) (n : Nat) :=
+  let code := Certified.emit (declarations n) (r.expression n) [] []
+  let start := Certified.run (declarations n) code (r.valuation (zero n)) (inputs ws)
+  start.map (Image.drive code.runtime extra)
+
+theorem observe_eq {I : Certified.Output n Op Symbols}
+    (built : r.infer left right cut = some I)
+    (σ : DictionaryParameters.Assignment n Op Symbols) (ws : List Word) (extra : Nat) :
+    (Certified.run (declarations n) I.code σ (inputs ws)).map (Image.drive I.code.runtime extra) =
+      r.observe ws extra n := by
+  rw [Certified.planned (declarations n) (r.context n) (r.expression n) left right built]
+  rfl
+
 end Reading
 end Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay

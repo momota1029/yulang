@@ -1,6 +1,12 @@
 //! Inspect strict scalar definitions and their solved interfaces independently.
 use super::*;
-use crate::effect::nominal::syntax::{Prelude, branch::condition, expressions::strip};
+use crate::effect::nominal::syntax::{
+    Prelude, binders,
+    branch::condition,
+    expressions::{number, strip},
+    format, list,
+    message::Part,
+};
 use routes::observations::scc::lower;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -8,7 +14,15 @@ use std::collections::BTreeMap;
 struct Report {
     source: &'static str,
     pending: HashMap<*const Graph, Vec<(Id, Bound)>>,
-    trials: Vec<(String, Vec<Id>, String)>,
+    trials: Vec<Measurement>,
+}
+
+struct Measurement {
+    name: String,
+    source_and_graph: String,
+    generalized: String,
+    units: Vec<Id>,
+    direct: String,
 }
 
 thread_local! {
@@ -73,7 +87,7 @@ impl Reader<'_, '_> {
                     };
                     self.read(x)?
                 };
-                Some(format!(".request {key:?} ({value})"))
+                Some(format!(".ask {key:?} ({value})"))
             }
             [head] => match head.kind() {
                 K::IfExpression => {
@@ -91,17 +105,29 @@ impl Reader<'_, '_> {
                 K::IdentifierExpression => {
                     let name = identifier(head).ok()?;
                     if matches!(name.as_str(), "true" | "false") {
-                        return Some(".lit .bool".into());
+                        return Some(format!(".lit (.bool {name})"));
                     }
                     let i = self.names.iter().position(|v| v.as_ref() == Some(&name))?;
                     Some(format!(".var {i}"))
                 }
-                K::IntegerLiteral => Some(".lit .int".into()),
-                K::FloatLiteral => Some(".lit .float".into()),
+                K::IntegerLiteral => Some(format!(".lit (.int {})", number(head).ok()?)),
+                K::FloatLiteral => {
+                    let bits = list::float(head).ok()?.to_bits();
+                    Some(format!(".lit (.float (Yulang.Binary64.ofWord {bits}))"))
+                }
                 K::StringLiteral
                     if !head.children().any(|p| p.kind() == K::StringInterpolation) =>
                 {
-                    Some(".lit .str".into())
+                    // Use the ordinary decoder, including Unicode and escapes.
+                    // Decimal scalar values cannot inject Lean source text.
+                    let mut chars = Vec::new();
+                    for part in format::parts(head).ok()? {
+                        let Part::Text(t) = part else { return None };
+                        chars.extend(t.chars().map(u32::from));
+                    }
+                    Some(format!(
+                        ".lit (.str (String.ofList ({chars:?}.map Char.ofNat)))"
+                    ))
                 }
                 _ => None,
             },
@@ -130,13 +156,29 @@ pub(in super::super) fn record(
         if f.body.ancestors().last().unwrap().text() != r.source {
             return;
         }
-        let (trial, units) = measure(g, d, f, params, root, scheme);
+        let stmt = f
+            .body
+            .ancestors()
+            .find(|n| n.kind() == K::BindingStatement)
+            .unwrap();
+        let pat = stmt.first_child().unwrap().first_child().unwrap();
+        let names = binders::names(&pat).unwrap();
+        assert_eq!(names.len(), 1);
+        let name = names.into_iter().next().unwrap();
+        let (source_and_graph, units) = measure(g, d, f, params, root);
+        let generalized = interface(scheme);
         let direct = pending
             .into_iter()
             .map(|(i, b)| format!("({i},{})", lower(b)))
             .collect::<Vec<_>>()
             .join(",");
-        r.trials.push((trial, units, direct));
+        r.trials.push(Measurement {
+            name,
+            source_and_graph,
+            generalized,
+            units,
+            direct,
+        });
     })
 }
 
@@ -146,7 +188,6 @@ fn measure(
     f: &Definition,
     params: &HashMap<String, Id>,
     root: Id,
-    scheme: &Scheme,
 ) -> (String, Vec<Id>) {
     assert!(f.local_loop.is_none() && f.receiver.is_none() && f.clauses.is_empty());
     assert!(f.result.is_none() && !f.params.is_empty());
@@ -207,6 +248,27 @@ fn measure(
         .iter()
         .map(|(i, k)| (*i, (k.parent, k.op)))
         .collect();
+    // Conditions can carry the built-in junction delimiter. Supply
+    // all of its keys so the checker can exclude any affected send.
+    let mut masks: Vec<_> = g.handled.values().flatten().copied().collect();
+    masks.sort_unstable();
+    let parts = format!(
+        "⟨[{}],[{signature}]⟩,{expression},⟨{before:?},[{bounds}],{v},{:?},{ops:?},{row},{masks:?}⟩",
+        header.join(","),
+        g.rows,
+    );
+    (parts, units)
+}
+
+// For this fragment Scheme::open reads the arrow spine without
+// opening a template, captured slots or extra typing obligations.
+fn interface(scheme: &Scheme) -> String {
+    assert!(scheme.captures.is_none() && scheme.template.is_none());
+    assert!(scheme.weak_names.is_empty() && scheme.pure_rows.is_empty());
+    assert!(
+        scheme.arithmetic.is_empty() && scheme.elements.is_empty() && scheme.displays.is_empty()
+    );
+    assert!(scheme.error_lifts.is_empty());
     let mut t = &scheme.ty;
     let mut formals = Vec::new();
     let mut requests = Vec::new();
@@ -220,7 +282,7 @@ fn measure(
                 && effects.families.is_empty()
                 && effects.packets.is_empty()
         );
-        if formals.len() < header.len() {
+        if matches!(out.as_ref(), Ty::Arrow(..)) {
             assert!(effects.result.is_empty());
         }
         for effect in &effects.result {
@@ -234,25 +296,18 @@ fn measure(
     let Ty::Output(ids, bound) = t else {
         panic!("unexpected result {t:?}")
     };
-    // Conditions can carry the built-in junction delimiter. Supply
-    // all of its keys so the checker can exclude any affected send.
-    let mut masks: Vec<_> = g.handled.values().flatten().copied().collect();
-    masks.sort_unstable();
-    let trial = format!(
-        "⟨⟨[{}],[{signature}]⟩,{expression},⟨{before:?},[{bounds}],{v},{:?},{ops:?},{row},{masks:?}⟩,[{}],⟨{ids:?},{},{requests:?}⟩⟩",
-        header.join(","),
-        g.rows,
+    format!(
+        "[{}],⟨{ids:?},{},{requests:?}⟩",
         formals.join(","),
         lower(*bound)
-    );
-    (trial, units)
+    )
 }
 
 #[test]
 fn check_structural_source() {
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Yulang.StructuralSourceInterface\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
+        "import Yulang.StructuralSourceCertified\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
     );
     let sources = [
         "our choose b x y = if b: x else: y",
@@ -279,22 +334,34 @@ fn check_structural_source() {
                 trials: Vec::new(),
             })
         });
-        prelude
+        let script = prelude
             .compile_script(s.into())
             .unwrap_or_else(|e| panic!("{s} {e:?}"));
         let cases = REPORT.with_borrow_mut(|r| r.take().unwrap().trials);
-        assert_eq!(cases.len(), 1, "{s}");
+        let [case] = cases.as_slice() else {
+            panic!("expected a unique trial for {s}")
+        };
+        let [(name, scheme)] = script.schemes() else {
+            panic!("expected a unique export for {s}")
+        };
+        assert_eq!(name, &case.name);
+        let published = interface(scheme);
+        assert_eq!(
+            published, case.generalized,
+            "public interface changed for {s}"
+        );
         proof.push_str(&format!(
-            "private def d{i} : Trial := {}\nexample : check d{i} = true := by decide +kernel\n",
-            cases[0].0
+            "private def r{i} : Reading := ⟨{},{published}⟩\nprivate def d{i} := r{i}.trial\nprivate theorem checked{i} : check d{i} = true := by decide +kernel\n",
+            case.source_and_graph
         ));
-        let units = &cases[0].1;
-        let recorded = &cases[0].2;
+        let units = &case.units;
+        let recorded = &case.direct;
         proof.push_str(&format!(
             "private def limits{i} : Limits := [{recorded}]\nexample : direct d{i} {units:?} limits{i} := by decide +kernel\n"
         ));
         proof.push_str(&format!(
-            "example : maximal d{i} {units:?} := by decide +kernel\n"
+            "private theorem maximal{i} : maximal d{i} {units:?} := by decide +kernel\n\
+             example {{n}} (l r : Reading.Clients n) (cut : Nat) : ∃ I, r{i}.infer l r cut = some I ∧ r{i}.Published {units:?} I :=\n  r{i}.certified l r cut {units:?} checked{i} maximal{i}\n"
         ));
         // The only missing bare representation is Rat in the Int/Float
         // split. Its public numeric closure is still complete.
@@ -303,6 +370,27 @@ fn check_structural_source() {
             "example : {neg}exactTags d{i} := by decide +kernel\n"
         ));
     }
+    proof.push_str(
+        r#"
+-- The graph does not distinguish the payloads of same-tag literals.
+-- Execute the actual emitted expression with concrete arguments as well.
+example : r1.observe [.bool true] 20 0 = some (.done (.leaf (.int 1))) := by rfl'
+example : r1.observe [.bool false] 20 0 =
+    some (.done (.leaf (.float (Yulang.Binary64.ofWord 0x4004000000000000)))) := by rfl'
+example : r8.observe [.bool false, .bool false] 20 0 =
+    some (.done (.leaf (.bool true))) := by rfl'
+example : r10.observe [.bool false] 20 0 = some (.done (.leaf (.str "ok"))) := by rfl'
+example : (match r6.observe [.int 42] 20 0 with
+  | some (.request _ (.leaf (.int x)) _) => some x
+  | _ => none) = some 42 := by rfl'
+
+private def q1 : Question := ⟨[(0,⟨2,false,false⟩)],⟨16,false,false⟩,[]⟩
+example : r1.fits q1 [.bool true] := by decide +kernel
+example : ¬ r1.fits q1 [.int 1] := by decide +kernel
+example : ¬ r1.fits q1 [] := by decide +kernel
+example : ¬ r1.fits q1 [.bool false,.bool true] := by decide +kernel
+"#,
+    );
     // Single-channel changes. Also suppress a real input in *both* the
     // graph and the public output, leaving only the source to catch it.
     for damaged in [
