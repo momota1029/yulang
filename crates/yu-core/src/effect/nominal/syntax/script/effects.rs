@@ -193,10 +193,22 @@ impl Effects {
     }
 
     pub fn closed(&self) -> Check<()> {
+        if self.sends.is_empty() {
+            return Ok(());
+        }
+        // A saved continuation can move its strict suffix under a
+        // different handler. Check every published copy at its own PC;
+        // keep the original for discarded or bypassable continuations.
+        let transferred: std::collections::HashSet<_> = self
+            .routes
+            .values()
+            .flat_map(graph::Routes::transferred)
+            .copied()
+            .collect();
         if let Some(q) = self
             .sends
             .iter()
-            .find(|q| self.catalog.terminal(q.operation).is_none())
+            .find(|q| !transferred.contains(&q.pc) && self.catalog.terminal(q.operation).is_none())
         {
             return Err(error(
                 &q.site,
@@ -619,6 +631,11 @@ impl Driver<'_> {
             let mut row = k.suffix.bare.to_vec();
             hidden = shot.route(&self.effects.catalog, &mut row);
             self.effects.sends.extend(row);
+            if k.source.is_some()
+                && let Some(routes) = self.effects.routes.get_mut(&k.owner)
+            {
+                routes.publish(k.operation);
+            }
             if k.source.is_none() && self.effects.parents.contains_key(&k.owner) {
                 self.effects.note_shot(k, shot);
             }

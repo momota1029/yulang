@@ -17,6 +17,9 @@ pub(super) struct Routes {
     intercepted: Vec<Intercept>,
     // Original PCs whose only execution is through a continuation.
     suspended: Vec<usize>,
+    // Original sites stay conservative until the suffix of every
+    // reachable first interception has been published at a use of k.
+    pending: HashSet<usize>,
 }
 
 struct Intercept {
@@ -30,6 +33,18 @@ struct Intercept {
 }
 
 impl Routes {
+    pub(super) fn publish(&mut self, operation: usize) {
+        self.pending.remove(&operation);
+    }
+
+    pub(super) fn transferred(&self) -> &[usize] {
+        if self.pending.is_empty() {
+            &self.suspended
+        } else {
+            &[]
+        }
+    }
+
     pub fn capture(
         &mut self,
         owner: usize,
@@ -164,7 +179,13 @@ impl Graph {
         let direct = self.reach_until(vec![1], |i| cuts.contains(&i));
         let original = self.reach(vec![1]);
         for q in action {
-            if q.pc < self.end && original[q.pc - self.owner] && !direct[q.pc - self.owner] {
+            if q.pc >= self.end {
+                continue;
+            }
+            let index = q.pc - self.owner;
+            if direct[index] && cuts.contains(&index) {
+                routes.pending.insert(q.operation);
+            } else if original[index] && !direct[index] {
                 routes.suspended.push(q.pc);
             }
         }

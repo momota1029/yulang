@@ -213,6 +213,7 @@ const SAVE: &str = r"our g h = catch (ask::get() + h 0):
 #[test]
 fn handlers_around_returned_continuations_belong_to_the_caller() {
     for (wrapper, expected) in [
+        ("say user()", "701"),
         (
             "our deep(x: [_] _) = catch x: ask::get(), k -> deep (k 5)\nsay (deep user())",
             "701",
@@ -271,4 +272,29 @@ say (deep user())"
         ),
         "701",
     );
+}
+
+#[test]
+fn every_invocation_of_a_returned_suffix_needs_a_handler() {
+    use yu_core::effect::nominal::syntax::Cause;
+    let source = format!(
+        r"{ASK}{SAVE}my k = g (\i -> ask::get() * 100)
+say (catch (k 1): ask::get(), k2 -> k2 7)
+"
+    );
+    check(
+        &format!("{source}say (catch (k 2): ask::get(), k2 -> k2 8)"),
+        "701\n802",
+    );
+    for program in [
+        format!("{source}say (k 2)"),
+        source.replace("say (catch (k 1): ask::get(), k2 -> k2 7)", "say 1"),
+    ] {
+        let error = Prelude::standard()
+            .unwrap()
+            .compile_script(program.into())
+            .err()
+            .unwrap();
+        assert!(matches!(error.cause, Cause::Unhandled(_)), "{error:?}");
+    }
 }
