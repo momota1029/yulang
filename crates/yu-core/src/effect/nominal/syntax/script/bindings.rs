@@ -658,8 +658,7 @@ impl Driver<'_> {
     }
 }
 
-// A nested block or lambda owns its own suffix. Search only the call
-// spine of this RHS, including arguments of nested calls (§3c.7).
+// Lower §3c.7 at the RHS site shared by inference and execution.
 pub(super) fn continuation(item: &Node) -> Check<Option<(Node, Node, Node)>> {
     fn marker(node: Node) -> Option<Node> {
         match node.kind() {
@@ -692,9 +691,67 @@ pub(super) fn continuation(item: &Node) -> Check<Option<(Node, Node, Node)>> {
             )
         })
         .find_map(marker)
+        .or_else(|| list_argument_marker(&rhs))
     else {
         return Ok(None);
     };
     binders::distinct(&pat)?;
     Ok(Some((pat, rhs, mark)))
+}
+
+// Preserve established call-spine lookup. In ordinary list elements, only a
+// complete actual argument can be the marker, and only if there is one such
+// site. A list element, call head, or named key is not an actual argument.
+fn list_argument_marker(rhs: &Node) -> Option<Node> {
+    fn visit(node: Node, in_list: bool, actual: bool, found: &mut Option<Node>) -> bool {
+        match node.kind() {
+            K::IdentifierExpression if in_list && actual => {
+                let is_do = {
+                    let mut name = tokens(&node);
+                    name.next().is_some_and(|t| t.text() == "do") && name.next().is_none()
+                };
+                if !is_do {
+                    return true;
+                }
+                if found.is_some() {
+                    return false;
+                }
+                *found = Some(node);
+                true
+            }
+            K::OperatorChain | K::ParenthesizedExpression => {
+                // Only a transparent singleton may preserve argument position.
+                let grouped = node.kind() == K::OperatorChain
+                    || tokens(&node).map(|t| t.kind()).eq([K::LParen, K::RParen]);
+                let mut parts = node.children().peekable();
+                let Some(first) = parts.next() else {
+                    return true;
+                };
+                let actual = actual && grouped && parts.peek().is_none();
+                visit(first, in_list, actual, found)
+                    && parts.all(|part| visit(part, in_list, false, found))
+            }
+            K::CallTail => node.children().all(|arg| {
+                if let Some((_, assign)) = apply::named_parts(&arg) {
+                    one(&assign, K::OperatorChain).is_ok_and(|rhs| visit(rhs, in_list, true, found))
+                } else {
+                    visit(arg, in_list, true, found)
+                }
+            }),
+            K::MlArgument | K::ColonApplicationTail => {
+                single(&node).is_ok_and(|arg| visit(arg, in_list, true, found))
+            }
+            K::ListExpression => node.children().all(|item| visit(item, true, false, found)),
+            // Blocks and lambdas have their own scope. Do not descend through
+            // them, a field/path, or a list spread while looking for this site.
+            _ => true,
+        }
+    }
+
+    let mut found = None;
+    if visit(rhs.clone(), false, false, &mut found) {
+        found
+    } else {
+        None
+    }
 }

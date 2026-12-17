@@ -1301,6 +1301,34 @@ assert.equal(caseCallback.error, null);
 assert.deepEqual(caseCallback.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
 assert.deepEqual(caseCallback.roots, ["7", "8", "13", "36"]);
 
+// In a list element, do is still the innermost call's continuation argument.
+for (const [name, fn, body, rest, stdout, root, type] of [
+    ["ignored", "skip", "11", "say 99;25", "", "[11]", "list int"],
+    ["chosen", "invoke", "k(5)", "say x;x+1", "5\n", "[6]", "[out] list int"],
+]) {
+    const prefix = `my do n=30\nmy ${fn} k=${body}\n`;
+    const suffix = `\n${name}()`;
+    for (const definition of [
+        `our ${name}()={my x=[${fn} do]; ${rest}}`,
+        `our ${name}()=[${fn} (\\x -> {${rest}})]`,
+    ]) {
+        const result = run(prefix + definition + suffix);
+        assert.equal(result.error, null, definition);
+        assert.equal(result.stdout, stdout, definition);
+        assert.deepEqual(result.roots, [root], definition);
+        assert.deepEqual(result.types, [[name, `() -> ${type}`]], definition);
+    }
+}
+for (const [source, root] of [
+    ["my do = 9\nour value()={my xs=[do];xs}\nvalue()", "[9]"],
+    ["my do n=30\nour callee()={my xs=[do 5];xs}\ncallee()", "[30]"],
+]) {
+    const result = run(source);
+    assert.equal(result.error, null, source);
+    assert.equal(result.stdout, "", source);
+    assert.deepEqual(result.roots, [root], source);
+}
+
 // The callbacks still see their original outer handler after transfer.
 const callbackOuter = `act ask:
     our get: () -> int

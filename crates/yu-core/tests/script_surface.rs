@@ -50,6 +50,45 @@ fn a_do_callback_owns_the_remaining_statements() {
 }
 
 #[test]
+fn a_do_callback_inside_a_list_is_an_argument_of_the_inner_call() {
+    let src = r#"my do n = 30
+my skip k = 11
+my give k = k 7
+our ignored() = {my x = [skip do]; say 99; 25}
+our forced() = {my x = [give(do)]; say x; x*2}
+(ignored(), forced())"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("ignored".into(), Some("() -> list int".into())),
+            ("forced".into(), Some("() -> [out] list int".into())),
+        ]
+    );
+    let mut out = Vec::new();
+    assert_eq!(code.run(&mut out, 100).unwrap(), ["([11], [14])"]);
+    assert_eq!(out.as_slice(), b"7\n");
+}
+
+#[test]
+fn list_continuation_lookup_respects_argument_positions_and_scopes() {
+    let src = r#"my do n = n+20
+my skip k = 11
+my list k = [11]
+{my x = [do]; say 99; 25}
+{my x = [do 5]; say x[0]; 25}
+{my x = [\u -> skip do]; say 98; 25}
+{my x = [{my y = skip do; say y; y}]; say x[0]; 25}
+{my x = [..list do]; say x[0]; 25}"#;
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["25", "25", "25", "25", "25"]);
+    assert_eq!(out, "99\n25\n98\n11\n11\n");
+}
+
+#[test]
 fn range_endpoints_can_be_negative_empty_or_computed_once() {
     for (range, count) in [
         ("0..10", "11"),
