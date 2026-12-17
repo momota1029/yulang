@@ -236,6 +236,14 @@ fn check_visibility_traces() {
     let prelude = Prelude::standard().unwrap();
     REPORT.with_borrow_mut(|r| *r = Some(Default::default()));
     for (body, expected) in [
+        // The derived carrier of x+x is named after the collapse.
+        // Reading the first field must still return just the input x.
+        (
+            r"our f(n: int, x) = if n == 0: (x, x+x) else: g(n - 1, x)
+our g(n: int, x) = if n == 0: (x, x+x) else: f(n - 1, x)
+say (f(3, 1))",
+            "(1, 2)",
+        ),
         // The third callback reaches the first through another formal.
         // Its protections must not be collapsed to one direct edge.
         (
@@ -425,6 +433,9 @@ say (deep (p (\x -> \i -> x i)))",
     // obligations now checked together, even when inputs are supplied.
     REPORT.with_borrow(|r| {
         r.as_ref().unwrap().require(&[
+            "scalar read",
+            "separate carrier",
+            "origin read",
             "visible recursive caller",
             "dispatch hit",
             "dispatch end",
@@ -499,6 +510,8 @@ say (deep (p (\x -> \i -> x i)))",
     for name in [
         "Yulang.MeasuredRequest.checkAfter ",
         "Yulang.UnifiedInference.SccProjection.Kernel.check ",
+        "Yulang.UnifiedInference.SccProjection.Measured.checkValues ",
+        "Yulang.UnifiedInference.SccProjection.Measured.checkRows ",
         "Yulang.TransferAudit.check ",
         "Yulang.FormalRoutes.check ",
         "Yulang.ConsumerPlans.check ",
@@ -543,7 +556,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.SccKernel\nimport Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.SccMeasuredRead\nimport Yulang.SccKernel\nimport Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large

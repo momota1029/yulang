@@ -74,7 +74,9 @@ impl Graph {
         let sweep = routes::observations::scc::Before::read(&edges, &values);
         self.value_roots = collapse(&mut edges, &values);
         #[cfg(test)]
-        sweep.check("value sweep", &self.value_roots, &edges);
+        if let Some(pass) = sweep.check("value sweep", &self.value_roots, &edges, Some(self)) {
+            self.replay.get_or_insert_default().scalar_reads = Some(pass);
+        }
         // Index the structured lower bounds once for the whole SCC.
         for (target, sources) in std::mem::take(&mut self.product_bounds) {
             self.product_bounds
@@ -109,7 +111,9 @@ impl Graph {
             let sweep = routes::observations::scc::Before::read(&self.rows, &tails);
             self.row_roots = collapse(&mut self.rows, &tails);
             #[cfg(test)]
-            sweep.check("row sweep", &self.row_roots, &self.rows);
+            if let Some(pass) = sweep.check("row sweep", &self.row_roots, &self.rows, None) {
+                self.replay.get_or_insert_default().row_reads = Some(pass);
+            }
         }
     }
 
@@ -321,6 +325,9 @@ pub(super) struct Boundary {
     origins: HashMap<Id, Vec<Id>>,
     alternatives: HashMap<Id, Vec<Id>>,
     values: HashMap<Id, Vec<Id>>,
+    // Keep source slots in lockstep. folds::group may rename stored IDs.
+    #[cfg(test)]
+    sources: HashMap<Id, Vec<Id>>,
     pub(super) tails: HashMap<Id, Vec<Id>>,
     pub(super) inputs: HashMap<Id, Vec<Id>>,
     pub(super) consumers: HashMap<Id, Id>,
@@ -386,6 +393,11 @@ impl Boundary {
     fn arithmetic(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<Requirement>> {
         for &(carrier, result, op) in &g.operators {
             if op == Arithmetic::Div {
+                #[cfg(test)]
+                self.sources
+                    .entry(g.value_root(result))
+                    .or_default()
+                    .push(result);
                 self.values
                     .entry(g.value_root(result))
                     .or_default()
@@ -410,6 +422,11 @@ impl Boundary {
                 },
             );
             if !found {
+                #[cfg(test)]
+                self.sources
+                    .entry(g.value_root(carrier))
+                    .or_default()
+                    .push(carrier);
                 self.values
                     .entry(g.value_root(carrier))
                     .or_default()
@@ -453,6 +470,11 @@ impl Boundary {
         // carrier even when twice x = x + x printed just 'a.
         for role in &roles {
             if role.derived() {
+                #[cfg(test)]
+                self.sources
+                    .entry(g.value_root(role.carrier))
+                    .or_default()
+                    .push(role.carrier);
                 self.values
                     .entry(g.value_root(role.carrier))
                     .or_default()
@@ -478,6 +500,11 @@ impl Boundary {
                 }
                 continue;
             }
+            #[cfg(test)]
+            self.sources
+                .entry(g.value_root(item))
+                .or_default()
+                .push(item);
             self.values
                 .entry(g.value_root(item))
                 .or_default()
@@ -585,6 +612,8 @@ impl Boundary {
             ..Self::default()
         };
         for &id in &env.shared.leaves {
+            #[cfg(test)]
+            env.sources.entry(g.value_root(id)).or_default().push(id);
             env.values.entry(g.value_root(id)).or_default().push(id);
         }
         for &id in &env.shared.rows {
@@ -721,6 +750,8 @@ impl Boundary {
                     .push((g.named_values.get(&i).copied().unwrap_or(i), site.clone()));
             }
             if !g.ports[i].annotated {
+                #[cfg(test)]
+                self.sources.entry(g.value_root(i)).or_default().push(i);
                 self.values
                     .entry(g.value_root(i))
                     .or_default()
@@ -779,6 +810,8 @@ impl Boundary {
         }
         origins.sort_unstable();
         origins.dedup();
+        #[cfg(test)]
+        routes::observations::scc::row(g, row, &self.tails, &visited, &origins);
         let mut batch = self.batch_plans(g, row, &origins, sites);
         for from in origins {
             atoms.push(g.returned(
@@ -810,7 +843,11 @@ impl Boundary {
     fn scalar(&self, g: &Graph, i: Id) -> (Vec<Id>, Bound) {
         let mut vars = Vec::new();
         let mut lower = Bound::default();
+        #[cfg(test)]
+        let mut visited = Vec::new();
         self.walk.borrow_mut().values(g, g.value_root(i), |k| {
+            #[cfg(test)]
+            visited.push(k);
             if let Some(ids) = self.values.get(&k) {
                 vars.extend_from_slice(ids);
             }
@@ -818,6 +855,16 @@ impl Boundary {
         });
         vars.sort();
         vars.dedup();
+        #[cfg(test)]
+        routes::observations::scc::scalar(
+            g,
+            i,
+            &self.sources,
+            &self.values,
+            &visited,
+            &vars,
+            lower,
+        );
         (vars, lower)
     }
 

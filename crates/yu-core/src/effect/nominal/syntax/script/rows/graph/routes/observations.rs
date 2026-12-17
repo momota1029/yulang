@@ -32,6 +32,8 @@ pub(in super::super) struct Replay {
     writes: Vec<Attempt>,
     last: Option<Rc<str>>,
     original: Option<Rc<[Vec<Id>]>>,
+    pub(in super::super) scalar_reads: Option<Rc<scc::Pass>>,
+    pub(in super::super) row_reads: Option<Rc<scc::Pass>>,
     pass: std::cell::RefCell<Pass>,
 }
 

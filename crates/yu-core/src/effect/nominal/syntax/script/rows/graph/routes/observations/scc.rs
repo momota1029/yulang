@@ -1,7 +1,29 @@
 //! Capture original seeds, not the joined lower bounds or only the
 //! vertices surviving normalization. Lean checks every possible output
 //! read, including vertices the client never queries.
+use super::super::super::Bound as Lower;
 use super::*;
+use crate::interval::Base;
+use crate::recursive::branch::Union;
+
+pub(in super::super::super) struct Pass {
+    key: Rc<str>,
+    before: Vec<Vec<Id>>,
+    seeds: Vec<Id>,
+}
+
+fn lower(b: Lower) -> String {
+    let mut bits = 0u8;
+    let mut encoded = Union::NEVER;
+    for atom in [Base::Int, Base::Bool, Base::Str, Base::Rat, Base::Float] {
+        if b.scalars.contains(atom) {
+            bits |= 1 << atom as u8;
+            encoded = encoded.join(Union::atom(atom));
+        }
+    }
+    assert_eq!(encoded, b.scalars);
+    format!("⟨{bits},{},{}⟩", b.unit, b.range)
+}
 
 pub(in super::super::super) struct Before(Option<(Vec<Vec<Id>>, Vec<Id>)>);
 
@@ -24,18 +46,134 @@ impl Before {
         domain: &'static str,
         roots: &[Id],
         after: &[Vec<Id>],
-    ) {
-        let Some((before, seeds)) = self.0 else {
-            return;
-        };
+        values: Option<&Graph>,
+    ) -> Option<Rc<Pass>> {
+        let (before, seeds) = self.0?;
         REPORT.with_borrow_mut(|report| {
             let log = report.as_mut().unwrap();
             log.cover(domain, !seeds.is_empty());
-            log.cover("scc redirect", roots.iter().enumerate().any(|(i, &r)| i != r));
+            log.cover(
+                "scc redirect",
+                roots.iter().enumerate().any(|(i, &r)| i != r),
+            );
             log.cover("scc retained edge", after.iter().any(|xs| !xs.is_empty()));
+            let trace = format!("⟨#{before:?}, {seeds:?}, #{roots:?}, #{after:?}⟩");
             log.insert(format!(
-                "Yulang.UnifiedInference.SccProjection.Kernel.check ⟨#{before:?}, {seeds:?}, #{roots:?}, #{after:?}⟩ = true"
+                "Yulang.UnifiedInference.SccProjection.Kernel.check {trace} = true"
             ));
+            let check = if let Some(g) = values {
+                let bounds = g
+                    .ports
+                    .iter()
+                    .map(|p| lower(p.lower))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                format!("checkValues {trace} #[{bounds}]")
+            } else {
+                format!("checkRows {trace}")
+            };
+            let key = log.group(format!(
+                "Yulang.UnifiedInference.SccProjection.Measured.{check}"
+            ));
+            Some(Rc::new(Pass { key, before, seeds }))
+        })
+    }
+}
+
+impl Pass {
+    fn record(
+        &self,
+        source: Id,
+        mut entries: Vec<Triple>,
+        visited: &[Id],
+        ids: &[Id],
+        bound: Option<Lower>,
+    ) {
+        entries.sort_unstable();
+        let unseeded = entries
+            .iter()
+            .any(|&(i, _, _)| self.seeds.binary_search(&i).is_err());
+        let mut original = Vec::new();
+        let mut same = true;
+        // Only preserved seeds have a path equivalence for free. Replay
+        // the original region when a later registration introduces a new source.
+        if unseeded {
+            visit(source, |i| &self.before[i], |i| original.push(i));
+            let expected: BTreeSet<_> = entries
+                .iter()
+                .filter(|e| original.contains(&e.0))
+                .map(|e| e.2)
+                .collect();
+            same = expected.iter().copied().eq(ids.iter().copied());
+        }
+        let query = format!("⟨{source}, {entries:?}, {visited:?}, {original:?}, {ids:?}, {same}⟩");
+        REPORT.with_borrow_mut(|report| {
+            let Some(log) = report else { return };
+            log.cover("unseeded read", unseeded);
+            log.cover("changed read", !same);
+            let data = if let Some(b) = bound {
+                log.cover("scalar read", true);
+                format!("({query}, {})", lower(b))
+            } else {
+                log.cover("origin read", true);
+                query
+            };
+            log.project(&self.key, data);
         });
     }
+}
+
+pub(in super::super::super) fn scalar(
+    g: &Graph,
+    i: Id,
+    sources: &HashMap<Id, Vec<Id>>,
+    values: &HashMap<Id, Vec<Id>>,
+    visited: &[Id],
+    vars: &[Id],
+    bound: Lower,
+) {
+    let Some(pass) = g.replay.as_ref().and_then(|r| r.scalar_reads.as_ref()) else {
+        return;
+    };
+    let mut entries = Vec::new();
+    assert_eq!(sources.len(), values.len());
+    for (&slot, names) in values {
+        let sites = &sources[&slot];
+        assert_eq!(sites.len(), names.len());
+        entries.extend(sites.iter().zip(names).map(|(&s, &x)| (s, slot, x)));
+    }
+    // A projection of (x, x+x) must include an actual read of x
+    // while the derived carrier is registered but outside its region.
+    if !vars.is_empty()
+        && g.operators.iter().any(|&(carrier, _, op)| {
+            op != Arithmetic::Div
+                && entries
+                    .iter()
+                    .any(|&(s, slot, _)| s == carrier && !visited.contains(&slot))
+        })
+    {
+        REPORT.with_borrow_mut(|r| {
+            if let Some(log) = r {
+                log.cover("separate carrier", true);
+            }
+        });
+    }
+    pass.record(i, entries, visited, vars, Some(bound));
+}
+
+pub(in super::super::super) fn row(
+    g: &Graph,
+    i: Id,
+    tails: &HashMap<Id, Vec<Id>>,
+    visited: &[Id],
+    origins: &[Id],
+) {
+    let Some(pass) = g.replay.as_ref().and_then(|r| r.row_reads.as_ref()) else {
+        return;
+    };
+    let entries = tails
+        .iter()
+        .flat_map(|(&slot, names)| names.iter().map(move |&s| (s, slot, s)))
+        .collect();
+    pass.record(i, entries, visited, origins, None);
 }

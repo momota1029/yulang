@@ -68,6 +68,12 @@ private theorem increasing {xs : List Nat} (order : xs.Pairwise (· ≤ ·)) :
 
 def compactIds (xs : List Nat) := unique (sort xs)
 
+theorem compactIds_mem (xs : List Nat) (i : Nat) : i ∈ compactIds xs ↔ i ∈ xs :=
+  (unique_mem _ i).trans (sort_perm xs).mem_iff
+
+theorem compactIds_ordered (xs : List Nat) : (compactIds xs).Pairwise (· < ·) :=
+  increasing (sorted xs)
+
 theorem compactIds_perm {xs ys : List Nat} (p : xs.Perm ys) : compactIds xs = compactIds ys := by
   apply congrArg unique
   exact List.Perm.eq_of_pairwise (fun _ _ _ _ a b => Nat.le_antisymm a b) (sorted xs) (sorted ys)
