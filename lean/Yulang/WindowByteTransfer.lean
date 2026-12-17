@@ -1,5 +1,5 @@
 import Yulang.WindowBytePattern
-import Yulang.WindowBytePhysicalReplay
+import Yulang.WindowByteEager
 
 /-!
 # Specialization directly into the active frame array
@@ -71,5 +71,11 @@ theorem equivalent (e : Physical.Env n Key) (s : Physical.Stack n Key) (i : Inst
   refine ⟨t,hit,by rw [← eq,installed],?_⟩
   cases t <;> simp [Transfer.install,Physical.push_eq]
 
+
+/-- Equality of the complete physical output. In particular, no
+normalization or decoding is needed on this path. -/
+theorem eager (e : Physical.Env n Key) (s : Physical.Stack n Key) (i : Instruction n Key) :
+    (transfer e i).map (Transfer.install e s) = some (Physical.Eager.enter e s i) := by
+  cases i <;> simp only [transfer,tag,specialize,termRow,Control.lookup_eq] <;> rfl
 
 end Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder

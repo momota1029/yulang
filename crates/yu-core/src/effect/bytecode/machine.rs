@@ -76,59 +76,25 @@ impl<'p> Runtime<'p> {
         }
     }
 
-    pub(super) fn frame(&self, x: Work<'p>, p: Plain<'p>) -> Work<'p> {
-        Work::Frame(self.heap.share((x, p)))
-    }
-
     fn tick(&self, state: State<'p>) -> (Pulse<'p>, bool) {
-        let State {
-            mut focus,
-            mut stack,
-        } = state;
-        loop {
-            let cmd = control::focus(focus.tag());
-            match (cmd, focus) {
-                (C::Complete, Work::Value(v)) => return self.finish(v, stack),
-                (C::Dispatch, Work::Ask(key, payload)) => {
-                    return (self.dispatch(key, payload, stack), false);
-                }
-                (C::FetchTerm, Work::Eval(a, env)) => {
-                    return (
-                        Pulse::Step(State {
-                            focus: self.enter(a, env),
-                            stack,
-                        }),
-                        true,
-                    );
-                }
-                (C::FetchGroup, Work::Code(pc, env)) => {
-                    let focus = self.group(pc, env, &mut stack);
-                    return (Pulse::Step(State { focus, stack }), true);
-                }
-                (C::Unroll, Work::Fix(rhs, env)) => {
-                    let inner = env.cons(&self.heap, Work::Fix(rhs, env.clone()));
-                    return (
-                        Pulse::Step(State {
-                            focus: Work::Eval(rhs, inner),
-                            stack,
-                        }),
-                        false,
-                    );
-                }
-                (C::Push, Work::Frame(edge)) => {
-                    focus = edge.0.clone();
-                    stack.push(Frame::Plain(edge.1.clone()));
-                }
-                (C::Seal, Work::Seal(edge)) => {
-                    focus = edge.0.clone();
-                    stack.delimiter(Frame::Wall(edge.1.clone()));
-                }
-                (C::CheckAbort, Work::Abort(Word::Scalar(Value::Text(t)))) => {
-                    return (Pulse::Abort(t), false);
-                }
-                _ => return (Pulse::Error, false),
+        let State { focus, mut stack } = state;
+        let (focus, read) = match (control::focus(focus.tag()), focus) {
+            (C::Complete, Work::Value(v)) => return self.finish(v, stack),
+            (C::Dispatch, Work::Ask(key, payload)) => {
+                return (self.dispatch(key, payload, stack), false);
             }
-        }
+            (C::FetchTerm, Work::Eval(a, env)) => (self.enter(a, env, &mut stack), true),
+            (C::FetchGroup, Work::Code(pc, env)) => (self.group(pc, env, &mut stack), true),
+            (C::Unroll, Work::Fix(rhs, env)) => {
+                let inner = env.cons(&self.heap, Work::Fix(rhs, env.clone()));
+                (Work::Eval(rhs, inner), false)
+            }
+            (C::CheckAbort, Work::Abort(Word::Scalar(Value::Text(t)))) => {
+                return (Pulse::Abort(t), false);
+            }
+            _ => return (Pulse::Error, false),
+        };
+        (Pulse::Step(State { focus, stack }), read)
     }
 
     fn group(&self, Pc(code, i): Pc<'p>, env: Env<'p>, stack: &mut Stack<Frame<'p>>) -> Work<'p> {

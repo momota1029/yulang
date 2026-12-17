@@ -10,8 +10,6 @@ impl Work<'_> {
             Self::Eval(..) => WorkTag::Eval,
             Self::Code(..) => WorkTag::Code,
             Self::Fix(..) => WorkTag::Fix,
-            Self::Frame(_) => WorkTag::Frame,
-            Self::Seal(_) => WorkTag::Seal,
             Self::Stuck => WorkTag::Stuck,
             Self::Abort(_) => WorkTag::Abort,
         }

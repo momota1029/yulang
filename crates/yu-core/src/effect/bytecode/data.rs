@@ -159,6 +159,8 @@ impl<'p> Pc<'p> {
     }
 }
 
+// Eval and calls install frames directly. A suspended task stores only
+// the next instruction or result, even in a continuation or environment.
 #[derive(Clone)]
 pub(super) enum Work<'p> {
     Value(Item<'p>),
@@ -167,8 +169,6 @@ pub(super) enum Work<'p> {
     Eval(Addr<'p>, Env<'p>),
     Code(Pc<'p>, Env<'p>),
     Fix(Addr<'p>, Env<'p>),
-    Frame(Shared<'p, (Work<'p>, Plain<'p>)>),
-    Seal(Shared<'p, (Work<'p>, Wall<'p>)>),
     Stuck,
     Abort(Word),
 }

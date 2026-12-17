@@ -38,20 +38,24 @@ impl<'p> Runtime<'p> {
             }
             _ => return (None, false),
         };
-        let (focus, read) = self.apply(control::call(x.0.tag()), x, arg.0);
-        (
-            Some(State {
-                focus,
-                stack: Stack::default(),
-            }),
-            read,
-        )
+        let mut stack = Stack::default();
+        let (focus, read) = self.apply(control::call(x.0.tag()), x, arg.0, &mut stack);
+        (Some(State { focus, stack }), read)
     }
 
-    fn apply(&self, cmd: C, f: Item<'p>, x: Work<'p>) -> (Work<'p>, bool) {
+    fn apply(
+        &self,
+        cmd: C,
+        f: Item<'p>,
+        x: Work<'p>,
+        stack: &mut Stack<Frame<'p>>,
+    ) -> (Work<'p>, bool) {
         let focus = match (cmd, f.0) {
             (C::CallClosure, Data::Closure(body, env)) => Work::Eval(body, env.cons(&self.heap, x)),
-            (C::CallResume, Data::Resume(k)) => self.frame(x, Plain::Resume(k)),
+            (C::CallResume, Data::Resume(k)) => {
+                stack.push(Frame::Plain(Plain::Resume(k)));
+                x
+            }
             (C::CallGlobal, Data::External(Word::Scalar(Value::Num(i))))
                 if i.sign() != Sign::Minus =>
             {
@@ -62,7 +66,10 @@ impl<'p> Runtime<'p> {
                     .unwrap_or(Work::Stuck);
                 return (focus, true);
             }
-            (C::CallAbort, Data::Abort) => self.frame(x, Plain::Abort),
+            (C::CallAbort, Data::Abort) => {
+                stack.push(Frame::Plain(Plain::Abort));
+                x
+            }
             _ => Work::Stuck,
         };
         (focus, false)
@@ -94,7 +101,9 @@ impl<'p> Runtime<'p> {
             (C::BindGroup, Plain::Group(p, env)) => {
                 Work::Code(p, env.cons(&self.heap, Work::Value(v)))
             }
-            (action, Plain::Apply(x, env)) => return self.apply(action, v, Work::Eval(x, env)),
+            (action, Plain::Apply(x, env)) => {
+                return self.apply(action, v, Work::Eval(x, env), stack);
+            }
             (C::BindLet, Plain::LetE(x, env)) => {
                 Work::Eval(x, env.cons(&self.heap, Work::Value(v)))
             }
