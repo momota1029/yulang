@@ -79,16 +79,23 @@ impl Read {
 
 // The reference intentionally repeats each positive leaf's search.
 fn original(g: &Graph, requests: &[(Id, Formatting)], role: Formatting) -> Vec<Id> {
-    let mut ids = BTreeSet::new();
+    let mut ids = repeated(g, requests, role);
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+fn repeated(g: &Graph, requests: &[(Id, Formatting)], role: Formatting) -> Vec<Id> {
+    let mut ids = Vec::new();
     let roots = requests
         .iter()
         .filter_map(|&(i, r)| (role == r).then_some(i));
     g.interface(roots, |i, _| {
         if g.leaf(i) || g.ports[i].arrow.is_some() {
-            ids.insert(i);
+            ids.push(i);
         }
     });
-    ids.into_iter().collect()
+    ids
 }
 
 pub(super) fn compare(g: &Graph, requests: &[(Id, Formatting)], marks: &[[u8; 3]]) {
@@ -210,6 +217,80 @@ fn check_weak_displays_mixed_polarities() {
             assert_eq!(actual, before);
             roots.reverse();
             assert_eq!(exposure::collect(&g, &roots), before);
+        }
+    }
+}
+
+// Both roles start at every point of a predecessor chain. An inherited
+// bound at its far end makes all starts share one product. Generation,
+// comparisons and sorting stay outside the optional timing samples.
+#[test]
+fn shared_cones() {
+    use std::{hint::black_box, time::Instant};
+
+    fn sample<R>(mut visit: impl FnMut() -> R, repetitions: u32) -> u128 {
+        let mut ns = [0; 7];
+        for t in &mut ns {
+            let start = Instant::now();
+            for _ in 0..repetitions {
+                black_box(visit());
+            }
+            *t = start.elapsed().as_nanos() / u128::from(repetitions);
+        }
+        ns.sort_unstable();
+        ns[3]
+    }
+
+    let timed = std::env::var_os("YULANG_EXPOSURE_TIMINGS").is_some();
+    let sizes: &[usize] = if timed {
+        &[64, 128, 256, 512, 1024, 2048]
+    } else {
+        &[64]
+    };
+    for &n in sizes {
+        let mut g = Graph::default();
+        let mut roots = Vec::new();
+        for i in 0..n {
+            assert_eq!(g.literal(Bound::scalar(Base::Int)), i);
+            if i > 0 {
+                g.ports[i].before.push(i - 1);
+            }
+            roots.push((i, Formatting::Display));
+            roots.push((i, Formatting::Debug));
+        }
+        let extra = g.literal(Bound::scalar(Base::Int));
+        let tuple = g.literal(Bound::scalar(Base::Int));
+        g.products.insert(tuple, [(Field::Index(0), extra)].into());
+
+        for kind in ["empty", "shared", "single"] {
+            match kind {
+                "shared" => {
+                    g.product_bounds.insert(0, vec![tuple]);
+                }
+                "single" => {
+                    roots.drain(..roots.len() - 2);
+                }
+                _ => {}
+            }
+            let old = || {
+                (
+                    repeated(&g, &roots, Formatting::Display),
+                    repeated(&g, &roots, Formatting::Debug),
+                )
+            };
+            let new = || exposure::collect(&g, &roots);
+            let (mut display, mut debug) = old();
+            display.sort_unstable();
+            debug.sort_unstable();
+            assert_eq!(new(), (display, debug));
+            if timed {
+                let count = if kind == "shared" { 1 } else { 50 };
+                eprintln!(
+                    "exposure\t{kind}\t{n}\t{}\t{}",
+                    sample(old, count),
+                    sample(new, 50)
+                );
+            }
         }
     }
 }
