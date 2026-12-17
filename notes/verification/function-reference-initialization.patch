@@ -1,0 +1,238 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+index bf5ee0f071..e891b5e46b 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+@@ -1257,7 +1257,19 @@ impl<'a, 'lib> Source<'a, 'lib> {
+         let [header, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
+         let pattern = one(&header, K::Pattern).ok()?;
+         let rhs = single(&body).ok()?;
++        let head = pattern.first_child();
++        let cell = head.as_ref().is_some_and(|head| {
++            head.kind() == K::IdentifierPattern
++                && tokens(head)
++                    .next()
++                    .is_some_and(|t| t.kind() == K::SigilIdentifier && t.text().starts_with('$'))
++        });
+         let id = self.scoped(env).ordered(*now, |s, r| {
++            // A fresh cell stores the actual value. Its reads go through
++            // the reference's center, not through a scheme on a name.
++            if cell {
++                return s.initializer(Some(&pattern), &rhs, r);
++            }
+             if let Ok(head) = strip(&rhs).and_then(|chain| single(&chain))
+                 && head.kind() == K::IdentifierExpression
+                 && let Ok(name) = identifier(&head)
+@@ -1296,7 +1308,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
+             self.g.field_uses.entry(id).or_default();
+         }
+         self.g.bind_value(id);
+-        if let Some(head) = pattern.first_child()
++        if let Some(head) = head
+             && head.kind() == K::IdentifierPattern
+             && tokens(&head).next()?.kind() == K::SigilIdentifier
+         {
+diff --git a/crates/yu-core/tests/script_rows/references.rs b/crates/yu-core/tests/script_rows/references.rs
+index 79908cb161..d1c5b99fcf 100644
+--- a/crates/yu-core/tests/script_rows/references.rs
++++ b/crates/yu-core/tests/script_rows/references.rs
+@@ -245,3 +245,148 @@ fn unused_writes_cannot_add_fields_change_fixed_types_or_open_private_data() {
+         assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+     }
+ }
++
++#[test]
++fn a_function_cell_keeps_the_initializer_type_and_latent_effects() {
++    let src = r#"my loud() = {say "loud"; 1}
++my silent() = 2
++pub from_name() = {my $r = silent; $r()}
++pub from_lambda() = {my $r = \() -> true; $r()}
++pub select(c:bool) =
++    my $r = loud
++    if c: &r = silent
++    $r()
++pub deferred(): [] int = {my $r = loud; 7}
++(from_name(), from_lambda(), select true, select false, deferred())"#;
++    check(
++        src,
++        &[
++            ("from_name", "() -> int"),
++            ("from_lambda", "() -> bool"),
++            ("select", "bool -> [out] int"),
++            ("deferred", "() -> int"),
++        ],
++    );
++    let mut out = Vec::new();
++    assert_eq!(
++        compile(src).run(&mut out, 128).unwrap(),
++        ["(2, true, 2, 1, 7)"]
++    );
++    assert_eq!(out, b"loud\n");
++}
++
++#[test]
++fn callback_cell_reads_cannot_hide_wrong_values_or_effects() {
++    for src in [
++        "my zero() = 0\npub bad(): bool = {my $r = zero; $r()}",
++        "act ask:\n    our get: () -> int\nmy read() = ask::get()\npub bad(): [] int = {my $r = read; $r()}",
++    ] {
++        let lib = Prelude::standard().unwrap();
++        let err = lib
++            .inspect_script(src.into())
++            .err()
++            .unwrap_or_else(|| panic!("{src}"));
++        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
++    }
++}
++
++#[test]
++fn a_selected_reference_still_reads_the_initialized_function() {
++    let src = r#"my zero() = 0
++my seven() = 7
++pub select(c:bool) =
++    my $r = zero
++    my $s = seven
++    my &picked = if c: &r else: &s
++    $picked()
++(select true, select false)"#;
++    check(src, &[("select", "bool -> int")]);
++    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["(0, 7)"]);
++}
++
++#[test]
++fn a_function_cell_does_not_quantify_its_contents_on_each_read() {
++    for second_name in ["r", "alias"] {
++        let src = format!(
++            "my identity x = x
++pub shared() =
++    my $r = identity
++    my &alias = &r
++    my n: int = $r 41
++    my b: bool = ${second_name} true
++    (n,b)"
++        );
++        let lib = Prelude::standard().unwrap();
++        let err = lib
++            .inspect_script(src.clone().into())
++            .err()
++            .unwrap_or_else(|| panic!("{src}"));
++        assert!(
++            matches!(
++                err.cause,
++                Cause::InconsistentTypes
++                    | Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
++            ),
++            "{src}: {err:?}"
++        );
++        assert!(lib.compile_script(src.into()).is_err());
++    }
++
++    let src = "my identity x = x
++pub together() =
++    my $r = identity
++    my &alias = &r
++    $r 40 + $alias 2
++pub independent() =
++    my $r = identity
++    my $s = identity
++    my &alias = &s
++    my n: int = $r 41
++    my b: bool = $alias true
++    (n,b)
++(together(), independent())";
++    check(
++        src,
++        &[
++            ("together", "() -> int"),
++            ("independent", "() -> (int, bool)"),
++        ],
++    );
++    assert_eq!(
++        compile(src).run(&mut Vec::new(), 128).unwrap(),
++        ["(42, (41, true))"]
++    );
++}
++
++#[test]
++fn a_cell_opens_its_function_once_without_changing_ordinary_value_aliases() {
++    let src = r#"act ask:
++    our get: () -> int
++my response() = ask::get()
++my identity x = x
++pub read() = {my $r = response; $r()}
++pub bare() = {my $r = ask::get; $r()}
++pub reuses_value() = {my local = identity; (local 1, local false)}
++catch read(): ask::get(), k -> k 42
++catch bare(): ask::get(), k -> k 43
++reuses_value()"#;
++    check(
++        src,
++        &[
++            ("read", "() -> [ask] int"),
++            ("bare", "() -> [ask] int"),
++            ("reuses_value", "() -> (int, bool)"),
++        ],
++    );
++    assert_eq!(
++        compile(src).run(&mut Vec::new(), 128).unwrap(),
++        ["42", "43", "(1, false)"]
++    );
++    let computed = r#"my build() = {say "make"; \() -> 5}
++pub reads() = {my $r = build(); ($r(), $r())}
++reads()"#;
++    check(computed, &[("reads", "() -> [out] (int, int)")]);
++    let mut out = Vec::new();
++    assert_eq!(compile(computed).run(&mut out, 128).unwrap(), ["(5, 5)"]);
++    assert_eq!(out, b"make\n");
++}
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index 8688a1be73..467d424dfd 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -608,6 +608,14 @@ Rust 全体と §6 の対応をこの注釈処理だけで証明するもので
+ `$r` では内容の型を読み、`&r = w` では `w` の型を内容の型の下界に置く。
+ いずれも操作した位置の行に `e` を加える。参照を渡すだけでは加えない。
+ 値の型と行は参照の別名と捕捉先で共有する。
++関数を初期値にするときも、一度具体化した値の矢印を同じ中心へ流す。
++通常の値束縛では名前を読むたびにスキームを開けるが、参照の読み出しは
++名前のスキームではなく中心を通る。参照を作るだけでは関数の潜在行を
++実行しない。読み出した値を適用したときだけその行が加わる。
++[CommonEffectRefRunField](../../lean/Yulang/CommonEffectRefRunField.lean)
++の `refRun_eval` と `project_ref_run_exact` では、更新関数の行を開いても
++読み書きに共通する内容の型と参照自身の行を保つ。§6 のうち、Rust の
++初期化子から中心への辺や実行中のクロージャ保存との対応は未証明である。
+ [§8.5](../../spec/08-errors-std.md) の `std::control::var::ref`、
+ `std::prelude::ref` と、開いた prelude の `ref` は同じ標準宣言を指す。
+ [注釈の解決](../../crates/yu-core/src/effect/nominal/syntax/script/product.rs)は末尾の
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index 71d02e0502..73c6ada7b8 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -503,6 +503,28 @@ assert.deepEqual(canonicalReference.roots, ['"start"']);
+ assert.equal(run(referenceCenter.replace('"start"', "7")).error.message, "InconsistentTypes");
+ assert.ok(run(referenceCenter.replaceAll("std::prelude::ref", "absent::ref")).error);
+ 
++// The function in a fresh cell is a value, not a reusable let template.
++const callbackCell = `my loud() = {say "loud"; 1}
++my silent() = 2
++pub select(c:bool) =
++    my $r = loud
++    if c: &r = silent
++    $r()
++pub deferred(): [] int = {my $r = loud; 7}
++(select true, select false, deferred())`;
++const cellEvaluation = run(callbackCell);
++assert.equal(cellEvaluation.error, null);
++assert.deepEqual(cellEvaluation.types, [
++    ["select", "bool -> [out] int"],
++    ["deferred", "() -> int"],
++]);
++assert.deepEqual(cellEvaluation.roots, ["(2, 1, 7)"]);
++assert.equal(cellEvaluation.stdout, "loud\n");
++assert.equal(run(callbackCell.replace("pub select(c:bool) =", "pub select(c:bool): [] int ="))
++    .error.message, "InconsistentTypes");
++assert.equal(run("my zero() = 0\npub bad(): bool = {my $r = zero; $r()}")
++    .error.message, "InconsistentTypes");
++
+ const groupedAlias = `type length = ((meters))
+ type meters = (int)
+ type answer = (())
