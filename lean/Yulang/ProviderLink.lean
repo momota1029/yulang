@@ -1,3 +1,4 @@
+import Yulang.ObservationLimit
 import Yulang.QualifiedUnfolding
 import Yulang.ProductPreservation
 
@@ -68,14 +69,6 @@ variable {sig : Signature Key α} {keys : List Key} {tag : Leaf → Base}
   {src : Source n Key (Data Leaf)} {out : Artifact δ (layouts sig keys Γ) α}
   {σ : Assignment n Key α} {c : CoreComp n Key} {env : Registers n Key Leaf Γ}
 
-private theorem good_of_prefix {p : OperationPackets.Interface n Key Atom}
-    {t : Result n Key Atom s} (all : ∀ depth, RecursiveExecution.Prefix p c depth t) :
-    Good p c t := by
-  induction t with
-  | pure v => cases v <;> exact all 1
-  | request m x k ih =>
-    exact ⟨(all 1).1,(all 1).2.1,fun v ok => ih v fun d => (all (d+1)).2.2 v ok⟩
-
 variable [DecidableEq Key]
 
 /-- For use as an input in the next module we need the entire
@@ -89,7 +82,7 @@ theorem execute_good (valid : ValidDecls δ)
   have finite (d : Nat) :=
     (sound sig keys tag δ Γ ctx src out σ c env d valid ok typed inputs).1 k
   obtain ⟨v,ran,_⟩ := finite 0
-  refine ⟨v,ran,good_of_prefix ?_⟩
+  refine ⟨v,ran,RecursiveExecution.Limit.good_of_all ?_⟩
   intro d
   obtain ⟨w,same,h⟩ := finite d
   cases Option.some.inj (same.symm.trans ran)
