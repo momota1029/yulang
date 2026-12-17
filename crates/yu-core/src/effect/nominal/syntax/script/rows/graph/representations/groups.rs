@@ -163,19 +163,13 @@ impl Shared {
                 if let Some(&b) = sent.and_then(|t| t.get(&slot)) {
                     return Some(b);
                 }
-                // GroupedDispatch.test_iff. A hit at one site does not
-                // discharge the upper bounds imposed by all the others.
-                let accept = |s: &Marks, d: &Marks| {
-                    ids.iter().any(|&i| s.hit[i] || d.hit[i])
-                        && !ids.iter().any(|&i| s.excluded[i] || d.excluded[i])
-                };
-                if accept(&base.wide, &incoming.wide) {
-                    Some(Base::Float)
-                } else if accept(&base.rational, &incoming.rational) {
-                    Some(Base::Rat)
-                } else {
-                    None
-                }
+                // PackedDispatch.group_iff. Evidence and exclusions may
+                // come from different uses of the same dictionary.
+                ids.iter()
+                    .fold(Flags::default(), |word, &i| {
+                        word.add(base.flags(i)).add(incoming.flags(i))
+                    })
+                    .key()
             })
             .collect();
         Box::new(Choices {

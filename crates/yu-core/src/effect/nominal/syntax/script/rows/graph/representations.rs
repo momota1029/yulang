@@ -6,9 +6,10 @@ use super::*;
 mod groups;
 #[cfg(test)]
 mod observations;
+mod packed;
 mod transport;
+use packed::Flags;
 pub(in super::super::super) use transport::Arguments;
-use transport::Flags;
 pub(in super::super) use transport::Links;
 
 // DispatchRepresentation.get_iff and InstantiatedDispatch.read_iff.
@@ -16,16 +17,7 @@ pub(in super::super) use transport::Links;
 // supply independent lower and upper bits. A missing hit does not imply
 // that it is safe to discard the exclusion bit for future calls.
 #[derive(Debug)]
-struct Marks {
-    hit: Vec<bool>,
-    excluded: Vec<bool>,
-}
-
-#[derive(Debug)]
-struct Table {
-    wide: Marks,
-    rational: Marks,
-}
+struct Table(Vec<Flags>);
 
 fn transpose(g: &Graph) -> Vec<Vec<Id>> {
     let mut after = vec![Vec::new(); g.ports.len()];
@@ -39,7 +31,7 @@ fn transpose(g: &Graph) -> Vec<Vec<Id>> {
 
 impl Table {
     fn build(g: &Graph, after: &[Vec<Id>]) -> Self {
-        let table = Self::propagate(after, |i| {
+        Self::propagate(after, |i| {
             let cap = g.ports[i].lower;
             let least = g
                 .assumed
@@ -49,33 +41,11 @@ impl Table {
                 .flatten()
                 .unwrap_or(cap);
             Flags::encode(least, cap)
-        });
-        table
+        })
     }
 
-    fn propagate(after: &[Vec<Id>], bounds: impl Fn(Id) -> Flags) -> Self {
-        let mut work = Vec::new();
-        let mut collect = |pick: fn(Flags) -> transport::Bits| {
-            let mut hit = vec![false; after.len()];
-            let mut excluded = vec![false; after.len()];
-            for i in 0..after.len() {
-                if pick(bounds(i)).hit {
-                    work.push(i);
-                }
-            }
-            mark(after, &mut hit, &mut work);
-            for i in 0..after.len() {
-                if pick(bounds(i)).excluded {
-                    work.push(i);
-                }
-            }
-            mark(after, &mut excluded, &mut work);
-            Marks { hit, excluded }
-        };
-        Self {
-            wide: collect(|f| f.wide),
-            rational: collect(|f| f.rational),
-        }
+    fn flags(&self, i: Id) -> Flags {
+        self.0[i]
     }
 
     fn get(&self, i: Id) -> Option<Base> {
@@ -84,16 +54,6 @@ impl Table {
 
     fn read(&self, incoming: &Table, i: Id) -> Option<Base> {
         self.flags(i).add(incoming.flags(i)).key()
-    }
-}
-
-// SccProjection.Broadcast.fromTranspose, with the seed list already on
-// the stack. A port contributes its outgoing edges once per predicate.
-fn mark(after: &[Vec<Id>], bits: &mut [bool], work: &mut Vec<Id>) {
-    while let Some(i) = work.pop() {
-        if !std::mem::replace(&mut bits[i], true) {
-            work.extend_from_slice(&after[i]);
-        }
     }
 }
 

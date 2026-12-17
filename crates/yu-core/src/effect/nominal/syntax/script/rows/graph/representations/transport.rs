@@ -4,79 +4,19 @@
 
 use super::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(in super::super) struct Flags {
-    pub(super) wide: Bits,
-    pub(super) rational: Bits,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Bits {
-    pub(super) hit: bool,
-    pub(super) excluded: bool,
-}
-
-impl Bits {
-    fn add(self, other: Self) -> Self {
-        Self {
-            hit: self.hit || other.hit,
-            excluded: self.excluded || other.excluded,
-        }
-    }
-
-    fn select(self) -> bool {
-        self.hit && !self.excluded
-    }
-}
-
 impl Flags {
     pub(super) fn encode(least: Bound, cap: Bound) -> Self {
         let lower = least.scalars.downward();
-        let bits = |b| {
+        let exceeds = |b| {
             let atom = Bound::scalar(b);
-            Bits {
-                hit: lower.contains(b),
-                excluded: cap.join(atom) != atom,
-            }
+            cap.join(atom) != atom
         };
-        Self {
-            wide: bits(Base::Float),
-            rational: bits(Base::Rat),
-        }
-    }
-
-    pub(super) fn add(self, other: Self) -> Self {
-        Self {
-            wide: self.wide.add(other.wide),
-            rational: self.rational.add(other.rational),
-        }
-    }
-
-    pub(super) fn key(self) -> Option<Base> {
-        if self.wide.select() {
-            Some(Base::Float)
-        } else if self.rational.select() {
-            Some(Base::Rat)
-        } else {
-            None
-        }
-    }
-
-    pub(super) fn has_hit(self) -> bool {
-        self.wide.hit || self.rational.hit
-    }
-}
-
-impl Table {
-    pub(super) fn flags(&self, i: Id) -> Flags {
-        let get = |m: &Marks| Bits {
-            hit: m.hit[i],
-            excluded: m.excluded[i],
-        };
-        Flags {
-            wide: get(&self.wide),
-            rational: get(&self.rational),
-        }
+        Self::pack(
+            lower.contains(Base::Float),
+            exceeds(Base::Float),
+            lower.contains(Base::Rat),
+            exceeds(Base::Rat),
+        )
     }
 }
 

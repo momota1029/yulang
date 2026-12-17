@@ -37,6 +37,7 @@ jobs:
           lake env lean --trust=0 --run RunRustVisibility.lean
           lake env lean --trust=0 --run RunRustSweep.lean
           lake env lean --trust=0 --run RunRustOutput.lean
+          lake env lean --trust=0 --run RunRustPacked.lean
           lake env lean --trust=0 --run RunValueInference.lean
           lake env lean --trust=0 --run RunRegularInference.lean
           lake env lean --trust=0 --run RunSourceInference.lean

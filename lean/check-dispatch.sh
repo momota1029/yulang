@@ -5,7 +5,8 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.InstantiatedReplay Yulang.TransportReplay Yulang.CaptureFrontier
+lake build --wfail Yulang.InstantiatedReplay Yulang.TransportReplay Yulang.CaptureFrontier Yulang.RustPacked
+lake env lean --trust=0 --run RunRustPacked.lean
 YULANG_DISPATCH_REPORT="$out/Dispatch.lean" YULANG_FRONTIER_REPORT="$out/Frontier.lean" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
     --features syntax --lib -- check_dispatch_traces

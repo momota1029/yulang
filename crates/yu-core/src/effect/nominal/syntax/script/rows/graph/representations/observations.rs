@@ -88,11 +88,12 @@ pub(super) fn record(g: &Graph, table: Option<&Table>) -> Option<String> {
     })
 }
 
-fn bits(b: transport::Bits) -> String {
-    format!("⟨{},{}⟩", b.hit, b.excluded)
+fn bits(v: Flags, shift: u8) -> String {
+    format!("⟨{},{}⟩", v.0 & (1 << shift) != 0, v.0 & (2 << shift) != 0)
 }
+
 fn flags(v: Flags) -> String {
-    format!("({}, {})", bits(v.wide), bits(v.rational))
+    format!("({}, {})", bits(v, 0), bits(v, 2))
 }
 
 pub(super) fn instance(
@@ -104,64 +105,95 @@ pub(super) fn instance(
     let Some(s) = &cache.snapshot else { return };
     REPORT.with_borrow_mut(|report| {
         let Some(r) = report else { return };
-        let mut facts: Vec<_> = received.collect();
-        let plain=facts.is_empty();
-        let mut args = Vec::new();
-        for (i,b) in entries {
-            let x=Bound::scalar(b);
-            args.push(format!("({i},{})",lower(x)));
-            facts.push((i,Flags::encode(x,x)));
+        observe(r, s, cache, entries, received, incoming);
+    });
+}
+
+fn observe(
+    r: &mut Report,
+    s: &str,
+    cache: &Cache,
+    entries: impl Iterator<Item = (Id, Base)>,
+    received: impl Iterator<Item = (Id, Flags)>,
+    incoming: Option<&Table>,
+) {
+    let mut facts: Vec<_> = received.collect();
+    let plain = facts.is_empty();
+    let mut args = Vec::new();
+    for (i, b) in entries {
+        let x = Bound::scalar(b);
+        args.push(format!("({i},{})", lower(x)));
+        facts.push((i, Flags::encode(x, x)));
+    }
+    let mut targets = Vec::new();
+    let mut all = Vec::new();
+    let mut new = None;
+    for i in 0..cache.after.len() {
+        let original = cache.base.get(i);
+        let answer = incoming.map_or(original, |d| cache.base.read(d, i));
+        if answer != original && answer.is_some() {
+            new = Some(i);
         }
-        let mut targets=Vec::new();
-        let mut all=Vec::new();
-        let mut new=None;
-        for i in 0..cache.after.len(){
-            let original=cache.base.get(i);
-            let answer = incoming.map_or(original, |d| cache.base.read(d,i));
-            if answer != original && answer.is_some(){new=Some(i);}
-            if let Some(t)=incoming{
-                all.push(cache.base.flags(i).add(t.flags(i)));
-            }
-            targets.push(match answer{
-                None=>"none",
-                Some(Base::Float)=>"some .float",
-                Some(Base::Rat)=>"some .rat",
-                Some(other)=>panic!("unexpected target {other:?}"),
-            });
+        if let Some(t) = incoming {
+            all.push(cache.base.flags(i).add(t.flags(i)));
         }
-        if plain{
-            args.sort_unstable();
-            r.instances.insert(format!(
+        targets.push(match answer {
+            None => "none",
+            Some(Base::Float) => "some .float",
+            Some(Base::Rat) => "some .rat",
+            Some(other) => panic!("unexpected target {other:?}"),
+        });
+    }
+    if plain {
+        args.sort_unstable();
+        r.instances.insert(format!(
                 "example : Yulang.UnifiedInference.InstantiatedReplay.check {s} [{}] [{}] = true := by decide +kernel\n",
                 args.join(","),targets.join(",")
             ));
-        }
-        let mut supplied:Vec<_>=facts.into_iter().map(|(i,v)| format!("⟨{i},{},{}⟩", bits(v.wide),bits(v.rational))).collect();
-        supplied.sort_unstable();
-        let supplied=supplied.join(",");
-        let example=|args:&str,xs:&[&str],observed:&[Flags],expected|{
-            let table=if incoming.is_some(){
-                format!("some [{}]",observed.iter().copied().map(flags).collect::<Vec<_>>().join(","))
-            } else { "none".to_string() };
+    }
+    let mut supplied: Vec<_> = facts
+        .into_iter()
+        .map(|(i, v)| format!("⟨{i},{},{}⟩", bits(v, 0), bits(v, 2)))
+        .collect();
+    supplied.sort_unstable();
+    let supplied = supplied.join(",");
+    let example = |args: &str, xs: &[&str], observed: &[Flags], expected| {
+        let table = if incoming.is_some() {
             format!(
-                "example : Yulang.UnifiedInference.TransportReplay.check {s} [{args}] ([{}], {table}) = {expected} := by decide +kernel\n",
-                xs.join(",")
+                "some [{}]",
+                observed
+                    .iter()
+                    .copied()
+                    .map(flags)
+                    .collect::<Vec<_>>()
+                    .join(",")
             )
+        } else {
+            "none".to_string()
         };
-        r.instances.insert(example(&supplied,&targets,&all,true));
-        if !plain && r.stale.is_none() && let Some(i)=new{
-            r.stale=Some(example("",&targets,&all,false));
-            let mut wrong=targets.clone();
-            wrong[i]="none";
-            r.forgotten=Some(example(&supplied,&wrong,&all,false));
-        }
-        // Flip an exclusion bit whose answer is still none. Passing only
-        // the final keys could not distinguish the two measurements.
-        if r.damaged.is_none() && let Some(i)=all.iter().position(|v| !v.wide.hit){
-            all[i].wide.excluded = !all[i].wide.excluded;
-            r.damaged=Some(example(&supplied,&targets,&all,false));
-        }
-    });
+        format!(
+            "example : Yulang.UnifiedInference.TransportReplay.check {s} [{args}] ([{}], {table}) = {expected} := by decide +kernel\n",
+            xs.join(",")
+        )
+    };
+    r.instances.insert(example(&supplied, &targets, &all, true));
+    if !plain
+        && r.stale.is_none()
+        && let Some(i) = new
+    {
+        r.stale = Some(example("", &targets, &all, false));
+        let mut wrong = targets.clone();
+        wrong[i] = "none";
+        r.forgotten = Some(example(&supplied, &wrong, &all, false));
+    }
+    // Flip an exclusion bit whose answer is still none. Passing only
+    // the final keys could not distinguish the two measurements.
+    if r.damaged.is_none()
+        && let Some(i) = all.iter().position(|v| v.0 & 1 == 0)
+    {
+        all[i].0 ^= 2;
+        r.damaged = Some(example(&supplied, &targets, &all, false));
+    }
 }
 
 #[test]
@@ -247,5 +279,62 @@ my tag x=x.f
         out.push_str(&changed);
         out.push_str(&promoted);
         std::fs::write(path, out).unwrap();
+    }
+}
+
+// Compare the compiled loop and all selector masks against the path
+// specification. The oracle uses a transitive closure, never a worklist.
+#[test]
+fn packed_matches_paths_on_three_ports() {
+    let words: Vec<_> = (0u8..16)
+        .map(|x| {
+            let w = Flags::pack(x & 1 != 0, x & 2 != 0, x & 4 != 0, x & 8 != 0);
+            assert_eq!(w.0, x);
+            assert_eq!(w.has_hit(), x & 1 != 0 || x & 4 != 0);
+            let expected = if x & 1 != 0 && x & 2 == 0 {
+                Some(Base::Float)
+            } else if x & 4 != 0 && x & 8 == 0 {
+                Some(Base::Rat)
+            } else {
+                None
+            };
+            assert_eq!(w.key(), expected);
+            w
+        })
+        .collect();
+    assert!(Table::propagate(&[], |_| unreachable!()).0.is_empty());
+    for graph in 0u16..512 {
+        let mut reach = [[false; 3]; 3];
+        let mut edges = vec![Vec::new(); 3];
+        for i in 0..3 {
+            reach[i][i] = true;
+            for j in 0..3 {
+                if graph & (1 << (3 * i + j)) != 0 {
+                    reach[i][j] = true;
+                    edges[i].extend([j, j]);
+                }
+            }
+        }
+        for k in 0..3 {
+            for i in 0..3 {
+                for j in 0..3 {
+                    reach[i][j] |= reach[i][k] && reach[k][j];
+                }
+            }
+        }
+        for x in 0..16 {
+            // As x varies, each vertex sees every mask once.
+            let seed = [words[x], words[(x + 5) & 15], words[15 - x]];
+            let table = Table::propagate(&edges, |i| seed[i]);
+            for j in 0..3 {
+                let mut expected = 0;
+                for i in 0..3 {
+                    if reach[i][j] {
+                        expected |= seed[i].0;
+                    }
+                }
+                assert_eq!(table.flags(j).0, expected, "{graph}/{x}/{j}");
+            }
+        }
     }
 }
