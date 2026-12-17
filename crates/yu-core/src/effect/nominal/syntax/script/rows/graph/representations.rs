@@ -3,6 +3,9 @@
 //! while the common type supplies the key used by later dictionaries.
 use super::*;
 
+#[cfg(test)]
+mod observations;
+
 struct Table {
     wide: Vec<bool>,
     rational: Vec<bool>,
@@ -16,6 +19,8 @@ impl Table {
             .iter()
             .any(|p| p.lower.scalars.contains(Base::Rat) || p.lower.scalars.contains(Base::Float))
         {
+            #[cfg(test)]
+            observations::record(g, None);
             return None;
         }
         let mut after = vec![Vec::new(); g.ports.len()];
@@ -58,10 +63,13 @@ impl Table {
             }
             hit
         };
-        Some(Self {
+        let table = Self {
             wide: collect(Base::Float),
             rational: collect(Base::Rat),
-        })
+        };
+        #[cfg(test)]
+        observations::record(g, Some(&table));
+        Some(table)
     }
 
     fn get(&self, i: Id) -> Option<Base> {
