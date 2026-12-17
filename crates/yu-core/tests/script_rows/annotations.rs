@@ -59,6 +59,141 @@ out()";
 }
 
 #[test]
+fn structural_projections_reuse_the_receiver_and_normal_member_types() {
+    let source = r#"pub tuple(r: {x:int, y:int}) = r.(x, y)
+pub record(r: {x:int, y:int}) = r.{first:x, second:y}
+pub singleton(r: {x:int}) = r.(x,)
+pub shorthand(r: {x:int}) = r.{x}
+my p = {x:2,y:3}
+(tuple p, (p.(x, y)).0, (record p).second, singleton p, shorthand p)"#;
+    check(
+        source,
+        &[
+            ("tuple", "{x: int, y: int} -> (int, int)"),
+            ("record", "{x: int, y: int} -> {first: int, second: int}"),
+            ("singleton", "{x: int} -> (int,)"),
+            ("shorthand", "{x: int} -> {x: int}"),
+        ],
+    );
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        ["((2, 3), 2, 3, (2,), {x: 2})"]
+    );
+
+    let prelude = Prelude::standard().unwrap();
+    let expanded = prelude
+        .compile_script(
+            "my p = {x:2,}
+(p.missing, p.x)"
+                .into(),
+        )
+        .err()
+        .unwrap();
+    let projected = prelude
+        .compile_script(
+            "my p = {x:2,}
+p.(missing,x)"
+                .into(),
+        )
+        .err()
+        .unwrap();
+    assert_eq!(projected.cause, expanded.cause);
+
+    // A resolved selector keeps its own identifier span. Ordinary dot
+    // access also includes its punctuation, but names the same member.
+    let expanded_source = "1.missing";
+    let projected_source = "1.(missing,)";
+    let expanded = prelude
+        .compile_script(expanded_source.into())
+        .err()
+        .unwrap();
+    let projected = prelude
+        .compile_script(projected_source.into())
+        .err()
+        .unwrap();
+    assert_eq!(projected.cause, expanded.cause);
+    assert_eq!(&expanded_source[expanded.range], ".missing");
+    assert_eq!(&projected_source[projected.range], "missing");
+}
+
+#[test]
+fn structural_projection_reuses_reference_and_function_field_calls() {
+    let source = r#"pub read() = {my $cell = "kept"; my r = &cell; r.(get(), get())}
+pub apply_record() = {my r = {call:(\n -> n+1),item:7}; r.(item, call(5))}
+(read(), apply_record())"#;
+    check(
+        source,
+        &[
+            ("read", "() -> (str, str)"),
+            ("apply_record", "() -> (int, int)"),
+        ],
+    );
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(("kept", "kept"), (7, 6))"#]
+    );
+}
+
+#[test]
+fn structural_projection_does_not_add_spread_or_assignment_forms() {
+    use yu_syntax::SyntaxKind;
+    let prelude = Prelude::standard().unwrap();
+    for (source, kind) in [
+        (
+            "my p = {x:1,y:{a:2,}}
+p.{first:x,..y}",
+            SyntaxKind::ProjectionRecordTail,
+        ),
+        (
+            "my $p = {x:1,y:2}
+&p.(x,y) = (8,9)
+$p.x",
+            SyntaxKind::OperatorChain,
+        ),
+        (
+            "my $p = {x:1,y:2}
+&p.{x,y} = {x:8,y:9}
+$p.x",
+            SyntaxKind::OperatorChain,
+        ),
+    ] {
+        let diagnostic = prelude.compile_script(source.into()).err().unwrap();
+        assert_eq!(diagnostic.cause, Cause::Unsupported(kind), "{source}");
+    }
+}
+
+#[test]
+fn structural_projection_evaluates_members_in_order_even_when_discarded() {
+    let source = r#"struct point {x:int,y:int} with:
+    our p.add n = {say "method"; p.y+n}
+    our p.hidden n = {say "method"; "hidden"}
+my take() = {say "receiver"; point {x:2,y:3}}
+pub picked() = take().(x, add({say "argument";4}))
+pub renamed() = take().{first:x, first:hidden({say "argument";4})}
+pub empty() = take().()
+pub empty_record() = take().{}
+(picked(), renamed(), empty(), empty_record())"#;
+    check(
+        source,
+        &[
+            ("picked", "() -> [out] (int, int)"),
+            ("renamed", "() -> [out] {first: int}"),
+            ("empty", "() -> [out] ()"),
+            ("empty_record", "() -> [out] {}"),
+        ],
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(source).run(&mut out, 128).unwrap(),
+        ["((2, 7), {first: 2}, (), {})"]
+    );
+    assert_eq!(
+        out,
+        b"receiver\nargument\nmethod\nreceiver\nargument\nmethod\nreceiver\nreceiver\n"
+    );
+}
+
+#[test]
 fn computation_and_callback_rows_survive_a_scalar_cast() {
     let src = "act ask:
     our get: () -> int

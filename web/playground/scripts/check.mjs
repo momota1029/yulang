@@ -629,6 +629,54 @@ for (const [owner, leaf] of [["std::time", "instant"], ["std::text::bytes", "byt
     assert.deepEqual(edit(start, start + leaf.length, leaf).types, good.types);
 }
 
+// Structural projections evaluate one receiver before the written selectors.
+const structuralProjection = `struct point {x:int,y:int} with:
+    our p.add n = {say "method"; p.y+n}
+    our p.hidden n = {say "method"; "hidden"}
+my take() = {say "receiver"; point {x:2,y:3}}
+pub picked() = take().(x, add({say "argument";4}))
+pub renamed() = take().{first:x, first:hidden({say "argument";4})}
+pub empty() = take().()
+pub empty_record() = take().{}
+(picked(), renamed(), empty(), empty_record())`;
+const structuralProduct = run(structuralProjection);
+assert.equal(structuralProduct.error, null);
+assert.deepEqual(structuralProduct.types, [
+    ["picked", "() -> [out] (int, int)"],
+    ["renamed", "() -> [out] {first: int}"],
+    ["empty", "() -> [out] ()"],
+    ["empty_record", "() -> [out] {}"],
+]);
+assert.deepEqual(structuralProduct.roots, ["((2, 7), {first: 2}, (), {})"]);
+assert.equal(structuralProduct.stdout,
+    "receiver\nargument\nmethod\nreceiver\nargument\nmethod\nreceiver\nreceiver\n");
+assert.equal(run("my p = {x:2,}\np.(missing,x)").error.message,
+    run("my p = {x:2,}\n(p.missing,p.x)").error.message);
+const projectedMissingSelector = "1.(missing,)";
+const ordinaryMissingSelector = "1.missing";
+const projectedMissingIssue = run(projectedMissingSelector).error;
+const ordinaryMissingIssue = run(ordinaryMissingSelector).error;
+assert.equal(projectedMissingIssue.message, ordinaryMissingIssue.message);
+assert.equal(projectedMissingSelector.slice(projectedMissingIssue.start, projectedMissingIssue.end), "missing");
+assert.equal(ordinaryMissingSelector.slice(ordinaryMissingIssue.start, ordinaryMissingIssue.end), ".missing");
+
+const projectedCalls = run(String.raw`pub read() = {my $cell = "kept"; my r = &cell; r.(get(), get())}
+pub apply_record() = {my r = {call:(\n -> n+1),item:7}; r.(item, call(5))}
+(read(), apply_record())`);
+assert.equal(projectedCalls.error, null);
+assert.deepEqual(projectedCalls.types, [
+    ["read", "() -> (str, str)"],
+    ["apply_record", "() -> (int, int)"],
+]);
+assert.deepEqual(projectedCalls.roots, ['(("kept", "kept"), (7, 6))']);
+for (const [source, kind] of [
+    ["my p = {x:1,y:{a:2,}}\np.{first:x,..y}", "ProjectionRecordTail"],
+    ["my $p = {x:1,y:2}\n&p.(x,y) = (8,9)\n$p.x", "OperatorChain"],
+    ["my $p = {x:1,y:2}\n&p.{x,y} = {x:8,y:9}\n$p.x", "OperatorChain"],
+]) {
+    assert.equal(run(source).error.message, `Unsupported(${kind})`);
+}
+
 // Qualification keeps both the scalar and open list representations.
 for (const annotation of ["int", "((int))", "_", "'a"]) {
     const source = `pub f (x: list ${annotation}) = x\nf [1]`;

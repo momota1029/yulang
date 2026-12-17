@@ -814,6 +814,10 @@ impl Driver<'_> {
                         bounded: None,
                     }))
                 }
+                K::ProjectionTupleTail | K::ProjectionRecordTail => {
+                    rest = &rest[1..];
+                    self.projection_product(env, v, t)?
+                }
                 K::FieldTail => {
                     let receiver = if receivers.last().is_some_and(|r| r.tail == rest.len()) {
                         receivers.pop()
@@ -844,6 +848,41 @@ impl Driver<'_> {
         }
         Ok(v)
     }
+    fn projection_product(&mut self, env: &mut Env, receiver: Data, tail: &Node) -> Check<Data> {
+        let entries = product::projection_entries(tail)?;
+        let mut tuple = Vec::new();
+        let mut record = Fields::new();
+        for entry in entries {
+            // The receiver has already run. A member may consume its call
+            // tail itself (e.g. ref.get), so only call a remaining suffix.
+            let mut suffix = entry.call.as_slice();
+            let mut value = self.project(
+                env,
+                receiver.clone(),
+                entry.member,
+                &mut suffix,
+                &entry.site,
+                None,
+            )?;
+            if let [call] = suffix {
+                value = self.c_call(env, value, call)?;
+            }
+            if let Some(label) = entry.label {
+                // Every selector runs, even when its output is hidden.
+                record.entry(label).or_insert(value);
+            } else {
+                tuple.push(value);
+            }
+        }
+        Ok(if tail.kind() == K::ProjectionRecordTail {
+            Data::Record(None, Rc::new(record))
+        } else if tuple.is_empty() {
+            Data::unit()
+        } else {
+            Data::Tuple(tuple.into())
+        })
+    }
+
     fn project(
         &mut self,
         env: &mut Env,

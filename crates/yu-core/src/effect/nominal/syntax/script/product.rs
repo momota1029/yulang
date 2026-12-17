@@ -149,13 +149,80 @@ pub(super) fn entry(stmt: &Node) -> Check<(Option<String>, Node)> {
     if stmt.kind() == K::RecordExpressionSpreadItem {
         return Ok((None, one(stmt, K::OperatorChain)?));
     }
-    let chain = one(stmt, K::OperatorChain)?;
-    if let Ok(id) = one(&chain, K::IdentifierExpression) {
-        return Ok((Some(identifier(&id)?), id));
+    let (name, rhs) = record_field(&one(stmt, K::OperatorChain)?)?;
+    Ok((Some(name), rhs))
+}
+
+fn record_field(chain: &Node) -> Check<(String, Node)> {
+    if let Ok(id) = one(chain, K::IdentifierExpression) {
+        return Ok((identifier(&id)?, id));
     }
     let [id, tail] =
-        super::super::children(&chain, [K::IdentifierExpression, K::ColonApplicationTail])?;
-    Ok((Some(identifier(&id)?), single(&tail)?))
+        super::super::children(chain, [K::IdentifierExpression, K::ColonApplicationTail])?;
+    Ok((identifier(&id)?, single(&tail)?))
+}
+
+pub(super) struct ProjectionEntry {
+    pub label: Option<String>,
+    pub member: String,
+    pub site: Node,
+    pub call: Option<Node>,
+}
+
+pub(super) fn structural_projection(tail: &Node) -> bool {
+    matches!(
+        tail.kind(),
+        K::ProjectionTupleTail | K::ProjectionRecordTail
+    )
+}
+
+// §4.4. The documented sugar selects a member of one stored receiver.
+// Retain the real selector and call nodes for lookup and diagnostics.
+pub(super) fn projection_entries(tail: &Node) -> Check<Vec<ProjectionEntry>> {
+    let tuple = tail.kind() == K::ProjectionTupleTail;
+    if tuple && tail.children().count() == 1 && !comma(tail) {
+        return Err(unsupported(tail));
+    }
+    tail.children()
+        .map(|item| {
+            if item.kind() != K::OperatorChain {
+                return Err(unsupported(tail));
+            }
+            let (label, selector) = if tuple {
+                (None, item)
+            } else {
+                let (label, selector) = record_field(&item).map_err(|_| unsupported(tail))?;
+                (Some(label), selector)
+            };
+            let (site, call) = if selector.kind() == K::IdentifierExpression {
+                (selector, None)
+            } else if selector.kind() == K::OperatorChain {
+                let mut parts = selector.children();
+                let site = parts.next().ok_or_else(|| unsupported(tail))?;
+                let call = parts.next();
+                if parts.next().is_some() || call.as_ref().is_some_and(|n| n.kind() != K::CallTail)
+                {
+                    return Err(unsupported(tail));
+                }
+                (site, call)
+            } else {
+                return Err(unsupported(tail));
+            };
+            if site.kind() != K::IdentifierExpression {
+                return Err(unsupported(tail));
+            }
+            if !tokens(&site).map(|t| t.kind()).eq([K::Identifier]) {
+                return Err(unsupported(tail));
+            }
+            let member = identifier(&site)?;
+            Ok(ProjectionEntry {
+                label,
+                member,
+                site,
+                call,
+            })
+        })
+        .collect()
 }
 
 pub(super) fn index(field: &Node) -> Option<usize> {

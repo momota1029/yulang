@@ -1631,22 +1631,23 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn operand(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
         // Each dot delimits exactly its receiver. In r.run(x).stop the
         // invocation contributes to the second receiver, never the first.
+        let dot = |n: &Node| n.kind() == K::FieldTail || syntax::structural_projection(n);
         let mut actions: Vec<_> = nodes
             .iter()
-            .filter(|n| n.kind() == K::FieldTail)
+            .filter(|n| dot(n))
             .map(|_| self.g.row())
             .collect();
         let Some(mut action) = actions.pop() else {
             return self.apply(nodes, now);
         };
         let mut parts = nodes.into_iter().peekable();
-        let head: Vec<_> =
-            std::iter::from_fn(|| parts.next_if(|n| n.kind() != K::FieldTail)).collect();
+        let head: Vec<_> = std::iter::from_fn(|| parts.next_if(|n| !dot(n))).collect();
         let catalog = &self.d.effects.catalog;
         let mut value = if !self.d.attached.sums.is_empty()
+            && let Some(field) = parts.peek().filter(|n| n.kind() == K::FieldTail)
             && let Some((tag, args)) = self
                 .d
-                .derived_error(&head, &identifier(parts.peek()?).unwrap_or_default())
+                .derived_error(&head, &identifier(field).unwrap_or_default())
         {
             self.closed_variant(tag, args, action)?
         } else if let Some((id, args)) = catalog.projected_error(&head).ok()?
@@ -1659,17 +1660,55 @@ impl<'a, 'lib> Source<'a, 'lib> {
         };
         while let Some(field) = parts.next() {
             let out = actions.pop().unwrap_or(now);
-            let key = if let Some(index) = syntax::index(&field) {
-                Field::Index(index)
+            let result = if syntax::structural_projection(&field) {
+                self.projection_product(&field, action, value, out)?
             } else {
-                Field::Name(identifier(&field).ok()?)
+                let key = if let Some(index) = syntax::index(&field) {
+                    Field::Index(index)
+                } else {
+                    Field::Name(identifier(&field).ok()?)
+                };
+                self.project(&field, key, action, value, out)
             };
-            let result = self.project(&field, key, action, value, out);
-            let args = std::iter::from_fn(|| parts.next_if(|n| n.kind() != K::FieldTail));
+            let args = std::iter::from_fn(|| parts.next_if(|n| !dot(n)));
             value = self.arguments(result, args, out)?;
             action = out;
         }
         Some(value)
+    }
+
+    fn projection_product(
+        &mut self,
+        tail: &Node,
+        receiver_row: Id,
+        receiver: Id,
+        now: Id,
+    ) -> Option<Id> {
+        let entries = syntax::projection_entries(tail).ok()?;
+        // A strict let stores the receiver before any selector can run.
+        // Each member uses the same value and an empty receiver row.
+        self.g.stage(
+            now,
+            receiver_row,
+            self.d.junction.as_ref().map(|f| f.offers),
+        );
+        let mut fields = Product::new();
+        for (index, entry) in entries.into_iter().enumerate() {
+            let value = self.ordered(now, |source, row| {
+                let empty = source.g.row();
+                let selected =
+                    source.project(&entry.site, Field::Name(entry.member), empty, receiver, row);
+                source.arguments(selected, entry.call.into_iter(), row)
+            })?;
+            let key = entry.label.map_or(Field::Index(index), Field::Name);
+            fields.entry(key).or_insert(value);
+        }
+        if fields.is_empty() && tail.kind() == K::ProjectionTupleTail {
+            return Some(self.g.literal(Bound::UNIT));
+        }
+        let product = self.g.port();
+        self.g.product(product, fields, true);
+        Some(product)
     }
 
     fn project(&mut self, field: &Node, key: Field, action: Id, value: Id, now: Id) -> Id {
