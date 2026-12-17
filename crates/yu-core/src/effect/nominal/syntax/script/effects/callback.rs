@@ -600,6 +600,8 @@ impl Callback {
                 restored.frames = frames;
                 restored.suspended = outside.suspended.clone();
             }
+            #[cfg(test)]
+            certificate::restore(caller, &self.credits, &restored, credits);
             source = &restored;
         }
         let mut visible = self.window.visible(source);
@@ -628,6 +630,8 @@ impl Callback {
                 _ if v.callable() => Self::plain(v.clone()),
                 _ => return,
             };
+            #[cfg(test)]
+            let prior = certificate::state(&cb);
             match passage {
                 Passage::Argument => cb.credits.extend(barriers.iter().map(|w| w.at)),
                 Passage::Result => {
@@ -647,6 +651,8 @@ impl Callback {
                     }
                 }
             }
+            #[cfg(test)]
+            certificate::transfer(prior, barriers, &passage, &cb);
             *v = if cb.credits.is_empty() && cb.checks.is_empty() && cb.window.at == 0 {
                 cb.callee
             } else {

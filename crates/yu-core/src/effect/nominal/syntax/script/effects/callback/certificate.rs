@@ -65,6 +65,59 @@ pub(in super::super) fn shot(
     });
 }
 
+fn groups(v: &Visibility) -> Vec<&[usize]> {
+    std::iter::successors(v.suspended.as_deref(), |g| g.outside.suspended.as_deref())
+        .map(|g| g.barriers.as_slice())
+        .collect()
+}
+
+pub(super) fn restore(before: &Visibility, credits: &[usize], after: &Visibility, rest: &[usize]) {
+    REPORT.with_borrow_mut(|report| {
+        if let Some(lines) = report {
+            lines.insert(format!(
+                "restore {:?} {credits:?} = ({:?}, {rest:?})",
+                groups(before),
+                groups(after)
+            ));
+        }
+    });
+}
+
+pub(super) fn state(cb: &Callback) -> Option<String> {
+    REPORT.with_borrow(|r| r.is_some().then(|| read_state(cb)))
+}
+
+fn read_state(cb: &Callback) -> String {
+    // The zero sentinel only retains value checks. The newest window
+    // is at the head; the newest inverse crossing is at the vector end.
+    let ws: Vec<_> = std::iter::successors(Some(&cb.window), |w| w.previous.as_deref())
+        .map(|w| w.at)
+        .filter(|&i| i != 0)
+        .collect();
+    let cs: Vec<_> = cb.credits.iter().rev().copied().collect();
+    format!("⟨{ws:?}, {cs:?}⟩")
+}
+
+pub(super) fn transfer(
+    before: Option<String>,
+    barriers: &[&Window],
+    passage: &Passage,
+    cb: &Callback,
+) {
+    if let Some(before) = before {
+        let ids: Vec<_> = barriers.iter().map(|w| w.at).collect();
+        let step = match passage {
+            Passage::Argument => "argument",
+            Passage::Result => "result",
+        };
+        REPORT.with_borrow_mut(|r| {
+            r.as_mut()
+                .unwrap()
+                .insert(format!("{step} {ids:?} {before} = {}", read_state(cb)));
+        });
+    }
+}
+
 #[test]
 fn check_visibility_traces() {
     let prelude = Prelude::standard().unwrap();
@@ -95,6 +148,14 @@ say (expose (delay read 1))
 say (deep (hidden read))",
             "30\n5",
         ),
+        (
+            r"our read i = ask::get()
+our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> k 30
+our hidden q = expose (q read)
+say (deep (hidden (\x -> \i -> x i + ask::get())))
+say (deep (hidden (\x -> x)))",
+            "35\n30",
+        ),
     ] {
         let src = format!(
             "act ask:\n    our get: () -> int\nour deep(x:[_] _) = catch x: ask::get(), k -> deep (k 5)\n{body}"
@@ -117,7 +178,12 @@ say (deep (hidden read))",
         }
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap());
-    assert!(lines.iter().any(|line| line.starts_with("checkBlock")));
+    for name in ["checkBlock", "restore", "argument", "result"] {
+        assert!(
+            lines.iter().any(|line| line.starts_with(name)),
+            "{name}: {lines:#?}"
+        );
+    }
     for function in ["checkWindow", "checkShot"] {
         for expected in ["true", "false"] {
             assert!(
@@ -129,9 +195,11 @@ say (deep (hidden read))",
         }
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
-        let mut source = String::from("import Yulang.RustVisibility\nopen Yulang.RustVisibility\n");
+        let mut source = String::from(
+            "import Yulang.RustVisibility\nopen Yulang.RustVisibility Yulang.ReturnedVisibility.Transfer\n",
+        );
         for line in lines {
-            source.push_str(&format!("example : {line} := by decide\n"));
+            source.push_str(&format!("example : {line} := by rfl\n"));
         }
         std::fs::write(path, source).unwrap();
     }
