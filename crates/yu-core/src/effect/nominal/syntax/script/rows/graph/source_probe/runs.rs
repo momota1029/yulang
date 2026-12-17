@@ -67,7 +67,7 @@ pub(super) fn record(i: usize, case: &Measurement, proof: &mut String) {
         );
         proof.push_str(&format!(
             "example := r{i}.inspectLog ops{i} sites{i} visits{i} matched{i} (atlas{i} [] [] 0) \
-             [{words}] turnsD{i}{t} logD{i}{t} traceD{i}{t}\n"
+             [{words}] turnsD{i}{t} logD{i}{t} traceD{i}{t} (by decide +kernel)\n"
         ));
     }
 }
