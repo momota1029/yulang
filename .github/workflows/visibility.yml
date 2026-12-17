@@ -10,6 +10,14 @@ on:
       - 'notes/verification/2026-12-17-conditional-rows.py'
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/modules.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/attached.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/attached/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/rows.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/effects.rs'
+      - 'crates/yu-core/tests/script_rows/prerequisites.rs'
+      - 'crates/yu-core/tests/script_rows/prerequisites/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
       - 'crates/yu-core/tests/script_resumed_hygiene/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/apply.rs'
@@ -30,6 +38,14 @@ on:
       - 'notes/verification/2026-12-17-conditional-rows.py'
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/modules.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/attached.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/attached/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/rows.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/effects.rs'
+      - 'crates/yu-core/tests/script_rows/prerequisites.rs'
+      - 'crates/yu-core/tests/script_rows/prerequisites/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
       - 'crates/yu-core/tests/script_resumed_hygiene/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/apply.rs'
@@ -66,7 +82,7 @@ jobs:
           lake-package-directory: lean
           auto-config: false
           build: true
-          build-args: '--wfail Yulang.RustSweep Yulang.SccMeasuredRead Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.TransferAudit Yulang.RestoredFrames Yulang.PendingBarriers'
+          build-args: '--wfail Yulang.RustSweep Yulang.SccMeasuredRead Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.TransferAudit Yulang.RestoredFrames Yulang.PendingBarriers Yulang.WindowInputs Yulang.StructuralReadReplay'
           use-mathlib-cache: false
       - name: Replay compiler and VM observations in the Lean kernel
         run: |
@@ -83,3 +99,23 @@ jobs:
       - name: Check which stage evaluates each argument
         if: matrix.group == 'conditional-rows'
         run: cargo test --locked -p yu-core --features syntax --test script_rows stage_choices
+
+  dictionaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64 # v1
+        with:
+          lake-package-directory: lean
+          auto-config: false
+          build: true
+          build-args: '--wfail Yulang.OutputReplay Yulang.InstantiatedReplay Yulang.TransportReplay Yulang.CaptureFrontier'
+          use-mathlib-cache: false
+      - name: Replay associated outputs, specialization tables and capture dependencies
+        run: |
+          ./lean/check-outputs.sh
+          ./lean/check-dispatch.sh
+      - name: Compare public instance types, dictionary results and actual effects
+        run: cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core --features syntax --test script_rows prerequisites
