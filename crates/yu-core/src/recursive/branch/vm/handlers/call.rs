@@ -9,6 +9,8 @@ pub(crate) struct Call {
     pub dest: usize,
     pub between: Vec<usize>,
     pub hidden: Arc<[(usize, usize)]>,
+    // Shared code is emitted without its eventual caller's parameters.
+    pub protection: Vec<(usize, Arc<[usize]>)>,
 }
 
 impl Call {

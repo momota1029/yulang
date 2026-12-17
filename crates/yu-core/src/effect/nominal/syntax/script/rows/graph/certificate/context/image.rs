@@ -96,6 +96,7 @@ impl Image {
         let reply = image.cell(literal(0));
         image.control(Control::Perform(Send {
             installations: [].into(),
+            protected: [].into(),
             operation: 0,
             host: None,
             payload: None,

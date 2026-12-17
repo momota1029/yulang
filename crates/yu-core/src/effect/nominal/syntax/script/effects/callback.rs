@@ -157,9 +157,33 @@ pub(in super::super) struct Visibility {
     // its installation. A closure can re-enter those boundaries later.
     frames: Vec<(Delimiter, Mask, Arc<[usize]>)>,
     scopes: Arc<[usize]>,
+    // Parameters crossed by the producer of a request. These are
+    // independent of the scopes surrounding a newly installed handler.
+    guards: Vec<(usize, Mask)>,
 }
 
 impl Visibility {
+    pub(super) fn protection(&self, parent: u64) -> Arc<[usize]> {
+        if self.guards.is_empty() {
+            return Arc::default();
+        }
+        self.guards
+            .iter()
+            .filter_map(|(at, mask)| (!mask.allows(parent)).then_some(*at))
+            .collect()
+    }
+
+    pub(super) fn intervening(&self, handler: usize) -> Intervening {
+        let scopes = self
+            .frames
+            .iter()
+            .find_map(|(id, _, scopes)| {
+                (*id == Delimiter::Handler(handler)).then(|| scopes.clone())
+            })
+            .unwrap_or_default();
+        Intervening { handler, scopes }
+    }
+
     pub(in super::super) fn enter_parameters(&mut self, before: usize, after: usize) {
         if before < after {
             self.scopes = self
@@ -304,6 +328,9 @@ impl Window {
     fn visible(&self, caller: &Visibility) -> Visibility {
         let mut result = self.origin.clone();
         result.scopes.clone_from(&caller.scopes);
+        if caller.scopes.contains(&self.at) {
+            result.guards.push((self.at, self.grant.clone()));
+        }
         for (id, mask, installed) in &caller.frames {
             if result.frames.iter().any(|(prior, _, _)| prior == id) {
                 continue;

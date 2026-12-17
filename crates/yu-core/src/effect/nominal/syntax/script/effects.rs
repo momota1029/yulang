@@ -6,7 +6,7 @@ use crate::{
     effect::{Mark, call::Permission},
     recursive::branch::{
         Rational,
-        handlers::{After, Clause, Code, FileOp, HostOp, Op as Control, Send},
+        handlers::{After, Clause, Code, FileOp, HostOp, Intervening, Op as Control, Send},
     },
 };
 use registers::ScalarTag;
@@ -101,6 +101,7 @@ struct Occurrence {
     ports: ports::Ends,
     operation: usize,
     hidden: Arc<[usize]>,
+    protected: Arc<[usize]>,
     pc: usize,
     before: graph::Before,
     origin: Option<graph::Origin>,
@@ -458,7 +459,9 @@ impl Driver<'_> {
             self.effects
                 .ports
                 .request(&self.effects.catalog.ops[operation], payload, reply);
+        let protected = env.visible.protection(parent);
         self.effects.sends.push(Occurrence {
+            protected: protected.clone(),
             assumed_by: None,
             packet: match input {
                 Ty::Packet(_) | Ty::Nominal(_) => payload.slot().map(PacketPort::Variant),
@@ -501,6 +504,7 @@ impl Driver<'_> {
                 .insert(self.steps.len(), host::Location::at(site));
         }
         self.emit_control(Control::Perform(Send {
+            protected,
             installations: env.visible.installations(parent).into(),
             operation,
             host,
@@ -645,6 +649,7 @@ impl Driver<'_> {
                     .copied()
                     .chain(self.effects.callers())
                     .filter(|&id| id > k.owner)
+                    .map(|id| env.visible.intervening(id))
                     .collect()
             },
             hidden: hidden.into_iter().collect(),

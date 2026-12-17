@@ -21,6 +21,7 @@ fn send(host: HostOp, payload: usize, reply: usize) -> Send {
         reply: Some(reply),
         hidden: [].into(),
         installations: [].into(),
+        protected: [].into(),
         host: Some(host),
     }
 }

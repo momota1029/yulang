@@ -40,7 +40,7 @@ pub(crate) enum Op {
         owner: usize,
         source: Option<usize>,
         // New delimiters around this bare shot, including procedure probes.
-        between: Arc<[usize]>,
+        between: Arc<[Intervening]>,
         hidden: Arc<[(usize, usize)]>,
         answer: Option<usize>,
         dest: Option<usize>,
@@ -180,8 +180,24 @@ pub(crate) enum Response {
 }
 type Provider<'a> = dyn FnMut(usize, RequestKind<'_>) -> Option<Response> + 'a;
 
+// An additional delimiter surrounding a bare resume. Parameter
+// identities are compiler-local and never interpreted as code offsets.
+pub(crate) struct Intervening {
+    pub handler: usize,
+    pub scopes: Arc<[usize]>,
+}
+
+impl Intervening {
+    pub(crate) fn blocks(&self, protected: &[usize]) -> bool {
+        // Restrictions without a lexical parameter (e.g. a procedure
+        // probe) continue to cover the entire intervening interval.
+        protected.is_empty() || protected.iter().any(|at| self.scopes.contains(at))
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Send {
+    pub protected: Arc<[usize]>,
     pub installations: Arc<[(usize, usize)]>,
     pub operation: usize,
     pub host: Option<HostOp>,
@@ -450,7 +466,9 @@ impl Op {
                 };
                 handler.is_some_and(|h| {
                     port(*answer)
-                        && between.iter().all(|&id| !wrap && *owner < id && id < pc)
+                        && between
+                            .iter()
+                            .all(|frame| !wrap && *owner < frame.handler && frame.handler < pc)
                         && after.is_none_or(|block| {
                             *wrap
                                 && source.is_none()
@@ -537,6 +555,7 @@ struct Request {
     restores_arm: bool,
     above: Saved<Frame>,
     hidden: Vec<usize>,
+    protected: Arc<[usize]>,
     // A cleared value means the installing call was already crossed.
     installations: Vec<(usize, Option<Rc<Closure>>)>,
     detached: Vec<Body>,
@@ -723,6 +742,7 @@ impl<'a> Runtime<'a> {
                     restores_arm: false,
                     above: Saved::default(),
                     hidden: Vec::new(),
+                    protected: q.protected.clone(),
                     installations: q
                         .installations
                         .iter()
@@ -1022,20 +1042,27 @@ impl<'a> Runtime<'a> {
                 // ScriptPermission.recursive. A protected callback
                 // skips the handlers introduced by this invocation,
                 // without concealing handlers in its original scope.
+                let crossing = frame.back.as_ref().and_then(|back| {
+                    let Step::Handler(op) = steps.get(back.pc.checked_sub(1)?)? else {
+                        return None;
+                    };
+                    Some((back, op.as_ref()))
+                });
                 if (q.hidden.contains(&id) || request.hidden.contains(&id))
-                    && let Some(back) = &frame.back
-                    && let Some(Step::Handler(op)) = steps.get(back.pc.checked_sub(1)?)
+                    && let Some((back, op)) = crossing
                 {
-                    if let Op::Resume { between, .. } = op.as_ref() {
+                    if let Op::Resume { between, .. } = op {
                         // Same operation, different origins: a local send in
                         // the same suffix must still see the new handlers.
-                        for &handler in between.iter() {
-                            if !request.hidden.contains(&handler) {
-                                request.hidden.push(handler);
+                        for frame in between.iter() {
+                            if frame.blocks(&request.protected)
+                                && !request.hidden.contains(&frame.handler)
+                            {
+                                request.hidden.push(frame.handler);
                             }
                         }
                     }
-                    if let Op::Invoke(call) = op.as_ref() {
+                    if let Op::Invoke(call) = op {
                         // A newly installed closure sees the caller of this
                         // activation. Forwarding the same value does not reset
                         // its boundary. Capture identity survives multi-shot.
@@ -1060,6 +1087,23 @@ impl<'a> Runtime<'a> {
                             }
                         }
                     }
+                }
+                // A shared procedure's send acquires its caller's
+                // protections on crossing the particular call site.
+                if let Some((_, Op::Invoke(call))) = crossing
+                    && let Some((_, guards)) =
+                        call.protection.iter().find(|(op, _)| *op == q.operation)
+                {
+                    request.protected = if request.protected.is_empty() {
+                        guards.clone()
+                    } else {
+                        request
+                            .protected
+                            .iter()
+                            .chain(guards.iter().filter(|at| !request.protected.contains(at)))
+                            .copied()
+                            .collect()
+                    };
                 }
                 for &(op, id) in hidden.iter() {
                     if op == q.operation && !request.hidden.contains(&id) {

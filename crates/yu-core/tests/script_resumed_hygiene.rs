@@ -204,3 +204,71 @@ say (deep (g (\f -> {body} + ask::get() * 10)))"
         );
     }
 }
+
+const SAVE: &str = r"our g h = catch (ask::get() + h 0):
+    ask::get(), k -> k
+    v -> \_ -> v
+";
+
+#[test]
+fn handlers_around_returned_continuations_belong_to_the_caller() {
+    for (wrapper, expected) in [
+        (
+            "our deep(x: [_] _) = catch x: ask::get(), k -> deep (k 5)\nsay (deep user())",
+            "701",
+        ),
+    ] {
+        check(
+            &format!(
+                r"{ASK}{SAVE}our user() =
+    my k = g (\i -> ask::get() * 100)
+    catch (k 1): ask::get(), k2 -> k2 7
+{wrapper}"
+            ),
+            expected,
+        );
+    }
+    check(
+        &format!(
+            r"{ASK}{SAVE}pub act esc 'a:
+    pub ret: 'a -> never
+    pub run(x: [_] 'a): 'a = catch x:
+        ret a, _ -> a
+        a -> a
+our user() =
+    my k = g (\i -> esc::ret 77)
+    esc::run (k 1)
+say (esc::run (user() + 1000))"
+        ),
+        "1077",
+    );
+}
+
+#[test]
+fn two_protected_sends_in_one_saved_suffix_cross_different_boundaries() {
+    // The wrapper is inside g but outside grab. It sees j, never h.
+    deep(
+        r"our grab h j = catch (ask::get() + h 0 + j 0):
+    ask::get(), k -> k
+    v -> \_ -> v
+our g h =
+    my k = grab h (\i -> ask::get() * 10)
+    catch (k 1): ask::get(), k2 -> k2 7",
+        "571",
+    );
+}
+
+#[test]
+fn shared_code_uses_the_protection_of_each_invocation() {
+    check(
+        &format!(
+            r"{ASK}{SAVE}our read (x: 'a): int = ask::get() * 100
+our deep(x: [_] _) = catch x: ask::get(), k -> deep (k 5)
+our user() =
+    my k = g read
+    catch (k 1): ask::get(), k2 -> k2 7
+say (deep user())"
+        ),
+        "701",
+    );
+}

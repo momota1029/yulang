@@ -146,6 +146,7 @@ impl Driver<'_> {
             }
         };
         let mut hidden = std::collections::BTreeSet::new();
+        let mut protection = std::collections::BTreeMap::new();
         if requests.is_none() {
             self.effects.deferred.push((self.steps.len(), index));
         }
@@ -167,6 +168,11 @@ impl Driver<'_> {
                         skip.push(id);
                     }
                 }
+                let guards = local.visible.protection(parent);
+                if !guards.is_empty() {
+                    q.protected = q.protected.iter().chain(guards.iter()).copied().collect();
+                    protection.insert(event.operation, guards);
+                }
                 q.hidden = skip.into();
                 self.effects.sends.push(q);
             }
@@ -176,6 +182,7 @@ impl Driver<'_> {
             args,
             dest,
             between: Vec::new(),
+            protection: protection.into_iter().collect(),
             hidden: hidden.into_iter().collect(),
         }));
         Ok(result)

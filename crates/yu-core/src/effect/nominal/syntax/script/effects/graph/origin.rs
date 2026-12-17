@@ -77,6 +77,7 @@ impl Origin {
                     q.packet,
                     q.ports,
                     q.hidden.as_ref(),
+                    q.protected.as_ref(),
                     q.assumed_by,
                 );
                 *target = *slots.entry(key).or_insert_with(|| {

@@ -301,7 +301,9 @@ impl Shot {
                 if blocked {
                     denied.insert((q.operation, id));
                 }
-                if (blocked || protected) && !skip.contains(&id) {
+                if (blocked || (protected && self.visible.intervening(id).blocks(&q.protected)))
+                    && !skip.contains(&id)
+                {
                     skip.push(id);
                 }
             }

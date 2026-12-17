@@ -77,6 +77,7 @@ impl Driver<'_> {
                         before: graph::Before::Any,
                         origin: None,
                         hidden: Arc::from([]),
+                        protected: Arc::from([]),
                         site: site.clone(),
                     });
                 }
@@ -95,6 +96,7 @@ impl Driver<'_> {
             args,
             dest,
             between,
+            protection: Vec::new(),
             hidden: hidden.into(),
         }));
         self.open_result(port, None, site)
@@ -186,7 +188,13 @@ impl Driver<'_> {
                 return Err(error(&q.site, Cause::Unhandled(sig.mark.clone())));
             }
             let (group, order) = row
-                .entry((q.operation, q.hidden.clone(), q.packet, q.assumed_by))
+                .entry((
+                    q.operation,
+                    q.hidden.clone(),
+                    q.protected.clone(),
+                    q.packet,
+                    q.assumed_by,
+                ))
                 .or_insert_with(|| {
                     let ports = if nested {
                         self.effects.ports.group(frame.entry - 1, q.operation, sig)
@@ -205,16 +213,19 @@ impl Driver<'_> {
         // handlers altogether. Include that route at the outer join.
         for call in &frame.returns {
             self.effects.sends.extend(row.iter().map(
-                |((operation, hidden, packet, assumed_by), (ports, before))| Occurrence {
-                    assumed_by: *assumed_by,
-                    packet: *packet,
-                    ports: *ports,
-                    pc: call.pc,
-                    operation: *operation,
-                    hidden: hidden.clone(),
-                    before: before.clone(),
-                    origin: None,
-                    site: site.clone(),
+                |((operation, hidden, protected, packet, assumed_by), (ports, before))| {
+                    Occurrence {
+                        assumed_by: *assumed_by,
+                        packet: *packet,
+                        ports: *ports,
+                        pc: call.pc,
+                        operation: *operation,
+                        hidden: hidden.clone(),
+                        protected: protected.clone(),
+                        before: before.clone(),
+                        origin: None,
+                        site: site.clone(),
+                    }
                 },
             ));
         }
