@@ -99,7 +99,11 @@ impl Graph {
             .iter_mut()
             .map(|p| std::mem::take(&mut p.before))
             .collect();
+        #[cfg(test)]
+        let sweep = routes::observations::scc::Before::read(&edges, &values);
         self.value_roots = collapse(&mut edges, &values);
+        #[cfg(test)]
+        sweep.check("value sweep", &self.value_roots, &edges);
         // Index the structured lower bounds once for the whole SCC.
         for (target, sources) in std::mem::take(&mut self.product_bounds) {
             self.product_bounds
@@ -130,7 +134,11 @@ impl Graph {
             }
             #[cfg(test)]
             routes::observations::scheme::snapshot(self);
+            #[cfg(test)]
+            let sweep = routes::observations::scc::Before::read(&self.rows, &tails);
             self.row_roots = collapse(&mut self.rows, &tails);
+            #[cfg(test)]
+            sweep.check("row sweep", &self.row_roots, &self.rows);
         }
     }
 

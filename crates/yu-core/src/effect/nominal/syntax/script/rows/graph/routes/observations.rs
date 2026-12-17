@@ -8,6 +8,7 @@ pub(super) mod callbacks;
 pub(super) mod formals;
 pub(in super::super) mod ports;
 mod raw;
+pub(in super::super) mod scc;
 pub(in super::super) mod scheme;
 
 type Triple = (Id, Id, Id);
