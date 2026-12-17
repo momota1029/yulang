@@ -193,3 +193,74 @@ run(read())"
         ["((99, 1), (73, 1), 99, 73)"]
     );
 }
+
+#[test]
+fn two_direct_projections_can_select_different_dictionaries_in_one_call() {
+    for (definition, first, second) in [
+        ("my h=(tag,tag)", "h.0", "h.1"),
+        ("my h=(ap tag,tag)", "h.1", "h.0"),
+        ("my h=(tag,tag,tag)", "h.2", "h.1"),
+        ("my h={left:tag,right:tag}", "h.right", "h.left"),
+        ("my h=(tag,tag)", "h.0", "h.0"),
+    ] {
+        let source = format!(
+            "{VALUES}
+my tag z=(z.f,z)
+my ap f x=f x
+{definition}
+my p x y=({first} x,{second} y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)
+our read ()=(p 1 1,{first} 1)
+read ()"
+        );
+        check(
+            &source,
+            &[(
+                "read",
+                "() -> (((int, int), (str, int), int, str), (bool, int))",
+            )],
+        );
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            [r#"(((99, 1), ("rat", 1), 99, "rat"), (true, 1))"#],
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn a_direct_projection_preserves_the_selected_row_with_separate_sibling_uses() {
+    let source = format!(
+        "{EFFECTS}
+my tag z=(z.f,z)
+my h=(tag,tag)
+my p x y=(h.0 x,h.1 y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)
+our read ()=p 1 1
+my run (x: [log] _) = catch x:
+    log::get(), k -> run(k 73)
+    v -> v
+run(read())"
+    );
+    check(
+        &source,
+        &[("read", "() -> [log] ((int, int), (int, int), int, int)")],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["((99, 1), (73, 1), 99, 73)"]
+    );
+}
+
+#[test]
+fn projecting_a_dictionary_still_requires_an_actual_witness() {
+    for call in ["h.0 true", "h.1 true"] {
+        let source = format!(
+            "{VALUES}
+my tag z=(z.f,z)
+my h=(tag,tag)
+our read ()={call}
+read ()"
+        );
+        assert!(matches!(reject(source),
+            Cause::MissingImpl { method, receiver } if method=="f" && receiver=="bool"));
+    }
+}

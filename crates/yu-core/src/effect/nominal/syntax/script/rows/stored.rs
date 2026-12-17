@@ -4,6 +4,7 @@
 mod constant;
 mod dictionaries;
 pub(super) mod flat;
+mod projection;
 pub(in super::super) use dictionaries::Stamp;
 #[cfg(test)]
 pub(super) use dictionaries::replay;

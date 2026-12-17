@@ -533,4 +533,92 @@ theorem projection_iff (ok : checkCut s p = true) (link : Nat × Nat → α → 
     intro b mem x input
     simp [Cut.paste, (cut_iff.mp ok).visible b mem x input, visible b mem x input]
 
+/-! Projecting a freshly instantiated value.
+
+The visible coordinates can be any list, including two fields sharing a
+variable. A constraint applies an arbitrary relation to a tuple of ports.
+Ports may include receiver, associated result and latent rows. A map
+between two schemes must send every constraint to an existing constraint
+of the same identity, and fix the entire visible tuple. Maps both ways
+give equality of the sets of projected solutions, even when they are
+empty. The assignments to every other coordinate remain existential.
+
+For a direct field of a fresh product the Rust sufficient condition uses
+two maps. One sends each original port to the corresponding fresh port.
+The reverse map uses visible constraints as witnesses for hidden copies
+of the same constraints. No potential instance is presumed to exist. -/
+
+namespace Projection
+
+abbrev Label := Nat × Nat × List Nat
+abbrev Map := List (Nat × Nat)
+
+structure Atom where
+  label : Label
+  ports : List Nat
+  deriving DecidableEq
+
+structure System where
+  visible : List Nat
+  atoms : List Atom
+
+def assign (m : Map) (i : Nat) : Nat := (m.lookup i).getD i
+
+def rename (m : Map) (a : Atom) : Atom := {a with ports := a.ports.map (assign m)}
+
+def embeds (s t : System) (m : Map) : Bool :=
+  decide (s.visible.map (assign m) = t.visible ∧ ∀ a ∈ s.atoms, rename m a ∈ t.atoms)
+
+def check (s t : System) (f g : Map) : Bool := embeds s t f && embeds t s g
+
+def Models (s : System) (accept : Label → List α → Prop) (x : Assignment α)
+    (visible : List α) := s.visible.map x = visible ∧
+    ∀ a ∈ s.atoms, accept a.label (a.ports.map x)
+
+variable {s t : System} {f g : Map} {accept : Label → List α → Prop}
+    {x : Assignment α} {seen : List α}
+
+theorem pull (ok : embeds s t f = true) (h : Models t accept x seen) :
+    Models s accept (x ∘ assign f) seen := by
+  obtain ⟨visible,atoms⟩ := of_decide_eq_true ok
+  constructor
+  · rw [← List.map_map,visible,h.1]
+  · intro a mem
+    rw [← List.map_map]
+    exact h.2 _ (atoms a mem)
+
+theorem solution_iff (ok : check s t f g = true) (accept : Label → List α → Prop)
+    (seen : List α) :
+    (∃ x, Models s accept x seen) ↔ ∃ y, Models t accept y seen := by
+  obtain ⟨forward,backward⟩ := Bool.and_eq_true _ _ |>.mp ok
+  exact ⟨fun ⟨_,m⟩ => ⟨_,pull backward m⟩,fun ⟨_,m⟩ => ⟨_,pull forward m⟩⟩
+
+/-- Independently opened uses may choose different substitutions,
+different field positions and different associated rows. Only *visible*
+coordinates can be related across uses by the surrounding expression. -/
+theorem uses_iff {ι : Type} (old fresh : ι → System) (forward backward : ι → Map)
+    (ok : ∀ i, check (old i) (fresh i) (forward i) (backward i) = true)
+    (allow : ι → Label → List α → Prop) (context : (ι → List α) → Prop) :
+    (∃ seen, ∃ env : ι → Assignment α, context seen ∧ ∀ i, Models (old i) (allow i) (env i) (seen i)) ↔
+    (∃ seen, ∃ env : ι → Assignment α, context seen ∧ ∀ i, Models (fresh i) (allow i) (env i) (seen i)) := by
+  constructor
+  · rintro ⟨observed,env,c,h⟩
+    exact ⟨observed,fun i => env i ∘ assign (backward i),c,fun i =>
+      pull ((Bool.and_eq_true _ _).mp (ok i)).2 (h i)⟩
+  · rintro ⟨observed,env,c,h⟩
+    exact ⟨observed,fun i => env i ∘ assign (forward i),c,fun i =>
+      pull ((Bool.and_eq_true _ _).mp (ok i)).1 (h i)⟩
+
+/-- A stronger replay check for actual instantiations. Preserve every slot
+and its ordinal, even if two copies have interchangeable witnesses. -/
+def replay (s t : System) (f g : Map) : Bool :=
+  check s t f g && decide (s.atoms.map (rename f) = t.atoms)
+
+theorem emitted (ok : replay s t f g = true) (i : Nat) :
+    check s t f g = true ∧ t.atoms[i]? = s.atoms[i]?.map (rename f) := by
+  obtain ⟨valid,order⟩ := (Bool.and_eq_true _ _).mp ok
+  exact ⟨valid,by rw [← of_decide_eq_true order, List.getElem?_map]⟩
+
+end Projection
+
 end Yulang.UnifiedInference.StoredReplay

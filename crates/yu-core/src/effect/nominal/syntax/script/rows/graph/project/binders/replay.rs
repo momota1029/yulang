@@ -2,6 +2,7 @@
 //! Flatten the pieces *after* grouping and restoring the original IDs,
 //! so omissions during generalization are observable.
 use super::*;
+mod projection;
 
 impl Graph {
     pub(super) fn record_cut(

@@ -220,6 +220,7 @@ fn check_stored_dispatch() {
     for (definition, call) in [
         ("my h={first:tag,}", "h.first x"),
         ("my h=(tag,1)", "h.0 x"),
+        ("my h=(tag,tag)", "h.0 x"),
         ("my q=tag\nmy h=(q,1)", "h.0 x"),
         ("my h={inside:(1,tag),}", "h.inside.1 x"),
         (
@@ -280,8 +281,52 @@ fn check_stored_dispatch() {
         "my p x=(second 1 x,(if true:x else:1.0).f)\nour read ()=p 1",
         "(((true, 1), (99, 1)), 99)",
     );
+    trial(
+        "my h=(tag,tag)",
+        "my p x y=(h.0 x,h.1 y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)\nour read ()=p 1 1",
+        r#"((99, 1), ("rat", 1), 99, "rat")"#,
+    );
+    trial(
+        "my h={left:tag,right:tag}",
+        "my p x y=(h.left x,h.right y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)\nour read ()=p 1 1",
+        r#"((99, 1), ("rat", 1), 99, "rat")"#,
+    );
+    let associated = r#"act ask:
+    our get: () -> int
+act log:
+    our get: () -> int
+role F 'a:
+    type v
+    type e
+    our a.f: [e] v
+impl F int {type v=int; type e=[ask]; our x.f=ask::get()}
+impl F float {type v=int; type e=[]; our x.f=99}
+impl F rat {type v=int; type e=[log]; our x.f=log::get()}
+my tag z=(z.f,z)
+my h=(tag,tag)
+my p x y=(h.0 x,h.1 y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)
+our read ()=p 1 1
+my run (x: [log] _) = catch x:
+    log::get(), k -> run(k 73)
+    v -> v
+run(read())"#;
+    RECORDING.set(Some(Trace::default()));
+    let script = prelude.compile_script(associated.into()).unwrap();
+    let trace = RECORDING.take().unwrap();
+    assert!(trace.cuts.contains("Projection.replay"));
+    proof.push_str(&trace.cuts);
+    source::record(
+        &prelude.parse(associated.into()).unwrap(),
+        &trace.samples,
+        &mut proof,
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 64).unwrap(),
+        ["((99, 1), (73, 1), 99, 73)"]
+    );
     for label in [
         "checkCut",
+        "Projection.replay",
         "missing request",
         "source parameter",
         "old slot",
@@ -291,5 +336,33 @@ fn check_stored_dispatch() {
     }
     if let Some(path) = std::env::var_os("YULANG_STORED_REPORT") {
         std::fs::write(path, proof).unwrap();
+    }
+}
+
+#[test]
+fn check_stored_dispatch_guards() {
+    let prelude = Prelude::standard().unwrap();
+    for (definition, call) in [
+        // Different sites or roles can have unrelated dictionaries.
+        (r"my h=(tag,\x -> (x.f,x))", "h.0 1"),
+        (
+            "role Other 'a:\n    type v\n    our a.other: v\nmy z x=(x.other,x)\nmy h=(tag,z)",
+            "h.0 1",
+        ),
+        // A function can observe both fields of a product it receives.
+        ("my h=(tag,tag)\nmy pass h=h", "(pass h).0 1"),
+    ] {
+        let source = format!("{PRELUDE}{definition}\nour read ()={call}\nread ()");
+        RECORDING.set(Some(Trace::default()));
+        let _script = prelude.compile_script(source.into()).unwrap();
+        let trace = RECORDING.take().unwrap();
+        assert!(
+            trace
+                .samples
+                .iter()
+                .any(|sample| sample.remaining.len() >= 2),
+            "{definition}"
+        );
+        assert!(!trace.cuts.contains("Projection.replay"), "{definition}");
     }
 }

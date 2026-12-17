@@ -647,6 +647,15 @@ impl Scheme {
             g.request(carrier, result, demand.op);
         }
         let first_slot = g.elements.len();
+        let projection = self.projection_witness(site);
+        if let Some(receiver) = projection {
+            let witness = instance.value(g, receiver);
+            // StoredReplay.Projection.uses_iff. Only this opening shares
+            // the *input* witness. Every actual demand stays in the graph.
+            for d in self.elements.iter() {
+                instance.values.insert(d.inputs[0], witness);
+            }
+        }
         for demand in self.elements.iter() {
             let container = match &demand.receiver {
                 Some(owner) => instance.open(g, owner, true),
@@ -704,6 +713,12 @@ impl Scheme {
             Some(t) => t.instantiate(g, &mut instance),
             None => instance.open(g, &self.ty, true),
         };
+        #[cfg(test)]
+        if projection.is_some() {
+            stored::replay::audit(|out| {
+                g.record_projection(self, site.unwrap(), first_slot, root, out)
+            });
+        }
         if let (Some(bindings), Some(at)) = (&self.dispatch, site) {
             g.bind_arguments(at, root, bindings, &instance.values);
         } else if let (Some(links), Some(at)) = (&self.forwarding, site) {
