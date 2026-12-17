@@ -43,9 +43,7 @@ impl Graph {
                 {
                     continue;
                 }
-                if let Some(exits) = self.exits.get(&i)
-                    && !self.contract(i).is_some_and(|g| g.permission.allows(key.0))
-                {
+                if let Some(exits) = self.protected_exits(i, key) {
                     rows.extend(exits.iter().map(|&j| (2 * i, 2 * j)));
                 } else {
                     rows.push((2 * i, 2 * i + 1));

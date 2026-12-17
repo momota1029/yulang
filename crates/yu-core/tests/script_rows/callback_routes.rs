@@ -586,3 +586,39 @@ fn a_unit_operation_is_a_value_until_applied() {
         ],
     );
 }
+
+#[test]
+fn two_arrow_inputs_restore_the_outer_callback_protection() {
+    check(
+        r"act ask:
+    our get: () -> int
+act log:
+    our get: () -> int
+my run(x:[_] _) = catch x:
+    ask::get(), k -> run(k 30)
+    log::get(), k -> run(k 40)
+    v -> v
+my expose (f: _ -> [_] _) = run(f 0)
+my read i = ask::get() * 100 + log::get()
+my hidden q = q expose
+my named (q: _ -> [ask] _) = q expose
+my other (q: _ -> [log] _) = q expose
+my both (q: _ -> [_] _) = q expose
+our denied() = hidden (\x -> x read)
+our first() = named (\x -> x read)
+our delayed() = named (\x -> \i -> x read) 0
+our second() = other (\x -> x (\i -> ask::get() * 100 + log::get()))
+our allowed() = both (\x -> x read)
+our returned() = (hidden (\x -> x)) read
+our used_and_returned() = (hidden (\x -> { my v = x read; x })) (\i -> 0)",
+        &[
+            ("denied", "() -> [ask, log] int"),
+            ("first", "() -> [log] int"),
+            ("delayed", "() -> [log] int"),
+            ("second", "() -> [ask] int"),
+            ("allowed", "() -> int"),
+            ("returned", "() -> int"),
+            ("used_and_returned", "() -> [ask, log] int"),
+        ],
+    );
+}
