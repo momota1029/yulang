@@ -1,6 +1,6 @@
 //! Run a Yulang layout program once, then paint its immutable boxes.
 //! Usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
-//!        math_pdf --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT
+//!        math_pdf --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
 mod measure;
 mod scene;
 
@@ -125,23 +125,26 @@ fn flow_pdf(
     commands: &str,
     fonts: &[Font],
     tables: &[Table],
-    body: &Path,
+    bodies: &[&Path],
 ) -> Result<(Scene, Vec<u8>), String> {
     let (scene, paragraphs) = Scene::flow(commands, tables, 1_000_000)?;
     let settings = Settings {
         japanese: true,
         ..Settings::default()
     };
-    let scale = settings.size / 1000.;
     let painter = Painter { fonts, tables };
     let mut invalid = false;
-    let bytes = mixed::render(
+    let bytes = mixed::render_with_fonts(
         &paragraphs,
-        fs::read(body).map_err(|e| format!("{body:?}: {e}"))?,
+        bodies
+            .iter()
+            .map(|body| fs::read(body).map_err(|e| format!("{body:?}: {e}")))
+            .collect::<Result<Vec<_>, _>>()?,
         &settings,
         2.,
         1_000_000,
-        |surface, id, x, y| {
+        |surface, id, x, y, size| {
+            let scale = size / 1000.;
             scene.visit_box(id, |dx, dy, mark| {
                 invalid |= !painter.draw(
                     surface,
@@ -166,27 +169,41 @@ fn main() -> Result<(), String> {
     let extended = flow || args.first().is_some_and(|arg| arg == "--layout");
     let [source, output, symbols, paths @ ..] = &args[usize::from(extended)..] else {
         return Err(
-            "usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]\n       math_pdf --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT".into(),
+            "usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]\n       math_pdf --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...".into(),
         );
     };
     let symbols = symbols.to_str().ok_or("expected UTF-8 symbols")?;
     if paths.is_empty() {
         return Err("expected a math font".into());
     }
-    let (paths, body) = if flow {
-        if paths.len() != 2 {
+    let mut math = vec![];
+    let mut bodies = vec![];
+    if flow {
+        let [first, body, extra @ ..] = paths else {
             return Err("--flow expects a math font and a body font".into());
+        };
+        math.push(first);
+        bodies.push(Path::new(body));
+        let mut opts = extra.iter();
+        while let Some(opt) = opts.next() {
+            let path = opts.next().ok_or("missing font path")?;
+            if opt == "--math" {
+                math.push(path);
+            } else if opt == "--body" {
+                bodies.push(Path::new(path));
+            } else {
+                return Err(format!("unknown font option {opt:?}"));
+            }
         }
-        (&paths[..1], Some(Path::new(&paths[1])))
     } else {
-        (paths, None)
-    };
-    if extended && paths.len() != 1 {
-        return Err("--layout expects a single font".into());
+        if extended && paths.len() != 1 {
+            return Err("--layout expects a single font".into());
+        }
+        math.extend(paths);
     }
     let mut tables = Vec::new();
     let mut fonts = Vec::new();
-    for path in paths {
+    for path in math {
         let data: Data = fs::read(path).map_err(|e| format!("{path:?}: {e}"))?.into();
         let table = measure::table(data.as_ref(), symbols, extended)
             .map_err(|e| format!("{path:?}: {e}"))?;
@@ -194,8 +211,8 @@ fn main() -> Result<(), String> {
         fonts.push(Font::new(data, 0).ok_or("invalid font")?);
     }
     let commands = layout(Path::new(source), symbols, &tables, flow)?;
-    let (scene, pdf) = if let Some(body) = body {
-        flow_pdf(&commands, &fonts, &tables, body)?
+    let (scene, pdf) = if flow {
+        flow_pdf(&commands, &fonts, &tables, &bodies)?
     } else {
         let scene = Scene::parse(&commands, &tables, 1_000_000)?;
         let pdf = paint(&scene, &fonts, &tables)?;

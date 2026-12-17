@@ -133,3 +133,40 @@ theorem boundary_width (before gap body : Nat) :
   omega
 
 end Yulang.BoxPlacement
+
+namespace Yulang.BoxPlacement
+
+/-! Read-only context after the handler and dictionaries are resolved.
+Each leaf observes the current environment once. A local change applies
+only to its child. The frozen box contains no environment lookups. -/
+inductive Scoped (ρ α : Type) where
+  | leaf (read : ρ → α)
+  | localize (change : ρ → ρ) (body : Scoped ρ α)
+  | pair (l : Scoped ρ α) (a : Offset) (r : Scoped ρ α) (b : Offset)
+
+namespace Scoped
+variable {ρ α : Type}
+
+def freeze (env : ρ) : Scoped ρ α → Box α
+  | .leaf read => .mark (read env)
+  | .localize change body => freeze (change env) body
+  | .pair l a r b => .pair (freeze env l) a (freeze env r) b
+
+def observe (env : ρ) (atPos : Offset) : Scoped ρ α → List (Offset × α)
+  | .leaf read => [(atPos, read env)]
+  | .localize change body => observe (change env) atPos body
+  | .pair l a r b => observe env (shift atPos a) l ++ observe env (shift atPos b) r
+
+/-- The position and captured result of every read are independent of later
+placement work, including the pending siblings outside a local scope. -/
+theorem visit_freeze (env : ρ) (p : Offset) (doc : Scoped ρ α)
+    (rest : List (Offset × Box α)) :
+    visit ((p, freeze env doc) :: rest) = observe env p doc ++ visit rest := by
+  induction doc generalizing env p rest with
+  | leaf read => simp [freeze, observe, visit]
+  | localize change body ih => exact ih (change env) p rest
+  | pair l a r b ihl ihr =>
+    rw [freeze, visit, ihl, ihr, observe, List.append_assoc]
+
+end Scoped
+end Yulang.BoxPlacement

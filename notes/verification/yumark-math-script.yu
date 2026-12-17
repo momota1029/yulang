@@ -1,3 +1,28 @@
+// Local typography for the --flow example. Font indices are per family.
+act typography:
+    our read: () -> (int,int,int)
+struct style {body:int, formula:int, size:int}
+my standard = style {body:0,formula:0,size:11}
+my with_style (a:[typography] _) (s:style) = catch a:
+    typography::read(), k -> with_style (k (s.body,s.formula,s.size)) s
+    x -> x
+my current () = {
+    my (b,f,n) = typography::read()
+    style {body:b,formula:f,size:n}
+}
+my with_size (a:[typography] _) n = {
+    my s = current()
+    with_style a (style {body:s.body,formula:s.formula,size:n})
+}
+my with_body (a:[typography] _) n = {
+    my s = current()
+    with_style a (style {body:n,formula:s.formula,size:s.size})
+}
+my with_math (a:[typography] _) n = {
+    my s = current()
+    with_style a (style {body:s.body,formula:n,size:s.size})
+}
+
 // Yulang layout for math_pdf --layout and --flow. Coordinates are 1/1000 em, positive y down.
 struct box {id:int, width:int, up:int, down:int}
 act drawing:
@@ -27,24 +52,35 @@ my symbols = case args:
 my data = case args:
     [_,..rest] -> if builtin::length rest < 20: builtin::abort "missing MATH table" else: rest.map number
     _ -> builtin::abort "missing MATH table"
-my script_size = data[6]
-my small_script_size = data[7]
-my first_root = data[18]
-my end_root = data[19]
+// Every table ends after the optional radical variants. Resolve the
+// offsets once, independent of how many formulas use the same face.
+struct metrics {slot:int,offset:int}
+my offsets (i:int) = {
+    if i == builtin::length data: []
+    else:
+        my end = i + 20 + 3*data[i+19]
+        if not (i < end) or end > builtin::length data: builtin::abort "invalid MATH table"
+        [i] + offsets end
+}
+my starts = offsets 0
+my face (slot:int) = {
+    if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
+    metrics {slot:slot,offset:starts[slot]}
+}
 my maximum (a:int) (b:int) = if a > b: a else: b
 my half (n:int) = std::int::div n 2
 my scaled (size:int) (n:int) = std::int::div (size*n+500) 1000
-my metric size i = scaled size data[i]
+my metric (f:metrics) size i = scaled size data[f.offset+i]
 my xy (x:int) (y:int) = x.show + " " + y.show
 my at (id:int) x y = id.show + " " + xy x y
 my stroke x y (w:int) = drawing::store ("stroke " + xy x y + " " + w.show)
 my pair a x y b u v = drawing::store ("pair " + at a x y + " " + at b u v)
 my empty = box {id:(-1),width:0,up:0,down:0}
 
-my glyph size (slot:int) = {
+my glyph (f:metrics) size (slot:int) = {
     my i = 20 + slot * 3
-    my id = drawing::store ("sized 0 " + xy slot size)
-    box {id:id,width:metric size i,up:metric size (i+1),down:metric size (i+2)}
+    my id = drawing::store ("sized " + f.slot.show + " " + xy slot size)
+    box {id:id,width:metric f size i,up:metric f size (i+1),down:metric f size (i+2)}
 }
 my beside (a:box) gap (b:box) = {
     my x = a.width + gap
@@ -61,12 +97,12 @@ my italic (s:str) = {
         std::text::str::index_range_raw "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧" left.len (left.len+1)
     else: s
 }
-my token size (tag:str) (s:str) = {
+my token (f:metrics) size (tag:str) (s:str) = {
     my text = if tag == "mi" and s.len == 1: italic s else: s
     my $out = empty
     for i in 0..<text.len:
         my ch = std::text::str::index_range_raw text i (i+1)
-        my next = glyph size (find_slot ch)
+        my next = glyph f size (find_slot ch)
         my old = $out
         &out = if i == 0: next else: beside old 0 next
     $out
@@ -74,37 +110,37 @@ my token size (tag:str) (s:str) = {
 
 // Script baselines use the shift, minimum clearance and maximum drop
 // of the current face. All children already have their final size.
-my script size upper (a:box) (b:box) = {
-    my rise = maximum (metric size 8) (maximum (metric size 9 + b.down) (a.up - metric size 10))
-    my drop = maximum (metric size 15) (maximum (b.up - metric size 16) (a.down + metric size 17))
+my script (f:metrics) size upper (a:box) (b:box) = {
+    my rise = maximum (metric f size 8) (maximum (metric f size 9 + b.down) (a.up - metric f size 10))
+    my drop = maximum (metric f size 15) (maximum (b.up - metric f size 16) (a.down + metric f size 17))
     my y = if upper: 0-rise else: drop
     my id = pair a.id 0 0 b.id a.width y
-    box {id:id,width:a.width+b.width+metric size 11,up:maximum a.up (b.up-y),down:maximum a.down (b.down+y)}
+    box {id:id,width:a.width+b.width+metric f size 11,up:maximum a.up (b.up-y),down:maximum a.down (b.down+y)}
 }
 
-my radical size (a:box) = {
-    my gap = metric size 12
-    my weight = metric size 13
+my radical (f:metrics) size (a:box) = {
+    my gap = metric f size 12
+    my weight = metric f size 13
     my top = a.up + gap + weight
     my $chosen = -1
-    for i in first_root..<end_root:
-        my h = metric size (21+i*3) + metric size (22+i*3)
+    for i in data[f.offset+18]..<data[f.offset+19]:
+        my h = metric f size (21+i*3) + metric f size (22+i*3)
         if ($chosen < 0) and (h > top + a.down - 1):
             &chosen = i
     if $chosen < 0: builtin::abort "no radical large enough"
-    my root = glyph size $chosen
+    my root = glyph f size $chosen
     my y = root.up - top
     my parts = pair root.id 0 y a.id root.width 0
     my bar = stroke a.width 0 weight
     my id = pair parts 0 0 bar root.width (half weight - top)
-    box {id:id,width:root.width+a.width,up:top+metric size 14,down:y+root.down}
+    box {id:id,width:root.width+a.width,up:top+metric f size 14,down:y+root.down}
 }
-my frac size (a:box) (b:box) = {
-    my axis = metric size 0
-    my weight = metric size 1
+my frac (f:metrics) size (a:box) (b:box) = {
+    my axis = metric f size 0
+    my weight = metric f size 1
     my w = maximum a.width b.width + scaled size 200
-    my above = maximum (metric size 2) (axis + half weight + metric size 4 + a.down)
-    my below = maximum (metric size 3) (b.up + metric size 5 + half weight - axis)
+    my above = maximum (metric f size 2) (axis + half weight + metric f size 4 + a.down)
+    my below = maximum (metric f size 3) (b.up + metric f size 5 + half weight - axis)
     my parts = pair a.id (half (w-a.width)) (0-above) b.id (half (w-b.width)) below
     my bar = stroke w 0 weight
     my id = pair parts 0 0 bar 0 (0-axis)
@@ -115,9 +151,9 @@ my frac size (a:box) (b:box) = {
 // operators retain the first operand until the second one is complete.
 struct frame {tag:str,size:int,a:box,b:box,gap:int}
 my start tag size = frame {tag:tag,size:size,a:empty,b:empty,gap:0}
-my child_size (p:frame) =
+my child_size (f:metrics) (p:frame) =
     if (p.tag == "msup" or p.tag == "msub") and p.a.id > (-1):
-        if p.size == 1000: script_size else: small_script_size
+        if p.size == 1000: data[f.offset+6] else: data[f.offset+7]
     else: p.size
 my push (p:frame) (child:box) gap = {
     my a = p.a
@@ -130,13 +166,13 @@ my push (p:frame) (child:box) gap = {
         frame {tag:p.tag,size:p.size,a:a,b:child,gap:0}
     else: builtin::abort ("too many children in " + p.tag)
 }
-my finish (p:frame) = {
+my finish (f:metrics) (p:frame) = {
     my a = p.a
     my b = p.b
     if a.id < 0: builtin::abort ("empty " + p.tag)
     if b.id < 0:
         case p.tag:
-            "msqrt" -> radical p.size a
+            "msqrt" -> radical f p.size a
             "mrow" -> a
             "mi" -> a
             "mn" -> a
@@ -144,15 +180,15 @@ my finish (p:frame) = {
             _ -> builtin::abort ("missing child in " + p.tag)
     else:
         case p.tag:
-            "msup" -> script p.size true a b
-            "msub" -> script p.size false a b
-            "mfrac" -> frac p.size a b
+            "msup" -> script f p.size true a b
+            "msub" -> script f p.size false a b
+            "mfrac" -> frac f p.size a b
             _ -> builtin::abort ("extra child in " + p.tag)
 }
-my open_tag size (tag:str) (text:str) = {
+my open_tag (f:metrics) size (tag:str) (text:str) = {
     if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort ("empty " + tag)
-        my leaf = token size tag text
+        my leaf = token f size tag text
         my gap = if tag == "mo": scaled size 180 else: 0
         frame {tag:tag,size:size,a:leaf,b:empty,gap:gap}
     else:
@@ -165,26 +201,28 @@ my open_tag size (tag:str) (text:str) = {
             "mfrac" -> start tag size
             _ -> builtin::abort ("unsupported MathML element " + tag)
 }
-my close_tag (stack:list frame) = case stack:
-    [p,parent,..rest] -> [push parent (finish p) p.gap] + rest
+my close_tag (f:metrics) (stack:list frame) = case stack:
+    [p,parent,..rest] -> [push parent (finish f p) p.gap] + rest
     _ -> builtin::abort "unmatched MathML close"
-my step (word:str) (stack:list frame) = {
+my step (f:metrics) (word:str) (stack:list frame) = {
     my p = stack[0]
-    if word == "/" + p.tag + ">": close_tag stack
+    if word == "/" + p.tag + ">": close_tag f stack
     else: case word.split ">":
-        [tag,text] -> [open_tag (child_size p) tag text] + stack
+        [tag,text] -> [open_tag f (child_size f p) tag text] + stack
         _ -> builtin::abort ("invalid MathML " + word)
 }
-our layout (m:math) = {
+my layout_at (f:metrics) (m:math) = {
     my $stack = [start "mrow" 1000]
     for word in (m.mathml.split "<"):
         if word.len > 0:
-            &stack = step word $stack
+            &stack = step f word $stack
     my stack = $stack
     case stack:
-        [p] -> finish p
+        [p] -> finish f p
         _ -> builtin::abort "unclosed MathML"
 }
+
+our layout (m:math) = layout_at (face 0) m
 
 role Format 'f:
     type inline
@@ -210,27 +248,27 @@ role JoinInline 'f:
     type effects
     our f.join_inline: 'i -> 'i -> [effects] 'i
 
-struct span {kind:str,content:str}
+struct span {font:style,kind:str,content:str}
 struct phrase {items:list span}
 struct rows {items:list span}
 impl Format paper:
     type inline = phrase
     type block = rows
 impl RenderInline paper str:
-    type effects = []
-    our f.render_inline s = phrase {items:[span {kind:"text",content:s}],}
+    type effects = [typography]
+    our f.render_inline s = phrase {items:[span {font:current(),kind:"text",content:s}],}
 impl RenderInline paper math:
-    type effects = []
-    our f.render_inline m = phrase {items:[span {kind:"inline",content:m.mathml}],}
+    type effects = [typography]
+    our f.render_inline m = phrase {items:[span {font:current(),kind:"inline",content:m.mathml}],}
 impl JoinInline paper:
     type effects = []
     our f.join_inline a b = phrase {items:a.items + b.items,}
 impl RenderBlock paper math:
-    type effects = []
-    our f.render_block m = rows {items:[span {kind:"display",content:m.mathml}],}
+    type effects = [typography]
+    our f.render_block m = rows {items:[span {font:current(),kind:"display",content:m.mathml}],}
 impl RenderBlock paper phrase:
     type effects = []
-    our f.render_block s = rows {items:[span {kind:"paragraph",content:""}] + s.items,}
+    our f.render_block s = rows {items:[span {font:standard,kind:"paragraph",content:""}] + s.items,}
 impl RenderBlock paper (blocks rows):
     type effects = []
     our f.render_block ps = {
@@ -241,6 +279,15 @@ impl RenderBlock paper (blocks rows):
             &out = $out + ps.items[i].items
         rows {items:$out,}
     }
+
+// An already rendered fragment retains its typography after its scope ends.
+impl RenderInline paper phrase:
+    type effects = []
+    our f.render_inline p = p
+impl RenderBlock paper rows:
+    type effects = []
+    our f.render_block r = r
+my fragment (d: _ -> [typography] _) = d (paper {tag:0,})
 
 my sheet (document:rows) = {
     my $out = empty
@@ -262,17 +309,23 @@ my write_text (s:str) = {
         if i > 0: say "newline"
         say ("text " + lines[i])
 }
+my write_part (part:span) = {
+    my font = part.font
+    say ("style " + xy font.body font.size)
+    if part.kind == "text": write_text part.content
+    else:
+        my source = part.content
+        my b = layout_at (face font.formula) (math {mathml:source,})
+        say (part.kind + " " + at b.id b.width b.up + " " + b.down.show)
+}
 my article (document:rows) = {
+    say "spacing body smaller"
     for part in document.items:
         if part.kind == "paragraph": say "paragraph"
-        else if part.kind == "text": write_text part.content
-        else:
-            my source = part.content
-            my b = layout (math {mathml:source,})
-            say (part.kind + " " + at b.id b.width b.up + " " + b.down.show)
+        else: write_part part
 }
 my output () = {
-    my doc = (paper {tag:0,}).render (manuscript::get())
+    my doc = with_style ((paper {tag:0,}).render (manuscript::get())) standard
     if flow: article doc else: sheet doc
 }
 emit (output()) 0

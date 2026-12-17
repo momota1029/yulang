@@ -1,6 +1,6 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
 use super::measure::Table;
-use yu_core::typeset::pdf::mixed::{Object, Paragraph};
+use yu_core::typeset::pdf::mixed::{Object, Paragraph, QuarterEm, Spacing};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
@@ -58,23 +58,58 @@ impl Scene {
         let mut scene = Self::default();
         let mut paragraphs = Vec::new();
         let mut open = false;
+        let mut spacing = Spacing::default();
+        let mut face = 0;
+        let mut size = None;
         for (i, line) in commands.lines().enumerate() {
             let fail = |msg: &str| format!("flow command {}: {msg}", i + 1);
-            if line == "paragraph" {
-                paragraphs.push(Paragraph::default());
+            if let Some(opts) = line.strip_prefix("spacing ") {
+                let (quarter, japanese) = opts
+                    .split_once(' ')
+                    .ok_or_else(|| fail("expected two spacing choices"))?;
+                spacing.quarter = match quarter {
+                    "body" => QuarterEm::Body,
+                    "math" => QuarterEm::Math,
+                    "base" => QuarterEm::Base,
+                    _ => return Err(fail("invalid quarter spacing")),
+                };
+                spacing.separate_sizes = match japanese {
+                    "smaller" => false,
+                    "separate" => true,
+                    _ => return Err(fail("invalid Japanese spacing")),
+                };
+            } else if let Some(style) = line.strip_prefix("style ") {
+                let mut fields = style.split_whitespace();
+                face = fields
+                    .next()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .ok_or_else(|| fail("invalid body font"))?;
+                let pt = fields
+                    .next()
+                    .and_then(|s| s.parse::<f32>().ok())
+                    .filter(|n| n.is_finite() && *n > 0.)
+                    .ok_or_else(|| fail("invalid font size"))?;
+                if fields.next().is_some() {
+                    return Err(fail("extra style arguments"));
+                }
+                size = Some(pt);
+            } else if line == "paragraph" {
+                let mut p = Paragraph::default();
+                p.spacing = spacing;
+                paragraphs.push(p);
                 open = true;
             } else if let Some(text) = line.strip_prefix("text ") {
                 let p = paragraphs
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("text outside paragraph"))?;
-                p.text(text);
+                p.styled_text(text, face, size);
             } else if line == "newline" {
                 paragraphs
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("break outside paragraph"))?
-                    .text("\n");
+                    .styled_text("\n", face, size);
             } else if line.starts_with("inline ") || line.starts_with("display ") {
                 let mut fields = line.split_whitespace();
                 let display = fields.next() == Some("display");
@@ -95,14 +130,14 @@ impl Scene {
                 }
                 scene.charge(obj.id, limit).map_err(fail)?;
                 if display {
-                    paragraphs.push(Paragraph::display(obj));
+                    paragraphs.push(Paragraph::styled_display(obj, size));
                     open = false;
                 } else {
                     paragraphs
                         .last_mut()
                         .filter(|_| open)
                         .ok_or_else(|| fail("inline box outside paragraph"))?
-                        .object(obj);
+                        .styled_object(obj, size);
                 }
             } else if line.split_whitespace().next() == Some("put") {
                 return Err(fail("absolute placement in flow"));
@@ -230,6 +265,9 @@ mod tests {
     fn flow_validates_the_box_before_placing_it() {
         let prefix = "stroke 1 0 1\n";
         for bad in [
+            "style 0 NaN",
+            "style 0 -1",
+            "style 0 11 extra",
             "inline 0 1 1 1",
             "paragraph\ninline 1 1 1 1",
             "display 0 0 1 1",

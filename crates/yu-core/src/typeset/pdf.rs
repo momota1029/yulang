@@ -163,7 +163,13 @@ pub fn render_with_positions(
             let start = g.items.len();
             let width = shaper.append(g, i, offset, text)?;
             if settings.japanese {
-                Ok::<_, Error>(spacing::measure(g, &paragraphs[i], start, width, em))
+                Ok::<_, Error>(spacing::measure(
+                    g,
+                    &paragraphs[i],
+                    start,
+                    width,
+                    |_, _, _| em as u32,
+                ))
             } else {
                 Ok(super::Advance::plain(width))
             }
@@ -171,7 +177,7 @@ pub fn render_with_positions(
     )?;
     if settings.japanese {
         for ((p, g), text) in layout.paragraphs.iter().zip(&mut shaped).zip(paragraphs) {
-            spacing::align(g, text, p, geometry.width.get(), em)?;
+            spacing::align(g, text, p, geometry.width.get(), |_| em as f64)?;
         }
     }
     let marks = draw::annotations(links, paragraphs, &shaped, &layout, &geometry)?;

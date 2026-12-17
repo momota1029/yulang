@@ -761,6 +761,69 @@ python3 -B tools/census/yumark_mixed_pdf.py "$bin" "$a" "$j"
 §6 では既存の辞書、構造体、リストと操作要求を使う。改ページの最適性、PDF の描画、
 Rust 実装との対応はこの二定理の範囲に含めない。
 
+## 描画時に書体と字号を読む（試作、2026-12-17）
+
+持ち主の提案に基づき、[混植用の原稿](../verification/yumark-math-script.yu)で
+読み取り専用の `typography` を使う。[見本](../verification/yumark-fonts.yum)の抜粋を示す。
+
+```yu
+\my strong (d: _ -> [typography] _) = with_body (fragment d) 1;
+\my accent (d: _ -> [typography] _) = with_size (with_math (fragment d) 1) 16;
+
+本文の\strong('[一部])をゴシック体にする。
+
+元の$x^2$と\accent('[$x^2$])を比べる。
+
+\accent('{$sqrt(3^2+4^2)=5$})
+```
+
+`fragment` は行内またはブロックの引用を `paper` で描く。外側の `with_style` は
+`typography::read()` に本文書体、数式書体、字号の三つ組を返し、再開時にも自分を設置する。
+見本では本文と数式の書体を独立に選び、同じ範囲の字号は共通とした。式だけを包めば
+式だけの字号も変更できる。`with_body`、`with_math`、`with_size` は外側から読み取った
+三つ組のうち一つを替えた範囲を作る。操作の戻り型に独自の `style` を直接使うと
+現行の CLI で `Unsupported(TypeExpression)` になるため、`current` が三つ組から構成する。
+
+- 受け取った文書の潜在行の `[typography]` は内側で捕捉する許可を表す。
+  `\my protected d = with_size (fragment d) 16;` のように省くと、外から渡した文書の
+  読み取りは保護され、外側の 11 pt が使われる。
+- 本文と式の描画辞書は有効な設定を葉ごとに記録する。すでに描いた `phrase` と `rows` を
+  埋め込む辞書は設定を読み直さない。改行や改ページの探索でも著者の計算を再実行しない。
+- 書体の番号は本文用と数式用で別々に 0 から数える。`--body` と `--math` はそれぞれ
+  次の書体を登録する。指定した数式用の全書体に、指定した記号一式が必要である。
+  各表の末尾は根号の候補数により異なるので、Yulang 側で各表の開始位置を一度求める。
+  計測と字形命令に同じ番号を使う。例えば上付きは STIX Two Math の 16 pt で 11.2 pt、
+  Asana Math の 11 pt で 8.03 pt になった。
+- `--flow` の `style 本文書体番号 字号` は次の変更までの本文・箱に適用する。字号は
+  見本では正の整数 pt。Rust は書体別に字形列を再利用し、各部分の累積送り幅を基本の
+  本文書体の単位に丸める。行の上下には基本の本文寸法に加えて実際の各書体・字号と
+  箱の寸法を反映する。柱・ノンブルは基本書体のままとする。
+- 異なる字号での空きは試作の比較項目であり、公開仕様は未決。
+  原稿の `spacing body smaller` で、1/4 字は隣り合う本文の字号、和文どうしの詰めと
+  字間の上限は小さい方の字号を使う。前者を `math` または `base` にすると式または
+  基本字号を使う。後者を `separate` にすると異なる字号の間を調整しない。
+  字間ごとの上限が異なる行では、小さい上限に達した箇所を除いて残りを均等に配る。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
+bin=${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf
+a=/usr/share/fonts/opentype/asana-math/Asana-Math.otf
+b=/usr/share/fonts/opentype/stix/STIXTwoMath-Regular.otf
+j=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+k=/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu > /tmp/fonts.yu
+cat notes/verification/yumark-fonts.yum >> /tmp/fonts.yu
+"$bin" --flow /tmp/fonts.yu /tmp/fonts.pdf '𝑥𝑦+−=0123456789√()' "$a" "$j" --math "$b" --body "$k"
+python3 -B tools/census/yumark_fonts.py "$bin" "$a" "$j" "$b" "$k"
+```
+
+§6 では通常の操作要求、関数引数の保護、shallow handler、関連行を持つ辞書を使う。
+[BoxPlacement.Scoped.visit_freeze](../../lean/Yulang/BoxPlacement.lean) は、読み取りと局所変更を
+関数で表した任意の木について、先に環境を各葉で確定してから配置する場合と、配置順に
+その場の環境を読む場合で、位置と値の列が一致することを示す。任意の後続の配置を含む。
+この補題は操作からこの木への変換、書体の計測、Rust の実装を仮定なしに結ぶものではない。
+[PDF の検査](../../tools/census/yumark_fonts.py)は別途実行する。
+
 ## 式番号と前方参照
 
 [ラベルの規則](../../spec/yumark.md#数式のラベルと採番確定数式への接続は未実装)では、式番号を
