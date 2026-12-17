@@ -8,6 +8,8 @@ use attached::{
 };
 
 mod outputs;
+mod wave;
+pub(super) use wave::Wave;
 
 #[derive(Clone, Default)]
 pub(super) struct Assumptions {
@@ -275,31 +277,41 @@ impl Graph {
     // OutputScan.fixed_iff. Use the same predecessors as the lower
     // bound. Independent fixed producers (including annotated results)
     // can make both endpoints agree at a later use.
-    fn output_range(&self, input: Id, mut note: impl FnMut(Id)) -> outputs::Reading {
+    fn output_range(
+        &self,
+        input: Id,
+        open: &HashSet<Id>,
+        mut note: impl FnMut(Id),
+    ) -> Result<outputs::Reading, Selection> {
+        let mut waiting = false;
         let mut result = outputs::Reading::default();
         visit(
             input,
             |i| &self.ports[i].before,
             |i| {
+                waiting |= open.contains(&i) && !self.ports[i].annotated;
                 note(i);
                 let alt = self.assumed.alternatives.get(i).copied().flatten();
                 result.push(self.ports[i].lower, alt);
             },
         );
-        result
+        if waiting {
+            Err(Selection::Open)
+        } else {
+            Ok(result)
+        }
     }
 
     fn scalar_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
         let mut rigid = None;
         let mut pending = false;
-        let bounds = self.output_range(input, |i| {
-            pending |= open.contains(&i) && !self.ports[i].annotated;
+        let bounds = self.output_range(input, open, |i| {
             if (self.has_assumptions() || self.probing)
                 && self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok()
             {
                 pending |= rigid.replace(i).is_some();
             }
-        });
+        })?;
         if pending {
             return Err(Selection::Open);
         }
@@ -357,69 +369,19 @@ impl Graph {
             None
         }
     }
-}
 
-impl Inputs<Id> for Graph {
-    fn cached(&self, owner: usize, role: u64, key: InputKey) -> Option<Answer<Id>> {
-        self.evidence.as_ref()?.get(owner, role, key)
-    }
-    fn remember(&self, owner: usize, role: u64, key: InputKey, answer: &Answer<Id>) {
-        if let Some(cache) = &self.evidence {
-            cache.insert(owner, role, key, answer);
-        }
-    }
-    fn identity(&self, input: Id) -> usize {
-        input
-    }
-    fn nominal(&self, input: Id) -> Option<(usize, usize)> {
+    pub(super) fn nominal(&self, input: Id) -> Option<(usize, usize)> {
         let (head, _) = self.variants.get(&input)?;
         let layout = head.layout.as_ref()?;
         Some((layout.id, layout.arity))
     }
-    fn lookup(&self, input: Id, role: u64, key: InputKey) -> Result<Found<'_, Id>, Selection> {
-        if let Some((head, _)) = self.variants.get(&input) {
-            if matches!(key, InputKey::Rigid(_)) {
-                return Err(Selection::Open);
-            }
-            let layout = head.layout.as_ref().ok_or(Selection::Missing)?;
-            return Ok(Found::Rule(layout.dictionary(role, key)?));
-        }
-        if let Some(answer) = self.assumed_at(input, role, key) {
-            return Ok(Found::Given(answer));
-        }
-        if !self.leaf(input) || self.atom(input).is_ok() {
-            return Err(Selection::Missing);
-        }
-        Err(Selection::Open)
-    }
-    fn parameter(&self, input: Id, index: usize) -> Result<Id, Selection> {
+
+    pub(super) fn parameter(&self, input: Id, index: usize) -> Result<Id, Selection> {
         let (_, tuple) = self.variants.get(&input).ok_or(Selection::Open)?;
         self.products
             .get(tuple)
             .and_then(|args| args.get(&Field::Index(index)))
             .copied()
             .ok_or(Selection::Open)
-    }
-    fn row_cap(&self, i: usize, k: usize) -> Option<&[Operation]> {
-        self.assumed
-            .limits
-            .get(&(i, k))
-            .map(|limit| limit.ops.as_ref())
-    }
-    fn upper_atom(&self, input: Id) -> Result<Base, Selection> {
-        if !self.leaf(input) {
-            return Err(Selection::Conflict);
-        }
-        self.observed_atom(input, self.receiver_bound(input))
-    }
-    fn atom(&self, input: Id) -> Result<Base, Selection> {
-        if !self.leaf(input) {
-            return Err(Selection::Conflict);
-        }
-        let lower = self
-            .output_range(input, |_| {})
-            .exact()
-            .ok_or(Selection::Open)?;
-        self.observed_atom(input, lower)
     }
 }

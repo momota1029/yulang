@@ -194,3 +194,37 @@ fn projection_keeps_the_actual_row_when_a_callee_only_needs_a_bound() {
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn a_nested_premise_waits_for_late_scalar_producers() {
+    let base = "role F 'a:
+    type v
+    our a.f: v
+impl F bool {type v=float; our x.f=1.0}
+struct tag 't {x:'t}
+impl F (tag 't):
+    type v='t
+    our p.f=p.x
+struct w 't 's {a:'t,b:'s}
+impl F (w 't 's) where F('t,v='v), F('s,v='v):
+    type v=int
+    our p.f=9
+our read ()=(w {a:tag {x:(true.f+1)},b:tag {x:1}}).f";
+    for condition in ["F('t,v='v), F('s,v='v)", "F('t,v=int)"] {
+        for rhs in ["true.f+1", "if true: 1 else: true.f", "if true:true.f else:1"] {
+            let src = base
+                .replace("F('t,v='v), F('s,v='v)", condition)
+                .replace("true.f+1", rhs);
+            assert_eq!(reject(src.clone()), Cause::InconsistentTypes);
+            // The extra wave must also be retried on success.
+            let ok = src.replace("v=float; our x.f=1.0", "v=int; our x.f=7");
+            check(&ok, &[("read", "() -> int")]);
+            assert_eq!(
+                compile(&format!("{ok}\nread ()"))
+                    .run(&mut Vec::new(), 64)
+                    .unwrap(),
+                ["9"]
+            );
+        }
+    }
+}

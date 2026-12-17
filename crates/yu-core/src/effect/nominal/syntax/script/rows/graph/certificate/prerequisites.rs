@@ -69,7 +69,11 @@ impl Graph {
                     }
                 }
             } else {
-                items.push(atom(self.atom(id).ok()?));
+                let env = prerequisites::Wave {
+                    graph: self,
+                    open: &HashSet::new(),
+                };
+                items.push(atom(env.atom(id).ok()?));
             }
         }
         items.pop()

@@ -268,7 +268,7 @@ impl Graph {
                 use attached::evidence::{self, InputKey};
                 let mut receiver = None;
                 let selected = if let Some(role) = selector.unary() {
-                    use attached::{ReceiverKey, evidence::Inputs};
+                    use attached::ReceiverKey;
                     // Rigid parameters use the same given dictionaries as
                     // keyed methods. Only a concrete scalar has no layout.
                     (|| {
@@ -289,7 +289,10 @@ impl Graph {
                             return Err(attached::Selection::Missing);
                         }
                         let answer = evidence::resolve_in(
-                            self,
+                            &prerequisites::Wave {
+                                graph: self,
+                                open: &inputs,
+                            },
                             source,
                             role.id,
                             InputKey::Unary,
@@ -322,7 +325,10 @@ impl Graph {
                     };
                     input.and_then(|key| {
                         let answer = evidence::resolve_in(
-                            self,
+                            &prerequisites::Wave {
+                                graph: self,
+                                open: &inputs,
+                            },
                             source,
                             role,
                             key,
