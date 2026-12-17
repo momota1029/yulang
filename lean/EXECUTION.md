@@ -75,6 +75,9 @@
   リストにまとめる。捕捉時は一致したハンドラーの内側を残し、再開時は保存した
   窓の列を再開先のスタックの内側に積む。`dispatch_cost` は探索する窓の数を抑え、
   保存する窓の増分が探索数と同じか一つ少ないことを示す。
+  [WindowArrowDescriptors](Yulang/WindowArrowDescriptors.lean) の `cut_iff`
+  は捕捉位置と探索数を、元の窓の列を分割する条件だけで特徴づける。
+  `shallow_order` は同じ継続を任意の再開先に置いたときの窓の中身と順序を保つ。
 - [WindowArrowSimulation](Yulang/WindowArrowSimulation.lean) の `tick_exact` は、
   一回の `tick` が零回以上の内部遷移に続く一回の `next` に対応することを示す。
   [WindowArrowObservations](Yulang/WindowArrowObservations.lean) の `dialogue_iff`

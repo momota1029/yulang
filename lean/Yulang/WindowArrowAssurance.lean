@@ -1,5 +1,6 @@
 import Yulang.WindowArrowSafety
 import Yulang.WindowArrowLink
+import Yulang.WindowArrowDescriptors
 
 /-!
 # §6 for the segmented implementation of resolved arrow packets
