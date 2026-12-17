@@ -302,14 +302,16 @@ impl Graph {
         }
     }
 
+    fn rigid_source(&self, i: Id) -> bool {
+        self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok()
+    }
+
     fn scalar_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
         let mut rigid = None;
         let mut pending = false;
         let bounds = self.output_range(input, open, |i| {
-            if (self.has_assumptions() || self.probing)
-                && self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok()
-            {
-                pending |= rigid.replace(i).is_some();
+            if self.rigid_source(i) {
+                pending |= !(self.has_assumptions() || self.probing) || rigid.replace(i).is_some();
             }
         })?;
         if pending {

@@ -12,7 +12,16 @@ impl Wave<'_> {
         if !self.graph.leaf(input) {
             return Err(Selection::Conflict);
         }
-        self.graph.output_range(input, self.open, |_| {})
+        // A child returning a type parameter is an arbitrary
+        // producer too. An independent literal cannot fix it.
+        let mut rigid = false;
+        let r = self.graph.output_range(input, self.open, |i| {
+            rigid |= self.graph.rigid_source(i);
+        })?;
+        if rigid {
+            return Err(Selection::Open);
+        }
+        Ok(r)
     }
 }
 

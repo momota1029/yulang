@@ -211,7 +211,11 @@ impl F (w 't 's) where F('t,v='v), F('s,v='v):
     our p.f=9
 our read ()=(w {a:tag {x:(true.f+1)},b:tag {x:1}}).f";
     for condition in ["F('t,v='v), F('s,v='v)", "F('t,v=int)"] {
-        for rhs in ["true.f+1", "if true: 1 else: true.f", "if true:true.f else:1"] {
+        for rhs in [
+            "true.f+1",
+            "if true: 1 else: true.f",
+            "if true:true.f else:1",
+        ] {
             let src = base
                 .replace("F('t,v='v), F('s,v='v)", condition)
                 .replace("true.f+1", rhs);
@@ -227,4 +231,29 @@ our read ()=(w {a:tag {x:(true.f+1)},b:tag {x:1}}).f";
             );
         }
     }
+}
+
+#[test]
+fn a_rigid_producer_cannot_be_hidden_behind_an_integer() {
+    let template = "role F 'a:
+    type v
+    our a.f: v
+struct tag 't {x:'t}
+impl F (tag 't):
+    type v='t
+    our p.f=p.x
+struct w 't {a:'t}
+impl F (w 't) where F('t,v=int):
+    type v=int
+    our p.f=9
+struct other 'a {v:'a}
+impl F (other 'a):
+    type v=int
+    our p.f=(w {a:tag {x:(if true: 1 else: p.v)}}).f";
+    assert_eq!(reject(template.into()), Cause::InconsistentTypes);
+    let projected = template
+        .replace("impl F (other 'a):", "impl F (other 'a) where F('a,v='v):")
+        .replace("else: p.v", "else: p.v.f");
+    assert_eq!(reject(projected.clone()), Cause::InconsistentTypes);
+    compile(&projected.replace("v='v", "v=int"));
 }
