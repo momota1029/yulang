@@ -2,6 +2,7 @@
 use super::Intervening;
 
 mod search;
+mod weights;
 mod windows;
 pub(super) use search::Search;
 pub(crate) use search::SelectTrace;

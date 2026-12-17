@@ -12,6 +12,29 @@ pub(super) enum Mask {
     Edited(Vec<usize>),
 }
 
+/// The ordinary Script VM starts at zero and keeps only the activation
+/// mask. An auxiliary signed projection consumes the same control decisions
+/// when a caller supplies a starting vector and the missing debit history.
+/// There is no optional map, new field, or dynamic dispatch on the hot path.
+pub(super) trait Projection {
+    fn active(&self, _owner: usize, open: bool) -> bool {
+        open
+    }
+    fn resuming(&mut self, _: usize, _: bool, _: &[Intervening], _: &[usize]) {}
+    fn invoking(&mut self, _: usize, _: bool, _: &[usize]) {}
+    fn impose(&mut self, _: usize, _: usize, _: &[(usize, usize)]) {}
+    #[cfg(test)]
+    fn observe(&self, _: &Intervening, _: &[usize], _: bool) {}
+}
+
+pub(super) struct Ordinary;
+impl Projection for Ordinary {
+    #[cfg(test)]
+    fn observe(&self, frame: &Intervening, protected: &[usize], blocked: bool) {
+        observations::frame(frame, protected, blocked);
+    }
+}
+
 impl Request {
     pub(super) fn probe<'a>(
         &mut self,
@@ -20,6 +43,7 @@ impl Request {
         code: &'a Code,
         steps: &[Step],
         start: usize,
+        rows: &mut impl Projection,
     ) -> Option<(usize, &'a Clause)> {
         let owner = frame.owner;
         match &frame.mode {
@@ -29,13 +53,14 @@ impl Request {
                         back.pc.checked_sub(1).and_then(|i| steps.get(i))
                 {
                     match op.as_ref() {
-                        Op::Resume { between, .. } => self.resuming(owner, between),
-                        Op::Invoke(call) => self.invoking(q.operation, owner, call, back),
+                        Op::Resume { between, .. } => self.resuming(owner, between, rows),
+                        Op::Invoke(call) => self.invoking(q.operation, owner, call, back, rows),
                         _ => (),
                     }
                 }
                 // A restriction imposed by the caller or resumer itself
                 // has priority over a freshly visible installation.
+                rows.impose(owner, q.operation, hidden);
                 for &(op, id) in hidden.iter() {
                     if op == q.operation {
                         self.hidden.insert(id);
@@ -43,7 +68,7 @@ impl Request {
                 }
                 None
             }
-            Mode::Active(_) if !self.hidden.read().contains(&owner) => code
+            Mode::Active(_) if rows.active(owner, !self.hidden.read().contains(&owner)) => code
                 .clauses
                 .iter()
                 .enumerate()
@@ -53,18 +78,19 @@ impl Request {
         }
     }
 
-    fn resuming(&mut self, owner: usize, between: &[Intervening]) {
+    fn resuming(&mut self, owner: usize, between: &[Intervening], rows: &mut impl Projection) {
         if between.is_empty() {
             return;
         }
         let denied = self.hidden.read().contains(&owner);
+        rows.resuming(owner, denied, between, &self.protected);
         self.hidden
             .forget(|id| between.iter().any(|f| f.handler == id));
         if denied {
             for frame in between {
                 let blocked = frame.blocks(&self.protected);
                 #[cfg(test)]
-                observations::frame(frame, &self.protected, blocked);
+                rows.observe(frame, &self.protected, blocked);
                 if blocked {
                     self.hidden.insert(frame.handler);
                 }
@@ -72,7 +98,14 @@ impl Request {
         }
     }
 
-    fn invoking(&mut self, operation: usize, owner: usize, call: &Call, back: &Return) {
+    fn invoking(
+        &mut self,
+        operation: usize,
+        owner: usize,
+        call: &Call,
+        back: &Return,
+        rows: &mut impl Projection,
+    ) {
         // Consume the installation even when this call site itself
         // has no intervening handlers. It can matter at an older site.
         let open = !self.hidden.read().contains(&owner)
@@ -89,6 +122,7 @@ impl Request {
                     true
                 })
             });
+        rows.invoking(owner, open, &call.between);
         if open {
             if !call.between.is_empty() {
                 self.hidden.forget(|id| call.between.contains(&id));

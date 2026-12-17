@@ -153,6 +153,7 @@ pub(in super::super) struct Search {
     visits: Vec<String>,
     active: Vec<bool>,
     cuts: Cuts,
+    probes: String,
 }
 
 impl Search {
@@ -220,6 +221,7 @@ impl Search {
                 visits: vec![],
                 active: vec![],
                 cuts: Cuts::begin(stack, &r.above),
+                probes: super::weights::samples(stack, q, r, steps, start),
             }
         })
     }
@@ -258,7 +260,7 @@ impl Search {
                 hit.is_some() && self.active.iter().filter(|&&a| a).count() > 1,
             );
             let request = format!("{} ([{}], {answer})", self.inputs, self.visits.join(", "));
-            let input = format!("{} {request} {:?}", self.origin, self.active);
+            let input = format!("{} {request} {:?} {}", self.origin, self.active, self.probes);
             let request = format!("{} {request}", self.parent);
             lines.insert(format!("Yulang.MeasuredRequest.checkAfter {request} = true"));
             lines.insert(format!(

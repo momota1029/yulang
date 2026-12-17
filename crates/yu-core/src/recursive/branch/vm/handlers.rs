@@ -16,6 +16,8 @@ pub(crate) use context::After;
 pub(crate) mod observations;
 mod registers;
 mod reply;
+#[cfg(test)]
+mod signed;
 pub(crate) mod visibility;
 pub(crate) use call::Call;
 mod queue;
@@ -1068,7 +1070,7 @@ impl<'a> Runtime<'a> {
             let frame = window.first();
             let id = frame.owner;
             let h = table(steps, id)?;
-            let matched = request.probe(q, frame, h, steps, start);
+            let matched = request.probe(q, frame, h, steps, start, &mut dispatch::Ordinary);
             #[cfg(test)]
             if let Some(log) = &mut trace {
                 log.visit(&window, &request);

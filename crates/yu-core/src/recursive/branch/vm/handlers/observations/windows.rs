@@ -106,7 +106,7 @@ impl Cuts {
         let retained = self.ids.windows(kept.iter());
         let remainder = self.ids.layout(frames);
         let pass = out.group(format!(
-            "Yulang.UnifiedInference.SequentialExecution.Windows.Script.check {input} ⟨{},{},[{}],{retained},{remainder}⟩",
+            "Yulang.UnifiedInference.SequentialExecution.Windows.Script.Weights.Debt.check {input} ⟨{},{},[{}],{retained},{remainder}⟩",
             self.before,
             self.prior,
             self.visits.join(",")
