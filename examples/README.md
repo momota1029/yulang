@@ -93,6 +93,22 @@ target/debug/yulang run examples/yumark_blocks.yu
 `RenderBlock paper (blocks flow_box)` の実装である。空の引用 `'{}` でも
 同じ実装に空リストを渡す。一段落だけのとき、この呼び出しはない。
 
+## 原稿の中で図を描く
+
+[可換図式の例](yumark_drawing.yu)の末尾には `\drawing({ … })` がある。
+中の `my a = node(60, 48, "A")` で頂点を置き、`arrow(a, b, "f")` で二点を結ぶ。
+単独の段落では幅 480、高さ 360 の SVG になる。前後に本文を添えると行内用の大きさになる。
+
+```sh
+cargo build --locked -p yu-core --features syntax --bin yulang
+out=${CARGO_TARGET_DIR:-target}
+"$out/debug/yulang" run examples/yumark_drawing.yu > "$out/square.svg"
+python3 -B tools/census/yumark_drawing.py "$out/debug/yulang"
+```
+
+この例では中心間の距離が 62 以上の水平または垂直な矢印を描ける。
+関数と描画の実装は同じファイルの `...` より前にある。
+
 ## 同じ原稿から HTML と印刷用の段落列を出す
 
 [出力を切り替える例](yumark_cli.yu)は、`...` より前の `case` で引数を読む。
