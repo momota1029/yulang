@@ -47,9 +47,9 @@
 ## Rust のどこが対応するか
 
 [RunRustWindow](RunRustWindow.lean) で
-[制御表](../crates/yu-core/src/effect/bytecode/control.rs) と
-[命令型、読込み検査、命令選択](../crates/yu-core/src/effect/bytecode/decode.rs)
-を生成する。[オペランドの位置](Yulang/WindowBytePattern.lean)、
+[制御表](../crates/yu-core/src/effect/bytecode/control.rs)、
+[命令型、読込み検査、命令選択](../crates/yu-core/src/effect/bytecode/decode.rs)、
+[呼び出しと復帰](../crates/yu-core/src/effect/bytecode/call.rs) を生成する。[オペランドの位置](Yulang/WindowBytePattern.lean)、
 [不正な参照を返す順と走査回数](Yulang/WindowByteValidate.lean)、
 [直接スタックへ積む操作](Yulang/WindowByteTransfer.lean) を同じ命令の定義で結ぶ。
 [Native](Yulang/WindowByteNative.lean) は文字列として出力する箇所を分けている。
@@ -61,3 +61,27 @@
 動作が一致する定理は Lean 内の各機械間で成立する。Rust の記録を読み出す処理、
 メモリ管理、手書きの分岐、コード生成器の文字列出力とコンパイラは別に検証する必要がある。
 通常のスクリプト VM は [独自の命令](../crates/yu-core/src/recursive/branch/vm.rs) を使う。
+
+## 関数や継続を応答として渡す
+
+[Higher](Yulang/WindowByteHigherProof.lean) は外部の供給元も有限個の命令列で与える。
+同じタグの関数でも本体や保存された環境、再開先が異なり得る。
+[Calls](Yulang/WindowByteCallProof.lean) は引数の取り出しから次の状態を作るまでを
+分解し、`tick_eq`、`loop_eq`、`measure_eq` で失敗や実行予算を含めて状態と読み取り回数を
+比較する。[check-higher.sh](check-higher.sh) がネイティブの添字幅に対して
+`Higher.certified` と `Physical.Calls.certified` を検査する。
+同じ印の別の関数や継続への差し替えも試している。
+
+## 通常のスクリプト VM の飛び先
+
+ここからは上記の命令列とは別の、通常の VM の `WordPlan` を扱う。
+
+- [JumpPair](Yulang/JumpPair.lean) と [JumpLayout](Yulang/JumpLayout.lean) が
+  命令の融合に使える入口と、移動先と復帰先の対応を与える。
+  例えば値を積んだ後に二つ目の値を読み出す命令では、最初の値を積む前後で
+  有効な位置が変わり得る。融合時にも同じ値を読む条件が要る。
+- [JumpTable](Yulang/JumpTable.lean) で、前進する分岐を逆順に調べて得た表と、
+  各地点から飛び先をたどる判断を比較する。[JumpRust.all_sites](Yulang/JumpRust.lean) は
+  長さ `n` の適格な配列で数える読み取りが `5n` 以下と示す。
+- [check-jump.sh](check-jump.sh) が生成した Rust と、実際の飛び先と融合を照合する。
+  任意のネイティブ命令列を実行した結果全体の同値まではここから導けない。

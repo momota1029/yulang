@@ -37,7 +37,16 @@
 ちょうど中間の丸め、非正規化数、符号、無限大を含むビット列が一致する。
 桁の読み取りや多倍長の演算そのものを定数時間とは仮定しない。
 
-## 3　Rust 側との境界
+## 3　受け手を決める根拠
+
+[GroundedDispatch](Yulang/GroundedDispatch.lean) が元の候補と届いた選択結果を扱い、
+[DispatchRegisters](Yulang/DispatchRegisters.lean) が選んだ位置と実際の引数を結ぶ。
+[PendingTuple](Yulang/PendingTuple.lean) はまだ要素数が決まっていない積での射影を扱う。
+`Local.close_iff` は局所の部分適用を閉じるとき、`Allocation.plan_iff` は
+必要な要素だけに新しい位置を割り当てるときの条件を与える。
+[表示の制約](UPPER.md) では、一般化できない束縛について合流前の根拠を保存する。
+
+## 4　Rust 側との境界
 
 | 実行する検査 | 出力と観測 |
 |---|---|
