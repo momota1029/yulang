@@ -275,10 +275,11 @@ impl Plan {
         }
         let window = &mut cb.window;
         window.origin.expose(&local.visible, &window.mask);
-        window.mask = match &target.initial.window.annotation {
-            Some(grant) => meet(&window.mask, grant),
-            None => Rc::new(Permission::Hidden),
-        };
+        // A back edge reuses this parameter window. Narrow both the
+        // local permission used on re-entry and the dispatch key.
+        let grant = target.initial.boundary();
+        window.grant = meet(&window.grant, &grant);
+        window.mask = meet(&window.mask, &grant);
         self.intern(entry.origin, Rc::new(cb), d, site)
     }
 }
