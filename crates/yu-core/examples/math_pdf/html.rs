@@ -126,6 +126,7 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
                 write!(out, "<p style='{block}'>").unwrap();
                 open = true;
             }
+            "ref-text" => {}
             "work-anchor" => marker = format!(" id='p{}'", labels.work(value)?.command),
             "anchor" => marker = format!(" id='p{}'", labels.lookup(value)?.command),
             "tag" => tag = escape(value),
@@ -140,19 +141,13 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
                 marker.clear();
             }
             "newline" if open => out.push_str("<br>"),
-            "ref" | "named" | "citation" if open => {
-                let target = if op == "citation" {
-                    labels.work(value)?
-                } else if op == "ref" {
-                    labels.lookup(value)?
-                } else {
-                    labels.named(value)?
-                };
+            "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" if open => {
+                let (text, target) = labels.link(op, value)?;
                 write!(
                     out,
                     "<a href='#p{}'{site} style='font-size:{size}pt'>{}</a>",
                     target.command,
-                    escape(target.text)
+                    escape(&text)
                 )
                 .unwrap();
             }

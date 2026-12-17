@@ -187,7 +187,10 @@ impl Scene {
                 p.block = block;
                 paragraphs.push(p);
                 open = true;
-            } else if line.starts_with("anchor ") || line.starts_with("work-anchor ") {
+            } else if line.starts_with("ref-text ")
+                || line.starts_with("anchor ")
+                || line.starts_with("work-anchor ")
+            {
                 // Already indexed, including forward references.
             } else if let Some(label) = line.strip_prefix("tag ") {
                 tag = Some(label.to_owned());
@@ -270,18 +273,16 @@ impl Scene {
                     face,
                     size,
                 );
-            } else if let Some(link) = line
-                .strip_prefix("ref ")
-                .map(|s| labels.lookup(s))
-                .or_else(|| line.strip_prefix("citation ").map(|s| labels.work(s)))
+            } else if let Some((op, value)) = line.split_once(' ')
+                && matches!(op, "ref" | "citation" | "prefix-ref" | "auto-ref")
             {
-                let target = link.map_err(|e| fail(&e))?;
+                let (text, target) = labels.link(op, value).map_err(|e| fail(&e))?;
                 let p = paragraphs
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("reference outside paragraph"))?;
                 p.set_ink(ink);
-                p.reference(target.text, face, size, target.paragraph);
+                p.reference(&text, face, size, target.paragraph);
             } else if let Some(text) = line
                 .strip_prefix("text ")
                 .or_else(|| line.strip_prefix("heading "))

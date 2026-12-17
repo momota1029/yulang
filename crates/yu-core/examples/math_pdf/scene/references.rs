@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 pub(crate) struct Label<'a> {
     family: &'a str,
     pub text: &'a str,
+    description: &'a str,
     pub paragraph: usize,
     pub command: usize,
 }
@@ -26,10 +27,16 @@ impl<'a> Index<'a> {
         let mut entries = BTreeMap::new();
         let mut works = BTreeMap::new();
         let mut lines = commands.lines().enumerate().peekable();
+        let mut description = None;
         let mut count = 0usize;
         while let Some((i, command)) = lines.next() {
             let next = lines.peek().map_or("", |&(_, l)| l);
-            if command == "paragraph"
+            if let Some(value) = command.strip_prefix("ref-text ") {
+                if !next.starts_with("anchor ") {
+                    return Err("reference text without anchor".into());
+                }
+                description = Some(value);
+            } else if command == "paragraph"
                 || command.starts_with("display ")
                 || command.starts_with("sketch ")
                 || command.starts_with("grid ")
@@ -44,6 +51,7 @@ impl<'a> Index<'a> {
                     name,
                     Label {
                         family: "",
+                        description: text,
                         text,
                         paragraph,
                         command: i + 1,
@@ -62,6 +70,7 @@ impl<'a> Index<'a> {
                     return Err(format!("anchor {name:?} has no heading or tag"));
                 };
                 let label = Label {
+                    description: description.take().unwrap_or(text),
                     family,
                     text,
                     paragraph,
@@ -91,6 +100,30 @@ impl<'a> Index<'a> {
         self.works
             .get(name)
             .ok_or_else(|| format!("unknown bibliography key {name:?}"))
+    }
+
+    // The template may give the same destination a different short form
+    // for an unqualified reference. A typed reference still checks family.
+    pub fn link(&self, op: &str, value: &str) -> Result<(String, &Label<'a>), String> {
+        let target = match op {
+            "prefix-ref" => {
+                let (prefix, pair) = value
+                    .split_once('\t')
+                    .ok_or("expected prefix and reference")?;
+                let label = self.lookup(pair)?;
+                return Ok((format!("{prefix}{}", label.text), label));
+            }
+            "citation" => self.work(value)?,
+            "ref" => self.lookup(value)?,
+            "named" | "auto-ref" => self.named(value)?,
+            _ => return Err("unknown link".into()),
+        };
+        let text = if op == "auto-ref" {
+            target.description
+        } else {
+            target.text
+        };
+        Ok((text.to_owned(), target))
     }
 
     pub fn named(&self, name: &str) -> Result<&Label<'a>, String> {

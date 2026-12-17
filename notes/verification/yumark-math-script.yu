@@ -452,7 +452,26 @@ my label (name:str) = {
     if bad or name == "": builtin::abort "invalid equation label"
     math {mathml:"<label>" + field name + "</label>",}
 }
+my ref name = phrase {items:[plain (current()) "auto-ref" name],}
 my eqref name = cite "equation" name
+// Command arguments are suspended inline documents. This format
+// deliberately has no dictionary for math or other rich elements.
+struct lettering {site:str}
+impl Format lettering:
+    type inline = str
+    type block = str
+impl RenderInline lettering str:
+    type effects = []
+    our f.render_inline s = s
+impl JoinInline lettering:
+    type effects = []
+    our f.join_inline a b = a + b
+my letters d = d (lettering {site:"",})
+my equation_link (term:str) (name:str) = phrase {items:[
+    span {font:current(),kind:"prefix-ref",content:term,target:eqref name}
+],}
+my eq a b = equation_link (letters a) (letters b)
+my eq_name a name = equation_link (letters a) name
 my theorem_ref name = cite "theorem" name
 impl RenderInline paper citation:
     type effects = [typography]
@@ -581,7 +600,9 @@ my take_label (source:str) = case source.split "<label>":
 my write_tag (name:str) = {
     if number_all or not (name == ""):
         my n = numbering::step "equation"
-        if not (name == ""): say ("anchor equation " + field name)
+        if not (name == ""):
+            say ("ref-text 式(" + n + ")")
+            say ("anchor equation " + field name)
         say ("tag (" + n + ")")
 }
 my put_display (b:box) (name:str) = {
@@ -717,6 +738,8 @@ my write_part (part:span) = {
             say "catalogue"
             write_para font.paragraph
         "work" -> say ("work " + field part.content)
+        "auto-ref" -> say ("auto-ref " + field part.content)
+        "prefix-ref" -> say ("prefix-ref " + page_text part.content + "\t" + key part.target)
         "ref" -> say ("ref " + key part.target)
         "bottom" -> say ("bottom " + field part.content)
         "grid" -> say ("grid " + field part.content)
@@ -741,11 +764,14 @@ my write_part (part:span) = {
         "division" ->
             my n = numbering::step part.target.family
             print_command ("running " + part.target.family + " " + field part.content)
-            say ("anchor " + key part.target)
+            my unit = if part.target.family == "chapter": "章" else: "節"
+            if not (part.target.name == ""):
+                say ("ref-text 第" + n + unit)
+                say ("anchor " + key part.target)
             say ("heading " + n + "　" + field part.content)
         "section" ->
             print_command ("running section " + field part.content)
-            say ("anchor " + key part.target)
+            if not (part.target.name == ""): say ("anchor " + key part.target)
             say ("heading " + field part.content)
         "heading" ->
             my n = numbering::statement part.target.family
@@ -771,7 +797,7 @@ my article (document:rows) = {
     for i in 0..<(builtin::length document.items):
         my kind = document.items[i].kind
         if kind == "section" or kind == "division":
-            &headings = $headings + [i]
+            if not (document.items[i].target.name == ""): &headings = $headings + [i]
     say "spacing body smaller"
     for part in document.items:
         if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "grid": write_para part.font.paragraph

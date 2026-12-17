@@ -67,15 +67,15 @@ def check(binary, math, mincho, gothic, directory):
     assert len({cite1, cite2, figure, theorem, equation, table}) == 6
 
     # Inserting two sections updates the forward reference as well as both counters.
-    moved = render(sample.replace(r'\sec("difference"', r'''\sec("before","準備")
+    moved = render(sample.replace(r'##:difference', r'''##:before 準備
 
 前。
 
-\sec("next","準備二")
+##:next 準備二
 
 次。
 
-\sec("difference"'''))
+##:difference'''))
     assert moved.count("定理2.3.1") == moved.count("(2.3.1)") == 2
     assert "定理2.1.1" not in moved and "(2.1.1)" not in moved
 

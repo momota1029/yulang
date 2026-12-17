@@ -6,6 +6,7 @@
 \my title (d:_ -> [typography] _) = color (with_body (with_size (fragment d) 21) 1) navy;
 \my ch key title = paragraph (color (with_size (with_body (chapter key title) 1) 16) teal) space;
 \my sec key title = paragraph (color (with_body (subsection key title) 1) navy) space;
+\my heading level key title = if level == 1: ch key title else: sec key title;
 \my contents () = paragraph (color (outline "88") navy) indent;
 \my squares = work "sum" "教材班" "平方の差" "計算ノート" 2024;
 \my tiles = work "tiles" "教材班" "タイルの並べ方" "図形ノート" 2023;
@@ -20,9 +21,9 @@
 
 \contents()
 
-\ch("picture","図形から考える")
+#:picture 図形から考える
 
-\sec("growth","正方形を一回り大きくする")
+##:growth 正方形を一回り大きくする
 
 同じ大きさのタイルを正方形に並べる\bib("tiles")。一辺に二枚ずつ並べた正方形から、\cite("figure","tiles")を作ってみよう。
 
@@ -30,9 +31,9 @@
 
 右に二枚、下に三枚を足すと、合計で五枚増える。この数え方を一般化したのが次の\theorem_ref("sum")だ。
 
-\ch("proof","式で確かめる")
+#:proof 式で確かめる
 
-\sec("difference","隣り合う平方数の差")
+##:difference 隣り合う平方数の差
 
 \theorem(ref="sum"){一辺に$n$枚並ぶ正方形を一回り大きくすると、タイルは$2 n + 1$枚増える。}
 
@@ -40,14 +41,14 @@
 
 $$(n+1)^2 - n^2 = 2 n + 1 \label("step")$$
 
-式\eqref("step")の右辺は、縦に$n$枚、横に$n+1$枚を並べたときの合計に等しい。これが図で見た増え方\bib("tiles")と一致する。
+[式]:eq[step]の右辺は、縦に$n$枚、横に$n+1$枚を並べたときの合計に等しい。これが図で見た増え方\bib("tiles")と一致する。
 
-\sec("examples","小さな数での検算")
+##:examples 小さな数での検算
 
 \numbers()
 
 \cite("table","values")の下段を左から足すと中央の段になる。たとえば$1+3+5+7=16$だ。
 
-\sec("works","参考文献（書式見本用の架空の資料）")
+##:works 参考文献（書式見本用の架空の資料）
 
 \books()
