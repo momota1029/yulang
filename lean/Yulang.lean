@@ -120,6 +120,8 @@ import Yulang.ProductOperations
 import Yulang.ProductDispatch
 import Yulang.RecursiveForwarding
 import Yulang.ReturnedVisibility
+import Yulang.RustVisibility
+import Yulang.OrderedCapture
 import Yulang.PackedReceivers
 import Yulang.AssociatedOutputs
 import Yulang.ReceiverOutputs

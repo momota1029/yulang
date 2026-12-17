@@ -12,6 +12,7 @@ mod call;
 mod context;
 pub(crate) use context::After;
 mod reply;
+pub(crate) mod visibility;
 pub(crate) use call::Call;
 mod queue;
 pub(crate) use queue::ListStep;
@@ -191,7 +192,9 @@ impl Intervening {
     pub(crate) fn blocks(&self, protected: &[usize]) -> bool {
         // Restrictions without a lexical parameter (e.g. a procedure
         // probe) continue to cover the entire intervening interval.
-        protected.is_empty() || protected.iter().any(|at| self.scopes.contains(at))
+        visibility::block(protected.is_empty(), || {
+            protected.iter().any(|at| self.scopes.contains(at))
+        })
     }
 }
 

@@ -1,6 +1,7 @@
 //! §5.3. A direct reinstallation covers the evaluation of the reply.
 //! Keep its sends in the same action as the raw suffix of k.
 use super::*;
+use crate::recursive::branch::handlers::visibility;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Default)]
@@ -301,8 +302,9 @@ impl Shot {
                 if blocked {
                     denied.insert((q.operation, id));
                 }
-                if (blocked || (protected && self.visible.intervening(id).blocks(&q.protected)))
-                    && !skip.contains(&id)
+                if visibility::skip(blocked, protected, || {
+                    self.visible.intervening(id).blocks(&q.protected)
+                }) && !skip.contains(&id)
                 {
                     skip.push(id);
                 }

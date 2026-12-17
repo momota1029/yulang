@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - 'lean/**'
+      - 'crates/yu-core/src/recursive/branch/vm/handlers/visibility.rs'
       - '.github/workflows/lean.yml'
   pull_request:
     paths:
       - 'lean/**'
+      - 'crates/yu-core/src/recursive/branch/vm/handlers/visibility.rs'
       - '.github/workflows/lean.yml'
 
 permissions:
@@ -32,6 +34,7 @@ jobs:
       - name: Execute source, value, regular and semantic record examples
         working-directory: lean
         run: |
+          lake env lean --trust=0 --run RunRustVisibility.lean
           lake env lean --trust=0 --run RunValueInference.lean
           lake env lean --trust=0 --run RunRegularInference.lean
           lake env lean --trust=0 --run RunSourceInference.lean

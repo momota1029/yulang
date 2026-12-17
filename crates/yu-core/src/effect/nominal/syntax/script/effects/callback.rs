@@ -1,6 +1,7 @@
 //! §5.4–5.5. The permissions on the path of a callback apply only
 //! to new delimiters. Its original callers keep their own visibility.
 use super::*;
+use crate::recursive::branch::handlers::visibility;
 mod routing;
 pub(super) use routing::Transfers;
 
@@ -227,7 +228,9 @@ impl Visibility {
         let captured = (self.scopes.len() > start).then(|| self.scopes.clone());
         move |mut result| {
             if let Some(scopes) = captured {
-                result.release_while(&|at| at > before || scopes[start..].contains(&at));
+                result.release_while(&|at| {
+                    visibility::leave(at > before, || scopes[start..].contains(&at))
+                });
             }
             result
         }
@@ -359,7 +362,9 @@ impl Window {
             while let Some(window) = cursor {
                 // An operation packet or recursive installation may have
                 // no lexical parameter scope. Keep its original restriction.
-                if !caller.scopes.contains(&window.at) || installed.contains(&window.at) {
+                if visibility::keep(caller.scopes.contains(&window.at), || {
+                    installed.contains(&window.at)
+                }) {
                     offered = meet(&offered, &window.grant);
                 }
                 cursor = window.previous.as_deref();
