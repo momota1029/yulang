@@ -20,6 +20,7 @@ abbrev Primitive := Fresh.Interval.UnionFlow.Op
 inductive Binary where
   | prim (op : Primitive)
   | textEq | textLess | textGreater
+  deriving DecidableEq
 
 def Binary.eval : Binary → Value → Value → Outcome
   | .prim op, x, y => binary op x y
@@ -31,6 +32,7 @@ def Binary.eval : Binary → Value → Value → Outcome
 inductive Unary where
   | cast (c : Cast)
   | display | stop
+  deriving DecidableEq
 
 def Unary.eval : Unary → Value → Outcome
   | .cast c, x => .ok (c.run x)
@@ -114,6 +116,7 @@ inductive Command (α : Type) where
   | jump (d : Nat)
   | test (d : Nat)
   | ret
+  deriving DecidableEq
 
 def packed : Source Value → Source Word
   | .literal v => .literal (pack v)

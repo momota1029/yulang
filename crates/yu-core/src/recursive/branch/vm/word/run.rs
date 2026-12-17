@@ -2,6 +2,9 @@
 //! reuses physical space but consumes the same logical depth as a call.
 use super::*;
 
+#[cfg(test)]
+pub(super) mod replay;
+
 impl Source {
     #[inline]
     fn read(&self, cells: &[Word], stack: &[Word], base: usize) -> Word {
@@ -54,13 +57,16 @@ impl Machine<'_> {
         let code = &self.plan.bodies[i];
         // Initializers with no calls or locals can write a cell without
         // allocating an argument slot or pushing their operands.
-        match &code[..] {
+        let result = match &code[..] {
             [Cmd::Get(x), Cmd::Return] => Ok(self.read(x)),
             [Cmd::Pair(x, y, op), Cmd::Return] => {
                 pair(&self.cells, &[Word::Bit(false)], 0, x, y, *op)
             }
             _ => self.execute(i, depth),
-        }
+        };
+        #[cfg(test)]
+        replay::record(self, i, depth, &result);
+        result
     }
 
     fn read(&self, src: &Source) -> Word {
@@ -78,7 +84,13 @@ impl Machine<'_> {
         } = self;
         let (mut pc, mut base) = (0, 0);
         stack.push(Word::Bit(false));
+        #[cfg(test)]
+        let mut dispatches = replay::Counter::default();
         loop {
+            #[cfg(test)]
+            {
+                dispatches.0 += 1;
+            }
             let cmd = &code[pc];
             pc += 1;
             match cmd {

@@ -140,6 +140,8 @@ impl WordPlan {
             return Some(Exit::Return(Outcome::Timeout));
         }
         let image = program.image();
+        #[cfg(test)]
+        run::replay::signatures(program);
         let mut vm = Machine {
             plan: self,
             image,
