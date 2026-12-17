@@ -146,6 +146,7 @@ pub struct Scheme {
     captures: Option<Box<graph::shared::Captures>>,
     weak_names: Box<[Id]>,
     ty: Ty,
+    value_record_presence: Option<Arc<defaults::RecordResultView>>,
     elements: Requirements,
     displays: Vec<(Ty, Formatting)>,
     arithmetic: Vec<Requirement>,
@@ -336,6 +337,9 @@ struct Replay {
 
 #[derive(Debug)]
 struct ArrowRows {
+    // The written result view is independent of forwarding from its
+    // producers. This is evidence for checking defaults, not a row.
+    output_record_presence: Option<Arc<defaults::RecordResultView>>,
     // Order evidence for a closed computation used in a handler.
     last: Option<Last>,
     // Repeating a continuation duplicates only the suffix after a
@@ -692,6 +696,9 @@ impl Scheme {
             Some(t) => t.instantiate(g, &mut instance),
             None => instance.open(g, &self.ty, true),
         };
+        if let Some(view) = &self.value_record_presence {
+            g.result_record_views.insert(root, view.clone());
+        }
         for (key, site) in &self.demands {
             if let Some(&id) = instance.values.get(key) {
                 g.direct_demands.push((id, site.clone()));
@@ -896,16 +903,40 @@ impl Instance<'_> {
                     .map(|(k, v)| (k.clone(), self.open(g, v, pos)))
                     .collect();
                 g.product(id, items, pos);
-                if !pos && !product::tuple(fields) {
+                if pos {
+                    return id;
+                }
+                let actual = if product::tuple(fields) {
+                    id
+                } else {
                     let actual = *self.records.entry(layout.id).or_insert_with(|| g.port());
                     g.flow(actual, id);
                     if layout.auto {
                         g.automatic.insert(actual);
                     }
                     actual
-                } else {
-                    id
+                };
+                // This is evidence from the opened scheme, before any
+                // caller can strengthen its result or its argument port.
+                let required: Box<[_]> = fields
+                    .keys()
+                    .filter(|key| matches!(key, Field::Name(_)) && !layout.optional.contains(key))
+                    .cloned()
+                    .collect();
+                if !required.is_empty()
+                    || g.products[&id]
+                        .values()
+                        .any(|child| g.opened_products.contains_key(child))
+                {
+                    g.opened_products
+                        .entry(actual)
+                        .or_default()
+                        .push(defaults::OpenedProduct {
+                            demand: id,
+                            required,
+                        });
                 }
+                actual
             }
             Ty::Input(i, upper) => {
                 let id = self.value(g, *i);
@@ -949,6 +980,11 @@ impl Instance<'_> {
                     input = occurrence;
                 }
                 let output = self.open(g, cod, pos);
+                if let Some(view) = &row.output_record_presence {
+                    // The codomain is already an opened occurrence.
+                    // Do not replace any producer edges with the view.
+                    g.result_record_views.insert(output, view.clone());
+                }
                 let latent = g.row();
                 if let Some(last) = row.last {
                     g.last.insert(latent, last);

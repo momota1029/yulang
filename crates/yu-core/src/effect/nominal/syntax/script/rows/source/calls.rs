@@ -74,14 +74,14 @@ impl Source<'_, '_> {
         if call.named_end != 0 {
             let record = self.g.port();
             self.g.product(record, fields, true);
-            f = self.g.call(f, record, None, now);
+            f = self.g.call_from_source(f, record, None, now, tail);
             let mut early = buffered.into_iter();
             for (value, row) in args {
                 if let Some(site) = early.next() {
                     let formal = self.g.callable(f).input;
                     self.g.buffered.push((site, formal));
                 }
-                f = self.g.call(f, value, row, now);
+                f = self.g.call_from_source(f, value, row, now, tail);
             }
             return Some(f);
         }
@@ -91,7 +91,7 @@ impl Source<'_, '_> {
         // A known partial value has a declaration and a fixed arity.
         // An omitted optional argument, if any, is not a value stage.
         if self.g.locals.contains_key(&f) && !optional {
-            return Some(self.g.positions(f, args, now, false));
+            return Some(self.g.positions(f, args, now, false, tail));
         }
         // A projection or a join need not have its producer's domain
         // yet. An explicit record always settles the plan immediately.
@@ -99,7 +99,7 @@ impl Source<'_, '_> {
             && (record || optional)
         {
             self.g.plans.push((tail.clone(), !record));
-            return Some(self.g.positions(f, args, now, !record));
+            return Some(self.g.positions(f, args, now, !record, tail));
         }
         let result = self.g.port();
         self.g.pending_calls.push(defaults::Pending {

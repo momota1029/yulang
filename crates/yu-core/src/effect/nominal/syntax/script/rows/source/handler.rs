@@ -780,6 +780,8 @@ pub(super) fn resolve(
                         d.locate(&dot.node, missing_projection(&dot.node, name, scalar))
                     });
                 }
+                g.note_strict_binding_field(dot.value, &dot.key, &dot.node);
+                g.note_result_field_view(dot.value, &dot.key, dot.result);
                 g.require_field(dot.value, name.clone(), dot.result);
                 g.include(dot.action, dot.now);
                 return false;
@@ -837,6 +839,10 @@ pub(super) fn resolve(
                     projected = true;
                     continue;
                 }
+                if matches!(&dot.key, Field::Name(_)) {
+                    g.note_strict_binding_field(dot.value, &dot.key, &dot.node);
+                }
+                g.note_result_field_view(dot.value, &dot.key, dot.result);
                 match dot.key {
                     Field::Name(name) => g.require_field(dot.value, name, dot.result),
                     Field::Index(i) => {
@@ -1215,6 +1221,10 @@ pub(super) fn resolve(
         .any(|(_, key, _)| key.as_ref().is_some_and(|k| k.declaration.is_none()))
         && !d.attached.index_method("index")
     {
+        return None;
+    }
+    if let Some(field) = g.invalid_binding_default() {
+        schedule.invalid = Some(d.locate(field, mismatch(field)));
         return None;
     }
     Some(true)

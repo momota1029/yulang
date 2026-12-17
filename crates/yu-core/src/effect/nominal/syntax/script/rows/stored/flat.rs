@@ -45,6 +45,7 @@ struct RoleKey {
 impl RowKey {
     pub(in super::super) fn read(row: &ArrowRows) -> Option<Self> {
         let ArrowRows {
+            output_record_presence: None,
             last,
             replay: None,
             arguments,
@@ -88,7 +89,8 @@ impl RowKey {
 
 impl Interface {
     pub(super) fn read(s: &Scheme) -> Option<Self> {
-        if s.stored.is_some()
+        if s.value_record_presence.is_some()
+            || s.stored.is_some()
             || s.captures.is_some()
             || s.template.is_some()
             || s.has_origins

@@ -425,6 +425,14 @@ fn columns(
         }
         _ => return None,
     }
+    if matches!(mode, Mode::Annotation) {
+        let present = fields
+            .keys()
+            .filter(|key| matches!(key, Field::Name(_)) && !g.is_optional(id, key))
+            .cloned()
+            .collect();
+        g.declared_record_presence.insert(id, present);
+    }
     g.product(id, fields, provided);
     Some(())
 }
@@ -446,7 +454,7 @@ pub(super) fn bind(
     stage: Id,
     defaults: &mut Vec<Fallback>,
 ) -> Option<()> {
-    bind_value(g, names, pat, value, stage, defaults, None)
+    bind_value(g, names, pat, value, stage, defaults, None, None, None)
 }
 
 fn bind_value(
@@ -457,8 +465,28 @@ fn bind_value(
     stage: Id,
     defaults: &mut Vec<Fallback>,
     actual: Option<Id>,
+    declaration: Option<&Driver<'_>>,
+    mut view: Option<Rc<defaults::BindingPath>>,
 ) -> Option<()> {
-    let head = single(pat).ok()?;
+    let mut parts = pat.children();
+    let head = parts.next()?;
+    let mut value = value;
+    let mut actual = actual;
+    if let Some(ann) = parts.next() {
+        if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
+            return None;
+        }
+        let d = declaration?;
+        let ty = one(&ann, K::TypeExpression).ok()?;
+        let declared = g.port();
+        annotate_value(d, g, declared, &ty, false)?;
+        g.note_strict_binding_view(declared, &ty);
+        let checked = g.expected(value, declared);
+        g.flow(checked, declared);
+        value = declared;
+        actual = None;
+        view = None;
+    }
     let mut fields = Product::new();
     match head.kind() {
         K::IdentifierPattern if tokens(&head).count() == 1 => {
@@ -480,13 +508,36 @@ fn bind_value(
             if !syntax::comma(&head)
                 && let Ok(p) = one(&head, K::Pattern)
             {
-                return bind_value(g, names, &p, value, stage, defaults, actual);
+                return bind_value(
+                    g,
+                    names,
+                    &p,
+                    value,
+                    stage,
+                    defaults,
+                    actual,
+                    declaration,
+                    view,
+                );
             }
             for (i, p) in head.children().enumerate() {
                 let key = Field::Index(i);
                 let field = actual.and_then(|id| g.direct_bound_field(id, &key));
                 let item = g.port();
-                bind_value(g, names, &p, item, stage, defaults, field)?;
+                let child = view
+                    .as_ref()
+                    .map(|p| Rc::new(defaults::BindingPath::Field(p.clone(), key.clone())));
+                bind_value(
+                    g,
+                    names,
+                    &p,
+                    item,
+                    stage,
+                    defaults,
+                    field,
+                    declaration,
+                    child,
+                )?;
                 fields.insert(key, item);
             }
         }
@@ -503,6 +554,8 @@ fn bind_value(
                         stage,
                         defaults,
                         actual,
+                        declaration,
+                        view.clone(),
                     )?;
                     continue;
                 }
@@ -514,9 +567,18 @@ fn bind_value(
                 let item = g.port();
                 let mut parts = field.children().peekable();
                 let nested = parts.next_if(|n| n.kind() == K::Pattern);
-                let (bound, field) = if let Some(body) =
+                let (bound, field, child) = if let Some(body) =
                     parts.next_if(|n| n.kind() == K::OperatorChain)
                 {
+                    if declaration.is_some() {
+                        g.binding_defaults.push(defaults::BindingDefault {
+                            value,
+                            key: column.clone(),
+                            site: field.clone(),
+                            view: view.clone(),
+                            lambda_inputs: Vec::new(),
+                        });
+                    }
                     let result = g.port();
                     let row = g.row();
                     defaults.push(Fallback {
@@ -526,18 +588,32 @@ fn bind_value(
                         effects: row,
                     });
                     let bound = g.or_else(demand, column.clone(), item, result, Some((row, stage)));
-                    (bound, None)
+                    (bound, None, None)
                 } else {
+                    g.note_strict_binding_field(value, &column, &field);
                     (
                         item,
                         actual.and_then(|id| g.direct_bound_field(id, &column)),
+                        view.as_ref().map(|p| {
+                            Rc::new(defaults::BindingPath::Field(p.clone(), column.clone()))
+                        }),
                     )
                 };
                 if parts.next().is_some() {
                     return None;
                 }
                 if let Some(p) = nested {
-                    bind_value(g, names, &p, bound, stage, defaults, field)?;
+                    bind_value(
+                        g,
+                        names,
+                        &p,
+                        bound,
+                        stage,
+                        defaults,
+                        field,
+                        declaration,
+                        child,
+                    )?;
                 } else if key != "_" {
                     g.name_projection(bound, field);
                     names.insert(key, bound);
@@ -588,11 +664,37 @@ impl Source<'_, '_> {
                 )
             }))
         .then_some(value);
-        if bind_value(self.g, slots, pat, value, now, &mut defaults, actual).is_none()
+        if self
+            .destructure(slots, pat, value, now, &mut defaults, actual)
+            .is_none()
             || self.defaults(&defaults).is_none()
         {
             slots.clear();
         }
+    }
+
+    pub(super) fn destructure(
+        &mut self,
+        names: &mut HashMap<String, Id>,
+        pat: &Node,
+        value: Id,
+        stage: Id,
+        defaults: &mut Vec<Fallback>,
+        actual: Option<Id>,
+    ) -> Option<()> {
+        let view = (!self.g.result_record_views.is_empty())
+            .then(|| Rc::new(defaults::BindingPath::Value(value)));
+        bind_value(
+            self.g,
+            names,
+            pat,
+            value,
+            stage,
+            defaults,
+            actual,
+            Some(self.d),
+            view,
+        )
     }
 
     pub(super) fn defaults(&mut self, defaults: &[Fallback]) -> Option<()> {

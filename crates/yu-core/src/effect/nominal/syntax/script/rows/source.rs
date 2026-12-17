@@ -672,6 +672,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             }
             // An annotation demands all indices, including on a parameter
             // returned untouched. The producer is checked by the incoming edge.
+            g.declared_record_presence.entry(id).or_default();
             g.product(id, items, false);
         }
     } else if d.standard_str_annotation(ty) {
@@ -1114,9 +1115,24 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 // Defaults run at their own arrow. The body starts only
                 // after the final argument has been supplied.
                 let latent = params.last()?.1;
+                let first_default = self.g.binding_defaults.len();
                 let mut closure = self.scoped(&env);
                 closure.defaults(&defaults)?;
                 let mut output = closure.expr(&body, latent)?;
+                if let Some(defaults) = self
+                    .g
+                    .binding_defaults
+                    .get_mut(first_default..)
+                    .filter(|defaults| !defaults.is_empty())
+                {
+                    let scope = Rc::new(defaults::LambdaBinding {
+                        inputs: params.iter().map(|&(input, _)| input).collect(),
+                        origin: n.clone(),
+                    });
+                    for site in defaults {
+                        site.lambda_inputs.push(scope.clone());
+                    }
+                }
                 for (input, row) in params.into_iter().rev() {
                     output = self.g.arrow(input, output, row);
                     self.g.lambda_parameter(output);
@@ -1348,7 +1364,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             self.g.general_empty.insert(id);
         }
         let mut defaults = Vec::new();
-        products::bind(self.g, env, &pattern, id, *now, &mut defaults)?;
+        self.destructure(env, &pattern, id, *now, &mut defaults, None)?;
         self.defaults(&defaults)?;
         Some(())
     }
@@ -1449,6 +1465,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn ascribe(&mut self, value: Id, ty: &Node) -> Option<Id> {
         let declared = self.g.port();
         annotate_value(self.d, self.g, declared, ty, false)?;
+        self.g.note_strict_binding_view(declared, ty);
         let checked = self.g.expected(value, declared);
         self.g.flow(checked, declared);
         Some(declared)
@@ -1731,7 +1748,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn argument(&mut self, f: Id, tail: &Node, now: Id) -> Option<Id> {
         let node = single(tail).ok()?;
         let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
-        let result = self.g.call(f, value, row, now);
+        let result = self.g.call_from_source(f, value, row, now, tail);
         self.g.call_site(f, value, tail);
         Some(result)
     }

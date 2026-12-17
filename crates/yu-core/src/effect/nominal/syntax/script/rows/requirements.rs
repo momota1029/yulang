@@ -127,7 +127,7 @@ impl Requirements {
 }
 
 // Interface::read certified the absence of captures, origins, templates,
-// computation grants, and nested row structures before caching this scheme.
+// declared record views, computation grants, and nested row structures.
 impl Scheme {
     fn with_requirements(&self, elements: Requirements) -> Option<Self> {
         let Ty::Arrow(arg, row, result) = &self.ty else {
@@ -136,6 +136,7 @@ impl Scheme {
         let ty = Ty::Arrow(arg.clone(), row.clone(), result.clone());
         Some(Self {
             ty,
+            value_record_presence: None,
             elements,
             demands: Box::default(),
             error_lifts: Box::default(),

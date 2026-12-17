@@ -255,6 +255,309 @@ impl Width {
 }
 
 impl Graph {
+    pub(super) fn record_result_view(&self, id: Id) -> Option<Arc<defaults::RecordResultView>> {
+        if let Some(view) = self.opened_result_view(id) {
+            return Some(view.clone());
+        }
+        // Only explicitly annotated child shapes extend an annotation.
+        // Other solved field edges are runtime producer information.
+        let required = self.declared_record_presence.get(&id)?.clone();
+        let mut children = Product::new();
+        for (key, &child) in self.products.get(&id)? {
+            if self.declared_record_presence.contains_key(&child)
+                && let Some(view) = self.record_result_view(child)
+            {
+                children.insert(key.clone(), view);
+            }
+        }
+        Some(Arc::new(defaults::RecordResultView { required, children }))
+    }
+
+    fn opened_result_view(&self, mut id: Id) -> Option<&Arc<defaults::RecordResultView>> {
+        if self.result_record_views.is_empty() {
+            return None;
+        }
+        let mut fields = Vec::new();
+        // Follow a single forwarding chain, including only selections
+        // that were already resolved as structural field accesses.
+        let limit = self.product_inputs.len() + self.result_record_projections.len();
+        for _ in 0..=limit {
+            if self.declared_record_presence.contains_key(&id) {
+                return None;
+            }
+            if let Some(mut view) = self.result_record_views.get(&id) {
+                for key in fields.into_iter().rev() {
+                    view = view.children.get(key)?;
+                }
+                return Some(view);
+            }
+            if let Some((source, key)) = self.result_record_projections.get(&id) {
+                fields.push(key);
+                id = *source;
+            } else {
+                let [source] = self.product_inputs.get(&id)?.as_slice() else {
+                    return None;
+                };
+                id = *source;
+            }
+        }
+        None
+    }
+
+    fn written_binding_presence(
+        &self,
+        mut path: &defaults::BindingPath,
+        key: &Field,
+    ) -> Option<bool> {
+        let mut fields = Vec::new();
+        let value = loop {
+            match path {
+                defaults::BindingPath::Value(value) => break *value,
+                defaults::BindingPath::Field(parent, field) => {
+                    fields.push(field);
+                    path = parent;
+                }
+            }
+        };
+        let mut view = self.opened_result_view(value)?;
+        for key in fields.into_iter().rev() {
+            view = view.children.get(key)?;
+        }
+        Some(view.required.contains(key))
+    }
+
+    pub(in super::super) fn note_result_field_view(&mut self, value: Id, key: &Field, out: Id) {
+        if !self.result_record_views.is_empty() {
+            self.result_record_projections
+                .insert(out, (value, key.clone()));
+        }
+    }
+
+    pub(in super::super) fn note_strict_binding_field(
+        &mut self,
+        value: Id,
+        key: &Field,
+        site: &Node,
+    ) {
+        if site.ancestors().any(|n| n.kind() == K::LambdaExpression) {
+            self.strict_binding_fields
+                .push((value, key.clone(), site.clone()));
+        }
+    }
+
+    pub(in super::super) fn note_strict_binding_view(&mut self, view: Id, site: &Node) {
+        if self.products.contains_key(&view)
+            && site.ancestors().any(|n| n.kind() == K::LambdaExpression)
+        {
+            self.strict_binding_views.push((view, site.clone()));
+        }
+    }
+
+    fn opened_argument(&self, mut input: Id) -> Id {
+        while let Some(&original) = self.named_values.get(&input) {
+            input = original;
+        }
+        input
+    }
+
+    pub(super) fn note_strict_called_product(&mut self, input: Id, site: &Node) {
+        let input = self.opened_argument(input);
+        if self.opened_products.contains_key(&input)
+            && site.ancestors().any(|n| n.kind() == K::LambdaExpression)
+        {
+            self.strict_called_products.push((input, site.clone()));
+        }
+    }
+
+    // §3b.3. Examine the solved RHS, not the optional pattern demand:
+    // optionality from that demand can flow back to intermediate ports.
+    pub(in super::super) fn invalid_binding_default(&self) -> Option<&Node> {
+        if self.binding_defaults.is_empty() {
+            return None;
+        }
+        let mut inputs = HashSet::new();
+        self.interface(self.members.iter().copied(), |id, pos| {
+            if !pos && self.products.contains_key(&id) {
+                inputs.insert(id);
+            }
+        });
+        let mut checked = HashMap::new();
+        let no_lambda = HashMap::new();
+        let no_strict = HashSet::new();
+        self.binding_defaults.iter().find_map(|site| {
+            if let Some(written) = site
+                .view
+                .as_deref()
+                .and_then(|path| self.written_binding_presence(path, &site.key))
+            {
+                return written.then_some(&site.site);
+            }
+            let required = if site.lambda_inputs.is_empty() {
+                *checked.entry((site.value, &site.key)).or_insert_with(|| {
+                    self.binding_field_required(
+                        site.value, &site.key, &inputs, &no_lambda, &no_strict,
+                    )
+                })
+            } else {
+                let mut formals = HashMap::new();
+                for (owner, scope) in site.lambda_inputs.iter().enumerate() {
+                    let mut work: Vec<_> = scope.inputs.iter().copied().collect();
+                    while let Some(id) = work.pop() {
+                        if let std::collections::hash_map::Entry::Vacant(slot) = formals.entry(id) {
+                            slot.insert(owner);
+                            if let Some(fields) = self.products.get(&id) {
+                                work.extend(
+                                    fields
+                                        .iter()
+                                        .filter(|(key, _)| self.exposes(id, key))
+                                        .map(|(_, &child)| child),
+                                );
+                            }
+                        }
+                    }
+                }
+                let strict = self.strict_lambda_fields(site, &formals);
+                self.binding_field_required(site.value, &site.key, &inputs, &formals, &strict)
+            };
+            required.then_some(&site.site)
+        })
+    }
+
+    // A demand belongs to the body in which it was written. Stop
+    // at any live formal, and credit only that formal's lexical owner.
+    // In particular an enclosing lambda can consume an inner call's
+    // result without changing the inner lambda's parameter contract.
+    fn strict_lambda_fields(
+        &self,
+        site: &defaults::BindingDefault,
+        formals: &HashMap<Id, usize>,
+    ) -> HashSet<Id> {
+        let mut required = HashSet::new();
+        for (owner, scope) in site.lambda_inputs.iter().enumerate() {
+            let inside = |node: &Node| node.ancestors().any(|n| n == scope.origin);
+            let mut work: Vec<_> = self
+                .strict_binding_fields
+                .iter()
+                .filter(|(_, key, read)| *key == site.key && inside(read))
+                .map(|(value, _, _)| *value)
+                .collect();
+            let mut views = HashSet::new();
+            for (view, source) in &self.strict_binding_views {
+                if inside(source) {
+                    self.strict_product_view(*view, false, &site.key, &mut views, &mut work);
+                }
+            }
+            for (view, source) in &self.strict_called_products {
+                if inside(source) {
+                    self.strict_product_view(*view, true, &site.key, &mut views, &mut work);
+                }
+            }
+            let mut seen = HashSet::new();
+            while let Some(id) = work.pop() {
+                if !seen.insert(id) {
+                    continue;
+                }
+                if let Some(&terminal) = formals.get(&id) {
+                    if terminal == owner {
+                        required.insert(id);
+                    }
+                } else if let Some(spread) = self.spreads.get(&id) {
+                    if !spread.fixed.contains(&site.key) {
+                        work.push(spread.tail);
+                    }
+                } else if let Some(sources) = self.product_inputs.get(&id) {
+                    work.extend(sources);
+                }
+            }
+        }
+        required
+    }
+
+    fn strict_product_view(
+        &self,
+        root: Id,
+        opened: bool,
+        key: &Field,
+        visited: &mut HashSet<(Id, bool)>,
+        required: &mut Vec<Id>,
+    ) {
+        let mut work = vec![root];
+        while let Some(id) = work.pop() {
+            if !visited.insert((id, opened)) {
+                continue;
+            }
+            if opened {
+                let id = self.opened_argument(id);
+                for product in self.opened_products.get(&id).into_iter().flatten() {
+                    if product.required.contains(key) {
+                        required.push(product.demand);
+                    }
+                    if let Some(fields) = self.products.get(&product.demand) {
+                        work.extend(fields.values().copied());
+                    }
+                }
+            } else if let Some(fields) = self.products.get(&id) {
+                if self
+                    .declared_record_presence
+                    .get(&id)
+                    .is_some_and(|keys| keys.contains(key))
+                {
+                    required.push(id);
+                }
+                work.extend(fields.values().copied());
+            }
+        }
+    }
+
+    fn binding_field_required(
+        &self,
+        value: Id,
+        key: &Field,
+        inputs: &HashSet<Id>,
+        lambda_inputs: &HashMap<Id, usize>,
+        strict_lambda: &HashSet<Id>,
+    ) -> bool {
+        let mut work = vec![value];
+        let mut seen = HashSet::new();
+        let mut found = false;
+        while let Some(id) = work.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let present = if let Some(declared) = self.declared_record_presence.get(&id) {
+                declared.contains(key)
+            } else if let Some(view) = self.opened_result_view(id) {
+                view.required.contains(key)
+            } else if lambda_inputs.contains_key(&id) {
+                // A caller can put stronger demands on an immediately
+                // applied lambda's result. Those demands do not replace
+                // the lexical view taken inside its body.
+                strict_lambda.contains(&id)
+            } else if inputs.contains(&id) {
+                // Check an inferred argument at its own scheme, even
+                // if another call in the same SCC supplies the field.
+                self.requires(id, key)
+            } else if let Some(spread) = self.spreads.get(&id)
+                && !spread.fixed.contains(key)
+            {
+                work.push(spread.tail);
+                continue;
+            } else if self.provided.contains(&id) {
+                self.products[&id].contains_key(key) && !self.is_optional(id, key)
+            } else if let Some(sources) = self.product_inputs.get(&id) {
+                work.extend(sources);
+                continue;
+            } else {
+                return false;
+            };
+            if !present {
+                return false;
+            }
+            found = true;
+        }
+        found
+    }
+
     // Called after the common-field check failed. A width join can
     // hide a field in one producer. A scalar | record union stores
     // the same evidence in a structured lower bound.

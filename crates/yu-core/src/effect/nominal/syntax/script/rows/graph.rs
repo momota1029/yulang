@@ -152,6 +152,16 @@ pub(super) struct Graph {
     pub optional: HashMap<Id, std::collections::BTreeSet<Field>>,
     pub automatic: HashSet<Id>,
     pub defaults: Vec<Choice<Id>>,
+    // Written record views are static boundaries; a producer behind
+    // an optional annotation does not make the field required again.
+    pub declared_record_presence: HashMap<Id, HashSet<Field>>,
+    pub result_record_views: HashMap<Id, Arc<defaults::RecordResultView>>,
+    result_record_projections: HashMap<Id, (Id, Field)>,
+    pub binding_defaults: Vec<defaults::BindingDefault>,
+    strict_binding_fields: Vec<(Id, Field, Node)>,
+    strict_binding_views: Vec<(Id, Node)>,
+    strict_called_products: Vec<(Id, Node)>,
+    pub opened_products: HashMap<Id, Vec<defaults::OpenedProduct>>,
     product_bounds: HashMap<Id, Vec<Id>>,
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
@@ -610,6 +620,32 @@ impl Graph {
                 self.rows.pop();
             }
             None
+        }
+    }
+
+    // Record independently opened product demands at the actual
+    // source stage, after any argument omission/packing is decided.
+    pub fn call_from_source(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id, site: &Node) -> Id {
+        if let Some(arrow) = self.ports[f].arrow {
+            self.note_source_product_domain(arrow.input, site);
+            if self.ports[arrow.input].arrow.is_some()
+                && let Some(supplied) = self.ports[x].arrow
+            {
+                // Contravariance already carries the supplied
+                // callback's domain to the expected callback input.
+                // Keep that known demand at the actual lexical call.
+                self.note_source_product_domain(supplied.input, site);
+            }
+        }
+        self.call(f, x, arg, now)
+    }
+
+    fn note_source_product_domain(&mut self, input: Id, site: &Node) {
+        if self.declared_record_presence.contains_key(&input) {
+            self.note_strict_binding_view(input, site);
+        }
+        if !self.opened_products.is_empty() {
+            self.note_strict_called_product(input, site);
         }
     }
 

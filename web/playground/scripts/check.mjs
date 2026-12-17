@@ -152,6 +152,73 @@ assert.deepEqual(defaults.types, [
     ["explicit", "() -> [ask] int | bool"],
 ]);
 assert.deepEqual(defaults.roots, ["99", "true", "1", "1"]);
+for (const source of [
+    "pub {x=2} = {x:1,}\nx",
+    "pub read(p: {x:int}) = {my q = p; my {x=2} = q; x}",
+    "my make n = {p:{x:n,},}\nmy {p:{x=2}} = make 9\nx",
+]) {
+    const { error } = run(source);
+    assert.equal(error.message, "InconsistentTypes");
+    assert.equal(source.slice(error.start, error.end).trim(), "x=2");
+}
+const declarationDefaults = run(`pub read(p: {x?:int}) = {my {x={say "default"; 2}} = p; x}
+my formal {x=3} = x
+my {p:{x=4}} : {p:{x?:int}} = {p:{x:9,},}
+(read {}, read {x:1,}, formal {x:7,}, x)`);
+assert.equal(declarationDefaults.error, null);
+assert.deepEqual(declarationDefaults.roots, ["(2, 1, 7, 9)"]);
+assert.equal(declarationDefaults.stdout, "default\n");
+const lambdaDefault = run(String.raw`pub read() = (\p -> {my {x=2} = p; x}) {x:1,}
+pub omit() = (\p -> {my {x=2} = p; x}) {}
+(read(), omit())`);
+assert.equal(lambdaDefault.error, null);
+assert.deepEqual(lambdaDefault.roots, ["(1, 2)"]);
+assert.equal(
+    run(String.raw`pub bad() = (\(p:{x:int}) -> {my {x=2} = p; x}) {x:1,}`).error.message,
+    "InconsistentTypes",
+);
+assert.equal(
+    run(String.raw`pub bad() = (\p -> {my {x:first} = p; my {x=2} = p; first+x}) {x:1,}`).error.message,
+    "InconsistentTypes",
+);
+for (const source of [
+    String.raw`pub bad() = (\p -> {my q:{x:int}=p; my {x=2}=p; x}) {x:1,}`,
+    String.raw`my take {hint=0} (n:int) (r:{x:int}) = n+r.x
+pub bad() = (\p -> {my seen=take(1,p,hint=7); my {x=2}=p; seen+x}) {x:1,}`,
+]) {
+    const { error } = run(source);
+    assert.equal(error.message, "InconsistentTypes");
+    assert.equal(source.slice(error.start, error.end).trim(), "x=2");
+}
+const outerProjection = run(String.raw`pub f() = (\() -> ((\p -> {my {x=2}=p;p}) {x:1,}).x)()
+f()`);
+assert.equal(outerProjection.error, null);
+assert.deepEqual(outerProjection.roots, ["1"]);
+const knownCallbackDomain = String.raw`my invoke(k,p)=k p
+my need(q:{x:int})=q.x
+pub bad() = (\p -> {my seen=invoke(need,p); my {x=2}=p; seen+x}) {x:1,}`;
+const knownCallbackError = run(knownCallbackDomain).error;
+assert.equal(knownCallbackError.message, "InconsistentTypes");
+assert.equal(knownCallbackDomain.slice(knownCallbackError.start, knownCallbackError.end), "x=2");
+const optionalReturnView = run(`my widen (p:{x:int}): {x?:int} = p
+my choose (b:bool): {x?:int} = if b: ({x:1,}) else: ({x:3,})
+my {x:a={say "absent";2}} = widen {x:1,}
+my {x:b=2} = choose false
+(a,b)`);
+assert.equal(optionalReturnView.error, null);
+assert.deepEqual(optionalReturnView.roots, ["(1, 3)"]);
+assert.equal(optionalReturnView.stdout, "");
+const nestedReturnView = run(`my view(b:bool): {child:{x?:int}} = if b: ({child:{x:1,},}) else: ({child:{x:3,},})
+my {x:a=2} = (view(false)).child
+my tuple(b:bool): ({x?:int},int) = ((if b: ({x:1,}) else: ({x:3,})),0)
+my ({x:b=2},_) = tuple true
+(a,b)`);
+assert.equal(nestedReturnView.error, null);
+assert.deepEqual(nestedReturnView.roots, ["(3, 1)"]);
+const requiredReturn = `my keep (p:{x:int}): {x:int} = p
+my {x=2} = keep {x:1,}
+x`;
+assert.equal(run(requiredReturn).error.message, "InconsistentTypes");
 const spread = run(`our with_port r = {..r, port:8080}
 our merged a b = {..a,x:({..b,x:0}).x}
 our supplied () = (with_port {port:true,}).port

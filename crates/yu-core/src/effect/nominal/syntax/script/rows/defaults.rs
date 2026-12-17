@@ -2,6 +2,7 @@
 //! at the stage that binds the record. Spread lookups retain an open
 //! condition until the field layout is known.
 use super::*;
+use std::collections::HashSet;
 
 #[derive(Debug)]
 pub(super) struct Layout {
@@ -35,6 +36,38 @@ pub(super) struct Choice<T> {
 pub(super) struct Template {
     pub body: Ty,
     pub defaults: Vec<Choice<Ty>>,
+}
+
+#[derive(Clone)]
+pub(super) struct BindingDefault {
+    pub value: Id,
+    pub key: Field,
+    pub site: Node,
+    pub view: Option<Rc<BindingPath>>,
+    // These formals are abstract only inside this lexical scope.
+    pub lambda_inputs: Vec<Rc<LambdaBinding>>,
+}
+
+pub(super) enum BindingPath {
+    Value(Id),
+    Field(Rc<Self>, Field),
+}
+
+#[derive(Debug)]
+pub(super) struct RecordResultView {
+    pub required: HashSet<Field>,
+    pub children: Product<Arc<Self>>,
+}
+
+pub(super) struct LambdaBinding {
+    pub inputs: Box<[Id]>,
+    pub origin: Node,
+}
+
+#[derive(Clone)]
+pub(super) struct OpenedProduct {
+    pub demand: Id,
+    pub required: Box<[Field]>,
 }
 
 #[derive(Clone)]
@@ -97,14 +130,15 @@ impl Graph {
         args: Vec<(Id, Option<Id>)>,
         now: Id,
         insert: bool,
+        site: &Node,
     ) -> Id {
         if insert {
             let empty = self.port();
             self.product(empty, Product::new(), true);
-            f = self.call(f, empty, None, now);
+            f = self.call_from_source(f, empty, None, now, site);
         }
         for (value, row) in args {
-            f = self.call(f, value, row, now);
+            f = self.call_from_source(f, value, row, now, site);
         }
         f
     }
@@ -146,8 +180,8 @@ impl Graph {
     }
 
     fn resolve_call(&mut self, call: Pending, insert: bool) {
+        let out = self.positions(call.callee, call.args, call.now, insert, &call.site);
         self.plans.push((call.site, insert));
-        let out = self.positions(call.callee, call.args, call.now, insert);
         self.flow(out, call.result);
     }
 

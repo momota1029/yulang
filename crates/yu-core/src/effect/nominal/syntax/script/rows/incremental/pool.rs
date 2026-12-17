@@ -26,6 +26,7 @@ enum Shape {
 
 fn portable(s: &Scheme) -> bool {
     s.stored.is_none()
+        && s.value_record_presence.is_none()
         && s.captures.is_none()
         && s.template.is_none()
         && !s.has_origins

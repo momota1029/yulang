@@ -55,10 +55,209 @@ fn products_bind_in_module_block_and_parameter_positions() {
 fn evaluate_rhs_once_before_shadowing_and_skip_present_defaults() {
     let (roots, out) = run("my a = 10
 my (a, (b,_)) = ({say 1;1},({say 2;a},0))
-my {x = ({say 3;20}), y = x+b} = {x:2,}
+my {x = ({say 3;20}), y = x+b} : {x?:int} = {x:2,}
 (a,b,x,y)");
     assert_eq!(roots, ["(1, 10, 2, 12)"]);
     assert_eq!(out, "1\n2\n");
+}
+
+#[test]
+fn declaration_defaults_reject_statically_required_fields() {
+    for src in [
+        "my {x=2} = {x:1,}\nx",
+        "pub {x=2} = {x:1,}\nx",
+        "pub read(p: {x:int}) = {my q = p; my {x=2} = q; x}",
+        r"pub wrapper() = {my local = \() -> {my {x=2} = {x:1,}; x}; 0}",
+        "my {p:{x=2}} : {p:{x:int}} = {p:{x:9,},}\nx",
+        "my make n = {p:{x:n,},}\nmy {p:{x=2}} = make 9\nx",
+        "my {x=2} = {..{x:9,}}\nx",
+        "pub choose(b:bool) =
+    my r = if b: ({x:3,}) else: ({x:4,})
+    my {x=2} = r
+    x",
+        "pub choose(b:bool) =
+    my r = if b: ({p:{x:3,},}) else: ({})
+    my {p:{x=2} = {x:9,}} = r
+    x",
+    ] {
+        let lib = Prelude::standard().unwrap();
+        let err = lib
+            .inspect_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(src[err.range].trim(), "x=2", "{src}");
+    }
+}
+
+#[test]
+fn declaration_defaults_keep_optional_views_and_missing_paths() {
+    let src = "pub from_annotation(p: {x?:int}) = {my {x=2} = p; x}
+my from_inference p = {my {x=3} = p; x}
+my from_formal {x=4} = x
+my {p:{x=5}} : {p:{x?:int}} = {p:{x:9,},}
+pub choose(b:bool) =
+    my r = if b: ({p:{x:7,},}) else: ({})
+    my {p:{x=6} = {}} = r
+    x
+((from_annotation {}, from_annotation {x:1,}),
+ (from_inference {}, from_inference {x:1,}),
+ (from_formal {}, from_formal {x:1,}), x, (choose true, choose false))";
+    assert_eq!(run(src).0, ["((2, 1), (3, 1), (4, 1), 9, (7, 6))"]);
+}
+
+#[test]
+fn declaration_defaults_respect_the_lexical_scope_of_inline_lambda_inputs() {
+    let src = r"pub supplied() = (\p -> {my {x=2} = p; x}) {x:1,y:7}
+pub omitted() = (\p -> {my {x=2} = p; x}) {}
+pub optional() = (\(p:{x?:int}) -> {my {x=2} = p; x}) {x:1,}
+pub nested() = (\p -> (\() -> {my {x=2} = p; x})()) {x:1,}
+pub result() = ((\p -> {my {x=2} = p; p}) {x:1,}).x
+(supplied(), omitted(), optional(), nested(), result())";
+    assert_eq!(run(src).0, ["(1, 2, 1, 1, 1)"]);
+
+    for src in [
+        r"pub bad() = (\(p:{x:int}) -> {my {x=2} = p; x}) {x:1,}",
+        r"pub bad() = (\p -> {my {x:first} = p; my {x=2} = p; first+x}) {x:1,}",
+        r"pub bad() = (\p -> {my q = p; my {x:first} = q; my {x=2} = p; first+x}) {x:1,}",
+        r"pub bad() = (\p -> {my first = p.x; my {x=2} = p; first+x}) {x:1,}",
+        r"my actual = (\p -> p) {x:1,}
+my {x=2} = actual
+x",
+    ] {
+        let err = compile(src).err().unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(src[err.range].trim(), "x=2", "{src}");
+    }
+}
+
+#[test]
+fn local_ascriptions_and_closed_call_domains_require_fields() {
+    for src in [
+        r"pub bad() = (\p -> {my q:{x:int}=p; my {x=2}=p; x}) {x:1,}",
+        r"pub bad() = (\p -> {my q:{sub:{x:int}}=p; my {sub:{x=2}}=p; x}) {sub:{x:1,},}",
+        r"my take (r:{x:int}) = r.x
+pub bad() = (\p -> {my seen=take p; my {x=2}=p; seen+x}) {x:1,}",
+        r"my take {hint=0} (n:int) (r:{x:int}) = n+r.x
+pub bad() = (\p -> {my seen=take(1,p); my {x=2}=p; seen+x}) {x:1,}",
+        r"my take {hint=0} (n:int) (r:{x:int}) = n+r.x
+pub bad() = (\n p -> {my seen=take(n,p); my {x=2}=p; seen+x})(1,{x:1,})",
+        r"my take {hint=0} (n:int) (r:{x:int}) = n+r.x
+pub bad() = (\p -> {my seen=take(1,p,hint=7); my {x=2}=p; seen+x}) {x:1,}",
+    ] {
+        let err = compile(src).err().unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(src[err.range].trim(), "x=2", "{src}");
+    }
+
+    let src = r"my take (r:{x?:int}) = {my {x=3}=r; x}
+pub present() = (\p -> {my q:{x?:int}=p; my n=take p; my {x=2}=p; (n,x)}) {x:1,}
+pub absent() = (\p -> {my n=take p; my {x=2}=p; (n,x)}) {}
+(present(), absent())";
+    assert_eq!(run(src).0, ["((1, 1), (3, 2))"]);
+}
+
+#[test]
+fn enclosing_lambdas_do_not_change_an_inner_formals_presence_contract() {
+    let src = r"my consume(q:{x:int}) = q.x
+pub projected() = (\() -> ((\p -> {my {x=2}=p;p}) {x:1,}).x)()
+pub ascribed() = (\() -> {my q:{x:int}=(\p -> {my {x=2}=p;p}) {x:1,}; q.x})()
+pub passed() = (\() -> consume ((\p -> {my {x=2}=p;p}) {x:1,}))()
+(projected(), ascribed(), passed())";
+    assert_eq!(run(src).0, ["(1, 1, 1)"]);
+
+    let src = r"pub bad() = (\p -> (\() -> {my {x:first}=p; my {x=2}=p; first+x})()) {x:1,}";
+    let err = compile(src).err().unwrap_or_else(|| panic!("{src}"));
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    assert_eq!(src[err.range].trim(), "x=2");
+}
+
+#[test]
+fn inline_and_callback_calls_use_only_their_known_product_domains() {
+    for src in [
+        r"pub bad() = (\p -> {(\(q:{x:int})->0) p; my {x=2}=p; x}) {x:1,}",
+        r"my invoke(k,p)=k p
+my need(q:{x:int})=q.x
+pub bad() = (\p -> {my seen=invoke(need,p); my {x=2}=p; seen+x}) {x:1,}",
+        r"my need(m:int,q:{x:int}) = if m == 0: q.x else: recur(m-1,q)
+my recur(m:int,p) = (\q -> {my seen=need(m,q);my {x=2}=q; seen+x}) p
+recur(1,{x:1,})",
+    ] {
+        let err = compile(src).err().unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(src[err.range].trim(), "x=2", "{src}");
+    }
+
+    let src = r"my ignore(k,p)=0
+my unrelated(k,p)={k {x:8,}; p}
+my need(q:{x:int})=q.x
+pub from_absence() = (\p -> {ignore(need,p); my {x=2}=p; x}) {}
+pub from_unrelated() = (\p -> {unrelated(need,p); my {x=2}=p; x}) {y:7,}
+pub from_presence() = (\p -> {ignore(need,p); my {x=2}=p; x}) {x:1,}
+(from_absence(), from_unrelated(), from_presence())";
+    assert_eq!(run(src).0, ["(2, 2, 1)"]);
+
+    let src = r"my invoke(k,p)=k p
+my need(q:{x:int})=q.x
+pub f() = (\() -> invoke(need, ((\p -> {my {x=2}=p;p}) {x:1,})))()
+f()";
+    assert_eq!(run(src).0, ["1"]);
+}
+
+#[test]
+fn declaration_defaults_follow_the_written_record_result_view() {
+    let src = r#"my widen (p:{x:int}): {x?:int} = p
+my choose (b:bool): {x?:int} = if b: ({x:1,}) else: ({x:3,})
+my {x:a={say "absent";2}} = widen {x:1,}
+my {x:b=2} = choose true
+my {x:c=2} = choose false
+(a,b,c)"#;
+    assert_eq!(run(src), (vec!["(1, 1, 3)".into()], String::new()));
+    let src = r"pub view(b:bool): {child:{x?:int}} = if b: ({child:{x:1,},}) else: ({child:{x:3,},})
+my {child:{x:a=2}} = view true
+my child = (view false).child
+my {x:b=2} = child
+my {x:c=2} = (view(false)).child
+my tuple(b:bool): ({x?:int},int) = ((if b: ({x:1,}) else: ({x:3,})),0)
+my ({x:d=2},_) = tuple true
+my {x:e=2} = (tuple(false)).0
+my nested(b:bool): {payload:({x?:int},int)} = {payload:((if b: ({x:1,}) else: ({x:3,})),0),}
+my {payload:({x:f=2},_)} = nested true
+(a,b,c,d,e,f)";
+    assert_eq!(run(src), (vec!["(1, 3, 3, 1, 3, 1)".into()], String::new()));
+    let src = r"my widen (p:{x:int}): {x?:int} = p
+my actual = {x:1,}
+my {x:first=2} = widen actual
+my {x:second=2} = actual
+(first,second)";
+    let err = compile(src).err().unwrap_or_else(|| panic!("{src}"));
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    assert_eq!(src[err.range].trim(), "x:second=2");
+
+    for src in [
+        r"my keep (p:{x:int}): {x:int} = p
+my {x=2} = keep {x:1,}
+x",
+        r"my choose (b:bool): {x:int} = if b: ({x:1,}) else: ({x:3,})
+my {x=2} = choose true
+x",
+        r"my view(b:bool): {child:{x:int}} = if b: ({child:{x:1,},}) else: ({child:{x:3,},})
+my {x=2} = (view(false)).child
+x",
+        r"my tuple(b:bool): ({x:int},int) = ((if b: ({x:1,}) else: ({x:3,})),0)
+my ({x=2},_) = tuple true
+x",
+        r"my tuple(b:bool): ({x:int},int) = ((if b: ({x:1,}) else: ({x:3,})),0)
+my {x=2} = (tuple(false)).0
+x",
+        r"my nested(b:bool): {payload:({x:int},int)} = {payload:((if b: ({x:1,}) else: ({x:3,})),0),}
+my {payload:({x=2},_)} = nested true
+x",
+    ] {
+        let err = compile(src).err().unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(src[err.range].trim(), "x=2", "{src}");
+    }
 }
 
 #[test]

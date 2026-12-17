@@ -287,6 +287,7 @@ impl Graph {
             displays,
             arithmetic: super::operators::ordered(arithmetic)?,
             has_origins: !env.origins.is_empty(),
+            value_record_presence: self.record_result_view(root),
             demands: env.demands.into_boxed_slice(),
             template,
         })
@@ -863,6 +864,11 @@ impl Boundary {
             Ty::Arrow(
                 Arc::new(self.read(g, a.input, !pos)),
                 Arc::new(ArrowRows {
+                    output_record_presence: if pos {
+                        g.record_result_view(a.output)
+                    } else {
+                        None
+                    },
                     last: g
                         .last
                         .get(&a.latent)
