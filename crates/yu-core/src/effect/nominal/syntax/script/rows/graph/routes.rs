@@ -4,8 +4,9 @@
 use super::*;
 use crate::recursive::branch::handlers::visibility;
 
+mod callbacks;
 #[cfg(test)]
-mod observations;
+pub(super) mod observations;
 
 #[derive(Clone, Copy)]
 pub(super) struct Parameter {
@@ -252,123 +253,6 @@ impl Graph {
         observations::ports::arrows(self, root, follow_return, &visited, &actual);
     }
 
-    // §10.3.4. Every pair of arrow inputs reverses the direction
-    // twice. Carry each enclosing grant independently, so a shared
-    // subgraph or a cycle cannot enumerate paths. An open grant still
-    // needs to discover the next pair, which may itself be hidden.
-    fn callback_boundaries(&mut self, listeners: &HashSet<Id>) {
-        let mut work = Vec::new();
-        for &Parameter {
-            arrow: a, declared, ..
-        } in &self.parameters
-        {
-            // Determine *which* functions arrive only once the shapes
-            // have settled. For a polymorphic identity the entire input
-            // may instead be forwarded out again without being called.
-            if self.leaf(a.input) {
-                continue;
-            }
-            let mut returned = HashSet::new();
-            if !self.leaf(a.output) {
-                self.value_arrows(a.output, |r| {
-                    returned.insert(r.latent);
-                });
-            }
-            self.scan_arrows(a.input, false, |q| {
-                if returned.is_empty() || self.called_before_return(q.latent, &returned) {
-                    work.push((q.latent, q, a.output, declared));
-                }
-            });
-        }
-        let mut seen = HashSet::new();
-        let mut cuts = Vec::<(Arrow, Vec<Id>)>::new();
-        let mut indices = HashMap::new();
-        while let Some((owner, q, result, declared)) = work.pop() {
-            if !seen.insert((owner, q.input, q.output, q.latent, result, declared)) {
-                continue;
-            }
-            let mut results = HashSet::new();
-            if !self.leaf(q.output) {
-                let mut returned = HashSet::new();
-                self.value_arrows(result, |r| {
-                    returned.insert(r.latent);
-                });
-                self.value_arrows(q.output, |r| {
-                    results.insert(r.latent);
-                    if self.called_before_return(r.latent, &returned) {
-                        work.push((owner, r, result, declared));
-                    }
-                });
-            }
-            if self.leaf(q.input) {
-                continue;
-            }
-            self.value_arrows(q.input, |f| {
-                if self.leaf(f.input)
-                    || (!results.is_empty() && !self.called_before_return(f.latent, &results))
-                {
-                    return;
-                }
-                if !self
-                    .contract(owner)
-                    .is_some_and(|g| g.permission == Permission::Glob)
-                {
-                    let index =
-                        *indices
-                            .entry((f.input, f.output, f.latent))
-                            .or_insert_with(|| {
-                                cuts.push((f, Vec::new()));
-                                cuts.len() - 1
-                            });
-                    cuts[index].1.push(owner);
-                }
-                self.value_arrows(f.input, |x| {
-                    work.push((owner, x, f.output, declared));
-                    if x.latent < declared {
-                        work.push((x.latent, x, f.output, declared));
-                    }
-                });
-            });
-        }
-        for (f, mut grants) in cuts {
-            grants.sort_unstable();
-            grants.dedup();
-            self.parameter_boundary(f, &grants, listeners);
-        }
-    }
-
-    // Forwarding f back through the result cancels the crossing before
-    // a later application supplies its argument. A separate call inside
-    // q still crosses it, even if the same f also comes back as a value.
-    fn called_before_return(&self, start: Id, results: &HashSet<Id>) -> bool {
-        #[cfg(test)]
-        let mut order = Vec::new();
-        let mut work = vec![start];
-        let mut seen = HashSet::new();
-        while let Some(i) = work.pop() {
-            if results.contains(&i) || !seen.insert(i) {
-                continue;
-            }
-            #[cfg(test)]
-            order.push(i);
-            for &to in &self.next[i] {
-                if !self
-                    .forwarded
-                    .get(&to)
-                    .is_some_and(|sources| sources.contains(&i))
-                {
-                    #[cfg(test)]
-                    observations::called(self, start, results, &order, true);
-                    return true;
-                }
-                work.push(to);
-            }
-        }
-        #[cfg(test)]
-        observations::called(self, start, results, &order, false);
-        false
-    }
-
     fn parameter_boundary(&mut self, a: Arrow, outer: &[Id], listeners: &HashSet<Id>) {
         if self.leaf(a.input) {
             return;
@@ -548,8 +432,22 @@ impl Graph {
         false
     }
 
-    fn reaches(&self, from: Id, to: Id, key: Key) -> bool {
-        self.walk(from, key, &mut HashSet::new(), |i| i == to)
+    fn reaches(&self, from: Id, to: Id, key: Key, mut observe: impl FnMut(Id)) -> bool {
+        // The key is constant for a subtraction probe (no conversion).
+        let mut seen = HashSet::new();
+        self.traverse(
+            key,
+            &mut vec![from],
+            |i| {
+                let first = seen.insert(i);
+                if first {
+                    observe(i);
+                }
+                first
+            },
+            |_| false,
+            |i| i == to,
+        )
     }
 
     pub(super) fn returned(
@@ -557,6 +455,7 @@ impl Graph {
         from: Id,
         to: Id,
         plan: impl FnOnce() -> Option<Box<Plan>>,
+        #[cfg(test)] forward: &mut Vec<Id>,
     ) -> Atom {
         // The two paths can coexist. A forwarded path bypasses every
         // catch, so the upper bound absorbs the released path (§7.3).
@@ -565,12 +464,18 @@ impl Graph {
             visit(
                 to,
                 |i| self.forwarded.get(&i).map_or(&[], Vec::as_slice),
-                |i| kept |= i == from,
+                |i| {
+                    #[cfg(test)]
+                    forward.push(i);
+                    kept |= i == from;
+                },
             );
             if kept {
                 return Atom::Return(from, Transport::Forward, vec![], None);
             }
         }
+        #[cfg(test)]
+        let mut probes = Vec::new();
         let mut removed = Vec::new();
         if let Some(grant) = self.contract(from) {
             removed.extend(
@@ -582,8 +487,20 @@ impl Graph {
             );
             removed.sort_unstable();
             removed.dedup();
-            removed.retain(|&k| !self.reaches(from, to, k));
+            removed.retain(|&k| {
+                #[cfg(test)]
+                let mut order = Vec::new();
+                let hit = self.reaches(from, to, k, |_i| {
+                    #[cfg(test)]
+                    order.push(_i);
+                });
+                #[cfg(test)]
+                probes.push((k, order, hit));
+                !hit
+            });
         }
+        #[cfg(test)]
+        observations::scheme::removed(self, from, to, &probes, &removed);
         Atom::Return(from, Transport::Call, removed, plan())
     }
 
@@ -595,7 +512,9 @@ impl Graph {
             if let Permission::Only(ids) = &grant.permission {
                 for &p in ids {
                     if !parents.contains(&p)
-                        && catalog.keys(p).any(|key| self.reaches(from, to, key))
+                        && catalog
+                            .keys(p)
+                            .any(|key| self.reaches(from, to, key, |_| {}))
                     {
                         parents.push(p);
                     }

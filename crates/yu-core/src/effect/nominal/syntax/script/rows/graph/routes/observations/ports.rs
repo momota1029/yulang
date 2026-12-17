@@ -47,6 +47,7 @@ pub(in super::super) fn arrows(
 ) {
     REPORT.with_borrow_mut(|report| {
         let Some(lines) = report else { return };
+        callbacks::scan(root, follow_return, order, actual);
         let slice = Slice::new(order.iter().copied());
         let table = slice.table(g, false);
         let root = slice.id(root);
@@ -95,6 +96,10 @@ pub(in super::super) fn interface(
             "Yulang.BoundaryShape.checkInterface {table} {root} {order:?} {actions:?} {nonempty:?} {pure:?} {inputs:?} {outputs:?} = true"
         ));
     });
+}
+
+pub(super) fn full(g: &Graph) -> String {
+    Slice::new(0..g.ports.len()).table(g, false)
 }
 
 struct Slice(BTreeMap<Id, Id>);

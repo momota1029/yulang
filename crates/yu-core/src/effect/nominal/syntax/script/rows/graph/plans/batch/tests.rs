@@ -81,7 +81,7 @@ fn simultaneous_projection_matches_individual_walks() {
             }
             let mut expected: Vec<_> = origins
                 .into_iter()
-                .map(|src| g.returned(src, 4, || b.plan(&g, src, 4)))
+                .map(|src| g.returned(src, 4, || b.plan(&g, src, 4), &mut Vec::new()))
                 .collect();
             expected.sort();
             assert_eq!(b.row(&g, 4), expected);

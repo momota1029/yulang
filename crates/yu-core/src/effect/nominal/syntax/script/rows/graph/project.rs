@@ -774,6 +774,8 @@ impl Boundary {
         let mut origins = Vec::new();
         let mut sites = Vec::new();
         let mut region = self.walk.borrow_mut().region(g, g.row_root(row));
+        #[cfg(test)]
+        let (visited, mut paths) = (region.clone(), HashMap::new());
         for &k in &region {
             if let Some(vars) = self.tails.get(&k) {
                 origins.extend_from_slice(vars);
@@ -798,13 +800,29 @@ impl Boundary {
         origins.dedup();
         let mut batch = self.batch_plans(g, row, &origins, sites);
         for from in origins {
-            atoms.push(g.returned(from, row, || match &mut batch {
-                Some(plans) => plans.remove(&from),
-                None => self.plan(g, from, row),
-            }));
+            atoms.push(g.returned(
+                from,
+                row,
+                || match &mut batch {
+                    Some(plans) => plans.remove(&from),
+                    None => self.plan(g, from, row),
+                },
+                #[cfg(test)]
+                paths.entry(from).or_default(),
+            ));
         }
         atoms.sort();
         atoms.dedup();
+        #[cfg(test)]
+        routes::observations::scheme::project(
+            g,
+            row,
+            g.row_root(row),
+            &self.tails,
+            &visited,
+            &atoms,
+            &paths,
+        );
         atoms
     }
 

@@ -3,8 +3,10 @@ use super::*;
 use crate::recursive::branch::handlers::observations::REPORT;
 use std::collections::BTreeSet;
 
+pub(super) mod callbacks;
 pub(super) mod ports;
 mod raw;
+pub(in super::super) mod scheme;
 
 type Triple = (Id, Id, Id);
 
@@ -58,6 +60,7 @@ pub(super) fn called(g: &Graph, src: Id, results: &HashSet<Id>, order: &[Id], ca
             .collect();
         let mut results: Vec<_> = results.iter().copied().collect();
         results.sort_unstable();
+        callbacks::call(src, &results, order, called);
         lines.insert(format!(
             "Yulang.BoundaryCut.checkCalled {next:?} {forwarded:?} {src} {results:?} {order:?} {called} = true"
         ));
