@@ -96,7 +96,7 @@ variable {δ M p src} {σ : Assignment n Key α} {c : CoreComp n Key}
     {bs : Bindings n Key} {plan : Helpers.Plan n Key α}
 
 omit [DecidableEq Key] in
-private theorem require_iff (s : Scheme n Key α) :
+theorem require_iff (s : Scheme n Key α) :
     QualifiedExecution.Instance δ (require plan s) σ c ↔
       plan.required.Holds (Model n Key) (rowView n Key) σ.outer ∧
         QualifiedExecution.Instance δ s σ c := by
