@@ -916,6 +916,27 @@ both (log ())`);
     assert.equal(output.stdout, expected);
     assert.deepEqual(output.roots, ["()"]);
 }
+// The trailing comma keeps its callback in position 0 of a tuple.
+const singletonCallback = String.raw`act observe:
+    our ask: (() -> int,) -> int
+pub send(n:int) = observe::ask ((\() -> n),)
+my handle(a:[observe] _) = catch a:
+    observe::ask (f,), k -> k (f() + 1)
+handle (send 7)
+handle (send 30)`;
+const singletonPayload = run(singletonCallback);
+assert.equal(singletonPayload.error, null);
+assert.deepEqual(singletonPayload.types, [["send", "int -> [observe] int"]]);
+assert.deepEqual(singletonPayload.roots, ["8", "31"]);
+const nakedCallback = singletonCallback.replace(String.raw`((\() -> n),)`, String.raw`(\() -> n)`)
+    .replace("(f,),", "f,");
+assert.equal(run(nakedCallback).error.message, "InconsistentTypes");
+assert.deepEqual(run(nakedCallback.replace("int,) ->", "int) ->")).roots, singletonPayload.roots);
+assert.equal(run(singletonCallback.replace("-> n),", "-> true),")).error.message, "InconsistentTypes");
+const abstractSingleton = singletonCallback.replace("() -> int,", "() -> ['e] int,");
+assert.equal(run(abstractSingleton).error.message, "InconsistentTypes");
+assert.deepEqual(run(abstractSingleton.replace("k (f() + 1)", "k 5")).roots, ["5", "5"]);
+
 const recordReply = `struct face {axis:int, name:str}
 struct twin {axis:int, name:str}
 act font:
