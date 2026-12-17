@@ -63,4 +63,24 @@ theorem reciprocal [DecidableEq α] (m : List (Entry α)) (src : Nat) (p : α) :
   · rintro ⟨_, ⟨e, ⟨mem, loc⟩, rfl⟩, hit⟩
     exact ⟨e, ⟨mem, hit⟩, loc⟩
 
+/-- A rendered occurrence contributes its own range and all enclosing
+use sites. Occurrences may repeat on the same page or on different pages. -/
+structure Occurrence (α : Type) where
+  sources : List Span
+  location : α
+
+def entries (xs : List (Occurrence α)) : List (Entry α) :=
+  xs.flatMap fun x => x.sources.map fun s => ⟨s, x.location⟩
+
+theorem forward_entries (xs : List (Occurrence α)) (src : Nat) (p : α) :
+    p ∈ forward (entries xs) src ↔
+      ∃ x ∈ xs, x.location = p ∧ ∃ s ∈ x.sources, s.has src := by
+  simp only [forward, entries, List.mem_map, List.mem_filter, List.mem_flatMap,
+    decide_eq_true_eq]
+  constructor
+  · rintro ⟨_, ⟨⟨x, mem, s, hs, rfl⟩, hit⟩, atP⟩
+    exact ⟨x, mem, atP, s, hs, hit⟩
+  · rintro ⟨x, mem, atP, s, hs, hit⟩
+    exact ⟨⟨s, x.location⟩, ⟨⟨x, mem, s, hs, rfl⟩, hit⟩, atP⟩
+
 end Yulang.SourceMap

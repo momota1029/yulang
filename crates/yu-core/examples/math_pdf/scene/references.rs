@@ -2,14 +2,14 @@
 //! Both the counter policy and the exact text belong to the Yulang program.
 use std::collections::BTreeMap;
 
-pub(super) struct Label<'a> {
+pub(crate) struct Label<'a> {
     family: &'a str,
     pub text: &'a str,
     pub paragraph: usize,
-    command: usize,
+    pub command: usize,
 }
 
-pub(super) struct Index<'a>(BTreeMap<&'a str, Label<'a>>);
+pub(crate) struct Index<'a>(BTreeMap<&'a str, Label<'a>>);
 
 fn key(pair: &str) -> Result<(&str, &str), String> {
     pair.split_once(' ')

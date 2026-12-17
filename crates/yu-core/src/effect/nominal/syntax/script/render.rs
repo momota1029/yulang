@@ -10,6 +10,23 @@ mod path;
 use fragment::Fragment;
 use path::Visit;
 
+impl Prelude {
+    /// Instrument a single layout image. The host explicitly identifies a
+    /// format and its string metadata slot. Ordinary compilations, calls,
+    /// joins and paragraph wrappers never receive an implicit argument.
+    pub fn compile_with_render_sites(
+        &self,
+        text: Arc<str>,
+        file: &std::path::Path,
+        format: &'static str,
+        field: &'static str,
+    ) -> Result<Script, Diagnostic> {
+        let mut lib = self.clone();
+        lib.render_site = Some((format, field));
+        lib.compile_at(text, Some(file), false)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Cache {
     edit: Option<path::Edit>,
@@ -146,8 +163,8 @@ enum Drawing {
     Full(yumark::RunPlan),
 }
 
-enum Inputs {
-    One(Data),
+enum Inputs<'a> {
+    One(&'a Leaf, Data),
     Pair(Data, Data),
 }
 
@@ -366,7 +383,7 @@ impl Driver<'_> {
                     } else {
                         State::Dynamic
                     };
-                    (origin, state, input, Inputs::One(key), site)
+                    (origin, state, input, Inputs::One(leaf, key), site)
                 }
                 InlineStep::Join(l, r) => {
                     let state = match (l.state, r.state) {
@@ -391,8 +408,31 @@ impl Driver<'_> {
                 });
             }
             let value = match args {
-                Inputs::One(key) => {
-                    self.call_dictionary(env, format.clone(), method, key, site, n)?
+                Inputs::One(leaf, key) => {
+                    let mut receiver = format.clone();
+                    if let Some((owner, slot)) = self.lib.render_site
+                        && let Data::Record(Some(id), fields) = &mut receiver
+                        && id == owner
+                    {
+                        if self
+                            .link
+                            .is_some_and(|link| link.source_of(n).flatten().is_some())
+                        {
+                            // A one-file map cannot use another module's byte offsets.
+                            return Err(self.locate(n, unsupported(n)));
+                        }
+                        if !matches!(fields.get(slot), Some(Data::Scalar(Base::Str, _))) {
+                            return Err(mismatch(site));
+                        }
+                        let (kind, range) = match leaf {
+                            Leaf::Text { span, .. } => ("text", span.clone()),
+                            Leaf::Embedded(node) => ("embed", node.text_range().into()),
+                        };
+                        let marker = format!("{kind}:{}:{}", range.start, range.end);
+                        Rc::make_mut(fields)
+                            .insert(slot.to_owned(), Data::literal(Value::Text(marker.into())));
+                    }
+                    self.call_dictionary(env, receiver, method, key, site, n)?
                 }
                 Inputs::Pair(left, right) => self.call_unary(
                     apply::CallScope::direct(env),

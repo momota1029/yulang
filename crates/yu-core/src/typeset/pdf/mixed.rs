@@ -86,6 +86,11 @@ impl Paragraph {
         }
     }
 
+    /// Byte offset in the paragraph, counting each object as U+FFFC.
+    pub fn byte_len(&self) -> usize {
+        self.text.len()
+    }
+
     pub fn text(&mut self, text: &str) {
         self.styled_text(text, 0, None);
     }
@@ -243,7 +248,22 @@ pub fn render_with_ink(
     s: &Settings,
     min_gap: f32,
     max_pieces: usize,
+    paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
+) -> Result<Vec<u8>, Error> {
+    render_observed(paragraphs, bodies, s, min_gap, max_pieces, paint, None)
+}
+
+/// Observe the final advance rectangles in drawing order. The label
+/// (if present) shares the source of its display object. Discard all
+/// observations on error.
+pub fn render_observed(
+    paragraphs: &[Paragraph],
+    bodies: Vec<Vec<u8>>,
+    s: &Settings,
+    min_gap: f32,
+    max_pieces: usize,
     mut paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
+    mut observe: Option<&mut dyn FnMut(super::Placement)>,
 ) -> Result<Vec<u8>, Error> {
     if paragraphs.is_empty() {
         return Err(Error::Empty);
@@ -311,7 +331,7 @@ pub fn render_with_ink(
             draw::margin_label(&mut surface, font, &geo, text, g, false)?;
         }
         let first = &rows[offset];
-        for row in &rows[offset..offset + count as usize] {
+        for (line, row) in rows[offset..offset + count as usize].iter().enumerate() {
             let runs = &shaped[row.paragraph];
             let g = &runs.glyphs;
             let p = &paragraphs[row.paragraph];
@@ -319,6 +339,40 @@ pub fn render_with_ink(
             let start = g.position(row.glyphs.start);
             let inset = row.inset;
             let x = |i| s.margin_x + ((g.position(i) - start) as f32 + inset) * geo.scale;
+            if let Some(report) = observe.as_deref_mut() {
+                let mut cluster = |bytes, left, right| {
+                    report(super::Placement {
+                        paragraph: row.paragraph,
+                        bytes,
+                        page: index,
+                        row: line,
+                        left,
+                        right,
+                        top: y - row.up as f32 / 1000.,
+                        bottom: y + row.down as f32 / 1000.,
+                    })
+                };
+                let mut i = row.glyphs.start;
+                while i < row.glyphs.end {
+                    let bytes = &g.items[i].text_range;
+                    let mut end = i + 1;
+                    while end < row.glyphs.end && g.items[end].text_range == *bytes {
+                        end += 1;
+                    }
+                    if g.position(end) > g.position(i) {
+                        cluster(bytes.clone(), x(i), x(end));
+                    }
+                    i = end;
+                }
+                if let Some((_, width)) = &runs.label {
+                    let left = s.margin_x + (geo.width.get() as u64 - width) as f32 * geo.scale;
+                    cluster(
+                        0..p.byte_len(),
+                        left,
+                        s.margin_x + geo.width.get() as f32 * geo.scale,
+                    );
+                }
+            }
             let skip = runs
                 .links
                 .partition_point(|(range, _)| range.end <= row.glyphs.start);

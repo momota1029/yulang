@@ -65,6 +65,9 @@ my emit (a:[drawing] _) n = catch a:
 my number (s:str) = case s.to_int:
     just n -> n
     nil -> builtin::abort "invalid metric"
+my web = case args::get():
+    ["--html"] -> true
+    _ -> false
 my flow = case args::get():
     ["--flow",.._] -> true
     _ -> false
@@ -77,7 +80,7 @@ my args = case args::get():
 my symbols = case args:
     [s,.._] -> s
     _ -> builtin::abort "use math_pdf --layout"
-my data = case args:
+my data = if web: [] else: case args:
     [_,..rest] -> if builtin::length rest < 20: builtin::abort "missing MATH table" else: rest.map number
     _ -> builtin::abort "missing MATH table"
 // Every table ends after the optional radical variants. Resolve the
@@ -260,7 +263,7 @@ role RenderBlock 'f 'x:
     type effects
     our f.render_block: 'x -> [effects] 'b
 struct blocks 'b {items:list 'b}
-struct paper {tag:int}
+struct paper {site:str}
 my below (a:box) (b:box) = {
     my w = maximum a.width b.width
     my y = a.down + 1100 + b.up
@@ -280,27 +283,41 @@ struct citation {family:str, name:str}
 my cite family name = citation {family:family,name:name}
 struct span {font:style,kind:str,content:str,target:citation}
 my plain (s:style) kind content = span {font:s,kind:kind,content:content,target:cite "" ""}
+// Mark the rendered fragment, not its evaluation. A value can be
+// duplicated, dropped or reordered before the final traversal.
+my located (site:str) items = {
+    if site == "" or builtin::length items == 0: items
+    else:
+        my begin = plain items[0].font "enter" site
+        my end = plain items[0].font "leave" ""
+        [begin] + items + [end]
+}
 struct phrase {items:list span}
 struct rows {items:list span}
 my paragraph (a:[typography] _) (p:para): rows = with_style a (change (current()) {paragraph:p,})
+my inlines (f:paper) items = phrase {items:located f.site items,}
+my paragraphs (f:paper) items = case items:
+    [p,..rest] -> if p.kind == "paragraph": rows {items:[p] + located f.site rest,}
+        else: rows {items:located f.site items,}
+    _ -> rows {items:items,}
 impl Format paper:
     type inline = phrase
     type block = rows
 impl RenderInline paper str:
     type effects = [typography]
-    our f.render_inline s = phrase {items:[plain (current()) "text" s],}
+    our f.render_inline s = { my xs = [plain (current()) "text" s]; inlines f xs }
 impl RenderInline paper math:
     type effects = [typography]
-    our f.render_inline m = phrase {items:[plain (current()) "inline" m.mathml],}
+    our f.render_inline m = { my xs = [plain (current()) "inline" m.mathml]; inlines f xs }
 impl JoinInline paper:
     type effects = []
     our f.join_inline a b = phrase {items:a.items + b.items,}
 impl RenderBlock paper math:
     type effects = [typography]
-    our f.render_block m = rows {items:[plain (current()) "display" m.mathml],}
+    our f.render_block m = { my xs = [plain (current()) "display" m.mathml]; paragraphs f xs }
 impl RenderBlock paper phrase:
     type effects = [typography]
-    our f.render_block s = rows {items:[plain (current()) "paragraph" ""] + s.items,}
+    our f.render_block s = { my xs = ([plain (current()) "paragraph" ""] + s.items); paragraphs f xs }
 impl RenderBlock paper (blocks rows):
     type effects = []
     our f.render_block ps = {
@@ -315,11 +332,11 @@ impl RenderBlock paper (blocks rows):
 // An already rendered fragment retains its typography after its scope ends.
 impl RenderInline paper phrase:
     type effects = []
-    our f.render_inline p = p
+    our f.render_inline p = { my xs = p.items; inlines f xs }
 impl RenderBlock paper rows:
     type effects = []
-    our f.render_block r = r
-my fragment (d: _ -> [typography] _) = d (paper {tag:0,})
+    our f.render_block r = { my xs = r.items; paragraphs f xs }
+my fragment (d: _ -> [typography] _) = d (paper {site:"",})
 
 // A template may replace this handler or start a new numbering scope.
 // Count occurrences of rendered rows, never construction of a reusable value.
@@ -350,7 +367,7 @@ my eqref name = cite "equation" name
 my theorem_ref name = cite "theorem" name
 impl RenderInline paper citation:
     type effects = [typography]
-    our f.render_inline x = phrase {items:[span {font:current(),kind:"ref",content:"",target:x}],}
+    our f.render_inline x = { my xs = [span {font:current(),kind:"ref",content:"",target:x}]; inlines f xs }
 
 // Supply an ordinary, already rendered block. The heading has its own
 // style, independent of the body, and also supplies the reference text.
@@ -376,11 +393,14 @@ my take_label (source:str) = case source.split "<label>":
         (left + right,name)
     }
     _ -> builtin::abort "multiple labels on one equation row"
-my put_display (b:box) (name:str) = {
+my write_tag (name:str) = {
     my n = numbering::equation (not (name == ""))
     if n > 0:
         if not (name == ""): say ("anchor equation " + field name)
         say ("tag (" + n.show + ")")
+}
+my put_display (b:box) (name:str) = {
+    write_tag name
     say ("display " + at b.id b.width b.up + " " + b.down.show)
 }
 // MathML for the display alignment generated by Yumark. Each cell is
@@ -403,12 +423,15 @@ my measure_row (f:metrics) (raw:str) = {
         }
         _ -> builtin::abort "expected one or two cells per equation row"
 }
+my table_rows (table:str) = {
+    my (closed,body,tail) = builtin::str_partition table "</mtr></mtable>"
+    if not closed or not (tail == ""): builtin::abort "invalid alignment table"
+    body.split "</mtr><mtr>"
+}
 my write_table (f:metrics) (table:str) = {
     my $left = 0
     my $right = 0
-    my (closed,body,tail) = builtin::str_partition table "</mtr></mtable>"
-    if not closed or not (tail == ""): builtin::abort "invalid alignment table"
-    my lines = body.split "</mtr><mtr>"
+    my lines = table_rows table
     my items = lines.map (\row -> measure_row f row)
     for entry in items:
         &left = maximum $left entry.left.width
@@ -422,13 +445,26 @@ my write_table (f:metrics) (table:str) = {
             my combined = box {id:id,width: $left + $right,up:maximum a.up b.up,down:maximum a.down b.down}
             put_display combined item.name
 }
-my write_display (f:metrics) (source:str) = {
+my write_display (slot:int) (source:str) = {
     my start = "<mtable columnspacing='0em' columnalign='right left'><mtr>"
     my (table,before,rest) = builtin::str_partition source start
-    if table and before == "": write_table f rest
+    if table and before == "":
+        if web:
+            say "align"
+            for row in (table_rows rest):
+                my (plain,name) = take_label row
+                write_tag name
+                say ("display " + field plain)
+            say "endalign"
+        else: write_table (face slot) rest
     else:
         my (plain,name) = take_label source
-        put_display (layout_at f (math {mathml:plain,})) name
+        if web:
+            write_tag name
+            say ("display " + field plain)
+        else:
+            my b = layout_at (face slot) (math {mathml:plain,})
+            put_display b name
 }
 
 my sheet (document:rows) = {
@@ -446,16 +482,24 @@ my sheet (document:rows) = {
     say ("put " + at b.id x y)
 }
 my write_text (s:str) = {
-    my lines = s.split "\n"
-    for i in 0..<(builtin::length lines):
-        if i > 0: say "newline"
-        say ("text " + lines[i])
+    // CRLF is one grapheme, so splitting on LF alone can leak a
+    // physical line break into the command stream.
+    my chunks = s.split "\r\n"
+    for j in 0..<(builtin::length chunks):
+        my lines = chunks[j].split "\n"
+        for i in 0..<(builtin::length lines):
+            if j > 0 or i > 0: say "newline"
+            say ("text " + lines[i])
 }
 my write_para (p:para) = say ("block " + p.align + " " + xy p.indent p.before)
 my key (t:citation) = {
     my (space,_,_) = builtin::str_partition t.family " "
     if space or t.family == "": builtin::abort "invalid reference family"
     field (t.family + " " + t.name)
+}
+my write_inline (font:style) (source:str) = {
+    my b = layout_at (face font.formula) (math {mathml:source,})
+    say ("inline " + at b.id b.width b.up + " " + b.down.show)
 }
 my write_part (part:span) = {
     my font = part.font
@@ -469,22 +513,22 @@ my write_part (part:span) = {
         my n = numbering::statement part.target.family
         if not (part.target.name == ""): say ("anchor " + key part.target)
         say ("heading " + field part.content + n.show)
-    else if part.kind == "display": write_display (face font.formula) part.content
-    else:
-        my source = part.content
-        my b = layout_at (face font.formula) (math {mathml:source,})
-        say (part.kind + " " + at b.id b.width b.up + " " + b.down.show)
+    else if web and part.kind == "inline": say ("inline " + field part.content)
+    else if part.kind == "display": write_display font.formula part.content
+    else: write_inline font part.content
 }
 my article (document:rows) = {
     say "spacing body smaller"
     for part in document.items:
         if part.kind == "paragraph" or part.kind == "display": write_para part.font.paragraph
         if part.kind == "paragraph": say "paragraph"
+        else if part.kind == "enter": say ("enter " + field part.content)
+        else if part.kind == "leave": say "leave"
         else: write_part part
 }
 my output () = {
-    my doc = with_style ((paper {tag:0,}).render (manuscript::get())) standard
-    if flow: numbered (article doc) number_all 1 1 else: sheet doc
+    my doc = with_style ((paper {site:"",}).render (manuscript::get())) standard
+    if flow or web: numbered (article doc) number_all 1 1 else: sheet doc
 }
 emit (output()) 0
 ...

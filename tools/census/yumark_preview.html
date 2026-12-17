@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yumark · 原稿と紙面</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 system-ui;color:#192e39;background:#e9eeef}
+header{display:flex;gap:1em;align-items:center;padding:0 20px;height:52px;background:#19344a;color:white}
+header b{letter-spacing:.13em;color:#9de8dc}
+output{margin-left:auto}
+main{display:grid;grid-template-columns:45% 55%;height:calc(100dvh - 52px)}
+section{overflow:auto;padding:18px}
+#editor{background:#fff}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.95 monospace}
+.line{display:flex;min-height:1.95em}
+.line:before{content:attr(data-no);user-select:none;flex:none;text-align:right;width:4ch;margin-right:16px;color:#708690}
+.line span{min-width:0;cursor:text}
+mark{background:#ffe393;color:#172e42}
+figure{margin:0 auto 18px;position:relative;max-width:700px;box-shadow:0 3px 14px #1233;cursor:crosshair}
+img{display:block;width:100%;user-select:none}
+i{position:absolute;background:#fac84873;border-bottom:1px solid #bc7110;pointer-events:none}
+@media(max-width:720px){main{grid-template-columns:100%;grid-template-rows:40% 60%}header{padding:0 8px;font-size:12px}#file{display:none}}
+</style>
+<header><b>YUMARK</b><span id="file"></span><output>原稿か紙面をクリックして移動</output></header>
+<main><section id="editor" aria-label="原稿"><pre></pre></section><section id="proof" aria-label="紙面"></section></main>
+<script>
+const [file,source,pages,hits]=/*DATA*/;
+const node=(tag,parent)=>parent.appendChild(document.createElement(tag))
+const pre=document.querySelector('pre'),proof=document.querySelector('#proof')
+document.querySelector('#file').textContent=file
+const utf8=new TextEncoder(), size=s=>utf8.encode(s).length
+const lines=[], sheets=[], byPage=pages.map(()=>[])
+let offset=0
+for(const s of source.split('\n')){
+  const row=node('span',pre), text=node('span',row)
+  row.className='line'; row.dataset.no=lines.length+1
+  text.textContent=s
+  lines.push({s,text,start:offset,end:offset+size(s)})
+  offset+=size(s)+1
+}
+for(const hit of hits) byPage[hit[2]].push(hit)
+let active=[]
+function show(a,b,fromPage){
+  for(const line of active)line.text.textContent=line.s
+  active=lines.filter(line=>line.start<b && a<line.end)
+  if(!active.length)return
+  for(const {s,start,text} of active){
+    const bytes=utf8.encode(s), read=(i,j)=>new TextDecoder().decode(bytes.slice(i,j))
+    const left=Math.max(0,a-start), right=b-start
+    text.textContent=read(0,left)
+    node('mark',text).textContent=read(left,right)
+    text.append(read(right))
+  }
+  proof.querySelectorAll('i').forEach(n=>n.remove())
+  let count=0
+  for(const [start,end,p,x,y,r,d] of hits){
+    if(start!==a || end!==b)continue
+    const box=node('i',sheets[p]),[w,h]=pages[p]
+    box.style.cssText='left:'+100*x/w+'%;top:'+100*y/h+'%;width:'+100*(r-x)/w+'%;height:'+100*(d-y)/h+'%'
+    count++
+  }
+  const target=fromPage?pre.querySelector('mark'):proof.querySelector('i')
+  target?.scrollIntoView({block:'center'})
+  document.querySelector('output').textContent='原稿 '+active[0].text.parentElement.dataset.no+' 行目　紙面 '+count+' か所'
+}
+function smallest(candidates){
+  return candidates.reduce((v,e)=>!v||e[1]-e[0]<v[1]-v[0]?e:v,null)
+}
+pages.forEach(([w,h,png],p)=>{
+  const sheet=node('figure',proof),img=node('img',sheet)
+  img.src='data:image/png;base64,'+png;img.alt=(p+1)+' ページ'
+  sheets.push(sheet)
+  sheet.onclick=e=>{
+    const rect=sheet.getBoundingClientRect()
+    const x=w*(e.clientX-rect.left)/rect.width,y=h*(e.clientY-rect.top)/rect.height
+    const hit=smallest(byPage[p].filter(v=>v[3]<=x&&x<v[5]&&v[4]<=y&&y<v[6]))
+    if(hit)show(hit[0],hit[1],true)
+  }
+})
+pre.onclick=e=>{
+  const pos=document.caretPositionFromPoint?.(e.clientX,e.clientY)
+  const range=pos?document.createRange():document.caretRangeFromPoint?.(e.clientX,e.clientY)
+  if(!range)return
+  if(pos){range.setStart(pos.offsetNode,pos.offset);range.collapse(true)}
+  const row=e.target.closest('.line')
+  if(!row)return
+  const line=lines[Number(row.dataset.no)-1]
+  if(!line.text.contains(range.startContainer))return
+  const before=document.createRange()
+  before.selectNodeContents(line.text)
+  before.setEnd(range.startContainer,range.startOffset)
+  let byte=line.start+size(before.toString())
+  if(e.clientX<range.getBoundingClientRect().left && byte>line.start)byte--
+  const hit=smallest(hits.filter(v=>v[0]<=byte&&byte<v[1]))
+  if(hit)show(hit[0],hit[1],false)
+}
+const tail=lines.findLast(l=>l.s.trimEnd()==='...')
+if(tail)tail.text.scrollIntoView({block:'start'})
+</script>
+</html>

@@ -1,0 +1,163 @@
+//! Resolve explicit source scopes against the final advance rectangles.
+//! Neither the text nor the ordinal of a paragraph identifies its origin.
+use serde::Serialize;
+use std::ops::Range;
+use yu_core::typeset::pdf::Placement;
+
+#[derive(Default)]
+pub(super) struct Origins {
+    stack: Vec<Site>,
+    runs: Vec<Run>,
+}
+
+#[derive(Clone)]
+struct Site {
+    span: Range<usize>,
+    literal: bool,
+    consumed: usize,
+}
+
+struct Run {
+    paragraph: usize,
+    bytes: Range<usize>,
+    sites: Vec<Site>,
+    omitted: Vec<usize>,
+}
+
+#[derive(Serialize)]
+pub(super) struct Map<'a> {
+    pub file: &'a str,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Serialize)]
+pub(super) struct Entry {
+    source: Range<usize>,
+    kind: &'static str,
+    placement: Placement,
+}
+
+pub(super) fn site(spec: &str, source: &str) -> Result<(bool, Range<usize>), String> {
+    let mut parts = spec.split(':');
+    let literal = match parts.next() {
+        Some("text") => true,
+        Some("embed") => false,
+        _ => return Err("invalid origin kind".into()),
+    };
+    let mut offset = || {
+        parts
+            .next()
+            .and_then(|v| v.parse::<usize>().ok())
+            .ok_or("invalid origin offset")
+    };
+    let span = offset()?..offset()?;
+    if parts.next().is_some() || source.get(span.clone()).is_none() {
+        return Err(format!("invalid source range {span:?}"));
+    }
+    Ok((literal, span))
+}
+
+impl Origins {
+    pub fn enter(&mut self, spec: &str, source: &str) -> Result<(), String> {
+        let (literal, span) = site(spec, source)?;
+        if self.stack.last().is_some_and(|s| s.literal) {
+            return Err("nested source inside literal".into());
+        }
+        self.stack.push(Site {
+            span,
+            literal,
+            consumed: 0,
+        });
+        Ok(())
+    }
+
+    pub fn leave(&mut self) -> Result<(), String> {
+        let last = self.stack.pop().ok_or("unmatched end of source range")?;
+        if last.literal && last.consumed != last.span.len() {
+            return Err(format!("incomplete literal at {:?}", last.span));
+        }
+        Ok(())
+    }
+
+    pub fn record(
+        &mut self,
+        paragraph: usize,
+        bytes: Range<usize>,
+        text: Option<&str>,
+        source: &str,
+    ) -> Result<(), String> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        if self.stack.is_empty() {
+            return Err(format!("no origin in paragraph {}", paragraph + 1));
+        }
+        let mut sites = self.stack.clone();
+        let mut omitted = Vec::new();
+        if let Some(last) = self.stack.last_mut().filter(|s| s.literal) {
+            let input = &source[last.span.start + last.consumed..last.span.end];
+            let value = text.ok_or("expected text for literal origin")?;
+            let mut at = 0;
+            // Map a printed dollar onto both bytes of the escape. Keep
+            // offsets at the start of each run for cluster projection.
+            for (index, ch) in value.char_indices() {
+                if ch == '$' && input[at..].starts_with(r"\$") {
+                    omitted.push(index);
+                    at += 1;
+                }
+                if ch == '\n' && input[at..].starts_with("\r\n") {
+                    omitted.push(index);
+                    at += 1;
+                }
+                if !input[at..].starts_with(ch) {
+                    return Err(format!("literal differs from source at {:?}", last.span));
+                }
+                at += ch.len_utf8();
+            }
+            last.consumed += at;
+            let site = sites.last_mut().unwrap();
+            site.span = site.span.start + site.consumed..site.span.start + last.consumed;
+        }
+        self.runs.push(Run {
+            paragraph,
+            bytes,
+            sites,
+            omitted,
+        });
+        Ok(())
+    }
+
+    pub fn finish(&self) -> Result<(), String> {
+        if !self.stack.is_empty() {
+            return Err("unclosed source range".into());
+        }
+        Ok(())
+    }
+
+    pub fn project(&self, p: Placement, entries: &mut Vec<Entry>) {
+        let i = self
+            .runs
+            .partition_point(|r| (r.paragraph, r.bytes.end) <= (p.paragraph, p.bytes.start));
+        for r in &self.runs[i..] {
+            if r.paragraph != p.paragraph || r.bytes.start >= p.bytes.end {
+                break;
+            }
+            for site in r.sites.iter().rev() {
+                let (span, kind) = if site.literal {
+                    let a = p.bytes.start.max(r.bytes.start) - r.bytes.start;
+                    let b = p.bytes.end.min(r.bytes.end) - r.bytes.start;
+                    let start = site.span.start;
+                    let offset = |byte| start + byte + r.omitted.partition_point(|at| *at < byte);
+                    (offset(a)..offset(b), "literal")
+                } else {
+                    (site.span.clone(), "embedding")
+                };
+                entries.push(Entry {
+                    source: span,
+                    kind,
+                    placement: p.clone(),
+                });
+            }
+        }
+    }
+}

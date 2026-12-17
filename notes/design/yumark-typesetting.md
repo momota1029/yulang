@@ -380,6 +380,32 @@ manuscript::get: () -> [manuscript 'a] 'a
 一対一性を要求しない。§6 の推論と実行の後に使う関係であり、原稿の順序を任意の
 辞書が保つこと、字形生成と座標計算、Rust 実装との同値は未証明である。
 
+### 数式と定理を含む原稿の往復〔試作〕
+
+`math_pdf --map --flow` は本文と数式の組版に同じ形式の位置表を付ける。
+[見本のテンプレート](../verification/yumark-math-script.yu)と組版ツールの間だけで
+試す方式であり、公開 role への追加は未決である。
+
+- ツールは `Prelude::compile_with_render_sites` で描画先 `paper` の文字列項目
+  `site` を明示して起動する。葉の辞書呼び出しに渡す受け手のコピーに、本文か埋め込みかと
+  原稿のバイト範囲を入れる。通常のコンパイルや結合の呼び出しはこの情報を補わない。
+  対象は入口の一ファイルである。別のモジュールの範囲を入口のファイルには割り当てない。
+- テンプレートは描いた断片に `enter` と `leave` を付ける。断片の複製や並べ替えを経て
+  最終的に配置された順に範囲を読む。本文は書記素と字形のまとまりに対応する原文を使い、
+  `\$` と CRLF は原文のバイト数に戻す。本文を書き換えた結果を元の本文として扱わない。
+  自動生成した見出しは呼び出し、式とその番号は式全体に対応する。入れ子では断片の定義と
+  各使用箇所の両方を残す。矩形の高さは数式も含めた行の上下寸法とする。
+- [ローカルのプレビュー](../../tools/census/yumark_preview.py)はクリックした位置に
+  対応する最短の原稿範囲を選び、同じ範囲から描いた箇所をすべて示す。位置表、PDF、
+  位置表が指す原稿には同じビルドのものを使う。生成物は紙面の画像と **原稿の全コード**
+  を含むので、配布用 HTML と区別する。
+
+§6 の核では、受け手の文字列項目に同じ型の値を入れた後の通常の辞書適用に当たる。
+`SourceMap.forward_entries` は任意の出現列について、あるバイトから位置が引けることと、
+その位置の出現にそのバイトを含む由来があることの同値を示す。由来を一つに限定しない。
+Rust が正しい由来を渡すことや、位置の有無で利用者の描画結果が不変なことは仮定しておらず、
+証明もしていない。見本の PDF の一致は回帰検査で確認する。
+
 ## 印刷用の中間表現の案
 
 文書固有の型引数と role 辞書を消した後も、行内要素と縦に積む要素の区別、有限な参照先、
@@ -749,7 +775,8 @@ python3 -B tools/census/yumark_mixed_pdf.py "$bin" "$a" "$j"
 文書全体で基線位置を累積し、あるページの占有高を「先頭行の上 ＋ 末尾と先頭の基線の差
 ＋ 末尾行の下」で求める。改ページ候補一つにつき定数時間で済む。
 試作では固定行版の分割制約と同点時の順序を引き継ぎ、ページ数の次に余った高さの二乗和を
-比べる。同時最適化、重み付きの評価、リンクと原稿への逆引きはこの入口にはまだない。
+比べる。同時最適化と重み付きの評価はこの入口にはまだない。
+文書内参照と原稿への逆引きは後述の見本で試せる。
 
 [座標の検査](../../tools/census/yumark_mixed_pdf.py)では MuPDF で字形位置を読み直す。
 11 pt の本文で `式$x$を` の両側は 2.75 pt、括弧や句点との間は追加なしとなった。
@@ -942,7 +969,14 @@ my theorem {ref = ""} (d:_ -> [typography] _) = statement "theorem" "定理" ref
    登録と検索には平衡木を使う。重複の位置は描画後の段落番号と命令番号であり、原稿のバイト位置は未接続である。
 3. 折り返しの前に参照を通常の本文に変換する。改ページ後に、行に含まれる参照範囲と
    参照先の段落の先頭から PDF 内リンクを作る。行末の番号は本文の基本書体と字号で組む。
-   この入口は `math_pdf --flow` に限る。HTML の相互参照、ページ番号の参照、任意の MathML は扱わない。
+   印刷用の入口は `math_pdf --flow` である。ページ番号の参照はまだ扱わない。
+
+[HTML 出力の試作](../../crates/yu-core/examples/math_pdf/html.rs)は同じ Yulang の
+`article` と番号付けの handler を一度実行し、PDF と共通の索引で前方参照、重複、
+参照先の種類を検査する。本文はエスケープし、数式は対応する属性なしの MathML 要素を
+検査した後、ブラウザで描く。位置合わせの二列は共通のグリッドに置く。フォントの
+指定は明朝系とゴシック系の近似であり、PDF と同じ字形や改行を保証しない。
+`data-source` には最も内側の原稿範囲だけを残す。
 
 ```sh
 cargo build -p yu-core --features syntax,pdf --example math_pdf
@@ -954,6 +988,11 @@ sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu >target/paper.yu
 cat notes/verification/yumark-references.yum >>target/paper.yu
 "$M" --flow target/paper.yu target/paper.pdf '𝑥𝑦𝑎𝑏𝑐+−=0123456789√()' "$A" "$J" --body "$K"
 python3 -B tools/census/yumark_references.py "$M" "$A" "$J" "$K"
+"$M" --html target/paper.yu target/paper.html
+"$M" --map --flow target/paper.yu target/paper.pdf '𝑥𝑦𝑎𝑏𝑐+−=0123456789√()' "$A" "$J" --body "$K" >target/paper.json
+# プレビューと検査には pypdf と mutool を使う。
+python3 -B tools/census/yumark_preview.py target/paper.json target/paper.pdf target/preview.html
+python3 -B tools/census/yumark_links.py "$M" "$A" "$J" "$K"
 ```
 
 §6 では末尾の文書引数を通常のブロック引用と同じラムダへ写し、名前付き引数と合わせて

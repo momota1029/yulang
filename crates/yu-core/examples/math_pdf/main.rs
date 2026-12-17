@@ -1,7 +1,10 @@
 //! Run a Yulang layout program once, then paint its immutable boxes.
-//! Usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
-//!        math_pdf --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
+//! Usage: math_pdf --html SOURCE.yu OUTPUT.html
+//!        math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
+//!        math_pdf [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
+mod html;
 mod measure;
+mod origins;
 mod scene;
 
 use krilla::surface::Surface;
@@ -111,27 +114,24 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
     pdf.finish().map_err(|e| format!("PDF: {e:?}"))
 }
 
-fn layout(source: &Path, symbols: &str, tables: &[Table], flow: bool) -> Result<String, String> {
-    let text = fs::read_to_string(source).map_err(|e| e.to_string())?;
-    let script = Prelude::standard()
-        .map_err(|e| format!("prelude: {e:?}"))?
-        .compile_at(text.into(), Some(source), false)
-        .map_err(|e| {
-            format!(
-                "{}:{:?}: {:?}",
-                e.source.as_deref().unwrap_or(Path::new(source)).display(),
-                e.range,
-                e.cause
-            )
-        })?;
-    let mut args = vec![symbols.to_owned()];
-    args.extend(tables.iter().flat_map(Table::values).map(|n| n.to_string()));
-    if flow {
-        args.insert(0, "--flow".to_owned());
+fn layout(source: &Path, text: &str, args: &[String], mapping: bool) -> Result<String, String> {
+    let lib = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
+    let script = if mapping {
+        lib.compile_with_render_sites(text.into(), source, "paper", "site")
+    } else {
+        lib.compile_at(text.into(), Some(source), false)
     }
+    .map_err(|e| {
+        format!(
+            "{}:{:?}: {:?}",
+            e.source.as_deref().unwrap_or(Path::new(source)).display(),
+            e.range,
+            e.cause
+        )
+    })?;
     let mut commands = Vec::new();
     script
-        .run_with_args(&mut commands, 65_536, Host::Native, &args)
+        .run_with_args(&mut commands, 65_536, Host::Native, args)
         .map_err(|e| format!("run: {e:?}"))?;
     String::from_utf8(commands).map_err(|e| e.to_string())
 }
@@ -141,15 +141,20 @@ fn flow_pdf(
     fonts: &[Font],
     tables: &[Table],
     bodies: &[&Path],
+    source: Option<&str>,
+    entries: &mut Vec<origins::Entry>,
 ) -> Result<(Scene, Vec<u8>), String> {
-    let (scene, paragraphs) = Scene::flow(commands, tables, 1_000_000)?;
+    let mut sites = origins::Origins::default();
+    let (scene, paragraphs) =
+        Scene::flow_observed(commands, tables, 1_000_000, source.map(|s| (s, &mut sites)))?;
+    let mut record = |placement| sites.project(placement, entries);
     let settings = Settings {
         japanese: true,
         ..Settings::default()
     };
     let painter = Painter { fonts, tables };
     let mut invalid = false;
-    let bytes = mixed::render_with_ink(
+    let bytes = mixed::render_observed(
         &paragraphs,
         bodies
             .iter()
@@ -171,6 +176,7 @@ fn flow_pdf(
                 );
             });
         },
+        source.map(|_| &mut record as &mut dyn FnMut(_)),
     )
     .map_err(|e| match e {
         PdfError::InsideCluster {
@@ -189,11 +195,24 @@ fn flow_pdf(
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [mode, source, output] = args.as_slice()
+        && mode == "--html"
+    {
+        let input = fs::read_to_string(source).map_err(|e| e.to_string())?;
+        let commands = layout(Path::new(source), &input, &["--html".into()], true)?;
+        let page = html::render(&commands, &input)?;
+        return fs::write(output, page).map_err(|e| e.to_string());
+    }
+    let mapping = args.first().is_some_and(|arg| arg == "--map");
+    let args = &args[usize::from(mapping)..];
     let flow = args.first().is_some_and(|arg| arg == "--flow");
+    if mapping && !flow {
+        return Err("use --map --flow to request source locations".into());
+    }
     let extended = flow || args.first().is_some_and(|arg| arg == "--layout");
     let [source, output, symbols, paths @ ..] = &args[usize::from(extended)..] else {
         return Err(
-            "usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]\n       math_pdf --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...".into(),
+            "usage: math_pdf --html SOURCE.yu OUTPUT.html\n       math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]\n       math_pdf [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...".into(),
         );
     };
     let symbols = symbols.to_str().ok_or("expected UTF-8 symbols")?;
@@ -234,15 +253,39 @@ fn main() -> Result<(), String> {
         tables.push(table);
         fonts.push(Font::new(data, 0).ok_or("invalid font")?);
     }
-    let commands = layout(Path::new(source), symbols, &tables, flow)?;
+    let text = fs::read_to_string(source).map_err(|e| e.to_string())?;
+    let mut args = vec![symbols.to_owned()];
+    args.extend(tables.iter().flat_map(Table::values).map(|n| n.to_string()));
+    if flow {
+        args.insert(0, "--flow".to_owned());
+    }
+    let commands = layout(Path::new(source), &text, &args, mapping)?;
+    let mut map = origins::Map {
+        file: if mapping {
+            source.to_str().ok_or("expected UTF-8 path")?
+        } else {
+            ""
+        },
+        entries: Vec::new(),
+    };
     let (scene, pdf) = if flow {
-        flow_pdf(&commands, &fonts, &tables, &bodies)?
+        flow_pdf(
+            &commands,
+            &fonts,
+            &tables,
+            &bodies,
+            mapping.then_some(&text),
+            &mut map.entries,
+        )?
     } else {
         let scene = Scene::parse(&commands, &tables, 1_000_000)?;
         let pdf = paint(&scene, &fonts, &tables)?;
         (scene, pdf)
     };
     fs::write(output, pdf).map_err(|e| e.to_string())?;
+    if mapping {
+        serde_json::to_writer(std::io::stdout().lock(), &map).map_err(|e| e.to_string())?;
+    }
     eprintln!(
         "{} nodes, {} visible marks",
         scene.node_count(),

@@ -866,6 +866,7 @@ run_cmd do
 #print axioms Yulang.BoxPlacement.numbered_inset
 #print axioms Yulang.SourceMap.exact
 #print axioms Yulang.SourceMap.reciprocal
+#print axioms Yulang.SourceMap.forward_entries
 #print axioms Yulang.Pagination.neighbour_iff
 #print axioms Yulang.JointLayout.distribute
 #print axioms Yulang.JointLayout.Paper.correct

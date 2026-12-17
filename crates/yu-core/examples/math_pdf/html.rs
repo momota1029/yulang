@@ -1,0 +1,230 @@
+//! HTML projection of the same numbered, styled stream. No font tables,
+//! line breaking or second execution of the manuscript.
+use super::scene::references::Index;
+use std::fmt::Write;
+
+const HEADER: &str = r#"<!doctype html>
+<html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yumark</title>
+<style>
+body{margin:3rem auto;padding:0 1rem;max-width:36em;line-height:1.95;color:#182737;font-family:serif}
+p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .7em}
+a{color:#006b68;text-underline-offset:.22em}
+a:hover,:target{background:#fff0b6}
+math{font-family:'Asana Math',math}
+.equations{display:grid;align-items:center;grid-template-columns:1fr max-content max-content 1fr;row-gap:.8em;overflow-x:auto;overflow-y:hidden;padding-block:.45em;margin:.8em 0}
+.equations math{grid-column:2/4;justify-self:center}
+.equations .lhs{grid-column:2;justify-self:end}
+.equations .rhs{grid-column:3;justify-self:start}
+.tag{grid-column:4;justify-self:end;margin-left:1em}
+</style>
+<body>
+"#;
+
+pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
+    let labels = Index::read(commands)?;
+    let mut out = HEADER.to_string();
+    let mut open = false;
+    let mut aligned = false;
+    let mut ink = [0u8; 3];
+    let mut size = 11;
+    let mut font = "serif";
+    let mut block = String::new();
+    let mut marker = String::new();
+    let mut tag = String::new();
+    let mut sites = Vec::new();
+    for (line, cmd) in commands.lines().enumerate() {
+        let (op, value) = cmd.split_once(' ').unwrap_or((cmd, ""));
+        let fail = || format!("invalid HTML command {} ({op})", line + 1);
+        if open && matches!(op, "paragraph" | "display" | "align") {
+            out.push_str("</p>\n");
+            open = false;
+        }
+        let style = format!(
+            "color:rgb({} {} {});font-size:{size}pt",
+            ink[0], ink[1], ink[2]
+        );
+        let site = sites
+            .last()
+            .map_or(String::new(), |s| format!(" data-source='{s}'"));
+        match op {
+            "enter" => {
+                let (_, span) = super::origins::site(value, source).map_err(|_| fail())?;
+                sites.push(format!("{}:{}", span.start, span.end));
+            }
+            "leave" => {
+                sites.pop().ok_or_else(fail)?;
+            }
+            "spacing" => {}
+            "ink" => {
+                let mut fields = value.split_whitespace();
+                for c in &mut ink {
+                    *c = fields
+                        .next()
+                        .and_then(|s| s.parse().ok())
+                        .ok_or_else(fail)?;
+                }
+            }
+            "style" => {
+                let (id, pt) = value.split_once(' ').ok_or_else(fail)?;
+                font = if id == "1" { "sans-serif" } else { "serif" };
+                size = pt.parse::<u32>().map_err(|_| fail())?;
+            }
+            "block" => {
+                let mut fields = value.split_whitespace();
+                let align = match fields.next() {
+                    Some("auto") => "start",
+                    Some(a @ ("left" | "right" | "center" | "justify")) => a,
+                    _ => return Err(fail()),
+                };
+                let mut dim = || {
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .ok_or_else(fail)
+                };
+                block = format!(
+                    "text-align:{align};text-indent:{}pt;margin-top:{}pt",
+                    dim()?,
+                    dim()?
+                );
+            }
+            "paragraph" => {
+                write!(out, "<p style='{block}'>").unwrap();
+                open = true;
+            }
+            "anchor" => marker = format!(" id='p{}'", labels.lookup(value)?.command),
+            "tag" => tag = escape(value),
+            "heading" | "text" if open => {
+                let el = if op == "heading" { "strong" } else { "span" };
+                write!(
+                    out,
+                    "<{el}{marker}{site} style='{style};font-family:{font}'>{}</{el}>",
+                    escape(value)
+                )
+                .unwrap();
+                marker.clear();
+            }
+            "newline" if open => out.push_str("<br>"),
+            "ref" if open => {
+                let target = labels.lookup(value)?;
+                write!(
+                    out,
+                    "<a href='#p{}'{site} style='font-size:{size}pt'>{}</a>",
+                    target.command,
+                    escape(target.text)
+                )
+                .unwrap();
+            }
+            "inline" if open => {
+                validate(value)?;
+                write!(out, "<math{site} style='{style}'>{value}</math>").unwrap();
+            }
+            "align" if !aligned => {
+                aligned = true;
+                out.push_str("<div class='equations'>");
+            }
+            "endalign" if aligned => {
+                aligned = false;
+                out.push_str("</div>\n");
+            }
+            "display" => {
+                if !aligned {
+                    out.push_str("<div class='equations'>");
+                }
+                let (first, second) = if aligned {
+                    cells(value)?
+                } else {
+                    (value, None)
+                };
+                validate(first)?;
+                let class = if second.is_some() { " class='lhs'" } else { "" };
+                write!(
+                    out,
+                    "<math display='block'{marker}{site}{class} style='{style}'>{first}</math>"
+                )
+                .unwrap();
+                if let Some(right) = second {
+                    validate(right)?;
+                    write!(
+                        out,
+                        "<math display='block'{site} class='rhs' style='{style}'>{right}</math>"
+                    )
+                    .unwrap();
+                }
+                write!(out, "<span class='tag'{site}>{tag}</span>").unwrap();
+                tag.clear();
+                marker.clear();
+                if !aligned {
+                    out.push_str("</div>\n");
+                }
+            }
+            _ => return Err(fail()),
+        }
+    }
+    if open {
+        out.push_str("</p>\n");
+    }
+    if aligned || !sites.is_empty() {
+        return Err("unclosed HTML scope".into());
+    }
+    out.push_str("</body></html>\n");
+    Ok(out)
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn cells(row: &str) -> Result<(&str, Option<&str>), String> {
+    let left = row
+        .strip_prefix("<mtd style='text-align:right;padding-inline:0'>")
+        .and_then(|v| v.strip_suffix("</mtd>"))
+        .ok_or("invalid alignment cells")?;
+    Ok(
+        match left.split_once("</mtd><mtd style='text-align:left;padding-inline:0'>") {
+            Some((a, b)) => (a, Some(b)),
+            None => (left, None),
+        },
+    )
+}
+
+// Only the attribute-free math vocabulary emitted by the template may
+// cross into HTML markup. In particular, never splice raw user HTML.
+fn validate(fragment: &str) -> Result<(), String> {
+    let mut stack = Vec::new();
+    for part in fragment.split('<').skip(1) {
+        let (tag, _) = part.split_once('>').ok_or("unclosed MathML element")?;
+        if let Some(end) = tag.strip_prefix('/') {
+            if stack.pop() != Some(end) {
+                return Err("unmatched MathML close".into());
+            }
+        } else if matches!(
+            tag,
+            "mrow"
+                | "mi"
+                | "mo"
+                | "mn"
+                | "msup"
+                | "msub"
+                | "msubsup"
+                | "mfrac"
+                | "msqrt"
+                | "mtext"
+                | "mtable"
+                | "mtr"
+                | "mtd"
+        ) {
+            stack.push(tag);
+        } else {
+            return Err(format!("unsupported MathML element {tag}"));
+        }
+    }
+    if !stack.is_empty() {
+        return Err("unclosed MathML".into());
+    }
+    Ok(())
+}

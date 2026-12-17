@@ -22,6 +22,7 @@ const TESTING: &str = include_str!("../../../../../../lib/std/testing.yu");
 /// The bundled module uses exactly the same path as a supplied module.
 #[derive(Clone, Default)]
 pub struct Prelude {
+    pub(super) render_site: Option<(&'static str, &'static str)>,
     pub(super) standard_entry: bool,
     pub(super) exports: Arc<Scope>,
     pub(super) standard_junction: bool,
@@ -374,6 +375,7 @@ impl Prelude {
         )
         .map_err(|_| unsupported(&root))?;
         Ok(Self {
+            render_site: None,
             standard_entry: false,
             escapes: Arc::new(Escapes::resolve(&exports, prefixes)?),
             exports: Arc::new(exports),

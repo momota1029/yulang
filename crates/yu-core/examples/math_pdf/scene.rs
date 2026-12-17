@@ -1,6 +1,6 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
-mod references;
-use super::measure::Table;
+pub(super) mod references;
+use super::{measure::Table, origins::Origins};
 use yu_core::typeset::pdf::mixed::{Alignment, Block, Object, Paragraph, QuarterEm, Spacing};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,10 +51,20 @@ impl Scene {
         Ok(scene)
     }
 
+    #[cfg(test)]
     pub fn flow(
         commands: &str,
         tables: &[Table],
         limit: usize,
+    ) -> Result<(Self, Vec<Paragraph>), String> {
+        Self::flow_observed(commands, tables, limit, None)
+    }
+
+    pub fn flow_observed(
+        commands: &str,
+        tables: &[Table],
+        limit: usize,
+        mut mapping: Option<(&str, &mut Origins)>,
     ) -> Result<(Self, Vec<Paragraph>), String> {
         let mut scene = Self::default();
         let labels = references::Index::read(commands)?;
@@ -69,7 +79,22 @@ impl Scene {
         let mut size = None;
         for (i, line) in commands.lines().enumerate() {
             let fail = |msg: &str| format!("flow command {}: {msg}", i + 1);
-            if let Some(opts) = line.strip_prefix("spacing ") {
+            let before = mapping.as_ref().map(|_| {
+                (
+                    paragraphs.len(),
+                    paragraphs.last().map_or(0, Paragraph::byte_len),
+                )
+            });
+            let mut literal = None;
+            if let Some(spec) = line.strip_prefix("enter ") {
+                if let Some((source, origins)) = &mut mapping {
+                    origins.enter(spec, source).map_err(|e| fail(&e))?;
+                }
+            } else if line == "leave" {
+                if let Some((_, origins)) = &mut mapping {
+                    origins.leave().map_err(|e| fail(&e))?;
+                }
+            } else if let Some(opts) = line.strip_prefix("spacing ") {
                 let (quarter, japanese) = opts
                     .split_once(' ')
                     .ok_or_else(|| fail("expected two spacing choices"))?;
@@ -160,7 +185,9 @@ impl Scene {
                     .ok_or_else(|| fail("text outside paragraph"))?;
                 p.set_ink(ink);
                 p.styled_text(text, face, size);
+                literal = Some(text);
             } else if line == "newline" {
+                literal = Some("\n");
                 paragraphs
                     .last_mut()
                     .filter(|_| open)
@@ -209,6 +236,17 @@ impl Scene {
             } else {
                 scene.push(line, tables, limit).map_err(fail)?;
             }
+            if let (Some((source, origins)), Some((len, start)), Some(p)) =
+                (&mut mapping, before, paragraphs.last())
+            {
+                let a = if len == paragraphs.len() { start } else { 0 };
+                origins
+                    .record(paragraphs.len() - 1, a..p.byte_len(), literal, source)
+                    .map_err(|e| fail(&e))?;
+            }
+        }
+        if let Some((_, origins)) = mapping {
+            origins.finish()?;
         }
         Ok((scene, paragraphs))
     }
