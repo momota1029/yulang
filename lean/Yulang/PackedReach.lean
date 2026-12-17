@@ -1,10 +1,11 @@
 import Yulang.SccBroadcast
 
 /-!
-# One stack for four propagation problems
+# Simultaneous propagation of a fixed set of bits
 
 The specification `Has` speaks only of paths in the input graph.
-The implementation stores four bits per vertex. A stack entry carries
+The implementation stores one word per vertex. Numeric dispatch uses
+four bits. Lower bounds use the same traversal at another width. A stack entry carries
 a vertex and a word. When the pop adds any new bit, publish the joined
 word and send that word down each outgoing edge, once per adjacency.
 A vertex with several new bits need not scan its edges for each one.
@@ -17,24 +18,28 @@ namespace Yulang.UnifiedInference.SccProjection.Packed
 abbrev Word := BitVec 4
 abbrev Item := Nat × Word
 
-def Has (g : Graph) (seed : Nat → Word) (i k : Nat) :=
+structure Buffer (width : Nat) where
+  table : Array (BitVec width)
+  stack : List (Nat × BitVec width)
+
+abbrev State := Buffer 4
+
+variable {width : Nat}
+
+def Has (g : Graph) (seed : Nat → BitVec width) (i k : Nat) :=
   ∃ j, j < g.size ∧ (seed j).getLsbD k ∧ Path g j i
 
-def read (t : Array Word) (i : Nat) := t[i]?.getD 0
+def read (t : Array (BitVec width)) (i : Nat) := t[i]?.getD 0
 
-structure State where
-  table : Array Word
-  stack : List Item
-
-def initial (g : Graph) (seed : Nat → Word) : State :=
+def initial (g : Graph) (seed : Nat → BitVec width) : Buffer width :=
   ⟨Array.replicate g.size 0,
     ((List.range g.size).filterMap fun i =>
       if seed i = 0 then none else some (i,seed i)).reverse⟩
 
-def emit (g : Graph) (i : Nat) (w : Word) : List Item :=
+def emit (g : Graph) (i : Nat) (w : BitVec width) : List (Nat × BitVec width) :=
   ((next g i).map (·,w)).reverse
 
-def pop (g : Graph) (t : Array Word) (i : Nat) (w : Word) (xs : List Item) : State :=
+def pop (g : Graph) (t : Array (BitVec width)) (i : Nat) (w : BitVec width) (xs : List (Nat × BitVec width)) : Buffer width :=
   let old := read t i
   let new := old ||| w
   if new = old then ⟨t,xs⟩ else
@@ -42,31 +47,31 @@ def pop (g : Graph) (t : Array Word) (i : Nat) (w : Word) (xs : List Item) : Sta
 
 /-- `fuel` is only an accounting argument. The final bound proves that
 the second match arm is unreachable when called by `solve`. -/
-def execute (g : Graph) : Nat → State → State
+def execute (g : Graph) : Nat → Buffer width → Buffer width
   | _, ⟨t,[]⟩ => ⟨t,[]⟩
   | 0, s => s
   | n+1, ⟨t,(i,w)::xs⟩ => execute g n (pop g t i w xs)
 
-def Learned (s : State) (i k : Nat) :=
+def Learned (s : Buffer width) (i k : Nat) :=
   (read s.table i).getLsbD k = true ∨ ∃ w, (i,w) ∈ s.stack ∧ w.getLsbD k = true
 
 /-- Queued facts are already justified, but need not have been
 propagated. Only published facts impose an obligation on successors. -/
-structure Correct (g : Graph) (seed : Nat → Word) (s : State) : Prop where
+structure Correct (g : Graph) (seed : Nat → BitVec width) (s : Buffer width) : Prop where
   size : s.table.size = g.size
   bounded : ∀ x ∈ s.stack, x.1 < g.size
   sound : ∀ i k, Learned s i k → Has g seed i k
   start : ∀ i, i < g.size → ∀ k, (seed i).getLsbD k → Learned s i k
   edges : ∀ i k, (read s.table i).getLsbD k → ∀ j ∈ next g i, Learned s j k
 
-variable {g : Graph} {seed : Nat → Word} {s : State} {i j k : Nat}
-    {t : Array Word} {w : Word} {xs : List Item}
+variable {g : Graph} {seed : Nat → BitVec width} {s : Buffer width} {i j k : Nat}
+    {t : Array (BitVec width)} {w : BitVec width} {xs : List (Nat × BitVec width)}
 
-theorem read_zero (n i : Nat) : read (Array.replicate n 0) i = 0 := by
+theorem read_zero (n i : Nat) : read (width := width) (Array.replicate n 0) i = 0 := by
   simp only [read, Array.getElem?_replicate]
   split <;> rfl
 
-private theorem at_start {x : Item} :
+private theorem at_start {x : (Nat × BitVec width)} :
     x ∈ (initial g seed).stack ↔ x.1 < g.size ∧ seed x.1 ≠ 0 ∧ x.2 = seed x.1 := by
   rcases x with ⟨i,v⟩
   simp only [initial,List.mem_reverse,List.mem_filterMap,List.mem_range]
@@ -79,7 +84,7 @@ private theorem at_start {x : Item} :
   · rintro ⟨lt,yes,rfl⟩
     exact ⟨_,lt,by simp only [yes,↓reduceIte]⟩
 
-theorem begin_run (g : Graph) (seed : Nat → Word) : Correct g seed (initial g seed) := by
+theorem begin_run (g : Graph) (seed : Nat → BitVec width) : Correct g seed (initial g seed) := by
   refine ⟨Array.size_replicate,fun _ mem => (at_start.mp mem).1,?_,?_,?_⟩
   · rintro i k (h|⟨u,mem,a⟩)
     · dsimp only [initial] at h; rw [read_zero] at h; simp at h
@@ -97,7 +102,7 @@ private theorem other (diff : i ≠ j) :
     read (t.setIfInBounds i w) j = read t j := by
   simp [read,diff]
 
-private theorem pushed {u : Word} : (j,u) ∈ emit g i w ↔ j ∈ next g i ∧ u = w := by
+private theorem pushed {u : BitVec width} : (j,u) ∈ emit g i w ↔ j ∈ next g i ∧ u = w := by
   simp only [emit,List.mem_reverse,List.mem_map,Prod.mk.injEq]
   constructor
   · rintro ⟨a,h,e,r⟩; subst j; exact ⟨h,r.symm⟩
@@ -138,7 +143,7 @@ private theorem Correct.advance (h : Correct g seed ⟨t,(i,w)::xs⟩)
   have both (k : Nat) (on : (read t i ||| w).getLsbD k) : Has g seed i k := by
     rw [BitVec.getLsbD_or, Bool.or_eq_true] at on
     exact h.sound _ _ (on.imp_right fun a => ⟨w,List.mem_cons_self,a⟩)
-  have keep := fun {j k} => @inherited g i j k t w xs lt
+  have keep := fun {j k} => @inherited width g i j k t w xs lt
   refine ⟨?_,?_,?_,fun j m k y => keep (h.start j m k y),?_⟩
   · unfold pop; dsimp only; split <;> simpa using h.size
   · unfold pop; dsimp only; split
@@ -202,18 +207,45 @@ theorem Correct.complete (h : Correct g seed s) (done : s.stack = []) :
   | start => exact (known j).mp (h.start _ lt _ on)
   | step _ e ih => exact (known _).mp (h.edges _ _ ih _ e)
 
-def missing (w : Word) := 4 - w.cpop.toNat
+private def zeros (x : BitVec width) : Nat → Nat
+  | 0 => 0
+  | n+1 => zeros x n + (if x.getLsbD n then 0 else 1)
 
-private theorem gains : ∀ x y : Word,
-    x ||| y ≠ x → missing (x ||| y) + 1 ≤ missing x := by decide +kernel
+/-- Counting unset bits gives a uniform bound without a case split over
+the possible words. Equality forces every old bit to be unchanged. -/
+private theorem change (x y : BitVec width) (n : Nat) :
+    zeros (x ||| y) n ≤ zeros x n ∧
+    (zeros (x ||| y) n = zeros x n →
+      ∀ i < n, (x ||| y).getLsbD i = x.getLsbD i) := by
+  induction n with
+  | zero => simp [zeros]
+  | succ n ih =>
+    obtain ⟨le,eq⟩ := ih
+    simp only [zeros,BitVec.getLsbD_or]
+    cases hx : x.getLsbD n <;> cases hy : y.getLsbD n <;> simp only [Bool.false_or,
+      Bool.true_or, Bool.false_eq_true, ite_true, ite_false] <;>
+      refine ⟨by omega,fun same i lt => ?_⟩ <;> by_cases h : i = n
+    all_goals first
+      | subst i; simp [hx,hy] <;> omega
+      | simpa only [BitVec.getLsbD_or] using eq (by omega) i (by omega)
+
+def missing (w : BitVec width) := zeros w width
+
+theorem gains (x y : BitVec width) (diff : x ||| y ≠ x) :
+    missing (x ||| y) + 1 ≤ missing x := by
+  apply Nat.lt_of_le_of_ne (change x y width).1
+  exact fun h => diff (BitVec.eq_of_getLsbD_eq ((change x y width).2 h))
+
+private theorem zero (n : Nat) : zeros (0 : BitVec width) n = n := by
+  induction n <;> simp_all [zeros]
 
 /-- Charge each not-yet-present bit for the length of its adjacency.
 A changed vertex can pay for an entire new batch of stack entries.
 The argument needs no bound on the length of a path. -/
-def budget (g : Graph) (t : Array Word) (nodes : List Nat) :=
+def budget (g : Graph) (t : Array (BitVec width)) (nodes : List Nat) :=
   (nodes.map fun i => missing (read t i) * (next g i).length).sum
 
-def credit (g : Graph) (s : State) :=
+def credit (g : Graph) (s : Buffer width) :=
   s.stack.length + budget g s.table (List.range g.size)
 
 private theorem saved (lt : i < t.size) (gain : missing w + 1 ≤ missing (read t i))
@@ -223,7 +255,7 @@ private theorem saved (lt : i < t.size) (gain : missing w + 1 ≤ missing (read 
   induction nodes with
   | nil => simp [budget]
   | cons j nodes ih =>
-    have expand (s : Array Word) :
+    have expand (s : Array (BitVec width)) :
         budget g s (j::nodes) = missing (read s j) * (next g j).length + budget g s nodes := by
       simp [budget]
     rw [expand,expand]
@@ -249,30 +281,30 @@ theorem decreasing (lt : i < t.size) (size : t.size = g.size) :
     omega
 
 private theorem initial_budget (g : Graph) :
-    budget g (Array.replicate g.size 0) (List.range g.size) = 4 * Local.arcCount g := by
+    budget g (Array.replicate g.size (0 : BitVec width)) (List.range g.size) = width * Local.arcCount g := by
   rw [← Local.edge_count, Components.edges, List.length_flatMap]
   generalize List.range g.size = nodes
   induction nodes with
   | nil => simp [budget]
   | cons i nodes ih =>
-    have empty : missing 0 = 4 := by decide
+    have empty : missing (0 : BitVec width) = width := zero width
     simp only [budget, List.map_cons,List.sum_cons, read_zero, empty,List.length_map,
       Nat.mul_add] at *
     exact congrArg (_ + ·) ih
 
-def limit (g : Graph) := g.size + 4 * Local.arcCount g
+def limit (width : Nat) (g : Graph) := g.size + width * Local.arcCount g
 
-theorem initial_credit (g : Graph) (seed : Nat → Word) :
-    credit g (initial g seed) ≤ limit g := by
+theorem initial_credit (g : Graph) (seed : Nat → BitVec width) :
+    credit g (initial g seed) ≤ limit width g := by
   simp only [credit,initial,List.length_reverse,initial_budget,limit]
   exact Nat.add_le_add_right (by simpa using List.length_filterMap_le _ (List.range g.size)) _
 
 /-- Relational pop count for a stack machine that has no fuel check. -/
-inductive Finishes (g : Graph) : State → Nat → State → Prop where
-  | empty {t : Array Word} : Finishes g ⟨t,[]⟩ 0 ⟨t,[]⟩
-  | next {t : Array Word} {i k : Nat} {w : Word} {xs : List Item} {s : State} : Finishes g (pop g t i w xs) k s → Finishes g ⟨t,(i,w)::xs⟩ (k+1) s
+inductive Finishes (g : Graph) : Buffer width → Nat → Buffer width → Prop where
+  | empty {t : Array (BitVec width)} : Finishes g ⟨t,[]⟩ 0 ⟨t,[]⟩
+  | next {t : Array (BitVec width)} {i k : Nat} {w : BitVec width} {xs : List (Nat × BitVec width)} {s : Buffer width} : Finishes g (pop g t i w xs) k s → Finishes g ⟨t,(i,w)::xs⟩ (k+1) s
 
-theorem Finishes.exact {m : Nat} {s' : State} (h : Finishes g s m s') :
+theorem Finishes.exact {m : Nat} {s' : Buffer width} (h : Finishes g s m s') :
     s'.stack = [] ∧ ∀ n, m ≤ n → execute g n s = s' := by
   induction h with
   | empty => exact ⟨rfl,fun n _ => by cases n <;> rfl⟩
@@ -298,16 +330,16 @@ private theorem terminates (ok : Bounded g) (n : Nat)
     obtain ⟨m,b,run⟩ := ih (h.advance ok) (by omega)
     exact ⟨m+1,Nat.succ_le_succ b,.next run⟩
 
-def solve (g : Graph) (seed : Nat → Word) := execute g (limit g) (initial g seed)
+def solve (g : Graph) (seed : Nat → BitVec width) := execute g (limit width g) (initial g seed)
 
-theorem linear (ok : Bounded g) (seed : Nat → Word) :
-    ∃ m, m ≤ g.size + 4 * Local.arcCount g ∧
+theorem linear (ok : Bounded g) (seed : Nat → BitVec width) :
+    ∃ m, m ≤ g.size + width * Local.arcCount g ∧
       Finishes g (initial g seed) m (solve g seed) :=
-  terminates ok (limit g) (begin_run g seed) (initial_credit g seed)
+  terminates ok (limit width g) (begin_run g seed) (initial_credit g seed)
 
-theorem solve_iff (ok : Bounded g) (seed : Nat → Word) (i k : Nat) :
+theorem solve_iff (ok : Bounded g) (seed : Nat → BitVec width) (i k : Nat) :
     (read (solve g seed).table i).getLsbD k ↔ Has g seed i k := by
   obtain ⟨_,_,run⟩ := linear ok seed
-  exact ((begin_run g seed).execute ok (limit g)).complete run.exact.1
+  exact ((begin_run g seed).execute ok (limit width g)).complete run.exact.1
 
 end Yulang.UnifiedInference.SccProjection.Packed
