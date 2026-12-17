@@ -87,10 +87,13 @@ theorem decisions_eq (q : Query Nat) (ok : Bounded q.graph) (hi : i < q.graph.si
 def replay (s : Snapshot) : List (Option Base) :=
   (List.range s.edges.size).map (decisions (s.query 0))
 
-def check (s : Snapshot) (actual : List (Option Base)) : Bool :=
+def wellFormed (s : Snapshot) : Bool :=
   decide (s.ports.size = s.edges.size) &&
   s.edges.toList.all (fun xs => xs.all fun j => decide (j < s.edges.size)) &&
-  s.ports.toList.all Port.valid && decide (actual = replay s)
+  s.ports.toList.all Port.valid
+
+def check (s : Snapshot) (actual : List (Option Base)) : Bool :=
+  wellFormed s && decide (actual = replay s)
 
 variable {s : Snapshot} {actual : List (Option Base)}
 
@@ -100,7 +103,7 @@ structure Valid (s : Snapshot) : Prop where
   sources : ∀ i (hi : i < s.ports.size), Port.valid s.ports[i]
 
 private theorem valid_iff : check s actual = true ↔ Valid s ∧ actual = replay s := by
-  simp only [check, Bool.and_eq_true_iff, decide_eq_true_eq, Array.all_toList,
+  simp only [check, wellFormed, Bool.and_eq_true_iff, decide_eq_true_eq, Array.all_toList,
     Array.all_eq_true, List.all_eq_true]
   constructor
   · rintro ⟨⟨⟨size, edges⟩, ports⟩, result⟩
@@ -113,6 +116,9 @@ private theorem valid_iff : check s actual = true ↔ Valid s ∧ actual = repla
     refine ⟨⟨⟨valid.size, ?_⟩, valid.sources⟩, result⟩
     intro a ha b e
     exact valid.bounded (show b ∈ next s.edges a by simpa [next, ha] using e)
+
+theorem wellFormed_iff : wellFormed s ↔ Valid s := by
+  simpa [check] using (valid_iff (s := s) (actual := replay s))
 
 /-- Including the negative results: a shorter observation, an extra port
 or a missing hint all invalidate equality. The choice of start is immaterial. -/
