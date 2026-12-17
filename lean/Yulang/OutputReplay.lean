@@ -57,15 +57,15 @@ def replay (s : Snapshot) : Read :=
 
 def check (s : Snapshot) (r : Read) : Bool :=
   decide (s.start < s.edges.size) && decide (s.ports.size = s.edges.size) &&
-    s.edges.all (fun l => l.all fun i => decide (i < s.edges.size)) &&
-    s.ports.all (fun p => p.premise.all fun b => decide (p.lower = atom b)) &&
+    s.edges.toList.all (fun l => l.all fun i => decide (i < s.edges.size)) &&
+    s.ports.toList.all (fun p => p.premise.all fun b => decide (p.lower = atom b)) &&
     decide (replay s = r)
 
 variable {s : Snapshot} {r : Read}
 
 private theorem valid (ok : check s r) :
     Bounded s.query.graph ∧ s.query.start < s.query.graph.size ∧ replay s = r := by
-  simp only [check, Bool.and_eq_true, decide_eq_true_eq, Array.all_eq_true, List.all_eq_true] at ok
+  simp only [check, Bool.and_eq_true, decide_eq_true_eq, Array.all_toList, Array.all_eq_true, List.all_eq_true] at ok
   obtain ⟨⟨⟨⟨inside, _⟩, edges⟩, _⟩, eq⟩ := ok
   refine ⟨?_, inside, eq⟩
   change Bounded s.edges
