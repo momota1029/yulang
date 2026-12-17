@@ -308,6 +308,15 @@ impl Shot {
                 {
                     skip.push(id);
                 }
+                #[cfg(test)]
+                callback::certificate::shot(
+                    &self.visible,
+                    id,
+                    q,
+                    parent,
+                    protected,
+                    skip.contains(&id),
+                );
             }
             q.hidden = skip.into();
         }

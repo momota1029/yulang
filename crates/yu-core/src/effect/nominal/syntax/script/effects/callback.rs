@@ -2,6 +2,8 @@
 //! to new delimiters. Its original callers keep their own visibility.
 use super::*;
 use crate::recursive::branch::handlers::visibility;
+#[cfg(test)]
+pub(super) mod certificate;
 mod routing;
 pub(super) use routing::Transfers;
 
@@ -373,6 +375,8 @@ impl Window {
                 result.frames.push((*id, offered, installed.clone()));
             }
         }
+        #[cfg(test)]
+        certificate::window(self, caller, &result);
         result
     }
 }

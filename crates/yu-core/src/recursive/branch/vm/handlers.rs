@@ -11,6 +11,8 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 mod call;
 mod context;
 pub(crate) use context::After;
+#[cfg(test)]
+pub(crate) mod observations;
 mod reply;
 pub(crate) mod visibility;
 pub(crate) use call::Call;
@@ -1058,9 +1060,10 @@ impl<'a> Runtime<'a> {
                         // Same operation, different origins: a local send in
                         // the same suffix must still see the new handlers.
                         for frame in between.iter() {
-                            if frame.blocks(&request.protected)
-                                && !request.hidden.contains(&frame.handler)
-                            {
+                            let blocked = frame.blocks(&request.protected);
+                            #[cfg(test)]
+                            observations::frame(frame, &request.protected, blocked);
+                            if blocked && !request.hidden.contains(&frame.handler) {
                                 request.hidden.push(frame.handler);
                             }
                         }
