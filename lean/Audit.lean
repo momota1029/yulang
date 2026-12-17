@@ -1261,6 +1261,364 @@ run_cmd do
 #print axioms Yulang.GeneralNominalSaturationEvidence.run_exact
 #print axioms Yulang.GeneralNominalSaturationEvidence.run_readback
 #print axioms Yulang.GeneralNominalSaturationEvidence.exists_final
+-- AdaptiveUnfolding
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Increasing.follow
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Replay.extend
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Adaptive.replay
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Replay.adaptive
+#print axioms Yulang.UnifiedInference.RecursiveExecution.adaptive_iff
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Replay.project
+#print axioms Yulang.UnifiedInference.RecursiveExecution.replay_follow
+#print axioms Yulang.UnifiedInference.RecursiveExecution.admissible_follow_iff
+#print axioms Yulang.UnifiedInference.RecursiveExecution.observed_iff_adaptive
+#print axioms Yulang.UnifiedInference.RecursiveExecution.replay_together
+-- AlternativeUnfolding
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.select_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.primitive_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.withValues_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.execute_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.closed_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.Invocation.direct_mono
+-- AssuranceLimit
+#print axioms Yulang.UnifiedInference.Assurance.observations
+#print axioms Yulang.UnifiedInference.Assurance.optimized_observations
+#print axioms Yulang.UnifiedInference.Assurance.closed
+#print axioms Yulang.UnifiedInference.Assurance.linked
+-- AssuranceProjection
+#print axioms Yulang.UnifiedInference.SccProjection.Input.solve_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Input.execute_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Input.checked_eq
+#print axioms Yulang.UnifiedInference.Assurance.solve_iff
+#print axioms Yulang.UnifiedInference.Assurance.solved
+#print axioms Yulang.UnifiedInference.Assurance.replayed
+-- ExternalCut
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ExternalCut.probe_not_monotone
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ExternalCut.at_depth
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ExternalCut.changed
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ExternalCut.probe_not_internal
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ExternalCut.linked
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ExternalCut.observed
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ExternalCut.counterexample
+-- GeneralNominalSaturationBasis
+#print axioms Yulang.GeneralNominalSaturationBasis.accessible
+#print axioms Yulang.GeneralNominalSaturationBasis.smaller
+#print axioms Yulang.GeneralNominalSaturationBasis.all_paths
+-- GeneralNominalSaturationBasisExamples
+#print axioms Yulang.GeneralNominalSaturationBasisExamples.box_checked
+#print axioms Yulang.GeneralNominalSaturationBasisExamples.checked
+#print axioms Yulang.GeneralNominalSaturationBasisExamples.descent
+#print axioms Yulang.GeneralNominalSaturationBasisExamples.output_checked
+#print axioms Yulang.GeneralNominalSaturationBasisExamples.output_termination
+#print axioms Yulang.GeneralNominalSaturationBasisExamples.conflict
+-- GeneralNominalSaturationCycle
+#print axioms Yulang.GeneralNominalSaturationCycle.no_halt
+#print axioms Yulang.GeneralNominalSaturationCycle.every_stage
+#print axioms Yulang.GeneralNominalSaturationCycle.not_accessible
+#print axioms Yulang.GeneralNominalSaturationCycle.checked_without_basis
+-- GeneralNominalSaturationObstructions
+#print axioms Yulang.GeneralNominalSaturationObstructions.Overlap.checked_decl
+#print axioms Yulang.GeneralNominalSaturationObstructions.Overlap.checked
+#print axioms Yulang.GeneralNominalSaturationObstructions.Overlap.incoherent
+#print axioms Yulang.GeneralNominalSaturationObstructions.Overlap.halted
+#print axioms Yulang.GeneralNominalSaturationObstructions.Overlap.no_final
+#print axioms Yulang.GeneralNominalSaturationObstructions.Output.step
+#print axioms Yulang.GeneralNominalSaturationObstructions.Output.path
+#print axioms Yulang.GeneralNominalSaturationObstructions.Output.gap
+#print axioms Yulang.GeneralNominalSaturationObstructions.Output.reflection_iff
+#print axioms Yulang.GeneralNominalSaturationObstructions.Output.output_checks
+-- GeneralNominalSaturationReflection
+#print axioms Yulang.GeneralNominalSaturationReflection.Edge.sound
+#print axioms Yulang.GeneralNominalSaturationReflection.Tracks.sound
+#print axioms Yulang.GeneralNominalSaturationReflection.Head.sound
+#print axioms Yulang.GeneralNominalSaturationReflection.Binding.sound
+#print axioms Yulang.GeneralNominalSaturationReflection.reflected
+#print axioms Yulang.GeneralNominalSaturationReflection.final_of_checks
+-- GeneralNominalSaturationSearch
+#print axioms Yulang.GeneralNominalSaturationSearch.sound
+#print axioms Yulang.GeneralNominalSaturationSearch.completion
+-- GeneralNominalSaturationSeparation
+#print axioms Yulang.GeneralNominalSaturationSeparation.first_nominal
+#print axioms Yulang.GeneralNominalSaturationSeparation.coherent
+-- GeneralNominalSaturationTable
+#print axioms Yulang.GeneralNominalSaturationTable.verified
+#print axioms Yulang.GeneralNominalSaturationTable.represented
+-- GeneralNominalSaturationTemplates
+#print axioms Yulang.GeneralNominalSaturationTemplates.Extends.trans
+#print axioms Yulang.GeneralNominalSaturationTemplates.of_refinement
+#print axioms Yulang.GeneralNominalSaturationTemplates.reachable
+#print axioms Yulang.GeneralNominalSaturationTemplates.Unary.transfer
+#print axioms Yulang.GeneralNominalSaturationTemplates.located
+#print axioms Yulang.GeneralNominalSaturationTemplates.exact_name
+#print axioms Yulang.GeneralNominalSaturationTemplates.children
+#print axioms Yulang.GeneralNominalSaturationTemplates.holds
+#print axioms Yulang.GeneralNominalSaturationTemplates.sources
+-- ObservationLimit
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.read_eq
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.later
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.settles
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.unique
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.total
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.safe
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.good_of_all
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.observed
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.Behavior.safe
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.Behavior.adaptive
+#print axioms Yulang.UnifiedInference.RecursiveExecution.Limit.Behavior.apply
+-- ProductAlternatives
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.inject_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.decompose
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.select_inject
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.pick_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.select_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.decode_packet
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.decode_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.primitive_good
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.withValues_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.at_port
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.observe_branches_iff
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.listed
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.loaded
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.request_made
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.arm_selected
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.closure_called
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.reply_selected
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.methods
+-- ProductClosures
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.Bodies.creation
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.Bodies.selected
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.Invocation.run_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.Invocation.compile_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Alternatives.Bodies.dispatch_packet
+-- ProviderLink
+#print axioms Yulang.UnifiedInference.RecursiveExecution.FirstOrder.value
+#print axioms Yulang.UnifiedInference.RecursiveExecution.FirstOrder.trace
+#print axioms Yulang.UnifiedInference.RecursiveExecution.DataOnly.ext
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.execute_good
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.shared_eq
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Providers.load_eq
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Providers.load_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Providers.load_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Providers.generate
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.arguments_eq
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.arguments_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.arguments_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Linked.run_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Providers.frozen
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Providers.connect
+-- ProviderReplies
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Responder.call_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Responder.call_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Responder.Sent.fits
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Responder.Sent.later
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Replies.Returned.uniform
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Replies.Ran.returned
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Replies.Returned.permitted
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Replies.Returned.admissible
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Linked.export_value
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Exports.consume
+-- QualifiedUnfolding
+#print axioms Yulang.UnifiedInference.DictionaryParameters.supply_mono
+#print axioms Yulang.UnifiedInference.DictionaryParameters.instantiate_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.run_monoWith
+#print axioms Yulang.UnifiedInference.QualifiedExecution.run_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.closed_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.runShared_monoWith
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.extValue_iff
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.adapter_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.install_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.methodFrame_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.execute_mono
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.closed_mono
+-- Reinstallation
+#print axioms Yulang.GuardActivation.install_exact
+#print axioms Yulang.GuardActivation.installed
+#print axioms Yulang.GuardActivation.storage
+#print axioms Yulang.GuardActivation.necessary
+#print axioms Yulang.GuardActivation.immediate_miss
+-- RustSweep
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Rust.select_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Rust.project_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Rust.correct
+-- SccAlgorithm
+#print axioms Yulang.UnifiedInference.SccProjection.algorithm_ok
+#print axioms Yulang.UnifiedInference.SccProjection.seeds_exact
+#print axioms Yulang.UnifiedInference.SccProjection.graph_bound
+#print axioms Yulang.UnifiedInference.SccProjection.Input.fast_valid
+#print axioms Yulang.UnifiedInference.SccProjection.Input.fast_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Input.replay_eq
+-- SccBitWord
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.least
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.trailing_eq_ctz
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.clear
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.bits_ordered
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.mem_bits
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.pops_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.set_step
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.bits_zero
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.bits_step
+-- SccBitset
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.pack_size
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.pack_fits
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.row_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.mem_row
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.ordered
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.length_le
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.scans_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.scan_bound
+-- SccBuckets
+#print axioms Yulang.UnifiedInference.SccProjection.Region.bounds
+#print axioms Yulang.UnifiedInference.SccProjection.Region.region_ok
+#print axioms Yulang.UnifiedInference.SccProjection.Region.reaches
+#print axioms Yulang.UnifiedInference.SccProjection.Region.collected
+#print axioms Yulang.UnifiedInference.SccProjection.Region.project_perm
+#print axioms Yulang.UnifiedInference.SccProjection.Region.mem_project
+#print axioms Yulang.UnifiedInference.SccProjection.Region.project_size
+#print axioms Yulang.UnifiedInference.SccProjection.Region.scan_exact
+#print axioms Yulang.UnifiedInference.SccProjection.Region.region_size
+#print axioms Yulang.UnifiedInference.SccProjection.Region.scan_bound
+-- SccFinish
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.budget_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.reverse_budget
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.finish_ok
+-- SccFinishOrder
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.Ordered.closed
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.reverse_size
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.predecessors
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.reverse_edge
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.reverse_bounded
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.reverse_path
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.sink
+-- SccGather
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.gather_ok
+-- SccHybrid
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Hybrid.increasing_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Hybrid.prepared
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Hybrid.exact
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Hybrid.extra_bound
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Hybrid.graph_extra
+#print axioms Yulang.UnifiedInference.SccProjection.hybrid_eq
+#print axioms Yulang.UnifiedInference.SccProjection.hybrid_bound
+-- SccKernel
+#print axioms Yulang.UnifiedInference.SccProjection.Kernel.check_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Kernel.check_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Kernel.accepts
+-- SccKernelReach
+#print axioms Yulang.UnifiedInference.SccProjection.Kernel.bit_mask
+#print axioms Yulang.UnifiedInference.SccProjection.Kernel.close_iff
+-- SccKosaraju
+#print axioms Yulang.UnifiedInference.SccProjection.Kosaraju.schedule
+-- SccLocal
+#print axioms Yulang.UnifiedInference.SccProjection.Local.shape_bounds
+#print axioms Yulang.UnifiedInference.SccProjection.Local.check_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Local.Laws.root_fixed
+#print axioms Yulang.UnifiedInference.SccProjection.Local.Laws.project
+#print axioms Yulang.UnifiedInference.SccProjection.Local.Laws.lift
+#print axioms Yulang.UnifiedInference.SccProjection.Local.Laws.paths
+#print axioms Yulang.UnifiedInference.SccProjection.Local.Laws.supports
+#print axioms Yulang.UnifiedInference.SccProjection.Local.accepts
+#print axioms Yulang.UnifiedInference.SccProjection.Local.ports
+-- SccLocalCollapse
+#print axioms Yulang.UnifiedInference.SccProjection.Local.Collapse.inside
+#print axioms Yulang.UnifiedInference.SccProjection.Local.Collapse.redirects
+#print axioms Yulang.UnifiedInference.SccProjection.Local.Collapse.check_ok
+#print axioms Yulang.UnifiedInference.SccProjection.Local.ordinary
+-- SccLocalPaths
+#print axioms Yulang.UnifiedInference.SccProjection.Local.flood_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Local.interior_size
+#print axioms Yulang.UnifiedInference.SccProjection.Local.interior_edge
+#print axioms Yulang.UnifiedInference.SccProjection.Local.interior_bounded
+#print axioms Yulang.UnifiedInference.SccProjection.Local.interior_path
+#print axioms Yulang.UnifiedInference.SccProjection.Local.outward_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Local.inward_iff
+-- SccLocalWork
+#print axioms Yulang.UnifiedInference.SccProjection.Local.edge_count
+#print axioms Yulang.UnifiedInference.SccProjection.Local.scatter_le
+#print axioms Yulang.UnifiedInference.SccProjection.Local.transpose_le
+#print axioms Yulang.UnifiedInference.SccProjection.Local.interior_le
+#print axioms Yulang.UnifiedInference.SccProjection.Local.flood_fuel
+#print axioms Yulang.UnifiedInference.SccProjection.Local.search_bound
+#print axioms Yulang.UnifiedInference.SccProjection.Local.volume_bound
+-- SccNormalize
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.normalize_size
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.normalize_mem
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.normalize_sorted
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.canonical
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.normalization_bound
+-- SccRegion
+#print axioms Yulang.UnifiedInference.SccProjection.Region.grouped_le
+#print axioms Yulang.UnifiedInference.SccProjection.Region.correct
+#print axioms Yulang.UnifiedInference.SccProjection.Region.pop_bound
+-- SccRegionRead
+#print axioms Yulang.UnifiedInference.SccProjection.Region.compactIds_perm
+#print axioms Yulang.UnifiedInference.SccProjection.Region.ids_ordered
+#print axioms Yulang.UnifiedInference.SccProjection.Region.ids_mem
+#print axioms Yulang.UnifiedInference.SccProjection.Region.ids_size
+#print axioms Yulang.UnifiedInference.SccProjection.Region.indexed
+#print axioms Yulang.UnifiedInference.SccProjection.Region.ordered_exact
+#print axioms Yulang.UnifiedInference.SccProjection.Region.table_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Ports.onDemand_eq
+-- SccScalarBound
+#print axioms Yulang.UnifiedInference.SccProjection.Region.Lower.normal_empty
+#print axioms Yulang.UnifiedInference.SccProjection.Region.Lower.normal_join
+#print axioms Yulang.UnifiedInference.SccProjection.Region.Lower.has_empty
+#print axioms Yulang.UnifiedInference.SccProjection.Region.Lower.has_join
+#print axioms Yulang.UnifiedInference.SccProjection.Region.Lower.equal
+-- SccScalarRead
+#print axioms Yulang.UnifiedInference.SccProjection.Region.propagated
+#print axioms Yulang.UnifiedInference.SccProjection.Region.lower_exact
+#print axioms Yulang.UnifiedInference.SccProjection.Region.scalar_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Region.scalar_bound
+-- SccSources
+#print axioms Yulang.UnifiedInference.SccProjection.Region.reserve_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Region.deferred
+#print axioms Yulang.UnifiedInference.SccProjection.Region.unreserved
+#print axioms Yulang.UnifiedInference.SccProjection.Region.reserved
+-- SccSweep
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.choose_spec
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.mark_spec
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.mem_exits
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.seeded
+-- SccSweepCorrect
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.shape
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.collapse
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.certified
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.accepts
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.independent
+-- SccSweepFinish
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.step_le
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.edges_le
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.reindex
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.sorted_ok
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.sorted_accepts
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.total_bound
+-- SccSweepPass
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.plan
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.progress
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.process
+-- SccSweepState
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.start
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.along
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.fresh
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.hit
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.unchanged
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.written
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.keep_leaves
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.new_leaves
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Correct.destination
+-- SccSweepWork
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.visits
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.perm
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.scan_once
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.exits_le
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.linear
+-- SccMeasuredRead
+#print axioms Yulang.UnifiedInference.SccProjection.Measured.observed_rows
+#print axioms Yulang.UnifiedInference.SccProjection.Measured.observed_values
+#print axioms Yulang.UnifiedInference.SccProjection.Measured.rows
+#print axioms Yulang.UnifiedInference.SccProjection.Measured.values
+#print axioms Yulang.UnifiedInference.SccProjection.Region.compactIds_mem
+#print axioms Yulang.UnifiedInference.SccProjection.Region.compactIds_ordered
 #print axioms Yulang.GraphReplay.parameters
 #print axioms Yulang.GraphReplay.boundary_of_check
 #print axioms Yulang.GraphReplay.projection
