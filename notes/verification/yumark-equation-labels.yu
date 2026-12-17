@@ -1,0 +1,60 @@
+// A three-row example. Zero represents the absence of a number in this test.
+struct label {name:str}
+struct eqref {name:str}
+struct row {mark:opt label, number:int, site:int}
+act equation:
+    our register: str -> int
+    our unmarked: () -> int
+
+my numbered (doc: [equation] _) every n = catch doc:
+    equation::register name, k -> numbered (k n) every (n+1)
+    equation::unmarked(), k -> if every:
+        numbered (k n) every (n+1)
+    else:
+        numbered (k 0) every n
+    v -> v
+
+// Use the row ordinal as the source site. Keep it separate from the printed number.
+my draw_row site (mark: opt label) = {
+    my n = case mark:
+        just x -> equation::register x.name
+        nil -> equation::unmarked()
+    row {mark:mark, number:n, site:site}
+}
+my draw first last = {
+    my a = draw_row 1 (just first)
+    my b = draw_row 2 nil
+    my c = draw_row 3 (just last)
+    (a, b, c)
+}
+
+// For this example the first and last rows have one label each.
+my resolve (r: eqref) (a: row) (c: row) = case (a.mark, c.mark):
+    (just x, just y) -> if x.name == y.name: x.name + " at " + a.site.show + " and " + c.site.show
+        else: if r.name == x.name: a.number.show
+        else: if r.name == y.name: c.number.show
+        else: "missing"
+    _ -> "missing"
+
+my sample every first last ref_to_last = {
+    my (a, b, c) = numbered (draw first last) every 1
+    {a:a.number, b:b.number, c:c.number, target:resolve ref_to_last a c}
+}
+
+// A forward reference and the same two label values in independent draws.
+my ref_to_last = eqref {name:"last",}
+my first = label {name:"first",}
+my last = label {name:"last",}
+my standard = sample false first last ref_to_last
+my full = sample true first last ref_to_last
+my duplicate = sample false first first (eqref {name:"first",})
+say (standard.a, standard.b, standard.c, standard.target)
+say (full.a, full.b, full.c, full.target)
+say duplicate.target
+
+mod test:
+    my labelled = assert (standard.a == 1 and standard.b == 0 and standard.c == 2)
+    my all_rows = assert (full.a == 1 and full.b == 2 and full.c == 3)
+    my forward_standard = assert (standard.target == "2")
+    my forward_all = assert (full.target == "3")
+    my conflict = assert (duplicate.target == "first at 1 and 3")
