@@ -1,0 +1,81 @@
+# 再帰・捕捉・再開の証明を読む
+
+[統合推論の目標 §6](../notes/design/2026-12-15-unified-inference.md#6-健全性の目標と照合)
+のうち、名前と依存先が解決した核を扱う。入口は
+[SequentialLink](Yulang/SequentialLink.lean) の `Linked.closed`。
+以下では定理名の先頭の `Yulang.UnifiedInference.SequentialExecution` を省く。
+
+## 打ち切りと実行の区別
+
+[SequentialExecution](Yulang/SequentialExecution.lean) の `next` は元の再帰コードを
+一歩進めるか、値または要求を返す。再帰を開いたときは深さをラベルに残す。
+実行中に展開予算を調べる箇所はない。
+
+`Linked.closed` は空の自由変数環境で、宣言の整合性、推論の成功、具体化、
+環境の適合という四条件から、辞書をリンクした一つの逐次実行 `j` を構成する。
+`Linked.Adequate` はどの展開予算 `k` でも同じ `j` と有限展開の結果 `seq k` を結ぶ。
+`k` は再帰の深さの上限で、実行の総ステップ数や観察する要求の個数とは独立である。
+
+- `Adequate.events` は宣言した型に合う任意の有限応答列をたどった先で、値・要求・打ち切りの
+  観察が両方向に一致することを示す。返された関数の適用は
+  [SequentialTyping](Yulang/SequentialTyping.lean) の `Related` で扱う。
+- `Adequate.cut_iff` によれば、打ち切りを観察できるのは、実際に深さ `k` の
+  再帰を開く一歩の直前まで到達できる場合に限り、その逆も成り立つ。
+- `Adequate.infinite_after` は到達した状態からの無限の内部実行と、同じ応答列で
+  ある深さ以降の展開がすべて打ち切られることを結ぶ。停止性は仮定しない。
+  一回の打ち切りから発散を判定することもできない。
+
+## 自由変数を渡す場合
+
+| 入口 | 同じ逐次実行を構成できる条件 |
+|---|---|
+| [SequentialProviders](Yulang/SequentialProviders.lean) の `Feeding.programs` | 空の環境から順に型検査済みの供給元を接続する。再帰と高階関数も扱える |
+| 同じファイルの `Feeding.first_order` | 外部の計算が一階のデータを返し、型に合う応答列の先に外部由来の打ち切りがない |
+| [HostPrimitives](Yulang/HostPrimitives.lean) の `Primitives.sound` | 外部環境を `Imports` で構成する。この範囲では元の四条件で足りる |
+| `Linked.sound` | 一般の環境について各展開の安全性を示す。逐次実行との対応には全予算で [Packets.Inputs](Yulang/SequentialPackets.lean) を満たす同じ入力が要る |
+
+`Imports` の関数は引数を一度評価し、積のデータを読み、要求を出し、応答を使って
+さらに関数を返せる。要求木は各経路で有限で、外部から打ち切りを作れない。
+引数に含まれる関数は不透明で、呼び出せない。
+[PrimitiveArguments](Yulang/PrimitiveArguments.lean) の `primitive_exact` が
+引数を扱う手順を既存の逐次機械に落とし、`Primitives.jobs_view` が
+全予算で元の外部環境と一致することを示す。
+
+[ExternalSequential](Yulang/ExternalSequential.lean) の `External.unrestricted` では、
+型の合う外部関数が展開の打ち切りを検知し、単一の逐次実行が存在しない。
+`External.monotone_boundary` は展開の単調性 `ExtEnv` があっても、
+外部関数がコールバックを定義域外で試すと `Packets.Inputs` を構成できない反例である。
+
+## 窓を共有して捕捉する
+
+[WindowMachine](Yulang/WindowMachine.lean) はスタックを境界で窓に分ける。
+内側から境界をたどり、対象の操作を扱い、かつその地点で要求の重みが
+全座標ゼロになっている最初のハンドラーが捕捉する。再開時は飛び越した窓を
+再開先のスタックに積み直し、その内側で応答から実行を続ける。
+捕捉したハンドラー自身は自動で戻らない。同じ保存内容から何度でも再開できる。
+
+[WindowSimulation](Yulang/WindowSimulation.lean) の `Windows.simulate` は窓の機械の
+一歩が、有限個の通常遷移に続く逐次機械の一歩に一致することを示す。
+[WindowPaths](Yulang/WindowPaths.lean) の `events`、`cut_iff`、`infinite_after`
+が上の結果を窓の機械に移す。`Windows.budget` が数えるのは訪問した境界と
+保存した窓の記述子の個数である。物理メモリの共有や実時間の上界は含まない。
+
+## Rust から検査する範囲
+
+リポジトリのルートで [lean/check-visibility.sh](check-visibility.sh) を実行する。
+このスクリプトはテスト用 VM の
+[探索記録](../crates/yu-core/src/recursive/branch/vm/handlers/observations/search.rs)
+を Lean に渡す。探索前の全候補列に加え、実際に切り出した窓ごとに
+ハンドラーが有効だったかを記録する。
+[WindowDispatch](Yulang/WindowDispatch.lean) の `Windows.Bridge.visits` は
+この列と探索前の列を照合し、有効なハンドラーだけを数えた捕捉位置を検査する。
+たとえば活性の列が `[true, false, true]` で三つ目の窓で捕捉したなら、
+有効なハンドラーの二番目を選ぶ。再帰で二つが同じ識別子を持つ場合も区別する。
+
+`visits_aligned` で逐次機械の捕捉まで結ぶには、同じ要求について、
+実機の候補列と符号付きの窓で操作の有無と可視性が対応することが必要になる。
+`generated` は符号付きの窓から、起動ごとに異なる識別子を割り当てた
+[DispatchKernel](Yulang/DispatchKernel.lean) の比較用入力を構成する。
+実測だけから元の符号付き境界列は復元できない。ソースからの変換、
+実機の命令アドレスと型付き本体の対応、保存したレジスターを含む
+Rust VM の全遷移と逐次機械の一致には未証明の部分が残る。
