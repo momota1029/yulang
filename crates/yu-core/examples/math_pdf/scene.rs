@@ -1,8 +1,10 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
+mod paper;
 pub(super) mod references;
 use super::{measure::Table, origins::Origins};
 use yu_core::typeset::pdf::mixed::{
     Alignment, Block, Object, PageSlot, Paragraph, QuarterEm, Spacing,
+    book::{Book, Heading},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,6 +36,7 @@ pub struct Scene {
     nodes: Vec<Node>,
     roots: Vec<Placement>,
     pub leaves: usize,
+    pub book: Option<Book>,
 }
 
 impl Scene {
@@ -98,6 +101,23 @@ impl Scene {
                 if let Some((_, origins)) = &mut mapping {
                     origins.leave().map_err(|e| fail(&e))?;
                 }
+            } else if let Some(spec) = line.strip_prefix("paper ") {
+                if scene.book.is_some() {
+                    return Err(fail("multiple paper settings"));
+                }
+                scene.book = Some(paper::read(spec).map_err(fail)?);
+            } else if let Some(title) = line.strip_prefix("running ") {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("running head outside paragraph"))?;
+                p.heading = Some(if let Some(text) = title.strip_prefix("chapter ") {
+                    Heading::Chapter(text.into())
+                } else if let Some(text) = title.strip_prefix("section ") {
+                    Heading::Section(text.into())
+                } else {
+                    return Err(fail("unknown heading level"));
+                });
             } else if let Some(opts) = line.strip_prefix("spacing ") {
                 let (quarter, japanese) = opts
                     .split_once(' ')

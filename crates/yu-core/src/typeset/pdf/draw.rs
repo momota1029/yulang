@@ -189,30 +189,71 @@ pub(super) fn margin_label(
     font: &Font,
     geo: &Geometry<'_>,
     text: &str,
-    (items, advance): &(Vec<KrillaGlyph>, u64),
+    glyphs: &(Vec<KrillaGlyph>, u64),
     folio: bool,
 ) -> Result<(), Error> {
     let s = geo.settings;
-    let left = s.margin_x;
-    let width = s.width - 2. * left;
-    let (size, y) = if folio {
-        (s.size, s.height - s.margin_y * 0.45)
-    } else {
-        (s.size * 1.05, s.margin_y * 0.55)
-    };
-    let len = *advance as f32 * size / font.units_per_em();
-    if len > width {
-        return Err(Error::Furniture("label too wide".into()));
+    Margin {
+        left: s.margin_x,
+        width: s.width - 2. * s.margin_x,
+        space: s.margin_y,
+        align: if folio { 1. } else { 0. },
+        folio,
     }
-    let x = if folio { s.width - left - len } else { left };
-    color(surface, ACCENT);
-    if !items.is_empty() {
-        surface.draw_glyphs(Point::from_xy(x, y), items, font.clone(), text, size, false);
+    .paint(surface, font, geo, text, glyphs)
+}
+
+pub(super) struct Margin {
+    pub left: f32,
+    pub width: f32,
+    pub space: f32,
+    pub align: f32,
+    pub folio: bool,
+}
+
+impl Margin {
+    pub fn paint(
+        self,
+        surface: &mut Surface<'_>,
+        font: &Font,
+        geo: &Geometry<'_>,
+        text: &str,
+        (items, advance): &(Vec<KrillaGlyph>, u64),
+    ) -> Result<(), Error> {
+        let Self {
+            left,
+            width,
+            space,
+            align,
+            folio,
+        } = self;
+        let s = geo.settings;
+        if space < 2. * s.leading {
+            return Err(Error::Furniture("insufficient page margin".into()));
+        }
+        let (size, y) = if folio {
+            (s.size, s.height - space * 0.45)
+        } else {
+            (s.size * 1.05, space * 0.55)
+        };
+        let len = *advance as f32 * size / font.units_per_em();
+        if len > width {
+            return Err(Error::Furniture("label too wide".into()));
+        }
+        let x = if align == 1. {
+            left + width - len
+        } else {
+            left + align * (width - len)
+        };
+        color(surface, ACCENT);
+        if !items.is_empty() {
+            surface.draw_glyphs(Point::from_xy(x, y), items, font.clone(), text, size, false);
+        }
+        if !folio {
+            let top = y + s.size * 0.85;
+            rule(surface, left, top, width, 0.45, [161, 187, 186])?;
+            rule(surface, left, top - 0.55, width * 0.09, 1.55, ACCENT)?;
+        }
+        Ok(())
     }
-    if !folio {
-        let top = y + s.size * 0.85;
-        rule(surface, left, top, width, 0.45, [161, 187, 186])?;
-        rule(surface, left, top - 0.55, width * 0.09, 1.55, ACCENT)?;
-    }
-    Ok(())
 }

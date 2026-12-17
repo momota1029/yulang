@@ -868,6 +868,8 @@ run_cmd do
 #print axioms Yulang.SourceMap.reciprocal
 #print axioms Yulang.SourceMap.forward_entries
 #print axioms Yulang.PageSlots.layout_iff
+#print axioms Yulang.PageSlots.spread
+#print axioms Yulang.PageSlots.heads_append
 #print axioms Yulang.PageSlots.attached_height
 #print axioms Yulang.PageSlots.disjoint_iff
 #print axioms Yulang.CitationOrder.exact

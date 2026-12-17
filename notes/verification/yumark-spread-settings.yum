@@ -1,0 +1,4 @@
+\my stock = page_format {width:419.53,height:595.28,inner:62,outer:34,top:68,bottom:68,leading:19};
+\my setup () = page_setup {left: "chapter",right: "section",first:2,position: "outside",prefix: "― ",suffix: " ―"} stock;
+
+\setup()

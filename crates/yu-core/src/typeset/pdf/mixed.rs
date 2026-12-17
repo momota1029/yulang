@@ -24,6 +24,8 @@ pub struct Object {
     pub down: u32,
 }
 
+pub mod book;
+use book::{Book, Heading, Titles};
 mod grid;
 mod runs;
 use runs::{Content, Run, prepare};
@@ -82,6 +84,7 @@ pub struct Paragraph {
     references: Vec<(Range<usize>, usize)>,
     /// Right-aligned text for a single display, in the base text face.
     pub end_label: Option<String>,
+    pub heading: Option<Heading>,
     pub block: Block,
     pub spacing: Spacing,
     /// Forbid page breaks inside this paragraph or immediately after it.
@@ -292,9 +295,32 @@ pub fn render_observed(
     s: &Settings,
     min_gap: f32,
     max_pieces: usize,
+    paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
+    observe: Option<&mut dyn FnMut(super::Placement)>,
+) -> Result<Vec<u8>, Error> {
+    render_book(
+        paragraphs,
+        bodies,
+        &Book::symmetric(s.clone()),
+        min_gap,
+        max_pieces,
+        paint,
+        observe,
+    )
+}
+
+/// Page-specific margins and running matter are applied after breaking lines.
+pub fn render_book(
+    paragraphs: &[Paragraph],
+    bodies: Vec<Vec<u8>>,
+    book: &Book,
+    min_gap: f32,
+    max_pieces: usize,
     mut paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
     mut observe: Option<&mut dyn FnMut(super::Placement)>,
 ) -> Result<Vec<u8>, Error> {
+    book.validate()?;
+    let s = &book.settings;
     if paragraphs.is_empty() {
         return Err(Error::Empty);
     }
@@ -311,7 +337,7 @@ pub fn render_observed(
         .iter()
         .map(|d| Shaper::new(d.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
-    let geo = Geometry::new(s, &shapers[0])?;
+    let geo = Geometry::for_body(s, &shapers[0], book.width(), book.height())?;
     let mut rows = Vec::new();
     let mut lengths = Vec::new();
     let mut ranges = Vec::new();
@@ -329,8 +355,7 @@ pub fn render_observed(
         ranges.push(start..rows.len());
         shaped.push(g);
     }
-    let height = NonZeroU32::new(((s.height - 2. * s.margin_y) * 1000.).floor() as u32)
-        .ok_or(Error::Geometry)?;
+    let height = NonZeroU32::new((book.height() * 1000.).floor() as u32).ok_or(Error::Geometry)?;
     let leading = NonZeroU32::new((s.leading * 1000.).ceil() as u32).ok_or(Error::Geometry)?;
     let layout = cuts::place(
         paragraphs,
@@ -353,25 +378,41 @@ pub fn render_observed(
             let top = rows[first].up + (row.baseline - rows[first].baseline) - row.up;
             destinations[row.paragraph].get_or_insert((
                 index,
-                Point::from_xy(s.margin_x, s.margin_y + top as f32 / 1000.),
+                Point::from_xy(book.left(index), s.margin_y + top as f32 / 1000.),
             ));
         }
         first += count as usize;
     }
     let mut pdf = krilla::Document::new();
     let mut offset = 0;
-    let header = s
-        .running_title
-        .as_deref()
-        .map(|t| shapers[0].label(t))
-        .transpose()?;
+    let mut titles = Titles::default();
+    // Attached notes have shifted row indices. Use the final destination
+    // of each heading, in body order, just as for links and page slots.
+    let mut headings = paragraphs[..lengths.len()]
+        .iter()
+        .zip(&destinations)
+        .filter_map(|(p, dest)| Some((dest.as_ref()?.0, p.heading.as_ref()?)))
+        .peekable();
     for (index, count) in layout.lines.into_iter().enumerate() {
         let mut page =
             pdf.start_page_with(PageSettings::from_wh(s.width, s.height).ok_or(Error::Geometry)?);
         let mut annotations = Vec::<Annotation>::new();
         let mut surface = page.surface();
-        if let (Some(text), Some(g)) = (&s.running_title, &header) {
-            draw::margin_label(&mut surface, font, &geo, text, g, false)?;
+        let origin = book.left(index);
+        let shown = titles.advance(std::iter::from_fn(|| {
+            headings
+                .next_if(|(page, _)| *page == index)
+                .map(|(_, mark)| mark)
+        }));
+        if let Some(text) = shown.pick(book.head(index)) {
+            draw::Margin {
+                left: origin,
+                width: book.width() as f32,
+                space: s.margin_y,
+                align: 0.,
+                folio: false,
+            }
+            .paint(&mut surface, font, &geo, text, &shapers[0].label(text)?)?;
         }
         let first = &rows[offset];
         for (line, row) in rows[offset..offset + count as usize].iter().enumerate() {
@@ -394,7 +435,7 @@ pub fn render_observed(
             };
             let x = |i| {
                 let extra = if i + 1 >= end { shift } else { 0. };
-                s.margin_x + ((g.position(i) - start) as f32 + inset + extra) * geo.scale
+                origin + ((g.position(i) - start) as f32 + inset + extra) * geo.scale
             };
             if let Some(report) = observe.as_deref_mut() {
                 let mut cluster = |bytes, left, right| {
@@ -422,11 +463,11 @@ pub fn render_observed(
                     i = end;
                 }
                 if let Some((_, width)) = &runs.label {
-                    let left = s.margin_x + (geo.width.get() as u64 - width) as f32 * geo.scale;
+                    let left = origin + (geo.width.get() as u64 - width) as f32 * geo.scale;
                     cluster(
                         0..p.byte_len(),
                         left,
-                        s.margin_x + geo.width.get() as f32 * geo.scale,
+                        origin + geo.width.get() as f32 * geo.scale,
                     );
                 }
             }
@@ -457,7 +498,7 @@ pub fn render_observed(
             if let (Some(label), Some((items, width))) = (&p.end_label, &runs.label) {
                 surface.set_stroke(None);
                 surface.set_fill(Some(Fill::default()));
-                let left = s.margin_x + (geo.width.get() as u64 - width) as f32 * geo.scale;
+                let left = origin + (geo.width.get() as u64 - width) as f32 * geo.scale;
                 surface.draw_glyphs(
                     Point::from_xy(left, y),
                     items,
@@ -511,7 +552,7 @@ pub fn render_observed(
                             .copied()
                             .flatten()
                             .ok_or(Error::Geometry)?;
-                        let number = (page + 1).to_string();
+                        let number = book.number(page).to_string();
                         let face = &shapers[run.face];
                         let (items, used) = face.label(&number)?;
                         let scale = size / face.face.units_per_em() as f32;
@@ -547,17 +588,16 @@ pub fn render_observed(
             }
         }
         offset += count as usize;
-        if s.folios {
-            let folio = (index + 1).to_string();
+        if let Some((folio, align)) = book.folio(index) {
             surface.set_stroke(None);
-            draw::margin_label(
-                &mut surface,
-                font,
-                &geo,
-                &folio,
-                &shapers[0].label(&folio)?,
-                true,
-            )?;
+            draw::Margin {
+                left: origin,
+                width: book.width() as f32,
+                space: book.bottom,
+                align,
+                folio: true,
+            }
+            .paint(&mut surface, font, &geo, &folio, &shapers[0].label(&folio)?)?;
         }
         surface.finish();
         for a in annotations {

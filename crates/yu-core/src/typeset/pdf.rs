@@ -286,6 +286,23 @@ struct Geometry<'a> {
 
 impl<'a> Geometry<'a> {
     fn new(s: &'a Settings, shaper: &Shaper<'_, '_>) -> Result<Self, Error> {
+        if (s.running_title.is_some() || s.folios) && s.margin_y < 2. * s.leading {
+            return Err(Error::Geometry);
+        }
+        Self::for_body(
+            s,
+            shaper,
+            s.width as f64 - 2. * s.margin_x as f64,
+            s.height - 2. * s.margin_y,
+        )
+    }
+
+    fn for_body(
+        s: &'a Settings,
+        shaper: &Shaper<'_, '_>,
+        width: f64,
+        height: f32,
+    ) -> Result<Self, Error> {
         if ![s.width, s.height, s.margin_x, s.margin_y, s.size, s.leading]
             .into_iter()
             .all(|x| x.is_finite() && x >= 0.)
@@ -299,17 +316,14 @@ impl<'a> Geometry<'a> {
         let scale = s.size / shaper.face.units_per_em() as f32;
         let ascent = shaper.face.ascender() as f32 * scale;
         let descent = -(shaper.face.descender() as f32) * scale;
-        let units = ((s.width as f64 - 2. * s.margin_x as f64) * shaper.face.units_per_em() as f64
-            / s.size as f64)
-            .floor();
-        let available = (s.height - 2. * s.margin_y) as f64 / s.leading as f64;
+        let units = (width * shaper.face.units_per_em() as f64 / s.size as f64).floor();
+        let available = height as f64 / s.leading as f64;
         let count = available.floor();
         if units > u32::MAX as f64
             || count > u32::MAX as f64
             || ascent + descent > s.leading
             || ascent <= 0.
             || descent < 0.
-            || ((s.running_title.is_some() || s.folios) && s.margin_y < 2. * s.leading)
         {
             return Err(Error::Geometry);
         }

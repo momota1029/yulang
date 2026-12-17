@@ -16,17 +16,21 @@ structure Printed (α : Type) where
 
 variable {α : Type} (destination : Nat → Option Nat) (measure : α → Nat → Nat)
 
+/- Physical destinations stay zero-based even when the printed
+number of the first page is chosen by a template. -/
+variable (first : Nat)
+
 def fill (s : Slot α) : Option (Printed α) := do
   let page ← destination s.target
-  let w := measure s.position (page + 1)
-  if w ≤ s.width then some ⟨s, page + 1, w⟩ else none
+  let w := measure s.position (first + page)
+  if w ≤ s.width then some ⟨s, first + page, w⟩ else none
 
 def Valid (p : Printed α) : Prop :=
-  (∃ page, destination p.slot.target = some page ∧ p.number = page + 1) ∧
+  (∃ page, destination p.slot.target = some page ∧ p.number = first + page) ∧
   p.advance = measure p.slot.position p.number ∧ p.advance ≤ p.slot.width
 
 theorem fill_iff (s : Slot α) (p : Printed α) :
-    fill destination measure s = some p ↔ p.slot = s ∧ Valid destination measure p := by
+    fill destination measure first s = some p ↔ p.slot = s ∧ Valid destination measure first p := by
   constructor
   · intro h
     cases hd : destination s.target with
@@ -44,8 +48,8 @@ theorem fill_iff (s : Slot α) (p : Printed α) :
 /-- Exact success criterion. Projecting all the original slots recovers
 the complete input sequence, including its positions and dimensions. -/
 theorem layout_iff (xs : List (Slot α)) (ys : List (Printed α)) :
-    xs.mapM (fill destination measure) = some ys ↔
-    ys.map Printed.slot = xs ∧ ∀ p ∈ ys, Valid destination measure p := by
+    xs.mapM (fill destination measure first) = some ys ↔
+    ys.map Printed.slot = xs ∧ ∀ p ∈ ys, Valid destination measure first p := by
   induction xs generalizing ys with
   | nil => cases ys <;> simp
   | cons s xs ih =>
@@ -70,4 +74,30 @@ top of the bottom area and the latter fits inside the page. -/
 theorem disjoint_iff (capacity body bottom : Nat) :
     body + bottom ≤ capacity ↔ bottom ≤ capacity ∧ body ≤ capacity - bottom := by
   omega
+/-- Page parity changes the origin, not the width available to the
+line breaker. All lengths are expressed in a common integer unit. -/
+def margins (inner outer number : Nat) :=
+  if number % 2 = 1 then (inner, outer) else (outer, inner)
+
+theorem spread (inner outer page : Nat) :
+    margins inner outer (first + page + 1) = (margins inner outer (first + page)).swap ∧
+    (margins inner outer (first + page)).1 + (margins inner outer (first + page)).2 =
+      inner + outer := by
+  unfold margins
+  rw [Nat.add_mod (first + page) 1 2]
+  rcases Nat.mod_two_eq_zero_or_one (first + page) with e | e <;> simp [e, Nat.add_comm outer inner]
+
+/-- First heading for the running head, last heading for the next
+page. An empty page of marks preserves the previous value. -/
+def heads (previous : α) (marks : List α) :=
+  (marks.headD previous, marks.getLast?.getD previous)
+
+theorem heads_append (previous : α) (xs ys : List α) :
+    heads previous (xs ++ ys) =
+      (if xs.isEmpty then (heads previous ys).1 else (heads previous xs).1,
+       (heads (heads previous xs).2 ys).2) := by
+  apply Prod.ext
+  · cases xs <;> simp [heads]
+  · simp [heads, List.getLast?_append]
+
 end Yulang.PageSlots

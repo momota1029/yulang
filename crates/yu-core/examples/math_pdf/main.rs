@@ -156,19 +156,19 @@ fn flow_pdf(
             sites.project(placement, anchor, entries)
         }
     });
-    let settings = Settings {
+    let default_book = mixed::book::Book::symmetric(Settings {
         japanese: true,
         ..Settings::default()
-    };
+    });
     let painter = Painter { fonts, tables };
     let mut invalid = false;
-    let bytes = mixed::render_observed(
+    let bytes = mixed::render_book(
         &paragraphs,
         bodies
             .iter()
             .map(|body| fs::read(body).map_err(|e| format!("{body:?}: {e}")))
             .collect::<Result<Vec<_>, _>>()?,
-        &settings,
+        scene.book.as_ref().unwrap_or(&default_book),
         2.,
         1_000_000,
         |surface, id, x, y, size, ink| {

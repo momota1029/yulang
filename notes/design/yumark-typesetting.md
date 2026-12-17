@@ -1068,6 +1068,57 @@ python3 -B tools/census/yumark_preview.py target/paper.json target/paper.pdf tar
 python3 -B tools/census/yumark_bibliography.py "$M" "$A" "$J" "$K"
 ```
 
+## 見開きの設定
+
+[印刷用テンプレート](../verification/yumark-math-script.yu)の `page_setup` は用紙の寸法と
+余白、行送りを pt で受け取る。[見開きの例](../verification/yumark-spread-settings.yum)を
+[奇数の和の原稿](../verification/yumark-bibliography.yum)の前に置くと、左の 2 頁の柱は
+「図形から考える」、右の 3 頁は「隣り合う平方数の差」となる。
+
+```text
+\my stock = page_format {width:419.53,height:595.28,inner:62,outer:34,top:68,bottom:68,leading:19};
+\my setup () = page_setup {left: "chapter",right: "section",first:2,position: "outside",prefix: "― ",suffix: " ―"} stock;
+
+\setup()
+```
+
+| 引数 | 設定 | 省略時 |
+|---|---|---|
+| `left`, `right` | `"chapter"`, `"section"`, `fixed_head "固定文"`, `"none"` | ともに `"none"` |
+| `first` | 開始番号 | 1 |
+| `position` | `"inside"`, `"outside"`, `"left"`, `"right"`, `"center"`, `"none"` | `"outside"` |
+| `prefix`, `suffix` | ノンブルの前後の文字 | 空文字列 |
+| `hide_head`, `hide_number` | 先頭の柱、ノンブルを個別に隠す | ともに `false` |
+
+文書全体で設定は一組とする。`page_setup` 自体がない原稿では従来の A5、左右 48 pt、
+上下 68 pt、行送り 19 pt、柱なし、右下のノンブルを保つ。HTML には印刷設定を出力しない。
+`chapter` が章、`subsection` と `section` が節の印を付ける。柱には自動番号を除いた題を使う。
+印刷時には基本書体で一行に収まることと、描く側の余白が行送りの 2 倍以上あることを検査する。
+文字列にはタブと改行を含められない。
+
+[仕様](../../spec/yumark.md#見開きと柱とノンブル確定文書テンプレート)に沿い、
+[組版器](../../crates/yu-core/src/typeset/pdf/mixed/book.rs)は内外の幅の和を用いて一度だけ
+改行を選ぶ。脚注を置き終えた後に段落の先頭位置を求め、柱の更新とリンク先の両方に使う。
+印刷番号は開始番号と物理ページの添字の和とし、リンクと原稿位置の表には物理ページを使う。
+柱とノンブルを本文の原稿範囲には含めない。
+
+§6 では通常の構造体、名前付き引数、描画辞書により有限な設定を作る。
+[PageSlots](../../lean/Yulang/PageSlots.lean) の `layout_iff` は任意の開始番号について成り立つ。
+`spread` は連続ページでの余白の交換と合計の不変性、`heads_append` は見出し列を分割しても
+先頭に選ぶ値と最後に引き継ぐ値が保たれることを示す。章と節の組合せ、脚注を含む段落位置の抽出、Rust との
+同値性や実際の描画はこの証明に含めない。
+
+上の文献の例と同じフォント設定で実行する。
+
+```sh
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu >target/spread.yu
+cat notes/verification/yumark-spread-settings.yum >>target/spread.yu
+echo >>target/spread.yu
+cat notes/verification/yumark-bibliography.yum >>target/spread.yu
+"$M" --map --flow target/spread.yu target/spread.pdf '𝑥𝑦𝑎𝑏𝑐𝑛+−=0123456789√()' "$A" "$J" --body "$K" >target/spread.json
+python3 -B tools/census/yumark_spread.py "$M" "$A" "$J" "$K"
+```
+
 ## ページ参照
 
 本文に「定理 1 は［参照先のページ］頁」と書く。予約幅を改行計算に含めておき、参照先が
