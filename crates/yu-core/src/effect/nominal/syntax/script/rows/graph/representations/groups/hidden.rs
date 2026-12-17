@@ -200,7 +200,7 @@ impl Graph {
         }
         let mut observed = vec![false; adj.len()];
         let mut block = |i: Id| observed[class[i]] = true;
-        self.interface(
+        self.mark_interface(
             self.members.iter().chain(&self.projections).copied(),
             |i, _| {
                 block(i);

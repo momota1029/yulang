@@ -107,7 +107,7 @@ impl Graph {
             return;
         }
         let mut open = HashSet::new();
-        evidence.interface(
+        evidence.mark_interface(
             evidence
                 .members
                 .iter()

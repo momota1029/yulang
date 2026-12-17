@@ -225,7 +225,7 @@ impl Graph {
         let mut slots = HashSet::new();
         #[cfg(test)]
         let mut visit = observations::active().then(Vec::new);
-        self.interface(self.members.iter().copied(), |i, positive| {
+        self.mark_interface(self.members.iter().copied(), |i, positive| {
             #[cfg(test)]
             if let Some(order) = &mut visit {
                 order.push(2 * i + usize::from(!positive));

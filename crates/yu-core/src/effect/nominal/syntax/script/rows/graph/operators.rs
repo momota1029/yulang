@@ -204,7 +204,7 @@ impl Graph {
             .into_iter()
             .collect::<HashSet<_>>();
         let mut structured = vec![false; scc.members.len()];
-        self.interface(
+        self.mark_interface(
             self.members.iter().chain(&self.projections).copied(),
             |i, pos| {
                 if !pos && !self.ports[i].annotated && !shared.contains(&i) {

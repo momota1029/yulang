@@ -1,4 +1,5 @@
 import Yulang.ExposureObserve
+import Yulang.RegionReplay
 
 /-!
 # Verify a raw discovery log before accepting a projected interface
@@ -34,8 +35,7 @@ def check (t : Trial) :=
   Upper.History.edges (expanded t.raw) &&
   (!t.skip || isEmpty t.raw) &&
   t.roots.all (fun s => decide (s < t.raw.size)) &&
-  decide (t.popped = cost t.raw t.skip t.roots) &&
-  decide (t.trace = visits t.raw t.skip t.roots) &&
+  Region.Replay.check (graph t.raw t.skip) (t.roots.map node) t.popped t.trace &&
   decide (t.sent = t.trace.filterMap observe)
 
 structure Agrees (t : Trial) : Prop where
@@ -53,11 +53,11 @@ theorem accepted_iff : check t ↔ Agrees t := by
   simp only [check,Bool.and_eq_true,edges_iff,← valid_iff,fast,List.all_eq_true,
              decide_eq_true_eq]
   constructor
-  · rintro ⟨⟨⟨⟨⟨ok,shortcut⟩,hs⟩,n⟩,trace⟩,out⟩
-    exact ⟨ok,shortcut,hs,(trace_iff ok hs).mpr ⟨n,trace⟩,out⟩
+  · rintro ⟨⟨⟨⟨ok,shortcut⟩,hs⟩,trace⟩,out⟩
+    exact ⟨ok,shortcut,hs,(Region.Replay.check_iff (bounded ok) (starts hs)).mp trace,out⟩
   · rintro ⟨ok,shortcut,hs,run,out⟩
-    obtain ⟨n,trace⟩ := (trace_iff ok hs).mp run
-    exact ⟨⟨⟨⟨⟨ok,shortcut⟩,hs⟩,n⟩,trace⟩,out⟩
+    exact ⟨⟨⟨⟨ok,shortcut⟩,hs⟩,
+      (Region.Replay.check_iff (bounded ok) (starts hs)).mpr run⟩,out⟩
 
 theorem verified (pass : check t) :
     Report t.raw t.roots t.sent ∧ t.popped ≤ t.roots.length + entries t.raw := by
@@ -76,17 +76,45 @@ theorem unique {u : Trial} (a : check t) (b : check u)
   exact ⟨n,tr,by rw [x.reported,y.reported,tr]⟩
 
 def checkInputs (t : Trial) (before after : List Nat) :=
-  let computed := t.sent.foldl negative (Std.HashSet.ofList before)
-  check t && after.all computed.contains && computed.toList.all (Std.HashSet.ofList after).contains
+  let added := t.sent.filterMap fun (i,b) => if b then none else some i
+  check t && Region.Replay.same t.raw.size after (before ++ added)
 
 theorem waited {before after : List Nat} (pass : checkInputs t before after) (k : Nat) :
     k ∈ after ↔ k ∈ before ∨ ∃ s ∈ t.roots, BoundaryShape.Path
       (BoundaryShape.InterfaceEdge (reference t.raw)) (s,true) (k,false) := by
-  simp only [checkInputs,Bool.and_eq_true,List.all_eq_true,Std.HashSet.contains_iff_mem,
-    Std.HashSet.mem_toList,Std.HashSet.mem_ofList,List.contains_iff_mem] at pass
-  have h := (verified pass.1.1).1
-  have same := inputs h (Std.HashSet.ofList before) k
-  simp only [Std.HashSet.mem_ofList,List.contains_iff_mem] at same
-  exact Iff.trans ⟨pass.1.2 k,pass.2 k⟩ same
+  simp only [checkInputs,Bool.and_eq_true,Region.Replay.same_iff] at pass
+  have same := (verified pass.1).1.2 (k,false)
+  rw [pass.2.2 k,List.mem_append,← same]
+  have negative : k ∈ (t.sent.filterMap fun (i,b) => if b then none else some i) ↔
+      (k,false) ∈ t.sent := by
+    rw [List.mem_filterMap]
+    constructor
+    · rintro ⟨⟨i,_|_⟩,m,h⟩
+      · simp at h
+        exact h ▸ m
+      · contradiction
+    · exact fun m => ⟨(k,false),m,rfl⟩
+  rw [negative]
+
+open Native (Mode site move column)
+
+/-- Only a positive atom emits a from-root action. For a graph
+without product bounds the generated code can omit that push. -/
+def send (g : Layout) (skip : Bool) (i : Nat) (m : Mode) :=
+  if skip && startAt g (site m i) then [] else move g i m
+
+theorem transition (g : Layout) (skip : Bool) (i : Nat) (lt : i < g.size)
+    (m : Mode) (stack : List Nat) :
+    ((send g skip i m).map key).reverse ++ stack =
+      (next (graph g skip) (3*i + column m)).reverse ++ stack := by
+  have valid : index (site m i) < g.size := by cases m <;> exact lt
+  rw [← Native.offset,graph,Native.adjacent _ i (by simpa) m,
+      Native.move_eq,adjacent _ _ _ valid,send,Native.move_eq]
+
+theorem emit (m : Mode) (i : Nat) :
+    observe (3*i + column m) =
+      if m = .pred then none else some (i,decide (m = .pos)) := by
+  rw [← Native.offset,observe,unpack_key]
+  cases m <;> rfl
 
 end Yulang.UnifiedInference.SccProjection.Exposure.Sparse

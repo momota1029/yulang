@@ -48,7 +48,7 @@ impl Graph {
             };
             values[source] = true;
         }
-        self.interface(self.members.iter().copied(), |i, pos| {
+        self.mark_interface(self.members.iter().copied(), |i, pos| {
             if let Some(a) = self.ports[i].arrow {
                 if !pos {
                     tails[a.latent] = true;
@@ -677,7 +677,7 @@ impl Boundary {
             env.tails.entry(g.row_root(id)).or_default().push(id);
         }
         if !g.products.is_empty() {
-            g.interface([root], |id, pos| {
+            g.mark_interface([root], |id, pos| {
                 if !pos && g.products.contains_key(&id) {
                     env.records.insert(id);
                 }

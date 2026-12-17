@@ -325,8 +325,8 @@ impl Graph {
         }
     }
 
-    // The same exposed positions determine width, visibility and the
-    // variables which must survive projection of a recursive component.
+    // Keep the legacy discovery order for clients which retain a sequence.
+    // Use mark_interface for sets of positions (Sparse.Report.unchanged).
     fn interface(&self, roots: impl IntoIterator<Item = Id>, mut each: impl FnMut(Id, bool)) {
         let mut work: Vec<_> = roots.into_iter().map(|i| (i, true)).collect();
         let mut seen = HashSet::new();
@@ -373,7 +373,7 @@ impl Graph {
     // adding only an outer arrow can freeze a literal's dictionary.
     fn element_inputs(&self) -> HashSet<Id> {
         let mut inputs: HashSet<_> = self.elements.iter().map(|d| d.2).collect();
-        self.interface(
+        self.mark_interface(
             self.members
                 .iter()
                 .chain(&self.projections)
@@ -385,6 +385,8 @@ impl Graph {
                 }
             },
         );
+        #[cfg(test)]
+        upper_probe::sparse::inputs(self, &inputs);
         inputs
     }
 

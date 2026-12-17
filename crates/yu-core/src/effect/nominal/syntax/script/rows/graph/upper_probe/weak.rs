@@ -3,7 +3,7 @@
 use super::*;
 use history::caps;
 
-mod positions;
+pub(super) mod positions;
 
 #[derive(Default)]
 struct Report {

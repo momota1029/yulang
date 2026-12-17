@@ -119,7 +119,7 @@ impl Graph {
             sinks[a] = true;
             sinks[b] = true;
         }
-        self.interface(self.members.iter().copied(), |id, pos| {
+        self.mark_interface(self.members.iter().copied(), |id, pos| {
             if let Some(a) = self.ports[id].arrow {
                 for site in self.family_sites(a, pos) {
                     for (end, positive) in [
@@ -127,7 +127,7 @@ impl Graph {
                         (site.reply, site.action.is_some() || site.consumed),
                     ] {
                         if let Some((_, value)) = end {
-                            self.interface([value], |i, direct| {
+                            self.mark_interface([value], |i, direct| {
                                 if direct == positive {
                                     sinks[i] = true;
                                 } else {

@@ -12,9 +12,11 @@ lake env lean --trust=0 --run RunRustUpper.lean
 file="$out/Upper.lean"
 history="$out/History.lean"
 weak="$out/Weak.lean"
+sparse="$out/Sparse.lean"
+YULANG_SPARSE_REPORT="$sparse" \
 YULANG_WEAK_REPORT="$weak" YULANG_UPPER_REPORT="$file" YULANG_UPPER_HISTORY="$history" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
-    --features syntax --lib -- check_upper_ check_weak_displays
+    --features syntax --lib -- check_upper_ check_weak_displays check_sparse_interface
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 8
 test "$(grep -c ' = true := by decide +kernel' "$file")" -gt 2
 test "$(grep -c '⟩ true = true := by decide +kernel' "$file")" -gt 2
@@ -30,3 +32,8 @@ test "$(grep -c ' = true := by decide +kernel' "$weak")" -eq 17
 test "$(grep -c ' = false := by decide +kernel' "$weak")" -eq 20
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$weak"
 echo "PASS 16 script runs, 1 cyclic layout and 20 altered weak records"
+test "$(grep -c '^example : checkInputs .* = true := by decide +kernel' "$sparse")" -gt 0
+test "$(grep -c '^example : check .* = true := by decide +kernel' "$sparse")" -gt 10
+test "$(grep -c ' = false := by decide +kernel' "$sparse")" -eq 10
+LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$sparse"
+echo "PASS $(grep -c ' = true := by decide +kernel' "$sparse") signed interfaces and waiting sets, 10 alterations rejected"

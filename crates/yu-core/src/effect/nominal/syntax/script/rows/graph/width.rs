@@ -148,7 +148,7 @@ impl Width {
         // Products.guaranteed. An input only guarantees the fields of
         // its public contract, even if another branch provides more.
         let mut inputs = HashSet::new();
-        g.interface(g.members.iter().copied(), |id, pos| {
+        g.mark_interface(g.members.iter().copied(), |id, pos| {
             if !pos && let Some(fields) = g.products.get(&id) {
                 if !g.defaults.is_empty() || !g.optional.is_empty() || !g.spreads.is_empty() {
                     inputs.insert(id);
@@ -376,7 +376,7 @@ impl Graph {
             return None;
         }
         let mut inputs = HashSet::new();
-        self.interface(self.members.iter().copied(), |id, pos| {
+        self.mark_interface(self.members.iter().copied(), |id, pos| {
             if !pos && self.products.contains_key(&id) {
                 inputs.insert(id);
             }

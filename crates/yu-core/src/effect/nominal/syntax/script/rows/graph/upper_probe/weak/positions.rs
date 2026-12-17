@@ -10,7 +10,7 @@ pub(super) struct Read {
     pub(super) table: Vec<u8>,
 }
 
-fn port(g: &Graph, (i, p): (Id, &Port)) -> String {
+pub(in super::super) fn port(g: &Graph, (i, p): (Id, &Port)) -> String {
     let shape = if let Some(Arrow {
         input,
         output,
@@ -215,6 +215,18 @@ fn check_weak_displays_mixed_polarities() {
                 original(&g, &roots, Formatting::Display),
                 original(&g, &roots, Formatting::Debug),
             );
+            let positions = |g: &Graph, new: bool| {
+                let mut ids = Vec::new();
+                let starts = roots.iter().map(|&(i, _)| i);
+                if new {
+                    g.mark_interface(starts, |i, b| ids.push((i, b)));
+                } else {
+                    g.interface(starts, |i, b| ids.push((i, b)));
+                }
+                ids.sort_unstable();
+                ids
+            };
+            assert_eq!(positions(&g, false), positions(&g, true));
             let actual = exposure::collect(&g, &roots);
             assert_eq!(actual, before);
             roots.reverse();
@@ -284,13 +296,33 @@ fn shared_cones() {
             let (mut display, mut debug) = old();
             display.sort_unstable();
             debug.sort_unstable();
+            let signed = |new: bool| {
+                let mut ids = Vec::new();
+                let inputs = roots.iter().step_by(2).map(|&(i, _)| i);
+                if new {
+                    g.mark_interface(inputs, |i, pos| ids.push((i, pos)));
+                } else {
+                    g.interface(inputs, |i, pos| ids.push((i, pos)));
+                }
+                ids
+            };
             assert_eq!(new(), (display, debug));
+            let mut reference = signed(false);
+            let mut discovered = signed(true);
+            reference.sort_unstable();
+            discovered.sort_unstable();
+            assert_eq!(discovered, reference);
             if timed {
                 let count = if kind == "shared" { 1 } else { 50 };
                 eprintln!(
                     "exposure\t{kind}\t{n}\t{}\t{}",
                     sample(old, count),
                     sample(new, 50)
+                );
+                eprintln!(
+                    "sparse\t{kind}\t{n}\t{}\t{}",
+                    sample(|| signed(false), count),
+                    sample(|| signed(true), 50)
                 );
             }
         }
