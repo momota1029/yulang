@@ -15,23 +15,31 @@ impl Row {
     }
 
     pub(super) fn agrees<T: Copy>(&self, other: &Self, env: &impl Inputs<T>) -> bool {
-        match (self, other) {
+        let value = match (self, other) {
             (Self::Fixed(a), Self::Fixed(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| key(x) == key(y))
             }
             (Self::Child(i, k), Self::Child(j, l)) if (i, k) == (j, l) => true,
             _ => self.upper(env) == Some(&[]) && other.upper(env) == Some(&[]),
-        }
+        };
+        #[cfg(test)]
+        super::output_replay::equal(self, other, env, value);
+        value
     }
 }
 
 pub(super) fn included(sent: &[Operation], upper: &[Operation]) -> bool {
-    scan(sent, upper, None)
+    let value = scan(sent, upper, None);
+    #[cfg(test)]
+    super::output_replay::included(sent, upper, value);
+    value
 }
 
 pub(super) fn intersect(left: &[Operation], right: &[Operation]) -> Arc<[Operation]> {
     let mut common = Vec::new();
     scan(left, right, Some(&mut common));
+    #[cfg(test)]
+    super::output_replay::intersection(left, right, &common);
     common.into()
 }
 

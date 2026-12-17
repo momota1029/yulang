@@ -14,11 +14,8 @@ impl Wave<'_> {
         }
         // A child returning a type parameter is an arbitrary
         // producer too. An independent literal cannot fix it.
-        let mut rigid = false;
-        let r = self.graph.output_range(input, self.open, |i| {
-            rigid |= self.graph.rigid_source(i);
-        })?;
-        if rigid {
+        let (r, rigid) = self.graph.output_range(input, self.open)?;
+        if rigid.is_some() {
             return Err(Selection::Open);
         }
         Ok(r)

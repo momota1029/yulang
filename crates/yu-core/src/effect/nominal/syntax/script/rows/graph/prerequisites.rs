@@ -7,6 +7,8 @@ use attached::{
     evidence::{Answer, Found, InputKey, Inputs, ValueOf},
 };
 
+#[cfg(test)]
+mod observations;
 mod outputs;
 mod wave;
 pub(super) use wave::Wave;
@@ -17,6 +19,9 @@ pub(super) struct Assumptions {
     rows: Vec<(Id, usize, usize)>,
     // Only open dictionary bodies can have varying numeric sources.
     pub(super) alternatives: Vec<Option<Bound>>,
+    // Keep the declaration separate from the optimized endpoint table.
+    #[cfg(test)]
+    premises: std::collections::HashMap<Id, Base>,
     limits: std::collections::HashMap<(usize, usize), Limit>,
     // Even a solved nominal projection may acquire further premises
     // from the other members of its dictionary.
@@ -155,6 +160,8 @@ impl Graph {
                         // cap for covariant uses. Do not treat this producer
                         // as a known key, even through unannotated aliases.
                         let id = self.literal(Bound::scalar(b));
+                        #[cfg(test)]
+                        self.assumed.premises.insert(id, b);
                         if let Some(least) = outputs::alternative(b) {
                             self.assumed.alternatives.resize(id + 1, None);
                             self.assumed.alternatives[id] = Some(least);
@@ -281,25 +288,32 @@ impl Graph {
         &self,
         input: Id,
         open: &HashSet<Id>,
-        mut note: impl FnMut(Id),
-    ) -> Result<outputs::Reading, Selection> {
+    ) -> Result<(outputs::Reading, Option<Id>), Selection> {
         let mut waiting = false;
+        let mut rigid = None;
         let mut result = outputs::Reading::default();
         visit(
             input,
             |i| &self.ports[i].before,
             |i| {
                 waiting |= open.contains(&i) && !self.ports[i].annotated;
-                note(i);
+                // A single rigid source may identify a key, but cannot
+                // provide a concrete scalar to a nested constraint.
+                if self.rigid_source(i) {
+                    waiting |= rigid.replace(i).is_some();
+                }
                 let alt = self.assumed.alternatives.get(i).copied().flatten();
                 result.push(self.ports[i].lower, alt);
             },
         );
-        if waiting {
+        let read = if waiting {
             Err(Selection::Open)
         } else {
-            Ok(result)
-        }
+            Ok((result, rigid))
+        };
+        #[cfg(test)]
+        observations::read(self, input, open, &read, result);
+        read
     }
 
     fn rigid_source(&self, i: Id) -> bool {
@@ -307,17 +321,11 @@ impl Graph {
     }
 
     fn scalar_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
-        let mut rigid = None;
-        let mut pending = false;
-        let bounds = self.output_range(input, open, |i| {
-            if self.rigid_source(i) {
-                pending |= !(self.has_assumptions() || self.probing) || rigid.replace(i).is_some();
-            }
-        })?;
-        if pending {
-            return Err(Selection::Open);
-        }
+        let (bounds, rigid) = self.output_range(input, open)?;
         if let Some(i) = rigid {
+            if !(self.has_assumptions() || self.probing) {
+                return Err(Selection::Open);
+            }
             return if bounds.greatest == Bound::NEVER && self.leaf(input) {
                 Ok(InputKey::Rigid(i))
             } else {

@@ -1,0 +1,115 @@
+//! Each program is compiled through the script entry point. None expects
+//! InconsistentTypes, even if the bad method is never executed.
+const F: &str = "act ask:
+    our get: () -> int
+act log:
+    our note: () -> int
+role F 'a:
+    type v
+    type e
+    our a.f: [e] v
+impl F int {type v=int; type e=[ask]; our x.f=ask::get()}
+impl F float {type v=int; type e=[]; our x.f=99}
+impl F rat {type v=int; type e=[]; our x.f=99}
+impl F bool {type v=int; type e=[]; our x.f=1}
+impl F str {type v=int; type e=[ask]; our x.f=ask::get()}";
+
+const TAG: &str = "role F 'a:
+    type v
+    our a.f: v
+impl F bool {type v=float; our x.f=1.0}
+struct tag 't {x:'t}
+impl F (tag 't):
+    type v='t
+    our p.f=p.x
+struct w 't {a:'t}
+impl F (w 't) where F('t,v=int):
+    type v=int
+    our p.f=9";
+
+pub(super) fn programs() -> Vec<(String, Option<&'static str>)> {
+    let mut cases = vec![(format!("{F}\nour read (x:float)=x.f\nread 2"), Some("99"))];
+    for (cap, body, expected) in [
+        ("float", "p.x.f.f", None),
+        ("rat", "p.x.f.f", None),
+        ("float", "{my y:float=p.x.f; y.f}", Some("99")),
+        ("float", "(if true: p.x.f else: 1.0).f", Some("99")),
+    ] {
+        cases.push((
+            format!(
+                "{F}
+struct w 't {{x:'t}}
+impl F (w 't) where F('t,v={cap}):
+    type v=int
+    type e=[]
+    our p.f={body}
+our read ()=(w {{x:true}}).f
+catch read (): ask::get(),_ -> 42"
+            ),
+            expected,
+        ));
+    }
+    // Both varying producers contribute to a single key.
+    cases.push((
+        format!(
+            "{F}
+struct w 'x 'y {{a:'x,b:'y}}
+impl F (w 'x 'y) where F('x,v=float), F('y,v=float):
+    type v=int
+    type e=[]
+    our p.f=(if true: p.a.f else: p.b.f).f"
+        ),
+        None,
+    ));
+    // Selecting the inner dictionary supplies the result of true.f.
+    let delayed = format!("{TAG}\n(w {{a:tag {{x:(true.f+1)}}}}).f");
+    cases.push((
+        delayed.replace("v=float; our x.f=1.0", "v=int; our x.f=7"),
+        Some("9"),
+    ));
+    cases.push((delayed, None));
+    cases.push((
+        format!(
+            "{TAG}
+struct other 'a {{v:'a}}
+impl F (other 'a):
+    type v=int
+    our p.f=(w {{a:tag {{x:(if true: 1 else: p.v)}}}}).f"
+        ),
+        None,
+    ));
+    for (premises, argument, expected) in [
+        ("F('x,v=int,e='[ask]), F('y,v=int,e='[ask])", "true", None),
+        ("F('x,v=int,e='[]), F('y,v=int,e='[])", "true", Some("9")),
+        (
+            "F('x,v=int,e='r), F('y,v=int,e='r), F('x,e='[ask,log]), F('x,e='[log])",
+            "true",
+            Some("9"),
+        ),
+        ("F('x,v=int,e='[]), F('y,v=int,e='[])", "\"x\"", None),
+        (
+            "F('x,v=int,e='r), F('y,v=int,e='r), F('x,e='[ask,log]), F('x,e='[ask])",
+            "\"x\"",
+            Some("9"),
+        ),
+    ] {
+        cases.push((
+            format!(
+                "{F}
+struct pair 'x 'y {{a:'x,b:'y}}
+impl F (pair 'x 'y) where F('x,v=int,e='r), F('y,v=int,e='r):
+    type v=int
+    type e=[]
+    our p.f=9
+struct w 'x 'y {{a:'x,b:'y}}
+impl F (w 'x 'y) where {premises}:
+    type v=int
+    type e=[]
+    our p.f=(pair {{a:p.a,b:p.b}}).f
+(w {{a:{argument},b:{argument}}}).f"
+            ),
+            expected,
+        ));
+    }
+    cases
+}

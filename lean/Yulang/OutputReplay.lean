@@ -1,4 +1,5 @@
 import Yulang.PendingOutputs
+import Yulang.SccKernelReach
 import Yulang.RowScan
 
 /-!
@@ -55,24 +56,67 @@ def replay (s : Snapshot) : Read :=
   let pair := AssociatedBounds.Wave.checked s.query s.pending
   ⟨pair.1, pair.2.greatest, pair.2.exact⟩
 
+open SccProjection (Path)
+open SccProjection.Components (edges mem_edges)
+open AssociatedBounds (Range)
+
+/-- Kernel reduction cannot execute the hash set in Region.visit. The
+checker instead closes the listed edges using a natural-number mask and
+accumulates both endpoints unconditionally, in increasing port order. -/
+private def ports (q : Query Nat) : List Nat :=
+  let mask := SccProjection.Kernel.close q.graph.size (edges q.graph) [q.start]
+  (List.range q.graph.size).filter mask.testBit
+
+private theorem ports_iff {q : Query Nat} (ok : Bounded q.graph)
+    (inside : q.start < q.graph.size) (i : Nat) :
+    i ∈ ports q ↔ Path q.graph q.start i := by
+  have hit := SccProjection.Kernel.close_iff ok (es := edges q.graph)
+    (fun _ _ => mem_edges) [q.start] i
+  simp [ports, hit, and_iff_right_of_imp (fun p => Path.lt p ok inside)]
+
+def reduced (s : Snapshot) : Read :=
+  let xs := ports s.query
+  let range := xs.foldl (Range.add s.query) Range.empty
+  ⟨xs.any s.pending, range.greatest, range.exact⟩
+
+/-- The independent checker also agrees on the answer when the read is
+blocked, and on the absence of a unique scalar. -/
+theorem reduced_eq {s : Snapshot} (ok : Bounded s.query.graph)
+    (inside : s.query.start < s.query.graph.size) : reduced s = replay s := by
+  have visits := ports_iff ok inside
+  have direct := AssociatedBounds.from_visits visits rfl
+  have fast := AssociatedBounds.summary ok inside
+  have lo := Lower.equal direct.normL fast.normL fun t => (direct.lo t).trans (fast.lo t).symm
+  have hi := Lower.equal direct.normH fast.normH fun t => (direct.hi t).trans (fast.hi t).symm
+  have wait : (ports s.query).any s.pending =
+      (SccProjection.Region.visit s.query.graph s.query.start).any s.pending := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [List.any_eq_true, visits, (SccProjection.Region.correct ok inside).exact]
+  have greatest : (AssociatedBounds.Lazy.read s.query).greatest =
+      (AssociatedBounds.scan s.query).greatest :=
+    congrArg Range.greatest (AssociatedBounds.Lazy.same s.query)
+  simp only [reduced, replay, AssociatedBounds.Wave.separate, wait, greatest,
+    AssociatedBounds.Lazy.exact_eq, AssociatedBounds.Lazy.same, Range.exact, lo, hi]
+
 def check (s : Snapshot) (r : Read) : Bool :=
   decide (s.start < s.edges.size) && decide (s.ports.size = s.edges.size) &&
     s.edges.toList.all (fun l => l.all fun i => decide (i < s.edges.size)) &&
     s.ports.toList.all (fun p => p.premise.all fun b => decide (p.lower = atom b)) &&
-    decide (replay s = r)
+    decide (reduced s = r)
 
 variable {s : Snapshot} {r : Read}
 
 private theorem valid (ok : check s r) :
     Bounded s.query.graph ∧ s.query.start < s.query.graph.size ∧ replay s = r := by
-  simp only [check, Bool.and_eq_true, decide_eq_true_eq, Array.all_toList, Array.all_eq_true, List.all_eq_true] at ok
+  simp only [check, Bool.and_eq_true, decide_eq_true_eq, Array.all_toList,
+    Array.all_eq_true, List.all_eq_true] at ok
   obtain ⟨⟨⟨⟨inside, _⟩, edges⟩, _⟩, eq⟩ := ok
-  refine ⟨?_, inside, eq⟩
-  change Bounded s.edges
-  intro i j hj
-  have hi := SccProjection.source_lt hj
-  apply edges i hi j
-  simpa [next, hi] using hj
+  have bound : Bounded s.edges := by
+    intro i j hj
+    have hi := SccProjection.source_lt hj
+    apply edges i hi j
+    simpa [next, hi] using hj
+  exact ⟨bound, inside, (reduced_eq (s := s) bound inside).symm.trans eq⟩
 
 theorem selects (ok : check s r) (b : Base) :
     (r.blocked = false ∧ r.exact = some (atom b)) ↔

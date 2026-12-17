@@ -17,6 +17,8 @@ mod equality;
 mod variants;
 pub(super) use equality::EqualityBody;
 pub(super) mod evidence;
+#[cfg(test)]
+pub(super) mod output_replay;
 mod row_bounds;
 pub(super) use conditions::{Conditions, Need, PremiseKey, Upper};
 pub(super) use contract::{Command, Contract};
