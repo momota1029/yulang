@@ -1,5 +1,5 @@
 import Yulang.JumpLayout
-import Fresh.WordMachine
+import Fresh.WordScalar
 
 /-!
 # Scalar commands with operands
