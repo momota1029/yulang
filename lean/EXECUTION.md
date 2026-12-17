@@ -1,9 +1,11 @@
 # 再帰・捕捉・再開の証明を読む
 
 [統合推論の目標 §6](../notes/design/2026-12-15-unified-inference.md#6-健全性の目標と照合)
-のうち、名前と依存先が解決した核を扱う。入口は
-[SequentialLink](Yulang/SequentialLink.lean) の `Linked.closed`。
-以下では定理名の先頭の `Yulang.UnifiedInference.SequentialExecution` を省く。
+のうち、名前と依存先が解決した核を扱う。再帰の有限展開との比較は
+[SequentialLink](Yulang/SequentialLink.lean) の `Linked.closed`、
+関数を含む要求・応答と共有辞書の実行は
+[WindowArrowAssurance](Yulang/WindowArrowAssurance.lean) の `Windows.sound` から読む。
+最初の三節では定理名の先頭の `Yulang.UnifiedInference.SequentialExecution` を省く。
 
 ## 打ち切りと実行の区別
 
@@ -59,6 +61,41 @@
 [WindowPaths](Yulang/WindowPaths.lean) の `events`、`cut_iff`、`infinite_after`
 が上の結果を窓の機械に移す。`Windows.budget` が数えるのは訪問した境界と
 保存した窓の記述子の個数である。物理メモリの共有や実時間の上界は含まない。
+
+## 関数を含む要求・応答と共有辞書
+
+この節の名前空間は `Yulang.UnifiedInference.ArrowPackets.Windows`。
+[ArrowPackets](Yulang/ArrowPackets.lean) の `next` が比較対象となる。
+この機械は再帰の打ち切りを持たず、値と計算とフレームを相互に定義する。
+たとえば要求の引数が関数で、その関数の環境に別の要求の継続が含まれていてもよい。
+
+- [WindowArrow](Yulang/WindowArrow.lean) の `read_load` と `read_encode` は、
+  そうした入れ子も含めて元の計算・値を復元できることを示す。
+  [WindowArrowMachine](Yulang/WindowArrowMachine.lean) は通常のフレームを窓ごとの
+  リストにまとめる。捕捉時は一致したハンドラーの内側を残し、再開時は保存した
+  窓の列を再開先のスタックの内側に積む。`dispatch_cost` は探索する窓の数を抑え、
+  保存する窓の増分が探索数と同じか一つ少ないことを示す。
+- [WindowArrowSimulation](Yulang/WindowArrowSimulation.lean) の `tick_exact` は、
+  一回の `tick` が零回以上の内部遷移に続く一回の `next` に対応することを示す。
+  [WindowArrowObservations](Yulang/WindowArrowObservations.lean) の `dialogue_iff`
+  は任意の有限のやり取りを双方向に照合する。応答を渡すほか、結果や要求の
+  引数を関数として呼び、計算を継続に渡せる。観測には要求の重みと保存した
+  継続全体を含む。型の合わない応答も比較の対象になる。`failure_iff` は実行時の
+  失敗を、`silent_iff` は内部遷移だけが続いて有限の観測を得られない場合を扱う。
+- [WindowArrowLink](Yulang/WindowArrowLink.lean) は補助関数の環境を順に延ばし、
+  バッチ全体の依存先を集めて各辞書の計算を一度ずつ組む。`Shared.independent`
+  は単独でリンクした各結果を変換した列との一致を示す。失敗した位置も残る。
+  共有するのは計算で、実行結果のキャッシュについての主張は含まない。
+- [WindowArrowAssurance](Yulang/WindowArrowAssurance.lean) の `sound` は
+  [ArrowAssurance](Yulang/ArrowAssurance.lean) と同じ四条件で、各依存先と対象の
+  プログラムを高速側で構成する。型に合うどの応答経路でも、同じ到達状態で
+  公開スキームのすべての適合する結果型を同時に保つ。
+  [WindowArrowSafety](Yulang/WindowArrowSafety.lean) の `SafeState.future` は、
+  結果・要求の引数・継続を型に合う計算に適用して得た先でも進行できることを示す。
+
+任意の外部関数は計算の内部表現を検査できる。このため外部呼び出しでは元の表現に
+戻して渡し、返された計算を変換する。この変換のコスト、物理的な共有、
+Rust VM 全体との一致は上の探索数や同値の定理に含まれない。
 
 ## Rust から検査する範囲
 
