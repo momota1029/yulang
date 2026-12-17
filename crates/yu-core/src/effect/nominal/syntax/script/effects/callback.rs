@@ -152,13 +152,48 @@ enum Delimiter {
 }
 
 #[derive(Default, Clone)]
-pub(in super::super) struct Visibility(Vec<(Delimiter, Mask)>);
+pub(in super::super) struct Visibility {
+    // Each delimiter remembers which parameter boundaries surrounded
+    // its installation. A closure can re-enter those boundaries later.
+    frames: Vec<(Delimiter, Mask, Arc<[usize]>)>,
+    scopes: Arc<[usize]>,
+}
 
 impl Visibility {
+    pub(in super::super) fn enter_parameters(&mut self, before: usize, after: usize) {
+        if before < after {
+            self.scopes = self
+                .scopes
+                .iter()
+                .copied()
+                .chain(before + 1..=after)
+                .collect();
+        }
+    }
+
+    pub(in super::super) fn capture_scopes(&mut self, env: &Env) {
+        self.scopes.clone_from(&env.visible.scopes);
+    }
+
+    // Re-enter the lexical part of a closure without moving a caller's
+    // already installed handlers inside its captured parameter boundaries.
+    pub(in super::super) fn enter(&mut self, caller: &Self) {
+        let captured = self.scopes.clone();
+        self.clone_from(caller);
+        if captured.iter().any(|at| !caller.scopes.contains(at)) {
+            self.scopes = caller
+                .scopes
+                .iter()
+                .chain(captured.iter().filter(|at| !caller.scopes.contains(at)))
+                .copied()
+                .collect();
+        }
+    }
+
     pub(super) fn installations(&self, parent: u64) -> Vec<(usize, usize)> {
-        self.0
+        self.frames
             .iter()
-            .filter_map(|(id, mask)| match *id {
+            .filter_map(|(id, mask, _)| match *id {
                 Delimiter::Installation(owner, slot) if mask.allows(parent) => Some((owner, slot)),
                 _ => None,
             })
@@ -166,33 +201,37 @@ impl Visibility {
     }
 
     pub(super) fn push(&mut self, owner: usize) {
-        self.0
-            .push((Delimiter::Handler(owner), Rc::new(Permission::Glob)));
+        self.frames.push((
+            Delimiter::Handler(owner),
+            Rc::new(Permission::Glob),
+            self.scopes.clone(),
+        ));
     }
 
     pub(super) fn pop(&mut self, owner: usize) {
-        let frame = self.0.pop();
-        debug_assert!(frame.is_some_and(|(id, _)| id == Delimiter::Handler(owner)));
+        let frame = self.frames.pop();
+        debug_assert!(frame.is_some_and(|(id, _, _)| id == Delimiter::Handler(owner)));
     }
 
     pub(super) fn admits(&self, owner: usize, parent: u64) -> bool {
-        self.0
+        self.frames
             .iter()
-            .any(|(id, mask)| *id == Delimiter::Handler(owner) && mask.allows(parent))
+            .any(|(id, mask, _)| *id == Delimiter::Handler(owner) && mask.allows(parent))
     }
 
     // §3c.4, §5.4. An unlabelled return chooses the innermost
     // *visible* handler of this operation. An explicit label instead
     // carries its lexical jump target even across callback boundaries.
     pub(in super::super) fn enter_exit(&mut self, label: usize, mark: &Mark) {
-        self.0.push((
+        self.frames.push((
             Delimiter::Exit(label, mark.parent, mark.op),
             Rc::new(Permission::Glob),
+            self.scopes.clone(),
         ));
     }
 
     pub(super) fn exits(&self) -> impl DoubleEndedIterator<Item = (usize, u64, u64)> + '_ {
-        self.0.iter().filter_map(|(id, mask)| match *id {
+        self.frames.iter().filter_map(|(id, mask, _)| match *id {
             Delimiter::Exit(label, parent, op) if mask.allows(parent) => Some((label, parent, op)),
             _ => None,
         })
@@ -205,19 +244,20 @@ impl Visibility {
     }
 
     pub(in super::super) fn enter_condition(&mut self, label: usize, parent: u64) {
-        self.0.push((
+        self.frames.push((
             Delimiter::Condition(label, parent),
             Rc::new(Permission::Glob),
+            self.scopes.clone(),
         ));
     }
 
     pub(in super::super) fn leave_condition(&mut self, label: usize) {
-        let frame = self.0.pop();
-        debug_assert!(matches!(frame, Some((Delimiter::Condition(id, _), _)) if id == label));
+        let frame = self.frames.pop();
+        debug_assert!(matches!(frame, Some((Delimiter::Condition(id, _), _, _)) if id == label));
     }
 
     pub(in super::super) fn conditions(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
-        self.0.iter().filter_map(|(id, mask)| match id {
+        self.frames.iter().filter_map(|(id, mask, _)| match id {
             Delimiter::Condition(label, parent) if mask.allows(*parent) => Some(*label),
             _ => None,
         })
@@ -227,9 +267,9 @@ impl Visibility {
         if matches!(mask.as_ref(), Permission::Hidden) {
             return;
         }
-        for (owner, m) in &caller.0 {
-            if !self.0.iter().any(|(id, _)| id == owner) {
-                self.0.push((*owner, meet(m, mask)));
+        for (owner, m, scopes) in &caller.frames {
+            if !self.frames.iter().any(|(id, _, _)| id == owner) {
+                self.frames.push((*owner, meet(m, mask), scopes.clone()));
             }
         }
     }
@@ -253,10 +293,37 @@ struct Window {
     at: usize,
     origin: Visibility,
     mask: Mask,
+    grant: Mask,
     // This one boundary, before meeting earlier permissions. A new
     // callback at the same formal parameter has a different prefix.
     annotation: Option<Mask>,
     previous: Option<Rc<Window>>,
+}
+
+impl Window {
+    fn visible(&self, caller: &Visibility) -> Visibility {
+        let mut result = self.origin.clone();
+        result.scopes.clone_from(&caller.scopes);
+        for (id, mask, installed) in &caller.frames {
+            if result.frames.iter().any(|(prior, _, _)| prior == id) {
+                continue;
+            }
+            let mut offered = mask.clone();
+            let mut cursor = Some(self);
+            while let Some(window) = cursor {
+                // An operation packet or recursive installation may have
+                // no lexical parameter scope. Keep its original restriction.
+                if !caller.scopes.contains(&window.at) || installed.contains(&window.at) {
+                    offered = meet(&offered, &window.grant);
+                }
+                cursor = window.previous.as_deref();
+            }
+            if !matches!(*offered, Permission::Hidden) {
+                result.frames.push((*id, offered, installed.clone()));
+            }
+        }
+        result
+    }
 }
 
 impl Data {
@@ -391,6 +458,7 @@ impl Data {
                         f.window.at = 0;
                         f.window.origin = Visibility::default();
                         f.window.mask = Rc::new(Permission::Glob);
+                        f.window.grant = f.window.mask.clone();
                     }
                 }
             }
@@ -419,10 +487,12 @@ impl Callback {
     }
 
     pub(super) fn installed_at(&mut self, owner: usize, slot: usize, grant: Mask) {
-        self.window
-            .origin
-            .0
-            .push((Delimiter::Installation(owner, slot), grant));
+        let origin = &mut self.window.origin;
+        origin.frames.push((
+            Delimiter::Installation(owner, slot),
+            grant,
+            origin.scopes.clone(),
+        ));
     }
 
     pub(super) fn boundary(&self) -> Mask {
@@ -504,11 +574,7 @@ impl Callback {
     // Forwarding through the same signature can repeat a check.
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {
-        let scope = |f: &Self| {
-            let mut v = f.window.origin.clone();
-            v.expose(&env.visible, &f.window.mask);
-            v
-        };
+        let scope = |f: &Self| f.window.visible(&env.visible);
         self.field_mask == other.field_mask
             && self.checks.first().map_or_else(
                 || other.checks.is_empty(),
@@ -546,12 +612,12 @@ impl Callback {
         *next += 1;
         if let Data::Callback(f) = arg {
             let mut f = Rc::unwrap_or_clone(f);
-            let mut origin = f.window.origin.clone();
-            origin.expose(&caller.visible, &f.window.mask);
+            let origin = f.window.visible(&caller.visible);
             f.window = Window {
                 at: *next,
                 origin,
                 mask: meet(&f.window.mask, &mask),
+                grant: mask,
                 annotation: None,
                 previous: Some(Rc::new(f.window)),
             };
@@ -562,6 +628,7 @@ impl Callback {
             window: Window {
                 at: *next,
                 origin: caller.visible.clone(),
+                grant: mask.clone(),
                 mask,
                 annotation: None,
                 previous: None,
@@ -893,6 +960,7 @@ impl Driver<'_> {
                 at: 0,
                 origin: Visibility::default(),
                 mask: Rc::new(Permission::Glob),
+                grant: Rc::new(Permission::Glob),
                 annotation: None,
                 previous: None,
             },
@@ -1016,13 +1084,12 @@ impl Driver<'_> {
             }
         }
         let env = scope.body;
-        let mut caller = Env {
+        let caller = Env {
             loop_label: env.loop_label,
             condition: env.condition,
-            visible: f.window.origin.clone(),
+            visible: f.window.visible(&env.visible),
             ..Env::default()
         };
-        caller.visible.expose(&env.visible, &f.window.mask);
         let mut result = self.supply_in(
             apply::CallScope {
                 body: &caller,

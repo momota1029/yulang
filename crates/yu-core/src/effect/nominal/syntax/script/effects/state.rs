@@ -162,6 +162,7 @@ impl Bound {
             ..Self::default()
         };
         bound.local.names.clone_from(&captured.names);
+        bound.local.visible.capture_scopes(captured);
         bound
     }
 
@@ -321,6 +322,7 @@ impl Driver<'_> {
             .ok_or_else(|| error(site, Cause::Arity))?;
         let input = self.advance_weak(&mut b.weak);
         let value = self.weak_use(input, true, value, site)?;
+        let entered = self.effects.crossings;
         match param {
             Param::Unit if matches!(&value, Data::Tuple(t) if t.is_empty()) => (),
             Param::Unit => return Err(mismatch(site)),
@@ -328,6 +330,9 @@ impl Driver<'_> {
                 self.parameter(&mut b.local, origin, node, value, site)?
             }
         }
+        b.local
+            .visible
+            .enter_parameters(entered, self.effects.crossings);
         b.next += 1;
         Ok(())
     }

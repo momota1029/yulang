@@ -128,3 +128,42 @@ say (deep (g (\i -> put::send {value})))"#
         );
     }
 }
+
+#[test]
+fn returned_code_sees_the_callers_new_delimiters_but_keeps_its_own_boundary() {
+    for build in [
+        r"our build f = \x -> x + f()",
+        "our build f x = x + f()",
+        "our build f =
+    my add x = x + f()
+    add",
+        r"our build f = \x -> x + (catch f(): ask::get(), k -> k 1000)",
+    ] {
+        check(
+            &format!(
+                r"{ASK}{build}
+my inc = build (\() -> ask::get())
+say (catch (inc 2): ask::get(), k -> k 7)
+say (catch (inc 2): ask::get(), k -> k 8)
+say (catch ((build (\() -> ask::get())) 2): ask::get(), k -> k 7)"
+            ),
+            "9\n10\n9",
+        );
+    }
+    check(
+        r"our compose f g = \x -> f (g x)
+my stop = compose (\x -> return x) (\x -> x)
+say: sub:
+    stop 1
+    2",
+        "1",
+    );
+    check(
+        &format!(
+            r"{ASK}our compose f g = \x -> f (g x)
+my inc = compose (\x -> x + ask::get()) (\x -> x * 2)
+say (catch (inc 1): ask::get(), k -> k 7)"
+        ),
+        "9",
+    );
+}

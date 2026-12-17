@@ -51,7 +51,7 @@ impl Env {
     pub fn inherit(&mut self, caller: &Env) {
         self.loop_label = caller.loop_label;
         self.condition = caller.condition;
-        self.visible.clone_from(&caller.visible);
+        self.visible.enter(&caller.visible);
     }
     pub fn publish(&mut self, local: Self) {
         self.names.extend(local.names);

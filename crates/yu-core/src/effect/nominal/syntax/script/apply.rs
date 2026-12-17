@@ -373,12 +373,13 @@ impl Driver<'_> {
             Data::Thunk(closure, group, origin) => {
                 check_unit(&arg, site)?;
                 let mut local = Rc::unwrap_or_clone(closure);
-                local.visible.clone_from(&env.visible);
+                local.visible.enter(&env.visible);
                 return self.group(&mut local, group.view(), &origin);
             }
             Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);
-                local.visible.clone_from(&env.visible);
+                local.visible.enter(&env.visible);
+                let entered = self.effects.crossings;
                 let mut params = lambda::parameters(&lambda);
                 match params.nth(index).ok_or_else(|| unsupported(&lambda))? {
                     lambda::Parameter::Name(t) => {
@@ -394,6 +395,9 @@ impl Driver<'_> {
                         }
                     },
                 }
+                local
+                    .visible
+                    .enter_parameters(entered, self.effects.crossings);
                 if params.next().is_some() {
                     return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
                 }
@@ -475,8 +479,9 @@ impl Driver<'_> {
         if !part.protected {
             part.local.inherit(env);
         } else {
-            part.local.visible.clone_from(&env.visible);
+            part.local.visible.enter(&env.visible);
         }
+        let entered = self.effects.crossings;
         let param = f
             .params
             .get(part.next)
@@ -496,6 +501,9 @@ impl Driver<'_> {
                 self.parameter(&mut part.local, scope.argument, node, arg, site)?
             }
         }
+        part.local
+            .visible
+            .enter_parameters(entered, self.effects.crossings);
         part.next += 1;
         if part.next < f.params.len() {
             part.bound_at.get_or_insert(self.steps.len());
@@ -664,6 +672,7 @@ impl Partial {
             Data::Function(f) => {
                 let mut part = Self::new(f.clone());
                 part.local.names.clone_from(&captured.names);
+                part.local.visible.capture_scopes(captured);
                 part.group = group;
                 Data::Partial(Rc::new(part))
             }
@@ -679,6 +688,7 @@ impl Partial {
         let alias = key.strip_prefix('&').map(|s| format!("${s}"));
         let key = alias.as_deref().unwrap_or(key);
         if let Some(value) = env.get(key) {
+            captured.visible.capture_scopes(env);
             captured.insert(key.to_owned(), value.clone());
         }
     }
