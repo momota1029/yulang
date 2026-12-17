@@ -753,6 +753,14 @@ run_cmd do
 #print axioms Yulang.ReturnedVisibility.passes_exactly
 #print axioms Yulang.ReturnedVisibility.miss
 #print axioms Yulang.ReturnedVisibility.first
+#print axioms Yulang.ReturnedVisibility.Transfer.value_commute
+#print axioms Yulang.ReturnedVisibility.Transfer.step_exact
+#print axioms Yulang.ReturnedVisibility.Transfer.credits_extend
+#print axioms Yulang.ReturnedVisibility.Transfer.roundtrip
+#print axioms Yulang.ReturnedVisibility.Transfer.argument_exact
+#print axioms Yulang.ReturnedVisibility.Transfer.result_exact
+#print axioms Yulang.ReturnedVisibility.Transfer.call
+#print axioms Yulang.ReturnedVisibility.Transfer.restore_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.passes_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.forwarded
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.returned
