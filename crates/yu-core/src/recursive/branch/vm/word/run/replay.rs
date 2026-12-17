@@ -130,7 +130,7 @@ fn entry(e: &Option<Entry>) -> String {
     )
 }
 
-pub(in super::super) fn signatures(program: &Program) {
+pub(in super::super) fn signatures(program: &Program, steps: &[Step]) {
     TRACE.with_borrow_mut(|slot| {
         let Some(t) = slot else { return };
         let image = program.image();
@@ -140,6 +140,14 @@ pub(in super::super) fn signatures(program: &Program) {
                 format!("⟨{},{},{}⟩", mask(s.upper), mask(s.lower), s.forwards)
             })
             .collect::<Vec<_>>();
+        t.code = list(steps, |op| match op {
+            Step::Eval(i) => format!(".eval {i}"),
+            Step::Jump(d) => format!(".jump {d}"),
+            Step::Unless { test, target } => format!(".test {test} {target}"),
+            Step::Set { to, from } => format!(".copy {to} {from}"),
+            _ => panic!("not a scalar control instruction"),
+        });
+        t.slots = image.initializers;
         t.public = image.public();
         t.signatures = format!("{} #[{}]", image.initializers, profiles.join(","));
     });
@@ -169,6 +177,11 @@ fn file(m: &Machine<'_>) -> String {
 #[derive(Default)]
 struct Trace {
     file: String,
+    code: String,
+    slots: usize,
+    order: Vec<(usize, Option<usize>)>,
+    end: String,
+    result: String,
     signatures: String,
     samples: Vec<String>,
     initializers: Vec<(usize, String)>,
@@ -199,12 +212,9 @@ pub(super) fn record(m: &Machine<'_>, body: usize, depth: usize, result: &Result
         if t.file.is_empty() {
             t.file = file(m);
         }
-        let out = match result {
-            Ok(w) => format!("(.ok {})", value(&w.clone().unpack())),
-            Err(Fault::Abort(msg)) => format!("(.abort {})", text(msg)),
-            Err(Fault::Timeout) => ".timeout".into(),
-            Err(Fault::Invalid) => panic!("invalid scalar image"),
-        };
+        let out = outcome(result);
+        let (_, sample) = t.order.last_mut().expect("an Eval needs a control PC");
+        assert!(sample.replace(t.samples.len()).is_none());
         // The initializer shortcut consumes no dispatches in Rust.
         // Two logical commands cover it in the full machine.
         let budget = depth.checked_sub(1).unwrap();
@@ -218,6 +228,107 @@ pub(super) fn record(m: &Machine<'_>, body: usize, depth: usize, result: &Result
     })
 }
 
+fn outcome(result: &Result<Word, Fault>) -> String {
+    match result {
+        Ok(w) => format!("(.ok {})", value(&w.clone().unpack())),
+        Err(Fault::Abort(msg)) => format!("(.abort {})", text(msg)),
+        Err(Fault::Timeout) => ".timeout".into(),
+        Err(Fault::Invalid) => panic!("invalid scalar image"),
+    }
+}
+
+pub(in super::super) fn visit(pc: usize) {
+    TRACE.with_borrow_mut(|slot| {
+        if let Some(t) = slot {
+            t.order.push((pc, None));
+        }
+    });
+}
+
+pub(in super::super) fn finish(m: &Machine<'_>, result: &Result<Word, Fault>) {
+    TRACE.with_borrow_mut(|slot| {
+        if let Some(t) = slot {
+            t.result = outcome(result);
+            t.end = list(&m.cells, word);
+        }
+    });
+}
+
+fn script(proof: &mut String, i: usize, t: &Trace, budget: usize) {
+    let marks = t
+        .order
+        .iter()
+        .map(|(pc, m)| match m {
+            Some(j) => format!("({pc},some eval{i}_{j})"),
+            None => format!("({pc},none)"),
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    writeln!(
+        proof,
+        "def program{i} : Script.Program := ⟨rows{i},{},{}⟩",
+        t.slots, t.code
+    )
+    .unwrap();
+    writeln!(
+        proof,
+        "theorem safe{i} : Script.check program{i} = true := by decide +kernel"
+    )
+    .unwrap();
+    writeln!(proof, "example := Script.script safe{i}").unwrap();
+    if i < 9 {
+        writeln!(
+            proof,
+            "example := Script.finished safe{i} (by decide +kernel)"
+        )
+        .unwrap();
+    } else {
+        assert!(
+            t.code.contains(".jump ") && t.code.contains(".copy ") && t.code.contains(".test ")
+        );
+        writeln!(
+            proof,
+            "example : Script.forward program{i} = false := by decide +kernel"
+        )
+        .unwrap();
+        for (from, to) in [
+            (".test 2 5", ".test 1 5"),
+            (".copy 0 4", ".copy 2 4"),
+            (".jump 2", ".jump 100"),
+        ] {
+            let bad = changed(&t.code, from, to);
+            writeln!(
+                proof,
+                "example : Script.check ⟨rows{i},{},{bad}⟩ = false := by decide +kernel",
+                t.slots
+            )
+            .unwrap();
+        }
+    }
+    writeln!(proof,"example := @Script.observed program{i} {budget} {} safe{i} [{marks}] {} (by decide +kernel)",t.result,t.end).unwrap();
+    if i == 0 {
+        let bad = changed(&t.code, ".eval 0", ".eval 1");
+        writeln!(
+            proof,
+            "example : Script.check ⟨rows{i},{},{bad}⟩ = false := by decide +kernel",
+            t.slots
+        )
+        .unwrap();
+        let first = changed(&t.samples[0], "(.bit false)", "(.bit true)");
+        let bad_marks = changed(&marks, "eval0_0", &first);
+        for (bad, end) in [
+            (bad_marks, t.end.clone()),
+            (changed(&marks, "(0,some", "(1,some"), t.end.clone()),
+            (
+                marks.clone(),
+                changed(&t.end, "(.small (8))", "(.small (3))"),
+            ),
+        ] {
+            writeln!(proof,"example : Script.matched program{i} {budget} [{bad}] {} {end} = false := by decide +kernel",t.result).unwrap();
+        }
+    }
+}
+
 fn changed(s: &str, from: &str, to: &str) -> String {
     let out = s.replacen(from, to, 1);
     assert_ne!(s, out, "missing operand {from}");
@@ -228,7 +339,7 @@ fn changed(s: &str, from: &str, to: &str) -> String {
 fn check_jump_script() {
     let prelude = Prelude::standard().unwrap();
     let mut proof =
-        String::from("import Yulang.JumpContract\nopen Yulang.Jump.VM Yulang.Jump.VM.Replay\n");
+        String::from("import Yulang.JumpScriptReplay\nopen Yulang.Jump.VM Yulang.Jump.VM.Replay\n");
     let cases = [
         ("my n = 7\nn + 1", 65536, Ok("8")),
         ("my f n = if n == 0: 4 else: f (n - 1)\nf 2", 65536, Ok("4")),
@@ -263,11 +374,16 @@ fn check_jump_script() {
             65536,
             Ok("8"),
         ),
+        (
+            "{\n    my $n = 0\n    for i in 1..2:\n        &n = $n + i\n    $n\n}",
+            3,
+            Ok("3"),
+        ),
     ];
     for (i, (source, depth, expect)) in cases.into_iter().enumerate() {
-        let script = prelude.compile_at(source.into(), None, false).unwrap();
+        let compiled = prelude.compile_at(source.into(), None, false).unwrap();
         TRACE.with_borrow_mut(|t| *t = Some(Trace::default()));
-        let result = script.run_with_args(&mut Vec::new(), depth, Default::default(), &[]);
+        let result = compiled.run_with_args(&mut Vec::new(), depth, Default::default(), &[]);
         let t = TRACE.with_borrow_mut(|t| t.take().unwrap());
         match result {
             Ok(v) => assert_eq!(Ok(v.join(",").as_str()), expect),
@@ -375,13 +491,14 @@ fn check_jump_script() {
             )
             .unwrap();
         }
-        for s in &t.samples {
+        for (j, s) in t.samples.iter().enumerate() {
             writeln!(
                 proof,
-                "example := @observed rows{i} valid{i} {s} (by decide +kernel)"
+                "def eval{i}_{j} : Sample := {s}\nexample := @observed rows{i} valid{i} eval{i}_{j} (by decide +kernel)"
             )
             .unwrap();
         }
+        script(&mut proof, i, &t, depth - 1);
     }
     if let Some(path) = std::env::var_os("YULANG_JUMP_SCRIPT") {
         std::fs::write(path, proof).unwrap();

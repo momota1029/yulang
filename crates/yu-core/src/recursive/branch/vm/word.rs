@@ -141,7 +141,7 @@ impl WordPlan {
         }
         let image = program.image();
         #[cfg(test)]
-        run::replay::signatures(program);
+        run::replay::signatures(program, steps);
         let mut vm = Machine {
             plan: self,
             image,
@@ -155,7 +155,10 @@ impl WordPlan {
             }
             Some(())
         };
-        match vm.start(steps, depth, &mut emit) {
+        let result = vm.start(steps, depth, &mut emit);
+        #[cfg(test)]
+        run::replay::finish(&vm, &result);
+        match result {
             Ok(v) => Some(Exit::Return(Outcome::Value(v.unpack()))),
             Err(Fault::Timeout) => Some(Exit::Return(Outcome::Timeout)),
             Err(Fault::Abort(msg)) => Some(Exit::Abort(msg)),
@@ -174,6 +177,8 @@ impl Machine<'_> {
         let first = self.image.public();
         let mut pc = 0;
         while let Some(step) = steps.get(pc) {
+            #[cfg(test)]
+            run::replay::visit(pc);
             pc += 1;
             match *step {
                 Step::Eval(i) => {
@@ -201,6 +206,8 @@ impl Machine<'_> {
                 _ => return Err(Fault::Invalid),
             }
         }
+        #[cfg(test)]
+        run::replay::visit(pc);
         if pc != steps.len() {
             return Err(Fault::Invalid);
         }

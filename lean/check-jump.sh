@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.JumpRust Yulang.JumpContract
+lake build --wfail Yulang.JumpRust Yulang.JumpScriptReplay
 lake env lean --trust=0 --run RunRustJump.lean
 file="$out/Jump.lean"
 script="$out/Scalar.lean"
@@ -16,10 +16,14 @@ test "$(grep -c ' = true := by decide +kernel' "$file")" -eq 12
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 8
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$file"
 echo 'PASS jump index, 8 tapes, 4 rejected branches, 8 altered observations'
-test "$(grep -c '^example := @all_inputs ' "$script")" -eq 9
-test "$(grep -c '^example := Typing.public_safe' "$script")" -eq 9
-test "$(grep -c '^example := @observed ' "$script")" -ge 9
+test "$(grep -c '^example := @all_inputs ' "$script")" -eq 10
+test "$(grep -c '^example := Typing.public_safe' "$script")" -eq 10
+test "$(grep -c '^example := @observed ' "$script")" -ge 33
 test "$(grep -c '^example := Typing.initializer_safe' "$script")" -eq "$(grep -c '^example := @observed ' "$script")"
-test "$(grep -c ' = false := by decide +kernel' "$script")" -eq 16
+test "$(grep -c '^example := Script.script ' "$script")" -eq 10
+test "$(grep -c '^example := Script.finished ' "$script")" -eq 9
+test "$(grep -c '^example := @Script.observed ' "$script")" -eq 10
+test "$(grep -c '^example : Script.forward .* = false' "$script")" -eq 1
+test "$(grep -c ' = false := by decide +kernel' "$script")" -eq 24
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$script"
-echo "PASS 9 scalar images with checked public signatures, $(grep -c '^example := @observed ' "$script") typed evaluations, 16 alterations rejected"
+echo "PASS 10 scalar images with checked initialization, control flow and public signatures, $(grep -c '^example := @observed ' "$script") typed evaluations, 23 alterations rejected"
