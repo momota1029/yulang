@@ -7,62 +7,20 @@ pub(crate) struct Components {
     pub(crate) safe: Vec<bool>,
 }
 
+mod collect;
 mod finish;
+mod publish;
 mod transpose;
 
 pub(crate) use transpose::transpose;
 
 pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usize>) -> Components {
-    let n = edges.len();
     let (offsets, rev) = transpose(edges);
     // Finish times in the transpose put dependencies first in pass two.
     let order = finish::finish(&offsets, &rev);
 
-    let mut index = vec![usize::MAX; n];
-    let mut members = Vec::new();
-    let mut stack = Vec::new();
-    for &v in order.iter().rev() {
-        if index[v] != usize::MAX {
-            continue;
-        }
-        let id = members.len();
-        let mut component = Vec::new();
-        index[v] = id;
-        stack.push(v);
-        while let Some(w) = stack.pop() {
-            component.push(w);
-            for &dst in &edges[w] {
-                if index[dst] == usize::MAX {
-                    index[dst] = id;
-                    stack.push(dst);
-                }
-            }
-        }
-        members.push(component);
-    }
-
-    let mut safe = vec![true; members.len()];
-    let mut pending = pending.peekable();
-    if pending.peek().is_none() {
-        return Components {
-            index,
-            members,
-            safe,
-        };
-    }
-    for v in pending {
-        safe[index[v]] = false;
-    }
-    for (id, group) in members.iter().enumerate() {
-        for &v in group {
-            for &w in &edges[v] {
-                debug_assert!(index[w] <= id);
-                if !safe[index[w]] {
-                    safe[id] = false;
-                }
-            }
-        }
-    }
+    let (index, members) = collect::collect(edges, &order);
+    let safe = publish::publish(edges, &index, &members, pending);
     Components {
         index,
         members,
