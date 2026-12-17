@@ -131,6 +131,7 @@ import Yulang.ManuscriptDispatch
 import Yulang.Pagination
 import Yulang.LineBreaking
 import Yulang.GlyphLayout
+import Yulang.BoxPlacement
 import Yulang.SourceMap
 import Yulang.JointLayout
 import Yulang.WeightedLayout

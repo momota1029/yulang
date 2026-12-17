@@ -1,0 +1,108 @@
+// A5 proof sheet for math_pdf. 36 pt em, positive y down.
+// Each font table contains six constants and advance/up/down for 𝑥 + 1 2.
+struct box {id:int, width:int, up:int, down:int}
+act drawing:
+    our store: str -> int
+my emit (a:[drawing] _) n = catch a:
+    drawing::store line, k -> {
+        say line
+        emit (k n) (n+1)
+    }
+    x -> x
+
+my number (s:str) = case s.to_int:
+    just n -> n
+    nil -> builtin::abort "invalid metric"
+my data = case args::get():
+    ["𝑥+12", ..values] -> if builtin::length values == 36: values.map number else: builtin::abort "expected two fonts"
+    _ -> builtin::abort "expected glyphs 𝑥+12"
+my maximum (a:int) (b:int) = if a > b: a else: b
+my half (n:int) = std::int::div n 2
+my xy (x:int) (y:int) = x.show + " " + y.show
+my at (id:int) x y = id.show + " " + xy x y
+my glyph (face:int) (slot:int) = {
+    my i = face * 18 + 6 + slot * 3
+    my id = drawing::store ("glyph " + xy face slot)
+    box {id:id,width:data[i],up:data[i+1],down:data[i+2]}
+}
+my stroke x y (w:int) = drawing::store ("stroke " + xy x y + " " + w.show)
+my pair a x y b u v = drawing::store ("pair " + at a x y + " " + at b u v)
+my beside (a:box) gap (b:box) = {
+    my x = a.width + gap
+    my id = pair a.id 0 0 b.id x 0
+    box {id:id,width:x+b.width,up:maximum a.up b.up,down:maximum a.down b.down}
+}
+my frac (face:int) (a:box) (b:box) = {
+    my i = face * 18
+    my axis = data[i]
+    my weight = data[i+1]
+    my w = maximum a.width b.width + 200
+    my above = maximum data[i+2] (axis + half weight + data[i+4] + a.down)
+    my below = maximum data[i+3] (b.up + data[i+5] + half weight - axis)
+    my parts = pair a.id (half (w-a.width)) (0-above) b.id (half (w-b.width)) below
+    my bar = stroke w 0 weight
+    my id = pair parts 0 0 bar 0 (0-axis)
+    box {id:id,width:w,up:above+a.up,down:below+b.down}
+}
+my widehat (a:box) = {
+    my mid = half a.width
+    my left = stroke (mid-20) (-180) 40
+    my right = stroke (a.width-mid-20) 180 40
+    my hat = pair left 20 0 right mid (-180)
+    my id = pair a.id 0 0 hat 0 (0-a.up-120)
+    box {id:id,width:a.width,up:a.up+320,down:a.down}
+}
+
+act typography:
+    our current: () -> int
+my with_font (a:[typography] _) slot = catch a:
+    typography::current(), k -> with_font (k slot) slot
+    x -> x
+
+my ratio () = {
+    my face = typography::current()
+    my x = glyph face 0
+    my plus = glyph face 1
+    my one = glyph face 2
+    my two = glyph face 3
+    frac face (beside (beside x 222 plus) 222 one) two
+}
+
+role Format 'f:
+    type inline
+    type block
+role RenderBlock 'f 'x:
+    where 'f: Format(block = 'b)
+    type effects
+    our f.render_block: 'x -> [effects] 'b
+struct blocks 'b {items:list 'b}
+struct paper {tag:int}
+impl Format paper:
+    type inline = str
+    type block = str
+struct figure {body:box, x:int, y:int}
+my here b x y = figure {body:b,x:x,y:y}
+impl RenderBlock paper figure:
+    type effects = []
+    our f.render_block p = "put " + at p.body.id p.x p.y
+impl RenderBlock paper (blocks str):
+    type effects = []
+    our f.render_block ps = ps.items.join "\n"
+
+my sheet () = say ((paper {tag:0,}).render (manuscript::get()))
+emit (sheet()) 0
+...
+\my a = with_font (ratio()) 0;
+\my b = with_font (ratio()) 1;
+
+\here(a,2100,3600)
+
+\here(b,7100,3600)
+
+\here(widehat(a),2100,7800)
+
+\here(widehat(b),7100,7800)
+
+\here(frac(0,a,b),2000,12500)
+
+\here(frac(1,b,a),7000,12500)

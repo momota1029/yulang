@@ -595,6 +595,64 @@ IPAex 明朝を指定した場合は MATH 定数がないため計測段階で�
 検算は型推論器や Lean の対象を広げていない。将来計測をプリミティブとして追加するときには、
 返す値の型と失敗時の扱いを別途定める必要がある。
 
+### 共有した箱を数式の PDF に出す（試作、2026-12-17）
+
+[原稿と組版関数](../verification/yumark-math-pdf.yu)、
+[Rust の実行例](../../crates/yu-core/examples/math_pdf/main.rs)、
+[検算](../../tools/census/yumark_math_pdf.py)を参照。独立した一枚の校正紙である。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
+bin=${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf
+a=/usr/share/fonts/opentype/asana-math/Asana-Math.otf
+b=/usr/share/fonts/opentype/stix/STIXTwoMath-Regular.otf
+"$bin" notes/verification/yumark-math-pdf.yu /tmp/math.pdf '𝑥+12' "$a" "$b"
+python3 -B tools/census/yumark_math_pdf.py "$bin" "$a" "$b"
+```
+
+Rust は指定された各フォントで指定文字を計測し、同じバイト列から PDF 用のフォントを作る。
+[計測表](../../crates/yu-core/examples/math_pdf/measure.rs)は各 face の構築中に
+同じ文字の検索を一度にまとめ、実行中は字形 ID と送り幅を保持する。
+Yulang には `args::get()` で文字列と各表の数値を渡す。標準のスクリプトを一度実行し、
+描画用の標準出力をメモリで受ける。ファイルやフォント名を Yulang ソースに差し込まない。
+標準の native ホストで実行するので、自分で実行できる原稿を指定する。
+
+原稿の先頭の二つの `\my` が二書体の箱を一つずつ作る。
+`typography::current()` は `ratio` の中で読み、`with_font` が返した箱を他の場所でも使う。
+`frac` と `widehat` の形、寸法、子の位置はすべて Yulang で決める。
+`drawing::store` の handler は節を一回出力して番号を返す。
+`RenderBlock paper figure` がその番号を原稿の座標に置く命令を作る。
+[Rust 側](../../crates/yu-core/examples/math_pdf/scene.rs)が読む命令は次の四つに限る。
+
+| 命令 | 意味 |
+|---|---|
+| `glyph f i` | 書体 f の計測表の字形 i を一つ描く葉 |
+| `stroke dx dy w` | 原点から (dx,dy) まで幅 w の線を引く葉 |
+| `pair l x y r u v` | 既存の子 l と r を相対位置 (x,y)、(u,v) に順に置く節 |
+| `put id x y` | 既存の節を用紙の左上から (x,y) に置く。節は増えない |
+
+節を登録順に 0 から番号付けし、前方参照と自己参照を拒否する。
+節の記憶量は登録数に比例する。共有した子の複製回数は登録時の葉数の加算だけで求める。
+校正紙では展開後の合計が 100 万個を超えたら走査前に拒否する。
+描画は明示的なスタックで左から行い、時間は出現数、追加の作業領域は深さに比例する。
+これは描画命令の走査についての評価で、Yulang の推論・実行や PDF の圧縮を含まない。
+
+A5、36 pt、整数 1/1000 em の見本で 32 節、字形 32 個と線 14 本を確認した。
+MuPDF で書体ごとの文字数、文字列、帽子の下の分数の平行移動、分数線の太さを検査し、
+二度の PDF が一致した。計測表の文字順を変えると原稿で拒否される。
+書体ごとの測定値は前項と同じ。キャッシュの寿命は一回の実行まで。
+公開の計測 API、動的な文字追加、字号の混在、本文との行分割、数式構文からの
+自動変換は対象外。数式を handler の下で合成するときの
+[未対応例](../handoff/yumark-handler-math.md)も残る。
+
+**証明範囲。** §6 では通常の関数、辞書の解決、計算引数、shallow handler と
+その再設置、構造体の返却を使う。言語の拡張はない。
+[BoxPlacement.visit_eq](../../lean/Yulang/BoxPlacement.lean) は、参照を木に展開した後の
+任意の配置列について、移動を各葉に適用する定義と、相対座標をスタックで累積する計算で
+印の種類・順序・絶対座標が一致することを示す。印の型も任意である。
+番号付けの実装、Rust との対応、フォントの正しさ、浮動小数点や PDF への変換は
+主張に含めない。§6 本体の未対応範囲に変化はない。
+
 ## 式番号と前方参照
 
 [ラベルの規則](../../spec/yumark.md#数式のラベルと採番確定数式への接続は未実装)では、式番号を
