@@ -8,11 +8,16 @@ import Yulang.WindowByteAssurance
 import Yulang.WindowByteNative
 import Yulang.StructuralSourcePhysical
 import Yulang.WindowByteWordPort
+import Yulang.WindowByteCallProof
+import Yulang.JumpRust
 
 -- Upper bounds and dictionary keys
 import Yulang.UpperReplay
 import Yulang.GroundedDispatch
 import Yulang.UpperPublication
+import Yulang.PendingTuple
+import Yulang.WeakReplay
+import Yulang.RustWeak
 
 -- Structural inference and compiled interface checks
 import Yulang.StructuralSourceInterface

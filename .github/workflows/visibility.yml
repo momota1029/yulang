@@ -25,6 +25,8 @@ on:
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows.rs'
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects.rs'
       - 'crates/yu-core/tests/script_rows/prerequisites.rs'
+      - 'crates/yu-core/tests/script_rows/console.rs'
+      - 'crates/yu-core/tests/script_rows/products/positions.rs'
       - 'crates/yu-core/tests/script_rows/prerequisites/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
       - 'crates/yu-core/tests/script_resumed_hygiene/**'
@@ -33,8 +35,8 @@ on:
       - 'crates/yu-core/tests/script_rows/callback_routes.rs'
       - 'crates/yu-core/tests/script_rows/stage_choices.rs'
       - 'crates/yu-core/src/recursive/graph.rs'
-      - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
-      - 'crates/yu-core/src/recursive/branch/vm/handlers.rs'
+      - 'crates/yu-core/src/recursive/branch/vm/**'
+      - 'crates/yu-core/src/recursive/branch/vm.rs'
       - 'crates/yu-core/src/effect/stack.rs'
       - 'crates/yu-core/src/effect/bytecode.rs'
       - 'crates/yu-core/src/effect/bytecode/**'
@@ -63,6 +65,8 @@ on:
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows.rs'
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects.rs'
       - 'crates/yu-core/tests/script_rows/prerequisites.rs'
+      - 'crates/yu-core/tests/script_rows/console.rs'
+      - 'crates/yu-core/tests/script_rows/products/positions.rs'
       - 'crates/yu-core/tests/script_rows/prerequisites/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
       - 'crates/yu-core/tests/script_resumed_hygiene/**'
@@ -71,8 +75,8 @@ on:
       - 'crates/yu-core/tests/script_rows/callback_routes.rs'
       - 'crates/yu-core/tests/script_rows/stage_choices.rs'
       - 'crates/yu-core/src/recursive/graph.rs'
-      - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
-      - 'crates/yu-core/src/recursive/branch/vm/handlers.rs'
+      - 'crates/yu-core/src/recursive/branch/vm/**'
+      - 'crates/yu-core/src/recursive/branch/vm.rs'
       - 'crates/yu-core/src/effect/stack.rs'
       - 'crates/yu-core/src/effect/bytecode.rs'
       - 'crates/yu-core/src/effect/bytecode/**'
@@ -141,7 +145,9 @@ jobs:
           ./lean/check-binary64.sh
           ./lean/check-source.sh
           ./lean/check-bytecode.sh
+          ./lean/check-higher.sh
+          ./lean/check-jump.sh
           ./lean/check-stored.sh
           ./lean/check-graph.sh
       - name: Compare public instance types, dictionary results and actual effects
-        run: cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core --features syntax --test script_rows prerequisites
+        run: cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core --features syntax --test script_rows -- prerequisites console:: products::positions

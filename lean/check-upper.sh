@@ -1,17 +1,19 @@
 #!/bin/sh
-# Check both generated modules, all u8 meets, and actual propagation
+# Check generated upper and weak solvers, all u8 meets, and actual propagation
 # traces, including known-inconsistent calls and altered evidence.
 set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.UpperPublication
+lake build --wfail Yulang.UpperPublication Yulang.RustWeak Yulang.WeakReplay
+lake env lean --trust=0 --run RunRustWeak.lean
 lake env lean --trust=0 --run RunRustUpper.lean
 file="$out/Upper.lean"
 history="$out/History.lean"
-YULANG_UPPER_REPORT="$file" YULANG_UPPER_HISTORY="$history" \
+weak="$out/Weak.lean"
+YULANG_WEAK_REPORT="$weak" YULANG_UPPER_REPORT="$file" YULANG_UPPER_HISTORY="$history" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
-    --features syntax --lib -- check_upper_
+    --features syntax --lib -- check_upper_ check_weak_displays
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 8
 test "$(grep -c ' = true := by decide +kernel' "$file")" -gt 2
 test "$(grep -c '⟩ true = true := by decide +kernel' "$file")" -gt 2
@@ -23,3 +25,7 @@ test "$(grep -c ' = false := by decide +kernel' "$history")" -eq 7
 test "$(grep -c '^example : checkpoint .* = true := by decide +kernel' "$history")" -gt 4
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$history"
 echo "PASS ordered checkpoints $(grep -c '^example : checkpoint .* = true ' "$history"), 7 public types, 7 altered histories or projections"
+test "$(grep -c ' = true := by decide +kernel' "$weak")" -eq 16
+test "$(grep -c ' = false := by decide +kernel' "$weak")" -eq 10
+LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$weak"
+echo "PASS 16 weak display runs and 10 altered records"
