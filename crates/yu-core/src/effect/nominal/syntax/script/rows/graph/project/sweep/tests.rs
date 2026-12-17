@@ -101,3 +101,16 @@ fn sparse_fallback_and_dense_reuse_agree_across_word_boundaries() {
     assert_eq!(mix[0], wide);
     assert_eq!(mix[2], [1, 63, 64, 4096]);
 }
+
+// SccSources.unreserved and SccSources.reserved. A carrier is not
+// initially quantified but may be named later by Boundary::arithmetic.
+#[test]
+fn reserved_carrier_does_not_flow_back_to_the_input() {
+    let mut chain = [vec![], vec![0]];
+    let roots = collapse(&mut chain, &[true, true]);
+    assert_eq!(roots, [0, 1]);
+    assert_eq!(chain, [vec![], vec![0]]);
+    let visible = paths(&chain);
+    assert!(visible[roots[1]][roots[0]]);
+    assert!(!visible[roots[0]][roots[1]]);
+}

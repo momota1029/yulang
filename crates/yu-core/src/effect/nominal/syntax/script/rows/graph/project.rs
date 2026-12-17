@@ -34,10 +34,16 @@ impl Graph {
                 }
             }
         }
-        for &(_, result, op) in &self.operators {
-            if op == Arithmetic::Div {
-                values[result] = true;
-            }
+        // SccSources.reserve_iff. The arithmetic pass can name a shared
+        // carrier *after* this reduction. Aliasing it to its input here
+        // would introduce a dependency in the reverse direction.
+        for &(carrier, result, op) in &self.operators {
+            let source = if op == Arithmetic::Div {
+                result
+            } else {
+                carrier
+            };
+            values[source] = true;
         }
         self.interface(self.members.iter().copied(), |i, pos| {
             if let Some(a) = self.ports[i].arrow {
