@@ -70,6 +70,9 @@ fn gap_before(g: &Glyphs, text: &str, i: usize, em: &impl Fn(usize, usize, bool)
             .map(classify)
     };
     match (class(i - 1), class(i)) {
+        (Some(Class::Letter), Some(Class::Western)) => Gap::Quarter(em(i - 1, i - 1, false) / 4),
+        (Some(Class::Western), Some(Class::Letter)) => Gap::Quarter(em(i, i, false) / 4),
+        (Some(Class::Western), _) | (_, Some(Class::Western)) => Gap::Fixed,
         (Some(Class::Close), Some(Class::Close | Class::Open))
         | (Some(Class::Open), Some(Class::Open))
             if left.x_advance == 1.0 && right.x_advance == 1.0 =>
@@ -84,6 +87,8 @@ fn gap_before(g: &Glyphs, text: &str, i: usize, em: &impl Fn(usize, usize, bool)
 enum Class {
     Open,
     Close,
+    Letter,
+    Western,
     Japanese,
     Other,
 }
@@ -100,7 +105,15 @@ fn classify(c: char) -> Class {
         Class::Open
     } else if "」』）］｝〕〉》】〗〙〛、。，．".contains(c) {
         Class::Close
-    } else if is_letter(c) || "・：；！？…‥〜".contains(c) {
+    } else if is_letter(c) {
+        Class::Letter
+    } else if c.is_ascii_digit()
+        || (c.script() == Script::Latin
+            && c.is_alphabetic()
+            && !matches!(c, 'Ａ'..='Ｚ' | 'ａ'..='ｚ'))
+    {
+        Class::Western
+    } else if "・：；！？…‥〜".contains(c) {
         Class::Japanese
     } else {
         Class::Other

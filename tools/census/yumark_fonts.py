@@ -68,6 +68,21 @@ def check(binary, asana, mincho, stix, gothic, directory):
     near(alt[13][3] - alt[12][3], 11 + 4)
     near(alt[16][3] - alt[15][3], 11)
 
+    # Compare against the same font's natural Latin advances.
+    marks = render("第3章。aé漢Ａ字１本、X円。\n\nA3B。第 3章\n\néA")
+    x = [m[3] for m in marks]
+    near(x[1] - x[0], 13.75)
+    near(x[2] - x[1] - (x[17] - x[16]), 2.75)
+    near(x[6] - x[5] - (x[-2] - x[-3]), 2.75)
+    for i in [3, 6, 7, 8, 9, 10, 11, 19]:
+        near(x[i+1] - x[i], 11)
+    marks = render(r"字\with_size(fragment('[A]),16)字")
+    near(marks[1][3] - marks[0][3], 13.75)
+    # 28 ideographs and A3 would fit without the quarter em.
+    marks = render("あ" * 28 + "A3")
+    assert marks[28][4] > marks[27][4]
+    near(marks[28][3], 48)
+
     # Twenty 20 pt ideographs cannot fit the 323.53 pt text area.
     big = render(r"\with_size(fragment('[" + "水" * 20 + "]),20)")
     assert len({y for ch, _, _, _, y in big if ch == "水"}) == 2
