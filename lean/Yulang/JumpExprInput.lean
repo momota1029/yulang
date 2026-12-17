@@ -7,7 +7,7 @@ import Yulang.JumpExprBuilder
 The entry body and its detached initializers are module frames.
 A positive Read there names a cell with a one-slot shift, since
 zero is the argument. Capture uses a declaration-position lookup.
-Other functions here have only the argument as a local. Select is
+Other frames number immutable bindings from one, after the argument. Select is
 represented by its ordered nested branches. Nontrivial precision
 rewrites after elaboration are outside this exact compiler check.
 -/
@@ -26,8 +26,8 @@ inductive Raw where
 
 def Raw.resolve (slots : Array (Option Nat)) (isModule : Bool) : Raw → Option Term
   | .literal v => some (.literal v)
-  | .read 0 => some .arg
-  | .read (i+1) => if isModule then some (.cell i) else none
+  | .read 0 => some (.slot 0)
+  | .read (i+1) => if isModule then some (.cell i) else some (.slot (i+1))
   | .capture i => slots[i]?.join.map Term.cell
   | .unary op a => (a.resolve slots isModule).map (.unary op)
   | .binary op a b => return .binary op (← a.resolve slots isModule) (← b.resolve slots isModule)
@@ -44,15 +44,18 @@ def Raw.resolve (slots : Array (Option Nat)) (isModule : Bool) : Raw → Option 
 structure Input where
   slots : Array (Option Nat)
   entry : Raw
-  functions : List Raw
+  functions : List (List Raw × Raw)
   bindings : List Raw
   steps : Array Script.Step
 
 def Input.read (i : Input) : Option Module := do
   let root ← i.entry.resolve i.slots true
-  let fs ← i.functions.mapM (Raw.resolve i.slots false)
+  let fs ← i.functions.mapM fun (locals,body) => do
+    let names ← locals.mapM (Raw.resolve i.slots false)
+    let e ← body.resolve i.slots false
+    return names.foldr Chain.bind (.result e)
   let vs ← i.bindings.mapM (Raw.resolve i.slots true)
-  return ⟨(root::fs).toArray,vs.toArray,i.steps⟩
+  return ⟨(.result root::fs).toArray,(vs.map Chain.result).toArray,i.steps⟩
 
 local instance : DecidableEq Script.Step := by
   intro x y

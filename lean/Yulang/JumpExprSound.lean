@@ -13,7 +13,7 @@ namespace Yulang.Jump.VM.Expr
 open Fresh.Interval.UnionFlow (Value Outcome)
 open Fresh.WordMachine (pack)
 open Replay (File source measured lookup address)
-variable {defs : Defs} {rs : File} {cells vs : Array Value} {arg : Value}
+variable {defs : Defs} {rs : File} {cells vs : Array Value} {locals : Array Value}
   {goal : Outcome} {c : Context} {pc j : Nat} {g : Image}
 
 private theorem bind {out : Outcome} {k : Value → Outcome} {f l : Value → Status Value}
@@ -60,10 +60,10 @@ private theorem stop (a b : Block) (p : Nat) :
 
 private theorem expression (e : Term)
     (recur : c.budget ≠ 0 → Hyp defs rs cells goal c.budget)
-    (stk : Stack c.outer arg vs)
+    (stk : Stack c.outer locals vs) (scope : e.scoped locals.size = true)
     (fit : Fits rs c.id pc j (compile e pc j))
     (h : Agree (source rs cells) goal
-      (resume (eval cells arg (run defs cells c.budget) e)
+      (resume (eval cells locals (run defs cells c.budget) e)
         (c.later ((compile e pc j).stop pc) vs))) :
     Agree (source rs cells) goal (.live (c.atPC pc vs)) := by
   induction e generalizing pc j vs with
@@ -71,10 +71,12 @@ private theorem expression (e : Term)
     apply before
     rw [step (fit.first cells)]
     exact h
-  | arg =>
+  | slot i =>
     apply before
     rw [step (fit.first cells)]
-    simp only [Instr.single,execute,read,Context.atPC,Nat.add_zero,stk.read,finish]
+    have lt : i < locals.size := of_decide_eq_true scope
+    simp only [Instr.single,execute,read,Context.atPC,stk.read i lt,Array.getElem?_eq_getElem lt,finish]
+    simp only [eval,Array.getElem?_eq_getElem lt,Option.map_some,Option.getD_some,resume] at h
     exact h
   | cell i =>
     apply before
@@ -85,7 +87,7 @@ private theorem expression (e : Term)
   | unary f x ih =>
     simp only [compile] at fit
     obtain ⟨a,b⟩ := fit.split
-    apply ih stk a
+    apply ih stk scope a
     simp only [eval,compile,stop] at h
     apply bind h
     intro v cont
@@ -97,11 +99,11 @@ private theorem expression (e : Term)
     simp only [compile] at fit
     obtain ⟨a,b⟩ := fit.split
     obtain ⟨b,op⟩ := b.split
-    apply left stk a
+    apply left stk (Bool.and_eq_true_iff.mp scope).1 a
     simp only [eval,compile,stop] at h
     apply bind h
     intro v cont
-    apply right (stk.push v) b
+    apply right (stk.push v) (Bool.and_eq_true_iff.mp scope).2 b
     apply bind cont
     intro w endOp
     apply before
@@ -111,7 +113,7 @@ private theorem expression (e : Term)
   | call target x ih =>
     simp only [compile] at fit
     obtain ⟨a,b⟩ := fit.split
-    apply ih stk a
+    apply ih stk scope a
     simp only [eval,compile,stop] at h
     apply bind h
     intro v cont
@@ -122,40 +124,66 @@ private theorem expression (e : Term)
     obtain ⟨guard,tail⟩ := tail.split
     obtain ⟨b,tail⟩ := tail.split
     obtain ⟨jump,d⟩ := tail.split
-    apply gate stk a
+    obtain ⟨both,noOk⟩ := Bool.and_eq_true_iff.mp scope
+    obtain ⟨gateOk,yesOk⟩ := Bool.and_eq_true_iff.mp both
+    apply gate stk gateOk a
     simp only [eval,compile,stop] at h
     apply bind h
     intro v cont
     apply test (guard.first cells)
     · rintro rfl
-      apply left stk b
-      cases out : eval cells arg (run defs cells c.budget) yes <;>
+      apply left stk yesOk b
+      cases out : eval cells locals (run defs cells c.budget) yes <;>
         simp only [out,resume] at cont
       case ok => exact skip (jump.first cells) cont
       all_goals exact cont
     · rintro rfl
-      exact right stk d cont
+      exact right stk noOk d cont
+
+/-- At a local boundary there are no temporary operands. A completed
+binding becomes the next permanent slot. Its expression may call other
+functions, abort or exhaust depth even if no later slot reads it. -/
+private theorem bindings (chain : Chain)
+    (recur : c.budget ≠ 0 → Hyp defs rs cells goal c.budget)
+    (scope : chain.scoped locals.size = true)
+    (fit : Fits rs c.id pc j (chain.compileAt pc j))
+    (h : Agree (source rs cells) goal
+      (resume (chain.evalAll cells (run defs cells c.budget) locals)
+        (fun v => Typing.deliver c.outer v c.saved))) :
+    Agree (source rs cells) goal (.live (c.atPC pc (c.outer ++ locals))) := by
+  induction chain generalizing locals pc j with
+  | result e =>
+    obtain ⟨code,last⟩ := fit.split
+    apply expression e recur (Stack.initial c.outer locals) scope code
+    simp only [Chain.evalAll] at h
+    cases out : eval cells locals (run defs cells c.budget) e <;> simp only [out,resume] at h
+    case ok v =>
+      apply before
+      rw [← returning (v := v) (c := c) (Stack.initial c.outer locals).restore
+        (last.first cells)] at h
+      exact h
+    all_goals exact h
+  | bind rhs rest ih =>
+    obtain ⟨code,later⟩ := fit.split
+    obtain ⟨well,next⟩ := Bool.and_eq_true_iff.mp scope
+    apply expression rhs recur (Stack.initial c.outer locals) well code
+    rw [Chain.evalAll] at h
+    apply bind h
+    intro x cont
+    have go := ih (locals := locals.push x) (by simpa using next) later cont
+    simpa only [Context.later,Array.append_push] using go
 
 private theorem frame (ok : check defs rs = true) (n : Nat)
     (recur : n ≠ 0 → Hyp defs rs cells goal n) :
     Hyp defs rs cells goal (n+1) := by
   intro id x outer saved live cont
   obtain ⟨entry,found⟩ := live
-  obtain ⟨e,row,fit⟩ := linked ok found
-  obtain ⟨code,last⟩ := fit.split
+  obtain ⟨e,row,well,fit⟩ := linked ok found
   rw [run] at cont
   simp only [row] at cont
   let c : Context := ⟨id,n,outer,saved⟩
-  apply expression (c := c) _ recur (Stack.initial outer x) code
-  change Agree _ goal (resume (eval cells x (run defs cells n) e) _)
-  cases out : eval cells x (run defs cells n) e <;> simp only [out,resume] at cont
-  case ok v =>
-    apply before
-    have hit : ((source rs cells).body c.id)[(compile e 0 0).stop 0]? = some .ret :=
-      last.first cells
-    rw [← returning (v := v) (c := c) (Stack.initial outer x).restore hit] at cont
-    exact cont
-  all_goals exact cont
+  have step := bindings (locals := #[x]) (c := c) e recur well fit cont
+  simpa [c,Context.atPC] using step
 
 private theorem recursive (ok : check defs rs = true) (n : Nat) :
     Hyp defs rs cells goal (n+1) := by

@@ -35,8 +35,8 @@ impl Program {
             let fs = defs
                 .iter()
                 .map(|f| {
-                    assert!(f.bindings.is_empty());
-                    term(&f.body)
+                    let locals = f.bindings.iter().map(term).collect::<Vec<_>>();
+                    format!("([{}],{})", locals.join(","), term(&f.body))
                 })
                 .collect::<Vec<_>>();
             let vs = entry.bindings.iter().map(term).collect::<Vec<_>>();
@@ -116,6 +116,19 @@ pub(super) fn evidence(proof: &mut String, i: usize, t: &Trace) {
             .unwrap();
         }
     }
+    if i == 10 {
+        // Slot 2 is a temporary during evaluation of the second binding.
+        // Reading it before the binding is committed must be rejected.
+        for (old, new) in [("(.read 0)", "(.read 2)"), ("(.read 2)", "(.read 1)")] {
+            let bad = changed(&t.input, old, new);
+            writeln!(
+                proof,
+                "example : Expr.verify ⟨{bad},{}⟩ program{i} = false := by decide +kernel",
+                t.source_steps
+            )
+            .unwrap();
+        }
+    }
     if i == 9 {
         let altered = changed(&t.input, ".read 2", ".read 1");
         let steps = changed(&t.source_steps, ".test 2 5", ".test 2 6");
@@ -127,4 +140,53 @@ pub(super) fn evidence(proof: &mut String, i: usize, t: &Trace) {
             .unwrap();
         }
     }
+}
+
+// Deliberately use the resolved IR. Script lowering often turns the same
+// bindings into detached module cells before invoking the scalar compiler.
+pub(super) fn locals() -> Trace {
+    let number = |i: i32| Expr::Literal(Value::Num(i.into()));
+    let binary = |op, a, b| Expr::Binary(op, Box::new(a), Box::new(b));
+    let call = |a| Expr::Call(1, Box::new(a));
+    let read = Expr::Read;
+    let entry = Function {
+        bindings: vec![call(number(4))],
+        body: Expr::Literal(Value::Bit(false)),
+    };
+    let recursive = Function {
+        bindings: vec![
+            binary(Op::Sub, read(0), number(1)),
+            binary(Op::Mul, read(0), read(0)),
+        ],
+        body: Expr::Branch(
+            Box::new(binary(Op::Less, read(1), number(1))),
+            Box::new(read(2)),
+            Box::new(binary(Op::Add, call(read(1)), read(2))),
+        ),
+    };
+    TRACE.with_borrow_mut(|slot| *slot = Some(Trace::default()));
+    let p = Program::closed(
+        vec![entry, recursive],
+        &[Binding::Value(0)],
+        Default::default(),
+        None,
+    )
+    .unwrap();
+    let mut steps = [Step::Eval(0)];
+    assert!(p.check_steps(&mut steps, |_| {
+        crate::recursive::branch::handlers::Kind::Scalar
+    }));
+    let plan = WordPlan::prepare(&p, &steps).unwrap();
+    let out = plan.run(
+        &p,
+        &steps,
+        5,
+        |_| true,
+        |i, v| {
+            assert_eq!((i, v), (0, &Value::Num(30.into())));
+            Some(())
+        },
+    );
+    assert!(matches!(out, Some(Exit::Return(Outcome::Value(_)))));
+    TRACE.take().unwrap()
 }

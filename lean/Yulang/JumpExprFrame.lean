@@ -47,24 +47,30 @@ theorem bad : Agree g goal (.done .stuck) := by
   intro n result hit ok
   exact False.elim (ok (same _ n result hit ok))
 
-/-- Keep the caller's stack prefix intact and the argument at the
-base, while evaluating arbitrarily nested temporary operands. -/
-structure Stack (outer : Array Value) (arg : Value) (vs : Array Value) : Prop where
-  read : vs[outer.size]? = some arg
+/-- The frame's prefix and every local are preserved while temporary
+operands accumulate. All local addresses are relative to the base. -/
+structure Stack (outer locals vs : Array Value) : Prop where
+  size : outer.size + locals.size ≤ vs.size
+  read : ∀ i, i < locals.size → vs[outer.size+i]? = locals[i]?
   restore : vs.extract 0 outer.size = outer
 
-variable {outer vs cells : Array Value} {arg : Value}
+variable {outer locals vs cells : Array Value}
 
-theorem Stack.initial (outer : Array Value) (arg : Value) : Stack outer arg (outer.push arg) := by
+theorem Stack.initial (outer locals : Array Value) : Stack outer locals (outer ++ locals) := by
   constructor
-  · rw [Array.getElem?_push]; simp
-  · rw [Array.extract_push]; simp
+  · simp
+  · intro i _
+    rw [Array.getElem?_append_right (by omega)]
+    simp
+  · simp
 
-theorem Stack.push (h : Stack outer arg vs) (x : Value) : Stack outer arg (vs.push x) := by
-  have lt := (Array.getElem?_eq_some_iff.mp h.read).choose
+theorem Stack.push (h : Stack outer locals vs) (x : Value) : Stack outer locals (vs.push x) := by
+  have size := h.size
   constructor
-  · rw [Array.getElem?_push]; simp [Nat.ne_of_lt lt,h.read]
-  · rw [Array.extract_push]; simp [Nat.le_of_lt lt,h.restore]
+  · simp; omega
+  · intro i lt
+    rw [Array.getElem?_push,ite_eq_right (by omega),h.read i lt]
+  · rw [Array.extract_push]; simp [show outer.size ≤ vs.size by omega,h.restore]
 
 structure Context where
   id : Nat

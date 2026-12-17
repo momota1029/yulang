@@ -32,7 +32,7 @@ def invoke (target : Nat) : Builder :=
 
 def build : Term → Builder
   | .literal v => one fun _ => .get (.literal v)
-  | .arg => one fun _ => .get (.local 0)
+  | .slot i => one fun _ => .get (.local i)
   | .cell i => one fun _ => .get (.cell i)
   | .unary f x => (build x).seq (one fun _ => .unary f)
   | .binary f x y => (build x).seq ((build y).seq (one fun _ => .binary f))
@@ -45,7 +45,11 @@ def build : Term → Builder
     let jump := one fun p => .jump (p+1+c.width)
     a.seq (guard.seq (b.seq (jump.seq c)))
 
-def body (e : Term) := (build e).fill 0 0 ⟨[.ret],[]⟩
+def buildChain : Chain → Builder
+  | .result e => (build e).seq (one fun _ => .ret)
+  | .bind e rest => (build e).seq (buildChain rest)
+
+def body (e : Chain) := (buildChain e).fill 0 0 ⟨[],[]⟩
 
 def Emits (a : Builder) (p j : Nat) (b : Block) :=
   a.width = b.ops.length ∧ a.slots = b.targets.length ∧
@@ -65,7 +69,7 @@ private theorem Emits.combine {a b : Builder} {p j : Nat} {x y : Block}
 
 theorem emits (e : Term) (p j : Nat) : Emits (build e) p j (compile e p j) := by
   induction e generalizing p j with
-  | literal | arg | cell => exact ⟨rfl,rfl,fun _ => rfl⟩
+  | literal | slot | cell => exact ⟨rfl,rfl,fun _ => rfl⟩
   | unary f x ih =>
     exact (ih p j).combine ⟨rfl,rfl,fun _ => rfl⟩
   | binary f x y left right =>
@@ -91,10 +95,17 @@ theorem emits (e : Term) (p j : Nat) : Emits (build e) p j (compile e p j) := by
       exact ⟨rfl,rfl,fun _ => rfl⟩
     exact k
 
-theorem exact_body (e : Term) : body e = Expr.body e := (emits e 0 0).2.2 (op .ret)
+theorem emits_chain (e : Chain) (p j : Nat) :
+    Emits (buildChain e) p j (e.compileAt p j) := by
+  induction e generalizing p j with
+  | result x => exact (emits x p j).combine ⟨rfl,rfl,fun _ => rfl⟩
+  | bind x rest ih => exact (emits x p j).combine (ih _ _)
+
+theorem exact_body (e : Chain) : body e = Expr.body e := by
+  simpa [body,Expr.body,Block.seq] using (emits_chain e 0 0).2.2 ⟨[],[]⟩
 
 def nodes : Term → Nat
-  | .literal _ | .cell _ | .arg => 1
+  | .literal _ | .cell _ | .slot _ => 1
   | .unary _ x | .call _ x => nodes x + 1
   | .binary _ x y => nodes x + nodes y + 1
   | .branch t x y => nodes t + nodes x + nodes y + 1
@@ -103,13 +114,21 @@ theorem widths (e : Term) :
     nodes e ≤ (build e).width ∧ (build e).width + (build e).slots ≤ 2 * nodes e := by
   induction e <;> simp only [build,one,invoke,seq,nodes] <;> omega
 
-theorem size (e : Term) :
-    nodes e + 1 ≤ (body e).ops.length ∧
-    (body e).ops.length + (body e).targets.length ≤ 2 * nodes e + 1 := by
-  obtain ⟨ops,targets,_⟩ := emits e 0 0
-  have bounds := widths e
-  simp [exact_body,Expr.body,Block.seq,op,← ops,← targets]
-  omega
+def volume : Chain → Nat
+  | .result x => nodes x
+  | .bind x rest => nodes x + volume rest
+
+theorem size (e : Chain) :
+    volume e + 1 ≤ (body e).ops.length ∧
+    (body e).ops.length + (body e).targets.length ≤ 2 * volume e + 1 := by
+  have bound : volume e + 1 ≤ (buildChain e).width ∧
+      (buildChain e).width + (buildChain e).slots ≤ 2 * volume e + 1 := by
+    induction e with
+    | result x => have := widths x; simp only [buildChain,seq,one,volume]; omega
+    | bind x _ ih => have := widths x; simp only [buildChain,seq,volume]; omega
+  obtain ⟨ops,targets,_⟩ := emits_chain e 0 0
+  rw [exact_body,Expr.body,← ops,← targets]
+  exact bound
 
 def check := checkWith body
 

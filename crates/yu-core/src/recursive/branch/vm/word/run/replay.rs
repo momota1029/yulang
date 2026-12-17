@@ -285,7 +285,7 @@ fn script(proof: &mut String, i: usize, t: &Trace, budget: usize) {
     .unwrap();
     input::evidence(proof, i, t);
     writeln!(proof, "example := Script.script safe{i}").unwrap();
-    if i < 9 {
+    if i != 9 {
         writeln!(
             proof,
             "example := Script.finished safe{i} (by decide +kernel)"
@@ -402,14 +402,7 @@ fn check_jump_script() {
             Err(_) => panic!("unexpected failure: {source}"),
         }
         assert!(!t.samples.is_empty(), "WordPlan not selected: {source}");
-        writeln!(proof, "def rows{i} : File := {}", t.file).unwrap();
-        writeln!(proof, "theorem valid{i} : check rows{i} = true := by decide +kernel\nexample := @all_inputs rows{i} valid{i}").unwrap();
-        writeln!(
-            proof,
-            "theorem inferred{i} : signatures rows{i} {} = true := by decide +kernel\nexample := Typing.public_safe valid{i} inferred{i} (by decide +kernel)",
-            t.signatures
-        )
-        .unwrap();
+        prove(&mut proof, i, depth, &t);
         if i == 0 {
             for (old, new) in [
                 ("(.num (7))", "(.num (8))"),
@@ -493,24 +486,36 @@ fn check_jump_script() {
             )
             .unwrap();
         }
-        for (body, tags) in &t.initializers {
-            writeln!(
-                proof,
-                "example := Typing.initializer_safe valid{i} {} {body} {tags} (by decide +kernel)",
-                t.public
-            )
-            .unwrap();
-        }
-        for (j, s) in t.samples.iter().enumerate() {
-            writeln!(
+    }
+    prove(&mut proof, 10, 5, &input::locals());
+    if let Some(path) = std::env::var_os("YULANG_JUMP_SCRIPT") {
+        std::fs::write(path, proof).unwrap();
+    }
+}
+
+fn prove(proof: &mut String, i: usize, depth: usize, t: &Trace) {
+    writeln!(proof, "def rows{i} : File := {}", t.file).unwrap();
+    writeln!(proof, "theorem valid{i} : check rows{i} = true := by decide +kernel\nexample := @all_inputs rows{i} valid{i}").unwrap();
+    writeln!(
+            proof,
+            "theorem inferred{i} : signatures rows{i} {} = true := by decide +kernel\nexample := Typing.public_safe valid{i} inferred{i} (by decide +kernel)",
+            t.signatures
+        )
+        .unwrap();
+    for (body, tags) in &t.initializers {
+        writeln!(
+            proof,
+            "example := Typing.initializer_safe valid{i} {} {body} {tags} (by decide +kernel)",
+            t.public
+        )
+        .unwrap();
+    }
+    for (j, s) in t.samples.iter().enumerate() {
+        writeln!(
                 proof,
                 "def eval{i}_{j} : Sample := {s}\nexample := @observed rows{i} valid{i} eval{i}_{j} (by decide +kernel)"
             )
             .unwrap();
-        }
-        script(&mut proof, i, &t, depth - 1);
     }
-    if let Some(path) = std::env::var_os("YULANG_JUMP_SCRIPT") {
-        std::fs::write(path, proof).unwrap();
-    }
+    script(proof, i, t, depth - 1);
 }
