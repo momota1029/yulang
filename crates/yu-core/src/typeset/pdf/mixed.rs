@@ -318,9 +318,48 @@ pub fn render_book(
     book: &Book,
     min_gap: f32,
     max_pieces: usize,
-    mut paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
-    mut observe: Option<&mut dyn FnMut(super::Placement)>,
+    paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
+    observe: Option<&mut dyn FnMut(super::Placement)>,
 ) -> Result<Vec<u8>, Error> {
+    render_book_traced(
+        paragraphs,
+        bodies,
+        book,
+        min_gap,
+        max_pieces,
+        paint,
+        BookTrace {
+            placements: observe,
+            phase: &mut |_| {},
+        },
+    )
+}
+
+/// Completed phases, in order. Serialization starts after Drawing.
+#[derive(Clone, Copy, Debug)]
+pub enum BookPhase {
+    Fonts,
+    Lines,
+    Pages,
+    Drawing,
+}
+
+pub struct BookTrace<'a, 'b> {
+    pub placements: Option<&'a mut dyn FnMut(super::Placement)>,
+    pub phase: &'b mut dyn FnMut(BookPhase),
+}
+
+/// Same layout as render_book, reporting four boundaries per book.
+pub fn render_book_traced(
+    paragraphs: &[Paragraph],
+    bodies: Vec<Vec<u8>>,
+    book: &Book,
+    min_gap: f32,
+    max_pieces: usize,
+    mut paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
+    trace: BookTrace<'_, '_>,
+) -> Result<Vec<u8>, Error> {
+    let mut observe = trace.placements;
     book.validate()?;
     let s = &book.settings;
     if paragraphs.is_empty() {
@@ -371,6 +410,7 @@ pub fn render_book(
                 0.
             }
     };
+    (trace.phase)(BookPhase::Fonts);
     let mut rows = Vec::new();
     let mut lengths = Vec::new();
     let mut ranges = Vec::new();
@@ -388,6 +428,7 @@ pub fn render_book(
         ranges.push(start..rows.len());
         shaped.push(g);
     }
+    (trace.phase)(BookPhase::Lines);
     let height = NonZeroU32::new((book.height() * 1000.).floor() as u32).ok_or(Error::Geometry)?;
     let leading = NonZeroU32::new((s.leading * 1000.).ceil() as u32).ok_or(Error::Geometry)?;
     let layout = cuts::place(
@@ -403,6 +444,7 @@ pub fn render_book(
         },
         book.columns,
     )?;
+    (trace.phase)(BookPhase::Pages);
     // Page cuts have settled. Record the top of each destination once,
     // using the same baseline chain as the drawing pass.
     let mut destinations = vec![None; paragraphs.len()];
@@ -640,6 +682,7 @@ pub fn render_book(
         }
         page.finish();
     }
+    (trace.phase)(BookPhase::Drawing);
     pdf.finish().map_err(Error::Pdf)
 }
 
