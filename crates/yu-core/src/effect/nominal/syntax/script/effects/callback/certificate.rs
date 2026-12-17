@@ -1,6 +1,7 @@
 //! Replay the actual handler projections with Yulang.RustVisibility.
 //! Only numbers, lists and flags enter Lean. No user source is interpolated.
 use super::*;
+mod grants;
 mod plans;
 use crate::effect::nominal::syntax::Prelude;
 use crate::recursive::branch::handlers::observations::{REPORT, permission};
@@ -45,6 +46,7 @@ pub(in super::super) fn send_inputs(
 pub(super) fn window(w: &Window, caller: &Visibility, result: &Visibility) {
     REPORT.with_borrow_mut(|report| {
         let Some(lines) = report else { return };
+        grants::window(lines, w, caller, result);
         // Outside the union of all Only sets, all parents are indistinguishable.
         let mut parents = BTreeSet::new();
         let history: Vec<_> = std::iter::successors(Some(w), |w| w.previous.as_deref()).collect();
@@ -105,6 +107,7 @@ pub(in super::super) fn shot(
 pub(super) fn select(window: &Window, caller: &Visibility, barriers: &[&Window]) {
     REPORT.with_borrow_mut(|report| {
         let Some(lines) = report else { return };
+        grants::select(lines, window, caller, barriers);
         let history: Vec<_> = std::iter::successors(Some(window), |w| w.previous.as_deref())
             .map(|w| (w.at, matches!(*w.grant, Permission::Glob)))
             .collect();
@@ -229,8 +232,8 @@ pub(super) fn restore(
     });
 }
 
-pub(super) fn state(cb: &Callback) -> Option<String> {
-    REPORT.with_borrow(|r| r.is_some().then(|| read_state(cb)))
+pub(super) fn state(cb: &Callback) -> Option<(String, String)> {
+    REPORT.with_borrow(|r| r.is_some().then(|| (read_state(cb), grants::state(cb))))
 }
 
 fn read_state(cb: &Callback) -> String {
@@ -245,13 +248,13 @@ fn read_state(cb: &Callback) -> String {
 }
 
 pub(super) fn transfer(
-    before: Option<String>,
+    before: Option<(String, String)>,
     barriers: &[&Window],
     inverse: &[&Window],
     passage: &Passage,
     cb: &Callback,
 ) {
-    if let Some(before) = before {
+    if let Some((before, raw)) = before {
         let ids: Vec<_> = barriers.iter().map(|w| w.at).collect();
         let cs: Vec<_> = inverse.iter().rev().map(|w| w.at).collect();
         let step = match passage {
@@ -259,7 +262,9 @@ pub(super) fn transfer(
             Passage::Result => "outgoing",
         };
         REPORT.with_borrow_mut(|r| {
-            r.as_mut().unwrap().insert(format!(
+            let lines = r.as_mut().unwrap();
+            grants::transfer(lines, &raw, barriers, inverse, passage, cb);
+            lines.insert(format!(
                 "{step} {ids:?} {cs:?} {before} = {}",
                 read_state(cb)
             ));
@@ -272,6 +277,7 @@ fn check_visibility_traces() {
     let prelude = Prelude::standard().unwrap();
     REPORT.with_borrow_mut(|r| *r = Some(Default::default()));
     for (body, expected) in [
+        grants::REUSED,
         // The derived carrier of x+x is named after the collapse.
         // Reading the first field must still return just the input x.
         (
@@ -470,6 +476,7 @@ say (deep (p (\x -> \i -> x i)))",
     REPORT.with_borrow(|r| {
         r.as_ref().unwrap().require(&[
             "scalar read",
+            "opposite grants at one boundary",
             "separate carrier",
             "origin read",
             "visible recursive caller",
@@ -546,6 +553,10 @@ say (deep (p (\x -> \i -> x i)))",
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();
     for name in [
+        "Yulang.WindowPermissions.window ",
+        "Yulang.WindowPermissions.barriers ",
+        "Yulang.WindowPermissions.transfer true ",
+        "Yulang.WindowPermissions.transfer false ",
         "Yulang.MeasuredRequest.checkAfter ",
         "Yulang.UnifiedInference.SequentialExecution.Windows.Bridge.checkVisits ",
         "Yulang.UnifiedInference.SequentialExecution.Windows.Origins.check ",
@@ -598,7 +609,7 @@ say (deep (p (\x -> \i -> x i)))",
         let mut source = String::from(
             "import Yulang.StructuralReadReplay\nimport Yulang.SccMeasuredRead\nimport Yulang.SccKernel\nimport Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
-        source.insert_str(0, "import Yulang.WindowInputs\n");
+        source.insert_str(0, "import Yulang.WindowPayments\n");
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large
             // Boolean checks. The window state itself has no DecidableEq.
