@@ -204,7 +204,7 @@ impl Program {
         cache: Option<(&BodyCache, &mut BodyCache)>,
     ) -> Result<Self, Diagnostic> {
         #[cfg(test)]
-        Self::trace_input(&functions, bindings);
+        Self::trace_input(&functions, bindings, &links);
         let count = functions.len();
         let mut cache = cache;
         if let Some((old, next)) = cache.as_mut()

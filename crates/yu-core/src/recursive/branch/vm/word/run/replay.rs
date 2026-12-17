@@ -389,8 +389,12 @@ fn check_jump_script() {
             3,
             Ok("3"),
         ),
+        ("my a = 1 + 1\nmy x = 3 / a\nx + 1", 64, Ok("5/2")),
+        ("my a = 1 + 1\nmy x = 3 / a\nx + 1.0", 64, Ok("2.5")),
+        ("my a = 1 + 1\nmy x:float = a\nx < 3", 64, Ok("true")),
     ];
-    for (i, (source, depth, expect)) in cases.into_iter().enumerate() {
+    for (index, (source, depth, expect)) in cases.into_iter().enumerate() {
+        let i = if index < 10 { index } else { index + 1 };
         TRACE.with_borrow_mut(|t| *t = Some(Trace::default()));
         let compiled = prelude.compile_at(source.into(), None, false).unwrap();
         let result = compiled.run_with_args(&mut Vec::new(), depth, Default::default(), &[]);
@@ -488,6 +492,7 @@ fn check_jump_script() {
         }
     }
     prove(&mut proof, 10, 5, &input::locals());
+    prove(&mut proof, 14, 5, &input::forwarded());
     if let Some(path) = std::env::var_os("YULANG_JUMP_SCRIPT") {
         std::fs::write(path, proof).unwrap();
     }

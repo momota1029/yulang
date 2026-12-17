@@ -16,18 +16,19 @@ test "$(grep -c ' = true := by decide +kernel' "$file")" -eq 12
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 8
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$file"
 echo 'PASS jump index, 8 tapes, 4 rejected branches, 8 altered observations'
-test "$(grep -c '^example := @all_inputs ' "$script")" -eq 11
-test "$(grep -c '^example := Typing.public_safe' "$script")" -eq 11
-test "$(grep -c '^example := @observed ' "$script")" -ge 34
+test "$(grep -c '^example := @all_inputs ' "$script")" -eq 15
+test "$(grep -c '^example := Typing.public_safe' "$script")" -eq 15
+test "$(grep -c '^example := @observed ' "$script")" -ge 47
 test "$(grep -c '^example := Typing.initializer_safe' "$script")" -eq "$(grep -c '^example := @observed ' "$script")"
-test "$(grep -c '^example := Script.script ' "$script")" -eq 11
-test "$(grep -c '^example := Script.finished ' "$script")" -eq 10
-test "$(grep -c '^example := @Script.observed ' "$script")" -eq 11
+test "$(grep -c '^example := Script.script ' "$script")" -eq 15
+test "$(grep -c '^example := Script.finished ' "$script")" -eq 14
+test "$(grep -c '^example := @Script.observed ' "$script")" -eq 15
 test "$(grep -c '^example : Script.forward .* = false' "$script")" -eq 1
-test "$(grep -c '^example := Expr.public_inputs ' "$script")" -eq 11
-test "$(grep -c '^example := Expr.script ' "$script")" -eq 11
-test "$(grep -c '^example := @Expr.observed ' "$script")" -eq 11
-test "$(grep -c '^example : Expr.verify ' "$script")" -eq 10
-test "$(grep -c ' = false := by decide +kernel' "$script")" -eq 34
+test "$(grep -c '^example := Expr.public_inputs ' "$script")" -eq 15
+test "$(grep -c '^example := Expr.selection.mp ' "$script")" -eq 15
+test "$(grep -c '^example := Expr.script ' "$script")" -eq 15
+test "$(grep -c '^example := @Expr.observed ' "$script")" -eq 15
+test "$(grep -c '^example : Expr.verify ' "$script")" -eq 14
+test "$(grep -c ' = false := by decide +kernel' "$script")" -eq 38
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$script"
-echo "PASS 11 scalar images with checked resolved expressions, initialization, control flow and public signatures, $(grep -c '^example := @observed ' "$script") typed evaluations, 33 alterations rejected"
+echo "PASS 15 scalar images with checked resolved expressions, initialization, control flow and public signatures, $(grep -c '^example := @observed ' "$script") typed evaluations, 37 alterations rejected"

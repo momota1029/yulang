@@ -2,7 +2,7 @@
 //! compilation and validation. The independently captured machine rows
 //! are read only after preparation. No source operand is taken from them.
 use super::*;
-use crate::recursive::branch::{Binding, Expr, Function};
+use crate::recursive::branch::{Binding, Expr, Function, Links};
 
 fn term(e: &Expr) -> String {
     match e {
@@ -23,7 +23,11 @@ fn term(e: &Expr) -> String {
 }
 
 impl Program {
-    pub(in crate::recursive::branch) fn trace_input(functions: &[Function], slots: &[Binding]) {
+    pub(in crate::recursive::branch) fn trace_input(
+        functions: &[Function],
+        slots: &[Binding],
+        links: &Links,
+    ) {
         TRACE.with_borrow_mut(|slot| {
             let Some(t) = slot else { return };
             assert!(t.input.is_empty() && !slots.is_empty());
@@ -40,11 +44,19 @@ impl Program {
                 })
                 .collect::<Vec<_>>();
             let vs = entry.bindings.iter().map(term).collect::<Vec<_>>();
+            let edges = |vs: &[(usize, usize)]| {
+                vs.iter()
+                    .map(|(a, b)| format!("({a},{b})"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
             t.input = format!(
-                "{slots},{},[{}],[{}]",
+                "{slots},{},[{}],[{}],[{}],[{}]",
                 term(&entry.body),
                 fs.join(","),
-                vs.join(",")
+                vs.join(","),
+                edges(&links.equal),
+                edges(&links.flow)
             );
         });
     }
@@ -72,6 +84,11 @@ pub(super) fn evidence(proof: &mut String, i: usize, t: &Trace) {
     )
     .unwrap();
     writeln!(proof, "def module{i} := Expr.moduleOf emitted{i}").unwrap();
+    writeln!(
+        proof,
+        "example := Expr.selection.mp (Expr.verified emitted{i}).1"
+    )
+    .unwrap();
     writeln!(proof, "theorem linked{i} : Expr.check module{i}.defs rows{i} = true := (Expr.verified emitted{i}).2.1").unwrap();
     writeln!(proof, "theorem typed{i} : Script.check (module{i}.program rows{i}) = true := Expr.certified emitted{i} safe{i}").unwrap();
     writeln!(
@@ -115,6 +132,21 @@ pub(super) fn evidence(proof: &mut String, i: usize, t: &Trace) {
             )
             .unwrap();
         }
+    }
+    if i >= 11 {
+        let (from, to) = match i {
+            11 | 14 => ("(.rational .add)", ".add"),
+            12 => ("(.real .add)", "(.rational .add)"),
+            13 => ("(.real .less)", ".less"),
+            _ => unreachable!(),
+        };
+        let changed_op = changed(&t.file, from, to);
+        writeln!(
+            proof,
+            "example : Expr.verify input{i} ⟨{changed_op},{},{}⟩ = false := by decide +kernel",
+            t.slots, t.code
+        )
+        .unwrap();
     }
     if i == 10 {
         // Slot 2 is a temporary during evaluation of the second binding.
@@ -164,6 +196,35 @@ pub(super) fn locals() -> Trace {
             Box::new(binary(Op::Add, call(read(1)), read(2))),
         ),
     };
+    execute(entry, recursive, "30")
+}
+
+// The operand of Add is obtained only through an imported forwarding
+// dependency. Its rank is absent from the callee's lower output mask.
+pub(super) fn forwarded() -> Trace {
+    let number = |i: i32| Expr::Literal(Value::Num(i.into()));
+    let binary = |op, a, b| Expr::Binary(op, Box::new(a), Box::new(b));
+    let call = |a| Expr::Call(1, Box::new(a));
+    let entry = Function {
+        bindings: vec![binary(
+            Op::Add,
+            call(binary(Op::Div, number(1), number(2))),
+            number(2),
+        )],
+        body: Expr::Literal(Value::Bit(false)),
+    };
+    let recursive = Function {
+        bindings: vec![],
+        body: Expr::Branch(
+            Box::new(binary(Op::Eq, number(7), number(7))),
+            Box::new(Expr::Read(0)),
+            Box::new(call(Expr::Read(0))),
+        ),
+    };
+    execute(entry, recursive, "5/2")
+}
+
+fn execute(entry: Function, recursive: Function, expected: &str) -> Trace {
     TRACE.with_borrow_mut(|slot| *slot = Some(Trace::default()));
     let p = Program::closed(
         vec![entry, recursive],
@@ -183,7 +244,7 @@ pub(super) fn locals() -> Trace {
         5,
         |_| true,
         |i, v| {
-            assert_eq!((i, v), (0, &Value::Num(30.into())));
+            assert_eq!((i, v.to_string().as_str()), (0, expected));
             Some(())
         },
     );
