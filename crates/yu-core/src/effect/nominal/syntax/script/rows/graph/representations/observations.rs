@@ -338,3 +338,33 @@ fn packed_matches_paths_on_three_ports() {
         }
     }
 }
+
+#[test]
+fn compiled_delivery_keeps_exclusions_and_repeated_ports() {
+    for b in [Base::Int, Base::Str, Base::Bool, Base::Rat, Base::Float] {
+        let exact = Bound::scalar(b);
+        assert_eq!(Flags::concrete(b), Flags::encode(exact, exact));
+    }
+    let edges = [vec![], vec![], vec![1]];
+    let received = Table::receive(
+        &edges,
+        [(0, Base::Int), (2, Base::Bool)].into_iter(),
+        [].into_iter(),
+    );
+    let links = [(0, 0), (1, 1), (2, 1)];
+    let negative = received.transmit(None, &links);
+    assert_eq!(negative, [(1, Flags::concrete(Base::Bool)); 2]);
+    let later = Table::receive(
+        &edges,
+        [(0, Base::Rat), (0, Base::Float), (2, Base::Float)].into_iter(),
+        negative.into_iter(),
+    );
+    assert_eq!(later.get(0), Some(Base::Float));
+    assert_eq!(later.get(1), None);
+    assert_eq!(later.get(2), Some(Base::Float));
+    let all = received.transmit(Some(&later), &links);
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[0].1.key(), Some(Base::Float));
+    assert_eq!(all[1].1.key(), None);
+    assert_eq!(all[2].1.key(), None);
+}

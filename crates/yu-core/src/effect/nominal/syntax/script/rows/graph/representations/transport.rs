@@ -42,16 +42,7 @@ impl Links {
     }
 
     pub(super) fn send(&self, base: &Table, extra: Option<&Table>) -> Option<Arguments> {
-        let mut values = Vec::new();
-        for &(src, dst) in &self.names {
-            let mut flags = base.flags(src);
-            if let Some(t) = extra {
-                flags = flags.add(t.flags(src));
-            }
-            if flags != Flags::default() {
-                values.push((dst, flags));
-            }
-        }
+        let values = base.transmit(extra, &self.names);
         (!values.is_empty()).then(|| Arguments {
             callee: self.callee.clone(),
             values: values.into(),

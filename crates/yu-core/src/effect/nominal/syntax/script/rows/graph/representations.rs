@@ -3,6 +3,7 @@
 //! while the common type supplies the key used by later dictionaries.
 use super::*;
 
+mod arguments;
 mod groups;
 pub(super) use groups::RoleSlots;
 #[cfg(test)]
@@ -218,15 +219,7 @@ impl Scheme {
             observations::instance(&s.cache, entries(), transferred(), None);
             return;
         }
-        let mut ports = vec![Flags::default(); s.cache.after.len()];
-        for (i, b) in entries() {
-            let exact = Bound::scalar(b);
-            ports[i] = ports[i].add(Flags::encode(exact, exact));
-        }
-        for (i, v) in transferred() {
-            ports[i] = ports[i].add(v);
-        }
-        let incoming = Table::propagate(&s.cache.after, |i| ports[i]);
+        let incoming = Table::receive(&s.cache.after, entries(), transferred());
         #[cfg(test)]
         observations::instance(&s.cache, entries(), transferred(), Some(&incoming));
         local.representations = Some(Rc::new(Instance {
