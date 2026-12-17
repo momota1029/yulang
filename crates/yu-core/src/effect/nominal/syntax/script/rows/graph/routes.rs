@@ -2,6 +2,7 @@
 //! occur on a subtraction edge. A bypass, including an invocation of a
 //! shallow continuation, restores that key in the join.
 use super::*;
+use crate::recursive::branch::handlers::visibility;
 
 #[derive(Clone, Copy)]
 pub(super) enum Parameter {
@@ -356,7 +357,7 @@ impl Graph {
             self.contract(id)
                 .is_some_and(|g| g.permission.allows(key.0))
         };
-        (!allows(i) || exit.outer.is_some_and(|id| !allows(id))).then_some(&exit.targets)
+        visibility::bypass(allows(i), || exit.outer.is_none_or(allows)).then_some(&exit.targets)
     }
 
     pub(super) fn walk(

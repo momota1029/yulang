@@ -445,10 +445,10 @@ structure State where
 def empty : State := ⟨[], []⟩
 
 /-- A function-valued argument leaves the callback, incurring one debt.
-A returned function either repays its top debt or adds a positive window. -/
+A returned function repays one matching debt or adds a positive window. -/
 def step (i : Nat) (inward : Bool) (st : State) : State :=
   if inward then
-    if st.credits.head? == some i then {st with credits := st.credits.tail}
+    if i ∈ st.credits then {st with credits := st.credits.erase i}
     else {st with windows := i :: st.windows}
   else {st with credits := i :: st.credits}
 
@@ -456,6 +456,15 @@ variable (coord : Nat → Fin n) (grant : Nat → Permission Key)
 
 def wrap (d : Direction) (ids : List Nat) (v : Value n Key Atom s) : Value n Key Atom s :=
   ids.foldr (fun i x => value (coord i) (grant i) s d x) v
+
+/-- Reordering inverse crossings preserves their action, with multiplicity. -/
+theorem wrap_perm (d : Direction) {xs ys : List Nat} (h : xs.Perm ys)
+    (v : Value n Key Atom s) : wrap coord grant d xs v = wrap coord grant d ys v := by
+  induction h with
+  | nil => rfl
+  | cons i _ ih => simp only [wrap, List.foldr_cons] at *; rw [ih]
+  | swap i j l => exact value_commute _ _ _ _ _ _ _
+  | trans _ _ ih ij => exact ih.trans ij
 
 def denote (st : State) (v : Value n Key Atom s) : Value n Key Atom s :=
   wrap coord grant .release st.credits (wrap coord grant .guard st.windows v)
@@ -476,16 +485,12 @@ theorem step_exact (i : Nat) (inward : Bool) (st : State) (v : Value n Key Atom 
   | false => rfl
   | true =>
     obtain ⟨ws, cs⟩ := st
-    cases cs with
-    | nil => rfl
-    | cons j cs =>
-      by_cases h : j = i
-      · subst j
-        simp only [step, List.head?_cons, beq_self_eq_true, ↓reduceIte, List.tail_cons,
-          denote, wrap, List.foldr_cons]
-        exact (value_opposite _ _ _ .release _).symm
-      · simp only [step, List.head?_cons, beq_iff_eq, Option.some.injEq, h, ↓reduceIte]
-        exact slide coord grant i (j :: cs) (wrap coord grant .guard ws v)
+    by_cases h : i ∈ cs
+    · simp only [step, ↓reduceIte, h, denote]
+      rw [wrap_perm coord grant .release (List.perm_cons_erase h)]
+      exact (value_opposite _ _ _ .release _).symm
+    · simp only [step, ↓reduceIte, h]
+      exact slide coord grant i cs (wrap coord grant .guard ws v)
 
 def argument (ids : List Nat) (st : State) : State :=
   ids.foldl (fun t i => step i false t) st
@@ -573,7 +578,7 @@ theorem call (ids : List Nat) (f : Value n Key Atom (.arrow a b)) (t : Tree n Ke
     funext (argument_exact coord grant ids empty (s := a) (Atom := Atom))]
   exact call_wrap coord grant ids f t
 
-/-- Callback::body consumes whole matching barrier groups, innermost
+/-- The suffix fast path consumes whole matching barrier groups, innermost
 first. Here credits are in Rust vector order. Unmatched groups remain,
 even when a different order of crossings could also cancel. -/
 def restore : List (List Nat) → List Nat → List (List Nat) × List Nat

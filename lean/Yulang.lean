@@ -121,6 +121,11 @@ import Yulang.ProductDispatch
 import Yulang.RecursiveForwarding
 import Yulang.ReturnedVisibility
 import Yulang.RustVisibility
+import Yulang.BoundarySelection
+import Yulang.SignedCallback
+import Yulang.PendingBarriers
+import Yulang.RestoredFrames
+import Yulang.RestoredTransport
 import Yulang.OrderedCapture
 import Yulang.PackedReceivers
 import Yulang.AssociatedOutputs
