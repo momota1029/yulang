@@ -92,7 +92,7 @@ theorem named_exact (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
 /-- Computed finite capacity, not an external universe or path-length cutoff. -/
 theorem named_capacity (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
     (wf : Roles.WellFormed env.cores) (p : Program) (s : State (2 * p.length)) :
-    (saturate env roles wf (lower p) s).length ≤ 8 * p.length := by
+    (saturate env roles wf (lower p) s).length ≤ 12 * p.length := by
   have h := saturate_capacity env roles wf (lower p) s
   omega
 

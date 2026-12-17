@@ -19,6 +19,8 @@ def baseCode : Base → Nat
   | .str => 1
   | .bool => 2
   | .unit => 3
+  | .rat => 4
+  | .float => 5
 
 def model : Model where
   Ty := Roles.Term

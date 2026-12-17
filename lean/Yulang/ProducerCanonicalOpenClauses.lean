@@ -5,7 +5,7 @@ import Yulang.ProducerCanonicalOpen
 
 This extends the complete scalar-lattice code to any finite number of shared
 type parameters. Each clause is an ordered sublist of the parameter slots,
-then `bool`, `int`, `str`, `unit`. The sorted list of minimal clauses has an
+then `bool`, `float`, `int`, `rat`, `str`, `unit`. The sorted list of minimal clauses has an
 executable syntax readback and characterizes contextual equivalence for every
 arbitrary assignment to all parameter slots simultaneously.
 
@@ -25,9 +25,11 @@ variable {n : Nat} {Row : Type u}
 def atomKey : Atom n → Nat
   | .var index => index.val
   | .base .bool => n
-  | .base .int => n + 1
-  | .base .str => n + 2
-  | .base .unit => n + 3
+  | .base .float => n + 1
+  | .base .int => n + 2
+  | .base .rat => n + 3
+  | .base .str => n + 4
+  | .base .unit => n + 5
 
 def clauseLE (first last : List (Atom n)) : Bool :=
   decide (first.map atomKey ≤ last.map atomKey)

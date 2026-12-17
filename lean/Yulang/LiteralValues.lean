@@ -54,7 +54,7 @@ def Literal.kind : Literal FloatValue → Kind
   | .bool _ => .bool
   | .unit => .unit
 
-/-- The legacy inference core has no `float` base constructor. -/
+/-- The legacy four-tag projection still excludes floating-point literals. -/
 def Literal.legacyBase : Literal FloatValue → Option Inference.Base
   | .int _ => some .int
   | .float _ => none

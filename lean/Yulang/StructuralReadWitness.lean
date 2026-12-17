@@ -61,8 +61,42 @@ private theorem recorded : Replay.check values seeds rows shape [sample 9] = tru
   decide +kernel
 
 example : Replay.check values seeds rows shape [sample 5] = false := by decide +kernel
-example : decode (fun _ => pureType (.base .int) : Parameters 1)
-    (.node (.output [] ⟨16,false,false⟩) []) = none := by rfl
+
+/- Compare the original four-tag boundary with the extended one. -/
+private def legacySupported (lo : Lower) : Bool := !lo.range && lo.scalars.toNat < 8
+
+example : legacySupported ⟨16,false,false⟩ = false := by rfl
+example (lo : Lower) (old : legacySupported lo) : supported lo := by
+  simp only [legacySupported, supported, Bool.and_eq_true, decide_eq_true_eq] at old ⊢
+  exact ⟨old.1, Nat.lt_trans old.2 (by decide)⟩
+
+example (ρ : Parameters n) : decode ρ (.node (.output [] ⟨8,false,false⟩) []) =
+    some (.union (.base .int) (.base .rat)) := by rfl
+example (ρ : Parameters n) : decode ρ (.node (.output [] ⟨16,false,false⟩) []) =
+    some (.union (.base .int) (.union (.base .rat) (.base .float))) := by rfl
+example (ρ : Parameters n) : decode ρ (.node (.output [] ⟨32,false,false⟩) []) = none := by rfl
+example (ρ : Parameters n) : decode ρ (.node (.output [] ⟨0,false,true⟩) []) = none := by rfl
+
+example (ρ : Parameters n) : decode ρ (.node (.input 2 (some ⟨8,false,false⟩)) []) =
+    some (.inter (ρ 2).1 (.union (.base .int) (.base .rat))) := by rfl
+
+open StructuralBase (Subtype)
+open InfiniteRowHygiene (Included)
+
+example : ¬ Subtype Included (.base .rat : Value n) (.base .float) :=
+  StructuralBase.distinct_bases_not_subtypes (by decide)
+
+example (ρ : Parameters n) :
+    Subtype Included (output ρ [] ⟨8,false,false⟩) (output ρ [] ⟨16,false,false⟩) := by
+  apply (output_inclusion ρ _ _).mpr
+  intro b
+  cases b <;> simp [Lower.Has,tag] <;> decide
+
+example (ρ : Parameters n) :
+    ¬ Subtype Included (output ρ [] ⟨16,false,false⟩) (output ρ [] ⟨8,false,false⟩) := by
+  intro h
+  have denied : ¬ Lower.Has ⟨8,false,false⟩ (tag .float) := by simp [Lower.Has,tag]; decide
+  exact denied ((output_inclusion ρ _ _).mp h .float rfl)
 
 /- There are no resolvable heads, members or implementation bodies.
 The total role declaration still has to declare its associated slot. -/

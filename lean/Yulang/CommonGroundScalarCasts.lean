@@ -5,7 +5,7 @@ import Yulang.Casts
 /-!
 # Executable compatibility for closed common scalar expressions
 
-The ground scalar grammar consists of the four existing base types, bottom,
+The ground scalar grammar consists of the six representation tags, bottom,
 top, union and intersection. It has no type/row variables. The executable
 checker uses the already proved canonical scalar encoding. This module also
 embeds that finite syntax into the existing cast syntax and proves exact

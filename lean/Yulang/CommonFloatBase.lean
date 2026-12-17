@@ -5,7 +5,7 @@ import Yulang.Binary64
 /-!
 # Literal and binary64 carriers in the extended Common base layer
 
-The four legacy base identities are retained and float is a distinct dedicated
+The inference tags are retained and this separate float literal has its own
 base. Payloads, including NaN words and signed zero, are retained as source
 data; their pattern equality does not redefine their static type.
 

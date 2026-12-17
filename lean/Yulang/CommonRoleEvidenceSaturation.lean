@@ -13,7 +13,7 @@ open CommonRoleDiagnosticEvidenceTransfer (edgeTest edgeTest_exact)
 
 abbrev Fact (n : Nat) := Fin n × Inference.Base
 
-def bases : List Inference.Base := [.int, .str, .bool, .unit]
+def bases : List Inference.Base := [.int, .str, .bool, .unit, .rat, .float]
 def facts (n : Nat) : List (Fact n) :=
   (List.finRange n).flatMap fun i => bases.map fun b => (i,b)
 
@@ -21,7 +21,7 @@ theorem facts_complete (f : Fact n) : f ∈ facts n := by
   rcases f with ⟨i,b⟩
   cases b <;> simp [facts, bases]
 
-theorem facts_length (n : Nat) : (facts n).length = n * 4 := by
+theorem facts_length (n : Nat) : (facts n).length = n * 6 := by
   simp [facts, bases, List.length_flatMap, List.map_const', List.sum_replicate_nat]
 
 def edge (s : State n) (i j : Fin n) : Bool :=
@@ -53,7 +53,7 @@ inductive Derived (s : State n) : Fact n → Prop where
   | seed : Evidence s.atoms i b → Derived s (i,b)
   | transfer : Linked s i j → Derived s (j,b) → Derived s (i,b)
 
-theorem saturate_capacity (s : State n) : (saturate s).length ≤ n * 4 := by
+theorem saturate_capacity (s : State n) : (saturate s).length ≤ n * 6 := by
   rw [← facts_length]
   exact FiniteHorn.saturate_length_le _ _ facts_complete
 

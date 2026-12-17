@@ -20,6 +20,8 @@ private def typeText : StructuralBase.Ty Row → String
   | .base .str => "str"
   | .base .bool => "bool"
   | .base .unit => "()"
+  | .base .rat => "rat"
+  | .base .float => "float"
   | .bottom => "never"
   | .top => "any"
   | .union .bottom right => typeText right

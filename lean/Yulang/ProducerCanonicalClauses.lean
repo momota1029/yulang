@@ -3,7 +3,7 @@ import Yulang.ProducerCanonicalBase
 /-!
 # Lexically ordered minimal clauses for base/lattice producers
 
-The sixteen-bit complete code is converted into a unique finite antichain.
+The sixty-four-bit complete code is converted into a unique finite antichain.
 Each clause is a sorted union of base names; the outer list is an intersection
 of clauses. Only inclusion-minimal accepting role profiles are retained, so
 the representation removes lattice association, duplicates and absorption.
@@ -42,14 +42,16 @@ theorem subset_trans {first middle last : Profile}
 
 theorem profile_ext {first last : Profile}
     (same : ∀ scalar, first.accepts scalar = last.accepts scalar) : first = last := by
-  obtain ⟨b, i, s, u⟩ := first
-  obtain ⟨b', i', s', u'⟩ := last
+  obtain ⟨b, i, s, u, r, f⟩ := first
+  obtain ⟨b', i', s', u', r', f'⟩ := last
   have hb := same .bool
   have hi := same .int
   have hs := same .str
   have hu := same .unit
-  simp only [Profile.accepts] at hb hi hs hu
-  simp [hb, hi, hs, hu]
+  have hr := same .rat
+  have hf := same .float
+  simp only [Profile.accepts] at hb hi hs hu hr hf
+  simp [hb, hi, hs, hu, hr, hf]
 
 theorem subset_antisymm {first last : Profile}
     (left : first.subset last = true) (right : last.subset first = true) : first = last := by
@@ -88,11 +90,18 @@ def _root_.Yulang.ProducerCanonicalBase.Profile.card (profile : Profile) : Nat :
 private theorem card_lt_of_strict (first last : Profile)
     (subset : first.subset last = true) (different : first ≠ last) :
     first.card < last.card := by
-  obtain ⟨b, i, s, u⟩ := first
-  obtain ⟨b', i', s', u'⟩ := last
-  cases b <;> cases i <;> cases s <;> cases u <;>
-    cases b' <;> cases i' <;> cases s' <;> cases u' <;>
-    simp_all [Profile.subset, Profile.card, Profile.members, baseOrder, Profile.accepts] <;> decide
+  have included : first.members ⊆ last.members :=
+    fun b h => (last.mem_members b).mpr ((subset_exact _ _).mp subset b ((first.mem_members b).mp h))
+  have extra : ∃ b ∈ last.members, b ∉ first.members := by
+    apply Classical.byContradiction
+    intro h
+    exact different (subset_antisymm subset ((subset_exact _ _).mpr fun b hb =>
+      (first.mem_members b).mp (Classical.byContradiction fun miss =>
+        h ⟨b, (last.mem_members b).mpr hb, miss⟩)))
+  obtain ⟨b, hb, fresh⟩ := extra
+  have unique : first.members.Nodup := List.Pairwise.filter _ (show baseOrder.Nodup by decide)
+  exact (List.nodup_cons.mpr ⟨fresh, unique⟩).length_le_of_subset
+    (List.cons_subset.mpr ⟨hb, included⟩)
 
 def minimal (expression : Expr) (profile : Profile) : Bool :=
   expression.eval profile &&
@@ -193,7 +202,7 @@ theorem clause_members_lexical (expression : Expr) (clause : List Base)
   exact members_lexical profile
 
 private theorem profiles_lexical : profiles.Pairwise (fun first last =>
-    first.members.map baseName < last.members.map baseName) := by decide
+    first.members.map baseName < last.members.map baseName) := by decide +kernel
 
 theorem clauses_lexical (expression : Expr) :
     (canonicalEncoding expression).Pairwise (fun first last =>
@@ -291,33 +300,33 @@ theorem render_equivalent (leRow : Row → Row → Prop) {first last : Expr}
 namespace Examples
 
 theorem int_str_code :
-    canonicalEncoding (.union (.base .int) (.base .str)) = [[.int, .str]] := by decide
+    canonicalEncoding (.union (.base .int) (.base .str)) = [[.int, .str]] := by decide +kernel
 
 theorem str_int_code :
-    canonicalEncoding (.union (.base .str) (.base .int)) = [[.int, .str]] := by decide
+    canonicalEncoding (.union (.base .str) (.base .int)) = [[.int, .str]] := by decide +kernel
 
 theorem swapped_union_same_encoding :
     canonicalEncoding (.union (.base .int) (.base .str)) =
-      canonicalEncoding (.union (.base .str) (.base .int)) := by decide
+      canonicalEncoding (.union (.base .str) (.base .int)) := by decide +kernel
 
 theorem swapped_union_same_normal_form :
     normalize (.union (.base .int) (.base .str)) =
-      normalize (.union (.base .str) (.base .int)) := by decide
+      normalize (.union (.base .str) (.base .int)) := by decide +kernel
 
 theorem int_str_normal :
-    normalize (.union (.base .str) (.base .int)) = .union (.base .int) (.base .str) := by decide
+    normalize (.union (.base .str) (.base .int)) = .union (.base .int) (.base .str) := by decide +kernel
 
-theorem str_int_display : render (.union (.base .str) (.base .int)) = "int | str" := by decide
+theorem str_int_display : render (.union (.base .str) (.base .int)) = "int | str" := by decide +kernel
 
-theorem sorted_intersection_display : render (.inter (.base .unit) (.base .bool)) = "bool & unit" := by decide
+theorem sorted_intersection_display : render (.inter (.base .unit) (.base .bool)) = "bool & unit" := by decide +kernel
 
-theorem bottom_eliminated : normalize (.union .bottom (.base .int)) = .base .int := by decide
+theorem bottom_eliminated : normalize (.union .bottom (.base .int)) = .base .int := by decide +kernel
 
 theorem lattice_absorption :
-    normalize (.inter (.base .int) (.union (.base .int) (.base .str))) = .base .int := by decide
+    normalize (.inter (.base .int) (.union (.base .int) (.base .str))) = .base .int := by decide +kernel
 
 theorem mixed_union_not_top_code :
-    canonicalEncoding (.union (.base .int) (.base .str)) ≠ canonicalEncoding .top := by decide
+    canonicalEncoding (.union (.base .int) (.base .str)) ≠ canonicalEncoding .top := by decide +kernel
 
 end Examples
 end Yulang.ProducerCanonicalClauses

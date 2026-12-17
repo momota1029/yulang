@@ -12,7 +12,7 @@ open CommonRoleAssociatedStateFlow (Request Computed)
 
 abbrev Fact (n : Nat) := Fin n × Inference.Base
 
-def bases : List Inference.Base := [.int, .str, .bool, .unit]
+def bases : List Inference.Base := [.int, .str, .bool, .unit, .rat, .float]
 def facts (n : Nat) : List (Fact n) :=
   (List.finRange n).flatMap fun slot => bases.map fun head => (slot, head)
 
@@ -20,7 +20,7 @@ theorem facts_complete (fact : Fact n) : fact ∈ facts n := by
   rcases fact with ⟨slot, head⟩
   cases head <;> simp [facts, bases]
 
-theorem facts_length (n : Nat) : (facts n).length = 4 * n := by
+theorem facts_length (n : Nat) : (facts n).length = 6 * n := by
   simp [facts, bases, List.length_flatMap, List.map_const', List.sum_replicate_nat, Nat.mul_comm]
 
 structure Occurrence (n : Nat) where
@@ -152,10 +152,10 @@ theorem saturate_exact (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
         exact List.mem_flatMap.mpr ⟨q, member, occurrence_member env roles wf q head output computed⟩
       · simpa [unary, saturate] using ih
 
-/-- At most four distinct head facts per source slot are inserted. -/
+/-- At most six distinct head facts per source slot are inserted. -/
 theorem saturate_capacity (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
     (wf : Roles.WellFormed env.cores) (p : Source n) (s : State n) :
-    (saturate env roles wf p s).length ≤ 4 * n := by
+    (saturate env roles wf p s).length ≤ 6 * n := by
   rw [← facts_length]
   exact FiniteHorn.saturate_length_le _ _ facts_complete
 

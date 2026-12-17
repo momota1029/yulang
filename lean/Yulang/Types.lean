@@ -11,7 +11,7 @@ This module does not select a subtyping solver or an effect-hygiene model.
 namespace Yulang.Inference
 
 inductive Base where
-  | int | str | bool | unit
+  | int | str | bool | unit | rat | float
   deriving DecidableEq, Repr
 
 universe u v

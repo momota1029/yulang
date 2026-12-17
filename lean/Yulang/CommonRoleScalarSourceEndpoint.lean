@@ -38,7 +38,7 @@ def Endpoint.eval (s : State n) : Endpoint n → Value
 not in equality of scalar values. -/
 def Endpoint.variants : Endpoint n → List Value
   | .fixed value => [value]
-  | .slot _ => [.unknown, .scalar .int, .scalar .bool, .scalar .str, .scalar .unit]
+  | .slot _ => [.unknown, .scalar .int, .scalar .bool, .scalar .str, .scalar .unit, .scalar .rat, .scalar .float]
   | .wrap c e => e.variants.map (.wrap c)
 
 theorem eval_present (s : State n) (e : Endpoint n) : e.eval s ∈ e.variants := by
@@ -61,7 +61,7 @@ def Meaning (a : Fin n → Comp Common.model) : Endpoint n → Value → Prop
   | .wrap _ _, _ => False
 
 /-- All endpoints preserve the independent ordinary model meaning, including
-nested constructors and each of the four scalar heads. -/
+nested constructors and each of the six scalar heads. -/
 theorem eval_sound (s : State n) (a : Fin n → Comp Common.model)
     (models : All Common.model a s.atoms) (e : Endpoint n) :
     Meaning a e (e.eval s) := by

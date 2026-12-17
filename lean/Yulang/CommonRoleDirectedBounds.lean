@@ -16,7 +16,7 @@ def facts (n : Nat) : List (Fact n) :=
 theorem facts_complete (f : Fact n) : f ∈ facts n := by
   rcases f with ⟨side,f⟩
   cases side <;> simp [facts, CommonRoleEvidenceSaturation.facts_complete]
-theorem facts_length (n : Nat) : (facts n).length = n * 8 := by
+theorem facts_length (n : Nat) : (facts n).length = n * 12 := by
   simp [facts, CommonRoleEvidenceSaturation.facts_length]
   omega
 
@@ -50,7 +50,7 @@ inductive Derived (s : State n) : Fact n → Prop where
   | seed : atom f ∈ s.atoms → Derived s f
   | transfer : Linked s side i j → Derived s (side,j,b) → Derived s (side,i,b)
 
-theorem saturate_capacity (s : State n) : (saturate s).length ≤ n * 8 := by
+theorem saturate_capacity (s : State n) : (saturate s).length ≤ n * 12 := by
   rw [← facts_length]
   exact FiniteHorn.saturate_length_le _ _ facts_complete
 

@@ -220,8 +220,7 @@ theorem materialize_exact (state : State n) (receiver : Fin n) (models : state.M
     cases base with
     | int => exact ⟨.int, evidence, by simpa [CommonRoleOrdinaryKnownness.encode, Scalar.term] using encoded.symm⟩
     | str => exact ⟨.str, evidence, by simpa [CommonRoleOrdinaryKnownness.encode, Scalar.term] using encoded.symm⟩
-    | bool => simp [CommonRoleOrdinaryKnownness.encode] at encoded
-    | unit => simp [CommonRoleOrdinaryKnownness.encode] at encoded
+    | bool | unit | rat | float => simp [CommonRoleOrdinaryKnownness.encode] at encoded
   · rintro ⟨scalar, evidence, rfl⟩
     obtain ⟨base, detected⟩ := (CommonRoleOrdinaryKnownness.detect_exists _ _).mpr ⟨scalar.base, evidence⟩
     have same := CommonRoleOrdinaryKnownness.evidence_unique _ _ assignment satisfies base scalar.base

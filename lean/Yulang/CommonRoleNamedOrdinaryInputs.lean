@@ -43,7 +43,7 @@ abbrev table (p : Program) (input : Input) := CommonRoleAmbientMixedSource.table
 abbrev name (p : Program) (input : Input) := CommonRoleAmbientMixedSource.name p (extra input)
 
 def terms (n : Nat) : List (Term (Fin n)) :=
-  [.base .int,.base .bool,.base .str,.base .unit] ++ (List.finRange n).map Term.var
+  [.base .int,.base .bool,.base .str,.base .unit,.base .rat,.base .float] ++ (List.finRange n).map Term.var
 
 private theorem terms_complete (t : Term (Fin n)) : t ∈ terms n := by
   cases t with

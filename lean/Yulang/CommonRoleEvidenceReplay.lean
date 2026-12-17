@@ -60,7 +60,7 @@ theorem validate_exact (initial : State n) :
 theorem batches_length (initial : State n) :
     (batches initial).length = (saturate initial).length := List.length_map ..
 
-theorem batches_bounded (initial : State n) : (batches initial).length ≤ n * 4 := by
+theorem batches_bounded (initial : State n) : (batches initial).length ≤ n * 6 := by
   rw [batches_length]
   exact CommonRoleEvidenceSaturation.saturate_capacity initial
 
@@ -171,7 +171,7 @@ theorem run_computed_bound (registry : List Declaration) (slots : Nat → Fin n)
     (returned : run registry slots sources original initial = some output) :
     ∃ bound, CommonRoleStateMaterializedFrontier.workDomain registry original = some bound ∧
       output.snapshots.length = 1 + (saturate initial).length ∧
-      output.snapshots.length ≤ 1 + n * 4 ∧
+      output.snapshots.length ≤ 1 + n * 6 ∧
       output.rebuilds ≤ 1 + CommonRoleMaterializationProgress.potential original ∧
       output.visits ≤ (1 + CommonRoleMaterializationProgress.potential original) * bound.length := by
   obtain ⟨bound,hbound,hlen,hrebuild,hvisits⟩ :=

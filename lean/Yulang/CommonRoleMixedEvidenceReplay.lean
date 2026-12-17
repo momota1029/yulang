@@ -92,7 +92,7 @@ theorem run_none_iff (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
 /-- Every distinct mixed fact generates one batch, independent of derivation depth. -/
 theorem batches_bounded (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
     (wf : Roles.WellFormed env.cores) (p : Source n) (s : State n) :
-    (batches env roles wf p s).length ≤ n * 4 := by
+    (batches env roles wf p s).length ≤ n * 6 := by
   simpa only [batches,List.length_map] using
     CommonRoleMixedEvidenceClosure.saturate_bounded env roles wf p s
 
@@ -104,7 +104,7 @@ theorem run_computed_bound (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
     (output : Replay n) (returned : run env roles wf p s registry slots sources original = some output) :
     ∃ bound, CommonRoleStateMaterializedFrontier.workDomain registry original = some bound ∧
       output.snapshots.length = 1 + (saturate env roles wf p s).length ∧
-      output.snapshots.length ≤ 1 + n * 4 ∧
+      output.snapshots.length ≤ 1 + n * 6 ∧
       output.rebuilds ≤ 1 + CommonRoleMaterializationProgress.potential original ∧
       output.visits ≤ (1 + CommonRoleMaterializationProgress.potential original) * bound.length := by
   obtain ⟨bound,hbound,hlen,hrebuild,hvisits⟩ :=

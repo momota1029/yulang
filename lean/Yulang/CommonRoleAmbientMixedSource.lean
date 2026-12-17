@@ -231,7 +231,7 @@ theorem solver_source_exact (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
 theorem capacity (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
     (wf : Roles.WellFormed env.cores) (p : Program) (extra : List Nat) (s : State (table p extra).length) :
     (CommonRoleMixedEvidenceClosure.saturate env roles wf (source p extra) (prepared p extra s)).length ≤
-      4 * (2 * p.length + extra.length) := by
+      6 * (2 * p.length + extra.length) := by
   have h := CommonRoleMixedEvidenceClosure.saturate_bounded env roles wf (source p extra) (prepared p extra s)
   have len : (table p extra).length = 2 * p.length + extra.length := by
     simp [table,CommonRoleStructuralAssociatedTemplates.table,

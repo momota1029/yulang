@@ -16,12 +16,14 @@ open Core.PresenceGeneration (Comp)
 open PresenceNormalForm (All)
 
 /-- Internal graph labels are injective; int/str agree with the term encoder.
-The bool/unit labels do not extend the separate first-order role producer. -/
+The remaining labels do not extend the separate first-order role producer. -/
 def code : Inference.Base → Nat
   | .int => 0
   | .str => 1
   | .bool => 2
   | .unit => 3
+  | .rat => 4
+  | .float => 5
 
 theorem code_injective (a b : Inference.Base) : code a = code b ↔ a = b := by
   cases a <;> cases b <;> decide

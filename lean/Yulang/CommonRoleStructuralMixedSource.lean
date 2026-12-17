@@ -197,12 +197,12 @@ theorem solver_source_exact (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
 theorem capacity (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
     (wf : Roles.WellFormed env.cores) (p : Program) (s : State (table p).length) :
     (CommonRoleMixedEvidenceClosure.saturate env roles wf
-      (source (compile p)) (prepared (compile p) s)).length ≤ 8 * p.length := by
+      (source (compile p)) (prepared (compile p) s)).length ≤ 12 * p.length := by
   have h := CommonRoleMixedEvidenceClosure.saturate_bounded env roles wf
     (source (compile p)) (prepared (compile p) s)
   have len : (table p).length = 2 * p.length := by
     simp [table,CommonRoleNamedAssociatedGraph.table_length,compile]
-  exact Nat.le_trans h (by change (table p).length * 4 ≤ 8 * p.length; omega)
+  exact Nat.le_trans h (by change (table p).length * 6 ≤ 12 * p.length; omega)
 
 /-- Raw validation and mixed solver correctness are separate properties. -/
 theorem checked_source_exact (env : Roles.AssocEnv) (roles : Roles.RoleDecls)

@@ -96,6 +96,8 @@ private def baseSlot : Inference.Base → Nat
   | .str => 1
   | .bool => 2
   | .unit => 3
+  | .rat => 4
+  | .float => 5
 
 private def roleSlots (inventory : List Head) (roles : Nat → List ProducerContextual.Head) :
     Nat → List Head
@@ -103,7 +105,9 @@ private def roleSlots (inventory : List Head) (roles : Nat → List ProducerCont
   | 1 => inventory.filter (fun head => decide (collapseHead head = .base .str))
   | 2 => inventory.filter (fun head => decide (collapseHead head = .base .bool))
   | 3 => inventory.filter (fun head => decide (collapseHead head = .base .unit))
-  | name + 4 => inventory.filter (fun head => decide (collapseHead head ∈ roles name))
+  | 4 => inventory.filter (fun head => decide (collapseHead head = .base .rat))
+  | 5 => inventory.filter (fun head => decide (collapseHead head = .base .float))
+  | name + 6 => inventory.filter (fun head => decide (collapseHead head ∈ roles name))
 
 private theorem base_member (inventory : List Head) (roles : Nat → List ProducerContextual.Head)
     (head : Head) (scalar : Inference.Base) (present : head ∈ inventory) :
@@ -112,7 +116,7 @@ private theorem base_member (inventory : List Head) (roles : Nat → List Produc
 
 private theorem role_member (inventory : List Head) (roles : Nat → List ProducerContextual.Head)
     (head : Head) (name : Nat) (present : head ∈ inventory) :
-    head ∈ roleSlots inventory roles (name + 4) ↔ collapseHead head ∈ roles name := by
+    head ∈ roleSlots inventory roles (name + 6) ↔ collapseHead head ∈ roles name := by
   simp [roleSlots, List.mem_filter, present]
 
 private def translate : CommonFinite.Observation Row → CommonNominalFullDemand.Observation Row
@@ -120,7 +124,7 @@ private def translate : CommonFinite.Observation Row → CommonNominalFullDemand
   | .impossible => .impossible
   | .base scalar => .role (baseSlot scalar)
   | .records => .records
-  | .role name => .role (name + 4)
+  | .role name => .role (name + 6)
   | .pairFirst obs => .pairFirst (translate obs)
   | .pairLast obs => .pairLast (translate obs)
   | .field label obs => .field label (translate obs)
@@ -149,7 +153,7 @@ private theorem project_step (oldEnv : CommonFinite.Environment Row)
     rw [roles]
     cases scalar <;> simp [roleSlots, baseSlot, List.mem_filter]
   have roleRoles (head : Head) (name : Nat) :
-      head ∈ newEnv.roles (name + 4) ↔
+      head ∈ newEnv.roles (name + 6) ↔
         head ∈ inventory ∧ collapseHead head ∈ oldEnv.roles name := by
     rw [roles]
     simp [roleSlots, List.mem_filter]

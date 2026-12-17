@@ -106,7 +106,7 @@ theorem evidence_unique (atoms : List (Atom (Fin n))) (slot : Fin n)
 def encode : Inference.Base → Option Roles.Term
   | .int => some (.app 0 [])
   | .str => some (.app 1 [])
-  | .bool | .unit => none
+  | .bool | .unit | .rat | .float => none
 
 def materialize (atoms : List (Atom (Fin n))) (slot : Fin n) : Option Roles.Term :=
   (detect atoms slot).bind encode

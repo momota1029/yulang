@@ -121,7 +121,7 @@ theorem saturate_exact (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
 
 theorem saturate_bounded (env : Roles.AssocEnv) (roles : Roles.RoleDecls)
     (wf : Roles.WellFormed env.cores) (p : Source n) (s : State n) :
-    (saturate env roles wf p s).length ≤ n * 4 := by
+    (saturate env roles wf p s).length ≤ n * 6 := by
   rw [← CommonRoleEvidenceSaturation.facts_length]
   exact FiniteHorn.saturate_length_le _ _ CommonRoleEvidenceSaturation.facts_complete
 
