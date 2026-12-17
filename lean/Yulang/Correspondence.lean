@@ -13,6 +13,9 @@ import Yulang.JumpRust
 import Yulang.WindowByteRouteNative
 import Yulang.WindowScriptRestore
 import Yulang.JumpScriptReplay
+import Yulang.WindowScriptNative
+import Yulang.WindowScriptSend
+import Yulang.JumpExprInput
 
 -- Upper bounds and dictionary keys
 import Yulang.UpperReplay
@@ -25,6 +28,9 @@ import Yulang.InitializerInputs
 import Yulang.RustExposure
 import Yulang.ExposureCost
 import Yulang.WeakKeys
+import Yulang.WeakTail
+import Yulang.DefaultTuple
+import Yulang.WeakFields
 
 -- Structural inference and compiled interface checks
 import Yulang.StructuralSourceInterface
