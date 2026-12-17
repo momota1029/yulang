@@ -781,6 +781,13 @@ run_cmd do
 #print axioms Yulang.BoundaryWrites.complete_of_check
 #print axioms Yulang.BoundaryWrites.cell_of_checks
 #print axioms Yulang.BoundaryWrites.callback_of_checks
+#print axioms Yulang.SignedProjection.admits_iff
+#print axioms Yulang.SignedProjection.concrete
+#print axioms Yulang.SignedProjection.probe_iff
+#print axioms Yulang.SignedProjection.subtraction
+#print axioms Yulang.OriginProjection.raw_of_check
+#print axioms Yulang.OriginProjection.projection_iff
+#print axioms Yulang.OriginProjection.exact_of_checks
 #print axioms Yulang.GraphReplay.parameters
 #print axioms Yulang.GraphReplay.boundary_of_check
 #print axioms Yulang.GraphReplay.projection

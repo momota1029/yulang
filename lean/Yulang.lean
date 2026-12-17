@@ -124,6 +124,8 @@ import Yulang.RustVisibility
 import Yulang.BoundaryCut
 import Yulang.CallEmission
 import Yulang.BoundaryWrites
+import Yulang.SignedProjection
+import Yulang.OriginProjection
 import Yulang.GraphReplay
 import Yulang.ProjectedFlow
 import Yulang.CallbackEvidence
