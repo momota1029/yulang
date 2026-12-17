@@ -34,20 +34,25 @@ impl Column {
         types: &declarations::Scope,
         context: ProductContext,
     ) -> Check<Self> {
-        let ty = if node.first_child().is_none() && identifier(&node).is_ok_and(|s| s == "range") {
+        let ordinary = matches!(context, ProductContext::Annotation);
+        // A comma-free group describes the same value shape. Keep the
+        // written node for runtime checks; packet signatures remain strict.
+        let inner = ordinary
+            .then(|| product::transparent_type_group(&node, false))
+            .flatten();
+        let shape = inner.as_ref().unwrap_or(&node);
+        let ty = if shape.first_child().is_none() && identifier(shape).is_ok_and(|s| s == "range") {
             ColumnType::Range
-        } else if matches!(context, ProductContext::Annotation)
-            && let Some(group) = types.aliases.record(&node, false)
-        {
+        } else if ordinary && let Some(group) = types.aliases.record(shape, false) {
             ColumnType::Nested(Rc::new(Payload::product_in(&group, types, context)?))
-        } else if tokens(&node).next().is_none()
-            && let Ok(group) = single(&node)
+        } else if tokens(shape).next().is_none()
+            && let Ok(group) = single(shape)
             && (group.kind() == K::NamedRecordType
                 || group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some())
         {
             ColumnType::Nested(Rc::new(Payload::product_in(&group, types, context)?))
         } else {
-            ColumnType::Leaf(Payload::plain(&node, types)?)
+            ColumnType::Leaf(Payload::plain(shape, types)?)
         };
         Ok(Self { node, ty, optional })
     }

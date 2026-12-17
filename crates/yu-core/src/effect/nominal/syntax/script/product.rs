@@ -352,7 +352,7 @@ pub(super) enum Rendering {
     Debug,
 }
 
-fn transparent_type_group(outer: &Node, row_already_checked: bool) -> Option<Node> {
+pub(super) fn transparent_type_group(outer: &Node, row_already_checked: bool) -> Option<Node> {
     if tokens(outer).next().is_some() {
         return None;
     }

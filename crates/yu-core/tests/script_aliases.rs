@@ -127,6 +127,107 @@ pub carry(p:{values:list (item)}): [out] {values:list (item)} = {say "seen"; p}
 }
 
 #[test]
+fn grouped_value_record_columns_preserve_the_ordinary_shape() {
+    let declarations = r#"type item = int
+DECLpub keep(p:SHAPE): [out] SHAPE = {say "seen"; p}
+my source = {child:{n:7,hidden:8},empty:{hidden:9,},pair:(13,"ok"),unit:(),xs:[12]}
+pub value = keep source
+my {x:n=3} = value
+(value.child.n, value.empty, value.pair, value.unit, value.xs[0], n)"#;
+    let plain = "{child:{n:int},empty:{},pair:(int,str),unit:(),xs:list (item),x?:item}";
+    let grouped =
+        "{child:({n:(int)}),empty:({}),pair:((int,str)),unit:(()),xs:(list (item)),x?:((item))}";
+    let expected =
+        "{child: {n: int}, empty: {}, pair: (int, str), unit: (), x?: int, xs: list int}";
+    let prelude = Prelude::standard().unwrap();
+    for shape in [plain, grouped] {
+        for aliased in [false, true] {
+            let alias = format!("type payload = {shape}\n");
+            let (decl, ty) = if aliased {
+                (alias.as_str(), "payload")
+            } else {
+                ("", shape)
+            };
+            let source = declarations.replace("DECL", decl).replace("SHAPE", ty);
+            let (script, types) = prelude
+                .inspect_script(source.clone().into())
+                .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+            assert_eq!(
+                types,
+                [
+                    (
+                        "keep".into(),
+                        Some(format!("{expected} -> [out] {expected}"))
+                    ),
+                    ("value".into(), Some(expected.into())),
+                ],
+                "{source}",
+            );
+            let mut stdout = Vec::new();
+            assert_eq!(
+                script.run(&mut stdout, 100).unwrap(),
+                [r#"(7, {}, (13, "ok"), (), 12, 3)"#],
+                "{source}",
+            );
+            assert_eq!(stdout, b"seen\n", "{source}");
+        }
+    }
+
+    for source in [
+        "my r:{x:int}={x:(42,),}\nr",
+        "my r:{x:((int))}={x:(42,),}\nr",
+        "my r:{x:(int)}={x:true,}\nr",
+    ] {
+        let e = compile(source).err().unwrap_or_else(|| panic!("{source}"));
+        assert_eq!(e.cause, Cause::InconsistentTypes, "{source}");
+        assert_eq!(
+            &source[e.range],
+            source.split('=').nth(1).unwrap().lines().next().unwrap()
+        );
+    }
+    // Commas outside an ordinary scalar group still denote a tuple.
+    // A scalar passed to the one-tuple must not become valid by ungrouping.
+    assert!(compile("pub keep(p:{x:((int,))}):{x:((int,))}=p\nkeep {x:42,}").is_err());
+    assert_eq!(
+        run("pub keep(p:((int,))):((int,))=p\nkeep (42,)"),
+        ["(42,)"]
+    );
+    let source = "type invalid = {xs:(list (list int))}\n0";
+    let e = compile(source).err().unwrap_or_else(|| panic!("{source}"));
+    assert_eq!(
+        e.cause,
+        Cause::Unsupported(yu_syntax::SyntaxKind::TypeExpression)
+    );
+    assert_eq!(&source[e.range], "list int");
+}
+
+#[test]
+fn grouped_value_record_columns_do_not_change_packet_types() {
+    for (source, site) in [
+        (
+            "act carrier:\n    our take: (int, (int)) -> int\n0",
+            "(int)",
+        ),
+        ("act carrier:\n    our take: () -> (int, (int))\n0", "(int)"),
+    ] {
+        let e = compile(source).err().unwrap_or_else(|| panic!("{source}"));
+        assert_eq!(
+            e.cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::ParenthesizedTypeGroup)
+        );
+        assert_eq!(&source[e.range], site);
+    }
+    assert_eq!(
+        run(r#"act carrier:
+    our take: (int, int) -> int
+catch carrier::take((19,23)):
+    carrier::take (a,b), k -> k (a+b)
+    v -> v"#),
+        ["42"],
+    );
+}
+
+#[test]
 fn empty_record_annotations_preserve_width_and_distinguish_unit() {
     let declarations = r#"pub width(p:SHAPE): SHAPE = p
 pub nested(p:{child:SHAPE}): {child:SHAPE} = p

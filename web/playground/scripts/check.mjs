@@ -754,6 +754,41 @@ for (const source of [directRecordWithList, aliasedRecordWithList]) {
 }
 assert.ok(run("type bad = {values:list (list int)}\n0").error);
 
+const groupedColumns = `type item = int
+DECLpub keep(p:SHAPE): [out] SHAPE = {say "seen"; p}
+my source = {child:{n:7,hidden:8},empty:{hidden:9,},pair:(13,"ok"),unit:(),xs:[12]}
+pub value = keep source
+my {x:n=3} = value
+(value.child.n, value.empty, value.pair, value.unit, value.xs[0], n)`;
+const plainColumns = "{child:{n:int},empty:{},pair:(int,str),unit:(),xs:list (item),x?:item}";
+const parenthesizedColumns = "{child:({n:(int)}),empty:({}),pair:((int,str)),unit:(()),xs:(list (item)),x?:((item))}";
+const columnType = "{child: {n: int}, empty: {}, pair: (int, str), unit: (), x?: int, xs: list int}";
+for (const shape of [plainColumns, parenthesizedColumns]) {
+    for (const named of [false, true]) {
+        const source = groupedColumns
+            .replace("DECL", named ? `type payload = ${shape}\n` : "")
+            .replaceAll("SHAPE", named ? "payload" : shape);
+        const result = run(source);
+        assert.equal(result.error, null);
+        assert.deepEqual(result.types, [
+            ["keep", `${columnType} -> [out] ${columnType}`],
+            ["value", columnType],
+        ]);
+        assert.deepEqual(result.roots, ['(7, {}, (13, "ok"), (), 12, 3)']);
+        assert.equal(result.stdout, "seen\n");
+    }
+}
+for (const [source, message, at] of [
+    ["my r:{x:((int))}={x:(42,),}\nr", "InconsistentTypes", "{x:(42,),}"],
+    ["type invalid = {xs:(list (list int))}\n0", "Unsupported(TypeExpression)", "list int"],
+    ["act carrier:\n    our take: (int, (int)) -> int\n0", "Unsupported(ParenthesizedTypeGroup)", "(int)"],
+    ["act carrier:\n    our take: () -> (int, (int))\n0", "Unsupported(ParenthesizedTypeGroup)", "(int)"],
+]) {
+    const error = run(source).error;
+    assert.equal(error.message, message);
+    assert.equal(Buffer.from(source).subarray(error.start, error.end).toString(), at);
+}
+
 const emptyRecordAnnotations = `pub width(p:SHAPE): SHAPE = p
 pub nested(p:{child:SHAPE}): {child:SHAPE} = p
 pub effectful(): [out] SHAPE = {say "seen"; {extra:7,}}
