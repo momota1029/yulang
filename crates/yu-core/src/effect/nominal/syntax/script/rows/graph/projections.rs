@@ -363,14 +363,10 @@ impl Graph {
                             .declaration
                             .as_ref()
                             .map_or("Index", |r| r.name.as_str());
+                        let visible = self.visible_member(item, selector);
                         self.selection_error.get_or_insert_with(|| {
                             if let (Some(input), Some(role)) = (receiver, &selector.declaration) {
-                                SelectionError::Unary(
-                                    role.clone(),
-                                    input,
-                                    selector.member.clone(),
-                                    issue,
-                                )
+                                SelectionError::Unary(role.clone(), input, visible, issue)
                             } else {
                                 SelectionError::Role(name.into(), issue)
                             }

@@ -550,11 +550,16 @@ of the same constraints. No potential instance is presumed to exist. -/
 
 namespace Projection
 
-abbrev Label := Nat × Nat × List Nat
+/-- Signature identity, *scoped* immutable dictionary table, method and
+row parameters. Equal method text or equal role IDs alone are not enough. -/
+abbrev Label := Nat × Nat × String × List Nat
 abbrev Map := List (Nat × Nat)
 
 structure Atom where
   label : Label
+  /-- Source range identifies an occurrence for routing and diagnostics.
+  It does not participate in looking up an instance in this table. -/
+  site : Nat × Nat
   ports : List Nat
   deriving DecidableEq
 
@@ -567,7 +572,8 @@ def assign (m : Map) (i : Nat) : Nat := (m.lookup i).getD i
 def rename (m : Map) (a : Atom) : Atom := {a with ports := a.ports.map (assign m)}
 
 def embeds (s t : System) (m : Map) : Bool :=
-  decide (s.visible.map (assign m) = t.visible ∧ ∀ a ∈ s.atoms, rename m a ∈ t.atoms)
+  decide (s.visible.map (assign m) = t.visible ∧ ∀ a ∈ s.atoms,
+    ∃ b ∈ t.atoms, b.label = a.label ∧ b.ports = a.ports.map (assign m))
 
 def check (s t : System) (f g : Map) : Bool := embeds s t f && embeds t s g
 
@@ -584,8 +590,9 @@ theorem pull (ok : embeds s t f = true) (h : Models t accept x seen) :
   constructor
   · rw [← List.map_map,visible,h.1]
   · intro a mem
-    rw [← List.map_map]
-    exact h.2 _ (atoms a mem)
+    obtain ⟨b,hb,label,ports⟩ := atoms a mem
+    rw [← List.map_map, ← ports, ← label]
+    exact h.2 _ hb
 
 theorem solution_iff (ok : check s t f g = true) (accept : Label → List α → Prop)
     (seen : List α) :
@@ -618,6 +625,23 @@ theorem emitted (ok : replay s t f g = true) (i : Nat) :
     check s t f g = true ∧ t.atoms[i]? = s.atoms[i]?.map (rename f) := by
   obtain ⟨valid,order⟩ := (Bool.and_eq_true _ _).mp ok
   exact ⟨valid,by rw [← of_decide_eq_true order, List.getElem?_map]⟩
+
+/-- An implementation can use source locations for diagnostics and
+dispatch even though selecting a dictionary depends only on [Label] and
+the substituted ports. Answers *and* their sites occur in the same order.
+In particular, two identical methods at distinct positions do not become
+a single occurrence when they use one existential input witness. -/
+def observe (answer : Label → List α → β) (x : Assignment α) (a : Atom) : β × Nat × Nat :=
+  (answer a.label (a.ports.map x), a.site)
+
+theorem occurrences (ok : replay s t f g = true)
+    (answer : Label → List α → β) (x : Assignment α) :
+    t.atoms.map (observe answer x) = s.atoms.map (observe answer (x ∘ assign f)) := by
+  have order := of_decide_eq_true ((Bool.and_eq_true _ _).mp ok).2
+  rw [← order, List.map_map]
+  apply List.map_congr_left
+  intro a _
+  simp [Function.comp_def, observe, rename]
 
 end Projection
 

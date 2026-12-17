@@ -9,6 +9,9 @@ pub(in super::super) struct RoleSlots {
     outgoing: HashMap<(Id, usize), (Id, usize)>,
     // A reference can be passed to a combinator before invocation.
     names: HashMap<Site, Id>,
+    // Only allocated when a hidden request witnesses a visible one at
+    // another site. These spans affect diagnostics, never slot routing.
+    projected: Option<Box<HashMap<Id, Arc<attached::MemberSite>>>>,
 }
 
 impl Graph {
@@ -18,6 +21,7 @@ impl Graph {
         first: usize,
         count: usize,
         site: Option<&Node>,
+        visible: Option<&Arc<attached::MemberSite>>,
     ) {
         // Stored products use the value port as their address. Their
         // individual method slots are resolved at projection, not by
@@ -26,6 +30,14 @@ impl Graph {
         for (slot, (_, key, item)) in self.elements[first..first + count].iter().enumerate() {
             if let Some(m) = key.as_ref().and_then(|k| k.member.as_ref()) {
                 let slots = self.role_slots.get_or_insert_default();
+                if let Some(origin) = visible
+                    && origin != m
+                {
+                    slots
+                        .projected
+                        .get_or_insert_default()
+                        .insert(*item, origin.clone());
+                }
                 slots
                     .outgoing
                     .insert((*item, m.range.start), (formal, slot));
@@ -38,6 +50,20 @@ impl Graph {
 }
 
 impl Graph {
+    // A hidden sibling can be visited first, also in grouping. Keep
+    // both immediate and deferred diagnostics at the visible request.
+    pub(in super::super) fn visible_member(
+        &self,
+        item: Id,
+        selector: &Selector,
+    ) -> Option<Arc<attached::MemberSite>> {
+        self.role_slots
+            .as_ref()
+            .and_then(|slots| slots.projected.as_ref()?.get(&item))
+            .or(selector.member.as_ref())
+            .cloned()
+    }
+
     // StoredDispatch.index. Retain the old number even after solving
     // earlier siblings removes them from the public scheme.
     pub(in super::super::super) fn stored_slots(

@@ -291,6 +291,11 @@ fn check_stored_dispatch() {
         "my p x y=(h.left x,h.right y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)\nour read ()=p 1 1",
         r#"((99, 1), ("rat", 1), 99, "rat")"#,
     );
+    trial(
+        r"my h=(tag,\x -> (x.f,x))",
+        "my p x y=(h.0 x,h.1 y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)\nour read ()=p 1 1",
+        r#"((99, 1), ("rat", 1), 99, "rat")"#,
+    );
     let associated = r#"act ask:
     our get: () -> int
 act log:
@@ -329,6 +334,8 @@ run(read())"#;
         "Projection.replay",
         "missing request",
         "source parameter",
+        "moved a method occurrence",
+        "different hidden dictionary scope",
         "old slot",
         "misplaced payload",
     ] {
@@ -343,8 +350,7 @@ run(read())"#;
 fn check_stored_dispatch_guards() {
     let prelude = Prelude::standard().unwrap();
     for (definition, call) in [
-        // Different sites or roles can have unrelated dictionaries.
-        (r"my h=(tag,\x -> (x.f,x))", "h.0 1"),
+        // Different roles can have unrelated dictionaries.
         (
             "role Other 'a:\n    type v\n    our a.other: v\nmy z x=(x.other,x)\nmy h=(tag,z)",
             "h.0 1",

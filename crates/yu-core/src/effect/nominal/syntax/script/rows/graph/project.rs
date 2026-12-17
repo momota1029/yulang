@@ -607,7 +607,7 @@ impl Boundary {
                         })
                         .collect::<Option<_>>()?,
                     nominal,
-                    member: selector.member.clone(),
+                    member: g.visible_member(item, selector),
                     declaration: selector.declaration.clone(),
                     rows: selector.rows.clone(),
                     vars,

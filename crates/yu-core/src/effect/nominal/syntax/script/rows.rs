@@ -648,7 +648,7 @@ impl Scheme {
         }
         let first_slot = g.elements.len();
         let projection = self.projection_witness(site);
-        if let Some(receiver) = projection {
+        if let Some((receiver, _)) = projection {
             let witness = instance.value(g, receiver);
             // StoredReplay.Projection.uses_iff. Only this opening shares
             // the *input* witness. Every actual demand stays in the graph.
@@ -727,7 +727,13 @@ impl Scheme {
         if (self.dispatch.is_some() || self.forwarding.is_some() || self.saved.is_some())
             && !self.elements.is_empty()
         {
-            g.open_role_slots(root, first_slot, self.elements.len(), site);
+            g.open_role_slots(
+                root,
+                first_slot,
+                self.elements.len(),
+                site,
+                projection.map(|(_, m)| m),
+            );
         }
         if let Some(view) = &self.value_record_presence {
             g.result_record_views.insert(root, view.clone());

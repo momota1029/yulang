@@ -7,13 +7,16 @@ use std::collections::BTreeMap;
 
 struct Demand {
     role: u64,
-    member: usize,
+    scope: usize,
+    method: String,
+    site: (usize, usize),
     rows: Vec<usize>,
     ports: Vec<usize>,
 }
 
 impl Demand {
     fn read(
+        scopes: &mut BTreeMap<*const attached::Signature, usize>,
         role: &attached::Signature,
         member: &attached::MemberSite,
         input: Id,
@@ -23,9 +26,13 @@ impl Demand {
     ) -> Self {
         let mut ports = vec![2 * input, 2 * key, 2 * item];
         ports.extend(rows.iter().map(|(_, r)| 2 * r + 1));
+        // Dense indices of live immutable tables, independent of addresses.
+        let next = scopes.len();
         Self {
             role: role.id,
-            member: member.range.start,
+            scope: *scopes.entry(std::ptr::from_ref(role)).or_insert(next),
+            method: member.name.clone(),
+            site: (member.range.start, member.range.end),
             rows: rows.iter().map(|(label, _)| *label).collect(),
             ports,
         }
@@ -33,8 +40,8 @@ impl Demand {
 
     fn term(&self) -> String {
         format!(
-            "⟨({}, {}, {:?}), {:?}⟩",
-            self.role, self.member, self.rows, self.ports
+            "⟨({}, {}, {:?}, {:?}), {:?}, {:?}⟩",
+            self.role, self.scope, self.method, self.rows, self.site, self.ports
         )
     }
 }
@@ -100,12 +107,14 @@ impl Graph {
             .iter()
             .position(|d| d.inputs == [source])
             .unwrap();
+        let mut scopes = BTreeMap::new();
         let original: Vec<_> = scheme
             .elements
             .iter()
             .map(|d| {
                 let k = d.key.as_ref().unwrap();
                 Demand::read(
+                    &mut scopes,
                     k.declaration.as_ref().unwrap(),
                     k.member.as_ref().unwrap(),
                     d.inputs[0],
@@ -120,6 +129,7 @@ impl Graph {
             .map(|(i, k, j)| {
                 let k = k.as_ref().unwrap();
                 Demand::read(
+                    &mut scopes,
                     k.declaration.as_ref().unwrap(),
                     k.member.as_ref().unwrap(),
                     *i,
@@ -191,12 +201,17 @@ impl Graph {
             ));
         }
 
-        // Keep both labels equal across the forward map. The reverse
-        // witness alone catches a hidden request at a different site.
         let (mut lhs, mut rhs) = (original, actual);
-        lhs[other].member += 1;
-        rhs[other].member += 1;
-        out.push_str("-- different hidden dictionary contract\n");
+        // Solver-equivalent occurrences still need distinct dispatch slots.
+        rhs[other].site.1 += 1;
+        out.push_str("-- moved a method occurrence\n");
+        out.push_str(&emit(&before, &system(&rhs, &new_public), false));
+        rhs[other].site.1 -= 1;
+        // Keep the labels identical along the forward map. Only the
+        // reverse witness catches a change in the hidden impl scope.
+        lhs[other].scope += 1;
+        rhs[other].scope += 1;
+        out.push_str("-- different hidden dictionary scope\n");
         out.push_str(&emit(
             &system(&lhs, &old_public),
             &system(&rhs, &new_public),

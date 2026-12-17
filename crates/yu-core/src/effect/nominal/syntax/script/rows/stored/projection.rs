@@ -44,7 +44,10 @@ fn local_row(row: &ArrowRows, receiver: Id, owners: &HashMap<Id, Id>) -> bool {
 }
 
 impl Scheme {
-    pub(in super::super) fn projection_witness(&self, site: Option<&Node>) -> Option<Id> {
+    pub(in super::super) fn projection_witness(
+        &self,
+        site: Option<&Node>,
+    ) -> Option<(Id, &Arc<attached::MemberSite>)> {
         if self.elements.len() < 2
             || self.saved.is_none()
             || self.captures.is_some()
@@ -78,9 +81,10 @@ impl Scheme {
         let first = self.elements.iter().next()?.key.as_ref()?;
         let role = first.declaration.as_ref()?;
         role.unary.as_ref()?;
-        first.member.as_ref()?;
-        // The signature includes the visible impl table. The member
-        // site identifies the original occurrence, even through aliases.
+        let method = &first.member.as_ref()?.name;
+        // Signature identity includes the entire visible impl table.
+        // Selection uses the signature, method name and receiver.
+        // Each occurrence keeps its own span and target for dispatch.
         // A shared variable, extra bound, or different role may remove
         // the witness, so fall back to an ordinary fresh substitution.
         let mut requests = HashMap::new();
@@ -91,11 +95,12 @@ impl Scheme {
                 return None;
             };
             let k = d.key.as_ref()?;
+            let member = k.member.as_ref()?;
             if d.lower != Bound::NEVER
                 || d.upper.is_some()
                 || d.receiver.is_some()
                 || !Arc::ptr_eq(k.declaration.as_ref()?, role)
-                || k.member != first.member
+                || &member.name != method
                 || k.lower != Bound::NEVER
                 || k.collection
                 || k.explicit
@@ -113,7 +118,7 @@ impl Scheme {
             {
                 return None;
             }
-            requests.insert(x, d.item);
+            requests.insert(x, (d.item, member));
         }
         // Equal cardinality plus one removal per field gives a
         // bijection. Each observed result depends on its own demand.
@@ -125,12 +130,12 @@ impl Scheme {
             let Ty::Input(x, None) = arg.as_ref() else {
                 return None;
             };
-            let item = requests.remove(x)?;
+            let (item, member) = requests.remove(x)?;
             if !local(out, *x, item) || !local_row(row, *x, &effects) {
                 return None;
             }
             if name == &field {
-                selected = Some(*x);
+                selected = Some((*x, member));
             }
         }
         selected

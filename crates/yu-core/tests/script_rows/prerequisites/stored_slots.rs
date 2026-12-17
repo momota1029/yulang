@@ -202,6 +202,8 @@ fn two_direct_projections_can_select_different_dictionaries_in_one_call() {
         ("my h=(tag,tag,tag)", "h.2", "h.1"),
         ("my h={left:tag,right:tag}", "h.right", "h.left"),
         ("my h=(tag,tag)", "h.0", "h.0"),
+        (r"my h=(tag,\x -> (x.f,x))", "h.0", "h.1"),
+        (r"my h=(tag,\x -> (x.f,x))", "h.1", "h.0"),
     ] {
         let source = format!(
             "{VALUES}
@@ -262,5 +264,33 @@ read ()"
         );
         assert!(matches!(reject(source),
             Cause::MissingImpl { method, receiver } if method=="f" && receiver=="bool"));
+    }
+}
+
+#[test]
+fn a_missing_dictionary_points_at_the_selected_method_even_if_visited_last() {
+    for field in [0, 1] {
+        for caller in [
+            format!("our read ()=h.{field} true"),
+            format!("my use_field x=h.{field} x\nour read ()=use_field true"),
+        ] {
+            let source = format!(
+                "{VALUES}
+my tag z=(z.f,z)
+my h=(tag,\\x -> (x.f,x))
+{caller}
+read ()"
+            );
+            let start = source.match_indices(".f,").nth(field).unwrap().0 + 1;
+            let d = Prelude::standard()
+                .unwrap()
+                .compile_script(source.into())
+                .err()
+                .expect("no F bool impl");
+            assert!(
+                matches!(d.cause,Cause::MissingImpl { method, receiver } if method=="f" && receiver=="bool")
+            );
+            assert_eq!(d.range, start..start + 1, "{caller}");
+        }
     }
 }
