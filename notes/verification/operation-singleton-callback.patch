@@ -1,0 +1,109 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/function.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/function.rs
+index 2ec14c454611cfab11fa7d2c33b5faa291342f06..17fd40131614ad0ccb73a2e50effb7a97ef2620e 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/function.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/function.rs
+@@ -151,7 +151,8 @@ impl Payload {
+         if group.kind() != K::ParenthesizedTypeGroup || !group.children().any(|n| callback(&n)) {
+             return Self::product(group, types);
+         }
+-        let single = group.children().nth(1).is_none();
++        // A comma describes a tuple even when the group has one child.
++        let single = group.children().nth(1).is_none() && !product::comma(group);
+         let mut fields = Vec::new();
+         for node in group.children() {
+             if node.kind() != K::TypeExpression {
+diff --git a/crates/yu-core/tests/script_operation_callbacks.rs b/crates/yu-core/tests/script_operation_callbacks.rs
+index c0ded05c74806291fcd6ddfd8cd97ce654770c31..cbfdf021d3f165105ca0b4a85052a465cc71a713 100644
+--- a/crates/yu-core/tests/script_operation_callbacks.rs
++++ b/crates/yu-core/tests/script_operation_callbacks.rs
+@@ -73,6 +73,39 @@ handle (observe::ask (\_ -> true))"#;
+     }
+ }
+ 
++#[test]
++fn singleton_callback_payload_is_a_tuple_not_the_function() {
++    let src = r#"act observe:
++    our ask: (() -> int,) -> int
++pub send(n:int) = observe::ask ((\() -> n),)
++my handle(a:[observe] _) = catch a:
++    observe::ask (f,), k -> k (f() + 1)
++handle (send 7)
++handle (send 30)"#;
++    let script = compile(src).unwrap();
++    let (_, ty) = script.schemes().iter().find(|(n, _)| n == "send").unwrap();
++    assert_eq!(ty.to_string(), "int -> [observe] int");
++    assert_eq!(script.run(&mut Vec::new(), 32).unwrap(), ["8", "31"]);
++
++    let bare = src
++        .replace(r"((\() -> n),)", r"(\() -> n)")
++        .replace("(f,),", "f,");
++    reject(&bare);
++    assert_eq!(run(&bare.replace("int,) ->", "int) ->")), ["8", "31"]);
++    reject(&src.replace("-> n),", "-> true),"));
++}
++
++#[test]
++fn a_singleton_callback_tuple_keeps_the_local_row_abstract() {
++    let src = r#"act observe:
++    our ask: (() -> ['e] int,) -> int
++my handle(a:[observe] _) = catch a:
++    observe::ask (f,), k -> k (f())
++handle (observe::ask ((\() -> 7),))"#;
++    reject(src);
++    assert_eq!(run(&src.replace("k (f())", "k 5")), ["5"]);
++}
++
+ #[test]
+ fn product_callbacks_share_the_operation_local_type() {
+     let src = r#"act observe:
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index dcdfd9d64dd2dfc9d33c55b05990739c909bcefa..5dd8888cdee2918f39ac02f40cb604b2fd3c8f73 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -725,6 +725,14 @@ family の引数や操作局所の型を含む型スキームの持ち出しは
+ 純粋な関数しか送っていなくても拒否し、`ask f, k -> k 1` は許す。
+ `ask: (() -> int) -> int` ならどちらの腕も許す。
+ 
++[§4.1 のタプル](../../spec/04-types.md) と [§5.1 の操作署名](../../spec/05-effects.md) により、
++`ask: (() -> int,) -> int` の引数は関数自体ではなく、関数を一つ含むタプルである。
++宣言を読む段階で末尾のコンマを調べ、送信側と腕の両方で位置 0 を持つ積として扱う。
++葉はコンマのない場合と同じ矢印・潜在行を持つ。実行でもその一要素の包みを保ち、
++包みを開いた腕が要素を取り出す。局所行の選択、抽象化、捕捉の可否は変わらない。
++[ProductPackets](../../lean/Yulang/ProductPackets.lean) の積の包装・開封は第一階の値を対象とし、
++関数を含む通信値や Rust の構文からの変換はそこで証明されていない。
++
+ 親の引数 `act observe 'e` が `ask: (() -> ['e] int) -> int` に現れる場合は、
+ §5.1・§5.1a と 2026-12-15 のユーザー判断に従い、送信時の潜在行から同じ親の
+ 対応する位置に包含辺を張る。同じ位置に届く行は和でまとめる。受信する腕の
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index 96639f3fdf6bdf3e2fdde566e42fd5176fef22c3..f420090750c14b8d0f0534b8e8ab7b16271b4b54 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -916,6 +916,27 @@ both (log ())`);
+     assert.equal(output.stdout, expected);
+     assert.deepEqual(output.roots, ["()"]);
+ }
++// The trailing comma keeps its callback in position 0 of a tuple.
++const singletonCallback = String.raw`act observe:
++    our ask: (() -> int,) -> int
++pub send(n:int) = observe::ask ((\() -> n),)
++my handle(a:[observe] _) = catch a:
++    observe::ask (f,), k -> k (f() + 1)
++handle (send 7)
++handle (send 30)`;
++const singletonPayload = run(singletonCallback);
++assert.equal(singletonPayload.error, null);
++assert.deepEqual(singletonPayload.types, [["send", "int -> [observe] int"]]);
++assert.deepEqual(singletonPayload.roots, ["8", "31"]);
++const nakedCallback = singletonCallback.replace(String.raw`((\() -> n),)`, String.raw`(\() -> n)`)
++    .replace("(f,),", "f,");
++assert.equal(run(nakedCallback).error.message, "InconsistentTypes");
++assert.deepEqual(run(nakedCallback.replace("int,) ->", "int) ->")).roots, singletonPayload.roots);
++assert.equal(run(singletonCallback.replace("-> n),", "-> true),")).error.message, "InconsistentTypes");
++const abstractSingleton = singletonCallback.replace("() -> int,", "() -> ['e] int,");
++assert.equal(run(abstractSingleton).error.message, "InconsistentTypes");
++assert.deepEqual(run(abstractSingleton.replace("k (f() + 1)", "k 5")).roots, ["5", "5"]);
++
+ const recordReply = `struct face {axis:int, name:str}
+ struct twin {axis:int, name:str}
+ act font:
