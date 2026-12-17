@@ -26,8 +26,9 @@ impl Driver<'_> {
         {
             return Err(unsupported(site));
         }
-        // The body must see each intervening handler. A callback
-        // may hide it using the permission recorded at entry.
+        // A recursive call inside a protected callback may already be
+        // denied a delimiter before the callee adds its own boundaries.
+        let mut hidden = Vec::new();
         for (i, id) in self.effects.active.iter().enumerate() {
             for &parent in self.effects.parents[id].iter() {
                 let visible = local.visible.admits(*id, parent);
@@ -36,7 +37,11 @@ impl Driver<'_> {
                         return Err(unsupported(site));
                     }
                 } else if !visible {
-                    return Err(unsupported(site));
+                    for (op, sig) in self.effects.catalog.ops.iter().enumerate() {
+                        if sig.mark.parent == parent {
+                            hidden.push((op, *id));
+                        }
+                    }
                 }
             }
         }
@@ -77,7 +82,11 @@ impl Driver<'_> {
                 }
             }
         }
-        let dest = self.pending(lists::center(&[]));
+        let port = match self.effects.tails[index].product_result.clone() {
+            Some(product) => product.port(self),
+            None => Port::Pending(self.pending(lists::center(&[]))),
+        };
+        let dest = port.slot().unwrap();
         self.effects.tails[index]
             .returns
             .push(Use { dest, pc, nested });
@@ -86,9 +95,9 @@ impl Driver<'_> {
             args,
             dest,
             between,
-            hidden: Arc::default(),
+            hidden: hidden.into(),
         }));
-        Ok(Data::Pending(dest))
+        self.open_result(port, None, site)
     }
 
     pub(super) fn finish_recursive(
@@ -98,14 +107,21 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         self.recursive_requests(&frame, site)?;
-        let out = self.port(result, site)?;
-        let (Port::Scalar(value, _) | Port::Sequence(value) | Port::Pending(value)) = out else {
-            return Err(unsupported(site));
+        let out = if let Some(product) = frame.product_result {
+            product.pack(self, result, site)?
+        } else {
+            let out = self.port(result, site)?;
+            let (Port::Scalar(value, _) | Port::Sequence(value) | Port::Pending(value)) = out
+            else {
+                return Err(unsupported(site));
+            };
+            for call in frame.returns {
+                self.same_layout(value, call.dest, site)?;
+                self.weak.ties.push((value, call.dest));
+            }
+            out
         };
-        for call in frame.returns {
-            self.same_layout(value, call.dest, site)?;
-            self.weak.ties.push((value, call.dest));
-        }
+        let value = out.slot().unwrap();
         let owner = frame.entry - 1;
         self.emit_control(Control::Yield(owner));
         self.emit_control(Control::Finish {
@@ -126,7 +142,7 @@ impl Driver<'_> {
             clauses: Vec::new(),
         };
         self.steps[owner] = Step::Handler(Box::new(Control::Enter(code)));
-        Ok(out.data(None))
+        self.open_result(out, None, site)
     }
 
     fn recursive_requests(&mut self, frame: &Loop, site: &Node) -> Check<()> {

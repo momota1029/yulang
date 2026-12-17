@@ -469,3 +469,120 @@ our go(n: int, f: () -> int): int = if n == 0: f() else:
         ));
     }
 }
+
+const NUMBERED: &str = r#"act ask:
+    our get: () -> int
+our run(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> run(n, k n)
+    v -> v
+"#;
+
+#[test]
+fn a_fresh_recursive_closure_sees_only_its_own_installation_and_older_handlers() {
+    let src = format!(
+        r#"{NUMBERED}our go(n: int, f) = if n == 0: f() else:
+    my g() = f() * 10 + ask::get()
+    run(n, go(n - 1, g))
+run(9, go(3, \() -> ask::get()))
+run(8, go(4, \() -> ask::get()))"#
+    );
+    assert_eq!(roots(&src), ["9321", "84321"]);
+    let without_inner = src.replace("run(n, go(n - 1, g))", "go(n - 1, g)");
+    assert_eq!(roots(&without_inner), ["9999", "88888"]);
+    let curried = src.replace("go(n - 1, g)", "go (n - 1) g");
+    assert_eq!(roots(&curried), ["9321", "84321"]);
+    let increment = format!(
+        r#"{NUMBERED}our go(n: int, f: () -> int): int = if n == 0: f() else:
+    run(n, go(n - 1, \() -> f() + 1))
+run(9, go(3, \() -> ask::get()))"#
+    );
+    assert_eq!(roots(&increment), ["12"]);
+}
+
+#[test]
+fn a_rotated_callback_remembers_the_first_denial_across_repeated_handler_addresses() {
+    let src = format!(
+        r#"{NUMBERED}our go(n: int, f: () -> [ask] _, g) =
+    if n == 0: f() * 10 + g() else: run(n, go(n - 1, g, f))
+our z() = ask::get()
+our left() = 100 + ask::get()
+our right() = 200 + ask::get()
+run(9, go(0, z, z))
+run(9, go(1, z, z))
+run(9, go(2, z, z))
+run(9, go(3, z, z))
+run(9, go(4, z, z))
+run(9, go(3, left, right))
+run(9, go(4, left, right))"#
+    );
+    let pair = src.replace("f() * 10 + g()", "(f(), g())");
+    assert_eq!(
+        roots(&pair),
+        [
+            "(9, 9)",
+            "(9, 1)",
+            "(2, 9)",
+            "(9, 3)",
+            "(4, 9)",
+            "(209, 103)",
+            "(104, 209)"
+        ]
+    );
+    for source in [src.clone(), src.replace("-> [ask] _", "-> [ask] int")] {
+        assert_eq!(
+            roots(&source),
+            ["99", "91", "29", "93", "49", "2193", "1249"]
+        );
+    }
+}
+
+#[test]
+fn recursion_from_inside_a_callback_restores_each_saved_argument() {
+    let src = format!(
+        r#"{NUMBERED}our a(n: int, h) = run(n, h (\() -> ask::get()))
+our loop(m: int): int = if m == 0: 0 else: a(m, \x -> loop(m - 1) * 10 + x())
+loop 3"#
+    );
+    assert_eq!(roots(&src), ["123"]);
+}
+
+#[test]
+fn mutable_reads_keep_the_selected_function_and_its_permission_window() {
+    assert_eq!(roots("{my seven() = 7; my $r = seven; $r()}"), ["7"]);
+    assert_eq!(
+        roots("my zero() = 0\nmy seven() = 7\n{my $r = zero; my f = $r; &r = seven; (f(), $r())}"),
+        ["(0, 7)"]
+    );
+    let src = format!(
+        r#"{NUMBERED}our inner f = {{
+    my $r = f
+    run(1, $r() * 10 + ask::get())
+}}
+run(9, inner (\() -> ask::get()))"#
+    );
+    assert_eq!(roots(&src), ["91"]);
+    let bad = src.replace(
+        r"run(9, inner (\() -> ask::get()))",
+        r"inner (\() -> ask::get())",
+    );
+    assert!(matches!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Unhandled(_)
+    ));
+}
+
+#[test]
+fn a_unit_operation_is_a_value_until_applied() {
+    check(
+        "act ask:\n    our get: () -> int\nour app f = f ask::get\nour c = ask::get",
+        &[
+            ("app", "((() -> [ask] int) -> ['e] 'a) -> ['e] 'a"),
+            ("c", "() -> [ask] int"),
+        ],
+    );
+}

@@ -94,6 +94,7 @@ impl Image {
         image.steps.push(Step::Jump(0));
         let reply = image.cell(literal(0));
         image.control(Control::Perform(Send {
+            installations: [].into(),
             operation: 0,
             host: None,
             payload: None,

@@ -131,6 +131,46 @@ impl Driver<'_> {
         to
     }
 
+    // A mutable location owns its own set of dispatch alternatives.
+    // Reading snapshots both the selected closure and its current table.
+    pub(in super::super) fn write_function(
+        &mut self,
+        to: usize,
+        value: Data,
+        site: &Node,
+    ) -> Check<()> {
+        let Port::Closure(from) = self.port(value, site)? else {
+            return Err(mismatch(site));
+        };
+        if !self.effects.accepts_callback(to, from) {
+            // Widen only in straight-line code. A jump back to a dispatch
+            // already emitted for the old alternatives would miss the new tag.
+            if !self.effects.tails.is_empty()
+                || !self.effects.active.is_empty()
+                || self.labels.iter().any(|r| !r.closed)
+            {
+                return Err(unsupported(site));
+            }
+            let Port::Closure(joined) =
+                self.join_closures(&[Port::Closure(to), Port::Closure(from)], site)?
+            else {
+                return Err(mismatch(site));
+            };
+            self.effects.origins.insert(to, joined);
+        }
+        self.steps.push(Step::Set { to, from });
+        Ok(())
+    }
+
+    pub(in super::super) fn snapshot_function(&mut self, value: &Data, site: &Node) -> Check<Data> {
+        let Port::Closure(from) = self.port(value.clone(), site)? else {
+            return Err(unsupported(site));
+        };
+        let to = self.copy_closure(from, site)?;
+        self.steps.push(Step::Set { to, from });
+        Ok(Data::Closure(to))
+    }
+
     pub(super) fn copy_closure(&mut self, from: usize, site: &Node) -> Check<usize> {
         let root = self.effects.origin(from);
         if !self.effects.closures.contains_key(&root) {
@@ -303,6 +343,11 @@ impl Driver<'_> {
             let test = hit
                 .map(|flag| self.unless(Data::Scalar(Base::Bool, Expr::Read(flag + 1)), site))
                 .transpose()?;
+            if let Some((owner, grant)) = self.effects.installations.get(&v.tag)
+                && let Data::Callback(cb) = &mut body
+            {
+                Rc::make_mut(cb).installed_at(*owner, from, grant.clone());
+            }
             let value = apply(self, body)?;
             let value =
                 if value.dispatchable() || matches!(value, Data::Symbol(..) | Data::Variant(..)) {

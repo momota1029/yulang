@@ -27,6 +27,7 @@ pub(super) struct Loop {
     first: usize,
     start: usize,
     returns: Vec<invoke::Use>,
+    product_result: Option<products::Return>,
     depth: usize,
     pub(super) active: Vec<usize>,
     pub(super) table: Option<late::Table>,
@@ -115,13 +116,25 @@ impl Driver<'_> {
             }
             let entry = frame.entry;
             let fresh = frame.fresh_callback.clone();
-            let mut staged = None;
+            let mut staged = Vec::new();
+            if let Some(pair) = &frame.callback_swap {
+                for name in pair.clone() {
+                    let Some(Data::Closure(to)) = self.effects.tails[index].initial.get(&name)
+                    else {
+                        continue;
+                    };
+                    let actual = local.get(&name).ok_or_else(|| unsupported(site))?.clone();
+                    let from = self.route_argument(*to, actual, site)?;
+                    staged.push((name, from));
+                }
+            }
+            let frame = &self.effects.tails[index];
             if let Some((name, to)) = fresh {
-                if self.depth != frame.depth + 1
-                    || frame.active != self.effects.active
-                    || !self
-                        .effects
-                        .same_visibility(&frame.initial.visible, &local.visible)
+                if frame.active == self.effects.active
+                    && (self.depth != frame.depth + 1
+                        || !self
+                            .effects
+                            .same_visibility(&frame.initial.visible, &local.visible))
                 {
                     return Err(unsupported(site));
                 }
@@ -133,11 +146,11 @@ impl Driver<'_> {
                 if !matches!(capture.get(&name), Some(Data::Closure(from)) if *from == to) {
                     return Err(unsupported(site));
                 }
-                let from = self.fresh_argument(to, value.clone(), local, site)?;
-                staged = Some((name, from));
+                let from = self.fresh_argument(to, value.clone(), local, true, site)?;
+                staged.push((name, from));
             }
             let frame = &self.effects.tails[index];
-            let params = frame.arguments(local, &self.effects, site, staged.as_ref(), member)?;
+            let params = frame.arguments(local, &self.effects, site, &staged, member)?;
             if self.depth != frame.depth + 1
                 || !tail_position(site, body, member)
                 || frame.active != self.effects.active
@@ -194,16 +207,33 @@ impl Driver<'_> {
         for name in &names {
             self.enter_tree(local.names.get_mut(name).unwrap(), site)?;
         }
-        let first = self.cells.len();
-        let table = self.prepare_thunks(local, &names, site)?;
-        let callback_swap = if let Origin::Function(f) = origin
+        let mut installations = Vec::new();
+        let mut first = self.cells.len();
+        let mut callback_swap = None;
+        if let Origin::Function(f) = origin
             && let Some(pair) = self.direct_callback_swap(f, local)
-            && self.prepare_callback_swap(local, &pair, site)?
         {
-            Some(pair)
-        } else {
-            None
-        };
+            let routes = [0, 1].map(|i| rows::CallbackRoute {
+                name: pair[i].clone(),
+                direct: vec![pair[1 - i].clone()],
+                sources: Vec::new(),
+            });
+            if self.route_callbacks(local, &routes, Some(&mut installations), site)? {
+                // Prepacked alternatives must outlive every activation.
+                first = pair
+                    .iter()
+                    .filter_map(|n| match local.get(n) {
+                        Some(Data::Closure(i)) => Some(*i),
+                        _ => None,
+                    })
+                    .min()
+                    .ok_or_else(|| unsupported(site))?;
+                callback_swap = Some(pair);
+            } else if self.prepare_callback_swap(local, &pair, site)? {
+                callback_swap = Some(pair);
+            }
+        }
+        let table = self.prepare_thunks(local, &names, site)?;
         let fresh_callback = if let Origin::Function(f) = origin
             && let Some(plan) = self.direct_callback_wrapper(f, local)
         {
@@ -248,6 +278,14 @@ impl Driver<'_> {
                     let slot = self.cells.len();
                     *value = self.snapshot(value, site)?;
                     params.push((name, slot));
+                }
+                Data::Closure(slot)
+                    if self.effects.routed(*slot)
+                        && callback_swap
+                            .as_ref()
+                            .is_some_and(|pair| pair.contains(&name)) =>
+                {
+                    params.push((name, *slot));
                 }
                 Data::Closure(slot)
                     if fresh_callback
@@ -295,6 +333,14 @@ impl Driver<'_> {
             params.sort_unstable_by_key(|(_, to)| *to);
             // Probe a future recursive caller before its intervening
             // handlers exist. This address never names a user handler.
+            for (tag, mask) in installations {
+                self.effects
+                    .installations
+                    .insert(tag, (self.steps.len(), mask));
+            }
+            if let Some((_, slot)) = &fresh_callback {
+                self.install_fresh(*slot, self.steps.len());
+            }
             local.visible.push(self.steps.len());
             self.steps.push(Step::Jump(self.steps.len() + 1));
         }
@@ -302,6 +348,7 @@ impl Driver<'_> {
             first,
             start: self.effects.sends.len(),
             returns: Vec::new(),
+            product_result: None,
             target: Target::Definition(body.clone(), height),
             entry: self.steps.len(),
             depth: self.depth,
@@ -320,7 +367,7 @@ impl Driver<'_> {
 
     fn direct_callback_wrapper(&self, f: &Definition, local: &Env) -> Option<rows::FreshCallback> {
         use super::super::super::expressions::strip;
-        use super::super::{apply::Arguments, bindings::Param};
+        use super::super::bindings::Param;
         let declaration = f.body.parent()?.parent()?;
         let header = one(&declaration.first_child()?, K::Pattern).ok()?;
         let function_name = identifier(&header.first_child()?).ok()?;
@@ -365,27 +412,12 @@ impl Driver<'_> {
             }
         }
         let (slot, formal) = formal?;
-        let mut calls = f.body.descendants().filter_map(|call| {
-            let callee = call.prev_sibling()?;
-            let token = tokens(&callee).next()?;
-            if call.kind() != K::CallTail
-                || callee.kind() != K::IdentifierExpression
-                || token.text() != function_name
-                || !f.references.contains(&token)
-            {
-                return None;
-            }
-            Some(call)
-        });
-        let call = calls.next()?;
+        let mut calls = self_calls(f, &function_name);
+        let (call, args) = calls.next()?;
         if calls.next().is_some() || !fresh_call_position(&call, &f.body) {
             return None;
         }
-        let args = Arguments::read(&call).ok()?;
-        if args.named_end != 0 || args.items.len() != f.params.len() {
-            return None;
-        }
-        let arg = strip(&args.items[slot].1).ok()?;
+        let arg = strip(&args[slot]).ok()?;
         let mut nested = f.body.descendants().filter(|n| match n.kind() {
             K::CaseArm => !scalar_case_arm(n, &scalars),
             K::BindingStatement | K::CatchArm | K::LambdaExpression => true,
@@ -435,12 +467,16 @@ impl Driver<'_> {
         let mut extra = std::collections::BTreeSet::new();
         let mut parent = false;
         for token in captures {
-            if token.parent().is_none_or(|node| {
-                node.kind() != K::IdentifierExpression
-                    || node
-                        .next_sibling()
-                        .is_some_and(|next| next.kind() == K::PathTail)
-            }) {
+            if token
+                .parent()
+                .is_some_and(|node| node.next_sibling().is_some_and(|n| n.kind() == K::PathTail))
+            {
+                continue;
+            }
+            if token
+                .parent()
+                .is_none_or(|node| node.kind() != K::IdentifierExpression)
+            {
                 return None;
             }
             if token.text() == formal {
@@ -495,9 +531,7 @@ impl Driver<'_> {
             }
             let id = identifier(&head).ok()?;
             if let Some(Data::Callback(cb)) = local.get(&id) {
-                if !(cb.initial_scalar_callback() || cb.initial_implicit_unit_callback())
-                    || pair.len() == 2
-                {
+                if !cb.rotating_unit() || pair.len() == 2 {
                     return None;
                 }
                 pair.push(parameters.len());
@@ -525,29 +559,9 @@ impl Driver<'_> {
         }) {
             return None;
         }
-        for call in f.body.descendants().filter(|n| n.kind() == K::CallTail) {
-            let Some(callee) = call.parent().and_then(|n| n.first_child()) else {
-                continue;
-            };
-            let Some(token) = tokens(&callee).next() else {
-                continue;
-            };
-            if callee.kind() != K::IdentifierExpression
-                || token.text() != name
-                || !f.references.contains(&token)
-                || call.prev_sibling() != Some(callee)
-                || !tail_position(&call, &f.body, false)
-            {
-                continue;
-            }
-            let Ok(arguments) = super::super::apply::Arguments::read(&call) else {
-                continue;
-            };
-            if arguments.named_end != 0 || arguments.items.len() != parameters.len() {
-                continue;
-            }
+        for (_, arguments) in self_calls(f, &name) {
             let forwards = |from: usize, to: usize| {
-                let expression = &arguments.items[to].1;
+                let expression = &arguments[to];
                 one(expression, K::IdentifierExpression)
                     .ok()
                     .and_then(|id| identifier(&id).ok())
@@ -697,16 +711,14 @@ impl Loop {
         local: &Env,
         effects: &Effects,
         site: &Node,
-        staged: Option<&(String, usize)>,
+        staged: &[(String, usize)],
         member: bool,
     ) -> Check<Vec<(Data, usize)>> {
         let mut moves = self
             .params
             .iter()
             .map(|(name, to)| {
-                if let Some((fresh_name, from)) = staged
-                    && name == fresh_name
-                {
+                if let Some((_, from)) = staged.iter().find(|(key, _)| key == name) {
                     return Ok((Data::Closure(*from), *to));
                 }
                 let arg = local.get(name).ok_or_else(|| unsupported(site))?;
@@ -850,9 +862,42 @@ fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> 
             .is_ok_and(|name| scalars.contains(&name))
 }
 
-// A fresh argument must be passed by a complete call in the function
-// body, not inside another call's unevaluated argument. An infix operand
-// uses the same lexical window but keeps a continuation after Invoke.
+// A complete positional self-application can use either call syntax.
+// Retain its last tail for the lexical scope and continuation checks.
+fn self_calls<'a>(
+    f: &'a Definition,
+    name: &'a str,
+) -> impl Iterator<Item = (Node, Vec<Node>)> + 'a {
+    f.body.descendants().filter_map(move |callee| {
+        if callee.kind() != K::IdentifierExpression {
+            return None;
+        }
+        let token = tokens(&callee).next()?;
+        if token.text() != name || !f.references.contains(&token) {
+            return None;
+        }
+        let mut args = Vec::new();
+        let mut call = callee;
+        while args.len() < f.params.len() {
+            call = call.next_sibling()?;
+            match call.kind() {
+                K::CallTail => {
+                    let c = super::super::apply::Arguments::read(&call).ok()?;
+                    if c.named_end != 0 || c.items.is_empty() {
+                        return None;
+                    }
+                    args.extend(c.items.into_iter().map(|(_, arg)| arg));
+                }
+                K::MlArgument => args.push(single(&call).ok()?),
+                _ => return None,
+            }
+        }
+        (args.len() == f.params.len()).then_some((call, args))
+    })
+}
+
+// An intervening call can introduce a handler. Check the actual
+// delimiter stack when the back edge is compiled.
 fn fresh_call_position(site: &Node, body: &Node) -> bool {
     if tail_position(site, body, false) {
         return true;
@@ -868,6 +913,8 @@ fn fresh_call_position(site: &Node, body: &Node) -> bool {
             matches!(
                 n.kind(),
                 K::OperatorChain
+                    | K::CallTail
+                    | K::MlArgument
                     | K::Statement
                     | K::IndentedStatementBlock
                     | K::BracedStatementBlockExpression

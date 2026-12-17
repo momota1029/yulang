@@ -121,11 +121,20 @@ impl Driver<'_> {
         Ok(())
     }
 
+    pub(super) fn install_fresh(&mut self, slot: usize, owner: usize) {
+        for recipe in &self.effects.fresh[&slot].recipes {
+            self.effects
+                .installations
+                .insert(recipe.tag, (owner, Rc::new(Permission::Glob)));
+        }
+    }
+
     pub(super) fn fresh_argument(
         &mut self,
         to: usize,
         value: Data,
         env: &Env,
+        recursive: bool,
         site: &Node,
     ) -> Check<usize> {
         let Data::Callback(cb) = value else {
@@ -157,7 +166,11 @@ impl Driver<'_> {
                 let Data::Callback(planned) = &choices[i].body else {
                     return Err(unsupported(site));
                 };
-                if !planned.interchangeable(&cb, env, &self.effects) {
+                let mut expected = planned.clone();
+                if recursive {
+                    Rc::make_mut(&mut expected).at_call(env);
+                }
+                if !expected.interchangeable(&cb, env, &self.effects) {
                     return Err(unsupported(site));
                 }
                 for (name, slots) in recipe.bindings.clone().iter() {

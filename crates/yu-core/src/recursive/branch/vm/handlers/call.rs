@@ -12,6 +12,16 @@ pub(crate) struct Call {
 }
 
 impl Call {
+    pub(super) fn installed(&self, saved: &Snapshot, value: &Rc<Closure>) -> bool {
+        let matches = |slot: usize| {
+            slot.checked_sub(saved.first)
+                .and_then(|i| saved.data.get(i))
+                .is_some_and(|s| matches!(s, Slot::Closure(c) if Rc::ptr_eq(c, value)))
+        };
+        self.args.iter().any(|&(_, from)| matches(from))
+            && !self.args.iter().any(|&(to, _)| matches(to))
+    }
+
     pub(super) fn valid(
         &self,
         code: &Code,

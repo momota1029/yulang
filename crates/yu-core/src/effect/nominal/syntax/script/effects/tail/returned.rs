@@ -64,6 +64,7 @@ impl Driver<'_> {
             entry,
             start: self.effects.sends.len(),
             returns: Vec::new(),
+            product_result: None,
             depth: self.depth,
             active: self.effects.active.clone(),
             initial: Env {

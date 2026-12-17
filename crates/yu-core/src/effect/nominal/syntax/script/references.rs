@@ -125,6 +125,14 @@ impl Driver<'_> {
         self.close(id, Data::Never(None), site)
     }
 
+    fn cell_snapshot(&mut self, value: &Data, site: &Node) -> Check<Data> {
+        if value.callable() {
+            self.snapshot_function(value, site)
+        } else {
+            self.snapshot(value, site)
+        }
+    }
+
     pub(super) fn cell(&mut self, value: &Data, site: &Node) -> Check<Data> {
         let owner = Rc::downgrade(&self.region);
         // Allocate the solved row width before the first read, even
@@ -136,7 +144,7 @@ impl Driver<'_> {
             let columns = self.empty_columns(shape.clone());
             self.snapshot(&columns, site)?
         } else {
-            self.snapshot(value, site)?
+            self.cell_snapshot(value, site)?
         };
         let id = self.next_cell;
         self.next_cell += 1;
@@ -177,14 +185,21 @@ impl Driver<'_> {
     pub(super) fn read_cell(&mut self, place: &Reference, site: &Node) -> Check<Data> {
         let mut slots = place.targets.iter();
         let (_, first) = slots.next().expect("a reference has a target");
-        let mut result = self.snapshot(first.get(site)?, site)?;
+        let mut result = self.cell_snapshot(first.get(site)?, site)?;
         for (&key, loc) in slots {
             let branch = self.selected(place, key, site)?;
-            let value = self.snapshot(loc.get(site)?, site)?;
+            let value = self.cell_snapshot(loc.get(site)?, site)?;
             self.patch(branch);
             result = self.merge(branch, value, result, site)?;
         }
         Ok(result)
+    }
+
+    fn write_cell(&mut self, dst: &Data, rhs: Data, site: &Node) -> Check<()> {
+        match dst {
+            Data::Closure(to) if rhs.callable() => self.write_function(*to, rhs, site),
+            _ => self.write(dst, rhs, site),
+        }
     }
 
     pub(super) fn update(
@@ -231,10 +246,10 @@ impl Driver<'_> {
                 dst = items.get(i).ok_or_else(|| unsupported(site))?;
             }
             if place.targets.len() == 1 {
-                return self.write(dst, rhs, site);
+                return self.write_cell(dst, rhs, site);
             }
             let branch = self.selected(place, key, site)?;
-            self.write(dst, rhs.clone(), site)?;
+            self.write_cell(dst, rhs.clone(), site)?;
             self.patch(branch);
         }
         Ok(())

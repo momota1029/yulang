@@ -19,7 +19,8 @@ fn send(host: HostOp, payload: usize, reply: usize) -> Send {
         operation: 42,
         payload: Some(payload),
         reply: Some(reply),
-        hidden: Arc::new([]),
+        hidden: [].into(),
+        installations: [].into(),
         host: Some(host),
     }
 }

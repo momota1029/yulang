@@ -59,3 +59,52 @@ CPU 19 で入力ごとの中央値を合計した。[直前の Rust 版](paired.
 67.557 → 67.930 ms。[基準版](timing.csv) `301c0cfdf` と共通で型検査に通る 193 件は
 58.365 → 51.358 ms。Y2 の保存値があり正常終了した 264 件は Y3 の推論 147.585 ms、
 実行 82.457 ms、Y2 の build_poly 74,224.400 ms、実行 14,757.864 ms。計測区間は異なる。
+
+## 同じ命令位置にある複数の handler（2026-12-17）
+
+12 月 16 日の衛生性の報告を、`ec78693c3` からの変更に対して検査した。
+[回帰テスト](../../../../crates/yu-core/tests/script_rows/callback_routes.rs) では、
+要求を受けた handler が自分の番号で再開する。途中の一段でも捕捉先を誤ると結果が変わる。
+
+| 入力 | 結果 |
+| --- | --- |
+| 局所関数、注釈付きラムダ、純粋な関数の交換 | `7`、`7`、深さ 2 で `12` |
+| 各段で `f() * 10 + ask::get()` を包む | `9321`。段ごとの handler を外すと `9999` |
+| `[ask]` を許す位置と保護する位置の交換、深さ 0〜4 | `99, 91, 29, 93, 49` |
+| 異なる関数を交換して対を返す | `(109,209), (209,101), (102,209), (209,103), (104,209)`。展開版と一致 |
+| 渡した関数の中から再帰 | `123` |
+| 関数を局所参照に格納 | 純粋な関数は `7`、外から渡した関数と内側の要求で `91`。外の handler を除くと `Unhandled` |
+
+`ask::get` は変更前から `() -> [ask] int` で、unit 適用前に要求しない。
+`our app f = f ask::get` と `our c = ask::get` の公開型も検査した。
+
+VM は同じ引数位置の番号だけでは閉包を識別できない。要求時の閉包と保存された
+呼び出し元の実引数・仮引数を比較し、初めてその値を渡した呼び出しまで保護を保つ。
+同じ値の転送では境界を作り直さない。関数の参照を読むときは、選んだ閉包と
+その時点の候補を保存する。既に生成した分岐に戻り得る区間では、代入による
+新しい候補の追加に未対応。再帰で検査した範囲は unit 引数の関数を包む場合と
+二つの位置の交換が中心で、対を返す例では本体の条件式の先の枝で積の形が決まる。
+
+```sh
+cargo test --locked -p yu-core --features syntax --test script_rows callback_routes
+cargo build --locked --release -p yu-core --features syntax --bin yulang
+python3 notes/verification/2026-12-15-check-types-census/recursive-forwarding/callback-rotation.py \
+  target/release/yulang --capture-matrix --assert-pass layered-callback \
+  --assert-pass protected-permutation --assert-pass distinct-protected-permutation \
+  --assert-pass recursion-from-callback --assert-pass mutable-callback \
+  --assert-pass mutable-effectful-callback --assert-pass protected-incrementing-wrapper
+```
+
+スカラー値を捕捉する 672 件で漸化式と一致し、既存の Lean 照合器の 24 件も一致した。
+`first_capture` と `negative_capture` の依存公理は `propext` と `Quot.sound`。
+[統合設計](../../../design/2026-12-15-unified-inference.md) に補題の前提と未証明の部分を記した。
+
+通常のデバッグビルドで `script_suffix` の `both` を 5 段重ねるテストが
+`316..327` の `Syntax` になった。変更前の `ec78693c3` でも同じ位置で再現した。
+release CLI は `10` を返した。構文解析の回復条件を変更せず、次の構成で
+`yu-core` の 1,731 件が成功した（12 件は既存の無効指定）。
+
+```sh
+cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked \
+  -p yu-core --all-features --lib --tests -- --test-threads=4
+```

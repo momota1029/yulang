@@ -555,7 +555,7 @@ impl Driver<'_> {
     ) -> Check<()> {
         let to = match dest {
             Data::Closure(to) if self.effects.fresh.contains_key(&self.effects.origin(*to)) => {
-                args.push(self.fresh_argument(*to, value, env, site)?);
+                args.push(self.fresh_argument(*to, value, env, false, site)?);
                 return Ok(());
             }
             Data::Closure(to) if self.effects.routed(*to) => {

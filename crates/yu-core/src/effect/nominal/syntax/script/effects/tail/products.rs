@@ -2,6 +2,7 @@
 //! with private cells at scalar leaves. At a back edge, pair the layouts
 //! and add all leaf moves to the same parallel copy as ordinary arguments.
 use super::*;
+use crate::effect::nominal::syntax::script::lists;
 
 impl Driver<'_> {
     pub(super) fn tree_argument(&mut self, value: &mut Data, site: &Node) -> Check<bool> {
@@ -159,4 +160,90 @@ fn collect_scalar(i: usize, actual: &Data, moves: &mut Vec<(Data, usize)>) -> bo
     };
     moves.push((actual.clone(), slot));
     true
+}
+
+// One recipe on both sides of a recursive return. Each activation
+// fills its own staging slots and publishes an immutable packet. A
+// resumed caller opens the packet only after its registers are restored.
+#[derive(Clone)]
+pub(super) struct Return {
+    recipe: Rc<[escape::Alternative]>,
+    staging: Data,
+}
+
+impl Driver<'_> {
+    pub(in super::super::super) fn recursive_product(
+        &mut self,
+        site: &Node,
+        fields: &[Data],
+    ) -> Check<()> {
+        let Some(frame) = self.effects.tails.last() else {
+            return Ok(());
+        };
+        let Target::Definition(body, _) = &frame.target else {
+            return Ok(());
+        };
+        if !frame.transferable
+            || !frame.returns.is_empty()
+            || frame.product_result.is_some()
+            || fields.is_empty()
+            || !fields.iter().all(|v| {
+                matches!(
+                    v,
+                    Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Sequence(_)
+                )
+            })
+        {
+            return Ok(());
+        }
+        // Only an if returning directly from this definition can fix
+        // the arity. An operand or a nested callback has its own result.
+        let mut cursor = site.clone();
+        while &cursor != body {
+            let Some(parent) = cursor.parent() else {
+                return Ok(());
+            };
+            if !matches!(
+                parent.kind(),
+                K::OperatorChain
+                    | K::Statement
+                    | K::IndentedStatementBlock
+                    | K::BracedStatementBlockExpression
+            ) || parent
+                .children()
+                .any(|n| n != cursor && n.kind() != K::BlockStatementSeparator)
+            {
+                return Ok(());
+            }
+            cursor = parent;
+        }
+        let staging = Data::Tuple(
+            fields
+                .iter()
+                .map(|_| Data::Pending(self.pending(lists::center(&[]))))
+                .collect(),
+        );
+        let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
+        self.effects.tails.last_mut().unwrap().product_result = Some(Return { recipe, staging });
+        Ok(())
+    }
+}
+
+impl Return {
+    pub(super) fn port(&self, d: &mut Driver<'_>) -> Port {
+        let slot = d.opaque(crate::recursive::branch::handlers::Kind::Closure);
+        d.effects.closures.insert(slot, self.recipe.clone());
+        Port::Product(slot)
+    }
+
+    pub(super) fn pack(self, d: &mut Driver<'_>, result: Data, site: &Node) -> Check<Port> {
+        use crate::recursive::branch::handlers::Closing;
+        d.write(&self.staging, result, site)?;
+        let port = self.port(d);
+        d.emit_control(Control::Closing(Closing::Make {
+            tag: self.recipe[0].tag,
+            to: port.slot().unwrap(),
+        }));
+        Ok(port)
+    }
 }

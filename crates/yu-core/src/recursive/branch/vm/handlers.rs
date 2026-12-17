@@ -180,6 +180,7 @@ type Provider<'a> = dyn FnMut(usize, RequestKind<'_>) -> Option<Response> + 'a;
 
 #[derive(Clone)]
 pub(crate) struct Send {
+    pub installations: Arc<[(usize, usize)]>,
     pub operation: usize,
     pub host: Option<HostOp>,
     pub payload: Option<usize>,
@@ -323,8 +324,18 @@ impl Op {
                     .all(|&id| call.owner < id && scope(id).is_some())
             }
             Self::Perform(q) => {
+                let installed = q.installations.iter().all(|&(owner, slot)| {
+                    // A pure tail loop retains the entry probe as a
+                    // fall-through jump. It has no saved callers to visit.
+                    (scope(owner).is_some()
+                        || (owner < pc
+                            && matches!(steps.get(owner), Some(Step::Jump(next)) if *next == owner + 1)))
+                        && mask(slot).is_some()
+                        && kind(slot) == Kind::Closure
+                });
                 port(q.payload)
                     && port(q.reply)
+                    && installed
                     && match q.host {
                         None => true,
                         Some(HostOp::Write) => {
@@ -522,6 +533,8 @@ struct Request {
     restores_arm: bool,
     above: Saved<Frame>,
     hidden: Vec<usize>,
+    // A cleared value means the installing call was already crossed.
+    installations: Vec<(usize, Option<Rc<Closure>>)>,
     detached: Vec<Body>,
     payload: Option<Slot>,
 }
@@ -706,6 +719,16 @@ impl<'a> Runtime<'a> {
                     restores_arm: false,
                     above: Saved::default(),
                     hidden: Vec::new(),
+                    installations: q
+                        .installations
+                        .iter()
+                        .map(|&(owner, slot)| {
+                            let Slot::Closure(value) = cells.get(slot)? else {
+                                return None;
+                            };
+                            Some((owner, Some(value.clone())))
+                        })
+                        .collect::<Option<_>>()?,
                     detached: Vec::new(),
                     payload: read(q.payload, cells),
                 },
@@ -999,17 +1022,35 @@ impl<'a> Runtime<'a> {
                     && let Some(Step::Handler(op)) = steps.get(back.pc.checked_sub(1)?)
                     && let Op::Invoke(call) = op.as_ref()
                 {
+                    // A newly installed closure sees the caller of this
+                    // activation. Forwarding the same value does not reset
+                    // its boundary. Capture identity survives multi-shot.
+                    let visible = back.caller.as_ref().is_some_and(|(_, saved)| {
+                        request.installations.iter_mut().any(|(owner, value)| {
+                            if *owner != id
+                                || value
+                                    .as_ref()
+                                    .is_some_and(|v| !call.installed(&saved.main, v))
+                            {
+                                return false;
+                            }
+                            *value = None;
+                            true
+                        })
+                    });
                     for &handler in &call.between {
-                        if !request.hidden.contains(&handler) {
+                        if visible {
+                            request.hidden.retain(|&old| old != handler);
+                        } else if !request.hidden.contains(&handler) {
                             request.hidden.push(handler);
                         }
                     }
                 }
-                request.hidden.extend(
-                    hidden
-                        .iter()
-                        .filter_map(|&(op, id)| (op == q.operation).then_some(id)),
-                );
+                for &(op, id) in hidden.iter() {
+                    if op == q.operation && !request.hidden.contains(&id) {
+                        request.hidden.push(id);
+                    }
+                }
             }
             if matches!(frame.mode, Mode::Active)
                 && !q.hidden.contains(&id)

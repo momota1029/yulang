@@ -89,7 +89,7 @@ impl Driver<'_> {
         routes: &[rows::CallbackRoute],
         site: &Node,
     ) -> Check<()> {
-        if self.route_callbacks(local, routes, site)? {
+        if self.route_callbacks(local, routes, None, site)? {
             return Ok(());
         }
         let mut replacements = Vec::new();
@@ -144,6 +144,9 @@ fn meet(a: &Mask, b: &Mask) -> Mask {
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum Delimiter {
     Handler(usize),
+    // The slot currently being dispatched. A recursive handler can have
+    // many activations with the very same instruction address.
+    Installation(usize, usize),
     Condition(usize, u64),
     Exit(usize, u64, u64),
 }
@@ -152,6 +155,16 @@ enum Delimiter {
 pub(in super::super) struct Visibility(Vec<(Delimiter, Mask)>);
 
 impl Visibility {
+    pub(super) fn installations(&self, parent: u64) -> Vec<(usize, usize)> {
+        self.0
+            .iter()
+            .filter_map(|(id, mask)| match *id {
+                Delimiter::Installation(owner, slot) if mask.allows(parent) => Some((owner, slot)),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(super) fn push(&mut self, owner: usize) {
         self.0
             .push((Delimiter::Handler(owner), Rc::new(Permission::Glob)));
@@ -401,6 +414,17 @@ impl Bound {
 }
 
 impl Callback {
+    pub(super) fn at_call(&mut self, env: &Env) {
+        self.window.origin = env.visible.clone();
+    }
+
+    pub(super) fn installed_at(&mut self, owner: usize, slot: usize, grant: Mask) {
+        self.window
+            .origin
+            .0
+            .push((Delimiter::Installation(owner, slot), grant));
+    }
+
     pub(super) fn boundary(&self) -> Mask {
         self.window
             .annotation
@@ -438,13 +462,22 @@ impl Callback {
         self.window.previous.is_none()
             && no_grant(&self.window.mask)
             && self.window.annotation.as_deref().is_some_and(no_grant)
-            && matches!(
-                self.checks.as_slice(),
-                [(
-                    Some(Endpoint::Port(Ty::Unit)),
-                    Some(Endpoint::Port(Ty::Scalar(_)))
-                )]
-            )
+            && self.unit_scalar()
+    }
+
+    fn unit_scalar(&self) -> bool {
+        matches!(
+            self.checks.as_slice(),
+            [(
+                Some(Endpoint::Port(Ty::Unit)),
+                Some(Endpoint::Port(Ty::Scalar(_)))
+            )]
+        )
+    }
+
+    pub(super) fn rotating_unit(&self) -> bool {
+        self.initial_implicit_unit_callback()
+            || (self.window.previous.is_none() && (self.unit_thunk() || self.unit_scalar()))
     }
 
     pub(super) fn same_hidden_unit_contract(&self, wrapper: &Self) -> bool {

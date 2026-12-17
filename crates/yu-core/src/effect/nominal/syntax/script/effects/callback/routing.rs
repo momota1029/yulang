@@ -28,10 +28,11 @@ impl Effects {
 }
 
 impl Driver<'_> {
-    pub(super) fn route_callbacks(
+    pub(in super::super) fn route_callbacks(
         &mut self,
         local: &mut Env,
         routes: &[rows::CallbackRoute],
+        recursive: Option<&mut Vec<(usize, Mask)>>,
         site: &Node,
     ) -> Check<bool> {
         let get = |name: &String| match local.get(name) {
@@ -108,6 +109,14 @@ impl Driver<'_> {
             });
             local.insert(p.name.clone(), Data::Closure(root));
             roots.push(root);
+        }
+        if let Some(entries) = recursive {
+            for item in &plan.items {
+                let initial = &ports[item.origin].initial.window.mask;
+                if *initial != item.callback.window.mask {
+                    entries.push((item.tag, initial.clone()));
+                }
+            }
         }
         for (i, p) in ports.into_iter().enumerate() {
             let mut incoming = HashMap::new();

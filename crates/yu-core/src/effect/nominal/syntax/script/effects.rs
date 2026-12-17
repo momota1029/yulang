@@ -77,6 +77,7 @@ pub(super) struct Effects {
     trees: HashMap<usize, Rc<tail::Tree>>,
     fresh: HashMap<usize, fresh::Family>,
     callbacks: callback::Transfers,
+    installations: HashMap<usize, (usize, Rc<Permission>)>,
     origins: HashMap<usize, usize>,
     families: std::collections::HashSet<usize>,
     calling: Vec<thunk::Call>,
@@ -487,6 +488,7 @@ impl Driver<'_> {
                 .insert(self.steps.len(), host::Location::at(site));
         }
         self.emit_control(Control::Perform(Send {
+            installations: env.visible.installations(parent).into(),
             operation,
             host,
             hidden,

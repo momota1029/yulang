@@ -109,6 +109,9 @@ impl Driver<'_> {
     ) -> Check<(usize, usize, Data)> {
         let test = self.unless(bit, n)?;
         let yes = self.expr(&mut env.clone(), yes)?;
+        if let Data::Tuple(fields) = &yes {
+            self.recursive_product(n, fields)?;
+        }
         let skip = self.steps.len();
         self.steps.push(Step::Jump(usize::MAX));
         self.patch(test);

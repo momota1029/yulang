@@ -210,6 +210,40 @@ theorem catches_denied (scope : Fin n) (allow : Permission Key) (handled : List 
       simp [denied, atScope]
     · simpa [equal] using rest j
 
+/-- Peel exactly the younger activations. The selected shallow arm gets
+the original continuation wrapped by the skipped layers, not by itself.
+The layers may share an operation and a static code address. -/
+theorem first_capture (inner outer : Stack n Key Atom s) (hit : Layer n Key Atom s)
+    (m : Occurrence n Key) (p : Atom) (k : Atom → Result n Key Atom s)
+    (skip : passes inner m) (found : m = target hit.path hit.key) :
+    through (inner ++ hit :: outer) (.request m p k) =
+      through outer ((hit.arm p (fun r => (through inner (k r)).mapRequests (cross hit.path)))
+        |>.mapRequests (back hit.path)) := by
+  have yes := (capture_iff hit.path hit.key m).mpr found
+  have split : ∀ t, through (inner ++ hit :: outer) t =
+      through outer (applyLayer hit (through inner t)) := by
+    intro t
+    simp only [through, List.foldl_append, List.foldl_cons]
+  rw [split, forwarded inner m p k skip]
+  simp only [applyLayer, Computation.mapRequests, Computation.shallowHandle, ite_eq_left yes]
+
+/-- In particular, crossing the same coordinate again can make a
+previously negative request visible, even with an arbitrary older stack. -/
+theorem negative_capture (inner outer : Stack n Key Atom s)
+    (scope : Fin n) (allow : Permission Key) (m : Occurrence n Key)
+    (p : Atom) (k : Atom → Result n Key Atom s)
+    (arm : Atom → (Atom → Result n Key Atom s) → Result n Key Atom s)
+    (skip : passes inner m) (denied : allow m.key = false)
+    (negative : m.weights scope = -1) (rest : ∀ j, j ≠ scope → m.weights j = 0) :
+    let l : Layer n Key Atom s := ⟨[.protect scope allow], m.key, arm⟩
+    through (inner ++ l :: outer) (.request m p k) =
+      through outer ((arm p (fun r => (through inner (k r)).mapRequests (cross l.path)))
+        |>.mapRequests (back l.path)) := by
+  apply first_capture inner outer _ m p k skip
+  apply (capture_iff _ _ _).mp
+  exact (catches_denied scope allow [m.key] m denied).mpr
+    ⟨List.mem_singleton_self _, negative, rest⟩
+
 omit [DecidableEq Key] in
 /-- The least closed pair for one simultaneous swap is the seed pair
 together with each surviving occurrence from the opposite seed. Two
