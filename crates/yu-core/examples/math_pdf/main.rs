@@ -2,6 +2,7 @@
 //! Usage: math_pdf --html SOURCE.yu OUTPUT.html
 //!        math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
 //!        math_pdf [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
+mod bibliography;
 mod html;
 mod measure;
 mod origins;
@@ -134,7 +135,7 @@ fn layout(source: &Path, text: &str, args: &[String], mapping: bool) -> Result<S
     script
         .run_with_args(&mut commands, 65_536, Host::Native, args)
         .map_err(|e| format!("run: {e:?}"))?;
-    String::from_utf8(commands).map_err(|e| e.to_string())
+    bibliography::resolve(String::from_utf8(commands).map_err(|e| e.to_string())?)
 }
 
 fn flow_pdf(

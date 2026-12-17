@@ -338,24 +338,34 @@ impl RenderBlock paper rows:
     our f.render_block r = { my xs = r.items; paragraphs f xs }
 my fragment (d: _ -> [typography] _) = d (paper {site:"",})
 
-// A template may replace this handler or start a new numbering scope.
-// Count occurrences of rendered rows, never construction of a reusable value.
+// Scope changes are events in the final article, just like display rows.
+// This keeps outline references and reusable fragments from counting twice.
 act numbering:
-    our equation: bool -> int
-    our statement: str -> int
+    our step: str -> str
+    our statement: str -> str
 my number_all = false
-my numbered (a:[numbering] _) every eq th = catch a:
-    numbering::equation marked, k -> if marked or every:
-        numbered (k eq) every (eq+1) th
-    else:
-        numbered (k 0) every eq th
-    numbering::statement family, k -> numbered (k th) every eq (th+1)
+my hierarchy chapter section = {
+    my c = if chapter > 0: chapter.show + "." else: ""
+    if section > 0: c + section.show + "." else: c
+}
+my numbered (a:[numbering] _) ch sec eq th fig tab = catch a:
+    numbering::step family, k ->
+        my p = hierarchy ch sec
+        case family:
+            "chapter" -> numbered (k (ch+1).show) (ch+1) 0 1 1 1 1
+            "section" -> numbered (k (hierarchy ch 0 + (sec+1).show)) ch (sec+1) 1 1 1 1
+            "equation" -> numbered (k (p + eq.show)) ch sec (eq+1) th fig tab
+            "figure" -> numbered (k (p + fig.show)) ch sec eq th (fig+1) tab
+            "table" -> numbered (k (p + tab.show)) ch sec eq th fig (tab+1)
+            _ -> builtin::abort "unknown numbering counter"
+    numbering::statement family, k -> numbered (k (hierarchy ch sec + th.show)) ch sec eq (th+1) fig tab
     v -> v
 
 my field (s:str) = {
     my (lf,_,_) = builtin::str_partition s "\n"
     my (cr,_,_) = builtin::str_partition s "\r"
-    if lf or cr: builtin::abort "newline in label"
+    my (both,_,_) = builtin::str_partition s "\r\n"
+    if lf or cr or both: builtin::abort "newline in label"
     s
 }
 my label (name:str) = {
@@ -396,6 +406,13 @@ my section (name:str) (title:str) = {
     rows {items:[plain s "paragraph" "",
         span {font:s,kind:"section",content:title,target:cite "section" name}],}
 }
+my division family name title = {
+    my s = current()
+    rows {items:[plain s "paragraph" "",span {font:s,kind:"division",content:title,target:cite family name},
+        plain s "whole" "",plain s "keep" ""],}
+}
+my chapter name title = division "chapter" name title
+my subsection name title = division "section" name title
 my outline (sample:str) = rows {items:[plain (current()) "outline" sample],}
 my panel kind data = rows {items:[plain (current()) kind data],}
 my sketch width height pen (segments:list (int,int,int,int)) = {
@@ -420,15 +437,42 @@ my grid (cells:list (list str)) = {
     panel "grid" $out
 }
 my together (body:rows) = rows {items:body.items + [plain (current()) "whole" "",plain (current()) "keep" ""],}
-my caption family name tag title (body:rows) = {
+my captioned kind family name tag title (body:rows) = {
     my s = current()
-    my head = span {font:s,kind:"caption",content:tag,target:cite family name}
+    my head = span {font:s,kind:kind,content:tag,target:cite family name}
     rows {items:body.items + [plain s "keep" "",plain s "paragraph" "",head,plain s "text" ("　" + title),plain s "whole" ""],}
 }
+my caption family name tag title body = captioned "caption" family name tag title body
+my figure name title body = captioned "numbered-caption" "figure" name "図" title body
+my tabular name title body = captioned "numbered-caption" "table" name "表" title body
 // Layout primitives for the author's book style.
 my bottom_text (size:int) mark text = phrase {items:[
     plain (current()) "bottom" (size.show + " " + mark + " " + text)
 ],}
+
+// The work key names the publication, while the mark names its position.
+// These functions control how a catalogue is printed in both formats.
+struct publication {key:str,author:str,title:str,venue:str,year:int}
+my work key author title venue year = publication {key:key,author:author,title:title,venue:venue,year:year}
+my work_text (b:publication) = b.author + "「" + b.title + "」" + b.venue + "、" + b.year.show + "年。"
+my work_mark (n:int) = "[" + n.show + "]"
+my column (s:str) = {
+    my (bad,_,_) = builtin::str_partition s "\t"
+    if bad or s == "": builtin::abort "empty field or tab in bibliography"
+    field s
+}
+my bib (name:str) = phrase {items:[plain (current()) "citation" (column name)],}
+my bibliography_with mark format (books:list publication) = {
+    my s = current()
+    my $out = [plain s "catalogue" ""]
+    for i in 0..<(builtin::length books):
+        my book = books[i]
+        my record = column book.key + "\t" + column (mark (i+1)) + "\t" + field (format book)
+        &out = $out + [plain s "work" record]
+    rows {items:$out,}
+}
+
+my bibliography books = bibliography_with work_mark work_text books
 
 my take_label (source:str) = case source.split "<label>":
     [plain] -> (plain,"")
@@ -439,10 +483,10 @@ my take_label (source:str) = case source.split "<label>":
     }
     _ -> builtin::abort "multiple labels on one equation row"
 my write_tag (name:str) = {
-    my n = numbering::equation (not (name == ""))
-    if n > 0:
+    if number_all or not (name == ""):
+        my n = numbering::step "equation"
         if not (name == ""): say ("anchor equation " + field name)
-        say ("tag (" + n.show + ")")
+        say ("tag (" + n + ")")
 }
 my put_display (b:box) (name:str) = {
     write_tag name
@@ -559,6 +603,11 @@ my write_part (part:span) = {
     say ("style " + xy slot font.size)
     case part.kind:
         "text" -> write_text part.content
+        "citation" -> say ("citation " + field part.content)
+        "catalogue" ->
+            say "catalogue"
+            write_para font.paragraph
+        "work" -> say ("work " + field part.content)
         "ref" -> say ("ref " + key part.target)
         "bottom" -> say ("bottom " + field part.content)
         "grid" -> say ("grid " + field part.content)
@@ -567,6 +616,10 @@ my write_part (part:span) = {
             else:
                 my id = drawing::store ("sketch " + field part.content)
                 ()
+        "numbered-caption" ->
+            my n = numbering::step part.target.family
+            say ("anchor " + key part.target)
+            say ("heading " + field part.content + n)
         "caption" ->
             say ("anchor " + key part.target)
             say ("heading " + field part.content)
@@ -576,13 +629,17 @@ my write_part (part:span) = {
         "page" ->
             if web: say ("named " + field part.target.name)
             else: page_command "page" part
+        "division" ->
+            my n = numbering::step part.target.family
+            say ("anchor " + key part.target)
+            say ("heading " + n + "　" + field part.content)
         "section" ->
             say ("anchor " + key part.target)
             say ("heading " + field part.content)
         "heading" ->
             my n = numbering::statement part.target.family
             if not (part.target.name == ""): say ("anchor " + key part.target)
-            say ("heading " + field part.content + n.show)
+            say ("heading " + field part.content + n)
         "display" -> write_display font.formula part.content
         "inline" -> if web: say ("inline " + field part.content) else: write_inline font part.content
         _ -> builtin::abort "unknown span"
@@ -601,7 +658,8 @@ my write_outline (item:span) (sections:list span) (indexes:list int) = {
 my article (document:rows) = {
     my $headings = []
     for i in 0..<(builtin::length document.items):
-        if document.items[i].kind == "section":
+        my kind = document.items[i].kind
+        if kind == "section" or kind == "division":
             &headings = $headings + [i]
     say "spacing body smaller"
     for part in document.items:
@@ -614,7 +672,7 @@ my article (document:rows) = {
 }
 my output () = {
     my doc = with_style ((paper {site:"",}).render (manuscript::get())) standard
-    if flow or web: numbered (article doc) number_all 1 1 else: sheet doc
+    if flow or web: numbered (article doc) 0 0 1 1 1 1 else: sheet doc
 }
 emit (output()) 0
 ...

@@ -1002,6 +1002,71 @@ python3 -B tools/census/yumark_links.py "$M" "$A" "$J" "$K"
 二倍座標で、収まるときに中央を越えず間隔を満たす最大の横位置を証明する。
 字形分類、浮動小数点での描画、登録表、ソースから核への対応の証明は含まない。
 
+## 章節の番号と文献へのリンク（試作、2026-12-17）
+
+[奇数の和の原稿](../verification/yumark-bibliography.yum)を、同じ
+[テンプレート](../verification/yumark-math-script.yu)から HTML と PDF に組む。
+以下は見本で比較するための方針であり、言語の規則には含めない。
+
+- `chapter` と `subsection` が章と節を開始する。`section` は従来どおり著者が
+  タイトルを与える見出しで、番号を進めない。章節を使わなければ従来の通し番号になる。
+  番号を付ける見出しでは段落途中と直後の改ページを禁止する。
+- `numbered` は章の開始で節を、章または節の開始で定理、式、図、表の各カウンタを
+  初期化する。第2章直下では「定理2.1」、第2章第3節では「定理2.3.1」「(2.3.1)」
+  から始まる。`figure` と `tabular` で図表を自動採番する。`caption` は手動のまま使える。
+  目次や参照は番号を消費しない。
+- `work` で登録した順序と、本文に現れる順序を区別する。本文が B, A, B なら
+  引用は [1], [2], [1] で、一覧には B, A だけが残る。文献の名前と図表などのラベルは
+  別々に検索する。未登録の引用はその位置、二重登録は一覧の位置と各項目の順番を示す。
+
+著者は次のように番号の囲み方と書誌の出し方を関数で渡せる。既定の
+`bibliography books` は `bibliography_with work_mark work_text books` に相当する。
+
+```text
+\my b = work "x" "青山" "例題集" "年報" 2025;
+\my mark (x:int) = "〈" + x.show + "〉";
+\my short (p:publication) = p.title + " " + p.year.show;
+\my sources () = bibliography_with mark short [b];
+
+例題集\bib("x")を参照。
+
+\sources()
+```
+
+一原稿に一つの一覧を置く試作である。一覧は引用より前にも置ける。書誌は一件一段落の
+文字列であり、外部のデータベースは読み込まない。番号と書誌の関数は登録順に全件について
+一度ずつ評価するので、未引用の文献にも実行される。キーと番号の文字列にタブと改行は使えない。
+
+### 解決の順序と検査
+
+[文献の解決](../../crates/yu-core/examples/math_pdf/bibliography.rs)は、完成した
+描画命令列から引用の初出順と登録表を作る。番号は一覧の位置に、書誌はキーに対応する。
+初出順で書誌を各位置に割り当て、使わなかった位置を除いてから段落番号とリンク先を決める。
+書体や原稿位置の命令は動かさない。一覧での原稿位置は一覧を描いた埋め込みを指す。
+登録と初出判定には平衡木を使い、参照のために埋め込みを再実行しない。
+
+§6 の核では書誌は通常の構造体、章節と環境の採番は shallow handler と再開である。
+[Lean の定理](../../lean/Yulang/CitationOrder.lean)は任意のキー列について、初出の位置、
+重複の除去、後続の引用による位置の不変性と参照先の一致を示す。カウンタについては
+最後のリセット以降の同種の事象数で次の番号が決まる。Rust のテストは3種類のキーで
+長さ6以下の全1,093列をリストの計算と照合する。Yulang の handler からのイベント生成、
+Rust の実装との同値性、PDF の座標、§6 全体の健全性はこの証明の対象外である。
+
+```sh
+cargo build -p yu-core --features syntax,pdf --example math_pdf
+M=${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf
+A=/usr/share/fonts/opentype/asana-math/Asana-Math.otf
+J=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+K=/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
+mkdir -p target
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu >target/paper.yu
+cat notes/verification/yumark-bibliography.yum >>target/paper.yu
+"$M" --html target/paper.yu target/paper.html
+"$M" --map --flow target/paper.yu target/paper.pdf '𝑥𝑦𝑎𝑏𝑐𝑛+−=0123456789√()' "$A" "$J" --body "$K" >target/paper.json
+python3 -B tools/census/yumark_preview.py target/paper.json target/paper.pdf target/preview.html
+python3 -B tools/census/yumark_bibliography.py "$M" "$A" "$J" "$K"
+```
+
 ## ページ参照
 
 本文に「定理 1 は［参照先のページ］頁」と書く。予約幅を改行計算に含めておき、参照先が

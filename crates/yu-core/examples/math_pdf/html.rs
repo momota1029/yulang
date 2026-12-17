@@ -126,6 +126,7 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
                 write!(out, "<p style='{block}'>").unwrap();
                 open = true;
             }
+            "work-anchor" => marker = format!(" id='p{}'", labels.work(value)?.command),
             "anchor" => marker = format!(" id='p{}'", labels.lookup(value)?.command),
             "tag" => tag = escape(value),
             "heading" | "text" if open => {
@@ -139,8 +140,10 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
                 marker.clear();
             }
             "newline" if open => out.push_str("<br>"),
-            "ref" | "named" if open => {
-                let target = if op == "ref" {
+            "ref" | "named" | "citation" if open => {
+                let target = if op == "citation" {
+                    labels.work(value)?
+                } else if op == "ref" {
                     labels.lookup(value)?
                 } else {
                     labels.named(value)?

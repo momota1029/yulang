@@ -11,6 +11,7 @@ pub(crate) struct Label<'a> {
 
 pub(crate) struct Index<'a> {
     entries: BTreeMap<&'a str, Label<'a>>,
+    works: BTreeMap<&'a str, Label<'a>>,
     pub paragraphs: usize,
 }
 
@@ -23,6 +24,7 @@ fn key(pair: &str) -> Result<(&str, &str), String> {
 impl<'a> Index<'a> {
     pub fn read(commands: &'a str) -> Result<Self, String> {
         let mut entries = BTreeMap::new();
+        let mut works = BTreeMap::new();
         let mut lines = commands.lines().enumerate().peekable();
         let mut count = 0usize;
         while let Some((i, command)) = lines.next() {
@@ -33,6 +35,20 @@ impl<'a> Index<'a> {
                 || command.starts_with("grid ")
             {
                 count += 1;
+            } else if let Some(name) = command.strip_prefix("work-anchor ") {
+                let text = next
+                    .strip_prefix("heading ")
+                    .ok_or("expected citation mark")?;
+                let paragraph = count.checked_sub(1).ok_or("work outside paragraph")?;
+                works.insert(
+                    name,
+                    Label {
+                        family: "",
+                        text,
+                        paragraph,
+                        command: i + 1,
+                    },
+                );
             } else if let Some(pair) = command.strip_prefix("anchor ") {
                 let (family, name) = key(pair)?;
                 let (text, paragraph) = if let Some(text) = next.strip_prefix("heading ") {
@@ -66,8 +82,15 @@ impl<'a> Index<'a> {
         }
         Ok(Self {
             entries,
+            works,
             paragraphs: count,
         })
+    }
+
+    pub fn work(&self, name: &str) -> Result<&Label<'a>, String> {
+        self.works
+            .get(name)
+            .ok_or_else(|| format!("unknown bibliography key {name:?}"))
     }
 
     pub fn named(&self, name: &str) -> Result<&Label<'a>, String> {

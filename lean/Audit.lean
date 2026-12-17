@@ -870,6 +870,11 @@ run_cmd do
 #print axioms Yulang.PageSlots.layout_iff
 #print axioms Yulang.PageSlots.attached_height
 #print axioms Yulang.PageSlots.disjoint_iff
+#print axioms Yulang.CitationOrder.exact
+#print axioms Yulang.CitationOrder.stable
+#print axioms Yulang.CitationOrder.first
+#print axioms Yulang.CitationOrder.destination
+#print axioms Yulang.Numbering.next_after_reset
 #print axioms Yulang.Pagination.neighbour_iff
 #print axioms Yulang.JointLayout.distribute
 #print axioms Yulang.JointLayout.Paper.correct
