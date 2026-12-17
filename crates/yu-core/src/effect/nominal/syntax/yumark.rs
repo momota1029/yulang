@@ -3,7 +3,9 @@ pub(super) mod math;
 mod quote;
 pub(super) use quote::{Plan, RunPlan, Step, indexed_run, plan};
 mod surface;
-pub(super) use surface::{FORMAT, definition, embed, ordinal, piece_index, suspend};
+pub(super) use surface::{
+    FORMAT, command_site, definition, embed, heading, ordinal, piece_index, postfix, suspend,
+};
 #[cfg(test)]
 mod tests;
 pub use quote::{Document, Leaf, Paragraph, quotation};

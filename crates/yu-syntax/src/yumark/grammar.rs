@@ -2421,11 +2421,79 @@ where
         self.parse_inline_owned_until(limit, None, false);
     }
 
+    // The colon occupies the opening brace's byte in the suspended
+    // document. Its end is the current line or the enclosing quote.
+    fn line_command(&mut self, start: usize, colon: usize, end: usize, outer_close: Option<u8>) {
+        use SyntaxKind as K;
+        self.sink.enter(K::YmCommand);
+        self.emit_horizontal_to(start);
+        self.sink.enter(K::YmInlineRef);
+        self.emit_token(K::YmBackslash, start..start + 1);
+        self.emit_token(K::Identifier, start + 1..colon);
+        self.sink.enter(K::BlockDocumentExpression);
+        self.emit_token(K::Colon, colon..colon + 1);
+        let body = end
+            - self.source[colon + 1..end]
+                .trim_start_matches([' ', '\t'])
+                .len();
+        self.emit_horizontal_to(body);
+        self.sink.enter(K::YmDoc);
+        self.parse_inline_owned_until(end, outer_close, true);
+        if self.position == body {
+            self.missing(RecoveryOwner::Command, RecoverySlot::Body, body);
+        }
+        self.sink.exit();
+        self.sink.exit();
+        self.sink.exit();
+        self.sink.exit();
+    }
+
+    // Keep the heading title opaque, including quotes and math markers.
+    fn quoted_heading(&mut self, start: usize, marker: usize, end: usize) {
+        use SyntaxKind as K;
+        self.sink.enter(K::YmHeading);
+        self.emit_horizontal_to(start);
+        self.emit_token(K::YmHeadingMarker, start..marker);
+        if self.source.as_bytes()[marker] == b':' {
+            let name = marker + 1;
+            let stop = self.source[name..end]
+                .find([' ', '\t'])
+                .map_or(end, |i| name + i);
+            if stop == name {
+                self.sink.enter(K::Error);
+                self.emit_token(K::Colon, marker..name);
+                self.sink.exit();
+            } else {
+                self.emit_token(K::Colon, marker..name);
+                self.emit_token(K::Identifier, name..stop);
+            }
+        }
+        let title = end
+            - self.source[self.position..end]
+                .trim_start_matches([' ', '\t'])
+                .len();
+        self.emit_horizontal_to(title);
+        if title < end {
+            self.emit_token(K::YmText, title..end);
+        }
+        self.sink.exit();
+    }
+
     fn parse_inline_owned_until(
         &mut self,
         limit: usize,
         outer_close: Option<u8>,
         paragraphs: bool,
+    ) {
+        self.parse_inline_content(limit, outer_close, paragraphs, false);
+    }
+
+    fn parse_inline_content(
+        &mut self,
+        limit: usize,
+        outer_close: Option<u8>,
+        paragraphs: bool,
+        reference: bool,
     ) {
         let nesting = crate::nesting::Guard::enter();
         if nesting.exhausted() {
@@ -2444,11 +2512,41 @@ where
                 break;
             }
             let rest = &self.source[self.position..limit];
-            // Quoted blocks currently admit paragraphs only. A line-start
+            if reference && rest.starts_with(['\r', '\n', '}']) {
+                break;
+            }
+            // Headings and definitions interrupt paragraphs. A line-start
             // reference stays inline until paragraph classification.
             if paragraphs && inline.is_empty() && self.at_line_start {
                 let content = rest.trim_start_matches([' ', '\t']);
                 let start = self.position + (rest.len() - content.len());
+                if self.executable && content.starts_with('\\') {
+                    let colon = identifier_end(self.source, start + 1, limit);
+                    if colon > start + 1
+                        && matches!(
+                            self.source.as_bytes().get(colon..colon + 2),
+                            Some(b": " | b":\t")
+                        )
+                        && colon + 2 <= limit
+                    {
+                        let end = physical_line(content, start).content_end;
+                        self.line_command(start, colon, end, outer_close);
+                        continue;
+                    }
+                }
+                if self.executable && content.starts_with('#') {
+                    let depth = content.bytes().take_while(|&b| b == b'#').count();
+                    if content[depth..].starts_with([':', ' ']) {
+                        let mut end = physical_line(content, start).content_end;
+                        if outer_close == Some(b'}')
+                            && let Some(i) = self.source[start..end].find('}')
+                        {
+                            end = start + i;
+                        }
+                        self.quoted_heading(start, start + depth, end);
+                        continue;
+                    }
+                }
                 if content.starts_with("\\my")
                     && content
                         .as_bytes()
@@ -2713,7 +2811,33 @@ where
                 self.emit_token(SyntaxKind::Identifier, name_start..name_end);
             }
             self.sink.exit();
-            if self.position < limit && self.source.as_bytes()[self.position] == b'(' {
+            if self.executable
+                && self.position < limit
+                && matches!(self.source.as_bytes()[self.position], b'[' | b'{')
+            {
+                use SyntaxKind as K;
+                let block = self.source.as_bytes()[self.position] == b'{';
+                let (kind, open, close, byte) = if block {
+                    (K::BlockDocumentExpression, K::LBrace, K::RBrace, b'}')
+                } else {
+                    (K::InlineDocumentExpression, K::LBracket, K::RBracket, b']')
+                };
+                self.sink.enter(kind);
+                self.emit_token(open, self.position..self.position + 1);
+                self.sink.enter(K::YmDoc);
+                self.parse_inline_content(limit, Some(byte), block, !block);
+                self.sink.exit();
+                if self.position < limit && self.source.as_bytes()[self.position] == byte {
+                    self.emit_token(close, self.position..self.position + 1);
+                } else {
+                    self.missing(
+                        RecoveryOwner::InlineApply,
+                        RecoverySlot::ClosingDelimiter,
+                        self.position,
+                    );
+                }
+                self.sink.exit();
+            } else if self.position < limit && self.source.as_bytes()[self.position] == b'(' {
                 self.parse_yulang_arguments(
                     SyntaxKind::YmInlineApplyArgs,
                     RecoveryOwner::InlineApply,
@@ -2753,7 +2877,20 @@ where
         let name_start = self.position;
         let name_end = identifier_end(self.source, name_start, limit);
         self.emit_token(SyntaxKind::Identifier, name_start..name_end);
-        if self.position < limit && self.source.as_bytes()[self.position] == b'(' {
+        if self.executable && self.position < limit && self.source.as_bytes()[self.position] == b':'
+        {
+            self.emit_token(SyntaxKind::Colon, self.position..self.position + 1);
+            let end = identifier_end(self.source, self.position, limit);
+            if end > self.position {
+                self.emit_token(SyntaxKind::YmText, self.position..end);
+            } else {
+                self.missing(
+                    RecoveryOwner::InlineReference,
+                    RecoverySlot::Name,
+                    self.position,
+                );
+            }
+        } else if self.position < limit && self.source.as_bytes()[self.position] == b'(' {
             self.parse_yulang_arguments(
                 SyntaxKind::YmYulangArgs,
                 RecoveryOwner::InlineReference,

@@ -305,7 +305,7 @@ impl Diagnostic {
 }
 
 fn error(node: &Node, cause: Cause) -> Diagnostic {
-    let r = node.text_range();
+    let r = yumark::command_site(node).unwrap_or_else(|| node.text_range());
     Diagnostic {
         range: usize::from(r.start())..usize::from(r.end()),
         cause,
@@ -415,6 +415,13 @@ fn plain_identifier(node: &Node) -> Option<&str> {
 
 fn identifier(node: &Node) -> Result<String, Diagnostic> {
     let green = node.green();
+    if node.kind() == K::IdentifierExpression && green.text_len() == 0.into() {
+        match tokens(node).next().map(|t| t.kind()) {
+            Some(K::YmHeadingMarker) => return Ok("heading".into()),
+            Some(K::Colon) => return identifier(&node.parent().ok_or_else(|| unsupported(node))?),
+            _ => {}
+        }
+    }
     let mut names = green.children().filter_map(|e| e.into_token()).filter(|t| {
         t.kind() == K::Identifier.into()
             || node.kind() == K::NullfixOperatorUse && t.kind() == K::Operator.into()

@@ -122,6 +122,14 @@ fn scan(
                     one(&one(&n, K::Statement)?, K::BindingStatement)?,
                 ));
             }
+            NodeOrToken::Node(n) if n.kind() == K::YmCommand && block => {
+                reference(piece);
+                piece += 1;
+                walk.skip_subtree();
+                run.boundary(&mut paragraphs);
+                paragraphs.push(Paragraph::Standalone(one(&n, K::YmInlineRef)?));
+                boundary = true;
+            }
             NodeOrToken::Node(n) if n.kind() == K::YmInlineRef => {
                 reference(piece);
                 piece += 1;
@@ -129,7 +137,12 @@ fn scan(
                 let display = n
                     .first_child()
                     .and_then(|chain| chain.first_child())
-                    .is_some_and(|expr| expr.kind() == K::BlockMathExpression);
+                    .is_some_and(|expr| {
+                        expr.kind() == K::BlockMathExpression
+                            || expr
+                                .first_token()
+                                .is_some_and(|t| t.kind() == K::YmHeadingMarker)
+                    });
                 if display {
                     if !block {
                         return Err(unsupported(&n));

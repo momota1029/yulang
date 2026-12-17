@@ -183,6 +183,9 @@ pub(super) fn number(node: &Node) -> Result<BigInt, Diagnostic> {
         return Err(unsupported(node));
     }
     let token = tokens(node).next().ok_or_else(|| unsupported(node))?;
+    if token.kind() == K::YmHeadingMarker {
+        return Ok(token.text().len().into());
+    }
     integer_digits(token.text(), node)
 }
 

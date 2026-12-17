@@ -170,3 +170,20 @@ constructs such as headings and lists are diagnosed. The doc-comment
 grammar above keeps its own command and block rules.
 
 Source: [Yumark specification](../../../../spec/yumark.md), decisions of 2026-12-16.
+
+## Addendum for executable quotations and manuscript tails
+
+The doc-comment grammar above is unchanged. In executable block documents,
+an optionally indented `##:key Title` or `## Title` calls `heading` with the
+depth, the key or an empty string, and the literal title. A colon after the
+hashes requires a nonempty key. A line beginning with `\author: Name`
+passes the rest of that line as a nonempty block document. A space or tab
+must follow the colon. The enclosing newline and closing delimiter remain
+outside the command. In any position, `\ref:key;` passes the identifier as a
+string. The semicolon terminates the name and may be omitted at a boundary.
+
+In `[body]:f[key]` both arguments are suspended inline documents. The second
+may also be a block document in braces or ordinary arguments in parentheses.
+An unclosed second bracketed argument is diagnosed on its line.
+See the [executable document specification](../../../../spec/yumark.md)
+and the grammar decisions of 2026-12-17.

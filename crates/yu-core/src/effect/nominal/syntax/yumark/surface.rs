@@ -11,7 +11,11 @@ pub(in super::super) fn suspend(n: GreenNode) -> GreenNode {
     let mut lambda = Vec::new();
     for child in children.by_ref() {
         // A trailing block starts directly with the opening brace.
-        if child.kind() == K::Apostrophe.into() || child.kind() == K::LBrace.into() {
+        if child.kind() == K::Apostrophe.into()
+            || child.kind() == K::LBrace.into()
+            || child.kind() == K::LBracket.into()
+            || child.kind() == K::Colon.into()
+        {
             lambda.push(GreenToken::new(K::Identifier.into(), FORMAT).into());
             break;
         }
@@ -45,6 +49,9 @@ pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
                 parts.push(
                     GreenNode::new(K::IdentifierExpression.into(), [child.to_owned()]).into(),
                 );
+            }
+            NodeOrToken::Token(t) if t.kind() == K::YmText.into() => {
+                parts.push(text(t.text()));
             }
             NodeOrToken::Node(list) if list.kind() == K::YmYulangArgs.into() => {
                 args = Some(list.children().map(|c| c.to_owned()).collect::<Vec<_>>());
@@ -146,4 +153,123 @@ pub(in super::super) fn definition(n: GreenNode) -> GreenNode {
     );
     let stmt = GreenNode::new(K::Statement.into(), [binding.into()]);
     GreenNode::new(K::YmMy.into(), [stmt.into()])
+}
+
+// A projected head occupies no bytes. Its marker identifies the implicit
+// heading command or the postfix name kept at its original source offset.
+// All arguments are ordinary ML applications, including nested quotes.
+fn command(marker: K, args: Vec<NodeOrToken<GreenNode, GreenToken>>) -> GreenNode {
+    let head = GreenNode::new(
+        K::IdentifierExpression.into(),
+        [GreenToken::new(marker.into(), "").into()],
+    );
+    let mut parts = vec![head.into()];
+    parts.extend(args);
+    let chain = GreenNode::new(K::OperatorChain.into(), parts);
+    GreenNode::new(K::YmInlineRef.into(), [chain.into()])
+}
+
+fn arg(value: GreenNode) -> NodeOrToken<GreenNode, GreenToken> {
+    let chain = GreenNode::new(K::OperatorChain.into(), [value.into()]);
+    GreenNode::new(K::MlArgument.into(), [chain.into()]).into()
+}
+
+fn text(value: &str) -> NodeOrToken<GreenNode, GreenToken> {
+    arg(GreenNode::new(
+        K::StringLiteral.into(),
+        [GreenToken::new(K::StringText.into(), value).into()],
+    ))
+}
+
+pub(in super::super) fn heading(n: GreenNode) -> GreenNode {
+    let mut parts = Vec::new();
+    let mut named = false;
+    let mut titled = false;
+    for c in n.children() {
+        if c.kind() == K::YmHeadingMarker.into() {
+            parts.push(arg(GreenNode::new(
+                K::IntegerLiteral.into(),
+                [c.to_owned()],
+            )));
+        } else if let NodeOrToken::Token(t) = c
+            && t.kind() == K::Identifier.into()
+        {
+            named = true;
+            parts.push(text(t.text()));
+        } else if let NodeOrToken::Token(t) = c
+            && t.kind() == K::YmText.into()
+        {
+            if !named {
+                parts.push(text(""));
+            }
+            parts.push(text(t.text()));
+            titled = true;
+        } else {
+            parts.push(c.to_owned());
+        }
+    }
+    if !titled {
+        if !named {
+            parts.push(text(""));
+        }
+        parts.push(text(""));
+    }
+    command(K::YmHeadingMarker, parts)
+}
+
+pub(in super::super) fn postfix(n: GreenNode) -> GreenNode {
+    let Some(NodeOrToken::Node(body)) = n.children().last() else {
+        return n;
+    };
+    if body.kind() != K::LambdaExpression.into() && body.kind() != K::YmInlineApplyArgs.into() {
+        return n;
+    }
+    let mut children = n.children().peekable();
+    let mut left = Vec::new();
+    while let Some(c) = children.next_if(|c| c.kind() != K::Colon.into()) {
+        left.push(c.to_owned());
+    }
+    let mut parts = vec![arg(suspend(GreenNode::new(
+        K::InlineDocumentExpression.into(),
+        left,
+    )))];
+    for c in children {
+        if let NodeOrToken::Node(head) = c
+            && head.kind() == K::YmInlineApplyHead.into()
+        {
+            parts.extend(head.children().map(|x| x.to_owned()));
+        } else if let NodeOrToken::Node(doc) = c
+            && doc.kind() == K::LambdaExpression.into()
+        {
+            parts.push(arg(doc.to_owned()));
+        } else if let NodeOrToken::Node(args) = c
+            && args.kind() == K::YmInlineApplyArgs.into()
+        {
+            parts.push(
+                GreenNode::new(K::CallTail.into(), args.children().map(|x| x.to_owned())).into(),
+            );
+        } else {
+            parts.push(c.to_owned());
+        }
+    }
+    command(K::Colon, parts)
+}
+
+// The call has an empty head in the projection so its operands retain
+// their exact byte ranges. Report the source spelling on lookup errors.
+pub(in super::super) fn command_site(head: &Node) -> Option<rowan::TextRange> {
+    if head.kind() != K::IdentifierExpression || !head.text_range().is_empty() {
+        return None;
+    }
+    let chain = head.parent()?;
+    match head.first_token()?.kind() {
+        K::Colon => super::super::tokens(&chain)
+            .find(|t| t.kind() == K::Identifier)
+            .map(|t| t.text_range()),
+        K::YmHeadingMarker => chain
+            .descendants()
+            .find(|n| n.kind() == K::IntegerLiteral)
+            .map(|n| n.text_range()),
+        _ => None,
+    }
 }

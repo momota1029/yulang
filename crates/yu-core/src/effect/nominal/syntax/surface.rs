@@ -111,6 +111,10 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
                         || kind == K::BlockDocumentExpression.into()
                     {
                         parent.replace(super::yumark::suspend(current.finish()).into());
+                    } else if kind == K::YmHeading.into() {
+                        parent.replace(super::yumark::heading(current.finish()).into());
+                    } else if kind == K::YmInlineApply.into() {
+                        parent.replace(super::yumark::postfix(current.finish()).into());
                     } else if kind == K::YmMy.into() {
                         parent.replace(super::yumark::definition(current.finish()).into());
                     } else if kind == K::YmInlineRef.into() {

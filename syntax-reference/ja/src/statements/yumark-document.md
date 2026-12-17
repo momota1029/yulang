@@ -137,3 +137,22 @@ raw *not emphasis*
 
 Yumark documentは[Doc-comment declaration](doc-comment-declaration.md)のlineまたはblock envelopeだけから到達する。
 [構文の内容モデル](../conventions/syntax-content-model.md)と[回復のtopology](../conventions/recovery-error-invalid-topology.md)も参照する。
+
+## 付記　実行用の引用と末尾原稿
+
+次は上の doc コメント用の生成規則とは独立した、実行用の記法である。
+根拠は [文書値の仕様](../../../../spec/yumark.md) と 2026-12-17 の構文決定。
+
+```text
+HeadingLine   := Indent '#'+ (':' Name)? Space Title
+CommandLine   := Indent '\' Identifier ':' Horizontal+ BlockOnLine
+NameArgument  := '\' Identifier ':' Identifier ';'?
+PostfixCall   := '[' InlineDocument ']:' Identifier
+                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')')
+```
+
+`HeadingLine` と `CommandLine` はブロック文書の行頭だけで認識する。
+`Name` は空白までの空でない参照名。題名は行末または引用の終端までのテキスト。
+`BlockOnLine` はその行に収まる空でない文書で、外側の改行や閉じ記号を消費しない。
+`NameArgument` は行頭でも行内でも同じく、コロンの直後に識別子を要求する。
+`PostfixCall` の右側の角括弧を閉じ忘れた場合はその行で回復する。

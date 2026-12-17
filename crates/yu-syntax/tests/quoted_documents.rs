@@ -60,7 +60,7 @@ fn quote_delimiter_is_owned_through_eof() {
 
 #[test]
 fn block_syntax_is_not_silently_rendered_as_text() {
-    for src in ["'{# title}", "'{first\n  - item}", "'{1. item}"] {
+    for src in ["'{first\n  - item}", "'{1. item}"] {
         assert!(!parse(src).structural_recoveries().is_empty(), "{src}");
     }
     let row = parse("type effects = '[ask]");
@@ -206,4 +206,67 @@ fn touching_braces_supply_a_nested_block_only_in_executable_documents() {
         file.structural_recoveries()[0].range(),
         &(src.len()..src.len())
     );
+}
+
+#[test]
+fn executable_headings_and_command_documents() {
+    for src in [
+        "'{# title}",
+        "'{前\n  ##:step 小さな数\r\n次}",
+        "...\n# 見出し\n",
+        "'[[式]:eq[step]]",
+        "'{[名]:note{本文}}",
+    ] {
+        let f = parse(src);
+        assert!(
+            f.structural_recoveries().is_empty(),
+            "{src}: {:#?}",
+            f.source_root().syntax()
+        );
+        let expected = if src.contains('#') {
+            K::YmHeading
+        } else {
+            K::YmInlineApply
+        };
+        assert!(
+            f.source_root()
+                .syntax()
+                .descendants()
+                .any(|n| n.kind() == expected)
+        );
+    }
+    for src in [
+        "'{\\ref:;\n次}",
+        "'{##: 見出し\n次}",
+        "'{[式]:eq[step\n次}",
+        "'{[表]:f{未完",
+    ] {
+        let f = parse(src);
+        assert!(!f.structural_recoveries().is_empty(), "{src}");
+        if let Some(end) = src.find('\n') {
+            assert!(f.structural_recoveries()[0].range().end <= end);
+        }
+    }
+}
+
+#[test]
+fn only_separated_line_heads_take_the_rest_as_a_block() {
+    let src = "'{\\title: 図$x$\r\n  \\author:\t結城 澪\r\n\\ref:step;の表記}";
+    let file = parse(src);
+    assert!(
+        file.structural_recoveries().is_empty(),
+        "{:#?}",
+        file.source_root().syntax()
+    );
+    let cmds: Vec<_> = file
+        .source_root()
+        .syntax()
+        .descendants()
+        .filter(|node| node.kind() == K::YmCommand)
+        .map(|n| n.to_string())
+        .collect();
+    assert_eq!(cmds, ["\\title: 図$x$", "  \\author:\t結城 澪"]);
+    for src in ["'{\\title: }", "...\n\\title: \t\n次", "'{本文\\title: 後}"] {
+        assert!(!parse(src).structural_recoveries().is_empty(), "{src}");
+    }
 }

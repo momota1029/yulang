@@ -193,3 +193,94 @@ say ((html {{tag:0,}}).render (manuscript::get()))
         "<p>><p>一</p><p>二</p></p><p>!<p>三</p></p><p>nothing</p>\n",
     );
 }
+
+#[test]
+fn heading_is_a_scoped_call_with_a_plain_title_and_no_required_id() {
+    let src = format!(
+        r#"{}say ((html {{tag:0,}}).render (manuscript::get()))
+...
+\my heading depth key title = depth.show + "[" + key + "]" + title;
+前
+##:examples 小さな数
+# "$x$"
+末
+"#,
+        header()
+    );
+    run(
+        &src,
+        "<p>前</p><p>2[examples]小さな数</p><p>1[]\"$x$\"</p><p>末</p>\n",
+    );
+}
+
+#[test]
+fn postfix_commands_receive_two_suspended_documents_in_order() {
+    let src = format!(
+        r#"{}my word x = {{say x; x}}
+my html_view d = d (html {{tag:0,}})
+my link a b = html_view a + "(" + html_view b + ")"
+my skip a b = html_view b
+say ((html {{tag:0,}}).render (manuscript::get()))
+...
+[\word("式")]:link[\word("step")]
+
+[\word("unused")]:skip{{本文}}
+"#,
+        header()
+    );
+    run(&src, "式\nstep\n<p>式(step)</p><p><p>本文</p></p>\n");
+}
+
+#[test]
+fn command_name_literal_and_parenthesized_expression_are_distinct() {
+    let src = format!(
+        r#"{}my lookup name = "key=" + name
+my named a b = a (html {{tag:0,}}) + b.show
+say ((html {{tag:0,}}).render (manuscript::get()))
+...
+\lookup:step;
+
+[式]:named(1+2)
+"#,
+        header()
+    );
+    run(&src, "<p>key=step</p><p>式3</p>\n");
+}
+
+#[test]
+fn missing_commands_point_at_the_spelling_even_for_a_forward_reference() {
+    for (body, name, spelling) in [
+        ("[式]:unknown[step]", "unknown", "unknown"),
+        ("##:step 節", "heading", "##"),
+    ] {
+        let src = format!("...\n{body}\n");
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.clone().into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::Unknown(name.into()));
+        assert_eq!(&src[err.range], spelling);
+    }
+}
+
+#[test]
+fn consecutive_line_commands_do_not_join_their_neighbors() {
+    let src = format!(
+        r#"{}my author d = d (html {{tag:0,}})
+my name = "澪"
+my lookup s = s
+say ((html {{tag:0,}}).render (manuscript::get()))
+...
+前
+\author: 結城
+  \author: \name;
+\lookup:step;
+"#,
+        header()
+    );
+    run(
+        &src,
+        "<p>前</p><p><p>結城</p></p><p><p>澪</p></p><p>step</p>\n",
+    );
+}
