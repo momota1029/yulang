@@ -170,3 +170,36 @@ say m.mathml"#;
     assert_eq!(out.matches("<mtr>").count(), 2);
     assert!(output(&src.replace(":step", ":")).contains("<mtable data-split='' "));
 }
+
+#[test]
+fn align_first_outer_relation_per_row_unless_explicit() {
+    let source = r#"my ping s = { say s; '$x$ }
+say ('$$:step
+sum_(i=1)^n \ping("A") = a = b \
+= \ping("B") \
+f(x=1) != 0 \
+a = b &+ c \
+x_i \
+a in RR \
+b <= c \
+a >= b \
+x -> y \
+x => y \
+"=" \
+a_=
+$$).mathml"#;
+    let marked = source
+        .replace(" = a", " &= a")
+        .replace("\n= ", "\n&= ")
+        .replace(" != ", " &!= ")
+        .replace(" in ", " &in ")
+        .replace(" <= ", " &<= ")
+        .replace(" >= ", " &>= ")
+        .replace("x ->", "x &->")
+        .replace("x =>", "x &=>");
+    let result = output(source);
+    assert_eq!(result, output(&marked));
+    assert!(result.starts_with("A\nB\n"));
+    assert_eq!(result.matches("text-align:left").count(), 9);
+    assert!(!output("say ('$$:one\nx=1\n$$).mathml").contains("text-align:left"));
+}

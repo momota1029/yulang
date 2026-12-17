@@ -3,6 +3,22 @@
 use super::super::{Cause, Diagnostic, K, Node, SyntaxToken, error, one, unsupported};
 use rowan::NodeOrToken::{self, Node as N, Token as T};
 
+const RIGHT_CELL: &str = "<mtd style='text-align:left;padding-inline:0'>";
+
+// Same set as the print template's rel class, including source aliases.
+fn relation(s: &str) -> Option<&str> {
+    Some(match s {
+        "in" => "∈",
+        "->" => "→",
+        "=>" => "⇒",
+        "!=" => "≠",
+        ">=" => "≥",
+        "<=" => "≤",
+        "=" | "<" | ">" | "∈" | "→" | "⇒" | "≠" | "≥" | "≤" => s,
+        _ => return None,
+    })
+}
+
 type Item = NodeOrToken<Node, SyntaxToken>;
 type Check<T> = Result<T, Diagnostic>;
 pub(in super::super) enum Part {
@@ -94,17 +110,19 @@ impl Output {
         } else {
             self.push("<mtable>");
         }
+        let multiline = col == "&" && xs.iter().any(|x| symbol(x) == row);
         for line in xs.split(|x| symbol(x) == row) {
+            let auto = multiline && !line.iter().any(|x| symbol(x) == col);
             self.push("<mtr>");
             for (i, cell) in line.split(|x| symbol(x) == col).enumerate() {
                 // Chromium ignores MathML's legacy columnalign. Assign the
                 // two edges explicitly, without changing matrix cells.
                 self.push(match (col, i % 2) {
                     ("&", 0) => "<mtd style='text-align:right;padding-inline:0'>",
-                    ("&", _) => "<mtd style='text-align:left;padding-inline:0'>",
+                    ("&", _) => RIGHT_CELL,
                     _ => "<mtd>",
                 });
-                self.row(n, cell)?;
+                self.row_with_alignment(n, cell, auto)?;
                 self.push("</mtd>");
             }
             self.push("</mtr>");
@@ -113,7 +131,11 @@ impl Output {
         Ok(())
     }
 
-    fn row(&mut self, n: &Node, mut xs: &[Item]) -> Check<()> {
+    fn row(&mut self, n: &Node, xs: &[Item]) -> Check<()> {
+        self.row_with_alignment(n, xs, false)
+    }
+
+    fn row_with_alignment(&mut self, n: &Node, mut xs: &[Item], mut auto: bool) -> Check<()> {
         self.push("<mrow>");
         while !xs.is_empty() {
             let left = Factor::read(n, &mut xs)?;
@@ -125,6 +147,14 @@ impl Output {
                 self.factor(n, right, true)?;
                 self.push("</mfrac>");
             } else {
+                // The factor reader already owns groups, scripts and holes.
+                // Split only the outer row, without revisiting any embedding.
+                if auto && matches!(left.base, Primary::Symbol(s) if relation(s).is_some()) {
+                    self.push("</mrow></mtd>");
+                    self.push(RIGHT_CELL);
+                    self.push("<mrow>");
+                    auto = false;
+                }
                 self.factor(n, left, false)?;
             }
         }
@@ -223,6 +253,10 @@ impl Output {
     }
 
     fn atom(&mut self, n: &Node, s: &str) -> Check<()> {
+        if let Some(op) = relation(s) {
+            self.token("mo", op);
+            return Ok(());
+        }
         let (tag, value) = match s {
             "alpha" => ("mi", "α"),
             "beta" => ("mi", "β"),
@@ -243,14 +277,8 @@ impl Output {
             "product" => ("mo", "∏"),
             "integral" => ("mo", "∫"),
             "infinity" | "oo" => ("mi", "∞"),
-            "in" => ("mo", "∈"),
             "times" => ("mo", "×"),
             "dot" => ("mo", "⋅"),
-            "->" => ("mo", "→"),
-            "=>" => ("mo", "⇒"),
-            "!=" => ("mo", "≠"),
-            ">=" => ("mo", "≥"),
-            "<=" => ("mo", "≤"),
             "||" => ("mo", "‖"),
             "-" => ("mo", "−"),
             "\\$" => ("mo", "$"),

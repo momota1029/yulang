@@ -391,6 +391,12 @@ my cramped (p:frame) = {
     p.tight or p.tag == "msqrt" or p.tag == "mover" or (p.a.id > (-1) and den)
 }
 
+// Decode one operator only after reading its MathML element.
+my operator_glyph (s:str) = case s:
+    "&lt;" -> "<"
+    "&gt;" -> ">"
+    "&amp;" -> "&"
+    _ -> s
 my atom_class (s:str) = case s:
     "(" -> "open"
     "[" -> "open"
@@ -636,7 +642,8 @@ my open_element (f:metrics) (frames:list frame) (p:frame) (word:str) = case word
         if p.tag == "mtr" and not (tag == "mtd"): builtin::abort "expected matrix cell"
         if tag == "mtd" and not (p.tag == "mtr"): builtin::abort "unexpected matrix cell"
         if tag == "mtr" and not (p.tag == "mtable"): builtin::abort "unexpected matrix row"
-        [open_tag f (next_level p) (cramped p) tag text] + frames
+        my value = if tag == "mo": operator_glyph text else: text
+        [open_tag f (next_level p) (cramped p) tag value] + frames
     }
     _ -> builtin::abort ("invalid MathML " + word)
 // A combining accent and the preceding '>' form one grapheme.
@@ -971,7 +978,7 @@ my cell_gap (s:str) = {
     my (found,before,tail) = builtin::str_partition s "<mo>"
     if found and (before == "" or before == "<mrow>"):
         my (_,op,_) = builtin::str_partition tail "</mo>"
-        atom_gap 0 "ord" (atom_class op)
+        atom_gap 0 "ord" (atom_class (operator_glyph op))
     else: 0
 }
 // Only the outer alignment cells carry a style. Match that boundary

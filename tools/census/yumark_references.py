@@ -20,7 +20,7 @@ def check(binary, math, mincho, gothic, directory):
         source.write_text(template + marker + body)
         previous = pdf.read_bytes() if error else None
         result = subprocess.run(
-            [binary, "--flow", source, pdf, "𝑥𝑦𝑎𝑏𝑐+−=0123456789√()", math, mincho, "--body", gothic],
+            [binary, "--flow", source, pdf, "𝑥𝑦𝑎𝑏𝑐+−=0123456789√()<>", math, mincho, "--body", gothic],
             capture_output=True, text=True, timeout=30,
         )
         if error:
@@ -89,6 +89,17 @@ $$"""
     assert f"class='equations derivation' id='{target}'" in page
     assert page.count("class='rhs'") == 3 and page.count("<mtr>") == 2
     assert page.count("class='tag'>(1)") == 1
+
+    assert render(group.replace("&=", "=")) == marks
+    inequalities = r"""$$:bounds
+x < 1 \
+x &> 0
+$$"""
+    bounds = render(inequalities)
+    assert "𝑥<1𝑥>0" in text(bounds)
+    [first, second] = [x for c, x, _ in bounds if c in "<>"]
+    near(first, second)
+    assert web(inequalities).count("class='rhs'") == 2
 
     anonymous = "$$:" + group.split("$$:step")[1]
     for every, count in [(False, 0), (True, 1)]:
