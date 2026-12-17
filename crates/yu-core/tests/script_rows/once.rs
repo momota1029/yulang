@@ -118,6 +118,52 @@ b()";
     );
 }
 
+#[test]
+fn generic_enum_positional_payload_keeps_its_parameter() {
+    let grouped = r#"pub enum item 'a = vacant | wrap ('a)
+pub struct holder {choice:item int}
+pub make(n:int) = holder {choice:item::wrap n}
+pub get(h:holder) = case h.choice:
+    item::wrap n -> n
+    item::vacant -> 0
+pub text() = case item::wrap "kept":
+    item::wrap s -> s
+    item::vacant -> ""
+(get (make 42), text())"#;
+    let bare = grouped.replace("wrap ('a)", "wrap 'a");
+    for source in [grouped, &bare] {
+        check(
+            source,
+            &[
+                ("make", "int -> holder"),
+                ("get", "holder -> int"),
+                ("text", "() -> str"),
+            ],
+        );
+        assert_eq!(
+            compile(source).run(&mut Vec::new(), 128).unwrap(),
+            [r#"(42, "kept")"#],
+        );
+    }
+
+    // The scope still owns the variable and a type parameter still occupies
+    // exactly one positional field. Neither a product nor a record is erased.
+    let prelude = Prelude::standard().unwrap();
+    let unknown = prelude
+        .compile_script("enum item 'a = wrap ('b)".into())
+        .err()
+        .unwrap();
+    assert_eq!(unknown.cause, Cause::Unknown("'b".into()));
+    assert_eq!(unknown.range, 21..23);
+    for source in [
+        "enum item 'a = wrap (('a,))",
+        "enum item 'a = wrap ('a, 'a)",
+        "enum item 'a = wrap {value:'a}",
+    ] {
+        assert!(prelude.compile_script(source.into()).is_err(), "{source}");
+    }
+}
+
 const CUSTOM: &str = "enum maybe 'a = gone | present 'a
 act decide:
     our fork: () -> bool
