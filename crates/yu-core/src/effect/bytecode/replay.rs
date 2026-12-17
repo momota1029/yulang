@@ -12,12 +12,12 @@ fn wall(b: &super::super::Boundary) -> String {
         Release(i, p) => ("release", i, p),
     };
     assert!(*i < DIMS);
-    let mask = match allows {
-        Hidden => "(fun _ => false)".to_owned(),
-        Glob => "(fun _ => true)".to_owned(),
-        Only(xs) => format!("(fun k => ({xs:?} : List Nat).contains k.1)"),
+    let grant = match allows {
+        Hidden => "(some [])".to_owned(),
+        Glob => "none".to_owned(),
+        Only(xs) => format!("(some {xs:?})"),
     };
-    format!(".{how} ⟨{i},by decide⟩ {mask}")
+    format!(".{how} ⟨{i},by decide⟩ (Physical.Routing.permission {grant})")
 }
 
 fn lower(op: &Op) -> String {
@@ -136,7 +136,7 @@ fn compare_addressed_machine() {
     use super::super::Boundary::{Protect, Release};
     use crate::interval::Rational;
     let mut proof = String::from(
-        "import Yulang.WindowByteWordPort\nimport Yulang.WindowByteValidate\nopen Yulang.UnifiedInference.ArrowPackets.Windows\nopen Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode\n",
+        "import Yulang.WindowByteSparse\nimport Yulang.WindowByteWordPort\nimport Yulang.WindowByteValidate\nopen Yulang.UnifiedInference.ArrowPackets.Windows\nopen Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode\n",
     );
     // Check the loader on inadmissible forward or missing edges too.
     for ops in [

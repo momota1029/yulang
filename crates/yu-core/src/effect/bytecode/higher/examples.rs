@@ -336,3 +336,102 @@ pub(super) fn rejections(cases: &mut Cases) {
     let log = cases.record("Empty", &[], trial(&p, data(), &[], &[]));
     assert!(log.observations().is_empty());
 }
+
+pub(super) fn routing(cases: &mut Cases) {
+    use super::Boundary::{Protect, Release};
+    use Permission::{Glob, Hidden, Only};
+
+    // Capture at B with two boundaries and a skipped A handler on the
+    // saved path. Only when this k runs does A encounter those boundaries.
+    let once = program(vec![Var(0), Lit(int(5)), App(0, 1)]);
+    let denied = || Only(vec![B.0, A.1]); // A's operation id is not its parent.
+    for (name, i, j, grant, expected) in [
+        ("Debt", 0, 1, denied(), Some("-1,1,0,0,0")),
+        ("DebtOther", 1, 0, denied(), Some("1,-1,0,0,0")),
+        ("Cancel", 0, 0, denied(), None),
+        ("PermitParent", 0, 1, Only(vec![B.0, A.0]), None),
+        ("PermitAll", 0, 1, Glob, None),
+    ] {
+        let p = program(vec![
+            Lit(int(6)),
+            Request(B, 0),
+            Request(A, 0),
+            Pair(1, 2),
+            Boundary(Release(i, grant.clone()), 3),
+            Boundary(Protect(j, grant), 4),
+            Var(0),
+            Lit(int(77)),
+            Handler(A, 5, 6, 7),
+            Var(1),
+            Handler(B, 8, 6, 9),
+        ]);
+        let data = vec![Capture(&p, vec![], 50)];
+        let log = cases.record(name, &[], trial(&once, data, &[0], &[STEP, STOP]));
+        assert_eq!(log.providers[0].0, ".done (.resume)");
+        if let Some(row) = expected {
+            assert_eq!(
+                log.terminal(),
+                format!(".request (2, 3) [{row}] (.leaf (.int (6)))")
+            );
+        } else {
+            log.expect_int(77);
+        }
+    }
+    cases.distinguish("Debt", "DebtOther");
+
+    // A raw release can be negative even before any capture. A matching
+    // handler may not catch it just because the sum of coordinates is 0.
+    let debt = program(vec![
+        unit(),
+        Request(A, 0),
+        Boundary(Release(0, Hidden), 1),
+        Boundary(Protect(1, Hidden), 2),
+        Var(0),
+        Handler(A, 3, 4, 4),
+    ]);
+    let log = cases.record("HiddenDebt", &[], trial(&debt, vec![], &[], &[STOP]));
+    assert_eq!(
+        log.terminal(),
+        ".request (2, 3) [-1,1,0,0,0] (.leaf (.unit))"
+    );
+
+    // The same parent grants both operations, but only a full key
+    // comparison selects the correct wall. Both shots retain A's wall
+    // and drop the matching sibling's wall.
+    let sibling = (A.0, 99);
+    let twice = program(vec![
+        Var(0),
+        Lit(int(1)),
+        Lit(int(2)),
+        App(0, 1),
+        App(0, 2),
+        Pair(3, 4),
+    ]);
+    for (name, key) in [("SkipAndRepeat", A), ("EscapeAgain", sibling)] {
+        let p = program(vec![
+            Lit(int(7)),
+            Request(sibling, 0),
+            Request(key, 0),
+            Pair(1, 2),
+            Var(0),
+            Handler(A, 3, 4, 4),
+            Boundary(Protect(1, Only(vec![A.0])), 5),
+            Var(1),
+            Handler(sibling, 6, 4, 7),
+        ]);
+        let data = vec![Capture(&p, vec![], 50)];
+        let log = cases.record(name, &[], trial(&twice, data, &[0], &[STOP]));
+        assert_eq!(log.providers[0].0, ".done (.resume)");
+        if key == A {
+            assert_eq!(
+                log.terminal(),
+                ".done (.pair (.leaf (.int (7))) (.leaf (.int (7))))"
+            );
+        } else {
+            assert_eq!(
+                log.terminal(),
+                ".request (2, 99) [0,0,0,0,0] (.leaf (.int (7)))"
+            );
+        }
+    }
+}

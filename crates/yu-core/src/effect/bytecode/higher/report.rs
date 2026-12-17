@@ -12,7 +12,7 @@ impl Cases {
     pub(super) fn new() -> Self {
         Self {
             proof: String::from(
-                "import Yulang.WindowByteCallProof\n\
+                "import Yulang.WindowByteRouteTrace\n\
                  open Yulang.UnifiedInference.ArrowPackets.Windows\n\
                  open Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode\n",
             ),
@@ -59,6 +59,12 @@ impl Cases {
             usize::BITS
         )
         .unwrap();
+        writeln!(
+            out,
+            "example := (Physical.Routing.certified (Physical.prepare vm{name}) (2 ^ {}) (by decide +kernel) trial{name} log{name}).mp trace{name}",
+            usize::BITS
+        )
+        .unwrap();
         for change in ["extraRead", "wrongFeed"] {
             writeln!(out,"example : ¬ Higher.check vm{name} trial{name} (Higher.{change} log{name}) := by decide +kernel").unwrap();
         }
@@ -66,7 +72,7 @@ impl Cases {
     }
 
     // The producer tags and costs agree. Only the later application
-    // distinguishes the captured environment or saved continuation.
+    // distinguishes the captured environment, saved windows or signed debt.
     pub(super) fn distinguish(&mut self, name: &str, other: &str) {
         writeln!(
             self.proof,

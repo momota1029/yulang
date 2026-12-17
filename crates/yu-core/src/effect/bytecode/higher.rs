@@ -14,6 +14,7 @@ fn compare_constructed_inputs() {
     let mut cases = report::Cases::new();
     examples::ordinary(&mut cases);
     examples::continuations(&mut cases);
+    examples::routing(&mut cases);
     examples::rejections(&mut cases);
     cases.finish();
 }
@@ -101,6 +102,15 @@ fn input<'p>(slots: &[Slot<'p>], i: Option<Input>) -> Option<Option<Feed<'p>>> {
     })
 }
 
+// The dense observation alone cannot detect a redundant stored zero.
+fn observed(h: &Pulse<'_>) -> String {
+    if let Pulse::Request(r) = h {
+        use num_traits::Zero;
+        assert!(r.occurrence.weights().values().all(|n| !n.is_zero()));
+    }
+    measure::output(h, DIMS)
+}
+
 impl<'p> Source<'p> {
     fn make(&self, vm: &Runtime<'p>, slots: &[Slot<'p>], log: &mut Report) -> Option<Slot<'p>> {
         Some(match self {
@@ -111,7 +121,7 @@ impl<'p> Source<'p> {
             Self::Result(p, indices, extra) | Self::Payload(p, indices, extra) => {
                 let initial = vm.start(p, bindings(slots, indices)?);
                 let (pulse, reads) = vm.drive_counted(initial, *extra);
-                log.providers.push((measure::output(&pulse, DIMS), reads));
+                log.providers.push((observed(&pulse), reads));
                 match (self, pulse) {
                     (Self::Result(..), Pulse::Done(v)) => Slot::Value(v),
                     (Self::Payload(..), Pulse::Request(r)) => Slot::Value(r.payload),
@@ -145,7 +155,7 @@ impl<'p> Trial<'p> {
         let mut body = Vec::new();
         for (extra, input) in turns {
             let (h, fetches) = vm.drive_counted(state, extra);
-            let output = measure::output(&h, DIMS);
+            let output = observed(&h);
             let (next, exchange) = match input {
                 Some(f) => vm.exchange(&h, f),
                 None => match h {
