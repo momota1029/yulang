@@ -220,4 +220,57 @@ theorem interface_exact (h : checkInterface ports root order actions nonempty pu
     · rintro ⟨a, path, rfl⟩
       exact ⟨_, (visits_spec seen _ _).mpr path, rfl⟩
 
+/-- `Graph::split_receivers` walks the interfaces of all members together.
+Keep exactly the negative arrow rows. There is no nonempty-grant guard. -/
+def checkSlots (ports : List Port) (members order slots : List Nat) : Bool :=
+  let roots := members.map fun r => code (r,true)
+  let expects := (visits ports order).filterMap fun (pos, _, _, i) =>
+    if pos then none else some i
+  order.all (fun n => decide (n < 2 * ports.length)) &&
+    ReachCertificate.check (interfaceNext ports) roots order &&
+    decide slots.Nodup && slots.all expects.contains && expects.all slots.contains
+
+theorem slots_exact {members slots : List Nat}
+    (h : checkSlots ports members order slots = true) (i : Nat) :
+    i ∈ slots ↔ ∃ r ∈ members, ∃ a, AtArrow ports r false a ∧ a.2.2 = i := by
+  simp only [checkSlots, Bool.and_eq_true_iff, List.all_eq_true, List.contains_iff_mem] at h
+  have seen (s : Position) : code s ∈ order ↔
+      ∃ r ∈ members, Path (InterfaceEdge ports) (r,true) s := by
+    rw [ReachCertificate.exact_of_check h.1.1.1.2]
+    constructor
+    · have sound {n} (p : ReachCertificate.Reaches (interfaceNext ports)
+          (members.map fun r => code (r,true)) n) :
+          ∃ r ∈ members, Path (InterfaceEdge ports) (r,true) (readPos n) := by
+        induction p with
+        | seed m =>
+          obtain ⟨r, mr, rfl⟩ := List.mem_map.mp m
+          exact ⟨r, mr, by rw [read_code]; exact .start⟩
+        | step _ m ih =>
+          obtain ⟨r, mr, path⟩ := ih
+          exact ⟨r, mr, .step path ((interface_adj _ _ _).mp (by simpa only [code_read] using m))⟩
+      intro path
+      simpa only [read_code] using sound path
+    · rintro ⟨r, mr, path⟩
+      induction path with
+      | start => exact .seed (List.mem_map.mpr ⟨r, mr, rfl⟩)
+      | step _ e ih => exact .step ih ((interface_adj ports _ _).mpr e)
+  have recorded (pos : Bool) (a : Arrow) : (pos,a) ∈ visits ports order ↔
+      ∃ r ∈ members, AtArrow ports r pos a := by
+    simp only [visits, List.mem_filterMap, Option.map_eq_some_iff, Prod.mk.injEq]
+    constructor
+    · rintro ⟨n, hn, _, ha, rfl, rfl⟩
+      obtain ⟨r, mr, path⟩ := (seen (readPos n)).mp (by rwa [code_read])
+      exact ⟨r, mr, _, path, ha⟩
+    · rintro ⟨r, mr, j, path, ha⟩
+      exact ⟨_, (seen _).mpr ⟨r, mr, path⟩, a, by simp [read_code, ha]⟩
+  constructor
+  · intro m
+    obtain ⟨⟨pos,a⟩, mem, eq⟩ := List.mem_filterMap.mp (h.1.2 i m)
+    cases pos
+    · obtain ⟨r, mr, atA⟩ := (recorded _ _).mp mem
+      exact ⟨r, mr, a, atA, by simpa using eq⟩
+    · simp at eq
+  · rintro ⟨r, mr, a, atA, rfl⟩
+    exact h.2 _ (List.mem_filterMap.mpr ⟨(false,a), (recorded _ _).mpr ⟨r, mr, atA⟩, rfl⟩)
+
 end Yulang.BoundaryShape

@@ -1,4 +1,5 @@
-import Yulang.ConsumerPlans
+import Yulang.ReceiverScope
+import Yulang.BypassSearch
 
 /-!
 Check that changing the shared chain, the candidate slice or the printed
@@ -94,5 +95,52 @@ example : ConsumerPlans.check
     {context with data.next := []} [run] = false := by decide +kernel
 example : ConsumerPlans.check
     {context with data.consumers := [(3,11)]} [run] = false := by decide +kernel
+
+-- From the same slot 11 we can initially call 11 or later receive 13.
+-- Omitting an interior choice or collapsing its permission loses an arm.
+private def fork : ConsumerExpansion.Edit :=
+  ⟨14, [15,16,17], none, [6], none,
+    [([14],some (11,none)), ([14],some (12,none)), ([14],some (13,none))]⟩
+
+private def expansion (targets : List Nat) (e : Option ConsumerExpansion.Edit) :=
+  ConsumerExpansion.check [(7,[11,12]), (11,[13])] [11,12,13]
+    [(7,[7,12,11,13],targets)] [(⟨8,7,none,[6]⟩,e)]
+
+example : expansion [11,12,13] (some fork) = true := by decide +kernel
+example : expansion [12,13] (some fork) = false := by decide +kernel
+example : expansion [11,12,13] none = false := by decide +kernel
+example : expansion [11,12,13] (some {fork with branches :=
+    ([14],some (11,some [])) :: fork.branches.tail}) = false := by decide +kernel
+example : expansion [11,12,13] (some {fork with moved := []}) = false := by decide +kernel
+example : ConsumerExpansion.check [(7,[11,12])] [] [(7,[7,11,12],[11,12])]
+    [(⟨8,7,none,[6]⟩,none)] = true := by decide +kernel
+
+private def ports : List BoundaryShape.Port :=
+  [(some (1,2,0),none,[],[],[]), (some (2,2,11),none,[],[],[]), (none,none,[],[],[])]
+
+example : BoundaryShape.checkSlots ports [0] [0,3,4,5] [11] = true := by decide +kernel
+example : BoundaryShape.checkSlots ports [0] [0,3,4,5] [0,11] = false := by decide +kernel
+example : BoundaryShape.checkSlots ports [0] [0,3,4,5] [] = false := by decide +kernel
+example : ReceiverScope.check [(6,[10]),(10,[9])] [10] context [run] = true := by decide +kernel
+example : ReceiverScope.check [(6,[10]),(10,[9])] [11] context [run] = false := by decide +kernel
+example : ReceiverScope.check [(6,[10]),(10,[9])] [6,10] context [run] = true := by decide +kernel
+
+private def defaults := ReceiverScope.defaults [(1,2,3,4),(3,5,6,7)] [1,2] 9
+example : defaults 10 [(7,[9])] [(7,[8,9])] = true := by decide +kernel
+example : defaults 9 [(7,[9])] [(7,[8,9])] = false := by decide +kernel
+example : defaults 10 [(7,[9])] [(7,[8])] = false := by decide +kernel
+example : defaults 10 [(7,[9])] [(7,[8,9]),(9,[8])] = false := by decide +kernel
+
+private def bypass := BypassSearch.check [(1,[2,3])] [] [] [] (7,0) [1] 2
+example : bypass [3] [1,3,2] true = true := by decide +kernel
+example : bypass [2] [1,3,2] true = false := by decide +kernel
+example : bypass [2] [1,3,2] false = true := by decide +kernel
+example : bypass [3] [1,3] false = false := by decide +kernel
+
+private def direct : PlanDecision.Graph := [([3,0],.copy)] ++ a.graph.tail
+example : PlanBypass.check true a.graph direct = true := by decide +kernel
+example : PlanBypass.check true a.graph a.graph = false := by decide +kernel
+example : PlanBypass.check true a.graph [([0],.copy)] = false := by decide +kernel
+example : PlanBypass.check false a.graph direct = false := by decide +kernel
 
 end Yulang.PlanReplay.Examples
