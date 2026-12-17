@@ -1,0 +1,297 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/modules.rs b/crates/yu-core/src/effect/nominal/syntax/modules.rs
+index 1420ff32eb..b2377fd63b 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/modules.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/modules.rs
+@@ -543,24 +543,29 @@ impl Link {
+         }
+     }
+ 
+-    fn namespace(
+-        &self,
+-        mut owner: usize,
+-        path: &[String],
+-        site: &Node,
+-    ) -> Result<usize, Diagnostic> {
+-        let Some((head, rest)) = path.split_first() else {
+-            return Err(unsupported(site));
+-        };
+-        let mut current = loop {
++    fn lexical_module(&self, mut owner: usize, name: &str) -> Option<usize> {
++        loop {
+             let frame = &self.scopes[owner];
+-            if let Some(&(i, _)) = frame.children.get(head) {
+-                break i;
++            if let Some(&(module, _)) = frame.children.get(name) {
++                return Some(module);
+             }
+-            owner = frame
+-                .parent
+-                .ok_or_else(|| error(site, Cause::Unknown(head.clone())))?;
++            owner = frame.parent?;
++        }
++    }
++
++    // Startup imports scanned from the entry file use its module scope.
++    pub fn shadows_entry_library(&self, path: &str) -> bool {
++        let head = path.split_once("::").map_or(path, |(head, _)| head);
++        self.lexical_module(0, head).is_some()
++    }
++
++    fn namespace(&self, owner: usize, path: &[String], site: &Node) -> Result<usize, Diagnostic> {
++        let Some((head, rest)) = path.split_first() else {
++            return Err(unsupported(site));
+         };
++        let mut current = self
++            .lexical_module(owner, head)
++            .ok_or_else(|| error(site, Cause::Unknown(head.clone())))?;
+         for name in rest {
+             let Some(&(next, true)) = self.scopes[current].children.get(name) else {
+                 return Err(error(site, Cause::Unknown(name.clone())));
+@@ -592,15 +597,9 @@ impl Link {
+ 
+ impl At<'_> {
+     pub fn has_module(self, name: &str) -> bool {
+-        let mut scope = Some(self.link.owners[self.position]);
+-        while let Some(i) = scope {
+-            let frame = &self.link.scopes[i];
+-            if frame.children.contains_key(name) {
+-                return true;
+-            }
+-            scope = frame.parent;
+-        }
+-        false
++        self.link
++            .lexical_module(self.link.owners[self.position], name)
++            .is_some()
+     }
+ 
+     fn linked_arm_export(self, arm: &Node) -> Result<Option<(Node, String)>, Diagnostic> {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/modules/reexports.rs b/crates/yu-core/src/effect/nominal/syntax/modules/reexports.rs
+index ba7c1fdc80..f07553c9d4 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/modules/reexports.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/modules/reexports.rs
+@@ -128,8 +128,15 @@ impl Link {
+         let node = &site.node;
+         let request = imports::Request::parse(node)?;
+         let wide = visibility(node);
+-        let file = file_import(node).is_some();
+-        let from = if !file && let Some((path, module)) = request.library() {
++        // §2.3–4. Select the lexical root before trying a bundled path,
++        // just as for a qualified reference. An invisible or missing
++        // descendant of that root does not cause a fallback to the library.
++        let allow_library = file_import(node).is_none()
++            && request
++                .names
++                .first()
++                .is_none_or(|name| self.lexical_module(site.owner, name).is_none());
++        let from = if allow_library && let Some((path, module)) = request.library() {
+             if let Some(&id) = libraries.get(path) {
+                 id
+             } else {
+@@ -148,7 +155,7 @@ impl Link {
+                 libraries.insert(path, id);
+                 id
+             }
+-        } else if !file
++        } else if allow_library
+             && request.glob
+             && request
+                 .end
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script.rs b/crates/yu-core/src/effect/nominal/syntax/script.rs
+index 7bd9f88e43..d56f789f36 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -296,10 +296,14 @@ impl Prelude {
+         }
+         let aliases = super::aliases::Aliases::collect(&root)?;
+         let imports = |path: &str| {
+-            root.children().any(|item| {
+-                item.kind() == K::UseDeclaration
+-                    && super::declarations::glob(&item).as_deref() == Ok(path)
+-            })
++            // A local glob cannot also activate bundled helpers or roles.
++            !link
++                .as_ref()
++                .is_some_and(|link| link.shadows_entry_library(path))
++                && root.children().any(|item| {
++                    item.kind() == K::UseDeclaration
++                        && super::declarations::glob(&item).as_deref() == Ok(path)
++                })
+         };
+         let mut d = self.script_driver(imports)?;
+         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
+diff --git a/crates/yu-core/tests/script_modules.rs b/crates/yu-core/tests/script_modules.rs
+index fad4a72581..8ef4da1354 100644
+--- a/crates/yu-core/tests/script_modules.rs
++++ b/crates/yu-core/tests/script_modules.rs
+@@ -157,6 +157,91 @@ m::demo 11"),
+     );
+ }
+ 
++#[test]
++fn imports_use_the_same_lexical_module_as_qualified_references() {
++    let local = "mod std:
++    pub mod data:
++        pub mod list:
++            pub first xs = 99
++";
++    assert_eq!(
++        run(&format!(
++            "{local}use std::data::list::{{first as get}}
++use std::data::list::*
++mod front:
++    pub use std::data::list::first as take
++(std::data::list::first [7], get [7], first [7], front::take [7])"
++        )),
++        ["(99, 99, 99, 99)"]
++    );
++    let import = "use std::data::list::first as get
++get [7]";
++    for (source, missing) in [
++        (local.replace("pub first", "my first"), "first"),
++        (local.replace("pub first", "pub other"), "first"),
++        (local.replace("pub mod list", "mod list"), "list"),
++        (local.replace("pub mod data", "pub mod other"), "data"),
++    ] {
++        let source = format!("{source}{import}");
++        assert_eq!(
++            compile(&source).err().unwrap().cause,
++            Cause::Unknown(missing.into()),
++            "{source}"
++        );
++    }
++
++    // Linked scripts without a local std still use the bundled module.
++    assert_eq!(
++        run(&format!(
++            "mod unrelated:
++    pub marker = 1
++{import}"
++        )),
++        ["opt::just 7"]
++    );
++    // A normally pre-opened glob still opens the selected local module.
++    assert_eq!(
++        run("mod std:
++    pub mod control:
++        pub mod flow:
++            pub keep() = 77
++use std::control::flow::*
++keep()"),
++        ["77"]
++    );
++    // An imported ordinary function must not become an effect request.
++    assert_eq!(
++        run("mod std:
++    pub mod control:
++        pub mod nondet:
++            pub branch() = 37
++use std::control::nondet::branch as choose
++choose()"),
++        ["37"]
++    );
++}
++
++#[test]
++fn a_local_glob_does_not_install_bundled_helpers() {
++    let local = "mod std:
++    pub mod text:
++        pub mod parse:
++            pub local() = 37
++use std::text::parse::*
++";
++    assert_eq!(run(&format!("{local}local()")), ["37"]);
++    assert_eq!(
++        compile(&format!("{local}word()")).err().unwrap().cause,
++        Cause::Unknown("word".into())
++    );
++    assert_eq!(
++        run("use std::text::parse::*
++our parse_word() = word()
++37"),
++        ["37"]
++    );
++}
++
+ #[test]
+ fn ordered_inspection_uses_export_names_in_declaration_order() {
+     let src = "mod a:
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index 467d424dfd..a83ae8398f 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -2710,10 +2710,16 @@ k の最初の要求から値を取り、その継続を再開しない。保護
+ Rust では取り込み元と名前で転送先を引き、scope・名前・元の宣言の組が初めて
+ 到着したときだけ再転送する。同じ組の可視性が広がっても、次の再公開はその場所の
+ 可視性を使う。型は元の宣言で一般化し、別名からも同じスキームを引く。
+-
+-Lean の前提には名前の識別子への変換、公開宣言と幅の抽出、別名の依存順、
+-非公開の由来の除外、各位置の候補の収集と順序、名前指定と自前の宣言の
+-衝突検査が残る。循環する glob を含む Rust の転送とこの表の一般の対応も
++修飾参照と `use` は同じ字句スコープでパスの先頭のモジュールを選ぶ。
++そこで選ばれたモジュールに、後続の公開モジュールや名前が見つからなければ
++エラーとし、同じ綴りの標準ライブラリには戻らない。入口でローカルの glob を
++開いても、同じ綴りの標準ライブラリの関数や role は読み込まない。
++名前指定・glob・再公開のいずれでも、元の宣言の識別子を変えない。
++
++Lean の前提には字句スコープからのパスの選択、名前の識別子への変換、
++公開宣言と幅の抽出、別名の依存順、非公開の由来の除外、各位置の候補の
++収集と順序、名前指定と自前の宣言の衝突検査が残る。
++循環する glob を含む Rust の転送とこの表の一般の対応も
+ 未証明。宣言の解決、一般の role 辞書、一般の payload、Rust の伝播と
+ スキームの対応の 4 項目は引き続き未完了。
+ 
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index 73c6ada7b8..f46f2aab13 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -466,6 +466,49 @@ assert.equal(Buffer.from(nestedInvalid).subarray(nestedEdit.error.start, nestedE
+ assert.deepEqual(edit(nestedStart, nestedStart + "std::prelude".length, "std::prelude").types,
+     validNested.types);
+ 
++// Import paths choose the same lexical module as qualified calls.
++const localLibraryRoot = `mod std:
++    pub mod data:
++        pub mod list:
++            pub first xs = 99
++`;
++const lexicalImports = run(localLibraryRoot + `use std::data::list::{first as get}
++use std::data::list::*
++mod front:
++    pub use std::data::list::first as take
++(std::data::list::first [7], get [7], first [7], front::take [7])`);
++assert.equal(lexicalImports.error, null);
++assert.deepEqual(lexicalImports.roots, ["(99, 99, 99, 99)"]);
++const bundledImport = "use std::data::list::first as get\nget [7]";
++assert.equal(run(localLibraryRoot.replace("pub first", "my first") + bundledImport).error.message,
++    'Unknown("first")');
++assert.equal(run(localLibraryRoot.replace("pub mod list", "mod list") + bundledImport).error.message,
++    'Unknown("list")');
++assert.deepEqual(run("mod unrelated:\n    pub marker = 1\n" + bundledImport).roots, ["opt::just 7"]);
++assert.deepEqual(run(`mod std:
++    pub mod control:
++        pub mod flow:
++            pub keep() = 77
++use std::control::flow::*
++keep()`).roots, ["77"]);
++assert.deepEqual(run(`mod std:
++    pub mod control:
++        pub mod nondet:
++            pub branch() = 37
++use std::control::nondet::branch as choose
++choose()`).roots, ["37"]);
++
++// Selecting a local glob does not open the bundled parser.
++const localParser = `mod std:
++    pub mod text:
++        pub mod parse:
++            pub local() = 37
++use std::text::parse::*
++`;
++assert.deepEqual(run(localParser + "local()").roots, ["37"]);
++assert.equal(run(localParser + "word()").error.message, 'Unknown("word")');
++assert.deepEqual(run("use std::text::parse::*\nour parse_word() = word()\n37").roots, ["37"]);
++
+ // An unrelated struct must not determine whether a module path is checked.
+ const localTypePath = "// 編集 🦋\nmod a:\n    pub value = 1\npub read (x: list (int)) = x";
+ const localTypeChecked = run(localTypePath);

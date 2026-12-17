@@ -1,0 +1,871 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script.rs b/crates/yu-core/src/effect/nominal/syntax/script.rs
+index 06a72249cd0f3ee8833ac8299e37b3810b3a0053..4211219cddadfcde0dde55b71298c1578f243884 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -408,7 +408,7 @@ impl Prelude {
+                     }
+                 }
+                 K::ActDeclaration => {
+-                    d.effects.catalog.declare(
++                    d.effects.catalog.declare_script_act(
+                         &item,
+                         &d.types,
+                         self.exports.acts.len(),
+@@ -488,6 +488,52 @@ impl Prelude {
+                 }
+             }
+         }
++        // Register nominal identities before resolving operation replies.
++        // A companion's methods still wait for act and role declarations.
++        if math
++            || (math_type
++                && !structures
++                    .iter()
++                    .any(|(s, _)| identifier(s).is_ok_and(|key| key == "math")))
++        {
++            let module = self.parse(include_str!("../../../../../../lib/std/math.yu").into())?;
++            structures.insert(0, (one(&module, K::StructDeclaration)?, None));
++        }
++        let mut structures = structures
++            .into_iter()
++            .map(|(node, owner)| {
++                let (name, position) = match owner {
++                    Some((name, position)) => (name.to_owned(), Some(position)),
++                    None => (identifier(&node)?, None),
++                };
++                Ok((node, name, position, None))
++            })
++            .collect::<Check<Vec<_>>>()?;
++        if d.effects.catalog.has_unresolved_replies() {
++            for (node, name, _, repr) in &mut structures {
++                *repr = Some(d.structure_header(node, name)?);
++            }
++            let flat_types: std::collections::HashSet<_> = if link.is_some() {
++                Default::default()
++            } else {
++                structures
++                    .iter()
++                    .filter(|(node, _, _, _)| node.ancestors().last().as_ref() == Some(&root))
++                    .map(|(_, name, _, _)| name.as_str())
++                    .collect()
++            };
++            d.effects.catalog.resolve_named_replies(&d.attached, |ty| {
++                if let Some(link) = &link {
++                    return link.structure_annotation(ty).map(str::to_owned);
++                }
++                let name = ty
++                    .first_child()
++                    .is_none()
++                    .then(|| identifier(ty).ok())
++                    .flatten()?;
++                flat_types.contains(name.as_str()).then_some(name)
++            })?;
++        }
+         if handlers || link.is_some() {
+             d.check_arms(super::modules::Link::stream(link.as_ref(), &root));
+         }
+@@ -504,20 +550,11 @@ impl Prelude {
+                 .declare(&reader.role, &d.effects.catalog, &d.types)?;
+         }
+         d.attached.validate_parents()?;
+-        if math
+-            || (math_type
+-                && !structures
+-                    .iter()
+-                    .any(|(s, _)| identifier(s).is_ok_and(|key| key == "math")))
+-        {
+-            let module = self.parse(include_str!("../../../../../../lib/std/math.yu").into())?;
+-            d.declare(&one(&module, K::StructDeclaration)?)?;
+-        }
+-        for (structure, owner) in structures {
+-            if let Some((owner, position)) = owner {
+-                d.structure(&structure, owner.to_owned(), Some(position))?;
++        for (node, name, position, repr) in structures {
++            if let Some(repr) = repr {
++                d.structure_members(&node, &repr, &name, position)?;
+             } else {
+-                d.declare(&structure)?;
++                d.structure(&node, name, position)?;
+             }
+         }
+         for sum in sums {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs b/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
+index 7f71c2ccb2175c092adff19bd9f9a5d6a6118026..5c3c21ec49598071072cbfebf19362d852a6aa86 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
+@@ -271,6 +271,11 @@ impl Driver<'_> {
+         name: String,
+         position: Option<usize>,
+     ) -> Check<()> {
++        let repr = self.structure_header(node, &name)?;
++        self.structure_members(node, &repr, &name, position)
++    }
++
++    pub(super) fn structure_header(&mut self, node: &Node, name: &str) -> Check<Node> {
+         let repr = if node.kind() == K::TypeDeclaration {
+             let companion = node
+                 .children()
+@@ -291,11 +296,26 @@ impl Driver<'_> {
+             node.clone()
+         };
+         let shape = Rc::new(attached::Shape::read_as(node, &repr)?);
+-        if self.shapes.insert(name.clone(), shape.clone()).is_some() {
+-            return Err(error(node, Cause::Duplicate(name)));
++        if self.shapes.insert(name.to_owned(), shape.clone()).is_some() {
++            return Err(error(node, Cause::Duplicate(name.to_owned())));
+         }
+-        self.attached.register_shape(&name, &shape);
+-        self.attached.derive(&name, &shape, node)?;
++        self.attached.register_shape(name, &shape);
++        Ok(repr)
++    }
++
++    pub(super) fn structure_members(
++        &mut self,
++        node: &Node,
++        repr: &Node,
++        name: &str,
++        position: Option<usize>,
++    ) -> Check<()> {
++        let shape = self
++            .shapes
++            .get(name)
++            .ok_or_else(|| unsupported(node))?
++            .clone();
++        self.attached.derive(name, &shape, node)?;
+         for companion in node
+             .children()
+             .filter(|n| n.kind() == K::DeclarationCompanion)
+@@ -305,15 +325,15 @@ impl Driver<'_> {
+                 .children()
+                 .find(|n| n.kind() == K::DeclarationCompanionIndentedBody)
+                 .unwrap_or(companion);
+-            self.attached.derive(&name, &shape, &body)?;
++            self.attached.derive(name, &shape, &body)?;
+             for stmt in body.children().filter(|n| n.kind() == K::Statement) {
+                 let item = single(&stmt)?;
+                 match item.kind() {
+-                    K::StructDeclaration if item == repr => {}
+-                    K::BindingStatement => self.method(&item, &name, position)?,
++                    K::StructDeclaration if &item == repr => {}
++                    K::BindingStatement => self.method(&item, name, position)?,
+                     K::ImplDeclaration => {
+                         self.attached
+-                            .attach(&name, &shape, &item, &self.effects.catalog)?
++                            .attach(name, &shape, &item, &self.effects.catalog)?
+                     }
+                     _ => return Err(unsupported(&item)),
+                 }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects.rs
+index 9e0f22b39b894fca1750d807b25c48ac9ee70de6..ef044698f895d3960568597d65c053aadd695b68 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects.rs
+@@ -33,7 +33,7 @@ mod net;
+ pub(super) use methods::Receiver;
+ pub(super) mod packet;
+ mod specialization;
+-use packet::Payload;
++use packet::{Payload, ReplyProduct};
+ mod ports;
+ mod queue;
+ mod recursive;
+@@ -62,7 +62,7 @@ pub(super) struct Effects {
+     pub catalog: Catalog,
+     testing: HashMap<usize, Option<Data>>,
+     file: file::Replies,
+-    tuples: HashMap<usize, packet::Tuple>,
++    products: HashMap<ReplyProduct, packet::ProductReply>,
+     net: Option<Box<net::Replies>>,
+     pub intercept_output: bool,
+     pub host_sites: HashMap<usize, host::Location>,
+@@ -110,6 +110,8 @@ struct Occurrence {
+ enum Ty {
+     Tuple(usize),
+     Nominal(usize),
++    NominalReply(usize),
++    UnresolvedReply,
+     Packet(usize),
+     Record(usize, Base),
+     Path(usize),
+@@ -223,7 +225,11 @@ impl Driver<'_> {
+             Ty::Request(_) | Ty::NetResult(_) => return self.net_reply(ty),
+             Ty::IoResult(op) => return self.file_reply(op),
+             Ty::Metadata(_) => return self.metadata_reply(),
+-            Ty::Tuple(_) | Ty::Nominal(_) | Ty::Packet(_) => {
++            Ty::Tuple(_)
++            | Ty::Nominal(_)
++            | Ty::NominalReply(_)
++            | Ty::UnresolvedReply
++            | Ty::Packet(_) => {
+                 unreachable!("packet layouts are selected from visible sends")
+             }
+             Ty::Never => return Port::Never,
+@@ -296,7 +302,9 @@ impl Driver<'_> {
+             Ty::Request(_) | Ty::NetResult(_) => self.net_answer(ty, value, site),
+             Ty::IoResult(op) => self.file_answer(op, value, site),
+             Ty::Metadata(_) => self.metadata_answer(value, site),
+-            Ty::Tuple(id) => self.tuple_answer(id, value, site),
++            Ty::Tuple(id) => self.product_answer(ReplyProduct::Tuple(id), value, site),
++            Ty::NominalReply(id) => self.product_answer(ReplyProduct::Record(id), value, site),
++            Ty::UnresolvedReply => unreachable!("resolve operation signatures before use"),
+             Ty::Nominal(id) => {
+                 if !matches!(&value, Data::Record(Some(owner), _) if self.attached.layouts.get(owner).is_some_and(|layout| layout.id == id))
+                 {
+@@ -417,7 +425,8 @@ impl Driver<'_> {
+             return Ok(Data::Manuscript);
+         }
+         let reply = match output {
+-            Ty::Tuple(id) => self.tuple_reply(id, site)?,
++            Ty::Tuple(id) => self.product_reply(ReplyProduct::Tuple(id), site)?,
++            Ty::NominalReply(id) => self.product_reply(ReplyProduct::Record(id), site)?,
+             _ => self.fresh_port(output),
+         };
+         // A callback preserves the delimiters visible at its argument
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+index eef82f50da087d9643abeb5351da26cf72657b54..241ee7b2aa78800b952558c2174e364aa36f1667 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+@@ -22,6 +22,7 @@ pub(in super::super) struct Catalog {
+     by_parent: HashMap<u64, HashMap<String, usize>>,
+     pub(super) ops: Vec<Signature>,
+     pub(super) replies: HashMap<usize, Payload>,
++    named_replies: Vec<(usize, Node)>,
+ }
+ 
+ #[derive(Clone)]
+@@ -85,7 +86,8 @@ impl Ty {
+         match self {
+             Self::Packet(id) => Some(Payload::Packet(id)),
+             Self::Tuple(id) => Some(Payload::Reply(id)),
+-            Self::Nominal(id) => Some(Payload::Record(id)),
++            Self::Nominal(id) | Self::NominalReply(id) => Some(Payload::Record(id)),
++            Self::UnresolvedReply => unreachable!("resolve operation signatures before use"),
+             Self::NetResult(ok) => Some(Payload::NetResult(ok)),
+             Self::Handle(id, _)
+             | Self::Bytes(id)
+@@ -141,7 +143,46 @@ impl Catalog {
+         base: usize,
+         position: Option<usize>,
+     ) -> Check<()> {
+-        self.declare_in(node, types, base, position, None)
++        self.declare_in(node, types, base, position, None, false)
++    }
++
++    pub(in super::super) fn declare_script_act(
++        &mut self,
++        node: &Node,
++        types: &declarations::Scope,
++        base: usize,
++        position: Option<usize>,
++    ) -> Check<()> {
++        self.declare_in(node, types, base, position, None, true)
++    }
++
++    pub(in super::super) fn has_unresolved_replies(&self) -> bool {
++        !self.named_replies.is_empty()
++    }
++
++    pub(in super::super) fn resolve_named_replies(
++        &mut self,
++        attached: &attached::Catalog,
++        mut owner: impl FnMut(&Node) -> Option<String>,
++    ) -> Check<()> {
++        for (id, site) in std::mem::take(&mut self.named_replies) {
++            let owner = owner(&site).ok_or_else(|| unsupported(&site))?;
++            let layout = attached
++                .layouts
++                .get(&owner)
++                .filter(|layout| {
++                    layout.arity == 0
++                        && !layout.positional
++                        && layout.fields.as_ref().is_some_and(|fields| {
++                            fields
++                                .iter()
++                                .all(|(_, col)| matches!(col, attached::Column::Fixed(_)))
++                        })
++                })
++                .ok_or_else(|| unsupported(&site))?;
++            self.ops[id].output = Ty::NominalReply(layout.id);
++        }
++        Ok(())
+     }
+ 
+     pub(in super::super) fn host_act(
+@@ -154,7 +195,7 @@ impl Catalog {
+     ) -> Check<()> {
+         let name = identifier(&node.first_child().ok_or_else(|| unsupported(node))?)?;
+         let qualified = format!("{path}::{name}");
+-        self.declare_in(node, types, base, None, Some((path, attached)))?;
++        self.declare_in(node, types, base, None, Some((path, attached)), false)?;
+         let (parent, arity) = self
+             .names
+             .remove(&qualified)
+@@ -214,6 +255,7 @@ impl Catalog {
+         base: usize,
+         position: Option<usize>,
+         module: Option<(&str, &attached::Catalog)>,
++        allow_named_reply: bool,
+     ) -> Check<()> {
+         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
+         let mut params = HashMap::new();
+@@ -340,9 +382,8 @@ impl Catalog {
+                 && identifier(&result).is_ok_and(|name| name == "result")
+             {
+                 Ty::IoResult(file::signature(&result)?)
+-            } else if extra.is_some() {
+-                return Err(unsupported(&result));
+             } else if let Some((path, attached)) = module
++                && extra.is_none()
+                 && result_arg.is_none()
+                 && let Ok(name) = identifier(&result)
+                 && let Some(layout) = attached.layouts.get(&format!("{path}::{name}"))
+@@ -351,13 +392,31 @@ impl Catalog {
+             {
+                 Ty::Record(layout.id, *base)
+             } else if let Some(group) = &result_arg
++                && extra.is_none()
+                 && group.kind() == K::ParenthesizedTypeGroup
+                 && group.children().nth(1).is_some()
+                 && tokens(&result).next().is_none()
+             {
+                 self.tuple_output(self.ops.len(), group, types)?
+             } else {
+-                Ty::signature(types, &result, result_arg, &mut params, &mut locals)?
++                let ordinary = if extra.is_some() {
++                    Err(unsupported(&result))
++                } else {
++                    Ty::signature(types, &result, result_arg, &mut params, &mut locals)
++                };
++                match ordinary {
++                    Ok(ty) => ty,
++                    Err(_)
++                        if allow_named_reply
++                            && family.is_none()
++                            && tokens(&result).map(|t| t.kind()).eq([K::Identifier])
++                            && result.children().all(|n| n.kind() == K::TypePathTail) =>
++                    {
++                        self.named_replies.push((self.ops.len(), result.clone()));
++                        Ty::UnresolvedReply
++                    }
++                    Err(err) => return Err(err),
++                }
+             };
+             // The direct echo path freezes a single value. A reply
+             // selected from inside a callback packet needs its own link.
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/escape.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/escape.rs
+index 25e327ca92632f7e8bdbe0c112cbd408bf57b9c1..871dc791e4c789ec1d2971a9f1bc083e336aee58 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/escape.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/escape.rs
+@@ -79,9 +79,13 @@ impl Driver<'_> {
+     }
+ 
+     pub(super) fn capture_layout(value: &mut Data, site: &Node) -> Check<Vec<Source>> {
++        Self::layout_at(None, value, site)
++    }
++
++    fn layout_at(pack: Option<&mut Self>, value: &mut Data, site: &Node) -> Check<Vec<Source>> {
+         let mut indices = HashMap::new();
+         let mut layout = Vec::new();
+-        relocate(value, site, &mut |s| {
++        relocate_product(pack, value, site, &mut |s| {
+             *indices.entry(s).or_insert_with(|| {
+                 layout.push(s);
+                 layout.len() - 1
+@@ -98,7 +102,8 @@ impl Driver<'_> {
+         } else {
+             None
+         };
+-        let layout = Self::capture_layout(&mut value, site)?;
++        let pack = matches!(value, Data::Record(..) | Data::Tuple(_)).then_some(&mut *self);
++        let layout = Self::layout_at(pack, &mut value, site)?;
+         #[cfg(test)]
+         if let Some(before) = before {
+             self.report_packet(before, &value, &layout);
+@@ -357,7 +362,26 @@ impl Driver<'_> {
+ // On entry these offsets are rebased to new registers. Literal values,
+ // lexical names, weak keys and the identities of references stay shared.
+ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize) -> Check<()> {
++    relocate_product(None, value, site, map)
++}
++
++// Only strict product fields have a live producer here. Opening a packet,
++// building a layout recipe, or visiting a delayed environment must not
++// emit evaluations. In particular a failed pattern writes no capture:
++// freeze the guarded result, never both inputs to the branch.
++fn relocate_product(
++    mut pack: Option<&mut Driver<'_>>,
++    value: &mut Data,
++    site: &Node,
++    map: &mut impl FnMut(Source) -> usize,
++) -> Check<()> {
+     match value {
++        Data::Scalar(Base::Str, expr @ (Expr::Branch(..) | Expr::Binary(Op::Append, ..)))
++            if let Some(d) = pack.as_deref_mut() =>
++        {
++            let i = d.slot(std::mem::replace(expr, Expr::Read(0)));
++            *expr = Expr::Read(map(Source::Cell(i)) + 1);
++        }
+         Data::Scalar(_, expr) | Data::Inferred(expr, _) => relocate_expr(expr, site, map)?,
+         Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
+             *i = map(Source::Cell(*i))
+@@ -399,13 +423,20 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
+         | Data::Arithmetic(_, body, _)
+         | Data::Restricted(_, body)
+         | Data::Symbol(_, Some(body)) => relocate(Rc::make_mut(body), site, map)?,
+-        Data::Tuple(_) | Data::List(_) => {
++        Data::Tuple(items) => {
++            for item in Rc::make_mut(items) {
++                relocate_product(pack.as_deref_mut(), item, site, map)?;
++            }
++        }
++        Data::List(_) => {
+             for item in value.elements_mut() {
+                 relocate(item, site, map)?;
+             }
+         }
+         Data::Record(_, fields) => {
+-            *fields = records::rewrite(fields, |v| relocate(v, site, map))?;
++            *fields = records::rewrite(fields, |v| {
++                relocate_product(pack.as_deref_mut(), v, site, map)
++            })?;
+         }
+         Data::Optional(pair) => {
+             let (present, value) = Rc::make_mut(pair);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/packet.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/packet.rs
+index de5a7fda70aa8b53ea12d208c426939939195d4e..3f8ebe966660f0f24199e1c1ed256217f39ef43d 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/packet.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/packet.rs
+@@ -3,9 +3,9 @@
+ //! chosen packet, even when several sites send in different field order.
+ use super::*;
+ mod function;
+-mod tuple;
++mod reply;
+ pub(in super::super) use function::{Latent, MemberType};
+-pub(super) use tuple::Tuple;
++pub(super) use reply::{ProductReply, ReplyProduct};
+ 
+ // Resolve the leaf in the declaration's scope. The row checker and
+ // absent-arm emitter need the same type before there is a sender.
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/tuple.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/reply.rs
+similarity index 56%
+rename from crates/yu-core/src/effect/nominal/syntax/script/effects/packet/tuple.rs
+rename to crates/yu-core/src/effect/nominal/syntax/script/effects/packet/reply.rs
+index 81a80d9161898e865d20e9b20f3e3aa5a2f42472..433cfd68caa133f091de486561fe5ce78b5f18fd 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/tuple.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/reply.rs
+@@ -1,16 +1,23 @@
+-//! ProductPackets. A tuple reply has one recipe per operation, separate
+-//! from the request. Construct the recipe on first use in this driver.
+-//! Its leaf slots are private staging cells, never the resumed value.
++//! ProductPackets. Pack a tuple or a named record into the one-slot
++//! resumption interface. Leaf slots only stage an immutable packet;
++//! the resumed value never aliases staging cells.
+ use super::*;
+ use crate::recursive::branch::handlers::Closing;
+ 
+-pub(in super::super) struct Tuple {
++#[derive(Clone, Copy, PartialEq, Eq, Hash)]
++pub(in super::super) enum ReplyProduct {
++    Tuple(usize),
++    Record(usize),
++}
++
++pub(in super::super) struct ProductReply {
+     recipe: Rc<[escape::Alternative]>,
+     fields: Rc<Layout>,
+ }
+ 
+ enum Layout {
+     Product(Vec<Layout>),
++    Record(usize, Vec<(String, Layout)>),
+     Leaf(Ty, Option<usize>),
+ }
+ 
+@@ -70,6 +77,28 @@ impl Payload {
+ }
+ 
+ impl Layout {
++    fn record(d: &mut Driver<'_>, id: usize, site: &Node) -> Check<(Self, Data)> {
++        let (owner, layout) = d.attached.layout_by_id(id).ok_or_else(|| mismatch(site))?;
++        let owner = owner.to_string();
++        let layout = layout.clone();
++        let fields = layout.fields.as_ref().ok_or_else(|| mismatch(site))?;
++        let mut columns = Vec::with_capacity(fields.len());
++        let mut record = Fields::new();
++        for (name, kind) in fields {
++            let attached::Column::Fixed(base) = kind else {
++                return Err(mismatch(site));
++            };
++            let ty = Ty::Scalar(*base);
++            let port = d.fresh_port(ty);
++            columns.push((name.clone(), Self::Leaf(ty, port.slot())));
++            record.insert(name.clone(), port.data(Some(ty)));
++        }
++        Ok((
++            Self::Record(id, columns),
++            Data::Record(Some(owner), Rc::new(record)),
++        ))
++    }
++
+     fn sources(
+         &self,
+         d: &mut Driver<'_>,
+@@ -89,6 +118,23 @@ impl Layout {
+                     field.sources(d, item.clone(), site, moves)?;
+                 }
+             }
++            Self::Record(id, fields) => {
++                let Data::Record(Some(actual), items) = value else {
++                    return Err(mismatch(site));
++                };
++                if !d
++                    .attached
++                    .layouts
++                    .get(&actual)
++                    .is_some_and(|layout| layout.id == *id)
++                {
++                    return Err(mismatch(site));
++                }
++                for (name, field) in fields {
++                    let item = items.get(name).ok_or_else(|| mismatch(site))?;
++                    field.sources(d, item.clone(), site, moves)?;
++                }
++            }
+             Self::Leaf(ty, dest) => {
+                 let port = d.typed_port(value, *ty, site)?;
+                 if let Some(to) = *dest {
+@@ -104,19 +150,26 @@ impl Layout {
+ }
+ 
+ impl Driver<'_> {
+-    pub(in super::super) fn tuple_reply(&mut self, id: usize, site: &Node) -> Check<Port> {
+-        if !self.effects.tuples.contains_key(&id) {
+-            let payload = self
+-                .effects
+-                .catalog
+-                .reply_signature(id)
+-                .ok_or_else(|| unsupported(site))?
+-                .clone();
+-            let (fields, template) = payload.reply_layout(self, site)?;
++    pub(in super::super) fn product_reply(
++        &mut self,
++        product: ReplyProduct,
++        site: &Node,
++    ) -> Check<Port> {
++        if !self.effects.products.contains_key(&product) {
++            let (fields, template) = match product {
++                ReplyProduct::Tuple(id) => self
++                    .effects
++                    .catalog
++                    .reply_signature(id)
++                    .ok_or_else(|| unsupported(site))?
++                    .clone()
++                    .reply_layout(self, site)?,
++                ReplyProduct::Record(id) => Layout::record(self, id, site)?,
++            };
+             let recipe = Rc::from([self.recipe(template, site)?]);
+-            self.effects.tuples.insert(
+-                id,
+-                Tuple {
++            self.effects.products.insert(
++                product,
++                ProductReply {
+                     recipe,
+                     fields: Rc::new(fields),
+                 },
+@@ -125,18 +178,18 @@ impl Driver<'_> {
+         let slot = self.opaque(Kind::Closure);
+         self.effects
+             .closures
+-            .insert(slot, self.effects.tuples[&id].recipe.clone());
++            .insert(slot, self.effects.products[&product].recipe.clone());
+         Ok(Port::Product(slot))
+     }
+ 
+-    pub(in super::super) fn tuple_answer(
++    pub(in super::super) fn product_answer(
+         &mut self,
+-        id: usize,
++        product: ReplyProduct,
+         v: Data,
+         site: &Node,
+     ) -> Check<Port> {
+-        let port = self.tuple_reply(id, site)?;
+-        let layout = &self.effects.tuples[&id];
++        let port = self.product_reply(product, site)?;
++        let layout = &self.effects.products[&product];
+         let tag = layout.recipe[0].tag;
+         let fields = layout.fields.clone();
+         let mut moves = Vec::new();
+diff --git a/crates/yu-core/tests/script_packets.rs b/crates/yu-core/tests/script_packets.rs
+index 4978a2d4cd8cd521cac7689184f56fe8bdbd1cd4..9695a0b1cb4d426f65224121567b48adc0e39045 100644
+--- a/crates/yu-core/tests/script_packets.rs
++++ b/crates/yu-core/tests/script_packets.rs
+@@ -13,6 +13,33 @@ fn run(src: &str) -> (Vec<String>, String) {
+     (roots, String::from_utf8(stdout).unwrap())
+ }
+ 
++#[test]
++fn captured_text_is_frozen_only_on_the_selected_handler_path() {
++    let src = r#"use std::text::parse::*
++act a:
++    our get: () -> int
++act b:
++    our get: () -> int
++my h (e:[a] _) n = catch e:
++    a::get(), k -> h (k n) n
++    x -> x
++my outer (e:[b] _) = catch e:
++    b::get(), k -> {say "outer"; k 8}
++my test (s:str) = case s:
++    ~"ok :t" -> say (outer (h (({text:t,}, t, ">" + t, {say "once"; a::get()}, b::get())) 1))
++    _ -> say "miss"
++test "ok xyz"
++test "not found"
++test "ok word""#;
++    let expected = "once\nouter\n({text: \"xyz\"}, xyz, >xyz, 1, 8)\nmiss\nonce\nouter\n({text: \"word\"}, word, >word, 1, 8)\n";
++    assert_eq!(run(src).1, expected);
++    let missing = src.replace("outer (h", "(h");
++    assert!(matches!(
++        compile(&missing).err().unwrap().cause,
++        Cause::Unhandled(_)
++    ));
++}
++
+ #[test]
+ fn guard_miss_forwards_the_record_and_its_original_continuation() {
+     let src = include_str!("../../../examples/playground/record-choice.yu");
+diff --git a/crates/yu-core/tests/script_rows/clauses.rs b/crates/yu-core/tests/script_rows/clauses.rs
+index 930ee529cf20ad5cfdcd5b3faf32bb8bfbe237c7..cd2dde690b5e1fad2979f213094a22a420ab9cb8 100644
+--- a/crates/yu-core/tests/script_rows/clauses.rs
++++ b/crates/yu-core/tests/script_rows/clauses.rs
+@@ -524,3 +524,109 @@ our send x = exchange::ask (x, "saved")"#;
+         .unwrap();
+     assert_eq!(err.cause, Cause::InconsistentTypes);
+ }
++
++const RECORD_REPLY: &str = r#"struct face {axis:int, name:str}
++struct twin {axis:int, name:str}
++act font:
++    our current: () -> face
++our read_face() = font::current()
++"#;
++
++#[test]
++fn a_named_operation_reply_preserves_its_head_and_each_saved_value() {
++    let src = format!(
++        "{RECORD_REPLY}{}",
++        r#"my first = catch read_face():
++    font::current(), k -> k (face {name:"first", axis:7})
++    x -> x
++my second = catch read_face():
++    font::current(), k -> k (face {axis:13, name:"second"})
++    x -> x
++(first.axis, first.name, second.axis, second.name)"#
++    );
++    check(&src, &[("read_face", "() -> [font] face")]);
++    assert_eq!(
++        compile(&src).run(&mut Vec::new(), 64).unwrap(),
++        [r#"(7, "first", 13, "second")"#]
++    );
++}
++
++#[test]
++fn a_named_operation_reply_requires_the_declared_head_and_fields() {
++    for value in [
++        r#"twin {axis:7, name:"wrong owner"}"#,
++        r#"{axis:7, name:"anonymous"}"#,
++        r#"face {axis:false, name:"wrong field"}"#,
++    ] {
++        let src = format!(
++            "{RECORD_REPLY}my f = catch read_face():\n    font::current(), k -> k ({value})\n    x -> x\nf.axis"
++        );
++        let err = Prelude::standard()
++            .unwrap()
++            .compile_script(src.into())
++            .err()
++            .unwrap();
++        assert_eq!(err.cause, Cause::InconsistentTypes, "{value}");
++    }
++}
++
++#[test]
++fn a_named_operation_reply_resolves_the_full_type_path() {
++    let src = r#"mod palette:
++    our struct face {axis:int, name:str}
++struct face {axis:int, name:str}
++act font:
++    our current: () -> palette::face
++our read_face() = font::current()
++my f = catch read_face():
++    font::current(), k -> k (palette::face {name:"ink", axis:7})
++    x -> x
++(f.axis, f.name)"#;
++    check(src, &[("read_face", "() -> [font] palette::face")]);
++    assert_eq!(
++        compile(src).run(&mut Vec::new(), 64).unwrap(),
++        [r#"(7, "ink")"#]
++    );
++    for wrong in [
++        src.replace("k (palette::face", "k (face"),
++        src.replace("() -> palette::face", "() -> missing::face"),
++    ] {
++        assert!(
++            Prelude::standard()
++                .unwrap()
++                .compile_script(wrong.into())
++                .is_err()
++        );
++    }
++}
++
++#[test]
++fn a_bare_operation_with_a_named_reply_waits_until_applied() {
++    let src = r#"struct face {axis:int, name:str}
++act font:
++    our current: () -> face
++pub deferred = font::current
++my ignore f = 5
++ignore deferred
++my answer = catch deferred():
++    font::current(), k -> k (face {name:"ink", axis:7})
++    v -> v
++(answer.axis, answer.name)"#;
++    check(src, &[("deferred", "() -> [font] face")]);
++    assert_eq!(
++        compile(src).run(&mut Vec::new(), 64).unwrap(),
++        ["5", r#"(7, "ink")"#]
++    );
++}
++
++#[test]
++fn a_named_reply_packet_can_resume_the_same_continuation_twice() {
++    let src = format!(
++        "{RECORD_REPLY}{}",
++        r#"my work() = [font::current().axis]
++catch work():
++    font::current(), k -> k (face {axis:1, name:"first"}) + k (face {axis:3, name:"second"})
++    v -> v"#
++    );
++    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["[1, 3]"]);
++}
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index c0b9fc77ce116f1e36b478284265268932d6936a..160425a7824785a7146066ec641b84d4c1c081d2 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -2805,6 +2805,31 @@ Rust は操作ごとに引数と応答の形を別に保持し、送信式の結
+ [照合器](../../tools/census/ProductOperations.lean) は二項の積に絞り、同じ入力から
+ 生成した核の式と Yulang ソースの実行結果を比較する。
+ 
++計算がタプルやレコードを返すとき、核の積の葉は既に得た値である。
++例えば `~"take :part"` に一致した腕で `{text:part,}` を返すなら、
++保存するのは一致判定と両分岐の入力ではなく、選ばれた文字列である。
++Rust は積を包む直前、その経路で必要な文字列の分岐・連結の結果を
++スロットに置く。分岐は選ばれた側だけを読み、捕捉に失敗した側の
++未初期化の値を読まない。開くときは保存した値を読み、操作を再送しない。
++これは値の表現の違いで、結果型や効果行を変えない。条件付きの項目や
++遅延計算の環境にはこの評価を適用しない。`roundtrip` は積の復元についての
++定理であり、パターン照合や Rust のスロットへの変換の正しさは含まない。
++
++固定スカラーのフィールドだけを持つ閉じた名前付き構造体も、操作の応答にできる。
++たとえば `struct face {axis:int, name:str}` に対し、`our current: () -> face` の
++要求では、継続に `face` の値だけを渡す。同じフィールドを持つ別の構造体や
++無名レコードは同一視しない。宣言ヘッダで名前を解決して型の所有者を保持し、
++要求の結果と継続の引数に同じ型を使う。再開では宣言順にフィールドを検査し、
++一時スロットの参照ではなく、その時点の値を一つのパケットとして渡す。
++
++核では、解決済みの型の識別子をラベルとする `variant` の中に、名前付きの
++フィールド列を入れた一つの `Format.atom` として表せる。
++[OperationPackets](../../lean/Yulang/OperationPackets.lean) の `Fits.variant` と
++`Fits.record` がラベルと各フィールドの型を保ち、同じ形式を
++`ProductOperations.integrated` の応答として使う。Rust の名前からラベルへの変換、
++一時スロットから復元される値の一致、照合器の名前付き構造体対応はこれらの定理の
++対象ではない。
++
+ 核には解決済みのキーと形式の指定が必要である。辞書の実装本体への拡張は
+ 2026-12-17 の「辞書の本体から積を送受信する」を参照。
+ 関数を含む一般の payload、操作内の局所量化、同じ親の行引数の統合、Rust の
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index 73beedd4ab23ebc0d0c00a31ff486bff2049e1ab..bfb7e49384ee2f0ef7a9a07a58313181713c2cb4 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -576,6 +576,46 @@ assert.deepEqual(strResult.types, [["f", "str -> str"]]);
+ assert.deepEqual(strResult.roots, ['"a"']);
+ assert.equal(run(qualifiedStr.replace('"a"', "1")).error.message, "InconsistentTypes");
+ 
++// The match guard and the captured text belong to the producing arm.
++const textPacket = `use std::text::parse::*
++act ask:
++    our get: () -> int
++my handle (e:[ask] _) = catch e:
++    ask::get(), k -> k 7
++    x -> x
++pub parse (s:str) = case s:
++    ~"take :part" -> (handle ({text:part,})).text
++    _ -> "miss"
++parse "take users"
++parse "skip"
++parse "take groups"`;
++const parsedPacket = run(textPacket);
++assert.equal(parsedPacket.error, null);
++assert.deepEqual(parsedPacket.types, [["parse", "str -> str"]]);
++assert.deepEqual(parsedPacket.roots, ['"users"', '"miss"', '"groups"']);
++assert.equal(run(textPacket.replace("text:part,", "text:part + 1,")).error.message, "InconsistentTypes");
++
++// Only successful matches send a request, and the handler's reply is
++// returned in the same packet as the captured text.
++const requestedTextPacket = run(`use std::text::parse::*
++act ask:
++    our get: () -> int
++my handle (e:[ask] _) = catch e:
++    ask::get(), k -> {say "caught"; k 7}
++    x -> x
++my parse_with_request (s:str) = case s:
++    ~"take :part" -> {
++        my packet = handle ({text:part,n:ask::get(),})
++        "%{packet.text}:%{packet.n}"
++    }
++    _ -> "miss"
++parse_with_request "take users"
++parse_with_request "skip"
++parse_with_request "take groups"`);
++assert.equal(requestedTextPacket.error, null);
++assert.equal(requestedTextPacket.stdout, "caught\ncaught\n");
++assert.deepEqual(requestedTextPacket.roots, ['"users:7"', '"miss"', '"groups:7"']);
++
+ const rotatingCallbacks = `pub go(n: int, f: () -> int, g: () -> int): int =
+     if n == 0: f()*10+g() else: go(n-1,g,f)
+ go(0, \\() -> 1, \\() -> 2)
+@@ -808,6 +848,31 @@ both (log ())`);
+     assert.equal(output.stdout, expected);
+     assert.deepEqual(output.roots, ["()"]);
+ }
++const recordReply = `struct face {axis:int, name:str}
++struct twin {axis:int, name:str}
++act font:
++    our current: () -> face
++pub read_face() = font::current()
++my first = catch read_face():
++    font::current(), k -> k (face {name:"first", axis:7})
++    x -> x
++my second = catch read_face():
++    font::current(), k -> k (face {axis:13, name:"second"})
++    x -> x
++(first.axis, first.name, second.axis, second.name)`;
++const recordResponse = run(recordReply);
++assert.equal(recordResponse.error, null);
++assert.deepEqual(recordResponse.types, [["read_face", "() -> [font] face"]]);
++assert.deepEqual(recordResponse.roots, ['(7, "first", 13, "second")']);
++for (const wrong of [
++    'twin {axis:7, name:"first"}',
++    '{axis:7, name:"first"}',
++    'face {axis:false, name:"first"}',
++]) {
++    const badRecord = run(recordReply.replace('face {name:"first", axis:7}', wrong));
++    assert.equal(badRecord.error.message, "InconsistentTypes");
++}
++
+ const shallowConsole = `our log x=say x
+ our relay (a:[out] _)=catch a: out::write s,k -> {k ();k ()}
+ our main ()=relay {log 1; log 2}

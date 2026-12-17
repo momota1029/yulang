@@ -1,0 +1,212 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+@@ -255,7 +255,7 @@
+         base: usize,
+         position: Option<usize>,
+         module: Option<(&str, &attached::Catalog)>,
+-        allow_named_reply: bool,
++        script_act: bool,
+     ) -> Check<()> {
+         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
+         let mut params = HashMap::new();
+@@ -287,6 +287,7 @@
+                 arity: params.len(),
+             })
+         });
++        let grouped_atoms = script_act && !tokens(node).any(|t| t.text() == "host");
+         let mut entries = HashMap::new();
+         for stmt in acts::statements(&block) {
+             let binding = one(&stmt, K::BindingStatement)?;
+@@ -343,6 +344,11 @@
+                     net::handle_ty(attached, net::LISTENER, &sig)?,
+                     Payload::Single,
+                 )
++            } else if grouped_atoms
++                && tokens(&sig).next().is_none()
++                && let Some(input) = arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
++            {
++                (input, Payload::Single)
+             } else if let Some(group) = &arg
+                 && (group.kind() == K::NamedRecordType
+                     || (group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some()))
+@@ -391,6 +397,12 @@
+                 && let Some([(_, attached::Column::Fixed(base))]) = layout.fields.as_deref()
+             {
+                 Ty::Record(layout.id, *base)
++            } else if grouped_atoms
++                && extra.is_none()
++                && tokens(&result).next().is_none()
++                && let Some(output) = result_arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
++            {
++                output
+             } else if let Some(group) = &result_arg
+                 && extra.is_none()
+                 && group.kind() == K::ParenthesizedTypeGroup
+@@ -407,7 +419,7 @@
+                 match ordinary {
+                     Ok(ty) => ty,
+                     Err(_)
+-                        if allow_named_reply
++                        if script_act
+                             && family.is_none()
+                             && tokens(&result).map(|t| t.kind()).eq([K::Identifier])
+                             && result.children().all(|n| n.kind() == K::TypePathTail) =>
+@@ -957,6 +969,31 @@
+         matches!(n.kind(), K::ParenthesizedTypeGroup | K::TypeApplyArgument)
+     }
+ 
++    // A comma-free group around a scalar or unit is the same atom.
++    // Keep products, arrows and type variables in their existing paths.
++    fn grouped_atom(types: &declarations::Scope, group: &Node) -> Option<Self> {
++        let mut group = group.clone();
++        while group.kind() == K::ParenthesizedTypeGroup && !product::comma(&group) {
++            let item = one(&group, K::TypeExpression).ok()?;
++            if types.aliases.unit(&item) {
++                return Some(Self::Unit);
++            }
++            if tokens(&item).next().is_none() {
++                group = one(&item, K::ParenthesizedTypeGroup).ok()?;
++            } else if item.first_child().is_none()
++                && tokens(&item).map(|t| t.kind()).eq([K::Identifier])
++            {
++                return types
++                    .aliases
++                    .primitive(&identifier(&item).ok()?)
++                    .map(Self::Scalar);
++            } else {
++                break;
++            }
++        }
++        None
++    }
++
+     fn signature(
+         types: &declarations::Scope,
+         ty: &Node,
+--- a/crates/yu-core/tests/script_packets.rs
++++ b/crates/yu-core/tests/script_packets.rs
+@@ -130,6 +130,57 @@
+ }
+ 
+ #[test]
++fn operation_atoms_keep_their_type_inside_parentheses() {
++    let template = r#"type score = int
++type label = str
++act exchange:
++    our show: signature
++pub send n = exchange::show n
++catch send 7:
++    exchange::show n, k -> k "%{n}!""#;
++    for signature in ["int -> str", "((int)) -> (str)", "(score) -> ((label))"] {
++        let src = template.replace("signature", signature);
++        let code = compile(&src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
++        let (_, ty) = code.schemes().iter().find(|(n, _)| n == "send").unwrap();
++        assert_eq!(ty.to_string(), "int -> [exchange] str");
++        assert_eq!(code.run(&mut Vec::new(), 32).unwrap(), [r#""7!""#]);
++        for wrong in [
++            src.replace("= exchange::show n", "= exchange::show true"),
++            src.replace(r#"k "%{n}!""#, "k true"),
++        ] {
++            assert_eq!(
++                compile(&wrong).err().unwrap().cause,
++                Cause::InconsistentTypes
++            );
++        }
++    }
++    let tuple = template.replace("signature", "((score,)) -> ((label))");
++    assert!(compile(&tuple).is_err());
++}
++
++#[test]
++fn grouped_unit_operation_is_deferred_until_application() {
++    let init = r#"type empty = unit
++act tick:
++    our pulse: ((())) -> ((empty))
++pub defer = tick::pulse
++my ignore f = 7
++ignore defer"#;
++    let code = compile(init).unwrap();
++    let (_, ty) = code.schemes().iter().find(|(n, _)| n == "defer").unwrap();
++    assert_eq!(ty.to_string(), "() -> [tick] ()");
++    assert_eq!(code.run(&mut Vec::new(), 32).unwrap(), ["7"]);
++    assert_eq!(
++        run(&format!("{init}\ncatch defer(): tick::pulse(), k -> k ()")).0,
++        ["7", "()"]
++    );
++    assert!(matches!(
++        compile(&format!("{init}\ndefer()")).err().unwrap().cause,
++        Cause::Unhandled(_)
++    ));
++}
++
++#[test]
+ fn request_and_reply_have_independent_product_shapes() {
+     let src = r#"act exchange:
+     our ask: (int, str) -> (str, (float, int))
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -694,6 +694,20 @@
+ 引数を呼ばず、テスト実行は左から一度ずつ呼び、不一致の場合だけ値を表示する。
+ この選択は関数の公開行 `[assertion]` に影響しない。
+ 
++#### 操作署名でのスカラー型と unit のグループ化
++
++[§4.1、§4.2](../../spec/04-types.md) と [§5.1](../../spec/05-effects.md) に従い、
++通常の操作の引数と応答で、`(int)`、`((score))`（`type score = int`）、
++`(())` は、コンマを含まないグループを除いた型と同じである。
++引数は同じ一値の形式になり、応答には同じ型を使って継続の引数を検査する。
++宣言の操作キー、効果行、単位引数を適用した時に要求が生じる規則は変わらない。
++コンマを含むタプル、関数、型変数、行、名前付き構造体、ホスト宣言にはこの変換を使わない。
++
++核では、どちらの綴りからも同じ [ProductPackets](../../lean/Yulang/ProductPackets.lean)
++の `Format.atom` と基本型を使う。括弧を含まない操作署名と同じデータになるため、
++[ProductOperations.integrated](../../lean/Yulang/ProductOperations.lean) に前提を足さない。表層の構文から Rust がこの形式を選ぶことは、
++この定理の対象外である。
++
+ #### 単位引数を受ける操作の値
+ 
+ [`ask::get` の規則](../../spec/05-effects.md)では、単位引数を渡す前の操作名は値であり、
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -844,6 +844,41 @@
+     }
+ }
+ 
++// Grouped operation endpoints keep the scalar or unit type and its effect.
++const atomicOperation = `type score = int
++type label = str
++act exchange:
++    our show: signature
++pub send n = exchange::show n
++catch send 7:
++    exchange::show n, k -> k "%{n}!"`;
++for (const signature of ["int -> str", "((int)) -> (str)", "(score) -> ((label))"]) {
++    const source = atomicOperation.replace("signature", signature);
++    const result = run(source);
++    assert.equal(result.error, null);
++    assert.deepEqual(result.types, [["send", "int -> [exchange] str"]]);
++    assert.deepEqual(result.roots, ['"7!"']);
++    for (const wrong of [
++        source.replace("= exchange::show n", "= exchange::show true"),
++        source.replace('k "%{n}!"', "k true"),
++    ]) {
++        assert.equal(run(wrong).error.message, "InconsistentTypes");
++    }
++}
++assert.ok(run(atomicOperation.replace("signature", "((score,)) -> ((label))")).error);
++const deferredUnit = `type empty = unit
++act tick:
++    our pulse: ((())) -> ((empty))
++pub defer = tick::pulse
++my ignore f = 7
++ignore defer`;
++const deferredResult = run(deferredUnit);
++assert.equal(deferredResult.error, null);
++assert.deepEqual(deferredResult.types, [["defer", "() -> [tick] ()"]]);
++assert.deepEqual(deferredResult.roots, ["7"]);
++assert.deepEqual(run(deferredUnit + "\ncatch defer(): tick::pulse(), k -> k ()").roots, ["7", "()"]);
++assert.match(run(deferredUnit + "\ndefer()").error.message, /^Unhandled\(/);
++
+ const bad = "// 編集 🦋\nunknown";
+ const { error } = run(bad);
+ assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");
