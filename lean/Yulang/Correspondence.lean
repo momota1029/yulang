@@ -7,8 +7,7 @@ import Yulang.WindowByteAssurance
 -- Instruction arrays, native stack windows and solver visits
 import Yulang.WindowByteNative
 import Yulang.StructuralSourcePhysical
-import Yulang.WindowByteEagerAssurance
-import Yulang.WindowByteTransfer
+import Yulang.WindowByteWordPort
 
 -- Upper bounds and dictionary keys
 import Yulang.UpperReplay

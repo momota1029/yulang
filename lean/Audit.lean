@@ -310,6 +310,17 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.reference
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.prefix_iff
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.sound
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.direct_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.direct_advance
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.direct_measure
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.direct_checked
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.direct_prefix
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.direct_sound
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.direct_closed
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.direct_start
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Replay.arguments
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Replay.offers
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Replay.native
 
 -- Resolved visits, checked interfaces and exact instruction logs
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.public_iff
