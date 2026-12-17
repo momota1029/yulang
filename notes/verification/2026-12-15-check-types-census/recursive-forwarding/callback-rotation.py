@@ -111,6 +111,32 @@ programs["pure-callback-permutation"] = (
     programs["typed-callback-permutation"][0].replace("() -> int", "() -> [] int"),
     target,
 )
+# Compare the same outer handler with an explicit call and with a new
+# identity wrapper. The two outer return values distinguish which handler ran.
+protected_unit = ask + r"""our z() = ask::get()
+our go(n: int, f: () -> int): int = if n == 0: f() else:
+"""
+protected_roots = """say: run(9, go(0, z))
+say: run(8, go(1, z))
+say: run(9, go(3, z))
+say: run(8, go(4, z))
+"""
+for shape, body in (
+    ("direct", "    run(n, go(n - 1, f))\n"),
+    ("lambda", "    run(n, go(n - 1, \\() -> f()))\n"),
+    ("local", "    my g() = f()\n    run(n, go(n - 1, g))\n"),
+):
+    name = "hidden-unit-" + shape
+    programs[name] = (protected_unit + body + protected_roots, "9\n8\n9\n8\n")
+    programs[name + "-without-handler"] = (protected_unit + body + "go(2, z)\n", None)
+# A body containing arithmetic cannot be collapsed to the captured f.
+# Record the real rejection until this larger case is supported; when
+# accepted it must yield 12, not 9.
+programs["protected-incrementing-wrapper"] = (
+    protected_unit + "    run(n, go(n - 1, \\() -> f() + 1))\nsay: run(9, go(3, z))\n",
+    "12\n",
+)
+
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("binary", type=Path)
 p.add_argument("--emit-dir", type=Path)

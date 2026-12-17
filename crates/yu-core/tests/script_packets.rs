@@ -14,6 +14,33 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn captured_text_is_frozen_only_on_the_selected_handler_path() {
+    let src = r#"use std::text::parse::*
+act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+my h (e:[a] _) n = catch e:
+    a::get(), k -> h (k n) n
+    x -> x
+my outer (e:[b] _) = catch e:
+    b::get(), k -> {say "outer"; k 8}
+my test (s:str) = case s:
+    ~"ok :t" -> say (outer (h (({text:t,}, t, ">" + t, {say "once"; a::get()}, b::get())) 1))
+    _ -> say "miss"
+test "ok xyz"
+test "not found"
+test "ok word""#;
+    let expected = "once\nouter\n({text: \"xyz\"}, xyz, >xyz, 1, 8)\nmiss\nonce\nouter\n({text: \"word\"}, word, >word, 1, 8)\n";
+    assert_eq!(run(src).1, expected);
+    let missing = src.replace("outer (h", "(h");
+    assert!(matches!(
+        compile(&missing).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+}
+
+#[test]
 fn guard_miss_forwards_the_record_and_its_original_continuation() {
     let src = include_str!("../../../examples/playground/record-choice.yu");
     assert_eq!(run(src).1, "[2]\n[4, 6]\n");

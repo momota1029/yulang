@@ -797,7 +797,7 @@ enum Data {
     Continuation(Rc<Env>, Node, Node),
     // Keep the endpoint expressions out of every recursive evaluator frame.
     Range(Rc<flow::Range>),
-    Operation(usize, Node),
+    Operation(usize, Rc<str>, Node),
     Handler(Rc<effects::Template>, Option<Rc<effects::Bound>>),
     Callback(Rc<effects::Callback>),
     Computation(Rc<effects::Computation>),

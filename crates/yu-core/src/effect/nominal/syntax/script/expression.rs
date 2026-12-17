@@ -610,6 +610,8 @@ impl Driver<'_> {
             if nullary && rest.first().is_some_and(|node| node.kind() == K::FieldTail) {
                 // A method receiver is a value, e.g. E::empty.throw.
                 Data::Symbol(Tag::Error(id), None)
+            } else if rest.is_empty() && self.effects.catalog.monomorphic_unit_value(id) {
+                Data::Operation(id, name.into(), first.clone())
             } else {
                 let value = if nullary && rest.is_empty() {
                     Data::unit()

@@ -447,6 +447,16 @@ impl Callback {
             )
     }
 
+    pub(super) fn same_hidden_unit_contract(&self, wrapper: &Self) -> bool {
+        self.initial_scalar_callback()
+            && wrapper.initial_scalar_callback()
+            && !self.quantified
+            && !wrapper.quantified
+            && self.field_mask.is_none()
+            && wrapper.field_mask.is_none()
+            && self.checks == wrapper.checks
+    }
+
     // An implicit unit parameter has no runtime port annotations,
     // but it is still protected. Select from its concrete lexical
     // closures and keep the same mask and visibility at transfer.

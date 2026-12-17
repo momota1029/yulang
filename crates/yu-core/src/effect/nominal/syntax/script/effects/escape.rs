@@ -79,9 +79,13 @@ impl Driver<'_> {
     }
 
     pub(super) fn capture_layout(value: &mut Data, site: &Node) -> Check<Vec<Source>> {
+        Self::layout_at(None, value, site)
+    }
+
+    fn layout_at(pack: Option<&mut Self>, value: &mut Data, site: &Node) -> Check<Vec<Source>> {
         let mut indices = HashMap::new();
         let mut layout = Vec::new();
-        relocate(value, site, &mut |s| {
+        relocate_product(pack, value, site, &mut |s| {
             *indices.entry(s).or_insert_with(|| {
                 layout.push(s);
                 layout.len() - 1
@@ -98,7 +102,8 @@ impl Driver<'_> {
         } else {
             None
         };
-        let layout = Self::capture_layout(&mut value, site)?;
+        let pack = matches!(value, Data::Record(..) | Data::Tuple(_)).then_some(&mut *self);
+        let layout = Self::layout_at(pack, &mut value, site)?;
         #[cfg(test)]
         if let Some(before) = before {
             self.report_packet(before, &value, &layout);
@@ -357,7 +362,26 @@ impl Driver<'_> {
 // On entry these offsets are rebased to new registers. Literal values,
 // lexical names, weak keys and the identities of references stay shared.
 fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize) -> Check<()> {
+    relocate_product(None, value, site, map)
+}
+
+// Only strict product fields have a live producer here. Opening a packet,
+// building a layout recipe, or visiting a delayed environment must not
+// emit evaluations. In particular a failed pattern writes no capture:
+// freeze the guarded result, never both inputs to the branch.
+fn relocate_product(
+    mut pack: Option<&mut Driver<'_>>,
+    value: &mut Data,
+    site: &Node,
+    map: &mut impl FnMut(Source) -> usize,
+) -> Check<()> {
     match value {
+        Data::Scalar(Base::Str, expr @ (Expr::Branch(..) | Expr::Binary(Op::Append, ..)))
+            if let Some(d) = pack.as_deref_mut() =>
+        {
+            let i = d.slot(std::mem::replace(expr, Expr::Read(0)));
+            *expr = Expr::Read(map(Source::Cell(i)) + 1);
+        }
         Data::Scalar(_, expr) | Data::Inferred(expr, _) => relocate_expr(expr, site, map)?,
         Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
             *i = map(Source::Cell(*i))
@@ -399,13 +423,20 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
         | Data::Arithmetic(_, body, _)
         | Data::Restricted(_, body)
         | Data::Symbol(_, Some(body)) => relocate(Rc::make_mut(body), site, map)?,
-        Data::Tuple(_) | Data::List(_) => {
+        Data::Tuple(items) => {
+            for item in Rc::make_mut(items) {
+                relocate_product(pack.as_deref_mut(), item, site, map)?;
+            }
+        }
+        Data::List(_) => {
             for item in value.elements_mut() {
                 relocate(item, site, map)?;
             }
         }
         Data::Record(_, fields) => {
-            *fields = records::rewrite(fields, |v| relocate(v, site, map))?;
+            *fields = records::rewrite(fields, |v| {
+                relocate_product(pack.as_deref_mut(), v, site, map)
+            })?;
         }
         Data::Optional(pair) => {
             let (present, value) = Rc::make_mut(pair);

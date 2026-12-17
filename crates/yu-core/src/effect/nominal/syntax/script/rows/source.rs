@@ -1373,17 +1373,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return self.schedule.reference(self.g, self.locals, self.owner, f);
         }
         match value {
-            Data::Operation(id, head) => {
+            Data::Operation(id, owner, head) => {
                 let (op, input, output) =
-                    self.d
-                        .effects
-                        .catalog
-                        .strict_operation(*id, &identifier(head).ok()?, head)?;
-                let input = self.payload_port(input, false)?;
-                let output = self.payload_port(output, true)?;
-                let row = self.g.row();
-                self.g.emit(op, row);
-                Some(self.g.arrow(input, output, row))
+                    self.d.effects.catalog.strict_operation(*id, owner, head)?;
+                self.operation_value(op, input, output)
             }
             Data::Handler(spec, None) if !self.in_arm => {
                 let h = self.d.effects.catalog.row_handler(spec)?;
@@ -2047,7 +2040,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 {
                     self.actual(&single(&arg).ok()?, now)?
                 }
-                None if input == Payload::Scalar(Bound::UNIT) => self.g.literal(Bound::UNIT),
+                None if catalog.monomorphic_unit_value(id) => {
+                    return self.operation_value(op, input, output);
+                }
+                None if input == Payload::Scalar(Bound::UNIT) && catalog.is_error_variant(id) => {
+                    self.g.literal(Bound::UNIT)
+                }
                 _ => return None,
             };
             let mut callbacks = products::Callbacks::default();
@@ -2085,6 +2083,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
             self.expr(&head, now)?
         };
         self.arguments(f, parts, now)
+    }
+
+    fn operation_value(&mut self, op: Operation, input: Payload, output: Payload) -> Option<Id> {
+        let input = self.payload_port(input, false)?;
+        let output = self.payload_port(output, true)?;
+        let latent = self.g.row();
+        self.g.emit(op, latent);
+        Some(self.g.arrow(input, output, latent))
     }
 
     fn arguments(&mut self, mut f: Id, parts: impl Iterator<Item = Node>, now: Id) -> Option<Id> {

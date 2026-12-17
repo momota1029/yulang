@@ -137,7 +137,7 @@ impl Driver<'_> {
                 staged = Some((name, from));
             }
             let frame = &self.effects.tails[index];
-            let params = frame.arguments(local, &self.effects, site, staged.as_ref())?;
+            let params = frame.arguments(local, &self.effects, site, staged.as_ref(), member)?;
             if self.depth != frame.depth + 1
                 || !tail_position(site, body, member)
                 || frame.active != self.effects.active
@@ -624,12 +624,82 @@ impl Driver<'_> {
 }
 
 impl Loop {
+    // After checking the source and its specialization, an adapter whose
+    // only action is a unit call of the older protected scalar callback
+    // has no observable operation or conversion of its own. Transport the
+    // older callback, never the visibility of the newly created adapter.
+    fn hidden_forwarder<'a>(
+        &self,
+        name: &str,
+        slot: usize,
+        original: &Callback,
+        actual: &'a Callback,
+        effects: &Effects,
+        site: &Node,
+    ) -> Option<&'a Callback> {
+        if self.active.len() >= effects.active.len()
+            || !effects.active.starts_with(&self.active)
+            || self.fresh_callback.is_some()
+            || self.callback_swap.is_some()
+            || !original.same_hidden_unit_contract(actual)
+        {
+            return None;
+        }
+        let Target::Definition(body, 0) = &self.target else {
+            return None;
+        };
+        let (wrapper, wrapper_body, captured) = match &actual.callee {
+            Data::Lambda(env, lambda, 0) if unit_lambda(lambda) => {
+                (lambda.clone(), lambda.last_child()?, env.as_ref())
+            }
+            Data::Partial(part) => {
+                let (code, env) = part.unannotated_local_thunk()?;
+                (code.parent()?.parent()?, code.clone(), env)
+            }
+            _ => return None,
+        };
+        let reference = wrapper_body.first_child()?;
+        if wrapper_body.kind() != K::OperatorChain
+            || wrapper_body.children().count() != 2
+            || !bare_unit_read(&reference, name)
+            || !wrapper.ancestors().any(|n| &n == body)
+            || !site.ancestors().any(|n| &n == body)
+        {
+            return None;
+        }
+        if body.descendants().any(|n| match n.kind() {
+            K::BindingStatement | K::LambdaExpression => n != wrapper,
+            K::CaseArm | K::CatchArm | K::WithBodyTail | K::RuleItem => true,
+            K::PrefixOperatorUse | K::InfixOperatorUse => {
+                tokens(&n).next().is_some_and(|t| t.text() == name)
+            }
+            K::IdentifierExpression => {
+                tokens(&n).next().is_some_and(|t| t.text() == name) && !bare_unit_read(&n, name)
+            }
+            _ => false,
+        }) {
+            return None;
+        }
+        if captured.loop_label.is_some()
+            || captured.condition.is_some()
+            || captured.marker.is_some()
+            || captured.visible.exits().next().is_some()
+        {
+            return None;
+        }
+        let Data::Callback(parent) = captured.get(name)? else {
+            return None;
+        };
+        matches!(parent.callee, Data::Closure(i) if i == slot).then_some(parent)
+    }
+
     fn arguments(
         &self,
         local: &Env,
         effects: &Effects,
         site: &Node,
         staged: Option<&(String, usize)>,
+        member: bool,
     ) -> Check<Vec<(Data, usize)>> {
         let mut moves = self
             .params
@@ -643,6 +713,14 @@ impl Loop {
                 let arg = local.get(name).ok_or_else(|| unsupported(site))?;
                 let value = match (self.initial.get(name), arg) {
                     (Some(Data::Callback(original)), Data::Callback(f)) => {
+                        let f = if matches!(f.callee, Data::Closure(_)) {
+                            f.as_ref()
+                        } else if member {
+                            return Err(unsupported(site));
+                        } else {
+                            self.hidden_forwarder(name, *to, original, f, effects, site)
+                                .ok_or_else(|| unsupported(site))?
+                        };
                         let Data::Closure(i) = f.callee else {
                             return Err(unsupported(site));
                         };
@@ -715,6 +793,18 @@ impl Effects {
                     .all(|&parent| a.admits(id, parent) == b.admits(id, parent))
             })
     }
+}
+
+fn bare_unit_read(reference: &Node, name: &str) -> bool {
+    reference.kind() == K::IdentifierExpression
+        && tokens(reference).next().is_some_and(|t| t.text() == name)
+        && reference.next_sibling().is_some_and(|tail| {
+            tail.kind() == K::CallTail
+                && tail.first_child().is_none()
+                && tail
+                    .next_sibling()
+                    .is_none_or(|n| n.kind() == K::InfixOperatorUse)
+        })
 }
 
 pub(in super::super) fn unit_lambda(node: &Node) -> bool {

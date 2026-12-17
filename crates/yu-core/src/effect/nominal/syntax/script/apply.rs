@@ -324,7 +324,7 @@ impl Driver<'_> {
                 let (range, insert) = Rc::unwrap_or_clone(pair);
                 return self.splice_string(arg, range, insert, site);
             }
-            Data::Operation(id, _) => return self.perform(env, id, arg, site),
+            Data::Operation(id, ..) => return self.perform(env, id, arg, site),
             Data::Callback(f) => return self.callback(scope, &f, arg, site),
             Data::Resume(k) => return self.resume(env, &k, arg, None, site),
             Data::Closure(slot) => return self.call_closure(slot, scope, arg, site),
@@ -631,6 +631,14 @@ impl Partial {
             && self.def.clauses.is_empty()
             && matches!(self.def.params.as_slice(), [Param::Unit]))
         .then_some((&self.def.body, &self.local))
+    }
+
+    pub(super) fn unannotated_local_thunk(&self) -> Option<(&Node, &Env)> {
+        self.def
+            .result
+            .is_none()
+            .then(|| self.local_thunk())
+            .flatten()
     }
 
     // Local definitions have the same value environment as lambdas.

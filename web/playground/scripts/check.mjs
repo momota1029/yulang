@@ -576,6 +576,46 @@ assert.deepEqual(strResult.types, [["f", "str -> str"]]);
 assert.deepEqual(strResult.roots, ['"a"']);
 assert.equal(run(qualifiedStr.replace('"a"', "1")).error.message, "InconsistentTypes");
 
+// The match guard and the captured text belong to the producing arm.
+const textPacket = `use std::text::parse::*
+act ask:
+    our get: () -> int
+my handle (e:[ask] _) = catch e:
+    ask::get(), k -> k 7
+    x -> x
+pub parse (s:str) = case s:
+    ~"take :part" -> (handle ({text:part,})).text
+    _ -> "miss"
+parse "take users"
+parse "skip"
+parse "take groups"`;
+const parsedPacket = run(textPacket);
+assert.equal(parsedPacket.error, null);
+assert.deepEqual(parsedPacket.types, [["parse", "str -> str"]]);
+assert.deepEqual(parsedPacket.roots, ['"users"', '"miss"', '"groups"']);
+assert.equal(run(textPacket.replace("text:part,", "text:part + 1,")).error.message, "InconsistentTypes");
+
+// Only successful matches send a request, and the handler's reply is
+// returned in the same packet as the captured text.
+const requestedTextPacket = run(`use std::text::parse::*
+act ask:
+    our get: () -> int
+my handle (e:[ask] _) = catch e:
+    ask::get(), k -> {say "caught"; k 7}
+    x -> x
+my parse_with_request (s:str) = case s:
+    ~"take :part" -> {
+        my packet = handle ({text:part,n:ask::get(),})
+        "%{packet.text}:%{packet.n}"
+    }
+    _ -> "miss"
+parse_with_request "take users"
+parse_with_request "skip"
+parse_with_request "take groups"`);
+assert.equal(requestedTextPacket.error, null);
+assert.equal(requestedTextPacket.stdout, "caught\ncaught\n");
+assert.deepEqual(requestedTextPacket.roots, ['"users:7"', '"miss"', '"groups:7"']);
+
 const rotatingCallbacks = `pub go(n: int, f: () -> int, g: () -> int): int =
     if n == 0: f()*10+g() else: go(n-1,g,f)
 go(0, \\() -> 1, \\() -> 2)
@@ -697,6 +737,43 @@ for (const [ty, shown, value, root, wrong] of [
     assert.deepEqual(valueResult.types, [["f", `${shown} -> ${shown}`]]);
     assert.deepEqual(valueResult.roots, [root]);
     assert.equal(run(`${decl}\nf ${wrong}`).error.message, "InconsistentTypes");
+}
+
+const forwardingAdapter = String.raw`pub go(n: int, f: () -> int): int = if n == 0: f() else:
+    my g() = f()
+    run(n, go(n-1, g))
+our z() = ask::get()
+run(9, go(0, z))
+run(8, go(1, z))
+run(9, go(3, z))
+run(8, go(4, z))`;
+const forwarded = run(callbackOuter + forwardingAdapter);
+assert.equal(forwarded.error, null);
+assert.deepEqual(forwarded.roots, ["9", "8", "9", "8"]);
+assert.equal(forwarded.types.find(([name]) => name === "go")[1],
+    "int -> (() -> ['e] int) -> ['e] int");
+
+const operationValue = run(String.raw`act query:
+    our get: () -> int
+pub first = query::get
+pub apply_query f = f query::get
+my ignore f = 7
+ignore query::get
+catch first(): query::get(), k -> k 4`);
+assert.equal(operationValue.error, null);
+assert.deepEqual(operationValue.roots, ["7", "4"]);
+assert.equal(operationValue.types.find(([name]) => name === "first")[1], "() -> [query] int");
+assert.equal(operationValue.types.find(([name]) => name === "apply_query")[1],
+    "((() -> [query] int) -> ['e] 'a) -> ['e] 'a");
+for (const [parameter, expected] of [[" f", "2"], ["(f: () -> [query] int)", "1"]]) {
+    for (const argument of ["query::get", String.raw`(\() -> query::get())`]) {
+        const result = run(`act query:
+    our get: () -> int
+my inner${parameter} = catch f(): query::get(), k -> k 1
+catch inner ${argument}: query::get(), k -> k 2`);
+        assert.equal(result.error, null);
+        assert.deepEqual(result.roots, [expected]);
+    }
 }
 
 const bad = "// 編集 🦋\nunknown";

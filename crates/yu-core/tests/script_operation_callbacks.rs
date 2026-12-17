@@ -18,6 +18,44 @@ fn reject(src: &str) {
     assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
 }
 
+const UNIT_OPERATION: &str = "act ask:\n    our get: () -> int\n";
+
+#[test]
+fn a_unit_operation_name_is_a_function_until_applied() {
+    let src = format!(
+        "{UNIT_OPERATION}our c = ask::get\nour app f = f ask::get\nour eager f = f (ask::get())\nmy ignore f = 7\nignore ask::get\ncatch c(): ask::get(), k -> k 4"
+    );
+    let program = compile(&src).unwrap();
+    let types = program.schemes();
+    for (name, expected) in [
+        ("c", "() -> [ask] int"),
+        ("app", "((() -> [ask] int) -> ['e] 'a) -> ['e] 'a"),
+        ("eager", "(int -> ['e] 'a) -> ['e, ask] 'a"),
+    ] {
+        let (_, ty) = types.iter().find(|(n, _)| n == name).unwrap();
+        assert_eq!(ty.to_string(), expected);
+    }
+    assert_eq!(program.run(&mut Vec::new(), 32).unwrap(), ["7", "4"]);
+
+    let unhandled = format!("{UNIT_OPERATION}our c = ask::get\nc()");
+    assert!(matches!(
+        compile(&unhandled).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+}
+
+#[test]
+fn passing_a_unit_operation_matches_the_explicit_callback_boundary() {
+    for (param, expected) in [(" f", "2"), ("(f: () -> [ask] int)", "1")] {
+        for actual in ["ask::get", r"(\() -> ask::get())"] {
+            let src = format!(
+                "{UNIT_OPERATION}my inner{param} = catch f(): ask::get(), k -> k 1\ncatch inner {actual}: ask::get(), k -> k 2"
+            );
+            assert_eq!(run(&src), [expected]);
+        }
+    }
+}
+
 #[test]
 fn single_callback_must_accept_unit_and_return_the_declared_value() {
     let src = r#"act observe:

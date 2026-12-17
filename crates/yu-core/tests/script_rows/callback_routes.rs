@@ -391,3 +391,34 @@ our z() = ask::get()
         Cause::Unhandled(_)
     ));
 }
+
+#[test]
+fn a_unit_forwarder_does_not_expose_the_handlers_added_by_recursion() {
+    let prefix = r#"act ask:
+    our get: () -> int
+our run(n: int, a: [ask] _) = catch a:
+    ask::get(), k -> run(n, k n)
+    v -> v
+our z() = ask::get()
+our go(n: int, f: () -> int): int = if n == 0: f() else:
+"#;
+    let cases = "\nrun(9, go(0, z))\nrun(8, go(1, z))\nrun(9, go(3, z))\nrun(8, go(4, z))";
+    for body in [
+        "    run(n, go(n-1, f))",
+        r#"    run(n, go(n-1, \() -> f()))"#,
+        "    my g() = f()\n    run(n, go(n-1, g))",
+    ] {
+        let src = format!("{prefix}{body}{cases}");
+        assert_eq!(roots(&src), ["9", "8", "9", "8"]);
+        let bad = format!("{prefix}{body}\ngo(2, z)");
+        assert!(matches!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.into())
+                .err()
+                .unwrap()
+                .cause,
+            Cause::Unhandled(_)
+        ));
+    }
+}

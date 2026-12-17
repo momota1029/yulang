@@ -547,6 +547,14 @@ impl Catalog {
             .ok_or_else(|| error(site, Cause::Unknown(label.into())))
     }
 
+    pub(in super::super) fn monomorphic_unit_value(&self, id: usize) -> bool {
+        let signature = &self.ops[id];
+        signature.input == Ty::Unit
+            && signature.family.is_none()
+            && !matches!(signature.output, Ty::Local(_) | Ty::Param(_))
+            && !self.is_error_variant(id)
+    }
+
     pub(in super::super) fn strict_operation(
         &self,
         id: usize,

@@ -182,8 +182,12 @@ impl Driver<'_> {
                 .catalog
                 .operation(&identifier(&owner)?, &name, &owner)?
                 .ok_or_else(|| unsupported(&owner))?;
-            self.bundled
-                .publish("std::control::nondet", name, Data::Operation(op, owner));
+            let path = identifier(&owner)?;
+            self.bundled.publish(
+                "std::control::nondet",
+                name,
+                Data::Operation(op, path.into(), owner),
+            );
         }
         self.load_functions(
             items.filter(|n| n.kind() != K::UseDeclaration),
