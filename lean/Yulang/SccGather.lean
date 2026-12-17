@@ -6,14 +6,14 @@ namespace Yulang.UnifiedInference.SccProjection.Kosaraju
 
 open Sweep (Group Next extend)
 
-private structure Queue where
+structure Queue where
   seen : Seen
   stack : List Nat
 
-private def push (q : Queue) (j : Nat) : Queue :=
+def push (q : Queue) (j : Nat) : Queue :=
   if j ∈ q.seen then q else ⟨q.seen.insert j, j :: q.stack⟩
 
-private def collect (g : Graph) : Nat → Queue → List Nat → Seen × List Nat
+def collect (g : Graph) : Nat → Queue → List Nat → Seen × List Nat
   | 0, q, acc => (q.seen, acc)
   | fuel+1, q, acc =>
     match q.stack with

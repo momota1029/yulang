@@ -8,7 +8,7 @@ namespace Yulang.UnifiedInference.SccProjection.Kosaraju
 open Sweep (Group Schedule extend)
 variable {g : Graph}
 
-private def drive (g : Graph) : List Nat → Seen → List Group → List Group
+def drive (g : Graph) : List Nat → Seen → List Group → List Group
   | [], _, acc => acc.reverse
   | i :: rest, seen, acc =>
     if i ∈ seen then drive g rest seen acc else
