@@ -32,9 +32,9 @@ pub(super) struct Choice<T> {
 }
 
 #[derive(Debug)]
-pub(super) struct Template {
-    pub body: Ty,
-    pub defaults: Vec<Choice<Ty>>,
+pub(super) enum Template {
+    Defaults { body: Ty, defaults: Vec<Choice<Ty>> },
+    Positions(Vec<graph::Position<Ty, Vec<Id>>>),
 }
 
 #[derive(Clone)]
@@ -93,13 +93,28 @@ pub(super) struct Pending {
 }
 
 impl Template {
-    pub fn instantiate(&self, g: &mut Graph, instance: &mut Instance) -> Id {
+    pub fn instantiate(&self, g: &mut Graph, instance: &mut Instance, ty: &Ty) -> Id {
+        let (body, defaults) = match self {
+            Self::Positions(ds) => {
+                for d in ds {
+                    let input = instance.join(g, &d.input, Bound::NEVER);
+                    let result = instance.open(g, &d.result, false);
+                    g.positions.push(graph::Position {
+                        input,
+                        index: d.index,
+                        result,
+                    });
+                }
+                return instance.open(g, ty, true);
+            }
+            Self::Defaults { body, defaults } => (body, defaults),
+        };
         instance.preserve_boundary = true;
-        let root = instance.open(g, &self.body, true);
+        let root = instance.open(g, body, true);
         instance.preserve_boundary = false;
         g.boundaries.push(root);
-        let mut edges = Vec::with_capacity(self.defaults.len());
-        for link in &self.defaults {
+        let mut edges = Vec::with_capacity(defaults.len());
+        for link in defaults {
             let from = instance.open(g, &link.from, true);
             let to = instance.open(g, &link.to, false);
             if link.missing.is_some() {
@@ -107,7 +122,7 @@ impl Template {
             }
             edges.push((from, to));
         }
-        for (link, (from, to)) in self.defaults.iter().zip(edges) {
+        for (link, (from, to)) in defaults.iter().zip(edges) {
             let missing = link.missing.as_ref().and_then(|refs| {
                 refs.iter()
                     .map(|(id, k)| Some((*instance.records.get(id)?, k.clone())))
@@ -200,6 +215,11 @@ impl Graph {
     }
 
     pub fn solve(&mut self) -> Option<bool> {
+        // The dot resolver must handle every opened numeric projection.
+        // No auxiliary solve may silently drop these demands.
+        if !self.positions.is_empty() {
+            return None;
+        }
         let mut pending = std::mem::take(&mut self.pending_calls);
         if self.products.is_empty() && self.automatic.is_empty() {
             for call in pending {

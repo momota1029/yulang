@@ -707,7 +707,7 @@ impl Scheme {
             g.displays.push((id, *role));
         }
         let root = match self.template.as_deref() {
-            Some(t) => t.instantiate(g, &mut instance),
+            Some(t) => t.instantiate(g, &mut instance, &self.ty),
             None => instance.open(g, &self.ty, true),
         };
         #[cfg(test)]

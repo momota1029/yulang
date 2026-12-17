@@ -255,6 +255,11 @@ impl Store {
     }
 
     pub(in super::super) fn public(&self, s: Arc<Scheme>) -> Option<Arc<Scheme>> {
+        if matches!(s.template.as_deref(), Some(Template::Positions(_))) {
+            // §7 has no notation for a positional field with open
+            // arity. An unqualified arrow would omit the requirement.
+            return None;
+        }
         if s.captures.is_some() || s.stored.is_some() {
             self.resolved.get(&Arc::as_ptr(&s)).cloned()
         } else {

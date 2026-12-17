@@ -139,5 +139,16 @@ impl F (w 'x 'y) where {premises}:
             expected,
         ));
     }
+    cases.extend([
+        (
+            "my first p=p.0\n(first (1,), first (\"x\",2), first (true,2,3))".into(),
+            Some("(1, \"x\", true)"),
+        ),
+        ("my second p=p.1\nour bad ()=second (1,)".into(), None),
+        (
+            format!("{F}\nmy first p=p.0\nour bad (): [] int=(first (1,2.0)).f"),
+            None,
+        ),
+    ]);
     cases
 }

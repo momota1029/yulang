@@ -7,7 +7,9 @@ use super::*;
 use std::collections::{HashSet, VecDeque};
 
 mod origins;
+mod positions;
 pub(super) use origins::DemandSite;
+pub(super) use positions::Position;
 
 pub(super) type Id = usize;
 
@@ -158,6 +160,7 @@ pub(super) struct Graph {
     /// A writable projection also feeds its new value back into the selected slot.
     pub field_writes: HashSet<Id>,
     pub tuple_reads: Vec<Id>,
+    pub positions: Vec<Position<Id>>,
     product_inputs: HashMap<Id, Vec<Id>>,
     pub provided: HashSet<Id>,
     pub spreads: std::collections::BTreeMap<Id, product::Spread<Id>>,

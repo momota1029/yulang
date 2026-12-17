@@ -747,7 +747,13 @@ pub(super) fn resolve(
     schedule: &mut Schedule,
 ) -> Option<bool> {
     g.list_eq = d.attached.list_eq.iter().map(|(base, _)| *base).collect();
-    while !dots.is_empty() || !g.pending_infix.is_empty() {
+    let mut positions = Vec::new();
+    while !dots.is_empty()
+        || !g.pending_infix.is_empty()
+        || !positions.is_empty()
+        || !g.positions.is_empty()
+    {
+        positions.append(&mut g.positions);
         // A name with no possible competing method already determines a
         // projection. Feed this demand into the same solve as the patterns.
         dots.retain(|dot| {
@@ -802,14 +808,19 @@ pub(super) fn resolve(
             }
             true
         });
-        if dots.is_empty() && g.pending_infix.is_empty() {
+        if dots.is_empty() && g.pending_infix.is_empty() && positions.is_empty() {
             break;
         }
         let mut solved = g.probe();
         for dot in &dots {
             if matches!(dot.key, Field::Index(_)) {
                 solved.tuple_reads.push(dot.value);
+                solved.position_input(dot.result);
             }
+        }
+        for slot in &positions {
+            solved.tuple_reads.push(slot.input);
+            solved.position_input(slot.result);
         }
         if !solved.solve()? {
             g.product_error = solved.product_error;
@@ -822,6 +833,41 @@ pub(super) fn resolve(
         let mut folds = Vec::new();
         let mut selected = Vec::new();
         let mut projected = false;
+        let mut deferred = Vec::new();
+        for slot in positions.drain(..) {
+            if let Some(fields) = solved.products.get(&slot.input) {
+                if !product::tuple(fields) || !g.project_position(slot, fields.len()) {
+                    return Some(false);
+                }
+                projected = true;
+            } else if let Some(owner) = solved.declared_owner(slot.input) {
+                // Only a public layout is visible independently of which
+                // client opened the scheme. Never project type arguments.
+                if !d.bundled.public_layout(owner) {
+                    return None;
+                }
+                let Some(shape) = d.shapes.get(owner) else {
+                    return Some(false);
+                };
+                let Some((_, ty)) = shape.positional_field(slot.index) else {
+                    return Some(false);
+                };
+                if shape.quantified(ty) {
+                    return None;
+                }
+                let layout = d.attached.layouts.get(owner)?;
+                let field = data_fields::project(d, g, slot.input, owner, layout, ty, None)?;
+                g.flow(field, slot.result);
+                projected = true;
+            } else if solved.unknown_tuple(slot.input) {
+                deferred.push(slot);
+            } else if solved.record_kind(slot.input).is_some() {
+                return Some(false);
+            } else {
+                return None;
+            }
+        }
+        positions = deferred;
         for call in std::mem::take(&mut g.pending_infix) {
             if let Some(owner) = solved.declared_owner(call.left)
                 && let Some(method) = d.methods.get(&(owner.into(), call.op.method()?.into()))
@@ -860,14 +906,14 @@ pub(super) fn resolve(
                 match dot.key {
                     Field::Name(name) => g.require_field(dot.value, name, dot.result),
                     Field::Index(i) => {
-                        // The arity comes from the solved receiver. Port
-                        // numbers created by the snapshot are private to it.
-                        let fields = (0..items.len())
-                            .map(|k| (Field::Index(k), if k == i { dot.result } else { g.port() }))
-                            .collect();
-                        let demand = g.port();
-                        g.product(demand, fields, false);
-                        g.flow(dot.value, demand);
+                        let slot = graph::Position {
+                            input: dot.value,
+                            index: i,
+                            result: dot.result,
+                        };
+                        if !g.project_position(slot, items.len()) {
+                            return Some(false);
+                        }
                         dot.share_field_uses(g);
                     }
                 }
@@ -917,7 +963,7 @@ pub(super) fn resolve(
                     projected = true;
                     continue;
                 }
-                if solved.products.contains_key(&dot.value) {
+                if solved.record_kind(dot.value).is_some() {
                     return Some(false);
                 }
                 pending.push(dot);
@@ -1199,7 +1245,22 @@ pub(super) fn resolve(
                 true
             });
             if !projected {
-                return None;
+                for dot in pending {
+                    let Field::Index(index) = dot.key else {
+                        return None;
+                    };
+                    if !solved.unknown_tuple(dot.value) || g.field_writes.contains(&dot.result) {
+                        return None;
+                    }
+                    dot.share_field_uses(g);
+                    g.include(dot.action, dot.now);
+                    positions.push(graph::Position {
+                        input: dot.value,
+                        index,
+                        result: dot.result,
+                    });
+                }
+                break;
             }
         }
         for (dot, h) in selected {
@@ -1225,9 +1286,13 @@ pub(super) fn resolve(
             g.flow(field, target);
         }
     }
+    for slot in &positions {
+        g.position_input(slot.result);
+    }
     if !g.solve()? {
         return Some(false);
     }
+    g.positions = positions;
     // A concrete list supplies its own implementation. An open
     // requirement needs a visible role to name in the scheme (§6.3).
     if g.elements

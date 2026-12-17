@@ -202,6 +202,9 @@ impl Graph {
         let mut env = Boundary::new(self, root);
         let mut left = self.projection_budget();
         env.scan(self, root, true, &mut left, 0)?;
+        for slot in &self.positions {
+            env.scan(self, slot.result, false, &mut left, 0)?;
+        }
         env.division_outputs(self);
         let elements = env.elements(self, &mut left, shared, keep)?;
         let arithmetic = env.arithmetic(self, &mut left)?;
@@ -210,9 +213,35 @@ impl Graph {
         let ty = env.read(self, root, true);
         #[cfg(test)]
         upper_probe::history::ready(self, root, &ty);
-        let template = match &self.template {
-            None => None,
-            Some(g) => Some(Box::new(g.read_defaults(root)?)),
+        let template = if self.positions.is_empty() {
+            match &self.template {
+                None => None,
+                Some(g) => Some(Box::new(g.read_defaults(root)?)),
+            }
+        } else {
+            // Every unresolved position belongs to this whole scheme.
+            // Neither slicing nor dropping a captured obligation is valid.
+            if self.template.is_some() || keep.is_some() || !self.shared.is_empty() {
+                return None;
+            }
+            let ds = self
+                .positions
+                .iter()
+                .map(|d| {
+                    let Ty::Output(input, Bound::NEVER) = env.read(self, d.input, true) else {
+                        return None;
+                    };
+                    if input.is_empty() {
+                        return None;
+                    }
+                    Some(Position {
+                        input,
+                        index: d.index,
+                        result: env.read(self, d.result, false),
+                    })
+                })
+                .collect::<Option<_>>()?;
+            Some(Box::new(Template::Positions(ds)))
         };
         let captures = (!self.shared.is_empty()).then(|| env.capture(self));
         let weak_names = if self.weak_names.is_empty() {
@@ -316,7 +345,7 @@ impl Graph {
         env.elements(self, &mut left, None, None)?;
         env.arithmetic(self, &mut left)?;
         env.correlate(self);
-        Some(Template {
+        Some(Template::Defaults {
             body: env.read(self, root, true),
             defaults: self
                 .defaults

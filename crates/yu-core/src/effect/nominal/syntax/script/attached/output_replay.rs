@@ -114,10 +114,12 @@ fn check_output_reads() {
         "included",
         "exceeds bound",
         "nonempty intersection",
+        "missing position",
+        "unrelated sibling positions",
     ]);
     if let Some(path) = std::env::var_os("YULANG_OUTPUT_REPORT") {
         let mut proof = String::from(
-            "import Yulang.GroundedDispatch\nopen Yulang.UnifiedInference.OutputReplay\n",
+            "import Yulang.GroundedDispatch\nimport Yulang.PendingTuple\nopen Yulang.UnifiedInference.OutputReplay\n",
         );
         for line in log.finish() {
             writeln!(proof, "example : {line} := by decide +kernel").unwrap();

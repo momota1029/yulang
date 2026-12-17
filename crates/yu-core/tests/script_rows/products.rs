@@ -1,6 +1,9 @@
 //! Structural value flow and latent effect rows share one SCC solver.
 use super::*;
 
+#[path = "products/positions.rs"]
+mod positions;
+
 const EFFECTS: &str = "act ask:
     our get: () -> int
 act log:
