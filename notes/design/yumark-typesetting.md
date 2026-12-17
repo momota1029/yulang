@@ -880,7 +880,7 @@ python3 -B tools/census/yumark_ink.py "$bin" "$a" "$j" "$k" "$l" /usr/share/font
 
 ## 式番号と前方参照
 
-[ラベルの規則](../../spec/yumark.md#数式のラベルと採番確定数式への接続は未実装)では、式番号を
+[ラベルの規則](../../spec/yumark.md#数式のラベルと採番確定)では、式番号を
 明示的に区切った数式の行に対応させる。式番号は本文を組む前に決められる。
 例えば 9 から 10 に変わるときは、参照に使う文字列を決めてから行幅を測れる。
 下記のページ参照では、ページを割り付けるまで参照先の番号が分からない。
@@ -915,6 +915,53 @@ first at 1 and 3
 参照名、対象、出所を含む有限のデータである。組版の探索に継続を持ち込まない。
 上の検算は既存の Yulang だけを使う。数式のパーサー、任意個の参照を解決する登録表、
 実際の HTML と PDF へのリンク出力、§6 との対応証明は含まない。
+
+### 著者が定義する環境と PDF の相互参照
+
+[印刷用の Yulang プログラム](../verification/yumark-math-script.yu)の `statement` は、
+種類、見出し、登録名、描画した本文を受け取る。標準の定理は次の関数である。
+
+```yulang
+my theorem {ref = ""} (d:_ -> [typography] _) = statement "theorem" "定理" ref (fragment d)
+```
+
+[幾何学ノートの原稿](../verification/yumark-references.yum)では、著者が
+`\my lemma` を定義した。本文を先に `fragment d` で描き、その後で `statement` だけを
+色、書体、太字の handler で囲む。補題の見出しだけが青緑のゴシックになる。
+`cite "lemma" "square"` にもその見出しの文字列「補題1」が入る。
+`numbered` は定理と補題に同じカウンタを使い、次の定理を「定理2」とする。
+この関数の `numbering::statement family` の腕を替えれば種類ごとに番号列を分けられる。
+式のカウンタは独立である。`number_all` を `true` にすれば無印の式も数える。
+
+1. `article` が完成した段落列を一度たどり、見出しと式の出現順に番号を求める。
+   式の中では `label` が返す印を行から取り除き、本文の箱と番号を別々に渡す。
+   `write_table` が読むのは Yumark が出力する一行一列または二列の位置合わせである。
+   二列では左右の最大幅をそれぞれ求め、共通の位置で接するように箱を組む。
+2. Rust の [登録表](../../crates/yu-core/examples/math_pdf/scene/references.rs)は描画ごとに
+   `anchor` に続く `heading` または `tag` の文字列を記録する。`ref` を引くのは全件の登録後である。
+   登録と検索には平衡木を使う。重複の位置は描画後の段落番号と命令番号であり、原稿のバイト位置は未接続である。
+3. 折り返しの前に参照を通常の本文に変換する。改ページ後に、行に含まれる参照範囲と
+   参照先の段落の先頭から PDF 内リンクを作る。行末の番号は本文の基本書体と字号で組む。
+   この入口は `math_pdf --flow` に限る。HTML の相互参照、ページ番号の参照、任意の MathML は扱わない。
+
+```sh
+cargo build -p yu-core --features syntax,pdf --example math_pdf
+M=target/debug/examples/math_pdf
+A=/usr/share/fonts/opentype/asana-math/Asana-Math.otf
+J=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+K=/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu >target/paper.yu
+cat notes/verification/yumark-references.yum >>target/paper.yu
+"$M" --flow target/paper.yu target/paper.pdf '𝑥𝑦𝑎𝑏𝑐+−=0123456789√()' "$A" "$J" --body "$K"
+python3 -B tools/census/yumark_references.py "$M" "$A" "$J" "$K"
+```
+
+§6 では末尾の文書引数を通常のブロック引用と同じラムダへ写し、名前付き引数と合わせて
+一つの適用に渡す。原稿から段落列への描画と、その列に対する `numbering` の捕捉は別の計算になる。
+和欧間空白は `BoxPlacement.boundary_width` の境界幅に和文側の 1/4 字を与える。
+[BoxPlacement.numbered_inset](../../lean/Yulang/BoxPlacement.lean) は自然数の幅と
+二倍座標で、収まるときに中央を越えず間隔を満たす最大の横位置を証明する。
+字形分類、浮動小数点での描画、登録表、ソースから核への対応の証明は含まない。
 
 ## ページ参照
 

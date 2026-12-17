@@ -1,4 +1,5 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
+mod references;
 use super::measure::Table;
 use yu_core::typeset::pdf::mixed::{Alignment, Block, Object, Paragraph, QuarterEm, Spacing};
 
@@ -56,6 +57,8 @@ impl Scene {
         limit: usize,
     ) -> Result<(Self, Vec<Paragraph>), String> {
         let mut scene = Self::default();
+        let labels = references::Index::read(commands)?;
+        let mut tag = None;
         let mut paragraphs = Vec::new();
         let mut open = false;
         let mut spacing = Spacing::default();
@@ -135,7 +138,22 @@ impl Scene {
                 p.block = block;
                 paragraphs.push(p);
                 open = true;
-            } else if let Some(text) = line.strip_prefix("text ") {
+            } else if line.starts_with("anchor ") {
+                // Already indexed, including forward references.
+            } else if let Some(label) = line.strip_prefix("tag ") {
+                tag = Some(label.to_owned());
+            } else if let Some(pair) = line.strip_prefix("ref ") {
+                let target = labels.lookup(pair).map_err(|e| fail(&e))?;
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("reference outside paragraph"))?;
+                p.set_ink(ink);
+                p.reference(target.text, face, size, target.paragraph);
+            } else if let Some(text) = line
+                .strip_prefix("text ")
+                .or_else(|| line.strip_prefix("heading "))
+            {
                 let p = paragraphs
                     .last_mut()
                     .filter(|_| open)
@@ -175,6 +193,7 @@ impl Scene {
                     }
                     p.set_ink(ink);
                     p.styled_object(obj, size);
+                    p.end_label = tag.take();
                     paragraphs.push(p);
                     open = false;
                 } else {

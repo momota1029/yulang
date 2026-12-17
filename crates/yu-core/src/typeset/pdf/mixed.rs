@@ -5,7 +5,9 @@ use super::{Error, Geometry, Glyphs, Settings, Shaper, draw, spacing};
 use crate::{pagination, typeset};
 use krilla::{
     Data,
-    geom::Point,
+    annotation::{Annotation, LinkAnnotation, Target},
+    destination::{Destination, XyzDestination},
+    geom::{Point, Rect},
     page::PageSettings,
     paint::Fill,
     surface::Surface,
@@ -64,6 +66,9 @@ pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
     colors: Vec<(usize, [u8; 3])>,
+    references: Vec<(Range<usize>, usize)>,
+    /// Right-aligned text for a single display, in the base text face.
+    pub end_label: Option<String>,
     pub block: Block,
     pub spacing: Spacing,
 }
@@ -104,6 +109,13 @@ impl Paragraph {
             });
         }
         self.text.push_str(text);
+    }
+
+    /// Typeset ordinary text with an internal link to a zero-based paragraph.
+    pub fn reference(&mut self, text: &str, face: usize, size: Option<f32>, target: usize) {
+        let start = self.text.len();
+        self.styled_text(text, face, size);
+        self.references.push((start..self.text.len(), target));
     }
 
     pub fn object(&mut self, object: Object) {
@@ -269,6 +281,20 @@ pub fn render_with_ink(
         leading,
         (min_gap * 1000.).ceil() as u32,
     )?;
+    // Page cuts have settled. Record the top of each destination once,
+    // using the same baseline chain as the drawing pass.
+    let mut destinations = vec![None; paragraphs.len()];
+    let mut first = 0;
+    for (index, &count) in layout.lines.iter().enumerate() {
+        for row in &rows[first..first + count as usize] {
+            let top = rows[first].up + (row.baseline - rows[first].baseline) - row.up;
+            destinations[row.paragraph].get_or_insert((
+                index,
+                Point::from_xy(s.margin_x, s.margin_y + top as f32 / 1000.),
+            ));
+        }
+        first += count as usize;
+    }
     let mut pdf = krilla::Document::new();
     let mut offset = 0;
     let header = s
@@ -279,6 +305,7 @@ pub fn render_with_ink(
     for (index, count) in layout.lines.into_iter().enumerate() {
         let mut page =
             pdf.start_page_with(PageSettings::from_wh(s.width, s.height).ok_or(Error::Geometry)?);
+        let mut annotations = Vec::<Annotation>::new();
         let mut surface = page.surface();
         if let (Some(text), Some(g)) = (&s.running_title, &header) {
             draw::margin_label(&mut surface, font, &geo, text, g, false)?;
@@ -292,6 +319,43 @@ pub fn render_with_ink(
             let start = g.position(row.glyphs.start);
             let inset = row.inset;
             let x = |i| s.margin_x + ((g.position(i) - start) as f32 + inset) * geo.scale;
+            let skip = runs
+                .links
+                .partition_point(|(range, _)| range.end <= row.glyphs.start);
+            for (range, target) in &runs.links[skip..] {
+                if range.start >= row.glyphs.end {
+                    break;
+                }
+                let left = x(range.start.max(row.glyphs.start));
+                let right = x(range.end.min(row.glyphs.end));
+                let rect = Rect::from_xywh(
+                    left,
+                    y - row.up as f32 / 1000.,
+                    right - left,
+                    (row.up + row.down) as f32 / 1000.,
+                )
+                .ok_or(Error::Geometry)?;
+                let (page, point) = destinations
+                    .get(*target)
+                    .copied()
+                    .flatten()
+                    .ok_or(Error::Geometry)?;
+                let dest = Destination::Xyz(XyzDestination::new(page, point));
+                annotations.push(LinkAnnotation::new(rect, Target::Destination(dest)).into());
+            }
+            if let (Some(label), Some((items, width))) = (&p.end_label, &runs.label) {
+                surface.set_stroke(None);
+                surface.set_fill(Some(Fill::default()));
+                let left = s.margin_x + (geo.width.get() as u64 - width) as f32 * geo.scale;
+                surface.draw_glyphs(
+                    Point::from_xy(left, y),
+                    items,
+                    font.clone(),
+                    label,
+                    s.size,
+                    false,
+                );
+            }
             let mut a = row.glyphs.start;
             let mut stop = runs.colors.partition_point(|&(i, _)| i < a);
             while a < row.glyphs.end {
@@ -346,6 +410,9 @@ pub fn render_with_ink(
             )?;
         }
         surface.finish();
+        for a in annotations {
+            page.add_annotation(a);
+        }
         page.finish();
     }
     pdf.finish().map_err(Error::Pdf)

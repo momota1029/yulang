@@ -17,6 +17,8 @@ pub(super) struct Run {
 pub(super) struct Shaped {
     pub glyphs: Glyphs,
     pub owners: Vec<usize>,
+    pub links: Vec<(std::ops::Range<usize>, usize)>,
+    pub label: Option<(Vec<KrillaGlyph>, u64)>,
     pub colors: Vec<(usize, [u8; 3])>,
 }
 
@@ -93,7 +95,26 @@ pub(super) fn prepare<'a>(
         };
         dims.push((em, up.ceil() as u64, down.ceil() as u64));
     }
+    if p.end_label.is_some()
+        && !matches!(
+            p.runs.as_slice(),
+            [Run {
+                object: Some(_),
+                ..
+            }]
+        )
+    {
+        return Err(Error::Furniture(
+            "a right label requires a single display".into(),
+        ));
+    }
     let mut shaped = Shaped {
+        links: Vec::with_capacity(p.references.len()),
+        label: p
+            .end_label
+            .as_ref()
+            .map(|text| shapers[0].label(text))
+            .transpose()?,
         glyphs: Glyphs::default(),
         owners: vec![],
         colors: Vec::with_capacity(p.colors.len()),
@@ -149,6 +170,18 @@ pub(super) fn prepare<'a>(
         })?;
         shaped.colors.push((slot, color));
     }
+    for (n, (range, target)) in p.references.iter().enumerate() {
+        let boundary = |byte| {
+            g.boundary(byte).ok_or(Error::InsideCluster {
+                index: n,
+                paragraph: index,
+                byte,
+            })
+        };
+        shaped
+            .links
+            .push((boundary(range.start)?..boundary(range.end)?, *target));
+    }
     let width = geo.width.get();
     let indent = (p.block.indent as f64 / f64::from(geo.scale)).ceil() as u32;
     let first = width.checked_sub(indent).ok_or(Error::Geometry)?;
@@ -176,10 +209,23 @@ pub(super) fn prepare<'a>(
         let room = available(line_no);
         let slack = (room - line.columns) as f32;
         let inset = (width - room) as f32
-            + match p.block.align {
-                Alignment::Justify | Alignment::Left => 0.,
-                Alignment::Center => slack / 2.,
-                Alignment::Right => slack,
+            + if let Some((_, label)) = &shaped.label {
+                // BoxPlacement.numbered_inset, in basic font units.
+                let remaining = u64::from(room - line.columns)
+                    .checked_sub(*label + base as u64)
+                    .ok_or_else(|| {
+                        Error::Furniture(format!(
+                            "paragraph {}: no room for display label and one em gap",
+                            index + 1
+                        ))
+                    })?;
+                (slack / 2.).min(remaining as f32)
+            } else {
+                match p.block.align {
+                    Alignment::Justify | Alignment::Left => 0.,
+                    Alignment::Center => slack / 2.,
+                    Alignment::Right => slack,
+                }
             };
         let a = g.boundary(line.source.start).ok_or(Error::Geometry)?;
         let b = g.boundary(line.visible_end).ok_or(Error::Geometry)?;

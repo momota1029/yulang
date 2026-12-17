@@ -199,4 +199,20 @@ theorem page_start (prev gap up down : Nat) (steps : List Nat) :
     | cons x xs ih => simp [ih, Nat.add_assoc]
   simp [aux]
 
+/-- The right label stays flush with the margin. In doubled coordinates
+the formula is centered exactly unless the required gap moves it left. -/
+theorem numbered_inset (width formula label gap : Nat)
+    (fits : formula + gap + label ≤ width) :
+    let x := min (width - formula) (2 * (width - formula - label - gap))
+    x + 2 * (formula + gap + label) ≤ 2 * width ∧
+    x + formula ≤ width ∧
+    ∀ y : Nat, y + formula ≤ width →
+      y + 2 * (formula + gap + label) ≤ 2 * width → y ≤ x := by
+  dsimp
+  refine ⟨?_, ?_, ?_⟩
+  · omega
+  · omega
+  · intro y _ _
+    omega
+
 end Yulang.BoxPlacement

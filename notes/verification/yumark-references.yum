@@ -1,0 +1,31 @@
+\my navy = rgb {red:27,green:53,blue:86};
+\my teal = rgb {red:0,green:112,blue:109};
+\my book = faces(0,heavy=1);
+\my body = para {align:"justify",indent:0,before:10};
+\my title (d:_ -> [typography] _) = color (with_body (with_size (fragment d) 21) 1) navy;
+\my small (d:_ -> [typography] _) = color (with_body (with_size (fragment d) 10) 1) teal;
+\my line (d:_ -> [typography] _) = paragraph (fragment d) body;
+\my lemma ref (d:_ -> [typography] _) = { my b = fragment d; color (with_family (bold (statement "lemma" "補題" ref b)) book) teal };
+
+\small{YUMARK   /   01     幾何学ノート}
+
+\title{正方形にひそむ三平方の定理}
+
+\line{直角三角形を4枚並べて、面積を2通りに数えよう。先に結論を知りたい人は\theorem_ref("pyth")と式\eqref("sum")へ。}
+
+\line{\lemma("square"){底辺$a$、高さ$b$の直角三角形を、大きな正方形の四隅に置く。隣り合う2つの鋭角の和は直角だから、中央に残る四角形は一辺$c$の正方形になる。}}
+
+\line{\cite("lemma","square")から、外側の正方形の面積は、三角形4枚と中央の正方形の面積の和に等しい。}
+
+$$
+(a+b)^2 &= 4 (a b)/2 + c^2 \label("area") \
+a^2 + 2 a b + b^2 &= 2 a b + c^2
+$$
+
+\line{\theorem(ref="pyth"){直角三角形の斜辺の長さの2乗は、ほかの2辺の長さの2乗の和に等しい。}}
+
+$$a^2 + b^2 = c^2 \label("sum")$$
+
+\line{証明　式\eqref("area")を展開し、両辺から$2 a b$を引くと式\eqref("sum")を得る。}
+
+\small{例　$a=3$、$b=4$のとき、$c=5$。}
