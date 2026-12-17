@@ -248,6 +248,7 @@ spec/09-parser-dsl.md:42	63ca77ac9cde5fe3	2dab12c0d1ba5159
 spec/09-parser-dsl.md:49	005d4d63cc5069c8	55fd96748ddc351f
 spec/09-parser-dsl.md:72	2faee0fe0c274b02	1fbd1d0885e5fdfd
 spec/traps.md:97	9e9f78f364a25c61	fb06e8bc2b6152c6
+spec/yumark.md:50	89bf626d31f8d77a	3e081d3851f4f765
 spec/yumark.md:71	33bf5cffd0d5ba3f	573b0df392e18d72
 # Separate addition: the specified Yumark JoinInline declaration.
 spec/yumark.md:122	060282440cde7def	860028f669cbfc77
