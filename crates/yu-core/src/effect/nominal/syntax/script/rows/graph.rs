@@ -1212,6 +1212,9 @@ pub(super) use shots::ClausePath;
 mod upper;
 #[cfg(test)]
 mod upper_probe;
+#[cfg(test)]
+use upper_probe::weak as weak_probe;
+mod weak_displays;
 mod width;
 
 fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)) {

@@ -33,7 +33,7 @@ fn cap(x: Option<Bound>) -> String {
     x.map_or_else(|| "none".into(), |b| format!("some {}", lower(b)))
 }
 
-fn caps(xs: &[Option<Bound>]) -> String {
+pub(super) fn caps(xs: &[Option<Bound>]) -> String {
     xs.iter().copied().map(cap).collect::<Vec<_>>().join(",")
 }
 
@@ -204,7 +204,7 @@ impl Root {
 }
 
 impl Report {
-    fn read(&mut self, scheme: &Scheme) {
+    fn read(&mut self, scheme: &Scheme, closes_displays: bool) {
         let Ty::Arrow(input, _, _) = &scheme.ty else {
             panic!("arrow expected")
         };
@@ -233,10 +233,12 @@ impl Report {
             changed.shapes[root.index] = ".leaf 0".into();
             self.mutations.push(changed.check(&xs));
         }
-        // The stored Debug receiver is resolved after the final sweep.
-        // Reusing just the last solved table must lose that requirement.
-        if matches!(root.events.last(), Some(Event::Use(..))) {
+        // Omit the entire weak receiver pass, including its closing
+        // sweep. The prior module solve cannot justify that cap.
+        if closes_displays {
             let mut changed = root.clone();
+            assert!(matches!(changed.events.pop(), Some(Event::Sweep(..))));
+            assert!(matches!(changed.events.last(), Some(Event::Use(..))));
             while matches!(changed.events.last(), Some(Event::Use(..))) {
                 changed.events.pop();
             }
@@ -249,6 +251,7 @@ impl Report {
 fn check_upper_history() {
     let prelude = Prelude::standard().unwrap();
     REPORT.with_borrow_mut(|slot| *slot = Some(Report::default()));
+    let weak = "my id x=x\nmy render x=x.debug\nour p=id render\np 33";
     for source in [
         "act ask:\n    our first: float -> int\n    our second: rat -> int\nour choose b x = if b: ask::first x else: ask::second x",
         "our choose b x y = if b: x else: y",
@@ -256,7 +259,7 @@ fn check_upper_history() {
         "our pairs (x:int) b = (x, if b: x else: 3)",
         "our force (x:[_] int) = x",
         "our both (xs:list int) = xs",
-        "my id x=x\nmy render x=x.debug\nour p=id render\np 33",
+        weak,
     ] {
         let script = prelude
             .compile_script(source.into())
@@ -266,7 +269,7 @@ fn check_upper_history() {
         };
         REPORT.with_borrow_mut(|slot| {
             let report = slot.as_mut().unwrap();
-            report.read(s);
+            report.read(s, source == weak);
             report.roots.clear();
         });
     }

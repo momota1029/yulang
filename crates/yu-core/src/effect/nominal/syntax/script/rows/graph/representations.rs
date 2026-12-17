@@ -21,7 +21,7 @@ pub(in super::super) use transport::Links;
 #[derive(Debug)]
 struct Table(Vec<Flags>);
 
-fn transpose(g: &Graph) -> Vec<Vec<Id>> {
+pub(super) fn transpose(g: &Graph) -> Vec<Vec<Id>> {
     let mut after = vec![Vec::new(); g.ports.len()];
     for (to, port) in g.ports.iter().enumerate() {
         for &from in &port.before {

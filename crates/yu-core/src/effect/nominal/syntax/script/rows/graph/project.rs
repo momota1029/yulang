@@ -134,45 +134,34 @@ impl Graph {
         &mut self,
         roots: &[(Id, Formatting)],
     ) -> Result<(), Formatting> {
-        for role in [Formatting::Display, Formatting::Debug] {
-            let mut inputs = roots
+        if roots.is_empty() {
+            return Ok(());
+        }
+        // The module is opened into fresh ports. Its published SCCs
+        // have already been decomposed when building the schemes.
+        debug_assert!(self.value_roots.is_empty());
+        let leaves = |role| {
+            let mut ids = Vec::new();
+            let inputs = roots
                 .iter()
-                .filter_map(|&(id, r)| (r == role).then_some(id))
-                .peekable();
-            if inputs.peek().is_some() && !self.resolve_weak_receivers(inputs) {
-                return Err(role);
-            }
+                .filter_map(|&(id, r)| (r == role).then_some(id));
+            self.interface(inputs, |i, _| {
+                if self.leaf(i) || self.ports[i].arrow.is_some() {
+                    ids.push(i);
+                }
+            });
+            ids
+        };
+        let display = leaves(Formatting::Display);
+        let debug = leaves(Formatting::Debug);
+        #[cfg(test)]
+        let trace = weak_probe::begin(self, &display, &debug);
+        let outcome = self.fix_displays(&display, &debug);
+        #[cfg(test)]
+        if let Some(trace) = trace {
+            trace.finish(self, outcome.err());
         }
-        Ok(())
-    }
-
-    fn resolve_weak_receivers(&mut self, roots: impl IntoIterator<Item = Id>) -> bool {
-        let mut leaves = Vec::new();
-        self.interface(roots, |id, _| {
-            if self.leaf(id) || self.ports[id].arrow.is_some() {
-                leaves.push(id);
-            }
-        });
-        for id in leaves {
-            let mut sources = Vec::new();
-            let mut lower = Bound::default();
-            visit(
-                self.value_root(id),
-                |i| &self.ports[i].before,
-                |i| {
-                    sources.push(i);
-                    lower = lower.join(self.ports[i].lower);
-                },
-            );
-            let domain = self.ports[id].upper.unwrap_or(lower);
-            if domain == Bound::default() {
-                return false;
-            }
-            for source in sources {
-                self.require(source, domain);
-            }
-        }
-        true
+        outcome
     }
 
     fn projection_budget(&self) -> usize {

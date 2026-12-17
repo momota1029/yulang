@@ -1,6 +1,7 @@
 //! Observe every pop in an upper pass. Preserve individual demands
 //! at the source port, before Port::meet combines them.
 pub(super) mod history;
+pub(super) mod weak;
 use super::*;
 use crate::effect::nominal::syntax::Prelude;
 use routes::observations::scc::lower;

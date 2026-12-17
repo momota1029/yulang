@@ -233,6 +233,43 @@ fn weak_debug_requires_one_resolved_dictionary() {
 }
 
 #[test]
+fn a_sibling_join_cannot_fix_a_weak_dictionary_in_either_order() {
+    let prelude = Prelude::standard().unwrap();
+    for (first, role) in [("show", "Display"), ("debug", "Debug")] {
+        for second in ["debug", "show"] {
+            let direct = format!("x.{first}");
+            for (fallback, arg, element) in [
+                ("1", "2", "int"),
+                ("1", "true", "bool"),
+                ("2.5", "1", "int"),
+                ("1", r#""a""#, "str"),
+            ] {
+                let joined = format!("(if true: x[0] else: {fallback}).{second}");
+                for (a, b) in [(&direct, &joined), (&joined, &direct)] {
+                    let decl = format!(
+                        "use std::list::*\nmy id x=x\nmy render (x:list _)=({a},{b})\nour p=id render"
+                    );
+                    if arg == "2" {
+                        let err = prelude.compile_script(decl.clone().into()).err().unwrap();
+                        assert_eq!(err.cause, Cause::Ambiguous(role.into()), "{decl}");
+                    }
+                    let src = format!("{decl}\np [{arg}]");
+                    check(&src, &[("p", &format!("list {element} -> (str, str)"))]);
+                    if arg == "true" {
+                        let expected = if a == &direct {
+                            r#"("[true]", "true")"#
+                        } else {
+                            r#"("true", "[true]")"#
+                        };
+                        outputs(&src, &[expected], "");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn later_specialization_cannot_replace_an_open_debug_demand_with_a_field() {
     let lib = Prelude::standard().unwrap();
     for arg in ["{debug:1,}", "(\\x -> x)"] {
