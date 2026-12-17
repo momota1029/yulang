@@ -92,6 +92,11 @@ pub(in super::super) trait Inputs<T: Copy> {
     fn premise(&self, input: T, need: &Need, _key: InputKey) -> Result<T, Selection> {
         self.parameter(input, need.param)
     }
+    // Only covariant checks may use a scalar ceiling. Selecting a head
+    // or proving two outputs equal requires their actual types.
+    fn upper_atom(&self, input: T) -> Result<Base, Selection> {
+        self.atom(input)
+    }
     fn atom(&self, input: T) -> Result<Base, Selection>;
 }
 
@@ -160,7 +165,7 @@ impl<'a, T: Copy> Frame<'a, T> {
         if let Some(Upper::Scalar(upper)) = need.upper {
             let actual = match answer.value.ok_or(Selection::Conflict)? {
                 ValueOf::Fixed(b) => b,
-                ValueOf::Input(t) => env.atom(t)?,
+                ValueOf::Input(t) => env.upper_atom(t)?,
                 ValueOf::Nominal(_) => return Err(Selection::Conflict),
             };
             if !actual.below(upper) {

@@ -6,6 +6,8 @@ use super::*;
 mod inferred;
 #[path = "prerequisites/inputs.rs"]
 mod inputs;
+#[path = "prerequisites/observations.rs"]
+mod observations;
 #[path = "prerequisites/rows.rs"]
 mod rows;
 

@@ -1,0 +1,131 @@
+//! A bound in an implementation's premises permits several choices.
+//! A second dictionary lookup observes the actual output, not the cap.
+use super::*;
+
+const OPEN: &str = "act ask:
+    our get: () -> int
+role F 'a:
+    type v
+    type e
+    our a.f: [e] v
+impl F int {type v=int; type e=[ask]; our x.f=ask::get()}
+impl F float {type v=int; type e=[]; our x.f=99}
+impl F bool {type v=int; type e=[]; our x.f=1}
+struct w 't {x:'t}
+impl F (w 't) where F('t,v=float):
+    type v=int
+    type e=[]
+    our p.f=p.x.f.f
+our read ()=(w {x:true}).f
+catch read (): ask::get(),_ -> 42";
+
+#[test]
+fn a_scalar_ceiling_is_not_a_key() {
+    // Treating v as float here used to give read: () -> int although
+    // the int implementation ran and the outer handler returned 42.
+    for expr in [
+        "p.x.f.f",
+        "{my x=p.x.f; x.f}",
+        "(p.x.f,0).0.f",
+        "(if true: p.x.f else: 1).f",
+        "(p.x.f+1).f",
+        "{my x=p.x.f; my y:float=x; x.f}",
+    ] {
+        assert_eq!(
+            reject(OPEN.replace("p.x.f.f", expr)),
+            Cause::InconsistentTypes,
+            "{expr}"
+        );
+    }
+    for name in ["rat", "frac"] {
+        assert_eq!(reject(OPEN.replace("float", name)), Cause::InconsistentTypes);
+        let cast = OPEN
+            .replace("float", name)
+            .replace("p.x.f.f", &format!("{{my y:{name}=p.x.f; y.f}}"));
+        assert_eq!(compile(&cast).run(&mut Vec::new(), 64).unwrap(), ["99"]);
+    }
+    for clause in [
+        "",
+        " where F('t,v='v), F('t,v=float)",
+        " where F('t,v=float), F('t,v='v)",
+    ] {
+        let prog = OPEN
+            .replace(" where F('t,v=float)", clause)
+            .replace("p.x.f.f", "{my x=p.x.f; my y:float=x; x.f}");
+        assert_eq!(reject(prog), Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn a_conversion_or_an_independent_lower_can_stabilize_the_key() {
+    for expr in [
+        "{my x=p.x.f; my y:float=x; y.f}",
+        "(if true: p.x.f else: 1.0).f",
+        "(p.x.f+1.0).f",
+    ] {
+        let prog = OPEN.replace("p.x.f.f", expr);
+        let script = compile(&prog);
+        assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["99"], "{expr}");
+    }
+    let inferred = OPEN
+        .replace(" where F('t,v=float)", "")
+        .replace("p.x.f.f", "{my x=p.x.f; my y:float=x; y.f}");
+    assert_eq!(compile(&inferred).run(&mut Vec::new(), 64).unwrap(), ["99"]);
+}
+
+#[test]
+fn a_keyed_method_checks_the_same_condition_as_a_receiver() {
+    let source = "act ask:
+    our get: () -> int
+role Pick 'a 'k:
+    type v
+    type e
+    our a.pick: 'k -> [e] v
+struct c {n:int} with:
+    impl Pick int {type v=int; type e=[ask]; our p.pick _=ask::get()}
+    impl Pick float {type v=int; type e=[]; our p.pick _=99}
+    impl Pick bool {type v=int; type e=[]; our p.pick _=1}
+struct w 't {x:'t}
+impl Pick (w 't) int where Pick('t,bool,v=float):
+    type v=int
+    type e=[]
+    our p.pick _=(c {n:0}).pick (p.x.pick true)
+our read ()=(w {x:c {n:0}}).pick 5";
+    assert_eq!(reject(source.into()), Cause::InconsistentTypes);
+    let converted = source.replace("(p.x.pick true)", "{my y:float=p.x.pick true; y}");
+    assert_eq!(
+        compile(&format!("{converted}\nread ()"))
+            .run(&mut Vec::new(), 64)
+            .unwrap(),
+        ["99"]
+    );
+}
+
+#[test]
+fn two_outputs_with_the_same_ceiling_are_not_equal() {
+    let source = "role F 'a:
+    type v
+    our a.f: v
+impl F bool {type v=int; our x.f=1}
+struct pair 'x 'y {a:'x,b:'y}
+impl F (pair 'x 'y) where F('x,v='v), F('y,v='v):
+    type v=int
+    our p.f=9
+struct w 'x 'y {a:'x,b:'y}
+impl F (w 'x 'y) where F('x,v=float), F('y,v=float):
+    type v=int
+    our p.f=(pair {a:p.a,b:p.b}).f";
+    assert_eq!(reject(source.into()), Cause::InconsistentTypes);
+    for premise in [
+        "F('x,v=int), F('y,v=int)",
+        "F('x,v='v), F('y,v='v), F('x,v=float)",
+    ] {
+        let prog = source.replace("F('x,v=float), F('y,v=float)", premise);
+        assert_eq!(
+            compile(&format!("{prog}\n(w {{a:true,b:true}}).f"))
+                .run(&mut Vec::new(), 64)
+                .unwrap(),
+            ["9"]
+        );
+    }
+}

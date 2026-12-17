@@ -7,10 +7,14 @@ use attached::{
     evidence::{Answer, Found, InputKey, Inputs, ValueOf},
 };
 
+mod outputs;
+
 #[derive(Clone, Default)]
 pub(super) struct Assumptions {
     inputs: Vec<(Id, u64, InputKey, Answer<Id>)>,
     rows: Vec<(Id, usize, usize)>,
+    // Only open dictionary bodies can have varying numeric sources.
+    alternatives: Vec<Option<Bound>>,
     // Even a solved nominal projection may acquire further premises
     // from the other members of its dictionary.
     pub(super) selected: Vec<(Id, u64, InputKey)>,
@@ -138,7 +142,15 @@ impl Graph {
                 match need.upper {
                     Some(Upper::Nominal(id)) => self.nominal_output(id, true)?,
                     Some(Upper::Scalar(b)) if body.output != attached::Output::Child(j) => {
-                        self.literal(Bound::scalar(b))
+                        // AssociatedBounds. A fresh, shared port carries the
+                        // cap for covariant uses. Do not treat this producer
+                        // as a known key, even through unannotated aliases.
+                        let id = self.literal(Bound::scalar(b));
+                        if let Some(least) = outputs::alternative(b) {
+                            self.assumed.alternatives.resize(id + 1, None);
+                            self.assumed.alternatives[id] = Some(least);
+                        }
+                        id
                     }
                     _ => self.rigid(boundary),
                 }
@@ -243,33 +255,49 @@ impl Graph {
         self.scalar_key(input, open)
     }
 
-    fn scalar_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
-        let mut lower = Bound::NEVER;
-        let mut rigid = None;
-        let mut pending = false;
+    // OutputScan.fixed_iff. Use the same predecessors as the lower
+    // bound. Independent fixed producers (including annotated results)
+    // can make both endpoints agree at a later use.
+    fn output_range(&self, input: Id, mut note: impl FnMut(Id)) -> outputs::Reading {
+        let mut result = outputs::Reading::default();
         visit(
             input,
             |i| &self.ports[i].before,
             |i| {
-                lower = lower.join(self.ports[i].lower);
-                pending |= open.contains(&i) && !self.ports[i].annotated;
-                if (self.has_assumptions() || self.probing)
-                    && self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok()
-                {
-                    pending |= rigid.replace(i).is_some();
-                }
+                note(i);
+                let alt = self.assumed.alternatives.get(i).copied().flatten();
+                result.push(self.ports[i].lower, alt);
             },
         );
+        result
+    }
+
+    fn scalar_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
+        let mut rigid = None;
+        let mut pending = false;
+        let bounds = self.output_range(input, |i| {
+            pending |= open.contains(&i) && !self.ports[i].annotated;
+            if (self.has_assumptions() || self.probing)
+                && self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok()
+            {
+                pending |= rigid.replace(i).is_some();
+            }
+        });
         if pending {
             return Err(Selection::Open);
         }
         if let Some(i) = rigid {
-            return if lower == Bound::NEVER && self.leaf(input) {
+            return if bounds.greatest == Bound::NEVER && self.leaf(input) {
                 Ok(InputKey::Rigid(i))
             } else {
                 Err(Selection::Conflict)
             };
         }
+        self.observed_atom(input, bounds.exact().ok_or(Selection::Open)?)
+            .map(InputKey::Fixed)
+    }
+
+    fn observed_atom(&self, input: Id, lower: Bound) -> Result<Base, Selection> {
         if lower == Bound::NEVER {
             return Err(Selection::Open);
         }
@@ -277,7 +305,6 @@ impl Graph {
             .scalars
             .sole_atom()
             .filter(|_| !lower.unit && !lower.range && self.leaf(input))
-            .map(InputKey::Fixed)
             .ok_or(Selection::Conflict)
     }
 
@@ -356,23 +383,20 @@ impl Inputs<Id> for Graph {
             .copied()
             .ok_or(Selection::Open)
     }
+    fn upper_atom(&self, input: Id) -> Result<Base, Selection> {
+        if !self.leaf(input) {
+            return Err(Selection::Conflict);
+        }
+        self.observed_atom(input, self.receiver_bound(input))
+    }
     fn atom(&self, input: Id) -> Result<Base, Selection> {
         if !self.leaf(input) {
             return Err(Selection::Conflict);
         }
-        let mut lower = Bound::NEVER;
-        visit(
-            input,
-            |i| &self.ports[i].before,
-            |i| lower = lower.join(self.ports[i].lower),
-        );
-        if lower == Bound::NEVER {
-            return Err(Selection::Open);
-        }
-        lower
-            .scalars
-            .sole_atom()
-            .filter(|_| !lower.unit && !lower.range)
-            .ok_or(Selection::Conflict)
+        let lower = self
+            .output_range(input, |_| {})
+            .exact()
+            .ok_or(Selection::Open)?;
+        self.observed_atom(input, lower)
     }
 }
