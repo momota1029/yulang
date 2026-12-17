@@ -198,6 +198,31 @@ impl Driver<'_> {
             return self.draw_run(env, n, format, Drawing::Splice(path));
         }
         match yumark::plan(n)? {
+            yumark::Plan::Scoped(steps) => {
+                let mut local = env.clone();
+                let mut items = Vec::new();
+                for step in steps {
+                    match step {
+                        yumark::Step::Define(item) => {
+                            if let Some(group) = self.local_groups.get(&item) {
+                                group.install(&mut local);
+                            } else {
+                                self.statement(&mut local, &item)?;
+                            }
+                        }
+                        yumark::Step::Draw(p) => items.push(self.draw_run(
+                            &mut local,
+                            n,
+                            format.clone(),
+                            Drawing::Full(p.into()),
+                        )?),
+                    }
+                }
+                if items.len() == 1 {
+                    return Ok(items.pop().unwrap());
+                }
+                self.pack_blocks(env, n, format, items)
+            }
             yumark::Plan::Single(plan) => self.draw_run(env, n, format, Drawing::Full(plan)),
             yumark::Plan::Blocks(ps) => self.draw_blocks(env, n, format, ps),
         }
@@ -210,11 +235,21 @@ impl Driver<'_> {
         format: Data,
         ps: Vec<yumark::Paragraph>,
     ) -> Check<Data> {
-        let name = self.block_collection(env.position, n)?.to_string();
         let mut items = Vec::with_capacity(ps.len());
         for p in ps {
             items.push(self.draw_run(env, n, format.clone(), Drawing::Full(p.into()))?);
         }
+        self.pack_blocks(env, n, format, items)
+    }
+
+    fn pack_blocks(
+        &mut self,
+        env: &Env,
+        n: &Node,
+        format: Data,
+        mut items: Vec<Data>,
+    ) -> Check<Data> {
+        let name = self.block_collection(env.position, n)?.to_string();
         let Data::Record(Some(owner), _) = &format else {
             return Err(mismatch(n));
         };
@@ -403,5 +438,32 @@ impl Driver<'_> {
         } else {
             Ok(drawn)
         }
+    }
+}
+
+impl Driver<'_> {
+    pub(super) fn formula(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
+        use super::super::yumark::math::{Part, plan};
+        let mut parts = Vec::new();
+        for part in plan(n)? {
+            parts.push(match part {
+                Part::Text(s) => product::text(&s),
+                Part::Embed(expr) => {
+                    let Data::Record(Some(name), fields) = self.expr(env, &expr)? else {
+                        return Err(mismatch(&expr));
+                    };
+                    let Some(Data::Scalar(Base::Str, value)) = fields.get("mathml") else {
+                        return Err(mismatch(&expr));
+                    };
+                    if name != "math" {
+                        return Err(mismatch(&expr));
+                    }
+                    value.clone()
+                }
+            });
+        }
+        let field = Data::Scalar(Base::Str, product::join(parts.into_iter()));
+        let fields = Fields::from([("mathml".into(), field)]);
+        self.construct("math".into(), Data::Record(None, Rc::new(fields)), n)
     }
 }

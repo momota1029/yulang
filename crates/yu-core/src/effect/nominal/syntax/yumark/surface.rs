@@ -98,3 +98,33 @@ pub(in super::super) fn ordinal(doc: &Node, mut group: Node, child: usize) -> Op
     }
     None
 }
+
+// A document binding has its own statement parent. This keeps adjacent
+// definitions out of each other's recursive group. Preserve every source
+// byte, including the slash and the optional terminator.
+pub(in super::super) fn definition(n: GreenNode) -> GreenNode {
+    let mut header = Vec::new();
+    let mut body = Vec::new();
+    for child in n.children() {
+        match child {
+            NodeOrToken::Node(h) if h.kind() == K::YmMyBindingHead.into() => {
+                header.extend(h.children().map(|it| it.to_owned()));
+            }
+            NodeOrToken::Node(b) if b.kind() == K::YmMyExpressionBody.into() => {
+                let mut it = b.children();
+                header.extend(it.next().map(|c| c.to_owned()));
+                body.extend(it.map(|c| c.to_owned()));
+            }
+            _ => header.push(child.to_owned()),
+        }
+    }
+    let binding = GreenNode::new(
+        K::BindingStatement.into(),
+        [
+            GreenNode::new(K::BindingHeader.into(), header).into(),
+            GreenNode::new(K::BindingBody.into(), body).into(),
+        ],
+    );
+    let stmt = GreenNode::new(K::Statement.into(), [binding.into()]);
+    GreenNode::new(K::YmMy.into(), [stmt.into()])
+}

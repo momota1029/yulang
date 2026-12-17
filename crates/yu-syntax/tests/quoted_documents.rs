@@ -129,3 +129,51 @@ fn manuscript_is_only_a_whole_root_line() {
         );
     }
 }
+
+#[test]
+fn math_delimiters_belong_to_expressions_and_executable_documents_only() {
+    for (src, inline, display) in [
+        ("my v = $x", 0, 0),
+        ("my eq = '$f(x)$", 1, 0),
+        ("my eq = '$$x &= y \\\r\n &= z$$", 0, 1),
+        ("'[価格\\$5。$x$]", 1, 0),
+        ("'{左$$x$$右}", 0, 1),
+        ("...\n\\my norm x = '$lr(|| \\x ||)$;\n$norm(x)$", 3, 0),
+        ("...\n\\my x =\n    42\n\\x;", 0, 0),
+        ("---\n$x\n---\nmy y = 1", 0, 0),
+    ] {
+        let file = parse(src);
+        let tree = file.source_root();
+        let root = tree.syntax();
+        assert!(file.structural_recoveries().is_empty(), "{src}: {root:#?}");
+        let count = |k| root.descendants().filter(|n| n.kind() == k).count();
+        assert_eq!(count(K::InlineMathExpression), inline, "{root:#?}");
+        assert_eq!(count(K::BlockMathExpression), display, "{root:#?}");
+    }
+}
+
+#[test]
+fn unclosed_math_stops_at_its_boundary_and_preserves_the_next_declaration() {
+    for (src, boundary) in [
+        ("my d = '[前$x]\nmy next = 1", "]"),
+        ("my d = '{$$a\nb}\nmy next = 1", "}"),
+        ("my d = '{$x\r\n続き}\nmy next = 1", "\r"),
+        ("my d = '$x\nmy next = 1", "\n"),
+    ] {
+        let file = parse(src);
+        let tree = file.source_root();
+        let root = tree.syntax();
+        let at = src.find(boundary).unwrap();
+        let recovery = file.structural_recoveries();
+        assert_eq!(recovery.len(), 1, "{root:#?}");
+        assert_eq!(recovery[0].range(), &(at..at), "{root:#?}");
+        assert_eq!(file.syntax_diagnostics().unwrap().len(), 1);
+        assert_eq!(
+            root.children()
+                .filter(|n| n.kind() == K::BindingStatement)
+                .count(),
+            2,
+            "{root:#?}"
+        );
+    }
+}

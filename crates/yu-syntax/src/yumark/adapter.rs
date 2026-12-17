@@ -487,6 +487,21 @@ fn parse_document_direct(
 /// In expression position the quote owns its delimiters. Nested inline
 /// groups and Yulang argument lists are consumed by the existing driver.
 pub(crate) fn expression(mut i: crate::cursor::SyntaxIn, item: crate::lexical::item::Item) {
+    if i.remainder().starts_with('$') {
+        let kind = if i.remainder().starts_with("$$") {
+            SyntaxKind::BlockMathExpression
+        } else {
+            SyntaxKind::InlineMathExpression
+        };
+        i.state.start_node(kind.into());
+        item.emit_remaining(&mut *i.state, SyntaxKind::Apostrophe);
+        let state =
+            parse_document_direct(i.remainder(), Mode::Math, 0, i.operators(), &mut *i.state)
+                .expect("math has no deferred document blocks");
+        i.advance_bytes(state.consumed);
+        i.state.finish_node();
+        return;
+    }
     let (kind, mode, open, close, delimiter) = if i.remainder().starts_with('[') {
         (
             SyntaxKind::InlineDocumentExpression,

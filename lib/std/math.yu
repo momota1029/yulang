@@ -1,0 +1,3 @@
+// A fragment without the outer math element. The rendering dictionary
+// chooses the display style at the use site.
+struct math {mathml:str}

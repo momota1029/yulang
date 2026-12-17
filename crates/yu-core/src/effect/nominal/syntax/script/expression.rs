@@ -55,6 +55,7 @@ impl Driver<'_> {
             n = &inner;
         }
         match n.kind() {
+            K::InlineMathExpression | K::BlockMathExpression => self.formula(env, n),
             K::InlineDocumentExpression | K::BlockDocumentExpression => {
                 self.render_document(env, n)
             }

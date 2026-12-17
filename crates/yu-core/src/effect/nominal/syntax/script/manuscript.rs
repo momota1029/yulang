@@ -33,7 +33,18 @@ impl Driver<'_> {
     }
 
     pub(super) fn check_manuscript(&mut self, doc: &Node, position: Option<usize>) -> Check<()> {
-        for n in doc.descendants().filter(|n| n.kind() == K::YmInlineRef) {
+        if doc.descendants().any(|n| n.kind() == K::YmMy) {
+            return self.check_root(doc, position);
+        }
+        let mut walk = doc.preorder();
+        while let Some(event) = walk.next() {
+            let rowan::WalkEvent::Enter(n) = event else {
+                continue;
+            };
+            if n.kind() != K::YmInlineRef {
+                continue;
+            }
+            walk.skip_subtree();
             let expr = one(&n, K::OperatorChain)?;
             self.check_root(&expr, position)?;
         }

@@ -167,7 +167,7 @@ impl Surface {
                     || token.prev_token()?.kind() != K::YmBackslash
                     || !yu_syntax::is_yumark_identifier(text)
                     // Surface::project observes this spelling before projection.
-                    || before == "loop" || text == "loop"
+                    || matches!(before,"loop"|"my") || matches!(text,"loop"|"my")
                 {
                     return None;
                 }

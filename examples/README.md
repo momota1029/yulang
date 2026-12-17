@@ -95,6 +95,13 @@ target/debug/yulang run examples/yumark_blocks.yu
 
 ## 原稿の中で図を描く
 
+[平方和とノルム](yumark_math.yu)は、原稿内で `\my norm x = '$lr(|| \x ||)$;` を定義する。
+数式だけを置いた段落、本文を分ける別行式、二行の等号を揃えた式をブラウザで見比べられる。
+
+```sh
+target/debug/yulang run examples/yumark_math.yu > /tmp/yumark-math.html
+```
+
 [可換図式の例](yumark_drawing.yu)の末尾には `\drawing({ … })` がある。
 中の `my a = node(60, 48, "A")` で頂点を置き、`arrow(a, b, "f")` で二点を結ぶ。
 単独の段落では幅 480、高さ 360 の SVG になる。前後に本文を添えると行内用の大きさになる。

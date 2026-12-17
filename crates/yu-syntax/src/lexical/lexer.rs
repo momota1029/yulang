@@ -1508,7 +1508,10 @@ fn scan_type_arrow(i: LexIn) -> Option<Token> {
 }
 
 pub(crate) fn scan_document_apostrophe(i: LexIn) -> Option<Token> {
-    if !i.remainder().starts_with("'[") && !i.remainder().starts_with("'{") {
+    if !i.remainder().starts_with("'[")
+        && !i.remainder().starts_with("'{")
+        && !i.remainder().starts_with("'$")
+    {
         return None;
     }
     scan_fixed_opener(i, '\'', TokenKind::DocumentApostrophe)

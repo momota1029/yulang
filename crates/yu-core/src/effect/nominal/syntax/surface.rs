@@ -18,6 +18,8 @@ pub(super) struct Surface {
     pub net: bool,
     pub config: bool,
     pub testing: bool,
+    pub math: bool,
+    pub math_type: bool,
 }
 
 pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
@@ -29,6 +31,8 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
     let mut net = false;
     let mut config = false;
     let mut testing = false;
+    let mut math = false;
+    let mut math_type = false;
     let mut stack = vec![Frame::new(file.green())];
     let mut offset = 0;
     let root = loop {
@@ -41,6 +45,8 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
                 offset = end;
             }
             Some(NodeOrToken::Node(node)) => {
+                math |= node.kind() == K::InlineMathExpression.into()
+                    || node.kind() == K::BlockMathExpression.into();
                 handlers |= node.kind() == K::CatchArm.into();
                 stack.push(Frame::new(node));
             }
@@ -53,6 +59,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
                 }
                 if t.kind() == K::Identifier.into() {
                     let kind = frame.node.kind();
+                    math_type |= t.text() == "math" && kind == K::TypeExpression.into();
                     config |= t.text() == "config"
                         && (kind == K::PathTail.into() || kind == K::TypePathTail.into());
                     if kind == K::PathTail.into()
@@ -104,6 +111,8 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
                         || kind == K::BlockDocumentExpression.into()
                     {
                         parent.replace(super::yumark::suspend(current.finish()).into());
+                    } else if kind == K::YmMy.into() {
+                        parent.replace(super::yumark::definition(current.finish()).into());
                     } else if kind == K::YmInlineRef.into() {
                         parent.replace(super::yumark::embed(current.finish()).into());
                     } else if !current.edits.is_empty() {
@@ -125,6 +134,8 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
         net,
         config,
         testing,
+        math,
+        math_type,
     }
 }
 

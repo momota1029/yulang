@@ -204,12 +204,27 @@ impl Scope<'_> {
     // enters scope exactly once on reaching the next sibling.
     fn binding(&mut self, n: &Node) {
         self.advance(n.text_range().start().into());
-        let Some(block) = n.parent().and_then(|s| s.parent()).filter(|b| {
-            matches!(
-                b.kind(),
-                K::BracedStatementBlockExpression | K::IndentedStatementBlock
-            )
-        }) else {
+        let Some(block) = n
+            .parent()
+            .and_then(|s| s.parent())
+            .and_then(|b| {
+                if b.kind() == K::YmMy {
+                    return b
+                        .ancestors()
+                        .find(|a| matches!(a.kind(), K::BlockDocumentExpression | K::Manuscript));
+                }
+                Some(b)
+            })
+            .filter(|b| {
+                matches!(
+                    b.kind(),
+                    K::BracedStatementBlockExpression
+                        | K::IndentedStatementBlock
+                        | K::BlockDocumentExpression
+                        | K::Manuscript
+                )
+            })
+        else {
             return;
         };
         let Some(pat) = n.first_child().and_then(|h| h.first_child()) else {

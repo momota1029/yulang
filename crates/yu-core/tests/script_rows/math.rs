@@ -1,0 +1,141 @@
+use super::*;
+
+const DEMO: &str = include_str!("../../../../examples/yumark_math.yu");
+const DRAW: &str = "say ((html {tag:0,}).render (manuscript::get()))\n";
+
+fn header() -> &'static str {
+    DEMO.split_once("say \"<!doctype").unwrap().0
+}
+fn output(src: &str) -> String {
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 512).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn single_and_double_delimiters_use_the_paragraph_context() {
+    let out = output(DEMO);
+    assert_eq!(out.matches("<math ").count(), 4);
+    assert_eq!(out.matches("display='block'").count(), 3);
+    assert!(out.contains("<p>ベクトルのノルムの二乗 <math "));
+    assert!(out.contains("<mo>‖</mo><mrow><mi>x</mi></mrow><mo>‖</mo>"));
+    assert!(out.contains(" を成分で表す。</p><math "));
+    assert!(out.contains("</math><p>各成分の二乗を足すと、</p><math "));
+    assert!(out.contains("<msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup>"));
+    assert!(
+        out.contains(
+            "</math><p>となる。</p><p>次の二つの関数を例に、等号の位置を揃える。</p><math "
+        )
+    );
+    assert_eq!(out.matches("<mtr>").count(), 2);
+    assert_eq!(out.matches("<mtd style='text-align:right").count(), 2);
+    assert_eq!(out.matches("<mtd style='text-align:left").count(), 2);
+    assert!(out.contains("<mfrac>") && out.contains("<msqrt>"));
+    assert_eq!(output(&DEMO.replace('\n', "\r\n")), out);
+}
+
+#[test]
+fn formulas_have_nominal_inputs_and_results_and_preserve_hole_order() {
+    let src = r#"our eq = '$x$
+our sq x = '$\x;^2$
+my ping s = { say s; '$x$ }
+our expr () = '$\ping("A")^\ping("B")_\ping("C")$
+say (expr()).mathml"#;
+    check(
+        src,
+        &[
+            ("eq", "math"),
+            ("sq", "math -> math"),
+            ("expr", "() -> [out] math"),
+        ],
+    );
+    assert!(output(src).starts_with("A\nB\nC\n<mrow>"));
+    assert_eq!(
+        output(
+            r#"my $x = 3
+say $x
+say ('$f(x) < "<&>"$).mathml"#
+        ),
+        "3\n<mrow><mi>f</mi><mrow><mo>(</mo><mrow><mi>x</mi></mrow><mo>)</mo></mrow><mo>&lt;</mo><mtext>&lt;&amp;&gt;</mtext></mrow>\n"
+    );
+}
+
+#[test]
+fn definitions_run_in_order_once_per_draw_and_are_not_paragraphs() {
+    let text = r#"\my first = { say "A"; "a" };
+\first; \first;
+\my second =
+    { say "B"; first + "b" }
+\second;"#;
+    let src = format!("{}{DRAW}{DRAW}...\n{text}", header());
+    assert_eq!(output(&src), "A\nB\n<p>a a</p><p>ab</p>\n".repeat(2));
+    let quoted = format!(
+        "{}my doc = '{{\n{text}}}\nsay (doc (html {{tag:0,}}))",
+        header()
+    );
+    assert_eq!(output(&quoted), "A\nB\n<p>a a</p><p>ab</p>\n");
+    assert_eq!(output(&format!("...\n{text}")), "");
+    let literal = format!(
+        "{}{DRAW}...\n価格\\$5\n\n\\my word = \"字\";\n\\word;",
+        header()
+    );
+    assert_eq!(output(&literal), "<p>価格$5</p><p>字</p>\n");
+}
+
+#[test]
+fn check_lexical_scope_and_typed_holes_even_without_a_draw() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "...\n\\x;\n\\my x = 1;",
+        "...\n$\\missing$",
+        "...\n$unknown(x)$",
+        "...\n\\my x = 1;\n$\\x$",
+        "...\n\\my norm x = '$lr(|| \\x ||)$;\n$\\norm(42)$",
+        "our wrong () = '$sqrt(x$",
+        "our wrong () = '$x^$",
+        "our wrong () = '$frac(x)$",
+        "our wrong () = '$undefined$",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+    assert_eq!(
+        output("...\n\\my norm x = '$lr(|| \\x ||)$;\n$norm(42)$"),
+        ""
+    );
+}
+
+#[test]
+fn one_composite_formula_needs_only_one_renderer_and_keeps_initializer_effects() {
+    let src = format!(
+        r#"{}our doc = '{{
+\my x = {{ say "init"; '$x$ }};
+\my sq z = '$\z;^2$;
+$sq(\x)$}}"#,
+        header()
+    );
+    check(
+        &src,
+        &[(
+            "doc",
+            "'a -> ['e, out] 'b where 'a: RenderBlock(math, effects = 'e), 'a: Format(block = 'b)",
+        )],
+    );
+    assert_eq!(output(&src), "");
+    let out = output(&format!("{src}\nsay (doc (html {{tag:0,}}))"));
+    assert!(out.starts_with("init\n<math ") && out.contains("<msup>"));
+}
+
+#[test]
+fn document_binding_shadows_only_after_its_definition() {
+    let src = format!(
+        r#"{}my x = "outer"
+{DRAW}say x
+...
+\x;
+\my x = "inner";
+\my suffix s = x + s;
+\suffix("!")"#,
+        header()
+    );
+    assert_eq!(output(&src), "<p>outer</p><p>inner!</p>\nouter\n");
+}

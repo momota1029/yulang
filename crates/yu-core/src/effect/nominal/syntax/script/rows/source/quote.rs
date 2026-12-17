@@ -24,26 +24,74 @@ impl Source<'_, '_> {
         let plan = yumark::plan(n)
             .map_err(|e| self.schedule.invalid = Some(self.d.locate(n, e)))
             .ok()?;
-        let value = *self.params.get(yumark::FORMAT)?;
         let mut calls = Calls::default();
+        if let yumark::Plan::Scoped(steps) = plan {
+            let mut env = self.params.clone();
+            let mut row = now;
+            let mut count = 0;
+            let mut drawn = None;
+            for step in steps {
+                match step {
+                    yumark::Step::Define(item) => {
+                        if super::super::super::super::modules::function(&item) {
+                            let group = bindings::Group::read(self.d, self.position, &item)
+                                .map_err(|e| self.schedule.invalid = Some(self.d.locate(&item, e)))
+                                .ok()?;
+                            self.local_functions(&mut env, &group)?;
+                            self.g.local_groups.push((item, group));
+                        } else {
+                            self.local_value(&mut env, &item, &mut row)?;
+                        }
+                    }
+                    yumark::Step::Draw(p) => {
+                        let mut scope = self.scoped(&env);
+                        let run = yumark::RunPlan::from(p);
+                        if n.kind() == K::Manuscript {
+                            // The source tail has no renderer until a particular
+                            // format is selected. Check all its lexical reads.
+                            for leaf in run.leaves {
+                                if let Leaf::Embedded(node) = leaf {
+                                    scope.expr(&one(&node, K::OperatorChain).ok()?, row)?;
+                                }
+                            }
+                        } else {
+                            let f = *env.get(yumark::FORMAT)?;
+                            drawn = Some(scope.draw_run(n, row, f, run, &mut calls)?);
+                        }
+                        count += 1;
+                    }
+                }
+            }
+            if n.kind() == K::Manuscript {
+                return Some(self.g.literal(Bound::UNIT));
+            }
+            if count == 1 {
+                return drawn;
+            }
+            return self.pack_blocks(n, row, *env.get(yumark::FORMAT)?);
+        }
+        let value = *self.params.get(yumark::FORMAT)?;
         match plan {
             yumark::Plan::Single(p) => self.draw_run(n, now, value, p, &mut calls),
+            yumark::Plan::Scoped(_) => unreachable!(),
             yumark::Plan::Blocks(ps) => {
-                let name = self
-                    .d
-                    .block_collection(self.position, n)
-                    .map_err(|e| self.schedule.invalid = Some(self.d.locate(n, e)))
-                    .ok()?;
-                let id = self.d.attached.layouts.get(name)?.id;
                 for p in ps {
                     self.draw_run(n, now, value, p.into(), &mut calls)?;
                 }
-                // The argument is blocks (Format.block f), including for
-                // zero paragraphs. Resolve it from the receiver at use.
-                let key = products::nominal(self.d, self.g, id, true)?;
-                self.render(n, Draw::Blocks, value, key, now)
+                self.pack_blocks(n, now, value)
             }
         }
+    }
+
+    fn pack_blocks(&mut self, n: &Node, now: Id, value: Id) -> Option<Id> {
+        let name = self
+            .d
+            .block_collection(self.position, n)
+            .map_err(|e| self.schedule.invalid = Some(self.d.locate(n, e)))
+            .ok()?;
+        let id = self.d.attached.layouts.get(name)?.id;
+        let key = products::nominal(self.d, self.g, id, true)?;
+        self.render(n, Draw::Blocks, value, key, now)
     }
 
     fn draw_run(
@@ -138,5 +186,22 @@ impl Source<'_, '_> {
             draw == Draw::Blocks,
         )?;
         Some(result)
+    }
+}
+
+impl Source<'_, '_> {
+    pub(super) fn formula(&mut self, n: &Node, now: Id) -> Option<Id> {
+        let id = self.d.attached.layouts.get("math")?.id;
+        let parts = yumark::math::plan(n)
+            .map_err(|e| self.schedule.invalid = Some(self.d.locate(n, e)))
+            .ok()?;
+        for part in parts {
+            if let yumark::math::Part::Embed(expr) = part {
+                let key = self.ordered(now, |s, r| s.expr(&expr, r))?;
+                let expected = products::nominal(self.d, self.g, id, false)?;
+                self.g.flow(key, expected);
+            }
+        }
+        products::nominal(self.d, self.g, id, true)
     }
 }

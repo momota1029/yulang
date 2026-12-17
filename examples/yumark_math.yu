@@ -1,0 +1,66 @@
+role Format 'f:
+    type inline
+    type block
+
+role RenderInline 'f 'x:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.render_inline: 'x -> [effects] 'i
+
+role JoinInline 'f:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.join_inline: 'i -> 'i -> [effects] 'i
+
+role RenderBlock 'f 'x:
+    where 'f: Format(block = 'b)
+    type effects
+    our f.render_block: 'x -> [effects] 'b
+
+struct blocks 'b {items:list 'b}
+struct html {tag:int}
+impl Format html:
+    type inline = str
+    type block = str
+
+// Escape HTML text nodes, including ampersands in the original text.
+my escape (s: str) = (((((s.split "&").join "&amp;").split "<").join "&lt;").split ">").join "&gt;"
+impl RenderInline html str:
+    type effects = []
+    our f.render_inline s = escape s
+impl RenderBlock html str:
+    type effects = []
+    our f.render_block s = "<p>" + s + "</p>"
+impl RenderBlock html (blocks str):
+    type effects = []
+    our f.render_block xs = xs.items.join ""
+
+impl JoinInline html:
+    type effects = []
+    our f.join_inline a b = a + b
+
+impl RenderInline html math:
+    type effects = []
+    our f.render_inline m = "<math xmlns='http://www.w3.org/1998/Math/MathML'>" + m.mathml + "</math>"
+impl RenderBlock html math:
+    type effects = []
+    our f.render_block m = "<math xmlns='http://www.w3.org/1998/Math/MathML' display='block'>" + m.mathml + "</math>"
+
+say "<!doctype html><meta charset=utf-8><title>平方和とノルム</title>"
+say "<style>body{max-width:34em;margin:2em auto;padding:0 1em;color:#1d2939;font:19px/1.8 serif}h1{font-size:1.4em;border-bottom:1px solid #ccd5de}math{color:#163d72;font-family:'Asana Math',math}math[display=block]{font-size:1.25em}mtd{math-style:normal}</style>"
+say "<h1>平方和とノルム</h1>"
+say ((html {tag:0,}).render (manuscript::get()))
+...
+\my norm x = '$lr(|| \x ||)$;
+ベクトルのノルムの二乗 $norm(x)^2$ を成分で表す。
+
+$x in RR^n$
+
+各成分の二乗を足すと、$$norm(x)^2 = sum_(i=1)^n x_i^2$$となる。
+
+次の二つの関数を例に、等号の位置を揃える。
+
+$$
+f(x) &= (x+1)/2 \
+g(x) &= sqrt(1+x^2)
+$$

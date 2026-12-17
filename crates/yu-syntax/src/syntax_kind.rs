@@ -308,6 +308,13 @@ pub enum SyntaxKind {
     BlockDocumentExpression,
     Manuscript,
     ManuscriptMarker,
+    InlineMathExpression,
+    BlockMathExpression,
+    MathBody,
+    MathDelimiter,
+    MathSymbol,
+    MathGroup,
+    MathEscape,
 }
 
 impl From<SyntaxKind> for RowanSyntaxKind {
@@ -325,6 +332,18 @@ impl Language for YulangLanguage {
 
     fn kind_from_raw(raw: RowanSyntaxKind) -> Self::Kind {
         match raw.0 {
+            value if value == SyntaxKind::InlineMathExpression as u16 => {
+                SyntaxKind::InlineMathExpression
+            }
+            value if value == SyntaxKind::BlockMathExpression as u16 => {
+                SyntaxKind::BlockMathExpression
+            }
+            value if value == SyntaxKind::MathBody as u16 => SyntaxKind::MathBody,
+            value if value == SyntaxKind::MathDelimiter as u16 => SyntaxKind::MathDelimiter,
+            value if value == SyntaxKind::MathSymbol as u16 => SyntaxKind::MathSymbol,
+            value if value == SyntaxKind::MathGroup as u16 => SyntaxKind::MathGroup,
+            value if value == SyntaxKind::MathEscape as u16 => SyntaxKind::MathEscape,
+
             value if value == SyntaxKind::Manuscript as u16 => SyntaxKind::Manuscript,
             value if value == SyntaxKind::ManuscriptMarker as u16 => SyntaxKind::ManuscriptMarker,
             value if value == SyntaxKind::InlineDocumentExpression as u16 => {

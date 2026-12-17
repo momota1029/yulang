@@ -231,6 +231,14 @@ pub(crate) fn judge_block_close(
 /// Returns the next maximal structural chunk in the authoritative precedence
 /// order. The returned range is the only proposed commit.
 pub(crate) fn judge_chunk(source: &str, origin: usize, context: ChunkContext) -> Chunk {
+    document_chunk(source, origin, context, false)
+}
+pub(super) fn document_chunk(
+    source: &str,
+    origin: usize,
+    context: ChunkContext,
+    math: bool,
+) -> Chunk {
     if let Some((kind, length)) = active_terminator(source, context) {
         return chunk(origin, length, ChunkKind::Terminator(kind));
     }
@@ -269,7 +277,7 @@ pub(crate) fn judge_chunk(source: &str, origin: usize, context: ChunkContext) ->
 
     chunk(
         origin,
-        raw_text_length(source, context.active_close),
+        raw_text_length(source, context.active_close, math),
         ChunkKind::RawText,
     )
 }
@@ -444,13 +452,16 @@ fn prefix_quote_marker(source: &str) -> (usize, usize) {
     (depth, index.max(marker_end))
 }
 
-fn raw_text_length(source: &str, active_close: Option<ActiveClose>) -> usize {
+fn raw_text_length(source: &str, active_close: Option<ActiveClose>, math: bool) -> usize {
     let first = source
         .chars()
         .next()
         .expect("raw text is selected only for nonempty source");
     let mut length = first.len_utf8();
-    while length < source.len() && !inline_boundary(&source[length..], active_close) {
+    while length < source.len()
+        && !inline_boundary(&source[length..], active_close)
+        && !(math && (source[length..].starts_with('$') || source[length..].starts_with("\\$")))
+    {
         length += source[length..]
             .chars()
             .next()

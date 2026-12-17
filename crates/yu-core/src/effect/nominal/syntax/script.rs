@@ -281,6 +281,8 @@ impl Prelude {
             net,
             config,
             testing,
+            math,
+            math_type,
         } = surface;
         let mut link = root
             .children()
@@ -502,6 +504,15 @@ impl Prelude {
                 .declare(&reader.role, &d.effects.catalog, &d.types)?;
         }
         d.attached.validate_parents()?;
+        if math
+            || (math_type
+                && !structures
+                    .iter()
+                    .any(|(s, _)| identifier(s).is_ok_and(|key| key == "math")))
+        {
+            let module = self.parse(include_str!("../../../../../../lib/std/math.yu").into())?;
+            d.declare(&one(&module, K::StructDeclaration)?)?;
+        }
         for (structure, owner) in structures {
             if let Some((owner, position)) = owner {
                 d.structure(&structure, owner.to_owned(), Some(position))?;

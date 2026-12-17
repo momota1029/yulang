@@ -46,13 +46,21 @@ impl Run {
 
     fn separate(&mut self, paragraphs: &mut Vec<Paragraph>, end: usize) {
         if let Some(Leaf::Text { value, span }) = self.leaves.last_mut() {
-            value.truncate(end - span.start);
+            value.truncate(value.len() - (span.end - end));
             span.end = end;
             if value.is_empty() {
                 self.leaves.pop();
             }
         }
         self.finish(paragraphs);
+    }
+
+    fn boundary(&mut self, paragraphs: &mut Vec<Paragraph>) {
+        if let Some(end) = self.newline {
+            self.separate(paragraphs, end);
+        } else {
+            self.finish(paragraphs);
+        }
     }
 
     fn finish(&mut self, paragraphs: &mut Vec<Paragraph>) {
@@ -75,10 +83,14 @@ impl Run {
 /// Segment once, before choosing a rendering format. Unsupported inline
 /// constructs are diagnosed at their own node, never flattened into text.
 pub fn quotation(node: &Node) -> Result<Document, Diagnostic> {
-    scan(node, |_| {})
+    scan(node, |_| {}, &mut Vec::new())
 }
 
-fn scan(node: &Node, mut reference: impl FnMut(u32)) -> Result<Document, Diagnostic> {
+fn scan(
+    node: &Node,
+    mut reference: impl FnMut(u32),
+    bindings: &mut Vec<(usize, Node)>,
+) -> Result<Document, Diagnostic> {
     let block = match node.kind() {
         K::InlineDocumentExpression => false,
         K::BlockDocumentExpression | K::Manuscript => true,
@@ -92,6 +104,7 @@ fn scan(node: &Node, mut reference: impl FnMut(u32)) -> Result<Document, Diagnos
     // A storage piece is one text/newline token or a whole reference.
     // Each owns at least one byte of the u32-sized source.
     let mut piece = 0u32;
+    let mut boundary = false;
     let mut walk = doc.preorder_with_tokens();
     while let Some(event) = walk.next() {
         let rowan::WalkEvent::Enter(element) = event else {
@@ -99,12 +112,35 @@ fn scan(node: &Node, mut reference: impl FnMut(u32)) -> Result<Document, Diagnos
         };
         match element {
             NodeOrToken::Node(n) if n.kind() == K::YmDoc => continue,
+            NodeOrToken::Node(n) if n.kind() == K::YmMy && block => {
+                walk.skip_subtree();
+                piece += 1;
+                run.boundary(&mut paragraphs);
+                boundary = true;
+                bindings.push((
+                    paragraphs.len(),
+                    one(&one(&n, K::Statement)?, K::BindingStatement)?,
+                ));
+            }
             NodeOrToken::Node(n) if n.kind() == K::YmInlineRef => {
                 reference(piece);
                 piece += 1;
                 walk.skip_subtree();
-                run.newline = None;
-                run.leaves.push(Leaf::Embedded(n));
+                let display = n
+                    .first_child()
+                    .and_then(|chain| chain.first_child())
+                    .is_some_and(|expr| expr.kind() == K::BlockMathExpression);
+                if display {
+                    if !block {
+                        return Err(unsupported(&n));
+                    }
+                    run.boundary(&mut paragraphs);
+                    paragraphs.push(Paragraph::Standalone(n));
+                } else {
+                    run.newline = None;
+                    run.leaves.push(Leaf::Embedded(n));
+                }
+                boundary = display;
             }
             NodeOrToken::Node(n) => return Err(unsupported(&n)),
             NodeOrToken::Token(t) => {
@@ -117,6 +153,10 @@ fn scan(node: &Node, mut reference: impl FnMut(u32)) -> Result<Document, Diagnos
                     continue;
                 }
                 let start = usize::from(t.text_range().start());
+                if boundary && t.kind() == K::Newline {
+                    continue;
+                }
+                boundary = false;
                 match t.kind() {
                     K::Newline if block => {
                         if let Some(end) = run.newline {
@@ -127,10 +167,16 @@ fn scan(node: &Node, mut reference: impl FnMut(u32)) -> Result<Document, Diagnos
                     }
                     K::Newline => (),
                     K::YmText if t.text().trim_matches([' ', '\t']).is_empty() => (),
-                    K::YmText => run.newline = None,
+                    K::YmText | K::MathEscape => run.newline = None,
                     _ => return Err(unsupported(&doc)),
                 }
                 run.append(start, t.text());
+                if t.kind() == K::MathEscape
+                    && let Some(Leaf::Text { value, .. }) = run.leaves.last_mut()
+                {
+                    value.truncate(value.len() - 2);
+                    value.push('$');
+                }
             }
         }
     }
@@ -156,6 +202,12 @@ pub(in super::super) struct RunPlan {
 pub(in super::super) enum Plan {
     Single(RunPlan),
     Blocks(Vec<Paragraph>),
+    Scoped(Vec<Step>),
+}
+
+pub(in super::super) enum Step {
+    Define(Node),
+    Draw(Paragraph),
 }
 
 impl From<Paragraph> for RunPlan {
@@ -180,7 +232,20 @@ pub(in super::super) fn plan(node: &Node) -> Result<Plan, Diagnostic> {
 }
 
 fn indexed_plan(node: &Node, reference: impl FnMut(u32)) -> Result<Plan, Diagnostic> {
-    Ok(match scan(node, reference)? {
+    let mut bindings = Vec::new();
+    Ok(match scan(node, reference, &mut bindings)? {
+        Document::Block(ps) if !bindings.is_empty() => {
+            let mut steps = Vec::with_capacity(ps.len() + bindings.len());
+            let mut pending = bindings.into_iter().peekable();
+            for (i, p) in ps.into_iter().enumerate() {
+                while let Some((_, item)) = pending.next_if(|(at, _)| *at == i) {
+                    steps.push(Step::Define(item));
+                }
+                steps.push(Step::Draw(p));
+            }
+            steps.extend(pending.map(|(_, item)| Step::Define(item)));
+            Plan::Scoped(steps)
+        }
         Document::Inline(leaves) => Plan::Single(RunPlan {
             method: "render_inline",
             leaves,
@@ -198,6 +263,6 @@ pub(in super::super) fn indexed_run(
 ) -> Result<RunPlan, Diagnostic> {
     match indexed_plan(node, reference)? {
         Plan::Single(plan) => Ok(plan),
-        Plan::Blocks(_) => Err(unsupported(node)),
+        Plan::Blocks(_) | Plan::Scoped(_) => Err(unsupported(node)),
     }
 }

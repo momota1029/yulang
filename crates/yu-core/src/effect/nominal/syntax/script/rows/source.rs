@@ -73,7 +73,7 @@ impl Driver<'_> {
         position: Option<usize>,
     ) -> Check<()> {
         let root = match item.kind() {
-            K::OperatorChain | K::PostfixIfExpression => item.clone(),
+            K::OperatorChain | K::PostfixIfExpression | K::Manuscript => item.clone(),
             K::BindingStatement => {
                 let Some(body) = item.last_child().and_then(|n| n.first_child()) else {
                     return Ok(());
@@ -1018,7 +1018,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn expression(&mut self, n: &Node, now: Id) -> Option<Id> {
         match n.kind() {
-            K::InlineDocumentExpression | K::BlockDocumentExpression => self.quoted(n, now),
+            K::InlineMathExpression | K::BlockMathExpression => self.formula(n, now),
+            K::InlineDocumentExpression | K::BlockDocumentExpression | K::Manuscript => {
+                self.quoted(n, now)
+            }
             K::BracedStatementBlockExpression if syntax::record_literal(n) => self.record(n, now),
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),
             K::CatchExpression => self.catch(n, now),

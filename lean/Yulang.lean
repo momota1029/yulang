@@ -126,6 +126,7 @@ import Yulang.InlineTree
 import Yulang.QuotedInline
 import Yulang.BlockDocument
 import Yulang.Manuscript
+import Yulang.ManuscriptBindings
 import Yulang.ManuscriptDispatch
 import Yulang.Pagination
 import Yulang.LineBreaking

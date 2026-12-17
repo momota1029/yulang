@@ -72,6 +72,8 @@ mod local;
 mod loops;
 #[path = "script_rows/manuscript.rs"]
 mod manuscript;
+#[path = "script_rows/math.rs"]
+mod math;
 #[path = "script_rows/method_arguments.rs"]
 mod method_arguments;
 #[path = "script_rows/method_bodies.rs"]

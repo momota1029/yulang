@@ -1,0 +1,287 @@
+//! A formula is a sequence of constant fragments and typed Yulang holes.
+//! Keep holes in lexical order, including when MathML needs subscripts first.
+use super::super::{Cause, Diagnostic, K, Node, SyntaxToken, error, one, unsupported};
+use rowan::NodeOrToken::{self, Node as N, Token as T};
+
+type Item = NodeOrToken<Node, SyntaxToken>;
+type Check<T> = Result<T, Diagnostic>;
+pub(in super::super) enum Part {
+    Text(String),
+    Embed(Node),
+}
+
+#[derive(Default)]
+struct Output(Vec<Part>);
+
+impl Output {
+    fn push(&mut self, s: &str) {
+        if let Some(Part::Text(t)) = self.0.last_mut() {
+            t.push_str(s);
+        } else {
+            self.0.push(Part::Text(s.into()));
+        }
+    }
+    fn token(&mut self, tag: &str, text: &str) {
+        self.push("<");
+        self.push(tag);
+        self.push(">");
+        for c in text.chars() {
+            match c {
+                '&' => self.push("&amp;"),
+                '<' => self.push("&lt;"),
+                '>' => self.push("&gt;"),
+                _ => self.push(c.encode_utf8(&mut [0; 4])),
+            }
+        }
+        self.push("</");
+        self.push(tag);
+        self.push(">");
+    }
+}
+
+fn symbol(x: &Item) -> &str {
+    match x {
+        T(t) => t.text(),
+        N(_) => "",
+    }
+}
+
+fn items(n: &Node) -> Vec<Item> {
+    n.children_with_tokens()
+        .filter(|t| !matches!(t.kind(), K::Whitespace | K::LParen | K::RParen))
+        .collect()
+}
+
+pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
+    let body = one(n, K::MathBody)?;
+    let mut out = Output::default();
+    let xs = items(&body);
+    if n.kind() == K::BlockMathExpression && xs.iter().any(|x| matches!(symbol(x), "&" | "\\")) {
+        out.table(&body, &xs, "\\", "&")?;
+    } else {
+        out.row(&body, &xs)?;
+    }
+    Ok(out.0)
+}
+
+impl Output {
+    fn table(&mut self, n: &Node, xs: &[Item], row: &str, col: &str) -> Check<()> {
+        if col == "&" {
+            self.push("<mtable columnspacing='0em' columnalign='right left'>");
+        } else {
+            self.push("<mtable>");
+        }
+        for line in xs.split(|x| symbol(x) == row) {
+            self.push("<mtr>");
+            for (i, cell) in line.split(|x| symbol(x) == col).enumerate() {
+                // Chromium ignores MathML's legacy columnalign. Assign the
+                // two edges explicitly, without changing matrix cells.
+                self.push(match (col, i % 2) {
+                    ("&", 0) => "<mtd style='text-align:right;padding-inline:0'>",
+                    ("&", _) => "<mtd style='text-align:left;padding-inline:0'>",
+                    _ => "<mtd>",
+                });
+                self.row(n, cell)?;
+                self.push("</mtd>");
+            }
+            self.push("</mtr>");
+        }
+        self.push("</mtable>");
+        Ok(())
+    }
+
+    fn row(&mut self, n: &Node, mut xs: &[Item]) -> Check<()> {
+        self.push("<mrow>");
+        while !xs.is_empty() {
+            let left = Factor::read(n, &mut xs)?;
+            if symbol_at(xs) == "/" {
+                xs = &xs[1..];
+                let right = Factor::read(n, &mut xs)?;
+                self.push("<mfrac>");
+                self.factor(n, left, true)?;
+                self.factor(n, right, true)?;
+                self.push("</mfrac>");
+            } else {
+                self.factor(n, left, false)?;
+            }
+        }
+        self.push("</mrow>");
+        Ok(())
+    }
+
+    fn factor(&mut self, n: &Node, f: Factor<'_>, strip: bool) -> Check<()> {
+        // Keep superscript-first syntax in its original evaluation order
+        // by nesting the two script operators in that case.
+        let (open, close) = match (f.first, f.second) {
+            (None, None) => ("", ""),
+            (Some(("_", _)), None) => ("<msub>", "</msub>"),
+            (Some(("^", _)), None) => ("<msup>", "</msup>"),
+            (Some(("_", _)), Some(("^", _))) => ("<msubsup>", "</msubsup>"),
+            (Some(("^", _)), Some(("_", _))) => ("<msub><msup>", "</msub>"),
+            _ => return Err(unsupported(n)),
+        };
+        self.push(open);
+        self.primary(n, f.base, strip && f.first.is_none())?;
+        if let Some((kind, x)) = f.first {
+            self.primary(n, x, true)?;
+            if kind == "^" && f.second.is_some() {
+                self.push("</msup>");
+            }
+        }
+        if let Some((_, x)) = f.second {
+            self.primary(n, x, true)?;
+        }
+        self.push(close);
+        Ok(())
+    }
+
+    fn primary(&mut self, n: &Node, x: Primary<'_>, strip: bool) -> Check<()> {
+        match x {
+            Primary::Embed(e) => self.0.push(Part::Embed(one(e, K::OperatorChain)?)),
+            Primary::Symbol(s) => self.atom(n, s)?,
+            Primary::Group(op, g) => {
+                let inner = items(g);
+                match op {
+                    "frac" => {
+                        let mut args = inner.split(|x| symbol(x) == ",");
+                        let a = args.next().unwrap();
+                        let b = args.next().ok_or_else(|| unsupported(g))?;
+                        if a.is_empty() || b.is_empty() || args.next().is_some() {
+                            return Err(unsupported(g));
+                        }
+                        self.push("<mfrac>");
+                        self.row(g, a)?;
+                        self.row(g, b)?;
+                        self.push("</mfrac>");
+                    }
+                    "sqrt" => {
+                        self.push("<msqrt>");
+                        self.row(g, &inner)?;
+                        self.push("</msqrt>");
+                    }
+                    "lr" => self.row(g, &inner)?,
+                    "" if strip => self.row(g, &inner)?,
+                    _ => {
+                        let (l, r) = if op == "abs" { ("|", "|") } else { ("(", ")") };
+                        self.push("<mrow>");
+                        self.token("mo", l);
+                        if op == "mat" {
+                            self.table(g, &inner, ";", ",")?;
+                        } else {
+                            self.row(g, &inner)?;
+                        }
+                        self.token("mo", r);
+                        self.push("</mrow>");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn atom(&mut self, n: &Node, s: &str) -> Check<()> {
+        let (tag, value) = match s {
+            "alpha" => ("mi", "α"),
+            "beta" => ("mi", "β"),
+            "gamma" => ("mi", "γ"),
+            "delta" => ("mi", "δ"),
+            "epsilon" => ("mi", "ε"),
+            "theta" => ("mi", "θ"),
+            "lambda" => ("mi", "λ"),
+            "mu" => ("mi", "μ"),
+            "pi" => ("mi", "π"),
+            "rho" => ("mi", "ρ"),
+            "sigma" => ("mi", "σ"),
+            "phi" => ("mi", "φ"),
+            "omega" => ("mi", "ω"),
+            "RR" => ("mi", "ℝ"),
+            "NN" => ("mi", "ℕ"),
+            "sum" => ("mo", "∑"),
+            "product" => ("mo", "∏"),
+            "integral" => ("mo", "∫"),
+            "infinity" | "oo" => ("mi", "∞"),
+            "in" => ("mo", "∈"),
+            "times" => ("mo", "×"),
+            "dot" => ("mo", "⋅"),
+            "->" => ("mo", "→"),
+            "=>" => ("mo", "⇒"),
+            "!=" => ("mo", "≠"),
+            ">=" => ("mo", "≥"),
+            "<=" => ("mo", "≤"),
+            "||" => ("mo", "‖"),
+            "-" => ("mo", "−"),
+            "\\$" => ("mo", "$"),
+            "sin" | "cos" | "tan" | "log" | "exp" | "lim" | "min" | "max" => ("mi", s),
+            _ if s.starts_with('"') => ("mtext", &s[1..s.len() - 1]),
+            _ if s.as_bytes()[0].is_ascii_digit() => ("mn", s),
+            _ if s.chars().count() > 1 => return Err(error(n, Cause::Unknown(s.into()))),
+            _ if s.starts_with(char::is_alphabetic) => ("mi", s),
+            _ => ("mo", s),
+        };
+        self.token(tag, value);
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Primary<'a> {
+    Symbol(&'a str),
+    Embed(&'a Node),
+    Group(&'a str, &'a Node),
+}
+
+fn symbol_at(xs: &[Item]) -> &str {
+    xs.first().map_or("", symbol)
+}
+
+fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
+    let Some((head, tail)) = xs.split_first() else {
+        return Err(unsupported(n));
+    };
+    *xs = tail;
+    match head {
+        N(g) if g.kind() == K::MathGroup => Ok(Primary::Group("", g)),
+        N(e) if e.kind() == K::YmInlineRef => Ok(Primary::Embed(e)),
+        T(t) => match t.text() {
+            "sqrt" | "frac" | "abs" | "lr" | "mat" => {
+                let Some((N(g), rest)) = tail.split_first() else {
+                    return Err(unsupported(n));
+                };
+                if g.kind() != K::MathGroup {
+                    return Err(unsupported(n));
+                }
+                *xs = rest;
+                Ok(Primary::Group(t.text(), g))
+            }
+            "^" | "_" | "/" => Err(unsupported(n)),
+            s => Ok(Primary::Symbol(s)),
+        },
+        _ => Err(unsupported(n)),
+    }
+}
+
+type Script<'a> = Option<(&'a str, Primary<'a>)>;
+struct Factor<'a> {
+    base: Primary<'a>,
+    first: Script<'a>,
+    second: Script<'a>,
+}
+impl<'a> Factor<'a> {
+    fn read(n: &Node, xs: &mut &'a [Item]) -> Check<Self> {
+        let base = take(n, xs)?;
+        let mut script = || {
+            let op = symbol_at(xs);
+            if matches!(op, "_" | "^") {
+                *xs = &xs[1..];
+                Ok(Some((op, take(n, xs)?)))
+            } else {
+                Ok(None)
+            }
+        };
+        Ok(Self {
+            base,
+            first: script()?,
+            second: script()?,
+        })
+    }
+}

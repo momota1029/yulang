@@ -4,6 +4,7 @@
 //! §§4–6.1 and 7–11. Document envelopes belong to later gates.
 
 use std::ops::Range;
+mod math;
 
 use unicode_ident::{is_xid_continue, is_xid_start};
 
@@ -133,6 +134,7 @@ pub(crate) struct Gate3State {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Mode {
+    Math,
     QuotedInline,
     QuotedParagraphs,
     Manuscript,
@@ -183,6 +185,10 @@ where
         byte_visits: 0,
         limited: false,
         stop_at_document_close: mode == Mode::BlockDocument,
+        executable: matches!(
+            mode,
+            Mode::QuotedInline | Mode::QuotedParagraphs | Mode::Manuscript | Mode::Math
+        ),
         document_base_col,
         operators,
         sink,
@@ -192,13 +198,18 @@ where
         base: 0,
         envelope_stop: match mode {
             Mode::Block | Mode::BlockDocument => EnvelopeStop::BlockDocument,
-            Mode::Line | Mode::QuotedInline | Mode::QuotedParagraphs | Mode::Manuscript => {
-                EnvelopeStop::LineDocument
-            }
+            Mode::Math
+            | Mode::Line
+            | Mode::QuotedInline
+            | Mode::QuotedParagraphs
+            | Mode::Manuscript => EnvelopeStop::LineDocument,
         },
     });
-    parser.sink.enter(SyntaxKind::YmDoc);
+    if mode != Mode::Math {
+        parser.sink.enter(SyntaxKind::YmDoc);
+    }
     match mode {
+        Mode::Math => parser.math(source.len(), None),
         Mode::Block => parser.parse_block_iterative(false),
         Mode::BlockDocument => parser.parse_block_iterative(true),
         Mode::QuotedInline => parser.parse_inline_owned_until(source.len(), Some(b']'), false),
@@ -209,7 +220,9 @@ where
             parser.parse_inline_until(end);
         }
     }
-    parser.sink.exit();
+    if mode != Mode::Math {
+        parser.sink.exit();
+    }
     parser.frames.pop();
     Gate3State {
         consumed: parser.position,
@@ -230,6 +243,7 @@ struct Parser<'source, 'sink, 'operators, S> {
     at_line_start: bool,
     byte_visits: usize,
     stop_at_document_close: bool,
+    executable: bool,
     document_base_col: usize,
     operators: &'operators OperatorTable,
     sink: &'sink mut S,
@@ -1165,7 +1179,7 @@ where
         match name {
             "my" => {
                 self.sink.start_enter_at(&checkpoint, SyntaxKind::YmMy);
-                self.parse_my_tail(open, line, command_start);
+                self.parse_my_tail(open, line, command_start, false);
                 return;
             }
             "use" => {
@@ -1695,6 +1709,7 @@ where
         open: &mut Vec<OpenBlock>,
         line: PhysicalLine,
         command_start: usize,
+        executable: bool,
     ) {
         self.sink.enter(SyntaxKind::YmMyBindingHead);
         let gap = self.horizontal_end(line.content_end);
@@ -1779,7 +1794,14 @@ where
                             STOP_LINE_BREAK | STOP_SEMICOLON,
                             body.content_end,
                         );
-                        self.finish_line(body);
+                        if executable {
+                            self.emit_horizontal_to(self.horizontal_end(body.content_end));
+                            if self.position == body.content_end && body.end > body.content_end {
+                                self.emit_token(SyntaxKind::Newline, body.content_end..body.end);
+                            }
+                        } else {
+                            self.finish_line(body);
+                        }
                     } else {
                         self.missing(
                             RecoveryOwner::My,
@@ -1817,13 +1839,27 @@ where
                 } else {
                     self.missing(RecoveryOwner::My, RecoverySlot::Terminator, self.position);
                 }
-                self.emit_horizontal_to(line.content_end);
-                if line.end > line.content_end {
+                if executable {
+                    self.emit_horizontal_to(self.horizontal_end(line.content_end));
+                } else {
+                    self.emit_horizontal_to(line.content_end);
+                }
+                if self.position == line.content_end && line.end > line.content_end {
                     self.emit_token(SyntaxKind::Newline, line.content_end..line.end);
                 }
                 self.frames.pop();
             }
             self.sink.exit();
+            self.sink.exit();
+            return;
+        }
+        if executable {
+            // Document-valued command bodies are confined to doc comments.
+            self.missing(
+                RecoveryOwner::My,
+                RecoverySlot::BodyIntroducer,
+                self.position,
+            );
             self.sink.exit();
             return;
         }
@@ -2413,6 +2449,20 @@ where
             if paragraphs && inline.is_empty() && self.at_line_start {
                 let content = rest.trim_start_matches([' ', '\t']);
                 let start = self.position + (rest.len() - content.len());
+                if content.starts_with("\\my")
+                    && content
+                        .as_bytes()
+                        .get(3)
+                        .is_some_and(|b| matches!(b, b' ' | b'\t' | b'('))
+                {
+                    let line = physical_line(rest, self.position);
+                    self.sink.enter(SyntaxKind::YmMy);
+                    self.emit_horizontal_to(start);
+                    self.emit_token(SyntaxKind::YmBackslash, start..start + 1);
+                    self.emit_token(SyntaxKind::MyKw, start + 1..start + 3);
+                    self.parse_my_tail(&mut Vec::new(), line, start, true);
+                    continue;
+                }
                 if let Some((kind, len)) = super::judge::line_structure(
                     content,
                     ChunkContext {
@@ -2464,7 +2514,31 @@ where
                         }
                     })
                 });
-            let chunk = judge_chunk(
+            if self.executable && rest.starts_with("\\$") {
+                self.emit_token(SyntaxKind::MathEscape, self.position..self.position + 2);
+                continue;
+            }
+            if self.executable && rest.starts_with('$') {
+                self.sink.enter(SyntaxKind::YmInlineRef);
+                self.sink.enter(if rest.starts_with("$$") {
+                    SyntaxKind::BlockMathExpression
+                } else {
+                    SyntaxKind::InlineMathExpression
+                });
+                let close = if inline
+                    .last()
+                    .is_some_and(|f| f.close == InlineClose::RightBracket)
+                {
+                    Some(b']')
+                } else {
+                    outer_close
+                };
+                self.math(limit, close);
+                self.sink.exit();
+                self.sink.exit();
+                continue;
+            }
+            let chunk = super::judge::document_chunk(
                 rest,
                 self.position,
                 ChunkContext {
@@ -2475,6 +2549,7 @@ where
                     base_col: 0,
                     active_close,
                 },
+                self.executable,
             );
             if chunk.kind == ChunkKind::Newline && rest.starts_with("\r\n") {
                 let start = self.position;
