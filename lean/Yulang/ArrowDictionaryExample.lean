@@ -1,5 +1,5 @@
 import Yulang.ArrowQualified
-import Yulang.ArrowCatalog
+import Yulang.ArrowShared
 import Yulang.ArrowWitness
 import Yulang.QualifiedCall
 
@@ -143,5 +143,35 @@ theorem original (b : Bool) :
     literals QualifiedExecution.Call.valid inferred (solution b)).2
   exact execution.safe [] Qualified.bare_helpers []
     ⟨[],RecursiveEffects.EnvRel.nil _ _ _ _,by intro _ _ _ hit; simp at hit⟩
+
+private def client (x : Nat) : Session.Client 1 Nat Nat Empty :=
+  ⟨[],(source x 23).requires,(source x 23).client⟩
+
+private def call (x : Nat) : Session.Call 1 Nat Nat Empty :=
+  ⟨client x,[]⟩
+
+private def reply (job : Option (Job 1 Nat Nat)) : Option Nat := do
+  let j ← job
+  let .request m packet stack := observe 32 j | none
+  if m.key != 7 then none else
+    let .done (.leaf y) := observe 32 (plug stack packet) | none
+    return y
+
+/-- Executable regression. Report preparation attempts, published
+schemes, distinct goals, and whether every job retained its own argument. -/
+def batchExample (n : Nat) : Nat × Nat × Nat × Bool :=
+  let xs := List.range n
+  let methods := (source 0 23).methods
+  let prepared := Session.batch db machine api [] methods 1 (xs.map client)
+  let calls := xs.map call
+  let goals := closure db (caller true) (calls.flatMap (fun t => t.query.requires))
+  let jobs := Session.run db (caller true) methods [] calls
+  (prepared.1,(prepared.2.filter (·.isSome)).length,goals.length,jobs.map reply == xs.map some)
+
+#guard batchExample 0 == (0,0,0,true)
+#guard batchExample 200 == (2,200,1,true)
+#guard (Session.batch db machine api [] (fun _ => none) 1 [client 1,client 2]).1 == 1
+#guard (Session.batch db machine api [] (fun _ => none) 1 [client 1,client 2]).2.all (·.isNone)
+#guard (Session.run db both (source 0 23).methods [] [call 1,call 2]).all (·.isNone)
 
 end Yulang.UnifiedInference.ArrowPackets.DictionaryExample

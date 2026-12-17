@@ -62,7 +62,7 @@ def start (src : Code n Key Atom) (helpers env : Jobs n Key Atom) : Option (Job 
   let cache := table δ σ src.methods helpers src.requires
   (args cache σ.nominal env src.requires).map (.code src.client)
 
-private theorem args_eq {left right : Table n Key Atom} {θ : Subst}
+theorem args_eq {left right : Table n Key Atom} {θ : Subst}
     (qs : List Goal) (agree : ∀ q ∈ qs, left (q.subst θ) = right (q.subst θ)) :
     args left θ support qs = args right θ support qs := by
   induction qs with
