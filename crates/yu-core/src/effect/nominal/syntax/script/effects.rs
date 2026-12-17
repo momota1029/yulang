@@ -97,7 +97,7 @@ struct Occurrence {
     // The owner's back edge assumes this operation for arm checking.
     // Copies in resumed suffixes still depend on that same assumption.
     assumed_by: Option<usize>,
-    packet: Option<usize>,
+    packet: Option<PacketPort>,
     ports: ports::Ends,
     operation: usize,
     hidden: Arc<[usize]>,
@@ -128,6 +128,16 @@ enum Ty {
     Scalar(Base),
     List(Base),
     Never,
+}
+
+// Unlike scalar/list constraints, these payloads have to preserve the
+// representation of the producing value through a row projection.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum PacketPort {
+    Unit,
+    Product(usize),
+    Variant(usize),
+    Closure(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -408,6 +418,10 @@ impl Driver<'_> {
                 frozen = Some(value);
             }
             Port::Unit
+        } else if matches!((input, output), (Ty::Param(_), Ty::Never)) {
+            // Abortive operations carry their value in one direction.
+            // Retain the actual layout even when it has no scalar pin.
+            self.port(arg, site)?
         } else {
             self.typed_port(arg, input, site)?
         };
@@ -446,10 +460,10 @@ impl Driver<'_> {
                 .request(&self.effects.catalog.ops[operation], payload, reply);
         self.effects.sends.push(Occurrence {
             assumed_by: None,
-            packet: if matches!(input, Ty::Packet(_) | Ty::Nominal(_)) {
-                payload.slot()
-            } else {
-                None
+            packet: match input {
+                Ty::Packet(_) | Ty::Nominal(_) => payload.slot().map(PacketPort::Variant),
+                Ty::Param(_) => payload.packet(),
+                _ => None,
             },
             ports,
             operation,
@@ -673,6 +687,16 @@ impl Driver<'_> {
 }
 
 impl Port {
+    fn packet(self) -> Option<PacketPort> {
+        match self {
+            Self::Unit => Some(PacketPort::Unit),
+            Self::Product(i) => Some(PacketPort::Product(i)),
+            Self::Closure(i) => Some(PacketPort::Closure(i)),
+            Self::Variant(i) => Some(PacketPort::Variant(i)),
+            _ => None,
+        }
+    }
+
     fn scalar_tag(self) -> ScalarTag {
         match self {
             Self::Scalar(_, tag) => tag,

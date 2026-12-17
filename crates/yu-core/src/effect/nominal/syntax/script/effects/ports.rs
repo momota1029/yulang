@@ -65,7 +65,7 @@ impl Ports {
     pub(super) fn request(&mut self, sig: &Signature, input: Port, output: Port) -> Ends {
         let pin = |ty: Ty, p: Port| {
             p.slot()
-                .filter(|_| matches!(ty, Ty::Param(_)))
+                .filter(|_| matches!(ty, Ty::Param(_)) && p.packet().is_none())
                 .map(Pin::Slot)
         };
         let ends = Ends {
@@ -80,7 +80,9 @@ impl Ports {
     }
 
     pub(super) fn receive(&mut self, owner: usize, operation: usize, payload: Port) {
-        if let Some(&ends) = self.groups.get(&(owner, operation)) {
+        if payload.packet().is_none()
+            && let Some(&ends) = self.groups.get(&(owner, operation))
+        {
             self.flow(ends.payload, payload.slot().map(Pin::Slot));
         }
     }

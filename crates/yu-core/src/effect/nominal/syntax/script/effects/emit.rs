@@ -211,7 +211,7 @@ impl Driver<'_> {
             matches!(arm.body, catalog::Body::Error(_))
                 || matches!(
                     self.effects.catalog.ops[*id].input,
-                    Ty::Packet(_) | Ty::Nominal(_)
+                    Ty::Packet(_) | Ty::Nominal(_) | Ty::Param(_)
                 )
         }) {
             for q in &action {
@@ -259,6 +259,9 @@ impl Driver<'_> {
             let payload = match (input, packets) {
                 (Ty::Packet(_) | Ty::Nominal(_), Some(ps)) => self.packet_input(ps, site)?,
                 (Ty::Packet(_), None) => Port::Unit,
+                (Ty::Param(_), Some(ps)) if ps.iter().any(Option::is_some) => {
+                    self.packet_input(ps, site)?
+                }
                 _ => self.fresh_port(input),
             };
             self.effects.ports.receive(owner, *id, payload);
@@ -309,7 +312,7 @@ impl Driver<'_> {
                 )?,
                 (Ty::Packet(id), Some(_)) => self.open_packet(id, payload.data(None), site)?,
                 (Ty::Packet(id), None) => self.absent_packet(id, site)?,
-                _ => payload.data(Some(input)),
+                _ => self.open_result(payload, Some(input), site)?,
             };
             let Some(Gate { miss, total, .. }) =
                 self.arm_gate(&mut env, arm, &argument, continuation)?
@@ -363,14 +366,13 @@ impl Driver<'_> {
                 value
             };
             let source = self.return_port(&spec, value, site)?;
-            // Keep all symbol and closure alternatives for subsequent
-            // pattern checks. A scalar and a product have no common VM
-            // slot. A disjoint return from an unreachable operation
-            // needs no such slot. Late recursive sends are in action.
+            // An absent polymorphic payload has no scalar/list layout
+            // to contribute to a packed return. Keep actual alternatives
+            // for pattern checks. Late recursive sends are in action.
             let disjoint = matches!(
                 (wrapped, source),
                 (Port::Product(_), Port::Scalar(_, _)) | (Port::Scalar(_, _), Port::Product(_))
-            );
+            ) || (wrapped.packet().is_some() && matches!(source, Port::Pending(_)));
             if disjoint
                 && !action
                     .iter()

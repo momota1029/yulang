@@ -349,12 +349,23 @@ impl Driver<'_> {
         Ok(Port::Variant(slot))
     }
 
-    pub(super) fn packet_input(&mut self, packets: &[Option<usize>], site: &Node) -> Check<Port> {
+    pub(super) fn packet_input(
+        &mut self,
+        packets: &[Option<PacketPort>],
+        site: &Node,
+    ) -> Check<Port> {
         let inputs = packets
             .iter()
-            .map(|s| s.map(Port::Variant).ok_or_else(|| unsupported(site)))
+            .map(|p| {
+                Ok(match p.ok_or_else(|| unsupported(site))? {
+                    PacketPort::Unit => Port::Unit,
+                    PacketPort::Variant(i) => Port::Variant(i),
+                    PacketPort::Product(i) => Port::Product(i),
+                    PacketPort::Closure(i) => Port::Closure(i),
+                })
+            })
             .collect::<Check<Vec<_>>>()?;
-        self.join_closures(&inputs, site)
+        self.join_arms(&inputs, site)
     }
 
     pub(super) fn open_packet(&mut self, id: usize, packet: Data, site: &Node) -> Check<Data> {

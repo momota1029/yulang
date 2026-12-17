@@ -724,3 +724,28 @@ say 3"#;
         .unwrap();
     assert_eq!(e.cause, Cause::Unknown("write".into()));
 }
+
+#[test]
+fn polymorphic_abort_uses_the_actual_layout_on_both_exits() {
+    let sub = "pub act exit 'a:
+    pub stop: 'a -> never
+    pub run(x: [_] 'a): 'a = catch x:
+        stop a, _ -> a
+        a -> a";
+    for (value, use_v, expected) in [
+        ("(1, 2)", "v", "(1, 2)"),
+        ("{x:7,}", "v.x", "7"),
+        ("just 1", "v", "just 1"),
+        (r"\i -> i + 1", "(v 4)", "5"),
+        ("()", "v", "()"),
+    ] {
+        for body in [value.to_string(), format!("exit::stop ({value})")] {
+            let src = format!("{sub}\nmy v = exit::run:\n    {body}\nsay {use_v}");
+            assert_eq!(run(&src).1, format!("{expected}\n"), "{src}");
+        }
+    }
+    for (flag, expected) in [("true", "(1, 2)\n"), ("false", "(3, 4)\n")] {
+        let src = format!("{sub}\nsay: exit::run:\n    if {flag}: exit::stop (1, 2) else: (3, 4)");
+        assert_eq!(run(&src).1, expected);
+    }
+}
