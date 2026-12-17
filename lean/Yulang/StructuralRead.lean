@@ -1,12 +1,12 @@
 import Yulang.SccScalarRead
-import Yulang.PortProjection
+import Yulang.StructuralReadRows
 
 /-! Value projection of a solved boundary.
 
 The judgment describes the finite derivations of a signed read. Its
 scalar premises are queries on the original inclusion graph. The inputs
 are the solved shape and boundary tables, including the alternatives
-selected by the scan. Arrow row evidence is orthogonal and erased here.
+selected by the scan. Arrows retain symbolic rows, permissions and operation erasure.
 Nominal heads and packed blocks are interned within one observation. -/
 namespace Yulang.UnifiedInference.SccProjection.Structural
 
@@ -36,7 +36,7 @@ structure Layout where
 inductive Tag where
   | input (name : Nat) (upper : Option Lower)
   | output (vars : List Nat) (bound : Lower)
-  | arrow
+  | arrow (rows : Effects.Arrow)
   | list (center : Nat) (upper : Option Lower)
   | variant (head : Head)
   | packed (block : Nat)
@@ -72,7 +72,7 @@ instance : DecidableEq Ty := eqTy
 /-- The structural tables supplement the shared solved-port view.
 The indexed fields are exactly the tuple keys. Keys and heads are
 interned separately. A missing optional set denotes the empty set. -/
-structure View where
+structure Base where
   ports : PortProjection.Tables
   indexed : List Nat
   upper : List (Nat × Lower)
@@ -85,6 +85,10 @@ structure View where
   origins : BoundaryCut.Rows
   provided : List Nat
   alternatives : BoundaryCut.Rows
+  effects : Effects.Data
+
+structure View extends Base where
+  rowIds : Effects.Ids
 
 def element (center : Nat) (upper : Option Lower) : Ty → Ty
   | .node (.output vars lower) [] =>
@@ -99,7 +103,7 @@ inductive Rule where
   | scalar (i : Nat) (alternatives : Option (List Nat))
   deriving Inhabited
 
-private def product (g : View) (i : Nat) (pos : Bool) (fields : PortProjection.Links) : Rule :=
+private def product (g : Base) (i : Nat) (pos : Bool) (fields : PortProjection.Links) : Rule :=
   match if pos then g.shared.lookup i else none with
   | some source => .simple (.output [source] Lower.empty) []
   | none =>
@@ -123,15 +127,17 @@ def rule (g : View) (k : Key) : Option Rule := do
   guard (i < g.ports.count)
   if let some block := if pos then g.packed.lookup i else none then
     return .simple (.packed block) []
-  if let some (input, output, _) := g.ports.arrows.lookup i then
-    return .simple .arrow [(input, !pos), (output, pos)]
+  if let some (input, output, latent) := g.ports.arrows.lookup i then
+    let named := (g.names.lookup input).isSome && PortProjection.leaf g.ports input
+    let rows ← Effects.arrow g.effects g.rowIds input latent named pos
+    return .simple (.arrow rows) [(input, !pos), (output, pos)]
   if let some child := g.ports.variants.lookup i then
     let head ← g.heads.lookup i
     return .simple (.variant head) [(child, pos)]
   if let some center := g.ports.lists.lookup i then
     return .list center (g.upper.lookup center)
   if let some fields := g.ports.products.lookup i then
-    return product g i pos fields
+    return product g.toBase i pos fields
   if pos then
     return .scalar i (g.alternatives.lookup i)
   return .simple (.input ((g.names.lookup i).getD i) (g.upper.lookup i)) []
@@ -285,6 +291,36 @@ theorem Reads.mono {larger : Lookup} (h : Reads g inputs k y)
   induction h with
   | @form k r f ty shape _ made ih =>
     exact .form (children := f) shape ih (Rule.finish_mono subset made)
+
+theorem rule_rows {other : Effects.Ids} {r : Rule}
+    (subset : ∀ i ids, g.rowIds i = some ids → other i = some ids)
+    (shape : rule g k = some r) : rule {g with rowIds := other} k = some r := by
+  obtain ⟨i, pos⟩ := k
+  cases h : g.ports.arrows.lookup i with
+  | none => simpa only [rule, h] using shape
+  | some a =>
+    obtain ⟨x,y,latent⟩ := a
+    cases pos with
+    | false => simpa only [rule, h, Effects.import_eq] using shape
+    | true =>
+      cases found : g.rowIds latent with
+      | some ids =>
+        simpa only [rule, h, Effects.arrow, found, subset _ _ found] using shape
+      | none =>
+        by_cases hi : i < g.ports.count
+        · cases packed : g.packed.lookup i with
+          | some block => simpa only [rule, packed, ↓reduceIte] using shape
+          | none => simp [rule, hi, packed, h, Effects.arrow, found] at shape
+        · simp [rule, guard, hi] at shape; contradiction
+
+/-- Row evidence can be supplied sparsely, just like scalar evidence.
+Only positive arrows demand a query. -/
+theorem Reads.withRows {other : Effects.Ids} (h : Reads g inputs k y)
+    (subset : ∀ i ids, g.rowIds i = some ids → other i = some ids) :
+    Reads {g with rowIds := other} inputs k y := by
+  induction h with
+  | @form k r f ty shape _ made ih =>
+    exact .form (children := f) (rule_rows subset shape) ih made
 
 /- Child-first evaluation with one slot per signed port. No failure
 can overwrite a completed slot. A repeated key reuses its first result.
@@ -460,6 +496,19 @@ theorem fast_iff {t : Trace} {entries : List (Nat × Nat)} {a : Array Lower}
     rw [Region.scalar_eq ok live length seeded]
   rw [eq]
   exact ⟨sound order, complete planned requested⟩
+
+/-- Value and row graphs can have different vertex spaces, seed sets and
+quotients. No correspondence of their representative numbers is needed. -/
+theorem joint_iff {values rows : Trace} {env : Base} {entries : List (Nat × Nat)}
+    {a : Array Lower} (ok : Local.check values) (live : Region.Registered values entries)
+    (length : a.size = values.before.size) (seeded : Region.Seeded values a)
+    (rok : Local.check rows) (bound : Region.Registered rows env.effects.entries)
+    {order : List Key} (planned : Postorder ⟨env, Effects.original rows.before env.effects⟩ order)
+    (requested : k ∈ order) :
+    lookup (evaluate ⟨env, Effects.fast rows env.effects⟩ (fast values entries a) order) k = some y ↔
+      Judgment ⟨env, Effects.original rows.before env.effects⟩ values entries a k y := by
+  rw [Effects.fast_eq rok bound]
+  exact fast_iff ok live length seeded planned requested
 
 /-- A derivation always admits a schedule with no repeated port-polarity
 pair. Thus an extra order hypothesis is unnecessary when characterizing
