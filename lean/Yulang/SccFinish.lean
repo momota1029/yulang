@@ -7,11 +7,11 @@ are precisely the open calls. Pushing a vertex on the output at return
 therefore produces reverse finish order. -/
 namespace Yulang.UnifiedInference.SccProjection.Kosaraju
 
-private inductive Task where
+inductive Task where
   | enter (v : Nat)
   | leave (v : Nat)
 
-private def walk (g : Graph) : Nat → Seen → List Task → List Nat → List Nat
+def walk (g : Graph) : Nat → Seen → List Task → List Nat → List Nat
   | _, _, [], order => order
   | 0, _, _, order => order
   | fuel+1, seen, .enter i :: rest, order =>
@@ -20,7 +20,7 @@ private def walk (g : Graph) : Nat → Seen → List Task → List Nat → List 
   | fuel+1, seen, .leave i :: rest, order => walk g fuel seen rest (i :: order)
 
 /-- Each fresh entry pays for all its children and its return. -/
-private def credit (g : Graph) (seen : Seen) (xs : List Nat) :=
+def credit (g : Graph) (seen : Seen) (xs : List Nat) :=
   (xs.map fun i => if i ∈ seen then 0 else (next g i).length + 1).sum
 
 def budget (g : Graph) := g.size + credit g ∅ (List.range g.size)
@@ -53,7 +53,7 @@ theorem reverse_budget (g : Graph) :
   rw [budget_eq, reverse_size, eq]
   exact Nat.add_le_add_left (Local.transpose_le g) _
 
-private theorem charge (g : Graph) (xs : List Nat) (fresh : i ∉ seen) :
+theorem charge (g : Graph) (xs : List Nat) (fresh : i ∉ seen) :
     credit g (seen.insert i) xs + (if i ∈ xs then (next g i).length + 1 else 0) ≤
       credit g seen xs := by
   induction xs with
