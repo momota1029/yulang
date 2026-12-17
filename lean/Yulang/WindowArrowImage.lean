@@ -1,4 +1,5 @@
 import Yulang.WindowArrowSimulation
+import Yulang.Binary64
 
 /-!
 # A finite code image for higher-order calls
@@ -22,12 +23,16 @@ inductive Word where
   | str (value : String)
   | bool (value : Bool)
   | unit
+  | rat (value : Rat)
+  | float (value : Binary64.Value)
 
 def tag : Word → Base
   | .int _ => .int
   | .str _ => .str
   | .bool _ => .bool
   | .unit => .unit
+  | .rat _ => .rat
+  | .float _ => .float
 
 def truth : Word → Bool
   | .bool b => b
