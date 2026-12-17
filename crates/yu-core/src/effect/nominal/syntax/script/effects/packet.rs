@@ -15,6 +15,12 @@ pub(in super::super) struct Column {
     pub(in super::super) optional: bool,
 }
 
+#[derive(Clone, Copy)]
+enum ProductContext {
+    Packet,
+    Annotation,
+}
+
 enum ColumnType {
     Range,
     Leaf(Ty),
@@ -22,15 +28,24 @@ enum ColumnType {
 }
 
 impl Column {
-    fn read(node: Node, optional: bool, types: &declarations::Scope) -> Check<Self> {
+    fn read(
+        node: Node,
+        optional: bool,
+        types: &declarations::Scope,
+        context: ProductContext,
+    ) -> Check<Self> {
         let ty = if node.first_child().is_none() && identifier(&node).is_ok_and(|s| s == "range") {
             ColumnType::Range
+        } else if matches!(context, ProductContext::Annotation)
+            && let Some(group) = types.aliases.record(&node, false)
+        {
+            ColumnType::Nested(Rc::new(Payload::product_in(&group, types, context)?))
         } else if tokens(&node).next().is_none()
             && let Ok(group) = single(&node)
             && (group.kind() == K::NamedRecordType
                 || group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some())
         {
-            ColumnType::Nested(Rc::new(Payload::product(&group, types)?))
+            ColumnType::Nested(Rc::new(Payload::product_in(&group, types, context)?))
         } else {
             ColumnType::Leaf(Payload::plain(&node, types)?)
         };
@@ -187,34 +202,68 @@ impl Payload {
         Ok(())
     }
 
-    pub(in super::super) fn product(group: &Node, types: &declarations::Scope) -> Check<Self> {
+    pub(super) fn product(group: &Node, types: &declarations::Scope) -> Check<Self> {
+        Self::product_in(group, types, ProductContext::Packet)
+    }
+
+    pub(in super::super) fn annotated_product(
+        group: &Node,
+        types: &declarations::Scope,
+    ) -> Check<Self> {
+        Self::product_in(group, types, ProductContext::Annotation)
+    }
+
+    // Ordinary structurally typed values can have a zero-field record
+    // view. An effect packet still uses the existing nonempty layout.
+    fn product_in(
+        group: &Node,
+        types: &declarations::Scope,
+        context: ProductContext,
+    ) -> Check<Self> {
         if group.kind() == K::NamedRecordType {
             let mut fields = group.children().collect::<Vec<_>>();
             if fields
                 .pop()
                 .is_none_or(|n| n.kind() != K::NamedRecordTypeClose)
-                || fields.is_empty()
+                || fields.is_empty() && matches!(context, ProductContext::Packet)
             {
                 return Err(unsupported(group));
             }
-            return Self::record(fields, K::TypeRecordField, types);
+            return Self::record_in(fields, K::TypeRecordField, types, context);
         }
         let fields = group.children().collect::<Vec<_>>();
         if fields.len() < 2 || fields.iter().any(|f| f.kind() != K::TypeExpression) {
             return Err(unsupported(group));
         }
-        Self::tuple(fields, types)
+        Self::tuple_in(fields, types, context)
     }
 
     pub(super) fn tuple(fields: Vec<Node>, types: &declarations::Scope) -> Check<Self> {
+        Self::tuple_in(fields, types, ProductContext::Packet)
+    }
+
+    fn tuple_in(
+        fields: Vec<Node>,
+        types: &declarations::Scope,
+        context: ProductContext,
+    ) -> Check<Self> {
         let fields = fields
             .into_iter()
-            .map(|node| Column::read(node, false, types))
+            .map(|node| Column::read(node, false, types, context))
             .collect::<Check<Vec<_>>>()?;
         Ok(Self::Tuple(fields.into()))
     }
 
     pub(super) fn record(fields: Vec<Node>, kind: K, types: &declarations::Scope) -> Check<Self> {
+        Self::record_in(fields, kind, types, ProductContext::Packet)
+    }
+
+    fn record_in(
+        fields: Vec<Node>,
+        kind: K,
+        types: &declarations::Scope,
+        context: ProductContext,
+    ) -> Check<Self> {
         let mut seen = std::collections::HashSet::new();
         let mut parts = Vec::with_capacity(fields.len());
         for field in fields {
@@ -231,7 +280,7 @@ impl Payload {
                 return Err(error(&field, Cause::Duplicate(name)));
             }
             let node = one(&field, K::TypeExpression)?;
-            parts.push((name, Column::read(node, optional, types)?));
+            parts.push((name, Column::read(node, optional, types, context)?));
         }
         Ok(Self::Record(parts.into()))
     }
@@ -424,7 +473,8 @@ impl Driver<'_> {
         group: &Node,
         site: &Node,
     ) -> Check<Data> {
-        let Payload::Record(fields) = Payload::product(group, self.types_at(group))? else {
+        let Payload::Record(fields) = Payload::annotated_product(group, self.types_at(group))?
+        else {
             return Err(unsupported(group));
         };
         self.record_view(arg, &fields, site)

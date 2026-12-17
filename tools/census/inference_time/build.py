@@ -30,8 +30,16 @@ def instrument(src, original):
     write(src / "census_probe.rs", (HERE / "probe.rs").read_text())
     write(src.parent / "examples/census_time.rs", (HERE / "runner.rs").read_text())
     after("lib", "pub mod effect;", "pub mod census_probe;")
-    start = "let aliases = super::aliases::Aliases::collect(&root)?;"
-    if "self.ordered_program(" in (src / (SCRIPT + ".rs")).read_text():
+    script = src / (SCRIPT + ".rs")
+    source = script.read_text()
+    # Both forms collect aliases at the same entry point before timing starts.
+    starts = ("super::aliases::Aliases::collect(&root)?;",
+              "super::aliases::Aliases::collect_script(&root)?;")
+    markers = [marker for marker in starts for _ in range(source.count(marker))]
+    if len(markers) != 1:
+        raise ValueError((script, "expected exactly one alias collection statement", starts))
+    start, = markers
+    if "self.ordered_program(" in source:
         timer(SCRIPT, start, "Ordered")
         timer(SCRIPT, "Err(e) => return Err(e),\n        };\n        let mut d = self.driver()?;", "General")
     else:

@@ -412,7 +412,9 @@ fn solve_component(
             }
             let result = g.port();
             if let Some(ty) = &f.result {
-                if let Some(record) = syntax::named_record_after_row(ty) {
+                if let Some(record) = syntax::named_record_after_row(ty)
+                    .or_else(|| d.types_at(ty).aliases.record(ty, true))
+                {
                     products::annotate(d, g, result, record, false)?;
                 } else if let Some(base) = d.reference_result_annotation(ty) {
                     annotate_reference_value(g, result, ty, base);
@@ -696,7 +698,12 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         g.demand_site(d, id, bound, ty, OriginKind::TypeAnnotation);
     } else if let Some((_, base)) = d.reference_annotation(ty) {
         annotate_reference_value(g, id, ty, base);
-    } else if let Ok(group) = one(ty, K::NamedRecordType) {
+    } else if let Some(group) = d
+        .types_at(ty)
+        .aliases
+        .record(ty, false)
+        .or_else(|| one(ty, K::NamedRecordType).ok())
+    {
         products::annotate(d, g, id, group, input)?;
     } else if ty.first_child().is_none()
         && identifier(ty).is_ok_and(|name| name == "range")

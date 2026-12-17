@@ -11,7 +11,7 @@ pub(super) fn annotate(
     group: Node,
     input: bool,
 ) -> Option<()> {
-    let signature = effects::packet::Payload::product(&group, d.types_at(&group)).ok()?;
+    let signature = effects::packet::Payload::annotated_product(&group, d.types_at(&group)).ok()?;
     columns(
         d,
         g,

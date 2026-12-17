@@ -695,6 +695,105 @@ assert.deepEqual(aliasedGroups.types, [["twice", "int -> int"], ["send", "() -> 
 assert.deepEqual(aliasedGroups.roots, ["42", "()"]);
 assert.ok(run(groupedAlias.replace("meters = (int)", "meters = (int,)")).error);
 
+const transparentRecordAlias = `type field = payload
+pub type payload = RHS
+type measure = int
+type outer = {child:field,tag:int}
+pub keep (p:field): payload = p
+pub announce (p:outer): [out] outer = {say "seen"; p}
+pub reported = announce {child:{value:42,extra:100},tag:8,hidden:9}
+my {child:{value:fixed=0},tag} = reported
+my {value:missing=7} = keep({})
+my local:payload = {value:9,}
+my {value:bound=0} = local
+my {value:cast=0} = ({value:11,} as payload)
+(fixed,tag,missing,bound,cast)`;
+for (const shape of ["{value?:measure}", "(({value?:measure}))"]) {
+    const result = run(transparentRecordAlias.replace("RHS", shape));
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["keep", "{value?: int} -> {value?: int}"],
+        ["announce", "{child: {value?: int}, tag: int} -> [out] {child: {value?: int}, tag: int}"],
+        ["reported", "{child: {value?: int}, tag: int}"],
+    ]);
+    assert.deepEqual(result.roots, ["(42, 8, 7, 9, 11)"]);
+    assert.equal(result.stdout, "seen\n");
+}
+for (const [suffix, message, at] of [
+    ["say payload", 'Unknown("payload")', "payload"],
+    ["my p:payload = {value:true,}\n0", "InconsistentTypes", "{value:true,}"],
+    ['pub wrong(): [] payload = {say "seen"; {value:7,}}\n0', "InconsistentTypes", "[]"],
+]) {
+    const source = "type payload = {value?:int}\n" + suffix;
+    const error = run(source).error;
+    assert.equal(error.message, message);
+    assert.equal(Buffer.from(source).subarray(error.start, error.end).toString().trim(), at);
+}
+assert.ok(run("type first = {item:second}\ntype second = first\n0").error);
+const malformedAlias = "type outer = {field:inner}\ntype inner = {value:int,value:int}\n0";
+const malformedAliasError = run(malformedAlias).error;
+assert.equal(malformedAliasError.message, 'Duplicate("value")');
+assert.equal(malformedAliasError.start, malformedAlias.lastIndexOf("value:int"));
+assert.equal(malformedAliasError.end, malformedAliasError.start + "value:int".length);
+
+const directRecordWithList = `type item = int
+pub carry(p:{values:list (item)}): [out] {values:list (item)} = {say "seen"; p}
+(carry {values:[42],}).values[0]`;
+const aliasedRecordWithList = directRecordWithList
+    .replace("type item = int", "type item = int\ntype payload = (({values:list (item)}))")
+    .replace("p:{values:list (item)}", "p:payload")
+    .replace("[out] {values:list (item)}", "[out] payload");
+for (const source of [directRecordWithList, aliasedRecordWithList]) {
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["carry", "{values: list int} -> [out] {values: list int}"],
+    ]);
+    assert.deepEqual(result.roots, ["42"]);
+    assert.equal(result.stdout, "seen\n");
+}
+assert.ok(run("type bad = {values:list (list int)}\n0").error);
+
+const emptyRecordAnnotations = `pub width(p:SHAPE): SHAPE = p
+pub nested(p:{child:SHAPE}): {child:SHAPE} = p
+pub effectful(): [out] SHAPE = {say "seen"; {extra:7,}}
+my local:SHAPE = {extra:9,}
+(width {extra:42,}, nested {child:{extra:21,},}, local, ({extra:11,} as SHAPE), effectful())`;
+for (const [prefix, shape] of [["", "{}"], ["type empty_view = (({}))\n", "empty_view"]]) {
+    const result = run(prefix + emptyRecordAnnotations.replaceAll("SHAPE", shape));
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["width", "{} -> {}"],
+        ["nested", "{child: {}} -> {child: {}}"],
+        ["effectful", "() -> [out] {}"],
+    ]);
+    assert.deepEqual(result.roots, ["({}, {child: {}}, {}, {}, {})"]);
+    assert.equal(result.stdout, "seen\n");
+    for (const [form, site] of [
+        ["pub width(p:SHAPE):SHAPE=p\nwidth ()", "width ()"],
+        ["pub unit_only(p: ()): () = p\nunit_only {}", "unit_only {}"],
+        ["pub narrowed():SHAPE={extra:1,}\n(narrowed()).extra", "(narrowed()).extra"],
+        ['pub bad(): [] SHAPE = {say "seen"; {extra:7,}}\n0', "[]"],
+    ]) {
+        const source = prefix + form.replaceAll("SHAPE", shape);
+        const error = run(source).error;
+        assert.equal(error.message, "InconsistentTypes");
+        assert.equal(Buffer.from(source).subarray(error.start, error.end).toString().trim(), site);
+    }
+}
+for (const [source, spelling, kind] of [
+    ["act carrier:\n    our take: (int, {}) -> int\n0", "{}", "NamedRecordType"],
+    ["act carrier:\n    our take: () -> (int, {})\n0", "{}", "NamedRecordType"],
+    ["type empty_view = {}\nact carrier:\n    our take: (int, empty_view) -> int\n0", "empty_view", "TypeExpression"],
+    ["type empty_view = {}\ntype wrapper = {child:empty_view}\nact carrier:\n    our take: () -> (int, wrapper)\n0", "wrapper", "TypeExpression"],
+    ["type payload = {value:int}\nact carrier:\n    our take: (int, payload) -> int\n0", "payload", "TypeExpression"],
+]) {
+    const error = run(source).error;
+    assert.equal(error.message, `Unsupported(${kind})`);
+    assert.equal(error.start, source.lastIndexOf(spelling));
+    assert.equal(error.end, error.start + spelling.length);
+}
+
 const groupedEnumPayload = `pub enum item 'a = vacant | wrap ('a)
 pub struct holder {choice:item int}
 pub make(n:int) = holder {choice:item::wrap n}

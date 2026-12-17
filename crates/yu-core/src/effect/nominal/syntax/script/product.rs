@@ -870,7 +870,12 @@ impl Driver<'_> {
         if matches!(arg, Data::Variant(..) | Data::Symbol(..)) {
             return self.check_tag_type(arg, ty, site);
         }
-        if let Ok(group) = one(ty, K::NamedRecordType) {
+        if let Some(group) = self
+            .types_at(ty)
+            .aliases
+            .record(ty, false)
+            .or_else(|| one(ty, K::NamedRecordType).ok())
+        {
             return self.annotated_record(arg, &group, site);
         }
         let arg = if matches!(arg, Data::Pending(_)) && self.is_list_annotation(ty) {
@@ -994,7 +999,9 @@ impl Driver<'_> {
         if let Some(inner) = transparent_type_group(ty, true) {
             return self.expect(arg, &inner, site);
         }
-        if let Some(record) = named_record_after_row(ty) {
+        if let Some(record) =
+            named_record_after_row(ty).or_else(|| self.types_at(ty).aliases.record(ty, true))
+        {
             return self.annotated_record(arg, &record, site);
         }
         if let Some(base) = self.reference_result_annotation(ty) {

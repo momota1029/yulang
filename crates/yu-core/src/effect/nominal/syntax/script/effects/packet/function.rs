@@ -175,7 +175,7 @@ impl Payload {
                     optional: false,
                 });
             } else {
-                fields.push(Column::read(node, false, types)?);
+                fields.push(Column::read(node, false, types, ProductContext::Packet)?);
             }
         }
         Ok(Self::Tuple(fields.into()))

@@ -294,7 +294,7 @@ impl Prelude {
         {
             link.trace_tests();
         }
-        let aliases = super::aliases::Aliases::collect(&root)?;
+        let (aliases, record_sources) = super::aliases::Aliases::collect_script(&root)?;
         let imports = |path: &str| {
             // A local glob cannot also activate bundled helpers or roles.
             !link
@@ -315,6 +315,11 @@ impl Prelude {
         d.attached.index = self.standard_index || imports("std::list");
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;
+        // Check even unused aliases in dependency order. Each direct
+        // record is still attached to its declaration's source.
+        for record in record_sources {
+            effects::packet::Payload::annotated_product(&record, &d.types)?;
+        }
         // The suspended tail can affect arbitrary earlier roots. The
         // expression cache does not yet track this backwards dependency.
         let mut revision = revision.filter(|_| {

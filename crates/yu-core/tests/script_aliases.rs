@@ -1,5 +1,5 @@
 #![cfg(feature = "syntax")]
-//! §4.6. Primitive aliases erase to the same type at every use.
+//! §4.6. Transparent aliases denote existing types, not constructors.
 use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
 
 fn compile(src: &str) -> Result<Script, Diagnostic> {
@@ -57,6 +57,261 @@ catch send():
         ]
     );
     assert_eq!(code.run(&mut Vec::new(), 100).unwrap(), ["42", "()"]);
+}
+
+#[test]
+fn record_aliases_keep_the_declared_shape_and_effects() {
+    let declarations = r#"type field = payload
+pub type payload = RHS
+type measure = int
+type outer = {child:field,tag:int}
+pub keep (p:field): payload = p
+pub announce (p:outer): [out] outer = {say "seen"; p}
+pub reported = announce {child:{value:42,extra:100},tag:8,hidden:9}
+my {child:{value:fixed=0},tag} = reported
+my {value:missing=7} = keep({})
+my local:payload = {value:9,}
+my {value:bound=0} = local
+my {value:cast=0} = ({value:11,} as payload)
+(fixed,tag,missing,bound,cast)"#;
+    let prelude = Prelude::standard().unwrap();
+    for shape in ["{value?:measure}", "(({value?:measure}))"] {
+        let source = declarations.replace("RHS", shape);
+        let (script, types) = prelude.inspect_script(source.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [
+                ("keep", "{value?: int} -> {value?: int}"),
+                (
+                    "announce",
+                    "{child: {value?: int}, tag: int} -> [out] {child: {value?: int}, tag: int}"
+                ),
+                ("reported", "{child: {value?: int}, tag: int}"),
+            ]
+            .map(|(name, ty)| (name.into(), Some(ty.into()))),
+        );
+        let mut stdout = Vec::new();
+        assert_eq!(script.run(&mut stdout, 100).unwrap(), ["(42, 8, 7, 9, 11)"]);
+        assert_eq!(stdout, b"seen\n");
+        assert!(prelude.compile_script(source.into()).is_ok());
+    }
+}
+
+#[test]
+fn record_aliases_preserve_closed_list_fields() {
+    let prelude = Prelude::standard().unwrap();
+    let direct = r#"type item = int
+pub carry(p:{values:list (item)}): [out] {values:list (item)} = {say "seen"; p}
+(carry {values:[42],}).values[0]"#;
+    let named = direct
+        .replace(
+            "type item = int",
+            "type item = int\ntype payload = (({values:list (item)}))",
+        )
+        .replace("p:{values:list (item)}", "p:payload")
+        .replace("[out] {values:list (item)}", "[out] payload");
+    for source in [direct, &named] {
+        let (script, types) = prelude.inspect_script(source.into()).unwrap();
+        assert_eq!(
+            types,
+            [(
+                "carry".into(),
+                Some("{values: list int} -> [out] {values: list int}".into())
+            )],
+        );
+        let mut stdout = Vec::new();
+        assert_eq!(script.run(&mut stdout, 100).unwrap(), ["42"]);
+        assert_eq!(stdout, b"seen\n");
+    }
+    assert!(compile("type bad = {values:list (list int)}\n0").is_err());
+}
+
+#[test]
+fn empty_record_annotations_preserve_width_and_distinguish_unit() {
+    let declarations = r#"pub width(p:SHAPE): SHAPE = p
+pub nested(p:{child:SHAPE}): {child:SHAPE} = p
+pub maybe(p:{child?:SHAPE}): {child?:SHAPE} = p
+pub effectful(): [out] SHAPE = {say "seen"; {extra:7,}}
+pub bound:SHAPE = {extra:8,}
+my local:SHAPE = {extra:9,}
+my {child:missing={}} = maybe {}
+my {child:present={}} = maybe {child:{extra:10,},}
+(width {extra:42,}, nested {child:{extra:21,},}, present, missing, bound, local, ({extra:11,} as SHAPE), effectful())"#;
+    let prelude = Prelude::standard().unwrap();
+    for (prefix, shape) in [("", "{}"), ("type empty_view = (({}))\n", "empty_view")] {
+        let source = format!("{prefix}{}", declarations.replace("SHAPE", shape));
+        let (script, types) = prelude.inspect_script(source.into()).unwrap();
+        assert_eq!(
+            types,
+            [
+                ("width", "{} -> {}"),
+                ("nested", "{child: {}} -> {child: {}}"),
+                ("maybe", "{child?: {}} -> {child?: {}}"),
+                ("effectful", "() -> [out] {}"),
+                ("bound", "{}"),
+            ]
+            .map(|(name, ty)| (name.into(), Some(ty.into())))
+        );
+        let mut stdout = Vec::new();
+        assert_eq!(
+            script.run(&mut stdout, 100).unwrap(),
+            ["({}, {child: {}}, {}, {}, {}, {}, {}, {})"]
+        );
+        assert_eq!(stdout, b"seen\n");
+
+        for (source, site) in [
+            ("pub width(p:SHAPE):SHAPE=p\nwidth ()", "width ()"),
+            ("pub unit_only(p: ()): () = p\nunit_only {}", "unit_only {}"),
+            ("my bad:SHAPE = ()\n0", "()"),
+            ("my bad=(() as SHAPE)\n0", "(() as SHAPE)"),
+            ("pub bad():SHAPE=()\nbad()", "()"),
+            (
+                "pub narrowed():SHAPE={extra:1,}\n(narrowed()).extra",
+                "(narrowed()).extra",
+            ),
+            (
+                r#"pub bad(): [] SHAPE = {say "seen"; {extra:7,}}
+0"#,
+                "[]",
+            ),
+        ] {
+            let source = format!("{prefix}{}", source.replace("SHAPE", shape));
+            let diagnostic = compile(&source).err().unwrap_or_else(|| panic!("{source}"));
+            assert_eq!(diagnostic.cause, Cause::InconsistentTypes, "{source}");
+            assert_eq!(
+                source[diagnostic.range].trim(),
+                site.replace("SHAPE", shape),
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn empty_record_annotations_do_not_change_operation_packets() {
+    use yu_syntax::SyntaxKind::{NamedRecordType, TypeExpression};
+    for (source, spelling, kind) in [
+        (
+            "act carrier:\n    our take: (int, {}) -> int\n0",
+            "{}",
+            NamedRecordType,
+        ),
+        (
+            "act carrier:\n    our take: () -> (int, {})\n0",
+            "{}",
+            NamedRecordType,
+        ),
+        (
+            "type empty_view = {}\nact carrier:\n    our take: (int, empty_view) -> int\n0",
+            "empty_view",
+            TypeExpression,
+        ),
+        (
+            "type empty_view = {}\ntype wrapper = {child:empty_view}\nact carrier:\n    our take: () -> (int, wrapper)\n0",
+            "wrapper",
+            TypeExpression,
+        ),
+        (
+            "type payload = {value:int}\nact carrier:\n    our take: (int, payload) -> int\n0",
+            "payload",
+            TypeExpression,
+        ),
+    ] {
+        let diagnostic = compile(source).err().unwrap_or_else(|| panic!("{source}"));
+        assert_eq!(diagnostic.cause, Cause::Unsupported(kind));
+        let start = source.rfind(spelling).unwrap();
+        assert_eq!(diagnostic.range, start..start + spelling.len());
+    }
+    assert_eq!(
+        run(
+            "act ping:\n    our send: () -> ()\ncatch ping::send():\n    ping::send(), k -> k ()\n    x -> x"
+        ),
+        ["()"]
+    );
+}
+
+#[test]
+fn record_aliases_check_uses_without_creating_values() {
+    let declarations = "type payload = {value?:int}\n";
+    for (suffix, cause, site) in [
+        ("say payload", Cause::Unknown("payload".into()), "payload"),
+        (
+            "pub wrong(p:payload):payload=p\nwrong {value:true,}",
+            Cause::InconsistentTypes,
+            "wrong {value:true,}",
+        ),
+        (
+            "my p:payload = {value:true,}\n0",
+            Cause::InconsistentTypes,
+            "{value:true,}",
+        ),
+        (
+            "my x = ({value:true,} as payload)\n0",
+            Cause::InconsistentTypes,
+            "({value:true,} as payload)",
+        ),
+        (
+            r#"pub wrong(): [] payload = {say "seen"; {value:7,}}
+0"#,
+            Cause::InconsistentTypes,
+            "[]",
+        ),
+    ] {
+        let source = format!("{declarations}{suffix}");
+        let e = compile(&source).err().unwrap_or_else(|| panic!("{source}"));
+        assert_eq!(e.cause, cause, "{source}");
+        assert_eq!(source[e.range].trim(), site, "{source}");
+    }
+    let invalid = "type outer = {field:inner}\ntype inner = {value:int,value:int}\n0";
+    let duplicate = compile(invalid).err().unwrap();
+    assert_eq!(duplicate.cause, Cause::Duplicate("value".into()));
+    let at = invalid.rfind("value:int").unwrap();
+    assert_eq!(duplicate.range, at..at + "value:int".len());
+    for src in [
+        "type recursive = {item:recursive}\n0",
+        "type first = {item:second}\ntype second = first\n0",
+        "type unknown = {item:missing}\n0",
+        "type generic 'a = {item:'a}\n0",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn record_aliases_preserve_builtin_columns_and_bound_nested_expansion() {
+    let src = "type range = int
+type payload = {span:range,n:int}
+pub keep (p:payload): payload = p
+(keep {span:1..3,n:42}).n";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "keep".into(),
+            Some("{n: int, span: range} -> {n: int, span: range}".into())
+        )],
+    );
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["42"]);
+    for src in [
+        "type range = {item:range}\n0",
+        "type first = {item:range}\ntype range = first\n0",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+
+    let mut nested = "type item0 = {value:int}\n".to_string();
+    for index in 1..=20 {
+        nested.push_str(&format!(
+            "type item{index} = {{left:item{},right:item{}}}\n",
+            index - 1,
+            index - 1,
+        ));
+    }
+    nested.push('0');
+    assert!(compile(&nested).is_err());
 }
 
 #[test]
