@@ -1,7 +1,7 @@
 //! Record the entire immutable input before the first cut, then the
 //! actual state after *each* crossing and the code address selected by
 //! dispatch. No visibility test is called by the recorder.
-use super::{super::*, REPORT};
+use super::{super::*, REPORT, permission};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -52,7 +52,7 @@ impl Ids {
                 links.join(", ")
             ));
         }
-        format!("{parent} [{}]", sources.join(", "))
+        format!("[{}]", sources.join(", "))
     }
 
     fn state(&mut self, r: &Request) -> String {
@@ -147,6 +147,8 @@ pub(in super::super) struct Search {
     ids: Ids,
     initial: Vec<usize>,
     inputs: String,
+    origin: String,
+    parent: u64,
     visits: Vec<String>,
     active: Vec<bool>,
 }
@@ -207,6 +209,12 @@ impl Search {
                 ids,
                 initial: q.hidden.to_vec(),
                 inputs,
+                origin: format!(
+                    "{} {:?}",
+                    q.origin.as_deref().expect("missing send inputs"),
+                    q.installations,
+                ),
+                parent: q.installations.first().map_or(0, |x| x.2),
                 visits: vec![],
                 active: vec![],
             }
@@ -240,6 +248,11 @@ impl Search {
                 hit.is_some() && self.active.iter().filter(|&&a| a).count() > 1,
             );
             let request = format!("{} ([{}], {answer})", self.inputs, self.visits.join(", "));
+            lines.insert(format!(
+                "Yulang.UnifiedInference.SequentialExecution.Windows.Origins.check {} {request} {:?} = true",
+                self.origin, self.active
+            ));
+            let request = format!("{} {request}", self.parent);
             lines.insert(format!("Yulang.MeasuredRequest.checkAfter {request} = true"));
             lines.insert(format!(
                 "Yulang.UnifiedInference.SequentialExecution.Windows.Bridge.checkVisits {request} {:?} = true",
@@ -294,14 +307,5 @@ impl SelectTrace {
                 ),
             );
         });
-    }
-}
-
-fn permission(grant: &crate::effect::call::Permission) -> String {
-    use crate::effect::call::Permission;
-    match grant {
-        Permission::Glob => "none".to_owned(),
-        Permission::Hidden => "some []".to_owned(),
-        Permission::Only(keys) => format!("some {keys:?}"),
     }
 }

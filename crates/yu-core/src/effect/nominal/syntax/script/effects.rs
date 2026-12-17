@@ -460,6 +460,8 @@ impl Driver<'_> {
         // A delimiter can capture a continuation even when it handles
         // another family. Record its visibility for this occurrence now:
         // a later resumer can introduce handlers of any family.
+        #[cfg(test)]
+        let origin = callback::certificate::send_inputs(&self.effects, &env.visible, parent);
         let hidden: Arc<[_]> = self
             .effects
             .active
@@ -516,6 +518,8 @@ impl Driver<'_> {
                 .insert(self.steps.len(), host::Location::at(site));
         }
         self.emit_control(Control::Perform(Send {
+            #[cfg(test)]
+            origin,
             protected,
             installations: env.visible.installations(parent).into(),
             operation,

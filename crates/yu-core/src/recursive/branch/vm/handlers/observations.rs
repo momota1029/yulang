@@ -78,3 +78,12 @@ pub(super) fn frame(frame: &Intervening, protected: &[usize], blocked: bool) {
         }
     });
 }
+
+pub(crate) fn permission(grant: &crate::effect::call::Permission) -> String {
+    use crate::effect::call::Permission;
+    match grant {
+        Permission::Glob => "none".to_owned(),
+        Permission::Hidden => "some []".to_owned(),
+        Permission::Only(keys) => format!("some {keys:?}"),
+    }
+}

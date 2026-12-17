@@ -3,8 +3,44 @@
 use super::*;
 mod plans;
 use crate::effect::nominal::syntax::Prelude;
-use crate::recursive::branch::handlers::observations::REPORT;
+use crate::recursive::branch::handlers::observations::{REPORT, permission};
 use std::collections::BTreeSet;
+
+// Capture the complete operands *before* the filters in perform.
+// Retain the actual parent even if no callback installation is selected.
+pub(in super::super) fn send_inputs(
+    effects: &Effects,
+    visible: &Visibility,
+    parent: u64,
+) -> Option<Arc<str>> {
+    REPORT.with_borrow(Option::is_some).then(|| {
+        let mut offers = Vec::new();
+        let mut slots = Vec::new();
+        for (delimiter, grant, _) in &visible.frames {
+            match delimiter {
+                Delimiter::Handler(id) => offers.push(format!("({id}, {})", permission(grant))),
+                Delimiter::Installation(id, slot) => {
+                    slots.push(format!("({id}, {slot}, {})", permission(grant)));
+                }
+                Delimiter::Condition(..) | Delimiter::Exit(..) => {}
+            }
+        }
+        let guards: Vec<_> = visible
+            .guards
+            .iter()
+            .map(|(scope, grant)| format!("({scope}, {})", permission(grant)))
+            .collect();
+        let callers = effects.callers().collect::<Vec<_>>();
+        format!(
+            "⟨{parent}, {:?}, {callers:?}, [{}], [{}], [{}]⟩",
+            effects.active,
+            offers.join(", "),
+            guards.join(", "),
+            slots.join(", ")
+        )
+        .into()
+    })
+}
 
 pub(super) fn window(w: &Window, caller: &Visibility, result: &Visibility) {
     REPORT.with_borrow_mut(|report| {
@@ -512,6 +548,7 @@ say (deep (p (\x -> \i -> x i)))",
     for name in [
         "Yulang.MeasuredRequest.checkAfter ",
         "Yulang.UnifiedInference.SequentialExecution.Windows.Bridge.checkVisits ",
+        "Yulang.UnifiedInference.SequentialExecution.Windows.Origins.check ",
         "Yulang.UnifiedInference.SccProjection.Kernel.check ",
         "Yulang.UnifiedInference.SccProjection.Measured.checkValues ",
         "Yulang.UnifiedInference.SccProjection.Measured.checkRows ",
@@ -561,7 +598,7 @@ say (deep (p (\x -> \i -> x i)))",
         let mut source = String::from(
             "import Yulang.StructuralReadReplay\nimport Yulang.SccMeasuredRead\nimport Yulang.SccKernel\nimport Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
-        source.insert_str(0, "import Yulang.WindowDispatch\n");
+        source.insert_str(0, "import Yulang.WindowInputs\n");
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large
             // Boolean checks. The window state itself has no DecidableEq.

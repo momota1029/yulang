@@ -204,6 +204,8 @@ impl Intervening {
 
 #[derive(Clone)]
 pub(crate) struct Send {
+    #[cfg(test)]
+    pub origin: Option<Arc<str>>,
     pub protected: Arc<[usize]>,
     pub installations: Arc<[(usize, usize, u64)]>,
     pub operation: usize,
