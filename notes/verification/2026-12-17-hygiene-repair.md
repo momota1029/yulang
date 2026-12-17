@@ -5,6 +5,8 @@
 `notes/verification/2026-12-17-hygiene-probe/`。以下の番号は同ディレクトリのファイル名の先頭に対応する。
 実装パスは特記しない限り `crates/yu-core/src/effect/nominal/syntax/script/` を起点とする。
 
+初回は A と C を修正し、B と D は原因の調査までを記録した。追加の判断を受けた B と D の修正と再検査は末尾に記す。
+
 ## A　再開時に増える境界
 
 **原因**　要求の保護を送信時に同じ親を扱う handler の一覧に絞り、裸の継続を再開した時点で新たに間に入った handler へ捕捉時の制限を引き継いでいなかった。
@@ -48,7 +50,7 @@ PC 3 の callback へ進めるのは再開後だけである。外側の検査�
 `ValidDecls`、推論成功、`Instance`、`EnvRel` の下での `SafePrefix` と `LinkedDecls`。
 ソースからの境界の挿入、符号付き重みと VM の非表示先の対応、C の到達可能性の実装、個々の数値結果や誤拒否の不在までは証明しない。今回は Lean の変更・再監査を行っていない。
 
-## B　多相な引数を通ったときの許可（判断待ち）
+## B　多相な引数を通ったときの許可（初回調査時点）
 
 `3` の本質は次の経路にある。`esc::run` は `ret` の payload を返す。
 
@@ -82,7 +84,7 @@ our bad() = esc::run:
 
 現状の `through` は未使用だと `() -> int | str` で `esc` が消え、呼ぶと `Unhandled`。
 `our apply f (x: _ -> [_] _) = f x` と明示する対照では `bad()` が `outer`、`vals()` が `[outer, a]`、`through()` が `7` になった。
-第5.4節の既存の保護を維持するなら前者を推奨する。両案ともこの変更では実装しない。
+第5.4節の既存の保護を維持するなら前者を推奨する。初回の変更では両案とも実装を保留した。
 
 ## D　標準の sub と自作の sub2（原因調査のみ）
 
@@ -149,3 +151,68 @@ release 版で `w(x: [_] _) = catch x: ask::get(), k -> k 1000` を 1, 2, 3, 5, 
 各深さで裸の再開を `k 1`、`k 1 + k 2`、`k 1 + k 2 + k 3` とすると 501、1003、1506。
 `h` に `_ -> [_] _` を明記した `k 1` では 100001。計 20 件一致。
 今回の検証はネイティブ版で行った。Playground の Wasm 実行、一般の再帰経路の網羅、性能計測は対象外。
+
+## 追記　B と D の修正（2026-12-17）
+
+`10707ab2f` で再現した後、持ち主の判断に従って B は実行時の保護に合わせ、D は通常の handler で扱えるようにした。
+
+### B　多相な仮引数の保護（`9c9bb9ba3`）
+
+型変数を具体化してから見つかる callback に対して、行の伝播が最初の仮引数の境界を落としていた。
+[第5.4節](../../spec/05-effects.md) に従い、`Scheme::instantiate` で具体化前の矢印を、
+ラムダでは各仮引数の矢印を記録する。`rows/graph/routes.rs` の `parameter_boundary` は
+値の形が決まってから、仮引数に入った関数の潜在行から、その呼び出しや返り値の行までをたどる。
+関数に後から渡す引数は含めない。境界の内側に捕捉や payload の受け取りがあるときだけ、
+既存の `traverse` で許可のない要求を出口へ直接通す。これで行からの除去と payload の受け渡しが同じ経路になる。
+最初の出口で探索を止める。`id` のように入口がそのまま出口になるときに経路を自分自身へ短絡すると、
+弱い型変数を共有する handler の残余行が失われる。
+
+[回帰テスト](../../crates/yu-core/tests/script_rows/families.rs) と release 版の結果は次のとおり。
+
+| 入力 | 修正後の公開型 | 実行または診断 |
+| --- | --- | --- |
+| 3 の `bad` | `() -> int \| str` | `7` |
+| 3b の u1, u2, u7 | `() -> str` | `outer` |
+| 3b の u3–u6, u8, u9 | `() -> int \| str` | `7` |
+| 3c を `our vals() = [bad(), "a"]` として取り出す | `() -> list (int \| str)` | `[7, a]` |
+| 外の捕捉を外した `through` | `() -> [esc int] str` | handler なしの呼び出しは `Unhandled` |
+| `(id expose) cb`、`expose (id cb)`、`apply` の `x` に `_ -> [_] _` を明記 | `bad: () -> str` | `outer` |
+
+`our fixed(): str = bad()` も拒否する。初回に調べた診断の範囲を一般に狭める変更は含まない。
+
+### D　中断する操作に渡す値（`4af9fb3d9`）
+
+`effects/emit.rs` は捕捉可能な送信が一つもない場合、未確定の scalar/list 用スロットと
+正常終了で得た組などを無理に合流させない。後から分かる再帰の送信も含めて到達を判定する。
+実際に `'a -> never` の操作に値を渡す場合は、`effects.rs` で送信時の表現を `PacketPort` に記録し、
+腕で `packet_input` と `open_result` を通して復元する。組や関数のスロットを scalar の型制約へ接続しない。
+
+`5` と `5b` はともに `(1, 2)`。[回帰テスト](../../crates/yu-core/tests/script_handlers.rs) は別名の act で、
+組、record、`just 1`、関数、unit の通常終了と明示的な送信、および通常終了と送信の分岐を検査する。
+組と整数を別々の腕で送って一つの値に合流させる例は引き続き未対応。任意の異なる表現の合流や再開可能な操作全般への拡張は含まない。
+
+### 核での位置付けと検査
+
+B は[統合設計](../design/2026-12-15-unified-inference.md) の `V_d` が関数値の返す計算にも作用し、
+`[_]` がその境界で恒等となる規則による。`RecursiveForwarding.crossEdge_iff` は与えた一辺で保護後に
+捕捉されない出現の重みが出口で元に戻ることを扱う。新鮮な境界で元の座標が 0 の場合と、
+再帰で既存座標が −1 の場合は区別が要る。D は `PartialEvaluation.run` の `shallowHandle` が
+通常の戻りと操作の腕を分けることに対応する。この核の操作の引数は `.atom` である。
+Rust が具体化後に見つける境界と値の表現の対応は `RecursiveExecution.sound` からは導けない。
+今回 Lean の変更や公理の再監査は行っていない。
+
+上の release ビルド、probe 全 14 本、`examples/effect-hygiene` 全 3 本と `--print-roots` を再実行した。
+上記の変更以外は初回修正版と同じ結果。型は `3`、`3b`、`3c` および表の派生例で `check --types` を実行した。
+
+```sh
+for f in "$P"/3*.yu; do "$Y" check --types "$f"; done
+cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core --all-features --test script_rows -- --test-threads=4
+CARGO_BUILD_JOBS=5 cargo test --config profile.test.package.yu-syntax.opt-level=1 --no-fail-fast --locked -p yu-core --all-features --lib --tests -- --test-threads=4
+cargo fmt --check
+cargo xtask check-graph
+cargo check --workspace --locked
+```
+
+行推論は 692 件成功。これを含む yu-core 全体は成功 1,741、失敗 0、無視 12。
+整形、依存グラフ、workspace の検査も成功。初回と同様に全体テストで yu-syntax だけ opt-level=1 とした。
+Wasm 実行と性能計測は行っていない。
