@@ -214,6 +214,25 @@ impl Visibility {
         }
     }
 
+    // enter appends just the captured scopes absent at the call site.
+    // Partial application and closures can re-enter a parameter older
+    // than this invocation. On return undo exactly this suffix, including
+    // any fresh parameters stacked on top, never a caller's own window.
+    pub(in super::super) fn returning_to(
+        &self,
+        caller: &Self,
+        before: usize,
+    ) -> impl FnOnce(Data) -> Data + use<> {
+        let start = caller.scopes.len();
+        let captured = (self.scopes.len() > start).then(|| self.scopes.clone());
+        move |mut result| {
+            if let Some(scopes) = captured {
+                result.release_while(&|at| at > before || scopes[start..].contains(&at));
+            }
+            result
+        }
+    }
+
     pub(super) fn installations(&self, parent: u64) -> Vec<(usize, usize)> {
         self.frames
             .iter()
@@ -469,12 +488,14 @@ impl Data {
         });
     }
 
-    pub(in super::super) fn release_since(&mut self, first: usize) {
+    // ReturnedVisibility.pop_cancel / caller_kept. Only pop a contiguous
+    // prefix; keep the first live window and everything behind it.
+    pub(in super::super) fn release_while(&mut self, leaving: &impl Fn(usize) -> bool) {
         self.fields_mut(false, &mut |value, _| match value {
-            Self::Restricted(_, v) => Rc::make_mut(v).release_since(first),
-            Self::Callback(f) if f.window.at >= first => {
+            Self::Restricted(_, v) => Rc::make_mut(v).release_while(leaving),
+            Self::Callback(f) if leaving(f.window.at) => {
                 let f = Rc::make_mut(f);
-                while f.window.at >= first {
+                while leaving(f.window.at) {
                     if let Some(prior) = f.window.previous.take() {
                         f.window = Rc::unwrap_or_clone(prior);
                     } else if f.checks.is_empty() {
@@ -486,6 +507,7 @@ impl Data {
                         f.window.origin = Visibility::default();
                         f.window.mask = Rc::new(Permission::Glob);
                         f.window.grant = f.window.mask.clone();
+                        break;
                     }
                 }
             }

@@ -298,3 +298,49 @@ say (catch (k 1): ask::get(), k2 -> k2 7)
         assert!(matches!(error.cause, Cause::Unhandled(_)), "{error:?}");
     }
 }
+
+#[test]
+fn returning_a_captured_parameter_releases_only_the_boundaries_left_by_that_call() {
+    for (delay, value) in [
+        ("our delay f x = f", "delay f 1"),
+        (r"our delay f = \x -> f", "delay f 1"),
+        (
+            "our delay f =\n    my nested x = f\n    nested",
+            "delay f 1",
+        ),
+        (r"our delay f = \x -> {call:f,}", "(delay f 1).call"),
+    ] {
+        check(
+            &format!(
+                r"{ASK}{delay}
+our read x = ask::get()
+our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> 30
+our inside f = expose ({value})
+our deep(x: [_] _) = catch x: ask::get(), k -> deep (k 7)
+my f = read
+say (expose ({value}))
+say (deep (inside f))"
+            ),
+            "30\n7",
+        );
+    }
+}
+
+#[test]
+fn two_fields_returned_together_retain_different_caller_windows() {
+    // Each field carries the same function. Only h came from outside inner.
+    check(
+        &format!(
+            r"{ASK}our read x = ask::get()
+our pair f g = {{a:f, b:g}}
+our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> k 30
+our inner h =
+    my m = pair read
+    my r = m h
+    expose r.a * 100 + expose r.b
+our deep(x: [_] _) = catch x: ask::get(), k -> deep (k 7)
+say (deep (inner read))"
+        ),
+        "3007",
+    );
+}

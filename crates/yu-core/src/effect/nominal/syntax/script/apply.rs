@@ -224,7 +224,7 @@ impl Driver<'_> {
         let entered = self.effects.crossings;
         let mut result = self.supply_in(CallScope::direct(env), callee, arg, site)?;
         if self.effects.crossings != entered {
-            result.release_since(entered + 1);
+            result.release_while(&|at| at > entered);
         }
         Ok(result)
     }
@@ -374,12 +374,16 @@ impl Driver<'_> {
                 check_unit(&arg, site)?;
                 let mut local = Rc::unwrap_or_clone(closure);
                 local.visible.enter(&env.visible);
-                return self.group(&mut local, group.view(), &origin);
+                let release = local
+                    .visible
+                    .returning_to(&env.visible, self.effects.crossings);
+                return self.group(&mut local, group.view(), &origin).map(release);
             }
             Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);
                 local.visible.enter(&env.visible);
                 let entered = self.effects.crossings;
+                let release = local.visible.returning_to(&env.visible, entered);
                 let mut params = lambda::parameters(&lambda);
                 match params.nth(index).ok_or_else(|| unsupported(&lambda))? {
                     lambda::Parameter::Name(t) => {
@@ -402,7 +406,7 @@ impl Driver<'_> {
                     return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
                 }
                 let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
-                return self.call_body(&mut local, &body);
+                return self.call_body(&mut local, &body).map(release);
             }
             Data::Function(f) => Partial::new(f),
             Data::Partial(p) => Rc::unwrap_or_clone(p),
@@ -482,6 +486,7 @@ impl Driver<'_> {
             part.local.visible.enter(&env.visible);
         }
         let entered = self.effects.crossings;
+        let release = part.local.visible.returning_to(&env.visible, entered);
         let param = f
             .params
             .get(part.next)
@@ -509,7 +514,7 @@ impl Driver<'_> {
             part.bound_at.get_or_insert(self.steps.len());
             return Ok(Data::Partial(Rc::new(part)));
         }
-        self.finish(f, part.local, part.bound_at, site)
+        self.finish(f, part.local, part.bound_at, site).map(release)
     }
 
     pub(super) fn receiver(
