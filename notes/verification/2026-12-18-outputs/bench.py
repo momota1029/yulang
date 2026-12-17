@@ -9,11 +9,16 @@ from subprocess import check_output, run
 from tempfile import TemporaryDirectory
 
 folder = Path("crates/yu-core/src/effect/nominal/syntax/script/rows/graph")
-old = "b03928375"
+# Identify file contents so that recording a change on top of another
+# contributor's commits does not invalidate the baseline.
+original = {
+    "representations.rs": "575329a90a8b0ac4310180a63a0fb1507fa27e33",
+    "representations/transport.rs": "ce6597012078e7579b593006858f5b7cfbfa7fcc",
+}
 
 
 def baseline(path):
-    return check_output(["git", "show", f"{old}:{folder}/{path}"], text=True)
+    return check_output(["git", "cat-file", "blob", original[path]], text=True)
 
 
 def part(text, start, end):
