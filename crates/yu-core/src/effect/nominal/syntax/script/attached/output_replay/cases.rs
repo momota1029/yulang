@@ -68,6 +68,12 @@ our other ()=w (2.0,1)"
             .into(),
         None,
     ));
+    let defaults = "my own {u=(1,2), z=(3,4)}=u.0";
+    cases.push((
+        format!("{defaults}\nour read ()=own {{z:true,}}\nread ()"),
+        Some("1"),
+    ));
+    cases.push((format!("{defaults}\nour read ()=own {{u:(true,),}}"), None));
     let keyed = "role Pick 'a 'k:
     type v
     type e

@@ -307,8 +307,9 @@ impl Graph {
         self.defaults.clear();
         // {..r, child: s} has lower bound r.child | s. A product
         // lower alone cannot turn the optional input into a product.
+        let reads = open.default_reads(&self.tuple_reads);
         for link in &open.defaults {
-            self.include_default(&open, link);
+            self.include_default(&open, link, &reads);
         }
         if open.defaults.iter().any(|d| d.missing.is_some()) {
             self.template = Some(Box::new(open));

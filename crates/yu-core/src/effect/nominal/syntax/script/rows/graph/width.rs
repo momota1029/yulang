@@ -685,11 +685,22 @@ impl Graph {
             if let (Some(fields), Some(required)) =
                 (self.products.get(&origin), self.required.get(&i))
             {
-                for key in required {
-                    if let Some(&source) = fields.get(key) {
-                        connect(source, self.products[&i][key]);
+                // DefaultTuple.linked. An optional field may be absent.
+                // When present its payload still meets the demand.
+                #[cfg(test)]
+                let mut linked = Vec::new();
+                let optional = self.optional.get(&i).into_iter().flatten();
+                for key in required.iter().chain(optional) {
+                    if let (Some(&source), Some(&target)) =
+                        (fields.get(key), self.products[&i].get(key))
+                    {
+                        #[cfg(test)]
+                        linked.push((source, target));
+                        connect(source, target);
                     }
                 }
+                #[cfg(test)]
+                default_probe::linked(self, origin, i, &linked);
             }
         }
     }

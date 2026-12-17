@@ -325,3 +325,71 @@ fn preparing_weak_calls_preserves_the_first_error() {
         assert_eq!(e.cause, expected, "{src}");
     }
 }
+
+#[test]
+fn an_optional_tuple_projects_both_paths_just_like_a_branch() {
+    let own = "our own {u=(1,2)}=u.0";
+    check(own, &[("own", "{u?: ('a, any)} -> ('a | int)")]);
+    for (defs, call) in [
+        ("my own {u=(1,2)}=u.0", "own {u:(true,false),}"),
+        (
+            "my first p=p.0\nmy own {u=(1,2)}=first u",
+            "own {u:(true,false),}",
+        ),
+        ("my own {u=(1,2)}=u", "(own {u:(true,false),}).0"),
+        ("my own u=(if true: u else: (1,2)).0", "own (true,false)"),
+    ] {
+        let src = format!("{defs}\nour read ()={call}\nread ()");
+        check(&src, &[("read", "() -> int | bool")]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["true"]);
+        reject(&format!("{defs}\nour bad (): bool={call}"));
+    }
+    for arg in ["(true,)", "(true,false,3)"] {
+        reject(&format!("{own}\nour bad ()=own {{u:{arg},}}"));
+        reject(&format!(
+            "my own u=(if true: u else: (1,2)).0\nour bad ()=own {arg}"
+        ));
+    }
+    for src in [
+        "my own {u=(1,2)}=u.0\nour bad (): str=own {}",
+        "my own {u=(1,2)}=u\nour bad (): str=(own {}).0",
+        "my own {u=(1,2)}=u.2",
+    ] {
+        reject(src);
+    }
+    // The width of a sibling default is still independent of this read.
+    let src = "my own {u=(1,2), z=(3,4)}=(u.0,z)\nour read ()=own {z:true,}\nread ()";
+    check(src, &[("read", "() -> (int, (bool | (int, int)))")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(1, true)"]
+    );
+}
+
+#[test]
+fn optional_tuple_rows_and_dictionaries_use_the_join_before_specializing() {
+    for (defs, call) in [
+        ("my own {u=(fetch,send)}=u.0", "own {u:(send,fetch),} 1"),
+        ("my own {u=(fetch,send)}=u", "(own {u:(send,fetch),}).0 1"),
+        (
+            "my own u=(if true: u else: (fetch,send)).0",
+            "own (send,fetch) 1",
+        ),
+    ] {
+        let src = format!(
+            "{EFFECTS}{defs}\nour read ()={call}\noutside (catch read (): log::emit(),_ -> 4)"
+        );
+        check(&src, &[("read", "() -> [ask, log] int")]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["4"]);
+        reject(&format!("{EFFECTS}{defs}\nour bad (): [log] int={call}"));
+    }
+    let defs = format!("{EFFECTS}my own {{u=(fetch,send)}}=u.0");
+    let src = format!("{defs}\nour read ()=own {{}} 1\noutside (read ())");
+    check(&src, &[("read", "() -> [ask] int")]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["2"]);
+    reject(&format!("{defs}\nour bad (): [] int=own {{}} 1"));
+    let src =
+        format!("{EFFECTS}{F}my own {{u=(2.0,1)}}=u.0.f\nour read ()=own {{u:(1,1),}}\nread ()");
+    check(&src, &[("read", "() -> int")]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["99"]);
+}

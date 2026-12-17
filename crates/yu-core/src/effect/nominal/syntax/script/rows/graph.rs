@@ -6,6 +6,9 @@ use super::super::lists::RowShape;
 use super::*;
 use std::collections::{HashSet, VecDeque};
 
+#[cfg(test)]
+mod default_probe;
+mod default_reads;
 mod origins;
 mod positions;
 mod weak_keys;
@@ -267,7 +270,7 @@ impl Graph {
         !self.products.is_empty() || !self.lists.is_empty() || !self.variants.is_empty()
     }
 
-    pub(super) fn include_default(&mut self, open: &Graph, d: &Choice<Id>) {
+    pub(super) fn include_default(&mut self, open: &Graph, d: &Choice<Id>, reads: &[bool]) {
         let thunks = if d.thunk {
             self.ports[d.from].arrow.zip(self.ports[d.to].arrow)
         } else {
@@ -277,7 +280,15 @@ impl Graph {
         let structural = open.products.contains_key(&source)
             || (d.missing.is_none()
                 && (open.lists.contains_key(&source) || open.variants.contains_key(&source)));
-        if !structural || !open.free_leaf(target) {
+        // DefaultTuple.both. A positional projection is already a
+        // demand for a product, even before we know its arity. The
+        // probe must see the same alternatives as an ordinary join.
+        let projected = d.missing.is_none() && reads.get(target) == Some(&true);
+        #[cfg(test)]
+        if structural && open.free_leaf(target) && d.missing.is_none() && !reads.is_empty() {
+            default_probe::demanded(open, &self.tuple_reads, target, projected);
+        }
+        if !structural || !open.free_leaf(target) || projected {
             self.flow(d.from, d.to);
             return;
         }
