@@ -151,6 +151,8 @@ import Yulang.ResumerRegisters
 import Yulang.QualifiedJudgmentExecution
 import Yulang.GuardActivation
 import Yulang.TransferAudit
+import Yulang.AssuranceOptimization
+import Yulang.GeneralNominalSaturationEvidence
 import Yulang.GraphReplay
 import Yulang.ProjectedFlow
 import Yulang.CallbackEvidence
