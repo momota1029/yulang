@@ -1,6 +1,7 @@
 //! The expected words are either exact IEEE landmarks or a separate
 //! implementation. Lean independently checks the compiled observations.
-use super::{BigInt, BigUint, Rational, round};
+use super::{BigInt, Rational, round};
+use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive};
 use std::{fmt::Write, fs};
 
@@ -40,6 +41,24 @@ fn nearest_even_across_exponent_boundaries() {
         assert_eq!(evaluate(&-n, &d), (1 << 63) | expected);
     }
     assert_eq!(evaluate(&0.into(), &1.into()), 0);
+}
+
+#[test]
+fn integer_half_and_distant_sticky_bit() {
+    for b in [
+        54, 55, 56, 63, 64, 65, 127, 128, 129, 130, 192, 193, 1023, 1024,
+    ] {
+        let base = BigInt::one() << (b - 1_usize);
+        let half = BigInt::one() << (b - 54);
+        let midpoint = &base + &half;
+        let rank = ((b + 1022) as u64) << 52;
+        assert_eq!(evaluate(&midpoint, &1.into()), rank);
+        assert_eq!(evaluate(&(&midpoint + 1_u32), &1.into()), rank + 1);
+        assert_eq!(
+            evaluate(&(&midpoint + (&half << 1_usize)), &1.into()),
+            rank + 2
+        );
+    }
 }
 
 #[test]
@@ -93,6 +112,10 @@ fn check_binary64_observations() {
         sample(3.into(), x.clone());
         sample(&x + 77, &x - 1);
     }
+    // A carry from a bit outside the two high limbs must be visible.
+    let midpoint = (BigInt::one() << 710_usize) + (BigInt::one() << 657_usize);
+    sample(midpoint.clone(), 1.into());
+    sample(&midpoint + 1, 1.into());
     let limit = (BigInt::one() << 1024_usize) - (BigInt::one() << 970_usize);
     sample(&limit - 1, 1.into());
     sample(-limit, 1.into());

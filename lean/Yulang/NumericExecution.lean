@@ -1,5 +1,6 @@
 import Yulang.NumericDispatch
 import Yulang.Binary64Replay
+import Yulang.Binary64Integer
 
 /-!
 # From the linear packed machine to the physical bits of a receiver
@@ -31,8 +32,20 @@ theorem real_eq (x : Rat) :
     Fin.ext (faithful _ _ _ (Nat.pos_of_ne_zero x.den_nz))
   simp only [real,eq,Binary64.ofWord_toWord]
 
+def whole (n : Int) : Binary64.Value :=
+  let neg := decide (n < 0)
+  Binary64.ofWord ⟨Binary64Bands.Plan.Integer.computeInt neg n.natAbs,by
+    rw [Binary64Bands.Plan.Integer.computeInt_eq,compute_eq]
+    exact fits_output _ _ _ (by decide)⟩
+
+theorem whole_eq (n : Int) : whole n = real n 1 (by decide) := by
+  unfold whole real
+  apply congrArg Binary64.ofWord
+  apply Fin.ext
+  exact Binary64Bands.Plan.Integer.computeInt_eq _ _
+
 def fast : Base → Value → Value
-  | .float,.num n => .float (real n 1 (by decide))
+  | .float,.num n => .float (whole n)
   | .float,.rat q => .float (real q.num q.den (Nat.pos_of_ne_zero q.den_nz))
   | .rat,.num n => .rat (Rat.ofInt n)
   | _,v => v
@@ -41,7 +54,7 @@ theorem same (b : Base) (v : Value) : fast b v = convert b v := by
   cases b with
   | float =>
     cases v with
-    | num i => exact congrArg Value.float (real_eq (Rat.ofInt i))
+    | num i => exact congrArg Value.float ((whole_eq i).trans (real_eq (Rat.ofInt i)))
     | rat q => exact congrArg Value.float (real_eq q)
     | _ => rfl
   | _ => cases v <;> rfl

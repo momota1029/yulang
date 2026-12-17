@@ -21,17 +21,45 @@ fn limb(p: &BigUint) -> u64 {
     p.to_u64().expect("Binary64Bands.leading_word")
 }
 
-fn whole(s: u64, p: &BigUint, pb: u64) -> u64 {
-    if pb <= 55 {
-        finish(s, limb(p) << (55 - pb), false)
+// Integer quotients always use the high lane.
+#[inline]
+fn high(exponent: u64, q: u64, sticky: bool) -> u64 {
+    let divisor = 2 * 2;
+    let whole = q / divisor;
+    let rem = q % divisor;
+    let rank = exponent * 4503599627370496 + whole;
+    let keep = rem < 2 || rem == 2 && !sticky && whole % 2 == 0;
+    let rounded = if keep { rank } else { rank + 1 };
+    rounded.min(9218868437227405312)
+}
+
+// Read two limbs only. Even when the upper two limbs form an exact
+// midpoint, a bit much farther down can still change the result.
+fn upper(p: &BigUint, pb: u64) -> u64 {
+    let mut digits = p.iter_u64_digits().rev();
+    let hi = u128::from(digits.next().unwrap());
+    let lo = u128::from(digits.next().unwrap());
+    let off = ((pb - 65) / 64) * 64;
+    (((hi << 64) + lo) >> (pb - 55 - off)) as u64
+}
+
+#[inline]
+fn whole(p: &BigUint, pb: u64) -> u64 {
+    let exponent = pb + 1021;
+    if pb <= 53 {
+        exponent * 4503599627370496 + (limb(p) << (53 - pb))
+    } else if pb <= 55 {
+        high(exponent, limb(p) << (55 - pb), false)
     } else {
         let discard = pb - 55;
-        let q = if pb <= 64 {
-            limb(p) >> discard
+        if pb <= 64 {
+            let n = limb(p);
+            let sticky = n & ((1 << discard) - 1) != 0;
+            high(exponent, n >> discard, sticky)
         } else {
-            limb(&(p >> discard))
-        };
-        finish(s, q, p.trailing_zeros().is_some_and(|z| z < discard))
+            let q = upper(p, pb);
+            high(exponent, q, p.trailing_zeros().is_some_and(|z| z < discard))
+        }
     }
 }
 
@@ -60,7 +88,7 @@ fn magnitude(p: &BigUint, d: &BigUint) -> u64 {
     } else if 2046 <= s {
         9218868437227405312
     } else if db == 1 {
-        whole(s, p, pb)
+        whole(p, pb)
     } else if pb <= 64 && db <= 64 {
         narrow(s, limb(p), limb(d))
     } else if s <= 1075 {
@@ -74,6 +102,20 @@ fn magnitude(p: &BigUint, d: &BigUint) -> u64 {
 fn signed(negative: bool, x: u64) -> u64 {
     let sign = if negative { 9223372036854775808 } else { 0 };
     sign + x
+}
+
+#[inline]
+pub(super) fn integer(n: &BigInt) -> f64 {
+    let p = n.magnitude();
+    let pb = p.bits();
+    let x = if pb == 0 {
+        0
+    } else if 1026 <= pb {
+        9218868437227405312
+    } else {
+        whole(p, pb)
+    };
+    f64::from_bits(signed(n.sign() == Sign::Minus, x))
 }
 
 #[inline]

@@ -3,7 +3,7 @@
 mod checks;
 mod round;
 
-use num_bigint::{BigInt, BigUint};
+use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::Zero;
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ impl Rational {
     }
 
     pub(crate) fn integer_float(n: &BigInt) -> f64 {
-        round::convert(n, &BigUint::ONE)
+        round::integer(n)
     }
 
     pub fn parts(&self) -> (&BigInt, &BigInt) {
