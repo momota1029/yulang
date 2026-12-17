@@ -162,5 +162,10 @@ impl F (w 'x 'y) where {premises}:
         ));
         cases.push((format!("{body}\nour bad (): [] int={call} (1,1)"), None));
     }
+    cases.push((
+        "my id x=x\nmy first p=p.0\nmy q=id first\nmy own p=q p\nour read ()=own (1,2)\nread ()"
+            .into(),
+        Some("1"),
+    ));
     cases
 }

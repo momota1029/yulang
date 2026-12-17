@@ -99,11 +99,18 @@ impl Template {
                 for d in ds {
                     let input = instance.join(g, &d.input, Bound::NEVER);
                     let result = instance.open(g, &d.result, false);
-                    g.positions.push(graph::Position {
+                    let slot = graph::Position {
                         input,
                         index: d.index,
                         result,
-                    });
+                    };
+                    #[cfg(test)]
+                    if let (Some(owner), [i], Ty::Input(r, _)) =
+                        (instance.stored, d.input.as_slice(), &d.result)
+                    {
+                        slot.observe_weak(g, owner, *i, d.index, *r);
+                    }
+                    g.positions.push(slot);
                 }
                 return instance.open(g, ty, true);
             }

@@ -115,6 +115,7 @@ fn check_output_reads() {
         "exceeds bound",
         "nonempty intersection",
         "missing position",
+        "weak tuple coordinates",
         "binding argument",
         "stored callback argument",
         "unrelated sibling positions",

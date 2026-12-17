@@ -210,7 +210,7 @@ impl Graph {
         } else {
             // Every unresolved position belongs to this whole scheme.
             // Neither slicing nor dropping a captured obligation is valid.
-            if self.template.is_some() || keep.is_some() || !self.shared.is_empty() {
+            if self.template.is_some() || keep.is_some() {
                 return None;
             }
             let hidden = self.private_position_inputs();

@@ -127,6 +127,82 @@ theorem close_iff (le : T → T → Prop) (bot : T) (least : ∀ t, le bot t)
 
 end Local
 
+namespace Shared
+
+/-! §4.7. Each use has a fresh substitution and a partial map to stored
+slots. All openings share one address space for those slots. A slot is
+identified by its original binding and its coordinate in that binding.
+This describes the substitution, not how the source identifies captures. -/
+
+variable {K : Type}
+
+structure Use (P K Q : Type) where
+  ds : List (Demand P)
+  key : P → Option K
+  localPort : P → Q
+
+def Use.openPort (u : Use P K Q) (shared : K → Q) (p : P) : Q :=
+  match u.key p with
+  | some k => shared k
+  | none => u.localPort p
+
+theorem same (u v : Use P K Q) (shared : K → Q) (i j : P) (k : K)
+    (x : u.key i = some k) (y : v.key j = some k) :
+    u.openPort shared i = v.openPort shared j := by
+  simp [Use.openPort, x, y]
+
+theorem separate (u v : Use P K Q) (shared : K → Q) (fresh : Function.Injective shared)
+    (i j : P) (k l : K) (x : u.key i = some k) (y : v.key j = some l) (ne : k ≠ l) :
+    u.openPort shared i ≠ v.openPort shared j := by
+  simp [Use.openPort, x, y, fresh.ne ne]
+
+def Use.opened (u : Use P K Q) (shared : K → Q) :=
+  u.ds.map (·.rename (u.openPort shared))
+
+theorem replay_iff (uses : List (Use P K Q)) (shared : K → Q)
+    (le : T → T → Prop) (args : Q → List T) (outs : Q → T) :
+    (∀ d ∈ uses.flatMap (·.opened shared), Accept le args outs d) ↔
+    ∀ u ∈ uses, ∀ d ∈ u.ds,
+      Accept le (args ∘ u.openPort shared) (outs ∘ u.openPort shared) d := by
+  induction uses with
+  | nil => simp
+  | cons first rest ih =>
+    rw [List.flatMap_cons, List.forall_mem_append, ih]
+    simp [Use.opened, opened_iff]
+
+/-- At module end known widths can be projected together. Unknown
+receivers remain obligations. Re-projection does not validate a
+receiver just because it is shared. -/
+theorem ready_iff (ds : List (Demand Q)) (ready : Q → Bool)
+    (le : T → T → Prop) (refl : ∀ t, le t t) (args : Q → List T) (outs : Q → T) :
+    (∀ d ∈ ds, Accept le args outs d) ↔
+      (∀ d ∈ ds.filter (fun d => ready d.input),
+        Product le (args d.input) d.index (outs d.result)) ∧
+      (∀ d ∈ ds.filter (fun d => !ready d.input), Accept le args outs d) := by
+  constructor
+  · exact fun h => ⟨fun d mem => (product_iff le refl _ _ _).mpr
+      (h d (List.mem_filter.mp mem).1), fun d mem => h d (List.mem_filter.mp mem).1⟩
+  · rintro ⟨solved,pending⟩ d mem
+    cases r : ready d.input with
+    | true => exact (product_iff le refl _ _ _).mp (solved d (List.mem_filter.mpr ⟨mem,r⟩))
+    | false => exact pending d (List.mem_filter.mpr ⟨mem, by simp [r]⟩)
+
+/-- The Rust probe supplies all slots of one weak binding, independent
+of the receiver and result chosen by an opening. -/
+def check (slots : List (Nat × Nat)) (i k r actualInput actualIndex actualResult : Nat) :=
+  decide (slots.lookup i = some actualInput ∧ k = actualIndex ∧
+    slots.lookup r = some actualResult)
+
+theorem checked {slots : List (Nat × Nat)} {i k r x y z : Nat}
+    (ok : check slots i k r x y z)
+    (fallback : Nat → Nat) :
+    (Demand.mk i k r).rename (fun p => (slots.lookup p).getD (fallback p)) =
+      Demand.mk x y z := by
+  obtain ⟨input, ordinal, output⟩ := of_decide_eq_true ok
+  simp [Demand.rename, input, ordinal, output]
+
+end Shared
+
 namespace Allocation
 
 /-- Rust walks the known width once. Exactly one port already exists. -/

@@ -18,6 +18,9 @@ impl Graph {
     // The caller additionally checks absence from the exported inputs.
     pub(super) fn private_position_inputs(&self) -> HashSet<Id> {
         let mut hidden = HashSet::new();
+        if !self.shared.is_empty() {
+            return hidden;
+        }
         for (&id, local) in &self.locals {
             let s = &local.scheme;
             if s.stored.is_some()
@@ -78,6 +81,60 @@ impl Graph {
         self.projections.push(view);
     }
 
+    // PendingTuple.Shared.ready_iff. A wave either opens a known layout
+    // at its actual width or keeps the entire obligation for later.
+    pub(in super::super) fn resolve_positions(
+        &mut self,
+        solved: &Self,
+        positions: &mut Vec<Position<Id>>,
+        mut declared: impl FnMut(&mut Self, Position<Id>, &str) -> Option<bool>,
+    ) -> Option<bool> {
+        let mut deferred = Vec::new();
+        for slot in positions.drain(..) {
+            if let Some(fields) = solved.products.get(&slot.input) {
+                if !product::tuple(fields) || !self.project_position(slot, fields.len()) {
+                    return Some(false);
+                }
+            } else if let Some(owner) = solved.declared_owner(slot.input) {
+                if !declared(self, slot, owner)? {
+                    return Some(false);
+                }
+            } else if solved.unknown_tuple(slot.input) {
+                deferred.push(slot);
+            } else if solved.record_kind(slot.input).is_some() {
+                return Some(false);
+            } else {
+                return None;
+            }
+        }
+        *positions = deferred;
+        Some(true)
+    }
+
+    // Weak coordinates are identified before applying any numeric demand.
+    // A later component may now supply an anonymous tuple's width.
+    // Without a declaration environment, do not infer nominal layouts.
+    pub(in super::super) fn solve_stored(&mut self) -> Option<bool> {
+        if self.positions.is_empty() {
+            return self.solve();
+        }
+        let mut positions = std::mem::take(&mut self.positions);
+        let mut probe = self.probe();
+        for slot in &positions {
+            probe.tuple_reads.push(slot.input);
+            probe.position_input(slot.result);
+        }
+        if !probe.solve()? || !self.resolve_positions(&probe, &mut positions, |_, _, _| None)? {
+            return Some(false);
+        }
+        for slot in &positions {
+            self.position_input(slot.result);
+        }
+        let ok = self.solve()?;
+        self.positions = positions;
+        Some(ok)
+    }
+
     // Alias only the requested slot. The other product variables are
     // fresh, so a sibling contributes neither a type nor a latent row.
     // The probe provides a width only. Its port IDs are private to it.
@@ -110,6 +167,26 @@ impl Graph {
 // Check both a discarded projection and aliasing a sibling to the result.
 #[cfg(test)]
 impl Position<Id> {
+    pub(in super::super) fn observe_weak(self, g: &Graph, owner: Id, i: Id, index: usize, r: Id) {
+        attached::output_replay::observe(|log| {
+            // Preserve the original coordinates of this binding. Its
+            // address itself need not be emitted into the Lean artifact.
+            let slots: Vec<_> = g
+                .shared
+                .values
+                .iter()
+                .filter_map(|(&(key, id), &actual)| (key == owner).then_some((id, actual)))
+                .collect();
+            let check = format!(
+                "Yulang.UnifiedInference.PendingTuple.Shared.check {slots:?} {i} {index} {r} {} {}",
+                self.input, self.index
+            );
+            log.cover("weak tuple coordinates", true);
+            log.insert(format!("{check} {} = true", self.result));
+            log.insert(format!("{check} {} = false", self.result + 1));
+        });
+    }
+
     fn observe(self, width: usize, first: Id, fields: Option<&Product<Id>>) {
         attached::output_replay::observe(|log| {
             let check = format!(

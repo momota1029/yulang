@@ -176,6 +176,7 @@ impl Store {
                 && s.arithmetic.is_empty()
                 && s.elements.is_empty()
                 && s.displays.is_empty()
+                && !matches!(s.template.as_deref(), Some(Template::Positions(_)))
                 && let Some(captures) = &s.captures
             {
                 captures.open(&mut g, &mut Instance::default());
@@ -200,7 +201,7 @@ impl Store {
                 ));
             }
         }
-        match g.solve() {
+        match g.solve_stored() {
             Some(false) => return Err(inconsistent(site)),
             None => return Ok(()),
             Some(true) => (),

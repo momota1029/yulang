@@ -156,3 +156,35 @@ fn reject(src: &str) {
         .unwrap_or_else(|| panic!("{src}"));
     assert_eq!(e.cause, Cause::InconsistentTypes, "{src}");
 }
+
+#[test]
+fn a_weak_projection_keeps_the_same_slots_across_components() {
+    let defs = format!("{EFFECTS}{F}my id x=x\nmy first p=p.0\nmy q=id first\nmy own p=q p");
+    for (first, second, ask, log) in [
+        ("fetch", "send", "read", "other"),
+        ("send", "fetch", "other", "read"),
+    ] {
+        let src = format!(
+            "{defs}
+our read ()=own ({first},{second}) 1
+our other ()=own ({second},{first}) 1
+outside ({ask} ())
+catch {log} (): log::emit(),_ -> 4"
+        );
+        check(
+            &src,
+            &[
+                ("read", "() -> [ask, log] int"),
+                ("other", "() -> [ask, log] int"),
+            ],
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["2", "4"]);
+    }
+    for body in [
+        "our bad (): str=own (1,2)",
+        "our bad (): [] int=own (fetch,send) 1",
+        "our bad (): [] int=(own (1,2.0)).f",
+    ] {
+        reject(&format!("{defs}\n{body}"));
+    }
+}

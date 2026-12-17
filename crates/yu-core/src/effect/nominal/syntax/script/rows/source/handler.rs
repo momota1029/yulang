@@ -833,41 +833,30 @@ pub(super) fn resolve(
         let mut folds = Vec::new();
         let mut selected = Vec::new();
         let mut projected = false;
-        let mut deferred = Vec::new();
-        for slot in positions.drain(..) {
-            if let Some(fields) = solved.products.get(&slot.input) {
-                if !product::tuple(fields) || !g.project_position(slot, fields.len()) {
-                    return Some(false);
-                }
-                projected = true;
-            } else if let Some(owner) = solved.declared_owner(slot.input) {
-                // Only a public layout is visible independently of which
-                // client opened the scheme. Never project type arguments.
-                if !d.bundled.public_layout(owner) {
-                    return None;
-                }
-                let Some(shape) = d.shapes.get(owner) else {
-                    return Some(false);
-                };
-                let Some((_, ty)) = shape.positional_field(slot.index) else {
-                    return Some(false);
-                };
-                if shape.quantified(ty) {
-                    return None;
-                }
-                let layout = d.attached.layouts.get(owner)?;
-                let field = data_fields::project(d, g, slot.input, owner, layout, ty, None)?;
-                g.flow(field, slot.result);
-                projected = true;
-            } else if solved.unknown_tuple(slot.input) {
-                deferred.push(slot);
-            } else if solved.record_kind(slot.input).is_some() {
-                return Some(false);
-            } else {
+        let count = positions.len();
+        if !g.resolve_positions(&solved, &mut positions, |g, slot, owner| {
+            // Only a public layout is visible independently of which
+            // client opened the scheme. Never project type arguments.
+            if !d.bundled.public_layout(owner) {
                 return None;
             }
+            let Some(shape) = d.shapes.get(owner) else {
+                return Some(false);
+            };
+            let Some((_, ty)) = shape.positional_field(slot.index) else {
+                return Some(false);
+            };
+            if shape.quantified(ty) {
+                return None;
+            }
+            let layout = d.attached.layouts.get(owner)?;
+            let field = data_fields::project(d, g, slot.input, owner, layout, ty, None)?;
+            g.flow(field, slot.result);
+            Some(true)
+        })? {
+            return Some(false);
         }
-        positions = deferred;
+        projected |= positions.len() < count;
         for call in std::mem::take(&mut g.pending_infix) {
             if let Some(owner) = solved.declared_owner(call.left)
                 && let Some(method) = d.methods.get(&(owner.into(), call.op.method()?.into()))
