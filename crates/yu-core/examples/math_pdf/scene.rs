@@ -204,6 +204,8 @@ impl Scene {
                 paragraphs.push(p);
                 open = true;
             } else if line.starts_with("ref-text ")
+                || line.starts_with("parent-tag ")
+                || line.starts_with("parent-anchor ")
                 || line.starts_with("anchor ")
                 || line.starts_with("work-anchor ")
             {

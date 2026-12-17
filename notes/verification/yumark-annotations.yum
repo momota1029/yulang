@@ -1,0 +1,30 @@
+\my navy = rgb {red:27,green:53,blue:86};
+\my teal = rgb {red:0,green:98,blue:102};
+\my title (d:_ -> [typography] _) = paragraph (color (with_body (with_size (fragment d) 18) 1) navy) (para {align:"left",indent:0,before:0});
+\my heading level key title = paragraph (color (with_body (section key title) 1) teal) (para {align:"left",indent:0,before:14});
+
+\title: 数式の注記と枝番号
+
+##:mean 和をまとめる
+六つの測定値の平均を $x$ とする。波括弧の上にも下にも、数式や短い説明を添えられる。
+
+$$6 x = underbrace(a+b+c+d+e+f, text="測定値の合計")$$
+
+$$6 x = overbrace(x+x+x+x+x+x, text=6 " 項")$$
+
+##:map 矢印に写像の名前を添える
+二つの写像が同じ値を返すとき、その関係を\ref:system;のように書く。右からの写像だけを指すなら\ref:right;を使う。
+
+$$a xrightarrow(f) x xleftarrow(g,"右からの写像") b$$
+
+$$::system
+f(a) = x \label("left") \
+g(b) = x \label("right")
+$$
+
+##:least 演算子と添字
+行内の $limits("arg min")_t$ は右下に添字を置く。別行の\ref:best;では、二つの値からの距離の二乗和を最小にする $t$ を求める。
+
+$$limits("arg min")_t ((t-a)^2+(t-b)^2) = (a+b)/2 \label("best")$$
+
+行列の階数を表す $op("rank")$ も、本文の立体で組める。

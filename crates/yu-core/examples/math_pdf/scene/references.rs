@@ -32,7 +32,7 @@ impl<'a> Index<'a> {
         while let Some((i, command)) = lines.next() {
             let next = lines.peek().map_or("", |&(_, l)| l);
             if let Some(value) = command.strip_prefix("ref-text ") {
-                if !next.starts_with("anchor ") {
+                if !next.starts_with("anchor ") && !next.starts_with("parent-anchor ") {
                     return Err("reference text without anchor".into());
                 }
                 description = Some(value);
@@ -57,9 +57,18 @@ impl<'a> Index<'a> {
                         command: i + 1,
                     },
                 );
-            } else if let Some(pair) = command.strip_prefix("anchor ") {
+            } else if let Some(pair) = command
+                .strip_prefix("anchor ")
+                .or_else(|| command.strip_prefix("parent-anchor "))
+            {
                 let (family, name) = key(pair)?;
-                let (text, paragraph) = if let Some(text) = next.strip_prefix("heading ") {
+                let (text, paragraph) = if command.starts_with("parent-anchor ") {
+                    (
+                        next.strip_prefix("parent-tag ")
+                            .ok_or("missing parent number")?,
+                        count,
+                    )
+                } else if let Some(text) = next.strip_prefix("heading ") {
                     (
                         text,
                         count.checked_sub(1).ok_or("heading outside paragraph")?,

@@ -212,3 +212,15 @@ In executable formulas, Cell is a nonempty expression. Separators apply only at
 the current nesting depth. Multline must occupy the entire grouped display
 after GroupedDisplayStart. It excludes top-level alignment marks, explicit
 row breaks and individual row labels.
+
+```text
+Brace        := ('underbrace' | 'overbrace') '(' Cell (',' 'text' '=' Cell)? ')'
+LongArrow    := ('xrightarrow' | 'xleftarrow') '(' Cell (',' Cell)? ')'
+NamedOp      := ('op' | 'limits') '(' MathString ')'
+SubequationStart := Indent '$$::' Identifier? Horizontal* Newline
+```
+
+MathString is a nonempty quoted string. Brace and arrow annotations are formulas.
+After SubequationStart, use ordinary display row breaks and optional row labels.
+Close with `$$`. Every row gets a suffix. A reference to the optional parent name
+targets the first row.

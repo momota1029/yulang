@@ -247,6 +247,55 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             }
             extra[end] = glyphs.len() as i32;
         }
+        // Horizontal constructions have fixed directory slots. In particular,
+        // the arrow in a relation and the arrow carrying a note can coexist.
+        let horizontal =
+            i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
+        let base = extra.len();
+        extra.resize(base + 4, 0);
+        for (k, ch) in ['⏞', '⏟', '→', '←'].into_iter().enumerate() {
+            let Some(id) = face.glyph_index(ch) else {
+                continue;
+            };
+            let Some(recipe) = variants.and_then(|v| v.horizontal_constructions.get(id)) else {
+                continue;
+            };
+            extra[base + k] =
+                i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
+            let piece = |id| -> Result<Glyph, String> {
+                let mut g = read(id, ch).ok_or("invalid horizontal piece")?;
+                // Keep both signed edges. Braces and arrows can sit entirely
+                // above the baseline, which the spacing must not count twice.
+                g.dimensions[1] = g.ink[0];
+                g.dimensions[2] = -g.ink[1];
+                Ok(g)
+            };
+            extra.push(glyphs.len() as i32);
+            for v in recipe.variants {
+                let mut g = piece(v.variant_glyph)?;
+                g.dimensions[0] = scale(v.advance_measurement.into());
+                glyphs.push(g);
+            }
+            extra.push(glyphs.len() as i32);
+            let end = extra.len();
+            extra.push(0);
+            if let Some(assembly) = recipe.assembly {
+                let mut mapped = false;
+                for part in assembly.parts {
+                    let mut g = piece(part.glyph_id)?;
+                    g.outline = mapped || part.part_flags.extender();
+                    mapped |= !g.outline;
+                    glyphs.push(g);
+                    extra.extend([
+                        scale(part.start_connector_length.into()),
+                        scale(part.end_connector_length.into()),
+                        scale(part.full_advance.into()),
+                        i32::from(part.part_flags.extender()),
+                    ]);
+                }
+            }
+            extra[end] = glyphs.len() as i32;
+        }
         // Combining marks are not standalone grapheme clusters in the
         // caller's symbol string. Give them stable slots of their own.
         let info = face.tables().math.and_then(|m| m.glyph_info);
@@ -299,7 +348,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             fraction.len(),
         )?;
         // Keep the original corner directory pointer immediately before metrics.
-        extra.extend([decoration, corners]);
+        extra.extend([horizontal, decoration, corners]);
         let metrics = fraction.len() + extra.len();
         extra[18 - fraction.len()] = i32::try_from(metrics).map_err(|_| "large MATH table")?;
         extra[19 - fraction.len()] =

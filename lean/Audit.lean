@@ -876,6 +876,9 @@ run_cmd do
 #print axioms Yulang.BoxPlacement.split_center
 #print axioms Yulang.BoxPlacement.multline_offsets
 #print axioms Yulang.BoxPlacement.multline_baseline
+#print axioms Yulang.BoxPlacement.annotation_inset
+#print axioms Yulang.BoxPlacement.annotation_clearance
+#print axioms Yulang.BoxPlacement.horizontal_join
 #print axioms Yulang.SourceMap.exact
 #print axioms Yulang.SourceMap.reciprocal
 #print axioms Yulang.SourceMap.forward_entries

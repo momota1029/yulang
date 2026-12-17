@@ -319,4 +319,30 @@ theorem multline_baseline (up down gap nextUp : Nat) :
   dsimp
   omega
 
+/-- Center either a nucleus or its annotation without trimming either edge. -/
+theorem annotation_inset (child width : Nat) (h : child ≤ width) :
+    let x := (width - child) / 2
+    x + child ≤ width ∧ x ≤ width - child - x ∧ width - child - x ≤ x + 1 := by
+  dsimp
+  omega
+
+/-- Stacking does not change the nucleus baseline, even if the annotation is taller. -/
+theorem annotation_clearance (up down gap noteUp noteDown : Int) :
+    let above := -(up + gap + noteDown)
+    let below := down + gap + noteUp
+    above + noteDown + gap = -up ∧ below - noteUp - gap = down ∧
+      below - above = up + down + 2 * gap + noteUp + noteDown := by
+  dsimp
+  omega
+
+/-- A connector can shorten a span by at most its available overlap. -/
+theorem horizontal_join (x step low high overlap extra : Nat)
+    (room : extra ≤ min low high - min (min low high) overlap)
+    (part : low ≤ step) (prev : high ≤ x) :
+    let join := min (min low high) overlap + extra
+    let start := x - join
+    start + join = x ∧ x ≤ start + step ∧ join ≤ low ∧ join ≤ high := by
+  dsimp
+  omega
+
 end Yulang.BoxPlacement

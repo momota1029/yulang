@@ -88,7 +88,7 @@ my data = if web: [] else: case args:
     [_,..rest] -> if builtin::length rest < 34: builtin::abort "missing MATH table" else: rest.map number
     _ -> builtin::abort "missing MATH table"
 // Resolve offsets once, independent of how many formulas use the same face.
-struct metrics {slot:int,offset:int,body:int}
+struct metrics {slot:int,offset:int,body:int,roman:int}
 my offsets (i:int) = {
     if i == builtin::length data: []
     else:
@@ -98,14 +98,15 @@ my offsets (i:int) = {
         [i] + offsets end
 }
 my starts = offsets 0
-my math_face (slot:int) (body:int) = {
+my math_face (slot:int) (body:int) (roman:int) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman}
 }
-my face slot = math_face slot 0
+my face slot = math_face slot 0 0
 my maximum (a:int) (b:int) = if a > b: a else: b
 my half (n:int) = std::int::div n 2
 my scaled (size:int) (n:int) = std::int::div (size*n+500) 1000
+my signed size n = if n < 0: 0 - scaled size (0-n) else: scaled size n
 my metric (f:metrics) size i = scaled size data[f.offset+i]
 my xy (x:int) (y:int) = x.show + " " + y.show
 my at (id:int) x y = id.show + " " + xy x y
@@ -122,8 +123,8 @@ my locate_text (key:str) (lo:int) (hi:int): str = {
     else if name < key: locate_text key (mid+1) hi
     else: locate_text key lo mid
 }
-my text_box (f:metrics) (size:int) (text:str) = {
-    my key = f.body.show + ":" + text
+my text_box (slot:int) (size:int) (text:str) = {
+    my key = slot.show + ":" + text
     my entry = locate_text key 0 (builtin::length text_pool)
     case entry.split " ":
         [slot,w,h,d] ->
@@ -134,7 +135,7 @@ my text_box (f:metrics) (size:int) (text:str) = {
 my glyph (f:metrics) size (slot:int) = {
     my i = data[f.offset+18] + slot * 4
     my id = drawing::store ("sized " + f.slot.show + " " + xy slot size)
-    box {id:id,width:metric f size i,up:metric f size (i+1),down:metric f size (i+2),slot:slot}
+    box {id:id,width:metric f size i,up:signed size data[f.offset+i+1],down:signed size data[f.offset+i+2],slot:slot}
 }
 my beside (a:box) gap (b:box) = {
     my x = a.width + gap
@@ -166,7 +167,6 @@ my minimum (a:int) (b:int) = if a < b: a else: b
 // MATH correction heights are signed and measured up from each glyph's
 // own baseline. The shift used to center an integral changes that baseline.
 struct edge {record:int,size:int,origin:int,high:int,low:int}
-my signed size n = if n < 0: 0 - scaled size (0-n) else: scaled size n
 // Signed anchors include negative positions on zero-advance marks.
 my decoration (f:metrics) = data[f.offset+data[f.offset+18]-2]
 my anchor (f:metrics) size (a:box) = {
@@ -300,12 +300,11 @@ my variant (f:metrics) size slot need = {
 
 // A vertical assembly runs from the foot to the top. Start at maximum
 // length, then spread any available extra overlap over the joints.
-my assemble (f:metrics) size slot need = {
-    my r = construction f slot
+my assemble (f:metrics) size r need across = {
     if r == 0: builtin::abort "missing vertical construction"
     my start = data[f.offset+r+1]
     my end = data[f.offset+r+2]
-    if start == end: builtin::abort "no vertical assembly large enough"
+    if start == end: builtin::abort (if across: "no horizontal assembly large enough" else: "no vertical assembly large enough")
     my overlap = metric f size 33
     my $span = 0
     my $capacity = 0
@@ -329,13 +328,15 @@ my assemble (f:metrics) size slot need = {
             &slack = $slack + cap - floor
         &prev = high
     my remaining = maximum 0 (need - $span)
-    if remaining > 0 and $grow < 1: builtin::abort "no vertical extender"
+    if remaining > 0 and $grow < 1: builtin::abort (if across: "no horizontal extender" else: "no vertical extender")
     my extra = if remaining == 0: 0 else: std::int::div (remaining + $grow - 1) $grow
     my cap = $capacity + extra * $slack
     my shrink = minimum cap ($span + extra * $grow - need)
     my $y = 0
     my $id = -1
     my $w = 0
+    my $top = 0
+    my $bottom = 0
     my $spent = 0
     &prev = 0
     for i in start..<end:
@@ -354,16 +355,54 @@ my assemble (f:metrics) size slot need = {
             &spent = $spent + join - base
             my y = $y + base + cut
             my old = $id
-            &id = if old < 0: part.id else: pair old 0 0 part.id 0 y
-            &w = maximum $w part.width
+            &id = if old < 0: part.id else if across: pair old 0 0 part.id (0-y) 0 else: pair old 0 0 part.id 0 y
+            if across:
+                &top = if old < 0: part.up else: maximum $top part.up
+                &bottom = if old < 0: part.down else: maximum $bottom part.down
+            else: &w = maximum $w part.width
             &prev = high
             &y = y - step
     my down = metric f size (data[f.offset+18]+start*4+2)
-    box {id:$id,width:$w,up:0 - $y - down,down:down,slot:(-1)}
+    if across: box {id:$id,width:0 - $y,up:$top,down:$bottom,slot:(-1)}
+    else: box {id:$id,width:$w,up:0 - $y - down,down:down,slot:(-1)}
 }
 my stretch (f:metrics) size slot need = {
     my i = variant f size slot need
-    if height f size i < need: assemble f size slot need else: glyph f size i
+    if height f size i < need: assemble f size (construction f slot) need false else: glyph f size i
+}
+
+// Horizontal directory entries have the same shape as vertical recipes.
+// Choose a prepared size before joining pieces from left to right.
+my wide (f:metrics) size (mark:str) need = {
+    my directory = data[f.offset+data[f.offset+18]-3]
+    my k = case mark:
+        "⏞" -> 0
+        "⏟" -> 1
+        "→" -> 2
+        "←" -> 3
+        _ -> builtin::abort "invalid horizontal mark"
+    my r = data[f.offset+directory+k]
+    if r == 0: builtin::abort ("missing horizontal construction " + mark)
+    my $choice = -1
+    for i in data[f.offset+r]..<data[f.offset+r+1]:
+        my w = metric f size (data[f.offset+18]+4*i)
+        if $choice < 0 and not (w < need): &choice = i
+    if $choice < 0: assemble f size r need true else: glyph f size $choice
+}
+// Attach a centered mark or note while keeping the nucleus baseline.
+my annotated (a:box) (b:box) gap above = {
+    my w = maximum a.width b.width
+    my rise = a.up + gap + b.down
+    my drop = a.down + gap + b.up
+    my dy = if above: 0 - rise else: drop
+    my id = pair a.id (half (w-a.width)) 0 b.id (half (w-b.width)) dy
+    box {id:id,width:w,up:if above: rise + b.up else: a.up,down:if above: a.down else: drop + b.down,slot:(-1)}
+}
+my wide_arrow (f:metrics) size mark (top:box) (bottom:box) = {
+    my need = maximum size (maximum top.width bottom.width + scaled size 600)
+    my arrow = recenter (metric f size 0) (wide f size mark need)
+    my upper = annotated arrow top (metric f size 29) true
+    if bottom.id < 0: upper else: annotated upper bottom (metric f size 31) false
 }
 
 struct root_style {gap:int, share:int, right:int}
@@ -402,9 +441,11 @@ struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,mark:str,c
 my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",mark:"",cols:0,rows:0}
 my em_at (f:metrics) (level:int) =
     if level < 2: 1000 else: data[f.offset + (if level == 2: 6 else: 7)]
+my is_arrow (p:frame) = (p.tag == "mover" or p.tag == "munder") and (p.mark == "→" or p.mark == "←")
+my has_note (p:frame) = p.mark == "note" or is_arrow p
 my next_level (p:frame) = {
     my scripted = p.a.id > (-1) and (p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup")
-    if scripted: (if p.level < 2: 2 else: 3)
+    if scripted or is_arrow p or (p.mark == "note" and p.a.id > (-1)): (if p.level < 2: 2 else: 3)
     else if p.tag == "mfrac" and p.level < 3: p.level + 1
     else: p.level
 }
@@ -558,6 +599,12 @@ my finish (f:metrics) (p:frame) = {
         my l = glyph f size (find_slot p.mark)
         if a.id < 0: l else: beside l 0 a
     else if a.id < 0: builtin::abort ("empty " + p.tag)
+    else if is_arrow p: wide_arrow f size p.mark a b
+    else if p.mark == "note" and (p.tag == "mover" or p.tag == "munder"):
+        if b.id < 0 or p.c.id > (-1): builtin::abort "expected one annotation"
+        annotated a b (scaled size 100) (p.tag == "mover")
+    else if (p.mark == "⏞" or p.mark == "⏟") and (p.tag == "mover" or p.tag == "munder"):
+        annotated a (wide f size p.mark a.width) (scaled size 100) (p.tag == "mover")
     else if b.id < 0:
         case p.tag:
             "mover" -> decorate f size a p.mark
@@ -583,7 +630,7 @@ my open_tag (f:metrics) level tight (tag:str) (text:str) = {
     my size = em_at f level
     my p = start tag level tight
     if tag == "mtext":
-        my b = text_box f size text
+        my b = text_box f.body size text
         frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort ("empty " + tag)
@@ -627,11 +674,15 @@ my add_child (f:metrics) (parent:frame) (p:frame) = {
     else if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
-        my kind = if p.tag == "mo" or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom else: "ord"
+        my kind = if is_arrow p: "rel" else if p.tag == "mo" or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom else: "ord"
         push parent (finish f p) kind
 }
 my reduce_frame (f:metrics) (parent:frame) (p:frame) (cells:list int) = {
-    if (parent.tag == "mover" or parent.tag == "munder") and parent.a.id > (-1):
+    if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
+    else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
+    else if (parent.tag == "mover" or parent.tag == "munder") and not (has_note parent) and parent.a.id > (-1):
         if not (p.tag == "mo") or p.a.id > (-1): builtin::abort "expected math accent"
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:parent.a,b:empty,c:empty,atom:parent.atom,mark:p.mark,cols:0,rows:0}
     else if p.tag == "mtd" and parent.tag == "mtr":
@@ -667,6 +718,13 @@ my open_element (f:metrics) (frames:list frame) (p:frame) (word:str) = case word
     [raw,text] -> {
         my tag = case raw:
             "mtable columnalign='left'" -> "mtable"
+            "mover" -> "msup"
+            "munder" -> "msub"
+            "munderover" -> "msubsup"
+            "mover accent='false'" -> "mover"
+            "munder accentunder='false'" -> "munder"
+            "mo form='prefix' movablelimits='true'" -> "mo"
+            "mo form='prefix' movablelimits='false'" -> "mo"
             "mover accent='true'" -> "mover"
             "munder accentunder='true'" -> "munder"
             _ -> raw
@@ -675,24 +733,37 @@ my open_element (f:metrics) (frames:list frame) (p:frame) (word:str) = case word
         if tag == "mtd" and not (p.tag == "mtr"): builtin::abort "unexpected matrix cell"
         if tag == "mtr" and not (p.tag == "mtable"): builtin::abort "unexpected matrix row"
         my value = if tag == "mo": operator_glyph text else: text
-        my q = open_tag f (next_level p) (cramped p) tag value
+        my level = next_level p
+        my prefix = raw == "mo form='prefix' movablelimits='true'" or raw == "mo form='prefix' movablelimits='false'"
+        my q = if prefix:
+            my b = text_box f.roman (em_at f level) text
+            my atom = if raw == "mo form='prefix' movablelimits='true'": "limits" else: "op"
+            frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
+        else: open_tag f level (cramped p) tag value
         if raw == "mtable columnalign='left'":
             [frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"cases",cols:0,rows:0}] + frames
+        else if raw == "mover accent='false'" or raw == "munder accentunder='false'":
+            [frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"note",cols:0,rows:0}] + frames
         else: [q] + frames
     }
     _ -> builtin::abort ("invalid MathML " + word)
 // A combining accent and the preceding '>' form one grapheme.
 // Match the complete token instead of splitting that grapheme.
 my open_child (f:metrics) (frames:list frame) (p:frame) (word:str) = {
-    if (p.tag == "mover" or p.tag == "munder") and p.a.id > (-1):
+    if p.tag == "mover" and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←"):
+        my mark = if word == "mo stretchy='true'>→": "→" else: "←"
+        [frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}] + frames
+    else if (p.tag == "mover" or p.tag == "munder") and not (has_note p) and p.a.id > (-1):
         my mark = case word:
+            "mo class='brace' stretchy='true'>⏟" -> "⏟"
+            "mo class='brace' stretchy='true'>⏞" -> "⏞"
             "mo stretchy='true'>_" -> "_"
             "mo stretchy='true'>‾" -> "‾"
             "mo stretchy='false'>̂" -> "̂"
             "mo stretchy='false'>̃" -> "̃"
             "mo stretchy='false'>⃗" -> "⃗"
             _ -> builtin::abort "unsupported math accent"
-        if not (p.mark == "" and ((p.tag == "munder") == (mark == "_"))): builtin::abort "unexpected math accent"
+        if not (p.mark == "" and ((p.tag == "munder") == (mark == "_" or mark == "⏟"))): builtin::abort "unexpected math accent"
         my stub = frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
         [stub] + frames
     else: open_element f frames p word
@@ -709,7 +780,8 @@ my typeset_math (f:metrics) level (m:math) = {
         if word.len > 0:
             my frames = $stack
             my p = frames[0]
-            if word == "/" + p.tag + ">":
+            my limit_end = (word == "/munder>" and p.tag == "msub") or (word == "/mover>" and p.tag == "msup") or (word == "/munderover>" and p.tag == "msubsup")
+            if word == "/" + p.tag + ">" or limit_end:
                 my next = close_tag f frames $cells
                 if p.tag == "mtd":
                     my blank = p.a.id < 0 and frames[1].cols == 1 and frames[2].mark == "cases"
@@ -993,16 +1065,31 @@ my take_label (source:str) = case source.split "<label>":
         (left + right,name)
     }
     _ -> builtin::abort "multiple labels on one equation row"
-my write_tag (name:str) = {
-    if number_all or not (name == ""):
-        my n = numbering::step "equation"
+// Bijective base 26. The parent advances the ordinary counter once.
+my suffix_of (i:int): str = {
+    my q = std::int::div i 26
+    my k = i - q*26
+    my letter = std::text::str::index_range_raw "abcdefghijklmnopqrstuvwxyz" k (k+1)
+    if q == 0: letter else: suffix_of (q-1) + letter
+}
+my begin_branches (name:str) = {
+    my n = numbering::step "equation"
+    if not (name == ""):
+        say ("ref-text 式(" + n + ")")
+        say ("parent-anchor equation " + field name)
+        say ("parent-tag (" + n + ")")
+    n
+}
+my write_tag (name:str) (parent:str) (i:int) = {
+    if number_all or not (name == "") or not (parent == ""):
+        my n = if parent == "": numbering::step "equation" else: parent + suffix_of i
         if not (name == ""):
             say ("ref-text 式(" + n + ")")
             say ("anchor equation " + field name)
         say ("tag (" + n + ")")
 }
-my put_display (b:box) (name:str) = {
-    write_tag name
+my put_display (b:box) (name:str) parent i = {
+    write_tag name parent i
     say ("display " + at b.id b.width b.up + " " + b.down.show)
 }
 // MathML for the display alignment generated by Yumark. Each cell is
@@ -1012,7 +1099,9 @@ struct aligned {left:box,right:box,name:str,gap:int}
 // preceded by the same space as the relation in an unsplit row.
 my cell_gap (s:str) = {
     my (found,before,tail) = builtin::str_partition s "<mo>"
-    if found and (before == "" or before == "<mrow>"):
+    my (arrow,prefix,_) = builtin::str_partition s "<mover accent='false'><mo stretchy='true'>"
+    if arrow and (prefix == "<mrow>" or prefix == "<mrow><munder accentunder='false'>"): atom_gap 0 "ord" "rel"
+    else if found and (before == "" or before == "<mrow>"):
         my (_,op,_) = builtin::str_partition tail "</mo>"
         atom_gap 0 "ord" (atom_class (operator_glyph op))
     else: 0
@@ -1050,7 +1139,7 @@ my table_rows (table:str) = {
 }
 // Each cell is boxed once, before placing any row. For a grouped
 // derivation keep all rows together and use the math axis for its tag.
-my write_table (f:metrics) (table:str) (grouped:bool) (group_name:str) = {
+my write_table (f:metrics) (table:str) (grouped:bool) (group_name:str) (parent:str) = {
     my $left = 0
     my $right = 0
     my $gap = 0
@@ -1061,7 +1150,8 @@ my write_table (f:metrics) (table:str) (grouped:bool) (group_name:str) = {
         &right = maximum $right entry.right.width
         &gap = maximum $gap entry.gap
     my $stack = empty
-    for item in items:
+    for i in 0..<(builtin::length items):
+        my item = items[i]
         my a = item.left
         my b = item.right
         my line = if b.id < 0: a else:
@@ -1071,13 +1161,13 @@ my write_table (f:metrics) (table:str) (grouped:bool) (group_name:str) = {
         if grouped:
             my prev = $stack
             &stack = if prev.id < 0: line else: stack_boxes 400 prev line
-        else: put_display line item.name
+        else: put_display line item.name parent i
     if grouped:
         my b = $stack
         my delta = b.up - b.down
         my mid = if delta < 0: 0 - half (1-delta) else: half delta
         my centered = vertical (mid - metric f 1000 0) b
-        put_display centered group_name
+        put_display centered group_name "" 0
     ()
 }
 my write_multline (f:metrics) (table:str) = {
@@ -1088,43 +1178,46 @@ my write_multline (f:metrics) (table:str) = {
         &line = $line + " " + at b.id b.width b.up + " " + b.down.show
     $line
 }
-my write_display (slot:int) (body:int) (source:str) = {
+my write_display (slot:int) (body:int) (roman:int) (source:str) = {
     my suffix = " columnspacing='0em' columnalign='right left'><mtr>"
     my (table,before,rest) = builtin::str_partition source suffix
     my (has_group,prefix,attr) = builtin::str_partition before "<mtable data-split='"
+    my (branch,head,family) = builtin::str_partition before "<mtable data-branches='"
     my (long,start,key) = builtin::str_partition before "<mtable data-multline='"
     if table and long and start == "":
         my name = strip_last key "'"
         my (labelled,_,_) = builtin::str_partition rest "<label>"
         if labelled: builtin::abort "row label inside a grouped equation"
-        my command = if web: "display multline " + field rest else: write_multline (math_face slot body) rest
-        write_tag (field name)
+        my command = if web: "display multline " + field rest else: write_multline (math_face slot body roman) rest
+        write_tag (field name) "" 0
         say command
     else if table and has_group and prefix == "":
         my group_name = strip_last attr "'"
         my (labelled,_,_) = builtin::str_partition rest "<label>"
         if labelled: builtin::abort "row label inside a grouped equation"
         if web:
-            write_tag (field group_name)
+            write_tag (field group_name) "" 0
             say ("display split " + field rest)
-        else: write_table (math_face slot body) rest true group_name
-    else if table and before == "<mtable":
+        else: write_table (math_face slot body roman) rest true group_name ""
+    else if table and (before == "<mtable" or (branch and head == "")):
+        my parent = if branch: begin_branches (strip_last family "'") else: ""
         if web:
             say "align"
-            for row in (table_rows rest):
-                my (plain,name) = take_label row
-                write_tag name
+            my parts = table_rows rest
+            for i in 0..<(builtin::length parts):
+                my (plain,name) = take_label parts[i]
+                write_tag name parent i
                 say ("display " + field plain)
             say "endalign"
-        else: write_table (math_face slot body) rest false ""
+        else: write_table (math_face slot body roman) rest false "" parent
     else:
         my (plain,name) = take_label source
         if web:
-            write_tag name
+            write_tag name "" 0
             say ("display " + field plain)
         else:
-            my b = layout_at (math_face slot body) (math {mathml:plain,})
-            put_display b name
+            my b = layout_at (math_face slot body roman) (math {mathml:plain,})
+            put_display b name "" 0
 }
 
 my sheet (document:rows) = {
@@ -1158,7 +1251,7 @@ my key (t:citation) = {
     field (t.family + " " + t.name)
 }
 my write_inline (font:style) (body:int) (source:str) = {
-    my b = typeset_math (math_face font.formula body) 1 (math {mathml:source,})
+    my b = typeset_math (math_face font.formula body font.fonts.regular) 1 (math {mathml:source,})
     say ("inline " + at b.id b.width b.up + " " + b.down.show)
 }
 my page_command kind (part:span) = {
@@ -1174,7 +1267,8 @@ my write_part (part:span) = {
     my formula = part.kind == "inline" or part.kind == "display"
     my slot = if formula:
         my (with_text,_,_) = builtin::str_partition part.content "<mtext>"
-        if with_text: text_face font else: 0
+        my (prefix,_,_) = builtin::str_partition part.content "<mo form='prefix'"
+        if with_text: text_face font else if prefix: font.fonts.regular else: 0
     else: text_face font
     say ("style " + xy slot font.size)
     case part.kind:
@@ -1225,7 +1319,7 @@ my write_part (part:span) = {
             my n = numbering::statement part.target.family
             if not (part.target.name == ""): say ("anchor " + key part.target)
             say ("heading " + field part.content + n)
-        "display" -> write_display font.formula slot part.content
+        "display" -> write_display font.formula slot font.fonts.regular part.content
         "inline" -> if web: say ("inline " + field part.content) else: write_inline font slot part.content
         _ -> builtin::abort "unknown span"
 }

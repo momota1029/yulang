@@ -14,6 +14,9 @@ table,svg{margin:1em auto}td{padding:0 1em}svg{display:block;max-width:100%}
 a{color:#006b68;text-underline-offset:.22em}
 a:hover,:target{background:#fff0b6}
 math{font-family:'Asana Math',math}
+/* Prefer a face with horizontal assemblies for long notes. */
+math:has(mo.brace,mo[stretchy=true]:first-child){font-family:'STIX Two Math','Asana Math',math}
+mo[form=prefix]{font-family:var(--body,serif);font-style:normal;white-space:pre}
 mtext{font-family:var(--body,serif);white-space:pre}
 mtable[columnalign=left]>mtr>mtd{text-align:left}
 .multline{margin:.8em 0;overflow-x:auto;overflow-y:hidden;padding-block:.45em;break-inside:avoid}
@@ -24,9 +27,9 @@ mtable[columnalign=left]>mtr>mtd{text-align:left}
 /* Some math fonts have no horizontal assembly for the bar. Keep the
    MathML operator and span the base with one rule in the current color. */
 @supports selector(mover:has(>mo)){
-  mover:has(>mo[stretchy=true]:last-child){border-top:.055em solid;padding-top:.12em}
-  munder:has(>mo[stretchy=true]:last-child){border-bottom:.055em solid;padding-bottom:.12em}
-  :is(mover,munder)>mo[stretchy=true]:last-child{font-size:0}
+  mover:has(>mo[stretchy=true]:not(.brace):last-child){border-top:.055em solid;padding-top:.12em}
+  munder:has(>mo[stretchy=true]:not(.brace):last-child){border-bottom:.055em solid;padding-bottom:.12em}
+  :is(mover,munder)>mo[stretchy=true]:not(.brace):last-child{font-size:0}
 }
 .equations{display:grid;align-items:center;grid-template-columns:1fr max-content max-content 1fr;row-gap:.8em;overflow-x:auto;overflow-y:hidden;padding-block:.45em;margin:.8em 0}
 .equations math{grid-column:2/4;justify-self:center}
@@ -65,7 +68,9 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
             "color:rgb({} {} {});font-size:{size}pt",
             ink[0], ink[1], ink[2]
         );
-        let style = if matches!(op, "display" | "inline") && value.contains("<mtext>") {
+        let style = if matches!(op, "display" | "inline")
+            && (value.contains("<mtext>") || value.contains("<mo form="))
+        {
             format!("{style};--body:{font}")
         } else {
             style
@@ -151,7 +156,10 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
             }
             "ref-text" => {}
             "work-anchor" => marker = format!(" id='p{}'", labels.work(value)?.command),
-            "anchor" => marker = format!(" id='p{}'", labels.lookup(value)?.command),
+            "parent-tag" => {}
+            "parent-anchor" | "anchor" => {
+                marker = format!(" id='p{}'", labels.lookup(value)?.command)
+            }
             "tag" => tag = escape(value),
             "heading" | "text" if open => {
                 let el = if op == "heading" { "strong" } else { "span" };
@@ -180,7 +188,8 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
             }
             "align" if !aligned => {
                 aligned = true;
-                out.push_str("<div class='equations'>");
+                write!(out, "<div class='equations'{marker}>").unwrap();
+                marker.clear();
             }
             "endalign" if aligned => {
                 aligned = false;
@@ -334,6 +343,14 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "munder accentunder='true'"
                 | "mo stretchy='true'"
                 | "mo stretchy='false'"
+                | "mo class='brace' stretchy='true'"
+                | "mover accent='false'"
+                | "munder accentunder='false'"
+                | "mo form='prefix' movablelimits='true'"
+                | "mo form='prefix' movablelimits='false'"
+                | "munder"
+                | "mover"
+                | "munderover"
                 | "mi"
                 | "mo"
                 | "mn"

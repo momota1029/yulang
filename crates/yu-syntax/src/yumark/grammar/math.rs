@@ -37,13 +37,17 @@ where
                 .last()
                 .is_none_or(|b| matches!(b, b'\r' | b'\n'))
         {
-            let name = self.position + 1;
+            let branches = self.source[self.position..end].starts_with("::");
+            let name = self.position + if branches { 2 } else { 1 };
             let stop = identifier_end(self.source, name, end);
             if self.source[stop..end]
                 .trim_start_matches([' ', '\t'])
                 .starts_with(['\r', '\n'])
             {
-                self.emit_token(K::Colon, self.position..name);
+                self.emit_token(
+                    if branches { K::ColonColon } else { K::Colon },
+                    self.position..name,
+                );
                 if name < stop {
                     self.emit_token(K::Identifier, name..stop);
                 }
@@ -133,6 +137,12 @@ where
                             | "matrix"
                             | "cases"
                             | "multline"
+                            | "underbrace"
+                            | "overbrace"
+                            | "xrightarrow"
+                            | "xleftarrow"
+                            | "op"
+                            | "limits"
                             | "sin"
                             | "cos"
                             | "tan"

@@ -1827,3 +1827,54 @@ python3 -B tools/census/yumark_ams.py "$bin" "$math" "$mincho" "$gothic"
 空白の保持、一段と二段での各行の座標、番号と間隔、行別ラベルの拒否を確認した。
 標準の A5 で全角28字が先頭行なら収まり、番号付きの最終行なら空きの不足を診断する。
 `--map` は長い式の各行と番号から同じ原稿範囲を引ける。
+
+## 波括弧、注記、演算子と枝番号（2026-12-17、持ち主の決定）
+
+横方向の組み立てに書体の MATH テーブルを使う。Rust が字形の候補と部品の
+接続幅を供給し、Yulang 側で繰り返す個数、接続部の重なり、注記の位置を決める。
+注記は添字の大きさで組み、演算子名は本文の立体で組む。通常の文書と同じく
+HTML は MathML、印刷は測定済みの箱を出力する。
+
+§6 の核で新たな effect は要らない。数式は従来の math の構築に帰着し、
+波括弧の本体と任意の text、矢印の上と下を原稿順に一度ずつ評価する。
+空の引数を補う計算は発生しない。枝番号のある表では Yulang の numbering
+に親の番号を一つだけ要求し、各行を個別の表示式にする。前方参照の解決は描画後の
+索引を使い、行の再評価を伴わない。整数上での中央配置と領域の分離を
+BoxPlacement で検査する。Rust の書体の読み取りと MathML の変換は証明外である。
+
+記法の比較には Typst 0.15.1 の `typst-library/src/math/underover.rs` と
+`op.rs`、親と行の採番には `amsmath.sty` の `subequations` を参照した。
+Yumark で採用した引数順と省略の規則は[仕様](../../spec/yumark.md)に従う。
+
+### 注記と枝番号の検算
+
+[原稿](../verification/yumark-annotations.yum)を標準の組版スクリプトの末尾に置く。
+以下はリポジトリ直下から実行する。自動検査は Python の pypdf と mutool を使う。
+
+```sh
+cargo build --locked --release -p yu-core --features syntax,pdf --example math_pdf
+bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
+math=$(kpsewhich latinmodern-math.otf)
+asana=/usr/share/fonts/opentype/asana-math/Asana-Math.otf
+stix=/usr/share/fonts/opentype/stix/STIXTwoMath-Regular.otf
+mincho=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+gothic=/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
+python3 -B tools/census/yumark_annotations.py "$bin" "$math" "$asana" "$stix" "$mincho" "$gothic"
+
+out=$(mktemp -d)
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu > "$out/paper.yu"
+cat notes/verification/yumark-annotations.yum >> "$out/paper.yu"
+"$bin" --map --flow "$out/paper.yu" "$out/paper.pdf" '𝑥𝑦𝑎𝑏𝑐𝑑𝑒𝑓𝑔𝑖𝑛𝑡𝑢𝑣𝑤𝑧+−=0123456789≤≥<>√()[]{}|‖' \
+    "$math" "$mincho" --body "$gothic" > "$out/map.json"
+"$bin" --html "$out/paper.yu" "$out/paper.html"
+```
+
+2026-12-17 に三書体で、波括弧と矢印の文字抽出、注記と添字の座標、親と行の
+参照先を検査した。27 行の組では `(1z)` の次の `(1aa)` を最終ページで参照でき、
+親のリンクは先頭ページを指した。HTML では伸縮記号を含む数式に STIX Two Math を
+優先し、Chromium で六項の和を覆う長さを確認した。書体は HTML に埋め込まないため、
+閲覧環境によって伸縮の結果は変わる。演算子名には数式内の本文と同じ事前計測の制限がある。
+
+Lean の `BoxPlacement.annotation_inset`、`annotation_clearance`、`horizontal_join` は
+`lake build --wfail` と `lake env lean --trust=0 Audit.lean` を通し、三補題の依存公理は
+`propext`、`Classical.choice`、`Quot.sound` に限られた。

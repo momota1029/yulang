@@ -41,6 +41,12 @@ impl Output {
         self.push("<");
         self.push(tag);
         self.push(">");
+        self.escaped(text);
+        self.push("</");
+        self.push(tag);
+        self.push(">");
+    }
+    fn escaped(&mut self, text: &str) {
         for c in text.chars() {
             match c {
                 '&' => self.push("&amp;"),
@@ -49,9 +55,6 @@ impl Output {
                 _ => self.push(c.encode_utf8(&mut [0; 4])),
             }
         }
-        self.push("</");
-        self.push(tag);
-        self.push(">");
     }
 }
 
@@ -77,8 +80,10 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
     let body = one(n, K::MathBody)?;
     let mut out = Output::default();
     let xs = items(&body);
+    let branches = n.children_with_tokens().any(|t| t.kind() == K::ColonColon);
     let split = n.children_with_tokens().any(|t| t.kind() == K::Colon);
     if split
+        || branches
         || (n.kind() == K::BlockMathExpression
             && xs.iter().any(|x| matches!(symbol(x), "&" | "\\")))
     {
@@ -86,11 +91,14 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
             T(t) if t.kind() == K::Identifier => Some(t),
             _ => None,
         });
-        let key = split.then(|| name.as_ref().map_or("", |t| t.text()));
+        let key = (split || branches).then(|| name.as_ref().map_or("", |t| t.text()));
         if let [T(t), N(g)] = xs.as_slice()
             && t.text() == "multline"
             && g.kind() == K::MathGroup
         {
+            if branches {
+                return Err(unsupported(g));
+            }
             let key = key.ok_or_else(|| unsupported(g))?;
             let inner = items(g);
             if !inner.iter().any(|x| symbol(x) == ",")
@@ -111,7 +119,7 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
             }
             out.push("</mtable>");
         } else {
-            out.table(&body, &xs, "\\", "&", key)?;
+            out.table(&body, &xs, "\\", "&", key.map(|k| (k, branches)))?;
         }
     } else {
         out.row(&body, &xs)?;
@@ -126,13 +134,17 @@ impl Output {
         xs: &[Item],
         row: &str,
         col: &str,
-        split: Option<&str>,
+        split: Option<(&str, bool)>,
     ) -> Check<()> {
         if col == "&" {
             self.push("<mtable");
-            if let Some(key) = split {
+            if let Some((key, branches)) = split {
                 // The parser restricts this attribute to an identifier or empty text.
-                self.push(" data-split='");
+                self.push(if branches {
+                    " data-branches='"
+                } else {
+                    " data-split='"
+                });
                 self.push(key);
                 self.push("'");
             }
@@ -207,7 +219,10 @@ impl Output {
             } else {
                 // The factor reader already owns groups, scripts and holes.
                 // Split only the outer row, without revisiting any embedding.
-                if auto && matches!(left.base, Primary::Symbol(s) if relation(s).is_some()) {
+                if auto
+                    && (matches!(left.base, Primary::Symbol(s) if relation(s).is_some())
+                        || matches!(left.base, Primary::Group("xrightarrow" | "xleftarrow", _)))
+                {
                     self.push("</mrow></mtd>");
                     self.push(RIGHT_CELL);
                     self.push("<mrow>");
@@ -223,12 +238,29 @@ impl Output {
     fn factor(&mut self, n: &Node, f: Factor<'_>, strip: bool) -> Check<()> {
         // Keep superscript-first syntax in its original evaluation order
         // by nesting the two script operators in that case.
+
+        let limits = matches!(f.base, Primary::Group("limits", _));
+        let (lower, upper, both, upper_first) = if limits {
+            (
+                ("<munder>", "</munder>"),
+                ("<mover>", "</mover>"),
+                ("<munderover>", "</munderover>"),
+                "<munder><mover>",
+            )
+        } else {
+            (
+                ("<msub>", "</msub>"),
+                ("<msup>", "</msup>"),
+                ("<msubsup>", "</msubsup>"),
+                "<msub><msup>",
+            )
+        };
         let (open, close) = match (f.first, f.second) {
             (None, None) => ("", ""),
-            (Some(("_", _)), None) => ("<msub>", "</msub>"),
-            (Some(("^", _)), None) => ("<msup>", "</msup>"),
-            (Some(("_", _)), Some(("^", _))) => ("<msubsup>", "</msubsup>"),
-            (Some(("^", _)), Some(("_", _))) => ("<msub><msup>", "</msub>"),
+            (Some(("_", _)), None) => lower,
+            (Some(("^", _)), None) => upper,
+            (Some(("_", _)), Some(("^", _))) => both,
+            (Some(("^", _)), Some(("_", _))) => (upper_first, lower.1),
             _ => return Err(unsupported(n)),
         };
         self.push(open);
@@ -236,13 +268,70 @@ impl Output {
         if let Some((kind, x)) = f.first {
             self.primary(n, x, true)?;
             if kind == "^" && f.second.is_some() {
-                self.push("</msup>");
+                self.push(upper.1);
             }
         }
         if let Some((_, x)) = f.second {
             self.primary(n, x, true)?;
         }
         self.push(close);
+        Ok(())
+    }
+
+    fn annotated(&mut self, n: &Node, op: &str, inner: &[Item]) -> Check<()> {
+        let mut args = inner.split(|x| symbol(x) == ",");
+        let first = args.next().unwrap();
+        let second = args.next();
+        if first.is_empty() || second.is_some_and(<[_]>::is_empty) || args.next().is_some() {
+            return Err(error(n, Cause::Arity));
+        }
+        if matches!(op, "xrightarrow" | "xleftarrow") {
+            // Upper note first, even if both notes contain effectful holes.
+            if second.is_some() {
+                self.push("<munder accentunder='false'>");
+            }
+            self.push("<mover accent='false'><mo stretchy='true'>");
+            self.push(if op == "xrightarrow" { "→" } else { "←" });
+            self.push("</mo>");
+            self.row(n, first)?;
+            self.push("</mover>");
+            if let Some(lower) = second {
+                self.row(n, lower)?;
+                self.push("</munder>");
+            }
+            return Ok(());
+        }
+        let below = op == "underbrace";
+        let close = if below { "</munder>" } else { "</mover>" };
+        if second.is_some() {
+            self.push(if below {
+                "<munder accentunder='false'>"
+            } else {
+                "<mover accent='false'>"
+            });
+        }
+        self.push(if below {
+            "<munder accentunder='true'>"
+        } else {
+            "<mover accent='true'>"
+        });
+        self.row(n, first)?;
+        self.push(if below {
+            "<mo class='brace' stretchy='true'>⏟</mo>"
+        } else {
+            "<mo class='brace' stretchy='true'>⏞</mo>"
+        });
+        self.push(close);
+        if let Some(arg) = second {
+            let [key, eq, rest @ ..] = arg else {
+                return Err(error(n, Cause::Arity));
+            };
+            if symbol(key) != "text" || symbol(eq) != "=" || rest.is_empty() {
+                return Err(error(n, Cause::Arity));
+            }
+            self.row(n, rest)?;
+            self.push(close);
+        }
         Ok(())
     }
 
@@ -253,6 +342,27 @@ impl Output {
             Primary::Group(op, g) => {
                 let inner = items(g);
                 match op {
+                    "op" | "limits" => {
+                        let [T(t)] = inner.as_slice() else {
+                            return Err(error(g, Cause::Arity));
+                        };
+                        let text = t
+                            .text()
+                            .strip_prefix('"')
+                            .and_then(|s| s.strip_suffix('"'))
+                            .filter(|s| !s.is_empty())
+                            .ok_or_else(|| unsupported(g))?;
+                        self.push(if op == "limits" {
+                            "<mo form='prefix' movablelimits='true'>"
+                        } else {
+                            "<mo form='prefix' movablelimits='false'>"
+                        });
+                        self.escaped(text);
+                        self.push("</mo>");
+                    }
+                    "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" => {
+                        self.annotated(g, op, &inner)?
+                    }
                     "frac" => {
                         let mut args = inner.split(|x| symbol(x) == ",");
                         let a = args.next().unwrap();
@@ -380,7 +490,8 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         N(g) if g.kind() == K::MathGroup => Ok(Primary::Group("", g)),
         N(e) if e.kind() == K::YmInlineRef => Ok(Primary::Embed(e)),
         T(t) => match t.text() {
-            "sqrt" | "frac" | "abs" | "lr" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat"
+            "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "op" | "limits"
+            | "sqrt" | "frac" | "abs" | "lr" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat"
             | "matrix" | "cases" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));

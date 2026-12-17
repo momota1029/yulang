@@ -369,3 +369,36 @@ $$"#;
         1
     );
 }
+
+#[test]
+fn subequations_own_a_complete_double_colon_header_and_math_arguments() {
+    for header in ["$$::system\n", "$$:: \r\n", "$$::日本語\t\n"] {
+        let src = format!(
+            "...\n{header}underbrace(a, text=n) xrightarrow(x,y) limits(\"arg min\") \\\noverbrace(z) xleftarrow(w) op(\"rank\")\n$$"
+        );
+        let file = parse(&src);
+        let root = file.source_root();
+        let root = root.syntax();
+        assert!(file.structural_recoveries().is_empty(), "{root:#?}");
+        assert_eq!(
+            root.descendants_with_tokens()
+                .filter(|t| t.kind() == K::ColonColon)
+                .count(),
+            1
+        );
+        assert_eq!(
+            root.descendants()
+                .filter(|t| t.kind() == K::MathGroup)
+                .count(),
+            6
+        );
+    }
+    let file = parse("...\n$$::x$$");
+    assert!(
+        !file
+            .source_root()
+            .syntax()
+            .descendants_with_tokens()
+            .any(|t| t.kind() == K::ColonColon)
+    );
+}

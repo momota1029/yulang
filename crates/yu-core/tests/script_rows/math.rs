@@ -291,3 +291,57 @@ fn multline_is_one_explicit_group_and_does_not_align_relations() {
         assert!(lib.compile_script(src.into()).is_err(), "{src}");
     }
 }
+
+#[test]
+fn named_brace_notes_and_arrow_labels_keep_lexical_order() {
+    let printed = output(
+        r#"my ping s = { say s; '$x$ }
+say ('$underbrace(\ping("base"), text=\ping("note")) xrightarrow(\ping("top"),\ping("bottom")) overbrace(y)$).mathml
+say ('$xleftarrow(f) arrow(v)$).mathml"#,
+    );
+    assert!(
+        printed.starts_with("base\nnote\ntop\nbottom\n"),
+        "{printed}"
+    );
+    for ch in ["⏟", "⏞", "→", "←", "\u{20d7}"] {
+        assert_eq!(printed.matches(ch).count(), 1);
+    }
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "underbrace()",
+        "overbrace(a,x)",
+        "underbrace(a,text=)",
+        "overbrace(x,label=y)",
+        "xrightarrow()",
+        "xleftarrow(x,y,z)",
+        "op(x)",
+        r#"limits("")"#,
+    ] {
+        assert!(
+            lib.compile_script(format!("say ('$ {body}$).mathml").into())
+                .is_err(),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn operator_names_are_escaped_and_limits_are_movable() {
+    let printed = output(r#"say ('$op("r<&>")_n limits("arg min")_(x>0)^n$).mathml"#);
+    assert!(printed.contains("<msub><mo form='prefix' movablelimits='false'>r&lt;&amp;&gt;</mo>"));
+    assert!(printed.contains("<munderover><mo form='prefix' movablelimits='true'>arg min</mo>"));
+}
+
+#[test]
+fn subequations_preserve_automatic_relation_alignment() {
+    let src = "say ('$$::system\nx xrightarrow(f) y \\\na &= b\n$$).mathml";
+    let s = output(src);
+    assert!(s.starts_with("<mtable data-branches='system' "));
+    assert_eq!(s.matches("text-align:left").count(), 2);
+    assert!(output(&src.replace("::system", "::")).starts_with("<mtable data-branches='' "));
+    let lib = Prelude::standard().unwrap();
+    assert!(
+        lib.compile_script("say ('$$::group\nmultline(a,b)\n$$).mathml".into())
+            .is_err()
+    );
+}

@@ -181,3 +181,14 @@ Multline    := 'multline(' Cell ',' Cell (',' Cell)* ')'
 実行用の数式で Cell は空でない式。区切りはその括弧の直下でだけ読む。
 Multline は GroupedDisplayStart に続く式全体として書く。
 直下に & や行区切りを置かず、各行にラベルを付けない。
+
+```text
+Brace        := ('underbrace' | 'overbrace') '(' Cell (',' 'text' '=' Cell)? ')'
+LongArrow    := ('xrightarrow' | 'xleftarrow') '(' Cell (',' Cell)? ')'
+NamedOp      := ('op' | 'limits') '(' MathString ')'
+SubequationStart := Indent '$$::' Identifier? Horizontal* Newline
+```
+
+MathString は空でない引用符付きの文字列。波括弧の注記と矢印の上下の注記には数式を書く。
+SubequationStart の後は通常の別行式と同じ行区切りと行別ラベルを使い、`$$` で閉じる。
+全行に枝番号が付く。親の名前を指定した場合、その参照は先頭行を指す。
