@@ -233,7 +233,7 @@ pub(super) fn transfer(
 #[test]
 fn check_visibility_traces() {
     let prelude = Prelude::standard().unwrap();
-    REPORT.with_borrow_mut(|r| *r = Some(BTreeSet::new()));
+    REPORT.with_borrow_mut(|r| *r = Some(Default::default()));
     for (body, expected) in [
         (
             r#"error path_err:
@@ -332,18 +332,11 @@ say (deep (p (\x -> \i -> x i)))",
                 .unwrap_or_else(|e| panic!("{source:?}: {e:?}"));
         }
     }
-    let lines = REPORT.with_borrow_mut(|r| r.take().unwrap());
+    let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();
     for name in [
-        "Yulang.CallbackEvidence.check ",
-        "Yulang.BoundaryRegistration.check ",
-        "Yulang.BoundaryShape.checkInterface ",
-        "Yulang.BoundaryShape.checkHeads ",
-        "Yulang.BoundaryShape.checkValue ",
-        "Yulang.BoundaryCut.check ",
-        "Yulang.BoundaryCut.checkCalled ",
-        "Yulang.PropagationReplay.check ",
-        "Yulang.RemovedKeys.check ",
-        "Yulang.SchemeRow.check ",
+        "Yulang.CallEmission.check ",
+        "Yulang.CallEmission.checkArgument ",
+        "Yulang.GraphReplay.check ",
         "Yulang.RowPropagation.check [(",
         "checkBlock",
         "Yulang.RestoredFrames.restore",
@@ -354,7 +347,8 @@ say (deep (p (\x -> \i -> x i)))",
     ] {
         assert!(
             lines.iter().any(|line| line.starts_with(name)),
-            "{name}: {lines:#?}"
+            "missing {name} in {} observations",
+            lines.len()
         );
     }
     for function in ["checkWindow", "checkShot"] {
@@ -369,7 +363,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.RowPropagation\nimport Yulang.BoundaryCut\nimport Yulang.CallbackEvidence\nimport Yulang.RemovedKeys\nimport Yulang.SchemeRow\nimport Yulang.CallbackIndex\nimport Yulang.PropagationReplay\nimport Yulang.VisitIndex\nimport Yulang.CallbackClosure\nimport Yulang.CallbackStep\nimport Yulang.ExitTable\nimport Yulang.BoundaryShape\nimport Yulang.BoundaryRegistration\nimport Yulang.RustVisibility\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.GraphReplay\nimport Yulang.CallEmission\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             source.push_str(&format!("example : {line} := by rfl\n"));

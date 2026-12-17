@@ -2,7 +2,6 @@
 //! value and call searches read the same immutable graph. No nested
 //! callback worklist is run while a boundary is being solved.
 use super::*;
-use std::cell::RefCell;
 
 type Item = (Id, Arrow, Id, Id);
 type State = (Id, Triple, Id, Id);
@@ -21,21 +20,11 @@ pub(in super::super) struct Trace {
     cuts: Vec<(Triple, Vec<Id>)>,
 }
 
-#[derive(Default)]
-struct Facts {
-    scans: BTreeSet<(Id, bool, Vec<Id>, Vec<Triple>)>,
-    calls: BTreeSet<(Id, Vec<Id>, Vec<Id>, bool)>,
-}
-
-thread_local! {
-    static FACTS: RefCell<Option<Facts>> = const { RefCell::new(None) };
-}
-
 impl Trace {
-    pub(in super::super) fn begin() -> Self {
-        let enabled = REPORT.with_borrow(Option::is_some);
-        if enabled {
-            FACTS.with_borrow_mut(|f| assert!(f.replace(Facts::default()).is_none()));
+    pub(in super::super) fn begin(g: &Graph) -> Self {
+        let enabled = g.replay.is_some();
+        if let Some(log) = &g.replay {
+            log.pass.borrow_mut().worklist = true;
         }
         Self {
             enabled,
@@ -125,23 +114,11 @@ impl Trace {
         if !self.enabled {
             return;
         }
-        let facts = FACTS.with_borrow_mut(Option::take).unwrap();
         let starts = self.starts.join(", ");
         let visits = self.visits.join(", ");
         let cuts = self.cuts;
-        REPORT.with_borrow_mut(|report| {
-            let lines = report.as_mut().unwrap();
-            let params: Vec<_> = g.parameters.iter().map(|p| (arrow(p.arrow), p.declared)).collect();
-            let ports = ports::full(g);
-            let next = raw::next(g);
-            let forwarded = raw::forwarded(g);
-            let contracts = raw::contracts(g);
-            let scans: Vec<_> = facts.scans.into_iter().collect();
-            let calls: Vec<_> = facts.calls.into_iter().collect();
-            lines.insert(format!(
-                "Yulang.CallbackEvidence.check {ports} {next:?} {forwarded:?} [{contracts}] {params:?} {scans:?} {calls:?} [{starts}] [{visits}] {cuts:?} = true"
-            ));
-        });
+        g.replay.as_ref().unwrap().pass.borrow_mut().callbacks =
+            Some(format!("[{starts}], [{visits}], {cuts:?}"));
     }
 
     fn suffix(&self, work: &[Item]) -> Vec<State> {
@@ -151,25 +128,4 @@ impl Trace {
 
 fn state(&(owner, q, result, declared): &Item) -> State {
     (owner, arrow(q), result, declared)
-}
-
-pub(super) fn scan(root: Id, follow: bool, order: &[Id], actual: &[Arrow]) {
-    FACTS.with_borrow_mut(|f| {
-        if let Some(f) = f {
-            f.scans.insert((
-                root,
-                follow,
-                order.to_vec(),
-                actual.iter().copied().map(arrow).collect(),
-            ));
-        }
-    });
-}
-
-pub(super) fn call(src: Id, results: &[Id], order: &[Id], hit: bool) {
-    FACTS.with_borrow_mut(|f| {
-        if let Some(f) = f {
-            f.calls.insert((src, results.to_vec(), order.to_vec(), hit));
-        }
-    });
 }

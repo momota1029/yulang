@@ -3,6 +3,7 @@ use super::*;
 use crate::recursive::branch::handlers::observations::REPORT;
 use std::collections::BTreeSet;
 
+pub(in super::super) mod application;
 pub(super) mod callbacks;
 pub(super) mod ports;
 mod raw;
@@ -18,80 +19,92 @@ fn option<T: std::fmt::Debug>(value: Option<T>) -> String {
     value.map_or_else(|| "none".into(), |x| format!("some {x:?}"))
 }
 
-pub(super) fn cut(
+type Attempt = (Id, Vec<Id>, Vec<Id>, bool);
+type Scan = (Vec<Id>, Vec<Triple>);
+type Interface = (Id, Vec<Id>, Vec<Id>, Vec<Id>, Vec<Attempt>);
+type Bound = (Triple, Vec<Id>, Scan, Scan, Vec<Attempt>);
+
+#[derive(Default, Clone)]
+pub(in super::super) struct Replay {
+    registrations: Vec<String>,
+    writes: Vec<Attempt>,
+    last: Option<Rc<str>>,
+    pass: std::cell::RefCell<Pass>,
+}
+
+#[derive(Default, Clone)]
+struct Pass {
+    previous: usize,
+    interfaces: Vec<Interface>,
+    bounds: Vec<Bound>,
+    worklist: bool,
+    scans: BTreeSet<(Id, bool, Vec<Id>, Vec<Triple>)>,
+    calls: BTreeSet<(Id, Vec<Id>, Vec<Id>, bool)>,
+    callbacks: Option<String>,
+}
+
+pub(super) fn begin(g: &mut Graph) {
+    if REPORT.with_borrow(Option::is_some) {
+        let replay = g.replay.get_or_insert_default();
+        *replay.pass.get_mut() = Pass {
+            previous: replay.writes.len(),
+            ..Pass::default()
+        };
+    }
+}
+
+pub(super) fn parameter(g: &mut Graph, a: Arrow, outer: &[Id]) {
+    if let Some(log) = &mut g.replay {
+        let pass = log.pass.get_mut();
+        pass.worklist = false;
+        pass.bounds.push((
+            arrow(a),
+            outer.to_vec(),
+            Scan::default(),
+            Scan::default(),
+            vec![],
+        ));
+    }
+}
+
+pub(super) fn attempt(
     g: &mut Graph,
     src: Id,
-    outputs: &[Id],
-    boundary: Option<(&HashSet<Id>, &[Id])>,
+    outer: &[Id],
     order: &[Id],
     targets: &[Id],
     accepted: bool,
 ) {
-    REPORT.with_borrow_mut(|report| {
-        let Some(lines) = report else { return };
-        let outer = boundary.map_or(&[][..], |(_, grants)| grants);
-        // A later pass (e.g. after discovering a handler family) can
-        // reuse the same exit table. Preserve the history across passes.
-        g.exit_writes.push((src, targets.to_vec(), outer.to_vec(), accepted));
-        let next = edges(g, order);
-        let stop = boundary.is_some();
-        let mut observers = Vec::new();
-        if let Some((listeners, _)) = boundary {
-            observers.extend(g.handled.keys().chain(listeners).copied());
-            observers.sort_unstable();
-            observers.dedup();
-        }
-        lines.insert(format!(
-            "Yulang.BoundaryCut.check {next:?} {src} {outputs:?} {observers:?} {order:?} {targets:?} {stop} {accepted} = true"
-        ));
-    });
+    if let Some(log) = &mut g.replay {
+        let pass = log.pass.get_mut();
+        let attempts = match pass.bounds.last_mut() {
+            Some(bound) => &mut bound.4,
+            None => &mut pass.interfaces.last_mut().unwrap().4,
+        };
+        attempts.push((src, order.to_vec(), targets.to_vec(), accepted));
+        log.writes
+            .push((src, targets.to_vec(), outer.to_vec(), accepted));
+    }
 }
 
-pub(super) fn called(g: &Graph, src: Id, results: &HashSet<Id>, order: &[Id], called: bool) {
-    REPORT.with_borrow_mut(|report| {
-        let Some(lines) = report else { return };
-        let next = edges(g, order);
-        // The edge witnessing a call can lead to an unvisited row.
-        // Include the forwarding sources of every destination, even on early return.
-        let destinations: BTreeSet<_> = next.iter().flat_map(|(_, tos)| *tos).collect();
-        let forwarded: Vec<_> = destinations
-            .into_iter()
-            .filter_map(|to| g.forwarded.get(to).map(|sources| (to, sources)))
-            .collect();
+pub(super) fn called(g: &Graph, src: Id, results: &HashSet<Id>, order: &[Id], hit: bool) {
+    if let Some(log) = &g.replay {
         let mut results: Vec<_> = results.iter().copied().collect();
         results.sort_unstable();
-        callbacks::call(src, &results, order, called);
-        lines.insert(format!(
-            "Yulang.BoundaryCut.checkCalled {next:?} {forwarded:?} {src} {results:?} {order:?} {called} = true"
-        ));
-    });
-}
-
-fn edges<'a>(g: &'a Graph, order: &[Id]) -> Vec<(Id, &'a [Id])> {
-    order.iter().map(|&i| (i, g.next[i].as_slice())).collect()
+        log.pass
+            .borrow_mut()
+            .calls
+            .insert((src, results, order.to_vec(), hit));
+    }
 }
 
 // Intern (row, operation) by first visit. An unseen successor is one
 // past the table: if the corresponding edge is live, closure must fail.
-pub(super) fn propagation(g: &Graph, order: &[(Id, Key)]) {
+pub(super) fn propagation(g: &mut Graph, order: &[(Id, Key)]) {
     REPORT.with_borrow_mut(|report| {
         let Some(lines) = report else { return };
-        // Check the supplied adjacency against the original inclusion
-        // constraints, including edges which no operation visits.
-        let declared: BTreeSet<_> = g
-            .rows
-            .iter()
-            .enumerate()
-            .flat_map(|(to, inputs)| inputs.iter().map(move |&from| (from, to)))
-            .collect();
-        let exported: BTreeSet<_> = g
-            .next
-            .iter()
-            .enumerate()
-            .flat_map(|(from, outputs)| outputs.iter().map(move |&to| (from, to)))
-            .collect();
-        assert_eq!(declared, exported);
-        raw::propagation(lines, g, order);
+        let key = lines.pass(raw::pass(g, order));
+        g.replay.as_mut().unwrap().last = Some(key);
         let indices: HashMap<_, _> = order
             .iter()
             .copied()

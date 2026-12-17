@@ -9,7 +9,7 @@ impl Graph {
     pub(super) fn callback_boundaries(&mut self, listeners: &HashSet<Id>) {
         let mut work = Vec::new();
         #[cfg(test)]
-        let mut trace = observations::callbacks::Trace::begin();
+        let mut trace = observations::callbacks::Trace::begin(self);
         for &Parameter {
             arrow: a, declared, ..
         } in &self.parameters

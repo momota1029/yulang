@@ -110,6 +110,8 @@ impl Graph {
                 self.next[from].push(to);
             }
         }
+        #[cfg(test)]
+        observations::begin(self);
         for i in 0..self.members.len() {
             self.boundary(self.members[i]);
         }
@@ -213,7 +215,7 @@ impl Graph {
             root = a.output;
         }
         #[cfg(test)]
-        observations::ports::registration(self, start, lambda, &visited, &self.parameters[n..]);
+        observations::ports::registration(self, start, lambda, &visited, n);
     }
 
     fn value_arrows(&self, root: Id, emit: impl FnMut(Arrow)) {
@@ -254,6 +256,8 @@ impl Graph {
     }
 
     fn parameter_boundary(&mut self, a: Arrow, outer: &[Id], listeners: &HashSet<Id>) {
+        #[cfg(test)]
+        observations::parameter(self, a, outer);
         if self.leaf(a.input) {
             return;
         }
@@ -293,15 +297,7 @@ impl Graph {
                 },
             );
             #[cfg(test)]
-            observations::cut(
-                self,
-                src,
-                &outputs,
-                Some((listeners, outer)),
-                &order,
-                &exits,
-                observes,
-            );
+            observations::attempt(self, src, outer, &order, &exits, observes);
             if observes {
                 self.exits.insert(
                     src,
@@ -358,7 +354,7 @@ impl Graph {
                 },
             );
             #[cfg(test)]
-            observations::cut(self, src, &outputs, None, &order, &exits, true);
+            observations::attempt(self, src, &[], &order, &exits, true);
             self.exits.insert(
                 src,
                 Exit {
@@ -455,7 +451,7 @@ impl Graph {
         from: Id,
         to: Id,
         plan: impl FnOnce() -> Option<Box<Plan>>,
-        #[cfg(test)] forward: &mut Vec<Id>,
+        #[cfg(test)] evidence: &mut observations::scheme::Evidence,
     ) -> Atom {
         // The two paths can coexist. A forwarded path bypasses every
         // catch, so the upper bound absorbs the released path (§7.3).
@@ -466,7 +462,7 @@ impl Graph {
                 |i| self.forwarded.get(&i).map_or(&[], Vec::as_slice),
                 |i| {
                     #[cfg(test)]
-                    forward.push(i);
+                    evidence.order.push(i);
                     kept |= i == from;
                 },
             );
@@ -474,8 +470,6 @@ impl Graph {
                 return Atom::Return(from, Transport::Forward, vec![], None);
             }
         }
-        #[cfg(test)]
-        let mut probes = Vec::new();
         let mut removed = Vec::new();
         if let Some(grant) = self.contract(from) {
             removed.extend(
@@ -495,12 +489,10 @@ impl Graph {
                     order.push(_i);
                 });
                 #[cfg(test)]
-                probes.push((k, order, hit));
+                evidence.probes.push((k, order, hit));
                 !hit
             });
         }
-        #[cfg(test)]
-        observations::scheme::removed(self, from, to, &probes, &removed);
         Atom::Return(from, Transport::Call, removed, plan())
     }
 

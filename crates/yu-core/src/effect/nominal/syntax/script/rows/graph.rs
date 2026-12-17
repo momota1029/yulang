@@ -213,7 +213,7 @@ pub(super) struct Graph {
     parameters: Vec<routes::Parameter>,
     exits: HashMap<Id, routes::Exit>,
     #[cfg(test)]
-    exit_writes: Vec<(Id, Vec<Id>, Vec<Id>, bool)>,
+    replay: Option<Box<routes::observations::Replay>>,
     next: Vec<Vec<Id>>,
     calls: HashMap<Id, (Id, Permission)>,
     pending: VecDeque<(Id, Id)>,
@@ -612,7 +612,9 @@ impl Graph {
     // Keeping all those sinks as predecessors of a cycle costs a scan
     // per signature, even after SCC condensation.
     pub fn argument(&mut self, row: Id, before: usize, pending: bool) -> Option<Id> {
-        if pending
+        #[cfg(test)]
+        let incoming = self.rows[row].clone();
+        let arg = if pending
             || !self.rows[row].is_empty()
             || self.operations[before..].iter().any(|(i, _)| *i == row)
         {
@@ -622,7 +624,10 @@ impl Graph {
                 self.rows.pop();
             }
             None
-        }
+        };
+        #[cfg(test)]
+        routes::observations::application::argument(self, row, before, pending, &incoming, arg);
+        arg
     }
 
     // Record independently opened product demands at the actual
@@ -654,6 +659,8 @@ impl Graph {
     pub fn call(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id) -> Id {
         let a = self.callable(f);
         let checked = self.expected(x, a.input);
+        #[cfg(test)]
+        let before = routes::observations::application::Before::call(self, a);
         self.flow(checked, a.input);
         if a.latent == now {
             self.repeated.insert(now);
@@ -670,6 +677,10 @@ impl Graph {
             } else {
                 self.consume(arg, a.latent, Permission::Glob, now);
             }
+        }
+        #[cfg(test)]
+        if let Some(before) = before {
+            before.finish(self, a, checked, arg, now);
         }
         let result = self.call_result(a.output);
         if !self.locals.is_empty()

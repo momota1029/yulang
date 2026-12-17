@@ -122,6 +122,10 @@ import Yulang.RecursiveForwarding
 import Yulang.ReturnedVisibility
 import Yulang.RustVisibility
 import Yulang.BoundaryCut
+import Yulang.CallEmission
+import Yulang.BoundaryWrites
+import Yulang.GraphReplay
+import Yulang.ProjectedFlow
 import Yulang.CallbackEvidence
 import Yulang.RemovedKeys
 import Yulang.SchemeRow
