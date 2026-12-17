@@ -657,10 +657,12 @@ impl Graph {
     }
 
     pub fn call(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id) -> Id {
+        #[cfg(test)]
+        let source = routes::observations::application::start(self, f, x, arg, now);
         let a = self.callable(f);
         let checked = self.expected(x, a.input);
         #[cfg(test)]
-        let before = routes::observations::application::Before::call(self, a);
+        let before = source.map(|s| s.call(self, a, checked));
         self.flow(checked, a.input);
         if a.latent == now {
             self.repeated.insert(now);
@@ -678,11 +680,11 @@ impl Graph {
                 self.consume(arg, a.latent, Permission::Glob, now);
             }
         }
+        let result = self.call_result(a.output);
         #[cfg(test)]
         if let Some(before) = before {
-            before.finish(self, a, checked, arg, now);
+            before.finish(self, result);
         }
-        let result = self.call_result(a.output);
         if !self.locals.is_empty()
             && let Some(mut template) = self.locals.remove(&f)
         {

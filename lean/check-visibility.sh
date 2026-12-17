@@ -16,7 +16,7 @@ fi
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.PortProjection Yulang.GraphReplay Yulang.CallEmission Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
+lake build --wfail Yulang.PortProjection Yulang.GraphReplay Yulang.CallSite Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
 lake env lean --trust=0 --run RunRustVisibility.lean
 lake env lean --trust=0 -DwarningAsError=true RunGraphReplay.lean
 # Use the same syntax profile as the full yu-core regression suite. Its

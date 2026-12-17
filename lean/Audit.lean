@@ -802,6 +802,8 @@ run_cmd do
 #print axioms Yulang.GraphReplay.origins
 #print axioms Yulang.ProjectedFlow.original_iff
 #print axioms Yulang.ProjectedFlow.idle_iff
+#print axioms Yulang.CallSite.exact_of_check
+#print axioms Yulang.CallSite.solutions_iff
 #print axioms Yulang.GraphReplay.parameters
 #print axioms Yulang.GraphReplay.boundary_of_check
 #print axioms Yulang.GraphReplay.projection
