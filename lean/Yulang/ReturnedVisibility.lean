@@ -1,4 +1,5 @@
 import Yulang.RecursiveForwarding
+import Yulang.OperationalTransport
 
 /-!
 §5.3–5.4, §10.3. Per-handler visibility for returned functions and bare shots.
@@ -392,3 +393,227 @@ theorem first (coord : Nat → Fin n) (inner outer : List (Candidate n Key Atom 
   simp only [applyLayer, Computation.mapRequests, Computation.shallowHandle, ite_eq_left cap]
 
 end Yulang.ReturnedVisibility
+
+/-! The value part of Callback::transfer. Each positive window and each
+negative credit refers to a boundary identity with a stable permission.
+Lists are newest first, so the credits represent the reverse of the Rust
+vector. The neutral sentinel is omitted. The input consists of the barriers
+selected for this invocation, after filtering inactive and Glob windows.
+
+The interpretation applies to atoms, pairs and arbitrarily nested arrows
+in OperationalTyping. This does not claim that the runtime supplied all
+the right barriers, reconstructed the right caller frames, or traversed
+every payload that might hold a callback. -/
+namespace Yulang.ReturnedVisibility.Transfer
+
+open Directed OperationalTyping
+open HigherOrder (Direction)
+open OperationalTransport (request value tree value_arrow value_opposite)
+open DirectedHigherOrder (mapBoth mapBoth_comp)
+open UnifiedInference.SignedHandler (cross back)
+
+variable {n : Nat} {Key Atom : Type} {s a b : Shape}
+
+private theorem commute_tree (i j : Fin n) (p q : Permission Key) (d e : Direction)
+    (h : ∀ v : Value n Key Atom s, value i p s d (value j q s e v) =
+      value j q s e (value i p s d v)) (t : Tree n Key Atom s) :
+    tree i p s d (tree j q s e t) = tree j q s e (tree i p s d t) := by
+  unfold tree
+  rw [mapBoth_comp, mapBoth_comp, funext h]
+  congr 1
+  funext o
+  cases d <;> cases e <;> exact shifts_commute _ _ _ _ _ _ _
+
+/-- A release can pass an unrelated guard, including on latent arguments
+and the entire request tree. No freshness or disjointness is required. -/
+theorem value_commute (i j : Fin n) (p q : Permission Key) (d e : Direction)
+    (v : Value n Key Atom s) :
+    value i p s d (value j q s e v) = value j q s e (value i p s d v) := by
+  induction s generalizing d e with
+  | atom => rfl
+  | pair a b ha hb => exact Prod.ext (ha d e v.1) (hb d e v.2)
+  | arrow a b ha hb =>
+    funext t
+    simp only [value_arrow]
+    rw [commute_tree i j p q d e (hb d e),
+        commute_tree i j p q d.opposite e.opposite (ha _ _)]
+
+structure State where
+  windows : List Nat
+  credits : List Nat
+
+def empty : State := ⟨[], []⟩
+
+/-- A function-valued argument leaves the callback, incurring one debt.
+A returned function either repays its top debt or adds a positive window. -/
+def step (i : Nat) (inward : Bool) (st : State) : State :=
+  if inward then
+    if st.credits.head? == some i then {st with credits := st.credits.tail}
+    else {st with windows := i :: st.windows}
+  else {st with credits := i :: st.credits}
+
+variable (coord : Nat → Fin n) (grant : Nat → Permission Key)
+
+def wrap (d : Direction) (ids : List Nat) (v : Value n Key Atom s) : Value n Key Atom s :=
+  ids.foldr (fun i x => value (coord i) (grant i) s d x) v
+
+def denote (st : State) (v : Value n Key Atom s) : Value n Key Atom s :=
+  wrap coord grant .release st.credits (wrap coord grant .guard st.windows v)
+
+private theorem slide (i : Nat) (ids : List Nat) (v : Value n Key Atom s) :
+    wrap coord grant .release ids (value (coord i) (grant i) s .guard v) =
+      value (coord i) (grant i) s .guard (wrap coord grant .release ids v) := by
+  unfold wrap
+  induction ids with
+  | nil => rfl
+  | cons j ids ih => rw [List.foldr_cons, ih, List.foldr_cons, value_commute]
+
+theorem step_exact (i : Nat) (inward : Bool) (st : State) (v : Value n Key Atom s) :
+    denote coord grant (step i inward st) v =
+      value (coord i) (grant i) s (if inward then .guard else .release)
+        (denote coord grant st v) := by
+  cases inward with
+  | false => rfl
+  | true =>
+    obtain ⟨ws, cs⟩ := st
+    cases cs with
+    | nil => rfl
+    | cons j cs =>
+      by_cases h : j = i
+      · subst j
+        simp only [step, List.head?_cons, beq_self_eq_true, ↓reduceIte, List.tail_cons,
+          denote, wrap, List.foldr_cons]
+        exact (value_opposite _ _ _ .release _).symm
+      · simp only [step, List.head?_cons, beq_iff_eq, Option.some.injEq, h, ↓reduceIte]
+        exact slide coord grant i (j :: cs) (wrap coord grant .guard ws v)
+
+def argument (ids : List Nat) (st : State) : State :=
+  ids.foldl (fun t i => step i false t) st
+
+def result (ids : List Nat) (st : State) : State :=
+  ids.foldr (fun i => step i true) st
+
+/-- The argument loop is one vector extension in Rust's storage order. -/
+theorem credits_extend (ids : List Nat) (st : State) :
+    argument ids st = {st with credits := (st.credits.reverse ++ ids).reverse} := by
+  induction ids generalizing st with
+  | nil => simp [argument]
+  | cons i ids ih =>
+    change argument ids (step i false st) = _
+    rw [ih]
+    simp [step]
+
+/-- A callback that returns its argument leaves even an already protected
+or indebted closure exactly as it was, including multiplicities. -/
+theorem roundtrip (ids : List Nat) (st : State) :
+    result ids (argument ids st) = st := by
+  unfold result argument
+  induction ids generalizing st with
+  | nil => rfl
+  | cons i ids ih =>
+    rw [List.foldl_cons, List.foldr_cons, ih]
+    simp [step]
+
+theorem argument_exact (ids : List Nat) (st : State) (v : Value n Key Atom s) :
+    denote coord grant (argument ids st) v =
+      wrap coord grant .release ids.reverse (denote coord grant st v) := by
+  induction ids generalizing st with
+  | nil => rfl
+  | cons i ids ih =>
+    change denote coord grant (argument ids (step i false st)) v = _
+    rw [ih, step_exact, List.reverse_cons]
+    simp [wrap]
+
+theorem result_exact (ids : List Nat) (st : State) (v : Value n Key Atom s) :
+    denote coord grant (result ids st) v =
+      wrap coord grant .guard ids (denote coord grant st v) := by
+  induction ids with
+  | nil => rfl
+  | cons i ids ih =>
+    change denote coord grant (step i true (result ids st)) v = _
+    rw [step_exact, ih]
+    rfl
+
+def guards (ids : List Nat) : UnifiedInference.SignedHandler.Path n Key :=
+  inward coord (ids.map fun i => (i, grant i))
+
+private theorem call_wrap (ids : List Nat) (f : Value n Key Atom (.arrow a b))
+    (t : Tree n Key Atom a) :
+    wrap coord grant .guard ids f t =
+      mapBoth (cross (guards coord grant ids)) (wrap coord grant .guard ids)
+        (f (mapBoth (back (guards coord grant ids))
+          (wrap coord grant .release ids.reverse) t)) := by
+  induction ids generalizing t with
+  | nil =>
+    change f t = mapBoth id id (f (mapBoth id id t))
+    simp only [DirectedHigherOrder.mapBoth_identity]
+  | cons i ids ih =>
+    change value (coord i) (grant i) (.arrow a b) .guard
+      (wrap coord grant .guard ids f) t = _
+    rw [value_arrow, ih]
+    unfold tree
+    rw [mapBoth_comp, mapBoth_comp, List.reverse_cons]
+    have reversed : wrap coord grant .release (ids.reverse ++ [i]) =
+        fun v : Value n Key Atom a => wrap coord grant .release ids.reverse
+          (value (coord i) (grant i) a .release v) := by
+      funext v
+      simp [wrap]
+    rw [reversed]
+    rfl
+
+/-- The two transfer loops are exactly the latent value actions of the
+wrapped operational function. The request actions on the argument and
+result must separately be back and cross on the same signed path. -/
+theorem call (ids : List Nat) (f : Value n Key Atom (.arrow a b)) (t : Tree n Key Atom a) :
+    denote coord grant ⟨ids, []⟩ f t =
+      mapBoth (cross (guards coord grant ids)) (denote coord grant (result ids empty))
+        (f (mapBoth (back (guards coord grant ids))
+          (denote coord grant (argument ids empty)) t)) := by
+  rw [funext (result_exact coord grant ids empty (s := b) (Atom := Atom)),
+    funext (argument_exact coord grant ids empty (s := a) (Atom := Atom))]
+  exact call_wrap coord grant ids f t
+
+/-- Callback::body consumes whole matching barrier groups, innermost
+first. Here credits are in Rust vector order. Unmatched groups remain,
+even when a different order of crossings could also cancel. -/
+def restore : List (List Nat) → List Nat → List (List Nat) × List Nat
+  | [], cs => ([], cs)
+  | xs :: groups, cs =>
+    if xs.isSuffixOf cs then restore groups (cs.take (cs.length - xs.length))
+    else (xs :: groups, cs)
+
+def replay (groups : List (List Nat)) (cs : List Nat) (st : State) : State :=
+  groups.foldl (fun t xs => result xs t) (argument cs st)
+
+def replayRequest (groups : List (List Nat)) (cs : List Nat) (o : Occurrence n Key) :=
+  groups.foldl (fun u xs => cross (guards coord grant xs) u) (back (guards coord grant cs) o)
+
+private theorem back_append (ls rs : List Nat) (o : Occurrence n Key) :
+    back (guards coord grant (ls ++ rs)) o =
+      back (guards coord grant rs) (back (guards coord grant ls) o) := by
+  induction ls generalizing o with
+  | nil => rfl
+  | cons i ls ih => exact ih (release (coord i) (grant i) o)
+
+/-- Each successful suffix check justifies erasing those crossings on
+both values and signed requests. A single credit is never spent twice. -/
+theorem restore_exact (groups : List (List Nat)) (cs : List Nat)
+    (st : State) (o : Occurrence n Key) :
+    let rest := restore groups cs
+    replay groups cs st = replay rest.1 rest.2 st ∧
+    replayRequest coord grant groups cs o = replayRequest coord grant rest.1 rest.2 o := by
+  induction groups generalizing cs with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons xs groups ih =>
+    by_cases h : xs.isSuffixOf cs
+    · rw [restore, ite_eq_left h]
+      obtain ⟨prior, rfl⟩ := List.isSuffixOf_iff_suffix.mp h
+      have split : argument (prior ++ xs) st = argument xs (argument prior st) := by
+        simp [argument]
+      simpa only [List.length_append, Nat.add_sub_cancel, List.take_left, replay, replayRequest,
+        split, List.foldl_cons, roundtrip, back_append, UnifiedInference.SignedHandler.cross_back]
+        using ih prior
+    · rw [restore, ite_eq_right h]
+      exact ⟨rfl, rfl⟩
+
+end Yulang.ReturnedVisibility.Transfer
