@@ -80,6 +80,8 @@ impl Source<'_, '_> {
         };
         for v in values {
             result = self.g.join_values(v, result);
+            #[cfg(test)]
+            events::join(self.g);
         }
         if fallback.is_none() {
             let [just, _] = self.d.lib.option_tags()?;

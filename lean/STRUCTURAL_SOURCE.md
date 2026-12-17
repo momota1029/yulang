@@ -164,10 +164,25 @@
 
 ### 命令列から同じ式を復元する
 
-テスト用の [code.rs](../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/source_probe/code.rs)
-は、入力とした式から子を先に並べて `effect::bytecode::Term` を作る。
-`Program::new` でこれを唯一の本体とし、格納された命令を `Term::cells()` から
-読み返す。変数の番号は引数の位置、操作要求と分岐のオペランドは配列内の子の位置である。
+[events.rs](../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/source_probe/events.rs)
+は通常の行推論が一つの本体を処理する間に、リテラル、参照した入力ポート、
+送信位置と選択した操作・署名、分岐の結合を記録する。
+入力番号は本体を処理する前の矢印から取る。この記録を順に命令に変換し、
+完成した部分式の根をスタックで管理して `effect::bytecode::Term` を作る。
+`Program::new` でこれを唯一の本体とし、[code.rs](../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/source_probe/code.rs)
+が格納済みの命令を `Term::cells()` から読み返す。
+
+これとは独立に `Reader` が構文から本体を読み、操作パスの開始位置を
+子から親の順に列挙する。[StructuralSourceEvents.lean](Yulang/StructuralSourceEvents.lean)
+の `Reading.checkEvents_iff` は、命令からの本体の復元、送信位置の順序と
+重複のなさ、実測した全イベントの一致を特徴付ける。
+
+* `read_iff` は各命令位置で、参照したポートと変数の指す仮引数の対応を示す。
+* `send_iff` は各命令位置で、送信の開始位置、キー、入力と応答の型を比較する。
+  入れ子の要求では引数を先に数える。同じ操作の二つの位置を入れ替えても
+  公開行や命令は変わらないが、位置の照合に失敗する。
+  `one_send` は構文の各位置に対応する送信イベントの一意性を示す。
+  ここでの出現数は推論時に訪れる構文上の出現数である。
 
 [StructuralSourceBytecode.lean](Yulang/StructuralSourceBytecode.lean) の
 `Reading.checkCode_iff` は、その配列が `Byte.compile` の全命令と一致することを
@@ -187,7 +202,8 @@
   具体的な値の列で実測配列を起動した場合の全応答経路の安全性を示す。
   `Reading.drive_eq` は任意の実行予算で最初の観測を `Reading.observe` に接続する。
 
-構文から共通の式を取り出すコード、パーサー、操作解決の正しさは前提に残る。
+観測の記録と読み取り、両経路が使うパーサー、宣言表の検索や
+リテラルの復号自体の正しさは前提に残る。
 このテストが照合するのは別途生成したバイトコードである。実行の証明対象は
 Lean の機械であり、Rust の実行時変換、通常のスクリプト VM の命令や動作、
 要求の回数や順序を記録する追加情報までは照合しない。未対応の構文や

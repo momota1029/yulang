@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.StructuralSourceBytecode
+lake build --wfail Yulang.StructuralSourceEvents
 file="$out/Source.lean"
 YULANG_SOURCE_REPORT="$file" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
@@ -29,8 +29,11 @@ test "$(grep -c '^example : Reading.decode' "$file")" -eq "$verified"
 test "$(grep -c '\.sound ops' "$file")" -eq "$verified"
 test "$(grep -c '^example : ¬ .*\.checkCode ' "$file")" -eq 10
 test "$(grep -c 'Bytecode.drive ' "$file")" -eq 3
+test "$(grep -c '^private theorem matched' "$file")" -eq "$verified"
+test "$(grep -c '^example : ¬ .*\.checkEvents ' "$file")" -eq 9
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$file"
 echo "PASS $verified resolved definitions, $damaged altered measurements"
 echo "PASS input maximality, raw tags, 7 altered constraints and 9 public queries"
 echo "PASS $verified Certified contracts, 5 concrete image observations and 4 argument checks"
 echo "PASS $verified measured bytecode programs, 3 addressed runs and 10 altered arrays"
+echo "PASS $verified solver event streams and 9 altered resolution records"

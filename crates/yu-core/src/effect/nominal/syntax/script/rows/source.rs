@@ -5,6 +5,8 @@ use super::super::super::{
     operators::Infix,
 };
 use super::*;
+#[cfg(test)]
+use graph::source_probe::events;
 mod calls;
 mod cells;
 mod clauses;
@@ -477,6 +479,9 @@ fn solve_component(
             let action = *source.g.computations.get(&input)?;
             source.handle(h.clone(), action, input, *now, handler::Site::Function)?
         } else if f.clauses.is_empty() {
+            #[cfg(test)]
+            let _capture =
+                (fs.len() == 1 && lexical.is_none()).then(|| events::begin(source.g, f, *root));
             source.expr(&f.body, *now)?
         } else {
             let mut statements = f
@@ -1083,6 +1088,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn expr(&mut self, n: &Node, now: Id) -> Option<Id> {
         let id = self.expression(n, now)?;
+        #[cfg(test)]
+        events::literal(self.g, n);
         self.g.producer_site(id, n);
         self.g.representation_site(id, n);
         Some(id)
@@ -1430,6 +1437,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return Some(*k);
         }
         if matches!(name, "true" | "false") {
+            #[cfg(test)]
+            events::bit(self.g, name == "true");
             return Some(self.g.literal(Bound::scalar(Base::Bool)));
         }
         if let Some(p) = self.params.get(name) {
@@ -1449,6 +1458,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 self.g.include(r, now);
                 return Some(self.g.forced_value(*p));
             }
+            #[cfg(test)]
+            events::read(self.g, *p);
             return Some(self.g.reference(*p));
         }
         match self.resolve(name, site)? {
@@ -2178,6 +2189,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let (op, input, output) = catalog.strict_operation(id, &owner, &head)?;
             let x = match parts.next() {
                 Some(arg) if arg.kind() == K::CallTail && arg.first_child().is_none() => {
+                    #[cfg(test)]
+                    events::unit(self.g);
                     self.g.literal(Bound::UNIT)
                 }
                 Some(arg)
@@ -2225,6 +2238,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     },
                 );
             }
+            #[cfg(test)]
+            events::send(self.g, &head, &op, input, output);
             self.emit_operation(id, op, now);
             reply
         } else {

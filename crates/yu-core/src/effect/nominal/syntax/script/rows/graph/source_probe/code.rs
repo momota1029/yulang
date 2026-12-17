@@ -1,16 +1,16 @@
-//! Emit the strict expression in two forms. The tree is the input to
-//! inference. The instruction report reads back the immutable program.
+//! Emit the reference reader's syntax tree and read back the immutable
+//! program that was built independently from the solver's events.
 use crate::effect::bytecode::{Key, Op, Program, Term, Word};
 use crate::recursive::branch::Value;
 
 pub(super) enum Expr {
     Lit(Word),
     Var(usize),
-    Request(Key, Box<Self>),
+    Request(usize, Key, Box<Self>),
     Branch(Box<Self>, Box<Self>, Box<Self>),
 }
 
-fn literal(w: &Word) -> String {
+pub(super) fn literal(w: &Word) -> String {
     match w {
         Word::Unit => ".lit .unit".into(),
         Word::Scalar(Value::Num(i)) => format!(".lit (.int {i})"),
@@ -28,34 +28,24 @@ fn literal(w: &Word) -> String {
 }
 
 impl Expr {
-    pub(super) fn tree(&self) -> String {
+    pub(super) fn tree(&self, sites: &mut Vec<usize>) -> String {
         match self {
             Self::Lit(w) => literal(w),
             Self::Var(i) => format!(".var {i}"),
-            Self::Request(key, x) => format!(".ask {key:?} ({})", x.tree()),
+            Self::Request(site, key, x) => {
+                let arg = x.tree(sites);
+                sites.push(*site);
+                format!(".ask {key:?} ({arg})")
+            }
             Self::Branch(c, x, y) => {
-                format!(".branch ({}) ({}) ({})", c.tree(), x.tree(), y.tree())
+                format!(
+                    ".branch ({}) ({}) ({})",
+                    c.tree(sites),
+                    x.tree(sites),
+                    y.tree(sites)
+                )
             }
         }
-    }
-
-    fn append(self, cells: &mut Vec<Op>) -> usize {
-        let op = match self {
-            Self::Lit(w) => Op::Lit(w),
-            Self::Var(i) => Op::Var(i),
-            Self::Request(key, x) => Op::Request(key, x.append(cells)),
-            Self::Branch(c, x, y) => Op::Branch(c.append(cells), x.append(cells), y.append(cells)),
-        };
-        let root = cells.len();
-        cells.push(op);
-        root
-    }
-
-    pub(super) fn program(self) -> Program {
-        let mut cells = Vec::new();
-        let root = self.append(&mut cells);
-        assert_eq!(root + 1, cells.len());
-        Program::new(Term::new(cells).unwrap())
     }
 }
 

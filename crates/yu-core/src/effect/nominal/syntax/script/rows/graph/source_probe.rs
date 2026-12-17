@@ -1,5 +1,6 @@
 //! Inspect strict scalar definitions and their solved interfaces independently.
 mod code;
+pub(in super::super) mod events;
 use super::*;
 use crate::effect::bytecode::{Program as ByteProgram, Word};
 use crate::effect::nominal::syntax::{
@@ -17,6 +18,9 @@ use std::collections::BTreeMap;
 
 struct Report {
     source: &'static str,
+    active: Option<*const Graph>,
+    slots: HashMap<Id, usize>,
+    events: Vec<events::Event>,
     pending: HashMap<*const Graph, Vec<(Id, Bound)>>,
     trials: Vec<Measurement>,
 }
@@ -25,6 +29,8 @@ struct Measurement {
     name: String,
     source_and_graph: String,
     program: ByteProgram,
+    sites: Vec<usize>,
+    events: Vec<events::Event>,
     generalized: String,
     units: Vec<Id>,
     direct: String,
@@ -92,7 +98,11 @@ impl Reader<'_, '_> {
                     };
                     self.read(x)?
                 };
-                Some(BodyExpr::Request(key, Box::new(value)))
+                Some(BodyExpr::Request(
+                    head.text_range().start().into(),
+                    key,
+                    Box::new(value),
+                ))
             }
             [head] => match head.kind() {
                 K::IfExpression => {
@@ -165,7 +175,10 @@ pub(in super::super) fn record(
         let names = binders::names(&pat).unwrap();
         assert_eq!(names.len(), 1);
         let name = names.into_iter().next().unwrap();
-        let (source_and_graph, program, units) = measure(g, d, f, params, root);
+        assert!(r.active.is_none());
+        let events = std::mem::take(&mut r.events);
+        let program = events::program(&events, &r.slots);
+        let (source_and_graph, sites, units) = measure(g, d, f, params, root);
         let generalized = interface(scheme);
         let direct = pending
             .into_iter()
@@ -176,6 +189,8 @@ pub(in super::super) fn record(
             name,
             source_and_graph,
             program,
+            events,
+            sites,
             generalized,
             units,
             direct,
@@ -189,7 +204,7 @@ fn measure(
     f: &Definition,
     params: &HashMap<String, Id>,
     root: Id,
-) -> (String, ByteProgram, Vec<Id>) {
+) -> (String, Vec<usize>, Vec<Id>) {
     assert!(f.local_loop.is_none() && f.receiver.is_none() && f.clauses.is_empty());
     assert!(f.result.is_none() && !f.params.is_empty());
     assert!(g.calls.is_empty());
@@ -231,7 +246,8 @@ fn measure(
     let body = reader
         .read(&f.body)
         .unwrap_or_else(|| panic!("unsupported {:?} {:#?}", f.body.text(), f.body));
-    let expression = body.tree();
+    let mut sites = Vec::new();
+    let expression = body.tree(&mut sites);
     let signature = reader
         .signatures
         .iter()
@@ -259,7 +275,7 @@ fn measure(
         header.join(","),
         g.rows,
     );
-    (parts, body.program(), units)
+    (parts, sites, units)
 }
 
 // For this fragment Scheme::open reads the arrow spine without
@@ -309,7 +325,7 @@ fn interface(scheme: &Scheme) -> String {
 fn check_structural_source() {
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Yulang.StructuralSourceBytecode\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
+        "import Yulang.StructuralSourceEvents\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
     );
     let sources = [
         "our choose b x y = if b: x else: y",
@@ -332,6 +348,9 @@ fn check_structural_source() {
         REPORT.with_borrow_mut(|r| {
             *r = Some(Report {
                 source: s,
+                active: None,
+                slots: HashMap::new(),
+                events: Vec::new(),
                 pending: HashMap::new(),
                 trials: Vec::new(),
             })
@@ -366,13 +385,19 @@ fn check_structural_source() {
              example {{n}} (l r : Reading.Clients n) (cut : Nat) : ∃ I, r{i}.infer l r cut = some I ∧ r{i}.Published {units:?} I :=\n  r{i}.certified l r cut {units:?} checked{i} maximal{i}\n"
         ));
         let ops = code::instructions(&case.program);
+        let sites = &case.sites;
+        let visits = events::report(&case.events);
         proof.push_str(&format!(
             "private def ops{i} : List Reading.Instruction := [{ops}]\n\
-             private theorem code{i} : r{i}.checkCode ops{i} := by decide +kernel\n\
+             private def sites{i} : List Nat := {sites:?}\n\
+             private def visits{i} : List Reading.Event := [{visits}]\n\
+             private theorem matched{i} : r{i}.checkEvents ops{i} sites{i} visits{i} := by decide +kernel\n\
+             private theorem code{i} : r{i}.checkCode ops{i} := r{i}.code ops{i} sites{i} visits{i} matched{i}\n\
              example : Reading.decode ops{i} = some r{i}.body := by rfl'\n\
              example {{n}} (l r : Reading.Clients n) (cut : Nat) :=\n  r{i}.sound ops{i} code{i} l r cut {units:?} checked{i} maximal{i}\n"
         ));
         code::alterations(&case.program, i, &mut proof);
+        events::alterations(&case.events, i, &mut proof);
         // The only missing bare representation is Rat in the Int/Float
         // split. Its public numeric closure is still complete.
         let neg = if i == 1 { "¬ " } else { "" };
