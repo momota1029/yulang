@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every ```yulang block in the guide pages with the Y3 CLI.
+"""Run every ```yulang block in the guide pages with the 0.2.0-preview CLI.
 
 A ```yulang block followed (after optional blank lines) by a ```text block is
 checked against the program's standard output.  With --fill the text block is

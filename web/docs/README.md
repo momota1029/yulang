@@ -1,7 +1,7 @@
-# Yulang3 利用者向け文書（下書き）
+# Yulang 0.2.0-preview 利用者向け文書
 
-Y3 の公開サイト用のガイド。2026-12-15 に Claude が書き始めた。
-サイトの設定は `.vitepress/` にある（Y2 の設定を元にした）。公開サイトはまだ変更していない。
+0.2.0-preview の公開サイト用のガイド。2026-12-15 に Claude が書き始めた。
+サイトの設定は `.vitepress/` にある（Yulang2 の設定を元にした）。
 
 ## サイトのビルド
 
@@ -17,8 +17,8 @@ npm --prefix web run build        # wasm・playground・ガイドをすべて作
 npm --prefix web run build:site   # playground がビルド済みなら、ガイドだけ作り直して重ねる
 ```
 
-公開は `.github/workflows/pages.yml`。main に `web/`・`apps/`・`crates/` などの変更が入ると公開し、手動でも実行できる。2026-12-16 に Y2 のサイトから差し替えた。
-サイトは main から作られるので、dev で動いても main に入るまでは公開されない。
+公開は `.github/workflows/pages.yml`。main に `web/`・`apps/`・`crates/` などの変更が入ると公開し、手動でも実行できる。2026-12-16 に Yulang2 のサイトから差し替えた。
+サイトは main から作られるので、main に入るまでは公開されない。
 
 ## ページ
 
@@ -31,7 +31,7 @@ npm --prefix web run build:site   # playground がビルド済みなら、ガイ
 
 ## 例の検査
 
-ページ中の ` ```yulang ` ブロックはすべて Y3 の CLI で実行する。直後に ` ```text ` ブロックがあれば、標準出力と完全一致を求める。
+ページ中の ` ```yulang ` ブロックはすべて 0.2.0-preview の CLI で実行する。直後に ` ```text ` ブロックがあれば、標準出力と完全一致を求める。
 
 ```sh
 cargo build --release -p yu-core --features syntax --bin yulang
@@ -45,9 +45,11 @@ python3 web/docs/tools/check_examples.py --bin target/release/yulang web/docs/gu
 
 2026-12-16、`bd79c7c29` でビルドした CLI で 78 例すべて通過。list 型の field、名前付き型変数の effect 注釈、`with:` の中の引数なしの `impl`、型引数付きの型への `impl`、引数に型を書いてメソッドを呼ぶ例を足した。
 
+2026-12-17、`3b9e5f726` でビルドした CLI で 78 例すべて通過。
+
 ## ガイドに書けなかったもの
 
-Y2 の文書や spec にあるが、今の Y3 で動かなかったため、ガイドから外した書き方。
+Yulang2 の文書や spec にあるが、当時の 0.2.0-preview で動かなかったため、ガイドから外した書き方。
 いずれも `5996acf1b` の作業ツリーでビルドした CLI で確かめた。
 動くようになったらガイドに足す。
 
@@ -67,5 +69,5 @@ Y2 の文書や spec にあるが、今の Y3 で動かなかったため、ガ�
 | record をそのまま表示する | `my p = { x: 1, y: 2 }` の後に `say p` | 動く（`ab54f434e`） |
 | struct の項目を更新する | `struct pt {x:int, y:int}` と `my $p = pt {x:1, y:2}` の後に `&p.x = 5` | 動く（`ab54f434e`） |
 
-Y2 のガイド（5 ページ）とリファレンス（14 ページ）の例 240 本を Y3 でそのまま実行すると 107 本が通った（2026-12-15）。
+Yulang2 のガイド（5 ページ）とリファレンス（14 ページ）の例 240 本を 0.2.0-preview でそのまま実行すると 107 本が通った（2026-12-15）。
 失敗には、断片のため単独では動かない例や、意図的にエラーを示す例も含まれる。

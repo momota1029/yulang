@@ -5,7 +5,7 @@ Early return, nondeterministic search, mutable bindings, and raising errors all 
 Types are inferred, so annotations are rarely needed.
 
 ::: warning Preview
-This is a preview of Yulang3. The implementation is being rebuilt, and parts of the language do not work yet.
+This is a preview of Yulang 0.2.0. The implementation is being rebuilt, and parts of the language do not work yet.
 Every example in this guide was run on the current implementation, and its output was checked.
 :::
 
