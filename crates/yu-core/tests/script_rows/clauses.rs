@@ -630,3 +630,95 @@ catch work():
     );
     assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["[1, 3]"]);
 }
+
+const STRUCTURAL_REPLY: &str = r#"act ask:
+    our reply: () -> {count:int, label:str}
+pub receive() = ask::reply()
+"#;
+
+#[test]
+fn an_anonymous_record_reply_uses_declared_keys_after_strict_evaluation() {
+    let src = format!(
+        "{STRUCTURAL_REPLY}{}",
+        r#"my answer = catch receive():
+    ask::reply(), k -> k ({label:{say "label";"ok"},extra:{say "extra";0},count:{say "count";42}})
+(answer.count, answer.label, answer)"#
+    );
+    check(&src, &[("receive", "() -> [ask] {count: int, label: str}")]);
+    let mut stdout = Vec::new();
+    assert_eq!(
+        compile(&src).run(&mut stdout, 128).unwrap(),
+        [r#"(42, "ok", {count: 42, label: "ok"})"#]
+    );
+    assert_eq!(stdout, b"label\nextra\ncount\n");
+}
+
+#[test]
+fn each_resumption_freezes_its_own_anonymous_record() {
+    let src = format!(
+        "{STRUCTURAL_REPLY}{}",
+        r#"my work() = {
+    my packet = receive()
+    [(packet.count,packet.label)]
+}
+catch work():
+    ask::reply(), k -> k ({count:1,label:"first"}) + k ({label:"second",count:3})"#
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"[(1, "first"), (3, "second")]"#]
+    );
+}
+
+#[test]
+fn an_anonymous_record_reply_requires_its_fields_without_changing_the_owner() {
+    let prelude = Prelude::standard().unwrap();
+    for value in [
+        r#"{count:42,}"#,
+        r#"{count:false,label:"wrong"}"#,
+        r#"same {count:42,label:"nominal"}"#,
+        r#"(42,"tuple")"#,
+    ] {
+        let src = format!(
+            "struct same {{count:int,label:str}}\n{STRUCTURAL_REPLY}catch receive():\n    ask::reply(), k -> k ({value})"
+        );
+        let d = prelude
+            .compile_script(src.as_str().into())
+            .err()
+            .expect(&src);
+        assert_eq!(d.cause, Cause::InconsistentTypes, "{value}: {d:?}");
+    }
+}
+
+#[test]
+fn a_bare_operation_can_return_a_nested_anonymous_record_when_applied() {
+    let src = r#"act ask:
+    our reply: () -> {info:{code:int}, label:str}
+pub saved = ask::reply
+my ignore f = 5
+ignore saved
+my answer = catch saved():
+    ask::reply(), k -> k ({label:"ok",info:{code:42,}})
+(answer.info.code, answer.label)"#;
+    check(
+        &src,
+        &[("saved", "() -> [ask] {info: {code: int}, label: str}")],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["5", r#"(42, "ok")"#]
+    );
+}
+
+#[test]
+fn record_reply_declarations_stay_in_the_closed_first_order_fragment() {
+    let prelude = Prelude::standard().unwrap();
+    for result in ["{count?:int}", "{count:int, ..'r}", "{call:() -> int}"] {
+        let src = format!("act ask:\n    our reply: () -> {result}");
+        let d = prelude
+            .compile_script(src.as_str().into())
+            .err()
+            .expect(&src);
+        assert!(matches!(d.cause, Cause::Unsupported(_)), "{src}: {d:?}");
+    }
+}

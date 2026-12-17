@@ -1018,6 +1018,25 @@ for (const wrong of [
     assert.equal(badRecord.error.message, "InconsistentTypes");
 }
 
+const structuralReply = `act ask:
+    our reply: () -> {count:int, label:str}
+pub receive() = ask::reply()
+my work() = {
+    my packet = receive()
+    [(packet.count,packet.label)]
+}
+catch work():
+    ask::reply(), k -> k ({label:"first", extra:{say "extra";0}, count:1}) + k ({count:3,label:"second"})`;
+const structuralResponse = run(structuralReply);
+assert.equal(structuralResponse.error, null);
+assert.deepEqual(structuralResponse.types, [["receive", "() -> [ask] {count: int, label: str}"]]);
+assert.equal(structuralResponse.stdout, "extra\n");
+assert.deepEqual(structuralResponse.roots, ['[(1, "first"), (3, "second")]']);
+for (const wrong of ["{count:3,}", '{count:false,label:"second"}', '(3,"second")']) {
+    const invalid = run(structuralReply.replace('{count:3,label:"second"}', wrong));
+    assert.equal(invalid.error.message, "InconsistentTypes");
+}
+
 const shallowConsole = `our log x=say x
 our relay (a:[out] _)=catch a: out::write s,k -> {k ();k ()}
 our main ()=relay {log 1; log 2}

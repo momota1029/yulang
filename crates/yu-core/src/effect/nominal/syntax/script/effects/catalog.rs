@@ -87,7 +87,7 @@ impl Ty {
         use rows::{Bound, Payload};
         match self {
             Self::Packet(id) => Some(Payload::Packet(id)),
-            Self::Tuple(id) => Some(Payload::Reply(id)),
+            Self::ProductReply(id) => Some(Payload::Reply(id)),
             Self::Nominal(id) | Self::NominalReply(id) => Some(Payload::Record(id)),
             Self::UnresolvedReply => unreachable!("resolve operation signatures before use"),
             Self::NetResult(ok) => Some(Payload::NetResult(ok)),
@@ -289,7 +289,7 @@ impl Catalog {
                 arity: params.len(),
             })
         });
-        let grouped_atoms = script_act && !tokens(node).any(|t| t.text() == "host");
+        let ordinary_script = script_act && !tokens(node).any(|t| t.text() == "host");
         let mut entries = HashMap::new();
         for stmt in acts::statements(&block) {
             let binding = one(&stmt, K::BindingStatement)?;
@@ -346,7 +346,7 @@ impl Catalog {
                     net::handle_ty(attached, net::LISTENER, &sig)?,
                     Payload::Single,
                 )
-            } else if grouped_atoms
+            } else if ordinary_script
                 && tokens(&sig).next().is_none()
                 && let Some(input) = arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
             {
@@ -371,7 +371,14 @@ impl Catalog {
             }
             let result = one(&arrow, K::TypeExpression)?;
             let mut fields = result.children().peekable();
-            let result_arg = fields.next_if(Ty::argument);
+            let result_arg = fields.next_if(|n| {
+                Ty::argument(n)
+                    || (n.kind() == K::NamedRecordType
+                        && ordinary_script
+                        && family.is_none()
+                        && locals.is_empty()
+                        && !payload.has_callback())
+            });
             let extra = fields.next();
             // A closed one-field record uses one VM slot. Its nominal head
             // remains part of both the reply and the type of k's argument.
@@ -399,7 +406,7 @@ impl Catalog {
                 && let Some([(_, attached::Column::Fixed(base))]) = layout.fields.as_deref()
             {
                 Ty::Record(layout.id, *base)
-            } else if grouped_atoms
+            } else if ordinary_script
                 && extra.is_none()
                 && tokens(&result).next().is_none()
                 && let Some(output) = result_arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
@@ -407,11 +414,12 @@ impl Catalog {
                 output
             } else if let Some(group) = &result_arg
                 && extra.is_none()
-                && group.kind() == K::ParenthesizedTypeGroup
-                && group.children().nth(1).is_some()
+                && (group.kind() == K::NamedRecordType
+                    || (group.kind() == K::ParenthesizedTypeGroup
+                        && group.children().nth(1).is_some()))
                 && tokens(&result).next().is_none()
             {
-                self.tuple_output(self.ops.len(), group, types)?
+                self.product_output(self.ops.len(), group, types)?
             } else {
                 let ordinary = if extra.is_some() {
                     Err(unsupported(&result))

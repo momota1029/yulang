@@ -110,7 +110,7 @@ struct Occurrence {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ty {
-    Tuple(usize),
+    ProductReply(usize),
     Nominal(usize),
     NominalReply(usize),
     UnresolvedReply,
@@ -249,7 +249,7 @@ impl Driver<'_> {
             Ty::Request(_) | Ty::NetResult(_) => return self.net_reply(ty),
             Ty::IoResult(op) => return self.file_reply(op),
             Ty::Metadata(_) => return self.metadata_reply(),
-            Ty::Tuple(_)
+            Ty::ProductReply(_)
             | Ty::Nominal(_)
             | Ty::NominalReply(_)
             | Ty::UnresolvedReply
@@ -326,8 +326,8 @@ impl Driver<'_> {
             Ty::Request(_) | Ty::NetResult(_) => self.net_answer(ty, value, site),
             Ty::IoResult(op) => self.file_answer(op, value, site),
             Ty::Metadata(_) => self.metadata_answer(value, site),
-            Ty::Tuple(id) => self.product_answer(ReplyProduct::Tuple(id), value, site),
-            Ty::NominalReply(id) => self.product_answer(ReplyProduct::Record(id), value, site),
+            Ty::ProductReply(id) => self.product_answer(ReplyProduct::Structural(id), value, site),
+            Ty::NominalReply(id) => self.product_answer(ReplyProduct::Nominal(id), value, site),
             Ty::UnresolvedReply => unreachable!("resolve operation signatures before use"),
             Ty::Nominal(id) => {
                 if !matches!(&value, Data::Record(Some(owner), _) if self.attached.layouts.get(owner).is_some_and(|layout| layout.id == id))
@@ -453,8 +453,8 @@ impl Driver<'_> {
             return Ok(Data::Manuscript);
         }
         let reply = match output {
-            Ty::Tuple(id) => self.product_reply(ReplyProduct::Tuple(id), site)?,
-            Ty::NominalReply(id) => self.product_reply(ReplyProduct::Record(id), site)?,
+            Ty::ProductReply(id) => self.product_reply(ReplyProduct::Structural(id), site)?,
+            Ty::NominalReply(id) => self.product_reply(ReplyProduct::Nominal(id), site)?,
             _ => self.fresh_port(output),
         };
         // A delimiter can capture a continuation even when it handles

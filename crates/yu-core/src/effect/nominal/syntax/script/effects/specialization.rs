@@ -99,7 +99,7 @@ impl Driver<'_> {
         }
         let group = one(arg, K::ParenthesizedTypeGroup)?;
         if reply {
-            self.effects.catalog.tuple_output(id, &group, &self.types)
+            self.effects.catalog.product_output(id, &group, &self.types)
         } else {
             self.effects.catalog.ops[id].payload = Payload::product(&group, &self.types)?;
             Ok(Ty::Packet(id))
