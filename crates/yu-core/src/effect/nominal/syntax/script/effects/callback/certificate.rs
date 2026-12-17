@@ -127,6 +127,7 @@ pub(super) fn pending(
 ) {
     REPORT.with_borrow_mut(|report| {
         let Some(lines) = report else { return };
+        grants::suspend(lines, source, barriers, after);
         let installed: Vec<_> =
             std::iter::successors(Some(source), |v| v.suspended.as_ref().map(|g| &g.outside))
                 .flat_map(|v| v.frames.iter().map(|(_, _, at)| at))
@@ -222,6 +223,7 @@ pub(super) fn restore(
 ) {
     REPORT.with_borrow_mut(|report| {
         if let Some(lines) = report {
+            grants::restore(lines, before, credits, after, rest);
             let mut names = Names::default();
             let ids: Vec<_> = credits.iter().map(|w| w.at).collect();
             lines.insert(format!(
@@ -553,6 +555,8 @@ say (deep (p (\x -> \i -> x i)))",
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();
     for name in [
+        "Yulang.WindowPermissions.Recovery.suspend ",
+        "Yulang.WindowPermissions.Recovery.check ",
         "Yulang.WindowPermissions.window ",
         "Yulang.WindowPermissions.barriers ",
         "Yulang.WindowPermissions.transfer true ",
@@ -609,7 +613,7 @@ say (deep (p (\x -> \i -> x i)))",
         let mut source = String::from(
             "import Yulang.StructuralReadReplay\nimport Yulang.SccMeasuredRead\nimport Yulang.SccKernel\nimport Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
-        source.insert_str(0, "import Yulang.WindowPayments\n");
+        source.insert_str(0, "import Yulang.WindowRecovery\n");
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large
             // Boolean checks. The window state itself has no DecidableEq.

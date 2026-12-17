@@ -170,6 +170,9 @@ pub(in super::super) struct Visibility {
 
 struct Suspended {
     barrier: usize,
+    // Record the permission before the static compiler discards it.
+    #[cfg(test)]
+    grant: Mask,
     outside: Visibility,
 }
 
@@ -416,6 +419,8 @@ impl Visibility {
             }
             next.suspended = Some(Rc::new(Suspended {
                 barrier: prev.at,
+                #[cfg(test)]
+                grant: prev.grant.clone(),
                 outside,
             }));
             outside = next;
@@ -423,6 +428,8 @@ impl Visibility {
         }
         let result = Rc::new(Suspended {
             barrier: prev.at,
+            #[cfg(test)]
+            grant: prev.grant.clone(),
             outside,
         });
         #[cfg(test)]

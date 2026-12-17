@@ -115,3 +115,53 @@ say (outer (via (\x -> \i -> x i)))
 say (outer (via (\x -> \i -> x i * 100 + read i)))",
     "12\n12\n121919",
 );
+
+fn stage_list(ids: &mut Vec<Delimiter>, first: Option<&Suspended>) -> String {
+    let stages: Vec<_> = std::iter::successors(first, |g| g.outside.suspended.as_deref())
+        .map(|g| {
+            format!(
+                "⟨({}, {}), {}⟩",
+                g.barrier,
+                grant(&g.grant),
+                frames(ids, &g.outside),
+            )
+        })
+        .collect();
+    format!("[{}]", stages.join(", "))
+}
+
+pub(super) fn suspend(
+    lines: &mut Report,
+    source: &Visibility,
+    barriers: &[&Window],
+    after: Option<&Suspended>,
+) {
+    let mut ids = Vec::new();
+    lines.insert(format!(
+        "Yulang.WindowPermissions.Recovery.suspend {} {} {} = {}",
+        stage_list(&mut ids, source.suspended.as_deref()),
+        frames(&mut ids, source),
+        entries(barriers.iter().copied()),
+        stage_list(&mut ids, after),
+    ));
+}
+
+pub(super) fn restore(
+    lines: &mut Report,
+    source: &Visibility,
+    credits: &[Rc<Window>],
+    after: &Visibility,
+    rest: &[usize],
+) {
+    let mut ids = Vec::new();
+    // Preserve the observed order. The residual credit vector in the
+    // compiler contains identities only. Lean recovers its grants.
+    lines.insert(format!(
+        "Yulang.WindowPermissions.Recovery.check {} {} {} {} {rest:?} {} = true",
+        stage_list(&mut ids, source.suspended.as_deref()),
+        entries(credits.iter().rev().map(Rc::as_ref)),
+        frames(&mut ids, source),
+        stage_list(&mut ids, after.suspended.as_deref()),
+        frames(&mut ids, after),
+    ));
+}
