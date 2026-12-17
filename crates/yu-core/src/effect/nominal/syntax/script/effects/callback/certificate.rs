@@ -556,7 +556,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.SccMeasuredRead\nimport Yulang.SccKernel\nimport Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.StructuralReadReplay\nimport Yulang.SccMeasuredRead\nimport Yulang.SccKernel\nimport Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large

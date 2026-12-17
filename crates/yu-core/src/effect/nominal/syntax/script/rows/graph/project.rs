@@ -4,6 +4,8 @@
 //! were already filtered per site and are never merged here.
 use super::*;
 
+#[cfg(test)]
+mod structural;
 mod sweep;
 use sweep::collapse;
 
@@ -328,6 +330,8 @@ pub(super) struct Boundary {
     // Keep source slots in lockstep. folds::group may rename stored IDs.
     #[cfg(test)]
     sources: HashMap<Id, Vec<Id>>,
+    #[cfg(test)]
+    reading: structural::Recorder,
     pub(super) tails: HashMap<Id, Vec<Id>>,
     pub(super) inputs: HashMap<Id, Vec<Id>>,
     pub(super) consumers: HashMap<Id, Id>,
@@ -856,7 +860,7 @@ impl Boundary {
         vars.sort();
         vars.dedup();
         #[cfg(test)]
-        routes::observations::scc::scalar(
+        if let Some(query) = routes::observations::scc::scalar(
             g,
             i,
             &self.sources,
@@ -864,16 +868,23 @@ impl Boundary {
             &visited,
             &vars,
             lower,
-        );
+        ) {
+            self.reading.scalar(query);
+        }
         (vars, lower)
     }
 
     pub(super) fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
+        #[cfg(test)]
+        self.reading.enter(g);
         if pos && let Some(t) = self.packed.get(&i) {
-            return Ty::Packed(t.clone());
+            let ty = Ty::Packed(t.clone());
+            #[cfg(test)]
+            self.reading.returned(self, g, i, pos, &ty);
+            return ty;
         }
         let p = &g.ports[i];
-        if let Some(a) = p.arrow {
+        let ty = if let Some(a) = p.arrow {
             let mut arguments = Box::default();
             let result = if pos {
                 if let Some(&action) = g.computations.get(&a.input) {
@@ -950,7 +961,10 @@ impl Boundary {
             Ty::List(center, Box::new(item), upper)
         } else if let Some(fields) = g.products.get(&i) {
             if pos && let Some(source) = self.shared.record_source(g, i) {
-                return Ty::Output(vec![source], Bound::default());
+                let ty = Ty::Output(vec![source], Bound::default());
+                #[cfg(test)]
+                self.reading.returned(self, g, i, pos, &ty);
+                return ty;
             }
             Ty::Product(
                 fields
@@ -998,6 +1012,9 @@ impl Boundary {
             }
         } else {
             Ty::Input(g.named_values.get(&i).copied().unwrap_or(i), p.upper)
-        }
+        };
+        #[cfg(test)]
+        self.reading.returned(self, g, i, pos, &ty);
+        ty
     }
 }

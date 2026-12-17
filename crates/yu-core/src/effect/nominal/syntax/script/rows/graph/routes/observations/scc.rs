@@ -8,11 +8,12 @@ use crate::recursive::branch::Union;
 
 pub(in super::super::super) struct Pass {
     key: Rc<str>,
+    input: String,
     before: Vec<Vec<Id>>,
     seeds: Vec<Id>,
 }
 
-fn lower(b: Lower) -> String {
+pub(in super::super::super) fn lower(b: Lower) -> String {
     let mut bits = 0u8;
     let mut encoded = Union::NEVER;
     for atom in [Base::Int, Base::Bool, Base::Str, Base::Rat, Base::Float] {
@@ -61,26 +62,43 @@ impl Before {
             log.insert(format!(
                 "Yulang.UnifiedInference.SccProjection.Kernel.check {trace} = true"
             ));
-            let check = if let Some(g) = values {
+            let (check, input) = if let Some(g) = values {
                 let bounds = g
                     .ports
                     .iter()
                     .map(|p| lower(p.lower))
                     .collect::<Vec<_>>()
                     .join(",");
-                format!("checkValues {trace} #[{bounds}]")
+                ("checkValues", format!("{trace} #[{bounds}]"))
             } else {
-                format!("checkRows {trace}")
+                ("checkRows", trace)
             };
             let key = log.group(format!(
-                "Yulang.UnifiedInference.SccProjection.Measured.{check}"
+                "Yulang.UnifiedInference.SccProjection.Measured.{check} {input}"
             ));
-            Some(Rc::new(Pass { key, before, seeds }))
+            Some(Rc::new(Pass {
+                key,
+                input,
+                before,
+                seeds,
+            }))
         })
     }
 }
 
 impl Pass {
+    pub(in super::super::super) fn structural(&self, view: String, sample: String) {
+        REPORT.with_borrow_mut(|report| {
+            let Some(log) = report else { return };
+            log.cover("structural read", true);
+            let group = log.group(format!(
+                "Yulang.UnifiedInference.SccProjection.Structural.Replay.check {} {view}",
+                self.input
+            ));
+            log.project(&group, sample);
+        });
+    }
+
     fn record(
         &self,
         source: Id,
@@ -88,7 +106,7 @@ impl Pass {
         visited: &[Id],
         ids: &[Id],
         bound: Option<Lower>,
-    ) {
+    ) -> Option<String> {
         entries.sort_unstable();
         let unseeded = entries
             .iter()
@@ -108,7 +126,7 @@ impl Pass {
         }
         let query = format!("⟨{source}, {entries:?}, {visited:?}, {original:?}, {ids:?}, {same}⟩");
         REPORT.with_borrow_mut(|report| {
-            let Some(log) = report else { return };
+            let log = report.as_mut()?;
             log.cover("unseeded read", unseeded);
             log.cover("changed read", !same);
             let data = if let Some(b) = bound {
@@ -118,8 +136,9 @@ impl Pass {
                 log.cover("origin read", true);
                 query
             };
-            log.project(&self.key, data);
-        });
+            log.project(&self.key, data.clone());
+            Some(data)
+        })
     }
 }
 
@@ -131,10 +150,8 @@ pub(in super::super::super) fn scalar(
     visited: &[Id],
     vars: &[Id],
     bound: Lower,
-) {
-    let Some(pass) = g.replay.as_ref().and_then(|r| r.scalar_reads.as_ref()) else {
-        return;
-    };
+) -> Option<String> {
+    let pass = g.replay.as_ref()?.scalar_reads.as_ref()?;
     let mut entries = Vec::new();
     assert_eq!(sources.len(), values.len());
     for (&slot, names) in values {
@@ -158,7 +175,7 @@ pub(in super::super::super) fn scalar(
             }
         });
     }
-    pass.record(i, entries, visited, vars, Some(bound));
+    pass.record(i, entries, visited, vars, Some(bound))
 }
 
 pub(in super::super::super) fn row(
