@@ -1,3 +1,5 @@
+#[path = "replay.rs"]
+mod replay;
 use super::Op::*;
 use super::*;
 use crate::effect::call::Permission::{Glob, Hidden, Only};
@@ -113,11 +115,10 @@ fn application_defers_the_operand_and_keeps_captured_slots() {
     assert_eq!(execute(&p).as_word(), Some(&int(7)));
 }
 
-#[test]
-fn multi_shot_handler_saves_only_the_inside_and_the_skipped_wall() {
+fn multi() -> Program {
     // A followed by B. The inner B handler resumes with 7.
     // A's arm resumes twice, with 3 and 4. A's value arm never reenters.
-    let p = program(vec![
+    program(vec![
         unit(),
         Request(A, 0),
         Request(B, 0),
@@ -134,7 +135,12 @@ fn multi_shot_handler_saves_only_the_inside_and_the_skipped_wall() {
         App(5, 11),
         Pair(12, 13),
         Handler(A, 8, 9, 14),
-    ]);
+    ])
+}
+
+#[test]
+fn multi_shot_handler_saves_only_the_inside_and_the_skipped_wall() {
+    let p = multi();
     let v = execute(&p);
     let (l, r) = v.as_pair().unwrap();
     for (answer, n) in [(l, 3), (r, 4)] {
@@ -167,10 +173,9 @@ fn matching_handler_is_not_installed_around_the_resumption() {
     }
 }
 
-#[test]
-fn negative_weights_are_preserved_until_every_coordinate_cancels() {
+fn weighted() -> Program {
     use super::Boundary::{Protect, Release};
-    let p = program(vec![
+    program(vec![
         unit(),
         Request(A, 0),
         Boundary(Release(3, Hidden), 1),
@@ -186,7 +191,12 @@ fn negative_weights_are_preserved_until_every_coordinate_cancels() {
         Boundary(Release(4, Hidden), 11),
         num(3),
         Handler(A, 12, 6, 13),
-    ]);
+    ])
+}
+
+#[test]
+fn negative_weights_are_preserved_until_every_coordinate_cancels() {
+    let p = weighted();
     assert_eq!(execute(&p).as_word(), Some(&int(3)));
     let q = program(p.entries()[0].cells()[..9].to_vec());
     let vm = Runtime::new(&[]);

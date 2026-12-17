@@ -1,6 +1,7 @@
 //! Inspect strict scalar definitions and their solved interfaces independently.
 mod code;
 pub(in super::super) mod events;
+mod runs;
 use super::*;
 use crate::effect::bytecode::{Program as ByteProgram, Word};
 use crate::effect::nominal::syntax::{
@@ -325,7 +326,7 @@ fn interface(scheme: &Scheme) -> String {
 fn check_structural_source() {
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Yulang.StructuralSourceEvents\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
+        "import Yulang.StructuralSourceMachine\nopen Yulang.UnifiedInference.ArrowPackets.Windows\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
     );
     let sources = [
         "our choose b x y = if b: x else: y",
@@ -396,6 +397,12 @@ fn check_structural_source() {
              example : Reading.decode ops{i} = some r{i}.body := by rfl'\n\
              example {{n}} (l r : Reading.Clients n) (cut : Nat) :=\n  r{i}.sound ops{i} code{i} l r cut {units:?} checked{i} maximal{i}\n"
         ));
+        proof.push_str(&format!(
+            "private theorem atlas{i} {{n}} (l r : Reading.Clients n) (cut : Nat) :\n\
+             r{i}.Assurance ops{i} sites{i} visits{i} matched{i} {units:?} l r cut :=\n  \
+             r{i}.assure ops{i} sites{i} visits{i} matched{i} {units:?} l r cut checked{i} maximal{i}\n"
+        ));
+        runs::record(i, case, &mut proof);
         code::alterations(&case.program, i, &mut proof);
         events::alterations(&case.events, i, &mut proof);
         // The only missing bare representation is Rat in the Int/Float

@@ -8,6 +8,8 @@ mod data;
 mod decode;
 mod dispatch;
 mod machine;
+#[cfg(test)]
+pub(crate) mod measure;
 mod shared;
 mod tags;
 #[cfg(test)]

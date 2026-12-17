@@ -34,6 +34,8 @@ on:
       - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
       - 'crates/yu-core/src/recursive/branch/vm/handlers.rs'
       - 'crates/yu-core/src/effect/stack.rs'
+      - 'crates/yu-core/src/effect/bytecode.rs'
+      - 'crates/yu-core/src/effect/bytecode/**'
       - '.github/workflows/visibility.yml'
   pull_request:
     paths:
@@ -68,6 +70,8 @@ on:
       - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
       - 'crates/yu-core/src/recursive/branch/vm/handlers.rs'
       - 'crates/yu-core/src/effect/stack.rs'
+      - 'crates/yu-core/src/effect/bytecode.rs'
+      - 'crates/yu-core/src/effect/bytecode/**'
       - '.github/workflows/visibility.yml'
 
 permissions:
@@ -131,6 +135,7 @@ jobs:
           ./lean/check-dispatch.sh
           ./lean/check-binary64.sh
           ./lean/check-source.sh
+          ./lean/check-bytecode.sh
           ./lean/check-stored.sh
           ./lean/check-graph.sh
       - name: Compare public instance types, dictionary results and actual effects
