@@ -3,7 +3,7 @@ use super::*;
 use crate::effect::bytecode::measure::{self, Action, word};
 use std::fmt::Write;
 
-const DIMS: usize = 5;
+pub(crate) const DIMS: usize = 5;
 
 fn wall(b: &super::super::Boundary) -> String {
     use super::super::Boundary::{Protect, Release};
@@ -56,7 +56,7 @@ fn report_load(proof: &mut String, ops: &[Op]) {
     writeln!(proof, "example : Decoder.load (n := {DIMS}) (Key := Nat × Nat) #[{}] = ({error},{count}) := by decide +kernel",cells(ops)).unwrap();
 }
 
-fn encode(p: &Program) -> String {
+pub(crate) fn encode(p: &Program) -> String {
     let entries = p
         .entries()
         .iter()

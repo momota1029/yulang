@@ -1,5 +1,5 @@
 #[path = "replay.rs"]
-mod replay;
+pub(crate) mod replay;
 use super::Op::*;
 use super::*;
 use crate::effect::call::Permission::{Glob, Hidden, Only};

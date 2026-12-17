@@ -65,7 +65,7 @@ pub(super) fn item(x: &Item<'_>) -> String {
     }
 }
 
-fn output(h: &Pulse<'_>, dims: usize) -> String {
+pub(crate) fn output(h: &Pulse<'_>, dims: usize) -> String {
     match h {
         Pulse::Step(_) => ".step".to_owned(),
         Pulse::Error => ".error".to_owned(),

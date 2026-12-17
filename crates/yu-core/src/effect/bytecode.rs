@@ -7,6 +7,8 @@ mod control;
 mod data;
 mod decode;
 mod dispatch;
+#[cfg(test)]
+mod higher;
 mod machine;
 #[cfg(test)]
 pub(crate) mod measure;
