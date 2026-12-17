@@ -212,6 +212,8 @@ pub(super) struct Graph {
     pub boundaries: Vec<Id>,
     parameters: Vec<routes::Parameter>,
     exits: HashMap<Id, routes::Exit>,
+    #[cfg(test)]
+    exit_writes: Vec<(Id, Vec<Id>, Vec<Id>, bool)>,
     next: Vec<Vec<Id>>,
     calls: HashMap<Id, (Id, Permission)>,
     pending: VecDeque<(Id, Id)>,

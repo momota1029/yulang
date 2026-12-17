@@ -413,7 +413,7 @@ impl Graph {
                 self,
                 src,
                 &outputs,
-                Some(listeners),
+                Some((listeners, outer)),
                 &order,
                 &exits,
                 observes,

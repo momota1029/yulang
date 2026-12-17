@@ -4,6 +4,7 @@ use crate::recursive::branch::handlers::observations::REPORT;
 use std::collections::BTreeSet;
 
 pub(super) mod ports;
+mod raw;
 
 type Triple = (Id, Id, Id);
 
@@ -16,20 +17,24 @@ fn option<T: std::fmt::Debug>(value: Option<T>) -> String {
 }
 
 pub(super) fn cut(
-    g: &Graph,
+    g: &mut Graph,
     src: Id,
     outputs: &[Id],
-    listeners: Option<&HashSet<Id>>,
+    boundary: Option<(&HashSet<Id>, &[Id])>,
     order: &[Id],
     targets: &[Id],
     accepted: bool,
 ) {
     REPORT.with_borrow_mut(|report| {
         let Some(lines) = report else { return };
+        let outer = boundary.map_or(&[][..], |(_, grants)| grants);
+        // A later pass (e.g. after discovering a handler family) can
+        // reuse the same exit table. Preserve the history across passes.
+        g.exit_writes.push((src, targets.to_vec(), outer.to_vec(), accepted));
         let next = edges(g, order);
-        let stop = listeners.is_some();
+        let stop = boundary.is_some();
         let mut observers = Vec::new();
-        if let Some(listeners) = listeners {
+        if let Some((listeners, _)) = boundary {
             observers.extend(g.handled.keys().chain(listeners).copied());
             observers.sort_unstable();
             observers.dedup();
@@ -83,6 +88,7 @@ pub(super) fn propagation(g: &Graph, order: &[(Id, Key)]) {
             .flat_map(|(from, outputs)| outputs.iter().map(move |&to| (from, to)))
             .collect();
         assert_eq!(declared, exported);
+        raw::propagation(lines, g, order);
         let indices: HashMap<_, _> = order
             .iter()
             .copied()
