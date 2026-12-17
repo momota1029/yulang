@@ -858,6 +858,8 @@ run_cmd do
 #print axioms Yulang.BoxPlacement.visit_eq
 #print axioms Yulang.BoxPlacement.exponent_clearance
 #print axioms Yulang.BoxPlacement.radical_clearance
+#print axioms Yulang.BoxPlacement.span_minimal
+#print axioms Yulang.BoxPlacement.boundary_width
 #print axioms Yulang.SourceMap.exact
 #print axioms Yulang.SourceMap.reciprocal
 #print axioms Yulang.Pagination.neighbour_iff

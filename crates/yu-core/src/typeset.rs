@@ -220,6 +220,8 @@ struct Advance {
     width: usize,
     // Savings only when the preceding piece belongs to this line.
     join: usize,
+    // Extra advance at the same boundary, omitted at line start.
+    pad: usize,
     tracks: u64,
     before: bool,
 }
@@ -229,6 +231,7 @@ impl Advance {
         Self {
             width,
             join: 0,
+            pad: 0,
             tracks: 0,
             before: false,
         }
@@ -283,6 +286,7 @@ fn measure<'a, E: From<Error>>(
         let Advance {
             width: columns,
             join,
+            pad,
             tracks,
             before,
         } = advance(paragraph, start, body)?;
@@ -297,7 +301,7 @@ fn measure<'a, E: From<Error>>(
         let spaces = advance(paragraph, start + body.len(), &content[body.len()..])?;
         let tracks_start = tracks_end + u64::from(before);
         tracks_end = tracks_start + tracks;
-        let start_column = column - join as u64;
+        let start_column = column - join as u64 + pad as u64;
         let end_column = start_column + columns as u64;
         pieces
             .try_reserve(1)

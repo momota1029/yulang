@@ -1,4 +1,4 @@
-// Yulang layout for math_pdf --layout. Coordinates are 1/1000 em, positive y down.
+// Yulang layout for math_pdf --layout and --flow. Coordinates are 1/1000 em, positive y down.
 struct box {id:int, width:int, up:int, down:int}
 act drawing:
     our store: str -> int
@@ -12,7 +12,12 @@ my emit (a:[drawing] _) n = catch a:
 my number (s:str) = case s.to_int:
     just n -> n
     nil -> builtin::abort "invalid metric"
-my args = args::get()
+my flow = case args::get():
+    ["--flow",.._] -> true
+    _ -> false
+my args = case args::get():
+    ["--flow",..xs] -> xs
+    xs -> xs
 // Six fraction metrics, two script sizes, four superscript metrics,
 // three radical metrics, three subscript metrics, the range of root
 // variants, then triples of advance/ascent/descent for all slots.
@@ -196,13 +201,36 @@ my below (a:box) (b:box) = {
     my id = pair a.id (half (w-a.width)) 0 b.id (half (w-b.width)) y
     box {id:id,width:w,up:a.up,down:y+b.down}
 }
-struct rows {items:list math}
+role RenderInline 'f 'x:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.render_inline: 'x -> [effects] 'i
+role JoinInline 'f:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.join_inline: 'i -> 'i -> [effects] 'i
+
+struct span {kind:str,content:str}
+struct phrase {items:list span}
+struct rows {items:list span}
 impl Format paper:
-    type inline = math
+    type inline = phrase
     type block = rows
+impl RenderInline paper str:
+    type effects = []
+    our f.render_inline s = phrase {items:[span {kind:"text",content:s}],}
+impl RenderInline paper math:
+    type effects = []
+    our f.render_inline m = phrase {items:[span {kind:"inline",content:m.mathml}],}
+impl JoinInline paper:
+    type effects = []
+    our f.join_inline a b = phrase {items:a.items + b.items,}
 impl RenderBlock paper math:
     type effects = []
-    our f.render_block m = rows {items:[m],}
+    our f.render_block m = rows {items:[span {kind:"display",content:m.mathml}],}
+impl RenderBlock paper phrase:
+    type effects = []
+    our f.render_block s = rows {items:[span {kind:"paragraph",content:""}] + s.items,}
 impl RenderBlock paper (blocks rows):
     type effects = []
     our f.render_block ps = {
@@ -214,12 +242,13 @@ impl RenderBlock paper (blocks rows):
         rows {items:$out,}
     }
 
-my sheet () = {
-    my document = (paper {tag:0,}).render (manuscript::get())
+my sheet (document:rows) = {
     my $out = empty
-    for m in document.items:
+    for p in document.items:
+        if not (p.kind == "display"): builtin::abort "use --flow for text"
         my a = $out
-        my b = layout m
+        my source = p.content
+        my b = layout (math {mathml:source,})
         &out = if a.id < 0: b else: below a b
     my b = $out
     if b.width > 11654 or b.up+b.down > 16535: builtin::abort "math exceeds the proof sheet"
@@ -227,7 +256,26 @@ my sheet () = {
     my y = half (16535-b.down-b.up) + b.up
     say ("put " + at b.id x y)
 }
-emit (sheet()) 0
+my write_text (s:str) = {
+    my lines = s.split "\n"
+    for i in 0..<(builtin::length lines):
+        if i > 0: say "newline"
+        say ("text " + lines[i])
+}
+my article (document:rows) = {
+    for part in document.items:
+        if part.kind == "paragraph": say "paragraph"
+        else if part.kind == "text": write_text part.content
+        else:
+            my source = part.content
+            my b = layout (math {mathml:source,})
+            say (part.kind + " " + at b.id b.width b.up + " " + b.down.show)
+}
+my output () = {
+    my doc = (paper {tag:0,}).render (manuscript::get())
+    if flow: article doc else: sheet doc
+}
+emit (output()) 0
 ...
 \my square x = '$\x;^2$;
 

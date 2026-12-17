@@ -1,5 +1,6 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
 use super::measure::Table;
+use yu_core::typeset::pdf::mixed::{Object, Paragraph};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
@@ -24,6 +25,7 @@ struct Node {
     leaves: usize,
 }
 
+#[derive(Default)]
 pub struct Scene {
     nodes: Vec<Node>,
     roots: Vec<Placement>,
@@ -36,11 +38,7 @@ impl Scene {
     }
 
     pub fn parse(commands: &str, tables: &[Table], limit: usize) -> Result<Self, String> {
-        let mut scene = Self {
-            nodes: vec![],
-            roots: vec![],
-            leaves: 0,
-        };
+        let mut scene = Self::default();
         for (i, line) in commands.lines().enumerate() {
             scene
                 .push(line, tables, limit)
@@ -50,6 +48,78 @@ impl Scene {
             return Err("no box placed".into());
         }
         Ok(scene)
+    }
+
+    pub fn flow(
+        commands: &str,
+        tables: &[Table],
+        limit: usize,
+    ) -> Result<(Self, Vec<Paragraph>), String> {
+        let mut scene = Self::default();
+        let mut paragraphs = Vec::new();
+        let mut open = false;
+        for (i, line) in commands.lines().enumerate() {
+            let fail = |msg: &str| format!("flow command {}: {msg}", i + 1);
+            if line == "paragraph" {
+                paragraphs.push(Paragraph::default());
+                open = true;
+            } else if let Some(text) = line.strip_prefix("text ") {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("text outside paragraph"))?;
+                p.text(text);
+            } else if line == "newline" {
+                paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("break outside paragraph"))?
+                    .text("\n");
+            } else if line.starts_with("inline ") || line.starts_with("display ") {
+                let mut fields = line.split_whitespace();
+                let display = fields.next() == Some("display");
+                let mut number = || {
+                    fields
+                        .next()
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .ok_or_else(|| fail("invalid object"))
+                };
+                let obj = Object {
+                    id: number()? as usize,
+                    width: number()?,
+                    up: number()?,
+                    down: number()?,
+                };
+                if fields.next().is_some() || obj.width == 0 {
+                    return Err(fail("invalid object dimensions"));
+                }
+                scene.charge(obj.id, limit).map_err(fail)?;
+                if display {
+                    paragraphs.push(Paragraph::display(obj));
+                    open = false;
+                } else {
+                    paragraphs
+                        .last_mut()
+                        .filter(|_| open)
+                        .ok_or_else(|| fail("inline box outside paragraph"))?
+                        .object(obj);
+                }
+            } else if line.split_whitespace().next() == Some("put") {
+                return Err(fail("absolute placement in flow"));
+            } else {
+                scene.push(line, tables, limit).map_err(fail)?;
+            }
+        }
+        Ok((scene, paragraphs))
+    }
+
+    fn charge(&mut self, id: usize, limit: usize) -> Result<(), &'static str> {
+        let node = self.nodes.get(id).ok_or("box must already exist")?;
+        self.leaves = self.leaves.saturating_add(node.leaves);
+        if self.leaves > limit {
+            return Err("too many visible marks");
+        }
+        Ok(())
     }
 
     fn push(&mut self, line: &str, tables: &[Table], limit: usize) -> Result<(), &'static str> {
@@ -75,10 +145,7 @@ impl Scene {
         };
         if op == "put" {
             let root = placed()?;
-            self.leaves = self.leaves.saturating_add(self.nodes[root.id].leaves);
-            if self.leaves > limit {
-                return Err("too many visible marks");
-            }
+            self.charge(root.id, limit)?;
             self.roots.push(root);
         } else {
             let node = match op {
@@ -134,16 +201,21 @@ impl Scene {
 
     // No recursion, and no duplicated arrays of marks for intermediate boxes.
     pub fn visit(&self, mut draw: impl FnMut(i64, i64, Mark)) {
-        let mut stack = Vec::new();
         for root in &self.roots {
-            stack.push((root.id, i64::from(root.x), i64::from(root.y)));
-            while let Some((id, x, y)) = stack.pop() {
-                match self.nodes[id].item {
-                    Item::Leaf(mark) => draw(x, y, mark),
-                    Item::Pair(left, right) => {
-                        for p in [right, left] {
-                            stack.push((p.id, x + i64::from(p.x), y + i64::from(p.y)));
-                        }
+            self.visit_box(root.id, |x, y, m| {
+                draw(x + i64::from(root.x), y + i64::from(root.y), m)
+            });
+        }
+    }
+
+    pub fn visit_box(&self, id: usize, mut draw: impl FnMut(i64, i64, Mark)) {
+        let mut stack = vec![(id, 0i64, 0i64)];
+        while let Some((id, x, y)) = stack.pop() {
+            match self.nodes[id].item {
+                Item::Leaf(mark) => draw(x, y, mark),
+                Item::Pair(left, right) => {
+                    for p in [right, left] {
+                        stack.push((p.id, x + i64::from(p.x), y + i64::from(p.y)));
                     }
                 }
             }
@@ -154,6 +226,25 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn flow_validates_the_box_before_placing_it() {
+        let prefix = "stroke 1 0 1\n";
+        for bad in [
+            "inline 0 1 1 1",
+            "paragraph\ninline 1 1 1 1",
+            "display 0 0 1 1",
+            "display 0 1 1 1\ntext unexpected",
+            "display 0 1 1 1\ndisplay 0 1 1 1",
+            "paragraph\nput 0 0 0",
+        ] {
+            assert!(Scene::flow(&format!("{prefix}{bad}"), &[], 1).is_err());
+        }
+        let commands =
+            format!("{prefix}paragraph\ntext put 0 0 0\ninline 0 1 1 1\ndisplay 0 1 1 1");
+        let (scene, paras) = Scene::flow(&commands, &[], 2).unwrap();
+        assert_eq!((paras.len(), scene.leaves), (2, 2));
+    }
+
     #[test]
     fn shared_offsets_and_order() {
         let s = Scene::parse(

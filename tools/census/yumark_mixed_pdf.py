@@ -1,0 +1,85 @@
+"""Inspect actual PDF positions with MuPDF, Asana Math and IPAex Mincho."""
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+
+def check(binary, math_font, body_font, directory):
+    examples = Path(__file__).resolve().parents[2] / "notes/verification"
+    header, marker, _ = (examples / "yumark-math-script.yu").read_text().partition("\n...\n")
+    assert marker
+    source = directory / "paper.yu"
+    pdf = directory / "paper.pdf"
+
+    def render(body, symbols="𝑥𝑦+−=0123456789√()"):
+        source.write_text(header + marker + body)
+        return subprocess.run(
+            [binary, "--flow", source, pdf, symbols, math_font, body_font],
+            capture_output=True, text=True, timeout=30,
+        )
+
+    def pages(body):
+        result = render(body)
+        assert result.returncode == 0, result.stderr
+        trace = ET.fromstring(subprocess.check_output(["mutool", "draw", "-q", "-F", "trace", pdf]))
+        return [
+            [(g.get("unicode"), float(g.get("x")), float(g.get("y")))
+             for g in page.findall(".//span/g")]
+            for page in trace.findall("page")
+        ]
+
+    def near(actual, expected):
+        assert abs(actual - expected) < 0.002, (actual, expected)
+
+    [sample] = pages((examples / "yumark-japanese.yum").read_text())
+    text = "".join(g[0] for g in sample)
+    assert text.startswith("二点の中点") and "𝑥" in text and "𝑦" in text and "\ufffc" not in text
+
+    # Measure the same math glyph next to kanji/kana, delimiters and spaces.
+    fill = "水" * 28
+    [marks] = pages(
+        "式$x$を\n「$x$」。\n$x$。\n式 $x$ を\n$x$次\n\n"
+        "前の行\n分数$(x_1+x_2)/2$を含む行\n次の行\n\n"
+        f"{fill}$x$。次\n\n{fill}「$x$」次"
+    )
+    assert "".join(g[0] for g in marks[:16]) == "式𝑥を「𝑥」。𝑥。式 𝑥 を𝑥次"
+    width = marks[8][1] - marks[7][1]
+    near(marks[1][1] - marks[0][1], 11 + 2.75)
+    near(marks[2][1] - marks[1][1], width + 2.75)
+    near(marks[4][1] - marks[3][1], 11)
+    near(marks[5][1] - marks[4][1], width)
+    near(marks[11][1] - marks[10][1], 3.19043)
+    near(marks[12][1] - marks[11][1], width)
+    near(marks[13][1] - marks[12][1], 3.19043)
+    # A break before the object removes its quarter em, not the punctuation.
+    for left, right in [("𝑥", "。"), ("「", "𝑥")]:
+        i = next(i for i, (ch, _, _) in enumerate(marks) if ch == left and marks[i-1][0] == "水")
+        near(marks[i][1], marks[0][1])
+        assert marks[i-1][2] < marks[i][2] and marks[i+1][0] == right
+        near(marks[i+1][2], marks[i][2])
+
+    before, fraction, after = [h for ch, _, h in marks[16:] if ch in "前分次"][:3]
+    near(fraction - before, 19)
+    near(after - fraction, 19.522)
+
+    tall = "\n".join(f"行{i}　長さは$(1/2)/(1/2)$で表す。" for i in range(1, 15))
+    first, second = pages(tall)
+    for page in (first, second):
+        heights = [h for ch, _, h in page if ch == "行"]
+        assert len(heights) == 7
+        near(heights[0], 96.248)
+        for a, b in zip(heights, heights[1:]):
+            near(b - a, 52.424)
+
+    good = pdf.read_bytes()
+    result = render("式$" + "1" * 100 + "$。", "1")
+    assert result.returncode != 0 and "TooWide" in result.stderr, result.stderr
+    assert pdf.read_bytes() == good
+    print("Mixed sample, quarter-em gaps, punctuation, baseline clearance, 7+7 lines and oversized box OK")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        check(*sys.argv[1:], Path(tmp))

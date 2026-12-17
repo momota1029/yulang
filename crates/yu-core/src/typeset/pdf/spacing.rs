@@ -8,6 +8,7 @@ use unicode_script::{Script, UnicodeScript};
 pub(super) enum Gap {
     Fixed,
     Tight,
+    Quarter,
     Stretch,
 }
 
@@ -26,6 +27,13 @@ pub(super) fn measure(
                 result.join = em / 2;
             } else {
                 result.width -= em / 2;
+            }
+        }
+        if gap == Gap::Quarter {
+            if i == start {
+                result.pad = em / 4;
+            } else {
+                result.width += em / 4;
             }
         }
         if gap == Gap::Stretch {
@@ -47,6 +55,20 @@ fn gap_before(g: &Glyphs, text: &str, i: usize) -> Gap {
     let (left, right) = (&g.items[i - 1], &g.items[i]);
     if left.text_range.end != right.text_range.start {
         return Gap::Fixed;
+    }
+    // ID zero is reserved for inline objects. Text shaping rejects .notdef.
+    let object = krilla::text::GlyphId::new(0);
+    if left.glyph_id == object || right.glyph_id == object {
+        let other = if left.glyph_id == object { right } else { left };
+        return if text[other.text_range.clone()]
+            .chars()
+            .next()
+            .is_some_and(is_letter)
+        {
+            Gap::Quarter
+        } else {
+            Gap::Fixed
+        };
     }
     let class = |j: usize| {
         text[g.items[j].text_range.clone()]
@@ -73,16 +95,19 @@ enum Class {
     Other,
 }
 
+fn is_letter(c: char) -> bool {
+    matches!(
+        c.script(),
+        Script::Han | Script::Hiragana | Script::Katakana
+    ) || "々〆〇ー".contains(c)
+}
+
 fn classify(c: char) -> Class {
     if "「『（［｛〔〈《【〖〘〚".contains(c) {
         Class::Open
     } else if "」』）］｝〕〉》】〗〙〛、。，．".contains(c) {
         Class::Close
-    } else if matches!(
-        c.script(),
-        Script::Han | Script::Hiragana | Script::Katakana
-    ) || "々〆〇ー・：；！？…‥〜".contains(c)
-    {
+    } else if is_letter(c) || "・：；！？…‥〜".contains(c) {
         Class::Japanese
     } else {
         Class::Other
@@ -127,6 +152,7 @@ pub(super) fn align(
             if i + 1 < b {
                 match g.gaps[i + 1] {
                     Gap::Tight => advance -= em / 2,
+                    Gap::Quarter => advance += em / 4,
                     Gap::Stretch => {
                         advance += share + usize::from(extra > 0);
                         extra = extra.saturating_sub(1);

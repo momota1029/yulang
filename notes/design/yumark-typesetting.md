@@ -672,7 +672,7 @@ $sqrt(square(x)+1)$
 $(x_1+x_2)/2$
 ```
 
-各段落が単独の式なので `RenderBlock paper math` に届く。描画辞書は `math` の列を返し、
+各段落が単独の式なので `RenderBlock paper math` に届く。描画辞書は別行の数式を順に返し、
 `sheet` が各式に `layout: math -> [drawing] box` を適用する。
 この順序なら、文書内の関数も通常の Yulang の呼び出しとして先に評価される。
 `square(x)` を直接 `x^2` に置き換えても、Asana Math で PDF のバイト列が一致した。
@@ -681,7 +681,7 @@ $(x_1+x_2)/2$
 - `layout` は開いた要素をスタックで管理し、`mrow` の兄弟を到着順に結合する。
   `mi`、`mn`、`mo`、`msup`、`msub`、`msqrt`、`mfrac` に対応する。
   標準出力形のうち、属性のない要素と直接記された文字を扱う。汎用 XML の読み込み、
-  実体参照の復号、`msubsup`、行列、文章中の数式は未対応。
+  実体参照の復号、`msubsup`、行列は未対応。
 - 上下添字の子を読むときに字号を下げ、二段目以降は最小の指定字号を維持する。
   上付きは、標準の上げ幅、文字の下端の最低位置、親の上端からの最大下がり幅の
   三条件を満たす最小の上げ幅を使う。字形の斜体補正と math kern は未対応。
@@ -716,6 +716,50 @@ python3 -B tools/census/yumark_math_pdf.py "$bin" "$a" "$b"
 いずれも整数座標の定理である。字形の決定、罫線の中心の丸め、PDF の座標は含まない。
 §6 の核では既存の構造体、リスト、局所参照、辞書と操作要求を使う。MathML の変換や
 Rust との対応を統合定理の新たな証明範囲には数えていない。
+
+## 和文と数式を同じ行に置く
+
+2026-12-17 の[混植の決定](../../spec/yumark.md#和文と数式の混植確定横書き一段)を
+`math_pdf --flow` で試す。A5、本文 11 pt、標準の行送り 19 pt、最小の空き 2 pt は
+この見本の設定である。本文と数式の書体を別々に指定する。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
+bin=${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf
+a=/usr/share/fonts/opentype/asana-math/Asana-Math.otf
+j=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu > /tmp/paper.yu
+cat notes/verification/yumark-japanese.yum >> /tmp/paper.yu
+"$bin" --flow /tmp/paper.yu /tmp/paper.pdf '𝑥𝑦+−=0123456789√()' "$a" "$j"
+python3 -B tools/census/yumark_mixed_pdf.py "$bin" "$a" "$j"
+```
+
+[原稿の断片](../verification/yumark-japanese.yum)は上の手順で `...` 以降を差し替えるための
+テキストである。文書の評価は一度だけ行う。`RenderInline` と `JoinInline` は本文と式を
+出現順に保ち、`RenderBlock` が段落と単独の式を区別する。Yulang の `article` は
+`paragraph`、`text`、`newline` と、組み上げた箱の番号・幅・上・下を記した
+`inline` または `display` を出力する。別行の箱は見本では中央に置く。
+
+[Rust の組版](../../crates/yu-core/src/typeset/pdf/mixed.rs)では、改行候補の計算に限って
+箱の位置に U+FFFC を入れ、挿入した位置を別途記録する。箱の幅は本文のフォント単位に
+切り上げる。境界の空きは右側の区間の開始位置に加算するため、その区間から行が始まれば
+差し引かれる。描画時も同じ行に残った境界だけ左の送りに足す。
+
+行を決めてから本文と各箱の上下寸法の最大値をそれぞれ 0.001 pt 単位に切り上げる。
+文書全体で基線位置を累積し、あるページの占有高を「先頭行の上 ＋ 末尾と先頭の基線の差
+＋ 末尾行の下」で求める。改ページ候補一つにつき定数時間で済む。
+試作では固定行版の分割制約と同点時の順序を引き継ぎ、ページ数の次に余った高さの二乗和を
+比べる。同時最適化、重み付きの評価、リンクと原稿への逆引きはこの入口にはまだない。
+
+[座標の検査](../../tools/census/yumark_mixed_pdf.py)では MuPDF で字形位置を読み直す。
+11 pt の本文で `式$x$を` の両側は 2.75 pt、括弧や句点との間は追加なしとなった。
+二重の分数を含む 14 行は 7 行ずつに分かれ、各ページの基線間隔は 52.424 pt になった。
+
+[BoxPlacement](../../lean/Yulang/BoxPlacement.lean) の `span_minimal` は、固定した行の並びで
+各境界の下・上の寸法を任意に取り、標準の行送りと最小の空きを守る最短の基線間距離の和を示す。
+`boundary_width` は境界の空きの加算と相殺についての自然数の等式である。
+§6 では既存の辞書、構造体、リストと操作要求を使う。改ページの最適性、PDF の描画、
+Rust 実装との対応はこの二定理の範囲に含めない。
 
 ## 式番号と前方参照
 

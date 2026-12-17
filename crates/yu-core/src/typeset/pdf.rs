@@ -1,4 +1,4 @@
-//! Horizontal, single-font PDF output from already rendered text.
+//! Horizontal PDF output from rendered text and optional premeasured boxes.
 //! Layout uses integer font units. PDF coordinates are points from the top left.
 use super::{Mode, Policy, Weighted, layout_by};
 use krilla::{Data, metadata::Metadata, page::PageSettings, text::Font};
@@ -7,6 +7,7 @@ use shape::{Glyphs, Shaper};
 use std::{num::NonZeroU32, ops::Range};
 
 mod draw;
+pub mod mixed;
 mod shape;
 mod spacing;
 

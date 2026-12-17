@@ -1,8 +1,10 @@
 //! Run a Yulang layout program once, then paint its immutable boxes.
 //! Usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
+//!        math_pdf --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT
 mod measure;
 mod scene;
 
+use krilla::surface::Surface;
 use krilla::{
     Data,
     geom::{PathBuilder, Point},
@@ -14,20 +16,21 @@ use measure::Table;
 use scene::{Mark, Scene};
 use std::{env, fs, path::Path};
 use yu_core::effect::nominal::syntax::{Prelude, script::Host};
+use yu_core::typeset::pdf::{Settings, mixed};
 
 // The proof sheet uses a single size. All positions are in thousandths of an em.
 const SIZE: f32 = 36.;
 const SCALE: f32 = SIZE / 1000.;
 
-fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, String> {
-    let mut pdf = krilla::Document::new();
-    let mut page =
-        pdf.start_page_with(PageSettings::from_wh(419.53, 595.28).ok_or("page dimensions")?);
-    let mut surface = page.surface();
-    let mut invalid = false;
-    scene.visit(|x, y, mark| {
-        let x = x as f32 * SCALE;
-        let y = y as f32 * SCALE;
+struct Painter<'a> {
+    fonts: &'a [Font],
+    tables: &'a [Table],
+}
+
+impl Painter<'_> {
+    fn draw(&self, surface: &mut Surface<'_>, x: f32, y: f32, scale: f32, mark: Mark) -> bool {
+        let fonts = self.fonts;
+        let tables = self.tables;
         match mark {
             Mark::Glyph(f, i, size) => {
                 let g = tables[f].glyphs[i];
@@ -49,26 +52,41 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
                     &[glyph],
                     fonts[f].clone(),
                     text,
-                    size as f32 * SCALE,
+                    size as f32 * scale,
                     false,
                 );
             }
             Mark::Stroke(dx, dy, width) => {
                 surface.set_fill(None);
                 surface.set_stroke(Some(Stroke {
-                    width: width as f32 * SCALE,
+                    width: width as f32 * scale,
                     ..Stroke::default()
                 }));
                 let mut path = PathBuilder::new();
                 path.move_to(x, y);
-                path.line_to(x + dx as f32 * SCALE, y + dy as f32 * SCALE);
+                path.line_to(x + dx as f32 * scale, y + dy as f32 * scale);
                 if let Some(path) = path.finish() {
                     surface.draw_path(&path);
                 } else {
-                    invalid = true;
+                    return false;
                 }
             }
         }
+        true
+    }
+}
+
+fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, String> {
+    let mut pdf = krilla::Document::new();
+    let mut page =
+        pdf.start_page_with(PageSettings::from_wh(419.53, 595.28).ok_or("page dimensions")?);
+    let mut surface = page.surface();
+    let painter = Painter { fonts, tables };
+    let mut invalid = false;
+    scene.visit(|x, y, mark| {
+        let x = x as f32 * SCALE;
+        let y = y as f32 * SCALE;
+        invalid |= !painter.draw(&mut surface, x, y, SCALE, mark);
     });
     surface.finish();
     page.finish();
@@ -78,7 +96,7 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
     pdf.finish().map_err(|e| format!("PDF: {e:?}"))
 }
 
-fn layout(source: &Path, symbols: &str, tables: &[Table]) -> Result<Scene, String> {
+fn layout(source: &Path, symbols: &str, tables: &[Table], flow: bool) -> Result<String, String> {
     let text = fs::read_to_string(source).map_err(|e| e.to_string())?;
     let script = Prelude::standard()
         .map_err(|e| format!("prelude: {e:?}"))?
@@ -93,29 +111,76 @@ fn layout(source: &Path, symbols: &str, tables: &[Table]) -> Result<Scene, Strin
         })?;
     let mut args = vec![symbols.to_owned()];
     args.extend(tables.iter().flat_map(Table::values).map(|n| n.to_string()));
+    if flow {
+        args.insert(0, "--flow".to_owned());
+    }
     let mut commands = Vec::new();
     script
         .run_with_args(&mut commands, 65_536, Host::Native, &args)
         .map_err(|e| format!("run: {e:?}"))?;
-    Scene::parse(
-        std::str::from_utf8(&commands).map_err(|e| e.to_string())?,
-        tables,
+    String::from_utf8(commands).map_err(|e| e.to_string())
+}
+
+fn flow_pdf(
+    commands: &str,
+    fonts: &[Font],
+    tables: &[Table],
+    body: &Path,
+) -> Result<(Scene, Vec<u8>), String> {
+    let (scene, paragraphs) = Scene::flow(commands, tables, 1_000_000)?;
+    let settings = Settings {
+        japanese: true,
+        ..Settings::default()
+    };
+    let scale = settings.size / 1000.;
+    let painter = Painter { fonts, tables };
+    let mut invalid = false;
+    let bytes = mixed::render(
+        &paragraphs,
+        fs::read(body).map_err(|e| format!("{body:?}: {e}"))?,
+        &settings,
+        2.,
         1_000_000,
+        |surface, id, x, y| {
+            scene.visit_box(id, |dx, dy, mark| {
+                invalid |= !painter.draw(
+                    surface,
+                    x + dx as f32 * scale,
+                    y + dy as f32 * scale,
+                    scale,
+                    mark,
+                );
+            });
+        },
     )
+    .map_err(|e| format!("mixed layout: {e:?}"))?;
+    if invalid {
+        return Err("invalid line segment".into());
+    }
+    Ok((scene, bytes))
 }
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let extended = args.first().is_some_and(|arg| arg == "--layout");
+    let flow = args.first().is_some_and(|arg| arg == "--flow");
+    let extended = flow || args.first().is_some_and(|arg| arg == "--layout");
     let [source, output, symbols, paths @ ..] = &args[usize::from(extended)..] else {
         return Err(
-            "usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]".into(),
+            "usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]\n       math_pdf --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT".into(),
         );
     };
     let symbols = symbols.to_str().ok_or("expected UTF-8 symbols")?;
     if paths.is_empty() {
         return Err("expected a math font".into());
     }
+    let (paths, body) = if flow {
+        if paths.len() != 2 {
+            return Err("--flow expects a math font and a body font".into());
+        }
+        (&paths[..1], Some(Path::new(&paths[1])))
+    } else {
+        (paths, None)
+    };
     if extended && paths.len() != 1 {
         return Err("--layout expects a single font".into());
     }
@@ -128,8 +193,14 @@ fn main() -> Result<(), String> {
         tables.push(table);
         fonts.push(Font::new(data, 0).ok_or("invalid font")?);
     }
-    let scene = layout(Path::new(source), symbols, &tables)?;
-    let pdf = paint(&scene, &fonts, &tables)?;
+    let commands = layout(Path::new(source), symbols, &tables, flow)?;
+    let (scene, pdf) = if let Some(body) = body {
+        flow_pdf(&commands, &fonts, &tables, body)?
+    } else {
+        let scene = Scene::parse(&commands, &tables, 1_000_000)?;
+        let pdf = paint(&scene, &fonts, &tables)?;
+        (scene, pdf)
+    };
     fs::write(output, pdf).map_err(|e| e.to_string())?;
     eprintln!(
         "{} nodes, {} visible marks",

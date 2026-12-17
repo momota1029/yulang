@@ -1,11 +1,11 @@
-//! Page breaks for fixed unit-height lines after rendering. See
+//! Page breaks for measured or unit-height lines after rendering. See
 //! spec/yumark.md and Yulang.Pagination. No renderer runs during search.
 use std::cmp::Reverse;
 use std::num::NonZeroU32;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Layout {
-    /// Page heights in reading order, including the last page.
+    /// Line counts per page in reading order, including the last page.
     pub lines: Vec<u32>,
     pub squared_slack: u128,
 }
@@ -25,13 +25,27 @@ pub fn paginate(
     paragraphs: &[NonZeroU32],
     max_lines: usize,
 ) -> Result<Option<Layout>, Limit> {
+    paginate_by(capacity, paragraphs, max_lines, capacity.get(), |i, j| {
+        (j - i) as u64
+    })
+}
+
+// A nonempty interval is measured in the same units as capacity. The
+// supplied upper bound on rows per page limits the number of candidates.
+pub(crate) fn paginate_by(
+    capacity: NonZeroU32,
+    paragraphs: &[NonZeroU32],
+    max_lines: usize,
+    max_take: u32,
+    height: impl Fn(usize, usize) -> u64,
+) -> Result<Option<Layout>, Limit> {
     let capacity = capacity.get() as usize;
     let total = paragraphs.iter().try_fold(0usize, |sum, n| {
         sum.checked_add(n.get() as usize)
             .filter(|&lines| lines <= max_lines)
             .ok_or(Limit::Lines)
     })?;
-    if total <= capacity {
+    if total == 0 || (total <= max_take as usize && height(0, total) <= capacity as u64) {
         let mut lines = Vec::new();
         if total != 0 {
             lines.try_reserve_exact(1).map_err(|_| Limit::Allocation)?;
@@ -42,7 +56,7 @@ pub fn paginate(
             squared_slack: if total == 0 {
                 0
             } else {
-                slack(capacity, total)
+                slack(capacity, height(0, total) as usize)
             },
         }));
     }
@@ -68,15 +82,19 @@ pub fn paginate(
     });
     for i in (0..total).rev() {
         let mut best: Option<Choice> = None;
-        for take in (1..=capacity.min(total - i)).rev() {
+        for take in (1..=(max_take as usize).min(total - i)).rev() {
             let j = i + take;
             let Some(rest) = table[j] else { continue };
             if !legal(&inside, i, j) {
                 continue;
             }
+            let used = height(i, j);
+            if used > capacity as u64 {
+                continue;
+            }
             let choice = Choice {
                 pages: rest.pages + 1,
-                cost: rest.cost + slack(capacity, take),
+                cost: rest.cost + slack(capacity, used as usize),
                 take: take as u32,
             };
             if best.is_none_or(|prev| choice.key() < prev.key()) {

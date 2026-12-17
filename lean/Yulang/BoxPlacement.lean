@@ -93,3 +93,43 @@ theorem radical_clearance (up down gap rule glyphUp glyphDown : Int)
   omega
 
 end Yulang.BoxPlacement
+
+namespace Yulang.BoxPlacement
+
+/-- Distance from the first baseline to the last. Each pair lists the depth
+above a gap and the ascent below it. No gap crosses a page boundary. -/
+def span (leading gap : Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (d,a) :: rest => max leading (d + gap + a) + span leading gap rest
+
+inductive Fits (leading gap : Nat) : List (Nat × Nat) → Nat → Prop where
+  | nil : Fits leading gap [] 0
+  | cons {d a step rest total} : leading ≤ step → d + gap ≤ step - a →
+      a ≤ step → Fits leading gap rest total →
+      Fits leading gap ((d,a) :: rest) (step + total)
+
+theorem span_minimal (leading gap : Nat) (pairs : List (Nat × Nat)) :
+    Fits leading gap pairs (span leading gap pairs) ∧
+    ∀ total, Fits leading gap pairs total → span leading gap pairs ≤ total := by
+  induction pairs with
+  | nil =>
+    exact ⟨.nil, fun _ _ => Nat.zero_le _⟩
+  | cons pair rest ih =>
+    obtain ⟨d,a⟩ := pair
+    rw [span]
+    constructor
+    · exact .cons (by omega) (by omega) (by omega) ih.1
+    · intro total h
+      cases h with
+      | cons _ _ _ tail =>
+        exact Nat.add_le_add (by omega) (ih.2 _ tail)
+
+/-- A boundary contributes space only while both of its neighbors remain
+in the line. Cumulative positions charge each gap to the next piece. -/
+theorem boundary_width (before gap body : Nat) :
+    let start := before + gap
+    let stop := start + body
+    stop - start = body ∧ stop - before = gap + body := by
+  omega
+
+end Yulang.BoxPlacement
