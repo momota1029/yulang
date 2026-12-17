@@ -163,6 +163,14 @@ pub(in super::super) struct Visibility {
     // Parameters crossed by the producer of a request. These are
     // independent of the scopes surrounding a newly installed handler.
     guards: Vec<(usize, Mask)>,
+    // A higher-order argument can cross back to the caller while the
+    // callback producing it still cannot see the caller's new handlers.
+    suspended: Option<Rc<Suspended>>,
+}
+
+struct Suspended {
+    barriers: Vec<usize>,
+    outside: Visibility,
 }
 
 impl Visibility {
@@ -327,6 +335,9 @@ impl Visibility {
 pub(in super::super) struct Callback {
     pub(in super::super) callee: Data,
     window: Window,
+    // Inverse crossings of function-valued inputs (§10.3.4). The same
+    // live stamp always denotes the same grant, even after forwarding.
+    credits: Vec<usize>,
     // Applies only while carried as a declared data field (§5.4).
     field_mask: Option<Mask>,
     pub(in super::super) quantified: bool,
@@ -507,7 +518,7 @@ impl Data {
                 while leaving(f.window.at) {
                     if let Some(prior) = f.window.previous.take() {
                         f.window = Rc::unwrap_or_clone(prior);
-                    } else if f.checks.is_empty() {
+                    } else if f.checks.is_empty() && f.credits.is_empty() {
                         *value = f.callee.clone();
                         break;
                     } else {
@@ -539,7 +550,111 @@ impl Bound {
     }
 }
 
+enum Passage {
+    Argument,
+    Result,
+}
+
 impl Callback {
+    fn plain(callee: Data) -> Self {
+        Self {
+            callee,
+            window: Window {
+                at: 0,
+                origin: Visibility::default(),
+                mask: Rc::new(Permission::Glob),
+                grant: Rc::new(Permission::Glob),
+                annotation: None,
+                previous: None,
+            },
+            checks: Vec::new(),
+            credits: Vec::new(),
+            field_mask: None,
+            quantified: false,
+        }
+    }
+
+    // While q's returned closure runs, the caller's new handlers are hidden.
+    // If it calls a captured argument, replay the caller's frames only
+    // across matching inverse layers. The argument's own masks still
+    // apply, and nested delimiters stay in installation order.
+    fn body(&self, caller: &Visibility, barriers: &[&Window]) -> Visibility {
+        let mut restored;
+        let mut source = caller;
+        if !self.credits.is_empty() && caller.suspended.is_some() {
+            restored = caller.clone();
+            let mut credits = self.credits.as_slice();
+            while let Some(prior) = &restored.suspended {
+                let Some(rest) = credits.strip_suffix(prior.barriers.as_slice()) else {
+                    break;
+                };
+                credits = rest;
+                let outside = &prior.outside;
+                let mut frames = outside.frames.clone();
+                frames.extend(
+                    restored
+                        .frames
+                        .drain(..)
+                        .filter(|(id, ..)| !outside.frames.iter().any(|(old, ..)| id == old)),
+                );
+                restored.frames = frames;
+                restored.suspended = outside.suspended.clone();
+            }
+            source = &restored;
+        }
+        let mut visible = self.window.visible(source);
+        visible.suspended =
+            if !barriers.is_empty() && (!source.frames.is_empty() || source.suspended.is_some()) {
+                Some(Rc::new(Suspended {
+                    barriers: barriers.iter().map(|w| w.at).collect(),
+                    outside: source.clone(),
+                }))
+            } else {
+                source.suspended.clone()
+            };
+        visible
+    }
+
+    // V_d(f)(x) = C_d(f(C_opposite(d)(x))). Cross each callable in
+    // the input in reverse. On return an input crossing cancels, while
+    // code from the callback gets its original protection, in order.
+    fn transfer(value: &mut Data, barriers: &[&Window], passage: Passage) {
+        if barriers.is_empty() {
+            return;
+        }
+        value.fields_mut(false, &mut |v, _| {
+            let mut cb = match v {
+                Data::Callback(cb) => (**cb).clone(),
+                _ if v.callable() => Self::plain(v.clone()),
+                _ => return,
+            };
+            match passage {
+                Passage::Argument => cb.credits.extend(barriers.iter().map(|w| w.at)),
+                Passage::Result => {
+                    for w in barriers.iter().rev() {
+                        if cb.credits.last() == Some(&w.at) {
+                            cb.credits.pop();
+                            continue;
+                        }
+                        cb.window = Window {
+                            at: w.at,
+                            origin: cb.window.visible(&w.origin),
+                            mask: meet(&cb.window.mask, &w.grant),
+                            grant: w.grant.clone(),
+                            previous: (cb.window.at != 0).then(|| Rc::new(cb.window)),
+                            annotation: None,
+                        };
+                    }
+                }
+            }
+            *v = if cb.credits.is_empty() && cb.checks.is_empty() && cb.window.at == 0 {
+                cb.callee
+            } else {
+                Data::Callback(Rc::new(cb))
+            };
+        });
+    }
+
     pub(super) fn at_call(&mut self, env: &Env) {
         self.window.origin = env.visible.clone();
     }
@@ -611,6 +726,7 @@ impl Callback {
     pub(super) fn same_hidden_unit_contract(&self, wrapper: &Self) -> bool {
         self.initial_scalar_callback()
             && wrapper.initial_scalar_callback()
+            && self.credits == wrapper.credits
             && !self.quantified
             && !wrapper.quantified
             && self.field_mask.is_none()
@@ -633,7 +749,8 @@ impl Callback {
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {
         let scope = |f: &Self| f.window.visible(&env.visible);
-        self.field_mask == other.field_mask
+        self.credits == other.credits
+            && self.field_mask == other.field_mask
             && self.checks.first().map_or_else(
                 || other.checks.is_empty(),
                 |ty| {
@@ -693,6 +810,7 @@ impl Callback {
             },
             field_mask: None,
             quantified: false,
+            credits: Vec::new(),
             checks: Vec::new(),
         }
     }
@@ -1011,18 +1129,10 @@ impl Driver<'_> {
             return Ok(Data::Callback(cb));
         }
         Ok(Data::Callback(Rc::new(Callback {
-            callee: value,
             field_mask,
             quantified,
-            window: Window {
-                at: 0,
-                origin: Visibility::default(),
-                mask: Rc::new(Permission::Glob),
-                grant: Rc::new(Permission::Glob),
-                annotation: None,
-                previous: None,
-            },
             checks: vec![check],
+            ..Callback::plain(value)
         })))
     }
 
@@ -1142,10 +1252,14 @@ impl Driver<'_> {
             }
         }
         let env = scope.body;
+        let barriers = std::iter::successors(Some(&f.window), |w| w.previous.as_deref())
+            .filter(|w| env.visible.scopes.contains(&w.at) && !matches!(*w.grant, Permission::Glob))
+            .collect::<Vec<_>>();
+        Callback::transfer(&mut arg, &barriers, Passage::Argument);
         let caller = Env {
             loop_label: env.loop_label,
             condition: env.condition,
-            visible: f.window.visible(&env.visible),
+            visible: f.body(&env.visible, &barriers),
             ..Env::default()
         };
         let mut result = self.supply_in(
@@ -1157,6 +1271,7 @@ impl Driver<'_> {
             arg,
             site,
         )?;
+        Callback::transfer(&mut result, &barriers, Passage::Result);
         for (_, output) in &f.checks {
             if let Some(ty) = output {
                 result = self.callback_value(result, *ty, site)?;

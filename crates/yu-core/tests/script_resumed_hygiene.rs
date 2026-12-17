@@ -386,3 +386,70 @@ say (deep (inner read))"
         "3007",
     );
 }
+
+#[test]
+fn a_callback_protects_returned_functions_but_pays_back_its_argument() {
+    for (definition, expected) in [
+        (r"\x -> read", "7"),
+        (r"\x -> \i -> ask::get()", "7"),
+        (r"delay read", "7"),
+        (r"\x -> x", "30"),
+        (r"\x -> \i -> x i", "30"),
+        (r"\x -> \i -> x i + ask::get()", "37"),
+        (r"second read", "30"),
+    ] {
+        check(
+            &format!(
+                r"{ASK}our read i = ask::get()
+our delay f x = f
+our second f x = x
+our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> k 30
+our hidden q = expose (q read)
+our deep(x: [_] _) = catch x: ask::get(), k -> deep (k 7)
+say (deep (hidden ({definition})))"
+            ),
+            expected,
+        );
+    }
+}
+
+#[test]
+fn a_returned_record_can_carry_both_directions_of_the_same_boundary() {
+    check(
+        &format!(
+            r"{ASK}our read i = ask::get()
+our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> k 30
+our hidden q =
+    my r = q read
+    expose r.a * 100 + expose r.b
+our deep(x: [_] _) = catch x: ask::get(), k -> deep (k 7)
+say (deep (hidden (\x -> {{a:\i -> x i, b:read}})))"
+        ),
+        "3007",
+    );
+}
+
+#[test]
+fn only_a_grant_on_every_active_boundary_exposes_the_produced_code() {
+    check(
+        &format!(
+            r"{ASK}our read i = ask::get()
+our delay f x = f
+our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> k 30
+our hidden q = expose (q 1)
+act other:
+    our get: () -> int
+our granted (q: _ -> [_] _) = expose (q 1)
+our named (q: _ -> [ask] _) = expose (q 1)
+our unnamed (q: _ -> [other] _) = expose (q 1)
+our relay q = named q
+our deep(x: [_] _) = catch x: ask::get(), k -> deep (k 7)
+say (deep (hidden (delay read)))
+say (deep (relay (delay read)))
+say (granted (delay read))
+say (named (delay read))
+say (deep (unnamed (delay read)))"
+        ),
+        "7\n7\n30\n30\n7",
+    );
+}
