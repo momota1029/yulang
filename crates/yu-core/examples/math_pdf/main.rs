@@ -5,6 +5,7 @@
 mod html;
 mod measure;
 mod origins;
+mod panels;
 mod scene;
 
 use krilla::surface::Surface;
@@ -141,13 +142,19 @@ fn flow_pdf(
     fonts: &[Font],
     tables: &[Table],
     bodies: &[&Path],
-    source: Option<&str>,
-    entries: &mut Vec<origins::Entry>,
+    source: &str,
+    entries: Option<&mut Vec<origins::Entry>>,
 ) -> Result<(Scene, Vec<u8>), String> {
-    let mut sites = origins::Origins::default();
+    let mut sites = origins::Origins::new(entries.is_some());
     let (scene, paragraphs) =
-        Scene::flow_observed(commands, tables, 1_000_000, source.map(|s| (s, &mut sites)))?;
-    let mut record = |placement| sites.project(placement, entries);
+        Scene::flow_observed(commands, tables, 1_000_000, Some((source, &mut sites)))?;
+    let mut record = entries.map(|entries| {
+        let paragraphs = &paragraphs;
+        move |placement: yu_core::typeset::pdf::Placement| {
+            let anchor = paragraphs[placement.paragraph].bottom_at;
+            sites.project(placement, anchor, entries)
+        }
+    });
     let settings = Settings {
         japanese: true,
         ..Settings::default()
@@ -176,7 +183,7 @@ fn flow_pdf(
                 );
             });
         },
-        source.map(|_| &mut record as &mut dyn FnMut(_)),
+        record.as_mut().map(|f| f as &mut dyn FnMut(_)),
     )
     .map_err(|e| match e {
         PdfError::InsideCluster {
@@ -259,7 +266,7 @@ fn main() -> Result<(), String> {
     if flow {
         args.insert(0, "--flow".to_owned());
     }
-    let commands = layout(Path::new(source), &text, &args, mapping)?;
+    let commands = layout(Path::new(source), &text, &args, flow)?;
     let mut map = origins::Map {
         file: if mapping {
             source.to_str().ok_or("expected UTF-8 path")?
@@ -274,8 +281,8 @@ fn main() -> Result<(), String> {
             &fonts,
             &tables,
             &bodies,
-            mapping.then_some(&text),
-            &mut map.entries,
+            &text,
+            mapping.then_some(&mut map.entries),
         )?
     } else {
         let scene = Scene::parse(&commands, &tables, 1_000_000)?;

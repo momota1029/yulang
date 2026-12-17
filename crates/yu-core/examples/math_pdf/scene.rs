@@ -1,7 +1,9 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
 pub(super) mod references;
 use super::{measure::Table, origins::Origins};
-use yu_core::typeset::pdf::mixed::{Alignment, Block, Object, Paragraph, QuarterEm, Spacing};
+use yu_core::typeset::pdf::mixed::{
+    Alignment, Block, Object, PageSlot, Paragraph, QuarterEm, Spacing,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
@@ -17,6 +19,7 @@ struct Placement {
 }
 
 enum Item {
+    Sketch(super::panels::Sketch),
     Leaf(Mark),
     Pair(Placement, Placement),
 }
@@ -69,6 +72,7 @@ impl Scene {
         let mut scene = Self::default();
         let labels = references::Index::read(commands)?;
         let mut tag = None;
+        let mut notes = vec![];
         let mut paragraphs = Vec::new();
         let mut open = false;
         let mut spacing = Spacing::default();
@@ -167,6 +171,85 @@ impl Scene {
                 // Already indexed, including forward references.
             } else if let Some(label) = line.strip_prefix("tag ") {
                 tag = Some(label.to_owned());
+            } else if line.starts_with("sketch ") || line.starts_with("grid ") {
+                let mut p = if let Some(spec) = line.strip_prefix("sketch ") {
+                    let graph = super::panels::Sketch::read(spec).map_err(fail)?;
+                    let object = Object {
+                        id: scene.nodes.len(),
+                        width: graph.w as u32,
+                        up: graph.h as u32,
+                        down: 0,
+                    };
+                    scene.nodes.push(Node {
+                        leaves: graph.lines.len(),
+                        item: Item::Sketch(graph),
+                    });
+                    scene.charge(object.id, limit).map_err(fail)?;
+                    Paragraph::styled_display(object, size)
+                } else {
+                    Paragraph::grid(super::panels::grid(&line[5..]).map_err(fail)?, face, size)
+                };
+                p.block = block;
+                if auto {
+                    p.block.align = Alignment::Center;
+                }
+                p.set_initial_ink(ink);
+                paragraphs.push(p);
+                open = false;
+            } else if line == "keep" || line == "whole" {
+                let p = paragraphs
+                    .last_mut()
+                    .ok_or_else(|| fail("no block to keep"))?;
+                if line == "keep" {
+                    p.keep_next = true;
+                } else {
+                    p.keep_whole = true;
+                }
+            } else if let Some(spec) = line.strip_prefix("bottom ") {
+                let (pt, mark, text) = references::bottom(spec).map_err(fail)?;
+                let owner = paragraphs.len().saturating_sub(1);
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("no anchor paragraph"))?;
+                let mut note = Paragraph::default();
+                note.bottom_at = Some((owner, p.byte_len()));
+                note.block.before = 6;
+                note.set_ink(ink);
+                note.styled_text(&format!("{mark} {text}"), face, Some(pt as f32));
+                p.set_ink(ink);
+                p.reference(mark, face, Some(pt as f32), labels.paragraphs + notes.len());
+                notes.push(note);
+            } else if let Some(spec) = line
+                .strip_prefix("page ")
+                .or_else(|| line.strip_prefix("page-end "))
+            {
+                let (sample, name) = spec
+                    .split_once('\t')
+                    .filter(|(s, _)| !s.is_empty())
+                    .ok_or_else(|| fail("expected a width sample and label"))?;
+                let location = mapping.as_ref().and_then(|(_, o)| o.current()).map_or_else(
+                    || format!("paragraph {}", paragraphs.len()),
+                    |r| format!("source bytes {r:?}"),
+                );
+                let target = labels
+                    .named(name)
+                    .map_err(|e| fail(&format!("{location}: {e}")))?;
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("page reference outside paragraph"))?;
+                p.set_ink(ink);
+                p.page_reference(
+                    PageSlot {
+                        target: target.paragraph,
+                        sample: sample.to_owned(),
+                        trailing: line.starts_with("page-end "),
+                        description: format!("{location}, label {name:?}"),
+                    },
+                    face,
+                    size,
+                );
             } else if let Some(pair) = line.strip_prefix("ref ") {
                 let target = labels.lookup(pair).map_err(|e| fail(&e))?;
                 let p = paragraphs
@@ -248,6 +331,7 @@ impl Scene {
         if let Some((_, origins)) = mapping {
             origins.finish()?;
         }
+        paragraphs.extend(notes);
         Ok((scene, paragraphs))
     }
 
@@ -351,6 +435,15 @@ impl Scene {
         while let Some((id, x, y)) = stack.pop() {
             match self.nodes[id].item {
                 Item::Leaf(mark) => draw(x, y, mark),
+                Item::Sketch(ref figure) => {
+                    for &[a, b, u, v] in &figure.lines {
+                        draw(
+                            x + i64::from(a),
+                            y + i64::from(b - figure.h),
+                            Mark::Stroke(u - a, v - b, figure.stroke),
+                        );
+                    }
+                }
                 Item::Pair(left, right) => {
                     for p in [right, left] {
                         stack.push((p.id, x + i64::from(p.x), y + i64::from(p.y)));

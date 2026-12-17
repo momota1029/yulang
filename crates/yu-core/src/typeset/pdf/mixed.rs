@@ -24,8 +24,9 @@ pub struct Object {
     pub down: u32,
 }
 
+mod grid;
 mod runs;
-use runs::{Run, prepare};
+use runs::{Content, Run, prepare};
 
 /// Select the em for quarter spacing when the two sides have different sizes.
 #[derive(Default, Clone, Copy)]
@@ -61,19 +62,47 @@ pub struct Block {
     pub before: u32,
 }
 
+/// A page slot is immutable during pagination. Both the sample and
+/// the resolved numeral use the surrounding text face and size.
+pub struct PageSlot {
+    pub target: usize,
+    pub sample: String,
+    /// Align a final slot with the right edge, as in a table of contents.
+    pub trailing: bool,
+    pub description: String,
+}
+
 #[derive(Default)]
 pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
+    slots: Vec<PageSlot>,
+    cells: Vec<Vec<String>>,
     colors: Vec<(usize, [u8; 3])>,
     references: Vec<(Range<usize>, usize)>,
     /// Right-aligned text for a single display, in the base text face.
     pub end_label: Option<String>,
     pub block: Block,
     pub spacing: Spacing,
+    /// Forbid page breaks inside this paragraph or immediately after it.
+    pub keep_whole: bool,
+    pub keep_next: bool,
+    /// Place this paragraph below the body, on the page containing
+    /// the indicated (body paragraph, byte). Supply attachments last.
+    pub bottom_at: Option<(usize, usize)>,
 }
 
 impl Paragraph {
+    /// Set the initial color of an already-assembled display.
+    pub fn set_initial_ink(&mut self, color: [u8; 3]) {
+        if self.colors.first().is_some_and(|c| c.0 == 0) {
+            self.colors.remove(0);
+        }
+        if color != [0; 3] {
+            self.colors.insert(0, (0, color));
+        }
+    }
+
     /// Change paint without introducing a font boundary. Resolve byte
     /// offsets against the completed glyph clusters in prepare.
     pub fn set_ink(&mut self, color: [u8; 3]) {
@@ -104,13 +133,13 @@ impl Paragraph {
         if !self
             .runs
             .last()
-            .is_some_and(|r| r.object.is_none() && r.face == face && r.size == size)
+            .is_some_and(|r| matches!(r.content, Content::Text) && r.face == face && r.size == size)
         {
             self.runs.push(Run {
                 start: self.text.len(),
                 face,
                 size,
-                object: None,
+                content: Content::Text,
             });
         }
         self.text.push_str(text);
@@ -123,6 +152,20 @@ impl Paragraph {
         self.references.push((start..self.text.len(), target));
     }
 
+    /// Link a reserved page number to the first line of its target.
+    pub fn page_reference(&mut self, slot: PageSlot, face: usize, size: Option<f32>) {
+        let start = self.text.len();
+        self.runs.push(Run {
+            start,
+            face,
+            size,
+            content: Content::Page(self.slots.len()),
+        });
+        self.text.push('\u{fffc}');
+        self.references.push((start..self.text.len(), slot.target));
+        self.slots.push(slot);
+    }
+
     pub fn object(&mut self, object: Object) {
         self.styled_object(object, None);
     }
@@ -132,9 +175,24 @@ impl Paragraph {
             start: self.text.len(),
             face: 0,
             size,
-            object: Some(object),
+            content: Content::Object(object),
         });
         self.text.push('\u{fffc}');
+    }
+
+    pub fn grid(cells: Vec<Vec<String>>, face: usize, size: Option<f32>) -> Self {
+        let mut p = Self {
+            cells,
+            ..Self::default()
+        };
+        p.runs.push(Run {
+            start: 0,
+            face,
+            size,
+            content: Content::Grid,
+        });
+        p.text.push('\u{fffc}');
+        p
     }
 
     pub fn display(object: Object) -> Self {
@@ -154,6 +212,7 @@ impl Paragraph {
     }
 }
 
+#[derive(Clone)]
 struct Row {
     paragraph: usize,
     glyphs: Range<usize>,
@@ -162,42 +221,13 @@ struct Row {
     baseline: u64,
     before: u64,
     inset: f32,
+    locked: bool,
+    extra: u64,
 }
 
-fn pages(
-    rows: &mut [Row],
-    lengths: &[NonZeroU32],
-    height: NonZeroU32,
-    leading: NonZeroU32,
-    gap: u32,
-) -> Result<pagination::Layout, Error> {
-    let mut previous: Option<&Row> = None;
-    for row in rows.iter_mut() {
-        if row.up.saturating_add(row.down) > u64::from(height.get()) {
-            return Err(typeset::Error::NoPagination.into());
-        }
-        if let Some(prev) = previous {
-            let step = u64::from(leading.get()).max(prev.down + u64::from(gap) + row.up);
-            row.baseline = prev
-                .baseline
-                .checked_add(step)
-                .and_then(|v| v.checked_add(row.before))
-                .ok_or(Error::Overflow)?;
-        }
-        previous = Some(row);
-    }
-    // Each page starts a fresh baseline chain. Subtraction cancels the
-    // distance across the cut, including any clearance for tall boxes.
-    let used = |i: usize, j: usize| {
-        let a = &rows[i];
-        let b = &rows[j - 1];
-        a.up + (b.baseline - a.baseline) + b.down
-    };
-    let max_rows = (height.get() / leading).saturating_add(1);
-    pagination::paginate_by(height, lengths, rows.len(), max_rows, used)
-        .map_err(typeset::Error::Resource)?
-        .ok_or(typeset::Error::NoPagination.into())
-}
+mod cuts;
+#[cfg(test)]
+use cuts::pages;
 
 /// Break Japanese text with inline objects, then paginate the resulting
 /// lines. The paint callback is invoked once per placed object, after search.
@@ -284,22 +314,35 @@ pub fn render_observed(
     let geo = Geometry::new(s, &shapers[0])?;
     let mut rows = Vec::new();
     let mut lengths = Vec::new();
+    let mut ranges = Vec::new();
     let mut shaped = Vec::new();
     let mut budget = max_pieces;
     for (i, p) in paragraphs.iter().enumerate() {
         let (g, len) = prepare(p, i, &mut shapers, &geo, &mut budget, &mut rows)?;
-        lengths.push(len);
+        let start = rows.len() - len.get() as usize;
+        if p.bottom_at.is_none() {
+            if lengths.len() != i {
+                return Err(Error::Furniture("body after bottom material".into()));
+            }
+            lengths.push(len);
+        }
+        ranges.push(start..rows.len());
         shaped.push(g);
     }
     let height = NonZeroU32::new(((s.height - 2. * s.margin_y) * 1000.).floor() as u32)
         .ok_or(Error::Geometry)?;
     let leading = NonZeroU32::new((s.leading * 1000.).ceil() as u32).ok_or(Error::Geometry)?;
-    let layout = pages(
+    let layout = cuts::place(
+        paragraphs,
+        &shaped,
+        &ranges,
         &mut rows,
         &lengths,
-        height,
-        leading,
-        (min_gap * 1000.).ceil() as u32,
+        cuts::Metrics {
+            height,
+            leading,
+            gap: (min_gap * 1000.).ceil() as u32,
+        },
     )?;
     // Page cuts have settled. Record the top of each destination once,
     // using the same baseline chain as the drawing pass.
@@ -338,7 +381,21 @@ pub fn render_observed(
             let y = s.margin_y + (first.up + (row.baseline - first.baseline)) as f32 / 1000.;
             let start = g.position(row.glyphs.start);
             let inset = row.inset;
-            let x = |i| s.margin_x + ((g.position(i) - start) as f32 + inset) * geo.scale;
+            // An outline has a separate right-hand page field. Slide
+            // only its reserved box; the heading stays at its own inset.
+            let end = row.glyphs.end;
+            let shift = if end > row.glyphs.start
+                && let Content::Page(k) = p.runs[runs.owners[end - 1]].content
+                && p.slots[k].trailing
+            {
+                (geo.width.get() as f32 - (g.position(end) - start) as f32 - inset).max(0.)
+            } else {
+                0.
+            };
+            let x = |i| {
+                let extra = if i + 1 >= end { shift } else { 0. };
+                s.margin_x + ((g.position(i) - start) as f32 + inset + extra) * geo.scale
+            };
             if let Some(report) = observe.as_deref_mut() {
                 let mut cluster = |bytes, left, right| {
                     report(super::Placement {
@@ -420,7 +477,7 @@ pub fn render_observed(
                 let k = runs.owners[a];
                 let run = p.runs[k];
                 let size = run.size.unwrap_or(s.size);
-                if let Some(obj) = run.object {
+                if let Content::Object(obj) = run.content {
                     paint(&mut surface, obj.id, x(a), y, size, color);
                     a += 1;
                 } else {
@@ -438,14 +495,53 @@ pub fn render_observed(
                     } else {
                         draw::color(&mut surface, color);
                     }
-                    surface.draw_glyphs(
-                        Point::from_xy(x(a), y),
-                        &g.items[a..b],
-                        fonts[run.face].clone(),
-                        &p.text,
-                        size,
-                        false,
-                    );
+                    if let Content::Grid = run.content {
+                        runs.grid.as_ref().ok_or(Error::Geometry)?.paint(
+                            &mut surface,
+                            &fonts[run.face],
+                            x(a),
+                            y,
+                            size,
+                        );
+                    } else if let Content::Page(slot) = run.content {
+                        let reserved = runs.reserved[slot];
+                        let slot = &p.slots[slot];
+                        let (page, _) = destinations
+                            .get(slot.target)
+                            .copied()
+                            .flatten()
+                            .ok_or(Error::Geometry)?;
+                        let number = (page + 1).to_string();
+                        let face = &shapers[run.face];
+                        let (items, used) = face.label(&number)?;
+                        let scale = size / face.face.units_per_em() as f32;
+                        if used > reserved {
+                            return Err(Error::Furniture(format!(
+                                "{}: page {number} requires {:.3} pt, reserved {:.3} pt",
+                                slot.description,
+                                used as f32 * scale,
+                                reserved as f32 * scale
+                            )));
+                        }
+                        let left = x(a) + (reserved - used) as f32 * scale;
+                        surface.draw_glyphs(
+                            Point::from_xy(left, y),
+                            &items,
+                            fonts[run.face].clone(),
+                            &number,
+                            size,
+                            false,
+                        );
+                    } else {
+                        surface.draw_glyphs(
+                            Point::from_xy(x(a), y),
+                            &g.items[a..b],
+                            fonts[run.face].clone(),
+                            &p.text,
+                            size,
+                            false,
+                        );
+                    }
                     a = b;
                 }
             }
@@ -485,11 +581,35 @@ mod tests {
             baseline: 0,
             before: 0,
             inset: 0.,
+            locked: false,
+            extra: 0,
         }
     }
 
     fn n(value: u32) -> NonZeroU32 {
         NonZeroU32::new(value).unwrap()
+    }
+
+    #[test]
+    fn pinned_material_is_charged_only_on_the_page_of_its_line() {
+        let mut rows = [row(10, 5), row(10, 5), row(10, 5)];
+        rows[1].extra = 16;
+        let layout = pages(&mut rows, &[n(1); 3], n(50), n(19), 2).unwrap();
+        assert_eq!(layout.lines, [2, 1]);
+        assert_eq!(layout.squared_slack, 35 * 35);
+        let mut rows = [row(10, 5), row(10, 5), row(10, 5)];
+        rows[1].extra = 17;
+        let layout = pages(&mut rows, &[n(1); 3], n(50), n(19), 2).unwrap();
+        assert_eq!(layout.lines, [1, 1, 1]);
+    }
+
+    #[test]
+    fn an_indivisible_caption_moves_with_its_figure() {
+        let mut rows = [row(10, 5), row(10, 5), row(10, 5)];
+        rows[2].locked = true;
+        let layout = pages(&mut rows, &[n(1); 3], n(34), n(19), 2).unwrap();
+        assert_eq!(layout.lines, [1, 2]);
+        assert!(pages(&mut rows, &[n(1); 3], n(33), n(19), 2).is_err());
     }
 
     #[test]

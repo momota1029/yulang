@@ -14,6 +14,7 @@ impl Prelude {
     /// Instrument a single layout image. The host explicitly identifies a
     /// format and its string metadata slot. Ordinary compilations, calls,
     /// joins and paragraph wrappers never receive an implicit argument.
+    /// A format without this field does not participate in instrumentation.
     pub fn compile_with_render_sites(
         &self,
         text: Arc<str>,
@@ -413,6 +414,7 @@ impl Driver<'_> {
                     if let Some((owner, slot)) = self.lib.render_site
                         && let Data::Record(Some(id), fields) = &mut receiver
                         && id == owner
+                        && fields.contains_key(slot)
                     {
                         if self
                             .link

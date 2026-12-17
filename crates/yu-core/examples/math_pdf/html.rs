@@ -10,6 +10,7 @@ const HEADER: &str = r#"<!doctype html>
 <style>
 body{margin:3rem auto;padding:0 1rem;max-width:36em;line-height:1.95;color:#182737;font-family:serif}
 p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .7em}
+table,svg{margin:1em auto}td{padding:0 1em}svg{display:block;max-width:100%}
 a{color:#006b68;text-underline-offset:.22em}
 a:hover,:target{background:#fff0b6}
 math{font-family:'Asana Math',math}
@@ -34,10 +35,11 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
     let mut marker = String::new();
     let mut tag = String::new();
     let mut sites = Vec::new();
+    let mut notes = Vec::new();
     for (line, cmd) in commands.lines().enumerate() {
         let (op, value) = cmd.split_once(' ').unwrap_or((cmd, ""));
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
-        if open && matches!(op, "paragraph" | "display" | "align") {
+        if open && matches!(op, "paragraph" | "display" | "align" | "sketch" | "grid") {
             out.push_str("</p>\n");
             open = false;
         }
@@ -56,7 +58,37 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
             "leave" => {
                 sites.pop().ok_or_else(fail)?;
             }
-            "spacing" => {}
+            "spacing" | "keep" | "whole" => {}
+            "grid" => {
+                write!(out, "<table{site} style='{style};font-family:{font}'>").unwrap();
+                for row in super::panels::grid(value).map_err(|_| fail())? {
+                    out.push_str("<tr>");
+                    for cell in row {
+                        write!(out, "<td>{}</td>", escape(&cell)).unwrap();
+                    }
+                    out.push_str("</tr>");
+                }
+                out.push_str("</table>");
+            }
+            "sketch" => {
+                let graph = super::panels::Sketch::read(value).map_err(|_| fail())?;
+                write!(out,"<svg{site} style='{style};width:{}em' viewBox='0 0 {} {}' stroke='currentColor' stroke-width='{}'>",graph.w as f64/1000.,graph.w,graph.h,graph.stroke).unwrap();
+                for [x, y, u, v] in graph.lines {
+                    write!(out, "<line x1='{x}' y1='{y}' x2='{u}' y2='{v}'/>").unwrap();
+                }
+                out.push_str("</svg>");
+            }
+            "bottom" if open => {
+                let (pt, marker, text) =
+                    super::scene::references::bottom(value).map_err(|_| fail())?;
+                let n = notes.len();
+                let mark = escape(marker);
+                write!(out, "<sup id='r{n}'{site}><a href='#n{n}'>{mark}</a></sup>").unwrap();
+                notes.push(format!(
+                    "<p id='n{n}'{site} style='font-size:{pt}pt'><a href='#r{n}'>{mark}</a> {}</p>",
+                    escape(text)
+                ));
+            }
             "ink" => {
                 let mut fields = value.split_whitespace();
                 for c in &mut ink {
@@ -107,8 +139,12 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
                 marker.clear();
             }
             "newline" if open => out.push_str("<br>"),
-            "ref" if open => {
-                let target = labels.lookup(value)?;
+            "ref" | "named" if open => {
+                let target = if op == "ref" {
+                    labels.lookup(value)?
+                } else {
+                    labels.named(value)?
+                };
                 write!(
                     out,
                     "<a href='#p{}'{site} style='font-size:{size}pt'>{}</a>",
@@ -168,6 +204,13 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
     }
     if aligned || !sites.is_empty() {
         return Err("unclosed HTML scope".into());
+    }
+    if !notes.is_empty() {
+        out.push_str("<hr><aside>");
+        for note in notes {
+            out.push_str(&note);
+        }
+        out.push_str("</aside>");
     }
     out.push_str("</body></html>\n");
     Ok(out)

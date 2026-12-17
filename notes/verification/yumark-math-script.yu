@@ -385,6 +385,51 @@ my statement (family:str) (title:str) (name:str) (body:rows) = {
 }
 my theorem {ref = ""} (d:_ -> [typography] _) = statement "theorem" "定理" ref (fragment d)
 
+// Book template. The author supplies the reference width sample and
+// chooses the web alternative without depending on a physical page.
+my page_slot (sample:str) (name:str) = phrase {items:[
+    span {font:current(),kind:"page",content:sample,target:cite "" name}
+],}
+my pageref name = page_slot "88" name
+my section (name:str) (title:str) = {
+    my s = current()
+    rows {items:[plain s "paragraph" "",
+        span {font:s,kind:"section",content:title,target:cite "section" name}],}
+}
+my outline (sample:str) = rows {items:[plain (current()) "outline" sample],}
+my panel kind data = rows {items:[plain (current()) kind data],}
+my sketch width height pen (segments:list (int,int,int,int)) = {
+    my $out = at width height pen
+    for line in segments:
+        my (x,y,u,v) = line
+        &out = $out + " " + xy x y + " " + xy u v
+    panel "sketch" $out
+}
+my grid (cells:list (list str)) = {
+    if builtin::length cells == 0: builtin::abort "empty table"
+    my n = builtin::length cells[0]
+    my $out = n.show
+    my $sep = " "
+    for line in cells:
+        if not (builtin::length line == n): builtin::abort "ragged table"
+        for text in line:
+            my (bad,_,_) = builtin::str_partition text "\t"
+            if bad: builtin::abort "tab in cell"
+            &out = $out + $sep + field text
+            &sep = "\t"
+    panel "grid" $out
+}
+my together (body:rows) = rows {items:body.items + [plain (current()) "whole" "",plain (current()) "keep" ""],}
+my caption family name tag title (body:rows) = {
+    my s = current()
+    my head = span {font:s,kind:"caption",content:tag,target:cite family name}
+    rows {items:body.items + [plain s "keep" "",plain s "paragraph" "",head,plain s "text" ("　" + title),plain s "whole" ""],}
+}
+// Layout primitives for the author's book style.
+my bottom_text (size:int) mark text = phrase {items:[
+    plain (current()) "bottom" (size.show + " " + mark + " " + text)
+],}
+
 my take_label (source:str) = case source.split "<label>":
     [plain] -> (plain,"")
     [left,tail] -> {
@@ -501,29 +546,70 @@ my write_inline (font:style) (source:str) = {
     my b = layout_at (face font.formula) (math {mathml:source,})
     say ("inline " + at b.id b.width b.up + " " + b.down.show)
 }
+my page_command kind (part:span) = {
+    my (tab,_,_) = builtin::str_partition part.content "\t"
+    if tab: builtin::abort "tab in page width sample"
+    say (kind + " " + field part.content + "\t" + field part.target.name)
+}
 my write_part (part:span) = {
     my font = part.font
     my c = font.ink
     say ("ink " + at c.red c.green c.blue)
     my slot = if part.kind == "inline" or part.kind == "display": 0 else: text_face font
     say ("style " + xy slot font.size)
-    if part.kind == "text": write_text part.content
-    else if part.kind == "ref": say ("ref " + key part.target)
-    else if part.kind == "heading":
-        my n = numbering::statement part.target.family
-        if not (part.target.name == ""): say ("anchor " + key part.target)
-        say ("heading " + field part.content + n.show)
-    else if web and part.kind == "inline": say ("inline " + field part.content)
-    else if part.kind == "display": write_display font.formula part.content
-    else: write_inline font part.content
+    case part.kind:
+        "text" -> write_text part.content
+        "ref" -> say ("ref " + key part.target)
+        "bottom" -> say ("bottom " + field part.content)
+        "grid" -> say ("grid " + field part.content)
+        "sketch" ->
+            if web: say ("sketch " + field part.content)
+            else:
+                my id = drawing::store ("sketch " + field part.content)
+                ()
+        "caption" ->
+            say ("anchor " + key part.target)
+            say ("heading " + field part.content)
+        "keep" -> say "keep"
+        "whole" -> say "whole"
+        "page-end" -> page_command "page-end" part
+        "page" ->
+            if web: say ("named " + field part.target.name)
+            else: page_command "page" part
+        "section" ->
+            say ("anchor " + key part.target)
+            say ("heading " + field part.content)
+        "heading" ->
+            my n = numbering::statement part.target.family
+            if not (part.target.name == ""): say ("anchor " + key part.target)
+            say ("heading " + field part.content + n.show)
+        "display" -> write_display font.formula part.content
+        "inline" -> if web: say ("inline " + field part.content) else: write_inline font part.content
+        _ -> builtin::abort "unknown span"
+}
+// Gather final occurrences, not the expressions that built them.
+my write_outline (item:span) (sections:list span) (indexes:list int) = {
+    for i in indexes:
+        my h = sections[i]
+        write_para item.font.paragraph
+        say "paragraph"
+        write_part (span {font:item.font,kind:"ref",content:"",target:h.target})
+        if not web:
+            write_part (plain item.font "text" "　")
+            write_part (span {font:item.font,kind:"page-end",content:item.content,target:h.target})
 }
 my article (document:rows) = {
+    my $headings = []
+    for i in 0..<(builtin::length document.items):
+        if document.items[i].kind == "section":
+            &headings = $headings + [i]
     say "spacing body smaller"
     for part in document.items:
-        if part.kind == "paragraph" or part.kind == "display": write_para part.font.paragraph
+        if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "grid": write_para part.font.paragraph
         if part.kind == "paragraph": say "paragraph"
         else if part.kind == "enter": say ("enter " + field part.content)
         else if part.kind == "leave": say "leave"
+        else if part.kind == "outline": write_outline part document.items $headings
         else: write_part part
 }
 my output () = {

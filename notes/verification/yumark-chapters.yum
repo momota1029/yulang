@@ -1,0 +1,40 @@
+\my navy = rgb {red:27,green:53,blue:86};
+\my teal = rgb {red:0,green:112,blue:109};
+\my section_style = para {align:"left",indent:0,before:17};
+\my entry = para {align:"left",indent:12,before:4};
+\my h name title = together (paragraph (color (with_size (with_body (section name title) 1) 15) teal) section_style);
+\my fig name = fragment: if web: '[\pageref(name)] else: '[\cite("figure",name)（\pageref(name)頁）];
+\my note mark text = bottom_text 9 mark text;
+\my title (d:_ -> [typography] _) = color (with_body (with_size (fragment d) 21) 1) navy;
+\my contents () = paragraph (color (outline "88") navy) entry;
+
+\my middle = para {align:"center",indent:0,before:6};
+\my titled family name tag title body = color (paragraph (caption family name tag title body) middle) navy;
+\my shape () = sketch 7000 7000 48 [(100,100,6900,100),(6900,100,6900,6900),(6900,6900,100,6900),(100,6900,100,100),(100,4180,6900,4180),(4180,100,4180,6900)];
+\my areas () = grid [["形","一つの面積","個数"],["正方形（大）","９","１"],["正方形（小）","４","１"],["長方形","６","２"]];
+
+\title{平方と面積}
+
+\contents()
+
+\h("area","01　正方形を分ける")
+
+一辺が$a+b$の正方形を考える\note("[1]","ここでは二つの長さをともに正とする。")。各辺を長さ$a$と$b$に分け、向かい合う辺の分点を結んでみよう。
+
+\titled("figure","split","図1","正方形の分割",shape())
+
+\h("sum","02　面積を足す")
+
+一辺が$a$と$b$の正方形に、合同な長方形が二つ加わる。二つの長方形の面積はどちらも$a b$だから、次の式を得る。
+
+$$(a+b)^2 = a^2 + 2 a b + b^2 \label("square")$$
+
+式\eqref("square")の右辺にある三つの項は、それぞれの面積を表す。
+
+\h("example","03　長さを決めて確かめる")
+
+\fig("split")で$a=3$、$b=2$とすると、正方形の一辺は$5$になる。内側の四つの面積は次のように数えられる。
+
+\titled("table","areas","表1","四つの部分の面積",areas())
+
+\cite("table","areas")の合計は$9+4+6+6=25$で、もとの正方形の面積$5^2$に一致する。

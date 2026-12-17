@@ -6,6 +6,7 @@ use yu_core::typeset::pdf::Placement;
 
 #[derive(Default)]
 pub(super) struct Origins {
+    collect: bool,
     stack: Vec<Site>,
     runs: Vec<Run>,
 }
@@ -58,6 +59,14 @@ pub(super) fn site(spec: &str, source: &str) -> Result<(bool, Range<usize>), Str
 }
 
 impl Origins {
+    /// Plain --flow only tracks active sites for diagnostic locations.
+    pub fn new(collect: bool) -> Self {
+        Self {
+            collect,
+            ..Self::default()
+        }
+    }
+
     pub fn enter(&mut self, spec: &str, source: &str) -> Result<(), String> {
         let (literal, span) = site(spec, source)?;
         if self.stack.last().is_some_and(|s| s.literal) {
@@ -71,9 +80,13 @@ impl Origins {
         Ok(())
     }
 
+    pub fn current(&self) -> Option<Range<usize>> {
+        self.stack.last().map(|s| s.span.clone())
+    }
+
     pub fn leave(&mut self) -> Result<(), String> {
         let last = self.stack.pop().ok_or("unmatched end of source range")?;
-        if last.literal && last.consumed != last.span.len() {
+        if self.collect && last.literal && last.consumed != last.span.len() {
             return Err(format!("incomplete literal at {:?}", last.span));
         }
         Ok(())
@@ -86,7 +99,7 @@ impl Origins {
         text: Option<&str>,
         source: &str,
     ) -> Result<(), String> {
-        if bytes.is_empty() {
+        if !self.collect || bytes.is_empty() {
             return Ok(());
         }
         if self.stack.is_empty() {
@@ -134,18 +147,24 @@ impl Origins {
         Ok(())
     }
 
-    pub fn project(&self, p: Placement, entries: &mut Vec<Entry>) {
+    pub fn project(&self, p: Placement, anchor: Option<(usize, usize)>, entries: &mut Vec<Entry>) {
+        // Resolve against the call that created the attachment, keeping
+        // the note's own paragraph and cluster range in the emitted map.
+        let (paragraph, bytes) = match anchor {
+            Some((owner, at)) => (owner, at..at + 1),
+            None => (p.paragraph, p.bytes.clone()),
+        };
         let i = self
             .runs
-            .partition_point(|r| (r.paragraph, r.bytes.end) <= (p.paragraph, p.bytes.start));
+            .partition_point(|r| (r.paragraph, r.bytes.end) <= (paragraph, bytes.start));
         for r in &self.runs[i..] {
-            if r.paragraph != p.paragraph || r.bytes.start >= p.bytes.end {
+            if r.paragraph != paragraph || r.bytes.start >= bytes.end {
                 break;
             }
             for site in r.sites.iter().rev() {
                 let (span, kind) = if site.literal {
-                    let a = p.bytes.start.max(r.bytes.start) - r.bytes.start;
-                    let b = p.bytes.end.min(r.bytes.end) - r.bytes.start;
+                    let a = bytes.start.max(r.bytes.start) - r.bytes.start;
+                    let b = bytes.end.min(r.bytes.end) - r.bytes.start;
                     let start = site.span.start;
                     let offset = |byte| start + byte + r.omitted.partition_point(|at| *at < byte);
                     (offset(a)..offset(b), "literal")

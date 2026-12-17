@@ -9,7 +9,10 @@ pub(crate) struct Label<'a> {
     pub command: usize,
 }
 
-pub(crate) struct Index<'a>(BTreeMap<&'a str, Label<'a>>);
+pub(crate) struct Index<'a> {
+    entries: BTreeMap<&'a str, Label<'a>>,
+    pub paragraphs: usize,
+}
 
 fn key(pair: &str) -> Result<(&str, &str), String> {
     pair.split_once(' ')
@@ -24,7 +27,11 @@ impl<'a> Index<'a> {
         let mut count = 0usize;
         while let Some((i, command)) = lines.next() {
             let next = lines.peek().map_or("", |&(_, l)| l);
-            if command == "paragraph" || command.starts_with("display ") {
+            if command == "paragraph"
+                || command.starts_with("display ")
+                || command.starts_with("sketch ")
+                || command.starts_with("grid ")
+            {
                 count += 1;
             } else if let Some(pair) = command.strip_prefix("anchor ") {
                 let (family, name) = key(pair)?;
@@ -57,15 +64,21 @@ impl<'a> Index<'a> {
                 return Err(format!("tag without display at command {}", i + 1));
             }
         }
-        Ok(Self(entries))
+        Ok(Self {
+            entries,
+            paragraphs: count,
+        })
+    }
+
+    pub fn named(&self, name: &str) -> Result<&Label<'a>, String> {
+        self.entries
+            .get(name)
+            .ok_or_else(|| format!("unknown label {name:?}"))
     }
 
     pub fn lookup(&self, pair: &str) -> Result<&Label<'a>, String> {
         let (family, name) = key(pair)?;
-        let target = self
-            .0
-            .get(name)
-            .ok_or_else(|| format!("unknown label {name:?}"))?;
+        let target = self.named(name)?;
         if family != target.family {
             return Err(format!(
                 "label {name:?} belongs to {}, expected {family}",
@@ -74,4 +87,22 @@ impl<'a> Index<'a> {
         }
         Ok(target)
     }
+}
+
+pub(crate) fn bottom(spec: &str) -> Result<(u32, &str, &str), &'static str> {
+    let mut fields = spec.splitn(3, ' ');
+    let size = fields
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|n| *n > 0)
+        .ok_or("expected positive bottom text size")?;
+    let mark = fields
+        .next()
+        .filter(|s| !s.is_empty())
+        .ok_or("missing marker")?;
+    let text = fields
+        .next()
+        .filter(|s| !s.is_empty())
+        .ok_or("missing bottom text")?;
+    Ok((size, mark, text))
 }

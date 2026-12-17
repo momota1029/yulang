@@ -7,15 +7,25 @@ use super::{
 };
 
 #[derive(Clone, Copy)]
+pub(super) enum Content {
+    Text,
+    Object(Object),
+    Page(usize),
+    Grid,
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct Run {
     pub start: usize,
     pub face: usize,
     pub size: Option<f32>,
-    pub object: Option<Object>,
+    pub content: Content,
 }
 
 pub(super) struct Shaped {
     pub glyphs: Glyphs,
+    pub grid: Option<super::grid::Grid>,
+    pub reserved: Vec<u64>,
     pub owners: Vec<usize>,
     pub links: Vec<(std::ops::Range<usize>, usize)>,
     pub label: Option<(Vec<KrillaGlyph>, u64)>,
@@ -35,8 +45,19 @@ impl Shaped {
         let g = &mut self.glyphs;
         let first = g.items.len();
         let base = g.position(first);
-        if let Some(obj) = run.object {
-            let advance = (f64::from(obj.width) * em / 1000.).ceil() as u64;
+        if !matches!(run.content, Content::Text) {
+            let advance = match run.content {
+                Content::Object(obj) => f64::from(obj.width) * em / 1000.,
+                Content::Grid => {
+                    self.grid.as_ref().ok_or(Error::Geometry)?.width as f64 * em
+                        / f64::from(shaper.face.units_per_em())
+                }
+                Content::Page(slot) => {
+                    self.reserved[slot] as f64 * em / f64::from(shaper.face.units_per_em())
+                }
+                Content::Text => unreachable!(),
+            }
+            .ceil() as u64;
             // The text shaper rejects glyph 0. This placeholder is always
             // painted via the object callback, never as PDF text.
             g.items.push(KrillaGlyph::new(
@@ -73,6 +94,8 @@ pub(super) fn prepare<'a>(
     rows: &mut Vec<Row>,
 ) -> Result<(Shaped, NonZeroU32), Error> {
     let base = f64::from(shapers[0].face.units_per_em());
+    let mut grid = None;
+    let mut reserved = vec![0; p.slots.len()];
     let mut dims = Vec::with_capacity(p.runs.len());
     for run in &p.runs {
         let size = run.size.unwrap_or(geo.settings.size);
@@ -80,17 +103,30 @@ pub(super) fn prepare<'a>(
         if !em.is_finite() || em <= 0. || em > u32::MAX as f64 {
             return Err(Error::Geometry);
         }
-        let (up, down) = if let Some(obj) = run.object {
+        let (up, down) = if let Content::Object(obj) = run.content {
             (
                 f64::from(obj.up) * f64::from(size),
                 f64::from(obj.down) * f64::from(size),
             )
         } else {
             let face = &shapers.get(run.face).ok_or(Error::Font)?.face;
+            if let Content::Page(i) = run.content {
+                let (_, width) = shapers[run.face].label(&p.slots[i].sample)?;
+                if width == 0 {
+                    return Err(Error::Furniture("empty page slot".into()));
+                }
+                reserved[i] = width;
+            }
+            let mut extra = 0;
+            if let Content::Grid = run.content {
+                let cells = super::grid::Grid::shape(&p.cells, &shapers[run.face], size)?;
+                extra = cells.extra_height;
+                grid = Some(cells);
+            }
             let factor = 1000. * f64::from(size) / f64::from(face.units_per_em());
             (
                 factor * f64::from(face.ascender()),
-                -factor * f64::from(face.descender()),
+                factor * (extra as f64 - f64::from(face.descender())),
             )
         };
         dims.push((em, up.ceil() as u64, down.ceil() as u64));
@@ -99,7 +135,7 @@ pub(super) fn prepare<'a>(
         && !matches!(
             p.runs.as_slice(),
             [Run {
-                object: Some(_),
+                content: Content::Object(_),
                 ..
             }]
         )
@@ -109,6 +145,8 @@ pub(super) fn prepare<'a>(
         ));
     }
     let mut shaped = Shaped {
+        grid,
+        reserved,
         links: Vec::with_capacity(p.references.len()),
         label: p
             .end_label
@@ -247,6 +285,8 @@ pub(super) fn prepare<'a>(
                 0
             },
             inset,
+            locked: line_no > 0 && p.keep_whole,
+            extra: 0,
         });
     }
     let count = u32::try_from(para.lines.len())
