@@ -10,6 +10,9 @@ import Yulang.StructuralSourcePhysical
 import Yulang.WindowByteWordPort
 import Yulang.WindowByteCallProof
 import Yulang.JumpRust
+import Yulang.WindowByteRouteNative
+import Yulang.WindowScriptRestore
+import Yulang.JumpScriptReplay
 
 -- Upper bounds and dictionary keys
 import Yulang.UpperReplay
@@ -19,6 +22,9 @@ import Yulang.PendingTuple
 import Yulang.WeakReplay
 import Yulang.RustWeak
 import Yulang.InitializerInputs
+import Yulang.RustExposure
+import Yulang.ExposureCost
+import Yulang.WeakKeys
 
 -- Structural inference and compiled interface checks
 import Yulang.StructuralSourceInterface
