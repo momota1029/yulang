@@ -89,7 +89,7 @@ theorem stages (h : Steps g low c d m p xs out) :
     Judgment g low c d out ∧ Limit g m p xs := by
   obtain ⟨b,w,t⟩ := h
   obtain ⟨rfl,limit⟩ := measured ok w
-  exact ⟨⟨_,exact ok d, WeakDisplays.Rust.complete (before_bound ok) t⟩,
+  exact ⟨⟨_,selected_iff ok d, WeakDisplays.Rust.complete (before_bound ok) t⟩,
     limit,WeakDisplays.Rust.bounded (before_bound ok) t⟩
 
 theorem equivalent :
@@ -97,7 +97,7 @@ theorem equivalent :
   constructor
   · rintro ⟨e,se,h⟩
     let actual := outputs g (run g d).table
-    have same : actual.Equivalent e := Describes.same (exact ok d) se
+    have same : actual.Equivalent e := Describes.same (selected_iff ok d) se
     have eq : resolve (sources g) low c actual = out :=
       (WeakDisplays.order _ _ _ _ same).trans h
     obtain ⟨m,lim,pass⟩ := cost ok d
@@ -114,7 +114,7 @@ theorem accepted :
     obtain ⟨e,se,r⟩ := (stages ok h).1
     exact se.ready.mp ((WeakDisplays.accepted_iff (before_bound ok) _ _ _).mp ⟨a,r⟩)
   · intro h
-    have raw : Describes g d (outputs g (run g d).table) := exact ok d
+    have raw : Describes g d (outputs g (run g d).table) := selected_iff ok d
     obtain ⟨a,r⟩ := (WeakDisplays.accepted_iff (before_bound ok) _ _ _).mpr (raw.ready.mpr h)
     obtain ⟨m,p,xs,w,_⟩ := (equivalent ok).mp ⟨_,raw,r⟩
     exact ⟨m,p,xs,a,w⟩

@@ -18,24 +18,11 @@ open Rust (First Second Execute)
 
 abbrev Buffer := Packed.Buffer 10
 
-def visit (g : Graph) : Nat → Buffer → Option (Array Mask)
-  | 0,⟨table,[]⟩ => some table
-  | p+1,⟨table,(i,w)::xs⟩ => visit g p (PackedDispatch.Rust.step g table i w xs)
-  | _,_ => none
+abbrev visit := @PackedDispatch.Rust.visit 10
 
 theorem visit_iff {g : Graph} {s : Buffer} {p : Nat} {t : Array Mask} :
-    visit g p s = some t ↔ PackedDispatch.Rust.Run g s p ⟨t,[]⟩ := by
-  induction p generalizing s with
-  | zero =>
-    rcases s with ⟨table,_|_⟩
-    · simp only [visit,Option.some.injEq]
-      exact ⟨fun h => h ▸ .empty,fun h => by cases h; rfl⟩
-    · constructor <;> intro h <;> cases h
-  | succ p ih =>
-    rcases s with ⟨table,_|⟨⟨i,w⟩,xs⟩⟩
-    · constructor <;> intro h <;> cases h
-    · rw [visit,ih]
-      exact ⟨fun h => .next h,fun h => by cases h; assumption⟩
+    visit g p s = some t ↔ PackedDispatch.Rust.Run g s p ⟨t,[]⟩ :=
+  PackedDispatch.Rust.visit_iff
 
 structure Sample where
   graph : Graph

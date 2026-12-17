@@ -109,7 +109,7 @@ def outputs (g : Layout) (a : Array Pair) : Demands :=
 def Selected (g : Layout) (d : Demands) (r : Role) (i : Nat) :=
   i < g.size ∧ candidate g i ∧ ∃ pos, IsVisible g d r (i,pos)
 
-theorem exact (ok : Valid g) (d : Demands) (r : Role) (i : Nat) :
+theorem selected_iff (ok : Valid g) (d : Demands) (r : Role) (i : Nat) :
     i ∈ given (outputs g (run g d).table) r ↔ Selected g d r i := by
   cases r <;> simp [given,outputs,project,has_root ok,Selected,Bool.exists_bool] <;> grind
 

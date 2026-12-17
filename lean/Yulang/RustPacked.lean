@@ -91,6 +91,27 @@ theorem Run.unique {g : Graph} {s a b : Buffer width} {m n : Nat}
       obtain ⟨rfl,rfl⟩ := ih h
       exact ⟨rfl,rfl⟩
 
+/-- Check an exact number of pops, including unchanged visits. This is
+shared by the probes at each word width. -/
+def visit (g : Graph) : Nat → Buffer width → Option (Array (BitVec width))
+  | 0,⟨table,[]⟩ => some table
+  | p+1,⟨table,(i,w)::xs⟩ => visit g p (step g table i w xs)
+  | _,_ => none
+
+theorem visit_iff {g : Graph} {s : Buffer width} {p : Nat} {t : Array (BitVec width)} :
+    visit g p s = some t ↔ Run g s p ⟨t,[]⟩ := by
+  induction p generalizing s with
+  | zero =>
+    rcases s with ⟨table,_|_⟩
+    · simp only [visit,Option.some.injEq]
+      exact ⟨fun h => h ▸ .empty,fun h => by cases h; rfl⟩
+    · constructor <;> intro h <;> cases h
+  | succ p ih =>
+    rcases s with ⟨table,_|⟨⟨i,w⟩,xs⟩⟩
+    · constructor <;> intro h <;> cases h
+    · rw [visit,ih]
+      exact ⟨fun h => .next h,fun h => by cases h; assumption⟩
+
 theorem finishes_iff {g : Graph} {s t : Buffer width} {k : Nat} :
     Run g s k t ↔ Finishes g s k t := by
   constructor <;> intro h <;> induction h with
