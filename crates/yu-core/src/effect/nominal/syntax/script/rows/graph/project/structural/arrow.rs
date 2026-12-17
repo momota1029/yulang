@@ -1,5 +1,5 @@
 //! Capture the graph inputs independently of the final ArrowRows.
-//! A call plan, its activation and packet sites have their own checks.
+//! The activation plan is checked elsewhere.
 //! Keep the original variable, operation and erasure even with a plan.
 use super::*;
 
@@ -67,12 +67,17 @@ impl Symbols {
             .map(|(id, g)| format!("({id},{})", self.grant(g)))
             .collect::<Vec<_>>()
             .join(",");
-        let result = if let [Atom::Import(id, g, xs)] = rows.result.as_slice() {
+        let result = self.atoms(&rows.result);
+        format!("⟨[{args}],{},{result}⟩", rows.named_input)
+    }
+
+    pub(super) fn atoms(&mut self, atoms: &[Atom]) -> String {
+        if let [Atom::Import(id, g, xs)] = atoms {
             format!(".imported {id} {} {xs:?}", self.grant(g))
         } else {
             let mut returns = Vec::new();
             let mut ops = Vec::new();
-            for atom in &rows.result {
+            for atom in atoms {
                 match atom {
                     Atom::Import(..) => panic!("a row import must be a singleton"),
                     Atom::Return(id, how, removed, _) => {
@@ -83,7 +88,6 @@ impl Symbols {
                 }
             }
             format!(".emitted {returns:?} {ops:?}")
-        };
-        format!("⟨[{args}],{},{result}⟩", rows.named_input)
+        }
     }
 }

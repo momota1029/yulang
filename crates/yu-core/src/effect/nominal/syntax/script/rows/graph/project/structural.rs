@@ -2,6 +2,7 @@
 //! an enclosing list can clear its child's variables or a union can
 //! merge two nominal arguments.
 mod arrow;
+mod family;
 use super::*;
 use routes::observations::scc::lower;
 use std::cell::RefCell;
@@ -211,13 +212,14 @@ impl Symbols {
         }
         let upper = upper.join(",");
         let effects = self.effects(g, env);
+        let families = self.routes(g);
         let indexed = self.indexed;
         // These three unused tables serve scans of product bounds.
         // Boundary::read receives the scan's chosen alternatives.
         format!(
             "⟨⟨{n},{arrows:?},{products:?},{required:?},{optional:?},{lists:?},{variants:?},[],[],[]⟩,\
               {indexed:?},[{upper}],{names:?},{heads:?},{packed:?},{shared:?},{opened:?},\
-              {spreads:?},{origins:?},{provided:?},{alternatives:?},{effects}⟩"
+              {spreads:?},{origins:?},{provided:?},{alternatives:?},{effects},{families}⟩"
         )
     }
 
@@ -231,7 +233,11 @@ impl Symbols {
             Ty::Arrow(input, rows, output) => {
                 children.push(self.ty(input));
                 children.push(self.ty(output));
-                format!("(.arrow {})", self.arrow(rows))
+                format!(
+                    "(.arrow {} {})",
+                    self.arrow(rows),
+                    self.packets(rows, &mut children)
+                )
             }
             Ty::List(center, item, b) => {
                 children.push(self.ty(item));

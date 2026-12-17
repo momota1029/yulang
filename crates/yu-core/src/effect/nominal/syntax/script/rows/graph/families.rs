@@ -25,6 +25,17 @@ pub(super) struct Routes {
     suffixes: HashMap<Id, Resume>,
 }
 
+#[cfg(test)]
+impl Routes {
+    pub(super) fn outgoing(&self) -> &HashMap<Id, Vec<(usize, bool)>> {
+        &self.outgoing
+    }
+
+    pub(super) fn incoming(&self) -> &HashMap<Id, Vec<usize>> {
+        &self.incoming
+    }
+}
+
 impl Graph {
     pub(in super::super) fn exchange(&mut self, row: Id, site: Exchange<Id>) {
         if site.action.is_some() {
