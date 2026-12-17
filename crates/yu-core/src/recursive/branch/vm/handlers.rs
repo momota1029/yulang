@@ -528,7 +528,9 @@ enum Mode {
         count: usize,
     },
     Reply(Rc<reply::Reply>),
-    Answer(Rc<Capture>),
+    // Guard retries need the arguments of this delimiter. The raw
+    // continuation stored by a queue must not retain the old queue.
+    Answer(Rc<Capture>, Option<Snapshot>),
     Shallow {
         detached: bool,
         hidden: Arc<[(usize, usize)]>,
@@ -550,10 +552,6 @@ struct Return {
 pub(super) struct Capture {
     owner: usize,
     request: Request,
-    // A rejected guard reinstates the very same delimiter. Its
-    // parameter snapshot belongs to that activation, independently
-    // of the request being forwarded (GuardActivation.shared).
-    activation: Option<Snapshot>,
     next: usize,
     locals: Option<Body>,
     choices: Choices,
@@ -715,7 +713,7 @@ impl<'a> Runtime<'a> {
 
     fn answer(&self, owner: usize) -> Option<Rc<Capture>> {
         self.frames.frames().find_map(|frame| match &frame.mode {
-            Mode::Answer(k) if frame.owner == owner => Some(k.clone()),
+            Mode::Answer(k, _) if frame.owner == owner => Some(k.clone()),
             Mode::Reply(p) if frame.owner == owner => Some(p.resume.clone()),
             _ => None,
         })
@@ -740,7 +738,7 @@ impl<'a> Runtime<'a> {
                 h.install(h.initial.iter().copied(), cells, choices)?;
                 self.frames.delimiter(Frame {
                     owner: pc - 1,
-                    mode: Mode::Active(None),
+                    mode: Mode::Active(h.parameters(cells)?),
                     back: None,
                 });
                 Some(pc)
@@ -785,12 +783,12 @@ impl<'a> Runtime<'a> {
                 if frame.owner != *id {
                     return None;
                 }
-                let Mode::Answer(k) = frame.mode else {
+                let Mode::Answer(k, activation) = frame.mode else {
                     return None;
                 };
                 choices.restore(&k.choices);
                 self.frames.delimiter(Frame {
-                    mode: Mode::Active(k.activation.clone()),
+                    mode: Mode::Active(activation),
                     ..frame
                 });
                 self.dispatch(k.request.clone(), k.next, steps, cells, choices, publish)
@@ -868,7 +866,7 @@ impl<'a> Runtime<'a> {
                 };
                 let mode = if *wrap {
                     h.install(args.iter().copied().map(Some), cells, choices)?;
-                    saved.request.active(h, cells)?
+                    Mode::Active(h.parameters(cells)?)
                 } else {
                     Mode::Shallow {
                         detached: source.is_some(),
@@ -947,7 +945,7 @@ impl<'a> Runtime<'a> {
             }
             Op::Finish { owner, result } => {
                 let frame = self.frames.pop()?;
-                if frame.owner != *owner || !matches!(frame.mode, Mode::Answer(_) | Mode::Value) {
+                if frame.owner != *owner || !matches!(frame.mode, Mode::Answer(..) | Mode::Value) {
                     return None;
                 }
                 deliver(frame, table(steps, *owner)?, *result, cells, choices)
@@ -1072,14 +1070,13 @@ impl<'a> Runtime<'a> {
                 let capture = Capture {
                     owner: id,
                     request,
-                    activation: activation.clone(),
                     next: i + 1,
                     locals,
                     choices: pending,
                 };
                 self.frames.delimiter(Frame {
                     owner: id,
-                    mode: Mode::Answer(Rc::new(capture)),
+                    mode: Mode::Answer(Rc::new(capture), activation.clone()),
                     back: frame.back.clone(),
                 });
                 return Some(clause.entry);

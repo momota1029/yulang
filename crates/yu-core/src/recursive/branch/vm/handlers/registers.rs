@@ -3,6 +3,20 @@
 //! Save only private ranges. A register snapshot is not a choice boundary.
 use super::*;
 
+impl Code {
+    /// GuardActivation.installed. A *later* shot can restore a larger
+    /// window than the one crossing the current request. Keep exactly
+    /// the lexical arguments until the clause or value arm is reached.
+    /// The active frame and its pending guards share this one capture.
+    pub(super) fn parameters(&self, cells: &[Slot]) -> Option<Option<Snapshot>> {
+        if self.initial.is_empty() {
+            return Some(None);
+        }
+        let span = self.body_end..self.body_end + self.initial.len();
+        Some(Some(Snapshot::take(cells, span)?))
+    }
+}
+
 impl Request {
     /// Test interval intersection before copying any cells.
     pub(super) fn touches(&self, span: Range<usize>) -> bool {
@@ -11,18 +25,6 @@ impl Request {
                 body.main.intersects(&span)
                     || body.extra.as_ref().is_some_and(|s| s.intersects(&span))
             })
-    }
-
-    /// Reinstallation establishes fresh parameters. A restored inner
-    /// activation may use those same slots until the handler is reached.
-    pub(super) fn active(&self, h: &Code, cells: &[Slot]) -> Option<Mode> {
-        let params = h.body_end..h.body_end + h.initial.len();
-        let state = if self.touches(params.clone()) {
-            Some(Snapshot::take(cells, params)?)
-        } else {
-            None
-        };
-        Some(Mode::Active(state))
     }
 
     /// A skipped frame transfers control outwards. Restore the caller

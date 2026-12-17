@@ -116,3 +116,30 @@ say (run(9, go(3, make 0, make 100, make 200)))"
     );
     check(&src, "37143297");
 }
+
+#[test]
+fn a_later_shot_can_overlap_parameters_the_current_request_does_not_touch() {
+    // At the final ask the second reinstallation must still see 5.
+    // Saving only arguments overwritten on entry produced 352 and 4032.
+    for (initial, expected) in [("log", "356"), ("ask", "4128")] {
+        let src = format!(
+            "act ask:
+    our get: int -> int
+act log:
+    our get: int -> int
+our top(n: int, x: [ask, log] _) = catch x:
+    ask::get v, k -> top(n, k n)
+    log::get v, k -> top(n, k n)
+    y -> y
+our run(n: int, x: [ask, log] _) = catch x:
+    ask::get v, k -> run(n, k n) + run(n + 2, k n)
+    log::get v, k -> k n
+    y -> y
+our z x = ask::get x + log::get x
+our go(n: int, f: int -> [ask] _, g: int -> [log] _) =
+    if n == 0: {initial}::get 0 else: run(n, run(n + 2, go(n - 1, g, f) + f n))
+say (top(9, go(3, z, z)))"
+        );
+        check(&src, expected);
+    }
+}

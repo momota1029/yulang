@@ -20,17 +20,6 @@ pub(super) struct Reply {
 }
 
 impl Reply {
-    fn state(h: &Code, cells: &[Slot]) -> Option<Option<Snapshot>> {
-        if h.initial.is_empty() {
-            Some(None)
-        } else {
-            Some(Some(Snapshot::take(
-                cells,
-                h.body_end..h.body_end + h.initial.len(),
-            )?))
-        }
-    }
-
     fn activate(&self, cells: &mut [Slot], choices: &mut Choices) {
         if let Some(s) = &self.state {
             s.restore(cells, choices);
@@ -84,18 +73,14 @@ impl Runtime<'_> {
             None
         } else {
             h.install(args.iter().copied().map(Some), cells, choices)?;
-            let state = Reply::state(h, cells)?;
+            let state = h.parameters(cells)?;
             arm.restore(cells, choices);
             state
         };
         choices.enter(true);
         self.frames.delimiter(Frame {
             owner,
-            mode: Mode::Active(
-                state
-                    .clone()
-                    .filter(|s| resume.request.touches(s.first..s.first + s.data.len())),
-            ),
+            mode: Mode::Active(state.clone()),
             back: Some(Return {
                 charged: true,
                 pc: after.map_or(end + 1, |block| block.end),
@@ -181,7 +166,7 @@ impl Runtime<'_> {
                 mode: Mode::Reply(Rc::new(Reply {
                     resume: p.resume.clone(),
                     end: p.end,
-                    state: Reply::state(h, cells)?,
+                    state: h.parameters(cells)?,
                 })),
                 back: None,
             });

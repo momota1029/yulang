@@ -16,12 +16,20 @@ from itertools import product
 from pathlib import Path
 
 import guards
+import nested
 import owners
 import pick
 import reply
 import rotation
 
-FAMILIES = {"rotation": 64, "guards": 360, "owners": 72, "pick": 24, "reply": 24}
+FAMILIES = {
+    "rotation": 64,
+    "guards": 360,
+    "owners": 72,
+    "pick": 24,
+    "reply": 24,
+    "nested": 48,
+}
 
 
 def cases(family):
@@ -33,6 +41,14 @@ def cases(family):
             ("once", "left", "right", "twice", "post"),
             ("ab", "id"),
             ("after", "before", "both"),
+        )
+    elif family == "nested":
+        yield from product(
+            ("ask", "log"),
+            ("f", "g"),
+            ("swap", "same"),
+            ("before", "after"),
+            ("ask", "log", "guard"),
         )
     elif family == "owners":
         yield from product(
@@ -60,6 +76,9 @@ def programs(family, args):
     elif family == "guards":
         values = [guards.oracle(*args, n) for n in (1, 2, 3)]
         versions = [guards.text(*args, flat, 3) for flat in (False, True)]
+    elif family == "nested":
+        values = [nested.model(*args, n) for n in nested.DEPTHS]
+        versions = [nested.source(*args, flat) for flat in (False, True)]
     elif family == "owners":
         values = [owners.model(*args, n) for n in owners.DEPTHS]
         versions = [owners.program(*args, flat) for flat in (False, True)]
