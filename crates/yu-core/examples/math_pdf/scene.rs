@@ -23,6 +23,7 @@ struct Placement {
 enum Item {
     Sketch(super::panels::Sketch),
     Leaf(Mark),
+    Shift(Placement),
     Pair(Placement, Placement),
 }
 
@@ -409,6 +410,13 @@ impl Scene {
             self.roots.push(root);
         } else {
             let node = match op {
+                "shift" => {
+                    let p = placed()?;
+                    Node {
+                        item: Item::Shift(p),
+                        leaves: self.nodes[p.id].leaves,
+                    }
+                }
                 "pair" => {
                     let a = placed()?;
                     let b = placed()?;
@@ -482,6 +490,7 @@ impl Scene {
                         );
                     }
                 }
+                Item::Shift(p) => stack.push((p.id, x + i64::from(p.x), y + i64::from(p.y))),
                 Item::Pair(left, right) => {
                     for p in [right, left] {
                         stack.push((p.id, x + i64::from(p.x), y + i64::from(p.y)));
@@ -534,6 +543,16 @@ mod tests {
         assert_eq!(at, [(111, 108), (113, 114), (121, 118), (123, 124)]);
         assert_eq!((s.node_count(), s.leaves), (3, 4));
     }
+    #[test]
+    fn translated_subtree_keeps_the_leaf_budget() {
+        let input = "stroke 10 0 1\npair 0 0 0 0 1 2\nshift 1 -1 5\nput 2 0 0";
+        assert!(Scene::parse(input, &[], 1).is_err());
+        let s = Scene::parse(input, &[], 2).unwrap();
+        let mut at = vec![];
+        s.visit(|x, y, _| at.push((x, y)));
+        assert_eq!(at, [(-1, 5), (0, 7)]);
+    }
+
     #[test]
     fn check_glyph_scale_before_drawing() {
         for size in [0, -1, 65536] {

@@ -215,4 +215,47 @@ theorem numbered_inset (width formula label gap : Nat)
   · intro y _ _
     omega
 
+/-- Distribute unused height without reducing the requested clearance or
+leaving the bottom of the radicand outside the sign. -/
+theorem radical_split (up down gap rule height share : Int)
+    (fits : up + down + gap + rule ≤ height) (lo : 0 ≤ share) (hi : share ≤ 1000) :
+    let spare := height - (up + down + gap + rule)
+    let above := (spare * share + 500) / 1000
+    let top := up + gap + rule + above
+    up + gap ≤ top - rule ∧ down ≤ height - top ∧
+      (top - rule - gap - up) + (height - top - down) = spare := by
+  have h : 0 ≤ height - (up + down + gap + rule) := by omega
+  have := Int.mul_nonneg h lo
+  have := Int.mul_le_mul_of_nonneg_left hi h
+  dsimp
+  omega
+
+/-- Least baseline displacement for either limit, measured outwards
+from the operator's baseline. -/
+theorem limit_offset (extent inner gap shift : Int) :
+    let d := max shift (extent + gap + inner)
+    shift ≤ d ∧ extent + gap ≤ d - inner ∧
+    ∀ e, shift ≤ e → extent + gap ≤ e - inner → d ≤ e := by
+  dsimp
+  refine ⟨?_, ?_, ?_⟩
+  · omega
+  · omega
+  · intro e _ _
+    omega
+
+/-- Moving the center towards the axis must stop as soon as either edge
+of the fence meets the nucleus. This is the closest admissible shift. -/
+theorem fence_position (up down glyphUp glyphDown target : Int)
+    (fits : up + down ≤ glyphUp + glyphDown) :
+    let y := min (glyphUp - up) (max (down - glyphDown) target)
+    up ≤ glyphUp - y ∧ down ≤ glyphDown + y ∧
+    ∀ z, up ≤ glyphUp - z → down ≤ glyphDown + z →
+      max (target - y) (y - target) ≤ max (target - z) (z - target) := by
+  dsimp
+  refine ⟨?_, ?_, ?_⟩
+  · omega
+  · omega
+  · intro z _ _
+    omega
+
 end Yulang.BoxPlacement

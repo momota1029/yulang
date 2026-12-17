@@ -101,15 +101,71 @@ def check_script(binary, asana, stix, directory):
     assert render(source, asana).returncode == 0
     previous = pdf.read_bytes()
     assert render(program, asana).returncode == 0 and pdf.read_bytes() == previous
+    symbols += "𝑖𝑛∑∏∫|‖"
+
+    def proof(body, font, header=preamble):
+        program.write_text(header + "\n...\n" + body + "\n", encoding="utf-8")
+        result = render(program, font)
+        assert result.returncode == 0, result.stderr
+        trace = ET.fromstring(subprocess.check_output(["mutool", "draw", "-q", "-F", "trace", pdf]))
+        return trace, [
+            (g.get("unicode"), float(g.get("x")), float(g.get("y")),
+             float(g.get("adv")) * float(span.get("trm").split()[0]))
+            for span in trace.findall(".//span") for g in span.findall("g")
+        ]
+
+    def center(g):
+        return g[1] + g[3] / 2
+
+    for font in (asana, stix):
+        _, marks = proof("$mat(x,1;2,x)$", font)
+        assert "".join(g[0] for g in marks) == "(𝑥12𝑥)"
+        _, a, b, c, d, _ = marks
+        assert a[2] == b[2] < c[2] == d[2]
+        assert abs(center(a) - center(c)) < 0.04
+        assert abs(center(b) - center(d)) < 0.04
+
+        # Both orders for scripts must retain the same limit placement.
+        _, marks = proof("$$sum_1^n + product^n_1 + integral_0^1$$", font)
+        assert "".join(g[0] for g in marks) == "∑𝑛1+∏𝑛1+∫10"
+        for i in (0, 4, 8):
+            op, top, bottom = marks[i:i+3]
+            assert top[2] < op[2] < bottom[2]
+            if i == 8:
+                assert center(top) > center(op) and center(bottom) > center(op)
+            else:
+                assert abs(center(top) - center(op)) < 0.05
+                assert abs(center(bottom) - center(op)) < 0.05
+
+        # The assembled sign and fences contribute one character each.
+        trace, marks = proof("$$sqrt(mat(mat(1,2;3,4),x;5,6;7,8;9,0))$$", font)
+        assert "".join(g[0] for g in marks) == "√((1234)𝑥567890)"
+        assert trace.findall(".//fill_path")
+        _, marks = proof("$$abs(x/y)+lr(|| x/y ||)$$", font)
+        assert "".join(g[0] for g in marks) == "|𝑥𝑦|+‖𝑥𝑦‖"
+
+    def radical(share, right):
+        header = preamble.replace("share:500, right:50", f"share:{share}, right:{right}")
+        trace, marks = proof("$sqrt(x)$", stix, header)
+        bar = trace.find(".//stroke_path")
+        start, end = bar.find("moveto"), bar.find("lineto")
+        return marks[1][2] - float(start.get("y")), float(end.get("x")) - float(start.get("x"))
+
+    low, short = radical(0, 0)
+    high, long = radical(1000, 100)
+    mid, _ = radical(500, 50)
+    assert low < mid < high and abs(mid - (low + high) / 2) < 0.04
+    assert abs(long - short - 3.6) < 0.001
+    previous = pdf.read_bytes()
     for expression, message in [
-        ("mat(x,1;2,x)", "unsupported MathML element mtable"),
+        ("mat(x,1;2)", "unequal matrix row lengths"),
         ("z", "unmeasured glyph"),
     ]:
         program.write_text(preamble + "\n...\n$" + expression + "$\n", encoding="utf-8")
         result = render(program, asana)
         assert result.returncode != 0 and message in result.stderr, result.stderr
         assert pdf.read_bytes() == previous
-    print("MathML layout: script sizes, baselines, radical variants and errors checked")
+    print("MathML layout: script sizes, baselines, limits, radicals, fences, matrices and errors checked")
 
 
 if __name__ == "__main__":

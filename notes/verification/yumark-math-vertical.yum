@@ -1,0 +1,29 @@
+\my navy = rgb {red:25,green:54,blue:89};
+\my title (d:_ -> [typography] _) = color (with_body (with_size (fragment d) 19) 1) navy;
+\my heading level key title = paragraph (color (with_body (subsection key title) 1) navy) (para {align:"left",indent:0,before:10});
+
+\title: 長さを測る、面積を測る
+
+#:length 点から原点まで
+
+横に$x$、縦に$y$だけ進んだとき、原点までの距離は$sqrt(x^2+y^2)$だ。二点の中点までの距離も同じように求まる。横座標と縦座標をそれぞれ平均し、二乗和の平方根を取る。
+
+$$sqrt(((x_1+x_2)/2)^2+((y_1+y_2)/2)^2)$$
+
+#:turn 座標を回す
+
+点を原点のまわりに反時計回りに90度回す。座標は入れ替わり、横座標の符号が変わる。回転の前後で距離は変わらない。
+
+$$mat(0,-1;1,0) mat(x;y)=mat(-y;x)$$
+
+$$sqrt((-y)^2+x^2)=sqrt(x^2+y^2)$$
+
+#:area 細い長方形を足す
+
+一辺が$1$の正方形を対角線で切る。底辺を$n$等分して、各区間の右端で測った高さを足すと$sum_(i=1)^n i/n$になる。和に幅を掛けると、長方形の面積の合計は三角形の面積より少し大きくなる。
+
+$$sum_(i=1)^n 1/n (i/n)=(n+1)/(2n)$$
+
+分割を細かくすると、余分な面積はゼロに近づく。
+
+$$abs((n+1)/(2n)-integral_0^1 x d x)=1/(2n)$$

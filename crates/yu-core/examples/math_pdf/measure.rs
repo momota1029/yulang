@@ -10,6 +10,7 @@ pub struct Glyph {
     pub symbol: char,
     pub id: u16,
     pub advance: f32,
+    pub outline: bool,
     dimensions: [i32; 4],
 }
 
@@ -63,6 +64,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             symbol: ch,
             id: id.0,
             advance: f32::from(width) / em as f32,
+            outline: false,
             dimensions: [
                 scale(i32::from(width)),
                 scale(i32::from(ink.y_max).max(0)),
@@ -112,26 +114,8 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             ]
             .map(|m| scale(i32::from(m.value))),
         );
-        // The ordinary symbol slots stay stable. Append the radical and
-        // its prepared sizes as a contiguous range for size selection.
-        let start = glyphs.len();
-        if let Some(&root) = seen.get(&'√') {
-            glyphs.push(root);
-            let id = GlyphId(root.id);
-            if let Some(construction) = face
-                .tables()
-                .math
-                .and_then(|m| m.variants)
-                .and_then(|v| v.vertical_constructions.get(id))
-            {
-                for v in construction.variants {
-                    if v.variant_glyph != id {
-                        glyphs.push(read(v.variant_glyph, '√').ok_or("invalid radical variant")?);
-                    }
-                }
-            }
-        }
-        extra.extend([start as i32, glyphs.len() as i32]);
+        // Offsets 18 and 19 are relative to the start of this face.
+        extra.extend([0, 0]);
         // The layout program selects the style at each math node.
         extra.extend(
             [
@@ -146,6 +130,74 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             ]
             .map(|m| scale(i32::from(m.value))),
         );
+        extra.push(scale(i32::from(constants.display_operator_min_height())));
+        extra.extend(
+            [
+                constants.upper_limit_gap_min(),
+                constants.upper_limit_baseline_rise_min(),
+                constants.lower_limit_gap_min(),
+                constants.lower_limit_baseline_drop_min(),
+            ]
+            .map(|m| scale(i32::from(m.value))),
+        );
+        let variants = face.tables().math.and_then(|m| m.variants);
+        extra.push(variants.map_or(0, |v| scale(v.min_connector_overlap.into())));
+
+        // Slot order is part of the drawing protocol. Leave the input prefix
+        // intact and point into a sparse catalogue of vertical constructions.
+        let directory = extra.len();
+        let count = glyphs.len();
+        extra.resize(directory + count, 0);
+        let mut offsets = std::collections::HashMap::new();
+        for i in 0..count {
+            let g = glyphs[i];
+            let id = GlyphId(g.id);
+            if let Some(&offset) = offsets.get(&g.symbol) {
+                extra[directory + i] = offset;
+                continue;
+            }
+            let Some(recipe) = variants.and_then(|v| v.vertical_constructions.get(id)) else {
+                continue;
+            };
+            let offset =
+                i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
+            extra[directory + i] = offset;
+            offsets.insert(g.symbol, offset);
+            // Two half-open ranges sharing an endpoint: prepared sizes,
+            // then parts in bottom-to-top order. The base is already at i.
+            extra.push(glyphs.len() as i32);
+            for v in recipe.variants {
+                if v.variant_glyph != id {
+                    glyphs.push(read(v.variant_glyph, g.symbol).ok_or("invalid vertical variant")?);
+                }
+            }
+            extra.push(glyphs.len() as i32);
+            let end = extra.len();
+            extra.push(0);
+            if let Some(assembly) = recipe.assembly {
+                // Only one non-repeating part contributes text to the PDF.
+                // Extenders and other parts are drawn as outlines.
+                let mut mapped = false;
+                for part in assembly.parts {
+                    let mut piece =
+                        read(part.glyph_id, g.symbol).ok_or("invalid vertical assembly")?;
+                    piece.outline = mapped || part.part_flags.extender();
+                    mapped |= !piece.outline;
+                    glyphs.push(piece);
+                    extra.extend([
+                        scale(part.start_connector_length.into()),
+                        scale(part.end_connector_length.into()),
+                        scale(part.full_advance.into()),
+                        i32::from(part.part_flags.extender()),
+                    ]);
+                }
+            }
+            extra[end] = glyphs.len() as i32;
+        }
+        let metrics = fraction.len() + extra.len();
+        extra[18 - fraction.len()] = i32::try_from(metrics).map_err(|_| "large MATH table")?;
+        extra[19 - fraction.len()] =
+            i32::try_from(metrics + 4 * glyphs.len()).map_err(|_| "large MATH table")?;
     }
     Ok(Table {
         constants: fraction,

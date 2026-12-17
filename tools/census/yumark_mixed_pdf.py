@@ -75,6 +75,34 @@ def check(binary, math_font, body_font, directory):
         for a, b in zip(heights, heights[1:]):
             near(b - a, 32.184)
 
+    # Compare the same limits in an inline expression and a display.
+    result = render("式$sum_1^n+integral_0^1$。\n\n$$sum_1^n+integral_0^1$$", "𝑛01+∑∫")
+    assert result.returncode == 0, result.stderr
+    trace = ET.fromstring(subprocess.check_output(["mutool", "draw", "-q", "-F", "trace", pdf]))
+    glyphs = trace.findall(".//span/g")
+    for symbol in ("∑", "∫"):
+        inline, display = [i for i, g in enumerate(glyphs) if g.get("unicode") == symbol]
+        assert glyphs[inline].get("glyph") != glyphs[display].get("glyph")
+        for i in (inline, display):
+            x = float(glyphs[i].get("x"))
+            w = float(glyphs[i].get("adv")) * 11
+            upper = float(glyphs[i+1].get("x"))
+            if i == display and symbol == "∑":
+                assert x < upper < x + w / 2
+            else:
+                near(upper, x + w)
+
+    # Rows and cells inside a matrix do not terminate the outer alignment.
+    result = render(r"$$x &= mat(1,2;3,4) \ y &= mat(5,6;7,8)$$")
+    assert result.returncode == 0, result.stderr
+    trace = ET.fromstring(subprocess.check_output(["mutool", "draw", "-q", "-F", "trace", pdf]))
+    first, second = [g for g in trace.findall(".//span/g") if g.get("unicode") == "="]
+    near(float(first.get("x")), float(second.get("x")))
+    assert float(first.get("y")) < float(second.get("y"))
+    html = directory / "aligned.html"
+    subprocess.run([binary, "--html", source, html], check=True, timeout=30)
+    assert html.read_text().count("<mtable>") == 2
+
     good = pdf.read_bytes()
     result = render("式$" + "1" * 100 + "$。", "1")
     assert result.returncode != 0 and "TooWide" in result.stderr, result.stderr

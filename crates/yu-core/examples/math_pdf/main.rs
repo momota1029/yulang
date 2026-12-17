@@ -72,7 +72,7 @@ impl Painter<'_> {
                     fonts[f].clone(),
                     text,
                     size as f32 * scale,
-                    false,
+                    g.outline,
                 );
             }
             Mark::Stroke(dx, dy, width) => {
@@ -205,6 +205,19 @@ fn flow_pdf(
 }
 
 fn main() -> Result<(), String> {
+    // The template compiler descends through nested handlers and loops
+    // before emitting the iterative drawing program. In debug builds these
+    // frames alone exceed the common 8 MiB process stack.
+    std::thread::Builder::new()
+        .name("math_pdf".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(run)
+        .map_err(|e| e.to_string())?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if let [mode, source, output] = args.as_slice()
         && mode == "--html"
