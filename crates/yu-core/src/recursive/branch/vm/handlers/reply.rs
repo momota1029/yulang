@@ -122,6 +122,14 @@ impl Runtime<'_> {
         // A discarded reply never enters the work following k. Once
         // the reply returns, its saved continuation owns that work.
         let h = table(steps, owner)?;
+        #[cfg(test)]
+        let shot = k.request.observe_resume(
+            &self.frames,
+            owner,
+            true,
+            matches!(&steps[p.end], Step::Handler(op) if matches!(op.as_ref(), Op::Resume { after: Some(_), .. })),
+            !h.initial.is_empty(),
+        );
         if let Step::Handler(op) = &steps[p.end]
             && let Op::Resume {
                 after: Some(block), ..
@@ -135,6 +143,10 @@ impl Runtime<'_> {
             self.restore_context(owner, p.end + 1, snapshot, &k.request.above)?;
         } else {
             self.restore_reply(owner, h, &k.request.above, cells)?;
+        }
+        #[cfg(test)]
+        if let Some(shot) = shot {
+            shot.finish(&self.frames, &k.request.above);
         }
         if let Some(locals) = &k.locals {
             locals.restore(cells, choices);

@@ -564,6 +564,8 @@ struct Request {
     send: usize,
     #[cfg(test)]
     sources: Option<Rc<[Rc<Closure>]>>,
+    #[cfg(test)]
+    origin: Option<Rc<observations::Origin>>,
     boundaries: usize,
     restores_arm: bool,
     above: Saved<Frame>,
@@ -753,6 +755,8 @@ impl<'a> Runtime<'a> {
                     send: pc - 1,
                     #[cfg(test)]
                     sources: observations::Search::capture(q, cells),
+                    #[cfg(test)]
+                    origin: None,
                     boundaries: 0,
                     restores_arm: false,
                     above: Saved::default(),
@@ -880,10 +884,22 @@ impl<'a> Runtime<'a> {
                     mode,
                     back,
                 });
+                #[cfg(test)]
+                let shot = saved.request.observe_resume(
+                    &self.frames,
+                    *owner,
+                    *wrap,
+                    after.is_some(),
+                    !h.initial.is_empty(),
+                );
                 if after.is_some() {
                     self.restore_context(*owner, pc, window, &saved.request.above)?;
                 } else {
                     self.restore_reply(*owner, h, &saved.request.above, cells)?;
+                }
+                #[cfg(test)]
+                if let Some(shot) = shot {
+                    shot.finish(&self.frames, &saved.request.above);
                 }
                 if let Some(locals) = &saved.locals {
                     locals.restore(cells, choices);
@@ -974,13 +990,19 @@ impl<'a> Runtime<'a> {
             let Some(window) = self.frames.cut() else {
                 #[cfg(test)]
                 if let Some(log) = trace {
-                    log.finish(None);
+                    request.origin = Some(log.finish(None, &request.above, &self.frames));
                 }
                 // The terminal interpreter sees only requests forwarded by
                 // every user clause. A host reply resumes the original send
                 // with all skipped frames and their registers restored.
                 let host = q.host?;
+                #[cfg(test)]
+                let shot = request.observe_host(&self.frames);
                 self.frames.restore(&request.above);
+                #[cfg(test)]
+                if let Some(shot) = shot {
+                    shot.finish(&self.frames, &request.above);
+                }
                 for other in request.detached.iter().rev() {
                     other.restore(cells, choices);
                 }
@@ -1049,12 +1071,13 @@ impl<'a> Runtime<'a> {
             let matched = request.probe(q, frame, h, steps, start);
             #[cfg(test)]
             if let Some(log) = &mut trace {
-                log.visit(frame, &request);
+                log.visit(&window, &request);
             }
             if let Some((i, clause)) = matched {
                 #[cfg(test)]
                 if let Some(log) = trace {
-                    log.finish(Some((id, i, clause.entry)));
+                    request.origin =
+                        Some(log.finish(Some((id, i, clause.entry)), &request.above, &self.frames));
                 }
                 let locals = if h.snapshot && (h.first < h.body_end || h.limit < h.extent) {
                     Some(Body::take(h, cells)?)

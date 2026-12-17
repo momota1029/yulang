@@ -1,7 +1,8 @@
 //! Record the entire immutable input before the first cut, then the
 //! actual state after *each* crossing and the code address selected by
 //! dispatch. No visibility test is called by the recorder.
-use super::{super::*, REPORT, permission};
+use super::{super::*, Origin, REPORT, permission, windows::Cuts};
+use crate::effect::stack::Window;
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -151,6 +152,7 @@ pub(in super::super) struct Search {
     parent: u64,
     visits: Vec<String>,
     active: Vec<bool>,
+    cuts: Cuts,
 }
 
 impl Search {
@@ -217,11 +219,14 @@ impl Search {
                 parent: q.installations.first().map_or(0, |x| x.2),
                 visits: vec![],
                 active: vec![],
+                cuts: Cuts::begin(stack, &r.above),
             }
         })
     }
 
-    pub(in super::super) fn visit(&mut self, frame: &Frame, r: &Request) {
+    pub(in super::super) fn visit(&mut self, window: &Window<Frame>, r: &Request) {
+        self.cuts.visit(window);
+        let frame = window.first();
         // Read the actual cut window independently of the input snapshot.
         // Recursive activations can share the same owner.
         self.active.push(matches!(frame.mode, Mode::Active(_)));
@@ -229,7 +234,12 @@ impl Search {
             .push(format!("({}, {})", frame.owner, self.ids.state(r)));
     }
 
-    pub(in super::super) fn finish(self, hit: Option<(usize, usize, usize)>) {
+    pub(in super::super) fn finish(
+        self,
+        hit: Option<(usize, usize, usize)>,
+        saved: &Saved<Frame>,
+        outside: &Stack<Frame>,
+    ) -> Rc<Origin> {
         REPORT.with_borrow_mut(|r| {
             let lines = r.as_mut().unwrap();
             lines.cover("dispatch hit", hit.is_some());
@@ -248,17 +258,15 @@ impl Search {
                 hit.is_some() && self.active.iter().filter(|&&a| a).count() > 1,
             );
             let request = format!("{} ([{}], {answer})", self.inputs, self.visits.join(", "));
-            lines.insert(format!(
-                "Yulang.UnifiedInference.SequentialExecution.Windows.Origins.check {} {request} {:?} = true",
-                self.origin, self.active
-            ));
+            let input = format!("{} {request} {:?}", self.origin, self.active);
             let request = format!("{} {request}", self.parent);
             lines.insert(format!("Yulang.MeasuredRequest.checkAfter {request} = true"));
             lines.insert(format!(
                 "Yulang.UnifiedInference.SequentialExecution.Windows.Bridge.checkVisits {request} {:?} = true",
                 self.active
             ));
-        });
+            self.cuts.finish(lines, input, saved, outside)
+        })
     }
 }
 

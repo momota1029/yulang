@@ -280,6 +280,35 @@ fn check_visibility_traces() {
     REPORT.with_borrow_mut(|r| *r = Some(Default::default()));
     for (body, expected) in [
         grants::REUSED,
+        // An anonymous callback escapes the handler around the pending
+        // arithmetic. Both shots must restore the same saved arrays.
+        (
+            r"my h (x:[ask] _)=catch x: ask::get(), k -> h (k 1 + 2)
+our work f=h(ask::get() + f())
+say (catch work (\() -> ask::get()): ask::get(), j -> j 6 + j 3)",
+            "15",
+        ),
+        // Reinstalling the context at the next request reuses only
+        // the leading pending descriptor, even for two different shots.
+        (
+            r"my h(x:[ask] _)=catch x:
+    ask::get(), k -> h (k 1 * 3) + h (k 2 + 4)
+say (h (ask::get()+ask::get()))",
+            "64",
+        ),
+        // An interruption of the argument to k carries a separate
+        // reply window. Each resumed copy gets its own new state.
+        (
+            r"act state:
+    our get: () -> int
+    our next_value: () -> int
+my h(x:[state] _,n:int)=catch x:
+    state::get(), k -> h(k (state::next_value()+n), n+1)
+    state::next_value(), j -> h(j n,n+1) + h(j (n+1),n+2)
+    v -> v*10+n
+say (h(state::get(),2))",
+            "119",
+        ),
         // The derived carrier of x+x is named after the collapse.
         // Reading the first field must still return just the input x.
         (
@@ -487,6 +516,9 @@ say (deep (p (\x -> \i -> x i)))",
             "dispatch retry",
             "dispatch mixed visits",
             "dispatch skipped active",
+            "restore skipped",
+            "restore repeated",
+            "restore rebound",
             "transfer reuse",
             "transfer allocation",
             "transfer stamp",
@@ -563,7 +595,7 @@ say (deep (p (\x -> \i -> x i)))",
         "Yulang.WindowPermissions.transfer false ",
         "Yulang.MeasuredRequest.checkAfter ",
         "Yulang.UnifiedInference.SequentialExecution.Windows.Bridge.checkVisits ",
-        "Yulang.UnifiedInference.SequentialExecution.Windows.Origins.check ",
+        "Yulang.UnifiedInference.SequentialExecution.Windows.Script.check ",
         "Yulang.UnifiedInference.SccProjection.Kernel.check ",
         "Yulang.UnifiedInference.SccProjection.Measured.checkValues ",
         "Yulang.UnifiedInference.SccProjection.Measured.checkRows ",
@@ -613,7 +645,10 @@ say (deep (p (\x -> \i -> x i)))",
         let mut source = String::from(
             "import Yulang.StructuralReadReplay\nimport Yulang.SccMeasuredRead\nimport Yulang.SccKernel\nimport Yulang.TransferAudit\nimport Yulang.MeasuredRequest\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
-        source.insert_str(0, "import Yulang.WindowRecovery\n");
+        source.insert_str(
+            0,
+            "import Yulang.WindowRecovery\nimport Yulang.WindowScriptRestore\n",
+        );
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large
             // Boolean checks. The window state itself has no DecidableEq.

@@ -240,4 +240,26 @@ theorem cut_exact {q : Cuts} {prior : List ScriptEdge} {state : Mask} {actual : 
   · exact valid.1
   · exact valid.2
 
+
+/-- For fixed inputs the observed visits, addresses, captured array list
+and outer layout are unique. A changed slice endpoint or allocation is
+rejected even if the operation and selected address are unchanged. -/
+theorem detects {q v : Cuts} {prior : List ScriptEdge} {state : Mask} {actual other : Answer}
+    (ok : checkCuts q prior op cursor state fs actual = true)
+    (start : v.input = q.input) (saved : v.prior = q.prior) :
+    checkCuts v prior op cursor state fs other = true ↔ other = actual ∧ v = q := by
+  constructor
+  · intro test
+    simp only [checkCuts,start,saved,Bool.and_eq_true,Option.any_eq_true,recordedCuts,
+      decide_eq_true_eq] at ok test
+    obtain ⟨_,a,left,rfl,seen,kept,outside⟩ := ok
+    obtain ⟨_,b,right,rfl,seen',kept',outside'⟩ := test
+    obtain rfl := Option.some.inj (left.symm.trans right)
+    refine ⟨rfl,?_⟩
+    cases q
+    cases v
+    simp_all only [and_self]
+  · rintro ⟨rfl,rfl⟩
+    exact ok
+
 end Yulang.UnifiedInference.SequentialExecution.Windows.Script

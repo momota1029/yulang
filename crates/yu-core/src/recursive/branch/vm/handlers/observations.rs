@@ -2,6 +2,7 @@
 use super::Intervening;
 
 mod search;
+mod windows;
 pub(super) use search::Search;
 pub(crate) use search::SelectTrace;
 use std::{
@@ -9,6 +10,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
+pub(super) use windows::Origin;
 
 /// Share a single SCC pass across all the rows generalised from that pass.
 /// Rows with the same graph and different observed answers are all retained.

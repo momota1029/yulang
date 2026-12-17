@@ -53,6 +53,12 @@ impl<T> Stack<T> {
             .chain(self.old.iter().rev().map(Window::first))
     }
 
+    // The Script recorder reads the physical layout before any cut.
+    #[cfg(all(test, feature = "syntax"))]
+    pub(crate) fn layout(&self) -> (&[T], &[Window<T>]) {
+        (&self.fresh, &self.old)
+    }
+
     pub fn push(&mut self, frame: T) {
         self.fresh.push(frame);
     }
@@ -115,6 +121,11 @@ impl<T> Stack<T> {
 }
 
 impl<T> Window<T> {
+    #[cfg(all(test, feature = "syntax"))]
+    pub(crate) fn layout(&self) -> (&[T], usize, usize) {
+        (&self.frames, self.lo, self.hi)
+    }
+
     pub fn first(&self) -> &T {
         &self.frames[self.lo]
     }

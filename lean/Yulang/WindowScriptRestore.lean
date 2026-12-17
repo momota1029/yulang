@@ -195,4 +195,18 @@ theorem replay {n : Nat}
   obtain ⟨old,cuts,shots⟩ := verified ok
   exact ⟨cuts,shots,measured coord old debt body⟩
 
+
+/-- A changed restoration result or a mutated saved continuation is
+detected for every choice of caller, including a multi-shot use with a
+different current activation. -/
+theorem detects_shot {v : Shot} (ok : checkShot choice k u = true)
+    (instruction : v.action = u.action) (caller : v.input = u.input)
+    (fresh : v.allocation = u.allocation) :
+    checkShot choice k v = true ↔
+      v.supplied = k ∧ v.intact = k ∧ v.result = u.result := by
+  simp only [checkShot,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨⟨⟨⟨_,start⟩,set⟩,safe⟩,after⟩ := ok
+  simp only [checkShot,instruction,caller,fresh,Bool.and_eq_true,decide_eq_true_eq,
+    start,set,safe,after,and_true,and_assoc]
+
 end Yulang.UnifiedInference.SequentialExecution.Windows.Script
