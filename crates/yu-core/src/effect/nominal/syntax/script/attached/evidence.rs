@@ -17,21 +17,6 @@ pub(in super::super) enum Row {
 }
 
 impl Row {
-    // Closed rows come from Contract::read, sorted and unique by key.
-    // During an open impl check only the same rigid row is equal.
-    pub(super) fn agrees(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Fixed(a), Self::Fixed(b)) => {
-                a.len() == b.len()
-                    && a.iter()
-                        .zip(b.iter())
-                        .all(|(x, y)| (x.parent, x.op) == (y.parent, y.op))
-            }
-            (Self::Child(i, k), Self::Child(j, l)) => (i, k) == (j, l),
-            _ => false,
-        }
-    }
-
     fn read<'a, T>(&'a self, children: &'a [Answer<T>]) -> &'a Row {
         match self {
             Self::Fixed(_) => self,
@@ -91,6 +76,10 @@ pub(in super::super) trait Inputs<T: Copy> {
     }
     fn premise(&self, input: T, need: &Need, _key: InputKey) -> Result<T, Selection> {
         self.parameter(input, need.param)
+    }
+    // Open answers name a row even when its upper limit is concrete.
+    fn row_cap(&self, _i: usize, _k: usize) -> Option<&[rows::Operation]> {
+        None
     }
     // Only covariant checks may use a scalar ceiling. Selecting a head
     // or proving two outputs equal requires their actual types.
@@ -174,13 +163,8 @@ impl<'a, T: Copy> Frame<'a, T> {
         }
         for (slot, cap) in need.row_upper.iter().enumerate() {
             if let Some(upper) = cap {
-                let Row::Fixed(sent) = &answer.rows[slot] else {
-                    return Err(Selection::Open);
-                };
-                if sent
-                    .iter()
-                    .any(|op| !upper.iter().any(|u| (op.parent, op.op) == (u.parent, u.op)))
-                {
+                let sent = answer.rows[slot].upper(env).ok_or(Selection::Open)?;
+                if !row_bounds::included(sent, upper) {
                     return Err(Selection::Conflict);
                 }
             }
@@ -214,7 +198,9 @@ impl<'a, T: Copy> Frame<'a, T> {
             for (j, need) in self.rule.needs.iter().enumerate() {
                 for (k, eq) in need.rows.iter().enumerate() {
                     if !matches!(eq, Row::Child(p,q) if (*p,*q) == (j,k))
-                        && !eq.read(&self.children).agrees(&self.children[j].rows[k])
+                        && !eq
+                            .read(&self.children)
+                            .agrees(&self.children[j].rows[k], env)
                     {
                         return Err(Selection::Conflict);
                     }

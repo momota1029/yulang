@@ -15,9 +15,16 @@ pub(super) struct Assumptions {
     rows: Vec<(Id, usize, usize)>,
     // Only open dictionary bodies can have varying numeric sources.
     alternatives: Vec<Option<Bound>>,
+    limits: std::collections::HashMap<(usize, usize), Limit>,
     // Even a solved nominal projection may acquire further premises
     // from the other members of its dictionary.
     pub(super) selected: Vec<(Id, u64, InputKey)>,
+}
+
+#[derive(Clone)]
+struct Limit {
+    ops: std::sync::Arc<[Operation]>,
+    projected: bool,
 }
 
 impl Graph {
@@ -161,19 +168,23 @@ impl Graph {
                 // is already named in a partial where clause.
                 continue;
             }
-            let rows = need
-                .rows
-                .iter()
-                .enumerate()
-                .map(|(slot, r)| {
-                    if matches!(r,Row::Child(i,k) if !body.projected.contains(&(*i,*k)))
-                        && let Some(upper) = &need.row_upper[slot]
-                    {
-                        return Row::Fixed(upper.clone());
-                    }
-                    r.clone()
-                })
-                .collect();
+            // A bound can be used to check inclusion. Keep the
+            // original representative for all equality constraints,
+            // even through another dictionary's projected output.
+            for (k, row) in need.rows.iter().enumerate() {
+                if let Row::Child(i, l) = row
+                    && (*i, *l) == (j, k)
+                    && let Some(ops) = &need.row_upper[k]
+                {
+                    self.assumed.limits.insert(
+                        (j, k),
+                        Limit {
+                            ops: ops.clone(),
+                            projected: body.projected.contains(&(j, k)),
+                        },
+                    );
+                }
+            }
             self.assumed.inputs.push((
                 params[need.param],
                 need.role.id,
@@ -187,7 +198,7 @@ impl Graph {
                     value: (need.role.output.is_some() || need.role.projection.is_some())
                         .then_some(ValueOf::Input(output)),
                     height: 0,
-                    rows,
+                    rows: need.rows.clone().into(),
                 },
             ));
         }
@@ -216,12 +227,18 @@ impl Graph {
     }
 
     pub(super) fn offer(&mut self, id: Id, source: &Row) {
-        match source {
-            Row::Fixed(ops) => self
-                .operations
-                .extend(ops.iter().cloned().map(|op| (id, op))),
-            Row::Child(j, k) => self.assumed.rows.push((id, *j, *k)),
-        }
+        let ops = match source {
+            Row::Fixed(ops) => ops,
+            Row::Child(j, k) => match self.assumed.limits.get(&(*j, *k)) {
+                Some(limit) if !limit.projected || limit.ops.is_empty() => &limit.ops,
+                _ => {
+                    self.assumed.rows.push((id, *j, *k));
+                    return;
+                }
+            },
+        };
+        self.operations
+            .extend(ops.iter().cloned().map(|op| (id, op)));
     }
 
     pub(super) fn has_assumptions(&self) -> bool {
@@ -382,6 +399,12 @@ impl Inputs<Id> for Graph {
             .and_then(|args| args.get(&Field::Index(index)))
             .copied()
             .ok_or(Selection::Open)
+    }
+    fn row_cap(&self, i: usize, k: usize) -> Option<&[Operation]> {
+        self.assumed
+            .limits
+            .get(&(i, k))
+            .map(|limit| limit.ops.as_ref())
     }
     fn upper_atom(&self, input: Id) -> Result<Base, Selection> {
         if !self.leaf(input) {

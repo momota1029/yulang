@@ -38,7 +38,10 @@ fn a_scalar_ceiling_is_not_a_key() {
         );
     }
     for name in ["rat", "frac"] {
-        assert_eq!(reject(OPEN.replace("float", name)), Cause::InconsistentTypes);
+        assert_eq!(
+            reject(OPEN.replace("float", name)),
+            Cause::InconsistentTypes
+        );
         let cast = OPEN
             .replace("float", name)
             .replace("p.x.f.f", &format!("{{my y:{name}=p.x.f; y.f}}"));
@@ -128,4 +131,66 @@ impl F (w 'x 'y) where F('x,v=float), F('y,v=float):
             ["9"]
         );
     }
+}
+
+const PASS_ROWS: &str = "act ask:
+    our get: () -> int
+role F 'a:
+    type v
+    type e
+    our a.f: [e] v
+impl F bool {type v=int; type e=[]; our x.f=1}
+impl F str {type v=int; type e=[ask]; our x.f=ask::get()}
+struct pair 'x 'y {a:'x,b:'y}
+impl F (pair 'x 'y) where F('x,v=int,e='r), F('y,v=int,e='r):
+    type v=int
+    type e=[]
+    our p.f=9
+struct w 'x 'y {a:'x,b:'y}
+impl F (w 'x 'y) where F('x,v=int,e='[ask]), F('y,v=int,e='[ask]):
+    type v=int
+    type e=[]
+    our p.f=(pair {a:p.a,b:p.b}).f";
+
+#[test]
+fn row_identity_uses_the_representative_or_forced_emptiness() {
+    // This needs to be caught even before a caller instantiates w.
+    assert_eq!(reject(PASS_ROWS.into()), Cause::InconsistentTypes);
+    let caps = "F('x,v=int,e='[ask]), F('y,v=int,e='[ask])";
+    assert_eq!(
+        reject(PASS_ROWS.replace(caps, &caps.replacen("[ask]", "[]", 1))),
+        Cause::InconsistentTypes
+    );
+    for premise in [
+        "F('x,v=int,e='[]), F('y,v=int,e='[])",
+        "F('x,v=int,e='z), F('y,v=int,e='z), F('x,e='[ask])",
+        "F('x,e='[ask]), F('x,v=int,e='z), F('y,v=int,e='z)",
+    ] {
+        let src = PASS_ROWS.replace(caps, premise);
+        assert_eq!(
+            compile(&format!("{src}\n(w {{a:true,b:true}}).f"))
+                .run(&mut Vec::new(), 64)
+                .unwrap(),
+            ["9"]
+        );
+    }
+}
+
+#[test]
+fn projection_keeps_the_actual_row_when_a_callee_only_needs_a_bound() {
+    let src=PASS_ROWS
+        .replace("e='r","e='[ask]")
+        .replace("impl F (w 'x 'y) where F('x,v=int,e='[ask]), F('y,v=int,e='[ask]):\n    type v=int\n    type e=[]",
+            "impl F (w 'x 'y) where F('x,v=int,e='z), F('y,v=int,e='z), F('x,e='[ask]):\n    type v=int\n    type e='z");
+    let both = format!(
+        "{src}\nour pure ()=(w {{a:true,b:true}}).f\nour effect ()=(w {{a:\"x\",b:\"y\"}}).f"
+    );
+    check(
+        &both,
+        &[("pure", "() -> int"), ("effect", "() -> [ask] int")],
+    );
+    assert_eq!(
+        reject(format!("{src}\n(w {{a:true,b:\"y\"}}).f")),
+        Cause::InconsistentTypes
+    );
 }

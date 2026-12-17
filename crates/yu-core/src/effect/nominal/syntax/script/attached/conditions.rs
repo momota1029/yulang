@@ -438,11 +438,7 @@ fn meet_value(slot: &mut Option<Upper>, bound: Upper) -> Option<()> {
 fn meet_row(slot: &mut Option<Arc<[rows::Operation]>>, cap: Arc<[rows::Operation]>) {
     *slot = Some(match slot.take() {
         None => cap,
-        Some(prior) => prior
-            .iter()
-            .filter(|op| cap.contains(op))
-            .cloned()
-            .collect(),
+        Some(prior) => row_bounds::intersect(&prior, &cap),
     });
 }
 
