@@ -15,7 +15,8 @@ where
     S::Checkpoint: 'static,
 {
     pub(super) fn math(&mut self, end: usize, outer: Option<u8>) {
-        let display = self.source[self.position..end].starts_with("$$");
+        let start = self.position;
+        let display = self.source[start..end].starts_with("$$");
         let delimiter = if display { "$$" } else { "$" };
         let b = Bounds {
             end,
@@ -26,6 +27,28 @@ where
             K::MathDelimiter,
             self.position..self.position + delimiter.len(),
         );
+        // Only a complete opening line selects grouped numbering. Keep
+        // a colon in the first expression (including $$:x$$) as math.
+        if display
+            && self.source[self.position..end].starts_with(':')
+            && self.source[..start]
+                .trim_end_matches([' ', '\t'])
+                .as_bytes()
+                .last()
+                .is_none_or(|b| matches!(b, b'\r' | b'\n'))
+        {
+            let name = self.position + 1;
+            let stop = identifier_end(self.source, name, end);
+            if self.source[stop..end]
+                .trim_start_matches([' ', '\t'])
+                .starts_with(['\r', '\n'])
+            {
+                self.emit_token(K::Colon, self.position..name);
+                if name < stop {
+                    self.emit_token(K::Identifier, name..stop);
+                }
+            }
+        }
         self.sink.enter(K::MathBody);
         self.math_items(b, false, false);
         self.sink.exit();

@@ -25,6 +25,10 @@ math{font-family:'Asana Math',math}
 .equations math{grid-column:2/4;justify-self:center}
 .equations .lhs{grid-column:2;justify-self:end}
 .equations .rhs{grid-column:3;justify-self:start}
+.steps{display:grid;grid-column:2/4;grid-template-columns:max-content max-content;align-items:baseline;row-gap:.4em}
+.steps .lhs{grid-column:1}
+.steps .rhs{grid-column:2}
+.steps math:not([class]){grid-column:1/3;justify-self:center}
 .tag{grid-column:4;justify-self:end;margin-left:1em}
 </style>
 <body>
@@ -170,30 +174,36 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
                 aligned = false;
                 out.push_str("</div>\n");
             }
+            "display" if !aligned && value.starts_with("split ") => {
+                // One display, destination and number for the entire group.
+                write!(
+                    out,
+                    "<div class='equations derivation'{marker}{site}><div class='steps'>"
+                )
+                .unwrap();
+                let table = value["split ".len()..]
+                    .strip_prefix(LEFT_CELL)
+                    .and_then(|s| s.strip_suffix("</mtr></mtable>"))
+                    .ok_or_else(fail)?;
+                // Only outer cells carry alignment styles. Matrices in a
+                // derivation have ordinary <mtd> cells and keep their rows.
+                for row in table.split(&format!("</mtr><mtr>{LEFT_CELL}")) {
+                    math_row(&mut out, cells(row)?, "", &site, &style)?;
+                }
+                writeln!(out, "</div><span class='tag'>{tag}</span></div>").unwrap();
+                tag.clear();
+                marker.clear();
+            }
             "display" => {
                 if !aligned {
                     out.push_str("<div class='equations'>");
                 }
-                let (first, second) = if aligned {
-                    cells(value)?
+                let pair = if aligned {
+                    cells(value.strip_prefix(LEFT_CELL).ok_or_else(fail)?)?
                 } else {
                     (value, None)
                 };
-                validate(first)?;
-                let class = if second.is_some() { " class='lhs'" } else { "" };
-                write!(
-                    out,
-                    "<math display='block'{marker}{site}{class} style='{style}'>{first}</math>"
-                )
-                .unwrap();
-                if let Some(right) = second {
-                    validate(right)?;
-                    write!(
-                        out,
-                        "<math display='block'{site} class='rhs' style='{style}'>{right}</math>"
-                    )
-                    .unwrap();
-                }
+                math_row(&mut out, pair, &marker, &site, &style)?;
                 write!(out, "<span class='tag'{site}>{tag}</span>").unwrap();
                 tag.clear();
                 marker.clear();
@@ -227,10 +237,36 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+fn math_row(
+    out: &mut String,
+    (first, second): (&str, Option<&str>),
+    marker: &str,
+    site: &str,
+    style: &str,
+) -> Result<(), String> {
+    validate(first)?;
+    let class = if second.is_some() { " class='lhs'" } else { "" };
+    write!(
+        out,
+        "<math display='block'{marker}{site}{class} style='{style}'>{first}</math>"
+    )
+    .unwrap();
+    if let Some(right) = second {
+        validate(right)?;
+        write!(
+            out,
+            "<math display='block'{site} class='rhs' style='{style}'>{right}</math>"
+        )
+        .unwrap();
+    }
+    Ok(())
+}
+
+const LEFT_CELL: &str = "<mtd style='text-align:right;padding-inline:0'>";
+
 fn cells(row: &str) -> Result<(&str, Option<&str>), String> {
     let left = row
-        .strip_prefix("<mtd style='text-align:right;padding-inline:0'>")
-        .and_then(|v| v.strip_suffix("</mtd>"))
+        .strip_suffix("</mtd>")
         .ok_or("invalid alignment cells")?;
     Ok(
         match left.split_once("</mtd><mtd style='text-align:left;padding-inline:0'>") {

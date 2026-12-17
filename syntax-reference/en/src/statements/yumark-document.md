@@ -187,3 +187,9 @@ may also be a block document in braces or ordinary arguments in parentheses.
 An unclosed second bracketed argument is diagnosed on its line.
 See the [executable document specification](../../../../spec/yumark.md)
 and the grammar decisions of 2026-12-17.
+
+In executable documents, `$$:step` on its own opening line groups the
+following derivation as one reference target. The identifier is optional.
+Spaces and tabs may surround the header. The ordinary `$$` closes the
+display. Row labels are invalid even in an anonymous group. With other
+content on the opening line, the colon remains part of the formula.

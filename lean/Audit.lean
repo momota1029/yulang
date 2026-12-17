@@ -871,6 +871,8 @@ run_cmd do
 #print axioms Yulang.BoxPlacement.Scoped.recolor_positions
 #print axioms Yulang.BoxPlacement.page_start
 #print axioms Yulang.BoxPlacement.numbered_inset
+#print axioms Yulang.BoxPlacement.aligned_cells
+#print axioms Yulang.BoxPlacement.split_center
 #print axioms Yulang.SourceMap.exact
 #print axioms Yulang.SourceMap.reciprocal
 #print axioms Yulang.SourceMap.forward_entries

@@ -156,3 +156,17 @@ say ('$hat(\hat(1)) dot arrow(v) tilde(y) overline(x+y) underline(x)$).mathml"#,
         "<munder accentunder='true'><mrow><mi>x</mi></mrow><mo stretchy='true'>_</mo></munder>"
     ));
 }
+
+#[test]
+fn split_keeps_the_label_out_of_scope_and_visits_holes_once() {
+    let src = r#"my ping s = { say s; '$x$ }
+my m = '$$:step
+\ping("A") &= 1 \
+           &= \ping("B")
+$$
+say m.mathml"#;
+    let out = output(src);
+    assert!(out.starts_with("A\nB\n<mtable data-split='step' "), "{out}");
+    assert_eq!(out.matches("<mtr>").count(), 2);
+    assert!(output(&src.replace(":step", ":")).contains("<mtable data-split='' "));
+}

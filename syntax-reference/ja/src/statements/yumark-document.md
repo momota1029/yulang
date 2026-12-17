@@ -156,3 +156,12 @@ PostfixCall   := '[' InlineDocument ']:' Identifier
 `BlockOnLine` はその行に収まる空でない文書で、外側の改行や閉じ記号を消費しない。
 `NameArgument` は行頭でも行内でも同じく、コロンの直後に識別子を要求する。
 `PostfixCall` の右側の角括弧を閉じ忘れた場合はその行で回復する。
+
+実行用の別行式では、開始行を次の形にすると導出全体が一つの参照対象になる。
+
+```text
+GroupedDisplayStart := Indent '$$:' Identifier? Horizontal* Newline
+```
+
+導出は次の行から始まり、通常の別行式と同じ `$$` で閉じる。名前を省いても行ごとの
+ラベルは併用できない。開始行に本文や式が混ざると、通常の別行式として読む。

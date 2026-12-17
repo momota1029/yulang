@@ -56,8 +56,17 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
     let body = one(n, K::MathBody)?;
     let mut out = Output::default();
     let xs = items(&body);
-    if n.kind() == K::BlockMathExpression && xs.iter().any(|x| matches!(symbol(x), "&" | "\\")) {
-        out.table(&body, &xs, "\\", "&")?;
+    let split = n.children_with_tokens().any(|t| t.kind() == K::Colon);
+    if split
+        || (n.kind() == K::BlockMathExpression
+            && xs.iter().any(|x| matches!(symbol(x), "&" | "\\")))
+    {
+        let name = n.children_with_tokens().find_map(|x| match x {
+            T(t) if t.kind() == K::Identifier => Some(t),
+            _ => None,
+        });
+        let key = split.then(|| name.as_ref().map_or("", |t| t.text()));
+        out.table(&body, &xs, "\\", "&", key)?;
     } else {
         out.row(&body, &xs)?;
     }
@@ -65,9 +74,23 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
 }
 
 impl Output {
-    fn table(&mut self, n: &Node, xs: &[Item], row: &str, col: &str) -> Check<()> {
+    fn table(
+        &mut self,
+        n: &Node,
+        xs: &[Item],
+        row: &str,
+        col: &str,
+        split: Option<&str>,
+    ) -> Check<()> {
         if col == "&" {
-            self.push("<mtable columnspacing='0em' columnalign='right left'>");
+            self.push("<mtable");
+            if let Some(key) = split {
+                // The parser restricts this attribute to an identifier or empty text.
+                self.push(" data-split='");
+                self.push(key);
+                self.push("'");
+            }
+            self.push(" columnspacing='0em' columnalign='right left'>");
         } else {
             self.push("<mtable>");
         }
@@ -186,7 +209,7 @@ impl Output {
                         self.push("<mrow>");
                         self.token("mo", l);
                         if op == "mat" {
-                            self.table(g, &inner, ";", ",")?;
+                            self.table(g, &inner, ";", ",", None)?;
                         } else {
                             self.row(g, &inner)?;
                         }

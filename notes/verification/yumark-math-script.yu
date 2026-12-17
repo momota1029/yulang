@@ -695,9 +695,9 @@ role RenderBlock 'f 'x:
     our f.render_block: 'x -> [effects] 'b
 struct blocks 'b {items:list 'b}
 struct paper {site:str}
-my below (a:box) (b:box) = {
+my stack_boxes gap (a:box) (b:box) = {
     my w = maximum a.width b.width
-    my y = a.down + 1100 + b.up
+    my y = a.down + gap + b.up
     my id = pair a.id (half (w-a.width)) 0 b.id (half (w-b.width)) y
     box {id:id,width:w,up:a.up,down:y+b.down,slot:(-1)}
 }
@@ -992,7 +992,7 @@ my measure_row (f:metrics) (raw:str) = {
     case body.split ("</mtd>" + rhs):
         [a] -> aligned {left:layout_at f (math {mathml:a,}),right:empty,name:name,gap:0}
         [a,b] -> {
-            my x = layout_at f (math {mathml:a,})
+            my x = if a == "<mrow></mrow>": empty else: layout_at f (math {mathml:a,})
             my y = layout_at f (math {mathml:b,})
             aligned {left:x,right:y,name:name,gap:cell_gap b}
         }
@@ -1005,7 +1005,9 @@ my table_rows (table:str) = {
     my parts = rows.split ("</mtr><mtr>" + lhs)
     parts.map (\row -> lhs + row)
 }
-my write_table (f:metrics) (table:str) = {
+// Each cell is boxed once, before placing any row. For a grouped
+// derivation keep all rows together and use the math axis for its tag.
+my write_table (f:metrics) (table:str) (grouped:bool) (group_name:str) = {
     my $left = 0
     my $right = 0
     my $gap = 0
@@ -1015,19 +1017,39 @@ my write_table (f:metrics) (table:str) = {
         &left = maximum $left entry.left.width
         &right = maximum $right entry.right.width
         &gap = maximum $gap entry.gap
+    my $stack = empty
     for item in items:
         my a = item.left
         my b = item.right
-        if b.id < 0: put_display a item.name
-        else:
-            my id = pair a.id ($left - a.width) 0 b.id ($left + $gap) 0
-            my combined = box {id:id,width: $left + $gap + $right,up:maximum a.up b.up,down:maximum a.down b.down,slot:(-1)}
-            put_display combined item.name
+        my line = if b.id < 0: a else:
+            my x = $left + $gap
+            my id = if a.id < 0: drawing::store ("shift " + at b.id x 0) else: pair a.id ($left - a.width) 0 b.id x 0
+            box {id:id,width:x + $right,up:maximum a.up b.up,down:maximum a.down b.down,slot:(-1)}
+        if grouped:
+            my prev = $stack
+            &stack = if prev.id < 0: line else: stack_boxes 400 prev line
+        else: put_display line item.name
+    if grouped:
+        my b = $stack
+        my delta = b.up - b.down
+        my mid = if delta < 0: 0 - half (1-delta) else: half delta
+        my centered = vertical (mid - metric f 1000 0) b
+        put_display centered group_name
+    ()
 }
 my write_display (slot:int) (source:str) = {
-    my start = "<mtable columnspacing='0em' columnalign='right left'><mtr>"
-    my (table,before,rest) = builtin::str_partition source start
-    if table and before == "":
+    my suffix = " columnspacing='0em' columnalign='right left'><mtr>"
+    my (table,before,rest) = builtin::str_partition source suffix
+    my (has_group,prefix,attr) = builtin::str_partition before "<mtable data-split='"
+    if table and has_group and prefix == "":
+        my group_name = strip_last attr "'"
+        my (labelled,_,_) = builtin::str_partition rest "<label>"
+        if labelled: builtin::abort "row label inside a grouped equation"
+        if web:
+            write_tag (field group_name)
+            say ("display split " + field rest)
+        else: write_table (face slot) rest true group_name
+    else if table and before == "<mtable":
         if web:
             say "align"
             for row in (table_rows rest):
@@ -1035,7 +1057,7 @@ my write_display (slot:int) (source:str) = {
                 write_tag name
                 say ("display " + field plain)
             say "endalign"
-        else: write_table (face slot) rest
+        else: write_table (face slot) rest false ""
     else:
         my (plain,name) = take_label source
         if web:
@@ -1053,7 +1075,7 @@ my sheet (document:rows) = {
         my a = $out
         my source = p.content
         my b = layout (math {mathml:source,})
-        &out = if a.id < 0: b else: below a b
+        &out = if a.id < 0: b else: stack_boxes 1100 a b
     my b = $out
     if b.width > 11654 or b.up+b.down > 16535: builtin::abort "math exceeds the proof sheet"
     my x = half (11654-b.width)

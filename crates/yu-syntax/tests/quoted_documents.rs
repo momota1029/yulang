@@ -281,3 +281,30 @@ fn math_accents_are_groups_and_explicit_calls_still_embed_yulang() {
     assert_eq!(count(K::MathGroup), 5, "{root:#?}");
     assert_eq!(count(K::YmInlineRef), 1, "{root:#?}");
 }
+
+#[test]
+fn only_a_display_header_on_its_own_line_groups_the_derivation() {
+    for (src, key) in [
+        ("...\n$$:step\nx &= 1 \\\n &= 2\n$$", Some("step")),
+        ("my eq = '$$:証明2 \t\r\nx=1\r\n$$", Some("証明2")),
+        ("'{前\n  $$:\nx=1\n$$後}", Some("")),
+        ("'{前$$:step\nx=1\n$$後}", None),
+        ("...\n$$:x$$", None),
+        ("...\n$$\n:x\n$$", None),
+    ] {
+        let file = parse(src);
+        let tree = file.source_root();
+        let root = tree.syntax();
+        assert!(file.structural_recoveries().is_empty(), "{root:#?}");
+        let math = root
+            .descendants()
+            .find(|n| n.kind() == K::BlockMathExpression)
+            .unwrap();
+        let direct = |kind| math.children_with_tokens().find(|t| t.kind() == kind);
+        assert_eq!(direct(K::Colon).is_some(), key.is_some(), "{root:#?}");
+        assert_eq!(
+            direct(K::Identifier).map(|t| t.to_string()).as_deref(),
+            key.filter(|s| !s.is_empty())
+        );
+    }
+}

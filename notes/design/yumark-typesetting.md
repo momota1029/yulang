@@ -1703,3 +1703,32 @@ cat notes/verification/yumark-math-accents.yum >> /tmp/accents.yu
 "$bin" --layout /tmp/accents.yu /tmp/accents.pdf '𝑥𝑦𝑣𝑓𝑑+∫012' "$(kpsewhich latinmodern-math.otf)"
 "$bin" --html /tmp/accents.yu /tmp/accents.html
 ```
+
+## 複数行の導出を一つの式として扱う
+
+2026-12-17 の決定。§6 の核では各セル内の埋め込みを従来どおり原稿順に一度評価して
+`math` の値を作る。導出の名前は識別子の参照を生成しない。組版時には各セルの箱を一度測り、
+共有する左幅、関係記号前の空き、右幅を求める。行の列を一つの箱にしてから一回だけ
+採番の判定を行う。従来の行別の採番や改ページは通常の `$$` に残す。
+[BoxPlacement](../../lean/Yulang/BoxPlacement.lean) の `aligned_cells` は左右の幅が
+各列の上界なら右セルの始点が全行で同じことと右端の収まりを、
+`split_center` は次の行を重ねたときの隙間、高さ、中心と数式軸のずれの上限を示す。
+フォントの輪郭、採番操作や実装と核の対応はこの二つの補題に含まれない。
+
+[検算用の原稿](../verification/yumark-derivation.yum)では、3 行と 2 行の計算を
+一つずつの別行式として参照する。見本のテンプレートでは上下の箱の間を 0.4 em とし、
+数式軸に中心を合わせる。HTML は外側のグリッドに番号を一つ置き、内側のグリッドで
+各行を揃える。行列のセルはこの位置合わせの対象に含めない。
+[参照の回帰](../../tools/census/yumark_references.py)で、無名の導出、行中の行列、
+行ラベルの混在、1 ページに収まらない導出も検査する。
+
+```sh
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu > /tmp/derivation.yu
+cat notes/verification/yumark-derivation.yum >> /tmp/derivation.yu
+cargo build --release --locked -p yu-core --features syntax,pdf --example math_pdf
+bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
+"$bin" --map --flow /tmp/derivation.yu /tmp/derivation.pdf '𝑥𝑦𝑎𝑏𝑐+−=0123456789√()' \
+  "$(kpsewhich latinmodern-math.otf)" /usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf \
+  --body /usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf > /tmp/derivation.json
+"$bin" --html /tmp/derivation.yu /tmp/derivation.html
+```

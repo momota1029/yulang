@@ -1,5 +1,6 @@
 """Exercise authored statements, reference destinations and Japanese spacing in actual PDFs."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,65 @@ $$"""
         assert text(marks).count("(") == number + 1
         eq = [x for c, x, _ in marks if c == "="]
         assert len(eq) == 3 and max(eq)-min(eq) < 0.01
+    # One label and one destination for the whole derivation, even when
+    # continuation rows omit the left operand.
+    group = r"""式\eqref("step")。
+
+$$:step
+a &= 1 \
+  &= 2 \
+  &= 3
+$$"""
+    marks = render(group)
+    assert text(marks).startswith("式(1)。(1)𝑎=1=2=3")
+    assert len(PdfReader(pdf).pages[0]["/Annots"]) == 1
+    eq = [(x, y) for c, x, y in marks if c == "="]
+    assert len(eq) == 3 and max(x for x, _ in eq) - min(x for x, _ in eq) < .01
+    [tag] = [y for c, x, y in marks if c == "(" and x > 300]
+    assert eq[0][1] < tag < eq[2][1] and abs(tag - eq[1][1]) < 1
+
+    html = directory / "paper.html"
+
+    def web(body, error=None):
+        source.write_text(header + marker + body)
+        result = subprocess.run([binary, "--html", source, html], capture_output=True,
+                                text=True, timeout=30)
+        if error:
+            assert result.returncode and error in result.stderr, result.stderr
+            return
+        assert not result.returncode, result.stderr
+        return html.read_text()
+
+    # Nested matrix rows must not split the outer group.
+    page = web(group.replace("= 2", "= mat(1,2;3,4)"))
+    target = re.search(r"href='#(p\d+)'", page)[1]
+    assert f"class='equations derivation' id='{target}'" in page
+    assert page.count("class='rhs'") == 3 and page.count("<mtr>") == 2
+    assert page.count("class='tag'>(1)") == 1
+
+    anonymous = "$$:" + group.split("$$:step")[1]
+    for every, count in [(False, 0), (True, 1)]:
+        assert text(render(anonymous, every=every)).count("(") == count
+    conflict = group.replace("= 2", r'= 2 \label("extra")')
+    for draw in (render, web):
+        draw(conflict, "row label inside a grouped equation")
+    long_group = group.replace("  &= 3", "  &= 2 \\\n" * 50 + "  &= 3")
+    render(long_group, "NoPagination")
+    render("$$" + long_group.split("$$:step")[1])
+    assert len(PdfReader(pdf).pages) > 1
+
+    # No alignment point means each row has its own center.
+    centered = r"""$$
+1 \
+111
+$$"""
+    digits = [(x, y) for c, x, y in render(centered) if c == "1" and y < 300]
+    assert len(digits) == 4 and digits[0][1] < digits[1][1]
+    near(digits[0][0], digits[2][0])
+    page = web(centered)
+    assert page.count("<math display='block'") == 2
+    assert "class='lhs'" not in page and "class='rhs'" not in page
+
     short = render(r'$$x \label("one")$$')
     near(short[3][1] + 0.499*11/2, 419.53/2)
     shifted = render("$$"+"x "*52+r'\label("wide")$$')

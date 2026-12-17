@@ -258,4 +258,28 @@ theorem fence_position (up down glyphUp glyphDown target : Int)
   · intro z _ _
     omega
 
+/-- An aligned pair is measured once. All relation cells start at the
+same x, even when the left operand is empty on continuation rows. -/
+theorem aligned_cells (l r left right gap : Nat)
+    (hl : l ≤ left) (hr : r ≤ right) :
+    let x := left - l
+    let y := left + gap
+    x + l + gap = y ∧ y + r ≤ left + gap + right := by
+  dsimp
+  omega
+
+/-- Stack a prefix of a derivation and its next row, then move both
+so the midpoint lies on the math axis to within half a unit. -/
+theorem split_center (up down nextUp nextDown gap axis : Int) :
+    let step := down + gap + nextUp
+    let depth := step + nextDown
+    let dy := (up - depth) / 2 - axis
+    let top := dy - up
+    let bottom := dy + depth
+    dy + step - nextUp = dy + down + gap ∧
+      bottom - top = up + down + gap + nextUp + nextDown ∧
+      -1 ≤ top + bottom + 2 * axis ∧ top + bottom + 2 * axis ≤ 0 := by
+  dsimp
+  omega
+
 end Yulang.BoxPlacement
