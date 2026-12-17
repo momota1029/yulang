@@ -108,6 +108,9 @@ impl Graph {
     }
 
     pub(in super::super) fn request(&mut self, carrier: Id, result: Id, op: Arithmetic) {
+        if op == Arithmetic::Div {
+            self.ports[result].dividing = true;
+        }
         self.operators.push((carrier, result, op));
     }
 
@@ -300,9 +303,8 @@ impl Graph {
             }
             let domain = if lower.meet(numeric) == lower {
                 if op == Arithmetic::Div {
-                    let p = &mut self.ports[out];
-                    p.before.push(receiver);
-                    p.lower = p.lower.join(Bound::scalar(Base::Rat));
+                    self.numeric_division(receiver, out);
+                    self.ports[out].dividing = false;
                 }
                 numeric
             } else if matches!(op, Arithmetic::Add | Arithmetic::Eq) && lower == text {

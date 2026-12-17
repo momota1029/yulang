@@ -296,14 +296,15 @@ impl Graph {
             input,
             |i| &self.ports[i].before,
             |i| {
-                waiting |= open.contains(&i) && !self.ports[i].annotated;
+                let p = &self.ports[i];
+                waiting |= (open.contains(&i) || p.dividing) && !p.annotated;
                 // A single rigid source may identify a key, but cannot
                 // provide a concrete scalar to a nested constraint.
                 if self.rigid_source(i) {
                     waiting |= rigid.replace(i).is_some();
                 }
                 let alt = self.assumed.alternatives.get(i).copied().flatten();
-                result.push(self.ports[i].lower, alt);
+                result.push(p.lower, alt);
             },
         );
         let read = if waiting {
@@ -316,7 +317,7 @@ impl Graph {
         read
     }
 
-    fn rigid_source(&self, i: Id) -> bool {
+    pub(super) fn rigid_source(&self, i: Id) -> bool {
         self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok()
     }
 

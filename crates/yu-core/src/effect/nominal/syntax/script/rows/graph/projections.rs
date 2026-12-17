@@ -230,7 +230,10 @@ impl Graph {
 
     // Each successful wave removes at least one demand. Open inputs,
     // including earlier associated variables, cannot select an impl.
-    pub(super) fn discharge_projections(&mut self) -> Option<Discharge> {
+    pub(super) fn discharge_projections(
+        &mut self,
+        divisions: &mut divisions::Plan,
+    ) -> Option<Discharge> {
         self.selection_error = None;
         if self.elements.is_empty()
             || (!self.has_assumptions()
@@ -251,6 +254,7 @@ impl Graph {
                 }
             },
         );
+        divisions.advance(self, &inputs);
         // During selection only row offers and diagnostics are recorded.
         // Receiver edges and bounds change after this wave, never within it.
         let mut done = attached::evidence::Completed::new();
@@ -380,6 +384,7 @@ impl Graph {
         let changed = !picked.is_empty();
         let mut structural = false;
         for (column, item, consumed) in picked {
+            divisions.wake(item);
             use attached::evidence::ValueOf;
             let Some(column) = column else {
                 continue;

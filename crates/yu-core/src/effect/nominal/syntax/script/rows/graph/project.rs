@@ -184,6 +184,7 @@ impl Graph {
         let mut env = Boundary::new(self, root);
         let mut left = self.projection_budget();
         env.scan(self, root, true, &mut left, 0)?;
+        env.division_outputs(self);
         let elements = env.elements(self, &mut left)?;
         let arithmetic = env.arithmetic(self, &mut left)?;
         let displays = env.displays(self, &mut left)?;
@@ -290,6 +291,7 @@ impl Graph {
             env.scan(self, default.from, true, &mut left, 0)?;
             env.scan(self, default.to, false, &mut left, 0)?;
         }
+        env.division_outputs(self);
         env.elements(self, &mut left)?;
         env.arithmetic(self, &mut left)?;
         env.correlate(self);
@@ -396,8 +398,11 @@ impl Boundary {
         Some(demands)
     }
 
-    fn arithmetic(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<Requirement>> {
-        for &(carrier, result, op) in &g.operators {
+    // DivisionWave.projected. Name every pending output before reading
+    // receivers. The reverse dependency (a role result used by arithmetic)
+    // needs the names registered by elements as well.
+    fn division_outputs(&mut self, g: &Graph) {
+        for &(_, result, op) in &g.operators {
             if op == Arithmetic::Div {
                 #[cfg(test)]
                 self.sources
@@ -409,7 +414,12 @@ impl Boundary {
                     .or_default()
                     .push(result);
             }
-            if !g.product_bounds.is_empty() {
+        }
+    }
+
+    fn arithmetic(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<Requirement>> {
+        if !g.product_bounds.is_empty() {
+            for &(carrier, _, _) in &g.operators {
                 self.scan(g, carrier, true, left, 0)?;
             }
         }

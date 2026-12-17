@@ -2,6 +2,8 @@
 //! associated results are available, including for a constant method.
 use super::*;
 
+#[path = "prerequisites/division.rs"]
+mod division;
 #[path = "prerequisites/inferred.rs"]
 mod inferred;
 #[path = "prerequisites/inputs.rs"]

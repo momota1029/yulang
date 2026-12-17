@@ -29,6 +29,11 @@ impl F (w 't) where F('t,v=int):
 
 pub(super) fn programs() -> Vec<(String, Option<&'static str>)> {
     let mut cases = vec![(format!("{F}\nour read (x:float)=x.f\nread 2"), Some("99"))];
+    // First read must wait for true.f, then see the rational floor.
+    cases.push((
+        format!("{F}\nour read ()=((true.f / 2) + 1).f\ncatch read (): ask::get(),_ -> 42"),
+        Some("99"),
+    ));
     for (cap, body, expected) in [
         ("float", "p.x.f.f", None),
         ("rat", "p.x.f.f", None),

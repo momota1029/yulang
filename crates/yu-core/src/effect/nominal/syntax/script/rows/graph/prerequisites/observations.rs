@@ -29,7 +29,7 @@ pub(super) fn read(
                     format!(
                         "⟨{},{cap},{},{annotated},{rigid}⟩",
                         lower(p.lower),
-                        open.contains(&i)
+                        open.contains(&i) || p.dividing
                     )
                 })
                 .collect::<Vec<_>>()

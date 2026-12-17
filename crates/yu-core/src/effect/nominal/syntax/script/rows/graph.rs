@@ -24,6 +24,8 @@ struct Port {
     arrow: Option<Arrow>,
     needs_arrow: bool,
     annotated: bool,
+    // A Div output is a producer even before its dictionary is known.
+    dividing: bool,
     list_pin: bool,
     lower: Bound,
     upper: Option<Bound>,
@@ -827,8 +829,9 @@ impl Graph {
 
     fn finish_values(&mut self) -> Option<bool> {
         let sent = self.operations.len();
+        let mut divisions = divisions::Plan::new(self);
         loop {
-            match self.discharge_projections()? {
+            match self.discharge_projections(&mut divisions)? {
                 projections::Discharge::Stable => break,
                 projections::Discharge::Conflict => return Some(false),
                 projections::Discharge::Changed => (),
@@ -837,6 +840,7 @@ impl Graph {
                 return Some(false);
             }
         }
+        divisions.finish(self);
         if self.families.is_some() && self.operations.len() != sent {
             // Family constraints may have fixed a dictionary key after
             // the first pass. Closed associated rows have no payload ports.
@@ -1182,6 +1186,7 @@ mod casts;
 mod certificate;
 mod closures;
 mod computation;
+mod divisions;
 mod families;
 mod folds;
 mod joins;
