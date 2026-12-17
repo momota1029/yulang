@@ -127,9 +127,17 @@ fn abbreviate(ty: &str) -> Option<String> {
 }
 
 fn run() -> Result<ExitCode, String> {
-    let mut args = env::args().skip(1);
+    let mut args = env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| "arguments must be UTF-8".to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter();
+    let mut script_args = Vec::new();
     let mode = args.next();
-    let usage = "usage: yulang run [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check [--types | --types-full] FILE | yulang test FILE";
+    let usage = "usage: yulang run [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE";
     let mut types = false;
     let mut full = false;
     let mut print = false;
@@ -141,6 +149,10 @@ fn run() -> Result<ExitCode, String> {
         Some("run") => {
             while let Some(arg) = args.next() {
                 match arg.as_str() {
+                    "--" => {
+                        script_args.extend(args);
+                        break;
+                    }
                     "--print-roots" if !print => print = true,
                     flag if host.is_none() && (flag == "--host" || flag.starts_with("--host=")) => {
                         let value = flag
@@ -278,10 +290,11 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let result = script
-        .run_with_host(
+        .run_with_args(
             &mut io::stdout().lock(),
             depth.unwrap_or(65_536),
             host.unwrap_or_default(),
+            &script_args,
         )
         .map_err(runtime_error)?;
     if print {

@@ -20,6 +20,7 @@ use reexports::{Aliases, Origin, Pending};
 #[derive(Default)]
 pub(super) struct Link {
     entry: Option<Node>,
+    pub args: bool,
     pub libraries: std::collections::BTreeSet<&'static str>,
     items: Vec<Node>,
     // Single-file scripts can destructure multiple values at one position.
@@ -844,6 +845,7 @@ impl Loader<'_> {
             d
         };
         let source = self.lib.surface(text).map_err(locate)?;
+        self.link.args |= source.args;
         if source.net {
             self.link.libraries.insert("std::io::net");
         }

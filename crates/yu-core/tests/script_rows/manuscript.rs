@@ -141,3 +141,32 @@ fn manuscript_offsets_exclude_the_marker_and_exactly_one_final_terminator() {
         assert_eq!(&src[span.clone()], value);
     }
 }
+
+#[test]
+fn script_arguments_are_per_run_and_only_the_selected_renderer_executes() {
+    use yu_core::effect::nominal::syntax::script::Host;
+    check(
+        "our read () = args::get()",
+        &[("read", "() -> [args] list str")],
+    );
+    let script = compile(include_str!("../../../../examples/yumark_cli.yu"));
+    let run = |args: &[&str]| {
+        let mut out = Vec::new();
+        let args = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        script
+            .run_with_args(&mut out, 128, Host::Native, &args)
+            .unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    let html = "<!doctype html><meta charset=utf-8><title>Yumark</title>\n<p>行間と余白</p><p>0 &lt; x &amp;&amp; x &lt; 1</p>\n";
+    let usage = "usage: --format html | --format paper\n";
+    assert_eq!(run(&["--format", "html"]), html);
+    assert_eq!(
+        run(&["--format", "paper"]),
+        "15\n行間と余白\n14\n0 < x && x < 1\n"
+    );
+    assert_eq!(run(&["--format", "html", "extra"]), usage);
+    assert_eq!(run(&["--format"]), usage);
+    assert_eq!(run(&[]), usage);
+    assert_eq!(run(&["--format", "html"]), html);
+}

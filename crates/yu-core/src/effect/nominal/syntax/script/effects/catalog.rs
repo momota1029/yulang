@@ -173,6 +173,14 @@ impl Catalog {
         if qualified == "std::io::file::file" && ops.len() == 8 {
             return Ok(());
         }
+        if qualified == "std::io::args"
+            && ops.len() == 1
+            && let Some(&id) = ops.get("get")
+            && let (Ty::Unit, Ty::List(Base::Str)) = (self.ops[id].input, self.ops[id].output)
+        {
+            self.hosts.insert(id, HostOp::Arguments);
+            return Ok(());
+        }
         if qualified == "std::time::clock"
             && ops.len() == 1
             && let Some(&id) = ops.get("now")

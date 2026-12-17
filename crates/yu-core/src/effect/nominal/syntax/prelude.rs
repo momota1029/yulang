@@ -49,6 +49,7 @@ pub struct Prelude {
 struct Bundled {
     implicit_values: OnceLock<HashMap<String, String>>,
     direct_type_exports: Mutex<HashMap<&'static str, Option<Arc<HashSet<String>>>>>,
+    args: OnceLock<rowan::GreenNode>,
     console: OnceLock<rowan::GreenNode>,
     schemes: super::script::LibrarySchemes,
     format: OnceLock<rowan::GreenNode>,
@@ -77,6 +78,7 @@ struct Bundled {
 }
 
 pub(super) enum Module {
+    Args,
     Console,
     Format,
     Junction,
@@ -440,6 +442,10 @@ impl Prelude {
 
     pub(super) fn bundled(&self, module: Module) -> Result<super::Node, Diagnostic> {
         let (cache, source) = match module {
+            Module::Args => (
+                &self.modules.args,
+                include_str!("../../../../../../lib/std/io/args.yu"),
+            ),
             Module::Console => (
                 &self.modules.console,
                 include_str!("../../../../../../lib/std/io/console.yu"),

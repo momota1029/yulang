@@ -83,6 +83,7 @@ pub(crate) struct Clause {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HostOp {
     Write,
+    Arguments,
     Clock,
     Listen([usize; 7]),
     Port,
@@ -135,6 +136,7 @@ impl FileKind {
 pub(crate) const IO_ERRORS: [&str; 4] = ["not_found", "denied", "invalid_path", "failed"];
 
 pub(crate) enum RequestKind<'a> {
+    Arguments,
     Clock,
     Listen(&'a num_bigint::BigInt),
     Port(&'a num_bigint::BigInt),
@@ -153,6 +155,7 @@ pub(crate) enum RequestKind<'a> {
     Raise(&'static str),
 }
 pub(crate) enum Response {
+    Arguments(Vec<Arc<str>>),
     Clock(num_bigint::BigInt),
     Listen(num_bigint::BigInt),
     Port(num_bigint::BigInt),
@@ -377,6 +380,13 @@ impl Op {
                                 }
                                 _ => false,
                             }
+                        }
+                        Some(HostOp::Arguments) => {
+                            q.payload.is_none()
+                                && q.reply.is_some_and(|i| {
+                                    kind(i) == Kind::List
+                                        && mask(i) == Some(Union::atom(crate::interval::Base::Str))
+                                })
                         }
                         Some(HostOp::Clock) => {
                             q.payload.is_none()
@@ -924,6 +934,20 @@ impl<'a> Runtime<'a> {
                             (self.provider)(request.send, request_kind)
                         })?;
                         put(q.reply, answer, cells, choices)?;
+                    }
+                    HostOp::Arguments => {
+                        let Response::Arguments(args) =
+                            (self.provider)(request.send, RequestKind::Arguments)?
+                        else {
+                            return None;
+                        };
+                        let values = args.into_iter().map(super::Value::Text).collect();
+                        put(
+                            q.reply,
+                            Some(Slot::List(super::lists::List::leaf(values))),
+                            cells,
+                            choices,
+                        )?;
                     }
                     HostOp::Clock => {
                         let Response::Clock(nanos) =

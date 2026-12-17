@@ -93,6 +93,27 @@ target/debug/yulang run examples/yumark_blocks.yu
 `RenderBlock paper (blocks flow_box)` の実装である。空の引用 `'{}` でも
 同じ実装に空リストを渡す。一段落だけのとき、この呼び出しはない。
 
+## 同じ原稿から HTML と印刷用の段落列を出す
+
+[出力を切り替える例](yumark_cli.yu)は、`...` より前の `case` で引数を読む。
+`--` より後の引数を受け取るのは原稿側の `args::get()` である。
+両方の描画に必要な辞書を検査した後、選んだ方だけを実行する。
+
+```sh
+cargo build --locked -p yu-core --features syntax --bin yulang
+cargo build --locked -p yu-core --features pdf --example typeset
+out=${CARGO_TARGET_DIR:-target}
+src=examples/yumark_cli.yu
+"$out/debug/yulang" check --types-full "$src"
+"$out/debug/yulang" run "$src" -- --format html > "$out/book.html"
+"$out/debug/yulang" run "$src" -- --format paper > "$out/book.flow"
+FONT=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+"$out/debug/examples/typeset" --pdf "$FONT" examples/yumark_window.json "$out/book.pdf" --ordered-map "$src" < "$out/book.flow" > "$out/book.json"
+```
+
+HTML では本文の `<` と `&` をエスケープする。印刷用には各段落の UTF-8 バイト数と
+本文を順に書く。最後のコマンドが PDF と原稿の位置を引ける JSON を作る。
+
 ## Yumark の原稿を A5 の PDF に組む
 
 [十三行をどこで切るか](yumark_paper.yu)は、二つの改ページ案の余白費用を

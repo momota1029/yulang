@@ -1,0 +1,3 @@
+// Script arguments after the CLI separator, in their original order.
+pub host act args:
+    pub get: () -> list str

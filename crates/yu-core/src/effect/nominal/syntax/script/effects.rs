@@ -462,7 +462,8 @@ impl Driver<'_> {
         if matches!(
             host,
             Some(
-                HostOp::Clock
+                HostOp::Arguments
+                    | HostOp::Clock
                     | HostOp::File(..)
                     | HostOp::Metadata(_)
                     | HostOp::Listen(_)

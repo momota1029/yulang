@@ -26,6 +26,7 @@ impl Host {
         site: Option<&Location>,
         files: &mut Files,
         server: &mut Server,
+        args: &[String],
     ) -> Result<Response, RunError> {
         match request {
             RequestKind::NetRaise(label) => Err(RunError::Abort(
@@ -50,6 +51,14 @@ impl Host {
             }
             RequestKind::Accept(_) | RequestKind::Respond { .. } => {
                 Err(unavailable("std::io::net::server", site))
+            }
+            RequestKind::Arguments => {
+                if self == Host::Unsupported {
+                    return Err(unavailable("std::io::args", site));
+                }
+                Ok(Response::Arguments(
+                    args.iter().map(|s| Arc::from(s.as_str())).collect(),
+                ))
             }
             RequestKind::Clock => self
                 .now()

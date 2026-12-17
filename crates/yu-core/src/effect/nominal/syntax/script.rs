@@ -144,6 +144,18 @@ impl Script {
         depth: usize,
         host: Host,
     ) -> Result<Vec<String>, RunError> {
+        self.run_with_args(out, depth, host, &[])
+    }
+
+    /// Execute this checked image with a per-run argument list. No path,
+    /// host flags or process-global arguments are implicitly included.
+    pub fn run_with_args(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        host: Host,
+        args: &[String],
+    ) -> Result<Vec<String>, RunError> {
         let mut roots = Vec::new();
         let mut failure = None;
         let mut terminal_failure = None;
@@ -188,6 +200,7 @@ impl Script {
                     self.host_sites.get(&pc),
                     &mut files,
                     &mut server,
+                    args,
                 ) {
                     Ok(value) => Some(value),
                     Err(e) => {
@@ -262,6 +275,7 @@ impl Prelude {
             root,
             handlers,
             flow,
+            args,
             time,
             files,
             net,
@@ -302,6 +316,7 @@ impl Prelude {
                 && link.is_none()
                 && !testing
                 && !flow
+                && !args
                 && !files
                 && !net
                 && !config
@@ -327,6 +342,17 @@ impl Prelude {
         }
         // Row annotations and handler patterns need the same nominal
         // declarations as expressions, before the first group is solved.
+        if self.standard_entry && (args || link.as_ref().is_some_and(|l| l.args)) {
+            let module = self.bundled(super::prelude::Module::Args)?;
+            let act = one(&module, K::ActDeclaration)?;
+            d.effects.catalog.host_act(
+                &act,
+                &d.types,
+                self.exports.acts.len(),
+                "std::io",
+                &d.attached,
+            )?;
+        }
         if files {
             d.load_library("std::io::file")?;
         }

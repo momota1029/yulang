@@ -12,6 +12,7 @@ pub(super) struct Surface {
     pub root: Node,
     pub handlers: bool,
     pub flow: bool,
+    pub args: bool,
     pub time: bool,
     pub files: bool,
     pub net: bool,
@@ -22,6 +23,7 @@ pub(super) struct Surface {
 pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
     let mut handlers = false;
     let mut flow = false;
+    let mut args = false;
     let mut time = false;
     let mut files = false;
     let mut net = false;
@@ -53,20 +55,20 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
                     let kind = frame.node.kind();
                     config |= t.text() == "config"
                         && (kind == K::PathTail.into() || kind == K::TypePathTail.into());
-                    net |= matches!(t.text(), "net" | "server" | "net_err")
-                        && (kind == K::PathTail.into()
-                            || kind == K::PatternPathTail.into()
-                            || kind == K::TypePathTail.into()
-                            || kind == K::IdentifierExpression.into()
-                            || kind == K::IdentifierPattern.into()
-                            || kind == K::TypeExpression.into());
-                    files |= t.text() == "file"
-                        && (kind == K::PathTail.into()
-                            || kind == K::PatternPathTail.into()
-                            || kind == K::TypePathTail.into()
-                            || kind == K::IdentifierExpression.into()
-                            || kind == K::IdentifierPattern.into()
-                            || kind == K::TypeExpression.into());
+                    if kind == K::PathTail.into()
+                        || kind == K::PatternPathTail.into()
+                        || kind == K::TypePathTail.into()
+                        || kind == K::IdentifierExpression.into()
+                        || kind == K::IdentifierPattern.into()
+                        || kind == K::TypeExpression.into()
+                    {
+                        match t.text() {
+                            "net" | "server" | "net_err" => net = true,
+                            "file" => files = true,
+                            "args" => args = true,
+                            _ => (),
+                        }
+                    }
                     time |= match t.text() {
                         "time" => {
                             kind == K::PathTail.into()
@@ -117,6 +119,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
         root,
         handlers,
         flow,
+        args,
         time,
         files,
         net,

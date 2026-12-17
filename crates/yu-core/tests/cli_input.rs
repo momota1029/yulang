@@ -103,6 +103,12 @@ fn unsupported_hosts_reject_only_requests_that_reach_them() {
 }
 
 fn inspect(flag: &str, source: &str) -> Output {
+    let result = check_stdin(flag, source);
+    assert!(result.status.success(), "{result:?}");
+    result
+}
+
+fn check_stdin(flag: &str, source: &str) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_yulang"))
         .args(["check", flag, "-"])
         .stdin(Stdio::piped())
@@ -115,9 +121,7 @@ fn inspect(flag: &str, source: &str) -> Output {
         .unwrap()
         .write_all(source.as_bytes())
         .unwrap();
-    let result = cmd.wait_with_output().unwrap();
-    assert!(result.status.success(), "{result:?}");
-    result
+    cmd.wait_with_output().unwrap()
 }
 
 #[test]
@@ -158,4 +162,110 @@ fn abbreviating_a_closed_type_preserves_the_reopened_scheme_and_argument_order()
         format!("doc: {result}\nrelay: {result}\n{end}")
     );
     assert!(full.stderr.is_empty());
+}
+
+#[test]
+fn script_arguments_preserve_boundaries_and_stop_option_parsing() {
+    let source = "args::get()";
+    for args in [
+        &["run", "--print-roots", "-e", source][..],
+        &["run", "--print-roots", "-e", source, "--"],
+    ] {
+        let out = cli(args);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"run roots [[]]\n");
+    }
+    let out = cli(&[
+        "run",
+        "--print-roots",
+        "-e",
+        source,
+        "--",
+        "",
+        "a b",
+        "猫",
+        "--",
+        "--depth",
+        "-e",
+        "--print-roots",
+    ]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "run roots [[\"\", \"a b\", \"猫\", \"--\", \"--depth\", \"-e\", \"--print-roots\"]]\n"
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["run", "-", "--", "--print-roots"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"say (args::get())")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"[--print-roots]\n");
+}
+
+#[test]
+fn script_arguments_can_be_handled_without_a_host() {
+    let out = cli(&["run", "--host=unsupported", "-e", "args::get()"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("host capability std::io::args"));
+    let out = cli(&[
+        "run",
+        "--host=unsupported",
+        "--print-roots",
+        "-e",
+        "my run (x: [args] _) = catch x: args::get(), k -> k [\"mock\"]\nrun (args::get())",
+        "--",
+        "real",
+    ]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"run roots [[\"mock\"]]\n");
+    let out = cli(&[
+        "run",
+        "-e",
+        "act args:\n    our get: () -> list str\nargs::get()",
+        "--",
+        "real",
+    ]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Unhandled"));
+}
+
+#[test]
+fn script_arguments_reach_a_library_without_an_entry_reference() {
+    let dir = std::env::temp_dir().join(format!("yu-cli-args-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let entry = dir.join("main.yu");
+    std::fs::write(&entry, "mod reader;\nsay (reader::read())").unwrap();
+    std::fs::write(dir.join("reader.yu"), "pub read () = std::io::args::get()").unwrap();
+    let out = cli(&["run", entry.to_str().unwrap(), "--", "one", "two"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"[one, two]\n");
+}
+
+#[test]
+fn script_arguments_do_not_hide_a_missing_renderer_in_the_other_arm() {
+    let src = include_str!("../../../examples/yumark_cli.yu")
+        .replace("impl RenderBlock paper str:\n    type effects = []\n    our f.render_block s = flow_box {paragraphs:[s],}\n", "");
+    let out = cli(&["run", "-e", &src, "--", "--format", "html"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("Unknown(\"RenderBlock\")"),
+        "{out:?}"
+    );
+    let checked = check_stdin("--types-full", &src);
+    assert!(!checked.status.success());
+    assert!(
+        String::from_utf8_lossy(&checked.stderr).contains("Unknown(\"RenderBlock\")"),
+        "{checked:?}"
+    );
 }
