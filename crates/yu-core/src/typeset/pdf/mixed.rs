@@ -41,15 +41,46 @@ pub struct Spacing {
     pub separate_sizes: bool,
 }
 
+#[derive(Default, Clone, Copy, PartialEq)]
+pub enum Alignment {
+    #[default]
+    Justify,
+    Left,
+    Center,
+    Right,
+}
+
+/// Horizontal inset of the first line and extra vertical space before
+/// the paragraph (both in points). No extra space crosses a page break.
+#[derive(Default, Clone, Copy)]
+pub struct Block {
+    pub align: Alignment,
+    pub indent: u32,
+    pub before: u32,
+}
+
 #[derive(Default)]
 pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
-    centered: bool,
+    colors: Vec<(usize, [u8; 3])>,
+    pub block: Block,
     pub spacing: Spacing,
 }
 
 impl Paragraph {
+    /// Change paint without introducing a font boundary. Resolve byte
+    /// offsets against the completed glyph clusters in prepare.
+    pub fn set_ink(&mut self, color: [u8; 3]) {
+        let at = self.text.len();
+        if self.colors.last().is_some_and(|(byte, _)| *byte == at) {
+            self.colors.pop();
+        }
+        if self.colors.last().map_or([0; 3], |&(_, c)| c) != color {
+            self.colors.push((at, color));
+        }
+    }
+
     pub fn text(&mut self, text: &str) {
         self.styled_text(text, 0, None);
     }
@@ -95,7 +126,10 @@ impl Paragraph {
 
     pub fn styled_display(object: Object, size: Option<f32>) -> Self {
         let mut p = Self {
-            centered: true,
+            block: Block {
+                align: Alignment::Center,
+                ..Block::default()
+            },
             ..Self::default()
         };
         p.styled_object(object, size);
@@ -109,6 +143,8 @@ struct Row {
     up: u64,
     down: u64,
     baseline: u64,
+    before: u64,
+    inset: f32,
 }
 
 fn pages(
@@ -125,7 +161,11 @@ fn pages(
         }
         if let Some(prev) = previous {
             let step = u64::from(leading.get()).max(prev.down + u64::from(gap) + row.up);
-            row.baseline = prev.baseline.checked_add(step).ok_or(Error::Overflow)?;
+            row.baseline = prev
+                .baseline
+                .checked_add(step)
+                .and_then(|v| v.checked_add(row.before))
+                .ok_or(Error::Overflow)?;
         }
         previous = Some(row);
     }
@@ -172,6 +212,26 @@ pub fn render_with_fonts(
     min_gap: f32,
     max_pieces: usize,
     mut paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32),
+) -> Result<Vec<u8>, Error> {
+    render_with_ink(
+        paragraphs,
+        bodies,
+        s,
+        min_gap,
+        max_pieces,
+        |surface, id, x, y, size, _| paint(surface, id, x, y, size),
+    )
+}
+
+/// The painter receives the local em in points and the same RGB ink as
+/// adjacent text. The callback paints the object, including rules.
+pub fn render_with_ink(
+    paragraphs: &[Paragraph],
+    bodies: Vec<Vec<u8>>,
+    s: &Settings,
+    min_gap: f32,
+    max_pieces: usize,
+    mut paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
 ) -> Result<Vec<u8>, Error> {
     if paragraphs.is_empty() {
         return Err(Error::Empty);
@@ -230,27 +290,36 @@ pub fn render_with_fonts(
             let p = &paragraphs[row.paragraph];
             let y = s.margin_y + (first.up + (row.baseline - first.baseline)) as f32 / 1000.;
             let start = g.position(row.glyphs.start);
-            let inset = if p.centered {
-                (geo.width.get() as u64 - (g.position(row.glyphs.end) - start)) as f32 / 2.
-            } else {
-                0.
-            };
+            let inset = row.inset;
             let x = |i| s.margin_x + ((g.position(i) - start) as f32 + inset) * geo.scale;
             let mut a = row.glyphs.start;
+            let mut stop = runs.colors.partition_point(|&(i, _)| i < a);
             while a < row.glyphs.end {
+                while runs.colors.get(stop).is_some_and(|&(i, _)| i <= a) {
+                    stop += 1;
+                }
+                let color = runs.colors[..stop].last().map_or([0; 3], |&(_, c)| c);
                 let k = runs.owners[a];
                 let run = p.runs[k];
                 let size = run.size.unwrap_or(s.size);
                 if let Some(obj) = run.object {
-                    paint(&mut surface, obj.id, x(a), y, size);
+                    paint(&mut surface, obj.id, x(a), y, size, color);
                     a += 1;
                 } else {
                     let mut b = a + 1;
-                    while b < row.glyphs.end && runs.owners[b] == k {
+                    let end = runs
+                        .colors
+                        .get(stop)
+                        .map_or(row.glyphs.end, |&(i, _)| i.min(row.glyphs.end));
+                    while b < end && runs.owners[b] == k {
                         b += 1;
                     }
                     surface.set_stroke(None);
-                    surface.set_fill(Some(Fill::default()));
+                    if color == [0; 3] {
+                        surface.set_fill(Some(Fill::default()));
+                    } else {
+                        draw::color(&mut surface, color);
+                    }
                     surface.draw_glyphs(
                         Point::from_xy(x(a), y),
                         &g.items[a..b],
@@ -293,11 +362,27 @@ mod tests {
             up,
             down,
             baseline: 0,
+            before: 0,
+            inset: 0.,
         }
     }
 
     fn n(value: u32) -> NonZeroU32 {
         NonZeroU32::new(value).unwrap()
+    }
+
+    #[test]
+    fn paragraph_space_counts_only_on_the_same_page() {
+        let mut rows = [row(10, 5), row(10, 5)];
+        rows[0].before = 100;
+        rows[1].before = 8;
+        let lengths = [n(1), n(1)];
+        let fit = pages(&mut rows, &lengths, n(42), n(19), 2).unwrap();
+        assert_eq!(fit.lines, [2]);
+        assert_eq!(fit.squared_slack, 0);
+        let cut = pages(&mut rows, &lengths, n(41), n(19), 2).unwrap();
+        assert_eq!(cut.lines, [1, 1]);
+        assert_eq!(cut.squared_slack, 2 * 26 * 26);
     }
 
     #[test]

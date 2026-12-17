@@ -156,19 +156,23 @@ pub(super) fn align(
     g: &mut Glyphs,
     text: &str,
     paragraph: &Paragraph,
-    width: u32,
+    justify: impl Fn(usize) -> Option<u32>,
     em: impl Fn(usize) -> f64,
 ) -> Result<(), Error> {
     let mut pos = 0u64;
     let mut prev = 0u64;
     let mut a = 0;
-    for line in &paragraph.lines {
+    for (line_no, line) in paragraph.lines.iter().enumerate() {
         let b = g.boundary(line.visible_end).ok_or(Error::Geometry)?;
         let end = g.boundary(line.source.end).ok_or(Error::Geometry)?;
         let hard = text[line.visible_end..line.source.end]
             .chars()
             .any(|c| c != ' ');
-        let (share, mut extra) = if !hard && line.source.end < text.len() && b > a {
+        let (share, mut extra) = if let Some(width) = justify(line_no)
+            && !hard
+            && line.source.end < text.len()
+            && b > a
+        {
             distribute(&g.gaps[a + 1..b], width - line.columns)
         } else {
             (0, 0)

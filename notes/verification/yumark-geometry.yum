@@ -1,0 +1,34 @@
+\my navy = rgb {red:26,green:52,blue:82};
+\my teal = rgb {red:0,green:112,blue:109};
+\my roman = faces(2,heavy=3,slanted=4,both=5);
+\my book = faces(0,heavy=1);
+\my center = para {align:"center",indent:0,before:6};
+\my body = para {align:"justify",indent:11,before:5};
+\my endnote = para {align:"right",indent:0,before:14};
+\my strong (d: _ -> [typography] _) = bold (fragment d);
+\my emph (d: _ -> [typography] _) = italic (fragment d);
+\my english (d: _ -> [typography] _) = with_family (fragment d) roman;
+\my label (d: _ -> [typography] _) = color (with_size (english d) 10) teal;
+\my title (d: _ -> [typography] _) = color (bold (with_size (fragment d) 21)) navy;
+\my middle (d: _ -> [typography] _) = paragraph (fragment d) center;
+\my line (d: _ -> [typography] _) = paragraph (with_family (fragment d) book) body;
+\my formula (d: _ -> [typography] _) = paragraph (color (with_size (fragment d) 16) teal) center;
+\my footer (d: _ -> [typography] _) = paragraph (label d) endnote;
+
+\middle('{\label('[\strong('[GEOMETRY])   /   01])})
+
+\middle('{\with_family(title('[面積から読む三平方の定理]),book)})
+
+\middle('{\label('[\emph('[A proof by rearrangement])])})
+
+\line('{直角三角形の短い二辺の長さを$a$と$b$、斜辺の長さを$c$とする。同じ三角形を四枚切り抜いて、一辺が$a+b$の正方形の中に並べよう。})
+
+\line('{四隅に直角を合わせ、斜辺を内側に向ける。紙の縁を時計回りにたどると、どの辺でも$a$、$b$の順に並ぶように置く。中央に残った白い部分の四辺はどれも$c$だ。各頂点で二枚の三角形の鋭角を足すと直角になり、残る角も直角だ。ここにも\strong('[正方形])が現れる。})
+
+\formula('{$(a+b)^2=c^2+4((a b)/2)$})
+
+\line('{左辺は紙全体の面積だ。右辺は中央の正方形に、四枚の三角形の面積を足したものだ。左辺を展開し、両辺から$2 a b$を引いてみよう。残った三つの項は、それぞれの辺を一辺とする正方形の面積を表している。})
+
+\formula('{$a^2+b^2=c^2$})
+
+\footer('{\strong('[Yumark   /   \emph('[Proof Notes])])})

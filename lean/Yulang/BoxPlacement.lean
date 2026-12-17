@@ -168,5 +168,35 @@ theorem visit_freeze (env : ρ) (p : Offset) (doc : Scoped ρ α)
   | pair l a r b ihl ihr =>
     rw [freeze, visit, ihl, ihr, observe, List.append_assoc]
 
+/-- A paint-only change leaves every box offset and context transition intact. -/
+def recolor {β : Type} (paint : α → β) : Scoped ρ α → Scoped ρ β
+  | .leaf read => .leaf (paint ∘ read)
+  | .localize change body => .localize change (recolor paint body)
+  | .pair l a r b => .pair (recolor paint l) a (recolor paint r) b
+
+theorem recolor_positions {β : Type} (paint : α → β) (env : ρ) (p : Offset)
+    (doc : Scoped ρ α) :
+    visit [(p, freeze env (recolor paint doc))] =
+      (visit [(p, freeze env doc)]).map (fun item => (item.1, paint item.2)) := by
+  simp only [visit_freeze, show visit (α := β) [] = [] by rw [visit],
+    show visit (α := α) [] = [] by rw [visit], List.append_nil]
+  induction doc generalizing env p with
+  | leaf read => simp [observe, recolor]
+  | localize change body ih => exact ih (change env) p
+  | pair l a r b ihl ihr => simp only [recolor, observe, List.map_append, ihl, ihr]
+
 end Scoped
+
+/-- Prefix baseline distances include the space before the first line.
+Subtracting that baseline removes the gap exactly, even for a one-line page. -/
+theorem page_start (prev gap up down : Nat) (steps : List Nat) :
+    let first := prev + gap
+    let last := steps.foldl (· + ·) first
+    up + (last - first) + down = up + steps.sum + down := by
+  have aux (xs : List Nat) (n : Nat) : xs.foldl (· + ·) n = n + xs.sum := by
+    induction xs generalizing n with
+    | nil => simp
+    | cons x xs ih => simp [ih, Nat.add_assoc]
+  simp [aux]
+
 end Yulang.BoxPlacement

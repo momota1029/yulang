@@ -778,11 +778,11 @@ Rust 実装との対応はこの二定理の範囲に含めない。
 ```
 
 `fragment` は行内またはブロックの引用を `paper` で描く。外側の `with_style` は
-`typography::read()` に本文書体、数式書体、字号の三つ組を返し、再開時にも自分を設置する。
+`typography::read()` に本文書体、数式書体、字号、太字・斜体の指定、色、段落設定を組にして返し、再開時にも自分を設置する。
 見本では本文と数式の書体を独立に選び、同じ範囲の字号は共通とした。式だけを包めば
 式だけの字号も変更できる。`with_body`、`with_math`、`with_size` は外側から読み取った
-三つ組のうち一つを替えた範囲を作る。操作の戻り型に独自の `style` を直接使うと
-現行の CLI で `Unsupported(TypeExpression)` になるため、`current` が三つ組から構成する。
+設定のうち一つを替えた範囲を作る。操作の戻り型に独自の `style` を直接使うと
+現行の CLI で `Unsupported(TypeExpression)` になるため、`current` が組から構成する。
 
 - 受け取った文書の潜在行の `[typography]` は内側で捕捉する許可を表す。
   `\my protected d = with_size (fragment d) 16;` のように省くと、外から渡した文書の
@@ -823,6 +823,60 @@ python3 -B tools/census/yumark_fonts.py "$bin" "$a" "$j" "$b" "$k"
 その場の環境を読む場合で、位置と値の列が一致することを示す。任意の後続の配置を含む。
 この補題は操作からこの木への変換、書体の計測、Rust の実装を仮定なしに結ぶものではない。
 [PDF の検査](../../tools/census/yumark_fonts.py)は別途実行する。
+
+## 色と段落を原稿で指定する
+
+2026-12-17 の[混植の決定](../../spec/yumark.md#混植の色書体と段落指定確定横書き一段)を
+`--flow` で検算する。以下の API と命令形式はこの試作のもの。[三平方の定理の原稿](../verification/yumark-geometry.yum)
+では、和文の太字をゴシックに、欧文を STIX Two Text の四書体に割り当てた。
+
+```yu
+\my book = faces(0,heavy=1);
+\my teal = rgb {red:0,green:112,blue:109};
+\my body = para {align:"justify",indent:11,before:5};
+\my strong (d: _ -> [typography] _) = bold (fragment d);
+\my line (d: _ -> [typography] _) = paragraph (with_family (fragment d) book) body;
+
+\line('{中央にも\strong('[正方形])が現れる。})
+```
+
+- `faces` の位置引数は標準の書体番号、名前付き引数 `heavy`、`slanted`、`both` は
+  太字、斜体、太字斜体の番号。指定がないときは内部で負数を保持する。二つの指定は独立で、
+  `bold` と `italic` を重ねると `both` を引く。数式は従来どおり独自の MATH 表を使う。
+- `color` は文字、数式の字形、分数線と根号の上線に共通の RGB を与える。
+  `ink R G B` の各成分は 0 から 255。色の変更点だけを段落内の UTF-8 バイト位置で保つ。
+  字形列ができてからクラスタ境界を調べ、色の切り替えは描画時に行う。
+  カーニングと合字を維持し、合字内の境界は既存のリンクと同じ判定で拒否する。
+  診断は描画済み段落の番号（1 始まり）とバイト位置（0 始まり）を示す。式は U+FFFC 一つとして数える。
+- `paragraph` は結果の型を `rows` と指定する。`fragment` が `phrase` を返す行内引用では
+  この制約を満たさない。段落にする箇所は `'{…}` の引用で囲む。
+  `block ALIGN INDENT BEFORE` の単位は整数 pt。`auto` は本文を両端揃え、別行式を中央にする。
+  `left`、`center`、`right` では自然幅を使い、`justify` では既存の和文の字間調整を使う。
+  字下げ分を先頭行の左側に確保し、その残り幅を改行の評価と揃えの両方に使う。
+  段落前の空きは通常の行送りに加える。改ページではページ先頭行の累積基線を引くので、
+  その行の前の空きはページの費用にも描画位置にも残らない。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
+bin=${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf
+a=/usr/share/fonts/opentype/asana-math/Asana-Math.otf
+j=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+k=/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
+l=/usr/share/fonts/opentype/stix/STIXTwoText
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu > /tmp/geometry.yu
+cat notes/verification/yumark-geometry.yum >> /tmp/geometry.yu
+"$bin" --flow /tmp/geometry.yu /tmp/geometry.pdf '𝑥𝑦𝑎𝑏𝑐+−=0123456789√()' "$a" "$j" \
+  --body "$k" --body "$l-Regular.otf" --body "$l-Bold.otf" \
+  --body "$l-Italic.otf" --body "$l-BoldItalic.otf"
+python3 -B tools/census/yumark_ink.py "$bin" "$a" "$j" "$k" "$l" /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+```
+
+§6 の核では既存の計算引数と handler、組、レコード、辞書、戻り値の型検査を使う。
+[BoxPlacement](../../lean/Yulang/BoxPlacement.lean) の `Scoped.recolor_positions` は
+確定した箱の木で各葉に関数を適用しても、位置と順序を保ったまま配置結果に同じ関数を
+適用することに等しいと示す。`page_start` は任意の後続行送りの列でページ先頭の空きが
+差し引かれることを示す。字形の選択、改行や改ページの探索、Rust と Lean の対応は
+この二補題の範囲外である。[座標と色の検算](../../tools/census/yumark_ink.py)は別途行う。
 
 ## 式番号と前方参照
 

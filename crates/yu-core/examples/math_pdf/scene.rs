@@ -1,6 +1,6 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
 use super::measure::Table;
-use yu_core::typeset::pdf::mixed::{Object, Paragraph, QuarterEm, Spacing};
+use yu_core::typeset::pdf::mixed::{Alignment, Block, Object, Paragraph, QuarterEm, Spacing};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
@@ -59,6 +59,9 @@ impl Scene {
         let mut paragraphs = Vec::new();
         let mut open = false;
         let mut spacing = Spacing::default();
+        let mut ink = [0; 3];
+        let mut block = Block::default();
+        let mut auto = true;
         let mut face = 0;
         let mut size = None;
         for (i, line) in commands.lines().enumerate() {
@@ -78,6 +81,39 @@ impl Scene {
                     "separate" => true,
                     _ => return Err(fail("invalid Japanese spacing")),
                 };
+            } else if let Some(rgb) = line.strip_prefix("ink ") {
+                let mut fields = rgb.split_whitespace();
+                for c in &mut ink {
+                    *c = fields
+                        .next()
+                        .and_then(|s| s.parse::<u8>().ok())
+                        .ok_or_else(|| fail("expected three RGB channels in 0..255"))?;
+                }
+                if fields.next().is_some() {
+                    return Err(fail("extra color arguments"));
+                }
+            } else if let Some(params) = line.strip_prefix("block ") {
+                let mut fields = params.split_whitespace();
+                let align = fields.next();
+                auto = align == Some("auto");
+                block.align = match align {
+                    Some("auto" | "justify") => Alignment::Justify,
+                    Some("left") => Alignment::Left,
+                    Some("center") => Alignment::Center,
+                    Some("right") => Alignment::Right,
+                    _ => return Err(fail("invalid block alignment")),
+                };
+                block.indent = fields
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| fail("invalid first line indent"))?;
+                block.before = fields
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| fail("invalid space before block"))?;
+                if fields.next().is_some() {
+                    return Err(fail("extra block arguments"));
+                }
             } else if let Some(style) = line.strip_prefix("style ") {
                 let mut fields = style.split_whitespace();
                 face = fields
@@ -96,6 +132,7 @@ impl Scene {
             } else if line == "paragraph" {
                 let mut p = Paragraph::default();
                 p.spacing = spacing;
+                p.block = block;
                 paragraphs.push(p);
                 open = true;
             } else if let Some(text) = line.strip_prefix("text ") {
@@ -103,6 +140,7 @@ impl Scene {
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("text outside paragraph"))?;
+                p.set_ink(ink);
                 p.styled_text(text, face, size);
             } else if line == "newline" {
                 paragraphs
@@ -130,14 +168,22 @@ impl Scene {
                 }
                 scene.charge(obj.id, limit).map_err(fail)?;
                 if display {
-                    paragraphs.push(Paragraph::styled_display(obj, size));
+                    let mut p = Paragraph::default();
+                    p.block = block;
+                    if auto {
+                        p.block.align = Alignment::Center;
+                    }
+                    p.set_ink(ink);
+                    p.styled_object(obj, size);
+                    paragraphs.push(p);
                     open = false;
                 } else {
-                    paragraphs
+                    let p = paragraphs
                         .last_mut()
                         .filter(|_| open)
-                        .ok_or_else(|| fail("inline box outside paragraph"))?
-                        .styled_object(obj, size);
+                        .ok_or_else(|| fail("inline box outside paragraph"))?;
+                    p.set_ink(ink);
+                    p.styled_object(obj, size);
                 }
             } else if line.split_whitespace().next() == Some("put") {
                 return Err(fail("absolute placement in flow"));
@@ -265,6 +311,10 @@ mod tests {
     fn flow_validates_the_box_before_placing_it() {
         let prefix = "stroke 1 0 1\n";
         for bad in [
+            "ink 255 0 256",
+            "ink 0 0",
+            "block left -1 0",
+            "block nowhere 0 0",
             "style 0 NaN",
             "style 0 -1",
             "style 0 11 extra",

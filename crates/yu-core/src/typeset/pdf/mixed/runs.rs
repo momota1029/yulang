@@ -2,8 +2,8 @@
 //! body font. Keep the original cluster ranges and the font used to shape
 //! each run so painting never needs to consult the manuscript again.
 use super::{
-    Error, Geometry, GlyphId, Glyphs, KrillaGlyph, NonZeroU32, Object, Paragraph, QuarterEm, Row,
-    Shaper, spacing, typeset,
+    Alignment, Error, Geometry, GlyphId, Glyphs, KrillaGlyph, NonZeroU32, Object, Paragraph,
+    QuarterEm, Row, Shaper, spacing, typeset,
 };
 
 #[derive(Clone, Copy)]
@@ -17,6 +17,7 @@ pub(super) struct Run {
 pub(super) struct Shaped {
     pub glyphs: Glyphs,
     pub owners: Vec<usize>,
+    pub colors: Vec<(usize, [u8; 3])>,
 }
 
 impl Shaped {
@@ -95,6 +96,7 @@ pub(super) fn prepare<'a>(
     let mut shaped = Shaped {
         glyphs: Glyphs::default(),
         owners: vec![],
+        colors: Vec::with_capacity(p.colors.len()),
     };
     let mut k = 0;
     let pieces = typeset::measure(
@@ -138,12 +140,47 @@ pub(super) fn prepare<'a>(
         },
     )?;
     *budget -= pieces.len();
-    let para = typeset::wrap(&pieces, geo.width.get())?;
     let g = &mut shaped.glyphs;
-    spacing::align(g, &p.text, &para, geo.width.get(), |i| {
-        dims[shaped.owners[i]].0
-    })?;
-    for line in &para.lines {
+    for (n, &(byte, color)) in p.colors.iter().enumerate() {
+        let slot = g.boundary(byte).ok_or(Error::InsideCluster {
+            index: n,
+            paragraph: index,
+            byte,
+        })?;
+        shaped.colors.push((slot, color));
+    }
+    let width = geo.width.get();
+    let indent = (p.block.indent as f64 / f64::from(geo.scale)).ceil() as u32;
+    let first = width.checked_sub(indent).ok_or(Error::Geometry)?;
+    if let Some(piece) = pieces.first() {
+        let used = piece.end_column - piece.start_column;
+        if used > u64::from(first) {
+            return Err(typeset::Error::TooWide {
+                paragraph: index,
+                source: 0..piece.visible,
+                columns: used as usize,
+            }
+            .into());
+        }
+    }
+    let para = typeset::wrap(&pieces, width, first)?;
+    let available = |i| if i == 0 { first } else { width };
+    spacing::align(
+        g,
+        &p.text,
+        &para,
+        |i| (p.block.align == Alignment::Justify).then(|| available(i)),
+        |i| dims[shaped.owners[i]].0,
+    )?;
+    for (line_no, line) in para.lines.iter().enumerate() {
+        let room = available(line_no);
+        let slack = (room - line.columns) as f32;
+        let inset = (width - room) as f32
+            + match p.block.align {
+                Alignment::Justify | Alignment::Left => 0.,
+                Alignment::Center => slack / 2.,
+                Alignment::Right => slack,
+            };
         let a = g.boundary(line.source.start).ok_or(Error::Geometry)?;
         let b = g.boundary(line.visible_end).ok_or(Error::Geometry)?;
         let mut up = (geo.ascent * 1000.).ceil() as u64;
@@ -158,6 +195,12 @@ pub(super) fn prepare<'a>(
             up,
             down,
             baseline: 0,
+            before: if line_no == 0 {
+                1000 * u64::from(p.block.before)
+            } else {
+                0
+            },
+            inset,
         });
     }
     let count = u32::try_from(para.lines.len())

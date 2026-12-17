@@ -861,6 +861,8 @@ run_cmd do
 #print axioms Yulang.BoxPlacement.span_minimal
 #print axioms Yulang.BoxPlacement.boundary_width
 #print axioms Yulang.BoxPlacement.Scoped.visit_freeze
+#print axioms Yulang.BoxPlacement.Scoped.recolor_positions
+#print axioms Yulang.BoxPlacement.page_start
 #print axioms Yulang.SourceMap.exact
 #print axioms Yulang.SourceMap.reciprocal
 #print axioms Yulang.Pagination.neighbour_iff

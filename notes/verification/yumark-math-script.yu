@@ -1,26 +1,54 @@
-// Local typography for the --flow example. Font indices are per family.
+// Typography for --flow. A negative slot denotes an unavailable face.
+struct family {regular:int, heavy:int, slanted:int, both:int}
+struct rgb {red:int, green:int, blue:int}
+struct para {align:str, indent:int, before:int}
+struct style {fonts:family, formula:int, size:int, heavy:bool, slanted:bool, ink:rgb, paragraph:para}
 act typography:
-    our read: () -> (int,int,int)
-struct style {body:int, formula:int, size:int}
-my standard = style {body:0,formula:0,size:11}
+    our read: () -> ((int,int,int,int),int,int,bool,bool,(int,int,int),(str,int,int))
+my faces {heavy=(-1),slanted=(-1),both=(-1)} regular = family {regular:regular,heavy:heavy,slanted:slanted,both:both}
+my single n = faces {} n
+my black = rgb {red:0, green:0, blue:0}
+my normal = para {align:"auto", indent:0, before:0}
+my standard = style {fonts:single 0, formula:0, size:11, heavy:false, slanted:false, ink:black, paragraph:normal}
+my pack (s:style) = {
+    my f = s.fonts
+    my c = s.ink
+    my p = s.paragraph
+    ((f.regular,f.heavy,f.slanted,f.both),s.formula,s.size,s.heavy,s.slanted,(c.red,c.green,c.blue),(p.align,p.indent,p.before))
+}
 my with_style (a:[typography] _) (s:style) = catch a:
-    typography::read(), k -> with_style (k (s.body,s.formula,s.size)) s
+    typography::read(), k -> with_style (k (pack s)) s
     x -> x
 my current () = {
-    my (b,f,n) = typography::read()
-    style {body:b,formula:f,size:n}
+    my (fs,m,n,h,i,color,settings) = typography::read()
+    my (r,b,t,bi) = fs
+    my (red,green,blue) = color
+    my (align,indent,before) = settings
+    my f = family {regular:r,heavy:b,slanted:t,both:bi}
+    my c = rgb {red:red,green:green,blue:blue}
+    my p = para {align:align,indent:indent,before:before}
+    style {fonts:f,formula:m,size:n,heavy:h,slanted:i,ink:c,paragraph:p}
 }
-my with_size (a:[typography] _) n = {
-    my s = current()
-    with_style a (style {body:s.body,formula:s.formula,size:n})
-}
-my with_body (a:[typography] _) n = {
-    my s = current()
-    with_style a (style {body:n,formula:s.formula,size:s.size})
-}
-my with_math (a:[typography] _) n = {
-    my s = current()
-    with_style a (style {body:s.body,formula:n,size:s.size})
+my change (s:style) {fonts=s.fonts,formula=s.formula,size=s.size,heavy=s.heavy,slanted=s.slanted,ink=s.ink,paragraph=s.paragraph} =
+    style {fonts:fonts,formula:formula,size:size,heavy:heavy,slanted:slanted,ink:ink,paragraph:paragraph}
+my with_size (a:[typography] _) n = with_style a (change (current()) {size:n,})
+my with_family (a:[typography] _) f = with_style a (change (current()) {fonts:f,})
+my with_body (a:[typography] _) n = with_family a (single n)
+my with_math (a:[typography] _) n = with_style a (change (current()) {formula:n,})
+my bold (a:[typography] _) = with_style a (change (current()) {heavy:true,})
+my italic (a:[typography] _) = with_style a (change (current()) {slanted:true,})
+my color (a:[typography] _) c = with_style a (change (current()) {ink:c,})
+my text_face (s:style) = {
+    my f = s.fonts
+    if s.heavy:
+        if s.slanted:
+            if f.both < 0: builtin::abort "missing bold italic face" else: f.both
+        else:
+            if f.heavy < 0: builtin::abort "missing bold face" else: f.heavy
+    else if s.slanted:
+        if f.slanted < 0: builtin::abort "missing italic face" else: f.slanted
+    else:
+        if f.regular < 0: builtin::abort "missing regular face" else: f.regular
 }
 
 // Yulang layout for math_pdf --layout and --flow. Coordinates are 1/1000 em, positive y down.
@@ -91,14 +119,14 @@ my find_slot (s:str) = {
     my (found, left, _) = builtin::str_partition symbols s
     if found: left.len else: builtin::abort ("unmeasured glyph " + s)
 }
-my italic (s:str) = {
+my math_italic (s:str) = {
     my (found, left, _) = builtin::str_partition "abcdefghijklmnopqrstuvwxyz" s
     if found:
         std::text::str::index_range_raw "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧" left.len (left.len+1)
     else: s
 }
 my token (f:metrics) size (tag:str) (s:str) = {
-    my text = if tag == "mi" and s.len == 1: italic s else: s
+    my text = if tag == "mi" and s.len == 1: math_italic s else: s
     my $out = empty
     for i in 0..<text.len:
         my ch = std::text::str::index_range_raw text i (i+1)
@@ -251,6 +279,7 @@ role JoinInline 'f:
 struct span {font:style,kind:str,content:str}
 struct phrase {items:list span}
 struct rows {items:list span}
+my paragraph (a:[typography] _) (p:para): rows = with_style a (change (current()) {paragraph:p,})
 impl Format paper:
     type inline = phrase
     type block = rows
@@ -267,8 +296,8 @@ impl RenderBlock paper math:
     type effects = [typography]
     our f.render_block m = rows {items:[span {font:current(),kind:"display",content:m.mathml}],}
 impl RenderBlock paper phrase:
-    type effects = []
-    our f.render_block s = rows {items:[span {font:standard,kind:"paragraph",content:""}] + s.items,}
+    type effects = [typography]
+    our f.render_block s = rows {items:[span {font:current(),kind:"paragraph",content:""}] + s.items,}
 impl RenderBlock paper (blocks rows):
     type effects = []
     our f.render_block ps = {
@@ -309,9 +338,13 @@ my write_text (s:str) = {
         if i > 0: say "newline"
         say ("text " + lines[i])
 }
+my write_para (p:para) = say ("block " + p.align + " " + xy p.indent p.before)
 my write_part (part:span) = {
     my font = part.font
-    say ("style " + xy font.body font.size)
+    my c = font.ink
+    say ("ink " + at c.red c.green c.blue)
+    my slot = if part.kind == "text": text_face font else: 0
+    say ("style " + xy slot font.size)
     if part.kind == "text": write_text part.content
     else:
         my source = part.content
@@ -321,6 +354,7 @@ my write_part (part:span) = {
 my article (document:rows) = {
     say "spacing body smaller"
     for part in document.items:
+        if part.kind == "paragraph" or part.kind == "display": write_para part.font.paragraph
         if part.kind == "paragraph": say "paragraph"
         else: write_part part
 }

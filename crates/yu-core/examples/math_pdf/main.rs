@@ -7,6 +7,7 @@ mod scene;
 use krilla::surface::Surface;
 use krilla::{
     Data,
+    color::rgb,
     geom::{PathBuilder, Point},
     page::PageSettings,
     paint::{Fill, Stroke},
@@ -16,7 +17,7 @@ use measure::Table;
 use scene::{Mark, Scene};
 use std::{env, fs, path::Path};
 use yu_core::effect::nominal::syntax::{Prelude, script::Host};
-use yu_core::typeset::pdf::{Settings, mixed};
+use yu_core::typeset::pdf::{Error as PdfError, Settings, mixed};
 
 // The proof sheet uses a single size. All positions are in thousandths of an em.
 const SIZE: f32 = 36.;
@@ -28,9 +29,22 @@ struct Painter<'a> {
 }
 
 impl Painter<'_> {
-    fn draw(&self, surface: &mut Surface<'_>, x: f32, y: f32, scale: f32, mark: Mark) -> bool {
+    fn draw(
+        &self,
+        surface: &mut Surface<'_>,
+        x: f32,
+        y: f32,
+        scale: f32,
+        mark: Mark,
+        ink: [u8; 3],
+    ) -> bool {
         let fonts = self.fonts;
         let tables = self.tables;
+        let [r, g, b] = ink;
+        let mut fill = Fill::default();
+        if ink != [0; 3] {
+            fill.paint = rgb::Color::new(r, g, b).into();
+        }
         match mark {
             Mark::Glyph(f, i, size) => {
                 let g = tables[f].glyphs[i];
@@ -46,7 +60,7 @@ impl Painter<'_> {
                     None,
                 );
                 surface.set_stroke(None);
-                surface.set_fill(Some(Fill::default()));
+                surface.set_fill(Some(fill));
                 surface.draw_glyphs(
                     Point::from_xy(x, y),
                     &[glyph],
@@ -59,6 +73,7 @@ impl Painter<'_> {
             Mark::Stroke(dx, dy, width) => {
                 surface.set_fill(None);
                 surface.set_stroke(Some(Stroke {
+                    paint: fill.paint,
                     width: width as f32 * scale,
                     ..Stroke::default()
                 }));
@@ -86,7 +101,7 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
     scene.visit(|x, y, mark| {
         let x = x as f32 * SCALE;
         let y = y as f32 * SCALE;
-        invalid |= !painter.draw(&mut surface, x, y, SCALE, mark);
+        invalid |= !painter.draw(&mut surface, x, y, SCALE, mark, [0; 3]);
     });
     surface.finish();
     page.finish();
@@ -134,7 +149,7 @@ fn flow_pdf(
     };
     let painter = Painter { fonts, tables };
     let mut invalid = false;
-    let bytes = mixed::render_with_fonts(
+    let bytes = mixed::render_with_ink(
         &paragraphs,
         bodies
             .iter()
@@ -143,7 +158,7 @@ fn flow_pdf(
         &settings,
         2.,
         1_000_000,
-        |surface, id, x, y, size| {
+        |surface, id, x, y, size, ink| {
             let scale = size / 1000.;
             scene.visit_box(id, |dx, dy, mark| {
                 invalid |= !painter.draw(
@@ -152,11 +167,20 @@ fn flow_pdf(
                     y + dy as f32 * scale,
                     scale,
                     mark,
+                    ink,
                 );
             });
         },
     )
-    .map_err(|e| format!("mixed layout: {e:?}"))?;
+    .map_err(|e| match e {
+        PdfError::InsideCluster {
+            paragraph, byte, ..
+        } => format!(
+            "paragraph {}, byte {byte}: color change inside a glyph cluster",
+            paragraph + 1
+        ),
+        _ => format!("mixed layout: {e:?}"),
+    })?;
     if invalid {
         return Err("invalid line segment".into());
     }

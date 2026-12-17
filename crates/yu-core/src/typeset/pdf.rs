@@ -177,7 +177,7 @@ pub fn render_with_positions(
     )?;
     if settings.japanese {
         for ((p, g), text) in layout.paragraphs.iter().zip(&mut shaped).zip(paragraphs) {
-            spacing::align(g, text, p, geometry.width.get(), |_| em as f64)?;
+            spacing::align(g, text, p, |_| Some(geometry.width.get()), |_| em as f64)?;
         }
     }
     let marks = draw::annotations(links, paragraphs, &shaped, &layout, &geometry)?;

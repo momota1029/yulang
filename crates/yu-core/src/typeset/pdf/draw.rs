@@ -160,7 +160,7 @@ pub(super) fn line(
 
 const ACCENT: [u8; 3] = [0, 119, 122];
 
-fn color(surface: &mut Surface<'_>, [r, g, b]: [u8; 3]) {
+pub(super) fn color(surface: &mut Surface<'_>, [r, g, b]: [u8; 3]) {
     surface.set_fill(Some(Fill {
         paint: rgb::Color::new(r, g, b).into(),
         ..Fill::default()

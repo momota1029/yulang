@@ -160,7 +160,7 @@ fn layout_by<'a, E: From<Error>>(
                 .iter_mut()
                 .for_each(|p| p.heading = w.headings[index]);
         } else {
-            let wrapped = wrap(&pieces, columns.get())?;
+            let wrapped = wrap(&pieces, columns.get(), columns.get())?;
             lengths.push(
                 u32::try_from(wrapped.lines.len())
                     .ok()
@@ -339,12 +339,15 @@ impl Choice {
 // Each piece fits on its own, so every suffix is reachable. Moving the
 // start left can only move the furthest legal end left. Shortening the
 // first line of a suffix or dropping it cannot increase its line count.
-fn wrap(pieces: &[Piece], columns: u32) -> Result<Paragraph, Error> {
+// A first-line indent reduces the width for i = 0 only. The caller
+// checks the first piece fits. All later suffixes keep their full width.
+fn wrap(pieces: &[Piece], columns: u32, first_columns: u32) -> Result<Paragraph, Error> {
     let n = pieces.len();
     let mut table = reserve(n + 1)?;
     table.resize(n + 1, Choice::default());
     let mut end = n;
     for i in (0..n).rev() {
+        let columns = if i == 0 { first_columns } else { columns };
         let start = pieces[i].start_column;
         if pieces[i].hard {
             end = i + 1;
