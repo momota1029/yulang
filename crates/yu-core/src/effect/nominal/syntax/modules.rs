@@ -543,24 +543,29 @@ impl Link {
         }
     }
 
-    fn namespace(
-        &self,
-        mut owner: usize,
-        path: &[String],
-        site: &Node,
-    ) -> Result<usize, Diagnostic> {
+    fn lexical_module(&self, mut owner: usize, name: &str) -> Option<usize> {
+        loop {
+            let frame = &self.scopes[owner];
+            if let Some(&(module, _)) = frame.children.get(name) {
+                return Some(module);
+            }
+            owner = frame.parent?;
+        }
+    }
+
+    // Startup imports scanned from the entry file use its module scope.
+    pub fn shadows_entry_library(&self, path: &str) -> bool {
+        let head = path.split_once("::").map_or(path, |(head, _)| head);
+        self.lexical_module(0, head).is_some()
+    }
+
+    fn namespace(&self, owner: usize, path: &[String], site: &Node) -> Result<usize, Diagnostic> {
         let Some((head, rest)) = path.split_first() else {
             return Err(unsupported(site));
         };
-        let mut current = loop {
-            let frame = &self.scopes[owner];
-            if let Some(&(i, _)) = frame.children.get(head) {
-                break i;
-            }
-            owner = frame
-                .parent
-                .ok_or_else(|| error(site, Cause::Unknown(head.clone())))?;
-        };
+        let mut current = self
+            .lexical_module(owner, head)
+            .ok_or_else(|| error(site, Cause::Unknown(head.clone())))?;
         for name in rest {
             let Some(&(next, true)) = self.scopes[current].children.get(name) else {
                 return Err(error(site, Cause::Unknown(name.clone())));
@@ -592,15 +597,9 @@ impl Link {
 
 impl At<'_> {
     pub fn has_module(self, name: &str) -> bool {
-        let mut scope = Some(self.link.owners[self.position]);
-        while let Some(i) = scope {
-            let frame = &self.link.scopes[i];
-            if frame.children.contains_key(name) {
-                return true;
-            }
-            scope = frame.parent;
-        }
-        false
+        self.link
+            .lexical_module(self.link.owners[self.position], name)
+            .is_some()
     }
 
     fn linked_arm_export(self, arm: &Node) -> Result<Option<(Node, String)>, Diagnostic> {

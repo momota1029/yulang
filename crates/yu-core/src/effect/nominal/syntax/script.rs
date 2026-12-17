@@ -296,10 +296,14 @@ impl Prelude {
         }
         let aliases = super::aliases::Aliases::collect(&root)?;
         let imports = |path: &str| {
-            root.children().any(|item| {
-                item.kind() == K::UseDeclaration
-                    && super::declarations::glob(&item).as_deref() == Ok(path)
-            })
+            // A local glob cannot also activate bundled helpers or roles.
+            !link
+                .as_ref()
+                .is_some_and(|link| link.shadows_entry_library(path))
+                && root.children().any(|item| {
+                    item.kind() == K::UseDeclaration
+                        && super::declarations::glob(&item).as_deref() == Ok(path)
+                })
         };
         let mut d = self.script_driver(imports)?;
         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);

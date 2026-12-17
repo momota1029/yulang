@@ -466,6 +466,49 @@ assert.equal(Buffer.from(nestedInvalid).subarray(nestedEdit.error.start, nestedE
 assert.deepEqual(edit(nestedStart, nestedStart + "std::prelude".length, "std::prelude").types,
     validNested.types);
 
+// Import paths choose the same lexical module as qualified calls.
+const localLibraryRoot = `mod std:
+    pub mod data:
+        pub mod list:
+            pub first xs = 99
+`;
+const lexicalImports = run(localLibraryRoot + `use std::data::list::{first as get}
+use std::data::list::*
+mod front:
+    pub use std::data::list::first as take
+(std::data::list::first [7], get [7], first [7], front::take [7])`);
+assert.equal(lexicalImports.error, null);
+assert.deepEqual(lexicalImports.roots, ["(99, 99, 99, 99)"]);
+const bundledImport = "use std::data::list::first as get\nget [7]";
+assert.equal(run(localLibraryRoot.replace("pub first", "my first") + bundledImport).error.message,
+    'Unknown("first")');
+assert.equal(run(localLibraryRoot.replace("pub mod list", "mod list") + bundledImport).error.message,
+    'Unknown("list")');
+assert.deepEqual(run("mod unrelated:\n    pub marker = 1\n" + bundledImport).roots, ["opt::just 7"]);
+assert.deepEqual(run(`mod std:
+    pub mod control:
+        pub mod flow:
+            pub keep() = 77
+use std::control::flow::*
+keep()`).roots, ["77"]);
+assert.deepEqual(run(`mod std:
+    pub mod control:
+        pub mod nondet:
+            pub branch() = 37
+use std::control::nondet::branch as choose
+choose()`).roots, ["37"]);
+
+// Selecting a local glob does not open the bundled parser.
+const localParser = `mod std:
+    pub mod text:
+        pub mod parse:
+            pub local() = 37
+use std::text::parse::*
+`;
+assert.deepEqual(run(localParser + "local()").roots, ["37"]);
+assert.equal(run(localParser + "word()").error.message, 'Unknown("word")');
+assert.deepEqual(run("use std::text::parse::*\nour parse_word() = word()\n37").roots, ["37"]);
+
 // An unrelated struct must not determine whether a module path is checked.
 const localTypePath = "// 編集 🦋\nmod a:\n    pub value = 1\npub read (x: list (int)) = x";
 const localTypeChecked = run(localTypePath);
