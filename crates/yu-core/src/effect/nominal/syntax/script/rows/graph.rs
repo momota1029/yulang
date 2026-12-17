@@ -1213,6 +1213,8 @@ mod routes;
 pub(super) mod shared;
 mod shots;
 mod signature;
+#[cfg(test)]
+pub(super) mod source_probe;
 mod stages;
 pub(super) use shots::ClausePath;
 mod width;

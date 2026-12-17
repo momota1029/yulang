@@ -559,6 +559,10 @@ fn solve_component(
             scheme.callback_sources = g.callback_sources(&params);
             scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);
             #[cfg(test)]
+            if fs.len() == 1 && lexical.is_none() {
+                graph::source_probe::record(g, d, f, &params, public, &scheme);
+            }
+            #[cfg(test)]
             if !scheme.callback_sources.is_empty() {
                 scheme.transfers = g.transfers(&params, &scheme.callback_sources);
             }
