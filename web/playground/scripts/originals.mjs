@@ -114,7 +114,7 @@ assert.equal(matched + displayed + rejected + checked, 19);
 console.log("Playground:", archived.size, "identical sources,", matched, "matching stdout,", displayed, "displayed value,", checked, "expected outputs,", rejected, "expected diagnostics");
 
 // Additional cross-version probes. Separately check the public type
-// in Yulang3 so a successful specialized call alone cannot pass.
+// in 0.2.0-preview so a successful specialized call alone cannot pass.
 const gather = "our results xs = (each xs).list\n";
 const scheme = ["results", "'a -> list 'b where 'a: Fold(item = 'b)"];
 const iterations = ["[3,1,3]", "(2..4)", "(2..<4)", "[]", "[true,false]"].map(
@@ -750,7 +750,7 @@ catch run 7: ask::get(), k -> k 4 + k 5`, ["25"], [
   ["wrap", "'a -> ['e] 'b where Pick(wrapper 'a, int, value = 'b, effects = 'e)"],
   ["run", "int -> [ask] int"],
 ]);
-console.log("Nested dictionaries: two Y2 agreements and a Y3 associated row with both resumptions");
+console.log("Nested dictionaries: two Y2 agreements and a 0.2.0-preview associated row with both resumptions");
 const siblings = `act a:
     our get: () -> int
 act b:
@@ -884,7 +884,7 @@ our read flag=(value flag).pick 1
 (catch read true: b::get(), k -> k 4 + k 5)
 (catch read false: b::get(), k -> k 4 + k 5)`;
 checkCurrent(returnedKey, ["29.0", "16.0"], [["read", "bool -> [b] float"]]);
-// §6.1 explicitly records a dictionary's result row in Y3.
+// §6.1 explicitly records a dictionary's result row in 0.2.0-preview.
 const associatedSource = `act ask:
     our get: () -> bool
 role Pick 'container 'key:
@@ -916,7 +916,7 @@ checkCurrent(associatedSource, ["(5, 9)"], associatedTypes);
 checkCurrent(associatedSource.replace("'[ask]", "[ask]").replace("= []", "= '[]"), ["(5, 9)"], associatedTypes);
 const denied = associatedSource.replace("'key ->", "'key [effects] ->");
 assert.equal(JSON.parse(playground.run(denied)).error?.message, "InvalidHandler");
-console.log("Y3: both associated row spellings agree and capture permissions stay independent");
+console.log("0.2.0-preview: both associated row spellings agree and capture permissions stay independent");
 // The light Y2 build traps on h (k 1 + 2). Exercise delayed work
 // separately and distinguish the two orders of the mixed shots.
 checkCurrent(resumedSum.replace("h (k 1) + h (k 3)", "h (k 1 + 2)").replace("x * 2 + 1", "x * 10"),
@@ -927,7 +927,7 @@ checkCurrent(resumedSum.replace("h (k 1) + h (k 3)", "h (k 1 + 2) + h (k 3 * 4)"
 // The light Y2 build traps on an empty choice in a case guard.
 checkCurrent("our f x=case x: b if any [] -> 1, _ -> 2\nf true", ["2"], [["f", "any -> int"]]);
 checkCurrent("our f x=catch x:\n    _ if all [] -> 1\n    _ -> 2\nf true", ["1"], [["f", "any -> int"]]);
-// The legacy light Wasm traps on this guard. Keep the Y3 result
+// The legacy light Wasm traps on this guard. Keep the 0.2.0-preview result
 // checked here without relying on a specific error in the old build.
 checkCurrent(`act channel 'a:
     our ask: () -> 'a
@@ -1129,7 +1129,7 @@ assert.equal(stageOrder.stdout, "Out 1: 1\nOut 2: 2\n");
 assert.deepEqual(stageOrder.results.map(r => r.value), ["3"]);
 checkCurrent(stages, ["3"], [], "1\n2\n");
 // §5.4. The older implementation lets a stored handler capture
-// both callbacks. Only the explicitly granted one is visible in Yulang3.
+// both callbacks. Only the explicitly granted one is visible in 0.2.0-preview.
 const hygiene = askState + `my h(n:int,x:[ask] _) = catch x: ask::get(), k -> h(n,k n)
 our saved = h 1
 our pass (f:_ -> [ask] _) = saved (f ())
@@ -1202,7 +1202,7 @@ playground.free();
 console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 6 §5.4 hygiene differences");
 console.log("Handler choice: matching [a, b] rows, both arm orders checked for the §5.5 runtime difference");
 console.log("Mixed choice: matching [a] rows and positional order, §5.5 runtime difference in both call styles");
-console.log("Collector index: 3 Y2 let-bound results match both Y3 forms, checked §3.2 receiver row difference");
+console.log("Collector index: 3 Y2 let-bound results match both 0.2.0-preview forms, checked §3.2 receiver row difference");
 console.log("List operations: two reinstalls agree, checked §5.3 nested handler difference");
 
 // These standalone scripts need no file imports. Require a checked

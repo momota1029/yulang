@@ -1,6 +1,6 @@
 # Yulang operating map
 
-Yulang3 の作業リポジトリ。詳細な方針は [rules/](rules/INDEX.md) に置く。
+Yulang 0.2.0-preview の作業リポジトリ。詳細な方針は [rules/](rules/INDEX.md) に置く。
 
 ## 作業の入口（2026-12-16）
 

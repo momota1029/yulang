@@ -105,7 +105,7 @@ union を取り、複数の読み出しは上側で intersection を取る。中
 宣言しても、実行環境が扱うのは標準ライブラリで宣言した操作に限る。
 
 出典は `yulang2-oracle:lib/std/io/console.yu`、[標準の宣言](../lib/std/io/console.yu)、
-[Yulang2 と Yulang3 の捕捉例の照合](../web/playground/scripts/originals.mjs)。
+[Yulang2 と 0.2.0-preview の捕捉例の照合](../web/playground/scripts/originals.mjs)。
 
 ## 5.2 `catch`（handler）　〔仮採用〕
 

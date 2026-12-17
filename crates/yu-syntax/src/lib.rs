@@ -1,4 +1,4 @@
-//! Syntax boundary for Yulang3.
+//! Syntax boundary for Yulang 0.2.0-preview.
 
 use std::{ops::Range, sync::Arc};
 

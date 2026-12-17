@@ -253,7 +253,7 @@ impl Prelude {
         match path {
             "std" => true,
             "std::testing" => self.testing.is_some(),
-            // §8.5. These exports have their definitions in the Y3 prelude.
+            // §8.5. These exports have their definitions in the 0.2.0-preview prelude.
             "std::prelude"
             | "std::control::var"
             | "std::data::result::result"

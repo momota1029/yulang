@@ -32,7 +32,7 @@
   7. [型の表示](07-display.md)（注釈と表示型の関係）
   8. [エラー・標準ライブラリの境界](08-errors-std.md)（参照 `$x` / `&x` は[章3c](03c-control.md)）
   9. [parser DSL](09-parser-dsl.md)（`rule` / `~"..."`）
-
-構文の細部は `syntax-reference/` と `notes/design/` が既にある。仕様側は意味を書き、構文は参照で済ませる。
   10. [型推論の核](10-inference-core.md)（計算体系の再構成と Lean の証明範囲）
   11. 標準ライブラリ（これから。素材は `main:spec/2026-07-01-*`, `2026-07-02-*`）
+
+構文の細部は `syntax-reference/` と `notes/design/` が既にある。仕様側は意味を書き、構文は参照で済ませる。

@@ -1,6 +1,6 @@
 name: deploy web site
 
-# Builds the Yulang3 playground and guide into web/dist and deploys it to
+# Builds the Yulang 0.2.0-preview playground and guide into web/dist and deploys it to
 # GitHub Pages (yulang.momota.pw) whenever main moves, or by hand.
 on:
   push:

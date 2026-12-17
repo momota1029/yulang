@@ -57,15 +57,20 @@ all_paths: 'a [flip, 'r] -> ['r] list 'a
 
 ## Status
 
-This branch is **Yulang3**, a rewrite of the type inference and runtime. It is a
-preview: the examples in the guide and the playground run, but parts of the
-language do not work yet, and syntax and type display may still change.
+This is **Yulang 0.2.0-preview**, a rewrite of the type inference and runtime.
+It is a preview: the examples in the guide and the playground run, but parts of
+the language do not work yet, and syntax and type display may still change.
 
 - The language specification is [`spec/`](spec/) (in Japanese). It is the
   authority on the language's meaning; the Rust implementation follows it.
 - The core of type inference is formalized in Lean ([`lean/`](lean/)). A
   soundness theorem for part of the core is proven; a single theorem that
   covers the whole language is not proven yet.
+- Yumark, a markup notation written in Yulang itself, is being built on the
+  same compiler. Its document values can be rendered to HTML now, and a
+  separate example program typesets them to PDF. See the Yumark sections of
+  [`examples/README.md`](examples/README.md) and
+  [`spec/yumark.md`](spec/yumark.md) (both in Japanese).
 - The previous implementation (Yulang2) ends at the tag
   [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final).
   Its releases are `v0.1.0-alpha.*`.
@@ -121,8 +126,7 @@ To build the website (playground and guide), see
 | [`syntax-reference/`](syntax-reference/) | Syntax reference (English and Japanese) |
 | [`notes/`](notes/) | Design notes and verification records |
 
-Development happens on the `dev` branch, and `main` follows it. The website is
-rebuilt from `main`.
+Development happens on `main`, and the website is rebuilt from it.
 
 ## License
 

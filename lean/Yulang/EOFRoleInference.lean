@@ -4,7 +4,7 @@ import Yulang.Methods
 /-!
 # Reference only: declaration-derived completion from ground anchor heads
 
-This module is **not a Yulang3 EOF inference entry point**. Spec §6.3,
+This module is **not a Yulang 0.2.0-preview EOF inference entry point**. Spec §6.3,
 decision 33 (2026-11-05), forbids completing an undetermined weak type from a
 unique visible impl. `EOFNoDefaulting` formalizes the current EOF gate. The
 older completion algorithm and its mathematical theorems are retained only as

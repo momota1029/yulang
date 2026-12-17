@@ -202,7 +202,7 @@ print(json.dumps(p))' > "$out/japanese.json"
 
 ## 行内の木を二つの形式に描く
 
-[行内列の実験](yumark_inline_tree.yu) は通常の Y3 の関数と role で
+[行内列の実験](yumark_inline_tree.yu) は通常の Yulang の関数と role で
 [枝の描画](../spec/yumark.md#行内列の木と枝の描画確定)を試す。HTML 側は文字列、印刷側は整数で
 描画結果を模擬する。引用式や組版エンジンは使わない。
 
@@ -1504,7 +1504,7 @@ work: int -> [batch] list int
 同じ腕に両方の再開があるときは、外に渡す経路の要求を残す。
 [両版の比較](../web/playground/scripts/originals.mjs) では、Yulang2 軽量版が
 この例で二度とも外側へ渡し、`[7, 9, 9]` を出力する違いも検査する。
-Yulang3 の捕捉と再開は [§5.2–5.4](../spec/05-effects.md) に従う。
+0.2.0-preview の捕捉と再開は [§5.2–5.4](../spec/05-effects.md) に従う。
 
 [§6.5](../spec/06-roles.md#L398) に従い、型が決まった `xs: list int` は
 `list float` を要求する継続にそのまま渡せない。`[..xs]` で新しく構築すると、
@@ -1566,7 +1566,7 @@ our go x=at [x] 0
 結果を足すと `84` になる。Yulang2 の軽量版では `(collect x)[0]` と直書きすると
 この `later` が型から消え、この例の実行時に Wasm が停止する。
 `{my ys=collect x; ys[0]}` と置けば旧版でも行と値が一致する。
-Yulang3 は [§3.2](../spec/03-expressions.md) に従い、どちらでも受け手の行を残す。
+0.2.0-preview は [§3.2](../spec/03-expressions.md) に従い、どちらでも受け手の行を残す。
 [両版の比較](../web/playground/scripts/originals.mjs) では旧版の値を後者で調べる。
 
 通常のスクリプト用 VM は基本型を要素とするリストの結合、添字、`for`、リストと
@@ -1668,7 +1668,7 @@ both (outside (g ()))
 両版で読める `our g () = h({on:true,}, a::get())` に置き換えた場合、
 `g` は両版とも `() -> [a] int` になる。[比較テスト](../web/playground/scripts/originals.mjs)
 では、Yulang2 は `h` を `{on?: bool} -> 'a -> 'a` と表示し、`outside (g ())` は
-`10` を返す。Yulang3 は選んだ関数の許可で引数を評価するため、この例では
+`10` を返す。0.2.0-preview は選んだ関数の許可で引数を評価するため、この例では
 `ha` が捕捉して `4` を返す。`on:false` なら両版とも `10` になる。
 
 ## モジュールとテスト

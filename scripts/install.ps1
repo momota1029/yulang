@@ -22,7 +22,7 @@ function Resolve-YulangLatestReleaseTag {
     $releasesUrl = "https://api.github.com/repos/$Repo/releases?per_page=100"
     try {
         # /releases/latest excludes prereleases. The list endpoint is newest
-        # first, so select its first non-draft Yulang3 release; v0.1.* is Yulang2.
+        # first, so select its first non-draft release outside v0.1.*, which is Yulang2.
         $release = @(
             Invoke-RestMethod -Uri $releasesUrl -Headers @{ Accept = "application/vnd.github+json" } -UserAgent "yulang-installer" -ErrorAction Stop |
                 Where-Object { -not $_.draft -and -not $_.tag_name.StartsWith("v0.1.") } |

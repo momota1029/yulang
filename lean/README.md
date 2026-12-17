@@ -1,4 +1,4 @@
-# Yulang3 型推論の形式化
+# Yulang 0.2.0-preview 型推論の形式化
 
 現在の統合推論の目標は[設計文書 §6](../notes/design/2026-12-15-unified-inference.md)、
 再帰関数群を扱う [RecursiveExecution.sound](Yulang/RecursiveExecution.lean)、
@@ -1664,7 +1664,7 @@ lake env lean --trust=0 --run RunRegularInference.lean
 | `Yulang.ModuleRoles` / `Yulang.QualifiedExamples` | 与えられた部分割当てとinterfaceに対するEOF検査、実際のresolverによる残留role制約の確認、公開型に使う未確定slotの拒否、公開schemeの意味と解の拡張に対する独立性、辞書の有無・型の後決め・非空の潜在行の正例と負例 | module全体から未解決制約を漏れなく収集するsource pass、部分型の解を探索すること、opaqueな意味的型の内部表現に関する閉性 |
 | `Yulang.ModuleVisibility` / `Yulang.ModuleDictionaries` | 自file・import・accessの可視判定を実際のEOF検査と辞書木の構成へ接続、非可視宣言の変更・宣言順序・重複による不変性、公開schemeの意味保存、全nodeの可視な由来、file間で渡された辞書木の保持 | source module/import/access解析、未定型の推論、source宣言identityの割当て |
 | `Yulang.EOFNoDefaulting` | EOFの未定slotをimpl検索より先に拒否、既存`finishModule`・file可視な`finish`との成功の同値、可視implに依らない未定型の拒否、型確定後の失敗goal、公開型の閉性・同じexportの保持、impl増加で同じexportまたは具体的な曖昧さになること | sourceからの全残留制約の収集、一般化slotの分類、通常の型推論、source診断の位置・文言 |
-| `Yulang.EOFRoleInference`（旧仕様の参考実装） | ground headからcompletion候補を列挙する独立した実験の正確性。追加公理の監査には含める | 決定33により現行Yulang3の推論入口ではない。`Yulang`からはexportしない。未定型を唯一implから補完する規則は採用しない |
+| `Yulang.EOFRoleInference`（旧仕様の参考実装） | ground headからcompletion候補を列挙する独立した実験の正確性。追加公理の監査には含める | 決定33により現行0.2.0-previewの推論入口ではない。`Yulang`からはexportしない。未定型を唯一implから補完する規則は採用しない |
 | `Yulang.RoleEvidence` / `Yulang.RoleEvidenceExamples` | role要求を持つ既存のPolySignatureについて、呼出側の存在具体化と証拠要求、handler側のrigidな全称検査と署名辞書、qualified生成器を使った双方向の一致、実際の符号付きモデルでの辞書使用と証拠欠如の負例 | sourceのoperation/handler構文全体のelaboration、atomのpayload内部の局所変数、型付けから実行時の上界・安全性を導くこと |
 | `Yulang.Roles` | 第一階 impl 集合の一方向照合、Paterson 型条件による置換後の型サイズの真の減少と深さ制限なしの解決の停止、健全性、到達する head に重なりがない場合の完全性、到達可能な head の重なりと曖昧さの同値、正例・負例 | generic role の method dispatch、章6.4の receiver 下界による解決保留、effect との相互作用、operation-local role 制約、推論の制約言語との統合 |
 | `Yulang.RoleVisibility` / `Yulang.RoleDictionaries` | 可視impl増加で成功は成功または曖昧、曖昧性保存、順序・重複不変、実際のresolverから全where子を持つ辞書木を構成、成功とのiff、成功継続時の木全体保存、受け渡した辞書の保持と既存WithEvidenceへの接続 | source method bodyの実行、未知型の代入探索、重複するgiven binderのsource選択規則 |

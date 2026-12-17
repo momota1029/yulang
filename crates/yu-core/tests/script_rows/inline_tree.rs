@@ -1,4 +1,4 @@
-//! Compile a suspended inline sequence using ordinary Y3 functions and roles.
+//! Compile a suspended inline sequence using ordinary Yulang functions and roles.
 use super::*;
 use yu_core::effect::nominal::syntax::yumark::{InlineStep, fold_inline};
 

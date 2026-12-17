@@ -11,7 +11,7 @@ usage() {
 usage: scripts/install.sh [--version <tag|latest>] [--prefix <dir>] [--repo <owner/repo>] [--no-modify-path]
 
 Environment:
-  YULANG_VERSION       Release tag to install. Defaults to the newest published Yulang3 release.
+  YULANG_VERSION       Release tag to install. Defaults to the newest published release that is not v0.1.* (Yulang2).
   YULANG_INSTALL_DIR   Install prefix. Defaults to ~/.yulang.
   YULANG_INSTALL_REPO  GitHub repository. Defaults to momota1029/yulang.
   YULANG_RELEASE_BASE_URL
@@ -217,7 +217,7 @@ latest_release_tag() {
   fi
 
   # /releases/latest excludes prereleases. The list endpoint is newest first,
-  # so select its first non-draft Yulang3 release instead.
+  # so select its first non-draft release outside v0.1.* instead.
   latest_tag="$(
     printf '%s\n' "$releases" | awk '
       /^[[:space:]]*"tag_name"[[:space:]]*:/ {

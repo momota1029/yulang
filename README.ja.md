@@ -53,11 +53,12 @@ all_paths: 'a [flip, 'r] -> ['r] list 'a
 
 ## 現状
 
-このブランチは **Yulang3** で、型推論と実行系を作り直したものです。
+これは **Yulang 0.2.0-preview** で、型推論と実行系を作り直したものです。
 プレビュー版です。ガイドと playground の例は動きますが、言語の一部はまだ動かず、構文や型の表示も変わることがあります。
 
 - 言語仕様は [`spec/`](spec/) にあります。言語の意味はこれが正本で、Rust の実装はそれに従います。
 - 型推論の核は Lean で形式化しています（[`lean/`](lean/)）。核の一部についての健全性定理は証明済みです。言語全体を一つの定理で覆う証明はまだありません。
+- Yulang で書くマークアップ記法 Yumark を、同じコンパイラの上で作っています。文書値はすでに HTML に描画でき、別の実行例のプログラムで PDF にも組めます。[`examples/README.md`](examples/README.md) の Yumark の節と [`spec/yumark.md`](spec/yumark.md) を参照してください。
 - 前の実装（Yulang2）は tag [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final) で終わっています。Yulang2 のリリースは `v0.1.0-alpha.*` です。
 
 ## インストール
@@ -109,7 +110,7 @@ yulang test FILE                     ファイル内のテストを実行する
 | [`syntax-reference/`](syntax-reference/) | 構文リファレンス（英日） |
 | [`notes/`](notes/) | 設計文書と検証の記録 |
 
-開発は `dev` ブランチで行い、`main` はそれに追いつかせます。サイトは `main` から作られます。
+開発は `main` で行い、サイトも `main` から作られます。
 
 ## ライセンス
 
