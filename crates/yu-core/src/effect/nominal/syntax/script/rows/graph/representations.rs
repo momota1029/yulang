@@ -45,8 +45,6 @@ impl Table {
                 .unwrap_or(cap);
             (least, cap)
         });
-        #[cfg(test)]
-        observations::record(g, Some(&table));
         table
     }
 
@@ -132,6 +130,8 @@ impl Graph {
         }
         let after = transpose(self);
         let base = Table::build(self, &after);
+        #[cfg(test)]
+        let snapshot = observations::record(self, Some(&base));
         if has_wide {
             self.inner_representations.extend(
                 sites
@@ -142,6 +142,8 @@ impl Graph {
         open.then(|| {
             Arc::new(Cache {
                 after,
+                #[cfg(test)]
+                snapshot,
                 base,
                 has_wide,
                 sites: sites
@@ -176,6 +178,8 @@ impl Site {
 #[derive(Debug)]
 pub(in super::super) struct Cache {
     after: Vec<Vec<Id>>,
+    #[cfg(test)]
+    snapshot: Option<String>,
     base: Table,
     has_wide: bool,
     sites: HashMap<Site, Id>,
@@ -220,6 +224,8 @@ impl Scheme {
         };
         // Without a wide source no new widening can be selected.
         if !s.cache.has_wide && !entries().any(|(_, b)| matches!(b, Base::Float | Base::Rat)) {
+            #[cfg(test)]
+            observations::instance(&s.cache, entries(), None);
             return;
         }
         let mut ports = vec![Bound::NEVER; s.cache.after.len()];
@@ -227,6 +233,8 @@ impl Scheme {
             ports[i] = Bound::scalar(b).join(ports[i]);
         }
         let incoming = Table::propagate(&s.cache.after, |i| (ports[i], ports[i]));
+        #[cfg(test)]
+        observations::instance(&s.cache, entries(), Some(&incoming));
         local.representations = Some(Rc::new(Instance {
             cache: s.cache.clone(),
             incoming,

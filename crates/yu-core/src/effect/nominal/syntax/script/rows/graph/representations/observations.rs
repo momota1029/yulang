@@ -9,6 +9,9 @@ use std::collections::BTreeSet;
 #[derive(Default)]
 struct Report {
     checks: BTreeSet<String>,
+    instances: BTreeSet<String>,
+    stale: Option<String>,
+    forgotten: Option<String>,
     changed: Option<String>,
     skipped: bool,
     promoted: Option<String>,
@@ -20,9 +23,9 @@ thread_local! {
     static REPORT: RefCell<Option<Report>> = const { RefCell::new(None) };
 }
 
-pub(super) fn record(g: &Graph, table: Option<&Table>) {
+pub(super) fn record(g: &Graph, table: Option<&Table>) -> Option<String> {
     REPORT.with_borrow_mut(|report| {
-        let Some(r) = report else { return };
+        let r = report.as_mut()?;
         r.skipped |= table.is_none();
         let before: Vec<_> = g.ports.iter().map(|p| &p.before).collect();
         let mut open = None;
@@ -80,6 +83,50 @@ pub(super) fn record(g: &Graph, table: Option<&Table>) {
             targets[i] = "none";
             r.changed = Some(example(&targets, false));
         }
+        Some(input)
+    })
+}
+
+pub(super) fn instance(
+    cache: &Cache,
+    entries: impl Iterator<Item = (Id, Base)>,
+    incoming: Option<&Table>,
+) {
+    let Some(s) = &cache.snapshot else { return };
+    REPORT.with_borrow_mut(|report| {
+        let Some(r) = report else { return };
+        let mut args: Vec<_> = entries.map(|(i,b)| format!("({i},{})", lower(Bound::scalar(b)))).collect();
+        args.sort_unstable();
+        let args = args.join(",");
+        let mut targets = Vec::new();
+        let mut new = None;
+        for i in 0..cache.after.len() {
+            let original = cache.base.get(i);
+            let answer = incoming.map_or(original, |d| cache.base.read(d,i));
+            if answer != original && answer.is_some() {
+                new = Some(i);
+            }
+            targets.push(match answer {
+                None => "none",
+                Some(Base::Float) => "some .float",
+                Some(Base::Rat) => "some .rat",
+                Some(other) => panic!("unexpected target {other:?}"),
+            });
+        }
+        let example = |args:&str, xs: &[&str], expected| {
+            format!(
+                "example : Yulang.UnifiedInference.InstantiatedReplay.check {s} [{args}] [{}] = {expected} := by decide +kernel\n",
+                xs.join(",")
+            )
+        };
+        r.instances.insert(example(&args, &targets,true));
+        if r.stale.is_none() && let Some(i) = new {
+            // Keep the snapshot and answers but remove the actual arguments.
+            r.stale = Some(example("", &targets, false));
+            // Keep the bindings and drop the new key at one site.
+            targets[i] = "none";
+            r.forgotten = Some(example(&args,&targets,false));
+        }
     });
 }
 
@@ -123,16 +170,44 @@ say (f(3, 1))",
             .inspect_at(source.into(), None)
             .unwrap_or_else(|e| panic!("{source}: {e:?}"));
     }
+    for program in [
+        "my call f x y=(f x, f(y))\n(call tag 1 2, call tag 1 2.0)",
+        "my call (x:'a) (y:'a)=x.f\n(call 1 2.0, call 1 2)",
+        "my pick x y=(case just x: just n -> n, nil -> y).f\npick 1 2.0",
+        "my pick x y=tag (case just x: just n -> n, nil -> y)\npick 1 2.0",
+        "my pick x y=tag ((cell {a:(x,true),b:(y,true)}).a.0)\npick 1 2.0",
+        "my get y {a=y}=a\nmy pick x y=tag (get y {a:x,})\npick 1 2.0",
+    ] {
+        let source = format!(
+            "role F 'a:
+    type v
+    our a.f: v
+impl F int {{type v=bool; our x.f=true}}
+impl F float {{type v=int; our x.f=99}}
+struct cell 't {{a:'t,b:'t}}
+my tag x=x.f
+{program}"
+        );
+        prelude
+            .compile_script(source.as_str().into())
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+    }
     let report = REPORT.with_borrow_mut(|r| r.take().unwrap());
     assert!(report.skipped, "missing skipped table");
+    assert!(!report.instances.is_empty());
+    let stale = report.stale.expect("no fresh specialization");
+    let forgotten = report.forgotten.expect("no new key");
     let promoted = report.promoted.expect("missing open cap");
     assert!(report.float && report.rat, "missing numeric target");
     let changed = report.changed.expect("missing altered measurement");
     if let Some(path) = std::env::var_os("YULANG_DISPATCH_REPORT") {
         let mut out = String::from(
-            "import Yulang.DispatchReplay\nopen Yulang.UnifiedInference.DispatchReplay\n",
+            "import Yulang.InstantiatedReplay\nopen Yulang.UnifiedInference.DispatchReplay\n",
         );
         out.extend(report.checks);
+        out.extend(report.instances);
+        out.push_str(&stale);
+        out.push_str(&forgotten);
         out.push_str(&changed);
         out.push_str(&promoted);
         std::fs::write(path, out).unwrap();
