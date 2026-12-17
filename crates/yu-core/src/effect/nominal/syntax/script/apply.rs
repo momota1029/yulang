@@ -766,7 +766,34 @@ impl Data {
         Self::Partial(Rc::new(part))
     }
 
-    fn definition(&self) -> Option<(&Definition, usize)> {
+    // A general alias can be wrapped in the value restriction and in
+    // protection windows. Attach the evidence to a private copy of its
+    // closure. Neither wrapper can be dropped or evaluated here.
+    pub(super) fn attach_selection(
+        &mut self,
+        arithmetic: Option<Rc<rows::arithmetic::Selection>>,
+        delivered: Option<rows::Received>,
+    ) {
+        let mut at = self;
+        let part = loop {
+            match at {
+                Self::Restricted(_, v) => at = Rc::make_mut(v),
+                Self::Callback(c) => at = &mut Rc::make_mut(c).callee,
+                Self::Function(f) => *at = Self::Partial(Rc::new(Partial::new(f.clone()))),
+                Self::Partial(p) => break Rc::make_mut(p),
+                _ => return,
+            }
+        };
+        if let Some(selection) = arithmetic {
+            part.local.numeric = Some(selection);
+        }
+        if let Some(args) = delivered {
+            Rc::make_mut(part.local.numeric.get_or_insert_with(Default::default)).received =
+                Some(args);
+        }
+    }
+
+    pub(super) fn definition(&self) -> Option<(&Definition, usize)> {
         match self {
             Self::Restricted(_, f) => f.definition(),
             Self::Callback(c) => c.callee.definition(),

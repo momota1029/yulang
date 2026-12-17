@@ -13,6 +13,7 @@ pub(in super::super) struct Selection {
     pub(in super::super) operations: HashMap<u32, Base>,
     pub(in super::super) calls: HashMap<u32, Rc<Selection>>,
     parameters: HashMap<usize, Base>,
+    pub(in super::super) received: Option<Received>,
 }
 
 impl Scheme {

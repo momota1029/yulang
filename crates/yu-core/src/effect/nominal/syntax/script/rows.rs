@@ -10,11 +10,12 @@ use crate::recursive::graph::partition;
 use graph::{Graph, Id};
 
 pub(super) mod arithmetic;
-pub(super) use graph::representations::Instance as Representations;
+pub(super) use graph::representations::{Arguments as Received, Instance as Representations};
 mod computation;
 #[cfg(test)]
 mod context;
 mod defaults;
+mod frontier;
 use defaults::{Choice, Layout, Template};
 mod display;
 use computation::{ChainBuilder, GraphPlan, Plan, Transfer};
@@ -152,6 +153,7 @@ pub struct Scheme {
     displays: Vec<(Ty, Formatting)>,
     arithmetic: Vec<Requirement>,
     dispatch: Option<Box<graph::representations::Bindings>>,
+    forwarding: Option<Box<graph::representations::Links>>,
     has_origins: bool,
     template: Option<Box<Template>>,
 }
@@ -586,7 +588,11 @@ impl Scheme {
     }
 
     fn instantiate(&self, g: &mut Graph) -> Id {
-        let value = self.open(g, false);
+        self.instantiate_at(g, None)
+    }
+
+    fn instantiate_at(&self, g: &mut Graph, site: Option<&Node>) -> Id {
+        let value = self.open(g, false, site);
         g.instantiated(value);
         if self.captures.is_none()
             && let Ty::List(i, item, None) = &self.ty
@@ -597,7 +603,7 @@ impl Scheme {
         value
     }
 
-    fn open(&self, g: &mut Graph, preserve_boundary: bool) -> Id {
+    fn open(&self, g: &mut Graph, preserve_boundary: bool, site: Option<&Node>) -> Id {
         let mut instance = Instance {
             arithmetic: &self.arithmetic,
             stored: self.stored,
@@ -698,6 +704,11 @@ impl Scheme {
             Some(t) => t.instantiate(g, &mut instance),
             None => instance.open(g, &self.ty, true),
         };
+        if let (Some(bindings), Some(at)) = (&self.dispatch, site) {
+            g.bind_arguments(at, root, bindings, &instance.values);
+        } else if let (Some(links), Some(at)) = (&self.forwarding, site) {
+            g.rebind_arguments(at, root, links, &instance.values);
+        }
         if let Some(view) = &self.value_record_presence {
             g.result_record_views.insert(root, view.clone());
         }
@@ -1202,6 +1213,7 @@ impl Schedule {
         locals: &HashMap<*const Definition, Id>,
         owner: usize,
         f: &Rc<Definition>,
+        at: Option<&Node>,
     ) -> Option<Id> {
         if let Some(&id) = locals.get(&Rc::as_ptr(f)) {
             return Some(g.reference(id));
@@ -1215,7 +1227,7 @@ impl Schedule {
             self.defer(owner, Rc::as_ptr(f));
             return None;
         };
-        Some(s.instantiate(g))
+        Some(s.instantiate_at(g, at))
     }
 
     fn scheme<'a>(&'a self, f: &'a Definition) -> Option<&'a Arc<Scheme>> {

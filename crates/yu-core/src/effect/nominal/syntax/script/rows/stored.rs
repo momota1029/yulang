@@ -171,7 +171,7 @@ impl Store {
                 captures.open(&mut g, &mut Instance::default());
                 continue;
             }
-            let root = s.open(&mut g, true);
+            let root = s.open(&mut g, true, None);
             g.projections.push(root);
             if s.stored.is_some() {
                 weak_ops.extend_from_slice(&g.operators[ops..]);

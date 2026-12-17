@@ -264,6 +264,7 @@ impl Driver<'_> {
     fn publish_plans(&mut self, mut g: Graph) {
         self.representations.extend(g.take_representations());
         self.column_plans.extend(g.take_column_plans());
+        self.representation_calls.extend(g.inner_calls);
         #[cfg(test)]
         self.prerequisite_reports.extend(g.prerequisite_reports);
         self.field_checks.extend(g.field_checks);
@@ -1015,7 +1016,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         match self.d.global_entry(self.position, name, site) {
             Ok(Some((value, key))) => {
                 if let Some(s) = key.and_then(|k| self.d.stored.values.get(&k)) {
-                    return Some(Reference::Port(s.instantiate(self.g)));
+                    return Some(Reference::Port(s.instantiate_at(self.g, Some(site))));
                 }
                 Some(Reference::Global(value))
             }
@@ -1425,19 +1426,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return Some(self.g.reference(*p));
         }
         match self.resolve(name, site)? {
-            Reference::Global(v) => self.global(v),
+            Reference::Global(v) => self.global(v, Some(site)),
             Reference::Port(f) => Some(f),
         }
     }
 
-    fn global(&mut self, value: &Data) -> Option<Id> {
+    fn global(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
         if let Some(scheme) = self.d.stored.binding(value) {
-            return Some(scheme.instantiate(self.g));
+            return Some(scheme.instantiate_at(self.g, site));
         }
         // Keep every arrow of a declared handler, including stages before
         // saturation. A reinstallation in the SCC is an ordinary back edge.
         if let Some(f) = value.row_definition() {
-            return self.schedule.reference(self.g, self.locals, self.owner, f);
+            return self
+                .schedule
+                .reference(self.g, self.locals, self.owner, f, site);
         }
         match value {
             Data::Operation(id, owner, head) => {
@@ -1846,7 +1849,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return self.handle(h, action, value, now, handler::Site::Named);
         }
         let before = self.g.operators.len();
-        let Some(f) = self.global(value) else {
+        let Some(f) = self.global(value, Some(head)) else {
             // The outer function may have no open signature.
             // Its actuals still constrain stored bindings. Keep
             // those obligations without inferring a result for the call.
@@ -1944,7 +1947,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         return self.linked_shape_call(owner, parts, &head, now);
                     }
                     if let Some(s) = self.d.stored.values.get(&key) {
-                        let f = s.instantiate(self.g);
+                        let f = s.instantiate_at(self.g, Some(&head));
                         return self.arguments(f, parts, now);
                     }
                     return self.global_call(self.d.linked_value(&key)?, &head, parts, now);

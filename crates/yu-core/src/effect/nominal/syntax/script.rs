@@ -591,6 +591,7 @@ impl Prelude {
             revision.as_deref_mut().map(|r| (r, &root)),
         )?;
         let mut cast_headers = cast_headers.into_iter();
+        let mut frontier = d.capture_frontier(scope, &headers);
         let mut deferred = Vec::new();
         let mut initialized = false;
         for (i, item) in statements.into_iter().enumerate() {
@@ -676,6 +677,11 @@ impl Prelude {
                     }
                     d.globals.insert(at.binding_key(&name), value);
                 }
+                // Resolve pending readers at the first cut where all
+                // statically known captures have been initialized.
+                if let Some(mut ready) = frontier.remove(&i) {
+                    d.infer_rows(&mut ready)?;
+                }
             } else if item.kind() == K::CastDeclaration {
                 cast_headers.next().unwrap().validate(&mut d, &item)?;
             } else {
@@ -690,6 +696,7 @@ impl Prelude {
         if initialized {
             // A computed capture can supply a type after its initializer.
             // Retry only components which could not yet be generalized.
+            deferred.retain(|f| f.inferred.get().is_none());
             d.infer_rows(&mut deferred)?;
         }
         // Calls check the open body before specialization. Check every
@@ -902,6 +909,7 @@ struct Driver<'a> {
     buffered_plans: HashMap<Node, bool>,
     method_plans: HashMap<Node, usize>,
     representations: HashMap<Node, Base>,
+    representation_calls: HashMap<Node, rows::Received>,
     display_plans: std::collections::HashSet<Node>,
     keyed_plans: std::collections::HashSet<Node>,
     evidence: Option<Rc<rows::Evidence>>,
@@ -971,14 +979,18 @@ impl Driver<'_> {
         if let Some(x) = env.get(name) {
             return Ok(Some(x.clone()));
         }
-        let value = self.lookup_global(env, name, site)?.cloned();
-        if let Some(Data::Function(f)) = &value
-            && let Some(selection) = &env.numeric
-            && let Some(args) = selection.calls.get(&u32::from(site.text_range().start()))
+        let mut value = self.lookup_global(env, name, site)?.cloned();
+        if let Some(callee) = &mut value
+            && let Some((f, _)) = callee.definition()
         {
-            let mut part = apply::Partial::new(f.clone());
-            part.local.numeric = Some(args.clone());
-            return Ok(Some(Data::Partial(Rc::new(part))));
+            let arithmetic = env
+                .numeric
+                .as_ref()
+                .and_then(|s| s.calls.get(&u32::from(site.text_range().start())));
+            let transmitted = self.representation_arguments(env, site, f);
+            if arithmetic.is_some() || transmitted.is_some() {
+                callee.attach_selection(arithmetic.cloned(), transmitted);
+            }
         }
         Ok(value)
     }

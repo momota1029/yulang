@@ -175,7 +175,7 @@ impl Driver<'_> {
     ) -> Option<std::collections::HashSet<Node>> {
         let (g, _) = self.probe(env, |src, now| {
             src.schedule.shape_only = true;
-            let f = src.global(callee)?;
+            let f = src.global(callee, None)?;
             src.c_call(f, tail, now)
         })?;
         Some(

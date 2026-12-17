@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 struct Report {
     checks: BTreeSet<String>,
     instances: BTreeSet<String>,
+    damaged: Option<String>,
     stale: Option<String>,
     forgotten: Option<String>,
     changed: Option<String>,
@@ -87,45 +88,78 @@ pub(super) fn record(g: &Graph, table: Option<&Table>) -> Option<String> {
     })
 }
 
+fn bits(b: transport::Bits) -> String {
+    format!("⟨{},{}⟩", b.hit, b.excluded)
+}
+fn flags(v: Flags) -> String {
+    format!("({}, {})", bits(v.wide), bits(v.rational))
+}
+
 pub(super) fn instance(
     cache: &Cache,
     entries: impl Iterator<Item = (Id, Base)>,
+    received: impl Iterator<Item = (Id, Flags)>,
     incoming: Option<&Table>,
 ) {
     let Some(s) = &cache.snapshot else { return };
     REPORT.with_borrow_mut(|report| {
         let Some(r) = report else { return };
-        let mut args: Vec<_> = entries.map(|(i,b)| format!("({i},{})", lower(Bound::scalar(b)))).collect();
-        args.sort_unstable();
-        let args = args.join(",");
-        let mut targets = Vec::new();
-        let mut new = None;
-        for i in 0..cache.after.len() {
-            let original = cache.base.get(i);
+        let mut facts: Vec<_> = received.collect();
+        let plain=facts.is_empty();
+        let mut args = Vec::new();
+        for (i,b) in entries {
+            let x=Bound::scalar(b);
+            args.push(format!("({i},{})",lower(x)));
+            facts.push((i,Flags::encode(x,x)));
+        }
+        let mut targets=Vec::new();
+        let mut all=Vec::new();
+        let mut new=None;
+        for i in 0..cache.after.len(){
+            let original=cache.base.get(i);
             let answer = incoming.map_or(original, |d| cache.base.read(d,i));
-            if answer != original && answer.is_some() {
-                new = Some(i);
+            if answer != original && answer.is_some(){new=Some(i);}
+            if let Some(t)=incoming{
+                all.push(cache.base.flags(i).add(t.flags(i)));
             }
-            targets.push(match answer {
-                None => "none",
-                Some(Base::Float) => "some .float",
-                Some(Base::Rat) => "some .rat",
-                Some(other) => panic!("unexpected target {other:?}"),
+            targets.push(match answer{
+                None=>"none",
+                Some(Base::Float)=>"some .float",
+                Some(Base::Rat)=>"some .rat",
+                Some(other)=>panic!("unexpected target {other:?}"),
             });
         }
-        let example = |args:&str, xs: &[&str], expected| {
+        if plain{
+            args.sort_unstable();
+            r.instances.insert(format!(
+                "example : Yulang.UnifiedInference.InstantiatedReplay.check {s} [{}] [{}] = true := by decide +kernel\n",
+                args.join(","),targets.join(",")
+            ));
+        }
+        let mut supplied:Vec<_>=facts.into_iter().map(|(i,v)| format!("⟨{i},{},{}⟩", bits(v.wide),bits(v.rational))).collect();
+        supplied.sort_unstable();
+        let supplied=supplied.join(",");
+        let example=|args:&str,xs:&[&str],observed:&[Flags],expected|{
+            let table=if incoming.is_some(){
+                format!("some [{}]",observed.iter().copied().map(flags).collect::<Vec<_>>().join(","))
+            } else { "none".to_string() };
             format!(
-                "example : Yulang.UnifiedInference.InstantiatedReplay.check {s} [{args}] [{}] = {expected} := by decide +kernel\n",
+                "example : Yulang.UnifiedInference.TransportReplay.check {s} [{args}] ([{}], {table}) = {expected} := by decide +kernel\n",
                 xs.join(",")
             )
         };
-        r.instances.insert(example(&args, &targets,true));
-        if r.stale.is_none() && let Some(i) = new {
-            // Keep the snapshot and answers but remove the actual arguments.
-            r.stale = Some(example("", &targets, false));
-            // Keep the bindings and drop the new key at one site.
-            targets[i] = "none";
-            r.forgotten = Some(example(&args,&targets,false));
+        r.instances.insert(example(&supplied,&targets,&all,true));
+        if !plain && r.stale.is_none() && let Some(i)=new{
+            r.stale=Some(example("",&targets,&all,false));
+            let mut wrong=targets.clone();
+            wrong[i]="none";
+            r.forgotten=Some(example(&supplied,&wrong,&all,false));
+        }
+        // Flip an exclusion bit whose answer is still none. Passing only
+        // the final keys could not distinguish the two measurements.
+        if r.damaged.is_none() && let Some(i)=all.iter().position(|v| !v.wide.hit){
+            all[i].wide.excluded = !all[i].wide.excluded;
+            r.damaged=Some(example(&supplied,&targets,&all,false));
         }
     });
 }
@@ -171,6 +205,7 @@ say (f(3, 1))",
             .unwrap_or_else(|e| panic!("{source}: {e:?}"));
     }
     for program in [
+        "my pick p=(case just p.x: just n -> n, nil -> p.y).f\nmy alias=pick\nmy other=alias\nour read ()=other {x:1,y:2.0}\nread ()",
         "my call f x y=(f x, f(y))\n(call tag 1 2, call tag 1 2.0)",
         "my call (x:'a) (y:'a)=x.f\n(call 1 2.0, call 1 2)",
         "my pick x y=(case just x: just n -> n, nil -> y).f\npick 1 2.0",
@@ -202,11 +237,12 @@ my tag x=x.f
     let changed = report.changed.expect("missing altered measurement");
     if let Some(path) = std::env::var_os("YULANG_DISPATCH_REPORT") {
         let mut out = String::from(
-            "import Yulang.InstantiatedReplay\nopen Yulang.UnifiedInference.DispatchReplay\n",
+            "import Yulang.InstantiatedReplay\nimport Yulang.TransportReplay\nopen Yulang.UnifiedInference.DispatchReplay\n",
         );
         out.extend(report.checks);
         out.extend(report.instances);
         out.push_str(&stale);
+        out.push_str(&report.damaged.expect("missing silent corruption"));
         out.push_str(&forgotten);
         out.push_str(&changed);
         out.push_str(&promoted);

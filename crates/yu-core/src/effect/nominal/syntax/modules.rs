@@ -400,6 +400,23 @@ impl Link {
         ))
     }
 
+    // Requested lazily only when a function was blocked on an
+    // uninitialized value. A flat binding can expose several names.
+    pub fn binding_slots(&self) -> HashMap<String, usize> {
+        if !self.flat {
+            return (0..self.items.len())
+                .map(|i| (self.at(i).key(), i))
+                .collect();
+        }
+        let mut slots = HashMap::new();
+        for (name, ids) in self.scopes[0].local.iter() {
+            for &i in ids {
+                slots.insert(self.at(i).binding_key(name), i);
+            }
+        }
+        slots
+    }
+
     // Record the same resolved keys as the compiler. In particular a
     // qualified access or an alias may refer to a shadowed declaration.
     pub fn trace_tests(&mut self) {

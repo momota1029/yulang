@@ -274,6 +274,7 @@ impl Graph {
             displays,
             arithmetic: super::operators::ordered(arithmetic)?,
             dispatch: None,
+            forwarding: self.exported_links(root, |i| env.scalar(self, i).0),
             has_origins: !env.origins.is_empty(),
             value_record_presence: self.record_result_view(root),
             demands: env.demands.into_boxed_slice(),

@@ -95,6 +95,8 @@ pub(super) struct Graph {
     demands: HashMap<Id, DemandSite>,
     expressions: HashMap<Id, Node>,
     representation_sites: Vec<(Id, Node)>,
+    representation_links: Vec<(Node, representations::Links)>,
+    pub(super) inner_calls: Vec<(Node, representations::Arguments)>,
     pub(super) inner_representations: Vec<(Node, Base)>,
     calls_at: Vec<(Id, Id, Node)>,
     pub failed_bound: Option<Box<origins::BoundFailure>>,
@@ -863,7 +865,7 @@ impl Graph {
         }
         // A binding can acquire its arrow only after calls are connected.
         // Its remaining parameters are as open as a declared function's.
-        if let Some(root) = self.initializer.take()
+        if let Some(root) = self.initializer
             && self.is_arrow(root)
         {
             self.projections.push(root);

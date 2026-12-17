@@ -101,6 +101,7 @@ impl Driver<'_> {
             + self.buffered_plans.len()
             + self.method_plans.len()
             + self.representations.len()
+            + self.representation_calls.len()
             + self.keyed_plans.len()
     }
 }

@@ -813,7 +813,7 @@ pub(super) fn resolve(
                 && let Some(method) = d.methods.get(&(owner.into(), call.op.method()?.into()))
                 && method.visible_at(&call.node)
             {
-                let method = schedule.reference(g, locals, call.owner, method)?;
+                let method = schedule.reference(g, locals, call.owner, method, None)?;
                 let fun = g.call(method, call.left, None, call.now);
                 let output = g.call(fun, call.right, None, call.now);
                 g.flow(output, call.result);
@@ -1002,7 +1002,7 @@ pub(super) fn resolve(
                 && method.visible_at(&dot.node)
                 && (d.bundled.defining_scope(owner, &dot.node) || schedule.scheme(method).is_some())
             {
-                let method = schedule.reference(g, locals, dot.owner, method)?;
+                let method = schedule.reference(g, locals, dot.owner, method, None)?;
                 dot.apply_method(g, method);
                 projected = true;
                 continue;

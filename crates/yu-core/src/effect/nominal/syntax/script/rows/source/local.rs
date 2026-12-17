@@ -331,6 +331,7 @@ impl Graph {
         self.inner_representations
             .extend(source.take_representations());
         self.column_plans.extend(source.take_column_plans());
+        self.inner_calls.extend(source.inner_calls);
         self.field_checks.extend(source.field_checks);
         self.reference_checks.extend(source.reference_checks);
         self.local_groups.extend(source.local_groups);

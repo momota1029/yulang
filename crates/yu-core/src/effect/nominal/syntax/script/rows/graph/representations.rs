@@ -5,6 +5,10 @@ use super::*;
 
 #[cfg(test)]
 mod observations;
+mod transport;
+pub(in super::super::super) use transport::Arguments;
+use transport::Flags;
+pub(in super::super) use transport::Links;
 
 // DispatchRepresentation.get_iff and InstantiatedDispatch.read_iff.
 // A producer in the body and a producer provided by the caller each
@@ -43,25 +47,24 @@ impl Table {
                 .copied()
                 .flatten()
                 .unwrap_or(cap);
-            (least, cap)
+            Flags::encode(least, cap)
         });
         table
     }
 
-    fn propagate(after: &[Vec<Id>], bounds: impl Fn(Id) -> (Bound, Bound)) -> Self {
+    fn propagate(after: &[Vec<Id>], bounds: impl Fn(Id) -> Flags) -> Self {
         let mut work = Vec::new();
-        let mut collect = |base: Base| {
+        let mut collect = |pick: fn(Flags) -> transport::Bits| {
             let mut hit = vec![false; after.len()];
             let mut excluded = vec![false; after.len()];
-            let ceiling = Bound::scalar(base);
             for i in 0..after.len() {
-                if bounds(i).0.scalars.downward().contains(base) {
+                if pick(bounds(i)).hit {
                     work.push(i);
                 }
             }
             mark(after, &mut hit, &mut work);
             for i in 0..after.len() {
-                if bounds(i).1.join(ceiling) != ceiling {
+                if pick(bounds(i)).excluded {
                     work.push(i);
                 }
             }
@@ -69,25 +72,17 @@ impl Table {
             Marks { hit, excluded }
         };
         Self {
-            wide: collect(Base::Float),
-            rational: collect(Base::Rat),
+            wide: collect(|f| f.wide),
+            rational: collect(|f| f.rational),
         }
     }
 
     fn get(&self, i: Id) -> Option<Base> {
-        self.read(self, i)
+        self.flags(i).key()
     }
 
     fn read(&self, incoming: &Table, i: Id) -> Option<Base> {
-        let accept =
-            |s: &Marks, d: &Marks| (s.hit[i] || d.hit[i]) && !s.excluded[i] && !d.excluded[i];
-        if accept(&self.wide, &incoming.wide) {
-            Some(Base::Float)
-        } else if accept(&self.rational, &incoming.rational) {
-            Some(Base::Rat)
-        } else {
-            None
-        }
+        self.flags(i).add(incoming.flags(i)).key()
     }
 }
 
@@ -116,14 +111,18 @@ impl Graph {
 
     pub(in super::super) fn prepare_dispatch(&mut self, open: bool) -> Option<Arc<Cache>> {
         let sites = std::mem::take(&mut self.representation_sites);
-        if sites.is_empty() {
+        let links = std::mem::take(&mut self.representation_links);
+        if sites.is_empty() && links.is_empty() {
             return None;
         }
         let has_wide = self
             .ports
             .iter()
             .any(|p| p.lower.scalars.contains(Base::Rat) || p.lower.scalars.contains(Base::Float));
-        if !open && !has_wide {
+        // DispatchTransport.Cold.skip is local. Keep exclusion bits
+        // when a later body can add a hit of its own.
+        let active = has_wide || links.iter().any(|(_, l)| l.downstream());
+        if !open && !active {
             #[cfg(test)]
             observations::record(self, None);
             return None;
@@ -139,13 +138,24 @@ impl Graph {
                     .filter_map(|(i, n)| Some((n.clone(), base.get(*i)?))),
             );
         }
+        if active && !links.is_empty() {
+            self.inner_calls.extend(
+                links
+                    .iter()
+                    .filter_map(|(n, l)| Some((n.clone(), l.send(&base, None)?))),
+            );
+        }
         open.then(|| {
             Arc::new(Cache {
                 after,
                 #[cfg(test)]
                 snapshot,
                 base,
-                has_wide,
+                has_wide: active,
+                calls: links
+                    .into_iter()
+                    .map(|(n, link)| (Site::new(&n, 0), link))
+                    .collect(),
                 sites: sites
                     .into_iter()
                     .map(|(i, n)| (Site::new(&n, 0), i))
@@ -183,6 +193,7 @@ pub(in super::super) struct Cache {
     base: Table,
     has_wide: bool,
     sites: HashMap<Site, Id>,
+    calls: HashMap<Site, Links>,
 }
 
 #[derive(Debug, Clone)]
@@ -222,19 +233,28 @@ impl Scheme {
                 .iter()
                 .filter_map(|(name, i)| Some((*i, local.get(name)?.upper_tag()?)))
         };
+        let supplied = local.numeric.as_ref().and_then(|s| s.received.as_ref());
+        let transferred = || supplied.into_iter().flat_map(|xs| xs.iter());
         // Without a wide source no new widening can be selected.
-        if !s.cache.has_wide && !entries().any(|(_, b)| matches!(b, Base::Float | Base::Rat)) {
+        if !s.cache.has_wide
+            && !transferred().any(|(_, v)| v.has_hit())
+            && !entries().any(|(_, b)| matches!(b, Base::Float | Base::Rat))
+        {
             #[cfg(test)]
-            observations::instance(&s.cache, entries(), None);
+            observations::instance(&s.cache, entries(), transferred(), None);
             return;
         }
-        let mut ports = vec![Bound::NEVER; s.cache.after.len()];
+        let mut ports = vec![Flags::default(); s.cache.after.len()];
         for (i, b) in entries() {
-            ports[i] = Bound::scalar(b).join(ports[i]);
+            let exact = Bound::scalar(b);
+            ports[i] = ports[i].add(Flags::encode(exact, exact));
         }
-        let incoming = Table::propagate(&s.cache.after, |i| (ports[i], ports[i]));
+        for (i, v) in transferred() {
+            ports[i] = ports[i].add(v);
+        }
+        let incoming = Table::propagate(&s.cache.after, |i| ports[i]);
         #[cfg(test)]
-        observations::instance(&s.cache, entries(), Some(&incoming));
+        observations::instance(&s.cache, entries(), transferred(), Some(&incoming));
         local.representations = Some(Rc::new(Instance {
             cache: s.cache.clone(),
             incoming,

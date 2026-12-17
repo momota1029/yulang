@@ -134,3 +134,63 @@ catch read (): ask::get(),_ -> 42"
     check(&src, &[("read", "() -> int")]);
     assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["99"]);
 }
+
+#[test]
+fn transfer_the_interface_of_a_projected_value_before_specialization() {
+    for (params, expression, values) in [
+        ("p", "case just p.x: just n -> n, nil -> p.y", "{x:1,y:2.0}"),
+        (
+            "p",
+            "case just p.x(): just n -> n, nil -> p.y()",
+            r"{x:(\() -> 1),y:(\() -> 2.0)}",
+        ),
+        (
+            "x g",
+            "case just x: just n -> n, nil -> g()",
+            r"1 (\() -> 2.0)",
+        ),
+        (
+            "f g",
+            "case just (f()): just n -> n, nil -> g()",
+            r"(\() -> 1) (\() -> 2.0)",
+        ),
+    ] {
+        for branch in ["({VALUE}).f", "tag ({VALUE})", "go tag ({VALUE})"] {
+            let body = branch.replace("{VALUE}", expression);
+            let source = format!(
+                "{TAG}\nmy original {params}={body}\nmy alias=original\nmy other=alias\n\
+                 our read ()=helper ()\nmy helper ()=other {values}\nread ()"
+            );
+            check(&source, &[("read", "() -> int")]);
+            assert_eq!(
+                compile(&source).run(&mut Vec::new(), 64).unwrap(),
+                ["99"],
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn multiple_uses_of_one_alias_have_independent_type_inputs() {
+    let source = format!(
+        "{TAG}\nmy original p=(case just p.x: just n -> n, nil -> p.y).f\nmy alias=original\n\
+        our read ()=(alias {{x:1,y:2.0}},alias {{x:1,y:2}},alias {{x:1.0,y:2}})\nread ()"
+    );
+    check(&source, &[("read", "() -> (int, bool, int)")]);
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["(99, true, 99)"]
+    );
+}
+
+#[test]
+fn passing_the_result_type_of_an_unused_callback_never_calls_it() {
+    let source = format!(
+        "{EFFECT}\nmy original p=(case just p.x(): just n -> n, nil -> p.y()).f\nmy alias=original\n\
+        our read ()=alias {{x:(\\() -> 1),y:(\\() -> {{ask::get(); 2.0}})}}\n\
+        catch read (): ask::get(), _ -> 42"
+    );
+    check(&source, &[("read", "() -> [ask] int")]);
+    assert_eq!(compile(&source).run(&mut Vec::new(), 64).unwrap(), ["99"]);
+}
