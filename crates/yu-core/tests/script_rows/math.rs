@@ -229,3 +229,65 @@ fn comments_do_not_draw_split_paragraphs_or_introduce_holes() {
         draw("$$\na &= 1 \\\n &= 2\n$$")
     );
 }
+
+#[test]
+fn cases_and_matrices_keep_nested_cells_and_order() {
+    let out = output(
+        r#"my ping s = { say s; '$x$ }
+say ('$cases(\ping("A") & "a  <&>", bmat(1,2;3,4) & \ping("B"), 0,)$).mathml"#,
+    );
+    assert!(out.starts_with("A\nB\n"), "{out}");
+    assert!(out.contains("<mo>{</mo><mtable columnalign='left'>"));
+    assert!(out.contains("<mtext>a  &lt;&amp;&gt;</mtext>"));
+    assert!(out.contains("<mo>[</mo><mtable>"));
+    assert!(out.contains("<mtd></mtd>"));
+    assert_eq!(out.matches("<mtr>").count(), 5);
+    let one = output("say ('$cases(1,2,)$).mathml");
+    assert_eq!(one.matches("<mtd>").count(), 2);
+    for (name, left, right) in [
+        ("mat", "(", ")"),
+        ("vmat", "|", "|"),
+        ("Vmat", "‖", "‖"),
+        ("Bmat", "{", "}"),
+        ("matrix", "", ""),
+    ] {
+        let out = output(&format!("say ('${name}(1,2;3,4)$).mathml"));
+        assert_eq!(out.matches("<mtd>").count(), 4);
+        if left.is_empty() {
+            assert!(!out.contains("<mo>"))
+        } else {
+            assert!(out.contains(&format!("<mo>{left}</mo><mtable>")));
+            assert!(out.contains(&format!("</mtable><mo>{right}</mo>")));
+        }
+    }
+}
+
+#[test]
+fn multline_is_one_explicit_group_and_does_not_align_relations() {
+    let out = output("say ('$$:step\nmultline(a=b,=mat(1,2;3,4),=x)\n$$).mathml");
+    assert!(out.starts_with("<mtable data-multline='step'"), "{out}");
+    assert_eq!(out.matches("<mtd style=").count(), 3);
+    assert!(!out.contains("text-align:left"));
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "cases()",
+        "cases(x,,y)",
+        "cases(1&2&3)",
+        "cases(&x)",
+        "cases(1&)",
+        "multline(x)",
+        "multline(x,)",
+        "multline(x&y,z)",
+        r"multline(x \ y,z)",
+        "x+multline(a,b)",
+    ] {
+        let src = format!("say ('$$:\n{body}\n$$).mathml");
+        assert!(lib.compile_script(src.into()).is_err(), "{body}");
+    }
+    for src in [
+        "say ('$multline(x,y)$).mathml",
+        "say ('$$multline(x,y)$$).mathml",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}

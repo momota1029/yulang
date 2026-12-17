@@ -169,3 +169,15 @@ GroupedDisplayStart := Indent '$$:' Identifier? Horizontal* Newline
 実行用の本文と数式では、行頭または空白の直後の `//` から行末まではコメントである。
 `/* … */` は入れ子を許し、閉じ忘れは構文エラーとする。コメントだけの行は字下げと
 改行を含めて除く。本文のある行は改行を残す。数式の文字列と見出しの題名は対象外とする。
+
+```text
+Cases       := 'cases(' CaseRow (',' CaseRow)* ','? ')'
+CaseRow     := Cell ('&' Cell)?
+Matrix      := ('mat' | 'bmat' | 'Bmat' | 'vmat' | 'Vmat' | 'matrix') '(' MatrixRow (';' MatrixRow)* ')'
+MatrixRow   := Cell (',' Cell)*
+Multline    := 'multline(' Cell ',' Cell (',' Cell)* ')'
+```
+
+実行用の数式で Cell は空でない式。区切りはその括弧の直下でだけ読む。
+Multline は GroupedDisplayStart に続く式全体として書く。
+直下に & や行区切りを置かず、各行にラベルを付けない。

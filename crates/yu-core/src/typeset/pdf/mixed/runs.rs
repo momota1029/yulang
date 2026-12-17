@@ -131,7 +131,7 @@ pub(super) fn prepare<'a>(
         };
         dims.push((em, up.ceil() as u64, down.ceil() as u64));
     }
-    if p.end_label.is_some()
+    if (p.end_label.is_some() || !p.multline.is_empty())
         && !matches!(
             p.runs.as_slice(),
             [Run {
@@ -247,7 +247,18 @@ pub(super) fn prepare<'a>(
         let room = available(line_no);
         let slack = (room - line.columns) as f32;
         let inset = (width - room) as f32
-            + if let Some((_, label)) = &shaped.label {
+            + if let Some((last, _)) = p.multline.last() {
+                let used = (f64::from(last.width) * dims[0].0 / 1000.).ceil() as u64;
+                if let Some((_, label)) = &shaped.label
+                    && used + label + base as u64 > u64::from(room)
+                {
+                    return Err(Error::Furniture(format!(
+                        "paragraph {}: no room for display label and one em gap",
+                        index + 1
+                    )));
+                }
+                0.
+            } else if let Some((_, label)) = &shaped.label {
                 // BoxPlacement.numbered_inset, in basic font units.
                 let remaining = u64::from(room - line.columns)
                     .checked_sub(*label + base as u64)

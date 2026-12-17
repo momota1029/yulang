@@ -345,3 +345,27 @@ fn executable_comments_own_only_blank_lines_and_do_not_parse_commands() {
         );
     }
 }
+
+#[test]
+fn built_in_math_tables_keep_groups_and_only_embed_their_holes() {
+    let src = r#"'$$:step
+multline(cases(1 & "a, b", 0,), bmat(1,2;3,4), Vmat(x), matrix(vmat(Bmat(\x;))))
+$$"#;
+    let file = parse(src);
+    let root = file.source_root();
+    assert!(file.structural_recoveries().is_empty());
+    assert_eq!(
+        root.syntax()
+            .descendants()
+            .filter(|n| n.kind() == K::MathGroup)
+            .count(),
+        7
+    );
+    assert_eq!(
+        root.syntax()
+            .descendants()
+            .filter(|n| n.kind() == K::YmInlineRef)
+            .count(),
+        1
+    );
+}

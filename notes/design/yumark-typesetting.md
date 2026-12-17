@@ -1779,3 +1779,51 @@ body=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
 python3 -B tools/census/yumark_references.py "$bin" "$math" "$body" /usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
 python3 -B tools/census/yumark_mixed_pdf.py "$bin" "$math" "$body"
 ```
+
+## 場合分け、行列、本文、長い式（2026-12-17、持ち主の決定）
+
+[Typst の場合分け](https://typst.app/docs/reference/math/cases/) の行と列、
+[行列](https://typst.app/docs/reference/math/mat/) の区切り、
+[数式内の文字列](https://typst.app/docs/reference/math/) を参考にする。
+囲みの種類は短い名前で指定する。長い式では
+[amsmath §3.3](https://www.latex-project.org/help/documentation/amsldoc.pdf#page=8)
+の左・中央・右の配置を使い、最終行だけ番号の幅と空きを引く。
+
+§6 の核では既存の math の構築に帰着する。各セルの埋め込みを原稿順に一度ずつ
+評価して文字列断片を連結する。引用符内は定数で、名前解決も effect の要求も増えない。
+条件の欠けた箇所には計算を追加しない。書体の計測と描画には同一の字形列を使う。
+Yulang が行を箱にし、組版器は段幅を決めてから横位置を与える。
+長い式は最終行に基準線を置く一個の分割不能な物体として改ページに渡す。
+BoxPlacement で整数上の空きと基準線の不変条件を検査する。構文からの変換、
+字形計測、浮動小数点での描画と核の対応はこの補題の範囲外である。
+
+### 同じ原稿で二つの出力を検査する
+
+[場合分けから三乗の展開までの原稿](../verification/yumark-ams.yum)は
+[標準テンプレート](../verification/yumark-math-script.yu)の末尾に置く。
+数式用には Latin Modern Math、本文には IPAex 明朝とゴシックを使用した。
+
+```sh
+cargo build --locked --release -p yu-core --features syntax,pdf --example math_pdf
+bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
+math=$(kpsewhich latinmodern-math.otf)
+mincho=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+gothic=/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu >paper.yu
+cat notes/verification/yumark-ams.yum >>paper.yu
+"$bin" --html paper.yu paper.html
+"$bin" --map --flow paper.yu paper.pdf '𝑥𝑦𝑎𝑏𝑐𝑑𝑒𝑓+−=0123456789≤≥<>√()[]{}|‖' \
+  "$math" "$mincho" --body "$gothic" >paper.json
+python3 -B tools/census/yumark_ams.py "$bin" "$math" "$mincho" "$gothic"
+```
+
+印刷では入口ファイルの構文木から数式の文字列リテラルを集める。本文用の各書体で
+同じ文字列は一度だけ計測し、Yulang 側で書体番号と内容から二分探索する。
+添字の倍率は計測値と描画の両方に掛ける。本文書体を受け取らない試し刷りの
+`--layout`、別ファイルだけにある文言、実行中に組み立てた未計測の `mtext` は
+この経路では扱えない。HTML の文字列はブラウザーが組む。
+
+2026-12-17 に [回帰検査](../../tools/census/yumark_ams.py)で添字と本文の書体と寸法、
+空白の保持、一段と二段での各行の座標、番号と間隔、行別ラベルの拒否を確認した。
+標準の A5 で全角28字が先頭行なら収まり、番号付きの最終行なら空きの不足を診断する。
+`--map` は長い式の各行と番号から同じ原稿範囲を引ける。

@@ -8,7 +8,9 @@ mod measure;
 mod origins;
 mod panels;
 mod scene;
+mod texts;
 mod timing;
+use texts::Texts;
 use timing::Timing;
 
 use krilla::surface::Surface;
@@ -31,6 +33,7 @@ const SIZE: f32 = 36.;
 const SCALE: f32 = SIZE / 1000.;
 
 struct Painter<'a> {
+    texts: &'a Texts,
     fonts: &'a [Font],
     tables: &'a [Table],
 }
@@ -53,6 +56,21 @@ impl Painter<'_> {
             fill.paint = rgb::Color::new(r, g, b).into();
         }
         match mark {
+            Mark::Text(id, size) => {
+                let Some((font, text, run)) = self.texts.runs.get(id) else {
+                    return false;
+                };
+                surface.set_stroke(None);
+                surface.set_fill(Some(fill));
+                surface.draw_glyphs(
+                    Point::from_xy(x, y),
+                    &run.glyphs,
+                    font.clone(),
+                    text,
+                    size as f32 * scale,
+                    false,
+                );
+            }
             Mark::Glyph(f, i, size) => {
                 let g = tables[f].glyphs[i];
                 let mut bytes = [0u8; 4];
@@ -103,7 +121,11 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
     let mut page =
         pdf.start_page_with(PageSettings::from_wh(419.53, 595.28).ok_or("page dimensions")?);
     let mut surface = page.surface();
-    let painter = Painter { fonts, tables };
+    let painter = Painter {
+        fonts,
+        tables,
+        texts: &Texts::default(),
+    };
     let mut invalid = false;
     scene.visit(|x, y, mark| {
         let x = x as f32 * SCALE;
@@ -121,14 +143,20 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
 fn layout(
     source: &Path,
     text: &str,
-    args: &[String],
+    args: &mut Vec<String>,
+    texts: &mut Texts,
     mapping: bool,
     timing: &mut Timing,
 ) -> Result<String, String> {
     let lib = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
     timing.end("prelude");
-    let script = if mapping {
+    let mut strings = std::collections::BTreeSet::new();
+    let script = if mapping && texts.bodies.is_empty() {
         lib.compile_with_render_sites(text.into(), source, "paper", "site")
+    } else if mapping {
+        lib.compile_with_math_literals(text.into(), source, "paper", "site", |s| {
+            strings.insert(s.to_owned());
+        })
     } else {
         lib.compile_at(text.into(), Some(source), false)
     }
@@ -141,6 +169,7 @@ fn layout(
         )
     })?;
     timing.end("compile");
+    texts.prepare(args, strings)?;
     let mut commands = Vec::new();
     script
         .run_with_args(&mut commands, 65_536, Host::Native, args)
@@ -155,14 +184,19 @@ fn flow_pdf(
     commands: &str,
     fonts: &[Font],
     tables: &[Table],
-    bodies: &[&Path],
+    mut texts: Texts,
     source: &str,
     entries: Option<&mut Vec<origins::Entry>>,
     timing: &mut Timing,
 ) -> Result<(Scene, Vec<u8>), String> {
     let mut sites = origins::Origins::new(entries.is_some());
-    let (mut scene, paragraphs) =
-        Scene::flow_observed(commands, tables, 1_000_000, Some((source, &mut sites)))?;
+    let (mut scene, paragraphs) = Scene::flow_observed(
+        commands,
+        tables,
+        1_000_000,
+        Some((source, &mut sites)),
+        &texts,
+    )?;
     let mut record = entries.map(|entries| {
         let paragraphs = &paragraphs;
         move |placement: yu_core::typeset::pdf::Placement| {
@@ -177,15 +211,17 @@ fn flow_pdf(
         })
     });
     book.columns = scene.columns;
-    let painter = Painter { fonts, tables };
+    let bodies = std::mem::take(&mut texts.bodies);
+    let painter = Painter {
+        fonts,
+        tables,
+        texts: &texts,
+    };
     let mut invalid = false;
     timing.end("scene");
     let bytes = mixed::render_book_traced(
         &paragraphs,
-        bodies
-            .iter()
-            .map(|body| fs::read(body).map_err(|e| format!("{body:?}: {e}")))
-            .collect::<Result<Vec<_>, _>>()?,
+        bodies,
         &book,
         2.,
         1_000_000,
@@ -245,7 +281,8 @@ fn run() -> Result<(), String> {
         let commands = layout(
             Path::new(source),
             &input,
-            &["--html".into()],
+            &mut vec!["--html".into()],
+            &mut Texts::default(),
             true,
             &mut Timing::default(),
         )?;
@@ -316,7 +353,20 @@ fn run() -> Result<(), String> {
         args.insert(0, "--flow".to_owned());
     }
     timing.end("input");
-    let commands = layout(Path::new(source), &text, &args, flow, &mut timing)?;
+    let mut texts = Texts::default();
+    for body in bodies {
+        texts
+            .bodies
+            .push(fs::read(body).map_err(|e| format!("{body:?}: {e}"))?);
+    }
+    let commands = layout(
+        Path::new(source),
+        &text,
+        &mut args,
+        &mut texts,
+        flow,
+        &mut timing,
+    )?;
     timing.end("cleanup");
     let mut map = origins::Map {
         file: if mapping {
@@ -331,7 +381,7 @@ fn run() -> Result<(), String> {
             &commands,
             &fonts,
             &tables,
-            &bodies,
+            texts,
             &text,
             mapping.then_some(&mut map.entries),
             &mut timing,

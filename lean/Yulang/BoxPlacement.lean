@@ -300,4 +300,23 @@ theorem split_center (up down nextUp nextDown gap axis : Int) :
   dsimp
   omega
 
+/-- Only the last row shares the measure with the tag and its clearance. -/
+theorem multline_offsets (width first mid last gap tag : Nat)
+    (a : first ≤ width) (b : mid ≤ width) (c : last + gap + tag ≤ width) :
+    let center := (width - mid) / 2
+    let right := width - tag - gap - last
+    first ≤ width ∧ center + mid ≤ width ∧
+      center ≤ width - (center + mid) ∧ width - (center + mid) ≤ center + 1 ∧
+      right + last + gap + tag = width := by
+  dsimp
+  omega
+
+/-- With the final baseline fixed at zero, prepending the previous stack
+retains its full height and precisely the requested inter-row clearance. -/
+theorem multline_baseline (up down gap nextUp : Nat) :
+    let shift := down + gap + nextUp
+    shift - down = gap + nextUp ∧ up + shift = (up + down) + gap + nextUp := by
+  dsimp
+  omega
+
 end Yulang.BoxPlacement

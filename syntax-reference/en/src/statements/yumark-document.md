@@ -199,3 +199,16 @@ line or after whitespace. Block comments delimited by `/*` and `*/` may
 nest and must close. A comment-only line disappears with its indentation
 and newline. A trailing comment on a content line leaves the newline.
 Math strings and plain heading titles keep literal comment markers.
+
+```text
+Cases       := 'cases(' CaseRow (',' CaseRow)* ','? ')'
+CaseRow     := Cell ('&' Cell)?
+Matrix      := ('mat' | 'bmat' | 'Bmat' | 'vmat' | 'Vmat' | 'matrix') '(' MatrixRow (';' MatrixRow)* ')'
+MatrixRow   := Cell (',' Cell)*
+Multline    := 'multline(' Cell ',' Cell (',' Cell)* ')'
+```
+
+In executable formulas, Cell is a nonempty expression. Separators apply only at
+the current nesting depth. Multline must occupy the entire grouped display
+after GroupedDisplayStart. It excludes top-level alignment marks, explicit
+row breaks and individual row labels.

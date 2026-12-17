@@ -87,7 +87,32 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
             _ => None,
         });
         let key = split.then(|| name.as_ref().map_or("", |t| t.text()));
-        out.table(&body, &xs, "\\", "&", key)?;
+        if let [T(t), N(g)] = xs.as_slice()
+            && t.text() == "multline"
+            && g.kind() == K::MathGroup
+        {
+            let key = key.ok_or_else(|| unsupported(g))?;
+            let inner = items(g);
+            if !inner.iter().any(|x| symbol(x) == ",")
+                || inner.iter().any(|x| matches!(symbol(x), "&" | "\\"))
+            {
+                return Err(error(g, Cause::Arity));
+            }
+            out.push("<mtable data-multline='");
+            out.push(key);
+            out.push("' columnspacing='0em' columnalign='right left'>");
+            for line in inner.split(|x| symbol(x) == ",") {
+                if line.is_empty() {
+                    return Err(error(g, Cause::Arity));
+                }
+                out.push("<mtr><mtd style='text-align:right;padding-inline:0'>");
+                out.row(g, line)?;
+                out.push("</mtd></mtr>");
+            }
+            out.push("</mtable>");
+        } else {
+            out.table(&body, &xs, "\\", "&", key)?;
+        }
     } else {
         out.row(&body, &xs)?;
     }
@@ -133,6 +158,34 @@ impl Output {
             self.push("</mtr>");
         }
         self.push("</mtable>");
+        Ok(())
+    }
+
+    fn cases(&mut self, n: &Node, xs: &[Item]) -> Check<()> {
+        let xs = match xs {
+            [rest @ .., t] if symbol(t) == "," => rest,
+            _ => xs,
+        };
+        let two = xs.iter().any(|x| symbol(x) == "&");
+        self.push("<mrow><mo>{</mo><mtable columnalign='left'>");
+        for line in xs.split(|x| symbol(x) == ",") {
+            let mut cells = line.split(|x| symbol(x) == "&");
+            let value = cells.next().unwrap();
+            let test = cells.next();
+            if value.is_empty() || test.is_some_and(<[_]>::is_empty) || cells.next().is_some() {
+                return Err(error(n, Cause::Arity));
+            }
+            self.push("<mtr><mtd>");
+            self.row(n, value)?;
+            if two {
+                self.push("</mtd><mtd>");
+                if let Some(test) = test {
+                    self.row(n, test)?;
+                }
+            }
+            self.push("</mtd></mtr>");
+        }
+        self.push("</mtable></mrow>");
         Ok(())
     }
 
@@ -237,13 +290,21 @@ impl Output {
                         });
                         self.push(if below { "</munder>" } else { "</mover>" });
                     }
+                    "cases" => self.cases(g, &inner)?,
+                    "matrix" => self.table(g, &inner, ";", ",", None)?,
                     "lr" => self.row(g, &inner)?,
                     "" if strip => self.row(g, &inner)?,
                     _ => {
-                        let (l, r) = if op == "abs" { ("|", "|") } else { ("(", ")") };
+                        let (l, r) = match op {
+                            "abs" | "vmat" => ("|", "|"),
+                            "Vmat" => ("‖", "‖"),
+                            "Bmat" => ("{", "}"),
+                            "bmat" => ("[", "]"),
+                            _ => ("(", ")"),
+                        };
                         self.push("<mrow>");
                         self.token("mo", l);
-                        if op == "mat" {
+                        if matches!(op, "mat" | "bmat" | "vmat" | "Vmat" | "Bmat") {
                             self.table(g, &inner, ";", ",", None)?;
                         } else {
                             self.row(g, &inner)?;
@@ -319,8 +380,8 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         N(g) if g.kind() == K::MathGroup => Ok(Primary::Group("", g)),
         N(e) if e.kind() == K::YmInlineRef => Ok(Primary::Embed(e)),
         T(t) => match t.text() {
-            "sqrt" | "frac" | "abs" | "lr" | "mat" | "hat" | "tilde" | "arrow" | "overline"
-            | "underline" => {
+            "sqrt" | "frac" | "abs" | "lr" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat"
+            | "matrix" | "cases" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };
@@ -330,7 +391,7 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
                 *xs = rest;
                 Ok(Primary::Group(t.text(), g))
             }
-            "^" | "_" | "/" => Err(unsupported(n)),
+            "multline" | "^" | "_" | "/" => Err(unsupported(n)),
             s => Ok(Primary::Symbol(s)),
         },
         _ => Err(unsupported(n)),

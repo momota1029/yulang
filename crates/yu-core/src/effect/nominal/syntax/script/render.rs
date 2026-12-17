@@ -26,6 +26,36 @@ impl Prelude {
         lib.render_site = Some((format, field));
         lib.compile_at(text, Some(file), false)
     }
+
+    /// Offer quoted formula text to a typesetter using the same parsed file.
+    /// No embedding is evaluated to discover the strings.
+    pub fn compile_with_math_literals(
+        &self,
+        text: Arc<str>,
+        file: &std::path::Path,
+        format: &'static str,
+        field: &'static str,
+        mut literal: impl FnMut(&str),
+    ) -> Result<Script, Diagnostic> {
+        let mut lib = self.clone();
+        lib.render_site = Some((format, field));
+        let surface = lib.surface(text)?;
+        for tok in surface
+            .root
+            .descendants_with_tokens()
+            .filter(|e| e.kind() == K::MathSymbol)
+            .filter_map(|e| e.into_token())
+        {
+            if let Some(s) = tok
+                .text()
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+            {
+                literal(s);
+            }
+        }
+        lib.compile_reporting(surface, Some(file), false, None, None, None)
+    }
 }
 
 #[derive(Default)]

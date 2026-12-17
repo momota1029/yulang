@@ -138,3 +138,41 @@ fn shape(
     }
     Ok(glyphs)
 }
+
+/// One unbreakable run of text inside a formula. Width and vertical extents
+/// are in thousandths of the surrounding em, prior to script scaling.
+pub struct FormulaText {
+    pub glyphs: Vec<KrillaGlyph>,
+    pub width: u64,
+    pub up: u64,
+    pub down: u64,
+}
+
+impl FormulaText {
+    pub fn measure(bytes: &[u8], text: &str) -> Result<Self, Error> {
+        let face = Face::from_slice(bytes, 0).ok_or(Error::Font)?;
+        let units = face.units_per_em() as u64;
+        let mut width = 0u64;
+        let mut up = 0;
+        let mut down = 0;
+        let mut glyphs = Vec::new();
+        for (g, advance) in shape(&face, 0, 0, text)? {
+            width += u64::from(advance);
+            if let Some(rect) =
+                face.glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(g.glyph_id.to_u32() as u16))
+            {
+                let dy = (g.y_offset * units as f32).round() as i32;
+                up = up.max(i32::from(rect.y_max) + dy);
+                down = down.max(-i32::from(rect.y_min) - dy);
+            }
+            glyphs.push(g);
+        }
+        let em = |v: u64| (v * 1000).div_ceil(units);
+        Ok(Self {
+            glyphs,
+            width: em(width),
+            up: em(up as u64),
+            down: em(down as u64),
+        })
+    }
+}

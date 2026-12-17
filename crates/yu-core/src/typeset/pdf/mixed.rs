@@ -79,6 +79,8 @@ pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
     slots: Vec<PageSlot>,
+    // Rows share one line box. Vertical displacements are above its final baseline.
+    multline: Vec<(Object, u32)>,
     cells: Vec<Vec<String>>,
     colors: Vec<(usize, [u8; 3])>,
     references: Vec<(Range<usize>, usize)>,
@@ -196,6 +198,33 @@ impl Paragraph {
         });
         p.text.push('\u{fffc}');
         p
+    }
+
+    /// Place one unbreakable derivation. The tag shares only the last row.
+    pub fn multline(rows: Vec<Object>, gap: u32, size: Option<f32>) -> Result<Self, Error> {
+        if rows.len() < 2 || rows.iter().any(|r| r.width == 0) {
+            return Err(Error::Geometry);
+        }
+        let mut envelope = *rows.last().unwrap();
+        let mut offset = 0u32;
+        let mut parts = Vec::with_capacity(rows.len());
+        for row in rows.into_iter().rev() {
+            if !parts.is_empty() {
+                offset = envelope
+                    .up
+                    .checked_add(gap)
+                    .and_then(|h| h.checked_add(row.down))
+                    .ok_or(Error::Overflow)?;
+                envelope.up = offset.checked_add(row.up).ok_or(Error::Overflow)?;
+                envelope.width = envelope.width.max(row.width);
+            }
+            parts.push((row, offset));
+        }
+        parts.reverse();
+        let mut p = Self::styled_display(envelope, size);
+        p.multline = parts;
+        p.block.align = Alignment::Left;
+        Ok(p)
     }
 
     pub fn display(object: Object) -> Self {
@@ -514,7 +543,44 @@ pub fn render_book_traced(
                 let extra = if i + 1 >= end { shift } else { 0. };
                 origin + ((g.position(i) - start) as f32 + inset + extra) * geo.scale
             };
+            // Source mapping and paint use exactly the same row origins.
+            let derivation = || {
+                let size = p.runs[0].size.unwrap_or(s.size);
+                let width = geo.width.get() as f32 * geo.scale;
+                let reserve = runs
+                    .label
+                    .as_ref()
+                    .map_or(0., |(_, w)| *w as f32 * geo.scale + s.size);
+                p.multline
+                    .iter()
+                    .enumerate()
+                    .map(move |(i, (part, above))| {
+                        let slack = width - part.width as f32 * size / 1000.;
+                        let dx = if i == 0 {
+                            0.
+                        } else if i + 1 == p.multline.len() {
+                            slack - reserve
+                        } else {
+                            slack / 2.
+                        };
+                        (part, origin + dx, y - *above as f32 * size / 1000., size)
+                    })
+            };
             if let Some(report) = observe.as_deref_mut() {
+                if !p.multline.is_empty() {
+                    for (part, left, baseline, size) in derivation() {
+                        report(super::Placement {
+                            paragraph: row.paragraph,
+                            bytes: 0..p.byte_len(),
+                            page: index,
+                            row: line,
+                            left,
+                            right: left + part.width as f32 * size / 1000.,
+                            top: baseline - part.up as f32 * size / 1000.,
+                            bottom: baseline + part.down as f32 * size / 1000.,
+                        });
+                    }
+                }
                 let mut cluster = |bytes, left, right| {
                     report(super::Placement {
                         paragraph: row.paragraph,
@@ -528,7 +594,7 @@ pub fn render_book_traced(
                     })
                 };
                 let mut i = row.glyphs.start;
-                while i < row.glyphs.end {
+                while p.multline.is_empty() && i < row.glyphs.end {
                     let bytes = &g.items[i].text_range;
                     let mut end = i + 1;
                     while end < row.glyphs.end && g.items[end].text_range == *bytes {
@@ -596,7 +662,13 @@ pub fn render_book_traced(
                 let run = p.runs[k];
                 let size = run.size.unwrap_or(s.size);
                 if let Content::Object(obj) = run.content {
-                    paint(&mut surface, obj.id, x(a), y, size, color);
+                    if p.multline.is_empty() {
+                        paint(&mut surface, obj.id, x(a), y, size, color);
+                    } else {
+                        for (part, left, baseline, size) in derivation() {
+                            paint(&mut surface, part.id, left, baseline, size, color);
+                        }
+                    }
                     a += 1;
                 } else {
                     let mut b = a + 1;

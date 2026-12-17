@@ -1,0 +1,31 @@
+\my navy = rgb {red:27,green:53,blue:86};
+\my teal = rgb {red:0,green:98,blue:102};
+\my title (d:_ -> [typography] _) = paragraph (color (with_body (with_size (fragment d) 18) 1) navy) (para {align:"left",indent:0,before:0});
+\my heading level key title = paragraph (color (with_body (section key title) 1) teal) (para {align:"left",indent:0,before:14});
+
+\title: 数式の組版　場合分けと長い式
+
+##:piece 場合分けと数式中の本文
+初めの値を $x_"初期値"$ と書く。値の大きさだけを取り出すには、負のときに符号を反転すればよい。
+
+$$f(x)=cases(x & x>=0, -x & "それ以外",)$$
+
+##:arrays 行列と行列式
+同じ四つの成分を、六通りの囲みで組んでみよう。
+
+$$mat(a,b;c,d) "　　" bmat(a,b;c,d) "　　" Bmat(a,b;c,d)$$
+
+$$vmat(a,b;c,d) "　　" Vmat(a,b;c,d) "　　" matrix(a,b;c,d)$$
+
+下段左の縦棒は行列式を表す。その値は $a d-b c$ になる。
+
+##:long 長い式の折り返し
+三つの数の和を三乗し、同じ形の項をまとめる。\ref:step;の最後の項は、三つの数を一度ずつ選ぶ六通りに対応する。
+
+$$:step
+multline(
+  (a+b+c)^3 = a^3+b^3+c^3,
+  +3 a^2(b+c)+3 b^2(c+a)+3 c^2(a+b),
+  +6 a b c
+)
+$$

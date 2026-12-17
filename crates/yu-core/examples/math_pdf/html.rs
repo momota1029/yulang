@@ -14,6 +14,13 @@ table,svg{margin:1em auto}td{padding:0 1em}svg{display:block;max-width:100%}
 a{color:#006b68;text-underline-offset:.22em}
 a:hover,:target{background:#fff0b6}
 math{font-family:'Asana Math',math}
+mtext{font-family:var(--body,serif);white-space:pre}
+mtable[columnalign=left]>mtr>mtd{text-align:left}
+.multline{margin:.8em 0;overflow-x:auto;overflow-y:hidden;padding-block:.45em;break-inside:avoid}
+.multline>math{width:max-content;margin:.4em auto}
+.multline>math:first-child{margin-left:0}
+.multline>div{display:flex;justify-content:safe flex-end;align-items:baseline}
+.multline .tag:empty{margin:0}
 /* Some math fonts have no horizontal assembly for the bar. Keep the
    MathML operator and span the base with one rule in the current color. */
 @supports selector(mover:has(>mo)){
@@ -58,6 +65,11 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
             "color:rgb({} {} {});font-size:{size}pt",
             ink[0], ink[1], ink[2]
         );
+        let style = if matches!(op, "display" | "inline") && value.contains("<mtext>") {
+            format!("{style};--body:{font}")
+        } else {
+            style
+        };
         let site = sites
             .last()
             .map_or(String::new(), |s| format!(" data-source='{s}'"));
@@ -174,6 +186,24 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
                 aligned = false;
                 out.push_str("</div>\n");
             }
+            "display" if !aligned && value.starts_with("multline ") => {
+                let table = value["multline ".len()..]
+                    .strip_prefix(LEFT_CELL)
+                    .and_then(|s| s.strip_suffix("</mtr></mtable>"))
+                    .ok_or_else(fail)?;
+                write!(out, "<div class='multline'{marker}{site}>").unwrap();
+                let sep = format!("</mtr><mtr>{LEFT_CELL}");
+                let mut rows = table.split(&sep).peekable();
+                while let Some(row) = rows.next() {
+                    if rows.peek().is_none() {
+                        out.push_str("<div>");
+                    }
+                    math_row(&mut out, cells(row)?, "", &site, &style)?;
+                }
+                writeln!(out, "<span class='tag'>{tag}</span></div></div>").unwrap();
+                tag.clear();
+                marker.clear();
+            }
             "display" if !aligned && value.starts_with("split ") => {
                 // One display, destination and number for the entire group.
                 write!(
@@ -280,11 +310,22 @@ fn cells(row: &str) -> Result<(&str, Option<&str>), String> {
 // cross into HTML markup. In particular, never splice raw user HTML.
 fn validate(fragment: &str) -> Result<(), String> {
     let mut stack = Vec::new();
+    // Only nested math tables remain after splitting display alignment rows.
+    let mut tables = Vec::<(Option<usize>, usize)>::new();
     for part in fragment.split('<').skip(1) {
         let (tag, _) = part.split_once('>').ok_or("unclosed MathML element")?;
         if let Some(end) = tag.strip_prefix('/') {
             if stack.pop() != Some(end) {
                 return Err("unmatched MathML close".into());
+            }
+            if end == "mtr" {
+                let (width, cols) = tables.last_mut().ok_or("unexpected matrix row")?;
+                if *width.get_or_insert(*cols) != *cols {
+                    return Err("unequal matrix row lengths".into());
+                }
+                *cols = 0;
+            } else if end == "mtable" {
+                tables.pop();
             }
         } else if matches!(
             tag,
@@ -303,10 +344,23 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "msqrt"
                 | "mtext"
                 | "mtable"
+                | "mtable columnalign='left'"
                 | "mtr"
                 | "mtd"
         ) {
-            stack.push(tag.split_once(' ').map_or(tag, |(name, _)| name));
+            let name = tag.split_once(' ').map_or(tag, |(name, _)| name);
+            match name {
+                "mtable" => tables.push((None, 0)),
+                "mtr" if stack.last() != Some(&"mtable") => {
+                    return Err("unexpected matrix row".into());
+                }
+                "mtd" if stack.last() != Some(&"mtr") => {
+                    return Err("unexpected matrix cell".into());
+                }
+                "mtd" => tables.last_mut().ok_or("unexpected matrix cell")?.1 += 1,
+                _ => {}
+            }
+            stack.push(name);
         } else {
             return Err(format!("unsupported MathML element {tag}"));
         }
@@ -329,4 +383,15 @@ fn accept_only_known_math_accent_attributes() {
     );
     assert!(validate("<mover accent='true' title='x'></mover>").is_err());
     assert!(validate("<mo stretchy='true' onclick='x'></mo>").is_err());
+}
+
+#[test]
+fn nested_matrices_keep_independent_row_lengths() {
+    let inner = "<mtable><mtr><mtd></mtd><mtd></mtd></mtr></mtable>";
+    let outer = format!("<mtable><mtr><mtd>{inner}</mtd></mtr><mtr><mtd></mtd></mtr></mtable>");
+    assert!(validate(&outer).is_ok());
+    assert_eq!(
+        validate(&outer.replace(inner, "</mtd><mtd>")).unwrap_err(),
+        "unequal matrix row lengths"
+    );
 }

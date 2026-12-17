@@ -1,7 +1,7 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
 mod paper;
 pub(super) mod references;
-use super::{measure::Table, origins::Origins};
+use super::{measure::Table, origins::Origins, texts::Texts};
 use yu_core::typeset::pdf::mixed::{
     Alignment, Block, Object, PageSlot, Paragraph, QuarterEm, Spacing,
     book::{Book, Columns, Heading},
@@ -11,6 +11,7 @@ use yu_core::typeset::pdf::mixed::{
 pub enum Mark {
     Glyph(usize, usize, u16),
     Stroke(i32, i32, i32),
+    Text(usize, u16),
 }
 
 #[derive(Clone, Copy)]
@@ -50,7 +51,7 @@ impl Scene {
         let mut scene = Self::default();
         for (i, line) in commands.lines().enumerate() {
             scene
-                .push(line, tables, limit)
+                .push(line, tables, limit, None)
                 .map_err(|msg| format!("drawing command {}: {msg}", i + 1))?;
         }
         if scene.roots.is_empty() {
@@ -65,7 +66,7 @@ impl Scene {
         tables: &[Table],
         limit: usize,
     ) -> Result<(Self, Vec<Paragraph>), String> {
-        Self::flow_observed(commands, tables, limit, None)
+        Self::flow_observed(commands, tables, limit, None, &Texts::default())
     }
 
     pub fn flow_observed(
@@ -73,6 +74,7 @@ impl Scene {
         tables: &[Table],
         limit: usize,
         mut mapping: Option<(&str, &mut Origins)>,
+        texts: &Texts,
     ) -> Result<(Self, Vec<Paragraph>), String> {
         let mut scene = Self::default();
         let labels = references::Index::read(commands)?;
@@ -315,6 +317,36 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("break outside paragraph"))?
                     .styled_text("\n", face, size);
+            } else if let Some(spec) = line.strip_prefix("display multline ") {
+                let mut words = spec.split_whitespace();
+                let gap = words
+                    .next()
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .ok_or_else(|| fail("invalid multline gap"))?;
+                let mut rows = Vec::new();
+                while let Some(id) = words.next() {
+                    let mut next = || {
+                        words
+                            .next()
+                            .and_then(|s| s.parse().ok())
+                            .ok_or_else(|| fail("invalid multline row"))
+                    };
+                    let row = Object {
+                        id: id.parse().map_err(|_| fail("invalid multline object"))?,
+                        width: next()?,
+                        up: next()?,
+                        down: next()?,
+                    };
+                    scene.charge(row.id, limit).map_err(fail)?;
+                    rows.push(row);
+                }
+                let mut p = Paragraph::multline(rows, gap, size)
+                    .map_err(|_| fail("invalid multline dimensions"))?;
+                p.block.before = block.before;
+                p.set_initial_ink(ink);
+                p.end_label = tag.take();
+                paragraphs.push(p);
+                open = false;
             } else if line.starts_with("inline ") || line.starts_with("display ") {
                 let mut fields = line.split_whitespace();
                 let display = fields.next() == Some("display");
@@ -356,7 +388,7 @@ impl Scene {
             } else if line.split_whitespace().next() == Some("put") {
                 return Err(fail("absolute placement in flow"));
             } else {
-                scene.push(line, tables, limit).map_err(fail)?;
+                scene.push(line, tables, limit, Some(texts)).map_err(fail)?;
             }
             if let (Some((source, origins)), Some((len, start)), Some(p)) =
                 (&mut mapping, before, paragraphs.last())
@@ -383,7 +415,13 @@ impl Scene {
         Ok(())
     }
 
-    fn push(&mut self, line: &str, tables: &[Table], limit: usize) -> Result<(), &'static str> {
+    fn push(
+        &mut self,
+        line: &str,
+        tables: &[Table],
+        limit: usize,
+        texts: Option<&Texts>,
+    ) -> Result<(), &'static str> {
         let mut words = line.split_whitespace();
         let op = words.next().ok_or("empty command")?;
         let mut number = || {
@@ -445,6 +483,21 @@ impl Scene {
                     Node {
                         item: Item::Leaf(Mark::Glyph(face, slot, size)),
                         leaves: 1,
+                    }
+                }
+                "mtext" => {
+                    let i = index(number()?)?;
+                    let size = u16::try_from(number()?)
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or("invalid text size")?;
+                    let (_, _, run) = texts
+                        .and_then(|t| t.runs.get(i))
+                        .ok_or("unmeasured formula text")?;
+                    Node {
+                        item: Item::Leaf(Mark::Text(i, size)),
+                        // Account for every glyph even if a shared subtree is repeated.
+                        leaves: run.glyphs.len().max(1),
                     }
                 }
                 "stroke" => {

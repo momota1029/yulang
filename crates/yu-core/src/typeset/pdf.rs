@@ -9,6 +9,7 @@ use std::{num::NonZeroU32, ops::Range};
 mod draw;
 pub mod mixed;
 mod shape;
+pub use shape::FormulaText;
 mod spacing;
 
 /// Dimensions in PDF points. Margins are symmetric on each axis.
