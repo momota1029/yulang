@@ -8,8 +8,9 @@ graphs have different vertices from the Rust graphs. Compare their
 observable inputs, lower bounds and requests by reachability.
 
 Input caps come from the measured ports. Check their agreement with
-the public domains and sufficiency at every use. Maximality of the
-domains, extraction from Rust syntax and runtime casts are outside
+the public domains and sufficiency at every use. See
+`StructuralSourceInterface` for the maximality test on
+the domains. Rust extraction and runtime casts are outside
 this check. Request membership concerns the row, not send counts.
 -/
 namespace Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay
@@ -109,10 +110,10 @@ def derived (s : Scope) (g : Net) (i : Nat) : Output :=
     merge (fun j => lowerAt s g.toList[j]?) vs,
     rs.filterMap (fun j => keyAt g.toList[j]?)⟩
 
-private def sameSet {α : Type} [DecidableEq α] (xs ys : List α) :=
+def sameSet {α : Type} [DecidableEq α] (xs ys : List α) :=
   xs.all (fun x => decide (x ∈ ys)) && ys.all (fun y => decide (y ∈ xs))
 
-private theorem same_iff {α : Type} [DecidableEq α] (xs ys : List α) :
+theorem same_iff {α : Type} [DecidableEq α] (xs ys : List α) :
     sameSet xs ys ↔ ∀ x, x ∈ xs ↔ x ∈ ys := by
   simp only [sameSet,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq]
   exact ⟨fun h x => ⟨h.1 x,h.2 x⟩,fun h => ⟨fun x => (h x).mp,fun x => (h x).mpr⟩⟩
@@ -138,7 +139,7 @@ def measured (s : Scope) (m : Graphs) : Output :=
     merge (fun i => m.bounds[i]?.getD Lower.empty) vs,
     (m.ops.filter fun p => rs.contains p.1).map Prod.snd⟩
 
-private def containsTag (x : Lower) : Inference.Base → Bool
+def containsTag (x : Lower) : Inference.Base → Bool
   | .int => (Lower.downward x.scalars).getLsbD 0
   | .bool => (Lower.downward x.scalars).getLsbD 1
   | .str => (Lower.downward x.scalars).getLsbD 2
@@ -146,14 +147,14 @@ private def containsTag (x : Lower) : Inference.Base → Bool
   | .float => (Lower.downward x.scalars).getLsbD 4
   | .unit => x.unit
 
-private theorem contains_iff (x : Lower) (b : Inference.Base) :
+theorem contains_iff (x : Lower) (b : Inference.Base) :
     containsTag x b ↔ x.Has (tag b) := by cases b <;> rfl
 
 def subset (x y : Lower) :=
   ([.int,.bool,.str,.unit,.rat,.float] : List Inference.Base).all fun b =>
     !containsTag x b || containsTag y b
 
-private theorem subset_iff (x y : Lower) : subset x y ↔ ∀ b, x.Has (tag b) → y.Has (tag b) := by
+theorem subset_iff (x y : Lower) : subset x y ↔ ∀ b, x.Has (tag b) → y.Has (tag b) := by
   unfold subset
   rw [List.all_eq_true]
   have atBase b : (!containsTag x b || containsTag y b) = true ↔
@@ -289,7 +290,7 @@ def Output.meaning (a : Output) : Computation n :=
 
 variable {g : Net} {i j : Nat}
 
-private theorem at_variable (x : Nat) :
+theorem at_variable (x : Nat) :
     (args s ρ)[x]? = (s.formal x).map (argument s ρ) := by
   simp [args,Scope.formal,Function.comp_def]
 

@@ -7,11 +7,25 @@ use std::collections::BTreeMap;
 
 struct Report {
     source: &'static str,
-    trials: Vec<String>,
+    pending: HashMap<*const Graph, Vec<(Id, Bound)>>,
+    trials: Vec<(String, Vec<Id>, String)>,
 }
 
 thread_local! {
     static REPORT: RefCell<Option<Report>> = const { RefCell::new(None) };
+}
+
+// A script can use several graphs on this thread. Keep the original
+// require calls separate until we see the corresponding solved graph.
+pub(super) fn require(g: &Graph, i: Id, b: Bound) {
+    REPORT.with_borrow_mut(|slot| {
+        if let Some(r) = slot {
+            r.pending
+                .entry(std::ptr::from_ref(g))
+                .or_default()
+                .push((i, b));
+        }
+    });
 }
 
 struct Reader<'a, 'lib> {
@@ -111,11 +125,18 @@ pub(in super::super) fn record(
 ) {
     REPORT.with_borrow_mut(|r| {
         let Some(r) = r else { return };
+        let pending = r.pending.remove(&std::ptr::from_ref(g)).unwrap_or_default();
         // Building the prelude can also generalize definitions on this thread.
         if f.body.ancestors().last().unwrap().text() != r.source {
             return;
         }
-        r.trials.push(measure(g, d, f, params, root, scheme));
+        let (trial, units) = measure(g, d, f, params, root, scheme);
+        let direct = pending
+            .into_iter()
+            .map(|(i, b)| format!("({i},{})", lower(b)))
+            .collect::<Vec<_>>()
+            .join(",");
+        r.trials.push((trial, units, direct));
     })
 }
 
@@ -126,7 +147,7 @@ fn measure(
     params: &HashMap<String, Id>,
     root: Id,
     scheme: &Scheme,
-) -> String {
+) -> (String, Vec<Id>) {
     assert!(f.local_loop.is_none() && f.receiver.is_none() && f.clauses.is_empty());
     assert!(f.result.is_none() && !f.params.is_empty());
     assert!(g.calls.is_empty());
@@ -138,15 +159,20 @@ fn measure(
     let mut v = root;
     let mut row = 0;
     let mut header = Vec::new();
+    let mut units = Vec::new();
     for param in &f.params {
         let a = g.ports[v].arrow.unwrap();
         let name = match param {
-            Param::Unit => None,
+            Param::Unit => {
+                units.push(a.input);
+                None
+            }
             Param::Pattern {
                 node,
                 computation: false,
                 ..
             } => {
+                assert_eq!(node.children().count(), 1, "annotated parameter");
                 let id = node.first_child().unwrap();
                 assert_eq!(id.kind(), K::IdentifierPattern);
                 let name = identifier(&id).unwrap();
@@ -212,20 +238,21 @@ fn measure(
     // all of its keys so the checker can exclude any affected send.
     let mut masks: Vec<_> = g.handled.values().flatten().copied().collect();
     masks.sort_unstable();
-    format!(
+    let trial = format!(
         "⟨⟨[{}],[{signature}]⟩,{expression},⟨{before:?},[{bounds}],{v},{:?},{ops:?},{row},{masks:?}⟩,[{}],⟨{ids:?},{},{requests:?}⟩⟩",
         header.join(","),
         g.rows,
         formals.join(","),
         lower(*bound)
-    )
+    );
+    (trial, units)
 }
 
 #[test]
 fn check_structural_source() {
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Yulang.StructuralSourceReplay\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
+        "import Yulang.StructuralSourceInterface\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
     );
     let sources = [
         "our choose b x y = if b: x else: y",
@@ -240,11 +267,15 @@ fn check_structural_source() {
         "our choose () = ()",
         "act read:\n    our get: () -> bool\nact send:\n    our get: bool -> str\nour choose b = if b: send::get (read::get()) else: \"ok\"",
         "act tick:\n    our run: () -> bool\nour choose () = if tick::run(): tick::run() else: false",
+        "act ask:\n    our read: rat -> int\nour choose b x = ask::read (if b: x else: x)",
+        "act ask:\n    our first: float -> int\n    our second: rat -> int\nour choose b x = if b: ask::first x else: ask::second x",
+        "act ask:\n    our test: () -> bool\n    our read: int -> int\nour choose b x y = if (if b: ask::test() else: b): ask::read (if b: x else: y) else: 1",
     ];
     for (i, s) in sources.into_iter().enumerate() {
         REPORT.with_borrow_mut(|r| {
             *r = Some(Report {
                 source: s,
+                pending: HashMap::new(),
                 trials: Vec::new(),
             })
         });
@@ -255,7 +286,21 @@ fn check_structural_source() {
         assert_eq!(cases.len(), 1, "{s}");
         proof.push_str(&format!(
             "private def d{i} : Trial := {}\nexample : check d{i} = true := by decide +kernel\n",
-            cases[0]
+            cases[0].0
+        ));
+        let units = &cases[0].1;
+        let recorded = &cases[0].2;
+        proof.push_str(&format!(
+            "private def limits{i} : Limits := [{recorded}]\nexample : direct d{i} {units:?} limits{i} := by decide +kernel\n"
+        ));
+        proof.push_str(&format!(
+            "example : maximal d{i} {units:?} := by decide +kernel\n"
+        ));
+        // The only missing bare representation is Rat in the Int/Float
+        // split. Its public numeric closure is still complete.
+        let neg = if i == 1 { "¬ " } else { "" };
+        proof.push_str(&format!(
+            "example : {neg}exactTags d{i} := by decide +kernel\n"
         ));
     }
     // Single-channel changes. Also suppress a real input in *both* the
@@ -278,6 +323,90 @@ fn check_structural_source() {
     ] {
         proof.push_str(&format!(
             "example : check {damaged} = false := by decide +kernel\n"
+        ));
+    }
+    // The earlier replay admits all these simultaneous narrowings or
+    // alterations to the binder. Each drops legal queries or admits
+    // illegal ones, including a restriction on an unused parameter.
+    for (change, units) in [
+        (
+            "{d0 with scope.inputs := [(0,some ⟨2,false,false⟩),(1,some ⟨1,false,false⟩),(2,none)], formals := [(0,some ⟨2,false,false⟩),(1,some ⟨1,false,false⟩),(2,none)]}",
+            "[]",
+        ),
+        (
+            "{d2 with scope.inputs := [(0,some ⟨0,false,false⟩)], formals := [(0,some ⟨0,false,false⟩)]}",
+            "[]",
+        ),
+        ("d3", "[]"),
+        (
+            "{d9 with scope.inputs := [(0,none)], formals := [(0,none)]}",
+            "[0]",
+        ),
+    ] {
+        proof.push_str(&format!(
+            "example : check {change} ∧ ¬ maximal {change} {units} := by decide +kernel\n"
+        ));
+    }
+    // Removing the weaker Float requirement leaves the inferred Rat
+    // upper bound intact. Losing the use is still observable.
+    proof.push_str(
+        "example : ¬ direct d13 [] (limits13.eraseIdx 1) := by decide +kernel\n\
+         example : ¬ direct {d12 with graph.before := d12.graph.before.set 5 []} [] limits12 := by decide +kernel\n\
+         example : ¬ direct d2 [] (limits2.set 0 (3,⟨2,false,false⟩)) := by decide +kernel\n",
+    );
+    // Query input, result and request bounds independently. Names
+    // of operations come from declarations, not the inferred rows.
+    let both = "(d13.scope.signatures.map Prod.fst)";
+    for (id, inputs, result, requests, yes) in [
+        (1, "[(0,⟨2,false,false⟩)]", 16, "[]", true),
+        (1, "[(0,⟨2,false,false⟩)]", 8, "[]", false),
+        (1, "[(0,⟨1,false,false⟩)]", 16, "[]", false),
+        (
+            13,
+            "[(0,⟨2,false,false⟩),(1,⟨1,false,false⟩)]",
+            1,
+            both,
+            true,
+        ),
+        (
+            13,
+            "[(0,⟨2,false,false⟩),(1,⟨8,false,false⟩)]",
+            16,
+            both,
+            true,
+        ),
+        (
+            13,
+            "[(0,⟨2,false,false⟩),(1,⟨16,false,false⟩)]",
+            16,
+            both,
+            false,
+        ),
+        (
+            13,
+            "[(0,⟨2,false,false⟩),(1,⟨8,false,false⟩)]",
+            1,
+            "[]",
+            false,
+        ),
+        (
+            0,
+            "[(0,⟨2,false,false⟩),(1,⟨1,false,false⟩),(2,⟨8,false,false⟩)]",
+            8,
+            "[]",
+            true,
+        ),
+        (
+            0,
+            "[(0,⟨2,false,false⟩),(1,⟨1,false,false⟩),(2,⟨8,false,false⟩)]",
+            1,
+            "[]",
+            false,
+        ),
+    ] {
+        let neg = if yes { "" } else { "¬ " };
+        proof.push_str(&format!(
+            "example : {neg}Question.answer ⟨{inputs},⟨{result},false,false⟩,{requests}⟩ d{id} := by decide +kernel\n"
         ));
     }
     if let Some(path) = std::env::var_os("YULANG_SOURCE_REPORT") {

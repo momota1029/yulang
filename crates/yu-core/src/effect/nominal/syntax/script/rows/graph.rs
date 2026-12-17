@@ -450,6 +450,8 @@ impl Graph {
     }
 
     pub fn require(&mut self, i: Id, b: Bound) {
+        #[cfg(test)]
+        source_probe::require(self, i, b);
         let p = &mut self.ports[i];
         p.upper = Port::meet(p.upper, Some(b));
     }
