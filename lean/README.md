@@ -1,5 +1,9 @@
 # Yulang 0.2.0-preview 型推論の形式化
 
+**[統合した型推論の読み方](ASSURANCE.md)** で、型判断と実行の保証、高速化の同値性、
+Rust 実装との照合を順に追える。入口の定理は [Assurance.sound](Yulang/Assurance.lean)。
+ソースからの変換や VM までの残る境界もそこに挙げた。
+
 現在の統合推論の目標は[設計文書 §6](../notes/design/2026-12-15-unified-inference.md)、
 再帰関数群を扱う [RecursiveExecution.sound](Yulang/RecursiveExecution.lean)、
 具体化地点で選ぶ辞書まで含めた [QualifiedExecution.sound](Yulang/QualifiedExecution.lean)
