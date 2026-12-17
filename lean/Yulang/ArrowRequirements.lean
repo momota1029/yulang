@@ -97,4 +97,60 @@ theorem invalid_capture (δ : Decls n Key Atom) (M : Machine n Key Atom)
   | none => rfl
   | some ctx => exact (invalid ⟨ctx,Capture.select_iff.mp h⟩).elim
 
+/-- Characterize the two possible failures to produce a scheme. Type
+and effect obligations instead restrict the instances of that scheme. -/
+theorem publishes (δ : Decls n Key Atom) (M : Machine n Key Atom)
+    (p : Protocol Key Atom α) (src : Source n Key Atom α) (cut : Nat)
+    (before after : List (Client n Key Atom α)) :
+    (∃ s, compile δ M p src cut before after = some s) ↔
+    (∃ inherited, Capture.Picks src.outer src.indices inherited) ∧
+      ∀ i ∈ δ.library.cores, ∃ body, src.methods i = some body := by
+  rw [Assurance.compile_eq,prepare]
+  cases selected : Capture.select src.outer src.indices with
+  | none => simp [← Capture.select_iff,selected]
+  | some ctx =>
+    have present := Exists.intro ctx (Capture.select_iff.mp selected)
+    simp only [Option.map_some,Option.bind_some,Catalog.infer,present,true_and]
+    split <;> rename_i check <;>
+      simp only [query,Session.Client.code,List.all_eq_true,Option.isSome_iff_exists] at check
+    · exact ⟨fun _ => check,fun _ => ⟨_,rfl⟩⟩
+    · exact iff_of_false (by simp) check
+
+private theorem required {ctx : RecursiveExecution.Ctx n Key α}
+    {hs : Helpers.Programs n Key Atom} {h : Program n Key Atom}
+    (solution : (Helpers.generate M p hs ctx).required.Holds
+      (InfiniteOperationalCorrespondence.Model n Key)
+      (InfiniteOperationalCorrespondence.rowView n Key) σ.outer)
+    (used : h ∈ hs) :
+    ∃ prior c, Instance (Helpers.generalize M p prior h) σ.outer c := by
+  induction hs generalizing ctx with
+  | nil => contradiction
+  | cons first tail ih =>
+    simp only [Helpers.generate,RecursiveEffects.Formula.Holds] at solution
+    rcases List.mem_cons.mp used with eq | later
+    · subst h
+      obtain ⟨c,typed⟩ := solution.1
+      exact ⟨ctx,c,by unfold Instance; exact typed⟩
+    · exact ih solution.2 later
+
+/-- An immediate, unhandled request in any helper makes the whole
+scheme uninhabited, even if its code and dictionary are unused and the
+client allows every effect. No environment interpretation is needed. -/
+theorem immediate_request {key : Key} {value : Term n Key Atom}
+    (bad : .finish (.request key value) ∈ src.helpers)
+    (ok : compile δ M p src cut before after = some published) :
+    ¬ QualifiedExecution.Instance δ published σ c := by
+  intro typed
+  rw [Assurance.compile_eq,prepare] at ok
+  obtain ⟨_,present,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp present
+  obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp ok
+  obtain ⟨prior,d,checked⟩ := required ((Assurance.require_iff _).mp typed).1 bad
+  erw [Helpers.generalize,RecursiveExecution.tie_exact] at checked
+  unfold Instance at checked
+  erw [RecursiveEffects.Formula.holds_rename,inferGroups,infer,
+    Projection.propagate_exact,RecursiveEffects.principal,Term.erase,RecursiveEffects.generate] at checked
+  obtain ⟨_,_,_,row⟩ := checked
+  exact row _ (.inr (.inl rfl))
+
 end Yulang.UnifiedInference.ArrowPackets.Requirements
