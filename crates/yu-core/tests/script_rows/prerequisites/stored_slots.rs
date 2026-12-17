@@ -1,0 +1,79 @@
+//! StoredDispatch. Prefixes and product projections retain the original
+//! closure slot while a generalized binding can number its slots anew.
+use super::division::{EFFECTS, VALUES};
+use super::*;
+
+#[test]
+fn an_already_solved_prefix_does_not_renumber_the_remaining_callee_slots() {
+    let source = format!(
+        "{VALUES}
+my tag x=(x.f,x)
+my pair x y=(tag x,tag y,x,y)
+my h=pair 1
+my p x=(h x,(if true:x else:1.0).f,x)
+our read ()=p 1
+read ()"
+    );
+    check(
+        &source,
+        &[(
+            "read",
+            "() -> (((bool, int), (int, int), int, int), int, int)",
+        )],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["(((true, 1), (99, 1), 1, 1), 99, 1)"]
+    );
+}
+
+#[test]
+fn a_chosen_dictionary_reaches_the_stored_callee_without_introducing_ask() {
+    for (definition, call) in [
+        ("my h={first:tag,}", "h.first x"),
+        ("my h=(tag,1)", "h.0 x"),
+        ("my ap f y=f y\nmy h=ap tag", "h x"),
+        ("my h=\\z -> (z.f,z)", "h x"),
+        ("my h=\\z -> tag z\nmy g=h", "g x"),
+        ("", "{my h=\\_ -> tag x; h ()}"),
+        ("my h={first:\\z -> tag z,}", "h.first x"),
+        ("my b={first:tag,}\nmy h=b", "h.first x"),
+        ("my ap f y=f y\nmy q=ap tag\nmy h={first:q,}", "h.first x"),
+    ] {
+        let source = format!(
+            "{EFFECTS}
+my tag z=(z.f,z)
+{definition}
+my p x=({call},(if true:x else:1.0).f,x)
+our read ()=p 1
+catch read (): ask::get(), k -> k 77"
+        );
+        check(&source, &[("read", "() -> ((int, int), int, int)")]);
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            ["((99, 1), 99, 1)"],
+            "{definition} / {call}",
+        );
+    }
+}
+
+#[test]
+fn reopening_a_captured_callback_preserves_the_original_for_other_calls() {
+    let source = format!(
+        "{VALUES}
+my tag x=(x.f,x)
+my ap g x=g x
+my f=ap tag
+my p x=(f x,(if true:x else:1.0).f)
+our read ()=(p 1,f 1)
+read ()"
+    );
+    check(
+        &source,
+        &[("read", "() -> (((int, int), int), (bool, int))")],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["(((99, 1), 99), (true, 1))"]
+    );
+}

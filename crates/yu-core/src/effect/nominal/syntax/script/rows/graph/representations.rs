@@ -193,14 +193,14 @@ impl Cache {
 
     pub(in super::super) fn bind(
         self: &Arc<Self>,
-        f: &Definition,
+        body: &Node,
         params: &HashMap<String, Id>,
         shared: &[Vec<usize>],
     ) -> Option<Box<Bindings>> {
         (!params.is_empty() || self.tracks_roles()).then(|| {
             Box::new(Bindings {
                 cache: self.clone(),
-                body: offset(&f.body),
+                body: offset(body),
                 shared: groups::bind(self.requests.as_deref(), shared),
                 inputs: params.iter().map(|(n, &i)| (n.clone(), i)).collect(),
             })
@@ -210,7 +210,15 @@ impl Cache {
 
 impl Scheme {
     pub(in super::super::super) fn specialize_dispatch(&self, f: &Definition, local: &mut Env) {
-        let Some(s) = &self.dispatch else { return };
+        if let Some(s) = &self.dispatch {
+            s.specialize(s.body - offset(&f.body), local);
+        }
+    }
+}
+
+impl Bindings {
+    pub(in super::super) fn specialize(&self, delta: i64, local: &mut Env) {
+        let s = self;
         let roles = local.role_slots.take();
         let entries = || {
             s.inputs
@@ -241,7 +249,7 @@ impl Scheme {
             incoming,
             #[cfg(test)]
             path,
-            delta: s.body - offset(&f.body),
+            delta,
         }));
     }
 }

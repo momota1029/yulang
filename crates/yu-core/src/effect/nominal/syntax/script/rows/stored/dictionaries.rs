@@ -1,0 +1,301 @@
+//! StoredDispatch. A prefix can solve some slots and leave the others
+//! open in a bound function, a field or an already supplied callback.
+//! Save only the route back to the original slot. Never put a chosen
+//! dictionary into a shared scheme or run the initializer again.
+use super::*;
+use crate::effect::nominal::syntax::expressions::strip;
+use std::sync::{OnceLock, Weak};
+
+type Edges = Vec<(usize, usize)>;
+
+#[derive(Default, Debug)]
+pub(in super::super) struct Paths(OnceLock<Option<Arc<Tree>>>);
+
+pub(super) struct Pending {
+    item: Node,
+    target: Arc<Paths>,
+    sites: HashMap<usize, Rc<Stamp>>,
+}
+
+// The same declaration can occur in two different fields. Record the
+// actual use, not just the function's name, and keep the target weak.
+pub(in super::super::super) struct Stamp {
+    target: Weak<Paths>,
+    edges: Edges,
+}
+
+#[derive(Debug, Default)]
+struct Tree {
+    slots: Edges,
+    children: HashMap<Field, Arc<Tree>>,
+}
+
+impl Graph {
+    // A stored lambda uses the sites in its own syntax tree. Sharing the
+    // prepared plan leaves each lookup free to choose different keys.
+    fn register_lambdas(
+        &mut self,
+        root: &Node,
+        groups: &[Vec<usize>],
+    ) -> Option<Box<graph::representations::Bindings>> {
+        let mut nodes = root
+            .descendants()
+            .filter(|n| n.kind() == K::LambdaExpression)
+            .peekable();
+        nodes.peek()?;
+        let table = self
+            .prepare_dispatch(true)?
+            .bind(root, &HashMap::new(), groups)?;
+        let plan = Arc::new((*table).clone());
+        self.lambda_slots.extend(nodes.map(|n| (n, plan.clone())));
+        Some(table)
+    }
+
+    pub(in super::super) fn generalize_closure(&mut self, port: Id, node: &Node) -> Option<Scheme> {
+        if self.elements.is_empty() {
+            return self.generalize(port);
+        }
+        let mut groups = Vec::new();
+        let mut scheme = self.generalize_shared(port, Some(&mut groups))?;
+        scheme.dispatch = self.register_lambdas(node, &groups);
+        Some(scheme)
+    }
+}
+
+impl Store {
+    pub(in super::super::super) fn activate_lambda(&self, lambda: &Node, local: &mut Env) {
+        if let Some(plan) = self.lambdas.get(lambda) {
+            plan.specialize(0, local);
+        }
+    }
+
+    pub(in super::super) fn project(
+        &mut self,
+        g: &mut Graph,
+        port: Id,
+        item: &Node,
+        root: &Node,
+    ) -> Option<Scheme> {
+        if Some(port) != g.initializer || g.elements.is_empty() {
+            return g.generalize(port);
+        }
+        let mut groups = Vec::new();
+        let mut s = g.generalize_shared(port, Some(&mut groups))?;
+        if groups.is_empty() || s.forwarding.is_some() {
+            return Some(s);
+        }
+        s.dispatch = g.register_lambdas(root, &groups);
+        if !strip(root)
+            .and_then(|n| single(&n))
+            .is_ok_and(|n| n.kind() == K::LambdaExpression)
+        {
+            let edges = g.stored_slots(&groups);
+            if !edges.is_empty() || s.dispatch.is_some() {
+                let target = Arc::new(Paths::default());
+                let sites = edges
+                    .into_iter()
+                    .map(|(i, edges)| {
+                        (
+                            i,
+                            Rc::new(Stamp {
+                                target: Arc::downgrade(&target),
+                                edges,
+                            }),
+                        )
+                    })
+                    .collect();
+                s.saved = Some(target.clone());
+                self.slots = Some(Pending {
+                    item: item.clone(),
+                    target,
+                    sites,
+                });
+            }
+        }
+        Some(s)
+    }
+
+    pub(in super::super::super) fn resolve_roles(
+        &self,
+        env: &Env,
+        site: &Node,
+        key: Option<&str>,
+        v: &mut Data,
+    ) -> Option<Rc<HashMap<usize, Base>>> {
+        let selected = env.representations.as_ref().and_then(|p| p.for_call(site));
+        let mark = self
+            .slots
+            .as_ref()
+            .and_then(|held| held.sites.get(&usize::from(site.text_range().start())));
+        if selected.is_none() && mark.is_none() {
+            return None;
+        }
+        let old = key
+            .and_then(|k| self.values.get(k))
+            .or_else(|| self.binding(v));
+        let Some(tree) = old.and_then(|s| s.saved.as_ref()?.0.get()?.as_ref()) else {
+            if let Some(mark) = mark {
+                match v.owned_callee() {
+                    Data::Partial(p) => Rc::make_mut(p).local.slot_stamp = Some(mark.clone()),
+                    Data::Lambda(local, ..) => Rc::make_mut(local).slot_stamp = Some(mark.clone()),
+                    _ => (),
+                }
+            }
+            return selected;
+        };
+        // Composition is indexed once, not searched for every old slot.
+        let rename: HashMap<_, _> = mark
+            .into_iter()
+            .flat_map(|m| m.edges.iter().copied())
+            .collect();
+        tree.visit(v, &mut HashMap::new(), &mut |edges, local| {
+            if let Some(keys) = &selected {
+                // StoredDispatch.reopen. A missing key keeps its old slot.
+                if let Some(edges) = edges {
+                    for &(old, current) in edges {
+                        if let Some(&key) = keys.get(&current) {
+                            Rc::make_mut(local.role_slots.get_or_insert_with(Default::default))
+                                .insert(old, key);
+                        }
+                    }
+                } else {
+                    local.role_slots = Some(keys.clone());
+                }
+            }
+            if let Some(mark) = mark {
+                // StoredDispatch.rename_entry. A second binding can solve
+                // still more slots, including in a captured callback.
+                local.slot_stamp = Some(match edges {
+                    Some(edges) => Rc::new(Stamp {
+                        target: mark.target.clone(),
+                        edges: edges
+                            .iter()
+                            .filter_map(|&(old, i)| Some((old, *rename.get(&i)?)))
+                            .collect(),
+                    }),
+                    None => mark.clone(),
+                });
+            }
+        });
+        None
+    }
+
+    pub(super) fn bind_slots(&mut self, item: &Node, value: &Data) {
+        if let Some(held) = self.slots.take_if(|h| &h.item == item) {
+            let paths = Tree::read(value, &held, &mut HashMap::new());
+            let _ = held.target.0.set(paths);
+        }
+    }
+}
+
+// The value already exists. Traverse shared immutable products once per
+// object, retaining only the branches which contain a marked occurrence.
+impl Tree {
+    fn read(
+        v: &Data,
+        owner: &Pending,
+        seen: &mut HashMap<usize, Option<Arc<Self>>>,
+    ) -> Option<Arc<Self>> {
+        let id = match v {
+            Data::Restricted(_, x) => return Self::read(x, owner, seen),
+            Data::Callback(c) => return Self::read(&c.callee, owner, seen),
+            Data::Lambda(local, n, _) => {
+                if let Some(mark) = &local.slot_stamp
+                    && std::ptr::eq(mark.target.as_ptr(), Arc::as_ptr(&owner.target))
+                {
+                    return (!mark.edges.is_empty()).then(|| {
+                        Arc::new(Tree {
+                            slots: mark.edges.clone(),
+                            ..Default::default()
+                        })
+                    });
+                }
+                return n.ancestors().any(|a| a == owner.item).then(Arc::default);
+            }
+            Data::Partial(p) => Rc::as_ptr(p) as usize,
+            Data::Record(_, xs) => Rc::as_ptr(xs) as usize,
+            Data::Tuple(xs) => Rc::as_ptr(xs) as *const () as usize,
+            _ => return None,
+        };
+        if let Some(result) = seen.get(&id) {
+            return result.clone();
+        }
+        let mut node = Self::default();
+        let mut child = |field, value: &Data| {
+            if let Some(t) = Self::read(value, owner, seen) {
+                node.children.insert(field, t);
+            }
+        };
+        match v {
+            Data::Partial(p) => {
+                if let Some(mark) = &p.local.slot_stamp
+                    && std::ptr::eq(mark.target.as_ptr(), Arc::as_ptr(&owner.target))
+                {
+                    node.slots = mark.edges.clone();
+                }
+                for (name, value) in &p.local.names {
+                    child(Field::Name(name.clone()), value)
+                }
+            }
+            Data::Record(_, xs) => {
+                for (name, value) in xs.iter() {
+                    child(Field::Name(name.clone()), value)
+                }
+            }
+            Data::Tuple(xs) => {
+                for (i, value) in xs.iter().enumerate() {
+                    child(Field::Index(i), value)
+                }
+            }
+            _ => unreachable!(),
+        };
+        let result = (!node.slots.is_empty() || !node.children.is_empty()).then(|| Arc::new(node));
+        seen.insert(id, result.clone());
+        result
+    }
+
+    // Reuse a rewritten value only for the same path and the same
+    // immutable object. Protection wrappers stay on their own path.
+    fn visit(
+        self: &Arc<Self>,
+        v: &mut Data,
+        seen: &mut HashMap<(usize, usize), Data>,
+        visit: &mut impl FnMut(Option<&[(usize, usize)]>, &mut Env),
+    ) {
+        let ptr = match v {
+            Data::Lambda(local, ..) => {
+                let edges = (!self.slots.is_empty()).then_some(self.slots.as_slice());
+                visit(edges, Rc::make_mut(local));
+                return;
+            }
+            Data::Restricted(_, x) => return self.visit(Rc::make_mut(x), seen, visit),
+            Data::Callback(c) => return self.visit(&mut Rc::make_mut(c).callee, seen, visit),
+            Data::Partial(p) => Rc::as_ptr(p) as usize,
+            Data::Record(_, xs) => Rc::as_ptr(xs) as usize,
+            Data::Tuple(xs) => Rc::as_ptr(xs) as *const () as usize,
+            _ => return,
+        };
+        let id = (Arc::as_ptr(self) as usize, ptr);
+        if let Some(reused) = seen.get(&id) {
+            *v = reused.clone();
+            return;
+        }
+        if !self.slots.is_empty()
+            && let Data::Partial(p) = v
+        {
+            visit(Some(&self.slots), &mut Rc::make_mut(p).local);
+        }
+        for (path, branch) in &self.children {
+            let dst = match (&mut *v, path) {
+                (Data::Partial(p), Field::Name(n)) => Rc::make_mut(p).local.names.get_mut(n),
+                (Data::Record(_, xs), Field::Name(n)) => Rc::make_mut(xs).get_mut(n),
+                (Data::Tuple(xs), Field::Index(i)) => Rc::make_mut(xs).get_mut(*i),
+                _ => None,
+            };
+            if let Some(x) = dst {
+                branch.visit(x, seen, visit)
+            }
+        }
+        seen.insert(id, v.clone());
+    }
+}

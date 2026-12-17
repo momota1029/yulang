@@ -979,24 +979,26 @@ impl Driver<'_> {
         if let Some(value) = env.local_at(name, site) {
             return Ok(Some(value));
         }
-        let mut value = self.lookup_global(env, name, site)?.cloned();
-        if let Some(callee) = &mut value
-            && let Some((f, _)) = callee.definition()
-        {
+        let Some((original, key)) = self.global_entry(env.position, name, site)? else {
+            return Ok(None);
+        };
+        let mut callee = original.clone();
+        let roles = self
+            .stored
+            .resolve_roles(env, site, key.as_deref(), &mut callee);
+        if let Some((f, _)) = callee.definition() {
             let arithmetic = env
                 .numeric
                 .as_ref()
                 .and_then(|s| s.calls.get(&u32::from(site.text_range().start())));
             let transmitted = self.representation_arguments(env, site, f);
-            let roles = env
-                .representations
-                .as_ref()
-                .and_then(|caller| caller.for_call(site));
             if arithmetic.is_some() || transmitted.is_some() || roles.is_some() {
                 callee.attach_selection(arithmetic.cloned(), transmitted, roles);
             }
+        } else if roles.is_some() {
+            callee.attach_selection(None, None, roles);
         }
-        Ok(value)
+        Ok(Some(callee))
     }
 
     fn lookup_global(&self, env: &Env, name: &str, site: &Node) -> Check<Option<&Data>> {

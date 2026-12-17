@@ -19,20 +19,51 @@ impl Graph {
         count: usize,
         site: Option<&Node>,
     ) {
-        let Some(arrow) = self.ports[root].arrow else {
-            return;
-        };
+        // Stored products use the value port as their address. Their
+        // individual method slots are resolved at projection, not by
+        // dispatching on the enclosing record.
+        let formal = self.ports[root].arrow.map_or(root, |a| a.input);
         for (slot, (_, key, item)) in self.elements[first..first + count].iter().enumerate() {
             if let Some(m) = key.as_ref().and_then(|k| k.member.as_ref()) {
                 let slots = self.role_slots.get_or_insert_default();
                 slots
                     .outgoing
-                    .insert((*item, m.range.start), (arrow.input, slot));
+                    .insert((*item, m.range.start), (formal, slot));
                 if let Some(node) = site {
-                    slots.names.insert(Site::new(node, 0), arrow.input);
+                    slots.names.insert(Site::new(node, 0), formal);
                 }
             }
         }
+    }
+}
+
+impl Graph {
+    // StoredDispatch.index. Retain the old number even after solving
+    // earlier siblings removes them from the public scheme.
+    pub(in super::super::super) fn stored_slots(
+        &self,
+        groups: &[Vec<usize>],
+    ) -> HashMap<usize, Vec<(usize, usize)>> {
+        let Some(slots) = self.role_slots.as_ref() else {
+            return HashMap::new();
+        };
+        let mut edges: HashMap<Id, Vec<_>> = HashMap::new();
+        for (current, group) in groups.iter().enumerate() {
+            for &i in group {
+                let (_, key, item) = &self.elements[i];
+                let Some(member) = key.as_ref().and_then(|k| k.member.as_ref()) else {
+                    continue;
+                };
+                if let Some(&(formal, old)) = slots.outgoing.get(&(*item, member.range.start)) {
+                    edges.entry(formal).or_default().push((old, current));
+                }
+            }
+        }
+        slots
+            .names
+            .iter()
+            .filter_map(|(node, formal)| Some((node.0 as usize, edges.get(formal)?.clone())))
+            .collect()
     }
 }
 

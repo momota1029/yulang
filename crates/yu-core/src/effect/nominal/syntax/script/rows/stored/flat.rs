@@ -91,6 +91,8 @@ impl RowKey {
 impl Interface {
     pub(super) fn read(s: &Scheme) -> Option<Self> {
         if s.forwarding.is_some()
+            || s.saved.is_some()
+            || s.dispatch.is_some()
             || s.value_record_presence.is_some()
             || s.stored.is_some()
             || s.captures.is_some()

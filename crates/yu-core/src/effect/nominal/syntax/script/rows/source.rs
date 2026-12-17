@@ -233,7 +233,7 @@ impl Driver<'_> {
                         continue;
                     }
                     g.share_binding(port, &mut self.weak);
-                    if let Some(mut s) = g.generalize(port) {
+                    if let Some(mut s) = self.stored.project(&mut g, port, item, &root) {
                         s.stored = weak;
                         let s = Arc::new(s);
                         self.stored.note(&s);
@@ -245,7 +245,7 @@ impl Driver<'_> {
             if !retained
                 && (!g.shared.is_empty()
                     || (item.kind() == K::BindingStatement && g.is_arrow(result)))
-                && let Some(scheme) = g.generalize(result)
+                && let Some(scheme) = self.stored.project(&mut g, result, item, &root)
             {
                 self.stored.initializer(item, arrow, scheme);
                 if let Some(key) = prefix {
@@ -265,6 +265,7 @@ impl Driver<'_> {
         self.representations.extend(g.take_representations());
         self.column_plans.extend(g.take_column_plans());
         self.representation_calls.extend(g.inner_calls);
+        self.stored.lambdas.extend(g.lambda_slots);
         #[cfg(test)]
         self.prerequisite_reports.extend(g.prerequisite_reports);
         self.field_checks.extend(g.field_checks);
@@ -550,7 +551,9 @@ fn solve_component(
                     .filter(|p| p.tracks_roles())
                     .map(|_| &mut shared),
             )?;
-            scheme.dispatch = dispatch.as_ref().and_then(|p| p.bind(f, &params, &shared));
+            scheme.dispatch = dispatch
+                .as_ref()
+                .and_then(|p| p.bind(&f.body, &params, &shared));
             scheme.error_lifts = conversions.remove(&now).unwrap_or_default();
             scheme.callback_sources = g.callback_sources(&params);
             scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);

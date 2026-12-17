@@ -11,6 +11,7 @@ use graph::{Graph, Id};
 
 pub(super) mod arithmetic;
 pub(super) use graph::representations::{Arguments as Received, Instance as Representations};
+pub(super) use stored::Stamp;
 mod computation;
 #[cfg(test)]
 mod context;
@@ -154,6 +155,8 @@ pub struct Scheme {
     arithmetic: Vec<Requirement>,
     dispatch: Option<Box<graph::representations::Bindings>>,
     forwarding: Option<Box<graph::representations::Links>>,
+    // A value prefix can retain a strict subset of the original slots.
+    saved: Option<Arc<stored::Paths>>,
     has_origins: bool,
     template: Option<Box<Template>>,
 }
@@ -704,7 +707,9 @@ impl Scheme {
         } else if let (Some(links), Some(at)) = (&self.forwarding, site) {
             g.rebind_arguments(at, root, links, &instance.values);
         }
-        if (self.dispatch.is_some() || self.forwarding.is_some()) && !self.elements.is_empty() {
+        if (self.dispatch.is_some() || self.forwarding.is_some() || self.saved.is_some())
+            && !self.elements.is_empty()
+        {
             g.open_role_slots(root, first_slot, self.elements.len(), site);
         }
         if let Some(view) = &self.value_record_presence {

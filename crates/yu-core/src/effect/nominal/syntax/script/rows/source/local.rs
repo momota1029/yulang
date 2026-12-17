@@ -109,7 +109,7 @@ impl Source<'_, '_> {
         {
             return None;
         }
-        let scheme = Arc::new(g.generalize(root)?);
+        let scheme = Arc::new(g.generalize_closure(root, node)?);
         self.g.take_plans(g);
         Some(scope.template(scheme, prefix))
     }
@@ -334,6 +334,7 @@ impl Graph {
             .extend(source.take_representations());
         self.column_plans.extend(source.take_column_plans());
         self.inner_calls.extend(source.inner_calls);
+        self.lambda_slots.extend(source.lambda_slots);
         self.field_checks.extend(source.field_checks);
         self.reference_checks.extend(source.reference_checks);
         self.local_groups.extend(source.local_groups);

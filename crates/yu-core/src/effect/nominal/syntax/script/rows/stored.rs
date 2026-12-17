@@ -2,7 +2,10 @@
 //! scheme that uses it carries constraints on those ports across SCCs.
 //! Reopening such a scheme still freshens all its other parameters.
 mod constant;
+mod dictionaries;
 pub(super) mod flat;
+pub(super) use dictionaries::Paths;
+pub(in super::super) use dictionaries::Stamp;
 mod partial;
 use super::*;
 pub(super) use partial::Prefix;
@@ -34,6 +37,8 @@ pub(in super::super) struct Store {
     bindings: HashMap<usize, Arc<Scheme>>,
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
     pending: Option<(Node, Option<String>, Arc<Scheme>)>,
+    slots: Option<dictionaries::Pending>,
+    pub(super) lambdas: HashMap<Node, Arc<graph::representations::Bindings>>,
     prefixes: HashMap<partial::PrefixKey, partial::CachedPrefix>,
     interfaces: HashMap<flat::Interface, Arc<Scheme>>,
     uses: Vec<Arc<Scheme>>,
@@ -92,6 +97,7 @@ impl Store {
     }
 
     pub(in super::super) fn bind(&mut self, node: &Node, value: &Data, groups: &weak::Groups) {
+        self.bind_slots(node, value);
         if self.pending.as_ref().is_none_or(|(site, ..)| site != node) {
             return;
         }

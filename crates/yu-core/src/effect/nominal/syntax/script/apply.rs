@@ -381,6 +381,9 @@ impl Driver<'_> {
             }
             Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);
+                if local.role_slots.is_some() {
+                    self.stored.activate_lambda(&lambda, &mut local);
+                }
                 local.visible.enter(&env.visible);
                 let entered = self.effects.crossings;
                 let release = local.visible.returning_to(&env.visible, entered);
@@ -802,15 +805,13 @@ impl Data {
         delivered: Option<rows::Received>,
         roles: Option<Rc<HashMap<usize, Base>>>,
     ) {
-        let mut at = self;
-        let part = loop {
-            match at {
-                Self::Restricted(_, v) => at = Rc::make_mut(v),
-                Self::Callback(c) => at = &mut Rc::make_mut(c).callee,
-                Self::Function(f) => *at = Self::Partial(Rc::new(Partial::new(f.clone()))),
-                Self::Partial(p) => break Rc::make_mut(p),
-                _ => return,
+        let part = match self.owned_callee() {
+            Self::Partial(p) => Rc::make_mut(p),
+            Self::Lambda(env, ..) => {
+                Rc::make_mut(env).role_slots = roles;
+                return;
             }
+            _ => return,
         };
         if roles.is_some() {
             part.local.role_slots = roles;
@@ -821,6 +822,18 @@ impl Data {
         if let Some(args) = delivered {
             Rc::make_mut(part.local.numeric.get_or_insert_with(Default::default)).received =
                 Some(args);
+        }
+    }
+
+    pub(super) fn owned_callee(&mut self) -> &mut Self {
+        let mut at = self;
+        loop {
+            match at {
+                Self::Restricted(_, v) => at = Rc::make_mut(v),
+                Self::Callback(c) => at = &mut Rc::make_mut(c).callee,
+                Self::Function(f) => *at = Self::Partial(Rc::new(Partial::new(f.clone()))),
+                _ => return at,
+            }
         }
     }
 

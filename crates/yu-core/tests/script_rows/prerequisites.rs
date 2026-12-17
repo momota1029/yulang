@@ -16,6 +16,8 @@ mod receivers;
 mod representations;
 #[path = "prerequisites/rows.rs"]
 mod rows;
+#[path = "prerequisites/stored_slots.rs"]
+mod stored_slots;
 
 const PICKS: &str = "act ask:
     our get: () -> int

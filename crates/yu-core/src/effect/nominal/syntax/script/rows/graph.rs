@@ -105,6 +105,7 @@ pub(super) struct Graph {
     representation_sites: Vec<(Id, Node)>,
     representation_links: Vec<(Node, representations::Links)>,
     pub(super) inner_calls: Vec<(Node, representations::Arguments)>,
+    pub(super) lambda_slots: Vec<(Node, Arc<representations::Bindings>)>,
     role_slots: Option<Box<representations::RoleSlots>>,
     pub(super) inner_representations: Vec<(Node, Base)>,
     calls_at: Vec<(Id, Id, Node)>,

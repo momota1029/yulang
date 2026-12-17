@@ -151,6 +151,7 @@ impl Scheme {
             arithmetic: Vec::new(),
             dispatch: self.dispatch.clone(),
             forwarding: self.forwarding.clone(),
+            saved: self.saved.clone(),
             has_origins: false,
             template: None,
             #[cfg(test)]
