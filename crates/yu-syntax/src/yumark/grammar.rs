@@ -2760,6 +2760,26 @@ where
                 limit,
             );
         }
+        // A touching block is the final argument, with the same contents
+        // and nesting budget as an explicit block quotation.
+        if self.executable && self.position < limit && self.source.as_bytes()[self.position] == b'{'
+        {
+            self.sink.enter(SyntaxKind::BlockDocumentExpression);
+            self.emit_token(SyntaxKind::LBrace, self.position..self.position + 1);
+            self.sink.enter(SyntaxKind::YmDoc);
+            self.parse_inline_owned_until(limit, Some(b'}'), true);
+            self.sink.exit();
+            if self.position < limit && self.source.as_bytes()[self.position] == b'}' {
+                self.emit_token(SyntaxKind::RBrace, self.position..self.position + 1);
+            } else {
+                self.missing(
+                    RecoveryOwner::InlineReference,
+                    RecoverySlot::ClosingDelimiter,
+                    self.position,
+                );
+            }
+            self.sink.exit();
+        }
         if self.position < limit && self.source.as_bytes()[self.position] == b';' {
             let semi = self.position;
             self.emit_token(SyntaxKind::Semicolon, semi..semi + 1);

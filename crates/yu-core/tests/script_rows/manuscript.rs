@@ -170,3 +170,26 @@ fn script_arguments_are_per_run_and_only_the_selected_renderer_executes() {
     assert_eq!(run(&[]), usage);
     assert_eq!(run(&["--format", "html"]), html);
 }
+
+#[test]
+fn manuscript_passes_a_trailing_document_as_the_last_suspended_argument() {
+    let src = format!(
+        r#"{}my wrap {{prefix = "!"}} d = prefix + d (html {{tag:0,}})
+my ignore d = "nothing"
+my bomb () = {{ say "forced"; "bad" }}
+say ((html {{tag:0,}}).render (manuscript::get()))
+...
+\wrap(prefix=">"){{一
+
+二}}
+
+\wrap{{三}}
+
+\ignore{{\bomb()}}"#,
+        header()
+    );
+    run(
+        &src,
+        "<p>><p>一</p><p>二</p></p><p>!<p>三</p></p><p>nothing</p>\n",
+    );
+}

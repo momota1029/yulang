@@ -10,7 +10,8 @@ pub(in super::super) fn suspend(n: GreenNode) -> GreenNode {
     let mut children = n.children();
     let mut lambda = Vec::new();
     for child in children.by_ref() {
-        if child.kind() == K::Apostrophe.into() {
+        // A trailing block starts directly with the opening brace.
+        if child.kind() == K::Apostrophe.into() || child.kind() == K::LBrace.into() {
             lambda.push(GreenToken::new(K::Identifier.into(), FORMAT).into());
             break;
         }
@@ -36,15 +37,33 @@ pub(in super::super) fn suspend(n: GreenNode) -> GreenNode {
 // Keep the wrapper as the source site for the drawing requirement. The
 // contents take the usual name resolution and call path, including SCCs.
 pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
-    let parts = n.children().map(|child| match child {
-        NodeOrToken::Token(t) if t.kind() == K::Identifier.into() => {
-            GreenNode::new(K::IdentifierExpression.into(), [child.to_owned()]).into()
+    let mut parts = Vec::new();
+    let mut args = None;
+    for child in n.children() {
+        match child {
+            NodeOrToken::Token(t) if t.kind() == K::Identifier.into() => {
+                parts.push(
+                    GreenNode::new(K::IdentifierExpression.into(), [child.to_owned()]).into(),
+                );
+            }
+            NodeOrToken::Node(list) if list.kind() == K::YmYulangArgs.into() => {
+                args = Some(list.children().map(|c| c.to_owned()).collect::<Vec<_>>());
+            }
+            NodeOrToken::Node(body) if body.kind() == K::LambdaExpression.into() => {
+                args.get_or_insert_with(Vec::new)
+                    .push(GreenNode::new(K::OperatorChain.into(), [child.to_owned()]).into());
+            }
+            _ => {
+                if let Some(items) = args.take() {
+                    parts.push(GreenNode::new(K::CallTail.into(), items).into());
+                }
+                parts.push(child.to_owned());
+            }
         }
-        NodeOrToken::Node(args) if args.kind() == K::YmYulangArgs.into() => {
-            GreenNode::new(K::CallTail.into(), args.children().map(|c| c.to_owned())).into()
-        }
-        _ => child.to_owned(),
-    });
+    }
+    if let Some(items) = args {
+        parts.push(GreenNode::new(K::CallTail.into(), items).into());
+    }
     let chain = GreenNode::new(K::OperatorChain.into(), parts);
     GreenNode::new(n.kind(), [chain.into()])
 }

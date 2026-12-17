@@ -177,3 +177,33 @@ fn unclosed_math_stops_at_its_boundary_and_preserves_the_next_declaration() {
         );
     }
 }
+
+#[test]
+fn touching_braces_supply_a_nested_block_only_in_executable_documents() {
+    for (src, count) in [
+        ("...\n\\theorem(ref=\"pyth\"){本文$x$。\n\n\\g{す}}", 2),
+        ("'[\\f(42){本文}]", 1),
+        ("...\n\\f {本文}", 0),
+        ("...\n\\f;{本文}", 0),
+        ("---\n\\f{本文}\n---\nmy x = 1", 0),
+    ] {
+        let file = parse(src);
+        let root = file.source_root();
+        let root = root.syntax();
+        assert!(file.structural_recoveries().is_empty(), "{src}: {root:#?}");
+        assert_eq!(
+            root.descendants()
+                .filter(|n| n.kind() == K::BlockDocumentExpression)
+                .count(),
+            count,
+            "{src}: {root:#?}"
+        );
+    }
+    let src = "...\n\\f{本文";
+    let file = parse(src);
+    assert_eq!(file.structural_recoveries().len(), 1);
+    assert_eq!(
+        file.structural_recoveries()[0].range(),
+        &(src.len()..src.len())
+    );
+}
