@@ -26,6 +26,17 @@ inductive Word where
   | rat (value : Rat)
   | float (value : Binary64.Value)
 
+instance : DecidableEq Word := by
+  intro x y
+  cases x <;> cases y
+  case unit.unit => exact isTrue rfl
+  case int.int a b => exact decidable_of_iff (a = b) ⟨congrArg Word.int,Word.int.inj⟩
+  case str.str a b => exact decidable_of_iff (a = b) ⟨congrArg Word.str,Word.str.inj⟩
+  case bool.bool a b => exact decidable_of_iff (a = b) ⟨congrArg Word.bool,Word.bool.inj⟩
+  case rat.rat a b => exact decidable_of_iff (a = b) ⟨congrArg Word.rat,Word.rat.inj⟩
+  case float.float a b => exact decidable_of_iff (a = b) ⟨congrArg Word.float,Word.float.inj⟩
+  all_goals exact isFalse (fun h => nomatch h)
+
 def tag : Word → Base
   | .int _ => .int
   | .str _ => .str

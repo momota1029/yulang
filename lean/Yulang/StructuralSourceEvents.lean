@@ -15,10 +15,6 @@ open Call (Op)
 open Region (Lower)
 open ArrowPackets.Windows.Image (Word)
 
-local instance : DecidableEq Word := fun x y =>
-  decidable_of_iff (Instruction.lit x = Instruction.lit y)
-    ⟨Instruction.lit.inj,congrArg Instruction.lit⟩
-
 /-- A variable carries a solver port, not a lexical index. A send
 carries the start offset of the operation path in the source file. -/
 inductive Event where
