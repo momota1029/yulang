@@ -33,7 +33,23 @@ pub(super) fn measure(
         }
         g.gaps.push(gap);
     }
+    // ArticleFrame.opening: move only the candidate start, keeping the
+    // cumulative end fixed. The pad restores this width inside a line.
+    if start < g.items.len() && is_opening(g, text, start) {
+        let cut = (em(start, start, false) / 2) as usize;
+        result.width -= cut;
+        result.pad += cut;
+    }
     result
+}
+
+fn is_opening(g: &Glyphs, text: &str, i: usize) -> bool {
+    g.trim_open
+        && g.items[i].x_advance == 1.
+        && text[g.items[i].text_range.clone()]
+            .chars()
+            .next()
+            .is_some_and(|ch| matches!(classify(ch), Class::Open))
 }
 
 fn gap_before(g: &Glyphs, text: &str, i: usize, em: &impl Fn(usize, usize, bool) -> u32) -> Gap {
@@ -209,6 +225,14 @@ pub(super) fn align(
                     }
                     Gap::Fixed => {}
                 }
+            }
+            let trim = i == a && i < b && is_opening(g, text, i);
+            if trim {
+                let cut = em(i).round() as u32 / 2;
+                advance -= cut as usize;
+                g.items[i].x_offset -= cut as f32 / em(i) as f32;
+            }
+            if trim || i + 1 < b {
                 g.items[i].x_advance = advance as f32 / em(i) as f32;
             }
             pos = pos.checked_add(advance as u64).ok_or(Error::Overflow)?;
@@ -225,6 +249,55 @@ pub(super) fn align(
 #[cfg(test)]
 mod tests {
     use super::{Gap::*, distribute};
+
+    #[test]
+    fn opening_after_a_break_preserves_the_unbroken_advance() {
+        use super::{Glyphs, align, measure};
+        use crate::typeset::{Line, Paragraph};
+        use krilla::text::{GlyphId, KrillaGlyph};
+
+        let text = "春「『風";
+        let mut g = Glyphs {
+            trim_open: true,
+            ..Glyphs::default()
+        };
+        for (i, _) in text.char_indices() {
+            g.items.push(KrillaGlyph::new(
+                GlyphId::new(1),
+                1.,
+                0.,
+                0.,
+                0.,
+                i..i + 3,
+                None,
+            ));
+            g.ends.push((g.items.len() * 1000) as u64);
+        }
+        // At the second piece, subtract one half-em for the pair of
+        // openers and another only when it starts a new line.
+        g.gaps.push(Fixed);
+        let m = measure(&mut g, text, 1, 3000, |_, _, _| 1000);
+        assert_eq!((m.width, m.width + m.pad), (2000, 2500));
+        let p = Paragraph {
+            lines: vec![
+                Line {
+                    source: 0..3,
+                    visible_end: 3,
+                    columns: 1000,
+                },
+                Line {
+                    source: 3..12,
+                    visible_end: 12,
+                    columns: 2000,
+                },
+            ],
+            squared_slack: 0,
+        };
+        align(&mut g, text, &p, |_| None, |_| 1000.).unwrap();
+        assert_eq!(g.items[1].x_offset, -0.5);
+        assert_eq!(g.items[2].x_offset, 0.);
+        assert_eq!(g.position(4), 3000);
+    }
 
     #[test]
     fn redistribute_only_the_remainder_of_saturated_gaps() {

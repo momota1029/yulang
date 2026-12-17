@@ -9,7 +9,18 @@ pub struct Columns {
     pub before: u32,
 }
 
+/// Exact measure in points, before subtracting rounded page margins.
+/// Ascent is the fraction of a text em above the baseline, in thousandths.
+#[derive(Clone, Copy)]
+pub struct TextFrame {
+    pub width: u32,
+    pub height: u32,
+    pub ascent: u16,
+    pub trim_open: bool,
+}
+
 pub struct Book {
+    pub frame: Option<TextFrame>,
     pub columns: Option<Columns>,
     /// margin_x is the binding margin and margin_y is the top margin.
     pub settings: Settings,
@@ -55,6 +66,7 @@ impl Book {
                 .map_or(Head::Off, Head::Fixed)
         };
         Self {
+            frame: None,
             columns: None,
             outside: settings.margin_x,
             bottom: settings.margin_y,
@@ -71,14 +83,38 @@ impl Book {
     }
 
     pub(super) fn width(&self) -> f64 {
-        f64::from(self.settings.width) - f64::from(self.settings.margin_x) - f64::from(self.outside)
+        self.frame.map_or_else(
+            || {
+                f64::from(self.settings.width)
+                    - f64::from(self.settings.margin_x)
+                    - f64::from(self.outside)
+            },
+            |f| f64::from(f.width),
+        )
     }
 
     pub(super) fn height(&self) -> f32 {
-        self.settings.height - (self.settings.margin_y + self.bottom)
+        self.frame.map_or_else(
+            || self.settings.height - (self.settings.margin_y + self.bottom),
+            |f| f.height as f32,
+        )
     }
 
     pub(super) fn validate(&self) -> Result<(), Error> {
+        if let Some(f) = self.frame {
+            let s = &self.settings;
+            // Margins travel through the PDF backend as single precision points.
+            let fits = |paper: f32, near: f32, body: u32, far: f32| {
+                (near + body as f32 + far - paper).abs() <= 0.002
+            };
+            if !(1..1000).contains(&f.ascent)
+                || !fits(s.width, s.margin_x, f.width, self.outside)
+                || !fits(s.height, s.margin_y, f.height, self.bottom)
+                || self.height() < s.size
+            {
+                return Err(Error::Geometry);
+            }
+        }
         if !self.outside.is_finite()
             || self.outside < 0.
             || !self.bottom.is_finite()
@@ -178,6 +214,45 @@ impl<'a> Titles<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exact_measure_must_agree_with_the_stock_and_margins() {
+        let mut book = Book::symmetric(Settings {
+            width: 595.276,
+            height: 841.89,
+            margin_x: 87.638,
+            margin_y: 101.445,
+            size: 10.,
+            leading: 17.,
+            ..Settings::default()
+        });
+        let frame = TextFrame {
+            width: 420,
+            height: 639,
+            ascent: 880,
+            trim_open: true,
+        };
+        book.frame = Some(frame);
+        book.validate().unwrap();
+        assert_eq!((book.width(), book.height()), (420., 639.));
+        for invalid in [
+            TextFrame {
+                width: 421,
+                ..frame
+            },
+            TextFrame {
+                height: 640,
+                ..frame
+            },
+            TextFrame {
+                ascent: 1001,
+                ..frame
+            },
+        ] {
+            book.frame = Some(invalid);
+            assert!(matches!(book.validate(), Err(Error::Geometry)));
+        }
+    }
 
     #[test]
     fn page_numbers_determine_both_binding_and_folio_alignment() {

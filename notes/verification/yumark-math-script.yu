@@ -1026,10 +1026,13 @@ my page_text (s:str) = {
     if bad: builtin::abort "tab in page setting"
     field s
 }
-my page_setup {left = "none",right = "none",first=1,position = "outside",prefix = "",suffix = "",hide_head=false,hide_number=false} (f:page_format) = {
+my measure_text (area:opt (int,int,int,int,bool)) = case area:
+    nil -> ""
+    just (em,up,w,h,trim) -> " grid " + xy em up + " " + xy w h + " " + trim.show
+my page_setup {area=nil,left = "none",right = "none",first=1,position = "outside",prefix = "",suffix = "",hide_head=false,hide_number=false} (f:page_format) = {
     my page = f.width.show + " " + f.height.show + " " + f.inner.show + " " + f.top.show
     my frame = f.outer.show + " " + f.bottom.show + " " + f.leading.show
-    my flags = first.show + " " + hide_head.show + " " + hide_number.show + " " + page_text position
+    my flags = first.show + " " + hide_head.show + " " + hide_number.show + " " + page_text position + measure_text area
     my titles = page_text left + "\t" + page_text right
     my edges = page_text prefix + "\t" + page_text suffix
     panel "paper" (page + " " + frame + " " + flags + "\t" + titles + "\t" + edges)
@@ -1435,7 +1438,7 @@ my write_outline (item:span) (sections:list span) (indexes:list int) = {
             write_part (plain item.font "text" "　")
             write_part (span {font:item.font,kind:"page-end",content:item.content,target:h.target})
 }
-my article (document:rows) = {
+my article (document:rows) format_block = {
     my $headings = []
     for i in 0..<(builtin::length document.items):
         my kind = document.items[i].kind
@@ -1443,17 +1446,18 @@ my article (document:rows) = {
             if not (document.items[i].target.name == ""): &headings = $headings + [i]
     say "spacing body smaller"
     for part in document.items:
-        if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "grid": write_para part.font.paragraph
+        if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "grid": write_para (format_block part)
         if part.kind == "paragraph": say "paragraph"
         else if part.kind == "enter": say ("enter " + field part.content)
         else if part.kind == "leave": say "leave"
         else if part.kind == "outline": write_outline part document.items $headings
         else: write_part part
 }
-my output () = {
-    my doc = with_style ((paper {site:"",}).render (manuscript::get())) standard
-    if flow or web: numbered (article doc) 0 0 1 1 1 1 else: sheet doc
+my output_as (base:style) format_block = {
+    my doc = with_style ((paper {site:"",}).render (manuscript::get())) base
+    if flow or web: numbered (article doc format_block) 0 0 1 1 1 1 else: sheet doc
 }
+my output () = output_as standard (\part -> part.font.paragraph)
 emit (output()) 0
 ...
 \my square x = '$\x;^2$;

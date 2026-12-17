@@ -2463,6 +2463,12 @@ run_cmd do
 #print axioms Yulang.SourceMap.exact
 #print axioms Yulang.SourceMap.reciprocal
 #print axioms Yulang.SourceMap.forward_entries
+#print axioms Yulang.ArticleFrame.margins_iff
+#print axioms Yulang.ArticleFrame.columns
+#print axioms Yulang.ArticleFrame.ordinary
+#print axioms Yulang.ArticleFrame.capacity
+#print axioms Yulang.ArticleFrame.actual
+#print axioms Yulang.ArticleFrame.opening
 #print axioms Yulang.PageSlots.layout_iff
 #print axioms Yulang.ColumnLayout.same_page
 #print axioms Yulang.ColumnLayout.width

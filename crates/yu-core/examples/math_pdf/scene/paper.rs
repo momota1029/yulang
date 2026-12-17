@@ -2,7 +2,7 @@
 //! by tabs so fixed titles and folio decorations preserve spaces.
 use yu_core::typeset::pdf::{
     Settings,
-    mixed::book::{Book, Folio, Head},
+    mixed::book::{Book, Folio, Head, TextFrame},
 };
 
 pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
@@ -51,6 +51,28 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
         Some("outside") => Folio::Outside,
         _ => return Err("invalid folio position"),
     };
+    if let Some(mode) = numbers.next() {
+        if mode != "grid" {
+            return Err("unknown paper measure");
+        }
+        let mut natural = || {
+            numbers
+                .next()
+                .and_then(|s| s.parse::<u32>().ok())
+                .filter(|&n| n > 0)
+                .ok_or("expected positive integer in text frame")
+        };
+        book.settings.size = natural()? as f32;
+        book.frame = Some(TextFrame {
+            ascent: natural()?.try_into().map_err(|_| "invalid grid ascent")?,
+            width: natural()?,
+            height: natural()?,
+            trim_open: numbers
+                .next()
+                .and_then(|s| s.parse().ok())
+                .ok_or("invalid opening bracket policy")?,
+        });
+    }
     let mut head = || match fields.next() {
         Some("none") => Ok(Head::Off),
         Some("chapter") => Ok(Head::Chapter),

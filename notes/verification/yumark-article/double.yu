@@ -1,0 +1,7 @@
+my layout = a4 {} 22 2
+my page = stock layout {}
+my indent = 0
+my headline = 18
+my subhead = 11
+my note_size = 8
+my setup () = page_setup {area:measure_grid layout,left:fixed_head "組版研究",right:"section",position:"outside",hide_head:true} page

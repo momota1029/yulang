@@ -1,0 +1,19 @@
+// Keep the full-width material above the columns.
+my navy = rgb {red:22,green:54,blue:82}
+my teal = rgb {red:0,green:105,blue:104}
+my center (d:_ -> [typography] _) n gap = paragraph (with_size (fragment d) n) (para {align:"center",indent:0,before:gap})
+my title (d:_ -> [typography] _) = color (with_body (center d headline 0) 1) navy
+my author (d:_ -> [typography] _) = center d 12 8
+my affiliation (d:_ -> [typography] _) = center d 9 2
+my small (d:_ -> [typography] _) gap = paragraph (with_size (fragment d) 9) (para {align:"left",indent:0,before:gap})
+my abstract (d:_ -> [typography] _) = small d 11
+my keywords (d:_ -> [typography] _) = color (small d 4) teal
+my begin_body () = body_columns layout 16 (setup())
+my heading level key title = {
+    my ink = if level == 1: navy else: teal
+    my size = if level == 1: subhead else: layout.em
+    paragraph (color (with_body (with_size (subsection key title) size) 1) ink) (para {align:"left",indent:0,before:9})
+}
+my note text = bottom_text note_size "＊" text
+emit (output_as (body_style layout indent) article_block) 0
+...

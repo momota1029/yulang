@@ -1,0 +1,30 @@
+// A horizontal text frame. Stock and margins are PDF points.
+// em and leading are whole points, ascent is in thousandths of an em.
+struct article_grid {width:float,height:float,em:int,leading:int,chars:int,lines:int,columns:int,gutter:int,ascent:int,trim_open:bool}
+my a4 {em=10,leading=17,lines=38,gutter=20,ascent=880,trim_open=true} (chars:int) (columns:int) =
+    article_grid {width:595.276,height:841.89,em:em,leading:leading,chars:chars,lines:lines,columns:columns,gutter:gutter,ascent:ascent,trim_open:trim_open}
+my grid_width (g:article_grid) = g.columns * g.chars * g.em + (g.columns - 1) * g.gutter
+my grid_height (g:article_grid) = g.em + (g.lines - 1) * g.leading
+my stock (g:article_grid) {inner=(g.width - grid_width g)/2.0,top=(g.height - grid_height g)/2.0} = {
+    if g.em < 1 or g.chars < 1 or g.lines < 1: builtin::abort "invalid text frame"
+    if g.columns < 1 or g.columns > 2 or g.gutter < 0: builtin::abort "invalid columns"
+    if g.ascent < 1 or g.ascent > 999: builtin::abort "invalid text ascent"
+    if g.leading < g.em + 2: builtin::abort "leading leaves less than 2 pt between lines"
+    my outer = g.width - grid_width g - inner
+    my bottom = g.height - grid_height g - top
+    if inner < 0 or top < 0 or outer < 0 or bottom < 0: builtin::abort "text frame outside paper"
+    page_format {width:g.width,height:g.height,inner:inner,outer:outer,top:top,bottom:bottom,leading:g.leading}
+}
+my measure_grid (g:article_grid) = just (g.em,g.ascent,grid_width g,grid_height g,g.trim_open)
+my body_style (g:article_grid) (indent:int) = change standard {size:g.em,paragraph:para {align:"auto",indent:indent,before:0}}
+// A paragraph indent does not move a centered equation or a figure.
+my article_block (part:span) = {
+    my p = part.font.paragraph
+    if part.kind == "paragraph": p
+    else: para {align:p.align,indent:0,before:p.before}
+}
+my body_columns (g:article_grid) (gap:int) (setup:rows) =
+    if g.columns == 1: setup
+    else:
+        my start = two_columns g.gutter gap
+        rows {items:setup.items + start.items,}

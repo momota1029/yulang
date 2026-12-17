@@ -395,7 +395,10 @@ pub fn render_book_traced(
         .iter()
         .map(|d| Shaper::new(d.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
-    let geo = Geometry::for_body(s, &shapers[0], book.width(), book.height())?;
+    if book.frame.is_some() && s.size + min_gap > s.leading {
+        return Err(Error::Geometry);
+    }
+    let geo = Geometry::for_body(s, &shapers[0], book.width(), book.height(), book.frame)?;
     let narrow = if let Some(c) = book.columns {
         if !c.gutter.is_finite() || c.gutter < 0. || c.start > paragraphs.len() {
             return Err(Error::Geometry);
@@ -405,6 +408,7 @@ pub fn render_book_traced(
             &shapers[0],
             (book.width() - f64::from(c.gutter)) / 2.,
             book.height(),
+            book.frame,
         )?)
     } else {
         None

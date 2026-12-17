@@ -86,6 +86,15 @@ impl Shaped {
     }
 }
 
+// Work in thousandths of a point until painting. In particular, rounding
+// 8.8 pt and 1.2 pt up independently must not cost the last line.
+fn cell(size: f32, ascent: u16) -> (f64, f64) {
+    (
+        f64::from(size) * f64::from(ascent),
+        f64::from(size) * f64::from(1000 - ascent),
+    )
+}
+
 pub(super) fn prepare<'a>(
     p: &'a Paragraph,
     index: usize,
@@ -109,6 +118,9 @@ pub(super) fn prepare<'a>(
                 f64::from(obj.up) * f64::from(size),
                 f64::from(obj.down) * f64::from(size),
             )
+        } else if let (Some(ascent), Content::Text) = (geo.frame.map(|f| f.ascent), run.content) {
+            shapers.get(run.face).ok_or(Error::Font)?;
+            cell(size, ascent)
         } else {
             let face = &shapers.get(run.face).ok_or(Error::Font)?.face;
             if let Content::Page(i) = run.content {
@@ -155,12 +167,19 @@ pub(super) fn prepare<'a>(
             .as_ref()
             .map(|text| shapers[0].label(text))
             .transpose()?,
-        glyphs: Glyphs::default(),
+        glyphs: Glyphs {
+            trim_open: geo.frame.is_some_and(|f| f.trim_open),
+            ..Glyphs::default()
+        },
         owners: vec![],
         colors: Vec::with_capacity(p.colors.len()),
     };
     let width = geo.width.get();
-    let indent = (p.block.indent as f64 / f64::from(geo.scale)).ceil() as u32;
+    let indent = if geo.frame.is_some() {
+        (p.block.indent as f64 * base / f64::from(geo.settings.size)).ceil() as u32
+    } else {
+        (p.block.indent as f64 / f64::from(geo.scale)).ceil() as u32
+    };
     let first_room = width.checked_sub(indent).ok_or(Error::Geometry)?;
     if let Some(eq) = &p.equation {
         *budget = budget
@@ -303,11 +322,25 @@ pub(super) fn prepare<'a>(
             };
         let a = g.boundary(line.source.start).ok_or(Error::Geometry)?;
         let b = g.boundary(line.visible_end).ok_or(Error::Geometry)?;
-        let mut up = (geo.ascent * 1000.).ceil() as u64;
-        let mut down = (geo.descent * 1000.).ceil() as u64;
-        for &owner in &shaped.owners[a..b] {
+        let (mut up, mut down) = match geo.frame.map(|f| f.ascent) {
+            Some(ascent) => {
+                let (u, d) = cell(geo.settings.size, ascent);
+                (u.ceil() as u64, d.ceil() as u64)
+            }
+            None => (
+                (geo.ascent * 1000.).ceil() as u64,
+                (geo.descent * 1000.).ceil() as u64,
+            ),
+        };
+        for (&owner, glyph) in shaped.owners[a..b].iter().zip(&g.items[a..b]) {
             up = up.max(dims[owner].1);
             down = down.max(dims[owner].2);
+            let run = p.runs[owner];
+            if geo.frame.is_some() && matches!(run.content, Content::Text) {
+                let (u, d) = shapers[run.face].ink(glyph, run.size.unwrap_or(geo.settings.size));
+                up = up.max(u);
+                down = down.max(d);
+            }
         }
         rows.push(Row {
             paragraph: index,

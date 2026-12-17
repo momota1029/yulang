@@ -7,12 +7,14 @@ use std::collections::HashMap;
 
 pub(super) struct Shaper<'font, 'text> {
     pub face: Face<'font>,
+    bounds: HashMap<u16, Option<rustybuzz::ttf_parser::Rect>>,
     cache: HashMap<&'text str, Vec<(KrillaGlyph, u32)>>,
 }
 
 #[derive(Default)]
 pub(super) struct Glyphs {
     pub items: Vec<KrillaGlyph>,
+    pub trim_open: bool,
     // Integer pen position after each glyph, before rounding to PDF points.
     pub(super) ends: Vec<u64>,
     pub(super) gaps: Vec<super::spacing::Gap>,
@@ -34,7 +36,28 @@ impl<'font, 'text> Shaper<'font, 'text> {
         Ok(Self {
             face,
             cache: HashMap::new(),
+            bounds: HashMap::new(),
         })
+    }
+
+    // Cache unscaled outlines per face. A mark can be positioned differently
+    // on each occurrence, even when the glyph and point size are identical.
+    pub fn ink(&mut self, g: &KrillaGlyph, size: f32) -> (u64, u64) {
+        let id = g.glyph_id.to_u32() as u16;
+        let rect = self.bounds.entry(id).or_insert_with(|| {
+            self.face
+                .glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(id))
+        });
+        let Some(r) = rect else { return (0, 0) };
+        let units = self.face.units_per_em();
+        let dy = (g.y_offset * units as f32).round();
+        let height = |y: f32| {
+            (f64::from(y.max(0.)) * f64::from(size) * 1000. / f64::from(units)).ceil() as u64
+        };
+        (
+            height(f32::from(r.y_max) + dy),
+            height(-f32::from(r.y_min) - dy),
+        )
     }
 
     pub fn label(&self, text: &str) -> Result<(Vec<KrillaGlyph>, u64), Error> {

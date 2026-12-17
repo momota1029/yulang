@@ -283,6 +283,7 @@ struct Geometry<'a> {
     scale: f32,
     ascent: f32,
     descent: f32,
+    frame: Option<mixed::book::TextFrame>,
 }
 
 impl<'a> Geometry<'a> {
@@ -295,6 +296,7 @@ impl<'a> Geometry<'a> {
             shaper,
             s.width as f64 - 2. * s.margin_x as f64,
             s.height - 2. * s.margin_y,
+            None,
         )
     }
 
@@ -303,6 +305,7 @@ impl<'a> Geometry<'a> {
         shaper: &Shaper<'_, '_>,
         width: f64,
         height: f32,
+        frame: Option<mixed::book::TextFrame>,
     ) -> Result<Self, Error> {
         if ![s.width, s.height, s.margin_x, s.margin_y, s.size, s.leading]
             .into_iter()
@@ -315,11 +318,24 @@ impl<'a> Geometry<'a> {
             return Err(Error::Geometry);
         }
         let scale = s.size / shaper.face.units_per_em() as f32;
-        let ascent = shaper.face.ascender() as f32 * scale;
-        let descent = -(shaper.face.descender() as f32) * scale;
+        let (ascent, descent) = match frame {
+            Some(f) => {
+                let above = f32::from(f.ascent) * s.size / 1000.;
+                (above, s.size - above)
+            }
+            None => (
+                shaper.face.ascender() as f32 * scale,
+                -(shaper.face.descender() as f32) * scale,
+            ),
+        };
         let units = (width * shaper.face.units_per_em() as f64 / s.size as f64).floor();
         let available = height as f64 / s.leading as f64;
-        let count = available.floor();
+        let count = if frame.is_some() {
+            // ArticleFrame.height counts intervals between baselines.
+            1. + ((f64::from(height) - f64::from(s.size)) / f64::from(s.leading)).floor()
+        } else {
+            available.floor()
+        };
         if units > u32::MAX as f64
             || count > u32::MAX as f64
             || ascent + descent > s.leading
@@ -336,6 +352,7 @@ impl<'a> Geometry<'a> {
             scale,
             ascent,
             descent,
+            frame,
         })
     }
 }
