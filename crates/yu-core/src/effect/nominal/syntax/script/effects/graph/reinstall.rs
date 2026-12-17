@@ -60,6 +60,7 @@ impl Reinstall {
             end: 2,
             edges: vec![vec![1], vec![]],
             gates: HashMap::new(),
+            suspended: HashSet::new(),
         };
         let mut sequence = Vec::with_capacity(bare.len() + self.returns.len());
         for (pc, row) in [bare, &self.returns].into_iter().enumerate() {

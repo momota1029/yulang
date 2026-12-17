@@ -15,6 +15,8 @@ pub(super) struct Routes {
     // Both tables use (instruction address, operation).
     pub wraps: Vec<(usize, usize)>,
     intercepted: Vec<Intercept>,
+    // Original PCs whose only execution is through a continuation.
+    suspended: Vec<usize>,
 }
 
 struct Intercept {
@@ -74,6 +76,7 @@ pub(super) struct Graph {
     // A slice at this PC can reach the arm iff the child row still
     // contains the triggering slot. Fresh entrants use ordinary edges.
     gates: HashMap<usize, Vec<(usize, usize)>>,
+    suspended: HashSet<usize>,
 }
 
 impl Graph {
@@ -85,6 +88,7 @@ impl Graph {
             end: edges.len(),
             edges,
             gates: HashMap::new(),
+            suspended: HashSet::new(),
         };
         Origin::publish(Rc::new(g), sends);
     }
@@ -101,20 +105,69 @@ impl Graph {
                 end: steps.len(),
                 edges: Vec::new(),
                 gates: HashMap::new(),
+                suspended: HashSet::new(),
             };
         }
         action.sort_by_key(|q| q.pc);
         Self::build(owner, steps, routes)
     }
 
-    fn reach(&self, mut todo: Vec<usize>) -> Vec<bool> {
+    fn reach(&self, todo: Vec<usize>) -> Vec<bool> {
+        self.reach_until(todo, |_| false)
+    }
+
+    fn reach_until(&self, mut todo: Vec<usize>, stop: impl Fn(usize) -> bool) -> Vec<bool> {
         let mut live = vec![false; self.edges.len()];
         while let Some(i) = todo.pop() {
-            if !std::mem::replace(&mut live[i], true) {
+            if !std::mem::replace(&mut live[i], true) && !stop(i) {
                 todo.extend(&self.edges[i]);
             }
         }
         live
+    }
+
+    // A total interception transfers control to an arm. The strict
+    // suffix is already published at each bare resume site, even if
+    // the continuation escapes. Keep the original occurrence in the
+    // conservative effect row, but do not infer a sequence from that
+    // PC to its own resumption. Reinstalls may reenter the action, and
+    // summarized calls and guarded arms can fall through.
+    pub fn record_suspended(
+        &self,
+        steps: &[Step],
+        action: &[Occurrence],
+        covered: &HashSet<usize>,
+        routes: &mut Routes,
+    ) {
+        if action.len() < 2 || covered.is_empty() || self.edges.len() < 2 {
+            return;
+        }
+        let mut cuts = HashSet::new();
+        for q in action.iter() {
+            if q.pc < self.end
+                && covered.contains(&q.operation)
+                && !q.hidden.contains(&self.owner)
+                && matches!(&steps[q.pc], Step::Handler(op) if matches!(op.as_ref(),
+                    Control::Perform(send) if send.operation == q.operation))
+            {
+                cuts.insert(q.pc - self.owner);
+            }
+        }
+        if cuts.is_empty()
+            || steps[self.end..].iter().any(|step| {
+                matches!(step, Step::Handler(op) if matches!(op.as_ref(),
+                Control::Resume { owner, wrap: true, .. } if *owner == self.owner))
+            })
+        {
+            return;
+        }
+        let direct = self.reach_until(vec![1], |i| cuts.contains(&i));
+        let original = self.reach(vec![1]);
+        for q in action {
+            if q.pc < self.end && original[q.pc - self.owner] && !direct[q.pc - self.owner] {
+                routes.suspended.push(q.pc);
+            }
+        }
     }
 
     pub(super) fn build(owner: usize, steps: &[Step], routes: &HashMap<usize, Routes>) -> Self {
@@ -123,6 +176,7 @@ impl Graph {
             end: steps.len(),
             edges: vec![Vec::new(); steps.len() - owner],
             gates: HashMap::new(),
+            suspended: HashSet::new(),
         };
         let mut returns = HashMap::new();
         let mut entries = HashMap::new();
@@ -148,6 +202,7 @@ impl Graph {
                     }
                     Control::Enter(h) => {
                         if let Some(nested) = routes.get(&pc) {
+                            g.suspended.extend(&nested.suspended);
                             returns.insert(pc, g.link(nested, h, &mut entries, steps));
                         }
                     }
@@ -252,7 +307,9 @@ impl Graph {
     ) -> Rc<[Occurrence]> {
         let intercepted: HashSet<_> = action
             .iter()
-            .filter(|q| q.operation == id && !q.hidden.contains(&handler))
+            .filter(|q| {
+                q.operation == id && !q.hidden.contains(&handler) && !self.suspended.contains(&q.pc)
+            })
             .map(|q| q.pc)
             .collect();
         if intercepted.is_empty() {

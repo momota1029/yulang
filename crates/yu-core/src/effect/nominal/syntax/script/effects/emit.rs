@@ -463,6 +463,7 @@ impl Driver<'_> {
             routes.wraps.clear();
             self.effects.sends.drain(arm_start..arm_end);
         }
+        graph.record_suspended(&self.steps, &action, &covered, routes);
         // A guarded or partial arm still has a forwarding path.
         self.effects.sends.extend(
             action

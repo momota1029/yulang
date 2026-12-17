@@ -334,3 +334,44 @@ fn each_reinstallation_runs_the_return_arm_after_the_raw_suffix() {
         assert_eq!(run(&enclosing(action, arm, value, n)), [result]);
     }
 }
+
+const GRAB: &str = r"act ask:
+    our get: () -> int
+our grab(x: [_] int) = catch x:
+    ask::get(), k -> k
+    v -> \_ -> v
+our g h =
+    my k = grab (ask::get() + h 0)
+    k 1
+";
+
+#[test]
+fn an_escaped_suffix_is_not_a_predecessor_of_its_own_resume() {
+    let once = r"catch (g (\i -> ask::get() * 100)): ask::get(), k -> k 5";
+    assert_eq!(run(&format!("{GRAB}{once}")), ["501"]);
+    let deep = r"our deep(x: [_] _) = catch x:
+    ask::get(), k -> deep (k 5)
+deep (g (\i -> ask::get() * 100))";
+    assert_eq!(run(&format!("{GRAB}{deep}")), ["501"]);
+    for use_k in ["k 1 + k 2", "k 1 + h 0"] {
+        unhandled(&format!("{}{once}", GRAB.replace("k 1", use_k)));
+    }
+    // The conservative row is still required when the suffix is discarded.
+    let ignore = GRAB.replace("k -> k", r"k -> \_ -> 1");
+    unhandled(&format!(r"{ignore}g (\i -> ask::get() * 100)"));
+}
+
+#[test]
+fn a_path_around_the_cut_still_exposes_both_requests() {
+    unhandled(
+        r"act ask:
+    our get: () -> int
+our grab(x: [_] int) = catch x:
+    ask::get(), k -> k
+    v -> \_ -> v
+our g (b: bool, h) =
+    my k = grab ((if b: ask::get() else: 0) + h 0 + h 1)
+    k 1
+catch (g (false, \i -> ask::get() * 100)): ask::get(), k -> k 5",
+    );
+}
