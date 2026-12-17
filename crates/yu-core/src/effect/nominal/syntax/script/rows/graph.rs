@@ -38,14 +38,6 @@ impl Port {
     fn waiting(&self, open: bool) -> bool {
         (open || self.dividing) && !self.annotated
     }
-
-    // None is an unconstrained upper bound, including non-scalar types.
-    fn meet(a: Option<Bound>, b: Option<Bound>) -> Option<Bound> {
-        match (a, b) {
-            (Some(x), Some(y)) => Some(x.meet(y)),
-            _ => a.or(b),
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -98,6 +90,8 @@ pub(super) struct Graph {
     pub guards: Vec<Id>,
     #[cfg(test)]
     reads: Vec<(Id, Id, Id)>,
+    #[cfg(test)]
+    upper_uses: upper_probe::Inputs,
     ports: Vec<Port>,
     pub direct_demands: Vec<(Id, DemandSite)>,
     demands: HashMap<Id, DemandSite>,
@@ -371,6 +365,8 @@ impl Graph {
     // but C-style omission still needs the declared domain (§3.3).
     pub fn forced_value(&mut self, input: Id) -> Id {
         let value = self.port();
+        #[cfg(test)]
+        self.upper_uses.copy(input, value);
         self.ports[value].upper = self.ports[input].upper;
         self.flow(input, value);
         value
@@ -455,6 +451,8 @@ impl Graph {
     pub fn require(&mut self, i: Id, b: Bound) {
         #[cfg(test)]
         source_probe::require(self, i, b);
+        #[cfg(test)]
+        self.upper_uses.add(i, b);
         let p = &mut self.ports[i];
         p.upper = Port::meet(p.upper, Some(b));
     }
@@ -1089,25 +1087,6 @@ impl Graph {
         self.annotate_variant(id, head, item);
     }
 
-    fn propagate_upper_bounds(&mut self) {
-        // The open projection preserves lower sources as distinct IDs.
-        // Sending each upper demand to all its sources checks even the
-        // inputs that later disappear from the printed scheme.
-        let mut work = self
-            .ports
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| p.upper.map(|_| i))
-            .collect();
-        crate::inference::propagate(
-            &mut self.ports,
-            &mut work,
-            |ports, i| &ports[i].before,
-            |ports, i| &mut ports[i].upper,
-            Port::meet,
-        );
-    }
-
     fn solve_bounds(&mut self) -> Option<bool> {
         self.propagate_upper_bounds();
         if self.families.is_none() {
@@ -1177,7 +1156,7 @@ impl Graph {
             return Some(false);
         }
         for (id, p) in self.ports.iter().enumerate() {
-            if p.upper.is_some_and(|u| p.lower.meet(u) != p.lower) {
+            if !p.accepts_lower() {
                 self.failed_bound = self.bound_failure(id);
                 if p.list_pin {
                     self.product_error = Some(ProductError::Type);
@@ -1225,6 +1204,9 @@ mod signature;
 pub(super) mod source_probe;
 mod stages;
 pub(super) use shots::ClausePath;
+mod upper;
+#[cfg(test)]
+mod upper_probe;
 mod width;
 
 fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)) {

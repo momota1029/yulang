@@ -522,13 +522,6 @@ impl Bound {
             range: self.range || b.range,
         }
     }
-    fn meet(self, b: Self) -> Self {
-        Self {
-            scalars: self.scalars.meet(b.scalars),
-            unit: self.unit && b.unit,
-            range: self.range && b.range,
-        }
-    }
 }
 
 impl Scheme {

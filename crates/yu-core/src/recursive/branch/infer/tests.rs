@@ -1,5 +1,18 @@
 use super::*;
 
+#[test]
+fn check_upper_masks() {
+    for a in (u8::MIN..=u8::MAX).map(Union) {
+        for b in (u8::MIN..=u8::MAX).map(Union) {
+            assert_eq!(
+                a.meet(b),
+                a.downward().intersect(b.downward()).canonical(),
+                "{a:?} {b:?}"
+            );
+        }
+    }
+}
+
 // Enumerate all six directed non-loop edges on three centers. The middle
 // center carries both bounds. Compare the inferred interface with every
 // satisfying assignment, including cycles that constrain the input.

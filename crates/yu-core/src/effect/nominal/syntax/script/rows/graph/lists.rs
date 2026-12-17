@@ -296,6 +296,8 @@ impl Graph {
         // Other demands may share the carrier. Keep all its structural
         // bounds and constrain only the common element representation.
         for source in sources {
+            #[cfg(test)]
+            self.upper_uses.add(self.lists[source], element);
             let port = &mut self.ports[self.lists[source]];
             port.upper = Port::meet(port.upper, Some(element));
         }

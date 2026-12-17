@@ -10,6 +10,7 @@ mod tests;
 
 mod forward;
 mod precision;
+mod upper;
 pub(super) use precision::Precision;
 
 /// A closed union of runtime atoms. An unsolved center instead has
@@ -72,10 +73,6 @@ impl Union {
 
     pub fn lub(self, other: Self) -> Self {
         self.join(other).canonical()
-    }
-
-    pub fn meet(self, other: Self) -> Self {
-        self.downward().intersect(other.downward()).canonical()
     }
 
     pub(super) fn without(self, a: Base) -> Self {
