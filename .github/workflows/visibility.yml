@@ -152,4 +152,7 @@ jobs:
           ./lean/check-stored.sh
           ./lean/check-graph.sh
       - name: Compare public instance types, dictionary results and actual effects
-        run: cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core --features syntax --test script_rows -- prerequisites console:: products::positions attached::initializer
+        run: >-
+          cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core
+          --features syntax --test script_rows --
+          prerequisites console:: products::positions attached::initializer
