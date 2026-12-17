@@ -844,6 +844,48 @@ catch inner ${argument}: query::get(), k -> k 2`);
     }
 }
 
+// A declared operation row is latent until application. Catching the
+// requested key does not remove another family's declared row or send it.
+const operationReturnRow = `type answer = int
+act query:
+    our get: () -> [spare, spare, query] (answer)
+act spare:
+    our note: () -> int
+pub saved = query::get
+pub called() = saved()
+pub delayed(): [] int = {my f = query::get; 7}
+pub residual() = catch query::get():
+    query::get(), _ -> 42
+delayed()
+residual()
+catch (catch called():
+    query::get(), k -> {say 5; k 5}
+):
+    spare::note(), _ -> {say 99; 99}`;
+const returnedRow = run(operationReturnRow);
+assert.equal(returnedRow.error, null);
+assert.deepEqual(returnedRow.types, [
+    ["saved", "() -> [query, spare] int"],
+    ["called", "() -> [query, spare] int"],
+    ["delayed", "() -> int"],
+    ["residual", "() -> [spare] int"],
+]);
+assert.deepEqual(returnedRow.roots, ["7", "42", "5"]);
+assert.equal(returnedRow.stdout, "5\n");
+const emptyReturnRow = run(operationReturnRow.replace("[spare, spare, query]", "[]"));
+assert.equal(emptyReturnRow.error, null);
+assert.deepEqual(emptyReturnRow.types, [
+    ["saved", "() -> [query] int"],
+    ["called", "() -> [query] int"],
+    ["delayed", "() -> int"],
+    ["residual", "() -> int"],
+]);
+assert.deepEqual(emptyReturnRow.roots, returnedRow.roots);
+assert.equal(emptyReturnRow.stdout, returnedRow.stdout);
+assert.equal(run(operationReturnRow.replace("pub residual() =", "pub residual(): [] int ="))
+    .error.message, "InconsistentTypes");
+assert.ok(run(operationReturnRow.replace("[spare, spare, query]", "[std::io::console::out]")).error);
+
 // A module's ordinary function cannot stand in for a standard operation.
 const branchExport = "std::control::nondet::branch";
 const capturedBranch = `catch ${branchExport}():

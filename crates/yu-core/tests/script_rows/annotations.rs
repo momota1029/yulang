@@ -402,3 +402,167 @@ our strict (x: [_] 'a) (y: 'a): 'a = x
         [r#"(7, "x", true)"#]
     );
 }
+
+#[test]
+fn a_declared_operation_return_row_is_additive_and_latent() {
+    let src = r#"type answer = int
+type noarg = unit
+act query:
+    our get: ((noarg)) -> [query, spare, spare] ((answer))
+act spare:
+    our note: () -> int
+    our unused: () -> int
+pub direct() = query::get()
+pub saved = query::get
+pub called() = saved()
+pub deferred(): [] int = {my value = query::get; 7}
+pub caught() = catch query::get():
+    query::get(), _ -> 42
+pub residual() = catch caught():
+    spare::note(), _ -> 93
+pub cleared() = catch caught():
+    spare::note(), _ -> 93
+    spare::unused(), _ -> 94
+(deferred(), caught(), residual(), cleared())
+catch (catch called():
+    query::get(), k -> {say 5; k 5}
+):
+    spare::note(), _ -> {say 93; 93}
+    spare::unused(), _ -> {say 94; 94}"#;
+    check(
+        src,
+        &[
+            ("direct", "() -> [query, spare] int"),
+            ("saved", "() -> [query, spare] int"),
+            ("called", "() -> [query, spare] int"),
+            ("deferred", "() -> int"),
+            ("caught", "() -> [spare] int"),
+            ("residual", "() -> [spare] int"),
+            ("cleared", "() -> int"),
+        ],
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut out, 128).unwrap(),
+        ["(7, 42, 42, 42)", "5"]
+    );
+    assert_eq!(out, b"5\n");
+}
+
+#[test]
+fn an_empty_return_row_cannot_remove_the_declaring_operation() {
+    for (row, residual) in [("[]", "() -> int"), ("[query, query]", "() -> [query] int")] {
+        let src = format!(
+            "act query:
+    our get: () -> {row} int
+    our other: () -> int
+pub direct() = query::get()
+pub caught() = catch query::get():
+    query::get(), _ -> 42
+caught()"
+        );
+        check(
+            &src,
+            &[("direct", "() -> [query] int"), ("caught", residual)],
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["42"]);
+    }
+}
+
+#[test]
+fn payload_effect_and_return_annotation_both_reach_the_caller() {
+    let src = r#"act input:
+    our get: () -> int
+act spare:
+    our note: () -> int
+act target:
+    our echo: int -> [spare] int
+pub total() = target::echo(input::get())
+catch (catch total():
+    input::get(), k -> k 17
+):
+    target::echo item, k -> k (item + 1)"#;
+    check(src, &[("total", "() -> [input, spare, target] int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["18"]);
+}
+
+#[test]
+fn operation_return_rows_do_not_widen_callback_permissions() {
+    let src = r#"act spare:
+    our note: () -> int
+act query:
+    our get: () -> [spare] int
+my visible (f: () -> [query] int) = catch f():
+    query::get(), _ -> 41
+    spare::note(), _ -> 99
+pub via() = visible query::get
+via()"#;
+    check(src, &[("via", "() -> [spare] int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["41"]);
+    let bad = src.replace("pub via() =", "pub via(): [] int =");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn operation_return_row_names_resolve_in_the_declaring_module() {
+    let origin = r#"mod origin:
+    pub act query:
+        our get: () -> [spare] int
+    pub act spare:
+        our note: () -> int
+    pub open() = catch query::get():
+        query::get(), _ -> 42
+    pub clear() = catch open():
+        spare::note(), _ -> 99
+"#;
+    let src = format!("{origin}origin::clear()");
+    check(
+        &src,
+        &[
+            ("origin::open", "() -> [spare] int"),
+            ("origin::clear", "() -> int"),
+        ],
+    );
+    assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["42"]);
+    let bad = format!(
+        "{origin}mod shadow:
+    pub act spare:
+        our note: () -> int
+    pub wrong(): [spare] int = origin::open()"
+    );
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn unresolved_operation_return_rows_are_rejected_at_the_declaration() {
+    let lib = Prelude::standard().unwrap();
+    let source = "act query:\n    our get: () -> [unknown] int";
+    let err = lib.compile_script(source.into()).err().unwrap();
+    assert_eq!(err.cause, Cause::Unknown("unknown".into()));
+    assert_eq!(&source[err.range], "unknown");
+    for source in [
+        "act query:\n    our get: () -> [_] int",
+        "act query:\n    our get: () -> ['r] int",
+        "act query 'a:\n    our get: () -> [] 'a",
+        "act query:\n    our get: () -> [] (int, int)",
+        "act query:\n    our get: () -> [std::io::console::out] int",
+        "mod std:
+    mod control:
+        mod nondet:
+            pub ordinary() = 42
+act query:
+    our get: () -> [std::control::nondet::nondet] int",
+    ] {
+        assert!(lib.compile_script(source.into()).is_err(), "{source}");
+    }
+}

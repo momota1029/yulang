@@ -537,6 +537,7 @@ impl Prelude {
                 flat_types.contains(name.as_str()).then_some(name)
             })?;
         }
+        d.effects.catalog.resolve_return_rows()?;
         if handlers || link.is_some() {
             d.check_arms(super::modules::Link::stream(link.as_ref(), &root));
         }

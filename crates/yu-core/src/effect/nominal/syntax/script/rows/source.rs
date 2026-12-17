@@ -1388,7 +1388,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             Data::Operation(id, owner, head) => {
                 let (op, input, output) =
                     self.d.effects.catalog.strict_operation(*id, owner, head)?;
-                self.operation_value(op, input, output)
+                self.operation_value(*id, op, input, output)
             }
             Data::Handler(spec, None) if !self.in_arm => {
                 let h = self.d.effects.catalog.row_handler(spec)?;
@@ -2053,7 +2053,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     self.actual(&single(&arg).ok()?, now)?
                 }
                 None if catalog.monomorphic_unit_value(id) => {
-                    return self.operation_value(op, input, output);
+                    return self.operation_value(id, op, input, output);
                 }
                 None if input == Payload::Scalar(Bound::UNIT) && catalog.is_error_variant(id) => {
                     self.g.literal(Bound::UNIT)
@@ -2089,7 +2089,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     },
                 );
             }
-            self.g.emit(op, now);
+            self.emit_operation(id, op, now);
             reply
         } else {
             self.expr(&head, now)?
@@ -2097,11 +2097,26 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.arguments(f, parts, now)
     }
 
-    fn operation_value(&mut self, op: Operation, input: Payload, output: Payload) -> Option<Id> {
+    fn emit_operation(&mut self, id: usize, op: Operation, row: Id) {
+        self.g.emit(op, row);
+        // All declared possibilities belong to the same computation stage.
+        // They are row seeds only: there is no send for an added key.
+        for extra in self.d.effects.catalog.return_row(id) {
+            self.g.emit(extra.clone(), row);
+        }
+    }
+
+    fn operation_value(
+        &mut self,
+        id: usize,
+        op: Operation,
+        input: Payload,
+        output: Payload,
+    ) -> Option<Id> {
         let input = self.payload_port(input, false)?;
         let output = self.payload_port(output, true)?;
         let latent = self.g.row();
-        self.g.emit(op, latent);
+        self.emit_operation(id, op, latent);
         Some(self.g.arrow(input, output, latent))
     }
 

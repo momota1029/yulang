@@ -25,6 +25,9 @@ pub(in super::super) struct Catalog {
     pub(super) ops: Vec<Signature>,
     pub(super) replies: HashMap<usize, Payload>,
     named_replies: Vec<(usize, Node)>,
+    unresolved_return_rows: Vec<(usize, Node)>,
+    // Declared row bounds, not additional VM requests or permissions.
+    return_rows: HashMap<usize, Box<[rows::Operation]>>,
 }
 
 #[derive(Clone)]
@@ -185,6 +188,28 @@ impl Catalog {
             self.ops[id].output = Ty::NominalReply(layout.id);
         }
         Ok(())
+    }
+
+    pub(in super::super) fn resolve_return_rows(&mut self) -> Check<()> {
+        for (id, row) in std::mem::take(&mut self.unresolved_return_rows) {
+            // Resolve names at the signature, after every act has its keys.
+            // A qualified entry would also need the module linker to reject
+            // a shadowed standard path. This fragment accepts bare names.
+            if let Some(entry) = row.children().find(|entry| entry.first_child().is_some()) {
+                return Err(unsupported(&entry));
+            }
+            let mut extra = attached::Contract::fixed_row(self, &row)?;
+            let mark = &self.ops[id].mark;
+            extra.retain(|op| (op.parent, op.op) != (mark.parent, mark.op));
+            if !extra.is_empty() {
+                self.return_rows.insert(id, extra.into_boxed_slice());
+            }
+        }
+        Ok(())
+    }
+
+    pub(in super::super) fn return_row(&self, id: usize) -> &[rows::Operation] {
+        self.return_rows.get(&id).map_or(&[], |row| row.as_ref())
     }
 
     pub(in super::super) fn host_act(
@@ -371,6 +396,7 @@ impl Catalog {
             }
             let result = one(&arrow, K::TypeExpression)?;
             let mut fields = result.children().peekable();
+            let return_row = fields.next_if(|n| n.kind() == K::BracketRow);
             let result_arg = fields.next_if(|n| {
                 Ty::argument(n)
                     || (n.kind() == K::NamedRecordType
@@ -380,9 +406,32 @@ impl Catalog {
                         && !payload.has_callback())
             });
             let extra = fields.next();
-            // A closed one-field record uses one VM slot. Its nominal head
-            // remains part of both the reply and the type of k's argument.
-            let output = if let Some((net::MODULE, attached)) = module {
+            let output = if let Some(row) = return_row {
+                // §5.1: a closed named row adds to the declaring operation.
+                // Keep higher-order, polymorphic and structured signatures
+                // on their existing paths; this arm only accepts scalar replies.
+                if !ordinary_script
+                    || family.is_some()
+                    || !matches!(input, Ty::Unit | Ty::Scalar(_))
+                    || extra.is_some()
+                {
+                    return Err(unsupported(&result));
+                }
+                let output = match &result_arg {
+                    None => Ty::read(types, &result, None)?,
+                    Some(group) if tokens(&result).next().is_none() => {
+                        Ty::grouped_atom(types, group).ok_or_else(|| unsupported(&result))?
+                    }
+                    _ => return Err(unsupported(&result)),
+                };
+                if !matches!(output, Ty::Scalar(_)) {
+                    return Err(unsupported(&result));
+                }
+                if row.first_child().is_some() {
+                    self.unresolved_return_rows.push((self.ops.len(), row));
+                }
+                output
+            } else if let Some((net::MODULE, attached)) = module {
                 net::output(&result, attached)?
             } else if let Some((path, attached)) = module
                 && types.path_layout.is_some()
@@ -405,6 +454,8 @@ impl Catalog {
                 && layout.arity == 0
                 && let Some([(_, attached::Column::Fixed(base))]) = layout.fields.as_deref()
             {
+                // A closed host record uses one VM slot and keeps its
+                // nominal head in both the reply and k's argument.
                 Ty::Record(layout.id, *base)
             } else if ordinary_script
                 && extra.is_none()
