@@ -33,6 +33,44 @@ fn annotations_use_the_primitive_lattice() {
 }
 
 #[test]
+fn grouped_aliases_keep_the_same_scalar_and_unit_types() {
+    let src = r#"type length = ((meters))
+type meters = (int)
+type answer = (())
+act ping:
+    our ask: answer -> answer
+pub twice (x: length): meters = x + x
+pub send() = ping::ask()
+twice 21
+catch send():
+    ping::ask(), k -> k ()
+    x -> x"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("twice".to_owned(), Some("int -> int".to_owned())),
+            ("send".to_owned(), Some("() -> [ping] ()".to_owned())),
+        ]
+    );
+    assert_eq!(code.run(&mut Vec::new(), 100).unwrap(), ["42", "()"]);
+}
+
+#[test]
+fn alias_grouping_does_not_erase_tuples_or_resolve_cycles() {
+    for src in [
+        "type n = (int,)\nmy wrong : n = 7\nwrong",
+        "type n = ((int, int))\nmy wrong : n = 7\nwrong",
+        "type a = (b)\ntype b = ((a))\n0",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn both_role_paths_use_the_canonical_key() {
     let top = "type meters=int
 type flag=bool

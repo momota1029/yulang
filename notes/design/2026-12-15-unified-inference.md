@@ -409,6 +409,13 @@ Y2 `spec/2026-06-13-computed-fetch-value-restriction.md`。
 [HigherOrder](../../lean/Yulang/HigherOrder.lean) の合成的な値の扱いと同じ区別を使う。
 Rust 全体と §6 の対応をこの注釈処理だけで証明するものではない。
 
+型の別名の右辺にも、コンマなしのグループ化の規則を使う（[§4.6](../../spec/04-types.md)）。
+`type a = ((b))` は `type a = b` と同じ解決の辺を作り、`type a = (())` は unit に解決する。
+`(int,)` を基本型の `int` には読み替えない。
+[TypeAlias](../../lean/Fresh/TypeAlias.lean) の `same` は解決済みの辺について
+別名と参照元の到達する基本型が等しいことを示す。括弧を除くソースの処理や名前解決自体は
+定理の対象ではなく、一般の型を右辺に置く別名の elaboration には拡張しない。
+
 ### 局所宣言の制約
 
 [§2.1](../../spec/02-declarations.md) と [§4.7](../../spec/04-types.md) の関数の規則を

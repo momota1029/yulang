@@ -25,6 +25,17 @@ fn empty_tuple(ty: &Node) -> bool {
         && one(ty, K::ParenthesizedTypeGroup).is_ok_and(|g| super::acts::empty_call(&g).is_ok())
 }
 
+fn ungroup_source(mut ty: Node) -> Node {
+    while tokens(&ty).next().is_none()
+        && let Ok(group) = one(&ty, K::ParenthesizedTypeGroup)
+        && !tokens(&group).any(|t| t.kind() == K::Comma)
+        && let Ok(inner) = one(&group, K::TypeExpression)
+    {
+        ty = inner;
+    }
+    ty
+}
+
 pub(super) fn declaration(n: &Node) -> bool {
     n.kind() == K::TypeDeclaration && n.children().any(|t| t.kind() == K::TypeExpression)
 }
@@ -36,12 +47,13 @@ impl Aliases {
         for decl in root.children().filter(declaration) {
             let name = identifier(&decl)?;
             let ty = one(&decl, K::TypeExpression)?;
-            let source = if empty_tuple(&ty) {
+            let rhs = ungroup_source(ty.clone());
+            let source = if empty_tuple(&rhs) {
                 "unit".into()
-            } else if ty.first_child().is_none()
-                && tokens(&ty).map(|t| t.kind()).eq([K::Identifier])
+            } else if rhs.first_child().is_none()
+                && tokens(&rhs).map(|t| t.kind()).eq([K::Identifier])
             {
-                identifier(&ty)?
+                identifier(&rhs)?
             } else {
                 return Err(unsupported(&decl));
             };

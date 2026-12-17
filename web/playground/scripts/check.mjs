@@ -503,6 +503,23 @@ assert.deepEqual(canonicalReference.roots, ['"start"']);
 assert.equal(run(referenceCenter.replace('"start"', "7")).error.message, "InconsistentTypes");
 assert.ok(run(referenceCenter.replaceAll("std::prelude::ref", "absent::ref")).error);
 
+const groupedAlias = `type length = ((meters))
+type meters = (int)
+type answer = (())
+act ping:
+    our ask: answer -> answer
+pub twice (x: length): meters = x + x
+pub send() = ping::ask()
+twice 21
+catch send():
+    ping::ask(), k -> k ()
+    x -> x`;
+const aliasedGroups = run(groupedAlias);
+assert.equal(aliasedGroups.error, null);
+assert.deepEqual(aliasedGroups.types, [["twice", "int -> int"], ["send", "() -> [ping] ()"]]);
+assert.deepEqual(aliasedGroups.roots, ["42", "()"]);
+assert.ok(run(groupedAlias.replace("meters = (int)", "meters = (int,)")).error);
+
 const groupedList = "pub f (x: list ((int))): list (int) = x\nf [42]";
 const groupedResult = run(groupedList);
 assert.equal(groupedResult.error, null);
