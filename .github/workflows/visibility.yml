@@ -4,6 +4,12 @@ on:
   push:
     paths:
       - 'lean/**'
+      - 'crates/yu-core/src/interval/rational.rs'
+      - 'crates/yu-core/src/interval/rational/**'
+      - 'crates/yu-core/src/interval/list/program.rs'
+      - 'crates/yu-core/src/recursive/branch/numbers.rs'
+      - 'crates/yu-core/Cargo.toml'
+      - 'Cargo.lock'
       - 'notes/verification/2026-12-17-signed-callbacks.py'
       - 'notes/verification/2026-12-17-deep-callbacks.py'
       - 'notes/verification/2026-12-17-callback-carriers.py'
@@ -32,6 +38,12 @@ on:
   pull_request:
     paths:
       - 'lean/**'
+      - 'crates/yu-core/src/interval/rational.rs'
+      - 'crates/yu-core/src/interval/rational/**'
+      - 'crates/yu-core/src/interval/list/program.rs'
+      - 'crates/yu-core/src/recursive/branch/numbers.rs'
+      - 'crates/yu-core/Cargo.toml'
+      - 'Cargo.lock'
       - 'notes/verification/2026-12-17-signed-callbacks.py'
       - 'notes/verification/2026-12-17-deep-callbacks.py'
       - 'notes/verification/2026-12-17-callback-carriers.py'
@@ -117,5 +129,6 @@ jobs:
         run: |
           ./lean/check-outputs.sh
           ./lean/check-dispatch.sh
+          ./lean/check-binary64.sh
       - name: Compare public instance types, dictionary results and actual effects
         run: cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core --features syntax --test script_rows prerequisites

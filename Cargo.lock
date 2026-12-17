@@ -1185,6 +1185,7 @@ dependencies = [
  "http",
  "krilla",
  "num-bigint",
+ "num-integer",
  "num-rational",
  "num-traits",
  "rowan",

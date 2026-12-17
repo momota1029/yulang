@@ -1,7 +1,11 @@
 //! Shared exact scalar representation for branch and list programs.
-use num_bigint::BigInt;
+#[cfg(test)]
+mod checks;
+mod round;
+
+use num_bigint::{BigInt, BigUint};
 use num_rational::BigRational;
-use num_traits::{ToPrimitive, Zero};
+use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 use std::{fmt, sync::Arc};
 
@@ -19,9 +23,11 @@ impl Rational {
     }
 
     pub fn to_f64(&self) -> f64 {
-        self.0
-            .to_f64()
-            .expect("a rational has a nonzero denominator")
+        round::convert(self.0.numer(), self.0.denom().magnitude())
+    }
+
+    pub(crate) fn integer_float(n: &BigInt) -> f64 {
+        round::convert(n, &BigUint::ONE)
     }
 
     pub fn parts(&self) -> (&BigInt, &BigInt) {

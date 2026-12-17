@@ -3,7 +3,7 @@
 use super::{Base, Expr, Op, Union, Value, cases::Input};
 use crate::fatal::Exit;
 use num_rational::BigRational;
-use num_traits::{ToPrimitive, Zero};
+use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 use std::{fmt, sync::Arc};
 
@@ -65,7 +65,7 @@ impl Value {
     fn real(self) -> Option<f64> {
         match self {
             Self::Float(bits) => Some(f64::from_bits(bits)),
-            Self::Num(n) => n.to_f64(),
+            Self::Num(n) => Some(Rational::integer_float(&n)),
             Self::Rat(q) => Some(q.to_f64()),
             _ => None,
         }

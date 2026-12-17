@@ -92,7 +92,7 @@ impl Default for Library {
         });
         lib.link("int", "float", |v| {
             let Atom::Num(n) = v else { unreachable!() };
-            Exit::Return(Atom::Float(Rational::from_integer(n).to_f64()))
+            Exit::Return(Atom::Float(Rational::integer_float(&n)))
         });
         lib.link("rat", "float", |v| {
             let Atom::Rat(q) = v else { unreachable!() };
