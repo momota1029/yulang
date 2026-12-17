@@ -165,10 +165,9 @@ impl Graph {
     pub(in super::super) fn instantiated(&mut self, mut root: Id) {
         while let Some(a) = self.ports[root].arrow {
             if let Some(q) = self.ports[a.input].arrow {
-                if !self.leaf(q.input)
-                    && !self
-                        .contract(q.latent)
-                        .is_some_and(|g| g.permission == Permission::Glob)
+                if !self
+                    .contract(q.latent)
+                    .is_some_and(|g| g.permission == Permission::Glob)
                 {
                     self.parameters.push(Parameter::Callback(q));
                 }
@@ -215,6 +214,11 @@ impl Graph {
     // calls f with a callback, the second reversal protects that
     // callback inside f. The matching release is at f's result.
     fn callback_boundary(&mut self, q: Arrow, listeners: &HashSet<Id>) {
+        // In apply q f = q f, only substitution tells us whether f
+        // accepts a callback. Inspect its domain after shape solving.
+        if self.leaf(q.input) {
+            return;
+        }
         let mut arguments = Vec::new();
         self.value_arrows(q.input, |f| {
             if !self.leaf(f.input) {
@@ -353,11 +357,16 @@ impl Graph {
 
     pub(super) fn protected_exits(&self, i: Id, key: Key) -> Option<&[Id]> {
         let exit = self.exits.get(&i)?;
-        let allows = |id| {
-            self.contract(id)
-                .is_some_and(|g| g.permission.allows(key.0))
-        };
-        visibility::bypass(allows(i), || exit.outer.is_none_or(allows)).then_some(&exit.targets)
+        let allows = |g: &Grant| g.permission.allows(key.0);
+        // A domain materialized by substitution is an alias. Its
+        // concrete callee's contract is checked on the opened scheme.
+        // A direct parameter with no contract is hidden by default.
+        let inner = self.contract(i).map_or(exit.outer.is_some(), allows);
+        visibility::bypass(inner, || {
+            exit.outer
+                .is_none_or(|id| self.contract(id).is_some_and(allows))
+        })
+        .then_some(&exit.targets)
     }
 
     pub(super) fn walk(

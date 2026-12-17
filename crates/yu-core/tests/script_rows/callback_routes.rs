@@ -604,8 +604,12 @@ my hidden q = q expose
 my named (q: _ -> [ask] _) = q expose
 my other (q: _ -> [log] _) = q expose
 my both (q: _ -> [_] _) = q expose
+my dynamic (q: _ -> [ask] _) f = q f
+my partial (f: _ -> [log] _) = run(f 0)
 our denied() = hidden (\x -> x read)
 our first() = named (\x -> x read)
+our indirect() = dynamic (\x -> x read) expose
+our disjoint() = dynamic (\x -> x read) partial
 our delayed() = named (\x -> \i -> x read) 0
 our second() = other (\x -> x (\i -> ask::get() * 100 + log::get()))
 our allowed() = both (\x -> x read)
@@ -614,6 +618,8 @@ our used_and_returned() = (hidden (\x -> { my v = x read; x })) (\i -> 0)",
         &[
             ("denied", "() -> [ask, log] int"),
             ("first", "() -> [log] int"),
+            ("indirect", "() -> [log] int"),
+            ("disjoint", "() -> [ask, log] int"),
             ("delayed", "() -> [log] int"),
             ("second", "() -> [ask] int"),
             ("allowed", "() -> int"),
