@@ -228,6 +228,70 @@ catch carrier::take((19,23)):
 }
 
 #[test]
+fn singleton_tuple_columns_keep_shape_through_value_annotations() {
+    let prelude = Prelude::standard().unwrap();
+    let template = r#"DECLpub pass(p:SHAPE): [out] SHAPE = {say "passed"; p}
+pub value = pass {child:{one:(42,),extra:99},extra:100}
+my {maybe:fallback=([8],),window:w=(1..3,)} = value
+(value.child, value.child.one.0, fallback, w.0)"#;
+    let shape = "{child:{one:((int,))},maybe?:(list int,),window?:((range,))}";
+    let alias = format!("type payload = {shape}\n");
+    let expected = "{child: {one: (int,)}, maybe?: (list int,), window?: (range,)}";
+    for (decl, ty) in [("", shape), (alias.as_str(), "payload")] {
+        let source = template.replace("DECL", decl).replace("SHAPE", ty);
+        let (script, types) = prelude
+            .inspect_script(source.clone().into())
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        assert_eq!(
+            types,
+            [
+                (
+                    "pass".into(),
+                    Some(format!("{expected} -> [out] {expected}"))
+                ),
+                ("value".into(), Some(expected.into())),
+            ]
+        );
+        let mut stdout = Vec::new();
+        assert_eq!(
+            script.run(&mut stdout, 100).unwrap(),
+            ["({one: (42,)}, 42, ([8],), range::within (bound::included 1, bound::included 3))"]
+        );
+        assert_eq!(stdout, b"passed\n");
+    }
+
+    for (value, cause) in [
+        ("42", Cause::InconsistentTypes),
+        ("()", Cause::InconsistentTypes),
+        ("{}", Cause::InconsistentTypes),
+        ("(42,43)", Cause::Arity),
+    ] {
+        let usage = format!("pass {{one:{value},}}");
+        let source = format!("pub pass(p:{{one:((int,))}}):{{one:(int,)}}=p\n{usage}");
+        let e = compile(&source).err().unwrap_or_else(|| panic!("{source}"));
+        assert_eq!(e.cause, cause, "{source}");
+        assert_eq!(&source[e.range], usage);
+    }
+}
+
+#[test]
+fn singleton_value_columns_do_not_expand_the_operation_packet_abi() {
+    for source in [
+        "act carrier:\n    our take: (int,) -> int\n0",
+        "act carrier:\n    our take: () -> (int,)\n0",
+        "act carrier:\n    our take: (int, (int,)) -> int\n0",
+        "act carrier:\n    our take: () -> (int, (int,))\n0",
+    ] {
+        let e = compile(source).err().unwrap_or_else(|| panic!("{source}"));
+        assert_eq!(
+            e.cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::ParenthesizedTypeGroup)
+        );
+        assert_eq!(source[e.range].trim(), "(int,)");
+    }
+}
+
+#[test]
 fn empty_record_annotations_preserve_width_and_distinguish_unit() {
     let declarations = r#"pub width(p:SHAPE): SHAPE = p
 pub nested(p:{child:SHAPE}): {child:SHAPE} = p

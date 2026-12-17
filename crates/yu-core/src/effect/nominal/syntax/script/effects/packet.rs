@@ -237,7 +237,14 @@ impl Payload {
             return Self::record_in(fields, K::TypeRecordField, types, context);
         }
         let fields = group.children().collect::<Vec<_>>();
-        if fields.len() < 2 || fields.iter().any(|f| f.kind() != K::TypeExpression) {
+        // Only an ordinary annotation admits a written singleton tuple.
+        // The index-zero field remains a product, not its scalar member.
+        let singleton = matches!(context, ProductContext::Annotation)
+            && group.kind() == K::ParenthesizedTypeGroup
+            && fields.len() == 1
+            && product::comma(group);
+        if (fields.len() < 2 && !singleton) || fields.iter().any(|f| f.kind() != K::TypeExpression)
+        {
             return Err(unsupported(group));
         }
         Self::tuple_in(fields, types, context)

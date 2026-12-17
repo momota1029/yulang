@@ -789,6 +789,36 @@ for (const [source, message, at] of [
     assert.equal(Buffer.from(source).subarray(error.start, error.end).toString(), at);
 }
 
+const singletonValueColumn = `type payload = {child:{one:((int,))},maybe?:(list int,)}
+pub pass(p:payload): [out] payload = {say "passed"; p}
+pub value = pass {child:{one:(42,),extra:99},extra:100}
+my {maybe:fallback=([8],)} = value
+(value.child, value.child.one.0, fallback)`;
+const singleColumnType = "{child: {one: (int,)}, maybe?: (list int,)}";
+const singleColumn = run(singletonValueColumn);
+assert.equal(singleColumn.error, null);
+assert.deepEqual(singleColumn.types, [
+    ["pass", `${singleColumnType} -> [out] ${singleColumnType}`],
+    ["value", singleColumnType],
+]);
+assert.deepEqual(singleColumn.roots, ["({one: (42,)}, 42, ([8],))"]);
+assert.equal(singleColumn.stdout, "passed\n");
+for (const [value, message] of [
+    ["42", "InconsistentTypes"], ["()", "InconsistentTypes"], ["(42,43)", "Arity"],
+]) {
+    const usage = `pass {one:${value},}`;
+    const error = run(`pub pass(p:{one:((int,))}):{one:(int,)}=p\n${usage}`).error;
+    assert.equal(error.message, message);
+}
+for (const source of [
+    "act carrier:\n    our take: (int, (int,)) -> int\n0",
+    "act carrier:\n    our take: () -> (int, (int,))\n0",
+]) {
+    const error = run(source).error;
+    assert.equal(error.message, "Unsupported(ParenthesizedTypeGroup)");
+    assert.equal(Buffer.from(source).subarray(error.start, error.end).toString(), "(int,)");
+}
+
 const emptyRecordAnnotations = `pub width(p:SHAPE): SHAPE = p
 pub nested(p:{child:SHAPE}): {child:SHAPE} = p
 pub effectful(): [out] SHAPE = {say "seen"; {extra:7,}}
