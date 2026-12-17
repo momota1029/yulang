@@ -211,6 +211,48 @@ const SAVE: &str = r"our g h = catch (ask::get() + h 0):
 ";
 
 #[test]
+fn one_and_two_sends_have_the_same_type_but_different_shallow_suffixes() {
+    use yu_core::effect::nominal::syntax::Cause;
+    // OrderedCapture.row_only_iff. A once-resuming handler must allow
+    // either implementation of read, even when the first runs closed.
+    let src = |extra: &str| {
+        format!(
+            r"{ASK}{SAVE}our read (x:int):int = ask::get() * 100{extra}
+our user() =
+    my k = g read
+    catch (k 1): ask::get(), k2 -> k2 5"
+        )
+    };
+    let once = src("");
+    let twice = src(" + ask::get()");
+    let prelude = Prelude::standard().unwrap();
+    let types = |s: &str| prelude.inspect_script(s.into()).unwrap().1;
+    let signature = types(&once);
+    assert_eq!(signature, types(&twice));
+    for (name, expected) in [("read", "int -> [ask] int"), ("user", "() -> [ask] int")] {
+        assert_eq!(
+            signature
+                .iter()
+                .find(|(k, _)| k == name)
+                .unwrap()
+                .1
+                .as_deref(),
+            Some(expected)
+        );
+    }
+    check(&format!("{once}\nsay user()"), "501");
+    let error = prelude
+        .compile_script(format!("{twice}\nsay user()").into())
+        .err()
+        .unwrap();
+    assert!(matches!(error.cause, Cause::Unhandled(_)), "{error:?}");
+    check(
+        &format!("{twice}\nsay (catch user(): ask::get(), k -> k 7)"),
+        "508",
+    );
+}
+
+#[test]
 fn handlers_around_returned_continuations_belong_to_the_caller() {
     for (wrapper, expected) in [
         ("say user()", "701"),
