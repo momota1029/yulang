@@ -1,5 +1,5 @@
 //! Run a Yulang layout program once, then paint its immutable boxes.
-//! Usage: math_pdf SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
+//! Usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
 mod measure;
 mod scene;
 
@@ -29,7 +29,7 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
         let x = x as f32 * SCALE;
         let y = y as f32 * SCALE;
         match mark {
-            Mark::Glyph(f, i) => {
+            Mark::Glyph(f, i, size) => {
                 let g = tables[f].glyphs[i];
                 let mut bytes = [0u8; 4];
                 let text = g.symbol.encode_utf8(&mut bytes);
@@ -49,7 +49,7 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
                     &[glyph],
                     fonts[f].clone(),
                     text,
-                    SIZE,
+                    size as f32 * SCALE,
                     false,
                 );
             }
@@ -106,19 +106,25 @@ fn layout(source: &Path, symbols: &str, tables: &[Table]) -> Result<Scene, Strin
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [source, output, symbols, paths @ ..] = args.as_slice() else {
-        return Err("usage: math_pdf SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]".into());
+    let extended = args.first().is_some_and(|arg| arg == "--layout");
+    let [source, output, symbols, paths @ ..] = &args[usize::from(extended)..] else {
+        return Err(
+            "usage: math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]".into(),
+        );
     };
     let symbols = symbols.to_str().ok_or("expected UTF-8 symbols")?;
     if paths.is_empty() {
         return Err("expected a math font".into());
     }
+    if extended && paths.len() != 1 {
+        return Err("--layout expects a single font".into());
+    }
     let mut tables = Vec::new();
     let mut fonts = Vec::new();
     for path in paths {
         let data: Data = fs::read(path).map_err(|e| format!("{path:?}: {e}"))?.into();
-        let table =
-            measure::measure(data.as_ref(), symbols).map_err(|e| format!("{path:?}: {e}"))?;
+        let table = measure::table(data.as_ref(), symbols, extended)
+            .map_err(|e| format!("{path:?}: {e}"))?;
         tables.push(table);
         fonts.push(Font::new(data, 0).ok_or("invalid font")?);
     }

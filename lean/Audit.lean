@@ -856,6 +856,8 @@ run_cmd do
 #print axioms Yulang.GlyphLayout.chosen_fits
 #print axioms Yulang.GlyphLayout.hit_iff
 #print axioms Yulang.BoxPlacement.visit_eq
+#print axioms Yulang.BoxPlacement.exponent_clearance
+#print axioms Yulang.BoxPlacement.radical_clearance
 #print axioms Yulang.SourceMap.exact
 #print axioms Yulang.SourceMap.reciprocal
 #print axioms Yulang.Pagination.neighbour_iff

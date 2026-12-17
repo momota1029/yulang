@@ -653,6 +653,70 @@ MuPDF で書体ごとの文字数、文字列、帽子の下の分数の平行�
 番号付けの実装、Rust との対応、フォントの正しさ、浮動小数点や PDF への変換は
 主張に含めない。§6 本体の未対応範囲に変化はない。
 
+### 引用した数式を Yulang で箱に変換する（試作、2026-12-17）
+
+持ち主の決定により、今回は既存の `math {mathml:str}` を維持し、標準の数式引用が
+出力する MathML の一部を [Yulang の関数](../verification/yumark-math-script.yu)で組む。
+対応しない要素は診断する。文法と HTML の描画経路は変えていない。
+
+```yu
+...
+\my square x = '$\x;^2$;
+
+$x^2$
+
+$sqrt(x)$
+
+$sqrt(square(x)+1)$
+
+$(x_1+x_2)/2$
+```
+
+各段落が単独の式なので `RenderBlock paper math` に届く。描画辞書は `math` の列を返し、
+`sheet` が各式に `layout: math -> [drawing] box` を適用する。
+この順序なら、文書内の関数も通常の Yulang の呼び出しとして先に評価される。
+`square(x)` を直接 `x^2` に置き換えても、Asana Math で PDF のバイト列が一致した。
+[計算引数の下での数式埋め込み](../handoff/yumark-handler-math.md)の問題を一般に解いたわけではない。
+
+- `layout` は開いた要素をスタックで管理し、`mrow` の兄弟を到着順に結合する。
+  `mi`、`mn`、`mo`、`msup`、`msub`、`msqrt`、`mfrac` に対応する。
+  標準出力形のうち、属性のない要素と直接記された文字を扱う。汎用 XML の読み込み、
+  実体参照の復号、`msubsup`、行列、文章中の数式は未対応。
+- 上下添字の子を読むときに字号を下げ、二段目以降は最小の指定字号を維持する。
+  上付きは、標準の上げ幅、文字の下端の最低位置、親の上端からの最大下がり幅の
+  三条件を満たす最小の上げ幅を使う。字形の斜体補正と math kern は未対応。
+- 根号の下に入れる式の高さと深さに、上の隙間と罫線の厚さを加える。
+  用意された根号のうち、必要な高さを満たす先頭のものを使う。最大候補でも足りない場合は
+  診断する。伸縮部品からの合成は未対応。書体ごとの選択は下表のようになった。
+
+| 書体 | 基本字号 | 添字 | 二段目 | √x と √(x²+1) の根号 |
+|---|---:|---:|---:|---|
+| Asana Math | 36 pt | 26.28 pt | 21.6 pt | 後者のみ一段大きい字形 |
+| STIX Two Math | 36 pt | 25.2 pt | 19.8 pt | ともに基本字形 |
+
+`math_pdf --layout` は書体一つを使う実験用の入口である。文字集合の順に計測し、
+従来の六定数に続けて、添字の倍率二つ、上付きと後ろの空きの四定数、根号の三定数、
+下付きの三定数、根号の候補範囲の始点と終点（終点を含まない）を渡す。
+各字形の寸法は添字 20 以降の三つ組。倍率と `sized f i size` の字号は基準字号を
+1000 とする。文字集合を手動で指定する必要があり、一文字の英小文字には数式用の
+斜体を指定する。印刷用の自動選字や複数書体へのフォールバックは未実装。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
+bin=${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf
+a=/usr/share/fonts/opentype/asana-math/Asana-Math.otf
+b=/usr/share/fonts/opentype/stix/STIXTwoMath-Regular.otf
+"$bin" --layout notes/verification/yumark-math-script.yu /tmp/scripts.pdf '𝑥+12√' "$a"
+python3 -B tools/census/yumark_math_pdf.py "$bin" "$a" "$b"
+```
+
+**証明範囲。** [BoxPlacement](../../lean/Yulang/BoxPlacement.lean) の
+`exponent_clearance` は上記三条件と最小性を、`radical_clearance` は候補の寸法が
+足りるという前提の下で根号と上線の上端を合わせたときの隙間と深さを示す。
+いずれも整数座標の定理である。字形の決定、罫線の中心の丸め、PDF の座標は含まない。
+§6 の核では既存の構造体、リスト、局所参照、辞書と操作要求を使う。MathML の変換や
+Rust との対応を統合定理の新たな証明範囲には数えていない。
+
 ## 式番号と前方参照
 
 [ラベルの規則](../../spec/yumark.md#数式のラベルと採番確定数式への接続は未実装)では、式番号を

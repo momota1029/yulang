@@ -3,7 +3,7 @@ use super::measure::Table;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
-    Glyph(usize, usize),
+    Glyph(usize, usize, u16),
     Stroke(i32, i32, i32),
 }
 
@@ -92,15 +92,23 @@ impl Scene {
                             .saturating_add(self.nodes[b.id].leaves),
                     }
                 }
-                "glyph" => {
+                "glyph" | "sized" => {
                     let face = index(number()?)?;
                     let slot = index(number()?)?;
+                    let size = if op == "sized" {
+                        u16::try_from(number()?)
+                            .ok()
+                            .filter(|n| *n > 0)
+                            .ok_or("invalid glyph size")?
+                    } else {
+                        1000
+                    };
                     tables
                         .get(face)
                         .and_then(|t| t.glyphs.get(slot))
                         .ok_or("unmeasured glyph")?;
                     Node {
-                        item: Item::Leaf(Mark::Glyph(face, slot)),
+                        item: Item::Leaf(Mark::Glyph(face, slot, size)),
                         leaves: 1,
                     }
                 }
@@ -159,6 +167,16 @@ mod tests {
         assert_eq!(at, [(111, 108), (113, 114), (121, 118), (123, 124)]);
         assert_eq!((s.node_count(), s.leaves), (3, 4));
     }
+    #[test]
+    fn check_glyph_scale_before_drawing() {
+        for size in [0, -1, 65536] {
+            let input = format!("sized 0 0 {size}\nput 0 0 0");
+            assert!(
+                matches!(Scene::parse(&input,&[],1),Err(e) if e.ends_with("invalid glyph size"))
+            );
+        }
+    }
+
     #[test]
     fn reject_invalid_references_and_expansion_before_visiting() {
         for bad in [

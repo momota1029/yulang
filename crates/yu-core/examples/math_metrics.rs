@@ -10,7 +10,7 @@ fn main() -> io::Result<()> {
     let Some(path) = args.next().filter(|_| args.len() == 0) else {
         return Err(io::Error::other("usage: math_metrics FONT"));
     };
-    let values = measure::measure(&fs::read(path)?, "𝑥+12").map_err(io::Error::other)?;
+    let values = measure::table(&fs::read(path)?, "𝑥+12", false).map_err(io::Error::other)?;
     for value in values.values() {
         println!("{value}");
     }

@@ -47,8 +47,68 @@ def check(binary, asana, stix, directory):
     print("32 glyphs, 14 strokes, two fonts, stable PDF and rejected slot mismatch")
 
 
+def check_script(binary, asana, stix, directory):
+    source = Path(__file__).resolve().parents[2] / "notes/verification/yumark-math-script.yu"
+    pdf = directory / "script.pdf"
+    symbols = "𝑥𝑦𝑎𝑏𝑐+−=0123456789√()"
+
+    def render(program, font):
+        return subprocess.run(
+            [binary, "--layout", program, pdf, symbols, font],
+            capture_output=True, text=True, timeout=30,
+        )
+
+    def glyphs():
+        trace = ET.fromstring(subprocess.check_output(["mutool", "draw", "-q", "-F", "trace", pdf]))
+        return [
+            (g.get("unicode"), float(span.get("trm").split()[0]), float(g.get("y")), g.get("glyph"))
+            for span in trace.findall(".//span")
+            for g in span.findall("g")
+        ]
+
+    for font, scale, shift in [(asana, 0.73, 0.361), (stix, 0.70, 0.360)]:
+        result = render(source, font)
+        assert result.returncode == 0, result.stderr
+        gs = glyphs()
+        assert "".join(g[0] for g in gs) == "𝑥2√𝑥√𝑥2+1𝑥1+𝑥22"
+        for i, (_, size, _, _) in enumerate(gs):
+            expected = scale * 36 if i in (1, 6, 10, 13) else 36
+            assert abs(size - expected) < 0.001
+        assert abs(gs[0][2] - gs[1][2] - shift * 36) < 0.001
+        assert gs[10][2] > gs[9][2] and gs[13][2] > gs[12][2]
+        # Asana needs the next radical for the taller radicand.
+        assert (gs[2][3] != gs[4][3]) == (font == asana)
+
+    # Change only the manuscript, keeping the layout code fixed.
+    preamble = source.read_text(encoding="utf-8").split("\n...\n")[0]
+    program = directory / "script.yu"
+    program.write_text(preamble + "\n...\n$$y^(x^3)$$\n", encoding="utf-8")
+    result = render(program, asana)
+    assert result.returncode == 0, result.stderr
+    gs = glyphs()
+    assert "".join(g[0] for g in gs) == "𝑦𝑥3"
+    assert abs(gs[2][1] - 0.60 * 36) < 0.001
+    # The manuscript's author-defined square must be interchangeable with
+    # writing the power directly, including the selected radical size.
+    expanded = source.read_text(encoding="utf-8").replace("square(x)", "x^2")
+    program.write_text(expanded, encoding="utf-8")
+    assert render(source, asana).returncode == 0
+    previous = pdf.read_bytes()
+    assert render(program, asana).returncode == 0 and pdf.read_bytes() == previous
+    for expression, message in [
+        ("mat(x,1;2,x)", "unsupported MathML element mtable"),
+        ("z", "unmeasured glyph"),
+    ]:
+        program.write_text(preamble + "\n...\n$" + expression + "$\n", encoding="utf-8")
+        result = render(program, asana)
+        assert result.returncode != 0 and message in result.stderr, result.stderr
+        assert pdf.read_bytes() == previous
+    print("MathML layout: script sizes, baselines, radical variants and errors checked")
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 4:
         sys.exit("usage: yumark_math_pdf.py MATH_PDF ASANA_MATH STIX_TWO_MATH")
     with tempfile.TemporaryDirectory() as tmp:
         check(*sys.argv[1:], Path(tmp))
+        check_script(*sys.argv[1:], Path(tmp))

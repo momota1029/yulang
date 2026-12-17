@@ -68,3 +68,28 @@ theorem visit_eq (stack : List (Offset × Box α)) : visit stack = pending stack
   | case3 p l a r b rest ih => rw [visit, ih, expand]
 
 end Yulang.BoxPlacement
+
+namespace Yulang.BoxPlacement
+
+/-- All distances are in thousandths of the surrounding em. Positive y is down.
+The exponent's baseline must clear both the math baseline and the top of the base. -/
+def raiseBy (shiftUp bottomMin dropMax baseUp exponentDown : Int) : Int :=
+  max shiftUp (max (bottomMin + exponentDown) (baseUp - dropMax))
+
+theorem exponent_clearance (shiftUp bottomMin dropMax baseUp exponentDown : Int) :
+    let r := raiseBy shiftUp bottomMin dropMax baseUp exponentDown
+    shiftUp ≤ r ∧ exponentDown - r ≤ -bottomMin ∧ baseUp - r ≤ dropMax ∧
+    ∀ y, shiftUp ≤ y → exponentDown - y ≤ -bottomMin → baseUp - y ≤ dropMax → r ≤ y := by
+  dsimp only [raiseBy]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  all_goals omega
+
+/-- Align the top of a radical glyph with the upper edge of the bar.
+The selected glyph must cover the radicand including its depth. -/
+theorem radical_clearance (up down gap rule glyphUp glyphDown : Int)
+    (fits : up + down + gap + rule ≤ glyphUp + glyphDown) :
+    let y := glyphUp - (up + gap + rule)
+    y - glyphUp + rule = -up - gap ∧ down ≤ y + glyphDown := by
+  omega
+
+end Yulang.BoxPlacement
