@@ -351,13 +351,23 @@ say (deep (p (\x -> \i -> x i)))",
             "idle condensation",
         ]);
     });
-    // Optional additional compiler inputs. Do not run arbitrary user programs.
+    // Use the path-aware entry from check --types-full. User-supplied
+    // programs are compiled but never run. Count coverage before deduplication.
     if let Some(paths) = std::env::var_os("YULANG_VISIBILITY_INPUTS") {
+        use std::fmt::Write;
+        let mut coverage = String::new();
+        let take = || REPORT.with_borrow_mut(|r| r.as_mut().unwrap().take_coverage());
+        take();
         for source in std::env::split_paths(&paths) {
             let text = std::fs::read_to_string(&source).unwrap();
             prelude
-                .compile_script(text.into())
+                .inspect_at(text.into(), Some(&source))
                 .unwrap_or_else(|e| panic!("{source:?}: {e:?}"));
+            let marks = take().into_iter().collect::<Vec<_>>().join(",");
+            writeln!(coverage, "{source:?}\t{marks}").unwrap();
+        }
+        if let Some(path) = std::env::var_os("YULANG_VISIBILITY_COVERAGE") {
+            std::fs::write(path, coverage).unwrap();
         }
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();

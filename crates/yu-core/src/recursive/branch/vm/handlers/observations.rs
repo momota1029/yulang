@@ -22,6 +22,10 @@ impl Report {
         }
     }
 
+    pub(crate) fn take_coverage(&mut self) -> BTreeSet<&'static str> {
+        std::mem::take(&mut self.covered)
+    }
+
     pub(crate) fn require(&self, names: &[&str]) {
         for &name in names {
             assert!(self.covered.contains(name), "no observed {name}");
@@ -33,6 +37,7 @@ impl Report {
     }
 
     pub(crate) fn pass(&mut self, data: String) -> Rc<str> {
+        self.covered.insert("propagation");
         let key: Rc<str> = data.into();
         self.passes.entry(key.clone()).or_default();
         key

@@ -27,6 +27,7 @@ pub(in super::super::super) fn project(
 ) {
     REPORT.with_borrow_mut(|report| {
         let Some(lines) = report else { return };
+        lines.cover("row", true);
         let rows: Vec<_> = visited.iter().map(|&i| (i, &g.rows[i])).collect();
         let mut tails: Vec<_> = tails.iter().map(|(&i, xs)| (i, xs)).collect();
         tails.sort_unstable_by_key(|&(i, _)| i);

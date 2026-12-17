@@ -19,8 +19,12 @@ trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.PortProjection Yulang.GraphReplay Yulang.CallEmission Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
 lake env lean --trust=0 --run RunRustVisibility.lean
 lake env lean --trust=0 -DwarningAsError=true RunGraphReplay.lean
-YULANG_VISIBILITY_REPORT="$out/Trace.lean" cargo test --locked -p yu-core \
-  --features syntax --lib check_visibility_traces
+# Use the same syntax profile as the full yu-core regression suite. Its
+# fixed byte budget can reject valid nested inputs in a debug parser.
+coverage="${YULANG_VISIBILITY_COVERAGE:-$out/inputs.tsv}"
+YULANG_VISIBILITY_COVERAGE="$coverage" YULANG_VISIBILITY_REPORT="$out/Trace.lean" \
+  cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
+    --features syntax --lib check_visibility_traces
 test -s "$out/Trace.lean"
 # Each example is one complete declaration. Bound the resident syntax trees
 # and pending proofs without excluding large observations or sampling lines.
@@ -44,3 +48,15 @@ LEAN_NUM_THREADS=2 lake env sh -c '
   printf "%s\0" "$@" | xargs -0 -n1 -P3 lean --trust=0 -DwarningAsError=true
 ' sh "$out"/parts/*.lean
 echo "PASS $(grep -c '^example ' "$out/Trace.lean") distinct visibility projections"
+if [ -n "${YULANG_VISIBILITY_INPUTS:-}" ]; then
+  awk -F'\t' '
+    { marks = "," $2 "," }
+    marks ~ /,propagation,/ { passes++ }
+    marks ~ /,row,/ { rows++ }
+    marks ~ /,cut,/ { cuts++ }
+    END {
+      printf "%d extra inputs, files with propagation %d, row projection %d, callback cuts %d\n",
+        NR, passes, rows, cuts
+    }
+  ' "$coverage"
+fi
