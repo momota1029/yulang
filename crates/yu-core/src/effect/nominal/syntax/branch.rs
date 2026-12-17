@@ -411,7 +411,7 @@ struct Scope<'a, A = Box<methods::Pending>> {
     names: HashMap<String, Name>,
     locals: Vec<(Vec<String>, usize)>,
     labels: Vec<(String, usize)>,
-    external: Option<&'a decision::Lookup<'a>>,
+    external: Option<decision::Caller<'a>>,
 }
 
 impl<A> Scope<'_, A> {
@@ -458,7 +458,8 @@ impl<A> Scope<'_, A> {
             }
             None => self
                 .external
-                .map(|read| read(id, n))
+                .as_ref()
+                .map(|caller| (caller.read)(id, n))
                 .transpose()?
                 .flatten()
                 .map(Name::from)

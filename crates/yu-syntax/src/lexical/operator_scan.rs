@@ -7,7 +7,8 @@ use crate::operator_table::{OperatorFixities, OperatorFixity, OperatorKindSet, O
 use crate::cursor::LexIn;
 use crate::lexical::{
     item::{OperatorToken, OperatorUse},
-    stops::{Stops, active_stop},
+    lexer::source_identifier,
+    stops::{STOP_ELSE, STOP_ELSIF, Stops, active_stop},
     trivia::{TriviaObservation, observe_expression_trivia},
     yumark::FenceBoundary,
 };
@@ -83,6 +84,16 @@ pub(super) fn select_operator_fenced(
         let post_whitespace = match &observation {
             TriviaObservation::Boundary => true,
             TriviaObservation::Visible(visible) => {
+                // In a conditional arm the following companion is not a
+                // value. A standalone prefix word can fall back to its
+                // ordinary identifier reading before the arm hands it back.
+                if site == OperatorSite::Nud
+                    && kinds == OperatorKindSet::PREFIX
+                    && if_companion_follows(table, visible.source, stops)
+                    && source_identifier(entry.spelling()).is_some_and(|(_, rest)| rest.is_empty())
+                {
+                    return None;
+                }
                 if is_call_or_path_sensitive(kinds)
                     && !visible.present
                     && matches!(visible.source.chars().next(), Some('(' | ':'))
@@ -193,6 +204,25 @@ fn dangling_follower_fenced(
             .then_some(())
         }
     }
+}
+
+fn if_companion_follows(table: &OperatorTable, source: &str, stops: Stops) -> bool {
+    if stops & (STOP_ELSE | STOP_ELSIF) == 0 || !source.starts_with("els") {
+        return false;
+    }
+    let Some((word, _)) = source_identifier(source) else {
+        return false;
+    };
+    let active = match word {
+        "else" => stops & STOP_ELSE != 0,
+        "elsif" => stops & STOP_ELSIF != 0,
+        _ => false,
+    };
+    // A registered longer spelling (e.g. `else+`) is not the companion.
+    active
+        && table
+            .longest_source_match_then(source, |_, end| (end > word.len()).then_some(()))
+            .is_none()
 }
 
 fn raw_value_start(

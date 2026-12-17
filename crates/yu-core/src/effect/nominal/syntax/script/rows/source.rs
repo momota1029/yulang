@@ -1702,6 +1702,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn operand(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
+        // Check the whole operand before dots divide it into receiver arms.
+        if let [head] = nodes.as_slice()
+            && let Some(mark) = self.d.bare_return(self.position, head, |name| {
+                self.params.contains_key(name)
+                    || self.marker.as_ref().is_some_and(|(node, _)| node == head)
+            })
+        {
+            let unit = self.g.literal(Bound::UNIT);
+            return self.leave((mark.parent, mark.op), unit, now);
+        }
         // Each dot delimits exactly its receiver. In r.run(x).stop the
         // invocation contributes to the second receiver, never the first.
         let dot = |n: &Node| n.kind() == K::FieldTail || syntax::structural_projection(n);

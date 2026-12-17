@@ -37,7 +37,7 @@ use crate::{
     },
     handoff::{Either, MlMode, NormalizedExit, TailExit, complete, handoff},
     lexical::{
-        current_item::{LineEntry, current_item},
+        current_item::{LineEntry, current_item_with_leading},
         expression_item::scan_expression_literal_payload,
         item::{Item, LeadingTrivia, TokenKind},
         lexer::{promote_statement_prefix, scan_statement_payload},
@@ -688,8 +688,15 @@ fn indented_statement_block_inner_normalized(
 ) -> NormalizedExit {
     let allow_doc_comment = sequence.admits_doc_comment();
     let sequence = Some(sequence);
-    let (mut item, mut item_origin, mut line_entry) =
-        statement_item_normalized(i.rb(), item_origin, line_entry, fence, base_indent, stops);
+    let (mut item, mut item_origin, mut line_entry) = statement_item_at(
+        i.rb(),
+        item_origin,
+        line_entry,
+        fence,
+        base_indent,
+        stops,
+        true,
+    );
     i.state
         .start_node(SyntaxKind::IndentedStatementBlock.into());
     if item.payload_view().is_boundary() {
@@ -1046,13 +1053,14 @@ fn braced_statement_block_inner_normalized_contents(
         } else {
             0
         };
-    let (mut item, item_origin, line_entry) = statement_item_normalized(
+    let (mut item, item_origin, line_entry) = statement_item_at(
         i.rb(),
         item_origin,
         line_entry,
         fence,
         incoming_baseline,
         stops,
+        true,
     );
     if item.payload_view().is_boundary() || is_close(&item) {
         let exit = braced_terminal_normalized(i.rb(), item, item_origin, line_entry);
@@ -1800,21 +1808,34 @@ fn emit_braced_missing(i: SyntaxIn, item: &Item, origin: usize) {
 }
 
 pub(super) fn statement_item_normalized(
-    mut i: SyntaxIn,
+    i: SyntaxIn,
     item_origin: usize,
     line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
     baseline: usize,
     stops: Stops,
 ) -> (Item, usize, LineEntry) {
+    statement_item_at(i, item_origin, line_entry, fence, baseline, stops, false)
+}
+
+fn statement_item_at(
+    mut i: SyntaxIn,
+    item_origin: usize,
+    line_entry: LineEntry,
+    fence: Option<&FenceBoundary>,
+    baseline: usize,
+    stops: Stops,
+    opening: bool,
+) -> (Item, usize, LineEntry) {
     i.token(|lex| {
-        Some(scan_statement_item_lexical(
+        Some(scan_statement_item_at(
             lex,
             item_origin,
             line_entry,
             fence,
             baseline,
             stops,
+            opening,
         ))
     })
     .expect("statement payload scanning is total")
@@ -1828,15 +1849,41 @@ pub(super) fn scan_statement_item_lexical(
     baseline: usize,
     stops: Stops,
 ) -> (Item, usize, LineEntry) {
+    scan_statement_item_at(i, item_origin, line_entry, fence, baseline, stops, false)
+}
+
+fn scan_statement_item_at(
+    i: LexIn,
+    item_origin: usize,
+    line_entry: LineEntry,
+    fence: Option<&FenceBoundary>,
+    baseline: usize,
+    stops: Stops,
+    opening: bool,
+) -> (Item, usize, LineEntry) {
     let (current, consumed) = i.with_str(|lex| {
-        current_item(
+        current_item_with_leading(
             lex,
             item_origin,
             line_entry,
             fence,
             |mut lex, leading, origin, fence, _| {
+                // The first item establishes the same baseline used by
+                // the block body. Do not let its prefix take a sibling.
+                let baseline = if opening {
+                    delimited_baseline(baseline, leading)
+                } else {
+                    baseline
+                };
                 scan_expression_literal_payload(lex.rb(), OperatorSite::Nud).or_else(|| {
-                    scan_statement_payload(lex, leading, origin, fence, baseline, stops)
+                    scan_statement_payload(
+                        lex,
+                        leading.has_ordinary_trivia(),
+                        origin,
+                        fence,
+                        baseline,
+                        stops,
+                    )
                 })
             },
         )

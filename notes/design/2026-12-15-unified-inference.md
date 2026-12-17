@@ -1823,6 +1823,14 @@ spread の解釈、構文から核までの一般の同値は主張しない。
 
 ### callback を通る `return` と有限回の反復
 
+値を省いた `return` は [§3c.4](../../spec/03c-control.md) のとおり、
+単独の名前として現れ、字句的な束縛がなければ、標準の prefix 宣言が
+解決する `sub::return` に unit を渡す。`return ()` や `return(42)` は従来の
+prefix のままである。ブロックの最初の文でも、同じ字下げの次の行は別の文であり、
+より深い字下げの引数とは区別する。ラベルを付けない整数の `case` の枝でも、脱出先はパターン照合のための
+内部関数ではなく、その `case` を囲む handler である。§6 の核に渡す操作 ID と行、および
+`sub` の捕捉規則は変わらない。ソースでの選択と実行順序は Rust の回帰検査で確かめる。
+
 §3c.1–4、§5.4 と Y2 `main:crates/yulang/src/source/tests/case_02.rs` に従う。
 同版の `tests/yulang/regressions/effect/` にある
 `sub_return_through_for_callback.yu`、`sub_return_callback_public_signature.yu`、

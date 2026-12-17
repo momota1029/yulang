@@ -247,7 +247,18 @@ impl<A> Scope<'_, A> {
             K::IdentifierExpression | K::NullfixOperatorUse => match identifier(n)?.as_str() {
                 "true" => Ok(Expr::Literal(Value::Bit(true))),
                 "false" => Ok(Expr::Literal(Value::Bit(false))),
-                _ => Self::read_name(self.resolve(n)?, n),
+                _ => match self.resolve(n) {
+                    // A standalone operand may require the caller's handler,
+                    // even when the full chain contains an infix operator.
+                    // An application head never takes this path.
+                    Err(d)
+                        if matches!(d.cause, super::super::Cause::Unknown(_))
+                            && self.external.as_ref().is_some_and(|c| (c.handles_atom)(n)) =>
+                    {
+                        Err(unsupported(n))
+                    }
+                    name => Self::read_name(name?, n),
+                },
             },
             K::StringLiteral => self.string(n),
             K::IfExpression => {

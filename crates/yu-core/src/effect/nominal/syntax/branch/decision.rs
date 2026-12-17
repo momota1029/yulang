@@ -160,7 +160,8 @@ impl<A> Scope<'_, A> {
             && !self.names.contains_key("again")
             && self
                 .external
-                .is_none_or(|read| matches!(read("again", head), Ok(None)))
+                .as_ref()
+                .is_none_or(|caller| matches!((caller.read)("again", head), Ok(None)))
             && field.kind() == K::MlArgument
         {
             label_name(&one(&argument(field)?, K::IdentifierExpression)?)
@@ -248,6 +249,11 @@ impl From<Import> for Name {
 
 pub(super) type Lookup<'a> = dyn Fn(&str, &Node) -> Result<Option<Import>, Diagnostic> + 'a;
 
+pub(super) struct Caller<'a> {
+    pub read: &'a Lookup<'a>,
+    pub handles_atom: &'a dyn Fn(&Node) -> bool,
+}
+
 pub(in super::super) enum Dispatch {
     Lifted(Vec<(Function, Node)>),
     Caller { covered: bool },
@@ -260,6 +266,7 @@ impl Prelude {
         types: &declarations::Scope,
         base: usize,
         read: &Lookup<'_>,
+        handles_atom: &dyn Fn(&Node) -> bool,
     ) -> Result<Dispatch, Diagnostic> {
         let in_place =
             |d: &Diagnostic| case.label.is_none() && matches!(d.cause, Cause::Unsupported(_));
@@ -279,7 +286,7 @@ impl Prelude {
             names: HashMap::new(),
             locals: Vec::new(),
             labels: Vec::new(),
-            external: Some(read),
+            external: Some(Caller { read, handles_atom }),
         };
         // Captured arguments, resumes and effectful procedures can require
         // the caller's frame. Retain the coverage check from scalar_arms.

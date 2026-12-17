@@ -395,3 +395,223 @@ inner()"#;
         ["10", "1", "1"]
     );
 }
+
+#[test]
+fn bare_return_sends_unit_without_running_the_next_statement() {
+    let template = r#"pub stop() = sub:
+    RETURN -- before a sibling
+    say "wrong"
+    ()
+pub after() = sub:
+    say "before"
+    RETURN
+    say "wrong"
+    ()
+pub nested() = sub:
+    sub:
+        RETURN
+        say "wrong"
+        ()
+    say "outer"
+    ()
+pub braced() = sub: {
+    RETURN
+    say "wrong"
+    ()
+}
+pub terminal() = sub: RETURN
+pub deep(): int = sub:
+    return
+        42
+(stop(), after(), nested(), braced(), terminal(), deep())"#;
+    for spelling in ["return", "return ()", "return()"] {
+        let src = template.replace("RETURN", spelling);
+        check(
+            &src,
+            &[
+                ("stop", "() -> [out] ()"),
+                ("after", "() -> [out] ()"),
+                ("nested", "() -> [out] ()"),
+                ("braced", "() -> [out] ()"),
+                ("terminal", "() -> ()"),
+                ("deep", "() -> int"),
+            ],
+        );
+        let mut stdout = Vec::new();
+        assert_eq!(
+            compile(&src).run(&mut stdout, 128).unwrap(),
+            ["((), (), (), (), (), 42)"],
+            "{src}",
+        );
+        assert_eq!(stdout, b"before\nouter\n", "{src}");
+    }
+}
+
+#[test]
+fn scalar_case_returns_from_the_callers_sub_without_losing_its_pattern_scope() {
+    let program = r#"pub pick(n:int) = sub:
+    case n:
+        0 if true -> RETURN
+        1 -> (RETURN)
+        _ -> ()
+    say "fallthrough"
+    ()
+(pick(0),pick(1),pick(2))"#;
+    for spelling in ["return", "return ()"] {
+        let source = program.replace("RETURN", spelling);
+        check(&source, &[("pick", "int -> [out] ()")]);
+        let mut out = Vec::new();
+        assert_eq!(
+            compile(&source).run(&mut out, 128).unwrap(),
+            ["((), (), ())"]
+        );
+        assert_eq!(out, b"fallthrough\n");
+    }
+    for (body, other) in [
+        ("1 + return", "0"),
+        ("return + 1", "0"),
+        ("not return", "false"),
+    ] {
+        let src = format!(
+            "sub:\n    case 1:\n        1 -> {body}\n        _ -> {other}\n    say \"wrong\"\n    ()"
+        );
+        let mut out = Vec::new();
+        assert_eq!(compile(&src).run(&mut out, 64).unwrap(), ["()"]);
+        assert!(out.is_empty());
+    }
+    for spelling in ["return", "return ()", "(return)"] {
+        for (condition, expected) in [("true", ""), ("false", "after\n")] {
+            let src = format!("sub: {{ if {condition}: {spelling} else: (); say \"after\"; () }}");
+            let mut out = Vec::new();
+            assert_eq!(compile(&src).run(&mut out, 64).unwrap(), ["()"]);
+            assert_eq!(out, expected.as_bytes());
+        }
+    }
+    let prelude = Prelude::standard().unwrap();
+    let failure = |s: &str| {
+        prelude
+            .compile_script(s.to_string().into())
+            .err()
+            .unwrap()
+            .cause
+    };
+    assert!(matches!(
+        failure("case 1:\n    1 -> return\n    _ -> ()"),
+        Cause::Unhandled(_)
+    ));
+    assert!(
+        matches!(failure("case 1:\n    1 -> missing\n    _ -> ()"), Cause::Unknown(n) if n == "missing")
+    );
+    assert!(
+        matches!(failure("case 1:\n    1 -> return: 42\n    _ -> ()"), Cause::Unknown(n) if n == "return")
+    );
+    for source in [
+        "case 42:\n    return -> return",
+        "my return = 42\ncase 1:\n    1 -> return\n    _ -> 0",
+    ] {
+        assert_eq!(compile(source).run(&mut Vec::new(), 64).unwrap(), ["42"]);
+    }
+}
+
+#[test]
+fn bare_return_uses_the_existing_exit_identity_and_allows_lexical_shadowing() {
+    for spelling in ["return", "return ()", "return()"] {
+        let src =
+            format!("pub bail() = {spelling}\npub result() = sub:\n    bail()\n    ()\nresult()");
+        check(
+            &src,
+            &[("bail", "() -> [sub ()] never"), ("result", "() -> ()")],
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["()"]);
+    }
+
+    let empty = Prelude::load("".into()).unwrap();
+    let bare = empty.compile_script("return".into()).err().unwrap();
+    let unbound = empty.compile_script("unbound".into()).err().unwrap();
+    assert_eq!(
+        std::mem::discriminant(&bare.cause),
+        std::mem::discriminant(&unbound.cause)
+    );
+    assert!(!matches!(bare.cause, Cause::Unhandled(_)));
+    let prelude = Prelude::standard().unwrap();
+    for prefix in ["", "type meter = int\n"] {
+        let exits = ["return", "return ()", "return()"].map(|spelling| {
+            let source = format!("{prefix}{spelling}");
+            prelude.compile_script(source.into()).err().unwrap()
+        });
+        let bare = &exits[0];
+        assert!(matches!(bare.cause, Cause::Unhandled(_)));
+        assert_eq!(bare.range, prefix.len()..prefix.len() + "return".len());
+        for explicit in &exits[1..] {
+            assert_eq!(bare.cause, explicit.cause);
+            assert_eq!(bare.range, explicit.range);
+        }
+    }
+
+    for (src, root) in [
+        ("my return = 42\nreturn", "42"),
+        ("my return = 42\ntype meter = int\nreturn", "42"),
+        (
+            "my return(x:int) = x + 1\nmy local = return\nlocal(42)",
+            "43",
+        ),
+        (
+            "mod utility:\n    pub return(x:int) = x+1\nutility::return(42)",
+            "43",
+        ),
+        ("my return(x:int) = x + 1\nsub: return(42)", "42"),
+        (
+            "mod utility:\n    pub struct return {}\n    pub value() = return\nutility::value()",
+            "return { }",
+        ),
+    ] {
+        assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), [root]);
+    }
+    let labeled = "sub 'done:\n    return 'done 42\n    0";
+    assert_eq!(compile(labeled).run(&mut Vec::new(), 64).unwrap(), ["42"]);
+}
+
+#[test]
+fn bare_return_respects_parameters_and_forward_value_bindings() {
+    for src in [
+        "pub f(return:int):int = return\nf 42",
+        "my f x = {my return = x+1; return}\nf 41",
+    ] {
+        assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["42"]);
+    }
+    let prelude = Prelude::standard().unwrap();
+    for body in ["my f x = return", "my f x = g x\nmy g x = return"] {
+        let ready = format!("{body}\nmy return = 40+2\nf 0");
+        assert_eq!(compile(&ready).run(&mut Vec::new(), 64).unwrap(), ["42"]);
+
+        let unready = format!("{body}\nf 0\nmy return = 40+2");
+        let error = prelude.compile_script(unready.into()).err().unwrap();
+        assert_eq!(error.cause, Cause::BeforeInitialization("return".into()));
+        let usage = body.find("return").unwrap();
+        assert_eq!(error.range, usage..usage + "return".len());
+    }
+}
+
+#[test]
+fn explicit_touching_return_keeps_its_operand_shape_and_effects() {
+    for (src, root, output) in [
+        ("sub: return()", "()", ""),
+        ("sub: return(42)", "42", ""),
+        ("sub: return(42) + 1", "43", ""),
+        ("sub: return(42,)", "(42,)", ""),
+        ("sub: return(1,2)", "(1, 2)", ""),
+        ("sub: return((1,2))", "(1, 2)", ""),
+        (r#"sub: return{say "yes"; 42}"#, "42", "yes\n"),
+    ] {
+        let mut stdout = Vec::new();
+        assert_eq!(compile(src).run(&mut stdout, 64).unwrap(), [root]);
+        assert_eq!(stdout, output.as_bytes(), "{src}");
+    }
+    let prelude = Prelude::standard().unwrap();
+    let bare_colon = prelude
+        .compile_script("sub: return: 42".into())
+        .err()
+        .unwrap();
+    assert_eq!(bare_colon.cause, Cause::Unknown("return".into()));
+    assert_eq!(bare_colon.range, 5..11);
+}

@@ -819,6 +819,102 @@ for (const source of [
     assert.equal(Buffer.from(source).subarray(error.start, error.end).toString(), "(int,)");
 }
 
+// A bare return sends the same unit to the same sub as return ().
+const unitReturn = `pub first() = sub:
+    RETURN
+    say "wrong"
+    ()
+pub braced() = sub: {
+    RETURN
+    say "wrong"
+    ()
+}
+pub deep(): int = sub:
+    return
+        42
+(first(),braced(),deep())`;
+for (const spelling of ["return", "return ()", "return()"]) {
+    const result = run(unitReturn.replaceAll("RETURN", spelling));
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["first", "() -> [out] ()"],
+        ["braced", "() -> [out] ()"],
+        ["deep", "() -> int"],
+    ]);
+    assert.deepEqual(result.roots, ["((), (), 42)"]);
+    assert.equal(result.stdout, "");
+}
+const armExit = `pub pick(n:int) = sub:
+    case n:
+        0 if true -> EXIT
+        1 -> (EXIT)
+        _ -> ()
+    say "fallthrough"
+    ()
+(pick(0),pick(1),pick(2))`;
+for (const exit of ["return", "return ()"]) {
+    const result = run(armExit.replaceAll("EXIT", exit));
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [["pick", "int -> [out] ()"]]);
+    assert.deepEqual(result.roots, ["((), (), ())"]);
+    assert.equal(result.stdout, "fallthrough\n");
+}
+for (const exit of ["return", "return ()", "(return)"]) {
+    for (const condition of ["true", "false"]) {
+        const result = run(`sub: { if ${condition}: ${exit} else: (); say "after"; () }`);
+        assert.equal(result.error, null);
+        assert.deepEqual(result.roots, ["()"]);
+        assert.equal(result.stdout, condition === "true" ? "" : "after\n");
+    }
+}
+for (const prefix of ["", "type meter = int\n"]) {
+    const [bareExit, ...explicitExits] = ["return", "return ()", "return()"]
+        .map((source) => run(prefix + source).error);
+    assert.ok(bareExit.message.startsWith("Unhandled("));
+    assert.equal(bareExit.start, prefix.length);
+    assert.equal(bareExit.end, prefix.length + 6);
+    for (const explicitExit of explicitExits) {
+        assert.equal(bareExit.message, explicitExit.message);
+        assert.equal(bareExit.start, explicitExit.start);
+        assert.equal(bareExit.end, explicitExit.end);
+    }
+}
+for (const [source, root, stdout] of [
+    ["my return = 42\ntype meter = int\nreturn", "42", ""],
+    ["my return(x:int) = x+1\nmy local = return\nlocal(42)", "43", ""],
+    ["mod utility:\n    pub return(x:int) = x+1\nutility::return(42)", "43", ""],
+    ["my return(x:int) = x+1\nsub: return(42)", "42", ""],
+    ["mod utility:\n    pub struct return {}\n    pub value() = return\nutility::value()", "return { }", ""],
+    ["sub: return(42) + 1", "43", ""],
+    ["sub: return(42,)", "(42,)", ""],
+    ["sub: return(1,2)", "(1, 2)", ""],
+    ['sub: return{say "yes"; 42}', "42", "yes\n"],
+]) {
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.roots, [root]);
+    assert.equal(result.stdout, stdout);
+}
+assert.equal(run("sub: return: 42").error.message, 'Unknown("return")');
+for (const source of [
+    "pub f(return:int):int = return\nf 42",
+    "my f x = {my return = x+1; return}\nf 41",
+]) {
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.roots, ["42"]);
+}
+for (const body of ["my f x = return", "my f x = g x\nmy g x = return"]) {
+    const ready = run(body + "\nmy return = 40+2\nf 0");
+    assert.equal(ready.error, null);
+    assert.deepEqual(ready.roots, ["42"]);
+    const unready = run(body + "\nf 0\nmy return = 40+2").error;
+    assert.equal(unready.message, 'BeforeInitialization("return")');
+    assert.equal(unready.start, body.indexOf("return"));
+    assert.equal(unready.end, unready.start + 6);
+}
+
+
 const emptyRecordAnnotations = `pub width(p:SHAPE): SHAPE = p
 pub nested(p:{child:SHAPE}): {child:SHAPE} = p
 pub effectful(): [out] SHAPE = {say "seen"; {extra:7,}}

@@ -204,6 +204,13 @@ impl Driver<'_> {
                     };
                     Ok(Some(import))
                 },
+                &|site| {
+                    self.bare_return(env.position, site, |name| {
+                        env.get(name).is_some()
+                            || env.marker.as_ref().is_some_and(|(n, _)| n == site)
+                    })
+                    .is_some()
+                },
             )?;
             let defs = match defs {
                 Dispatch::Lifted(defs) => defs,

@@ -2053,6 +2053,146 @@ fn declaration_handoff_respects_prefix_call_and_path_boundaries() {
 }
 
 #[test]
+fn the_first_statement_uses_its_block_baseline_for_dual_fixity() {
+    use SyntaxKind::{BracedStatementBlockExpression, IndentedStatementBlock};
+    let header = "prefix(probe) 8.0.0 = f\nnullfix(probe) = n\n";
+    for (body, block, operator, statements) in [
+        (
+            "wrap:\n    probe\n    42",
+            IndentedStatementBlock,
+            SyntaxKind::NullfixOperatorUse,
+            2,
+        ),
+        (
+            "wrap: {\n    probe\n    42\n}",
+            BracedStatementBlockExpression,
+            SyntaxKind::NullfixOperatorUse,
+            2,
+        ),
+        (
+            "wrap:\n    probe -- comment\n    42",
+            IndentedStatementBlock,
+            SyntaxKind::NullfixOperatorUse,
+            2,
+        ),
+        (
+            "wrap:\n    probe\n        42",
+            IndentedStatementBlock,
+            SyntaxKind::PrefixOperatorUse,
+            1,
+        ),
+        (
+            "wrap: {\n    probe\n        42\n}",
+            BracedStatementBlockExpression,
+            SyntaxKind::PrefixOperatorUse,
+            1,
+        ),
+        (
+            "wrap:\n    probe 42",
+            IndentedStatementBlock,
+            SyntaxKind::PrefixOperatorUse,
+            1,
+        ),
+    ] {
+        let source = format!("{header}{body}");
+        let (parsed, root) = parse_contextual_word_source(&source);
+        assert!(parsed.syntax_diagnostics().unwrap().is_empty(), "{source}");
+        let body = root
+            .descendants()
+            .find(|node| node.kind() == block)
+            .unwrap();
+        assert_eq!(
+            body.children()
+                .filter(|node| node.kind() == SyntaxKind::Statement)
+                .count(),
+            statements,
+            "{source}",
+        );
+        assert!(
+            body.descendants()
+                .any(|node| node.kind() == operator && node.to_string() == "probe"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn prefix_only_return_keeps_the_identifier_fallback_for_whole_operands() {
+    use SyntaxKind::{IdentifierExpression, PrefixOperatorUse};
+    let header = "prefix(return) 8.0.0 = f\n";
+    for (body, expected) in [
+        ("wrap:\n    return\n    42", IdentifierExpression),
+        ("wrap: {\n    return\n    42\n}", IdentifierExpression),
+        ("wrap:\n    return\n        42", PrefixOperatorUse),
+        ("type x = int\nreturn", IdentifierExpression),
+        ("type x = int\nreturn()", PrefixOperatorUse),
+        ("type x = int\nreturn ()", PrefixOperatorUse),
+        ("return(42)", PrefixOperatorUse),
+        ("return:tag", PrefixOperatorUse),
+        ("return::name", IdentifierExpression),
+    ] {
+        let source = format!("{header}{body}");
+        let (parsed, root) = parse_contextual_word_source(&source);
+        assert!(parsed.syntax_diagnostics().unwrap().is_empty(), "{source}");
+        assert!(
+            root.descendants()
+                .any(|node| node.kind() == expected && node.to_string() == "return"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn prefix_word_stops_before_its_conditional_companion() {
+    use SyntaxKind::{ElseArm, ElsifKw, IdentifierExpression, PrefixOperatorUse};
+    let header = "prefix(probe) 8.0.0 = f\n";
+    for (body, expected, elsifs, elses) in [
+        ("if true: probe else: 0", IdentifierExpression, 0, 1),
+        ("if true: probe else 0", IdentifierExpression, 0, 1),
+        (
+            "if true: probe /* stop */ else: 0",
+            IdentifierExpression,
+            0,
+            1,
+        ),
+        (
+            "if true: probe elsif false: 1 else: 0",
+            IdentifierExpression,
+            1,
+            1,
+        ),
+        ("if true: probe 7 else: 0", PrefixOperatorUse, 0, 1),
+        ("if true: probe elsewhere else: 0", PrefixOperatorUse, 0, 1),
+        ("if true: probe else! else: 0", PrefixOperatorUse, 0, 1),
+        ("probe else", PrefixOperatorUse, 0, 0),
+    ] {
+        let source = format!("{header}{body}");
+        let (parsed, root) = parse_contextual_word_source(&source);
+        assert!(parsed.syntax_diagnostics().unwrap().is_empty(), "{source}");
+        assert_eq!(root.to_string(), source);
+        assert!(
+            root.descendants()
+                .any(|node| node.kind() == expected && node.to_string() == "probe"),
+            "{source}"
+        );
+        assert_eq!(
+            root.descendants_with_tokens()
+                .filter(|item| item.kind() == ElsifKw)
+                .count(),
+            elsifs,
+            "{source}"
+        );
+        assert_eq!(
+            root.descendants()
+                .filter(|node| node.kind() == ElseArm)
+                .count(),
+            elses,
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn declaration_handoff_preserves_the_quoted_cell_and_its_close() {
     let operators = OperatorTable::from_declarations([OperatorDeclaration::new(
         "probe+",

@@ -33,6 +33,40 @@ pub(super) fn take_ascription(nodes: &mut Vec<Node>) -> Check<Option<Node>> {
 }
 
 impl Driver<'_> {
+    // §3c.4: the single bare name supplies unit to the verified
+    // standard exit. This is not a name lookup rule for application heads.
+    pub(super) fn bare_return(
+        &self,
+        position: Option<usize>,
+        site: &Node,
+        shadowed: impl FnOnce(&str) -> bool,
+    ) -> Option<crate::effect::Mark> {
+        const NAME: &str = "return";
+        if site.kind() != K::IdentifierExpression
+            || plain_identifier(site) != Some(NAME)
+            || shadowed(NAME)
+        {
+            return None;
+        }
+        let mark = self.lib.escapes.operations.get(NAME).filter(|&prefix| {
+            self.lib.standard_entry && self.lib.exit_operation("sub", NAME) == Some(prefix)
+        })?;
+        // Both a binding and a failed lookup must go through ordinary name
+        // resolution, which distinguishes an uninitialized value from a
+        // genuinely unbound name and schedules the former again.
+        if !matches!(self.global_at(position, NAME, site), Ok(None))
+            || self.shapes.contains_key(NAME)
+            || self
+                .link
+                .is_some_and(|link| !matches!(link.local_structure(position, NAME, site), Ok(None)))
+            || !matches!(self.types_at(site).resolve(site, None), Ok(None))
+            || !matches!(self.types.resolve(site, None), Ok(None))
+        {
+            return None;
+        }
+        Some(mark.clone())
+    }
+
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         let value = self.emit_expression(env, n)?;
         Ok(self.at_representation(env, n, value))
@@ -666,6 +700,18 @@ impl Driver<'_> {
         let Some((first, mut rest)) = nodes.split_first() else {
             return Err(unsupported(site));
         };
+        if rest.is_empty()
+            && let Some(mark) = self.bare_return(env.position, first, |name| {
+                env.get(name).is_some()
+                    || env.marker.as_ref().is_some_and(|(node, _)| node == first)
+            })
+        {
+            let id = env
+                .visible
+                .exit(&mark)
+                .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
+            return self.return_to(id, &mark, Data::unit(), first);
+        }
         if first.kind() == K::NullfixOperatorUse
             && let Some(op) = tokens(first).next()
             && env.get(op.text()).is_none()
