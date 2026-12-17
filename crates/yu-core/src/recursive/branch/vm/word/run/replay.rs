@@ -140,6 +140,7 @@ pub(in super::super) fn signatures(program: &Program) {
                 format!("⟨{},{},{}⟩", mask(s.upper), mask(s.lower), s.forwards)
             })
             .collect::<Vec<_>>();
+        t.public = image.public();
         t.signatures = format!("{} #[{}]", image.initializers, profiles.join(","));
     });
 }
@@ -170,6 +171,8 @@ struct Trace {
     file: String,
     signatures: String,
     samples: Vec<String>,
+    initializers: Vec<(usize, String)>,
+    public: usize,
     count: usize,
 }
 
@@ -206,6 +209,8 @@ pub(super) fn record(m: &Machine<'_>, body: usize, depth: usize, result: &Result
         // Two logical commands cover it in the full machine.
         let budget = depth.checked_sub(1).unwrap();
         let limit = std::mem::take(&mut t.count).max(2);
+        t.initializers
+            .push((body, list(&m.cells, |w| format!(".{}", w.kind().name()))));
         t.samples.push(format!(
             "⟨{body},{budget},{},{limit},{out}⟩",
             list(&m.cells, word)
@@ -222,7 +227,8 @@ fn changed(s: &str, from: &str, to: &str) -> String {
 #[test]
 fn check_jump_script() {
     let prelude = Prelude::standard().unwrap();
-    let mut proof = String::from("import Yulang.JumpReplay\nopen Yulang.Jump.VM.Replay\n");
+    let mut proof =
+        String::from("import Yulang.JumpContract\nopen Yulang.Jump.VM Yulang.Jump.VM.Replay\n");
     let cases = [
         ("my n = 7\nn + 1", 65536, Ok("8")),
         ("my f n = if n == 0: 4 else: f (n - 1)\nf 2", 65536, Ok("4")),
@@ -274,7 +280,7 @@ fn check_jump_script() {
         writeln!(proof, "theorem valid{i} : check rows{i} = true := by decide +kernel\nexample := @all_inputs rows{i} valid{i}").unwrap();
         writeln!(
             proof,
-            "example : signatures rows{i} {} = true := by decide +kernel",
+            "theorem inferred{i} : signatures rows{i} {} = true := by decide +kernel\nexample := Typing.public_safe valid{i} inferred{i} (by decide +kernel)",
             t.signatures
         )
         .unwrap();
@@ -326,11 +332,46 @@ fn check_jump_script() {
         if i == 6 {
             assert!(t.file.contains(".invoke 0 false"));
         }
+        if i == 4 {
+            let (body, tags) = &t.initializers[1];
+            let bad = changed(tags, ".int", ".str");
+            writeln!(
+                proof,
+                "example : Typing.initializer rows{i} {} {body} {bad} = false := by decide +kernel",
+                t.public
+            )
+            .unwrap();
+        }
         if i == 8 {
+            // The recursive arm never runs on this input. Its callee
+            // tag, local addresses and return type must still be checked.
+            for (old, new) in [
+                (".local 0", ".local 8"),
+                (".invoke 0", ".invoke 9"),
+                (".prim .eq", ".prim .sub"),
+                ("#[6]", "#[7]"),
+                ("[.bool],#[7]", "[.int],#[7]"),
+            ] {
+                let bad = changed(&t.file, old, new);
+                writeln!(
+                    proof,
+                    "example : Typing.check ⟨{bad},#[],List.range {}⟩ = false := by decide +kernel",
+                    t.public
+                )
+                .unwrap();
+            }
             let bad = changed(&t.signatures, ",true⟩", ",false⟩");
             writeln!(
                 proof,
                 "example : signatures rows{i} {bad} = false := by decide +kernel"
+            )
+            .unwrap();
+        }
+        for (body, tags) in &t.initializers {
+            writeln!(
+                proof,
+                "example := Typing.initializer_safe valid{i} {} {body} {tags} (by decide +kernel)",
+                t.public
             )
             .unwrap();
         }
