@@ -503,6 +503,28 @@ assert.deepEqual(canonicalReference.roots, ['"start"']);
 assert.equal(run(referenceCenter.replace('"start"', "7")).error.message, "InconsistentTypes");
 assert.ok(run(referenceCenter.replaceAll("std::prelude::ref", "absent::ref")).error);
 
+// The function in a fresh cell is a value, not a reusable let template.
+const callbackCell = `my loud() = {say "loud"; 1}
+my silent() = 2
+pub select(c:bool) =
+    my $r = loud
+    if c: &r = silent
+    $r()
+pub deferred(): [] int = {my $r = loud; 7}
+(select true, select false, deferred())`;
+const cellEvaluation = run(callbackCell);
+assert.equal(cellEvaluation.error, null);
+assert.deepEqual(cellEvaluation.types, [
+    ["select", "bool -> [out] int"],
+    ["deferred", "() -> int"],
+]);
+assert.deepEqual(cellEvaluation.roots, ["(2, 1, 7)"]);
+assert.equal(cellEvaluation.stdout, "loud\n");
+assert.equal(run(callbackCell.replace("pub select(c:bool) =", "pub select(c:bool): [] int ="))
+    .error.message, "InconsistentTypes");
+assert.equal(run("my zero() = 0\npub bad(): bool = {my $r = zero; $r()}")
+    .error.message, "InconsistentTypes");
+
 const groupedAlias = `type length = ((meters))
 type meters = (int)
 type answer = (())

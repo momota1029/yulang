@@ -1258,7 +1258,19 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let [header, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
         let pattern = one(&header, K::Pattern).ok()?;
         let rhs = single(&body).ok()?;
+        let head = pattern.first_child();
+        let cell = head.as_ref().is_some_and(|head| {
+            head.kind() == K::IdentifierPattern
+                && tokens(head)
+                    .next()
+                    .is_some_and(|t| t.kind() == K::SigilIdentifier && t.text().starts_with('$'))
+        });
         let id = self.scoped(env).ordered(*now, |s, r| {
+            // A fresh cell stores the actual value. Its reads go through
+            // the reference's center, not through a scheme on a name.
+            if cell {
+                return s.initializer(Some(&pattern), &rhs, r);
+            }
             if let Ok(head) = strip(&rhs).and_then(|chain| single(&chain))
                 && head.kind() == K::IdentifierExpression
                 && let Ok(name) = identifier(&head)
@@ -1297,7 +1309,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             self.g.field_uses.entry(id).or_default();
         }
         self.g.bind_value(id);
-        if let Some(head) = pattern.first_child()
+        if let Some(head) = head
             && head.kind() == K::IdentifierPattern
             && tokens(&head).next()?.kind() == K::SigilIdentifier
         {

@@ -608,6 +608,14 @@ Rust 全体と §6 の対応をこの注釈処理だけで証明するもので�
 `$r` では内容の型を読み、`&r = w` では `w` の型を内容の型の下界に置く。
 いずれも操作した位置の行に `e` を加える。参照を渡すだけでは加えない。
 値の型と行は参照の別名と捕捉先で共有する。
+関数を初期値にするときも、一度具体化した値の矢印を同じ中心へ流す。
+通常の値束縛では名前を読むたびにスキームを開けるが、参照の読み出しは
+名前のスキームではなく中心を通る。参照を作るだけでは関数の潜在行を
+実行しない。読み出した値を適用したときだけその行が加わる。
+[CommonEffectRefRunField](../../lean/Yulang/CommonEffectRefRunField.lean)
+の `refRun_eval` と `project_ref_run_exact` では、更新関数の行を開いても
+読み書きに共通する内容の型と参照自身の行を保つ。§6 のうち、Rust の
+初期化子から中心への辺や実行中のクロージャ保存との対応は未証明である。
 [§8.5](../../spec/08-errors-std.md) の `std::control::var::ref`、
 `std::prelude::ref` と、開いた prelude の `ref` は同じ標準宣言を指す。
 [注釈の解決](../../crates/yu-core/src/effect/nominal/syntax/script/product.rs)は末尾の
