@@ -25,6 +25,7 @@ variable [DecidableEq Key]
 
 def Observed (c : CoreComp n Key) (h : Pulse n Key Word) : Prop :=
   h ≠ .error ∧
+  (∀ a, h = .abort a → (∃ text, a = .str text) ∧ ∀ f, feed R h f = none) ∧
   (∀ v, h = .done v → Has (machine R.lib) api c.1 v.read) ∧
   ∀ m d k, h = .request m d k →
     c.2 m ∧ Has (machine R.lib) api (api.input m.key) d.read ∧
@@ -52,10 +53,15 @@ variable {R api} {c : CoreComp n Key} {s : State n Key Word}
 
 theorem observed {h : Pulse n Key Word} (ok : Progress (machine R.lib) api c h) :
     Observed R api c h := by
-  refine ⟨?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_⟩
   · intro bad
     subst h
     exact ok
+  · intro a head
+    subst h
+    refine ⟨?_,fun _ => rfl⟩
+    change tag a = .str at ok
+    cases a <;> simp_all [tag]
   · intro v head
     subst h
     exact ok
