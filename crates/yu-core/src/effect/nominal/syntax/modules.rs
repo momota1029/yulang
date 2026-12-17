@@ -435,23 +435,38 @@ impl Link {
         prebound: bool,
     ) -> Result<Option<String>, Diagnostic> {
         if !self.flat {
-            return position.map_or(Ok(None), |i| self.at(i).lookup(name, site));
-        }
-        if position.is_none()
+            if let Some(i) = position {
+                return self.at(i).lookup(name, site);
+            }
+            // Entry impls are headers with no item index. Resolve their
+            // helpers in the declaring scope, never in the calling module.
+            if site.ancestors().last() != self.entry
+                || !site.ancestors().any(|n| n.kind() == K::ImplDeclaration)
+            {
+                return Ok(None);
+            }
+        } else if position.is_none()
             && self.items.first().and_then(Node::parent) != site.ancestors().last()
         {
             return Ok(None);
         }
-        let Some(ids) = self.scopes[0].local.get(name) else {
-            return Ok(None);
+        let frame = &self.scopes[0];
+        let key = if let Some(ids) = frame.local.get(name) {
+            let k = match position {
+                Some(i) => ids.partition_point(|&id| id <= i),
+                None => ids.partition_point(|&id| {
+                    self.items[id].text_range().start() <= site.text_range().start()
+                }),
+            };
+            self.local_key(ids, k, position, name, prebound)
+        } else if !self.flat {
+            frame.imports.lookup(name, site)?.map(str::to_owned)
+        } else {
+            None
         };
-        let k = match position {
-            Some(i) => ids.partition_point(|&id| id <= i),
-            None => ids.partition_point(|&id| {
-                self.items[id].text_range().start() <= site.text_range().start()
-            }),
-        };
-        Ok(self.local_key(ids, k, position, name, prebound))
+        // In a positionless impl constructor names still travel through
+        // the nominal declaration table, not initialized value slots.
+        Ok(key.filter(|k| self.flat || !self.structures.contains_key(k)))
     }
 
     fn local_key(
@@ -744,6 +759,7 @@ impl Loader<'_> {
                         return Err(error(&binder, Cause::Duplicate(name)));
                     }
                 }
+                K::Manuscript if parent.is_none() => {}
                 K::OperatorChain | K::PostfixIfExpression => {}
                 _ => return Err(unsupported(&node)),
             }

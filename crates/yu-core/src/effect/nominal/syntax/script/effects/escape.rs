@@ -443,6 +443,7 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
         | Data::Parser(_)
         | Data::Handler(_, None)
         | Data::Never(_)
+        | Data::Manuscript
         | Data::Label(_) => (),
     }
     Ok(())

@@ -81,7 +81,7 @@ pub fn quotation(node: &Node) -> Result<Document, Diagnostic> {
 fn scan(node: &Node, mut reference: impl FnMut(u32)) -> Result<Document, Diagnostic> {
     let block = match node.kind() {
         K::InlineDocumentExpression => false,
-        K::BlockDocumentExpression => true,
+        K::BlockDocumentExpression | K::Manuscript => true,
         _ => return Err(unsupported(node)),
     };
     let doc = one(node, K::YmDoc)?;
@@ -109,6 +109,13 @@ fn scan(node: &Node, mut reference: impl FnMut(u32)) -> Result<Document, Diagnos
             NodeOrToken::Node(n) => return Err(unsupported(&n)),
             NodeOrToken::Token(t) => {
                 piece += 1;
+                // Retain the physical terminator in the CST, but not in the last leaf.
+                if node.kind() == K::Manuscript
+                    && t.kind() == K::Newline
+                    && t.text_range().end() == doc.text_range().end()
+                {
+                    continue;
+                }
                 let start = usize::from(t.text_range().start());
                 match t.kind() {
                     K::Newline if block => {

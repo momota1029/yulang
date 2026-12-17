@@ -121,6 +121,7 @@ fn root_statement_sequence(
         mut leading_header,
         ambient,
     } = state;
+    let source = *remaining;
     loop {
         let entered_at_start = line == LineEntry::PhysicalStart;
         let mut i: SyntaxIn =
@@ -154,6 +155,22 @@ fn root_statement_sequence(
             && crate::lexical::observation::indentation_after_newline(item.leading_view())
                 .unwrap_or_else(|| usize::from(item.leading_view().has_ordinary_horizontal_gap()))
                 == 0;
+        // The preceding expression may have returned one dot, two dots
+        // or a declared operator. Only the file can own the complete line.
+        if fence.is_none()
+            && physical_start
+            && let Some(token @ ("." | ".." | "...")) = item.payload_view().spelling()
+            && let start = source.len() - i.remainder().len() - token.len()
+            && (start == 0 || matches!(source.as_bytes()[start - 1], b'\r' | b'\n'))
+            && crate::yumark::judge::manuscript_marker(&source[start..])
+        {
+            i.advance_bytes(3 - token.len());
+            item.emit_all_remaining_leading(&mut *i.state);
+            crate::yumark::adapter::manuscript(i);
+            origin = source_len - remaining.len();
+            line = LineEntry::InLine;
+            continue;
+        }
         if item.payload_view().token_kind() == Some(TokenKind::Semicolon) {
             item.emit_remaining(&mut *i.state, SyntaxKind::Semicolon);
             separated = true;

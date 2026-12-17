@@ -13,9 +13,12 @@ pub fn single_block(
     source: std::sync::Arc<str>,
 ) -> Result<Option<Vec<Paragraph>>, super::Diagnostic> {
     let root = super::Prelude::standard()?.parse(source)?;
-    let mut blocks = root
-        .descendants()
-        .filter(|n| n.kind() == super::K::BlockDocumentExpression);
+    let mut blocks = root.descendants().filter(|n| {
+        matches!(
+            n.kind(),
+            super::K::BlockDocumentExpression | super::K::Manuscript
+        )
+    });
     let Some(node) = blocks.next() else {
         return Ok(None);
     };

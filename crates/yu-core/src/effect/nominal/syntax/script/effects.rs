@@ -55,6 +55,7 @@ const PRODUCT_DEPTH: usize = 128;
 
 #[derive(Default)]
 pub(super) struct Effects {
+    pub(super) manuscript: Option<manuscript::Reader>,
     #[cfg(test)]
     pub(super) packets: Vec<attached::table::Packet>,
     pub catalog: Catalog,
@@ -402,6 +403,17 @@ impl Driver<'_> {
         };
         if matches!(payload, Port::Never) {
             return Ok(Data::Never(None));
+        }
+        if self
+            .effects
+            .manuscript
+            .as_ref()
+            .is_some_and(|m| m.get == operation)
+            && !self.effects.active.iter().any(|id| {
+                self.effects.parents[id].contains(&parent) && env.visible.admits(*id, parent)
+            })
+        {
+            return Ok(Data::Manuscript);
         }
         let reply = match output {
             Ty::Tuple(id) => self.tuple_reply(id, site)?,

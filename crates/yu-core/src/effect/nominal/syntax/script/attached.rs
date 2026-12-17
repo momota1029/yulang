@@ -306,10 +306,18 @@ impl Catalog {
         Some((&role.signature, role.methods.get(method)?))
     }
 
+    pub fn needs_document_role(&self) -> bool {
+        self.type_roles.has_block_output()
+            && !self.roles.contains_key("Render")
+            && !self.type_roles.contains("Render")
+            && !self.has("render")
+    }
+
     pub fn renderer(&self, method: &str) -> Option<(&Arc<Signature>, &Contract)> {
         let (name, field) = match method {
             "render_inline" => ("RenderInline", "inline"),
             "render_block" => ("RenderBlock", "block"),
+            "render" => ("Render", "block"),
             _ => return None,
         };
         self.signature(method).filter(|(role, _)| {

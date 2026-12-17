@@ -805,3 +805,12 @@ mod tests {
         assert_eq!(text.range, 0..4);
     }
 }
+
+pub(crate) fn manuscript_marker(source: &str) -> bool {
+    source.strip_prefix("...").is_some_and(|after| {
+        matches!(
+            after.trim_start_matches([' ', '\t']).as_bytes().first(),
+            None | Some(b'\r' | b'\n')
+        )
+    })
+}

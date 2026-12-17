@@ -71,3 +71,61 @@ fn block_syntax_is_not_silently_rendered_as_text() {
             .all(|node| node.kind() != K::InlineDocumentExpression)
     );
 }
+
+#[test]
+fn manuscript_owns_the_rest_of_the_file() {
+    let body = "本文}\n...\n---\nmy x = 2\n\\word;\n";
+    for before in [
+        "",
+        "my x = 1\n",
+        "build()\n",
+        "pub infix (..) 4.0.0 4.0.0 = range::inclusive\nsay 42\n",
+        "pub infix (..) 4.0.0 4.0.0 = range::inclusive\nif true: 1 else: 2\n",
+        "pub infix (..) 4.0.0 4.0.0 = range::inclusive\nour f x = case x: true -> 1, false -> 2\n",
+        "pub infix (..) 4.0.0 4.0.0 = range::inclusive\nour f () =\n    42\n",
+        "our f () =\n    1\n",
+        "use prelude::*\n",
+    ] {
+        let src = format!("{before}... \t\r\n{body}");
+        let file = parse(&src);
+        let root = file.source_root();
+        let root = root.syntax();
+        assert!(file.structural_recoveries().is_empty(), "{src}: {root:#?}");
+        let tail = root.last_child().unwrap();
+        assert_eq!(tail.kind(), K::Manuscript, "{root:#?}");
+        assert_eq!(usize::from(tail.text_range().start()), before.len());
+        let doc = tail.last_child().unwrap();
+        assert_eq!(doc.kind(), K::YmDoc);
+        assert_eq!(doc.text().to_string(), body);
+        assert_eq!(
+            doc.descendants()
+                .filter(|n| n.kind() == K::YmInlineRef)
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn manuscript_is_only_a_whole_root_line() {
+    for src in [
+        "  ...\nabc",
+        "my x = ...\nabc",
+        "... other",
+        "....\n",
+        "/*\n...\n*/\n1",
+        "---\n...\n---\n1",
+        "my d = '{x\n...\ny}",
+        "my x = {\n...\n}",
+    ] {
+        let file = parse(src);
+        assert!(
+            !file
+                .source_root()
+                .syntax()
+                .descendants()
+                .any(|n| n.kind() == K::Manuscript),
+            "{src}"
+        );
+    }
+}

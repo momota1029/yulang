@@ -58,6 +58,24 @@ def main(yulang, binary, japanese, latin):
         flow = subprocess.check_output([yulang, "run", "--host", "native", window])
         entries = render(*command, flow)
         check_window(entries, window.read_bytes(), pdf)
+        # Move the manuscript behind the commands and the reader into
+        # a library. Positions must now point into the new file tail.
+        before, rest = window.read_text().split("our doc = '{")
+        body, after = rest.split("}\n\nour layout () = doc ")
+        book = pdf.with_name("book.yu")
+        book.with_name("commands.yu").write_text(
+            "pub build f = f.render (manuscript::get())\n"
+        )
+        book.write_text(
+            "mod commands;\n" + before + "our layout () = commands::build " + after
+            + "\n...\n" + body + "\n"
+        )
+        built = subprocess.check_output([yulang, "run", "--host", "native", book])
+        assert built == flow
+        previous = pdf.read_bytes()
+        linked = render(binary, japanese, window.with_suffix(".json"), book, pdf, built)
+        assert previous == pdf.read_bytes()
+        check_window(linked, book.read_bytes(), pdf)
         render(*command, flow.replace("小鳥".encode(), "子猫".encode()), b"differs")
         render(*command, flow + b"P\n1\nx\n", b"one output")
         source = pdf.with_suffix(".yu")

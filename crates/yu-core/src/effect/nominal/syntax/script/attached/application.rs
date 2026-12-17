@@ -39,6 +39,17 @@ impl Driver<'_> {
         site: &Node,
         call_end: &Node,
     ) -> Check<Data> {
+        if method == "render"
+            && matches!(key, Data::Manuscript)
+            && self
+                .attached
+                .renderer(method)
+                .is_some_and(|(role, contract)| {
+                    !contract.projected_pair && contract.slots.len() == 1 && role.unary.is_none()
+                })
+        {
+            return self.draw_manuscript(env, value, site);
+        }
         let mut current = value;
         let mut delegate: Option<Rc<Delegate>> = None;
         // Each pending pair is a strict binary operation on two verified

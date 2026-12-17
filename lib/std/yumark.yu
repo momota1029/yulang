@@ -1,0 +1,9 @@
+// Entry scripts with a manuscript get this reader. The entry file supplies
+// Format. The compiler derives the matching Render instances from the tree.
+act manuscript 'm:
+    our get: () -> 'm
+
+role Render 'f 'm:
+    where 'f: Format(block = 'b)
+    type effects
+    our f.render: 'm -> [effects] 'b

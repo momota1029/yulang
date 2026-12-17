@@ -42,6 +42,7 @@ mod patterns;
 mod poly;
 mod product;
 pub(super) use product::record_literal;
+mod manuscript;
 mod references;
 mod registers;
 mod render;
@@ -285,6 +286,7 @@ impl Prelude {
             })
         };
         let mut d = self.script_driver(imports)?;
+        let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
         if imports("std::text::parse") {
             d.load_parse()?;
         }
@@ -293,8 +295,18 @@ impl Prelude {
         d.attached.index = self.standard_index || imports("std::list");
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;
+        // The suspended tail can affect arbitrary earlier roots. The
+        // expression cache does not yet track this backwards dependency.
         let mut revision = revision.filter(|_| {
-            link.is_none() && !testing && !flow && !files && !net && !config && !time && !test
+            tail.is_none()
+                && link.is_none()
+                && !testing
+                && !flow
+                && !files
+                && !net
+                && !config
+                && !time
+                && !test
         });
         if link.is_none() {
             d.library = self.recursive_library(
@@ -335,6 +347,9 @@ impl Prelude {
         // The visible role and companion declarations belong to the entire
         // file. Runtime bindings still execute in their original order.
         let mut roles = Vec::new();
+        if let Some(doc) = tail {
+            d.load_manuscript(doc)?;
+        }
         let mut structures = Vec::new();
         let mut sums = Vec::new();
         let mut cast_headers = Vec::new();
@@ -414,6 +429,12 @@ impl Prelude {
                 _ => statements.push(item),
             }
         }
+        if let Some(m) = &mut d.effects.manuscript {
+            m.position = statements
+                .iter()
+                .position(|n| *n == m.doc)
+                .ok_or_else(|| unsupported(&m.doc))?;
+        }
         let file_scope;
         let scope = if let Some(link) = &link {
             link
@@ -447,6 +468,12 @@ impl Prelude {
         d.link_companions()?;
         for role in roles {
             d.attached.declare(&role, &d.effects.catalog, &d.types)?;
+        }
+        if let Some(reader) = &d.effects.manuscript
+            && d.attached.needs_document_role()
+        {
+            d.attached
+                .declare(&reader.role, &d.effects.catalog, &d.types)?;
         }
         d.attached.validate_parents()?;
         for (structure, owner) in structures {
@@ -513,6 +540,10 @@ impl Prelude {
                 continue;
             }
             d.define_group(&mut group)?;
+            if item.kind() == K::Manuscript {
+                d.check_manuscript(&item, position)?;
+                continue;
+            }
             if let Some(plan) = tests.as_deref_mut() {
                 plan.start(i, &mut d.steps);
             }
@@ -683,6 +714,7 @@ type Fields = HashMap<String, Data>;
 
 #[derive(Clone)]
 enum Data {
+    Manuscript,
     // An abstract parameter has no inspectable representation in its body.
     Abstract(usize),
     Scalar(Base, Expr),

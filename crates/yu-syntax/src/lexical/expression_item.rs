@@ -118,6 +118,14 @@ fn scan_expression_item_lexical_with_doc_boundary(
             && declaration_doc.is_some_and(|doc| origin <= doc.start_line_end)
             && source.starts_with("--")
             && !source.starts_with("---"))
+            || (matches!(site, OperatorSite::Led)
+                && (doc_boundary
+                    || matches!(
+                        sequence,
+                        Some(SequenceOwner::CaseIndented | SequenceOwner::CatchIndented)
+                    ))
+                && leading.indentation_after_newline() == Some(0)
+                && crate::yumark::judge::manuscript_marker(source))
             || (doc_boundary
                 && leading.indentation_after_newline() == Some(baseline)
                 && crate::yumark::judge::judge_document_marker(

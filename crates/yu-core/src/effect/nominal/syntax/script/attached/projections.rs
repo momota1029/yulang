@@ -71,6 +71,12 @@ impl TypeRoles {
         Ok((p, var))
     }
 
+    pub(super) fn has_block_output(&self) -> bool {
+        self.families
+            .get("Format")
+            .is_some_and(|f| f.fields.contains("block"))
+    }
+
     pub(super) fn contains(&self, name: &str) -> bool {
         self.families.contains_key(name)
     }

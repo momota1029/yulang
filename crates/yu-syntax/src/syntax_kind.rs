@@ -306,6 +306,8 @@ pub enum SyntaxKind {
     TypeNamedArgument,
     InlineDocumentExpression,
     BlockDocumentExpression,
+    Manuscript,
+    ManuscriptMarker,
 }
 
 impl From<SyntaxKind> for RowanSyntaxKind {
@@ -323,6 +325,8 @@ impl Language for YulangLanguage {
 
     fn kind_from_raw(raw: RowanSyntaxKind) -> Self::Kind {
         match raw.0 {
+            value if value == SyntaxKind::Manuscript as u16 => SyntaxKind::Manuscript,
+            value if value == SyntaxKind::ManuscriptMarker as u16 => SyntaxKind::ManuscriptMarker,
             value if value == SyntaxKind::InlineDocumentExpression as u16 => {
                 SyntaxKind::InlineDocumentExpression
             }

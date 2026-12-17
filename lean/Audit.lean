@@ -1,3 +1,4 @@
+import Yulang.Manuscript
 import Fresh.Rule
 import Yulang.SublistEnumeration
 import Yulang.FiniteRankBehavior
@@ -10861,3 +10862,4 @@ run_cmd do
 
 #print axioms Fresh.Rule.Item.tokenAt_exact
 #print axioms Fresh.Rule.Item.tokenAt_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.sound

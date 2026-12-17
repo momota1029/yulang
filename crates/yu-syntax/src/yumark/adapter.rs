@@ -522,6 +522,38 @@ pub(crate) fn expression(mut i: crate::cursor::SyntaxIn, item: crate::lexical::i
     i.state.finish_node();
 }
 
+/// The file owns the opening line. The document owns all following bytes,
+/// including further lines of dots, closing braces and doc-comment markers.
+pub(crate) fn manuscript(mut i: crate::cursor::SyntaxIn) {
+    i.state.start_node(SyntaxKind::Manuscript.into());
+    i.state.token(SyntaxKind::ManuscriptMarker.into(), "...");
+    let rest = i.remainder();
+    let after = rest.trim_start_matches([' ', '\t']);
+    let h = rest.len() - after.len();
+    if h != 0 {
+        i.state.token(SyntaxKind::Whitespace.into(), &rest[..h]);
+    }
+    let newline = if after.starts_with("\r\n") {
+        2
+    } else {
+        usize::from(!after.is_empty())
+    };
+    if newline != 0 {
+        i.state.token(SyntaxKind::Newline.into(), &after[..newline]);
+    }
+    i.advance_bytes(h + newline);
+    let state = parse_document_direct(
+        i.remainder(),
+        Mode::Manuscript,
+        0,
+        i.operators(),
+        &mut *i.state,
+    )
+    .expect("a paragraph manuscript cannot defer a code fence");
+    i.advance_bytes(state.consumed);
+    i.state.finish_node();
+}
+
 pub(crate) fn parse_line_document_direct(
     source: &str,
     operators: &OperatorTable,

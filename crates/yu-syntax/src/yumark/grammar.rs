@@ -135,6 +135,7 @@ pub(crate) struct Gate3State {
 pub(crate) enum Mode {
     QuotedInline,
     QuotedParagraphs,
+    Manuscript,
     Block,
     /// A block document whose strict `---` close belongs to its envelope.
     /// The marker and its suffix are returned unconsumed to the Gate-5 driver.
@@ -191,15 +192,18 @@ where
         base: 0,
         envelope_stop: match mode {
             Mode::Block | Mode::BlockDocument => EnvelopeStop::BlockDocument,
-            Mode::Line | Mode::QuotedInline | Mode::QuotedParagraphs => EnvelopeStop::LineDocument,
+            Mode::Line | Mode::QuotedInline | Mode::QuotedParagraphs | Mode::Manuscript => {
+                EnvelopeStop::LineDocument
+            }
         },
     });
     parser.sink.enter(SyntaxKind::YmDoc);
     match mode {
         Mode::Block => parser.parse_block_iterative(false),
         Mode::BlockDocument => parser.parse_block_iterative(true),
-        Mode::QuotedInline => parser.parse_inline_owned_until(source.len(), Some(b']')),
-        Mode::QuotedParagraphs => parser.parse_inline_owned_until(source.len(), Some(b'}')),
+        Mode::QuotedInline => parser.parse_inline_owned_until(source.len(), Some(b']'), false),
+        Mode::QuotedParagraphs => parser.parse_inline_owned_until(source.len(), Some(b'}'), true),
+        Mode::Manuscript => parser.parse_inline_owned_until(source.len(), None, true),
         Mode::Line => {
             let end = physical_line(&source[parser.position..], parser.position).content_end;
             parser.parse_inline_until(end);
@@ -1087,7 +1091,7 @@ where
         let open = self.position;
         self.emit_token(SyntaxKind::LBracket, open..open + 1);
         self.sink.enter(SyntaxKind::YmDoc);
-        self.parse_inline_owned_until(limit, Some(b']'));
+        self.parse_inline_owned_until(limit, Some(b']'), false);
         self.sink.exit();
         if self.position < limit && self.source.as_bytes()[self.position] == b']' {
             let close = self.position;
@@ -2378,10 +2382,15 @@ where
     }
 
     fn parse_inline_until(&mut self, limit: usize) {
-        self.parse_inline_owned_until(limit, None);
+        self.parse_inline_owned_until(limit, None, false);
     }
 
-    fn parse_inline_owned_until(&mut self, limit: usize, outer_close: Option<u8>) {
+    fn parse_inline_owned_until(
+        &mut self,
+        limit: usize,
+        outer_close: Option<u8>,
+        paragraphs: bool,
+    ) {
         let nesting = crate::nesting::Guard::enter();
         if nesting.exhausted() {
             self.recover_nesting_until(limit);
@@ -2401,7 +2410,7 @@ where
             let rest = &self.source[self.position..limit];
             // Quoted blocks currently admit paragraphs only. A line-start
             // reference stays inline until paragraph classification.
-            if outer_close == Some(b'}') && inline.is_empty() && self.at_line_start {
+            if paragraphs && inline.is_empty() && self.at_line_start {
                 let content = rest.trim_start_matches([' ', '\t']);
                 let start = self.position + (rest.len() - content.len());
                 if let Some((kind, len)) = super::judge::line_structure(
