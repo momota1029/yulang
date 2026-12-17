@@ -1,0 +1,49 @@
+name: Callback correspondence
+
+on:
+  push:
+    paths:
+      - 'lean/**'
+      - 'notes/verification/2026-12-17-signed-callbacks.py'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
+      - 'crates/yu-core/tests/script_resumed_hygiene.rs'
+      - 'crates/yu-core/tests/script_rows/callback_routes.rs'
+      - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
+      - '.github/workflows/visibility.yml'
+  pull_request:
+    paths:
+      - 'lean/**'
+      - 'notes/verification/2026-12-17-signed-callbacks.py'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
+      - 'crates/yu-core/tests/script_resumed_hygiene.rs'
+      - 'crates/yu-core/tests/script_rows/callback_routes.rs'
+      - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
+      - '.github/workflows/visibility.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64 # v1
+        with:
+          lake-package-directory: lean
+          auto-config: false
+          build: true
+          build-args: '--wfail Yulang.RustVisibility Yulang.RestoredFrames Yulang.PendingBarriers'
+          use-mathlib-cache: false
+      - name: Replay compiler and VM observations in the Lean kernel
+        run: |
+          cargo build --locked -p yu-core --features syntax --bin yulang
+          python3 notes/verification/2026-12-17-signed-callbacks.py target/debug/yulang --lean
+      - name: Check mixed grants and nested callbacks
+        run: |
+          cargo test --locked -p yu-core --features syntax --test script_resumed_hygiene
+          cargo test --locked -p yu-core --features syntax --test script_rows two_arrow_inputs
