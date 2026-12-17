@@ -54,16 +54,13 @@ impl Driver<'_> {
             Data::Tuple(items) => Rc::make_mut(items)
                 .iter_mut()
                 .all(|item| self.prepare_product(item, left, depth + 1, fixed)),
-            Data::Scalar(t, e) if fixed => {
-                *value = self.store(*t, e.clone());
-                true
-            }
             Data::Sequence(i) => {
                 *value = Data::Sequence(self.copy_list(*i));
                 true
             }
             Data::Inferred(e, _) | Data::Scalar(_, e) => {
-                *value = self.inferred(e.clone());
+                let slot = self.push(e.clone(), Event::Private);
+                *value = value.scalar_tag().prepare(fixed).data(slot);
                 true
             }
             Data::Callback(_) | Data::Function(_) | Data::Partial(_) => true,
@@ -124,12 +121,10 @@ pub(super) fn collect(
                         .is_some_and(|y| collect(x, y, local, effects, moves))
                 })
         }
-        (Data::Scalar(a, Expr::Read(i)), Data::Scalar(b, _)) if a == b => {
-            collect_scalar(*i, actual, moves)
-        }
-        (Data::Inferred(Expr::Read(i), _), Data::Inferred(..) | Data::Scalar(..)) => {
-            collect_scalar(*i, actual, moves)
-        }
+        (
+            Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _),
+            Data::Inferred(..) | Data::Scalar(..),
+        ) => initial.scalar_tag().accepts(actual.scalar_tag()) && collect_scalar(*i, actual, moves),
         (Data::Sequence(to), Data::Sequence(_)) => {
             moves.push((actual.clone(), *to));
             true

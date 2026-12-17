@@ -2,6 +2,9 @@
 //! evidence at different calls. The branch alone cannot select a dictionary.
 use super::*;
 
+#[path = "representations/registers.rs"]
+mod registers;
+
 const TAG: &str = "role F 'a:
     type v
     our a.f: v

@@ -209,6 +209,34 @@ impl Cache {
 }
 
 impl Scheme {
+    // A recursive frame reuses its scalar dictionary keys on the back
+    // edges. Read the solved formal port at the entry and at every jump.
+    // A literal supplied at the first call may have a narrower tag.
+    pub(in super::super::super) fn frame_inputs(
+        &self,
+        f: &Definition,
+        local: &mut Env,
+    ) -> HashSet<String> {
+        let keys: HashSet<_> = self.dictionary_inputs(f).into_iter().collect();
+        if !keys.is_empty()
+            && let (Some(plan), Some(instance)) = (&self.dispatch, &local.representations)
+            && Arc::ptr_eq(&plan.cache, &instance.cache)
+        {
+            for (name, port) in &plan.inputs {
+                if keys.contains(name)
+                    && let Some(b) = plan.cache.base.read(&instance.incoming, *port)
+                    && let Some(arg) = local.names.get_mut(name)
+                {
+                    let tag = arg.scalar_tag().recover(Some(b));
+                    if let Data::Scalar(_, e) | Data::Inferred(e, _) = arg {
+                        *arg = tag.data(e.clone());
+                    }
+                }
+            }
+        }
+        keys
+    }
+
     pub(in super::super::super) fn specialize_dispatch(&self, f: &Definition, local: &mut Env) {
         if let Some(s) = &self.dispatch {
             s.specialize(s.body - offset(&f.body), local);
@@ -290,7 +318,8 @@ impl Driver<'_> {
         if self.representations.is_empty() && env.representations.is_none() {
             return value;
         }
-        let Some(actual) = value.upper_tag() else {
+        let tag = value.scalar_tag();
+        let (Data::Scalar(_, e) | Data::Inferred(e, _)) = value else {
             return value;
         };
         let selected = env
@@ -298,14 +327,6 @@ impl Driver<'_> {
             .as_ref()
             .and_then(|p| p.lookup(node))
             .unwrap_or_else(|| self.representations.get(node).copied());
-        if let Some(b) = selected
-            && b != actual
-            && actual.below(b)
-            && let Data::Scalar(_, e) | Data::Inferred(e, _) = value
-        {
-            Data::Inferred(e, Some(b))
-        } else {
-            value
-        }
+        tag.recover(selected).data(e)
     }
 }

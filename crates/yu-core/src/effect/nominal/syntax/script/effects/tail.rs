@@ -83,6 +83,14 @@ impl Driver<'_> {
             Origin::Dictionary(m, h) => (&m.expr, h),
         };
         let member = matches!(origin, Origin::Dictionary(..));
+        let keys = match origin {
+            Origin::Function(f) => f
+                .inferred
+                .get()
+                .map(|s| s.frame_inputs(f, local))
+                .unwrap_or_default(),
+            Origin::Dictionary(..) => Default::default(),
+        };
         // A partial application already bound before this region is an
         // input to it, even when it calls the very same definition.
         if let Some(index) = self.effects.tails.iter().rposition(|frame| {
@@ -188,14 +196,6 @@ impl Driver<'_> {
         }
 
         let mut names: Vec<_> = local.names.keys().cloned().collect();
-        let keys = match origin {
-            Origin::Function(f) => f
-                .inferred
-                .get()
-                .map(|s| s.dictionary_inputs(f))
-                .unwrap_or_default(),
-            Origin::Dictionary(..) => Vec::new(),
-        };
         names.sort_unstable();
         let mut params = Vec::new();
         let mut products = Vec::new();
@@ -257,14 +257,13 @@ impl Driver<'_> {
                 }
                 // A dictionary key already selected a concrete entry.
                 // Keep that type available to subsequent selections.
-                Data::Scalar(base, e) if member || keys.contains(&name) => {
-                    let slot = self.cells.len();
-                    *value = self.store(*base, e.clone());
-                    params.push((name, slot));
-                }
                 Data::Scalar(_, e) | Data::Inferred(e, _) => {
                     let slot = self.cells.len();
-                    *value = self.inferred(e.clone());
+                    let data = self.push(e.clone(), Event::Private);
+                    *value = value
+                        .scalar_tag()
+                        .prepare(member || keys.contains(&name))
+                        .data(data);
                     params.push((name, slot));
                 }
                 Data::Sequence(_) | Data::Pending(_) => {
@@ -719,9 +718,12 @@ impl Loop {
                         }
                         Data::Closure(i)
                     }
-                    (Some(Data::Scalar(a, _)), Data::Scalar(b, _)) if a == b => arg.clone(),
                     (
-                        Some(Data::Inferred(..) | Data::Sequence(_) | Data::Pending(_)),
+                        Some(dst @ (Data::Scalar(..) | Data::Inferred(..))),
+                        Data::Scalar(..) | Data::Inferred(..),
+                    ) if dst.scalar_tag().accepts(arg.scalar_tag()) => arg.clone(),
+                    (
+                        Some(Data::Inferred(_, None) | Data::Sequence(_) | Data::Pending(_)),
                         Data::Scalar(..)
                         | Data::Inferred(..)
                         | Data::Sequence(_)

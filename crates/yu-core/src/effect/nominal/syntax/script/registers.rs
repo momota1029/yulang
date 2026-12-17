@@ -3,8 +3,10 @@
 use super::*;
 
 mod nominal;
+#[cfg(test)]
+mod observations;
 
-// ScriptReceiverJoin.Tag. An upper bound is enough for dictionary selection.
+// DispatchRegisters.Tag. An upper bound is enough for dictionary selection.
 // Only an exact representation can be used without a conversion.
 #[derive(Clone, Copy)]
 pub(super) enum ScalarTag {
@@ -17,6 +19,37 @@ impl ScalarTag {
         match self {
             Self::Exact(b) => Some(b),
             Self::Upper(b) => b,
+        }
+    }
+
+    // DispatchRegisters.missing_iff. A computed scalar may no longer
+    // carry a tag. Only a key from the solved table can fill that gap.
+    pub(super) fn recover(self, selected: Option<Base>) -> Self {
+        match selected {
+            Some(target)
+                if self
+                    .bound()
+                    .is_none_or(|old| old != target && old.below(target)) =>
+            {
+                Self::Upper(Some(target))
+            }
+            _ => self,
+        }
+    }
+
+    // A dictionary body is specialized to its selection. Ordinary
+    // recursive functions can receive different tags on the next call.
+    pub(super) fn prepare(self, fixed: bool) -> Self {
+        if fixed { self } else { Self::Upper(None) }
+    }
+
+    // DispatchRegisters.Tag.accepts_iff. Keep exact storage distinct
+    // from a key whose payload still needs conversion at the use.
+    pub(super) fn accepts(self, incoming: Self) -> bool {
+        match self {
+            Self::Exact(a) => matches!(incoming, Self::Exact(b) if a == b),
+            Self::Upper(Some(a)) => incoming.bound() == Some(a),
+            Self::Upper(None) => true,
         }
     }
 
