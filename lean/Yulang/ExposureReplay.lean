@@ -1,4 +1,4 @@
-import Yulang.ExposureExecution
+import Yulang.ExposureSeed
 import Yulang.WeakReplay
 
 /-!
@@ -17,10 +17,12 @@ open Upper.History (edges edges_iff)
 
 structure Trial where
   layout : Layout
-  roots : Demands
+  requests : Requests
   count : Nat
   marks : Array Pair
   result : Sample
+
+def Trial.roots (t : Trial) := separate t.requests
 
 def same (a b : Demands) := decide (a.display = b.display ∧ a.debug = b.debug)
 
@@ -32,7 +34,7 @@ def check (t : Trial) : Bool :=
   edges (expanded g) &&
     t.roots.ids.all (fun i => decide (i < g.size)) &&
     decide (t.result.graph = sources g) &&
-    decide (PackedDispatch.Rust.visit (expanded g) t.count (initial g t.roots) = some t.marks) &&
+    decide (PackedDispatch.Rust.visit (expanded g) t.count (prepare g t.requests) = some t.marks) &&
     same t.result.receivers (outputs g t.marks) &&
     WeakDisplays.Replay.check t.result
 
@@ -47,7 +49,7 @@ structure Verified (t : Trial) : Prop where
 variable {t : Trial}
 
 theorem verified (ok : check t) : Verified t := by
-  simp only [check,Bool.and_eq_true,edges_iff,← valid_iff,List.all_eq_true,
+  simp only [check,prepare_eq,Bool.and_eq_true,edges_iff,← valid_iff,List.all_eq_true,
     decide_eq_true_eq,PackedDispatch.Rust.visit_iff,same_iff] at ok
   exact ⟨ok.1.1.1.1.1,ok.1.1.1.1.2,ok.1.1.1.2,ok.1.1.2,ok.1.2,ok.2⟩
 

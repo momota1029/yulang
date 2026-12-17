@@ -5,8 +5,7 @@ use super::*;
 #[derive(Clone, Default)]
 pub(super) struct Read {
     layout: String,
-    display: Vec<Id>,
-    debug: Vec<Id>,
+    pub(super) requests: String,
     pub(super) visits: usize,
     pub(super) table: Vec<u8>,
 }
@@ -48,12 +47,6 @@ impl Read {
         visits: usize,
         table: &[[u8; 3]],
     ) -> Self {
-        let roots = |what| {
-            requests
-                .iter()
-                .filter_map(|&(i, r)| (r == what).then_some(i))
-                .collect()
-        };
         Self {
             layout: g
                 .ports
@@ -62,8 +55,17 @@ impl Read {
                 .map(|p| port(g, p))
                 .collect::<Vec<_>>()
                 .join(","),
-            display: roots(Formatting::Display),
-            debug: roots(Formatting::Debug),
+            requests: requests
+                .iter()
+                .map(|(i, r)| {
+                    let name = match r {
+                        Formatting::Display => "display",
+                        Formatting::Debug => "debug",
+                    };
+                    format!("({i},.{name})")
+                })
+                .collect::<Vec<_>>()
+                .join(","),
             visits,
             table: table.as_flattened().to_vec(),
         }
@@ -71,8 +73,8 @@ impl Read {
 
     pub(super) fn render(&self) -> String {
         format!(
-            "#[{}], ⟨{:?}, {:?}⟩, {}, #{:?}",
-            self.layout, self.display, self.debug, self.visits, self.table
+            "#[{}], [{}], {}, #{:?}",
+            self.layout, self.requests, self.visits, self.table
         )
     }
 }

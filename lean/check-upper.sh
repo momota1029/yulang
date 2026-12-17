@@ -27,6 +27,6 @@ test "$(grep -c '^example : checkpoint .* = true := by decide +kernel' "$history
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$history"
 echo "PASS ordered checkpoints $(grep -c '^example : checkpoint .* = true ' "$history"), 7 public types, 7 altered histories or projections"
 test "$(grep -c ' = true := by decide +kernel' "$weak")" -eq 17
-test "$(grep -c ' = false := by decide +kernel' "$weak")" -eq 18
+test "$(grep -c ' = false := by decide +kernel' "$weak")" -eq 20
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$weak"
-echo "PASS 16 script runs, 1 cyclic layout and 18 altered weak records"
+echo "PASS 16 script runs, 1 cyclic layout and 20 altered weak records"

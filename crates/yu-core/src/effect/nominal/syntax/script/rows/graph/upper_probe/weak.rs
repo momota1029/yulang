@@ -159,6 +159,8 @@ fn check_weak_displays() {
         s += &format!("example : {} = false := by decide +kernel\n", t.render());
     };
     let cyclic = results.last().unwrap();
+    reject(cyclic, |t| t.positions.requests.clear());
+    reject(cyclic, |t| t.positions.requests.push_str(",(10,.display)"));
     reject(cyclic, |t| t.positions.visits += 1);
     reject(cyclic, |t| t.positions.visits -= 1);
     reject(cyclic, |t| t.positions.table[8 * 3 + 2] = 0);
