@@ -3,6 +3,8 @@
 use super::{Cmd, Source, Word, WordPlan};
 use crate::recursive::branch::{Instruction as I, Op, Program, Step};
 
+mod jump;
+
 impl WordPlan {
     pub(crate) fn prepare(program: &Program, steps: &[Step]) -> Option<Self> {
         if program.relocation.is_some() {
@@ -56,20 +58,8 @@ fn source(i: &I) -> Option<Source> {
 }
 
 fn tape(code: &[I], sites: &mut Vec<Site>) -> Option<Vec<Cmd>> {
-    sites.clear();
-    sites.resize_with(code.len(), Site::default);
-    // Successors of scalar jumps are strictly later in the same body.
-    // Resolve all chains of jumps to Return in one backwards walk.
-    for (pc, i) in code.iter().enumerate().rev() {
-        match *i {
-            I::Return => sites[pc].tail = true,
-            I::Jump(to) | I::JumpUnless(to) => {
-                sites[to].target = true;
-                sites[pc].tail = matches!(i, I::Jump(_)) && sites[to].tail;
-            }
-            _ => (),
-        }
-    }
+    // Unsupported control flow falls back before any execution.
+    jump::index(code, sites)?;
     let mut out = Vec::new();
     let mut pc = 0;
     while pc < code.len() {
@@ -91,7 +81,7 @@ fn tape(code: &[I], sites: &mut Vec<Site>) -> Option<Vec<Cmd>> {
             I::Op(op) => Cmd::Op(*op),
             I::Invoke(slot) => Cmd::Invoke {
                 slot: *slot,
-                tail: sites[pc + 1].tail,
+                tail: sites.get(pc + 1)?.tail,
             },
             I::Jump(to) => Cmd::Jump(*to),
             I::JumpUnless(to) => Cmd::Unless(*to),
