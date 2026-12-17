@@ -7,6 +7,8 @@ use crate::effect::nominal::syntax::expressions::strip;
 use std::sync::{OnceLock, Weak};
 
 type Edges = Vec<(usize, usize)>;
+// Two views can share the start of one list with different lengths.
+type Address = (usize, usize);
 
 #[derive(Default, Debug)]
 pub(in super::super) struct Paths(OnceLock<Option<Arc<Tree>>>);
@@ -194,12 +196,15 @@ impl Store {
 // The value already exists. Traverse shared immutable products once per
 // object, retaining only the branches which contain a marked occurrence.
 impl Tree {
-    fn address(v: &Data) -> Option<usize> {
+    fn address(v: &Data) -> Option<Address> {
         Some(match v {
-            Data::Lambda(local, ..) => Rc::as_ptr(local) as usize,
-            Data::Partial(p) => Rc::as_ptr(p) as usize,
-            Data::Record(_, xs) => Rc::as_ptr(xs) as usize,
-            Data::Tuple(xs) => Rc::as_ptr(xs) as *const () as usize,
+            Data::Lambda(local, ..) => (Rc::as_ptr(local) as usize, 0),
+            Data::Partial(p) => (Rc::as_ptr(p) as usize, 0),
+            Data::Record(_, xs) => (Rc::as_ptr(xs) as usize, 0),
+            Data::Tuple(_) | Data::List(_) => {
+                let xs = v.elements();
+                (xs.as_ptr() as usize, xs.len())
+            }
             _ => return None,
         })
     }
@@ -207,10 +212,10 @@ impl Tree {
     fn read(
         v: &Data,
         owner: &Pending,
-        seen: &mut HashMap<usize, Option<Arc<Self>>>,
+        seen: &mut HashMap<Address, Option<Arc<Self>>>,
     ) -> Option<Arc<Self>> {
         let id = match v {
-            Data::Restricted(_, x) => return Self::read(x, owner, seen),
+            Data::Restricted(_, x) | Data::Symbol(_, Some(x)) => return Self::read(x, owner, seen),
             Data::Callback(c) => return Self::read(&c.callee, owner, seen),
             _ => Self::address(v)?,
         };
@@ -246,8 +251,8 @@ impl Tree {
                     child(Field::Name(name.clone()), value)
                 }
             }
-            Data::Tuple(xs) => {
-                for (i, value) in xs.iter().enumerate() {
+            Data::Tuple(_) | Data::List(_) => {
+                for (i, value) in v.elements().iter().enumerate() {
                     child(Field::Index(i), value)
                 }
             }
@@ -264,11 +269,13 @@ impl Tree {
     fn visit(
         self: &Arc<Self>,
         v: &mut Data,
-        seen: &mut HashMap<(usize, usize), Data>,
+        seen: &mut HashMap<(usize, Address), Data>,
         visit: &mut impl FnMut(Option<&[(usize, usize)]>, &mut Env),
     ) {
         let ptr = match v {
-            Data::Restricted(_, x) => return self.visit(Rc::make_mut(x), seen, visit),
+            Data::Restricted(_, x) | Data::Symbol(_, Some(x)) => {
+                return self.visit(Rc::make_mut(x), seen, visit);
+            }
             Data::Callback(c) => return self.visit(&mut Rc::make_mut(c).callee, seen, visit),
             _ => match Self::address(v) {
                 Some(ptr) => ptr,
@@ -293,7 +300,9 @@ impl Tree {
                 (Data::Partial(p), Field::Name(n)) => Rc::make_mut(p).local.names.get_mut(n),
                 (Data::Lambda(env, ..), Field::Name(n)) => Rc::make_mut(env).names.get_mut(n),
                 (Data::Record(_, xs), Field::Name(n)) => Rc::make_mut(xs).get_mut(n),
-                (Data::Tuple(xs), Field::Index(i)) => Rc::make_mut(xs).get_mut(*i),
+                (xs @ (Data::Tuple(_) | Data::List(_)), Field::Index(i)) => {
+                    xs.elements_mut().get_mut(*i)
+                }
                 _ => None,
             };
             if let Some(x) = dst {

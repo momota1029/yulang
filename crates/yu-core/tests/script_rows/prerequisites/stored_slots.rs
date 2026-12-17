@@ -32,6 +32,18 @@ fn a_chosen_dictionary_reaches_the_stored_callee_without_introducing_ask() {
     for (definition, call) in [
         ("my h={first:tag,}", "h.first x"),
         ("my h=(tag,1)", "h.0 x"),
+        (
+            "enum wrap 'a = make 'a\nmy h=wrap::make tag",
+            "(case h:wrap::make g -> g x)",
+        ),
+        (
+            "my h=just (\\z -> tag z)",
+            "(case h:just g -> g x, nil -> builtin::abort \"empty\")",
+        ),
+        (
+            "my h=[tag]",
+            "(case h:[g,..] -> g x, [] -> builtin::abort \"empty\")",
+        ),
         ("my ap f y=f y\nmy h=ap tag", "h x"),
         ("my ap=\\g z -> g z\nmy h=ap tag", "h x"),
         ("my ap=\\g z -> g z\nmy h=ap (\\z -> tag z)", "h x"),
