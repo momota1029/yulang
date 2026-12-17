@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一つの分数、三つの描き方 | Yumark</title>
+<style>
+:root{font:16px/1.75 system-ui,sans-serif;color:#172e35;background:#f6f5f1;--ink:#004f55;--edge:#c5d3cf}
+body{max-width:52rem;margin:auto;padding:2rem 1rem 4rem}
+header,section{margin-bottom:1.35rem}h1{font:600 clamp(1.6rem,5vw,2.45rem)/1.4 serif;margin:.3em 0}
+h2{font-size:1.14rem;line-height:1.45;margin:.4em 0}p{margin:.5em 0}
+small,.meta{font-size:.85rem;color:#49646a}header small{letter-spacing:.17em;font-weight:700}
+a{color:var(--ink)}.controls,.legend{display:flex;gap:.5rem 1.4rem;flex-wrap:wrap;align-items:center}
+label{cursor:pointer;white-space:nowrap}input{accent-color:var(--ink)}input[type=range]{max-width:30vw;vertical-align:middle}
+.panel{background:white;border:1px solid var(--edge);border-radius:.7rem;overflow:hidden}
+.controls{padding:.8rem 1.2rem;border-bottom:1px solid var(--edge);background:#eef4f2}
+.samples{display:grid;grid-template-columns:repeat(3,1fr)}
+article{text-align:center;padding:.9rem .5rem}article+article{border-left:1px solid var(--edge)}
+.stage{display:flex;align-items:center;justify-content:center;height:12rem;color:#102731}
+.stage ::selection{background:#95e4dc;color:#101e33}
+.math{font-family:"Asana Math",math,serif;font-weight:400;line-height:1}
+.domain{position:relative;display:block;user-select:text}
+.glyph{position:absolute;white-space:pre;line-height:0}
+.glyph::after{content:"";display:inline-block;width:0;height:0;vertical-align:baseline}
+.bar{position:absolute;background:currentColor;pointer-events:none}
+.guide{position:absolute;left:-.24em;right:-.24em;pointer-events:none;user-select:none}
+.axis{border-top:1px dashed #bd5605}.baseline{border-top:1px dashed #006bb3}
+.box{outline:1px dashed #00846c;left:0;right:0;top:0;bottom:0}
+.hide .guide{display:none}.read{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;user-select:none}
+.legend{border-top:1px solid var(--edge);font-size:.85rem;padding:.8rem 1.2rem}
+.legend span::before{content:"";display:inline-block;width:1.4rem;margin-right:.4rem;vertical-align:middle;border-top:2px dashed currentColor}
+button{font:inherit;color:var(--ink);background:white;border:1px solid var(--edge);padding:.2rem .6rem;border-radius:.4rem;cursor:pointer}
+textarea{display:block;box-sizing:border-box;width:100%;padding:.6rem;font:1rem/1.4 monospace;border:1px solid var(--edge);background:#fff}
+footer{border-top:1px solid var(--edge);padding-top:1rem}
+code,output{font: .95em ui-monospace,monospace}output{overflow-wrap:anywhere}
+#copied{display:block;background:#e6efed;padding:.65rem .8rem;border-radius:.35rem;min-height:1.4rem}
+@media(max-width:650px){.samples{grid-template-columns:1fr}article+article{border:0;border-top:1px solid var(--edge)}.stage{height:10rem}}
+</style>
+<header>
+<small>YUMARK　/　組版の試作</small>
+<h1>一つの分数、三つの描き方</h1>
+<p>式は <code>(x+1)/2</code>。左から順にブラウザの組版と、同じ座標を使う二通りの表示を比べる。各式をドラッグして、選択できる文字と順序も試せる。</p>
+</header>
+<section class="panel">
+<div class="controls">
+<label>文字サイズ　<input type="range" id="size" min="28" max="64" value="52" step="2"> <output id="px" for="size"></output></label>
+<label><input id="inline" type="checkbox"> 行内用に縮める</label>
+<label><input id="guides" type="checkbox" checked> 補助線</label>
+</div>
+<div class="samples">
+<article><h2>MathML</h2><div class="stage math" id="native"></div><small>ブラウザが位置を決める</small></article>
+<article><h2>HTML / CSS</h2><div class="stage math" id="css"></div><small>文字と罫線を別々に置く</small></article>
+<article><h2>SVG</h2><div class="stage math" id="vector"></div><small>一つの text に文字を並べる</small></article>
+</div>
+<div class="legend"><span style="color:#006bb3">本文のベースライン</span><span style="color:#bd5605">数式の中心軸</span><span style="color:#00846c">本文に渡す領域</span></div>
+</section>
+<section>
+<h2>分数が一行に要求する広さ</h2>
+<p id="metrics"></p>
+<p>中心軸に分数線を置き、分子と分母を上下に離す。段落を組むときは、緑の枠を一まとまりとして扱う。本文の上下に余裕がなければ隣の行との間隔も調整する。</p>
+</section>
+<section>
+<h2>選択した文字</h2>
+<output id="copied">式の中の文字を選択</output>
+<p>文字を順に取り出せても分数線は文字列に入らないことがある。上の欄はブラウザの選択文字列。下のボタンでコピーしたい表現を選び、通常のコピー操作で取り出せる。</p>
+</section>
+<section>
+<h2>構造を保って持ち出す</h2>
+<p><button type="button" id="source">原稿を選択</button> <button type="button" id="mathml">MathML を選択</button></p>
+<textarea id="raw" readonly aria-label="コピー用の式" rows="2">(x+1)/2</textarea>
+</section>
+<footer class="meta">ブラウザだけで試す一式分の見本。HTML と SVG の背後には読み上げ用の MathML を一つずつ置いた。支援技術での動作は別途検証が必要。
+<a href="https://learn.microsoft.com/en-us/typography/opentype/spec/math">OpenType MATH</a> の値は Asana Math から取得した。フォントを同梱していないため、代替フォントでは枠と字形がずれる場合がある。Yulang の現行の出力は MathML。</footer>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const markup = '<math xmlns="http://www.w3.org/1998/Math/MathML"><mfrac><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><mn>2</mn></mfrac></math>';
+// Asana-Math.otf, unitsPerEm = 1000. Use the advances and ink extents
+// of these four glyphs only. Side bearings and binary glue are illustrative.
+function layout(compact) {
+  const scale = compact ? .73 : 1, axis = 271, rule = 70;
+  const above = Math.max(compact ? 600 : 725, axis+rule/2+(compact ? 116 : 130)+11*scale);
+  const below = Math.max(compact ? 500 : 710, 689*scale+(compact ? 116 : 120)-axis+rule/2);
+  const ascent = above+694*scale, descent = below+3*scale;
+  const width = 200+(499+222+668+222+499)*scale;
+  return {scale, width, ascent, descent, height:ascent+descent, mid:ascent-axis, rule,
+    glyphs:[["𝑥",100,ascent-above],["+",100+721*scale,ascent-above],
+            ["1",100+1611*scale,ascent-above],["2",(width-499*scale)/2,ascent+below]]};
+}
+function draw(){
+  const size=Number($("size").value), compact=$("inline").checked;
+  const {scale,width,ascent,descent,height,mid,rule,glyphs}=layout(compact);
+  const px = n => n*size/1000+"px";
+  const v = n => (n*size/1000).toFixed(1);
+  $("px").textContent=size+" px";
+  $("native").innerHTML=markup;
+  $("native").firstChild.setAttribute("display",compact?"inline":"block");
+  $("native").style.fontSize=size+"px";
+  document.body.classList.toggle("hide",!$("guides").checked);
+  for(const id of ["css","vector"]){
+    const root=$(id);
+    root.style.fontSize=size+"px";
+    // Keep one accessible representation. Visible text remains selectable.
+    root.innerHTML='<span class="read">'+markup+'</span><span class="domain" aria-hidden="true"></span>';
+    const box=root.lastChild;
+    box.style.width=px(width);
+    box.style.height=px(height);
+    if(id==="vector"){
+      const chars=glyphs.map(([g,x,y])=>'<tspan x="'+x+'" y="'+y+'">'+g+'</tspan>').join("");
+      box.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 '+width+' '+height+'" fill="currentColor"><text font-size="'+scale*1000+'">'+chars+'</text><rect width="'+width+'" height="'+rule+'" y="'+(mid-rule/2)+'"/></svg>';
+    }else{
+      for(const [g,x,y] of glyphs){
+        const span=document.createElement("span");
+        span.className="glyph";
+        Object.assign(span.style,{left:px(x),top:px(y),fontSize:px(1000*scale)});
+        span.textContent=g;
+        box.append(span);
+      }
+      box.insertAdjacentHTML("beforeend",'<span class="bar" style="left:0;right:0;top:'+px(mid-rule/2)+';height:'+px(rule)+'"></span>');
+    }
+    box.insertAdjacentHTML("beforeend",'<span class="guide box"></span><span class="guide baseline" style="top:'+px(ascent)+'"></span><span class="guide axis" style="top:'+px(mid)+'"></span>');
+  }
+  $("metrics").textContent="幅 "+v(width)+" px。ベースラインの上に "+v(ascent)+" px、下に "+v(descent)+" px を使う。分数線の太さは "+v(rule)+" px。";
+}
+function selectText(value){
+  $("raw").value=value;
+  $("raw").focus();
+  $("raw").select();
+}
+$("source").onclick=()=>selectText("(x+1)/2");
+$("mathml").onclick=()=>selectText(markup);
+for(const control of document.querySelectorAll("input")) control.addEventListener("input",draw);
+document.addEventListener("selectionchange",()=>{
+  const s=getSelection();
+  if(!s.isCollapsed && s.anchorNode?.parentElement?.closest(".stage"))
+    $("copied").textContent=JSON.stringify(s.toString());
+});
+draw();
+</script>
+</html>
