@@ -221,6 +221,7 @@ fn check_stored_dispatch() {
         ("my h={first:tag,}", "h.first x"),
         ("my h=(tag,1)", "h.0 x"),
         ("my h=(tag,tag)", "h.0 x"),
+        ("my h=(tag,tag)\nmy pass h=h", "(pass h).0 x"),
         ("my q=tag\nmy h=(q,1)", "h.0 x"),
         ("my h={inside:(1,tag),}", "h.inside.1 x"),
         (
@@ -296,6 +297,23 @@ fn check_stored_dispatch() {
         "my p x y=(h.0 x,h.1 y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)\nour read ()=p 1 1",
         r#"((99, 1), ("rat", 1), 99, "rat")"#,
     );
+    for (call, decision) in [
+        ("pass h", ".many"),
+        ("ignore_pair h", ".none"),
+        ("((pass h).0 1,[1])", ".blocked"),
+    ] {
+        let source = format!(
+            "{PRELUDE}my h=(tag,tag)\nmy pass h=h\nmy ignore_pair y=1\nour read ()={call}\nread ()"
+        );
+        RECORDING.set(Some(Trace::default()));
+        let _script = prelude.compile_script(source.into()).unwrap();
+        let trace = RECORDING.take().unwrap();
+        assert!(
+            trace.cuts.contains(&format!("{decision} = true")),
+            "{call} {decision}"
+        );
+        proof.push_str(&trace.cuts);
+    }
     let associated = r#"act ask:
     our get: () -> int
 act log:
@@ -329,6 +347,18 @@ run(read())"#;
         script.run(&mut Vec::new(), 64).unwrap(),
         ["((99, 1), (73, 1), 99, 73)"]
     );
+    let indirect = associated
+        .replace("my h=(tag,tag)", "my h=(tag,tag)\nmy pass h=h")
+        .replace("h.0 x,h.1 y", "(pass h).0 x,(pass h).1 y");
+    RECORDING.set(Some(Trace::default()));
+    let script = prelude.compile_script(indirect.into()).unwrap();
+    let trace = RECORDING.take().unwrap();
+    assert!(trace.cuts.contains("Projection.diagonal"));
+    proof.push_str(&trace.cuts);
+    assert_eq!(
+        script.run(&mut Vec::new(), 64).unwrap(),
+        ["((99, 1), (73, 1), 99, 73)"]
+    );
     for label in [
         "checkCut",
         "Projection.replay",
@@ -336,6 +366,9 @@ run(read())"#;
         "source parameter",
         "moved a method occurrence",
         "different hidden dictionary scope",
+        "Projection.diagonal",
+        "missing tree edge",
+        "incorrect component count",
         "old slot",
         "misplaced payload",
     ] {
@@ -355,8 +388,8 @@ fn check_stored_dispatch_guards() {
             "role Other 'a:\n    type v\n    our a.other: v\nmy z x=(x.other,x)\nmy h=(tag,z)",
             "h.0 1",
         ),
-        // A function can observe both fields of a product it receives.
-        ("my h=(tag,tag)\nmy pass h=h", "(pass h).0 1"),
+        // Both fields are visible. No immediate projection.
+        ("my h=(tag,tag)\nmy pass h=h", "pass h"),
     ] {
         let source = format!("{PRELUDE}{definition}\nour read ()={call}\nread ()");
         RECORDING.set(Some(Trace::default()));

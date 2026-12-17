@@ -1,6 +1,7 @@
 //! GroupedDispatch. A role gets one key across all its field sites.
 //! Forwarding a key to a named callee leaves the argument value intact.
 use super::*;
+mod hidden;
 
 #[derive(Clone, Default)]
 pub(in super::super) struct RoleSlots {
@@ -12,6 +13,7 @@ pub(in super::super) struct RoleSlots {
     // Only allocated when a hidden request witnesses a visible one at
     // another site. These spans affect diagnostics, never slot routing.
     projected: Option<Box<HashMap<Id, Arc<attached::MemberSite>>>>,
+    deferred: Vec<(std::ops::Range<usize>, Id)>,
 }
 
 impl Graph {

@@ -840,6 +840,7 @@ impl Graph {
     }
 
     fn finish_values(&mut self) -> Option<bool> {
+        self.settle_projections();
         let sent = self.operations.len();
         let mut divisions = divisions::Plan::new(self);
         loop {

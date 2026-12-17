@@ -647,7 +647,11 @@ impl Scheme {
             g.request(carrier, result, demand.op);
         }
         let first_slot = g.elements.len();
-        let projection = self.projection_witness(site);
+        let exposure = self.projection_witness(site);
+        let projection = match exposure {
+            Some(stored::Exposure::Direct(receiver, member)) => Some((receiver, member)),
+            _ => None,
+        };
         if let Some((receiver, _)) = projection {
             let witness = instance.value(g, receiver);
             // StoredReplay.Projection.uses_iff. Only this opening shares
@@ -734,6 +738,9 @@ impl Scheme {
                 site,
                 projection.map(|(_, m)| m),
             );
+        }
+        if matches!(exposure, Some(stored::Exposure::Deferred)) {
+            g.defer_projection(first_slot..first_slot + self.elements.len(), root);
         }
         if let Some(view) = &self.value_record_presence {
             g.result_record_views.insert(root, view.clone());

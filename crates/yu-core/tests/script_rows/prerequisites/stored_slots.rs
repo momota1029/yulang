@@ -273,6 +273,8 @@ fn a_missing_dictionary_points_at_the_selected_method_even_if_visited_last() {
         for caller in [
             format!("our read ()=h.{field} true"),
             format!("my use_field x=h.{field} x\nour read ()=use_field true"),
+            format!("my pass h=h\nour read ()=(pass h).{field} true"),
+            format!("my pass h=h\nmy use_field x=(pass h).{field} x\nour read ()=use_field true"),
         ] {
             let source = format!(
                 "{VALUES}
@@ -293,4 +295,60 @@ read ()"
             assert_eq!(d.range, start..start + 1, "{caller}");
         }
     }
+}
+
+#[test]
+fn forwarded_products_use_only_their_observable_dictionary_components() {
+    for (definition, expression) in [
+        ("my h=(tag,tag)", "(pass h).1"),
+        ("my h={left:tag,right:tag}", "(pass h).left"),
+        ("my h=(tag,tag)", "(pass (pass h)).1"),
+        ("my h=(tag,tag)\nmy twice h=(h,h)", "(twice h).0.1"),
+        ("my h=((tag,tag),tag)", "h.0.0"),
+        ("my h=(tag,tag,1)", "h.0"),
+        (r"my h=(tag,\a -> (a.f,a))", "(pass h).1"),
+    ] {
+        let source = format!(
+            "{VALUES}
+my tag z=(z.f,z)
+my pass h=h
+{definition}
+my p x=({expression} x,(if true:x else:1.0).f,x)
+our read ()=(p 1,{expression} 1)
+read ()"
+        );
+        check(
+            &source,
+            &[("read", "() -> (((int, int), int, int), (bool, int))")],
+        );
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            ["(((99, 1), 99, 1), (true, 1))"],
+            "{expression}"
+        );
+    }
+}
+
+#[test]
+fn independent_indirect_calls_may_differ_in_value_representation_and_effect() {
+    let source = format!(
+        "{EFFECTS}
+my tag z=(z.f,z)
+my h=(tag,tag)
+my pass h=h
+my p x y=((pass h).0 x,(pass h).1 y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)
+our read ()=p 1 1
+my run (x: [log] _) = catch x:
+    log::get(), k -> run(k 73)
+    v -> v
+run(read())"
+    );
+    check(
+        &source,
+        &[("read", "() -> [log] ((int, int), (int, int), int, int)")],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["((99, 1), (73, 1), 99, 73)"]
+    );
 }

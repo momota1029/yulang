@@ -13,5 +13,7 @@ LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$out/Stored.le
 bindings=$(grep -c '^example : check .* = true := by decide +kernel' "$out/Stored.lean")
 cuts=$(grep -c '^example : checkCut .* = true := by decide +kernel' "$out/Stored.lean")
 opens=$(grep -c '^example : Projection.replay .* = true := by decide +kernel' "$out/Stored.lean")
+choices=$(grep -c '^example : Projection.Selection.assess .* = true := by decide +kernel' "$out/Stored.lean")
+witnesses=$(grep -c '^example : Projection.diagonal .* = true := by decide +kernel' "$out/Stored.lean")
 altered=$(grep -c '= false := by decide +kernel' "$out/Stored.lean")
-echo "PASS $bindings stored values, $cuts binder partitions, $opens field openings, $altered alterations rejected"
+echo "PASS $bindings stored values, $cuts binder partitions, $opens field openings, $choices component decisions, $witnesses diagonal substitutions, $altered alterations rejected"

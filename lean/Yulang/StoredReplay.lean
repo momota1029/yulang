@@ -643,6 +643,246 @@ theorem occurrences (ok : replay s t f g = true)
   intro a _
   simp [Function.comp_def, observe, rename]
 
+/-! Isolated constraints after value forwarding.
+
+A hidden receiver or answer can flow through auxiliary ports. Moving just
+the request would be insufficient. Each edge must stay at its original
+ends or both ends must be assigned the same witness. This covers ordinary
+value subtyping and row inclusion. A transfer or an unresolved operation
+which has no reflexivity law must instead be part of the visible context.
+No order or monotonicity of dictionary selection is needed. -/
+
+abbrev Links := List (Nat × Nat)
+
+def stable (links : Links) (m : Map) : Bool :=
+  decide (∀ e ∈ links, (assign m e.1 = e.1 ∧ assign m e.2 = e.2) ∨
+    assign m e.1 = assign m e.2)
+
+def diagonal (s t : System) (links : Links) (f g : Map) : Bool :=
+  replay s t f g && stable links f && stable links g
+
+def Links.Holds (links : Links) (step : Nat × Nat → α → α → Prop)
+    (x : Assignment α) := ∀ e ∈ links, step e (x e.1) (x e.2)
+
+theorem Links.subst {links : Links} (ok : stable links f = true)
+    {step : Nat × Nat → α → α → Prop} (refl : ∀ e ∈ links, ∀ v, step e v v)
+    (valid : Links.Holds links step x) :
+    Links.Holds links step (x ∘ assign f) := by
+  intro e h
+  rcases of_decide_eq_true ok e h with ⟨a,b⟩ | same
+  · simpa [Function.comp_def,a,b] using valid e h
+  · simp only [Function.comp_apply,same]
+    apply refl _ h
+
+/-- Equality of projected solutions with the same ordered witnesses and
+an arbitrary observation of the public parameters. This theorem makes no
+assumption about which path the caller took to obtain the product. -/
+theorem diagonal_iff {links : Links} (ok : diagonal s t links f g = true)
+    (accept : Label → List α → Prop) (context : List α → Prop)
+    (step : Nat × Nat → α → α → Prop) (refl : ∀ e ∈ links, ∀ v, step e v v) :
+    (∃ x v, Models s accept x v ∧ context v ∧ Links.Holds links step x) ↔
+    (∃ y v, Models t accept y v ∧ context v ∧ Links.Holds links step y) := by
+  simp only [diagonal, replay, check, Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨⟨forward,backward⟩,_⟩,sf⟩,sg⟩ := ok
+  constructor
+  · rintro ⟨x,v,m,c,h⟩
+    exact ⟨_,v,pull backward m,c,Links.subst sg refl h⟩
+  · rintro ⟨y,v,m,c,h⟩
+    exact ⟨_,v,pull forward m,c,Links.subst sf refl h⟩
+
+/-! Deciding *which* observations can be assigned a witness.
+
+The checker takes edges of a spanning forest in children-before-parent
+order. No traversal order is prescribed. Each edge must come from the
+original inclusion graph. The second test checks every inclusion in that
+graph, including edges the traversal did not take. -/
+namespace Selection
+
+inductive Connected (es : Links) : Nat → Nat → Prop where
+  | refl (i : Nat) : Connected es i i
+  | edge {i j} : (i,j) ∈ es → Connected es i j
+  | symm {i j} : Connected es i j → Connected es j i
+  | trans {i j k} : Connected es i j → Connected es j k → Connected es i k
+
+def root (forest : Links) (i : Nat) : Nat :=
+  forest.foldl (fun j p => if j = p.1 then p.2 else j) i
+
+def spanning (es forest : Links) : Bool :=
+  decide ((∀ p ∈ forest, p ∈ es ∨ p.swap ∈ es) ∧
+    ∀ e ∈ es, root forest e.1 = root forest e.2)
+
+variable {es forest : Links}
+
+theorem to_root (ok : ∀ p ∈ forest, p ∈ es ∨ p.swap ∈ es) (i) :
+    Connected es i (root forest i) := by
+  induction forest generalizing i with
+  | nil => exact .refl _
+  | cons e edges ih =>
+    have rest := ih (fun p h => ok p (List.mem_cons_of_mem _ h))
+    unfold root
+    rw [List.foldl_cons]
+    split
+    · subst i
+      apply Connected.trans _ (rest e.2)
+      rcases ok e (by simp) with h|h
+      · exact .edge h
+      · exact .symm (.edge h)
+    · exact rest i
+
+theorem same_iff (ok : spanning es forest = true) (i j) :
+    root forest i = root forest j ↔ Connected es i j := by
+  obtain ⟨tree,cover⟩ := of_decide_eq_true ok
+  constructor
+  · intro eq
+    have h := to_root tree i
+    rw [eq] at h
+    exact .trans h (.symm (to_root tree j))
+  · intro h
+    induction h with
+    | refl => rfl
+    | edge h => exact cover _ h
+    | symm _ ih => exact ih.symm
+    | trans _ _ x y => exact x.trans y
+
+/-- A relational filter, retaining multiplicity and order. -/
+inductive Selects (p : Nat → Prop) : List Nat → List Nat → Prop where
+  | nil : Selects p [] []
+  | keep {x xs ys} : p x → Selects p xs ys → Selects p (x::xs) (x::ys)
+  | drop {x xs ys} : ¬ p x → Selects p xs ys → Selects p (x::xs) ys
+
+theorem selects_iff {p : Nat → Prop} {test : Nat → Bool}
+    (ok : ∀ i, test i = true ↔ p i) (xs ys : List Nat) :
+    Selects p xs ys ↔ xs.filter test = ys := by
+  constructor
+  · intro h
+    induction h with
+    | nil => rfl
+    | keep hx _ ih => simp [(ok _).mpr hx, ih]
+    | drop hx _ ih => simp [mt (ok _).mp hx, ih]
+  · rintro rfl
+    induction xs with
+    | nil => exact .nil
+    | cons x xs ih =>
+      rw [List.filter_cons]
+      split
+      · exact .keep ((ok _).mp (by assumption)) ih
+      · exact .drop (mt (ok _).mpr (by assumption)) ih
+
+def Observed (s : System) (es : Links) (p : Nat) : Prop :=
+  (∃ v ∈ s.visible, Connected es p v) ∨
+    ∃ x y xs, Selects (Connected es p) (s.atoms.flatMap Atom.ports) (x :: y :: xs)
+
+def observed (s : System) (forest : Links) (p : Nat) : Bool :=
+  let same v := decide (root forest p = root forest v)
+  s.visible.any same || decide (((s.atoms.flatMap Atom.ports).filter same).length ≥ 2)
+
+theorem observed_iff (ok : spanning es forest = true) (s : System) (p : Nat) :
+    observed s forest p = true ↔ Observed s es p := by
+  let eq v := decide (root forest p = root forest v)
+  have test : ∀ i, eq i = true ↔ Connected es p i := fun i =>
+    decide_eq_true_iff.trans (same_iff ok _ _)
+  unfold observed Observed
+  simp only [Bool.or_eq_true, List.any_eq_true, decide_eq_true_iff, selects_iff test]
+  apply or_congr
+  · simp only [same_iff ok]
+  · generalize (s.atoms.flatMap Atom.ports).filter eq = xs
+    cases xs with
+    | nil => simp
+    | cons a as => cases as <;> simp
+
+def Active (s : System) (es : Links) (i : Nat) : Prop :=
+  ∃ atom, s.atoms[i]? = some atom ∧ ∃ p ∈ atom.ports, Observed s es p
+
+def active (s : System) (forest : Links) (i : Nat) : Bool :=
+  s.atoms[i]?.any (fun a => a.ports.any (observed s forest))
+
+theorem active_iff (ok : spanning es forest = true) (s : System) (i : Nat) :
+    active s forest i = true ↔ Active s es i := by
+  unfold active Active
+  cases s.atoms[i]? <;> simp [List.any_eq_true, observed_iff ok]
+
+inductive Decision where
+  | blocked
+  | none
+  | only (who : Nat)
+  | many
+  deriving DecidableEq
+
+def Result (s : System) (es : Links) (eligible : Bool) (group : List Nat) :
+    Decision → Prop
+  | .blocked => eligible = false
+  | .none => eligible = true ∧ Selects (Active s es) group []
+  | .only i => eligible = true ∧ Selects (Active s es) group [i]
+  | .many => eligible = true ∧ ∃ i j rest, Selects (Active s es) group (i::j::rest)
+
+def choose (s : System) (forest : Links) (eligible : Bool) (group : List Nat) : Decision :=
+  if !eligible then .blocked else
+    match group.filter (active s forest) with
+    | [] => .none
+    | [i] => .only i
+    | _ => .many
+
+theorem choose_iff (ok : spanning es forest = true) (s : System)
+    (eligible : Bool) (group : List Nat) (d : Decision) :
+    choose s forest eligible group = d ↔ Result s es eligible group d := by
+  unfold choose
+  cases eligible
+  · cases d <;> simp [Result]
+  · cases d <;> simp only [Result, selects_iff (active_iff ok s)] <;>
+      generalize group.filter (active s forest) = xs <;>
+      cases xs with
+      | nil => simp
+      | cons a as => cases as <;> simp
+
+/-- Every coordinate of every other demand is private. This covers
+dependencies through any number of copied values, including paths that
+alternate the direction of inclusion. -/
+theorem isolated {s : System} {group : List Nat} {enabled : Bool} {i j p : Nat} {a : Atom}
+    (ok : spanning es forest = true) (selected : choose s forest enabled group = .only i)
+    (member : j ∈ group) (other : j ≠ i) (atom : s.atoms[j]? = some a) (port : p ∈ a.ports) :
+    ¬ Observed s es p := by
+  have kept := (selects_iff (active_iff ok s) group [i]).mp
+    ((choose_iff ok _ _ _ _).mp selected).2
+  intro visible
+  have used := (active_iff ok s j).mpr ⟨a,atom,p,port,visible⟩
+  have mem : j ∈ group.filter (active s forest) := List.mem_filter.mpr ⟨member,used⟩
+  rw [kept] at mem
+  exact other (List.mem_singleton.mp mem)
+
+/-- A simultaneous substitution can choose a different witness for each
+neutral component. Unassigned components keep all original ports. -/
+theorem stable_of_components (ok : spanning es forest = true)
+    (targets : Nat → Option Nat)
+    (promote : ∀ i, assign f i = (targets (root forest i)).getD i) :
+    stable es f = true := by
+  apply decide_eq_true
+  intro e he
+  have eq := (same_iff ok e.1 e.2).mpr (.edge he)
+  rw [promote,promote,eq]
+  cases targets (root forest e.2) <;> simp
+
+/-- The counts are obstructions measured in the original, unspecialized
+graph. For instance, the solver must have left its speculative phase,
+and all weak captures and non-reflexive transfers must be absent. -/
+def assess (s : System) (es forest : Links) (obstacles group : List Nat) (d : Decision) : Bool :=
+  let ready := obstacles.all (· == 0)
+  (!ready || spanning es forest) && decide (choose s forest ready group = d)
+
+theorem assess_iff (s : System) (es forest : Links) (obstacles group : List Nat) (d : Decision) :
+    assess s es forest obstacles group d = true ↔
+      ((∀ n ∈ obstacles, n = 0) → spanning es forest = true) ∧
+      Result s es (obstacles.all (· == 0)) group d := by
+  have ready : (∀ n ∈ obstacles, n = 0) ↔ obstacles.all (· == 0) = true := by
+    simp [List.all_eq_true]
+  rw [ready]
+  unfold assess
+  cases obstacles.all (· == 0)
+  · cases d <;> simp [choose,Result]
+  · simp only [true_implies, Bool.not_true,Bool.false_or, Bool.and_eq_true,decide_eq_true_iff]
+    exact and_congr_right fun ok => choose_iff ok _ _ _ _
+
+end Selection
+
 end Projection
 
 end Yulang.UnifiedInference.StoredReplay

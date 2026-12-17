@@ -43,11 +43,36 @@ fn local_row(row: &ArrowRows, receiver: Id, owners: &HashMap<Id, Id>) -> bool {
         })
 }
 
+// A direct field is known before graph construction. For a product
+// passed as a whole we do not identify any receivers at this point.
+pub(in super::super) enum Exposure<'a> {
+    Direct(Id, &'a Arc<attached::MemberSite>),
+    Deferred,
+}
+
+type Answers<'a> = HashMap<Id, (Id, &'a Arc<attached::MemberSite>)>;
+
+fn independent<'a>(ty: &Ty, requests: &mut Answers<'a>, effects: &HashMap<Id, Id>) -> bool {
+    match ty {
+        Ty::Product(fields, layout) if fixed(layout) => fields
+            .values()
+            .all(|child| independent(child, requests, effects)),
+        Ty::Output(ids, _) => ids.is_empty(),
+        Ty::Arrow(arg, row, out) => {
+            let Ty::Input(x, None) = arg.as_ref() else {
+                return false;
+            };
+            let Some((item, _)) = requests.remove(x) else {
+                return false;
+            };
+            local(out, *x, item) && local_row(row, *x, effects)
+        }
+        _ => false,
+    }
+}
+
 impl Scheme {
-    pub(in super::super) fn projection_witness(
-        &self,
-        site: Option<&Node>,
-    ) -> Option<(Id, &Arc<attached::MemberSite>)> {
+    pub(in super::super) fn projection_witness(&self, site: Option<&Node>) -> Option<Exposure<'_>> {
         if self.elements.len() < 2
             || self.saved.is_none()
             || self.captures.is_some()
@@ -70,12 +95,7 @@ impl Scheme {
             return None;
         };
         let head = site.filter(|s| s.kind() == K::IdentifierExpression)?;
-        let tail = head.next_sibling().filter(|s| s.kind() == K::FieldTail)?;
-        let field = match syntax::index(&tail) {
-            Some(i) => Field::Index(i),
-            None => Field::Name(identifier(&tail).ok()?),
-        };
-        if !fixed(layout) || fields.len() != self.elements.len() {
+        if !fixed(layout) {
             return None;
         }
         let first = self.elements.iter().next()?.key.as_ref()?;
@@ -120,24 +140,25 @@ impl Scheme {
             }
             requests.insert(x, (d.item, member));
         }
-        // Equal cardinality plus one removal per field gives a
-        // bijection. Each observed result depends on its own demand.
-        let mut selected = None;
-        for (name, ty) in fields {
-            let Ty::Arrow(arg, row, out) = ty else {
+        let direct = (|| {
+            let tail = head.next_sibling().filter(|s| s.kind() == K::FieldTail)?;
+            let field = match syntax::index(&tail) {
+                Some(i) => Field::Index(i),
+                None => Field::Name(identifier(&tail).ok()?),
+            };
+            let Ty::Arrow(arg, ..) = fields.get(&field)? else {
                 return None;
             };
             let Ty::Input(x, None) = arg.as_ref() else {
                 return None;
             };
-            let (item, member) = requests.remove(x)?;
-            if !local(out, *x, item) || !local_row(row, *x, &effects) {
-                return None;
-            }
-            if name == &field {
-                selected = Some((*x, member));
-            }
+            Some(Exposure::Direct(*x, requests.get(x)?.1))
+        })();
+        // Every arrow owns exactly one request. Reject references to
+        // sibling inputs, answers and rows even under nested products.
+        if !independent(&self.ty, &mut requests, &effects) || !requests.is_empty() {
+            return None;
         }
-        selected
+        Some(direct.unwrap_or(Exposure::Deferred))
     }
 }
