@@ -45,7 +45,7 @@ def check (d : Sample) :=
   | none => false
   | some a => decide (a.toList = d.after) && decide (d.tests a = d.comparisons)
 
-private theorem follow_iff {g : Graph} {s : State} {xs : List Nat} {a : Array Cap} :
+theorem follow_iff {g : Graph} {s : State} {xs : List Nat} {a : Array Cap} :
     follow g s xs = some a ↔ Loop g s xs ⟨a,[]⟩ := by
   constructor
   · induction xs generalizing s with
