@@ -10,9 +10,11 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 
 mod call;
 mod context;
+mod dispatch;
 pub(crate) use context::After;
 #[cfg(test)]
 pub(crate) mod observations;
+mod registers;
 mod reply;
 pub(crate) mod visibility;
 pub(crate) use call::Call;
@@ -518,7 +520,7 @@ struct Frame {
 
 #[derive(Clone)]
 enum Mode {
-    Active,
+    Active(Option<Snapshot>),
     Value,
     Pending(context::Pending),
     Repeat {
@@ -556,10 +558,10 @@ pub(super) struct Capture {
 #[derive(Clone)]
 struct Request {
     send: usize,
-    calls: usize,
+    boundaries: usize,
     restores_arm: bool,
     above: Saved<Frame>,
-    hidden: Vec<usize>,
+    hidden: dispatch::Mask,
     protected: Arc<[usize]>,
     // A cleared value means the installing call was already crossed.
     installations: Vec<(usize, Option<Rc<Closure>>)>,
@@ -732,7 +734,7 @@ impl<'a> Runtime<'a> {
                 h.install(h.initial.iter().copied(), cells, choices)?;
                 self.frames.delimiter(Frame {
                     owner: pc - 1,
-                    mode: Mode::Active,
+                    mode: Mode::Active(None),
                     back: None,
                 });
                 Some(pc)
@@ -743,10 +745,13 @@ impl<'a> Runtime<'a> {
             Op::Perform(q) => self.dispatch(
                 Request {
                     send: pc - 1,
-                    calls: 0,
+                    boundaries: 0,
                     restores_arm: false,
                     above: Saved::default(),
-                    hidden: Vec::new(),
+                    // Static owner IDs mark the current activation. On a
+                    // recursive crossing that same ID can denote a visible
+                    // caller handler. Update the mask of this request only.
+                    hidden: dispatch::Mask::Shared(q.hidden.clone()),
                     protected: q.protected.clone(),
                     installations: q
                         .installations
@@ -777,7 +782,7 @@ impl<'a> Runtime<'a> {
                 };
                 choices.restore(&k.choices);
                 self.frames.delimiter(Frame {
-                    mode: Mode::Active,
+                    mode: Mode::Active(None),
                     ..frame
                 });
                 self.dispatch(k.request.clone(), k.next, steps, cells, choices, publish)
@@ -829,7 +834,10 @@ impl<'a> Runtime<'a> {
                 } else {
                     let arm = if let Some(snapshot) = &window {
                         Some(snapshot.clone())
-                    } else if *wrap || saved.request.restores_arm {
+                    } else if *wrap
+                        || saved.request.restores_arm
+                        || saved.request.touches(h.body_end..h.limit)
+                    {
                         Some(Snapshot::take(cells, h.body_end..h.limit)?)
                     } else {
                         None
@@ -852,7 +860,7 @@ impl<'a> Runtime<'a> {
                 };
                 let mode = if *wrap {
                     h.install(args.iter().copied().map(Some), cells, choices)?;
-                    Mode::Active
+                    saved.request.active(h, cells)?
                 } else {
                     Mode::Shallow {
                         detached: source.is_some(),
@@ -904,7 +912,10 @@ impl<'a> Runtime<'a> {
                         }
                         Some(pc)
                     }
-                    Mode::Active => {
+                    Mode::Active(state) => {
+                        if let Some(args) = state {
+                            args.restore(cells, choices);
+                        }
                         self.frames.delimiter(Frame {
                             mode: Mode::Value,
                             ..frame
@@ -949,8 +960,14 @@ impl<'a> Runtime<'a> {
         publish: &mut impl FnMut(Option<usize>, &super::Value) -> Option<()>,
     ) -> Option<usize> {
         let q = request.operation(steps)?;
+        #[cfg(test)]
+        let mut trace = observations::Search::begin(&self.frames, q, &request, steps, start);
         loop {
             let Some(window) = self.frames.cut() else {
+                #[cfg(test)]
+                if let Some(log) = trace {
+                    log.finish(None);
+                }
                 // The terminal interpreter sees only requests forwarded by
                 // every user clause. A host reply resumes the original send
                 // with all skipped frames and their registers restored.
@@ -1021,118 +1038,25 @@ impl<'a> Runtime<'a> {
             let frame = window.first();
             let id = frame.owner;
             let h = table(steps, id)?;
-            if let Mode::Reply(p) = &frame.mode {
-                p.suspend(h, &mut request, cells, choices)?;
+            let matched = request.probe(q, frame, h, steps, start);
+            #[cfg(test)]
+            if let Some(log) = &mut trace {
+                log.visit(id, &request);
             }
-            if matches!(frame.mode, Mode::Pending(_)) {
-                request.restores_arm = true;
-            }
-            if let Mode::Shallow { detached, hidden } = &frame.mode {
-                // A bare shot may itself be cut before its return.
-                request.restores_arm |= frame.back.as_ref().is_some_and(|back| back.arm.is_some());
-                // The resumed body can lie outside the new delimiter's
-                // register interval. Include it in subsequent captures.
-                if *detached {
-                    if let Some((outer, parent)) =
-                        frame.back.as_ref().and_then(|b| b.caller.as_ref())
-                    {
-                        request
-                            .detached
-                            .push(Body::take(table(steps, *outer)?, cells)?);
-                        parent.restore(cells, choices);
-                    } else {
-                        request.detached.push(Body::take(h, cells)?);
-                    }
+            if let Some((i, clause)) = matched {
+                #[cfg(test)]
+                if let Some(log) = trace {
+                    log.finish(Some((id, i, clause.entry)));
                 }
-                // ScriptPermission.recursive. A protected callback
-                // skips the handlers introduced by this invocation,
-                // without concealing handlers in its original scope.
-                let crossing = frame.back.as_ref().and_then(|back| {
-                    let Step::Handler(op) = steps.get(back.pc.checked_sub(1)?)? else {
-                        return None;
-                    };
-                    Some((back, op.as_ref()))
-                });
-                if (q.hidden.contains(&id) || request.hidden.contains(&id))
-                    && let Some((back, op)) = crossing
-                {
-                    if let Op::Resume { between, .. } = op {
-                        // Same operation, different origins: a local send in
-                        // the same suffix must still see the new handlers.
-                        for frame in between.iter() {
-                            let blocked = frame.blocks(&request.protected);
-                            #[cfg(test)]
-                            observations::frame(frame, &request.protected, blocked);
-                            if blocked && !request.hidden.contains(&frame.handler) {
-                                request.hidden.push(frame.handler);
-                            }
-                        }
-                    }
-                    if let Op::Invoke(call) = op {
-                        // A newly installed closure sees the caller of this
-                        // activation. Forwarding the same value does not reset
-                        // its boundary. Capture identity survives multi-shot.
-                        let visible = back.caller.as_ref().is_some_and(|(_, saved)| {
-                            request.installations.iter_mut().any(|(owner, value)| {
-                                if *owner != id
-                                    || value
-                                        .as_ref()
-                                        .is_some_and(|v| !call.installed(&saved.main, v))
-                                {
-                                    return false;
-                                }
-                                *value = None;
-                                true
-                            })
-                        });
-                        for &handler in &call.between {
-                            if visible {
-                                request.hidden.retain(|&old| old != handler);
-                            } else if !request.hidden.contains(&handler) {
-                                request.hidden.push(handler);
-                            }
-                        }
-                    }
-                }
-                // A shared procedure's send acquires its caller's
-                // protections on crossing the particular call site.
-                if let Some((_, Op::Invoke(call))) = crossing
-                    && let Some((_, guards)) =
-                        call.protection.iter().find(|(op, _)| *op == q.operation)
-                {
-                    request.protected = if request.protected.is_empty() {
-                        guards.clone()
-                    } else {
-                        request
-                            .protected
-                            .iter()
-                            .chain(guards.iter().filter(|at| !request.protected.contains(at)))
-                            .copied()
-                            .collect()
-                    };
-                }
-                for &(op, id) in hidden.iter() {
-                    if op == q.operation && !request.hidden.contains(&id) {
-                        request.hidden.push(id);
-                    }
-                }
-            }
-            if matches!(frame.mode, Mode::Active)
-                && !q.hidden.contains(&id)
-                && !request.hidden.contains(&id)
-                && let Some((i, clause)) = h
-                    .clauses
-                    .iter()
-                    .enumerate()
-                    .skip(start)
-                    .find(|(_, a)| a.operation == q.operation)
-            {
                 let locals = if h.snapshot && (h.first < h.body_end || h.limit < h.extent) {
                     Some(Body::take(h, cells)?)
                 } else {
                     None
                 };
-                let pending = choices.cut(id, request.detached.len() + request.calls)?;
+                if let Mode::Active(Some(args)) = &frame.mode {
+                    args.restore(cells, choices);
+                }
+                let pending = choices.cut(id, request.boundaries)?;
                 put(clause.payload, request.payload.clone(), cells, choices)?;
                 let capture = Capture {
                     owner: id,
@@ -1148,9 +1072,7 @@ impl<'a> Runtime<'a> {
                 });
                 return Some(clause.entry);
             }
-            if frame.back.as_ref().is_some_and(|b| b.charged) {
-                request.calls += 1;
-            }
+            request.skip(frame, h, steps, cells, choices)?;
             start = 0;
             request.above = request.above.cons(window);
         }

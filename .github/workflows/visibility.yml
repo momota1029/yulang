@@ -14,6 +14,8 @@ on:
       - 'crates/yu-core/tests/script_rows/callback_routes.rs'
       - 'crates/yu-core/tests/script_rows/stage_choices.rs'
       - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
+      - 'crates/yu-core/src/recursive/branch/vm/handlers.rs'
+      - 'crates/yu-core/src/effect/stack.rs'
       - '.github/workflows/visibility.yml'
   pull_request:
     paths:
@@ -28,6 +30,8 @@ on:
       - 'crates/yu-core/tests/script_rows/callback_routes.rs'
       - 'crates/yu-core/tests/script_rows/stage_choices.rs'
       - 'crates/yu-core/src/recursive/branch/vm/handlers/**'
+      - 'crates/yu-core/src/recursive/branch/vm/handlers.rs'
+      - 'crates/yu-core/src/effect/stack.rs'
       - '.github/workflows/visibility.yml'
 
 permissions:
@@ -54,7 +58,7 @@ jobs:
           lake-package-directory: lean
           auto-config: false
           build: true
-          build-args: '--wfail Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.RestoredFrames Yulang.PendingBarriers'
+          build-args: '--wfail Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.RequestSearch Yulang.RestoredFrames Yulang.PendingBarriers'
           use-mathlib-cache: false
       - name: Replay compiler and VM observations in the Lean kernel
         run: |

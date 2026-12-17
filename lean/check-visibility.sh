@@ -16,7 +16,7 @@ fi
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.PortProjection Yulang.GraphReplay Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
+lake build --wfail Yulang.PortProjection Yulang.GraphReplay Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.RequestSearch Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
 lake env lean --trust=0 --run RunRustVisibility.lean
 lake env lean --trust=0 -DwarningAsError=true RunGraphReplay.lean
 lake env lean --trust=0 -DwarningAsError=true RunPlanReplay.lean

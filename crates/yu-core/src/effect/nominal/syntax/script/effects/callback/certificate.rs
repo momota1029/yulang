@@ -247,6 +247,42 @@ our c () = 3
 say (rotate(a,b,c,ask::get()*100+ask::get()*10+ask::get()))",
             "123",
         ),
+        // g is hidden in this frame, but f was supplied to its caller.
+        // Those two handlers share an owner in the generated code.
+        (
+            r"our run(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> run(n, k n)
+    v -> v
+our z() = ask::get()
+our go(n: int, f: () -> [ask] _, g) =
+    if n == 0: 0 else: run(n, go(n - 1, g, f) + g())
+say (run(9, go(2, z, z)))",
+            "11",
+        ),
+        // The bare shot installs two handlers with the same code
+        // address. A recursive callback crosses both activations.
+        (
+            r"our top(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> top(n, k n)
+    v -> v
+our run(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> top(5, k n)
+    v -> v
+our z() = ask::get()
+our go(n: int, f: () -> [ask] _, g) =
+    if n == 0: f() else: run(n, ask::get() + go(n - 1, g, f))
+say (top(9, go(2, z, z)))",
+            "8",
+        ),
+        // A failed guard tries the next clause in the same frame, then
+        // exhausts every window and reaches the host writer.
+        (
+            r#"our relay (x:[out] _)=catch x:
+    out::write s,k if s == "a" -> k ()
+our main ()=relay {print "b";print "a";print "c"}
+main ()"#,
+            "bc",
+        ),
         // The forward call registers a pending result. The call back
         // into make needs a fresh list center for its empty result.
         (
@@ -359,6 +395,10 @@ say (deep (p (\x -> \i -> x i)))",
     // obligations now checked together, even when inputs are supplied.
     REPORT.with_borrow(|r| {
         r.as_ref().unwrap().require(&[
+            "visible recursive caller",
+            "dispatch hit",
+            "dispatch end",
+            "dispatch retry",
             "indirect route",
             "pending result",
             "empty result",
@@ -419,6 +459,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();
     for name in [
+        "Yulang.RequestSearch.check ",
         "Yulang.FormalRoutes.check ",
         "Yulang.ConsumerPlans.check ",
         "Yulang.ReceiverScope.check ",
@@ -462,7 +503,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.RequestSearch\nimport Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.ConsumerPlans\nimport Yulang.ReceiverScope\nimport Yulang.BypassSearch\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large

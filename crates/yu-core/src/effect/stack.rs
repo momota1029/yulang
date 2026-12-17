@@ -43,6 +43,16 @@ impl<T> Stack<T> {
         )
     }
 
+    // The dispatch certificate reads inputs before any cut. A delimiter
+    // is the first element of its window, even after restoring a slice.
+    #[cfg(all(test, feature = "syntax"))]
+    pub(crate) fn delimiters(&self) -> impl Iterator<Item = &T> {
+        self.fresh
+            .first()
+            .into_iter()
+            .chain(self.old.iter().rev().map(Window::first))
+    }
+
     pub fn push(&mut self, frame: T) {
         self.fresh.push(frame);
     }

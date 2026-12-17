@@ -1,5 +1,8 @@
 //! Test-only recording of lexical guards at actual VM crossings.
 use super::Intervening;
+
+mod search;
+pub(super) use search::Search;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},

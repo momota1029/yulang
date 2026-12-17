@@ -91,7 +91,11 @@ impl Runtime<'_> {
         choices.enter(true);
         self.frames.delimiter(Frame {
             owner,
-            mode: Mode::Active,
+            mode: Mode::Active(
+                state
+                    .clone()
+                    .filter(|s| resume.request.touches(s.first..s.first + s.data.len())),
+            ),
             back: Some(Return {
                 charged: true,
                 pc: after.map_or(end + 1, |block| block.end),

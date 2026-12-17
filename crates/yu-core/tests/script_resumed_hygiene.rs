@@ -2,6 +2,9 @@
 //! §§5.3–5.5. Crossing a bare resumption preserves each send's boundary.
 use yu_core::effect::nominal::syntax::Prelude;
 
+#[path = "script_resumed_hygiene/activation.rs"]
+mod activation;
+
 fn check(src: &str, expected: &str) {
     let mut output = Vec::new();
     Prelude::standard()
