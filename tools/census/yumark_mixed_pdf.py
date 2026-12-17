@@ -89,6 +89,10 @@ def check(binary, math_font, body_font, directory):
             upper = float(glyphs[i+1].get("x"))
             if i == display and symbol == "∑":
                 assert x < upper < x + w / 2
+            elif symbol == "∫":
+                # Both Asana variants have an italic correction of 307/1000 em.
+                near(upper, x + w + 0.307 * 11)
+                near(float(glyphs[i+2].get("x")), x + w)
             else:
                 near(upper, x + w)
 

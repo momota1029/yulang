@@ -52,7 +52,7 @@ my text_face (s:style) = {
 }
 
 // Yulang layout for math_pdf --layout and --flow. Coordinates are 1/1000 em, positive y down.
-struct box {id:int, width:int, up:int, down:int}
+struct box {id:int, width:int, up:int, down:int, slot:int}
 act drawing:
     our store: str -> int
 my emit (a:[drawing] _) n = catch a:
@@ -106,17 +106,17 @@ my xy (x:int) (y:int) = x.show + " " + y.show
 my at (id:int) x y = id.show + " " + xy x y
 my stroke x y (w:int) = drawing::store ("stroke " + xy x y + " " + w.show)
 my pair a x y b u v = drawing::store ("pair " + at a x y + " " + at b u v)
-my empty = box {id:(-1),width:0,up:0,down:0}
+my empty = box {id:(-1),width:0,up:0,down:0,slot:(-1)}
 
 my glyph (f:metrics) size (slot:int) = {
     my i = data[f.offset+18] + slot * 4
     my id = drawing::store ("sized " + f.slot.show + " " + xy slot size)
-    box {id:id,width:metric f size i,up:metric f size (i+1),down:metric f size (i+2)}
+    box {id:id,width:metric f size i,up:metric f size (i+1),down:metric f size (i+2),slot:slot}
 }
 my beside (a:box) gap (b:box) = {
     my x = a.width + gap
     my id = pair a.id 0 0 b.id x 0
-    box {id:id,width:x+b.width,up:maximum a.up b.up,down:maximum a.down b.down}
+    box {id:id,width:x+b.width,up:maximum a.up b.up,down:maximum a.down b.down,slot:(-1)}
 }
 my find_slot (s:str) = {
     my (found, left, _) = builtin::str_partition symbols s
@@ -139,9 +139,55 @@ my token (f:metrics) size (tag:str) (s:str) = {
     $out
 }
 
-// Simultaneous scripts share a nucleus. Give the upper script room
-// for the slant; tuck the lower one back under the advance.
-my scripts (f:metrics) size tight italic (a:box) (sub:box) (sup:box) = {
+my minimum (a:int) (b:int) = if a < b: a else: b
+// MATH correction heights are signed and measured up from each glyph's
+// own baseline. The shift used to center an integral changes that baseline.
+struct edge {record:int,size:int,origin:int,high:int,low:int}
+my signed size n = if n < 0: 0 - scaled size (0-n) else: scaled size n
+my edge_of (f:metrics) size (a:box) shift = {
+    my metrics = data[f.offset+18]
+    my record = if a.slot < 0: 0 else:
+        my directory = data[f.offset+metrics-1]
+        data[f.offset+directory+a.slot]
+    if record == 0:
+        edge {record:0,size:size,origin:shift,high:shift+a.up,low:shift-a.down}
+    else:
+        my origin = shift + a.up - metric f size (metrics+4*a.slot+1)
+        my offset = f.offset + record
+        my top = signed size data[offset]
+        my bottom = signed size data[offset+1]
+        edge {record:offset,size:size,origin:origin,high:origin+top,low:origin+bottom}
+}
+// The value at a breakpoint belongs to the interval starting there.
+// Read both test heights in a single walk over this corner's steps.
+my corner (f:metrics) (e:edge) side h k = {
+    my index = if e.record == 0: 0 else: data[e.record+2+side]
+    if index == 0: (0,0)
+    else:
+        my count = data[f.offset+index]
+        my first = f.offset+index+1
+        my $i = first+count
+        my $j = first+count
+        for pos in first..<(first+count):
+            my raw = data[pos]
+            my threshold = e.origin + signed e.size raw
+            if not (threshold > h): &i = $i + 1
+            if not (threshold > k): &j = $j + 1
+        my x = signed e.size data[$i]
+        my y = signed e.size data[$j]
+        (x,y)
+}
+my kern (f:metrics) (base:edge) (script:edge) upper = {
+    my h = if upper: base.high else: base.low
+    my k = if upper: script.low else: script.high
+    my (a,b) = corner f base (if upper: 0 else: 2) h k
+    my (c,d) = corner f script (if upper: 3 else: 1) h k
+    minimum (a+c) (b+d)
+}
+
+// Simultaneous scripts share a nucleus. Resolve both baselines before
+// sampling the four corners. Only the superscript gets italic correction.
+my scripts (f:metrics) size small tight italic (a:box) (sub:box) (sup:box) = {
     my both = sub.id > (-1) and sup.id > (-1)
     my shift = metric f size (if tight: 25 else: 8)
     my rise = maximum shift (maximum (metric f size 9 + sup.down) (a.up - metric f size 10))
@@ -151,18 +197,24 @@ my scripts (f:metrics) size tight italic (a:box) (sub:box) (sup:box) = {
     my add = if lift < extra: lift else: extra
     my u = rise + add
     my d = drop + extra - add
-    my x = maximum 0 (a.width - italic)
-    my top = if sup.id < 0: a.id else: pair a.id 0 0 sup.id a.width (0-u)
+    my base = edge_of f size a 0
+    my x = if sub.id < 0: a.width else:
+        my lower = edge_of f small sub (0-d)
+        maximum 0 (a.width + kern f base lower false)
+    my y = if sup.id < 0: a.width else:
+        my upper = edge_of f small sup u
+        maximum 0 (a.width + italic + kern f base upper true)
+    my top = if sup.id < 0: a.id else: pair a.id 0 0 sup.id y (0-u)
     my id = if sub.id < 0: top else: pair top 0 0 sub.id x d
-    my width = maximum (a.width + sup.width) (x + sub.width) + metric f size 11
+    my extent = maximum (y + sup.width) (x + sub.width)
+    my width = maximum a.width extent + metric f size 11
     my up = if sup.id < 0: a.up else: maximum a.up (sup.up + u)
     my down = if sub.id < 0: a.down else: maximum a.down (sub.down + d)
-    box {id:id,width:width,up:up,down:down}
+    box {id:id,width:width,up:up,down:down,slot:(-1)}
 }
-my minimum (a:int) (b:int) = if a < b: a else: b
 my vertical dy (a:box) = {
     my id = if dy == 0: a.id else: drawing::store ("shift " + at a.id 0 dy)
-    box {id:id,width:a.width,up:a.up-dy,down:a.down+dy}
+    box {id:id,width:a.width,up:a.up-dy,down:a.down+dy,slot:a.slot}
 }
 my recenter axis (a:box) = vertical (half (a.up-a.down) - axis) a
 my height (f:metrics) size slot = {
@@ -240,7 +292,7 @@ my assemble (f:metrics) size slot need = {
             &prev = high
             &y = y - step
     my down = metric f size (data[f.offset+18]+start*4+2)
-    box {id:$id,width:$w,up:0 - $y - down,down:down}
+    box {id:$id,width:$w,up:0 - $y - down,down:down,slot:(-1)}
 }
 my stretch (f:metrics) size slot need = {
     my i = variant f size slot need
@@ -262,7 +314,7 @@ my radical (f:metrics) size display (a:box) = {
     my length = a.width + scaled size roots.right
     my bar = stroke length 0 weight
     my id = pair parts 0 0 bar root.width (half weight - top)
-    box {id:id,width:root.width+length,up:top+metric f size 14,down:y+root.down}
+    box {id:id,width:root.width+length,up:top+metric f size 14,down:y+root.down,slot:(-1)}
 }
 my frac (f:metrics) size display (a:box) (b:box) = {
     my base = if display: 2 else: 20
@@ -274,13 +326,13 @@ my frac (f:metrics) size display (a:box) (b:box) = {
     my parts = pair a.id (half (w-a.width)) (0-above) b.id (half (w-b.width)) below
     my bar = stroke w 0 weight
     my id = pair parts 0 0 bar 0 (0-axis)
-    box {id:id,width:w,up:above+a.up,down:below+b.down}
+    box {id:id,width:w,up:above+a.up,down:below+b.down,slot:(-1)}
 }
 
 // Style 0 is display, 1 is text, 2 and 3 are the two script sizes.
 // Denominators, radicands and subscripts carry cramped style.
-struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,italic:int,mark:str,cols:int,rows:int}
-my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",italic:0,mark:"",cols:0,rows:0}
+struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,mark:str,cols:int,rows:int}
+my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",mark:"",cols:0,rows:0}
 my em_at (f:metrics) (level:int) =
     if level < 2: 1000 else: data[f.offset + (if level == 2: 6 else: 7)]
 my next_level (p:frame) = {
@@ -333,18 +385,18 @@ my atom_gap (level:int) left right =
     else if left == "bin" or right == "bin": 222
     else if left == "punct" or right == "op" or (left == "op" and not (right == "open")): 167
     else: 0
-my push (p:frame) (child:box) kind italic = {
+my push (p:frame) (child:box) kind = {
     my a = p.a
     my atom = normalize_atom p.atom (if p.tag == "mrow" and kind == "limits": "op" else: kind)
     if a.id < 0:
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,italic:italic,mark:p.mark,cols:0,rows:0}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:0,rows:0}
     else if p.tag == "mrow":
         my row = beside a (atom_gap p.level p.atom atom) child
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:atom,italic:italic,mark:p.mark,cols:0,rows:0}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:0,rows:0}
     else if p.b.id < 0:
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:child,c:p.c,atom:p.atom,italic:p.italic,mark:p.mark,cols:0,rows:0}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:child,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else if p.tag == "msubsup" and p.c.id < 0:
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:p.b,c:child,atom:p.atom,italic:p.italic,mark:p.mark,cols:0,rows:0}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:p.b,c:child,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else: builtin::abort ("too many children in " + p.tag)
 }
 // Display sums and products carry their limits above and below the axis.
@@ -361,12 +413,14 @@ my limits (f:metrics) size italic (a:box) (sub:box) (sup:box) = {
     my w = maximum (x+a.width) (maximum (u+sup.width) (d+sub.width))
     my up = if sup.id < 0: a.up else: rise+sup.up
     my down = if sub.id < 0: a.down else: drop+sub.down
-    box {id:id,width:w,up:up,down:down}
+    box {id:id,width:w,up:up,down:down,slot:(-1)}
 }
 my attach (f:metrics) (p:frame) (sub:box) (sup:box) = {
     my size = em_at f p.level
-    if p.level == 0 and p.atom == "limits": limits f size p.italic p.a sub sup
-    else: scripts f size p.tight p.italic p.a sub sup
+    my slot = p.a.slot
+    my italic = if slot < 0: 0 else: signed size data[f.offset+data[f.offset+18]+3+4*slot]
+    if p.level == 0 and p.atom == "limits": limits f size italic p.a sub sup
+    else: scripts f size (em_at f (next_level p)) p.tight italic p.a sub sup
 }
 
 my matches (l:str) (r:str) =
@@ -413,14 +467,14 @@ my matrix (f:metrics) level (cells:list int) cols rows = {
             my w = $x + widths[j]
             my up = maximum prior.up cells[k+2]
             my down = maximum prior.down cells[k+3]
-            &line = box {id:id,width:w,up:up,down:down}
+            &line = box {id:id,width:w,up:up,down:down,slot:(-1)}
             &x = w + scaled size 800
         my row = $line
         my above = $out
         my y = above.down + scaled size 400 + row.up
         &out = if i == 0: row else:
             my id = pair above.id 0 0 row.id 0 y
-            box {id:id,width:row.width,up:above.up,down:y+row.down}
+            box {id:id,width:row.width,up:above.up,down:y+row.down,slot:(-1)}
     recenter (metric f size 0) $out
 }
 my finish (f:metrics) (p:frame) = {
@@ -435,18 +489,19 @@ my finish (f:metrics) (p:frame) = {
         case p.tag:
             "msqrt" -> radical f size (p.level == 0) a
             "mrow" -> a
-            "mtd" -> a
             "mi" -> a
             "mn" -> a
             "mo" -> a
             _ -> builtin::abort ("missing child in " + p.tag)
+    else if p.tag == "mfrac": frac f size (p.level == 0) a b
     else:
-        case p.tag:
-            "msup" -> attach f p empty b
-            "msub" -> attach f p b p.c
-            "msubsup" -> if p.c.id < 0: builtin::abort "missing superscript" else: attach f p b p.c
-            "mfrac" -> frac f size (p.level == 0) a b
-            _ -> builtin::abort ("extra child in " + p.tag)
+        if p.tag == "msubsup" and p.c.id < 0: builtin::abort "missing superscript"
+        my script = p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup"
+        if not script:
+            builtin::abort ("extra child in " + p.tag)
+        my lower = if p.tag == "msup": empty else: b
+        my upper = if p.tag == "msup": b else: p.c
+        attach f p lower upper
 }
 my open_tag (f:metrics) level tight (tag:str) (text:str) = {
     my size = em_at f level
@@ -463,8 +518,7 @@ my open_tag (f:metrics) level tight (tag:str) (text:str) = {
         else if tag == "mi" and text.len == 1: find_slot (math_italic text)
         else: -1
         my leaf = if op: recenter (metric f size 0) (glyph f size slot) else: token f size tag text
-        my adj = if slot < 0: 0 else: metric f size (data[f.offset+18] + 3 + 4*slot)
-        frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,italic:adj,mark:text,cols:0,rows:0}
+        frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}
     else:
         if text.len > 0: builtin::abort ("unexpected text in " + tag)
         case tag:
@@ -479,22 +533,21 @@ my open_tag (f:metrics) level tight (tag:str) (text:str) = {
             "mfrac" -> p
             _ -> builtin::abort ("unsupported MathML element " + tag)
 }
-my tally (p:frame) cols rows = frame {tag:p.tag,level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",italic:0,mark:"",cols:cols,rows:rows}
+my tally (p:frame) cols rows = frame {tag:p.tag,level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:"",cols:cols,rows:rows}
 my add_child (f:metrics) (parent:frame) (p:frame) = {
     my fence = parent.tag == "mrow" and p.tag == "mo"
     my opening = p.atom == "open" or p.mark == "|" or p.mark == "‖"
     if fence and parent.a.id < 0 and parent.mark == "" and opening:
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",italic:0,mark:p.mark,cols:0,rows:0}
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
     else if fence and parent.a.id > (-1) and matches parent.mark p.mark:
         my body = enclose f (em_at f parent.level) parent.mark parent.a p.mark
-        push (start parent.tag parent.level parent.tight) body "close" 0
+        push (start parent.tag parent.level parent.tight) body "close"
     // The front end preserves upper-first evaluation by nesting msup.
     else if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,italic:p.italic,mark:p.mark,cols:0,rows:0}
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
         my kind = if p.tag == "mo" or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom else: "ord"
-        my adj = if p.tag == "mi" or p.tag == "mo" or p.tag == "mrow": p.italic else: 0
-        push parent (finish f p) kind adj
+        push parent (finish f p) kind
 }
 my reduce_frame (f:metrics) (parent:frame) (p:frame) (cells:list int) = {
     if p.tag == "mtd" and parent.tag == "mtr":
@@ -504,7 +557,7 @@ my reduce_frame (f:metrics) (parent:frame) (p:frame) (cells:list int) = {
         tally parent p.cols (parent.rows+1)
     else if p.tag == "mtable":
         my body = matrix f p.level cells p.cols p.rows
-        push parent body "ord" 0
+        push parent body "ord"
     else: add_child f parent p
 }
 my close_tag (f:metrics) (stack:list frame) (cells:list int) = case stack:
@@ -531,6 +584,11 @@ my open_child (f:metrics) (frames:list frame) (p:frame) (word:str) = case word.s
         [open_tag f (next_level p) (cramped p) tag text] + frames
     }
     _ -> builtin::abort ("invalid MathML " + word)
+my cell (p:frame) = {
+    if p.a.id < 0: builtin::abort "empty mtd"
+    if p.b.id > (-1): builtin::abort "extra child in mtd"
+    p.a
+}
 my typeset_math (f:metrics) level (m:math) = {
     my $stack = [start "mrow" level false]
     my $cells = []
@@ -541,7 +599,7 @@ my typeset_math (f:metrics) level (m:math) = {
             if word == "/" + p.tag + ">":
                 my next = close_tag f frames $cells
                 if p.tag == "mtd":
-                    my b = finish f p
+                    my b = cell p
                     &cells = $cells + [b.id,b.width,b.up,b.down]
                 if p.tag == "mtable":
                     my count = p.rows * p.cols
@@ -570,7 +628,7 @@ my below (a:box) (b:box) = {
     my w = maximum a.width b.width
     my y = a.down + 1100 + b.up
     my id = pair a.id (half (w-a.width)) 0 b.id (half (w-b.width)) y
-    box {id:id,width:w,up:a.up,down:y+b.down}
+    box {id:id,width:w,up:a.up,down:y+b.down,slot:(-1)}
 }
 role RenderInline 'f 'x:
     where 'f: Format(inline = 'i)
@@ -892,7 +950,7 @@ my write_table (f:metrics) (table:str) = {
         if b.id < 0: put_display a item.name
         else:
             my id = pair a.id ($left - a.width) 0 b.id ($left + $gap) 0
-            my combined = box {id:id,width: $left + $gap + $right,up:maximum a.up b.up,down:maximum a.down b.down}
+            my combined = box {id:id,width: $left + $gap + $right,up:maximum a.up b.up,down:maximum a.down b.down,slot:(-1)}
             put_display combined item.name
 }
 my write_display (slot:int) (source:str) = {

@@ -12,6 +12,7 @@ pub struct Glyph {
     pub advance: f32,
     pub outline: bool,
     dimensions: [i32; 4],
+    ink: [i32; 2],
 }
 
 pub struct Table {
@@ -32,6 +33,58 @@ impl Table {
                     .flat_map(move |g| g.dimensions.into_iter().take(fields)),
             )
     }
+}
+
+// Preserve the four-word metric records and the vertical directory.
+// A final relative offset before the metrics locates a sparse entry per
+// actual glyph, including the chosen display variants of large operators.
+fn append_corners(
+    glyphs: &[Glyph],
+    info: Option<rustybuzz::ttf_parser::math::KernInfos<'_>>,
+    extra: &mut Vec<i32>,
+    em: i32,
+    header: usize,
+) -> Result<(), String> {
+    let offset = |n: usize| i32::try_from(header + n).map_err(|_| "large MATH table");
+    let directory = extra.len();
+    extra.resize(directory + glyphs.len(), 0);
+    let mut seen = std::collections::HashMap::new();
+    for (slot, g) in glyphs.iter().enumerate() {
+        if let Some(&at) = seen.get(&g.id) {
+            extra[directory + slot] = at;
+            continue;
+        }
+        let corners = match info.and_then(|table| table.get(GlyphId(g.id))) {
+            Some(k) => [k.top_right, k.top_left, k.bottom_right, k.bottom_left],
+            None => [None, None, None, None],
+        };
+        // Normal box extents are clamped to the baseline. Retain signed
+        // ink edges when the entire glyph lies above or below that line.
+        if corners.iter().all(Option::is_none) && g.ink[0] >= 0 && g.ink[1] <= 0 {
+            continue;
+        }
+        let at = extra.len();
+        let record = offset(at)?;
+        extra[directory + slot] = record;
+        seen.insert(g.id, record);
+        extra.extend(g.ink);
+        extra.extend([0; 4]);
+        for (side, corner) in corners.into_iter().enumerate() {
+            let Some(table) = corner else { continue };
+            extra[at + 2 + side] = offset(extra.len())?;
+            extra.push(table.count().into());
+            for i in 0..table.count() {
+                let h = table.height(i).ok_or("invalid MATH kern height")?;
+                extra.push(thousandths(h.value.into(), em));
+            }
+            for i in 0..=table.count() {
+                let v = table.kern(i).ok_or("invalid MATH kern value")?;
+                extra.push(thousandths(v.value.into(), em));
+            }
+        }
+    }
+    extra.push(offset(directory)?);
+    Ok(())
 }
 
 pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> {
@@ -65,6 +118,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             id: id.0,
             advance: f32::from(width) / em as f32,
             outline: false,
+            ink: [scale(ink.y_max.into()), scale(ink.y_min.into())],
             dimensions: [
                 scale(i32::from(width)),
                 scale(i32::from(ink.y_max).max(0)),
@@ -194,6 +248,12 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             }
             extra[end] = glyphs.len() as i32;
         }
+        let kern = face
+            .tables()
+            .math
+            .and_then(|m| m.glyph_info)
+            .and_then(|i| i.kern_infos);
+        append_corners(&glyphs, kern, &mut extra, em, fraction.len())?;
         let metrics = fraction.len() + extra.len();
         extra[18 - fraction.len()] = i32::try_from(metrics).map_err(|_| "large MATH table")?;
         extra[19 - fraction.len()] =

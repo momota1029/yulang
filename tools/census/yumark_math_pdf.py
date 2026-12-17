@@ -144,6 +144,36 @@ def check_script(binary, asana, stix, directory):
         _, marks = proof("$$abs(x/y)+lr(|| x/y ||)$$", font)
         assert "".join(g[0] for g in marks) == "|𝑥𝑦|+‖𝑥𝑦‖"
 
+    standard = symbols
+    symbols += "𝑓𝑗𝑧"
+    # Independent sums from STIX Two Math. Heights for z^y straddle
+    # the 271/1000 em step. z^i uses its upper interval at both heights.
+    _, marks = proof(
+        "$$z^y+z^i+1^2+f_j$$\n\n"
+        "$$f_j^i+f^i_j+x^(f_j)$$\n\n"
+        "$$integral_j^i+integral_0^1$$", stix)
+    assert "".join(g[0] for g in marks) == "𝑧𝑦+𝑧𝑖+12+𝑓𝑗𝑓𝑖𝑗+𝑓𝑖𝑗+𝑥𝑓𝑗∫𝑖𝑗+∫10"
+
+    def offset(i, j, units):
+        measured = (marks[j][1] - marks[i][1]) / 36 * 1000
+        assert abs(measured - units) < 0.01, (i, j, measured, units)
+
+    offset(0, 1, 493 + 10 + min(-6, 25))
+    offset(3, 4, 493 + 10 + 25 + 8)
+    offset(6, 7, 495 - 50)
+    offset(9, 10, 577 - 199 - 100)
+    for i in (11, 15):
+        offset(i, i+1, 577 + 20 + 8)
+        offset(i, i+2, 577 - 199 - 100)
+    # f at 70%, j at 55%. Round each signed metric separately.
+    offset(20, 21, 404 - 139 - 79)
+    offset(22, 23, 1032 + 540 + 8)
+    offset(22, 24, 1032 - 100)
+    offset(26, 27, 1032 + 540)
+    offset(26, 28, 1032)
+
+    symbols = standard
+
     def radical(share, right):
         header = preamble.replace("share:500, right:50", f"share:{share}, right:{right}")
         trace, marks = proof("$sqrt(x)$", stix, header)

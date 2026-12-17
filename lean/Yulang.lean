@@ -132,6 +132,7 @@ import Yulang.Pagination
 import Yulang.LineBreaking
 import Yulang.GlyphLayout
 import Yulang.BoxPlacement
+import Yulang.MathStretch
 import Yulang.SourceMap
 import Yulang.PageSlots
 import Yulang.ColumnLayout

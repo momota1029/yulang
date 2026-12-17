@@ -861,6 +861,10 @@ run_cmd do
 #print axioms Yulang.BoxPlacement.radical_split
 #print axioms Yulang.BoxPlacement.limit_offset
 #print axioms Yulang.BoxPlacement.fence_position
+#print axioms Yulang.MathStretch.first_fit
+#print axioms Yulang.MathStretch.connection
+#print axioms Yulang.MathStretch.expanded_sum
+#print axioms Yulang.MathStretch.assembly
 #print axioms Yulang.BoxPlacement.span_minimal
 #print axioms Yulang.BoxPlacement.boundary_width
 #print axioms Yulang.BoxPlacement.Scoped.visit_freeze
