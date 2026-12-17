@@ -848,6 +848,31 @@ both (log ())`);
     assert.equal(output.stdout, expected);
     assert.deepEqual(output.roots, ["()"]);
 }
+const recordReply = `struct face {axis:int, name:str}
+struct twin {axis:int, name:str}
+act font:
+    our current: () -> face
+pub read_face() = font::current()
+my first = catch read_face():
+    font::current(), k -> k (face {name:"first", axis:7})
+    x -> x
+my second = catch read_face():
+    font::current(), k -> k (face {axis:13, name:"second"})
+    x -> x
+(first.axis, first.name, second.axis, second.name)`;
+const recordResponse = run(recordReply);
+assert.equal(recordResponse.error, null);
+assert.deepEqual(recordResponse.types, [["read_face", "() -> [font] face"]]);
+assert.deepEqual(recordResponse.roots, ['(7, "first", 13, "second")']);
+for (const wrong of [
+    'twin {axis:7, name:"first"}',
+    '{axis:7, name:"first"}',
+    'face {axis:false, name:"first"}',
+]) {
+    const badRecord = run(recordReply.replace('face {name:"first", axis:7}', wrong));
+    assert.equal(badRecord.error.message, "InconsistentTypes");
+}
+
 const shallowConsole = `our log x=say x
 our relay (a:[out] _)=catch a: out::write s,k -> {k ();k ()}
 our main ()=relay {log 1; log 2}

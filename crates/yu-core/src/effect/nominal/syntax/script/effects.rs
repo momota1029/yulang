@@ -33,7 +33,7 @@ mod net;
 pub(super) use methods::Receiver;
 pub(super) mod packet;
 mod specialization;
-use packet::Payload;
+use packet::{Payload, ReplyProduct};
 mod ports;
 mod queue;
 mod recursive;
@@ -62,7 +62,7 @@ pub(super) struct Effects {
     pub catalog: Catalog,
     testing: HashMap<usize, Option<Data>>,
     file: file::Replies,
-    tuples: HashMap<usize, packet::Tuple>,
+    products: HashMap<ReplyProduct, packet::ProductReply>,
     net: Option<Box<net::Replies>>,
     pub intercept_output: bool,
     pub host_sites: HashMap<usize, host::Location>,
@@ -110,6 +110,8 @@ struct Occurrence {
 enum Ty {
     Tuple(usize),
     Nominal(usize),
+    NominalReply(usize),
+    UnresolvedReply,
     Packet(usize),
     Record(usize, Base),
     Path(usize),
@@ -223,7 +225,11 @@ impl Driver<'_> {
             Ty::Request(_) | Ty::NetResult(_) => return self.net_reply(ty),
             Ty::IoResult(op) => return self.file_reply(op),
             Ty::Metadata(_) => return self.metadata_reply(),
-            Ty::Tuple(_) | Ty::Nominal(_) | Ty::Packet(_) => {
+            Ty::Tuple(_)
+            | Ty::Nominal(_)
+            | Ty::NominalReply(_)
+            | Ty::UnresolvedReply
+            | Ty::Packet(_) => {
                 unreachable!("packet layouts are selected from visible sends")
             }
             Ty::Never => return Port::Never,
@@ -296,7 +302,9 @@ impl Driver<'_> {
             Ty::Request(_) | Ty::NetResult(_) => self.net_answer(ty, value, site),
             Ty::IoResult(op) => self.file_answer(op, value, site),
             Ty::Metadata(_) => self.metadata_answer(value, site),
-            Ty::Tuple(id) => self.tuple_answer(id, value, site),
+            Ty::Tuple(id) => self.product_answer(ReplyProduct::Tuple(id), value, site),
+            Ty::NominalReply(id) => self.product_answer(ReplyProduct::Record(id), value, site),
+            Ty::UnresolvedReply => unreachable!("resolve operation signatures before use"),
             Ty::Nominal(id) => {
                 if !matches!(&value, Data::Record(Some(owner), _) if self.attached.layouts.get(owner).is_some_and(|layout| layout.id == id))
                 {
@@ -417,7 +425,8 @@ impl Driver<'_> {
             return Ok(Data::Manuscript);
         }
         let reply = match output {
-            Ty::Tuple(id) => self.tuple_reply(id, site)?,
+            Ty::Tuple(id) => self.product_reply(ReplyProduct::Tuple(id), site)?,
+            Ty::NominalReply(id) => self.product_reply(ReplyProduct::Record(id), site)?,
             _ => self.fresh_port(output),
         };
         // A callback preserves the delimiters visible at its argument

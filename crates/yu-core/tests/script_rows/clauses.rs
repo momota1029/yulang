@@ -524,3 +524,109 @@ our send x = exchange::ask (x, "saved")"#;
         .unwrap();
     assert_eq!(err.cause, Cause::InconsistentTypes);
 }
+
+const RECORD_REPLY: &str = r#"struct face {axis:int, name:str}
+struct twin {axis:int, name:str}
+act font:
+    our current: () -> face
+our read_face() = font::current()
+"#;
+
+#[test]
+fn a_named_operation_reply_preserves_its_head_and_each_saved_value() {
+    let src = format!(
+        "{RECORD_REPLY}{}",
+        r#"my first = catch read_face():
+    font::current(), k -> k (face {name:"first", axis:7})
+    x -> x
+my second = catch read_face():
+    font::current(), k -> k (face {axis:13, name:"second"})
+    x -> x
+(first.axis, first.name, second.axis, second.name)"#
+    );
+    check(&src, &[("read_face", "() -> [font] face")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        [r#"(7, "first", 13, "second")"#]
+    );
+}
+
+#[test]
+fn a_named_operation_reply_requires_the_declared_head_and_fields() {
+    for value in [
+        r#"twin {axis:7, name:"wrong owner"}"#,
+        r#"{axis:7, name:"anonymous"}"#,
+        r#"face {axis:false, name:"wrong field"}"#,
+    ] {
+        let src = format!(
+            "{RECORD_REPLY}my f = catch read_face():\n    font::current(), k -> k ({value})\n    x -> x\nf.axis"
+        );
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{value}");
+    }
+}
+
+#[test]
+fn a_named_operation_reply_resolves_the_full_type_path() {
+    let src = r#"mod palette:
+    our struct face {axis:int, name:str}
+struct face {axis:int, name:str}
+act font:
+    our current: () -> palette::face
+our read_face() = font::current()
+my f = catch read_face():
+    font::current(), k -> k (palette::face {name:"ink", axis:7})
+    x -> x
+(f.axis, f.name)"#;
+    check(src, &[("read_face", "() -> [font] palette::face")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        [r#"(7, "ink")"#]
+    );
+    for wrong in [
+        src.replace("k (palette::face", "k (face"),
+        src.replace("() -> palette::face", "() -> missing::face"),
+    ] {
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(wrong.into())
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn a_bare_operation_with_a_named_reply_waits_until_applied() {
+    let src = r#"struct face {axis:int, name:str}
+act font:
+    our current: () -> face
+pub deferred = font::current
+my ignore f = 5
+ignore deferred
+my answer = catch deferred():
+    font::current(), k -> k (face {name:"ink", axis:7})
+    v -> v
+(answer.axis, answer.name)"#;
+    check(src, &[("deferred", "() -> [font] face")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["5", r#"(7, "ink")"#]
+    );
+}
+
+#[test]
+fn a_named_reply_packet_can_resume_the_same_continuation_twice() {
+    let src = format!(
+        "{RECORD_REPLY}{}",
+        r#"my work() = [font::current().axis]
+catch work():
+    font::current(), k -> k (face {axis:1, name:"first"}) + k (face {axis:3, name:"second"})
+    v -> v"#
+    );
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["[1, 3]"]);
+}

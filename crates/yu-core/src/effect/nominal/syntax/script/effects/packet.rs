@@ -3,9 +3,9 @@
 //! chosen packet, even when several sites send in different field order.
 use super::*;
 mod function;
-mod tuple;
+mod reply;
 pub(in super::super) use function::{Latent, MemberType};
-pub(super) use tuple::Tuple;
+pub(super) use reply::{ProductReply, ReplyProduct};
 
 // Resolve the leaf in the declaration's scope. The row checker and
 // absent-arm emitter need the same type before there is a sender.

@@ -22,6 +22,7 @@ pub(in super::super) struct Catalog {
     by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
     pub(super) replies: HashMap<usize, Payload>,
+    named_replies: Vec<(usize, Node)>,
 }
 
 #[derive(Clone)]
@@ -85,7 +86,8 @@ impl Ty {
         match self {
             Self::Packet(id) => Some(Payload::Packet(id)),
             Self::Tuple(id) => Some(Payload::Reply(id)),
-            Self::Nominal(id) => Some(Payload::Record(id)),
+            Self::Nominal(id) | Self::NominalReply(id) => Some(Payload::Record(id)),
+            Self::UnresolvedReply => unreachable!("resolve operation signatures before use"),
             Self::NetResult(ok) => Some(Payload::NetResult(ok)),
             Self::Handle(id, _)
             | Self::Bytes(id)
@@ -141,7 +143,46 @@ impl Catalog {
         base: usize,
         position: Option<usize>,
     ) -> Check<()> {
-        self.declare_in(node, types, base, position, None)
+        self.declare_in(node, types, base, position, None, false)
+    }
+
+    pub(in super::super) fn declare_script_act(
+        &mut self,
+        node: &Node,
+        types: &declarations::Scope,
+        base: usize,
+        position: Option<usize>,
+    ) -> Check<()> {
+        self.declare_in(node, types, base, position, None, true)
+    }
+
+    pub(in super::super) fn has_unresolved_replies(&self) -> bool {
+        !self.named_replies.is_empty()
+    }
+
+    pub(in super::super) fn resolve_named_replies(
+        &mut self,
+        attached: &attached::Catalog,
+        mut owner: impl FnMut(&Node) -> Option<String>,
+    ) -> Check<()> {
+        for (id, site) in std::mem::take(&mut self.named_replies) {
+            let owner = owner(&site).ok_or_else(|| unsupported(&site))?;
+            let layout = attached
+                .layouts
+                .get(&owner)
+                .filter(|layout| {
+                    layout.arity == 0
+                        && !layout.positional
+                        && layout.fields.as_ref().is_some_and(|fields| {
+                            fields
+                                .iter()
+                                .all(|(_, col)| matches!(col, attached::Column::Fixed(_)))
+                        })
+                })
+                .ok_or_else(|| unsupported(&site))?;
+            self.ops[id].output = Ty::NominalReply(layout.id);
+        }
+        Ok(())
     }
 
     pub(in super::super) fn host_act(
@@ -154,7 +195,7 @@ impl Catalog {
     ) -> Check<()> {
         let name = identifier(&node.first_child().ok_or_else(|| unsupported(node))?)?;
         let qualified = format!("{path}::{name}");
-        self.declare_in(node, types, base, None, Some((path, attached)))?;
+        self.declare_in(node, types, base, None, Some((path, attached)), false)?;
         let (parent, arity) = self
             .names
             .remove(&qualified)
@@ -214,6 +255,7 @@ impl Catalog {
         base: usize,
         position: Option<usize>,
         module: Option<(&str, &attached::Catalog)>,
+        allow_named_reply: bool,
     ) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let mut params = HashMap::new();
@@ -340,9 +382,8 @@ impl Catalog {
                 && identifier(&result).is_ok_and(|name| name == "result")
             {
                 Ty::IoResult(file::signature(&result)?)
-            } else if extra.is_some() {
-                return Err(unsupported(&result));
             } else if let Some((path, attached)) = module
+                && extra.is_none()
                 && result_arg.is_none()
                 && let Ok(name) = identifier(&result)
                 && let Some(layout) = attached.layouts.get(&format!("{path}::{name}"))
@@ -351,13 +392,31 @@ impl Catalog {
             {
                 Ty::Record(layout.id, *base)
             } else if let Some(group) = &result_arg
+                && extra.is_none()
                 && group.kind() == K::ParenthesizedTypeGroup
                 && group.children().nth(1).is_some()
                 && tokens(&result).next().is_none()
             {
                 self.tuple_output(self.ops.len(), group, types)?
             } else {
-                Ty::signature(types, &result, result_arg, &mut params, &mut locals)?
+                let ordinary = if extra.is_some() {
+                    Err(unsupported(&result))
+                } else {
+                    Ty::signature(types, &result, result_arg, &mut params, &mut locals)
+                };
+                match ordinary {
+                    Ok(ty) => ty,
+                    Err(_)
+                        if allow_named_reply
+                            && family.is_none()
+                            && tokens(&result).map(|t| t.kind()).eq([K::Identifier])
+                            && result.children().all(|n| n.kind() == K::TypePathTail) =>
+                    {
+                        self.named_replies.push((self.ops.len(), result.clone()));
+                        Ty::UnresolvedReply
+                    }
+                    Err(err) => return Err(err),
+                }
             };
             // The direct echo path freezes a single value. A reply
             // selected from inside a callback packet needs its own link.

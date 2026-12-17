@@ -1,16 +1,23 @@
-//! ProductPackets. A tuple reply has one recipe per operation, separate
-//! from the request. Construct the recipe on first use in this driver.
-//! Its leaf slots are private staging cells, never the resumed value.
+//! ProductPackets. Pack a tuple or a named record into the one-slot
+//! resumption interface. Leaf slots only stage an immutable packet;
+//! the resumed value never aliases staging cells.
 use super::*;
 use crate::recursive::branch::handlers::Closing;
 
-pub(in super::super) struct Tuple {
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in super::super) enum ReplyProduct {
+    Tuple(usize),
+    Record(usize),
+}
+
+pub(in super::super) struct ProductReply {
     recipe: Rc<[escape::Alternative]>,
     fields: Rc<Layout>,
 }
 
 enum Layout {
     Product(Vec<Layout>),
+    Record(usize, Vec<(String, Layout)>),
     Leaf(Ty, Option<usize>),
 }
 
@@ -70,6 +77,28 @@ impl Payload {
 }
 
 impl Layout {
+    fn record(d: &mut Driver<'_>, id: usize, site: &Node) -> Check<(Self, Data)> {
+        let (owner, layout) = d.attached.layout_by_id(id).ok_or_else(|| mismatch(site))?;
+        let owner = owner.to_string();
+        let layout = layout.clone();
+        let fields = layout.fields.as_ref().ok_or_else(|| mismatch(site))?;
+        let mut columns = Vec::with_capacity(fields.len());
+        let mut record = Fields::new();
+        for (name, kind) in fields {
+            let attached::Column::Fixed(base) = kind else {
+                return Err(mismatch(site));
+            };
+            let ty = Ty::Scalar(*base);
+            let port = d.fresh_port(ty);
+            columns.push((name.clone(), Self::Leaf(ty, port.slot())));
+            record.insert(name.clone(), port.data(Some(ty)));
+        }
+        Ok((
+            Self::Record(id, columns),
+            Data::Record(Some(owner), Rc::new(record)),
+        ))
+    }
+
     fn sources(
         &self,
         d: &mut Driver<'_>,
@@ -89,6 +118,23 @@ impl Layout {
                     field.sources(d, item.clone(), site, moves)?;
                 }
             }
+            Self::Record(id, fields) => {
+                let Data::Record(Some(actual), items) = value else {
+                    return Err(mismatch(site));
+                };
+                if !d
+                    .attached
+                    .layouts
+                    .get(&actual)
+                    .is_some_and(|layout| layout.id == *id)
+                {
+                    return Err(mismatch(site));
+                }
+                for (name, field) in fields {
+                    let item = items.get(name).ok_or_else(|| mismatch(site))?;
+                    field.sources(d, item.clone(), site, moves)?;
+                }
+            }
             Self::Leaf(ty, dest) => {
                 let port = d.typed_port(value, *ty, site)?;
                 if let Some(to) = *dest {
@@ -104,19 +150,26 @@ impl Layout {
 }
 
 impl Driver<'_> {
-    pub(in super::super) fn tuple_reply(&mut self, id: usize, site: &Node) -> Check<Port> {
-        if !self.effects.tuples.contains_key(&id) {
-            let payload = self
-                .effects
-                .catalog
-                .reply_signature(id)
-                .ok_or_else(|| unsupported(site))?
-                .clone();
-            let (fields, template) = payload.reply_layout(self, site)?;
+    pub(in super::super) fn product_reply(
+        &mut self,
+        product: ReplyProduct,
+        site: &Node,
+    ) -> Check<Port> {
+        if !self.effects.products.contains_key(&product) {
+            let (fields, template) = match product {
+                ReplyProduct::Tuple(id) => self
+                    .effects
+                    .catalog
+                    .reply_signature(id)
+                    .ok_or_else(|| unsupported(site))?
+                    .clone()
+                    .reply_layout(self, site)?,
+                ReplyProduct::Record(id) => Layout::record(self, id, site)?,
+            };
             let recipe = Rc::from([self.recipe(template, site)?]);
-            self.effects.tuples.insert(
-                id,
-                Tuple {
+            self.effects.products.insert(
+                product,
+                ProductReply {
                     recipe,
                     fields: Rc::new(fields),
                 },
@@ -125,18 +178,18 @@ impl Driver<'_> {
         let slot = self.opaque(Kind::Closure);
         self.effects
             .closures
-            .insert(slot, self.effects.tuples[&id].recipe.clone());
+            .insert(slot, self.effects.products[&product].recipe.clone());
         Ok(Port::Product(slot))
     }
 
-    pub(in super::super) fn tuple_answer(
+    pub(in super::super) fn product_answer(
         &mut self,
-        id: usize,
+        product: ReplyProduct,
         v: Data,
         site: &Node,
     ) -> Check<Port> {
-        let port = self.tuple_reply(id, site)?;
-        let layout = &self.effects.tuples[&id];
+        let port = self.product_reply(product, site)?;
+        let layout = &self.effects.products[&product];
         let tag = layout.recipe[0].tag;
         let fields = layout.fields.clone();
         let mut moves = Vec::new();

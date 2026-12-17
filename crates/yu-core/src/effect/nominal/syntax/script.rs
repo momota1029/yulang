@@ -408,7 +408,7 @@ impl Prelude {
                     }
                 }
                 K::ActDeclaration => {
-                    d.effects.catalog.declare(
+                    d.effects.catalog.declare_script_act(
                         &item,
                         &d.types,
                         self.exports.acts.len(),
@@ -488,6 +488,52 @@ impl Prelude {
                 }
             }
         }
+        // Register nominal identities before resolving operation replies.
+        // A companion's methods still wait for act and role declarations.
+        if math
+            || (math_type
+                && !structures
+                    .iter()
+                    .any(|(s, _)| identifier(s).is_ok_and(|key| key == "math")))
+        {
+            let module = self.parse(include_str!("../../../../../../lib/std/math.yu").into())?;
+            structures.insert(0, (one(&module, K::StructDeclaration)?, None));
+        }
+        let mut structures = structures
+            .into_iter()
+            .map(|(node, owner)| {
+                let (name, position) = match owner {
+                    Some((name, position)) => (name.to_owned(), Some(position)),
+                    None => (identifier(&node)?, None),
+                };
+                Ok((node, name, position, None))
+            })
+            .collect::<Check<Vec<_>>>()?;
+        if d.effects.catalog.has_unresolved_replies() {
+            for (node, name, _, repr) in &mut structures {
+                *repr = Some(d.structure_header(node, name)?);
+            }
+            let flat_types: std::collections::HashSet<_> = if link.is_some() {
+                Default::default()
+            } else {
+                structures
+                    .iter()
+                    .filter(|(node, _, _, _)| node.ancestors().last().as_ref() == Some(&root))
+                    .map(|(_, name, _, _)| name.as_str())
+                    .collect()
+            };
+            d.effects.catalog.resolve_named_replies(&d.attached, |ty| {
+                if let Some(link) = &link {
+                    return link.structure_annotation(ty).map(str::to_owned);
+                }
+                let name = ty
+                    .first_child()
+                    .is_none()
+                    .then(|| identifier(ty).ok())
+                    .flatten()?;
+                flat_types.contains(name.as_str()).then_some(name)
+            })?;
+        }
         if handlers || link.is_some() {
             d.check_arms(super::modules::Link::stream(link.as_ref(), &root));
         }
@@ -504,20 +550,11 @@ impl Prelude {
                 .declare(&reader.role, &d.effects.catalog, &d.types)?;
         }
         d.attached.validate_parents()?;
-        if math
-            || (math_type
-                && !structures
-                    .iter()
-                    .any(|(s, _)| identifier(s).is_ok_and(|key| key == "math")))
-        {
-            let module = self.parse(include_str!("../../../../../../lib/std/math.yu").into())?;
-            d.declare(&one(&module, K::StructDeclaration)?)?;
-        }
-        for (structure, owner) in structures {
-            if let Some((owner, position)) = owner {
-                d.structure(&structure, owner.to_owned(), Some(position))?;
+        for (node, name, position, repr) in structures {
+            if let Some(repr) = repr {
+                d.structure_members(&node, &repr, &name, position)?;
             } else {
-                d.declare(&structure)?;
+                d.structure(&node, name, position)?;
             }
         }
         for sum in sums {

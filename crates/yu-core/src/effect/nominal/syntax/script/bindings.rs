@@ -271,6 +271,11 @@ impl Driver<'_> {
         name: String,
         position: Option<usize>,
     ) -> Check<()> {
+        let repr = self.structure_header(node, &name)?;
+        self.structure_members(node, &repr, &name, position)
+    }
+
+    pub(super) fn structure_header(&mut self, node: &Node, name: &str) -> Check<Node> {
         let repr = if node.kind() == K::TypeDeclaration {
             let companion = node
                 .children()
@@ -291,11 +296,26 @@ impl Driver<'_> {
             node.clone()
         };
         let shape = Rc::new(attached::Shape::read_as(node, &repr)?);
-        if self.shapes.insert(name.clone(), shape.clone()).is_some() {
-            return Err(error(node, Cause::Duplicate(name)));
+        if self.shapes.insert(name.to_owned(), shape.clone()).is_some() {
+            return Err(error(node, Cause::Duplicate(name.to_owned())));
         }
-        self.attached.register_shape(&name, &shape);
-        self.attached.derive(&name, &shape, node)?;
+        self.attached.register_shape(name, &shape);
+        Ok(repr)
+    }
+
+    pub(super) fn structure_members(
+        &mut self,
+        node: &Node,
+        repr: &Node,
+        name: &str,
+        position: Option<usize>,
+    ) -> Check<()> {
+        let shape = self
+            .shapes
+            .get(name)
+            .ok_or_else(|| unsupported(node))?
+            .clone();
+        self.attached.derive(name, &shape, node)?;
         for companion in node
             .children()
             .filter(|n| n.kind() == K::DeclarationCompanion)
@@ -305,15 +325,15 @@ impl Driver<'_> {
                 .children()
                 .find(|n| n.kind() == K::DeclarationCompanionIndentedBody)
                 .unwrap_or(companion);
-            self.attached.derive(&name, &shape, &body)?;
+            self.attached.derive(name, &shape, &body)?;
             for stmt in body.children().filter(|n| n.kind() == K::Statement) {
                 let item = single(&stmt)?;
                 match item.kind() {
-                    K::StructDeclaration if item == repr => {}
-                    K::BindingStatement => self.method(&item, &name, position)?,
+                    K::StructDeclaration if &item == repr => {}
+                    K::BindingStatement => self.method(&item, name, position)?,
                     K::ImplDeclaration => {
                         self.attached
-                            .attach(&name, &shape, &item, &self.effects.catalog)?
+                            .attach(name, &shape, &item, &self.effects.catalog)?
                     }
                     _ => return Err(unsupported(&item)),
                 }
