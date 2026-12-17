@@ -10,6 +10,7 @@ use crate::recursive::graph::partition;
 use graph::{Graph, Id};
 
 pub(super) mod arithmetic;
+pub(super) use graph::representations::Instance as Representations;
 mod computation;
 #[cfg(test)]
 mod context;
@@ -150,6 +151,7 @@ pub struct Scheme {
     elements: Requirements,
     displays: Vec<(Ty, Formatting)>,
     arithmetic: Vec<Requirement>,
+    dispatch: Option<Box<graph::representations::Bindings>>,
     has_origins: bool,
     template: Option<Box<Template>>,
 }

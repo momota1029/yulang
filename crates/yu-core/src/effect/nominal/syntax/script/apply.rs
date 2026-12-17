@@ -551,6 +551,7 @@ impl Driver<'_> {
         }
         if let Some(s) = f.inferred.get() {
             s.specialize_operators(f, &mut local);
+            s.specialize_dispatch(f, &mut local);
         }
         let first = self.effects.pending();
         let v = if let Some(scheme) = f.inferred.get().filter(|s| !s.error_lifts.is_empty()) {

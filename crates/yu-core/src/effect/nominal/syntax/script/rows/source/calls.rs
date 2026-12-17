@@ -59,33 +59,33 @@ impl Source<'_, '_> {
         let optional = self.g.automatic.contains(&input);
         let mut fields = Product::new();
         let mut args = Vec::new();
-        let mut buffered = Vec::new();
+        let mut early = 0;
         for (index, (key, arg)) in call.items.into_iter().enumerate() {
             if let Some(name) = key {
                 let value = self.actual(&arg, now)?;
                 fields.entry(Field::Name(name)).or_insert(value);
             } else {
-                args.push(self.computation(|s, r| s.actual(&arg, r))?);
-                if index < call.named_end {
-                    buffered.push(arg);
-                }
+                let (value, row) = self.computation(|s, r| s.actual(&arg, r))?;
+                early += usize::from(index < call.named_end);
+                args.push((value, row, arg));
             }
         }
         if call.named_end != 0 {
             let record = self.g.port();
             self.g.product(record, fields, true);
             f = self.g.call_from_source(f, record, None, now, tail);
-            let mut early = buffered.into_iter();
-            for (value, row) in args {
-                if let Some(site) = early.next() {
-                    let formal = self.g.callable(f).input;
+            for (index, (value, row, site)) in args.into_iter().enumerate() {
+                let callee = f;
+                f = self.g.call_from_source(f, value, row, now, tail);
+                self.g.argument_site(callee, &site);
+                if index < early {
+                    let formal = self.g.callable(callee).input;
                     self.g.buffered.push((site, formal));
                 }
-                f = self.g.call_from_source(f, value, row, now, tail);
             }
             return Some(f);
         }
-        if let Some(&(value, _)) = args.first() {
+        if let Some(&(value, _, _)) = args.first() {
             self.g.call_site(f, value, tail);
         }
         // A known partial value has a declaration and a fixed arity.

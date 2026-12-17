@@ -1189,7 +1189,7 @@ mod operators;
 mod packed;
 mod plans;
 mod prerequisites;
-mod representations;
+pub(super) mod representations;
 pub(super) use packed::Packed;
 mod project;
 mod projections;

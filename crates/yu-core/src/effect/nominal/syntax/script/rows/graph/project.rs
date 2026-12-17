@@ -273,6 +273,7 @@ impl Graph {
             elements: Requirements::All(elements),
             displays,
             arithmetic: super::operators::ordered(arithmetic)?,
+            dispatch: None,
             has_origins: !env.origins.is_empty(),
             value_record_presence: self.record_result_view(root),
             demands: env.demands.into_boxed_slice(),

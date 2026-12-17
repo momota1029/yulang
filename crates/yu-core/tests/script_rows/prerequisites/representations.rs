@@ -83,3 +83,54 @@ read ()"
         ["(\"rat\", 99, true)"]
     );
 }
+
+#[test]
+fn choosing_a_branch_does_not_choose_its_dictionary() {
+    for (definitions, input) in [
+        ("", "case just x: just n -> n, nil -> y"),
+        ("", "(cell {a:(x,true),b:(y,true)}).a.0"),
+        ("", "(cell {a:{v:x,},b:{v:y,}}).a.v"),
+        ("", r"(cell {a:(\() -> x),b:(\() -> y)}).a()"),
+        ("my pick b {a=b}=a", "pick y {a:x,}"),
+    ] {
+        for apply in ["tag", "go tag"] {
+            let src = format!(
+                "{TAG}\n{definitions}\nmy inside x y={apply} ({input})\n\
+                 our read ()=(inside 1 2.0,inside 1 2,inside 1.0 2)\nread ()"
+            );
+            check(&src, &[("read", "() -> (int, bool, int)")]);
+            assert_eq!(
+                compile(&src).run(&mut Vec::new(), 64).unwrap(),
+                ["(99, true, 99)"],
+                "{src}"
+            );
+        }
+    }
+}
+
+#[test]
+fn calls_of_one_parameter_share_the_instantiated_domain() {
+    for body in ["(f x,f y)", "(f(x),f(y))", "(f(x),f y)"] {
+        let src = format!(
+            "{TAG}\nmy pair f x y={body}\nour read ()=(pair tag 1 1.0,pair tag 1 2)\nread ()"
+        );
+        check(&src, &[("read", "() -> ((int, int), (bool, bool))")]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 64).unwrap(),
+            ["((99, 99), (true, true))"],
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn a_repeated_parameter_contributes_even_if_unused() {
+    let src = format!(
+        "{EFFECT}
+my call (x:'a) (y:'a)=x.f
+our read ()=call 1 1.0
+catch read (): ask::get(),_ -> 42"
+    );
+    check(&src, &[("read", "() -> int")]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["99"]);
+}

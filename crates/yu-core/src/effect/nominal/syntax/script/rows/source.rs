@@ -526,10 +526,10 @@ fn solve_component(
             conversions.insert(now, lifts.into_boxed_slice());
         }
     }
+    // Save the producers before SCC collapse remaps their IDs. Each
+    // function gets its own input bindings and shares one reverse graph.
+    let dispatch = g.prepare_dispatch(bodies.iter().any(|(params, ..)| !params.is_empty()));
     if fs.len() > 1 {
-        // The representation table uses original producer IDs. Collapse
-        // moves their contributions to representatives for scheme reads.
-        g.inner_representations = g.take_representations();
         g.collapse_cycles();
     }
     let schemes = bodies
@@ -538,6 +538,7 @@ fn solve_component(
         .zip(g.members.iter())
         .map(|(((params, _, now, ..), f), &public)| {
             let mut scheme = g.generalize(public)?;
+            scheme.dispatch = dispatch.as_ref().and_then(|p| p.bind(f, &params));
             scheme.error_lifts = conversions.remove(&now).unwrap_or_default();
             scheme.callback_sources = g.callback_sources(&params);
             scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);
@@ -1776,6 +1777,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let node = single(tail).ok()?;
         let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
         let result = self.g.call_from_source(f, value, row, now, tail);
+        self.g.argument_site(f, &node);
         self.g.call_site(f, value, tail);
         Some(result)
     }

@@ -798,7 +798,7 @@ impl Driver<'_> {
             },
             Some(value) => Ok(Some(value.clone())),
         }?;
-        Ok(output.map(|value| self.at_representation(site, value)))
+        Ok(output.map(|value| self.at_representation(env, site, value)))
     }
 
     // Scalar ascription for a case binder. The subject was evaluated

@@ -148,6 +148,7 @@ impl Scheme {
             weak_names: Box::default(),
             displays: Vec::new(),
             arithmetic: Vec::new(),
+            dispatch: self.dispatch.clone(),
             has_origins: false,
             template: None,
             #[cfg(test)]

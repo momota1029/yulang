@@ -87,7 +87,7 @@ pub(super) struct Pending {
     pub site: Node,
     pub input: Id,
     pub callee: Id,
-    pub args: Vec<(Id, Option<Id>)>,
+    pub args: Vec<(Id, Option<Id>, Node)>,
     pub now: Id,
     pub result: Id,
 }
@@ -139,7 +139,7 @@ impl Graph {
     pub fn positions(
         &mut self,
         mut f: Id,
-        args: Vec<(Id, Option<Id>)>,
+        args: Vec<(Id, Option<Id>, Node)>,
         now: Id,
         insert: bool,
         site: &Node,
@@ -149,8 +149,10 @@ impl Graph {
             self.product(empty, Product::new(), true);
             f = self.call_from_source(f, empty, None, now, site);
         }
-        for (value, row) in args {
+        for (value, row, node) in args {
+            let callee = f;
             f = self.call_from_source(f, value, row, now, site);
+            self.argument_site(callee,&node);
         }
         f
     }
