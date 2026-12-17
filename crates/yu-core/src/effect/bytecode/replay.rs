@@ -117,6 +117,7 @@ fn compare<'p>(
     );
     assert_eq!(inputs.len(), 0, "unreached input in {name}");
     trace.write(proof, name, DIMS, &runtime, &state);
+    writeln!(proof,"example := (Physical.Trace.checked_start {runtime} _ _ turns{name} log{name}).mp trace{name}").unwrap();
 }
 
 #[test]
@@ -124,7 +125,7 @@ fn compare_addressed_machine() {
     use super::super::Boundary::{Protect, Release};
     use crate::interval::Rational;
     let mut proof = String::from(
-        "import Yulang.WindowByteReplay\nimport Yulang.WindowByteValidate\nopen Yulang.UnifiedInference.ArrowPackets.Windows\nopen Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode\n",
+        "import Yulang.WindowBytePhysicalReplay\nimport Yulang.WindowByteValidate\nopen Yulang.UnifiedInference.ArrowPackets.Windows\nopen Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode\n",
     );
     // Check the loader on inadmissible forward or missing edges too.
     for ops in [

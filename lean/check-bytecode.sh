@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.WindowByteReplay Yulang.WindowByteNative
+lake build --wfail Yulang.WindowBytePhysicalReplay Yulang.WindowByteNative
 lake env lean --trust=0 --run RunRustWindow.lean
 file="$out/Window.lean"
 YULANG_WINDOW_REPORT="$file" \
@@ -14,6 +14,7 @@ test "$(grep -c '^example : ¬ Replay.valid ' "$file")" -eq 6
 test "$(grep -c '^example : Decoder.load ' "$file")" -eq 33
 test "$(grep -c '^private theorem trace' "$file")" -eq 19
 test "$(grep -c '^example := Bytecode.Replay.certified ' "$file")" -eq 19
+test "$(grep -c '^example := (Physical.Trace.checked_start ' "$file")" -eq 19
 for change in extraRead wrongPulse; do
   test "$(grep -c "^example : ¬ Bytecode.Replay.check .*(Bytecode.Replay.$change " "$file")" -eq 19
 done

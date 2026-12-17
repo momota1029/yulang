@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.StructuralSourceMachine
+lake build --wfail Yulang.StructuralSourcePhysical
 file="$out/Source.lean"
 YULANG_SOURCE_REPORT="$file" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
@@ -32,7 +32,7 @@ test "$(grep -c 'Bytecode.drive ' "$file")" -eq 3
 test "$(grep -c '^private theorem matched' "$file")" -eq "$verified"
 test "$(grep -c '^example : ¬ .*\.checkEvents ' "$file")" -eq 9
 test "$(grep -c '^private theorem atlas' "$file")" -eq "$verified"
-test "$(grep -c '^example := r.*\.measured ' "$file")" -eq "$((2*verified))"
+test "$(grep -c '^example := r.*\.inspectLog ' "$file")" -eq "$((2*verified))"
 test "$(grep -c '^example : ¬ Bytecode.Replay.check' "$file")" -eq "$((4*verified))"
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$file"
 echo "PASS $verified resolved definitions, $damaged altered measurements"

@@ -326,7 +326,7 @@ fn interface(scheme: &Scheme) -> String {
 fn check_structural_source() {
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Yulang.StructuralSourceMachine\nopen Yulang.UnifiedInference.ArrowPackets.Windows\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
+        "import Yulang.StructuralSourcePhysical\nopen Yulang.UnifiedInference.ArrowPackets.Windows\nopen Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay\n",
     );
     let sources = [
         "our choose b x y = if b: x else: y",
@@ -399,8 +399,8 @@ fn check_structural_source() {
         ));
         proof.push_str(&format!(
             "private theorem atlas{i} {{n}} (l r : Reading.Clients n) (cut : Nat) :\n\
-             r{i}.Assurance ops{i} sites{i} visits{i} matched{i} {units:?} l r cut :=\n  \
-             r{i}.assure ops{i} sites{i} visits{i} matched{i} {units:?} l r cut checked{i} maximal{i}\n"
+             r{i}.Verified ops{i} sites{i} visits{i} matched{i} {units:?} l r cut :=\n  \
+             r{i}.verified ops{i} sites{i} visits{i} matched{i} {units:?} l r cut checked{i} maximal{i}\n"
         ));
         runs::record(i, case, &mut proof);
         code::alterations(&case.program, i, &mut proof);
