@@ -637,6 +637,34 @@ say: run(8, go(3, z))`, "9\n11\n11\n"],
     assert.deepEqual(result.roots, ["()", "()", "()"]);
 }
 
+const namedCallback = String.raw`my g() = 99
+pub go(n: int, f: () -> int): int = if n == 0: f() else:
+    my g() = f()+1
+    go(n-1, g)
+go(3, \() -> 7)
+go(2, \() -> 30)
+g()`;
+const namedResult = run(namedCallback);
+assert.equal(namedResult.error, null);
+assert.deepEqual(namedResult.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
+assert.deepEqual(namedResult.roots, ["10", "32", "99"]);
+assert.equal(run(namedCallback.replace("-> 7)", "-> true)")).error.message, "InconsistentTypes");
+
+const inferredNamed = String.raw`pub go(n: int, f) = if n == 0: f() else:
+    my g() = f()
+    go(n-1, g)
+go(3, \() -> 7)`;
+const inferredNamedResult = run(inferredNamed);
+assert.equal(inferredNamedResult.error, null);
+assert.deepEqual(inferredNamedResult.types, [["go", "int -> (() -> ['e] 'a) -> ['e] 'a"]]);
+assert.deepEqual(inferredNamedResult.roots, ["7"]);
+
+const inferredRotation = rotatingCallbacks.replace("f: () -> int, g: () -> int): int", "f, g)");
+const inferredRotationResult = run(inferredRotation);
+assert.equal(inferredRotationResult.error, null);
+assert.deepEqual(inferredRotationResult.roots, ["12", "21", "12"]);
+assert.equal(run(inferredRotation.replace("-> 2)", "-> false)")).error.message, "InconsistentTypes");
+
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");

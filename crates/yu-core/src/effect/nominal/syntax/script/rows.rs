@@ -46,6 +46,7 @@ const TREE_LIMIT: usize = 4096;
 pub(super) struct FreshCallback {
     pub name: String,
     pub start: u32,
+    pub local_binding: Option<String>,
     pub captures: Vec<(String, Capture)>,
 }
 

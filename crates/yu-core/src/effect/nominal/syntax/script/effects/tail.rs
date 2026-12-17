@@ -129,9 +129,8 @@ impl Driver<'_> {
                 let Some(value @ Data::Callback(cb)) = local.get(&name) else {
                     return Err(unsupported(site));
                 };
-                let Data::Lambda(capture, _, 0) = &cb.callee else {
-                    return Err(unsupported(site));
-                };
+                let (_, capture) =
+                    super::fresh::fresh_source(&cb.callee).ok_or_else(|| unsupported(site))?;
                 if !matches!(capture.get(&name), Some(Data::Closure(from)) if *from == to) {
                     return Err(unsupported(site));
                 }
@@ -322,16 +321,15 @@ impl Driver<'_> {
 
     fn direct_callback_wrapper(&self, f: &Definition, local: &Env) -> Option<rows::FreshCallback> {
         use super::super::super::expressions::strip;
-        use super::super::{apply::Arguments, bindings::Param, lambda};
+        use super::super::{apply::Arguments, bindings::Param};
         let declaration = f.body.parent()?.parent()?;
         let header = one(&declaration.first_child()?, K::Pattern).ok()?;
-        let name = identifier(&header.first_child()?).ok()?;
-        let result = f.result.as_ref()?;
-        if declaration.kind() != K::BindingStatement
-            || f.receiver.is_some()
-            || result.first_child().is_some()
-            || Base::from_name(&identifier(result).ok()?).is_none()
-        {
+        let function_name = identifier(&header.first_child()?).ok()?;
+        let annotated_scalar = f.result.as_ref().is_some_and(|result| {
+            result.first_child().is_none()
+                && identifier(result).is_ok_and(|name| Base::from_name(&name).is_some())
+        });
+        if declaration.kind() != K::BindingStatement || f.receiver.is_some() {
             return None;
         }
         let mut formal = None;
@@ -351,7 +349,11 @@ impl Driver<'_> {
             }
             let key = identifier(&head).ok()?;
             match local.get(&key)? {
-                Data::Callback(cb) if formal.is_none() && cb.initial_scalar_callback() => {
+                Data::Callback(cb)
+                    if formal.is_none()
+                        && (annotated_scalar && cb.initial_scalar_callback()
+                            || cb.initial_implicit_unit_callback()) =>
+                {
                     formal = Some((i, key));
                 }
                 Data::Scalar(..) | Data::Inferred(..) => {}
@@ -359,51 +361,12 @@ impl Driver<'_> {
             }
         }
         let (slot, formal) = formal?;
-        if f.body
-            .descendants()
-            .any(|n| matches!(n.kind(), K::BindingStatement | K::CaseArm | K::CatchArm))
-        {
-            return None;
-        }
-        let mut plans = f
-            .body
-            .descendants()
-            .filter(|n| n.kind() == K::LambdaExpression);
-        let wrapper = plans.next()?;
-        if plans.next().is_some() {
-            return None;
-        }
-        let mut parameters = lambda::parameters(&wrapper);
-        let lambda::Parameter::Pattern(parameter) = parameters.next()? else {
-            return None;
-        };
-        let unit = one(&parameter, K::ParenthesizedPattern).ok()?;
-        if parameters.next().is_some()
-            || unit.first_child().is_some()
-            || !tokens(&unit).map(|t| t.kind()).eq([K::LParen, K::RParen])
-        {
-            return None;
-        }
-        let references = super::super::bindings::free_references(&wrapper);
-        if references.is_empty()
-            || references.iter().any(|token| {
-                token.text() != formal
-                    || token.parent().is_none_or(|node| {
-                        node.kind() != K::IdentifierExpression
-                            || node
-                                .next_sibling()
-                                .is_some_and(|next| next.kind() == K::PathTail)
-                    })
-            })
-        {
-            return None;
-        }
         let mut calls = f.body.descendants().filter_map(|call| {
             let callee = call.prev_sibling()?;
             let token = tokens(&callee).next()?;
             if call.kind() != K::CallTail
                 || callee.kind() != K::IdentifierExpression
-                || token.text() != name
+                || token.text() != function_name
                 || !f.references.contains(&token)
                 || call.parent()?.first_child()? != callee
             {
@@ -416,15 +379,74 @@ impl Driver<'_> {
             return None;
         }
         let args = Arguments::read(&call).ok()?;
-        if args.named_end != 0
-            || args.items.len() != f.params.len()
-            || one(&strip(&args.items[slot].1).ok()?, K::LambdaExpression).ok()? != wrapper
+        if args.named_end != 0 || args.items.len() != f.params.len() {
+            return None;
+        }
+        let arg = strip(&args.items[slot].1).ok()?;
+        let mut nested = f.body.descendants().filter(|n| {
+            matches!(
+                n.kind(),
+                K::BindingStatement | K::CaseArm | K::CatchArm | K::LambdaExpression
+            )
+        });
+        let wrapper = nested.next()?;
+        if nested.next().is_some() {
+            return None;
+        }
+        let (captures, local_binding) = match wrapper.kind() {
+            K::LambdaExpression if one(&arg, K::LambdaExpression).ok()? == wrapper => {
+                if !unit_lambda(&wrapper) {
+                    return None;
+                }
+                (super::super::bindings::free_references(&wrapper), None)
+            }
+            K::BindingStatement => {
+                use super::super::bindings::Group;
+                // The complete recursive call must be the following
+                // statement of the same lexical block. Do not match an
+                // outer function just because it has the same spelling.
+                let stmt = wrapper.parent()?;
+                let mut next = stmt.next_sibling()?;
+                while next.kind() == K::BlockStatementSeparator {
+                    next = next.next_sibling()?;
+                }
+                if !next.text_range().contains_range(call.text_range()) {
+                    return None;
+                }
+                let group = Group::read(self, local.position, &wrapper).ok()?;
+                let [(name, Data::Function(inner))] = group.functions.as_slice() else {
+                    return None;
+                };
+                if name == &formal
+                    || name == &function_name
+                    || inner.recursive.get()
+                    || !inner.clauses.is_empty()
+                    || !matches!(inner.params.as_slice(), [Param::Unit])
+                    || identifier(&one(&arg, K::IdentifierExpression).ok()?).ok()? != *name
+                {
+                    return None;
+                }
+                (inner.references.clone(), Some(name.clone()))
+            }
+            _ => return None,
+        };
+        if captures.is_empty()
+            || captures.iter().any(|token| {
+                token.text() != formal
+                    || token.parent().is_none_or(|node| {
+                        node.kind() != K::IdentifierExpression
+                            || node
+                                .next_sibling()
+                                .is_some_and(|next| next.kind() == K::PathTail)
+                    })
+            })
         {
             return None;
         }
         Some(rows::FreshCallback {
             name: formal.clone(),
             start: wrapper.text_range().start().into(),
+            local_binding,
             captures: vec![(formal, rows::Capture::Parameter)],
         })
     }
@@ -458,7 +480,9 @@ impl Driver<'_> {
             }
             let id = identifier(&head).ok()?;
             if let Some(Data::Callback(cb)) = local.get(&id) {
-                if !cb.initial_scalar_callback() || pair.len() == 2 {
+                if !(cb.initial_scalar_callback() || cb.initial_implicit_unit_callback())
+                    || pair.len() == 2
+                {
                     return None;
                 }
                 pair.push(parameters.len());
@@ -675,6 +699,19 @@ impl Effects {
                     .all(|&parent| a.admits(id, parent) == b.admits(id, parent))
             })
     }
+}
+
+pub(in super::super) fn unit_lambda(node: &Node) -> bool {
+    use super::super::lambda;
+    let mut parameters = lambda::parameters(node);
+    let Some(lambda::Parameter::Pattern(parameter)) = parameters.next() else {
+        return false;
+    };
+    parameters.next().is_none()
+        && one(&parameter, K::ParenthesizedPattern).is_ok_and(|unit| {
+            unit.first_child().is_none()
+                && tokens(&unit).map(|t| t.kind()).eq([K::LParen, K::RParen])
+        })
 }
 
 // Only the final complete application, never an infix operand or a guard.

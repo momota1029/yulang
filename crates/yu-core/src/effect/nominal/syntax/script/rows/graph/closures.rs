@@ -96,6 +96,7 @@ impl Graph {
                         found.push(FreshCallback {
                             name: name.clone(),
                             start: node.text_range().start().into(),
+                            local_binding: None,
                             captures,
                         });
                     }

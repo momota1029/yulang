@@ -44,6 +44,7 @@ mod shared;
 mod state;
 pub(super) use state::Bound;
 mod tail;
+pub(super) use tail::unit_lambda;
 mod testing;
 mod thunk;
 pub(super) use catalog::{Catalog, Template};

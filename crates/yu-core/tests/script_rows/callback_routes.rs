@@ -254,3 +254,90 @@ say: run(8, go(3, z))"#,
         assert_eq!(String::from_utf8(stdout).unwrap(), expected);
     }
 }
+
+#[test]
+fn a_named_tail_wrapper_uses_its_local_definition_and_old_callback() {
+    let source = r#"my g() = 99
+our go(n: int, f: () -> int): int = if n == 0: f() else:
+    my g() = f()+1
+    go(n-1, g)
+go(3, \() -> 7)
+go(2, \() -> 30)
+g()"#;
+    check(source, &[("go", "int -> (() -> ['e] int) -> ['e] int")]);
+    assert_eq!(roots(source), ["10", "32", "99"]);
+    let bad = source.replace("-> 7)", "-> true)");
+    assert!(matches!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    ));
+}
+
+#[test]
+fn a_named_recursive_callback_does_not_move_its_handler_boundary() {
+    let program = r#"act ask:
+    our get: () -> int
+our run(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> run(n, k n)
+    v -> v
+our go(n: int, f: () -> int): int = if n == 0: f() else:
+    my g() = f()+1
+    go(n - 1, g)
+our z() = ask::get()
+"#;
+    let root = format!("{program}run(9, go(2, z))\nrun(8, go(3, z))");
+    assert_eq!(roots(&root), ["11", "11"]);
+    let unhandled = format!("{program}go(2, z)");
+    assert!(matches!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(unhandled.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Unhandled(_)
+    ));
+}
+
+#[test]
+fn inferred_unit_callbacks_can_be_replaced_and_swapped_in_a_tail_call() {
+    let replace = r#"our go(n: int, f) = if n == 0: f() else:
+    my g() = f()
+    go(n-1, g)
+go(3, \() -> 7)"#;
+    check(replace, &[("go", "int -> (() -> ['e] 'a) -> ['e] 'a")]);
+    assert_eq!(roots(replace), ["7"]);
+
+    let swap = r#"our go(n: int, f, g) = if n == 0: f()*10+g() else: go(n-1,g,f)
+go(0, \() -> 1, \() -> 2)
+go(1, \() -> 1, \() -> 2)
+go(2, \() -> 1, \() -> 2)
+go(3, \() -> 1, \() -> 2)"#;
+    assert_eq!(roots(swap), ["12", "21", "12", "21"]);
+    // These alternatives have the same source body but different captures.
+    let shared = format!(
+        "my make(x: int) = \\() -> x\n{}",
+        swap.replace("\\() -> 1, \\() -> 2", "make(1), make(2)")
+    );
+    assert_eq!(roots(&shared), ["12", "21", "12", "21"]);
+
+    for bad in [
+        swap.replace("-> 2)", "-> false)"),
+        swap.replace("\\() -> 2", "\\(x : int) -> x"),
+    ] {
+        assert!(matches!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.into())
+                .err()
+                .unwrap()
+                .cause,
+            Cause::InconsistentTypes
+        ));
+    }
+}

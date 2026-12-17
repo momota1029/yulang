@@ -447,6 +447,17 @@ impl Callback {
             )
     }
 
+    // An implicit unit parameter has no runtime port annotations,
+    // but it is still protected. Select from its concrete lexical
+    // closures and keep the same mask and visibility at transfer.
+    pub(super) fn initial_implicit_unit_callback(&self) -> bool {
+        self.window.previous.is_none()
+            && self.window.annotation.is_none()
+            && matches!(&*self.window.mask, Permission::Hidden)
+            && self.checks.is_empty()
+            && self.callee.concrete_unit_thunk()
+    }
+
     // Forwarding through the same signature can repeat a check.
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {

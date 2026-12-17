@@ -623,6 +623,16 @@ fn check_unit(arg: &Data, site: &Node) -> Check<()> {
 }
 
 impl Partial {
+    pub(super) fn local_thunk(&self) -> Option<(&Node, &Env)> {
+        (self.next == 0
+            && self.bound_at.is_none()
+            && self.group.is_none()
+            && self.def.receiver.is_none()
+            && self.def.clauses.is_empty()
+            && matches!(self.def.params.as_slice(), [Param::Unit]))
+        .then_some((&self.def.body, &self.local))
+    }
+
     // Local definitions have the same value environment as lambdas.
     // Reuse the partial closure at argument zero, capturing only lexical
     // reads. Dynamic handlers enter separately when the function is
@@ -754,6 +764,16 @@ impl Data {
             return def.params.get(start + index).map(Domain::read);
         }
         Some(Domain::lambda(self.lambda_params()?.nth(index)?))
+    }
+
+    /// Only a fully unapplied concrete thunk with an actual unit parameter.
+    pub(super) fn concrete_unit_thunk(&self) -> bool {
+        match self {
+            Self::Function(f) => matches!(f.params.as_slice(), [Param::Unit]),
+            Self::Partial(p) => p.local_thunk().is_some(),
+            Self::Lambda(_, n, 0) => effects::unit_lambda(n),
+            _ => false,
+        }
     }
 
     pub(super) fn computation(&self, index: usize) -> Option<Node> {

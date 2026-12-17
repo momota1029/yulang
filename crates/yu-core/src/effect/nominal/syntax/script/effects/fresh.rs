@@ -71,18 +71,36 @@ impl Driver<'_> {
                     };
                     env.insert(name.clone(), value);
                 }
+                let kind = if plan.local_binding.is_some() {
+                    K::BindingStatement
+                } else {
+                    K::LambdaExpression
+                };
                 let node = definition
                     .token_at_offset(plan.start.into())
                     .right_biased()
                     .and_then(|token| {
                         token.parent_ancestors().find(|n| {
-                            n.kind() == K::LambdaExpression
-                                && n.text_range().start() == plan.start.into()
+                            n.kind() == kind && n.text_range().start() == plan.start.into()
                         })
                     })
                     .ok_or_else(|| unsupported(site))?;
-                let lambda = Data::Lambda(Rc::new(env), node.clone(), 0);
-                let mut body = cb.fresh(local, lambda, &mut self.effects.crossings);
+                let (node, value) = if let Some(name) = &plan.local_binding {
+                    let group = if let Some(group) = self.local_groups.get(&node) {
+                        group.clone()
+                    } else {
+                        bindings::Group::read(self, env.position, &node)?
+                    };
+                    group.install(&mut env);
+                    let Some(value @ Data::Partial(part)) = env.get(name) else {
+                        return Err(unsupported(site));
+                    };
+                    let (body, _) = part.local_thunk().ok_or_else(|| unsupported(site))?;
+                    (body.clone(), value.clone())
+                } else {
+                    (node.clone(), Data::Lambda(Rc::new(env), node, 0))
+                };
+                let mut body = cb.fresh(local, value, &mut self.effects.crossings);
                 let layout = Self::capture_layout(&mut body, site)?;
                 let tag = self.steps.len();
                 self.emit_control(Control::Closing(Closing::Recipe { layout }));
@@ -116,7 +134,14 @@ impl Driver<'_> {
         let root = self.effects.origin(to);
         let staged = self.copy_closure(to, site)?;
         match &cb.callee {
-            Data::Lambda(closure, node, 0) => {
+            Data::Closure(from) if self.effects.origin(*from) == root => {
+                self.steps.push(Step::Set {
+                    to: staged,
+                    from: *from,
+                });
+            }
+            callee => {
+                let (node, closure) = fresh_source(callee).ok_or_else(|| unsupported(site))?;
                 let recipe = self.effects.fresh[&root]
                     .recipes
                     .iter()
@@ -141,14 +166,17 @@ impl Driver<'_> {
                 }
                 self.emit_control(Control::Closing(Closing::Make { tag, to: staged }));
             }
-            Data::Closure(from) if self.effects.origin(*from) == root => {
-                self.steps.push(Step::Set {
-                    to: staged,
-                    from: *from,
-                });
-            }
-            _ => return Err(unsupported(site)),
         }
         Ok(staged)
+    }
+}
+
+/// The AST identity identifies the code; the environment is the snapshot
+/// from the actual value. A named declaration is not resolved again at a call.
+pub(super) fn fresh_source(value: &Data) -> Option<(&Node, &Env)> {
+    match value {
+        Data::Lambda(env, node, 0) => Some((node, env)),
+        Data::Partial(part) => part.local_thunk(),
+        _ => None,
     }
 }
