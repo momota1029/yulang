@@ -804,6 +804,10 @@ run_cmd do
 #print axioms Yulang.ProjectedFlow.idle_iff
 #print axioms Yulang.CallSite.exact_of_check
 #print axioms Yulang.CallSite.solutions_iff
+#print axioms Yulang.FormalRoutes.closure_iff
+#print axioms Yulang.FormalRoutes.skipped
+#print axioms Yulang.FormalRoutes.routes_of_check
+#print axioms Yulang.FormalRoutes.exact_of_check
 #print axioms Yulang.GraphReplay.parameters
 #print axioms Yulang.GraphReplay.boundary_of_check
 #print axioms Yulang.GraphReplay.projection

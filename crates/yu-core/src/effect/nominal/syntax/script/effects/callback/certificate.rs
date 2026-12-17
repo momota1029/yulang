@@ -235,6 +235,17 @@ fn check_visibility_traces() {
     let prelude = Prelude::standard().unwrap();
     REPORT.with_borrow_mut(|r| *r = Some(Default::default()));
     for (body, expected) in [
+        // The third callback reaches the first through another formal.
+        // Its protections must not be collapsed to one direct edge.
+        (
+            r"our rotate(f: () -> [ask] int, g, h, x: [ask] _) = catch x:
+    ask::get(), k -> rotate(g,h,f,k (f()))
+our a () = 1
+our b () = 2
+our c () = 3
+say (rotate(a,b,c,ask::get()*100+ask::get()*10+ask::get()))",
+            "123",
+        ),
         // The forward call registers a pending result. The call back
         // into make needs a fresh list center for its empty result.
         (
@@ -346,6 +357,7 @@ say (deep (p (\x -> \i -> x i)))",
     // obligations now checked together, even when inputs are supplied.
     REPORT.with_borrow(|r| {
         r.as_ref().unwrap().require(&[
+            "indirect route",
             "pending result",
             "empty result",
             "registration",
@@ -382,6 +394,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();
     for name in [
+        "Yulang.FormalRoutes.check ",
         "Yulang.CallSite.check ",
         "Yulang.CallEmission.checkArgument ",
         "Yulang.GraphReplay.check ",
@@ -412,7 +425,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large

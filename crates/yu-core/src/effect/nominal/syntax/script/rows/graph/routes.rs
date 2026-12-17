@@ -31,10 +31,14 @@ impl Graph {
         &self,
         params: &HashMap<String, Id>,
     ) -> Box<[CallbackRoute]> {
+        #[cfg(test)]
+        let mut trace = observations::formals::Routes::default();
         if params.len() < 3
             || self.forwarded.is_empty()
             || !params.values().any(|i| self.computations.contains_key(i))
         {
+            #[cfg(test)]
+            trace.finish(self, params, &[]);
             return Box::default();
         }
         let functions: HashMap<_, _> = params
@@ -42,6 +46,8 @@ impl Graph {
             .filter_map(|(name, &i)| Some((self.ports[i].arrow?.latent, name)))
             .collect();
         if functions.len() < 2 {
+            #[cfg(test)]
+            trace.finish(self, params, &[]);
             return Box::default();
         }
         // Keep the immediate predecessors too. Jumping across a formal
@@ -62,6 +68,8 @@ impl Graph {
                     }
                 },
                 |i| {
+                    #[cfg(test)]
+                    trace.first(to, i);
                     if i != to && functions.contains_key(&i) {
                         inputs.push(i);
                     }
@@ -78,6 +86,8 @@ impl Graph {
                 to,
                 |i| direct.get(&i).map_or(&[], Vec::as_slice),
                 |i| {
+                    #[cfg(test)]
+                    trace.second(to, i);
                     if i != to {
                         sources.push(functions[&i].clone());
                     }
@@ -93,6 +103,8 @@ impl Graph {
             });
         }
         routes.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        #[cfg(test)]
+        trace.finish(self, params, &routes);
         routes.into()
     }
 
