@@ -354,6 +354,53 @@ go(3, \() -> 70)"#;
     assert_eq!(roots(source), ["17", "18", "23", "76"]);
 }
 
+const SCALAR_CASE_CALLBACK: &str = r#"our go(n: int, f: () -> int): int = case n:
+    0 -> f()
+    _ -> go(n - 1, \() -> f() + n)
+"#;
+
+#[test]
+fn a_scalar_case_wrapper_saves_its_callback_and_current_argument() {
+    let source = format!(
+        "{SCALAR_CASE_CALLBACK}{}",
+        r#"go(0, \() -> 7)
+go(1, \() -> 7)
+go(3, \() -> 7)
+go(3, \() -> 30)"#
+    );
+    check(&source, &[("go", "int -> (() -> ['e] int) -> ['e] int")]);
+    assert_eq!(roots(&source), ["7", "8", "13", "36"]);
+
+    let bad = source.replace(r#"go(3, \() -> 30)"#, r#"go(3, \() -> true)"#);
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn a_scalar_case_wrapper_does_not_absorb_a_captured_effect() {
+    let source = format!(
+        r#"act ask:
+    our get: () -> int
+my run (action:[ask] _) = catch action:
+    ask::get(), k -> k 9
+{SCALAR_CASE_CALLBACK}my get () = ask::get()
+run (go(3, get))"#
+    );
+    assert_eq!(roots(&source), ["15"]);
+
+    let unhandled = source.replace("run (go(3, get))", "go(3, get)");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(unhandled.into())
+        .err()
+        .unwrap();
+    assert!(matches!(err.cause, Cause::Unhandled(_)));
+}
+
 #[test]
 fn a_fresh_callback_survives_a_recursive_call_that_keeps_a_caller() {
     let source = r#"our go(n: int, f: () -> int): int =

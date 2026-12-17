@@ -386,11 +386,10 @@ impl Driver<'_> {
             return None;
         }
         let arg = strip(&args.items[slot].1).ok()?;
-        let mut nested = f.body.descendants().filter(|n| {
-            matches!(
-                n.kind(),
-                K::BindingStatement | K::CaseArm | K::CatchArm | K::LambdaExpression
-            )
+        let mut nested = f.body.descendants().filter(|n| match n.kind() {
+            K::CaseArm => !scalar_case_arm(n, &scalars),
+            K::BindingStatement | K::CatchArm | K::LambdaExpression => true,
+            _ => false,
         });
         let wrapper = nested.next()?;
         if nested.next().is_some() {
@@ -820,6 +819,37 @@ pub(in super::super) fn unit_lambda(node: &Node) -> bool {
         })
 }
 
+// These arms do not add bindings, evaluate a guard, or move a handler
+// boundary. A closed recipe can read the same scalar formal as in an if.
+fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> bool {
+    let Ok((pat, None, _)) = super::super::control::case_arm(arm) else {
+        return false;
+    };
+    let Some(case) = arm.parent().and_then(|block| block.parent()) else {
+        return false;
+    };
+    if case.kind() != K::CaseExpression {
+        return false;
+    }
+    let Ok([subject, _]) = children(&case, [K::CaseScrutinee, K::CaseBlock]) else {
+        return false;
+    };
+    let mut atoms = pat.children();
+    let simple = match (atoms.next(), atoms.next()) {
+        (Some(atom), None) => match atom.kind() {
+            K::IntegerPattern => true,
+            K::IdentifierPattern => identifier(&atom).as_deref() == Ok("_"),
+            _ => false,
+        },
+        _ => false,
+    };
+    simple
+        && one(&subject, K::OperatorChain)
+            .and_then(|chain| one(&chain, K::IdentifierExpression))
+            .and_then(|id| identifier(&id))
+            .is_ok_and(|name| scalars.contains(&name))
+}
+
 // A fresh argument must be passed by a complete call in the function
 // body, not inside another call's unevaluated argument. An infix operand
 // uses the same lexical window but keeps a continuation after Invoke.
@@ -894,4 +924,23 @@ fn tail_position(site: &Node, body: &Node, member: bool) -> bool {
         n = parent;
     }
     true
+}
+
+#[cfg(test)]
+#[test]
+fn a_transparent_scalar_case_adds_no_guard_or_binding() {
+    let scalars = std::collections::BTreeSet::from(["n".into()]);
+    let prelude = Prelude::standard().unwrap();
+    for (source, allowed) in [
+        ("case n: 0 -> 1", true),
+        ("case n: _ -> 1", true),
+        ("case n: f -> f", false),
+        ("case n: _ if ask::get() -> 1", false),
+        ("case ask::get(): _ -> 1", false),
+        ("case other: _ -> 1", false),
+    ] {
+        let root = prelude.parse(source.into()).unwrap();
+        let arm = root.descendants().find(|n| n.kind() == K::CaseArm).unwrap();
+        assert_eq!(scalar_case_arm(&arm, &scalars), allowed, "{source}");
+    }
 }

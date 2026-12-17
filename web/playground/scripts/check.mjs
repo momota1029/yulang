@@ -649,6 +649,19 @@ assert.equal(freshCallback.error, null);
 assert.deepEqual(freshCallback.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
 assert.deepEqual(freshCallback.roots, ["10", "11", "13", "32"]);
 
+// A binding-free integer case uses the same callback and scalar slots as an if.
+const caseCallbacks = String.raw`pub go(n: int, f: () -> int): int = case n:
+    0 -> f()
+    _ -> go(n - 1, \() -> f() + n)
+go(0, \() -> 7)
+go(1, \() -> 7)
+go(3, \() -> 7)
+go(3, \() -> 30)`;
+const caseCallback = run(caseCallbacks);
+assert.equal(caseCallback.error, null);
+assert.deepEqual(caseCallback.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
+assert.deepEqual(caseCallback.roots, ["7", "8", "13", "36"]);
+
 // The callbacks still see their original outer handler after transfer.
 const callbackOuter = `act ask:
     our get: () -> int
