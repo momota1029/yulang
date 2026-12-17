@@ -1,0 +1,21 @@
+first	second	join	call	old-ab	new-ab	old-ba	new-ba
+debug	debug	1		p: list '_a -> (str, str)	"Ambiguous(""Debug"")"	"Ambiguous(""Debug"")"	"Ambiguous(""Debug"")"
+debug	debug	1	[2]	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)
+debug	debug	1	[true]	p: list ('_a | bool) -> (str, str)	p: list bool -> (str, str)	p: list bool -> (str, str)	p: list bool -> (str, str)
+debug	debug	2.5	[1]	p: list ('_a | int) -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)
+debug	debug	1	"[""a""]"	p: list ('_a | str) -> (str, str)	p: list str -> (str, str)	p: list str -> (str, str)	p: list str -> (str, str)
+debug	show	1		p: list '_a -> (str, str)	"Ambiguous(""Debug"")"	p: list '_a -> (str, str)	"Ambiguous(""Debug"")"
+debug	show	1	[2]	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)
+debug	show	1	[true]	p: list ('_a | bool) -> (str, str)	p: list bool -> (str, str)	p: list ('_a | bool) -> (str, str)	p: list bool -> (str, str)
+debug	show	2.5	[1]	p: list ('_a | int) -> (str, str)	p: list int -> (str, str)	p: list ('_a | int) -> (str, str)	p: list int -> (str, str)
+debug	show	1	"[""a""]"	p: list ('_a | str) -> (str, str)	p: list str -> (str, str)	p: list ('_a | str) -> (str, str)	p: list str -> (str, str)
+show	debug	1		"Ambiguous(""Display"")"	"Ambiguous(""Display"")"	"Ambiguous(""Display"")"	"Ambiguous(""Display"")"
+show	debug	1	[2]	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)
+show	debug	1	[true]	p: list bool -> (str, str)	p: list bool -> (str, str)	p: list bool -> (str, str)	p: list bool -> (str, str)
+show	debug	2.5	[1]	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)
+show	debug	1	"[""a""]"	p: list str -> (str, str)	p: list str -> (str, str)	p: list str -> (str, str)	p: list str -> (str, str)
+show	show	1		p: list '_a -> (str, str)	"Ambiguous(""Display"")"	"Ambiguous(""Display"")"	"Ambiguous(""Display"")"
+show	show	1	[2]	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)
+show	show	1	[true]	p: list ('_a | bool) -> (str, str)	p: list bool -> (str, str)	p: list bool -> (str, str)	p: list bool -> (str, str)
+show	show	2.5	[1]	p: list ('_a | int) -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)	p: list int -> (str, str)
+show	show	1	"[""a""]"	p: list ('_a | str) -> (str, str)	p: list str -> (str, str)	p: list str -> (str, str)	p: list str -> (str, str)
