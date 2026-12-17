@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.OutputReplay Yulang.RustOutput Yulang.GroundedDispatch Yulang.PendingTuple Yulang.InitializerInputs Yulang.WeakKeys Yulang.WeakTail Yulang.DefaultTuple
+lake build --wfail Yulang.OutputReplay Yulang.RustOutput Yulang.GroundedDispatch Yulang.PendingTuple Yulang.InitializerInputs Yulang.WeakKeys Yulang.WeakTail Yulang.DefaultTuple Yulang.WeakFields
 lake env lean --trust=0 --run RunRustDefaultTuple.lean
 lake env lean --trust=0 --run RunRustOutput.lean
 YULANG_OUTPUT_REPORT="$out/Outputs.lean" \

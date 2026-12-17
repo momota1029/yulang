@@ -4,7 +4,19 @@
 //! literal has already reached the receiver on a different path.
 use super::*;
 
+mod fields;
+#[cfg(test)]
+mod observations;
+
 type Key = (u64, Id);
+
+#[derive(Clone, Default)]
+pub(in super::super) struct Bindings {
+    pub(in super::super) keys: HashMap<Key, Option<Base>>,
+    declared: HashSet<Id>,
+    #[cfg(test)]
+    traces: Vec<String>,
+}
 
 struct Choice {
     base: Base,
@@ -121,18 +133,14 @@ impl Plan {
             .iter()
             .filter_map(|(s, k, v)| {
                 let key = (k.as_ref()?.unary()?.id, *v);
-                (targets.contains_key(&key) && g.leaf(*s)).then_some((key, *s))
+                (targets.keys.contains_key(&key) && g.leaf(*s)).then_some((key, *s))
             })
             .peekable();
         if sources.peek().is_none() {
             return Self::default();
         }
 
-        let formal = open
-            .iter()
-            .copied()
-            .filter(|&i| !g.ports[i].annotated)
-            .collect();
+        let formal = targets.inputs(g, open);
         let shared = shared::Ports::new(g).leaves.into_iter().collect();
         let blocked = g
             .elements
@@ -197,7 +205,7 @@ impl Plan {
                 continue;
             };
             if let Some(table) = g.weak_unary.as_mut() {
-                table.insert(key, Some(choice.base));
+                table.keys.insert(key, Some(choice.base));
             }
             for (id, upper) in choice.pins {
                 g.require(id, upper);

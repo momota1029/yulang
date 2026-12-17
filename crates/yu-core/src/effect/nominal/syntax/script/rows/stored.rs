@@ -217,8 +217,17 @@ impl Store {
             }
             let root = s.open(&mut g, true, None);
             g.projections.push(root);
-            if s.stored.is_some() {
+            if let Some(owner) = s.stored {
                 weak_ops.extend_from_slice(&g.operators[ops..]);
+                let mut unary = g.elements[elements..]
+                    .iter()
+                    .filter_map(|(_, key, item)| Some(((key.as_ref()?.unary()?.id, *item), None)))
+                    .peekable();
+                if unary.peek().is_some() {
+                    let table = g.weak_unary.get_or_insert_default();
+                    table.keys.extend(unary);
+                    table.declared(&s.ty, owner, &g.shared);
+                }
                 if selections.is_some() && !s.elements.is_empty() {
                     let first = weak_elements.len();
                     // Scheme::open emits one demand per original slot.
@@ -239,13 +248,6 @@ impl Store {
                     g.elements[elements..].to_vec(),
                     g.displays[displays..].to_vec(),
                 ));
-            }
-        }
-        for (_, key, item) in &weak_elements {
-            if let Some(role) = key.as_ref().and_then(|k| k.unary()) {
-                g.weak_unary
-                    .get_or_insert_default()
-                    .insert((role.id, *item), None);
             }
         }
         match g.solve_stored() {
@@ -276,9 +278,9 @@ impl Store {
         if let Err(role) = g.resolve_weak_displays(&weak_displays) {
             return Err(error(site, Cause::Ambiguous(role.role().into())));
         }
-        if let (Some(out), Some(keys)) = (selections, g.weak_unary.as_deref()) {
+        if let (Some(out), Some(table)) = (selections, g.weak_unary.as_deref()) {
             for (binding, range) in slots {
-                terminal::publish(out, binding, &weak_elements[range], keys);
+                terminal::publish(out, binding, &weak_elements[range], &table.keys);
             }
         }
         for (s, root, mut local_ops, mut local_elements, mut displays) in exports {

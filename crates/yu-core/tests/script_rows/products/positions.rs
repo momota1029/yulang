@@ -393,3 +393,44 @@ fn optional_tuple_rows_and_dictionaries_use_the_join_before_specializing() {
     check(&src, &[("read", "() -> int")]);
     assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["99"]);
 }
+
+#[test]
+fn weak_record_inputs_bind_to_their_own_slots_before_or_after_acquiring_width() {
+    for (arg, first, ty) in [
+        ("{u}", "w {u:(1,2),}", "{u: (float, any)}"),
+        ("{u=(1,2)}", "w {}", "{u?: (float, any)}"),
+    ] {
+        let defs = format!("{EFFECTS}{WEAK_ROLE}\nmy id x=x\nmy own {arg}=u.0.f\nour w=id own");
+        let last = "our other ()=w {u:(2.0,1),}";
+        let src =
+            format!("{defs}\nour read ()={first}\n{last}\noutside(read ())\noutside(other ())");
+        check(
+            &src,
+            &[
+                ("w", &format!("{ty} -> [ask] int")),
+                ("read", "() -> [ask] int"),
+                ("other", "() -> [ask] int"),
+            ],
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["2", "2"]);
+        reject(&format!("{defs}\nour read (): [] int={first}\n{last}"));
+    }
+    let defs = format!("{EFFECTS}{WEAK_ROLE}\nmy id x=x\nmy own {{u=(1,2)}}=u.0.f\nmy w=id own");
+    // A second evaluation of id own gets a different binding key.
+    let src = format!(
+        "{defs}\nmy v=id own\nour read ()=w {{u:(1,1),}}\nour other ()=v {{u:(2.0,1),}}\nread ()\noutside(other ())"
+    );
+    check(&src, &[("read", "() -> int"), ("other", "() -> [ask] int")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["55", "2"]
+    );
+    // Evidence on the result of a default is not a call supplying its argument.
+    let src = format!("{defs}\nour read ()=w {{}}");
+    let e = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .err()
+        .unwrap();
+    assert_eq!(e.cause, Cause::Ambiguous("F".into()));
+}

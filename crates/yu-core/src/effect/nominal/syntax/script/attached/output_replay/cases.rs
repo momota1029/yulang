@@ -212,5 +212,15 @@ impl F (w 'x 'y) where {premises}:
             .into(),
         Some("1"),
     ));
+    cases.push((
+        format!("{F}\nmy own {{u=(1,2)}}=u.0.f\nmy id x=x\nmy w=id own\nour read ()=w {{u:(2.0,1),}}\nread ()"),
+        Some("99"),
+    ));
+    cases.push((
+        format!(
+            "{F}\nmy own {{u}}=u.0.f\nmy id x=x\nmy w=id own\nour read ()=w {{u:(2.0,1),}}\nread ()"
+        ),
+        Some("99"),
+    ));
     cases
 }
