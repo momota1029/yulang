@@ -308,3 +308,40 @@ fn only_a_display_header_on_its_own_line_groups_the_derivation() {
         );
     }
 }
+
+#[test]
+fn executable_comments_own_only_blank_lines_and_do_not_parse_commands() {
+    let src = "...\n前\r\n  // \\absent; $broken\r\nhttps://host/a /* 外 /* 内 */ 後 */後 // 注\n$$\nx /* & */ = 1 // $\n$$";
+    let file = parse(src);
+    let root = file.source_root();
+    assert!(
+        file.structural_recoveries().is_empty(),
+        "{:#?}",
+        root.syntax()
+    );
+    let all = root
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(|t| t.into_token())
+        .collect::<Vec<_>>();
+    let parts = |kind| {
+        all.iter()
+            .filter(|t| t.kind() == kind)
+            .map(|t| t.text())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        parts(K::LineComment),
+        ["  // \\absent; $broken\r\n", "// 注", "// $"]
+    );
+    assert_eq!(parts(K::BlockComment), ["/* 外 /* 内 */ 後 */", "/* & */"]);
+    for s in ["...\n/* 未完", "...\n$$\nx /*未完"] {
+        let file = parse(s);
+        assert!(
+            file.source_root()
+                .syntax()
+                .descendants()
+                .any(|n| n.kind() == K::Error)
+        );
+    }
+}

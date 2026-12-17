@@ -460,7 +460,15 @@ fn raw_text_length(source: &str, active_close: Option<ActiveClose>, math: bool) 
     let mut length = first.len_utf8();
     while length < source.len()
         && !inline_boundary(&source[length..], active_close)
-        && !(math && (source[length..].starts_with('$') || source[length..].starts_with("\\$")))
+        && !(math
+            && (source[length..].starts_with("/*")
+                || source[length..].starts_with("//")
+                    && source[..length]
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_whitespace)
+                || source[length..].starts_with('$')
+                || source[length..].starts_with("\\$")))
     {
         length += source[length..]
             .chars()

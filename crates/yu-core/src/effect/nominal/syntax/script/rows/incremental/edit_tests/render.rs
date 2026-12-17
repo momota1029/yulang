@@ -396,3 +396,22 @@ fn ranges_follow_the_edit_path_and_replay_every_effect() {
         }
     }
 }
+
+#[test]
+fn comment_edits_keep_the_whole_visible_leaf() {
+    let mut src = DOC.replace("前", "前/* 仮 */半");
+    let mut s = Incremental::default();
+    s.inspect_script(src.as_str().into()).unwrap();
+    for (from, to, visible) in [
+        ("仮", r"/* 注 */ \missing;", "前半"),
+        ("前", "左", "左半"),
+        ("半", "端", "左端"),
+    ] {
+        let out = change(&mut s, &mut src, from, to);
+        assert!(out.contains(&format!("<span>{visible}</span>")), "{out}");
+    }
+    let mut src = DOC.replace("前", "先 // メモ\n次");
+    s.inspect_script(src.as_str().into()).unwrap();
+    assert!(change(&mut s, &mut src, "先 ", "先").contains("先// メモ"));
+    assert!(!change(&mut s, &mut src, "先", "先 ").contains("メモ"));
+}

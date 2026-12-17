@@ -4,7 +4,9 @@
 //! §§4–6.1 and 7–11. Document envelopes belong to later gates.
 
 use std::ops::Range;
+mod comment;
 mod math;
+pub use comment::yumark_comment;
 
 use unicode_ident::{is_xid_continue, is_xid_start};
 
@@ -2514,6 +2516,9 @@ where
             let rest = &self.source[self.position..limit];
             if reference && rest.starts_with(['\r', '\n', '}']) {
                 break;
+            }
+            if self.executable && self.comment(limit, false) {
+                continue;
             }
             // Headings and definitions interrupt paragraphs. A line-start
             // reference stays inline until paragraph classification.

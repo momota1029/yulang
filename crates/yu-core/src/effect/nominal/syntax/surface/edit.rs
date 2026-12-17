@@ -181,6 +181,11 @@ impl Surface {
                 };
                 if !safe(before)
                     || !safe(text)
+                    // Edits can change whether a following slash pair
+                    // opens a comment and whether it occupies a whole line.
+                    || token.next_token().is_some_and(|next| {
+                        matches!(next.kind(), K::LineComment | K::BlockComment)
+                    })
                     || !token.prev_token()?.text().ends_with(['[', '{', ';', '\n'])
                     || !matches!(
                         owner.ancestors().find(|n| n.kind() != K::YmDoc)?.kind(),

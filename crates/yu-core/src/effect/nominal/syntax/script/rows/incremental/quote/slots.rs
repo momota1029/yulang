@@ -176,7 +176,12 @@ impl Slots {
         if [t.prev_token(), t.next_token()]
             .into_iter()
             .flatten()
-            .any(|n| matches!(n.kind(), K::Newline | K::YmText))
+            .any(|n| {
+                matches!(
+                    n.kind(),
+                    K::Newline | K::YmText | K::LineComment | K::BlockComment | K::MathEscape
+                )
+            })
         {
             return None;
         }

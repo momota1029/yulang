@@ -84,6 +84,9 @@ where
             {
                 break;
             }
+            if ch == '/' && self.comment(b.end, true) {
+                continue;
+            }
             if ch == '(' {
                 self.sink.enter(K::MathGroup);
                 self.emit_token(K::LParen, start..start + 1);

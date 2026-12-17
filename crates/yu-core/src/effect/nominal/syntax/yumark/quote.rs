@@ -25,15 +25,16 @@ pub enum Leaf {
 #[derive(Default)]
 struct Run {
     leaves: Vec<Leaf>,
-    // Start of the first physical newline since the last nonblank token.
-    newline: Option<usize>,
+    // The first pending newline has distinct source and visible offsets
+    // when a comment or an escape precedes it.
+    newline: Option<(usize, usize)>,
 }
 
 impl Run {
     fn append(&mut self, start: usize, text: &str) {
         let end = start + text.len();
         if let Some(Leaf::Text { value, span }) = self.leaves.last_mut() {
-            debug_assert_eq!(span.end, start);
+            debug_assert!(span.end <= start);
             value.push_str(text);
             span.end = end;
         } else {
@@ -44,9 +45,9 @@ impl Run {
         }
     }
 
-    fn separate(&mut self, paragraphs: &mut Vec<Paragraph>, end: usize) {
+    fn separate(&mut self, paragraphs: &mut Vec<Paragraph>, (end, visible): (usize, usize)) {
         if let Some(Leaf::Text { value, span }) = self.leaves.last_mut() {
-            value.truncate(value.len() - (span.end - end));
+            value.truncate(visible);
             span.end = end;
             if value.is_empty() {
                 self.leaves.pop();
@@ -105,6 +106,13 @@ fn scan(
     // Each owns at least one byte of the u32-sized source.
     let mut piece = 0u32;
     let mut boundary = false;
+    let mut last = doc.last_token();
+    while let Some(t) = &last
+        && matches!(t.kind(), K::LineComment | K::BlockComment)
+        && t.text_range().start() > doc.text_range().start()
+    {
+        last = t.prev_token();
+    }
     let mut walk = doc.preorder_with_tokens();
     while let Some(event) = walk.next() {
         let rowan::WalkEvent::Enter(element) = event else {
@@ -158,10 +166,13 @@ fn scan(
             NodeOrToken::Node(n) => return Err(unsupported(&n)),
             NodeOrToken::Token(t) => {
                 piece += 1;
+                if matches!(t.kind(), K::LineComment | K::BlockComment) {
+                    continue;
+                }
                 // Retain the physical terminator in the CST, but not in the last leaf.
                 if node.kind() == K::Manuscript
                     && t.kind() == K::Newline
-                    && t.text_range().end() == doc.text_range().end()
+                    && last.as_ref() == Some(&t)
                 {
                     continue;
                 }
@@ -176,7 +187,10 @@ fn scan(
                             run.separate(&mut paragraphs, end);
                             continue;
                         }
-                        run.newline = Some(start);
+                        run.newline = Some(match run.leaves.last() {
+                            Some(Leaf::Text { span, value }) => (span.end, value.len()),
+                            _ => (start, 0),
+                        });
                     }
                     K::Newline => (),
                     K::YmText if t.text().trim_matches([' ', '\t']).is_empty() => (),

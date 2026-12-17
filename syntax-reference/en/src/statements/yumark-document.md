@@ -193,3 +193,9 @@ following derivation as one reference target. The identifier is optional.
 Spaces and tabs may surround the header. The ordinary `$$` closes the
 display. Row labels are invalid even in an anonymous group. With other
 content on the opening line, the colon remains part of the formula.
+
+In executable text and math, `//` starts a line comment at the start of a
+line or after whitespace. Block comments delimited by `/*` and `*/` may
+nest and must close. A comment-only line disappears with its indentation
+and newline. A trailing comment on a content line leaves the newline.
+Math strings and plain heading titles keep literal comment markers.

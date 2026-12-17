@@ -23,6 +23,9 @@ struct Run {
     bytes: Range<usize>,
     sites: Vec<Site>,
     omitted: Vec<usize>,
+    // (visible byte boundary, cumulative bytes of skipped comments).
+    // Unlike an escape, a comment belongs to neither adjacent glyph.
+    gaps: Vec<(usize, usize)>,
 }
 
 #[derive(Serialize)]
@@ -107,13 +110,24 @@ impl Origins {
         }
         let mut sites = self.stack.clone();
         let mut omitted = Vec::new();
+        let mut gaps = Vec::new();
         if let Some(last) = self.stack.last_mut().filter(|s| s.literal) {
             let input = &source[last.span.start + last.consumed..last.span.end];
             let value = text.ok_or("expected text for literal origin")?;
             let mut at = 0;
             // Map a printed dollar onto both bytes of the escape. Keep
             // offsets at the start of each run for cluster projection.
+            let base = last.span.start + last.consumed;
+            let mut skipped = 0;
             for (index, ch) in value.char_indices() {
+                while let Some((kind, end)) = yu_syntax::yumark_comment(source, base + at) {
+                    if kind == yu_syntax::SyntaxKind::Error || end > last.span.end {
+                        return Err(format!("invalid comment at {:?}", last.span));
+                    }
+                    skipped += end - (base + at);
+                    at = end - base;
+                    gaps.push((index, skipped));
+                }
                 if ch == '$' && input[at..].starts_with(r"\$") {
                     omitted.push(index);
                     at += 1;
@@ -136,6 +150,7 @@ impl Origins {
             bytes,
             sites,
             omitted,
+            gaps,
         });
         Ok(())
     }
@@ -167,7 +182,16 @@ impl Origins {
                     let b = bytes.end.min(r.bytes.end) - r.bytes.start;
                     let start = site.span.start;
                     let offset = |byte| start + byte + r.omitted.partition_point(|at| *at < byte);
-                    (offset(a)..offset(b), "literal")
+                    let gap = |byte, after| {
+                        let count = r
+                            .gaps
+                            .partition_point(|&(at, _)| at < byte || after && at == byte);
+                        if count == 0 { 0 } else { r.gaps[count - 1].1 }
+                    };
+                    (
+                        offset(a) + gap(a, true)..offset(b) + gap(b, false),
+                        "literal",
+                    )
                 } else {
                     (site.span.clone(), "embedding")
                 };

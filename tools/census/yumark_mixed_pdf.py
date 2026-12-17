@@ -1,4 +1,5 @@
 """Inspect actual PDF positions with MuPDF, Asana Math and IPAex Mincho."""
+import json
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,18 @@ def check(binary, math_font, body_font, directory):
     [sample] = pages((examples / "yumark-japanese.yum").read_text())
     text = "".join(g[0] for g in sample)
     assert text.startswith("二点の中点") and "𝑥" in text and "𝑦" in text and "\ufffc" not in text
+
+    # Comments are absent from both adjacent cluster ranges. A visible
+    # escaped dollar still owns its two source bytes, even after a gap.
+    body = "前/* 外 /* 内 */ 後 */後\r\n  // \\absent;\r\n次 // 注\r\n\\$\r\n"
+    source.write_bytes((header + marker + body).encode())
+    result = subprocess.run(
+        [binary, "--map", "--flow", source, pdf, "𝑥", math_font, body_font],
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    raw = source.read_bytes()
+    spans = [e["source"] for e in json.loads(result.stdout)["entries"] if e["kind"] == "literal"]
+    assert [raw[s["start"]:s["end"]].decode() for s in spans] == ["前", "後", "次", r"\$"]
 
     # Measure the same math glyph next to kanji/kana, delimiters and spaces.
     fill = "水" * 28

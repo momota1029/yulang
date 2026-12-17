@@ -1749,3 +1749,33 @@ bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
 連続する本文を分割すると結合の辞書を余分に呼び得るため、一つの葉に保つ。
 印刷時には原稿の飛び越した範囲を反映する。既存の位置合わせの補題が扱うのは
 左右に分けた後の幅であり、字句の分類や省略した印の復元は実装との照合を要する。
+
+[位置合わせの補題](../../lean/Yulang/BoxPlacement.lean) の `aligned_fold` では
+解析済みの因子列に対し、コメントを読み飛ばしながら順に状態を更新する結果と、
+コメントを除いて関係記号の直前で分け、左、右の順に同じ操作を行う結果が一致する。
+状態は実行の履歴を含んでもよい。Rust の因子の読み取りやコメント範囲の決定自体は
+仮定するモデルであり、§6 の未証明項目は減らない。
+[検算原稿](../verification/yumark-derivation.yum)で明示の揃え位置を省き、
+行コメントとブロックコメントを加えた結果を、変更前の `cbb4daeb1` と比較した。
+上の手順で得た PDF のバイト列は一致した。
+
+この変更の検査には以下を用いた。Rust の対象テストで 915 件が成功し、
+実行対象から外れている 11 件は含めない。Clippy は警告を残して成功した。
+Lean の補題は公理監査で `propext` と `Quot.sound` のみに依存した。
+
+```sh
+cargo fmt --check
+cargo xtask check-graph
+cargo check --workspace --locked
+cargo test --locked -p yu-syntax --test quoted_documents
+cargo test --locked -p yu-syntax --lib yumark:: -- --test-threads=4
+cargo test --locked -p yu-core --features syntax,pdf --lib --test typeset --test pagination \
+  --test script_rows --example math_pdf --example math_metrics -- --test-threads=4
+cargo clippy --locked -p yu-syntax -p yu-core --features yu-core/syntax,yu-core/pdf --lib --example math_pdf --no-deps
+(cd lean && lake build --wfail && lake env lean --trust=0 Audit.lean)
+bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
+math=/usr/share/fonts/opentype/asana-math/Asana-Math.otf
+body=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+python3 -B tools/census/yumark_references.py "$bin" "$math" "$body" /usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
+python3 -B tools/census/yumark_mixed_pdf.py "$bin" "$math" "$body"
+```

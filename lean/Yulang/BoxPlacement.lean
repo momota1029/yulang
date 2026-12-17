@@ -258,6 +258,24 @@ theorem fence_position (up down glyphUp glyphDown target : Int)
   · intro z _ _
     omega
 
+/-- After factor parsing, comments have no payload. A factor may
+contain several suspended calls. Selecting the first outer relation as
+a column boundary preserves their order for any state transition,
+including the trace of emitted requests stored in that state. -/
+theorem aligned_fold {α σ : Type} (step : σ → α → σ) (init : σ)
+    (rel : α → Bool) (row : List (Option α)) :
+    let items := row.filterMap id
+    let lhs := items.takeWhile (fun x => !rel x)
+    let rhs := items.dropWhile (fun x => !rel x)
+    rhs.foldl step (lhs.foldl step init) =
+      row.foldl (fun s t => match t with | none => s | some x => step s x) init := by
+  dsimp
+  rw [← List.foldl_append, List.takeWhile_append_dropWhile]
+  induction row generalizing init with
+  | nil => rfl
+  | cons item rest ih =>
+    cases item <;> simp [ih]
+
 /-- An aligned pair is measured once. All relation cells start at the
 same x, even when the left operand is empty on continuation rows. -/
 theorem aligned_cells (l r left right gap : Nat)

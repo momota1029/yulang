@@ -203,3 +203,29 @@ $$).mathml"#;
     assert_eq!(result.matches("text-align:left").count(), 9);
     assert!(!output("say ('$$:one\nx=1\n$$).mathml").contains("text-align:left"));
 }
+
+#[test]
+fn comments_do_not_draw_split_paragraphs_or_introduce_holes() {
+    let draw = |text: &str| output(&format!("{}{DRAW}...\n{text}", header()));
+    let original = "前後\n次 // 注\n段\n\n末";
+    let body = "前/* \\missing; /* 中 */ */後\n  // $未完\n次 // 注\n段\n /* */\n\n末\n// 最後";
+    let expected = draw(&original.replace("// 注", ""));
+    assert_eq!(draw(body), expected);
+    assert_eq!(
+        draw(&body.replace('\n', "\r\n")),
+        draw(&original.replace("// 注", "").replace('\n', "\r\n"))
+    );
+    assert_eq!(
+        draw("https://example.org/x"),
+        "<p>https://example.org/x</p>\n"
+    );
+    assert_eq!(draw("前/* 注 */後"), draw("前後"));
+    assert_eq!(
+        output(r#"say ('$"//" + 1/* ignored */ /2$).mathml"#),
+        output(r#"say ('$"//" + 1/2$).mathml"#)
+    );
+    assert_eq!(
+        draw("$$\na /* & */ = 1 \\ // \\missing; $$\n = 2\n$$"),
+        draw("$$\na &= 1 \\\n &= 2\n$$")
+    );
+}

@@ -64,7 +64,12 @@ fn symbol(x: &Item) -> &str {
 
 fn items(n: &Node) -> Vec<Item> {
     n.children_with_tokens()
-        .filter(|t| !matches!(t.kind(), K::Whitespace | K::LParen | K::RParen))
+        .filter(|t| {
+            !matches!(
+                t.kind(),
+                K::Whitespace | K::LineComment | K::BlockComment | K::LParen | K::RParen
+            )
+        })
         .collect()
 }
 
