@@ -236,6 +236,16 @@ fn check_visibility_traces() {
     REPORT.with_borrow_mut(|r| *r = Some(BTreeSet::new()));
     for (body, expected) in [
         (
+            r"our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> 30
+our read i = ask::get()
+our g (x: _ -> [_] _) = x expose
+our h q = q g
+our later q = q 0 expose
+say (deep (h (\a -> a (\b -> b read))))
+say (deep (later (\i -> \b -> b read)))",
+            "5\n5",
+        ),
+        (
             r"our g h = catch (ask::get() + h 0):
     ask::get(), k -> k
     v -> \_ -> v
@@ -312,6 +322,9 @@ say (deep (p (\x -> \i -> x i)))",
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap());
     for name in [
+        "Yulang.BoundaryCut.check ",
+        "Yulang.BoundaryCut.checkCalled ",
+        "Yulang.RowPropagation.check [(",
         "checkBlock",
         "Yulang.RestoredFrames.restore",
         "checkSelection",
@@ -336,7 +349,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.RustVisibility\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.RowPropagation\nimport Yulang.BoundaryCut\nimport Yulang.RustVisibility\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             source.push_str(&format!("example : {line} := by rfl\n"));

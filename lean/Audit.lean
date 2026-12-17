@@ -776,6 +776,7 @@ run_cmd do
 #print axioms Yulang.BoundaryCut.called_exact_of_checkCalled
 #print axioms Yulang.RowPropagation.nodup_of_check
 #print axioms Yulang.RowPropagation.exact_of_check
+#print axioms Yulang.RowPropagation.visible_iff_capture
 #print axioms Yulang.BoundarySelection.select_eq
 #print axioms Yulang.BoundarySelection.select_count
 #print axioms Yulang.BoundarySelection.glob_request

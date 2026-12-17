@@ -628,3 +628,33 @@ our used_and_returned() = (hidden (\x -> { my v = x read; x })) (\i -> 0)",
         ],
     );
 }
+
+#[test]
+fn two_arrow_inputs_recur_through_domains_and_called_results() {
+    check(
+        r"act ask:
+    our get: () -> int
+my expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> 30
+my read i = ask::get()
+my g (x: _ -> [_] _) = x expose
+my h q = q g
+my inner (q: _ -> [_] _) = q (\x -> x expose)
+my later q = q 0 0 expose
+my pass q = q 0
+my call q = \i -> q 0 i
+our nested() = h (\a -> a (\b -> b read))
+our inside() = inner (\a -> a (\b -> b read))
+our local() = (\x -> x expose) (\b -> b read)
+our curried() = later (\i -> \j -> \b -> b read)
+our outside() = pass (\i -> \b -> b read) expose
+our called() = call (\i -> \b -> b read) expose",
+        &[
+            ("nested", "() -> [ask] int"),
+            ("inside", "() -> [ask] int"),
+            ("local", "() -> [ask] int"),
+            ("curried", "() -> [ask] int"),
+            ("outside", "() -> int"),
+            ("called", "() -> [ask] int"),
+        ],
+    );
+}

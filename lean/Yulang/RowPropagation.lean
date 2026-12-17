@@ -99,4 +99,26 @@ theorem exact_of_check (h : check table seeds visible = true) :
     obtain ⟨path, emit⟩ := (exposed i).mp mem
     exact solution.emit i (minimal i path) emit
 
+open ReturnedVisibility UnifiedInference.QualifiedExecution.RecursiveForwarding
+open Directed OperationalTyping
+
+/-- Connect the least solution to the signed meaning of an inward
+    path at a visited stamp. The grant observations are supplied by
+    the caller. This says nothing about selecting those masks from
+    syntax, nor about a request with an outstanding negative weight. -/
+theorem visible_iff_capture {n : Nat} {Key : Type}
+    (coord : Nat → Fin n) (atRow : Nat) (inner : Permission Key)
+    (outer : Masks Key) (k : Key) {i : Nat} {targets normal : List Nat}
+    {conversion : Option Nat} (valid : check table seeds visible = true)
+    (stamp : table[i]? = some (false,
+      some (inner k, (observe k outer).map Prod.snd, targets), normal, conversion)) :
+    i ∈ visible ↔ Capturable [k] (UnifiedInference.SignedHandler.cross
+      (inward coord ((atRow,inner) :: outer)) (raw k)) := by
+  obtain ⟨visited, _⟩ := List.getElem?_eq_some_iff.mp stamp
+  have path : Reaches (next table) seeds i :=
+    (ReachCertificate.exact_of_check (Bool.and_eq_true_iff.mp valid).1 i).mp
+      (List.mem_range.mpr visited)
+  rw [(exact_of_check valid).1, stamp, ← RustVisibility.bypass_all]
+  simp [path, Exposed, RustVisibility.bypass, RustVisibility.Guard.eval]
+
 end Yulang.RowPropagation
