@@ -591,6 +591,7 @@ fn bind_value(
                         effects: row,
                     });
                     let bound = g.or_else(demand, column.clone(), item, result, Some((row, stage)));
+                    g.representation_site(bound, &field);
                     (bound, None, None)
                 } else {
                     g.note_strict_binding_field(value, &column, &field);

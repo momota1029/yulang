@@ -578,8 +578,11 @@ impl Source<'_, '_> {
                     default
                 } else if optional {
                     frame.optional.push((site, Missing::Possible));
-                    self.g
-                        .or_else(source, key, item, default, Some((effects, frame.now)))
+                    let bound =
+                        self.g
+                            .or_else(source, key, item, default, Some((effects, frame.now)));
+                    self.g.representation_site(bound, &field);
+                    bound
                 } else {
                     item
                 }

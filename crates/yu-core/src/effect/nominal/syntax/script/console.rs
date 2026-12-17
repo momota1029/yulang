@@ -27,6 +27,7 @@ impl Prelude {
             column_plans: Default::default(),
             buffered_plans: Default::default(),
             method_plans: Default::default(),
+            representations: Default::default(),
             display_plans: Default::default(),
             keyed_plans: Default::default(),
             evidence: None,
@@ -199,6 +200,7 @@ impl Driver<'_> {
             && self.column_plans.is_empty()
             && self.buffered_plans.is_empty()
             && self.method_plans.is_empty()
+            && self.representations.is_empty()
             && self.keyed_plans.is_empty()
             && self.methods.values().all(frozen)
             && self.globals.names.values().all(|value| match value {

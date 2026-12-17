@@ -779,7 +779,7 @@ impl Driver<'_> {
         let Some(rhs) = default else {
             return Ok(item.cloned());
         };
-        match item {
+        let output = match item {
             None => self.call_body(env, rhs).map(Some),
             Some(Data::Optional(pair)) => match pair.0 {
                 Data::Scalar(_, Expr::Literal(Value::Bit(true))) => Ok(Some(pair.1.clone())),
@@ -797,7 +797,8 @@ impl Driver<'_> {
                 }
             },
             Some(value) => Ok(Some(value.clone())),
-        }
+        }?;
+        Ok(output.map(|value| self.at_representation(site, value)))
     }
 
     // Scalar ascription for a case binder. The subject was evaluated

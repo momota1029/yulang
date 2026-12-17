@@ -94,6 +94,8 @@ pub(super) struct Graph {
     pub direct_demands: Vec<(Id, DemandSite)>,
     demands: HashMap<Id, DemandSite>,
     expressions: HashMap<Id, Node>,
+    representation_sites: Vec<(Id, Node)>,
+    pub(super) inner_representations: Vec<(Node, Base)>,
     calls_at: Vec<(Id, Id, Node)>,
     pub failed_bound: Option<Box<origins::BoundFailure>>,
     signatures: HashMap<Id, Rc<signature::Signature>>,
@@ -1187,6 +1189,7 @@ mod operators;
 mod packed;
 mod plans;
 mod prerequisites;
+mod representations;
 pub(super) use packed::Packed;
 mod project;
 mod projections;

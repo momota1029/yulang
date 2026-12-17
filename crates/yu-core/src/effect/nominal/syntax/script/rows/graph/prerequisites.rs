@@ -16,7 +16,7 @@ pub(super) struct Assumptions {
     inputs: Vec<(Id, u64, InputKey, Answer<Id>)>,
     rows: Vec<(Id, usize, usize)>,
     // Only open dictionary bodies can have varying numeric sources.
-    alternatives: Vec<Option<Bound>>,
+    pub(super) alternatives: Vec<Option<Bound>>,
     limits: std::collections::HashMap<(usize, usize), Limit>,
     // Even a solved nominal projection may acquire further premises
     // from the other members of its dictionary.

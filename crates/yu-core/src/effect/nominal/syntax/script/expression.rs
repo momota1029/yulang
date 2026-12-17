@@ -34,6 +34,11 @@ pub(super) fn take_ascription(nodes: &mut Vec<Node>) -> Check<Option<Node>> {
 
 impl Driver<'_> {
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
+        let value = self.emit_expression(env, n)?;
+        Ok(self.at_representation(n, value))
+    }
+
+    fn emit_expression(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         // Grouping and ML argument wrappers have no runtime work of their own.
         // Strip them before entering the recursive compiler. Otherwise a nested
         // callback keeps an entire expression frame per wrapper on the stack.
@@ -819,6 +824,7 @@ impl Driver<'_> {
                     self.projection_product(env, v, t)?
                 }
                 K::FieldTail => {
+                    v = self.at_representation(t, v);
                     let receiver = if receivers.last().is_some_and(|r| r.tail == rest.len()) {
                         receivers.pop()
                     } else {

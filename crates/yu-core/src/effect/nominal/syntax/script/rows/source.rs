@@ -262,6 +262,7 @@ impl Driver<'_> {
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, mut g: Graph) {
+        self.representations.extend(g.take_representations());
         self.column_plans.extend(g.take_column_plans());
         #[cfg(test)]
         self.prerequisite_reports.extend(g.prerequisite_reports);
@@ -526,6 +527,9 @@ fn solve_component(
         }
     }
     if fs.len() > 1 {
+        // The representation table uses original producer IDs. Collapse
+        // moves their contributions to representatives for scheme reads.
+        g.inner_representations = g.take_representations();
         g.collapse_cycles();
     }
     let schemes = bodies
@@ -1052,6 +1056,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn expr(&mut self, n: &Node, now: Id) -> Option<Id> {
         let id = self.expression(n, now)?;
         self.g.producer_site(id, n);
+        self.g.representation_site(id, n);
         Some(id)
     }
 
@@ -1750,6 +1755,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn project(&mut self, field: &Node, key: Field, action: Id, value: Id, now: Id) -> Id {
+        self.g.representation_site(value, field);
         let result = self.g.port();
         self.dots.push(handler::Dot {
             owner: self.owner,

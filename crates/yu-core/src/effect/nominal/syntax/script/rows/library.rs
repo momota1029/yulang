@@ -100,6 +100,7 @@ impl Driver<'_> {
             + self.column_plans.len()
             + self.buffered_plans.len()
             + self.method_plans.len()
+            + self.representations.len()
             + self.keyed_plans.len()
     }
 }

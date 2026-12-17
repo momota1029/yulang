@@ -901,6 +901,7 @@ struct Driver<'a> {
     column_plans: HashMap<Node, lists::RowShape>,
     buffered_plans: HashMap<Node, bool>,
     method_plans: HashMap<Node, usize>,
+    representations: HashMap<Node, Base>,
     display_plans: std::collections::HashSet<Node>,
     keyed_plans: std::collections::HashSet<Node>,
     evidence: Option<Rc<rows::Evidence>>,

@@ -328,6 +328,8 @@ impl Graph {
     // Buffered argument ports belong to the inner graph. Freeze their
     // calling convention before releasing that graph.
     fn take_plans(&mut self, mut source: Self) {
+        self.inner_representations
+            .extend(source.take_representations());
         self.column_plans.extend(source.take_column_plans());
         self.field_checks.extend(source.field_checks);
         self.reference_checks.extend(source.reference_checks);
