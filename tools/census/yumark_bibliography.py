@@ -94,6 +94,20 @@ def check(binary, math, mincho, gothic, directory):
 \theorem{次章のひとつ。}''')
     assert re.findall(r"定理[0-9.]+", scopes) == ["定理1.1", "定理1.2", "定理1.1.1", "定理2.1"]
 
+    sections = render(r"""\subsection("first","最初")
+
+\theorem{最初。}
+
+$$x \label("first-eq")$$
+
+\subsection("second","次の節")
+
+\theorem{次。}
+
+$$x \label("second-eq")$$""")
+    assert re.findall(r"定理[0-9.]+", sections) == ["定理1.1", "定理2.1"]
+    assert "(1.1)" in sections and "(2.1)" in sections
+
     # The template supplies both the printed entry and ordinal. The list may come first.
     custom = r'''\my b = work "x" "青山" "A & B" "年報" 2025;
 \my mark (x:int) = "〈" + x.show + "〉";
@@ -110,6 +124,10 @@ def check(binary, math, mincho, gothic, directory):
     assert styled.count("定理1") == 2
     render(custom.replace("short [b]", "short [b,b]"), error=r'duplicate bibliography key \"x\" at entry 1 at source')
     render(r'欠落\bib("missing")。', print_copy=True, error=r'unknown bibliography key \"missing\" at source')
+    # A key in one namespace never supplies a missing target in the other.
+    render(custom.replace(r'\theorem(ref="x"){本文。}', ""), error=r'unknown label \"x\"')
+    render(r'\theorem(ref="x"){本文。}' + "\n\n" + r'文献\bib("x")。',
+           error=r'unknown bibliography key \"x\"')
     print("Bibliography order, scoped counters, source map, HTML and PDF targets OK")
 
 
