@@ -619,6 +619,60 @@ catch (catch std::control::nondet::branch():
 }
 
 #[test]
+fn qualified_operation_arms_follow_renamed_exports() {
+    let front = "mod front:
+    pub use std::control::nondet::branch as choose
+";
+    for source in [
+        format!(
+            "{front}catch front::choose():
+    front::choose(), k -> k true"
+        ),
+        format!(
+            "{front}our take(a: [nondet] _) = catch a:
+    front::choose(), k -> k true
+take(front::choose())"
+        ),
+        format!(
+            "{front}mod back:
+    pub use front::choose as quoted
+catch back::quoted():
+    back::quoted(), k -> k true"
+        ),
+        format!(
+            "{}catch nondet::choose():
+    nondet::choose(), k -> k true",
+            front.replace("mod front", "mod nondet")
+        ),
+    ] {
+        assert_eq!(run(&source), ["true"]);
+    }
+
+    let target = "catch std::control::nondet::branch():
+    front::choose(), k -> k true";
+    for (source, cause) in [
+        (
+            front.replace("pub use", "use"),
+            Cause::Unknown("choose".into()),
+        ),
+        (
+            front.replace("::branch", "::guard"),
+            Cause::Unknown("front".into()),
+        ),
+        (
+            String::from("mod front:\n    pub choose() = false\n"),
+            Cause::InvalidHandler,
+        ),
+    ] {
+        assert_eq!(
+            compile(&format!("{source}{target}")).err().unwrap().cause,
+            cause,
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn qualified_operation_arms_do_not_bypass_lexical_modules() {
     for (module, path) in [
         (

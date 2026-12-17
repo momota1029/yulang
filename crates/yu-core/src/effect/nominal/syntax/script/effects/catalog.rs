@@ -677,21 +677,32 @@ impl Catalog {
             return Err(unsupported(pat));
         }
         let name = identifier(&op)?;
-        let id = match qualified
+        let written = match qualified
             .then(|| self.exported_operation(&owner_id, &name))
             .flatten()
         {
-            Some(id) => id,
-            None => self
-                .operation(&owner_id, &name, &op)?
-                .ok_or_else(|| error(&head, Cause::Unknown(owner_id)))?,
+            Some(id) => Ok(Some(id)),
+            None => self.operation(&owner_id, &name, &op),
         };
-        if let Some(key) = self.lexical_arm_exports.get(pat)
-            && key
-                .rsplit_once("::")
-                .and_then(|(scope, leaf)| self.exported_operation(scope, leaf))
-                != Some(id)
-        {
+        let linked = self.lexical_arm_exports.get(pat).map(|key| {
+            let (scope, leaf) = key.rsplit_once("::")?;
+            self.exported_operation(scope, leaf)
+        });
+        // A linked public export can spell an operation without giving
+        // its module a family. Only use the exact linked key if no
+        // written operation resolved; a conflicting ID still rejects.
+        let reexport = if qualified && owner.is_none() {
+            linked.flatten()
+        } else {
+            None
+        };
+        let id = match (written, reexport) {
+            (Ok(Some(id)), _) | (Ok(None), Some(id)) => id,
+            (Err(err), Some(id)) if matches!(err.cause, Cause::Unknown(_)) => id,
+            (Ok(None), None) => return Err(error(&head, Cause::Unknown(owner_id))),
+            (Err(err), _) => return Err(err),
+        };
+        if linked.is_some_and(|linked_id| linked_id != Some(id)) {
             return Err(error(&op, Cause::InvalidHandler));
         }
         Ok((id, arg))

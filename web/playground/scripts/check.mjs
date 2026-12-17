@@ -972,6 +972,24 @@ assert.equal(run(differentBranch + shadowedArm).error.message, "InvalidHandler")
 assert.ok(run(capturedBranch.replace(
     `\n    ${branchExport}`, "\n    missing::nondet::branch")).error);
 
+// Qualified arms follow the exact declaration through renamed exports.
+const renamedOperation = `mod front:
+    pub use ${branchExport} as choose
+`;
+const renamedArm = `catch front::choose():
+    front::choose(), k -> k true`;
+assert.deepEqual(run(renamedOperation + renamedArm).roots, ["true"]);
+assert.deepEqual(run(renamedOperation + `mod back:
+    pub use front::choose as quoted
+catch back::quoted():
+    back::quoted(), k -> k true`).roots, ["true"]);
+const renamedPattern = `catch ${branchExport}():
+    front::choose(), k -> k true`;
+assert.equal(run(renamedOperation.replace("pub use", "use") + renamedPattern).error.message,
+    'Unknown("choose")');
+assert.equal(run(renamedOperation.replace("::branch", "::guard") + renamedPattern).error.message,
+    'Unknown("front")');
+
 // Grouped operation endpoints keep the scalar or unit type and its effect.
 const atomicOperation = `type score = int
 type label = str

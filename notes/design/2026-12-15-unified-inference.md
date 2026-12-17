@@ -97,8 +97,11 @@ Y2 `web/docs/ja/reference/type-theory.md`「式は値型と effect row を持つ
 
 標準の `std::control::nondet::branch` は、公開された `nondet::branch` の再公開名である。
 標準モジュールから公開する時点で、値と腕の両方に同じ操作の識別子を登録する。
-字句モジュールの再公開を経る既存の腕でも、修飾名と公開元で操作が一致することを確認する。
-同じ末尾名だけでは一致と見なさない。操作を増やさないので、効果行・継続・捕捉の許可は変えない。
+通常の handler の修飾腕では、モジュールに同名の `act` がなくても、
+`pub use` がたどり着く標準操作の識別子で要求を受ける。公開名を変えたり、
+別のモジュールが再び公開したりしても、操作は増えない。修飾名そのものが
+操作の識別子を持つ場合、字句モジュール経由の公開元と異なる腕は拒否する。
+同じ末尾名だけでは一致と見なさない。効果行・継続・捕捉の許可は変えない。
 
 [Reexports](../../lean/Yulang/Reexports.lean) の `table_exact` と `origin` は
 再公開が元の識別子を保つことに対応する。§6 では [ProductOperations](../../lean/Yulang/ProductOperations.lean)
