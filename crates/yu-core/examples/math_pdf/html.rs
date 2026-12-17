@@ -14,6 +14,13 @@ table,svg{margin:1em auto}td{padding:0 1em}svg{display:block;max-width:100%}
 a{color:#006b68;text-underline-offset:.22em}
 a:hover,:target{background:#fff0b6}
 math{font-family:'Asana Math',math}
+/* Some math fonts have no horizontal assembly for the bar. Keep the
+   MathML operator and span the base with one rule in the current color. */
+@supports selector(mover:has(>mo)){
+  mover:has(>mo[stretchy=true]:last-child){border-top:.055em solid;padding-top:.12em}
+  munder:has(>mo[stretchy=true]:last-child){border-bottom:.055em solid;padding-bottom:.12em}
+  :is(mover,munder)>mo[stretchy=true]:last-child{font-size:0}
+}
 .equations{display:grid;align-items:center;grid-template-columns:1fr max-content max-content 1fr;row-gap:.8em;overflow-x:auto;overflow-y:hidden;padding-block:.45em;margin:.8em 0}
 .equations math{grid-column:2/4;justify-self:center}
 .equations .lhs{grid-column:2;justify-self:end}
@@ -233,7 +240,7 @@ fn cells(row: &str) -> Result<(&str, Option<&str>), String> {
     )
 }
 
-// Only the attribute-free math vocabulary emitted by the template may
+// Only the fixed math tags and exact attribute literals emitted by the template may
 // cross into HTML markup. In particular, never splice raw user HTML.
 fn validate(fragment: &str) -> Result<(), String> {
     let mut stack = Vec::new();
@@ -246,6 +253,10 @@ fn validate(fragment: &str) -> Result<(), String> {
         } else if matches!(
             tag,
             "mrow"
+                | "mover accent='true'"
+                | "munder accentunder='true'"
+                | "mo stretchy='true'"
+                | "mo stretchy='false'"
                 | "mi"
                 | "mo"
                 | "mn"
@@ -259,7 +270,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mtr"
                 | "mtd"
         ) {
-            stack.push(tag);
+            stack.push(tag.split_once(' ').map_or(tag, |(name, _)| name));
         } else {
             return Err(format!("unsupported MathML element {tag}"));
         }
@@ -268,4 +279,18 @@ fn validate(fragment: &str) -> Result<(), String> {
         return Err("unclosed MathML".into());
     }
     Ok(())
+}
+
+#[test]
+fn accept_only_known_math_accent_attributes() {
+    assert!(
+        validate("<mover accent='true'><mi>x</mi><mo stretchy='false'>\u{302}</mo></mover>")
+            .is_ok()
+    );
+    assert!(
+        validate("<munder accentunder='true'><mi>x</mi><mo stretchy='true'>_</mo></munder>")
+            .is_ok()
+    );
+    assert!(validate("<mover accent='true' title='x'></mover>").is_err());
+    assert!(validate("<mo stretchy='true' onclick='x'></mo>").is_err());
 }

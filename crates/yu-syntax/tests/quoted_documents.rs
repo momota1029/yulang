@@ -270,3 +270,14 @@ fn only_separated_line_heads_take_the_rest_as_a_block() {
         assert!(!parse(src).structural_recoveries().is_empty(), "{src}");
     }
 }
+
+#[test]
+fn math_accents_are_groups_and_explicit_calls_still_embed_yulang() {
+    let file = parse(r"my a = '$hat(x) tilde(y) arrow(v) overline(x+y) underline(x) \hat(2)$");
+    let tree = file.source_root();
+    let root = tree.syntax();
+    assert!(file.structural_recoveries().is_empty(), "{root:#?}");
+    let count = |k| root.descendants().filter(|n| n.kind() == k).count();
+    assert_eq!(count(K::MathGroup), 5, "{root:#?}");
+    assert_eq!(count(K::YmInlineRef), 1, "{root:#?}");
+}

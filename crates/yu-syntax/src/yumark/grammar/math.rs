@@ -92,6 +92,11 @@ where
                         name,
                         "frac"
                             | "sqrt"
+                            | "hat"
+                            | "tilde"
+                            | "arrow"
+                            | "overline"
+                            | "underline"
                             | "abs"
                             | "lr"
                             | "mat"

@@ -1611,7 +1611,8 @@ python3 -B tools/census/yumark_mixed_pdf.py "$bin" "$a" "$mincho"
 
 2026-12-17 の決定。積分も文字も
 [OpenType MATH の MathKernInfo](https://learn.microsoft.com/en-us/typography/opentype/spec/math#mathkerninfo-table)
-に従う。下付きは基底の送りの直後、上付きはそこから斜体補正の分だけ右を出発点にする。
+に従う。通常の字形では下付きは基底の送りの直後、上付きはそこから斜体補正の分だけ右を出発点にする。
+伸長字形では上下ともそこから斜体補正の分だけ左へ戻す。
 上付きなら基底の右上と添字の左下、下付きなら右下と左上を見る。上下位置を確定後、
 向かい合う二つの端の高さでそれぞれ左右の補正を足し、小さい方の和だけ移す。
 単一の字形でない箱と、表のない角の寄与は 0 とする。各字形自身の基線と字号で読む。
@@ -1637,9 +1638,10 @@ python3 -B tools/census/yumark_mixed_pdf.py "$bin" "$a" "$mincho"
 **検算。** [見本](../verification/yumark-math-kern.yum)の `f_j` では STIX Two Math の
 送り 577 から右下の 199 と左上の 143 × 0.70 を丸めた 100 を引き、278 の位置に配置する。
 `z^y` は二つの照会位置が異なる区間にあり、右上は −6 と 25 のうち −6 が効く。
-別行の積分では STIX の斜体補正は 540、Asana Math は 307。従来の混植テストは
-積分の上限を送り幅ちょうどの位置としたため、今回の決定に沿って Asana の補正を足した
-座標と、下限を送り幅の位置に置くことを検査する。左端より左に出る水平位置は 0 に制限する。
+別行の積分では STIX の斜体補正は 540、Asana Math は 307。旧版 `95b763e5e` は
+伸長字形にも通常の文字と同じ補正を加えていた。実測後のユーザー決定により、
+行内と別行の両方で伸長字形の二重補正を外し、対応する二つの座標テストを改めた。
+左端より左に出る水平位置は 0 に制限する。
 デバイス別の画素補正と可変フォントの軸指定は扱わない。
 
 ```sh
@@ -1648,4 +1650,56 @@ cat notes/verification/yumark-math-kern.yum >>/tmp/kern.yu
 "$bin" --layout /tmp/kern.yu /tmp/kern.pdf '𝑓𝑖𝑗𝑣𝑥𝑦𝑧+012∫' "$b"
 python3 -B tools/census/yumark_math_pdf.py "$bin" "$a" "$b"
 python3 -B tools/census/yumark_mixed_pdf.py "$bin" "$a" "$mincho"
+```
+
+## 短いアクセントと罫線
+
+2026-12-17 の決定。§6 の核への対応は `sqrt` と同じで、引数は一度だけ原稿順に評価し、
+`math` の値を包む。追加の辞書や捕捉境界はない。文字列の組み立てと配置の計算は
+既存の構造体、整数、リスト、描画操作に帰着する。書体の測定、HTML と PDF への変換、
+実装と核との対応は証明の対象外である。
+
+原稿中の `hat`、`tilde`、`arrow` は U+0302、U+0303、U+20D7 を一つ置く。
+`dot` は中点である。MathML の `mover`、`munder` に渡す属性は出力側の固定した組合せだけを許す。
+結合記号は直前の `>` と一書記素になるので、PDF 側は印を表すトークン全体を照合する。
+HTML では伸縮用の字形がない書体でも横線を式全体に渡すため、対応ブラウザでは CSS の罫線を使う。
+
+計測表の字形寸法の二語前が装飾用の表を指す。先頭から `AccentBaseHeight`、
+上線と下線の隙間・太さ・外側の余白、三記号のスロット（欠落は −1）を置く。
+その後に字形ごとの上の接続点（欠落は符号付き32ビット整数の最小値）と
+伸長字形かどうかを対にして並べる。記号用のスロットは既存の文字や部品の後に追加する。
+欠落はその記号を使ったときに診断する。短い記号を置くときは基底の高さが
+`AccentBaseHeight` を超えた分だけ持ち上げ、左右は両者の接続点を合わせる。
+接続点がないときは送り幅と斜体補正の和の半分、複合式では箱幅の半分を使う。
+上線・下線は Yulang が式の幅に合わせて描く。横方向の部品合成や
+`flac`、`dtls`、`ssty` による字形の置換は今回の範囲に含めない。
+
+### 別行の積分の比較
+
+同じ書体で `integral_0^1 x d x` を組み、PDF の各字形の原点を MuPDF で取り出した。
+積分記号から数字までの水平距離を基準字号で割り、上限、下限の順に em で示す。
+Typst 0.15.1 の[字形の送り](https://github.com/typst/typst/blob/v0.15.1/crates/typst-layout/src/math/fragment/glyph.rs)
+と[右添字の計算](https://github.com/typst/typst/blob/v0.15.1/crates/typst-layout/src/math/scripts.rs)、
+[アクセントの位置](https://github.com/typst/typst/blob/v0.15.1/crates/typst-layout/src/math/accent.rs)を参照した。
+
+| 書体 | 95b763e5e | 修正後 | Typst 0.15.1 | LuaLaTeX + unicode-math |
+|---|---|---|---|---|
+| Latin Modern Math | 1.590, 0.999 | 0.999, 0.408 | 0.999, 0.408 | 0.999, 0.408 |
+| New Computer Modern Math Book | 1.449, 0.999 | 0.999, 0.549 | 0.999, 0.549 | 0.999, 0.549 |
+| STIX Two Math | 1.572, 1.032 | 1.032, 0.492 | 1.032, 0.492 | 1.032, 0.492 |
+| Asana Math | 1.307, 1.000 | 1.000, 0.693 | 0.768, 0.461 | 0.768, 0.461 |
+
+Asana Math は通常の積分記号で書体の最小高に届く。Yumark は別行で一段大きい
+字形を選ぶため、比較対象と送り幅が異なる。この測定は横位置だけの比較である。
+
+[Latin Modern Math](https://ctan.org/pkg/lm-math) が入った TeX 環境での再現例。
+必要なのは OpenType の書体ファイルで、組版時に TeX を起動しない。
+
+```sh
+cargo build --release --locked -p yu-core --features syntax,pdf --example math_pdf
+bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu > /tmp/accents.yu
+cat notes/verification/yumark-math-accents.yum >> /tmp/accents.yu
+"$bin" --layout /tmp/accents.yu /tmp/accents.pdf '𝑥𝑦𝑣𝑓𝑑+∫012' "$(kpsewhich latinmodern-math.otf)"
+"$bin" --html /tmp/accents.yu /tmp/accents.html
 ```

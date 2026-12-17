@@ -144,6 +144,47 @@ my minimum (a:int) (b:int) = if a < b: a else: b
 // own baseline. The shift used to center an integral changes that baseline.
 struct edge {record:int,size:int,origin:int,high:int,low:int}
 my signed size n = if n < 0: 0 - scaled size (0-n) else: scaled size n
+// Signed anchors include negative positions on zero-advance marks.
+my decoration (f:metrics) = data[f.offset+data[f.offset+18]-2]
+my anchor (f:metrics) size (a:box) = {
+    if a.slot < 0: half a.width
+    else:
+        my pos = data[f.offset+(decoration f)+10+2*a.slot]
+        if pos == (-2147483648):
+            my italic = signed size data[f.offset+data[f.offset+18]+3+4*a.slot]
+            half (a.width+italic)
+        else: signed size pos
+}
+my decorate (f:metrics) size (a:box) mark = {
+    my start = decoration f
+    if mark == "‾" or mark == "_":
+        my above = mark == "‾"
+        my i = start + (if above: 1 else: 4)
+        my gap = metric f size i
+        my thick = metric f size (i+1)
+        my extra = gap + thick + metric f size (i+2)
+        my distance = gap + half thick
+        my y = if above: 0 - a.up - distance else: a.down + distance
+        my bar = stroke a.width 0 thick
+        my id = pair a.id 0 0 bar 0 y
+        my up = if above: a.up+extra else: a.up
+        my down = if above: a.down else: a.down+extra
+        box {id:id,width:a.width,up:up,down:down,slot:(-1)}
+    else:
+        my i = case mark:
+            "̂" -> 7
+            "̃" -> 8
+            "⃗" -> 9
+            _ -> builtin::abort "missing or unsupported math accent"
+        my slot = data[f.offset+start+i]
+        if slot < 0: builtin::abort ("missing math accent " + mark)
+        my b = glyph f size slot
+        my x = anchor f size a - anchor f size b
+        my rise = maximum 0 (a.up - metric f size start)
+        my id = pair a.id 0 0 b.id x (0-rise)
+        box {id:id,width:a.width,up:maximum a.up (rise+b.up),down:maximum a.down (b.down-rise),slot:(-1)}
+}
+
 my edge_of (f:metrics) size (a:box) shift = {
     my metrics = data[f.offset+18]
     my record = if a.slot < 0: 0 else:
@@ -198,12 +239,15 @@ my scripts (f:metrics) size small tight italic (a:box) (sub:box) (sup:box) = {
     my u = rise + add
     my d = drop + extra - add
     my base = edge_of f size a 0
+    // Extended shapes already include the slant in their advance.
+    my extended = a.slot > (-1) and data[f.offset+(decoration f)+11+2*a.slot] == 1
+    my origin = if extended: a.width - italic else: a.width
     my x = if sub.id < 0: a.width else:
         my lower = edge_of f small sub (0-d)
-        maximum 0 (a.width + kern f base lower false)
+        maximum 0 (origin + kern f base lower false)
     my y = if sup.id < 0: a.width else:
         my upper = edge_of f small sup u
-        maximum 0 (a.width + italic + kern f base upper true)
+        maximum 0 (origin + italic + kern f base upper true)
     my top = if sup.id < 0: a.id else: pair a.id 0 0 sup.id y (0-u)
     my id = if sub.id < 0: top else: pair top 0 0 sub.id x d
     my extent = maximum (y + sup.width) (x + sub.width)
@@ -344,7 +388,7 @@ my next_level (p:frame) = {
 my cramped (p:frame) = {
     my lower = p.tag == "msubsup" and p.b.id < 0
     my den = p.tag == "mfrac" or p.tag == "msub" or lower
-    p.tight or p.tag == "msqrt" or (p.a.id > (-1) and den)
+    p.tight or p.tag == "msqrt" or p.tag == "mover" or (p.a.id > (-1) and den)
 }
 
 my atom_class (s:str) = case s:
@@ -487,6 +531,8 @@ my finish (f:metrics) (p:frame) = {
     else if a.id < 0: builtin::abort ("empty " + p.tag)
     else if b.id < 0:
         case p.tag:
+            "mover" -> decorate f size a p.mark
+            "munder" -> decorate f size a p.mark
             "msqrt" -> radical f size (p.level == 0) a
             "mrow" -> a
             "mi" -> a
@@ -526,6 +572,8 @@ my open_tag (f:metrics) level tight (tag:str) (text:str) = {
             "mtr" -> p
             "mtd" -> p
             "mrow" -> p
+            "mover" -> p
+            "munder" -> p
             "msqrt" -> p
             "msup" -> p
             "msub" -> p
@@ -550,7 +598,10 @@ my add_child (f:metrics) (parent:frame) (p:frame) = {
         push parent (finish f p) kind
 }
 my reduce_frame (f:metrics) (parent:frame) (p:frame) (cells:list int) = {
-    if p.tag == "mtd" and parent.tag == "mtr":
+    if (parent.tag == "mover" or parent.tag == "munder") and parent.a.id > (-1):
+        if not (p.tag == "mo") or p.a.id > (-1): builtin::abort "expected math accent"
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:parent.a,b:empty,c:empty,atom:parent.atom,mark:p.mark,cols:0,rows:0}
+    else if p.tag == "mtd" and parent.tag == "mtr":
         tally parent (parent.cols+1) 0
     else if p.tag == "mtr" and parent.tag == "mtable":
         if parent.rows > 0 and not (parent.cols == p.cols): builtin::abort "unequal matrix row lengths"
@@ -575,8 +626,12 @@ my pop_cells (xs:list int) count = {
         &out = left
     $out
 }
-my open_child (f:metrics) (frames:list frame) (p:frame) (word:str) = case word.split ">":
-    [tag,text] -> {
+my open_element (f:metrics) (frames:list frame) (p:frame) (word:str) = case word.split ">":
+    [raw,text] -> {
+        my tag = case raw:
+            "mover accent='true'" -> "mover"
+            "munder accentunder='true'" -> "munder"
+            _ -> raw
         if p.tag == "mtable" and not (tag == "mtr"): builtin::abort "expected matrix row"
         if p.tag == "mtr" and not (tag == "mtd"): builtin::abort "expected matrix cell"
         if tag == "mtd" and not (p.tag == "mtr"): builtin::abort "unexpected matrix cell"
@@ -584,6 +639,22 @@ my open_child (f:metrics) (frames:list frame) (p:frame) (word:str) = case word.s
         [open_tag f (next_level p) (cramped p) tag text] + frames
     }
     _ -> builtin::abort ("invalid MathML " + word)
+// A combining accent and the preceding '>' form one grapheme.
+// Match the complete token instead of splitting that grapheme.
+my open_child (f:metrics) (frames:list frame) (p:frame) (word:str) = {
+    if (p.tag == "mover" or p.tag == "munder") and p.a.id > (-1):
+        my mark = case word:
+            "mo stretchy='true'>_" -> "_"
+            "mo stretchy='true'>‾" -> "‾"
+            "mo stretchy='false'>̂" -> "̂"
+            "mo stretchy='false'>̃" -> "̃"
+            "mo stretchy='false'>⃗" -> "⃗"
+            _ -> builtin::abort "unsupported math accent"
+        if not (p.mark == "" and ((p.tag == "munder") == (mark == "_"))): builtin::abort "unexpected math accent"
+        my stub = frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
+        [stub] + frames
+    else: open_element f frames p word
+}
 my cell (p:frame) = {
     if p.a.id < 0: builtin::abort "empty mtd"
     if p.b.id > (-1): builtin::abort "extra child in mtd"

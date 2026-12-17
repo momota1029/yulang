@@ -167,11 +167,34 @@ def check_script(binary, asana, stix, directory):
         offset(i, i+2, 577 - 199 - 100)
     # f at 70%, j at 55%. Round each signed metric separately.
     offset(20, 21, 404 - 139 - 79)
-    offset(22, 23, 1032 + 540 + 8)
-    offset(22, 24, 1032 - 100)
-    offset(26, 27, 1032 + 540)
-    offset(26, 28, 1032)
+    offset(22, 23, 1032 + 8)
+    offset(22, 24, 1032 - 540 - 100)
+    offset(26, 27, 1032)
+    offset(26, 28, 1032 - 540)
 
+    # The four marks are addressed by their signed attachment points.
+    # Glyphs spanning multiple characters retain just one short accent.
+    symbols += "𝑣𝑑"
+    sample = source.with_name("yumark-math-accents.yum").read_text(encoding="utf-8")
+    trace, marks = proof(sample, stix)
+    assert "".join(g[0] for g in marks[:11]) == "𝑥\u0302+𝑓\u0302+𝑦\u0303+𝑣\u20d7"
+    for i, anchor, lift in [(0, 345, 0), (3, 470, 711-480), (6, 330, 482-480), (9, 320, 0)]:
+        offset(i, i+1, anchor + 230)
+        assert abs(marks[i][2] - marks[i+1][2] - lift * 0.036) < 0.001
+    assert "".join(g[0] for g in marks[18:22]) == "𝑥+𝑦\u20d7"
+    offset(18, 21, (559 + 222 + 720 + 222 + 510) // 2 + 230)
+    top, bottom = trace.findall(".//stroke_path")
+    for line, i, y in [(top, 11, -(558+175+34)), (bottom, 15, 220+175+34)]:
+        start, end = line.find("moveto"), line.find("lineto")
+        assert abs(float(line.get("linewidth")) - 68 * 0.036) < 0.001
+        assert abs(float(start.get("y")) - marks[i][2] - y * 0.036) < 0.001
+        assert abs(float(start.get("x")) - marks[i][1]) < 0.001
+        assert abs(float(end.get("x")) - marks[i+2][1] - marks[i+2][3]) < 0.001
+    html = directory / "accents.html"
+    subprocess.run([binary, "--html", program, html], check=True, timeout=30)
+    markup = html.read_text(encoding="utf-8")
+    assert markup.count("<mo stretchy='false'>") == 7
+    assert "<mo stretchy='true'>_</mo></munder>" in markup
     symbols = standard
 
     def radical(share, right):

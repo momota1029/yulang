@@ -139,3 +139,20 @@ fn document_binding_shadows_only_after_its_definition() {
     );
     assert_eq!(output(&src), "<p>outer</p><p>inner!</p>\nouter\n");
 }
+
+#[test]
+fn math_marks_wrap_one_argument_and_keep_dot_and_explicit_calls() {
+    let printed = output(
+        r#"my hat n = { say n; '$x$ }
+say ('$hat(\hat(1)) dot arrow(v) tilde(y) overline(x+y) underline(x)$).mathml"#,
+    );
+    assert!(printed.starts_with("1\n<mrow><mover accent='true'><mrow>"));
+    for mark in ["\u{302}", "\u{303}", "\u{20d7}"] {
+        assert!(printed.contains(&format!("<mo stretchy='false'>{mark}</mo></mover>")));
+    }
+    assert!(printed.contains("<mo>⋅</mo>"));
+    assert!(printed.contains("<mo stretchy='true'>‾</mo></mover>"));
+    assert!(printed.contains(
+        "<munder accentunder='true'><mrow><mi>x</mi></mrow><mo stretchy='true'>_</mo></munder>"
+    ));
+}

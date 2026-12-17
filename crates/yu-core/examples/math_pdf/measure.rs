@@ -44,7 +44,7 @@ fn append_corners(
     extra: &mut Vec<i32>,
     em: i32,
     header: usize,
-) -> Result<(), String> {
+) -> Result<i32, String> {
     let offset = |n: usize| i32::try_from(header + n).map_err(|_| "large MATH table");
     let directory = extra.len();
     extra.resize(directory + glyphs.len(), 0);
@@ -83,8 +83,7 @@ fn append_corners(
             }
         }
     }
-    extra.push(offset(directory)?);
-    Ok(())
+    Ok(offset(directory)?)
 }
 
 pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> {
@@ -248,12 +247,59 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             }
             extra[end] = glyphs.len() as i32;
         }
-        let kern = face
-            .tables()
-            .math
-            .and_then(|m| m.glyph_info)
-            .and_then(|i| i.kern_infos);
-        append_corners(&glyphs, kern, &mut extra, em, fraction.len())?;
+        // Combining marks are not standalone grapheme clusters in the
+        // caller's symbol string. Give them stable slots of their own.
+        let info = face.tables().math.and_then(|m| m.glyph_info);
+        let decoration =
+            i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
+        extra.extend(
+            [
+                constants.accent_base_height(),
+                constants.overbar_vertical_gap(),
+                constants.overbar_rule_thickness(),
+                constants.overbar_extra_ascender(),
+                constants.underbar_vertical_gap(),
+                constants.underbar_rule_thickness(),
+                constants.underbar_extra_descender(),
+            ]
+            .map(|m| scale(m.value.into())),
+        );
+        for ch in ['\u{0302}', '\u{0303}', '\u{20d7}'] {
+            let mark = face
+                .glyph_index(ch)
+                .filter(|id| id.0 != 0)
+                .and_then(|id| read(id, ch));
+            extra.push(if let Some(g) = mark {
+                let slot = glyphs.len() as i32;
+                glyphs.push(g);
+                slot
+            } else {
+                -1
+            });
+        }
+        let anchors = info.and_then(|i| i.top_accent_attachments);
+        let extended = info.and_then(|i| i.extended_shapes);
+        for g in &glyphs {
+            let id = GlyphId(g.id);
+            // Negative anchors are valid, especially for zero-advance marks.
+            extra.push(
+                anchors
+                    .and_then(|a| a.get(id))
+                    .map_or(i32::MIN, |a| scale(a.value.into())),
+            );
+            extra.push(i32::from(
+                extended.is_some_and(|coverage| coverage.contains(id)),
+            ));
+        }
+        let corners = append_corners(
+            &glyphs,
+            info.and_then(|i| i.kern_infos),
+            &mut extra,
+            em,
+            fraction.len(),
+        )?;
+        // Keep the original corner directory pointer immediately before metrics.
+        extra.extend([decoration, corners]);
         let metrics = fraction.len() + extra.len();
         extra[18 - fraction.len()] = i32::try_from(metrics).map_err(|_| "large MATH table")?;
         extra[19 - fraction.len()] =

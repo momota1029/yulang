@@ -159,6 +159,26 @@ impl Output {
                         self.row(g, &inner)?;
                         self.push("</msqrt>");
                     }
+                    "hat" | "tilde" | "arrow" | "overline" | "underline" => {
+                        if inner.is_empty() {
+                            return Err(unsupported(g));
+                        }
+                        let below = op == "underline";
+                        self.push(if below {
+                            "<munder accentunder='true'>"
+                        } else {
+                            "<mover accent='true'>"
+                        });
+                        self.row(g, &inner)?;
+                        self.push(match op {
+                            "hat" => "<mo stretchy='false'>\u{302}</mo>",
+                            "tilde" => "<mo stretchy='false'>\u{303}</mo>",
+                            "arrow" => "<mo stretchy='false'>\u{20d7}</mo>",
+                            "overline" => "<mo stretchy='true'>‾</mo>",
+                            _ => "<mo stretchy='true'>_</mo>",
+                        });
+                        self.push(if below { "</munder>" } else { "</mover>" });
+                    }
                     "lr" => self.row(g, &inner)?,
                     "" if strip => self.row(g, &inner)?,
                     _ => {
@@ -243,7 +263,8 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         N(g) if g.kind() == K::MathGroup => Ok(Primary::Group("", g)),
         N(e) if e.kind() == K::YmInlineRef => Ok(Primary::Embed(e)),
         T(t) => match t.text() {
-            "sqrt" | "frac" | "abs" | "lr" | "mat" => {
+            "sqrt" | "frac" | "abs" | "lr" | "mat" | "hat" | "tilde" | "arrow" | "overline"
+            | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

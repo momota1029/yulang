@@ -91,8 +91,8 @@ def check(binary, math_font, body_font, directory):
                 assert x < upper < x + w / 2
             elif symbol == "∫":
                 # Both Asana variants have an italic correction of 307/1000 em.
-                near(upper, x + w + 0.307 * 11)
-                near(float(glyphs[i+2].get("x")), x + w)
+                near(upper, x + w)
+                near(float(glyphs[i+2].get("x")), x + w - 0.307 * 11)
             else:
                 near(upper, x + w)
 
