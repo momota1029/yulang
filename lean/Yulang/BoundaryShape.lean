@@ -273,4 +273,16 @@ theorem slots_exact {members slots : List Nat}
   · rintro ⟨r, mr, a, atA, rfl⟩
     exact h.2 _ (List.mem_filterMap.mpr ⟨(false,a), (recorded _ _).mpr ⟨r, mr, atA⟩, rfl⟩)
 
+/-- Replay a single binding's complete signed value interface. In
+particular, every negative leaf must be visible to dictionary lookup,
+whether the value itself is an arrow or contains one. -/
+def checkRoot (ports : List Port) (root : Nat) (order : List Nat) : Bool :=
+  order.all (fun n => decide (n < 2 * ports.length)) &&
+    ReachCertificate.check (interfaceNext ports) [code (root, true)] order
+
+theorem root_exact (ok : checkRoot ports root order) (s : Position) :
+    code s ∈ order ↔ Path (InterfaceEdge ports) (root, true) s :=
+  path_exact (InterfaceEdge ports) (root,true) code readPos read_code code_read
+    (interface_adj ports) (Bool.and_eq_true _ _ |>.mp ok |>.2) s
+
 end Yulang.BoundaryShape

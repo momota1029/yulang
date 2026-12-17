@@ -154,5 +154,13 @@ impl F (w 'x 'y) where {premises}:
             None,
         ),
     ]);
+    for (value, call) in [("pick", "w"), ("(pick,1)", "w.0")] {
+        let body = format!("{F}\nmy pick ((x,y))=(if true: x else: 1).f\nmy w={value}");
+        cases.push((
+            format!("{body}\nour read (): [] int={call} (2.0,1)\nread ()"),
+            Some("99"),
+        ));
+        cases.push((format!("{body}\nour bad (): [] int={call} (1,1)"), None));
+    }
     cases
 }

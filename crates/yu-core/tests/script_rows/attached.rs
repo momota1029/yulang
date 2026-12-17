@@ -2,6 +2,9 @@
 //! A specialized key never fixes a different occurrence of a scheme.
 use super::*;
 
+#[path = "attached/initializer.rs"]
+mod initializer;
+
 const PICK: &str = "role Pick 'container 'key:
     type answer
     our container.pick: 'key -> answer";

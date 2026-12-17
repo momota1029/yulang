@@ -207,15 +207,7 @@ impl Graph {
         if self.elements.is_empty() || !self.ports.iter().any(|p| p.lower != Bound::NEVER) {
             return Some(true);
         }
-        let mut inputs: HashSet<_> = self.elements.iter().map(|&(_, _, item)| item).collect();
-        self.interface(
-            self.members.iter().chain(&self.projections).copied(),
-            |id, pos| {
-                if !pos {
-                    inputs.insert(id);
-                }
-            },
-        );
+        let inputs = self.element_inputs();
         for (source, key, item) in std::mem::take(&mut self.elements) {
             let mut lower = Bound::default();
             let mut open = false;

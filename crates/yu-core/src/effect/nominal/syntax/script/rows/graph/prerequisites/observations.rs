@@ -12,7 +12,7 @@ pub(super) fn read(
 ) {
     attached::output_replay::observe(|log| {
         let edges = g.ports.iter().map(|p| &p.before).collect::<Vec<_>>();
-        let snapshot = |freeze: Option<Id>, hide: Option<Id>| {
+        let snapshot = |freeze: Option<Id>, hide: Option<Id>, drop: Option<Id>| {
             let ports = g
                 .ports
                 .iter()
@@ -29,14 +29,14 @@ pub(super) fn read(
                     format!(
                         "⟨{},{cap},{},{annotated},{rigid}⟩",
                         lower(p.lower),
-                        open.contains(&i) || p.dividing
+                        (open.contains(&i) && drop != Some(i)) || p.dividing
                     )
                 })
                 .collect::<Vec<_>>()
                 .join(",");
             format!("⟨#{edges:?},{input},#[{ports}]⟩")
         };
-        let original = snapshot(None, None);
+        let original = snapshot(None, None, None);
         let blocked = !matches!(read, Ok((_, None)));
         let result = read.as_ref().map_or(accumulated, |(bounds, _)| *bounds);
         let hi = lower(result.greatest);
@@ -46,6 +46,29 @@ pub(super) fn read(
         let answer = format!("⟨{blocked},{hi},{exact}⟩");
         attached::output_replay::grounded::read(input, &original, &answer);
         log.insert(format!("check {original} {answer} = true"));
+        if let Some(root) = g.initializer {
+            // Lean reconstructs exposed fields and all signed paths
+            // from the raw tables. The Rust traversal is a certificate.
+            let mut order = Vec::new();
+            let mut negative = None;
+            g.interface([root], |i, pos| {
+                order.push(2 * i + usize::from(!pos));
+                if !pos && !g.ports[i].dividing {
+                    negative = Some(i);
+                }
+            });
+            if let Some(port) = negative {
+                let raw = super::super::routes::observations::ports::full(g);
+                let check = format!(
+                    "Yulang.UnifiedInference.InitializerInputs.check {raw} {root} {order:?}"
+                );
+                log.cover("binding argument", g.is_arrow(root));
+                log.cover("stored callback argument", g.products.contains_key(&root));
+                log.insert(format!("{check} {original} {answer} = true"));
+                let lost = snapshot(None, None, Some(port));
+                log.insert(format!("{check} {lost} {answer} = false"));
+            }
+        }
 
         // Mutate one side only. In particular, treating caps as fixed
         // producers must change a varying read even with identical bits.
@@ -60,14 +83,14 @@ pub(super) fn read(
             // In these programs each varying source independently
             // stabilizes the key if its cap is mistaken for a literal.
             for &id in g.assumed.premises.keys() {
-                let fixed = snapshot(Some(id), None);
+                let fixed = snapshot(Some(id), None, None);
                 log.insert(format!("check {fixed} {answer} = false"));
             }
         } else {
             log.cover("resolved", result.greatest != Bound::NEVER);
             if open.contains(&input) && g.ports[input].annotated {
                 log.cover("annotated", true);
-                let hidden = snapshot(None, Some(input));
+                let hidden = snapshot(None, Some(input), None);
                 log.insert(format!("check {hidden} {answer} = false"));
             }
         }

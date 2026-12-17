@@ -245,15 +245,7 @@ impl Graph {
         {
             return Some(Discharge::Stable);
         }
-        let mut inputs: HashSet<_> = self.elements.iter().map(|d| d.2).collect();
-        self.interface(
-            self.members.iter().chain(&self.projections).copied(),
-            |id, pos| {
-                if !pos {
-                    inputs.insert(id);
-                }
-            },
-        );
+        let inputs = self.element_inputs();
         divisions.advance(self, &inputs);
         // During selection only row offers and diagnostics are recorded.
         // Receiver edges and bounds change after this wave, never within it.

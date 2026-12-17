@@ -352,6 +352,27 @@ impl Graph {
         }
     }
 
+    // §4.7 and InitializerInputs.no_early_dictionary. Negative slots of
+    // the entire binding are open at every dictionary wave. This also
+    // reaches callbacks under products. Waiting until solve_bounds or
+    // adding only an outer arrow can freeze a literal's dictionary.
+    fn element_inputs(&self) -> HashSet<Id> {
+        let mut inputs: HashSet<_> = self.elements.iter().map(|d| d.2).collect();
+        self.interface(
+            self.members
+                .iter()
+                .chain(&self.projections)
+                .chain(&self.initializer)
+                .copied(),
+            |id, pos| {
+                if !pos {
+                    inputs.insert(id);
+                }
+            },
+        );
+        inputs
+    }
+
     pub fn port(&mut self) -> Id {
         let i = self.ports.len();
         #[cfg(test)]
