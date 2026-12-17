@@ -903,8 +903,11 @@ family の引数や操作局所の型を含む型スキームの持ち出しは�
 
 [§10.6、§10.12、§10.17、§10.31](../../spec/10-inference-core.md) に沿い、
 名前解決後の式、宣言、環境、スキーム、実行の定義を一組に固定する。
-Lean で示す主張は次の一つとする。名前解決済みの再帰群と辞書、積を運ぶ操作については
-[Assurance.sound](../../lean/Yulang/Assurance.lean) が四つの前提でこの形の保証を与える。
+Lean で示す主張は次の一つとする。解決済みの核について
+[Certified.sound](../../lean/Yulang/Assured.lean) が四つの前提でこの形の保証を与える。
+[Certified.verified](../../lean/Yulang/Certified.lean) は同じ推論と実行に対する型判断の逆向き、
+最適化前後の推論失敗・許す具体化・実行の応答の一致を含む。
+積を運ぶ操作の変換は [Assurance.sound](../../lean/PRODUCTS.md) を参照。
 [定理の読み方と未証明の範囲](../../lean/ASSURANCE.md) に、再帰の展開と実行ステップの区別、
 最適化の同値性、Rust の観測との関係をまとめた。言語全体については未完である。
 
