@@ -385,3 +385,95 @@ nested [[42]]"#;
     assert_eq!(run(source).0, [r#"[(42, "a")]"#, "[(42,)]", "[[42]]"]);
     assert!(compile(&source.replace("singleton [(42,)]", "singleton [42]")).is_err());
 }
+
+#[test]
+fn grouped_open_list_annotations_keep_named_and_fresh_elements() {
+    let source = r#"pub keep (x: list (('a))) = x
+pub holes (x: list ((_))) (y: list (_)) = (x,y)
+keep ["a"]
+holes [42] ["b"]"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("keep".into(), Some("list 'a -> list 'a".into())),
+            (
+                "holes".into(),
+                Some("list 'a -> list 'b -> (list 'a, list 'b)".into())
+            ),
+        ]
+    );
+    assert_eq!(
+        script.run(&mut vec![], 32).unwrap(),
+        [r#"["a"]"#, r#"([42], ["b"])"#]
+    );
+    let (_, shared) = Prelude::standard()
+        .unwrap()
+        .inspect_script("pub f (x: list ('a)) (y: list (('a))) = x".into())
+        .unwrap();
+    assert_eq!(
+        shared[0].1.as_deref(),
+        Some("list 'a -> list 'a -> list 'a")
+    );
+    let wrong = "pub f (x: list ((_))) = x\nf 42";
+    assert!(compile(wrong).is_err());
+}
+
+#[test]
+fn the_qualified_standard_list_annotation_keeps_list_representation() {
+    let lib = Prelude::standard().unwrap();
+    for annotation in ["int", "((int))", "_", "'a"] {
+        let short = format!("pub f (x: list {annotation}) = x\nf [1]");
+        let qualified = short.replace("list ", "std::data::list::list ");
+        let (_, short_types) = lib.inspect_script(short.into()).unwrap();
+        let (script, types) = lib.inspect_script(qualified.into()).unwrap();
+        assert_eq!(types, short_types);
+        assert_eq!(script.run(&mut vec![], 32).unwrap(), ["[1]"]);
+    }
+    assert!(compile("pub f (x: std::data::list::list int) = x\nf [true]").is_err());
+    let shadow = "mod std:
+    pub mod data:
+        pub mod list:
+            pub struct list 'a { value: 'a }
+pub f (x: std::data::list::list int) = x.value
+f (std::data::list::list { value: 17 })";
+    assert_eq!(run(shadow).0, ["17"]);
+}
+
+#[test]
+fn the_qualified_standard_str_composes_with_scalar_lists_and_options() {
+    let lib = Prelude::standard().unwrap();
+    for (head, value, expected_type, root) in [
+        ("list", "[\"a\"]", "list str -> list str", "[\"a\"]"),
+        (
+            "std::data::opt::opt",
+            "opt::just \"a\"",
+            "opt str -> opt str",
+            "opt::just \"a\"",
+        ),
+    ] {
+        let source = format!("pub f (x: {head} (std::text::str::str)) = x\nf ({value})");
+        let (script, types) = lib.inspect_script(source.clone().into()).unwrap();
+        assert_eq!(types, [("f".into(), Some(expected_type.into()))]);
+        assert_eq!(script.run(&mut vec![], 32).unwrap(), [root]);
+        let wrong = source.replace("\"a\"", "true");
+        assert!(matches!(
+            compile(&wrong).err().unwrap().cause,
+            yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+        ));
+    }
+}
+
+#[test]
+fn qualified_nested_str_does_not_drop_an_effect_row() {
+    let lib = Prelude::standard().unwrap();
+    for name in ["str", "std::text::str::str"] {
+        let source = format!("pub f (x: list ([out] {name})) = x\nf [\"a\"]");
+        let error = lib.inspect_script(source.clone().into()).err().unwrap();
+        assert_eq!(format!("{:?}", error.cause), "Unsupported(BracketRow)");
+        assert_eq!(&source[error.range], "[out]");
+    }
+}

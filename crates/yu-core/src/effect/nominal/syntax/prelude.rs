@@ -7,9 +7,9 @@ use super::{
 };
 use crate::effect::field::Field;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 use yu_syntax::{
     OperatorFixity, SourceRevision, SyntaxDependencyProvenance, SyntaxDependencySlot,
@@ -48,6 +48,7 @@ pub struct Prelude {
 #[derive(Default)]
 struct Bundled {
     implicit_values: OnceLock<HashMap<String, String>>,
+    direct_type_exports: Mutex<HashMap<&'static str, Option<Arc<HashSet<String>>>>>,
     console: OnceLock<rowan::GreenNode>,
     schemes: super::script::LibrarySchemes,
     format: OnceLock<rowan::GreenNode>,
@@ -172,6 +173,75 @@ impl Prelude {
             && matches!(path, "std::prelude" | "std::control::var")
             && name == "ref"
             && self.exports.structures.contains_key(name)
+    }
+
+    // §8.5. This compatibility module has a closed export surface;
+    // other standard paths still use their existing resolvers.
+    pub(super) fn control_var_export(&self, name: &str) -> Option<bool> {
+        self.standard_entry
+            .then(|| matches!(name, "var" | "ref") && self.exports.declared_type(name))
+    }
+
+    // In a closed bundled module, a value binding cannot stand for a
+    // type. Defer when re-exports or child modules make the list incomplete.
+    pub(super) fn direct_module_type_export(&self, path: &str, name: &str) -> Option<bool> {
+        if !self.standard_entry {
+            return None;
+        }
+        let (key, module) = Module::values(path)?;
+        // Only leaf files with no extra host/prelude exports are closed.
+        // The parser below still checks the source for re-exports.
+        if !matches!(module, Module::Time | Module::Bytes | Module::List) || key != path {
+            return None;
+        }
+        let cached = self
+            .modules
+            .direct_type_exports
+            .lock()
+            .ok()?
+            .get(key)
+            .cloned();
+        let exports = match cached {
+            Some(exports) => exports,
+            None => {
+                let exports = self.bundled(module).ok().and_then(|root| {
+                    let mut names = HashSet::new();
+                    for item in root.children() {
+                        if item.kind() == K::ModDeclaration {
+                            return None;
+                        }
+                        let header = if item.kind() == K::BindingStatement {
+                            item.first_child()?
+                        } else {
+                            item.clone()
+                        };
+                        if !tokens(&header).any(|t| t.kind() == K::PubKw) {
+                            continue;
+                        }
+                        match item.kind() {
+                            K::BindingStatement => {}
+                            K::ActDeclaration
+                            | K::EnumDeclaration
+                            | K::ErrorDeclaration
+                            | K::RoleDeclaration
+                            | K::StructDeclaration
+                            | K::TypeDeclaration => {
+                                names.insert(super::identifier(&item).ok()?);
+                            }
+                            _ => return None,
+                        }
+                    }
+                    Some(Arc::new(names))
+                });
+                self.modules
+                    .direct_type_exports
+                    .lock()
+                    .ok()?
+                    .insert(key, exports.clone());
+                exports
+            }
+        };
+        Some(exports?.contains(name))
     }
 
     // §2.4. Opening the same exports twice keeps their original keys.

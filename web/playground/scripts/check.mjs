@@ -466,16 +466,176 @@ assert.equal(Buffer.from(nestedInvalid).subarray(nestedEdit.error.start, nestedE
 assert.deepEqual(edit(nestedStart, nestedStart + "std::prelude".length, "std::prelude").types,
     validNested.types);
 
+// An unrelated struct must not determine whether a module path is checked.
+const localTypePath = "// 編集 🦋\nmod a:\n    pub value = 1\npub read (x: list (int)) = x";
+const localTypeChecked = run(localTypePath);
+assert.equal(localTypeChecked.error, null);
+const localTypeStart = Buffer.byteLength(localTypePath.slice(0, localTypePath.lastIndexOf("int")));
+const missingLocalType = localTypePath.replace("list (int)", "list (a::ghost)");
+const localTypeEdit = edit(localTypeStart, localTypeStart + "int".length, "a::ghost");
+assert.deepEqual(localTypeEdit.error, JSON.parse(new Playground().run(missingLocalType)).error);
+assert.equal(localTypeEdit.error.message, 'Unknown("ghost")');
+assert.ok(Buffer.from(missingLocalType).subarray(localTypeEdit.error.start, localTypeEdit.error.end)
+    .toString().endsWith("ghost"));
+assert.deepEqual(edit(localTypeStart, localTypeStart + "int".length, "int").types, localTypeChecked.types);
+
+// The standard var module has a closed export surface; unused headers are checked too.
+const exportedReference = "// 編集 🦋\npub f (x: list (std::control::var::ref _ str)) = x";
+const referenceControl = run(exportedReference);
+assert.equal(referenceControl.error, null);
+assert.deepEqual(referenceControl.types, [["f", "list (ref 'e str) -> list (ref 'e str)"]]);
+const refStart = Buffer.byteLength(exportedReference.slice(0, exportedReference.lastIndexOf("ref")));
+const removedType = exportedReference.replace("var::ref", "var::ref_update");
+const removedEdit = edit(refStart, refStart + "ref".length, "ref_update");
+assert.deepEqual(removedEdit.error, JSON.parse(new Playground().run(removedType)).error);
+assert.equal(removedEdit.error.message, 'Unknown("ref_update")');
+assert.ok(Buffer.from(removedType).subarray(removedEdit.error.start, removedEdit.error.end)
+    .toString().endsWith("ref_update"));
+assert.deepEqual(edit(refStart, refStart + "ref".length, "ref").types, referenceControl.types);
+
 const groupedList = "pub f (x: list ((int))): list (int) = x\nf [42]";
 const groupedResult = run(groupedList);
 assert.equal(groupedResult.error, null);
 assert.deepEqual(groupedResult.types, [["f", "list int -> list int"]]);
 assert.deepEqual(groupedResult.roots, ["[42]"]);
 assert.equal(run(groupedList.replace("[42]", "[true]")).error.message, "InconsistentTypes");
+const groupedOpenList = run(`pub keep (x: list (('a))) = x
+pub holes (x: list ((_))) (y: list (_)) = (x,y)
+keep ["a"]
+holes [42] ["b"]`);
+assert.equal(groupedOpenList.error, null);
+assert.deepEqual(groupedOpenList.types, [
+    ["keep", "list 'a -> list 'a"],
+    ["holes", "list 'a -> list 'b -> (list 'a, list 'b)"],
+]);
+assert.deepEqual(groupedOpenList.roots, ['["a"]', '([42], ["b"])']);
 const singletonList = run("pub f (x: list (int,)) = x\nf [(42,)]");
 assert.equal(singletonList.error, null);
 assert.deepEqual(singletonList.types, [["f", "list (int,) -> list (int,)"]]);
 assert.deepEqual(singletonList.roots, ["[(42,)]"]);
+
+for (const module of ["std::time", "std::text::bytes", "std::data::list"]) {
+    const missing = `// 編集 🦋\npub f (x: list (${module}::ghost)) = x`;
+    const invalid = run(missing);
+    assert.equal(invalid.error.message, 'Unknown("ghost")');
+    assert.equal(Buffer.from(missing).subarray(invalid.error.start, invalid.error.end).toString(), "::ghost");
+}
+for (const [owner, leaf] of [["std::time", "instant"], ["std::text::bytes", "bytes"]]) {
+    const member = `${owner}::${leaf}`;
+    const source = `// 編集 🦋\npub f (x: ${member}) = x`;
+    const good = run(source);
+    assert.equal(good.error, null);
+    assert.deepEqual(good.types, [["f", `${member} -> ${member}`]]);
+    const start = Buffer.byteLength(source.slice(0, source.lastIndexOf(leaf)));
+    const broken = Buffer.from(source).subarray(0, start).toString() + "ghost" +
+        Buffer.from(source).subarray(start + leaf.length).toString();
+    const fresh = JSON.parse(new Playground().run(broken));
+    const updated = edit(start, start + leaf.length, "ghost");
+    assert.deepEqual(updated.error, fresh.error);
+    assert.equal(updated.error.message, 'Unknown("ghost")');
+    assert.equal(Buffer.from(broken).subarray(updated.error.start, updated.error.end).toString(), "::ghost");
+    assert.deepEqual(edit(start, start + leaf.length, leaf).types, good.types);
+}
+
+// Qualification keeps both the scalar and open list representations.
+for (const annotation of ["int", "((int))", "_", "'a"]) {
+    const source = `pub f (x: list ${annotation}) = x\nf [1]`;
+    const short = run(source);
+    const qualified = run(source.replace("list ", "std::data::list::list "));
+    assert.equal(qualified.error, null);
+    assert.deepEqual(qualified.types, short.types);
+    assert.deepEqual(qualified.roots, ["[1]"]);
+    if (annotation.includes("int")) {
+        const wrong = source.replace("list ", "std::data::list::list ").replace("f [1]", "f [true]");
+        assert.equal(run(wrong).error.message, "InconsistentTypes");
+    }
+}
+// A public value keeps its ordinary call behavior but is not a type.
+const nominalType = "pub f (x: std::time::instant) = x.epoch_nanos";
+assert.deepEqual(run(nominalType).types, [["f", "std::time::instant -> int"]]);
+const typeLeaf = nominalType.indexOf("instant");
+const wrongNamespace = edit(typeLeaf, typeLeaf + "instant".length, "nanos");
+assert.equal(wrongNamespace.error.message, 'Unknown("nanos")');
+assert.deepEqual(
+    wrongNamespace.error,
+    JSON.parse(new Playground().run(nominalType.replace("instant", "nanos"))).error,
+);
+assert.deepEqual(run("(std::time::nanos 42).nanos").roots, ["42"]);
+
+const optAnnotation = "pub f (x: std::data::opt::opt int): std::data::opt::opt int = x\nf (opt::just 42)\nf opt::nil";
+const annotatedOpt = run(optAnnotation);
+assert.equal(annotatedOpt.error, null);
+assert.deepEqual(annotatedOpt.types, [["f", "opt int -> opt int"]]);
+assert.deepEqual(annotatedOpt.roots, ["opt::just 42", "opt::nil"]);
+assert.equal(run(optAnnotation.replace("just 42", "just true")).error.message, "InconsistentTypes");
+
+const qualifiedStr = 'pub f (x: std::text::str::str): std::text::str::str = x\nf "a"';
+const strResult = run(qualifiedStr);
+assert.equal(strResult.error, null);
+assert.deepEqual(strResult.types, [["f", "str -> str"]]);
+assert.deepEqual(strResult.roots, ['"a"']);
+assert.equal(run(qualifiedStr.replace('"a"', "1")).error.message, "InconsistentTypes");
+
+const rotatingCallbacks = `pub go(n: int, f: () -> int, g: () -> int): int =
+    if n == 0: f()*10+g() else: go(n-1,g,f)
+go(0, \\() -> 1, \\() -> 2)
+go(1, \\() -> 1, \\() -> 2)
+go(2, \\() -> 1, \\() -> 2)`;
+const rotation = run(rotatingCallbacks);
+assert.equal(rotation.error, null);
+assert.deepEqual(rotation.types, run(rotatingCallbacks.replace("n-1,g,f", "n-1,f,g")).types);
+assert.deepEqual(rotation.roots, ["12", "21", "12"]);
+
+for (const [head, value, inferred, root] of [
+    ["list", '["a"]', "list str -> list str", '["a"]'],
+    ["std::data::opt::opt", 'opt::just "a"', "opt str -> opt str", 'opt::just "a"'],
+]) {
+    const source = `pub f (x: ${head} (std::text::str::str)) = x\nf (${value})`;
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [["f", inferred]]);
+    assert.deepEqual(result.roots, [root]);
+    assert.equal(run(source.replace('"a"', "true")).error.message, "InconsistentTypes");
+}
+
+const freshCallbacks = `pub go(n: int, f: () -> int): int =
+    if n == 0: f() else: go(n-1, \\() -> f()+1)
+go(0, \\() -> 10)
+go(1, \\() -> 10)
+go(3, \\() -> 10)
+go(2, \\() -> 30)`;
+const freshCallback = run(freshCallbacks);
+assert.equal(freshCallback.error, null);
+assert.deepEqual(freshCallback.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
+assert.deepEqual(freshCallback.roots, ["10", "11", "13", "32"]);
+
+// The callbacks still see their original outer handler after transfer.
+const callbackOuter = `act ask:
+    our get: () -> int
+our run(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> run(n, k n)
+    v -> v
+`;
+for (const [body, output] of [
+    [String.raw`our go(n: int, f: () -> int, g: () -> int): (int, int) =
+    if n == 0: (f(), g()) else: go(n-1, g, f)
+our left() = 100 + ask::get()
+our right() = 200 + ask::get()
+say: run(9, go(0, left, right))
+say: run(9, go(1, left, right))
+say: run(8, go(2, left, right))`, "(109, 209)\n(209, 109)\n(108, 208)\n"],
+    [String.raw`our go(n: int, f: () -> int): int =
+    if n == 0: f() else: go(n-1, \() -> f()+1)
+our z() = ask::get()
+say: run(9, go(0, z))
+say: run(9, go(2, z))
+say: run(8, go(3, z))`, "9\n11\n11\n"],
+]) {
+    const result = run(callbackOuter + body);
+    assert.equal(result.error, null);
+    assert.equal(result.stdout, output);
+    assert.deepEqual(result.roots, ["()", "()", "()"]);
+}
 
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);

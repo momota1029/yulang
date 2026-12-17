@@ -25,15 +25,15 @@ pub(super) enum Writer {
     Build(usize),
 }
 
-// A result may also carry a leading effect row. It is checked by
-// inference independently of the invariant list element.
-pub(super) fn list_argument(ty: &Node) -> Check<Node> {
-    let mut parts = ty.children().peekable();
-    parts.next_if(|p| p.kind() == K::BracketRow);
-    match (parts.next(), parts.next()) {
-        (Some(arg), None) if arg.kind() == K::TypeApplyArgument => Ok(arg),
-        _ => Err(unsupported(ty)),
+pub(super) fn ungroup_element(item: Node) -> Check<Node> {
+    let mut arg = item;
+    while let Ok(group) = one(&arg, K::ParenthesizedTypeGroup) {
+        if product::comma(&group) {
+            break;
+        }
+        arg = one(&group, K::TypeExpression)?;
     }
+    Ok(arg)
 }
 
 pub(super) fn element_type(
@@ -44,23 +44,69 @@ pub(super) fn element_type(
     if !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) || identifier(ty)? != "list" {
         return Err(mismatch(ty));
     }
-    let mut arg = one(apply, K::TypeExpression)?;
-    while let Ok(group) = one(&arg, K::ParenthesizedTypeGroup) {
-        if product::comma(&group) {
-            break;
-        }
-        arg = one(&group, K::TypeExpression)?;
-    }
-    if arg.first_child().is_some() || !tokens(&arg).map(|t| t.kind()).eq([K::Identifier]) {
-        return Err(unsupported(&arg));
+    let item = ungroup_element(one(apply, K::TypeExpression)?)?;
+    scalar_element(types, &item)
+}
+
+fn scalar_element(types: &super::super::declarations::Scope, arg: &Node) -> Check<Base> {
+    if arg.first_child().is_some() || !tokens(arg).map(|t| t.kind()).eq([K::Identifier]) {
+        return Err(unsupported(arg));
     }
     types
         .aliases
-        .primitive(&identifier(&arg)?)
-        .ok_or_else(|| unsupported(&arg))
+        .primitive(&identifier(arg)?)
+        .ok_or_else(|| unsupported(arg))
 }
 
 impl Driver<'_> {
+    // Resolve only the installed declaration; a lexical std module
+    // always takes precedence, even when it has the same path.
+    pub(super) fn is_list_annotation(&self, ty: &Node) -> bool {
+        if identifier(ty).as_deref() == Ok("list") {
+            return tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
+        }
+        if !self.lib.standard_entry
+            || self.link.is_some_and(|l| l.shadows_standard_type(ty))
+            || identifier(ty).as_deref() != Ok("std")
+        {
+            return false;
+        }
+        let mut parts = ty.children().peekable();
+        parts.next_if(|p| p.kind() == K::BracketRow);
+        let mut tails = parts.take_while(|p| p.kind() == K::TypePathTail);
+        ["data", "list", "list"].into_iter().all(|word| {
+            tails
+                .next()
+                .is_some_and(|node| identifier(&node).as_deref() == Ok(word))
+        }) && tails.next().is_none()
+    }
+
+    pub(super) fn annotation_list_argument(&self, ty: &Node) -> Check<Node> {
+        if !self.is_list_annotation(ty) {
+            return Err(unsupported(ty));
+        }
+        let mut parts = ty.children().peekable();
+        parts.next_if(|p| p.kind() == K::BracketRow);
+        while parts.next_if(|p| p.kind() == K::TypePathTail).is_some() {}
+        match (parts.next(), parts.next()) {
+            (Some(arg), None) if arg.kind() == K::TypeApplyArgument => Ok(arg),
+            _ => Err(unsupported(ty)),
+        }
+    }
+
+    pub(super) fn annotation_scalar_element(&self, ty: &Node) -> Check<Base> {
+        let arg = self.annotation_list_argument(ty)?;
+        let item = ungroup_element(one(&arg, K::TypeExpression)?)?;
+        if !item
+            .first_child()
+            .is_some_and(|node| node.kind() == K::BracketRow)
+            && self.standard_str_annotation(&item)
+        {
+            return Ok(Base::Str);
+        }
+        scalar_element(&self.types, &item)
+    }
+
     pub(super) fn view_input(&mut self, xs: Data, site: &Node) -> Check<Data> {
         match self.list_input(xs) {
             value @ (Data::List(_) | Data::Packed(_) | Data::Columns(_) | Data::Sequence(_)) => {
@@ -226,10 +272,10 @@ impl Driver<'_> {
     }
 
     pub(super) fn demand_list(&mut self, i: usize, ty: &Node, site: &Node) -> Check<Data> {
-        if identifier(ty)? != "list" {
+        if !self.is_list_annotation(ty) {
             return Err(mismatch(site));
         }
-        let target = element_type(&self.types, ty, &list_argument(ty)?)?;
+        let target = self.annotation_scalar_element(ty)?;
         self.pin_list(i, target, site).map(Data::Sequence)
     }
 

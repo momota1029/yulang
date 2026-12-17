@@ -15,7 +15,7 @@ use files::Directories;
 mod imports;
 mod reexports;
 pub(super) use imports::{Imports, operation_exports};
-use reexports::{Aliases, Pending};
+use reexports::{Aliases, Origin, Pending};
 
 #[derive(Default)]
 pub(super) struct Link {
@@ -225,33 +225,36 @@ impl Link {
         // Open row inference may defer a type it cannot represent. Resolve
         // names first so a private or ambiguous annotation cannot disappear
         // on that path, even in an unused declaration.
-        let has_std_shadow = link
-            .scopes
-            .iter()
-            .any(|scope| scope.children.contains_key("std"));
-        for (i, item) in link.items.iter().enumerate() {
-            let shadows_std = has_std_shadow && link.at(i).has_module("std");
-            if !shadows_std && link.structures.is_empty() {
-                continue;
-            }
-            for ty in item
-                .descendants()
-                .filter(|node| node.kind() == K::TypeExpression)
-            {
-                if shadows_std
-                    && ty
-                        .first_child()
-                        .is_some_and(|n| n.kind() == K::TypePathTail)
-                    && identifier(&ty).as_deref() == Ok("std")
-                {
-                    link.shadowed_std_types.insert(ty.clone());
-                }
-                if !link.structures.is_empty()
-                    && let Some(owner) = link
-                        .resolve_annotation(i, &ty)
-                        .map_err(|e| link.locate(&ty, e))?
-                {
-                    link.annotations.insert(ty, owner);
+        if !link.structures.is_empty() || link.scopes.iter().any(|scope| !scope.children.is_empty())
+        {
+            for (i, item) in link.items.iter().enumerate() {
+                let mut walk = item.preorder();
+                let mut row_depth = 0;
+                while let Some(event) = walk.next() {
+                    let ty = match event {
+                        rowan::WalkEvent::Enter(node) if node.kind() == K::BracketRow => {
+                            row_depth += 1;
+                            continue;
+                        }
+                        rowan::WalkEvent::Leave(node) if node.kind() == K::BracketRow => {
+                            row_depth -= 1;
+                            continue;
+                        }
+                        rowan::WalkEvent::Enter(node) => node,
+                        rowan::WalkEvent::Leave(_) => continue,
+                    };
+                    if ty.kind() != K::TypeExpression {
+                        continue;
+                    }
+                    let (annotation, shadows_std) = link
+                        .resolve_annotation(i, &ty, row_depth != 0)
+                        .map_err(|e| link.locate(&ty, e))?;
+                    if shadows_std {
+                        link.shadowed_std_types.insert(ty.clone());
+                    }
+                    if let Some(owner) = annotation {
+                        link.annotations.insert(ty, owner);
+                    }
                 }
             }
         }
@@ -317,44 +320,70 @@ impl Link {
         &self,
         i: usize,
         ty: &Node,
-    ) -> Result<Option<StructureAnnotation>, Diagnostic> {
+        in_row: bool,
+    ) -> Result<(Option<StructureAnnotation>, bool), Diagnostic> {
         let mut parts = ty.children().peekable();
         parts.next_if(|n| n.kind() == K::BracketRow);
-        let path: Vec<_> =
-            std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::TypePathTail)).collect();
+        let qualified = parts.peek().is_some_and(|n| n.kind() == K::TypePathTail);
+        if !qualified && self.structures.is_empty() {
+            return Ok((None, false));
+        }
         let Ok(name) = identifier(ty) else {
-            return Ok(None);
+            return Ok((None, false));
         };
         let at = self.at(i);
-        let key = if path.is_empty() {
+        let key = if !qualified {
             let Some(key) = at.lookup(&name, ty)? else {
-                return Ok(None);
+                return Ok((None, false));
             };
             key
         } else {
             if !at.has_module(&name) {
-                return Ok(None);
+                return Ok((None, false));
             }
-            at.path(ty, &path)?
+            // Keep the existing row conversion when it could resolve
+            // nominal payloads; do not extend value lookup to effect heads.
+            if in_row && self.structures.is_empty() {
+                return Ok((None, name == "std"));
+            }
+            let path: Vec<_> =
+                std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::TypePathTail)).collect();
+            let origin = at.path_origin(ty, &path)?;
+            if !in_row
+                && origin
+                    .position
+                    .is_some_and(|i| self.items[i].kind() == K::BindingStatement)
+                && let Some(leaf) = path.last()
+            {
+                return Err(error(leaf, Cause::Unknown(identifier(leaf)?)));
+            }
+            at.resolved(origin.key)
         };
+        let shadows_std = qualified && name == "std";
         let Some(decl) = self.structures.get(&key) else {
-            return Ok(None);
+            return Ok((None, shadows_std));
         };
         if parts.peek().is_none() {
-            return Ok(Some(StructureAnnotation::Bare(decl.name.clone())));
+            return Ok((
+                Some(StructureAnnotation::Bare(decl.name.clone())),
+                shadows_std,
+            ));
         }
         // The resolver knows the number of parameters, not their types.
         let mut count = 0;
         for part in parts {
             if part.kind() != K::TypeApplyArgument {
-                return Ok(None);
+                return Ok((None, shadows_std));
             }
             count += 1;
         }
         if decl.arity.is_some_and(|arity| count != arity) {
             return Err(error(ty, Cause::Arity));
         }
-        Ok(Some(StructureAnnotation::Applied(decl.name.clone())))
+        Ok((
+            Some(StructureAnnotation::Applied(decl.name.clone())),
+            shadows_std,
+        ))
     }
 
     // Record the same resolved keys as the compiler. In particular a
@@ -615,6 +644,10 @@ impl At<'_> {
     }
 
     pub fn path(self, head: &Node, tails: &[Node]) -> Result<String, Diagnostic> {
+        Ok(self.resolved(self.path_origin(head, tails)?.key))
+    }
+
+    fn path_origin(self, head: &Node, tails: &[Node]) -> Result<Origin, Diagnostic> {
         let (last, rest) = tails.split_last().ok_or_else(|| unsupported(head))?;
         let mut path = vec![identifier(head)?];
         for n in rest {
@@ -624,10 +657,8 @@ impl At<'_> {
             .link
             .namespace(self.link.owners[self.position], &path, head)?;
         let name = identifier(last)?;
-        let key = self
-            .link
-            .export_key(i, self.link.owners[self.position], &name, last)?;
-        Ok(self.resolved(key))
+        self.link
+            .export_origin(i, self.link.owners[self.position], &name, last)
     }
 }
 

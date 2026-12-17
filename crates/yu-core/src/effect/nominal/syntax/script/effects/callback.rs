@@ -426,6 +426,27 @@ impl Callback {
         )
     }
 
+    // Share dispatch only for first-crossing unit-to-scalar callbacks
+    // that do not expose receiving handlers. The signed row checker,
+    // not the mask, determines which operations their code can perform.
+    pub(super) fn initial_scalar_callback(&self) -> bool {
+        let no_grant = |p: &Permission| match p {
+            Permission::Hidden => true,
+            Permission::Only(ids) => ids.is_empty(),
+            Permission::Glob => false,
+        };
+        self.window.previous.is_none()
+            && no_grant(&self.window.mask)
+            && self.window.annotation.as_deref().is_some_and(no_grant)
+            && matches!(
+                self.checks.as_slice(),
+                [(
+                    Some(Endpoint::Port(Ty::Unit)),
+                    Some(Endpoint::Port(Ty::Scalar(_)))
+                )]
+            )
+    }
+
     // Forwarding through the same signature can repeat a check.
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {

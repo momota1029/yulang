@@ -73,6 +73,8 @@ impl Driver<'_> {
             transferable: true,
             table: None,
             params: Vec::new(),
+            callback_swap: None,
+            fresh_callback: None,
             products: Vec::new(),
         });
         let inner = apply::CallScope {

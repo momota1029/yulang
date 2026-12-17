@@ -40,7 +40,7 @@ pub(super) fn open_list_element(ty: &Node) -> Option<Option<String>> {
         return None;
     }
     let arg = one(ty, K::TypeApplyArgument).ok()?;
-    let item = one(&arg, K::TypeExpression).ok()?;
+    let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
     open_argument(&item)
 }
 
@@ -53,6 +53,34 @@ fn open_argument(item: &Node) -> Option<Option<String>> {
 }
 
 impl Driver<'_> {
+    pub(super) fn annotation_open_list(&self, ty: &Node) -> Option<Option<String>> {
+        if ty
+            .first_child()
+            .is_some_and(|node| node.kind() == K::BracketRow)
+        {
+            return None;
+        }
+        let arg = self.annotation_list_argument(ty).ok()?;
+        let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
+        open_argument(&item)
+    }
+
+    pub(super) fn standard_str_annotation(&self, ty: &Node) -> bool {
+        if !self.lib.standard_entry
+            || self.link.is_some_and(|link| link.shadows_standard_type(ty))
+            || identifier(ty).as_deref() != Ok("std")
+        {
+            return false;
+        }
+        let mut parts = ty.children().peekable();
+        parts.next_if(|node| node.kind() == K::BracketRow);
+        ["text", "str", "str"].into_iter().all(|name| {
+            parts.next().is_some_and(|node| {
+                node.kind() == K::TypePathTail && identifier(&node).as_deref() == Ok(name)
+            })
+        }) && parts.next().is_none()
+    }
+
     pub(super) fn reference_annotation(&self, ty: &Node) -> Option<(Option<String>, Base)> {
         let name = identifier(ty).ok()?;
         let mut parts = ty.children().peekable();
@@ -502,7 +530,9 @@ impl Driver<'_> {
             let ty = one(&ann, K::TypeExpression)?;
             // An opened parameter variable already has its type from
             // the arrow. A value binding cannot introduce this binder.
-            if parameter && first.kind() == K::IdentifierPattern && open_list_element(&ty).is_some()
+            if parameter
+                && first.kind() == K::IdentifierPattern
+                && self.annotation_open_list(&ty).is_some()
             {
                 // The list head is known even when its element center remains
                 // open. Do not pin a representation at this boundary.
@@ -666,6 +696,10 @@ impl Driver<'_> {
                 Err(mismatch(site))
             };
         }
+        if self.standard_str_annotation(ty) {
+            let arg = self.scalar_input(arg, site);
+            return self.expect_named_type(arg, "str".into(), site);
+        }
         if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
             let mut parts = ty.children();
             let (module, leaf) = linked::member(identifier(ty)?, parts.next().unwrap(), parts)?;
@@ -705,17 +739,16 @@ impl Driver<'_> {
         if let Ok(group) = one(ty, K::NamedRecordType) {
             return self.annotated_record(arg, &group, site);
         }
-        let arg =
-            if matches!(arg, Data::Pending(_)) && identifier(ty).is_ok_and(|name| name == "list") {
-                self.list_input(arg)
-            } else {
-                self.scalar_input(arg, site)
-            };
+        let arg = if matches!(arg, Data::Pending(_)) && self.is_list_annotation(ty) {
+            self.list_input(arg)
+        } else {
+            self.scalar_input(arg, site)
+        };
         if matches!(
             arg,
             Data::List(_) | Data::Packed(_) | Data::Sequence(_) | Data::Columns(_)
-        ) && identifier(ty).as_deref() == Ok("list")
-            && let apply = lists::list_argument(ty)?
+        ) && self.is_list_annotation(ty)
+            && let apply = self.annotation_list_argument(ty)?
             && let Ok(item) = one(&apply, K::TypeExpression)
         {
             if item.first_child().is_none()
@@ -727,8 +760,7 @@ impl Driver<'_> {
             }
             // Parentheses around a scalar do not make it a column shape.
             if matches!(arg, Data::Columns(_))
-                || item.first_child().is_some()
-                    && lists::element_type(&self.types, ty, &apply).is_err()
+                || item.first_child().is_some() && self.annotation_scalar_element(ty).is_err()
             {
                 return self.demand_columns(arg, &item, site);
             }
@@ -823,7 +855,7 @@ impl Driver<'_> {
         if matches!(arg, Data::Symbol(..) | Data::Variant(..)) {
             return self.check_tag_type(arg, ty, site);
         }
-        if identifier(ty).as_deref() == Ok("list") {
+        if self.is_list_annotation(ty) || self.standard_str_annotation(ty) {
             return self.expect(arg, ty, site);
         }
         if let Some(group) = ty.children().nth(1) {
@@ -846,6 +878,10 @@ impl Driver<'_> {
             .bundled
             .annotation(self.types_at(ty).aliases.canonical(&name), ty)
             .to_owned();
+        self.expect_named_type(arg, to, site)
+    }
+
+    fn expect_named_type(&mut self, arg: Data, to: String, site: &Node) -> Check<Data> {
         if to == "range" && matches!(arg, Data::Range(_)) {
             return Ok(arg);
         }

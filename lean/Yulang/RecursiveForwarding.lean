@@ -173,6 +173,96 @@ theorem support (problem : Problem n Key Slot) (slot : Slot) (scope : Fin n)
   rw [RecursiveRows.derives_iff_forced, RecursiveRows.derives_iff_forced]
   exact forall_congr' fun rows => imp_congr (models rows) Iff.rfl
 
+omit [DecidableEq Key] in
+/-- The test for surviving a crossed recursive edge is on the protected
+occurrence; any occurrence that survives comes back with its original weights. -/
+theorem crossEdge_iff (source : Slot) (scope : Fin n) (allow : Permission Key)
+    (handled : List Key) (rows : Environment n Key Slot) (m : Occurrence n Key) :
+    (backEdge source scope allow handled).lower.eval (RecursiveRows.algebra n Key) rows m ↔
+      rows source m ∧ ¬ Capturable handled (protect scope allow m) := by
+  constructor
+  · rintro ⟨_, ⟨⟨v, base, rfl⟩, survives⟩, rfl⟩
+    rw [release_protect]
+    exact ⟨base, survives⟩
+  · rintro ⟨base, survives⟩
+    exact ⟨protect scope allow m, ⟨⟨m, base, rfl⟩, survives⟩, release_protect ..⟩
+
+omit [DecidableEq Key] in
+/-- A denied key is caught here precisely when the old signed coordinate
+was minus one and all other coordinates were zero. -/
+theorem catches_denied (scope : Fin n) (allow : Permission Key) (handled : List Key)
+    (m : Occurrence n Key) (denied : allow m.key = false) :
+    Capturable handled (protect scope allow m) ↔
+      m.key ∈ handled ∧ m.weights scope = -1 ∧
+        ∀ j, j ≠ scope → m.weights j = 0 := by
+  simp only [Capturable, protect, shift]
+  constructor
+  · rintro ⟨key, zero⟩
+    refine ⟨key, ?_, fun j other => ?_⟩
+    · have atScope := zero scope
+      simp [denied] at atScope
+      omega
+    · simpa [other] using zero j
+  · rintro ⟨key, atScope, rest⟩
+    refine ⟨key, fun j => ?_⟩
+    by_cases equal : j = scope
+    · subst j
+      simp [denied, atScope]
+    · simpa [equal] using rest j
+
+omit [DecidableEq Key] in
+/-- The least closed pair for one simultaneous swap is the seed pair
+together with each surviving occurrence from the opposite seed. Two
+crossings return only an occurrence already in that same seed. -/
+theorem permutation_least
+    (leftSeed rightSeed : RecursiveRows.SetRow n Key)
+    (leftScope rightScope : Fin n) (leftAllow rightAllow : Permission Key)
+    (leftHandled rightHandled : List Key) :
+    let leftOK := fun m => ¬ Capturable leftHandled (protect leftScope leftAllow m)
+    let rightOK := fun m => ¬ Capturable rightHandled (protect rightScope rightAllow m)
+    let edges : Problem n Key Bool :=
+      [⟨false, (backEdge true leftScope leftAllow leftHandled).lower⟩,
+       ⟨true, (backEdge false rightScope rightAllow rightHandled).lower⟩]
+    let least : Environment n Key Bool := fun i m =>
+      if i then rightSeed m ∨ leftSeed m ∧ rightOK m
+      else leftSeed m ∨ rightSeed m ∧ leftOK m
+    Models edges least ∧
+      (∀ m, leftSeed m → least false m) ∧ (∀ m, rightSeed m → least true m) ∧
+      ∀ rows, Models edges rows →
+        (∀ m, leftSeed m → rows false m) → (∀ m, rightSeed m → rows true m) →
+        ∀ i m, least i m → rows i m := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro rule mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl
+    · intro m h
+      change (backEdge true leftScope leftAllow leftHandled).lower.eval
+        (RecursiveRows.algebra n Key) _ m at h
+      rw [crossEdge_iff] at h
+      rcases h with ⟨h | ⟨h, _⟩, pass⟩
+      · exact Or.inr ⟨h, pass⟩
+      · exact Or.inl h
+    · intro m h
+      change (backEdge false rightScope rightAllow rightHandled).lower.eval
+        (RecursiveRows.algebra n Key) _ m at h
+      rw [crossEdge_iff] at h
+      rcases h with ⟨h | ⟨h, _⟩, pass⟩
+      · exact Or.inr ⟨h, pass⟩
+      · exact Or.inl h
+  · exact fun _ seed => Or.inl seed
+  · exact fun _ seed => Or.inl seed
+  · intro rows closed left right i m included
+    cases i
+    · rcases included with seed | ⟨seed, pass⟩
+      · exact left m seed
+      · exact closed ⟨false, (backEdge true leftScope leftAllow leftHandled).lower⟩ (by simp) m
+          ((crossEdge_iff true leftScope leftAllow leftHandled rows m).mpr ⟨right m seed, pass⟩)
+    · rcases included with seed | ⟨seed, pass⟩
+      · exact right m seed
+      · exact closed ⟨true, (backEdge false rightScope rightAllow rightHandled).lower⟩ (by simp) m
+          ((crossEdge_iff false rightScope rightAllow rightHandled rows m).mpr ⟨left m seed, pass⟩)
+
 end Support
 
 

@@ -32,6 +32,8 @@ pub(super) struct Loop {
     pub(super) table: Option<late::Table>,
     initial: Env,
     params: Vec<(String, usize)>,
+    callback_swap: Option<[String; 2]>,
+    fresh_callback: Option<(String, usize)>,
     products: Vec<String>,
     transferable: bool,
 }
@@ -112,7 +114,32 @@ impl Driver<'_> {
                 return Err(unsupported(site));
             }
             let entry = frame.entry;
-            let params = frame.arguments(local, &self.effects, site)?;
+            let fresh = frame.fresh_callback.clone();
+            let mut staged = None;
+            if let Some((name, to)) = fresh {
+                if self.depth != frame.depth + 1
+                    || !tail_position(site, body, member)
+                    || frame.active != self.effects.active
+                    || !self
+                        .effects
+                        .same_visibility(&frame.initial.visible, &local.visible)
+                {
+                    return Err(unsupported(site));
+                }
+                let Some(value @ Data::Callback(cb)) = local.get(&name) else {
+                    return Err(unsupported(site));
+                };
+                let Data::Lambda(capture, _, 0) = &cb.callee else {
+                    return Err(unsupported(site));
+                };
+                if !matches!(capture.get(&name), Some(Data::Closure(from)) if *from == to) {
+                    return Err(unsupported(site));
+                }
+                let from = self.fresh_argument(to, value.clone(), local, site)?;
+                staged = Some((name, from));
+            }
+            let frame = &self.effects.tails[index];
+            let params = frame.arguments(local, &self.effects, site, staged.as_ref())?;
             if self.depth != frame.depth + 1
                 || !tail_position(site, body, member)
                 || frame.active != self.effects.active
@@ -171,6 +198,32 @@ impl Driver<'_> {
         }
         let first = self.cells.len();
         let table = self.prepare_thunks(local, &names, site)?;
+        let callback_swap = if let Origin::Function(f) = origin
+            && let Some(pair) = self.direct_callback_swap(f, local)
+            && self.prepare_callback_swap(local, &pair, site)?
+        {
+            Some(pair)
+        } else {
+            None
+        };
+        let fresh_callback = if let Origin::Function(f) = origin
+            && let Some(plan) = self.direct_callback_wrapper(f, local)
+        {
+            let Some(Data::Callback(cb)) = local.names.get_mut(&plan.name) else {
+                return Err(unsupported(site));
+            };
+            let Port::Closure(from) = self.port(cb.callee.clone(), site)? else {
+                return Err(unsupported(site));
+            };
+            let slot = self.copy_closure(from, site)?;
+            self.steps.push(Step::Set { to: slot, from });
+            Rc::make_mut(cb).callee = Data::Closure(slot);
+            let name = plan.name.clone();
+            self.prepare_fresh(local, body, &[plan], site)?;
+            Some((name, slot))
+        } else {
+            None
+        };
         for name in names {
             let value = local.names.get_mut(&name).unwrap();
             match value {
@@ -197,6 +250,13 @@ impl Driver<'_> {
                     let slot = self.cells.len();
                     *value = self.snapshot(value, site)?;
                     params.push((name, slot));
+                }
+                Data::Closure(slot)
+                    if fresh_callback
+                        .as_ref()
+                        .is_some_and(|(key, to)| key == &name && to == slot) =>
+                {
+                    params.push((name, *slot));
                 }
                 Data::Callback(cb) if !cb.unit_thunk() => {
                     // Unlike the rotating thunks, each other callback
@@ -252,10 +312,248 @@ impl Driver<'_> {
             transferable,
             table,
             params,
+            callback_swap,
+            fresh_callback,
             products,
         });
         let result = self.call_body(local, body);
         self.end_loop(result, site)
+    }
+
+    fn direct_callback_wrapper(&self, f: &Definition, local: &Env) -> Option<rows::FreshCallback> {
+        use super::super::super::expressions::strip;
+        use super::super::{apply::Arguments, bindings::Param, lambda};
+        let declaration = f.body.parent()?.parent()?;
+        let header = one(&declaration.first_child()?, K::Pattern).ok()?;
+        let name = identifier(&header.first_child()?).ok()?;
+        let result = f.result.as_ref()?;
+        if declaration.kind() != K::BindingStatement
+            || f.receiver.is_some()
+            || result.first_child().is_some()
+            || Base::from_name(&identifier(result).ok()?).is_none()
+        {
+            return None;
+        }
+        let mut formal = None;
+        for (i, parameter) in f.params.iter().enumerate() {
+            let Param::Pattern {
+                node,
+                optional_record: false,
+                computation: false,
+                ..
+            } = parameter
+            else {
+                return None;
+            };
+            let head = node.first_child()?;
+            if head.kind() != K::IdentifierPattern {
+                return None;
+            }
+            let key = identifier(&head).ok()?;
+            match local.get(&key)? {
+                Data::Callback(cb) if formal.is_none() && cb.initial_scalar_callback() => {
+                    formal = Some((i, key));
+                }
+                Data::Scalar(..) | Data::Inferred(..) => {}
+                _ => return None,
+            }
+        }
+        let (slot, formal) = formal?;
+        if f.body
+            .descendants()
+            .any(|n| matches!(n.kind(), K::BindingStatement | K::CaseArm | K::CatchArm))
+        {
+            return None;
+        }
+        let mut plans = f
+            .body
+            .descendants()
+            .filter(|n| n.kind() == K::LambdaExpression);
+        let wrapper = plans.next()?;
+        if plans.next().is_some() {
+            return None;
+        }
+        let mut parameters = lambda::parameters(&wrapper);
+        let lambda::Parameter::Pattern(parameter) = parameters.next()? else {
+            return None;
+        };
+        let unit = one(&parameter, K::ParenthesizedPattern).ok()?;
+        if parameters.next().is_some()
+            || unit.first_child().is_some()
+            || !tokens(&unit).map(|t| t.kind()).eq([K::LParen, K::RParen])
+        {
+            return None;
+        }
+        let references = super::super::bindings::free_references(&wrapper);
+        if references.is_empty()
+            || references.iter().any(|token| {
+                token.text() != formal
+                    || token.parent().is_none_or(|node| {
+                        node.kind() != K::IdentifierExpression
+                            || node
+                                .next_sibling()
+                                .is_some_and(|next| next.kind() == K::PathTail)
+                    })
+            })
+        {
+            return None;
+        }
+        let mut calls = f.body.descendants().filter_map(|call| {
+            let callee = call.prev_sibling()?;
+            let token = tokens(&callee).next()?;
+            if call.kind() != K::CallTail
+                || callee.kind() != K::IdentifierExpression
+                || token.text() != name
+                || !f.references.contains(&token)
+                || call.parent()?.first_child()? != callee
+            {
+                return None;
+            }
+            Some(call)
+        });
+        let call = calls.next()?;
+        if calls.next().is_some() || !tail_position(&call, &f.body, false) {
+            return None;
+        }
+        let args = Arguments::read(&call).ok()?;
+        if args.named_end != 0
+            || args.items.len() != f.params.len()
+            || one(&strip(&args.items[slot].1).ok()?, K::LambdaExpression).ok()? != wrapper
+        {
+            return None;
+        }
+        Some(rows::FreshCallback {
+            name: formal.clone(),
+            start: wrapper.text_range().start().into(),
+            captures: vec![(formal, rows::Capture::Parameter)],
+        })
+    }
+
+    // Look for an actual direct positional self-call, not merely two
+    // compatible arguments. The lexical reads exclude a shadowed self;
+    // bindings and lambdas in the body are outside this narrow gate.
+    fn direct_callback_swap(&self, f: &Definition, local: &Env) -> Option<[String; 2]> {
+        use super::super::bindings::Param;
+        let declaration = f.body.parent()?.parent()?;
+        if declaration.kind() != K::BindingStatement {
+            return None;
+        }
+        let header = one(&declaration.first_child()?, K::Pattern).ok()?;
+        let name = identifier(&header.first_child()?).ok()?;
+        let mut parameters = Vec::new();
+        let mut pair = Vec::new();
+        for param in &f.params {
+            let Param::Pattern {
+                node,
+                optional_record: false,
+                computation: false,
+                ..
+            } = param
+            else {
+                return None;
+            };
+            let head = node.first_child()?;
+            if head.kind() != K::IdentifierPattern {
+                return None;
+            }
+            let id = identifier(&head).ok()?;
+            if let Some(Data::Callback(cb)) = local.get(&id) {
+                if !cb.initial_scalar_callback() || pair.len() == 2 {
+                    return None;
+                }
+                pair.push(parameters.len());
+            }
+            parameters.push(id);
+        }
+        let [left, right] = *pair.as_slice() else {
+            return None;
+        };
+        if parameters[left] == parameters[right] {
+            return None;
+        }
+        if let (Some(Data::Callback(a)), Some(Data::Callback(b))) =
+            (local.get(&parameters[left]), local.get(&parameters[right]))
+            && let (Data::Closure(a), Data::Closure(b)) = (&a.callee, &b.callee)
+            && self.effects.origin(*a) == self.effects.origin(*b)
+        {
+            return None;
+        }
+        if f.body.descendants().any(|n| {
+            matches!(
+                n.kind(),
+                K::BindingStatement | K::LambdaExpression | K::CaseArm | K::CatchArm
+            )
+        }) {
+            return None;
+        }
+        for call in f.body.descendants().filter(|n| n.kind() == K::CallTail) {
+            let Some(callee) = call.parent().and_then(|n| n.first_child()) else {
+                continue;
+            };
+            let Some(token) = tokens(&callee).next() else {
+                continue;
+            };
+            if callee.kind() != K::IdentifierExpression
+                || token.text() != name
+                || !f.references.contains(&token)
+                || call.prev_sibling() != Some(callee)
+                || !tail_position(&call, &f.body, false)
+            {
+                continue;
+            }
+            let Ok(arguments) = super::super::apply::Arguments::read(&call) else {
+                continue;
+            };
+            if arguments.named_end != 0 || arguments.items.len() != parameters.len() {
+                continue;
+            }
+            let forwards = |from: usize, to: usize| {
+                let expression = &arguments.items[to].1;
+                one(expression, K::IdentifierExpression)
+                    .ok()
+                    .and_then(|id| identifier(&id).ok())
+                    .as_ref()
+                    == Some(&parameters[from])
+            };
+            if forwards(left, right) && forwards(right, left) {
+                return Some([parameters[left].clone(), parameters[right].clone()]);
+            }
+        }
+        None
+    }
+
+    // Materialize only the two alternatives proved to exchange places.
+    // This is not a late thunk table: a new closure is never registered.
+    fn prepare_callback_swap(
+        &mut self,
+        local: &mut Env,
+        names: &[String; 2],
+        site: &Node,
+    ) -> Check<bool> {
+        let (Some(Data::Callback(left)), Some(Data::Callback(right))) =
+            (local.get(&names[0]), local.get(&names[1]))
+        else {
+            return Ok(false);
+        };
+        if !left.interchangeable(right, local, &self.effects) {
+            return Ok(false);
+        }
+        let left = left.callee.clone();
+        let right = right.callee.clone();
+        let ports = [self.port(left, site)?, self.port(right, site)?];
+        let Port::Closure(root) = self.join_closures(&ports, site)? else {
+            return Err(mismatch(site));
+        };
+        for (name, port) in names.iter().zip(ports) {
+            let from = port.slot().ok_or_else(|| mismatch(site))?;
+            let to = self.copy_closure(root, site)?;
+            self.steps.push(Step::Set { to, from });
+            let Some(Data::Callback(cb)) = local.names.get_mut(name) else {
+                return Err(unsupported(site));
+            };
+            Rc::make_mut(cb).callee = Data::Closure(to);
+        }
+        Ok(true)
     }
 
     fn end_loop(&mut self, result: Check<Data>, site: &Node) -> Check<Data> {
@@ -286,11 +584,22 @@ impl Driver<'_> {
 }
 
 impl Loop {
-    fn arguments(&self, local: &Env, effects: &Effects, site: &Node) -> Check<Vec<(Data, usize)>> {
+    fn arguments(
+        &self,
+        local: &Env,
+        effects: &Effects,
+        site: &Node,
+        staged: Option<&(String, usize)>,
+    ) -> Check<Vec<(Data, usize)>> {
         let mut moves = self
             .params
             .iter()
             .map(|(name, to)| {
+                if let Some((fresh_name, from)) = staged
+                    && name == fresh_name
+                {
+                    return Ok((Data::Closure(*from), *to));
+                }
                 let arg = local.get(name).ok_or_else(|| unsupported(site))?;
                 let value = match (self.initial.get(name), arg) {
                     (Some(Data::Callback(original)), Data::Callback(f)) => {
@@ -302,6 +611,11 @@ impl Loop {
                             self.table.as_ref().is_some_and(|t| t.accepts(root))
                         } else {
                             root == effects.origin(*to)
+                                || self
+                                    .callback_swap
+                                    .as_ref()
+                                    .is_some_and(|pair| pair.contains(name))
+                                    && effects.accepts_callback(*to, i)
                         };
                         if !related || !original.interchangeable(f, local, effects) {
                             return Err(unsupported(site));

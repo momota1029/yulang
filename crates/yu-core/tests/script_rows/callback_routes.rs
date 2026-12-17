@@ -179,3 +179,78 @@ my outer (x:[ask] _)=catch x: ask::more(),j -> outer (j 42)
 outer (run ())";
     assert_eq!(roots(repeated), ["1788"]);
 }
+
+#[test]
+fn typed_unit_callbacks_rotate_in_a_recursive_function_without_changing_contracts() {
+    let source = r#"our go(n: int, f: () -> int, g: () -> int): int =
+    if n == 0: f()*10+g() else: go(n-1,g,f)
+go(0, \() -> 1, \() -> 2)
+go(1, \() -> 1, \() -> 2)
+go(2, \() -> 1, \() -> 2)
+go(3, \() -> 1, \() -> 2)"#;
+    assert_eq!(roots(source), ["12", "21", "12", "21"]);
+    assert_eq!(
+        roots(&source.replace("() -> int", "() -> [] int")),
+        ["12", "21", "12", "21"]
+    );
+    assert_eq!(roots(&source.replace("n-1,g,f", "n-1,f,g")), ["12"; 4]);
+    assert_eq!(roots(&source.replace("\\() -> 2", "\\() -> 1")), ["11"; 4]);
+}
+
+#[test]
+fn a_direct_tail_wrapper_snapshots_the_previous_callback() {
+    let source = r#"our go(n: int, f: () -> int): int =
+    if n == 0: f() else: go(n-1, \() -> f()+1)
+go(0, \() -> 10)
+go(1, \() -> 10)
+go(2, \() -> 10)
+go(3, \() -> 10)
+go(2, \() -> 30)"#;
+    assert_eq!(roots(source), ["10", "11", "12", "13", "32"]);
+    assert_eq!(
+        roots(&source.replace("f()+1", "f()")),
+        ["10", "10", "10", "10", "30"]
+    );
+    assert_eq!(
+        roots("our count(n: int): int = if n == 0: 12 else: count(n-1)\ncount(3)"),
+        ["12"]
+    );
+}
+
+#[test]
+fn a_recursive_callback_keeps_its_outer_handler_through_rotation_and_wrapping() {
+    let outer = r#"act ask:
+    our get: () -> int
+our run(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> run(n, k n)
+    v -> v
+"#;
+    for (body, expected) in [
+        (
+            r#"our go(n: int, f: () -> int, g: () -> int): (int, int) =
+    if n == 0: (f(), g()) else: go(n-1, g, f)
+our left() = 100 + ask::get()
+our right() = 200 + ask::get()
+say: run(9, go(0, left, right))
+say: run(9, go(1, left, right))
+say: run(8, go(2, left, right))"#,
+            "(109, 209)\n(209, 109)\n(108, 208)\n",
+        ),
+        (
+            r#"our go(n: int, f: () -> int): int =
+    if n == 0: f() else: go(n-1, \() -> f()+1)
+our z() = ask::get()
+say: run(9, go(0, z))
+say: run(9, go(2, z))
+say: run(8, go(3, z))"#,
+            "9\n11\n11\n",
+        ),
+    ] {
+        let mut stdout = Vec::new();
+        let roots = compile(&format!("{outer}{body}"))
+            .run(&mut stdout, 256)
+            .unwrap();
+        assert_eq!(roots, ["()"; 3]);
+        assert_eq!(String::from_utf8(stdout).unwrap(), expected);
+    }
+}

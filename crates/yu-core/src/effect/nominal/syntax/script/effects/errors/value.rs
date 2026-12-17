@@ -190,9 +190,15 @@ impl Driver<'_> {
         ty: &Node,
         site: &Node,
     ) -> Check<Data> {
-        let name = identifier(ty)?;
-        let resolved = self.types_at(ty).owner(&name);
-        let valid = if resolved != self.types.owner(&name) {
+        let qualified_opt = self.qualified_opt_annotation(ty);
+        let (name, resolved) = if qualified_opt {
+            ("opt".to_owned(), self.lib.exports.owner("opt"))
+        } else {
+            let name = identifier(ty)?;
+            let resolved = self.types_at(ty).owner(&name);
+            (name, resolved)
+        };
+        let valid = if qualified_opt || resolved != self.types.owner(&name) {
             self.all_tags(
                 &value,
                 |tag| matches!(tag, Tag::Enum(key) if Some(key.owner) == resolved),
@@ -203,9 +209,11 @@ impl Driver<'_> {
         if !valid {
             return Err(value.incompatible(site, &name));
         }
+        let prefix =
+            usize::from(rows::annotation(ty).is_some()) + if qualified_opt { 3 } else { 0 };
         let args = ty
             .children()
-            .skip(usize::from(rows::annotation(ty).is_some()))
+            .skip(prefix)
             .map(|arg| {
                 if arg.kind() != K::TypeApplyArgument {
                     return Err(unsupported(&arg));

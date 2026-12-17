@@ -325,3 +325,96 @@ get (alias {value:42})
     );
     assert_eq!(script.run(&mut vec![], 100).unwrap(), ["42"]);
 }
+
+#[test]
+fn compatibility_var_signatures_only_resolve_exported_names() {
+    let lib = Prelude::standard().unwrap();
+    for name in ["ghost", "ref_update", "update_effect"] {
+        let source = format!("pub f (x: list (std::control::var::{name} _ str)) = x");
+        let check = lib.inspect_script(source.clone().into()).err().unwrap();
+        let run = lib.compile_script(source.clone().into()).err().unwrap();
+        assert_eq!(check.cause, Cause::Unknown(name.into()));
+        assert_eq!(source[check.range.clone()].trim_start_matches("::"), name);
+        assert_eq!(check, run);
+    }
+    let source = "pub f (x: std::control::var::ref _ str) = x";
+    let (_, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("ref 'e str -> ref 'e str"));
+}
+
+#[test]
+fn complete_bundled_modules_reject_missing_type_annotation_members() {
+    let lib = Prelude::standard().unwrap();
+    for module in ["std::time", "std::text::bytes", "std::data::list"] {
+        let source = format!("pub f (x: list ({module}::ghost)) = x");
+        let checked = lib.inspect_script(source.clone().into()).err().unwrap();
+        let compiled = lib.compile_script(source.clone().into()).err().unwrap();
+        assert_eq!(checked.cause, Cause::Unknown("ghost".into()), "{source}");
+        assert_eq!(checked, compiled);
+        assert!(source[checked.range].contains("ghost"));
+    }
+    let valid = "pub f (x: std::time::instant) = x\npub g (x: std::text::bytes::bytes) = x\npub h (x: () -> [std::time::clock] int) = x()";
+    let (_, types) = lib.inspect_script(valid.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("f", "std::time::instant -> std::time::instant"),
+            ("g", "std::text::bytes::bytes -> std::text::bytes::bytes"),
+            ("h", "(() -> ['e[std::time::clock]] int) -> ['e] int"),
+        ]
+        .map(|(name, ty)| (name.into(), Some(ty.into())))
+    );
+}
+
+#[test]
+fn public_values_are_not_types_in_qualified_annotations() {
+    let lib = Prelude::standard().unwrap();
+    let local = "mod Local:\n    pub g x = x\n    pub struct T { n:int }\nmod Export:\n    pub use Local::g as h\n    pub use Local::T as U\n";
+    for (prefix, path, name) in [
+        ("", "std::time::nanos", "nanos"),
+        ("", "std::text::bytes::len", "len"),
+        ("", "std::data::list::map", "map"),
+        (local, "Local::g", "g"),
+        (local, "Export::h", "h"),
+    ] {
+        let source = format!("{prefix}pub id (x: {path}) = x");
+        let checked = lib.inspect_script(source.clone().into()).err().unwrap();
+        let compiled = lib.compile_script(source.clone().into()).err().unwrap();
+        assert_eq!(checked, compiled);
+        assert_eq!(checked.cause, Cause::Unknown(name.into()), "{source}");
+        assert_eq!(source[checked.range].trim_start_matches("::"), name);
+    }
+    let value = format!(
+        "{local}pub projection (x: Export::U) = x.n\n(Export::h 42, projection (Local::T {{n:7}}), (std::time::nanos 1).nanos)"
+    );
+    let compiled = lib.compile_script(value.into()).unwrap();
+    assert_eq!(compiled.run(&mut vec![], 100).unwrap(), ["(42, 7, 1)"]);
+}
+
+#[test]
+fn qualified_standard_opt_reuses_the_prelude_enum() {
+    let lib = Prelude::standard().unwrap();
+    let source = "pub f (x: std::data::opt::opt int): std::data::opt::opt int = x\nf (opt::just 42)\nf opt::nil";
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("opt int -> opt int"));
+    assert_eq!(
+        script.run(&mut vec![], 100).unwrap(),
+        ["opt::just 42", "opt::nil"]
+    );
+    let bad = source.replace("just 42", "just true");
+    let check = lib.inspect_script(bad.clone().into()).err().unwrap();
+    let compiled = lib.compile_script(bad.into()).err().unwrap();
+    assert_eq!(check.cause, Cause::InconsistentTypes);
+    assert_eq!(compiled, check);
+
+    let shadow = r#"mod std:
+    pub mod data:
+        pub mod opt:
+            pub type opt 'a with:
+                struct self:
+                    value: 'a
+pub f (x: std::data::opt::opt int) = x.value
+f (std::data::opt::opt {value:17})"#;
+    let compiled = lib.compile_script(shadow.into()).unwrap();
+    assert_eq!(compiled.run(&mut vec![], 100).unwrap(), ["17"]);
+}

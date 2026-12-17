@@ -272,12 +272,23 @@ impl Source<'_, '_> {
 pub(super) fn annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Bound)> {
     let mut args = ty.children().peekable();
     args.next_if(|p| p.kind() == K::BracketRow);
+    let qualified_opt = d.qualified_opt_annotation(ty);
+    if qualified_opt {
+        for _ in 0..3 {
+            args.next()?;
+        }
+    }
     let arg = args.next().filter(|p| p.kind() == K::TypeApplyArgument)?;
     if args.next().is_some() {
         return None;
     }
-    let name = identifier(ty).ok()?;
-    let owner = d.types_at(ty).owner(&name)?;
+    let (name, owner) = if qualified_opt {
+        ("opt".to_owned(), d.lib.exports.owner("opt")?)
+    } else {
+        let name = identifier(ty).ok()?;
+        let owner = d.types_at(ty).owner(&name)?;
+        (name, owner)
+    };
     if d.types.layout(owner).0 != 1 {
         return None;
     }

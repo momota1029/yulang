@@ -1145,3 +1145,71 @@ fn aliased_requirement_and_argument_keep_independent_files() {
         assert!(message.contains(part), "{message}");
     }
 }
+
+#[test]
+fn qualified_signature_paths_are_checked_without_struct_declarations() {
+    let lib = Prelude::standard().unwrap();
+    let module = "mod a:\n    pub foo = 1\n    my hidden = 2\n";
+    for (ty, name) in [
+        ("a::ghost", "ghost"),
+        ("list (a::ghost int)", "ghost"),
+        ("a::missing::foo", "missing"),
+        ("a::hidden", "hidden"),
+    ] {
+        for control in ["", "struct placeholder { n: int }\n"] {
+            let source = format!("{module}{control}pub f (x: {ty}) = x");
+            let checked = lib.inspect_script(source.clone().into()).err().unwrap();
+            let compiled = compile(&source).err().unwrap();
+            assert_eq!(checked.cause, Cause::Unknown(name.into()), "{source}");
+            assert_eq!(checked, compiled, "{source}");
+            assert!(source[checked.range].contains(name), "{source}");
+        }
+    }
+
+    let source = "mod a:
+    pub foo = 1
+pub call (f: () -> [out] int) = f()
+a::foo";
+    // The callback's effect row is still checked by the effect resolver.
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types[1].1.as_deref(),
+        Some("(() -> ['e[out]] int) -> ['e] int")
+    );
+    assert_eq!(script.run(&mut vec![], 100).unwrap(), ["1"]);
+}
+
+#[test]
+fn effect_row_payload_still_resolves_private_types() {
+    let source = "act state 'a:
+    pub get: () -> int
+mod a:
+    my struct secret { n: int }
+pub f (g: () -> [state a::secret] int) = 0";
+    let error = compile(source).err().unwrap();
+    assert_eq!(error.cause, Cause::Unknown("secret".into()));
+    assert!(source[error.range].contains("secret"));
+}
+
+#[test]
+fn qualified_standard_str_annotations_preserve_scalar_values_and_lexical_shadowing() {
+    let source = "pub f (x: std::text::str::str): std::text::str::str = x\nf \"a\"";
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(types, [("f".into(), Some("str -> str".into()))]);
+    assert_eq!(script.run(&mut vec![], 32).unwrap(), [r#""a""#]);
+    let wrong = source.replace("\"a\"", "1");
+    assert_eq!(
+        compile(&wrong).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+
+    let shadow = "mod std:
+    pub mod text:
+        pub mod str:
+            pub struct str { value: int }
+pub f (x: std::text::str::str) = x.value
+f (std::text::str::str { value: 17 })";
+    assert_eq!(run(shadow), ["17"]);
+    assert!(compile(&shadow.replace("std::text::str::str { value: 17 }", "\"a\"")).is_err());
+}

@@ -21,8 +21,9 @@ pub(super) fn visibility(node: &Node) -> Option<bool> {
 
 type Order = (usize, usize, usize);
 #[derive(Clone)]
-struct Origin {
-    key: String,
+pub(super) struct Origin {
+    pub(super) key: String,
+    pub(super) position: Option<usize>,
     private: Option<usize>,
 }
 
@@ -134,10 +135,16 @@ impl Link {
             } else {
                 self.libraries.insert(path);
                 let keys = imports::library_keys(lib, path, module)?;
-                let id = self.source_scope(
-                    keys.into_iter()
-                        .map(|(name, key)| (name, Origin { key, private: None })),
-                );
+                let id = self.source_scope(keys.into_iter().map(|(name, key)| {
+                    (
+                        name,
+                        Origin {
+                            key,
+                            position: None,
+                            private: None,
+                        },
+                    )
+                }));
                 libraries.insert(path, id);
                 id
             }
@@ -174,6 +181,7 @@ impl Link {
                     let index = ids[k.saturating_sub(1)];
                     let origin = Origin {
                         key: self.at(index).key(),
+                        position: Some(index),
                         private: (frame.exported.get(name) != Some(&index)).then_some(id),
                     };
                     break self.source_scope([(name.clone(), origin)]);
@@ -224,6 +232,7 @@ impl Link {
         let frame = &self.scopes[scope];
         let direct = frame.exported.get(name).map(|&i| Origin {
             key: self.at(i).key(),
+            position: Some(i),
             private: None,
         });
         direct.into_iter().chain(
@@ -245,15 +254,24 @@ impl Link {
         name: &str,
         site: &Node,
     ) -> Result<String, Diagnostic> {
+        Ok(self.export_origin(scope, reader, name, site)?.key)
+    }
+
+    pub(super) fn export_origin(
+        &self,
+        scope: usize,
+        reader: usize,
+        name: &str,
+        site: &Node,
+    ) -> Result<Origin, Diagnostic> {
         let mut choices = self.origins(scope, name, reader);
-        let key = choices
+        let origin = choices
             .next()
-            .ok_or_else(|| error(site, Cause::Unknown(name.into())))?
-            .key;
+            .ok_or_else(|| error(site, Cause::Unknown(name.into())))?;
         if choices.next().is_some() {
             return Err(error(site, Cause::Ambiguous(name.into())));
         }
-        Ok(key)
+        Ok(origin)
     }
 
     fn install(&mut self, lib: &Prelude, import: Import) -> Result<(), Diagnostic> {
@@ -342,6 +360,7 @@ impl Link {
                         name.clone(),
                         Origin {
                             key: self.at(i).key(),
+                            position: Some(i),
                             private: None,
                         },
                     ));

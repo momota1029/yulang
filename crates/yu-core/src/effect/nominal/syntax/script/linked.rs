@@ -102,6 +102,28 @@ impl Driver<'_> {
                 continue;
             }
             let name = identifier(&ty)?;
+            if name == "std" && !at.has_module(&name) {
+                let path: Vec<_> = children
+                    .take_while(|node| node.kind() == K::TypePathTail)
+                    .collect();
+                if let Some((leaf, modules)) = path.split_last()
+                    && let Ok(leaf_name) = identifier(leaf)
+                    && let Ok(modules) = modules
+                        .iter()
+                        .map(identifier)
+                        .collect::<Result<Vec<_>, _>>()
+                {
+                    let owner = format!("std::{}", modules.join("::"));
+                    let exported = if owner == "std::control::var" {
+                        self.lib.control_var_export(&leaf_name)
+                    } else {
+                        self.lib.direct_module_type_export(&owner, &leaf_name)
+                    };
+                    if exported == Some(false) {
+                        return Err(error(leaf, Cause::Unknown(leaf_name)));
+                    }
+                }
+            }
             if !matches!(name.as_str(), "std" | "builtin")
                 && !at.has_module(&name)
                 && !self.implicit_namespace(&name, &ty)
@@ -110,6 +132,24 @@ impl Driver<'_> {
             }
         }
         Ok(())
+    }
+
+    // The exact installed companion path names the Prelude enum, not a
+    // separately declared type. Lexical std and custom preludes stay local.
+    pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> bool {
+        if !self.lib.standard_entry
+            || self.link.is_some_and(|l| l.shadows_standard_type(ty))
+            || identifier(ty).as_deref() != Ok("std")
+        {
+            return false;
+        }
+        let mut args = ty.children().peekable();
+        args.next_if(|node| node.kind() == K::BracketRow);
+        let mut path = args.take_while(|node| node.kind() == K::TypePathTail);
+        ["data", "opt", "opt"].into_iter().all(|name| {
+            path.next()
+                .is_some_and(|node| identifier(&node).as_deref() == Ok(name))
+        }) && path.next().is_none()
     }
 
     pub(super) fn linked_headers(

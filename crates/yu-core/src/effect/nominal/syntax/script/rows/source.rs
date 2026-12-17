@@ -663,6 +663,10 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             // returned untouched. The producer is checked by the incoming edge.
             g.product(id, items, false);
         }
+    } else if d.standard_str_annotation(ty) {
+        let bound = Bound::scalar(Base::Str);
+        g.annotate(id, bound);
+        g.demand_site(d, id, bound, ty, OriginKind::TypeAnnotation);
     } else if let Some((_, base)) = d.reference_annotation(ty) {
         g.annotate_reference(id, base);
         g.reference_checks.push(ty.clone());
@@ -712,15 +716,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         }
     } else if let Some(item) = list_item(d, ty) {
         g.pin_list(id, item, input);
-    } else if parts
-        .peek()
-        .is_some_and(|p| p.kind() == K::TypeApplyArgument)
-        && identifier(ty).ok().as_deref() == Some("list")
-        && let Some(arg) = parts.next()
-    {
-        if parts.next().is_some() {
-            return None;
-        }
+    } else if let Ok(arg) = d.annotation_list_argument(ty) {
         let center = g.port();
         annotate_value(d, g, center, &one(&arg, K::TypeExpression).ok()?, input)?;
         g.bind_list(id, center, input);
@@ -853,7 +849,7 @@ fn annotate_parameter(
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
-    } else if let Some(item) = syntax::open_list_element(ty) {
+    } else if let Some(item) = d.annotation_open_list(ty) {
         let center = match item {
             Some(key) => *variables.entry(key).or_insert_with(|| g.port()),
             None => g.port(),
@@ -881,6 +877,9 @@ pub(in super::super) fn annotation(ty: &Node) -> Option<Node> {
 }
 
 fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
+    if d.standard_str_annotation(ty) {
+        return Some(Some(Bound::scalar(Base::Str)));
+    }
     if let Some(other) = ty.children().nth(1) {
         return (other.kind() == K::ParenthesizedTypeGroup
             && other.first_child().is_none()
@@ -902,18 +901,20 @@ fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
 }
 
 fn list_item(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
-    let mut parts = ty.children().peekable();
-    parts.next_if(|p| p.kind() == K::BracketRow);
-    let arg = parts.next().filter(|p| p.kind() == K::TypeApplyArgument)?;
-    if parts.next().is_some() {
-        return None;
-    }
-    Some(Bound::scalar(
-        super::super::lists::element_type(&d.types, ty, &arg).ok()?,
-    ))
+    Some(Bound::scalar(d.annotation_scalar_element(ty).ok()?))
 }
 
 fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
+    if ty.first_child().is_some()
+        && super::super::lists::ungroup_element(ty.clone()).is_ok_and(|item| {
+            !item
+                .first_child()
+                .is_some_and(|node| node.kind() == K::BracketRow)
+                && d.standard_str_annotation(&item)
+        })
+    {
+        return Some(Bound::scalar(Base::Str));
+    }
     if d.types.aliases.unit(ty) {
         return Some(Bound::UNIT);
     }
