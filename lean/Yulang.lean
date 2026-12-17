@@ -146,6 +146,8 @@ import Yulang.ConsumerExpansion
 import Yulang.PlanBypass
 import Yulang.BypassSearch
 import Yulang.ReceiverScope
+import Yulang.DispatchKernel
+import Yulang.ResumerRegisters
 import Yulang.GraphReplay
 import Yulang.ProjectedFlow
 import Yulang.CallbackEvidence
