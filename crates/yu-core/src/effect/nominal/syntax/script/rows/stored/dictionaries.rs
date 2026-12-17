@@ -26,6 +26,9 @@ pub(in super::super::super) struct Stamp {
 
 #[derive(Debug, Default)]
 struct Tree {
+    // A lambda written in the initializer consumes its slots directly.
+    // A partial lambda may instead contain *only* selected children.
+    direct: bool,
     slots: Edges,
     children: HashMap<Field, Arc<Tree>>,
 }
@@ -191,6 +194,16 @@ impl Store {
 // The value already exists. Traverse shared immutable products once per
 // object, retaining only the branches which contain a marked occurrence.
 impl Tree {
+    fn address(v: &Data) -> Option<usize> {
+        Some(match v {
+            Data::Lambda(local, ..) => Rc::as_ptr(local) as usize,
+            Data::Partial(p) => Rc::as_ptr(p) as usize,
+            Data::Record(_, xs) => Rc::as_ptr(xs) as usize,
+            Data::Tuple(xs) => Rc::as_ptr(xs) as *const () as usize,
+            _ => return None,
+        })
+    }
+
     fn read(
         v: &Data,
         owner: &Pending,
@@ -199,23 +212,7 @@ impl Tree {
         let id = match v {
             Data::Restricted(_, x) => return Self::read(x, owner, seen),
             Data::Callback(c) => return Self::read(&c.callee, owner, seen),
-            Data::Lambda(local, n, _) => {
-                if let Some(mark) = &local.slot_stamp
-                    && std::ptr::eq(mark.target.as_ptr(), Arc::as_ptr(&owner.target))
-                {
-                    return (!mark.edges.is_empty()).then(|| {
-                        Arc::new(Tree {
-                            slots: mark.edges.clone(),
-                            ..Default::default()
-                        })
-                    });
-                }
-                return n.ancestors().any(|a| a == owner.item).then(Arc::default);
-            }
-            Data::Partial(p) => Rc::as_ptr(p) as usize,
-            Data::Record(_, xs) => Rc::as_ptr(xs) as usize,
-            Data::Tuple(xs) => Rc::as_ptr(xs) as *const () as usize,
-            _ => return None,
+            _ => Self::address(v)?,
         };
         if let Some(result) = seen.get(&id) {
             return result.clone();
@@ -227,13 +224,20 @@ impl Tree {
             }
         };
         match v {
-            Data::Partial(p) => {
-                if let Some(mark) = &p.local.slot_stamp
+            Data::Partial(_) | Data::Lambda(..) => {
+                let local = match v {
+                    Data::Partial(p) => &p.local,
+                    Data::Lambda(env, ..) => env.as_ref(),
+                    _ => unreachable!(),
+                };
+                if let Some(mark) = &local.slot_stamp
                     && std::ptr::eq(mark.target.as_ptr(), Arc::as_ptr(&owner.target))
                 {
                     node.slots = mark.edges.clone();
+                } else if let Data::Lambda(_, n, _) = v {
+                    node.direct = n.ancestors().any(|a| a == owner.item);
                 }
-                for (name, value) in &p.local.names {
+                for (name, value) in &local.names {
                     child(Field::Name(name.clone()), value)
                 }
             }
@@ -249,7 +253,8 @@ impl Tree {
             }
             _ => unreachable!(),
         };
-        let result = (!node.slots.is_empty() || !node.children.is_empty()).then(|| Arc::new(node));
+        let result = (node.direct || !node.slots.is_empty() || !node.children.is_empty())
+            .then(|| Arc::new(node));
         seen.insert(id, result.clone());
         result
     }
@@ -263,31 +268,30 @@ impl Tree {
         visit: &mut impl FnMut(Option<&[(usize, usize)]>, &mut Env),
     ) {
         let ptr = match v {
-            Data::Lambda(local, ..) => {
-                let edges = (!self.slots.is_empty()).then_some(self.slots.as_slice());
-                visit(edges, Rc::make_mut(local));
-                return;
-            }
             Data::Restricted(_, x) => return self.visit(Rc::make_mut(x), seen, visit),
             Data::Callback(c) => return self.visit(&mut Rc::make_mut(c).callee, seen, visit),
-            Data::Partial(p) => Rc::as_ptr(p) as usize,
-            Data::Record(_, xs) => Rc::as_ptr(xs) as usize,
-            Data::Tuple(xs) => Rc::as_ptr(xs) as *const () as usize,
-            _ => return,
+            _ => match Self::address(v) {
+                Some(ptr) => ptr,
+                None => return,
+            },
         };
         let id = (Arc::as_ptr(self) as usize, ptr);
         if let Some(reused) = seen.get(&id) {
             *v = reused.clone();
             return;
         }
-        if !self.slots.is_empty()
-            && let Data::Partial(p) = v
-        {
-            visit(Some(&self.slots), &mut Rc::make_mut(p).local);
+        if self.direct || !self.slots.is_empty() {
+            let local = match v {
+                Data::Partial(p) => &mut Rc::make_mut(p).local,
+                Data::Lambda(env, ..) => Rc::make_mut(env),
+                _ => unreachable!(),
+            };
+            visit((!self.direct).then_some(self.slots.as_slice()), local);
         }
         for (path, branch) in &self.children {
             let dst = match (&mut *v, path) {
                 (Data::Partial(p), Field::Name(n)) => Rc::make_mut(p).local.names.get_mut(n),
+                (Data::Lambda(env, ..), Field::Name(n)) => Rc::make_mut(env).names.get_mut(n),
                 (Data::Record(_, xs), Field::Name(n)) => Rc::make_mut(xs).get_mut(n),
                 (Data::Tuple(xs), Field::Index(i)) => Rc::make_mut(xs).get_mut(*i),
                 _ => None,

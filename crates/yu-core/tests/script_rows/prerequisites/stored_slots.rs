@@ -33,6 +33,8 @@ fn a_chosen_dictionary_reaches_the_stored_callee_without_introducing_ask() {
         ("my h={first:tag,}", "h.first x"),
         ("my h=(tag,1)", "h.0 x"),
         ("my ap f y=f y\nmy h=ap tag", "h x"),
+        ("my ap=\\g z -> g z\nmy h=ap tag", "h x"),
+        ("my ap=\\g z -> g z\nmy h=ap (\\z -> tag z)", "h x"),
         ("my h=\\z -> (z.f,z)", "h x"),
         ("my h=\\z -> tag z\nmy g=h", "g x"),
         ("", "{my h=\\_ -> tag x; h ()}"),
@@ -75,5 +77,27 @@ read ()"
     assert_eq!(
         compile(&source).run(&mut Vec::new(), 64).unwrap(),
         ["(((99, 1), 99), (true, 1))"]
+    );
+}
+
+#[test]
+fn a_partially_applied_lambda_preserves_distinct_keys_for_its_captured_arguments() {
+    let source = format!(
+        "{VALUES}
+my tag z=(z.f,z)
+my apply=\\f g a b -> (f a,g b)
+my first=apply tag
+my second=first tag
+my p x=(second 1 x,(if true:x else:1.0).f)
+our read ()=p 1
+read ()"
+    );
+    check(
+        &source,
+        &[("read", "() -> (((bool, int), (int, int)), int)")],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["(((true, 1), (99, 1)), 99)"]
     );
 }
