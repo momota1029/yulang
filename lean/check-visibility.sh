@@ -16,8 +16,9 @@ fi
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.SccKernel Yulang.PortProjection Yulang.GraphReplay Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.TransferAudit Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
+lake build --wfail Yulang.RustSweep Yulang.SccKernel Yulang.PortProjection Yulang.GraphReplay Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.TransferAudit Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
 lake env lean --trust=0 --run RunRustVisibility.lean
+lake env lean --trust=0 --run RunRustSweep.lean
 lake env lean --trust=0 -DwarningAsError=true RunGraphReplay.lean
 lake env lean --trust=0 -DwarningAsError=true RunPlanReplay.lean
 lake env lean --trust=0 -DwarningAsError=true RunRequestSearch.lean
@@ -26,7 +27,7 @@ lake env lean --trust=0 -DwarningAsError=true RunRequestSearch.lean
 coverage="${YULANG_VISIBILITY_COVERAGE:-$out/inputs.tsv}"
 YULANG_VISIBILITY_COVERAGE="$coverage" YULANG_VISIBILITY_REPORT="$out/Trace.lean" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
-    --features syntax --lib check_visibility_traces
+    --features syntax --lib -- check_visibility_traces rows::graph::project::sweep::tests
 test -s "$out/Trace.lean"
 # Each example is one complete declaration. Bound the resident syntax trees
 # and pending proofs without excluding large observations or sampling lines.

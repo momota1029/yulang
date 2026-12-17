@@ -7,7 +7,7 @@ pub(crate) struct Components {
     pub(crate) safe: Vec<bool>,
 }
 
-pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usize>) -> Components {
+pub(crate) fn transpose(edges: &[Vec<usize>]) -> (Vec<usize>, Vec<usize>) {
     let n = edges.len();
     // Count into end offsets, then fill backwards. Each cursor ends
     // at its row start and the predecessor order stays source-stable.
@@ -26,6 +26,12 @@ pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usiz
         }
     }
 
+    (offsets, rev)
+}
+
+pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usize>) -> Components {
+    let n = edges.len();
+    let (offsets, rev) = transpose(edges);
     // Finish times in the transpose put dependencies first in pass two.
     let mut seen = vec![false; n];
     let mut order = Vec::with_capacity(n);

@@ -4,43 +4,8 @@
 //! were already filtered per site and are never merged here.
 use super::*;
 
-fn collapse(edges: &mut [Vec<Id>], seeded: &[bool]) -> Vec<Id> {
-    let parts = partition(edges, std::iter::empty());
-    let mut roots: Vec<_> = parts.index.iter().map(|&i| parts.members[i][0]).collect();
-    let mut empty = vec![false; edges.len()];
-    for members in parts.members {
-        let root = members[0];
-        let mut out = Vec::new();
-        let mut has_input = false;
-        for &i in &members {
-            has_input |= seeded[i];
-            for k in edges[i].drain(..) {
-                if roots[k] != root && !empty[roots[k]] {
-                    out.push(roots[k]);
-                }
-            }
-        }
-        out.sort_unstable();
-        out.dedup();
-        // Products.unseeded. Components arrive dependency-first. Skip
-        // empty inputs and redirect aliases once, before reading a scheme
-        // per member. Otherwise N projections on a cycle can cost N².
-        if !has_input {
-            match out.as_slice() {
-                [] => empty[root] = true,
-                &[only] => {
-                    for i in members {
-                        roots[i] = only;
-                    }
-                    continue;
-                }
-                _ => (),
-            }
-        }
-        edges[root] = out;
-    }
-    roots
-}
+mod sweep;
+use sweep::collapse;
 
 impl Graph {
     pub fn collapse_cycles(&mut self) {
