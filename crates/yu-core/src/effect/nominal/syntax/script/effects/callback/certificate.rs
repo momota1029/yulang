@@ -334,6 +334,10 @@ say (deep (p (\x -> \i -> x i)))",
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap());
     for name in [
+        "Yulang.BoundaryRegistration.check ",
+        "Yulang.BoundaryShape.checkInterface ",
+        "Yulang.BoundaryShape.checkHeads ",
+        "Yulang.BoundaryShape.checkValue ",
         "Yulang.BoundaryCut.check ",
         "Yulang.BoundaryCut.checkCalled ",
         "Yulang.RowPropagation.check [(",
@@ -361,7 +365,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.RowPropagation\nimport Yulang.BoundaryCut\nimport Yulang.RustVisibility\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.RowPropagation\nimport Yulang.BoundaryCut\nimport Yulang.ExitTable\nimport Yulang.BoundaryShape\nimport Yulang.BoundaryRegistration\nimport Yulang.RustVisibility\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             source.push_str(&format!("example : {line} := by rfl\n"));

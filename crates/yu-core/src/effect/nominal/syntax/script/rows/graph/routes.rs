@@ -193,7 +193,11 @@ impl Graph {
     }
 
     fn register_parameters(&mut self, mut root: Id, lambda: bool) {
+        #[cfg(test)]
+        let (start, n, mut visited) = (root, self.parameters.len(), Vec::new());
         while let Some(a) = self.ports[root].arrow {
+            #[cfg(test)]
+            visited.push(root);
             let known = self.ports[a.input].arrow.is_some();
             if (!lambda && known) || !self.computations.contains_key(&a.input) {
                 self.parameters.push(Parameter {
@@ -207,6 +211,8 @@ impl Graph {
             }
             root = a.output;
         }
+        #[cfg(test)]
+        observations::ports::registration(self, start, lambda, &visited, &self.parameters[n..]);
     }
 
     fn value_arrows(&self, root: Id, emit: impl FnMut(Arrow)) {
@@ -217,13 +223,19 @@ impl Graph {
     // parameter. A returned arrow crosses the same boundary only
     // when called before the return. Never enter a future argument.
     fn scan_arrows(&self, root: Id, follow_return: bool, mut emit: impl FnMut(Arrow)) {
+        #[cfg(test)]
+        let (mut visited, mut actual) = (Vec::new(), Vec::new());
         let mut work = vec![root];
         let mut seen = HashSet::new();
         while let Some(i) = work.pop() {
             if !seen.insert(i) {
                 continue;
             }
+            #[cfg(test)]
+            visited.push(i);
             if let Some(a) = self.ports[i].arrow {
+                #[cfg(test)]
+                actual.push(a);
                 emit(a);
                 if follow_return {
                     work.push(a.output);
@@ -236,6 +248,8 @@ impl Graph {
                 work.push(*child);
             }
         }
+        #[cfg(test)]
+        observations::ports::arrows(self, root, follow_return, &visited, &actual);
     }
 
     // §10.3.4. Every pair of arrow inputs reverses the direction
@@ -423,7 +437,11 @@ impl Graph {
     fn boundary(&mut self, root: Id) {
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
+        #[cfg(test)]
+        let mut visited = Vec::new();
         self.interface([root], |i, pos| {
+            #[cfg(test)]
+            visited.push((i, pos));
             if let Some(a) = self.ports[i].arrow {
                 if pos {
                     outputs.push(a.latent);
@@ -438,6 +456,8 @@ impl Graph {
 
         // A pure callback demand also observes protected occurrences.
         outputs.extend_from_slice(&self.pure_rows);
+        #[cfg(test)]
+        observations::ports::interface(self, root, &visited, &inputs, &outputs);
         for src in inputs {
             #[cfg(test)]
             let mut order = Vec::new();

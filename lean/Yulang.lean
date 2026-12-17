@@ -122,6 +122,9 @@ import Yulang.RecursiveForwarding
 import Yulang.ReturnedVisibility
 import Yulang.RustVisibility
 import Yulang.BoundaryCut
+import Yulang.ExitTable
+import Yulang.BoundaryShape
+import Yulang.BoundaryRegistration
 import Yulang.RowPropagation
 import Yulang.BoundarySelection
 import Yulang.SignedCallback

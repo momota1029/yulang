@@ -3,6 +3,18 @@ use super::*;
 use crate::recursive::branch::handlers::observations::REPORT;
 use std::collections::BTreeSet;
 
+pub(super) mod ports;
+
+type Triple = (Id, Id, Id);
+
+fn arrow(a: Arrow) -> Triple {
+    (a.input, a.output, a.latent)
+}
+
+fn option<T: std::fmt::Debug>(value: Option<T>) -> String {
+    value.map_or_else(|| "none".into(), |x| format!("some {x:?}"))
+}
+
 pub(super) fn cut(
     g: &Graph,
     src: Id,
