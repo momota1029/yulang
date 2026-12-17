@@ -1,5 +1,6 @@
 import Yulang.WindowByteValidate
 import Yulang.WindowByteTransfer
+import Yulang.WindowByteCallNative
 
 /-!
 # Native instruction declarations, loading and entry

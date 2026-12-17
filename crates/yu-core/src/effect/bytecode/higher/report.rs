@@ -12,7 +12,7 @@ impl Cases {
     pub(super) fn new() -> Self {
         Self {
             proof: String::from(
-                "import Yulang.WindowByteHigherProof\n\
+                "import Yulang.WindowByteCallProof\n\
                  open Yulang.UnifiedInference.ArrowPackets.Windows\n\
                  open Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode\n",
             ),
@@ -51,6 +51,14 @@ impl Cases {
         .unwrap();
         writeln!(out,"private theorem trace{name} : Higher.check vm{name} trial{name} log{name} := by decide +kernel").unwrap();
         writeln!(out,"example := (Higher.certified (Physical.prepare vm{name}) trial{name} log{name}).mp trace{name}").unwrap();
+        // This width comes from the target that ran the trace. In particular,
+        // external integer handles themselves need not fit into usize.
+        writeln!(
+            out,
+            "example := (Physical.Calls.certified (Physical.prepare vm{name}) (2 ^ {}) (by decide +kernel) trial{name} log{name}).mp trace{name}",
+            usize::BITS
+        )
+        .unwrap();
         for change in ["extraRead", "wrongFeed"] {
             writeln!(out,"example : ¬ Higher.check vm{name} trial{name} (Higher.{change} log{name}) := by decide +kernel").unwrap();
         }
