@@ -6,6 +6,10 @@ use super::*;
 use crate::effect::nominal::syntax::expressions::strip;
 use std::sync::{OnceLock, Weak};
 
+#[cfg(test)]
+pub(in super::super) mod replay;
+
+pub(in super::super) type ProjectionScheme = (Scheme, Vec<Vec<usize>>);
 type Edges = Vec<(usize, usize)>;
 // Two views can share the start of one list with different lengths.
 type Address = (usize, usize);
@@ -23,7 +27,9 @@ pub(super) struct Pending {
 struct Projection {
     name: String,
     target: Arc<Paths>,
-    slots: Box<[Option<usize>]>,
+    // Sparse by raw slot. Projecting n independent binders must not
+    // allocate an n-entry renaming vector once per binder.
+    slots: BTreeMap<usize, usize>,
 }
 
 impl Pending {
@@ -49,12 +55,12 @@ impl Pending {
         }
     }
 
-    fn project(&mut self, name: &str, count: usize, groups: &[Vec<usize>]) -> Arc<Paths> {
+    fn project(&mut self, name: &str, groups: &[Vec<usize>]) -> Arc<Paths> {
         let target = Arc::new(Paths::default());
-        let mut slots = vec![None; count].into_boxed_slice();
+        let mut slots = BTreeMap::new();
         for (current, group) in groups.iter().enumerate() {
             for &i in group {
-                slots[i] = Some(current);
+                slots.insert(i, current);
             }
         }
         self.projections.push(Projection {
@@ -69,10 +75,17 @@ impl Pending {
         let paths = Tree::read(
             value,
             self,
-            projection.map(|p| &*p.slots),
+            projection.map(|p| &p.slots),
             &mut HashMap::new(),
         );
         let target = projection.map_or(&self.target, |p| &p.target);
+        #[cfg(test)]
+        replay::observed(
+            &self.item,
+            projection.map(|p| p.name.as_str()),
+            value,
+            paths.as_deref(),
+        );
         let _ = target.0.set(paths);
     }
 }
@@ -139,12 +152,18 @@ impl Store {
         item: &Node,
         root: &Node,
         name: Option<&str>,
+        split: Option<ProjectionScheme>,
     ) -> Option<Scheme> {
         if g.elements.is_empty() {
             return g.generalize(port);
         }
-        let mut groups = Vec::new();
-        let mut s = g.generalize_shared(port, Some(&mut groups))?;
+        let (mut s, groups) = if let Some(view) = split {
+            view
+        } else {
+            let mut groups = Vec::new();
+            let scheme = g.generalize_shared(port, Some(&mut groups))?;
+            (scheme, groups)
+        };
         if groups.is_empty() || s.forwarding.is_some() {
             return Some(s);
         }
@@ -159,7 +178,9 @@ impl Store {
                 g.register_lambdas(root, &raw);
                 Pending::new(item, g.stored_slots(&raw))
             });
-            s.saved = Some(held.project(name, count, &groups));
+            #[cfg(test)]
+            replay::prepared(item, Some(name), g, &groups);
+            s.saved = Some(held.project(name, &groups));
             return Some(s);
         }
         s.dispatch = g.register_lambdas(root, &groups);
@@ -170,6 +191,8 @@ impl Store {
             let edges = g.stored_slots(&groups);
             if !edges.is_empty() || s.dispatch.is_some() {
                 let held = Pending::new(item, edges);
+                #[cfg(test)]
+                replay::prepared(item, None, g, &groups);
                 s.saved = Some(held.target.clone());
                 self.slots = Some(held);
             }
@@ -281,7 +304,7 @@ impl Tree {
     fn read(
         v: &Data,
         owner: &Pending,
-        slots: Option<&[Option<usize>]>,
+        slots: Option<&BTreeMap<usize, usize>>,
         seen: &mut HashMap<Address, Option<Arc<Self>>>,
     ) -> Option<Arc<Self>> {
         let id = match v {
@@ -315,18 +338,14 @@ impl Tree {
                         Some(map) => mark
                             .edges
                             .iter()
-                            .filter_map(|&(old, i)| Some((old, map[i]?)))
+                            .filter_map(|&(old, i)| Some((old, *map.get(&i)?)))
                             .collect(),
                     };
                 } else if let Data::Lambda(_, n, _) = v
                     && n.ancestors().any(|a| a == owner.item)
                 {
                     if let Some(map) = slots {
-                        node.slots = map
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(old, &i)| Some((old, i?)))
-                            .collect();
+                        node.slots = map.iter().map(|(&old, &i)| (old, i)).collect();
                     } else {
                         node.direct = true;
                     }

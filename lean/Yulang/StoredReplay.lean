@@ -1,0 +1,536 @@
+import Yulang.StoredDispatch
+
+/-!
+# Reconstructing stored closures from initializer syntax
+
+This checker accepts resolved constructors, captured arguments of partial
+applications, simple record and tuple binders, lists, lambdas and aliases.
+It does not evaluate function bodies. Saturation fails closed. Neither the
+runtime value nor the Rust slot routing table is an input to construction.
+
+The frontend supplies syntax, pre-solve request identities by use site,
+the remaining request identities and the grouping of those requests.
+Typing the body of a function, choosing those groups and parsing source
+bytes remain separate obligations.
+-/
+namespace Yulang.UnifiedInference.StoredReplay
+
+open StoredDispatch
+open GroupedDispatch (Slots Route capture invoke)
+open Fresh (Base)
+
+inductive Step where
+  | field (name : String)
+  | captured (name : String)
+  | tuple (index : Nat)
+  | item (index : Nat)
+  | payload
+  deriving DecidableEq
+
+/-- The runtime dispatch tree ignores constructor shells, uses names for
+both record fields and captures, and indices for tuples and lists. -/
+inductive Key where
+  | name (name : String)
+  | index (index : Nat)
+  deriving DecidableEq
+
+def Step.key : Step → Option Key
+  | .field x | .captured x => some (.name x)
+  | .tuple i | .item i => some (.index i)
+  | .payload => none
+
+structure Location where
+  path : List Step
+  lambda : Bool
+  origin : Nat
+  applied : Nat
+  deriving DecidableEq
+
+abbrev RouteMap := List (Nat × Nat)
+abbrev Request := Nat × Nat
+
+/-- One entry per original slot. A non-method slot still occupies its
+original position. A solved slot no longer occurs in the residual list. -/
+structure Raw where
+  opened : List (Nat × List (Option Request))
+  remaining : List (Option Request)
+
+/-- Independent inverse by declaration occurrence and output identity.
+There is no first-formal table and no syntax stamp in the checker. -/
+def Raw.route (r : Raw) (site : Nat) (old : Nat) : Option Nat := do
+  let req ← (← r.opened.lookup site)[old]?.join
+  r.remaining.idxOf? (some req)
+
+def Raw.routes (r : Raw) (site : Nat) : RouteMap :=
+  (List.range ((r.opened.lookup site).getD []).length).filterMap fun i =>
+    (r.route site i).map (i, ·)
+
+abbrev Groups := List (List Nat)
+
+def regroup (gs : Groups) (i : Nat) : Option Nat :=
+  gs.findIdx? (fun group => group.contains i)
+
+def through (edges : RouteMap) (ρ : Nat → Option Nat) : RouteMap :=
+  edges.filterMap fun (dst, src) => (ρ src).map (dst, ·)
+
+structure Cell where
+  loc : Location
+  params : List String
+  /-- A literal lambda has no intervening reference. -/
+  slots : Option RouteMap
+
+abbrev Cells := List Cell
+
+inductive Value where
+  | decl (lambda : Bool) (origin : Nat) (args : List String)
+  | stored (cs : Cells)
+
+abbrev Context := List (String × Value)
+
+def reference (r : Raw) (site : Nat) : Value → Cells
+  | .decl b origin args => [⟨⟨[],b,origin,0⟩,args,some (r.routes site)⟩]
+  | .stored cs => cs.map fun c =>
+      { c with slots := some (through (c.slots.getD []) (r.route site)) }
+
+def under (step : Step) (cs : Cells) : Cells :=
+  cs.map fun c => { c with loc.path := step :: c.loc.path }
+
+inductive Term where
+  | empty
+  | ref (site : Nat) (name : String)
+  | lambda (site : Nat) (args : List String)
+  | apply (f x : Term)
+  | field (name : String) (value tail : Term)
+  | tuple (value tail : Term)
+  | list (value tail : Term)
+  | wrap (value : Term)
+
+def enter (c : Cell) (args : List String) : Cell :=
+  { c with params := args, loc.applied := c.loc.applied + 1 }
+
+/-- The argument lives under the formal's name. The name comes from
+the function declaration, never from inspecting a runtime closure. -/
+def supply : Cells → Cells → Option Cells
+  | c::xs, arg => match c.loc.path, c.params with
+    | [], name::v::vs =>
+      some (enter c (v::vs) :: (xs ++ under (.captured name) arg))
+    | _, _ => none
+  | [], _ => none
+
+def combine (step : Step) (x y : Option Cells) : Option Cells := do
+  return under step (← x) ++ (← y)
+
+def build (env : Context) (raw : Raw) : Term → Nat → Option Cells
+  | .empty, _ => some []
+  | .ref site name, _ => (env.lookup name).map (reference raw site)
+  | .lambda site args, _ => some [⟨⟨[],true,site,0⟩,args,none⟩]
+  | .apply f x, _ => do supply (← build env raw f 0) (← build env raw x 0)
+  | .field k x xs, _ => combine (.field k) (build env raw x 0) (build env raw xs 0)
+  | .tuple x xs, i => combine (.tuple i) (build env raw x 0) (build env raw xs (i+1))
+  | .list x xs, i => combine (.item i) (build env raw x 0) (build env raw xs (i+1))
+  | .wrap x, _ => (build env raw x 0).map (under .payload)
+
+inductive Pattern where
+  | skip
+  | name (key : String)
+  | tuple (first rest : Pattern)
+  | field (key : String) (first rest : Pattern)
+
+def below (s : Step) (cs : Cells) : Cells :=
+  cs.filterMap fun c => match c.loc.path with
+    | [] => none
+    | k::p => if k = s then some { c with loc.path := p } else none
+
+def binders : Pattern → Cells → Nat → List (String × Cells)
+  | .skip, _, _ => []
+  | .name n, cs, _ => [(n,cs)]
+  | .tuple first rest, cs, i =>
+    binders first (below (.tuple i) cs) 0 ++ binders rest cs (i+1)
+  | .field k first rest, cs, _ =>
+    binders first (below (.field k) cs) 0 ++ binders rest cs 0
+
+structure Binding where
+  rhs : Term
+  pattern : Pattern
+  name : String
+  raw : Raw
+  groups : Groups
+
+def Binding.quantify (b : Binding) (c : Cell) : Cell :=
+  let slots := match c.slots with
+    | some edges => through edges (regroup b.groups)
+    | none =>
+      match b.pattern with
+      | .name _ => (List.range b.groups.length).map fun i => (i,i)
+      | _ => through ((List.range b.raw.remaining.length).map fun i => (i,i)) (regroup b.groups)
+  { c with slots := some slots }
+
+def install (env : Context) (b : Binding) : Option Cells := do
+  let cs ← build env b.raw b.rhs 0
+  let body ← (binders b.pattern cs 0).lookup b.name
+  return body.map b.quantify
+
+inductive Command where
+  | declare (name : String) (lambda : Bool) (origin : Nat) (params : List String)
+  | store (b : Binding)
+  | alias (name other : String)
+
+def step (env : Context) : Command → Option Context
+  | .declare n b i ps => some ((n, .decl b i ps)::env)
+  | .store b => do return (b.name,.stored (← install env b))::env
+  | .alias n src => do return (n,← env.lookup src)::env
+
+def history (cmds : List Command) : Option Context :=
+  cmds.foldlM step []
+
+/-! A relational reading of the source. In particular, application uses
+the declaration's next parameter and retains every previous capture. -/
+inductive Places (env : Context) (raw : Raw) : Term → Nat → Cells → Prop where
+  | empty : Places env raw .empty i []
+  | load : env.lookup key = some val →
+    Places env raw (.ref site key) i (reference raw site val)
+  | lambda : Places env raw (.lambda site args) i [⟨⟨[],true,site,0⟩,args,none⟩]
+  | app : Places env raw f 0 (c::cs) → Places env raw x 0 xs →
+    c.loc.path = [] → c.params = name::v::vs →
+    Places env raw (.apply f x) i (enter c (v::vs) :: (cs ++ under (.captured name) xs))
+  | field : Places env raw x 0 a → Places env raw xs 0 b →
+    Places env raw (.field k x xs) i (under (.field k) a ++ b)
+  | tuple : Places env raw x 0 a → Places env raw xs (i+1) b →
+    Places env raw (.tuple x xs) i (under (.tuple i) a ++ b)
+  | list : Places env raw x 0 a → Places env raw xs (i+1) b →
+    Places env raw (.list x xs) i (under (.item i) a ++ b)
+  | wrap : Places env raw x 0 a → Places env raw (.wrap x) i (under .payload a)
+
+variable {env : Context} {raw : Raw} {t : Term} {i : Nat} {cs : Cells}
+
+theorem build_iff : build env raw t i = some cs ↔ Places env raw t i cs := by
+  constructor
+  · induction t generalizing cs i with
+    | empty => simp only [build,Option.some.injEq]; rintro rfl; exact .empty
+    | ref =>
+      intro ok
+      obtain ⟨_,found,rfl⟩ := Option.map_eq_some_iff.mp ok
+      exact .load found
+    | lambda => simp only [build,Option.some.injEq]; rintro rfl; exact .lambda
+    | apply f x hf hx =>
+      simp only [build,bind, Option.bind_eq_some_iff]
+      rintro ⟨_ | ⟨c,rest⟩,fn,ys,arg,valid⟩
+      · contradiction
+      simp only [supply] at valid
+      split at valid
+      · rename_i name v vs root params
+        cases valid
+        exact .app (hf fn) (hx arg) root params
+      · contradiction
+    | field _ _ _ a b =>
+      simp only [build,combine,bind,Option.bind_eq_some_iff,pure,Option.some.injEq]
+      rintro ⟨_,l,_,r,rfl⟩
+      exact .field (a l) (b r)
+    | tuple _ _ a b =>
+      simp only [build,combine,bind,Option.bind_eq_some_iff,pure,Option.some.injEq]
+      rintro ⟨_,l,_,r,rfl⟩
+      exact .tuple (a l) (b r)
+    | list _ _ a b =>
+      simp only [build,combine,bind,Option.bind_eq_some_iff,pure,Option.some.injEq]
+      rintro ⟨_,l,_,r,rfl⟩
+      exact .list (a l) (b r)
+    | wrap x ih =>
+      intro ok
+      obtain ⟨_,sub,rfl⟩ := Option.map_eq_some_iff.mp ok
+      exact .wrap (ih sub)
+  · intro h
+    induction h <;> simp_all [build,combine,supply]
+
+
+deriving instance DecidableEq for Entry
+
+def expected (cs : Cells) : Plan Key :=
+  cs.flatMap fun c => (c.slots.getD []).map fun (dst,src) =>
+    ⟨c.loc.path.filterMap Step.key,dst,src⟩
+
+structure Observation where
+  locations : List Location
+  plan : Plan Key
+
+/-- Runtime maps may be enumerated in any order. Do not drop an occurrence
+or invent one, even if two projections originate in the same declaration. -/
+def same {α : Type} [DecidableEq α] (xs ys : List α) : Bool :=
+  decide ((∀ x ∈ xs, x ∈ ys) ∧ ∀ y ∈ ys, y ∈ xs)
+
+theorem same_iff {α : Type} [DecidableEq α] (xs ys : List α) :
+    same xs ys = true ↔ ∀ z, z ∈ xs ↔ z ∈ ys := by
+  rw [same, decide_eq_true_eq]
+  exact ⟨fun h z => ⟨h.1 z, h.2 z⟩,fun h => ⟨fun z => (h z).mp,fun z => (h z).mpr⟩⟩
+
+def compareResult (cs : Cells) (o : Observation) : Bool :=
+  same (cs.map Cell.loc) o.locations &&
+  same (expected cs) o.plan &&
+  decide ((o.plan.map (fun e => (e.path,e.old))).Nodup) &&
+  decide ((o.locations.map Location.path).Nodup)
+
+def check (before : List Command) (b : Binding) (o : Observation) : Bool :=
+  match (history before).bind (install · b) with
+  | none => false
+  | some cs => compareResult cs o
+
+/-- Characterization by judgments over the initializer. The two arguments
+on the right of each iff are *independent observations* of the actual
+closures and of the compiled transport table. -/
+structure Matches (cs : Cells) (o : Observation) : Prop where
+  location : ∀ loc, loc ∈ cs.map Cell.loc ↔ loc ∈ o.locations
+  slot : ∀ e, e ∈ expected cs ↔ e ∈ o.plan
+  unique : Unambiguous o.plan
+  distinct : (o.locations.map Location.path).Nodup
+
+variable {before : List Command} {b : Binding} {o : Observation}
+
+theorem compare_iff : compareResult cs o = true ↔ Matches cs o := by
+  simp only [compareResult, Bool.and_eq_true, same_iff, decide_eq_true_eq]
+  exact ⟨fun ⟨⟨⟨l,s⟩,u⟩,d⟩ => ⟨l,s,u,d⟩,fun m => ⟨⟨⟨m.location,m.slot⟩,m.unique⟩,m.distinct⟩⟩
+
+theorem check_iff : check before b o = true ↔
+    ∃ env cs piece, history before = some env ∧ Places env b.raw b.rhs 0 cs ∧
+      (binders b.pattern cs 0).lookup b.name = some piece ∧ Matches (piece.map b.quantify) o := by
+  unfold check
+  cases h : history before with
+  | none => simp
+  | some env =>
+    simp only [Option.bind_some, install, bind, pure, ← build_iff]
+    cases t : build env b.raw b.rhs 0 with
+    | none => simp [t]
+    | some cs =>
+      cases v : (binders b.pattern cs 0).lookup b.name with
+      | none => simp [t,v]
+      | some body => simp [t,v,compare_iff]
+
+
+theorem expected_entry (cs : Cells) (path : List Key) (dst src : Nat) :
+    Entry.mk path dst src ∈ expected cs ↔
+      ∃ c ∈ cs, c.loc.path.filterMap Step.key = path ∧ (dst,src) ∈ c.slots.getD [] := by
+  rw [expected,List.mem_flatMap]
+  constructor
+  · rintro ⟨c,mem,hit⟩
+    obtain ⟨⟨i,j⟩,slot,rfl,rfl,rfl⟩ := List.mem_map.mp hit
+    exact ⟨c,mem,rfl,slot⟩
+  · rintro ⟨c,mem,rfl,slot⟩
+    exact ⟨c,mem,List.mem_map.mpr ⟨_,slot,rfl⟩⟩
+
+/-- All initializer derivations have the same positions and routes. -/
+theorem faithful (ok : check before b o = true) {piece : Cells}
+    (steps : history before = some env) (placed : Places env b.raw b.rhs 0 cs)
+    (bound : (binders b.pattern cs 0).lookup b.name = some piece) :
+    Matches (piece.map b.quantify) o := by
+  obtain ⟨env',cs',body,h,p,q,m⟩ := check_iff.mp ok
+  cases Option.some.inj (steps.symm.trans h)
+  cases Option.some.inj ((build_iff.mpr placed).symm.trans (build_iff.mpr p))
+  cases Option.some.inj (bound.symm.trans q)
+  exact m
+
+/-- From a syntax derivation and an original destination, obtain the
+corresponding *observed closure* and the dictionary delivered to it.
+No path equality between frontend and runtime is assumed. -/
+theorem deliver (ok : check before b o = true) {piece : Cells}
+    (steps : history before = some env) (placed : Places env b.raw b.rhs 0 cs)
+    (bound : (binders b.pattern cs 0).lookup b.name = some piece)
+    {c : Cell} (mem : c ∈ piece) {dst src : Nat}
+    (slot : (dst,src) ∈ (b.quantify c).slots.getD [])
+    {start keys : Slots} {base : Base} (route : Route start i keys src)
+    (selected : start i = some base) (fallback defaults : Slots) :
+    c.loc ∈ o.locations ∧
+    Route start i (invoke (capture keys (index o.plan (c.loc.path.filterMap Step.key)))
+      fallback defaults) dst := by
+  have m := faithful ok steps placed bound
+  have element := List.mem_map_of_mem (f := b.quantify) mem
+  have actual := (m.location _).mp (List.mem_map_of_mem (f := Cell.loc) element)
+  refine ⟨actual, ?_⟩
+  exact reopen m.unique ((m.slot _).mp ((expected_entry ..).mpr ⟨_,element,rfl,slot⟩))
+    route selected fallback defaults
+
+/-- Conversely every recorded edge must originate at such an occurrence,
+including the case of two uses of the same declaration in different slots. -/
+theorem origin (ok : check before b o = true) {path : List Key} {dst src : Nat}
+    (entry : Entry.mk path dst src ∈ o.plan) :
+    ∃ env cs piece c, history before = some env ∧ Places env b.raw b.rhs 0 cs ∧
+      (binders b.pattern cs 0).lookup b.name = some piece ∧ c ∈ piece ∧
+      c.loc ∈ o.locations ∧ c.loc.path.filterMap Step.key = path ∧
+      (dst,src) ∈ (b.quantify c).slots.getD [] := by
+  obtain ⟨ctx,component,bound,steps,placed,found,m⟩ := check_iff.mp ok
+  obtain ⟨computed,mem,loc,slot⟩ := (expected_entry ..).mp ((m.slot _).mpr entry)
+  have actual := (m.location _).mp (List.mem_map_of_mem (f := Cell.loc) mem)
+  obtain ⟨c,member,rfl⟩ := List.mem_map.mp mem
+  exact ⟨ctx,component,bound,c,steps,placed,found,member,actual,loc,slot⟩
+
+
+private theorem first_iff {α : Type} [BEq α] [LawfulBEq α] [DecidableEq α]
+    (xs : List α) (a : α) (i : Nat) :
+    xs.idxOf? a = some i ↔ xs[i]? = some a ∧ ∀ j, j < i → xs[j]? ≠ some a := by
+  induction xs generalizing i with
+  | nil =>
+    rw [List.idxOf?_nil, List.getElem?_nil]
+    exact ⟨fun h => (nomatch h), fun h => (nomatch h.1)⟩
+  | cons x xs ih =>
+    rw [List.idxOf?_cons]
+    cases decEq x a with
+    | isTrue h =>
+      rw [ite_eq_left (beq_iff_eq.mpr h)]
+      cases i with
+      | zero => exact ⟨fun _ => ⟨congrArg some h, fun j hj => (Nat.not_lt_zero _ hj).elim⟩,
+          fun _ => rfl⟩
+      | succ i => exact ⟨fun z => (nomatch z), fun z =>
+          (z.2 0 (Nat.zero_lt_succ i) (congrArg some h)).elim⟩
+    | isFalse h =>
+      rw [ite_eq_right (fun e => h (beq_iff_eq.mp e)), Option.map_eq_some_iff]
+      constructor
+      · rintro ⟨j,atJ,rfl⟩
+        obtain ⟨head,tail⟩ := (ih _).mp atJ
+        refine ⟨head,?_⟩
+        rintro (_ | k) lt
+        · exact fun eq => h (Option.some.inj eq)
+        · exact tail k (Nat.lt_of_succ_lt_succ lt)
+      · cases i with
+        | zero => intro z; exact (h (Option.some.inj z.1)).elim
+        | succ i =>
+          rintro ⟨hit,first⟩
+          exact ⟨i,(ih _).mpr ⟨hit,fun j hj => first (j+1) (Nat.succ_lt_succ hj)⟩,rfl⟩
+
+/-- A route points to the *first* surviving request with exactly the
+original output identity and method occurrence. It does not follow the
+first remaining request of the same role or the same spelling. -/
+theorem route_iff (r : Raw) (site old current : Nat) :
+    r.route site old = some current ↔
+    ∃ slots req, r.opened.lookup site = some slots ∧ slots[old]? = some (some req) ∧
+      r.remaining[current]? = some (some req) ∧
+      ∀ j, j < current → r.remaining[j]? ≠ some (some req) := by
+  simp only [Raw.route, bind, Option.bind_eq_some_iff, first_iff]
+  constructor
+  · rintro ⟨slots,got,req,atSlot,origin⟩
+    refine ⟨slots,req,got,?_,origin⟩
+    cases h : slots[old]? with
+    | none => simp [h] at atSlot
+    | some v => simp [h] at atSlot; simp [atSlot]
+  · rintro ⟨slots,req,lookup,atSlot,origin⟩
+    exact ⟨slots,lookup,req,by simp [atSlot],origin⟩
+
+theorem through_iff (edges : RouteMap) (ρ : Nat → Option Nat) (old current : Nat) :
+    (old,current) ∈ through edges ρ ↔ ∃ i, (old,i) ∈ edges ∧ ρ i = some current := by
+  rw [through, List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨i,j⟩,mem,hit⟩
+    obtain ⟨k,atK,rfl,rfl⟩ := Option.map_eq_some_iff.mp hit
+    exact ⟨j,mem,atK⟩
+  · rintro ⟨i,mem,atI⟩
+    exact ⟨_,mem,by simp [atI]⟩
+
+
+/-! Splitting the simultaneous generalization of a product binding.
+
+A negative leaf of one projection must not serve as a free input to
+another. Record the value and row constraints as links, each raw role
+request as a list of ports (including all associated rows), and the
+ports exposed by each binder. The checker accepts a cut only if all
+links stay in one part, all visible ports are owned by that binder, and
+the *original* requests are partitioned exactly once. No hypothesis
+about the existence, uniqueness, or totality of a dictionary is used. -/
+
+structure Scope where
+  exposed : List (Nat × List Nat)
+  links : List (Nat × Nat)
+  requests : List (List Nat)
+
+structure Cut where
+  marks : List (Option Nat)
+  parts : List (Nat × List Nat)
+
+def Cut.owner (p : Cut) (x : Nat) : Option Nat := p.marks[x]?.join
+
+def Scope.args (s : Scope) (i : Nat) : List Nat := s.requests[i]?.getD []
+
+structure Covers (s : Scope) (p : Cut) : Prop where
+  labels : same (s.exposed.map Prod.fst) (p.parts.map Prod.fst) = true
+  visible : ∀ b ∈ s.exposed, ∀ x ∈ b.2, p.owner x = some b.1
+  closed : ∀ e ∈ s.links, p.owner e.1 = p.owner e.2
+  complete : same (List.range s.requests.length) (p.parts.flatMap Prod.snd) = true
+  unique : (p.parts.flatMap Prod.snd).Nodup
+  localInputs : ∀ b ∈ p.parts, ∀ i ∈ b.2, ∀ x ∈ s.args i, p.owner x = some b.1
+
+def checkCut (s : Scope) (p : Cut) : Bool :=
+  same (s.exposed.map Prod.fst) (p.parts.map Prod.fst) &&
+  decide (∀ b ∈ s.exposed, ∀ x ∈ b.2, p.owner x = some b.1) &&
+  decide (∀ e ∈ s.links, p.owner e.1 = p.owner e.2) &&
+  same (List.range s.requests.length) (p.parts.flatMap Prod.snd) &&
+  decide ((p.parts.flatMap Prod.snd).Nodup) &&
+  decide (∀ b ∈ p.parts, ∀ i ∈ b.2, ∀ x ∈ s.args i, p.owner x = some b.1)
+
+variable {s : Scope} {p : Cut}
+
+theorem cut_iff : checkCut s p = true ↔ Covers s p := by
+  simp only [checkCut,Bool.and_eq_true,decide_eq_true_eq]
+  exact ⟨fun ⟨⟨⟨⟨⟨l,v⟩,c⟩,e⟩,u⟩,i⟩ => ⟨l,v,c,e,u,i⟩,
+    fun h => ⟨⟨⟨⟨⟨h.labels,h.visible⟩,h.closed⟩,h.complete⟩,h.unique⟩,h.localInputs⟩⟩
+
+variable {α : Type}
+
+abbrev Assignment (α : Type) := Nat → α
+abbrev Pieces (α : Type) := Option Nat → Assignment α
+
+def Cut.paste (p : Cut) (v : Pieces α) : Assignment α := fun x => v (p.owner x) x
+
+def Solves (s : Scope) (link : Nat × Nat → α → α → Prop)
+    (accept : Nat → List α → Prop) (v : Assignment α) : Prop :=
+  (∀ e ∈ s.links, link e (v e.1) (v e.2)) ∧
+  ∀ i ∈ List.range s.requests.length, accept i ((s.args i).map v)
+
+/-- The component with no externally visible binder retains its links.
+In particular a false ground restriction cannot be forgotten. -/
+def SolvesParts (s : Scope) (p : Cut) (link : Nat × Nat → α → α → Prop)
+    (accept : Nat → List α → Prop) (v : Pieces α) : Prop :=
+  (∀ e ∈ s.links, link e (v (p.owner e.1) e.1) (v (p.owner e.1) e.2)) ∧
+  ∀ b ∈ p.parts, ∀ i ∈ b.2, accept i ((s.args i).map (v (some b.1)))
+
+theorem parts_iff (ok : checkCut s p = true) (link : Nat × Nat → α → α → Prop)
+    (accept : Nat → List α → Prop) (v : Pieces α) :
+    SolvesParts s p link accept v ↔ Solves s link accept (p.paste v) := by
+  have h := cut_iff.mp ok
+  have runs : ∀ b ∈ p.parts, ∀ i ∈ b.2,
+      (s.args i).map (p.paste v) = (s.args i).map (v (some b.1)) := by
+    intro b bound i part
+    apply List.map_congr_left
+    intro x mem
+    simp [Cut.paste, h.localInputs b bound i part x mem]
+  have all := (same_iff ..).mp h.complete
+  constructor
+  · rintro ⟨edges,items⟩
+    constructor
+    · intro e edge
+      simp only [Cut.paste,← h.closed e edge]
+      exact edges e edge
+    · intro i idx
+      obtain ⟨b,bound,part⟩ := List.mem_flatMap.mp ((all i).mp idx)
+      rw [runs b bound i part]
+      exact items b bound i part
+  · rintro ⟨edges,items⟩
+    constructor
+    · intro e edge
+      simpa only [Cut.paste,← h.closed e edge] using edges e edge
+    · intro b bound i idx
+      rw [← runs b bound i idx]
+      exact items _ ((all i).mpr (List.mem_flatMap.mpr ⟨b,bound,idx⟩))
+
+/-- The set of observable solutions is identical in both directions.
+Every other variable is existentially quantified, including the labels
+of associated outputs and the rows on a discarded part of a value. -/
+theorem projection_iff (ok : checkCut s p = true) (link : Nat × Nat → α → α → Prop)
+    (accept : Nat → List α → Prop) (wanted : Nat → Assignment α) :
+    (∃ v, Solves s link accept v ∧
+      ∀ b ∈ s.exposed, ∀ x ∈ b.2, v x = wanted b.1 x) ↔
+    (∃ v, SolvesParts s p link accept v ∧
+      ∀ b ∈ s.exposed, ∀ x ∈ b.2, v (some b.1) x = wanted b.1 x) := by
+  constructor
+  · rintro ⟨v,valid,visible⟩
+    exact ⟨fun _ => v,(parts_iff ok link accept _).mpr valid,visible⟩
+  · rintro ⟨v,valid,visible⟩
+    refine ⟨p.paste v,(parts_iff ok link accept v).mp valid,?_⟩
+    intro b mem x input
+    simp [Cut.paste, (cut_iff.mp ok).visible b mem x input, visible b mem x input]
+
+end Yulang.UnifiedInference.StoredReplay

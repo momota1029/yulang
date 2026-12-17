@@ -4,8 +4,10 @@
 mod constant;
 mod dictionaries;
 pub(super) mod flat;
-pub(super) use dictionaries::Paths;
 pub(in super::super) use dictionaries::Stamp;
+#[cfg(test)]
+pub(super) use dictionaries::replay;
+pub(super) use dictionaries::{Paths, ProjectionScheme};
 mod partial;
 use super::*;
 pub(super) use partial::Prefix;

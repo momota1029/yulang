@@ -13,7 +13,8 @@ indices and names of captured arguments. They do not inspect the payload.
 The frontend supplies the association from occurrences to positions.
 These theorems prove that indexing this association once and reopening
 one part of the value sends exactly the intended keys. The correspondence
-of a position to the actual closure is a separate frontend obligation.
+of a position to the actual closure is checked by StoredReplay for the
+construction fragment. Arbitrary effectful initializers remain outside it.
 -/
 namespace Yulang.UnifiedInference.StoredDispatch
 

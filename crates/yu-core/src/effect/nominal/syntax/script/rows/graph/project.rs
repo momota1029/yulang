@@ -4,6 +4,7 @@
 //! were already filtered per site and are never merged here.
 use super::*;
 
+mod binders;
 #[cfg(test)]
 mod structural;
 mod sweep;
@@ -189,11 +190,20 @@ impl Graph {
         root: Id,
         shared: Option<&mut Vec<Vec<usize>>>,
     ) -> Option<Scheme> {
+        self.generalize_slice(root, shared, None)
+    }
+
+    fn generalize_slice(
+        &self,
+        root: Id,
+        shared: Option<&mut Vec<Vec<usize>>>,
+        keep: Option<&[usize]>,
+    ) -> Option<Scheme> {
         let mut env = Boundary::new(self, root);
         let mut left = self.projection_budget();
         env.scan(self, root, true, &mut left, 0)?;
         env.division_outputs(self);
-        let elements = env.elements(self, &mut left, shared)?;
+        let elements = env.elements(self, &mut left, shared, keep)?;
         let arithmetic = env.arithmetic(self, &mut left)?;
         let displays = env.displays(self, &mut left)?;
         env.correlate(self);
@@ -301,7 +311,7 @@ impl Graph {
             env.scan(self, default.to, false, &mut left, 0)?;
         }
         env.division_outputs(self);
-        env.elements(self, &mut left, None)?;
+        env.elements(self, &mut left, None, None)?;
         env.arithmetic(self, &mut left)?;
         env.correlate(self);
         Some(Template {
@@ -517,11 +527,14 @@ impl Boundary {
         g: &Graph,
         left: &mut usize,
         shared: Option<&mut Vec<Vec<usize>>>,
+        keep: Option<&[usize]>,
     ) -> Option<Vec<Element>> {
-        if g.elements.is_empty() {
+        let len = keep.map_or(g.elements.len(), <[usize]>::len);
+        if len == 0 {
             return Some(Vec::new());
         }
-        for &(_, _, item) in &g.elements {
+        let requests = || (0..len).map(|i| &g.elements[keep.map_or(i, |indices| indices[i])]);
+        for &(_, _, item) in requests() {
             if !g.leaf(item) {
                 // A sibling producer can supply the shape of a union.
                 // Only a downstream demand supplies an upper bound.
@@ -540,8 +553,8 @@ impl Boundary {
                 .or_default()
                 .push(item);
         }
-        let mut demands = Vec::with_capacity(g.elements.len());
-        for &(source, ref key, item) in &g.elements {
+        let mut demands = Vec::with_capacity(len);
+        for &(source, ref key, item) in requests() {
             let (inputs, lower) = if key.is_some()
                 && g.variants
                     .get(&source)

@@ -227,13 +227,20 @@ impl Driver<'_> {
                     && g.product_has_callable_field(result)
                     && !self.initializer_is_value(&Env::at(position), &root))
                 .then(|| self.weak.shared_center());
+                let mut split = weak
+                    .is_none()
+                    .then(|| g.split_bindings(&bindings))
+                    .flatten();
                 for (name, port) in bindings {
                     if g.is_arrow(port) && port == result {
                         arrow = Some(at.binding_key(&name));
                         continue;
                     }
                     g.share_binding(port, &mut self.weak);
-                    if let Some(mut s) = self.stored.project(&mut g, port, item, &root, Some(&name))
+                    let view = split.as_mut().and_then(|parts| parts.remove(&port));
+                    if let Some(mut s) =
+                        self.stored
+                            .project(&mut g, port, item, &root, Some(&name), view)
                     {
                         s.stored = weak;
                         let s = Arc::new(s);
@@ -246,7 +253,7 @@ impl Driver<'_> {
             if !retained
                 && (!g.shared.is_empty()
                     || (item.kind() == K::BindingStatement && g.is_arrow(result)))
-                && let Some(scheme) = self.stored.project(&mut g, result, item, &root, None)
+                && let Some(scheme) = self.stored.project(&mut g, result, item, &root, None, None)
             {
                 self.stored.initializer(item, arrow, scheme);
                 if let Some(key) = prefix {

@@ -107,6 +107,8 @@ pub(super) struct Graph {
     pub(super) inner_calls: Vec<(Node, representations::Arguments)>,
     pub(super) lambda_slots: Vec<(Node, Arc<representations::Bindings>)>,
     role_slots: Option<Box<representations::RoleSlots>>,
+    #[cfg(test)]
+    pub(super) openings: Vec<stored::replay::Opening>,
     pub(super) inner_representations: Vec<(Node, Base)>,
     calls_at: Vec<(Id, Id, Node)>,
     pub failed_bound: Option<Box<origins::BoundFailure>>,

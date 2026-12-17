@@ -694,6 +694,8 @@ impl Scheme {
             }
             g.elements.push((container, key, element));
         }
+        #[cfg(test)]
+        stored::replay::opened(g, site, first_slot);
         for (receiver, role) in &self.displays {
             let id = instance.open(g, receiver, true);
             g.displays.push((id, *role));

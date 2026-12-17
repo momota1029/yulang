@@ -139,3 +139,57 @@ read ()"
         );
     }
 }
+
+#[test]
+fn generalizing_one_callback_does_not_consume_its_siblings_open_requirements() {
+    for binding in [
+        "my (g,k)=(ap tag,tag)",
+        "my {g,k}={k:ap(tag),g:ap tag}",
+        "my (g,k)=(\\x -> tag x,tag)",
+        "my (g,k)=(tag,\\x -> tag x)",
+        "my (g,k)=(\\x -> tag x,\\y -> tag y)",
+    ] {
+        let source = format!(
+            "{VALUES}
+my tag z=(z.f,z)
+my ap f x=f x
+{binding}
+my p x y=(g x,k y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)
+our read ()=p 1 1
+read ()"
+        );
+        check(
+            &source,
+            &[("read", "() -> ((int, int), (str, int), int, str)")],
+        );
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            ["((99, 1), (\"rat\", 1), 99, \"rat\")"],
+            "{binding}"
+        );
+    }
+}
+
+#[test]
+fn the_two_projection_slots_keep_distinct_associated_rows() {
+    let source = format!(
+        "{EFFECTS}
+my tag z=(z.f,z)
+my ap f x=f x
+my (g,k)=(ap tag,tag)
+my p x y=(g x,k y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)
+our read ()=p 1 1
+my run (x: [log] _) = catch x:
+    log::get(), k -> run(k 73)
+    v -> v
+run(read())"
+    );
+    check(
+        &source,
+        &[("read", "() -> [log] ((int, int), (int, int), int, int)")],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["((99, 1), (73, 1), 99, 73)"]
+    );
+}
