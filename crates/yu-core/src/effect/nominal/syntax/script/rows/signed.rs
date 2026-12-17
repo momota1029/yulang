@@ -50,19 +50,43 @@ impl Scheme {
         if formals.len() != callbacks.len() {
             return None;
         }
-        let reaches = |plan: &Plan, m: &Mark| {
-            plan.survives(m, |id, exposed| {
-                let i = formals[&id].0;
-                uses(i) && (!exposed || forwards(i, m))
-            })
+        let reaches =
+            |plan: &Plan, m: &Mark, #[cfg(test)] trace: &mut computation::observations::Search| {
+                #[cfg(test)]
+                let mut order = Vec::new();
+                let hit = plan.survives(
+                    m,
+                    |id, exposed| {
+                        let i = formals[&id].0;
+                        let used = uses(i);
+                        let pass = used && (!exposed || forwards(i, m));
+                        #[cfg(test)]
+                        trace.consumer(id, used, exposed && pass);
+                        pass
+                    },
+                    |_i| {
+                        #[cfg(test)]
+                        order.push(_i);
+                    },
+                );
+                #[cfg(test)]
+                {
+                    trace.order = order;
+                    trace.decision(plan, m, hit);
+                }
+                hit
+            };
+        #[cfg(test)]
+        let inputs = std::cell::RefCell::new(HashMap::new());
+        let protect = |m: &Mark, mask: &Permission| {
+            let inner = m.protect(mask.allows(m.parent));
+            #[cfg(test)]
+            inputs.borrow_mut().insert(inner.clone(), m.clone());
+            inner
         };
         let mut protected = vec![Row::new(); callbacks.len()];
         for &(i, mask) in formals.values() {
-            protected[i].extend(
-                callbacks[i]
-                    .iter()
-                    .map(|m| m.protect(mask.allows(m.parent))),
-            );
+            protected[i].extend(callbacks[i].iter().map(|m| protect(m, mask)));
         }
         let extend = |atoms: &[Atom], actions: &HashMap<Id, (Row, &Permission)>, now: &mut Row| {
             for atom in atoms {
@@ -78,12 +102,40 @@ impl Scheme {
                             (&protected[i], mask)
                         };
                         for m in marks {
-                            if (m.visible() && removed.binary_search(&(m.parent, m.op)).is_ok())
-                                || plan.as_ref().is_some_and(|p| !reaches(p, m))
-                            {
-                                continue;
+                            #[cfg(test)]
+                            let mut trace = computation::observations::Search::default();
+                            let search = m
+                                .visible()
+                                .then(|| removed.binary_search(&(m.parent, m.op)).is_ok());
+                            let survived = if search == Some(true) {
+                                None
+                            } else {
+                                plan.as_ref().map(|p| {
+                                    reaches(
+                                        p,
+                                        m,
+                                        #[cfg(test)]
+                                        &mut trace,
+                                    )
+                                })
+                            };
+                            let emitted = if search == Some(true) || survived == Some(false) {
+                                None
+                            } else {
+                                Some(m.release(mask.allows(m.parent))?)
+                            };
+                            #[cfg(test)]
+                            trace.atom(
+                                mask,
+                                (&inputs.borrow()[m], m),
+                                removed,
+                                plan.as_deref(),
+                                (search, survived),
+                                emitted.as_ref(),
+                            );
+                            if let Some(m) = emitted {
+                                now.insert(m);
                             }
-                            now.insert(m.release(mask.allows(m.parent))?);
                         }
                     }
                     Atom::Op(op, plan) => {
@@ -92,7 +144,14 @@ impl Scheme {
                             op: op.op,
                             weight: Vec::new(),
                         };
-                        if plan.as_ref().is_none_or(|p| reaches(p, &mark)) {
+                        if plan.as_ref().is_none_or(|p| {
+                            reaches(
+                                p,
+                                &mark,
+                                #[cfg(test)]
+                                &mut Default::default(),
+                            )
+                        }) {
                             now.insert(mark);
                         }
                     }
@@ -109,10 +168,7 @@ impl Scheme {
             };
             for (id, grant) in &row.arguments {
                 let mask = &grant.permission;
-                let marks: Row = arg
-                    .iter()
-                    .map(|m| m.protect(mask.allows(m.parent)))
-                    .collect();
+                let marks: Row = arg.iter().map(|m| protect(m, mask)).collect();
                 actions.insert(*id, (marks, mask));
             }
             let mut now = if row.arguments.is_empty() {
@@ -136,15 +192,23 @@ impl Scheme {
 }
 
 impl Plan {
-    fn survives(&self, mark: &Mark, passes: impl Fn(Id, bool) -> bool) -> bool {
+    fn survives(
+        &self,
+        mark: &Mark,
+        mut passes: impl FnMut(Id, bool) -> bool,
+        visit: impl FnMut(Id),
+    ) -> bool {
         let exposed = mark.visible();
-        self.reaches(|operation| match operation {
-            Transfer::Copy => true,
-            Transfer::Remove(keys) => !exposed || !keys.contains(&(mark.parent, mark.op)),
-            Transfer::Consume(consumer, mask) => {
-                passes(*consumer, exposed && mask.allows(mark.parent))
-            }
-        })
+        self.search(
+            |operation| match operation {
+                Transfer::Copy => true,
+                Transfer::Remove(keys) => !exposed || !keys.contains(&(mark.parent, mark.op)),
+                Transfer::Consume(consumer, mask) => {
+                    passes(*consumer, exposed && mask.allows(mark.parent))
+                }
+            },
+            visit,
+        )
     }
 }
 

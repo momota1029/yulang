@@ -17,6 +17,8 @@ pub(super) enum Transfer {
 }
 
 mod chains;
+#[cfg(test)]
+pub(super) mod observations;
 pub(super) use chains::{ChainBuilder, OpenChains};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -25,12 +27,18 @@ pub(super) enum Plan {
     Chain(chains::Chain),
 }
 
+impl Transfer {
+    fn direct(&self, origin: Id) -> bool {
+        !matches!(self, Self::Consume(other, _) if *other != origin)
+    }
+}
+
 impl Plan {
     // §7.3. The question mark denotes an origin carried only by
     // another result row. Subtraction by itself is not a dependency
     // on a consumer. A direct path subsumes a conditional one.
     pub(super) fn conditional(&self, origin: Id) -> bool {
-        !self.reaches(|edge| !matches!(edge,Transfer::Consume(other,_) if *other != origin))
+        !self.reaches(|edge| edge.direct(origin))
     }
 
     pub(super) fn needs_release(&self, origin: Id) -> bool {
@@ -45,8 +53,16 @@ impl Plan {
     }
 
     pub(super) fn reaches(&self, pass: impl Fn(&Transfer) -> bool) -> bool {
+        self.search(pass, |_| {})
+    }
+
+    pub(super) fn search(
+        &self,
+        pass: impl FnMut(&Transfer) -> bool,
+        visit: impl FnMut(Id),
+    ) -> bool {
         match self {
-            Plan::Graph(p) => p.reaches(pass),
+            Plan::Graph(p) => p.search(pass, visit),
             Plan::Chain(c) => c.steps().all(pass),
         }
     }
@@ -54,15 +70,21 @@ impl Plan {
 
 impl GraphPlan {
     pub(super) fn reaches(&self, pass: impl Fn(&Transfer) -> bool) -> bool {
+        self.search(pass, |_| {})
+    }
+
+    fn search(&self, mut pass: impl FnMut(&Transfer) -> bool, mut visit: impl FnMut(Id)) -> bool {
         let mut seen = vec![false; self.nodes.len() + 1];
         let mut work = vec![1];
         while let Some(i) = work.pop() {
             if i == 0 {
+                visit(i);
                 return true;
             }
             if std::mem::replace(&mut seen[i], true) {
                 continue;
             }
+            visit(i);
             let (incoming, operation) = &self.nodes[i - 1];
             if pass(operation) {
                 work.extend_from_slice(incoming);

@@ -488,8 +488,11 @@ impl Names {
         let mut items = Vec::new();
         let mut concrete = Vec::new();
         for atom in row {
+            #[cfg(test)]
+            let start = items.len();
             match atom {
-                Atom::Import(i, ..) | Atom::Return(i, ..) if self.pure.contains(i) => continue,
+                Atom::Import(i, ..) if self.pure.contains(i) => continue,
+                Atom::Return(i, ..) if self.pure.contains(i) => {}
                 Atom::Import(i, grant, _) => items.push(self.granted(*i, grant, sites.clone())),
                 Atom::Return(i, _, _, plan) => {
                     if let Some(p) = plan
@@ -513,6 +516,15 @@ impl Names {
                     );
                     concrete.push(name);
                 }
+            }
+            #[cfg(test)]
+            if let Atom::Return(i, _, _, plan) = atom {
+                computation::observations::display(
+                    *i,
+                    plan.as_deref(),
+                    self.pure.contains(i),
+                    &items[start..],
+                );
             }
         }
         items.sort_by(|a, b| (a.len(), a).cmp(&(b.len(), b)));

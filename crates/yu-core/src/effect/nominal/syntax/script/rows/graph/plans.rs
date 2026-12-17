@@ -3,6 +3,8 @@
 use super::*;
 use project::Boundary;
 mod batch;
+#[cfg(test)]
+mod observations;
 
 // Scratch for one immutable graph while reading a boundary or staging
 // calls. A new generation costs O(1) even after a very wide frontier.
@@ -14,6 +16,8 @@ pub(super) struct Walk {
     head: Vec<Id>,
     #[cfg(test)]
     traced: usize,
+    #[cfg(test)]
+    recorded: observations::Region,
     work: Vec<Id>,
 }
 
@@ -89,6 +93,8 @@ impl Walk {
                 self.work.extend_from_slice(&g.rows[i]);
             }
         }
+        #[cfg(test)]
+        self.recorded.begin(&region);
         region
     }
 }
@@ -112,6 +118,8 @@ impl Boundary {
         if walk.bypass(g, key, sources, to, |i| self.consumers.contains_key(&i)) {
             return None;
         }
+        #[cfg(test)]
+        walk.recorded.restrict(self, g);
         let plan = g.project_region(
             &mut walk,
             sources,
@@ -203,9 +211,14 @@ impl Graph {
         let g = self;
         let mut cuts = Vec::new();
         let mut dynamic = false;
+        #[cfg(test)]
+        let mut trace = observations::Trace::default();
         for &i in candidates {
             walk.index[i] = Id::MAX;
-            if let Some(receiver) = consumer(i) {
+            let receiver = consumer(i);
+            #[cfg(test)]
+            trace.candidate(i, receiver);
+            if let Some(receiver) = receiver {
                 let inner = &g.calls[&i].1;
                 cuts.push((i, Transfer::Consume(receiver, mask.intersect(inner))));
                 dynamic = true;
@@ -217,6 +230,15 @@ impl Graph {
             }
         }
         if !dynamic && require_dynamic {
+            #[cfg(test)]
+            trace.finish(
+                g,
+                &walk.recorded,
+                (sources, to),
+                mask,
+                require_dynamic,
+                None,
+            );
             return None;
         }
 
@@ -232,11 +254,15 @@ impl Graph {
         }
         let mut nodes = Vec::with_capacity(cuts.len() + 1);
         for (id, transfer) in std::iter::once((to, Transfer::Copy)).chain(cuts) {
+            #[cfg(test)]
+            trace.start(id);
             let mut incoming = Vec::new();
             walk.begin(g);
             walk.work.extend_from_slice(&g.rows[id]);
             while let Some(i) = walk.work.pop() {
                 if walk.first(i) {
+                    #[cfg(test)]
+                    trace.visit(i);
                     let j = walk.index[i];
                     if j == Id::MAX {
                         walk.work.extend_from_slice(&g.rows[i]);
@@ -252,6 +278,16 @@ impl Graph {
         for &src in sources {
             walk.index[src] = Id::MAX;
         }
-        Some(GraphPlan { nodes })
+        let plan = GraphPlan { nodes };
+        #[cfg(test)]
+        trace.finish(
+            g,
+            &walk.recorded,
+            (sources, to),
+            mask,
+            require_dynamic,
+            Some(&plan),
+        );
+        Some(plan)
     }
 }

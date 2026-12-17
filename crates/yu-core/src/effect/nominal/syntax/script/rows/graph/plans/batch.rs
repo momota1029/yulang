@@ -199,6 +199,11 @@ impl Boundary {
             plans.insert(src, Box::new(Plan::Graph(GraphPlan { nodes })));
         }
         chains.finish(&mut plans);
+        #[cfg(test)]
+        {
+            drop(walk);
+            super::observations::batch(self, g, to, origins, &plans);
+        }
         Some(plans)
     }
 }

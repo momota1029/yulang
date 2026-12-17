@@ -1,6 +1,7 @@
 //! Replay the actual handler projections with Yulang.RustVisibility.
 //! Only numbers, lists and flags enter Lean. No user source is interpolated.
 use super::*;
+mod plans;
 use crate::effect::nominal::syntax::Prelude;
 use crate::recursive::branch::handlers::observations::REPORT;
 use std::collections::BTreeSet;
@@ -353,6 +354,7 @@ say (deep (p (\x -> \i -> x i)))",
             .unwrap();
         assert_eq!(String::from_utf8(out).unwrap().trim(), expected);
     }
+    plans::check(&prelude);
     // Check that the built-in examples alone exercise the different
     // obligations now checked together, even when inputs are supplied.
     REPORT.with_borrow(|r| {
@@ -371,6 +373,21 @@ say (deep (p (\x -> \i -> x i)))",
             "projection",
             "condensed",
             "idle condensation",
+            "return display",
+            "question",
+            "glob omission",
+            "chain display",
+            "direct priority",
+            "plan cuts",
+            "skipped plan",
+            "concrete candidates",
+            "removal test",
+            "chain projection",
+            "batch projection",
+            "blocked plan",
+            "surviving plan",
+            "signed release",
+            "key removal",
         ]);
     });
     // Use the path-aware entry from check --types-full. User-supplied
@@ -395,6 +412,12 @@ say (deep (p (\x -> \i -> x i)))",
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap()).finish();
     for name in [
         "Yulang.FormalRoutes.check ",
+        "Yulang.PlanReplay.check ",
+        "Yulang.PlanDecision.checkGraph ",
+        "Yulang.PlanDecision.checkChain ",
+        "Yulang.PlanChain.check ",
+        "Yulang.PlanAtom.check ",
+        "Yulang.PlanSurvival.checkBoundary ",
         "Yulang.CallSite.check ",
         "Yulang.CallEmission.checkArgument ",
         "Yulang.GraphReplay.check ",
@@ -425,7 +448,7 @@ say (deep (p (\x -> \i -> x i)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
+            "import Yulang.PortProjection\nimport Yulang.GraphReplay\nimport Yulang.CallSite\nimport Yulang.FormalRoutes\nimport Yulang.PlanRelease\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             // Kernel reduction avoids elaborating a second copy of large

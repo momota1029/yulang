@@ -12,6 +12,11 @@ pub(in super::super) struct Chain {
 }
 
 impl Chain {
+    #[cfg(test)]
+    pub(super) fn links(&self) -> (Id, &[(Id, Transfer)]) {
+        (self.head, &self.links)
+    }
+
     pub(super) fn steps(&self) -> impl Iterator<Item = &Transfer> {
         let mut i = self.head;
         std::iter::from_fn(move || {

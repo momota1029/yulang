@@ -45,7 +45,7 @@ jobs:
           lake-package-directory: lean
           auto-config: false
           build: true
-          build-args: '--wfail Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.RestoredFrames Yulang.PendingBarriers'
+          build-args: '--wfail Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.PlanRelease Yulang.RestoredFrames Yulang.PendingBarriers'
           use-mathlib-cache: false
       - name: Replay compiler and VM observations in the Lean kernel
         run: |
