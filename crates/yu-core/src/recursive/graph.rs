@@ -7,27 +7,9 @@ pub(crate) struct Components {
     pub(crate) safe: Vec<bool>,
 }
 
-pub(crate) fn transpose(edges: &[Vec<usize>]) -> (Vec<usize>, Vec<usize>) {
-    let n = edges.len();
-    // Count into end offsets, then fill backwards. Each cursor ends
-    // at its row start and the predecessor order stays source-stable.
-    let mut offsets = vec![0usize; n + 1];
-    for &dst in edges.iter().flatten() {
-        offsets[dst] += 1;
-    }
-    for i in 1..=n {
-        offsets[i] += offsets[i - 1];
-    }
-    let mut rev = vec![0; offsets[n]];
-    for (i, row) in edges.iter().enumerate().rev() {
-        for &dst in row {
-            offsets[dst] -= 1;
-            rev[offsets[dst]] = i;
-        }
-    }
+mod transpose;
 
-    (offsets, rev)
-}
+pub(crate) use transpose::transpose;
 
 pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usize>) -> Components {
     let n = edges.len();
