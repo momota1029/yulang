@@ -97,11 +97,13 @@ def row (b : Block) (r : Replay.Row) :=
   decide (r.raw.toList = b.ops) && r.entries.toList.all fun e =>
     match e with | none => true | some active => entry b active
 
-def check (defs : Defs) (rs : File) :=
+def checkWith (compiler : Term → Block) (defs : Defs) (rs : File) :=
   defs.size == rs.size && (List.range rs.size).all fun i =>
     match defs[i]?,rs[i]? with
-    | some e, some r => row (body e) r
+    | some e, some r => row (compiler e) r
     | _,_ => false
+
+def check := checkWith body
 
 /-- A block can be used at any instruction and call-slot offset.
 The image table may use SWITCH or a direct address. Every successful

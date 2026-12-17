@@ -1,4 +1,5 @@
 import Yulang.JumpExprScript
+import Yulang.JumpExprBuilder
 
 /-!
 # Reading the scalar input of Program::closed
@@ -66,7 +67,7 @@ def verify (i : Input) (p : Script.Program) :=
   match i.read with
   | none => false
   | some m => m.initializers.size == p.count &&
-    decide (m.steps.toList = p.code.toList) && check m.defs p.rows
+    decide (m.steps.toList = p.code.toList) && Builder.check m.defs p.rows
 
 variable {i : Input} {p : Script.Program}
 
@@ -82,7 +83,7 @@ theorem verified (h : verify i p = true) :
     i.read = some (moduleOf h) ∧
     check (moduleOf h).defs p.rows = true ∧ (moduleOf h).program p.rows = p := by
   have hit : i.read = some (moduleOf h) := (Option.some_get (present h)).symm
-  simp only [verify,hit,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at h
+  simp only [verify,hit,Builder.check_eq,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at h
   refine ⟨hit,h.2,?_⟩
   have eq := congrArg List.toArray h.1.2
   simp only [Array.toArray_toList] at eq
