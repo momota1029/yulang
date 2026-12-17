@@ -1,12 +1,13 @@
 import Yulang.SccScalarRead
 import Yulang.StructuralReadFamilies
 
-/-! Value projection of a solved boundary.
+/-! Value and effect projection of a solved boundary.
 
 The judgment describes the finite derivations of a signed read. Its
-scalar premises are queries on the original inclusion graph. The inputs
+scalar and row premises query the original inclusion graphs. The inputs
 are the solved shape and boundary tables, including the alternatives
-selected by the scan. Arrows retain symbolic rows, permissions and operation erasure.
+selected by the scan. Arrows retain permissions, erasure,
+request sites and the nested packets of their exposed callbacks.
 Nominal heads and packed blocks are interned within one observation. -/
 namespace Yulang.UnifiedInference.SccProjection.Structural
 
@@ -269,6 +270,36 @@ abbrev Judgment (g : View) (t : Trace) (entries : List (Nat × Nat)) (a : Array 
   Reads g (original t entries a)
 
 variable {g : View} {inputs : Lookup} {k : Key} {y z : Ty}
+
+/-- Inverting a signed arrow exposes both row judgments and every
+payload and reply premise. This applies to any occurrence of the arrow,
+including those reached from a nominal constructor or a packet. -/
+theorem arrow_iff {i x out latent : Nat} {pos : Bool}
+    (index : i < g.ports.count)
+    (openPort : (if pos then g.packed.lookup i else none) = none)
+    (shape : g.ports.arrows.lookup i = some (x,out,latent)) :
+    let named := (g.names.lookup x).isSome && PortProjection.leaf g.ports x
+    let sites := Family.sites g.routes g.effects x latent pos
+    let ks := (x,!pos) :: (out,pos) :: Family.children g.routes sites
+    Reads g inputs (i,pos) y ↔ ∃ rows info, ∃ child : Key → Ty,
+      Effects.arrow g.effects g.rowIds x latent named pos = some rows ∧
+      Family.gather g.routes g.effects g.rowIds sites = some info ∧
+      (∀ c ∈ ks, Reads g inputs c (child c)) ∧
+      y = .node (.arrow rows info) (ks.map child) := by
+  intro named sites ks
+  have selected : rule g (i,pos) = arrowRule g.toBase g.rowIds x out latent pos := by
+    simp [rule, guard, index, openPort, shape]
+  constructor
+  · rintro ⟨found, sub, made⟩
+    rw [selected] at found
+    simp only [arrowRule, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at found
+    obtain ⟨rows, result, info, group, rfl⟩ := found
+    exact ⟨rows, info, _, result, group, sub, (Option.some.inj made).symm⟩
+  · rintro ⟨rows, info, child, result, group, sub, rfl⟩
+    refine .form (r := .simple (.arrow rows info) ks) (children := child) ?_ sub rfl
+    rw [selected]
+    simp only [arrowRule, bind, Option.bind_eq_some_iff]
+    exact ⟨rows, result, info, group, rfl⟩
 
 /-- A solved signed port has at most one structural reading. -/
 theorem unique (left : Reads g inputs k y) (right : Reads g inputs k z) : y = z := by

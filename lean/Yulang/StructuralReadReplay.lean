@@ -3,7 +3,7 @@ import Yulang.SccMeasuredRead
 
 /-! Replay a batch of actual Boundary::read returns, grouped by solved
 port view. Each call tree sees one immutable name environment. The
-measured scalar queries refer to those same source slots. A successful
+scalar and row queries each refer to their original source slots. A successful
 check yields the original judgment and the fast projection at every
 reported signed port, including calls made while reading families. -/
 namespace Yulang.UnifiedInference.SccProjection.Structural.Replay
@@ -144,15 +144,13 @@ theorem checked {samples : List Sample} (ok : check t a rows g samples) :
     exact complete (by simpa using planned _ order stored) (List.mem_map_of_mem hit)
       ((observed.withRows stored).mono (fun i b h => (leaves i b h).2))
 
-end Yulang.UnifiedInference.SccProjection.Structural.Replay
+section Regression
 
 /- Two different parameters originate in the same SCC. Only 1 forwards.
 The handlers at 0 and 1 intercept the operation of 4, while a separate concrete
 emission reaches 2. Mistaking a representative for an original name,
 ignoring a local permission or skipping an erasure must fail. -/
-namespace Yulang.UnifiedInference.SccProjection.Structural.Replay
 open Yulang.UnifiedInference.SccProjection.Structural.Effects
-open Region (Lower)
 
 private def limited : Grant := (some [21], [9], [(21,1),(21,2)])
 private def allowed : Data :=
@@ -183,15 +181,16 @@ example : testRead {expected with result := .emitted [(1,true,[])] [(21,1)]} = f
   decide +kernel
 example : testRead {expected with result := .emitted [(1,true,[]),(4,false,[])] [(21,1)]} = false := by
   decide +kernel
+example : testRead {expected with result := .emitted [(1,false,[]),(4,false,[(21,1)])] [(21,1)]} =
+    false := by decide +kernel
+example : testRead {expected with result := .emitted [(1,true,[]),(4,false,[(21,1)])] []} =
+    false := by decide +kernel
 example : arrow allowed (fun _ => none) 3 1 true false ≠
     some ⟨[],false,.imported 1 (none,[],[]) [0]⟩ := by decide +kernel
-
-end Yulang.UnifiedInference.SccProjection.Structural.Replay
 
 /- The same callback row is passed in two positions. The nested request
 leads back to the first row. A consumed sibling contributes its value
 slots, but its callback must not escape. -/
-namespace Yulang.UnifiedInference.SccProjection.Structural.Replay
 open Yulang.UnifiedInference.SccProjection.Structural.Family
 
 private def send : Exchange :=
@@ -214,5 +213,42 @@ example : (gather routes allowed (fun i => if i = 7 then none else some []) send
     false := by decide +kernel
 example : (gather routes allowed (fun _ => some []) sendsAtSeven).map
     (fun q => q.packets.map Packet.id) = some [0,7] := by decide +kernel
+
+/- A complete signed read. Replacing an encoded packet by one with
+the same shape but another row, or changing the polarity of a reply,
+must fail the very checker used for Rust observations. -/
+private def emptyTrace (n : Nat) : Trace :=
+  ⟨Array.replicate n [], [], (List.range n).toArray, Array.replicate n []⟩
+
+private def echoPacket (packets : List Packet) (reply : Ty) : Bool :=
+  let d : Effects.Data := ⟨[],[],[],[],[],[],[],[],[],[],[]⟩
+  let base : Base := ⟨⟨5, [(0,1,2,7)], [], [], [], [], [], [], [], []⟩,
+    [], [], [], [], [], [], [], [], [], [], [], d, routes⟩
+  let slot := Ty.node (.output [] Lower.empty) []
+  let input := Ty.node (.input 1 none) []
+  let expectedReply := Ty.node (.input 4 none) []
+  let sites := [send.site, {ignored.site with consumed := true}]
+  let ty := Ty.node (.arrow ⟨[],false,.emitted [] []⟩ ⟨sites,packets⟩)
+    [input,slot,slot,reply,slot,reply]
+  check (emptyTrace 5) (Array.replicate 5 Lower.empty) (emptyTrace 8) base
+    [⟨[(⟨2, [], [2], [], [], true⟩, Lower.empty), (⟨3, [], [3], [], [], true⟩, Lower.empty)],
+      [⟨7, [], [7], [], [], true⟩, ⟨0, [], [0], [], [], true⟩],
+      [((3,true),slot), ((4,false),expectedReply), ((1,false),input), ((2,true),slot),
+       ((0,true),ty)]⟩]
+
+private def firstPacket : Packet := ⟨0, .emitted [] [], [nested.site]⟩
+private def lastPacket : Packet :=
+  ⟨7, .emitted [] [], [send.site, {ignored.site with consumed := true}]⟩
+
+example : echoPacket [firstPacket,lastPacket] (.node (.input 4 none) []) = true := by
+  decide +kernel
+example : echoPacket [firstPacket,{lastPacket with id := 13}] (.node (.input 4 none) []) =
+    false := by decide +kernel
+example : echoPacket [firstPacket,lastPacket] (.node (.output [] Lower.empty) []) =
+    false := by decide +kernel
+example : echoPacket [firstPacket,{lastPacket with atoms := .emitted [] [(5,1)]}]
+    (.node (.input 4 none) []) = false := by decide +kernel
+
+end Regression
 
 end Yulang.UnifiedInference.SccProjection.Structural.Replay
