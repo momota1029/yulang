@@ -7,10 +7,13 @@ import Yulang.WindowByteAssurance
 -- Instruction arrays, native stack windows and solver visits
 import Yulang.WindowByteNative
 import Yulang.StructuralSourcePhysical
+import Yulang.WindowByteEagerAssurance
+import Yulang.WindowByteTransfer
 
 -- Upper bounds and dictionary keys
 import Yulang.UpperReplay
 import Yulang.GroundedDispatch
+import Yulang.UpperPublication
 
 -- Structural inference and compiled interface checks
 import Yulang.StructuralSourceInterface

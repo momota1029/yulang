@@ -300,6 +300,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Trace.certified
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Trace.detects
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Trace.sound
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder.equivalent
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder.eager
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.advance_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.schedule_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.tick_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.measure_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.start_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.reference
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.prefix_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Eager.sound
 
 -- Resolved visits, checked interfaces and exact instruction logs
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.public_iff
@@ -344,6 +354,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.core_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.measured_cost
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.complete_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.valid
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.grows
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.closing_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.confluence
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkpoint_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkpoint_origin
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.no_copy
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.Explains.ground
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.Explains.structural
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.check_iff
 
 -- Signed structural interfaces
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.inspected
