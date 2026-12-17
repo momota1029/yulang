@@ -32,6 +32,9 @@ fn a_chosen_dictionary_reaches_the_stored_callee_without_introducing_ask() {
     for (definition, call) in [
         ("my h={first:tag,}", "h.first x"),
         ("my h=(tag,1)", "h.0 x"),
+        ("my (g,_)=(tag,1)", "g x"),
+        ("my t={g:tag,}\nmy {g}=t", "g x"),
+        ("my (_,g)=(1,\\z -> tag z)", "g x"),
         (
             "enum wrap 'a = make 'a\nmy h=wrap::make tag",
             "(case h:wrap::make g -> g x)",
@@ -112,4 +115,27 @@ read ()"
         compile(&source).run(&mut Vec::new(), 64).unwrap(),
         ["(((true, 1), (99, 1)), 99)"]
     );
+}
+
+#[test]
+fn each_pattern_binding_reopens_only_the_selected_value() {
+    for binding in ["my (g,k)=(tag,tag)", "my {g,k}={k:tag,g:tag}"] {
+        let source = format!(
+            "{VALUES}
+my tag z=(z.f,z)
+{binding}
+my p x y=(g x,k y,(if true:x else:1.0).f,(if true:y else:1 / 2).f)
+our read ()=p 1 1
+read ()"
+        );
+        check(
+            &source,
+            &[("read", "() -> ((int, int), (str, int), int, str)")],
+        );
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            ["((99, 1), (\"rat\", 1), 99, \"rat\")"],
+            "{binding}"
+        );
+    }
 }

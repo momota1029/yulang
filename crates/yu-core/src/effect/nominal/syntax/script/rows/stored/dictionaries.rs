@@ -17,6 +17,64 @@ pub(super) struct Pending {
     item: Node,
     target: Arc<Paths>,
     sites: HashMap<usize, Rc<Stamp>>,
+    projections: Vec<Projection>,
+}
+
+struct Projection {
+    name: String,
+    target: Arc<Paths>,
+    slots: Box<[Option<usize>]>,
+}
+
+impl Pending {
+    fn new(item: &Node, edges: HashMap<usize, Edges>) -> Self {
+        let target = Arc::new(Paths::default());
+        let sites = edges
+            .into_iter()
+            .map(|(i, edges)| {
+                (
+                    i,
+                    Rc::new(Stamp {
+                        target: Arc::downgrade(&target),
+                        edges,
+                    }),
+                )
+            })
+            .collect();
+        Self {
+            item: item.clone(),
+            target,
+            sites,
+            projections: Vec::new(),
+        }
+    }
+
+    fn project(&mut self, name: &str, count: usize, groups: &[Vec<usize>]) -> Arc<Paths> {
+        let target = Arc::new(Paths::default());
+        let mut slots = vec![None; count].into_boxed_slice();
+        for (current, group) in groups.iter().enumerate() {
+            for &i in group {
+                slots[i] = Some(current);
+            }
+        }
+        self.projections.push(Projection {
+            name: name.into(),
+            target: target.clone(),
+            slots,
+        });
+        target
+    }
+
+    fn bind(&self, value: &Data, projection: Option<&Projection>) {
+        let paths = Tree::read(
+            value,
+            self,
+            projection.map(|p| &*p.slots),
+            &mut HashMap::new(),
+        );
+        let target = projection.map_or(&self.target, |p| &p.target);
+        let _ = target.0.set(paths);
+    }
 }
 
 // The same declaration can occur in two different fields. Record the
@@ -80,13 +138,28 @@ impl Store {
         port: Id,
         item: &Node,
         root: &Node,
+        name: Option<&str>,
     ) -> Option<Scheme> {
-        if Some(port) != g.initializer || g.elements.is_empty() {
+        if g.elements.is_empty() {
             return g.generalize(port);
         }
         let mut groups = Vec::new();
         let mut s = g.generalize_shared(port, Some(&mut groups))?;
         if groups.is_empty() || s.forwarding.is_some() {
+            return Some(s);
+        }
+        if Some(port) != g.initializer
+            && let Some(name) = name
+        {
+            // One RHS evaluation, possibly multiple bindings. Use the
+            // original request indices until the actual field is known.
+            let count = g.elements.len();
+            let held = self.slots.get_or_insert_with(|| {
+                let raw: Vec<_> = (0..count).map(|i| vec![i]).collect();
+                g.register_lambdas(root, &raw);
+                Pending::new(item, g.stored_slots(&raw))
+            });
+            s.saved = Some(held.project(name, count, &groups));
             return Some(s);
         }
         s.dispatch = g.register_lambdas(root, &groups);
@@ -96,25 +169,9 @@ impl Store {
         {
             let edges = g.stored_slots(&groups);
             if !edges.is_empty() || s.dispatch.is_some() {
-                let target = Arc::new(Paths::default());
-                let sites = edges
-                    .into_iter()
-                    .map(|(i, edges)| {
-                        (
-                            i,
-                            Rc::new(Stamp {
-                                target: Arc::downgrade(&target),
-                                edges,
-                            }),
-                        )
-                    })
-                    .collect();
-                s.saved = Some(target.clone());
-                self.slots = Some(Pending {
-                    item: item.clone(),
-                    target,
-                    sites,
-                });
+                let held = Pending::new(item, edges);
+                s.saved = Some(held.target.clone());
+                self.slots = Some(held);
             }
         }
         Some(s)
@@ -187,8 +244,20 @@ impl Store {
 
     pub(super) fn bind_slots(&mut self, item: &Node, value: &Data) {
         if let Some(held) = self.slots.take_if(|h| &h.item == item) {
-            let paths = Tree::read(value, &held, &mut HashMap::new());
-            let _ = held.target.0.set(paths);
+            // An ascribed name can have a projected port too.
+            held.bind(value, held.projections.first());
+        }
+    }
+
+    pub(in super::super::super) fn bind_projections(&mut self, item: &Node, env: &Env) {
+        if let Some(held) = self.slots.take_if(|h| &h.item == item) {
+            for projection in &held.projections {
+                if let Some(value) = env.names.get(&projection.name) {
+                    // StoredDispatch.reopen_projection. The pattern has
+                    // already selected the subtree for this binder.
+                    held.bind(value, Some(projection));
+                }
+            }
         }
     }
 }
@@ -212,11 +281,14 @@ impl Tree {
     fn read(
         v: &Data,
         owner: &Pending,
+        slots: Option<&[Option<usize>]>,
         seen: &mut HashMap<Address, Option<Arc<Self>>>,
     ) -> Option<Arc<Self>> {
         let id = match v {
-            Data::Restricted(_, x) | Data::Symbol(_, Some(x)) => return Self::read(x, owner, seen),
-            Data::Callback(c) => return Self::read(&c.callee, owner, seen),
+            Data::Restricted(_, x) | Data::Symbol(_, Some(x)) => {
+                return Self::read(x, owner, slots, seen);
+            }
+            Data::Callback(c) => return Self::read(&c.callee, owner, slots, seen),
             _ => Self::address(v)?,
         };
         if let Some(result) = seen.get(&id) {
@@ -224,7 +296,7 @@ impl Tree {
         }
         let mut node = Self::default();
         let mut child = |field, value: &Data| {
-            if let Some(t) = Self::read(value, owner, seen) {
+            if let Some(t) = Self::read(value, owner, slots, seen) {
                 node.children.insert(field, t);
             }
         };
@@ -238,9 +310,26 @@ impl Tree {
                 if let Some(mark) = &local.slot_stamp
                     && std::ptr::eq(mark.target.as_ptr(), Arc::as_ptr(&owner.target))
                 {
-                    node.slots = mark.edges.clone();
-                } else if let Data::Lambda(_, n, _) = v {
-                    node.direct = n.ancestors().any(|a| a == owner.item);
+                    node.slots = match slots {
+                        None => mark.edges.clone(),
+                        Some(map) => mark
+                            .edges
+                            .iter()
+                            .filter_map(|&(old, i)| Some((old, map[i]?)))
+                            .collect(),
+                    };
+                } else if let Data::Lambda(_, n, _) = v
+                    && n.ancestors().any(|a| a == owner.item)
+                {
+                    if let Some(map) = slots {
+                        node.slots = map
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(old, &i)| Some((old, i?)))
+                            .collect();
+                    } else {
+                        node.direct = true;
+                    }
                 }
                 for (name, value) in &local.names {
                     child(Field::Name(name.clone()), value)

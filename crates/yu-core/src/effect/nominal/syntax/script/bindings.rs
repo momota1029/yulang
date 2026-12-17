@@ -373,7 +373,9 @@ impl Driver<'_> {
             // Evaluate the complete RHS in the old scope. Only defaults
             // may observe the bindings to their left within this pattern.
             let value = self.expr(env, &single(&body)?)?;
-            return self.bind(env, &pat, value, &body);
+            self.bind(env, &pat, value, &body)?;
+            self.stored.bind_projections(node, env);
+            return Ok(());
         }
         let (name, v) = self.binding(env, node, None)?;
         if name != "_" {

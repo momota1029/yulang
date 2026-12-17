@@ -233,7 +233,8 @@ impl Driver<'_> {
                         continue;
                     }
                     g.share_binding(port, &mut self.weak);
-                    if let Some(mut s) = self.stored.project(&mut g, port, item, &root) {
+                    if let Some(mut s) = self.stored.project(&mut g, port, item, &root, Some(&name))
+                    {
                         s.stored = weak;
                         let s = Arc::new(s);
                         self.stored.note(&s);
@@ -245,7 +246,7 @@ impl Driver<'_> {
             if !retained
                 && (!g.shared.is_empty()
                     || (item.kind() == K::BindingStatement && g.is_arrow(result)))
-                && let Some(scheme) = self.stored.project(&mut g, result, item, &root)
+                && let Some(scheme) = self.stored.project(&mut g, result, item, &root, None)
             {
                 self.stored.initializer(item, arrow, scheme);
                 if let Some(key) = prefix {

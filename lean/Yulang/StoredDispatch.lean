@@ -134,4 +134,57 @@ theorem rename_unique {p : Plan α} (ρ : Nat → Option Nat) (ok : Unambiguous 
       simp [Unambiguous, rename, val] at tail head ⊢
       exact ⟨head,tail⟩
 
+/-- Pattern binding computes a plan for each bound value. The field can
+also be the index of an element or the name of a captured variable.
+Renumbering happens *after* the projection, independently per binder. -/
+def select (field : α) (p : Plan α) : Plan α :=
+  p.filterMap fun e => match e.path with
+    | [] => none
+    | k::tail => if k = field then some {e with path := tail} else none
+
+theorem select_entry (p : Plan α) (field : α) (path : List α) (old i : Nat) :
+    Entry.mk path old i ∈ select field p ↔ Entry.mk (field :: path) old i ∈ p := by
+  rw [select, List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨_ | ⟨k,tail⟩,d,j⟩,mem,h⟩
+    · contradiction
+    · by_cases same : k = field
+      · simp [same] at h
+        obtain ⟨rfl,rfl,rfl⟩ := h
+        exact same ▸ mem
+      · simp [same] at h
+  · intro mem
+    exact ⟨_,mem,by simp⟩
+
+theorem select_unique {p : Plan α} (ok : Unambiguous p) (field : α) :
+    Unambiguous (select field p) := by
+  induction p with
+  | nil => simp [Unambiguous,select]
+  | cons e p ih =>
+    obtain ⟨fresh,rest⟩ := List.nodup_cons.mp ok
+    have tail := ih rest
+    obtain ⟨_ | ⟨k,path⟩,old,i⟩ := e
+    · simpa [select] using tail
+    by_cases same : k = field
+    · subst k
+      have head : (path,old) ∉ (select field p).map (fun e => (e.path,e.old)) := by
+        intro invalid
+        obtain ⟨⟨q,d,j⟩,mem,h⟩ := List.mem_map.mp invalid
+        obtain ⟨rfl,rfl⟩ := Prod.mk.inj h
+        exact fresh (List.mem_map.mpr ⟨_,(select_entry p field _ _ _).mp mem,rfl⟩)
+      simp [Unambiguous,select] at tail head ⊢
+      exact ⟨head,tail⟩
+    · simpa [select,same] using tail
+
+theorem reopen_projection {p : Plan α} {field : α} {path : List α}
+    {dst raw src i : Nat} {b : Base} {start keys : Slots} {ρ : Nat → Option Nat}
+    (ok : Unambiguous p) (edge : Entry.mk (field::path) dst raw ∈ p)
+    (bound : ρ raw = some src) (route : Route start i keys src)
+    (selected : start i = some b) (fallback defaults : Slots) :
+    Route start i
+      (invoke (capture keys (index (rename ρ (select field p)) path)) fallback defaults) dst :=
+  reopen (rename_unique ρ (select_unique ok field))
+    ((rename_entry ..).mpr ⟨_, (select_entry ..).mpr edge, bound⟩)
+    route selected fallback defaults
+
 end Yulang.UnifiedInference.StoredDispatch
