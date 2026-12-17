@@ -213,24 +213,25 @@ impl Graph {
             if self.template.is_some() || keep.is_some() || !self.shared.is_empty() {
                 return None;
             }
-            let ds = self
-                .positions
-                .iter()
-                .map(|d| {
-                    let Ty::Output(input, Bound::NEVER) = env.read(self, d.input, true) else {
-                        return None;
-                    };
-                    if input.is_empty() {
-                        return None;
+            let hidden = self.private_position_inputs();
+            let mut ds = Vec::new();
+            for d in &self.positions {
+                let Ty::Output(input, Bound::NEVER) = env.read(self, d.input, true) else {
+                    return None;
+                };
+                if input.is_empty() {
+                    if hidden.contains(&d.input) {
+                        continue;
                     }
-                    Some(Position {
-                        input,
-                        index: d.index,
-                        result: env.read(self, d.result, false),
-                    })
-                })
-                .collect::<Option<_>>()?;
-            Some(Box::new(Template::Positions(ds)))
+                    return None;
+                }
+                ds.push(Position {
+                    input,
+                    index: d.index,
+                    result: env.read(self, d.result, false),
+                });
+            }
+            (!ds.is_empty()).then(|| Box::new(Template::Positions(ds)))
         };
         let captures = (!self.shared.is_empty()).then(|| env.capture(self));
         let weak_names = if self.weak_names.is_empty() {

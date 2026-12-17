@@ -114,3 +114,45 @@ fn reject_unexecuted_ill_typed_clients() {
         assert_eq!(err.cause, Cause::InconsistentTypes, "{body}");
     }
 }
+
+#[test]
+fn a_local_prefix_forgets_only_its_unfed_private_formal() {
+    let defs = "my keep a p=p.0\nmy own p={my q=keep 0; q p}";
+    let src = format!(
+        "{EFFECTS}{defs}
+our read ()=(own (1,), own (true,2), own (\"x\",3,2))
+our selected ()=own (fetch,send) 1
+read()
+outside (selected ())"
+    );
+    check(
+        &src,
+        &[
+            ("read", "() -> (int, bool, str)"),
+            ("selected", "() -> [ask] int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["(1, true, \"x\")", "2"]
+    );
+
+    // The local name is unused in the last case. Its supplied receiver
+    // remains a real obligation on the enclosing function's parameter.
+    for body in [
+        format!("{defs}\nour bad (): str=own (1,2)"),
+        format!("{defs}\nour bad (): [] int=own (fetch,send) 1"),
+        "my keep a p=a.0\nmy own p={my q=keep p; 1}\nour bad ()=own 1".to_owned(),
+    ] {
+        reject(&format!("{EFFECTS}{body}"));
+    }
+}
+
+fn reject(src: &str) {
+    let e = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .err()
+        .unwrap_or_else(|| panic!("{src}"));
+    assert_eq!(e.cause, Cause::InconsistentTypes, "{src}");
+}

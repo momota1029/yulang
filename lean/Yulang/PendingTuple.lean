@@ -74,6 +74,59 @@ theorem solutions (le : T → T → Prop) (refl : ∀ t, le t t)
     (rest ∧ ∀ d ∈ ds, Accept le (args ∘ s) (outs ∘ s) d) := by
   simp [product_iff le refl, Accept, Demand.rename]
 
+namespace Local
+
+/-! §4.7. A local value prefix is checked once before its uses are
+instantiated. A still-unapplied formal of that *private* check need
+not acquire a width from its uses. All its positions have a common
+witness, even if the same index has several distinct upper bounds.
+
+The independence hypothesis on the surrounding constraints matters.
+It is false for a captured or supplied argument and for a dictionary
+that observes the hidden input type. The result slots stay fixed. -/
+
+private def width : List (Demand P) → Nat
+  | [] => 0
+  | d :: ds => max (d.index + 1) (width ds)
+
+private theorem within {ds : List (Demand P)} {d : Demand P}
+    (mem : d ∈ ds) : d.index < width ds := by
+  induction ds with
+  | nil => contradiction
+  | cons first ds ih =>
+    rcases List.mem_cons.mp mem with eq | tail
+    · subst d
+      exact Nat.lt_of_succ_le (Nat.le_max_left _ _)
+    · exact Nat.lt_of_lt_of_le (ih tail) (Nat.le_max_right _ _)
+
+def Same (exposed : P → Bool) (ys xs : P → List T) :=
+  ∀ p, exposed p = true → ys p = xs p
+
+theorem close_iff (le : T → T → Prop) (bot : T) (least : ∀ t, le bot t)
+    (ds : List (Demand P)) (exposed : P → Bool) (args : P → List T) (outs : P → T)
+    (rest : (P → List T) → Prop)
+    (independent : ∀ ys, Same exposed ys args → (rest ys ↔ rest args)) :
+    (∃ ys, Same exposed ys args ∧ rest ys ∧ ∀ d ∈ ds, Accept le ys outs d) ↔
+    (rest args ∧ ∀ d ∈ ds.filter (fun d => exposed d.input), Accept le args outs d) := by
+  constructor
+  · rintro ⟨ys, same, holds, all⟩
+    refine ⟨(independent ys same).mp holds, fun d mem => ?_⟩
+    obtain ⟨inside, known⟩ := List.mem_filter.mp mem
+    simpa only [Accept, same d.input known] using all d inside
+  · rintro ⟨holds, all⟩
+    let ys := fun p => if exposed p then args p else List.replicate (width ds) bot
+    have same : Same exposed ys args := fun _ known => ite_eq_left known
+    refine ⟨ys, same, (independent ys same).mpr holds, fun d mem => ?_⟩
+    unfold Accept
+    by_cases known : exposed d.input = true
+    · rw [same d.input known]
+      exact all d (List.mem_filter.mpr ⟨mem,known⟩)
+    · dsimp only [ys]
+      rw [ite_eq_right known]
+      exact ⟨by simpa using within mem, by simpa using least (outs d.result)⟩
+
+end Local
+
 namespace Allocation
 
 /-- Rust walks the known width once. Exactly one port already exists. -/

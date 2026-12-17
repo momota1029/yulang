@@ -11,6 +11,57 @@ pub(in super::super) struct Position<T, Input = T> {
 }
 
 impl Graph {
+    // §4.7. A local prefix is checked before its remaining formal is
+    // supplied. Uses reopen its scheme at fresh ports. Only this private
+    // check admits the bottom-tuple witness of PendingTuple.Local.close_iff.
+    // Require no caller, no sharing, no dictionary, and no other consumer.
+    // The caller additionally checks absence from the exported inputs.
+    pub(super) fn private_position_inputs(&self) -> HashSet<Id> {
+        let mut hidden = HashSet::new();
+        for (&id, local) in &self.locals {
+            let s = &local.scheme;
+            if s.stored.is_some()
+                || s.captures.is_some()
+                || !s.elements.is_empty()
+                || !s.displays.is_empty()
+                || !s.arithmetic.is_empty()
+                || !matches!(s.template.as_deref(), Some(Template::Positions(_)))
+            {
+                continue;
+            }
+            if let Some(arrow) = self.ports[id].arrow
+                && self.ports[arrow.input].before.is_empty()
+            {
+                hidden.insert(arrow.input);
+            }
+        }
+        if !hidden.is_empty() {
+            for p in &self.ports {
+                for from in &p.before {
+                    hidden.remove(from);
+                }
+                if let Some(a) = p.arrow {
+                    hidden.remove(&a.output);
+                }
+            }
+            for slot in &self.positions {
+                hidden.remove(&slot.result);
+            }
+            for fields in self.products.values() {
+                for x in fields.values() {
+                    hidden.remove(x);
+                }
+            }
+            for x in self.lists.values() {
+                hidden.remove(x);
+            }
+            for (_, x) in self.variants.values() {
+                hidden.remove(x);
+            }
+        }
+        hidden
+    }
+
     pub(in super::super) fn unknown_tuple(&self, input: Id) -> bool {
         self.free_leaf(input)
             && !self.ports[input].annotated

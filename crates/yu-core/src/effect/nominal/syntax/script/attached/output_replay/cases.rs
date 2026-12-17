@@ -146,6 +146,10 @@ impl F (w 'x 'y) where {premises}:
         ),
         ("my second p=p.1\nour bad ()=second (1,)".into(), None),
         (
+            "my keep a p=p.0\nmy own p={my q=keep 0; q p}\nour bad (): str=own (1,2)".into(),
+            None,
+        ),
+        (
             format!("{F}\nmy first p=p.0\nour bad (): [] int=(first (1,2.0)).f"),
             None,
         ),
