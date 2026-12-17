@@ -108,4 +108,62 @@ theorem certified (turns : List (Turn n Key)) (s : State n Key)
   rw [← of_decide_eq_true ok]
   exact ⟨correspondence R turns (some s),bounded R turns (some s)⟩
 
+theorem faithful {turns : List (Turn n Key)} {s : State n Key}
+    {actual : List (Measurement Key)} (ok : check R turns s actual)
+    (proposed : List (Measurement Key)) :
+    check R turns s proposed ↔ proposed = actual := by
+  rw [check,decide_eq_true_eq,of_decide_eq_true ok,eq_comm]
+
+omit [DecidableEq Key] in
+theorem total {turns : List (Turn n Key)} {actual : List (Measurement Key)}
+    (bill : charged turns actual) :
+    actual.length ≤ turns.length ∧
+    (actual.map fun m => m.fetches + m.exchange).sum ≤
+      (turns.map fun t => t.extra + 2).sum := by
+  induction turns generalizing actual with
+  | nil =>
+    cases actual <;> simp_all [charged]
+  | cons t ts ih =>
+    cases actual with
+    | nil => simp
+    | cons m ms =>
+      obtain ⟨f,x,tail⟩ := bill
+      obtain ⟨len,cost⟩ := ih tail
+      simp only [List.length_cons,List.map_cons,List.sum_cons]
+      omega
+
+/-- Independent mutations of the budget accounting and of an observation.
+Both leave the input, the proposed driver actions and the term intact. -/
+def extraRead : List (Measurement Key) → List (Measurement Key)
+  | [] => []
+  | m::ms => { m with fetches := m.fetches + 1 }::ms
+
+def wrongPulse : List (Measurement Key) → List (Measurement Key)
+  | [] => []
+  | [m] =>
+    let out : Output Key := match m.seen.output with
+      | .error => .step
+      | _ => .error
+    [{ m with seen := {m.seen with output := out} }]
+  | m::r::rs => m :: wrongPulse (r::rs)
+
+omit [DecidableEq Key] in
+private theorem wrong_ne (m : Measurement Key) (ms : List (Measurement Key)) :
+    wrongPulse (m::ms) ≠ m::ms := by
+  induction ms generalizing m with
+  | nil =>
+    intro h
+    have out := congrArg (fun x => x.seen.output) (List.cons.inj h).1
+    cases he : m.seen.output <;> simp [he] at out
+  | cons r rs ih =>
+    intro h
+    exact ih r (List.cons.inj h).2
+
+theorem detects {turns : List (Turn n Key)} {s : State n Key}
+    {m : Measurement Key} {ms : List (Measurement Key)} (ok : check R turns s (m::ms)) :
+    ¬ check R turns s (extraRead (m::ms)) ∧ ¬ check R turns s (wrongPulse (m::ms)) := by
+  rw [faithful R ok,faithful R ok]
+  refine ⟨fun h => ?_,wrong_ne m ms⟩
+  exact Nat.succ_ne_self _ (congrArg Measurement.fetches (List.cons.inj h).1)
+
 end Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Replay
