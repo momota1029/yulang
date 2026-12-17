@@ -137,6 +137,7 @@ where
                             | "matrix"
                             | "cases"
                             | "multline"
+                            | "gather"
                             | "underbrace"
                             | "overbrace"
                             | "xrightarrow"

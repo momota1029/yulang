@@ -224,3 +224,12 @@ MathString is a nonempty quoted string. Brace and arrow annotations are formulas
 After SubequationStart, use ordinary display row breaks and optional row labels.
 Close with `$$`. Every row gets a suffix. A reference to the optional parent name
 targets the first row.
+
+```text
+Gather := 'gather(' Cell (',' Cell)* ')'
+```
+
+Gather occupies an entire ordinary, grouped or subnumbered display.
+Only top-level commas separate its rows. Top-level `&` and `\` are invalid.
+`\tag("A")`, `\notag` and `\intertext("explanation")` are ordinary embeddings.
+The paper template expects one row break on either side of the explanation.

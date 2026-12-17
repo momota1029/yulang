@@ -197,6 +197,14 @@ impl Scene {
                     return Err(fail("extra style arguments"));
                 }
                 size = Some(pt);
+            } else if let Some(text) = line.strip_prefix("intertext ") {
+                let mut p = Paragraph::default();
+                p.set_ink(ink);
+                p.styled_text(text, face, size);
+                p.keep_whole = true;
+                p.keep_next = true;
+                paragraphs.push(p);
+                open = false;
             } else if line == "paragraph" {
                 let mut p = Paragraph::default();
                 p.spacing = spacing;
@@ -559,6 +567,16 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explanation_keeps_the_next_display_and_counts_towards_reference_targets() {
+        let src = "stroke 1 0 1\ndisplay 0 1 1 1\nintertext note\nanchor equation end\ntag (A)\ndisplay 0 1 1 1";
+        let (_, blocks) = Scene::flow(src, &[], 2).unwrap();
+        assert_eq!(blocks.len(), 3);
+        assert!(blocks[1].keep_next && blocks[1].keep_whole);
+        let index = references::Index::read(src).unwrap();
+        assert_eq!(index.lookup("equation end").unwrap().paragraph, 2);
+    }
+
     #[test]
     fn flow_validates_the_box_before_placing_it() {
         let prefix = "stroke 1 0 1\n";

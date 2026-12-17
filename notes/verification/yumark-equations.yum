@@ -1,0 +1,30 @@
+\my navy = rgb {red:27,green:53,blue:86};
+\my teal = rgb {red:0,green:98,blue:102};
+\my title (d:_ -> [typography] _) = paragraph (color (with_body (with_size (fragment d) 18) 1) navy) (para {align:"left",indent:0,before:0});
+\my heading level key title = paragraph (color (with_body (section key title) 1) teal) (para {align:"left",indent:0,before:12});
+
+\title: 二つの数を和と差から求める
+
+##:given 条件を並べる
+二つの数 $x$ と $y$ の和を $a$、差を $b$ とする。\ref:sum;と\ref:diff;を出発点に、それぞれの数を求めよう。
+
+$$gather(x+y=a \tag("A") \label("sum"), x-y=b \tag("B") \label("diff"))$$
+
+##:proof 同じ位置で式を追う
+二つの式を足すと $y$ が消える。差を取ると、今度は $x$ が消える。
+
+$$
+(x+y)+(x-y) = a+b \notag \
+2 x = a+b \label("twice") \
+\intertext("同様に、最初の式から二番目の式を引く。") \
+2 y = a-b \label("other")
+$$
+
+##:result 結果をまとめる
+\ref:twice;と\ref:other;の両辺を 2 で割って、答えを得る。
+
+$$::answer
+gather(x=(a+b)/2 \label("first"), y=(a-b)/2 \label("second"))
+$$
+
+\ref:answer;で $a=8$、$b=2$ とすると、$x=5$、$y=3$ となる。

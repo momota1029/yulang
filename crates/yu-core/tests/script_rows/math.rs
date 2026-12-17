@@ -345,3 +345,35 @@ fn subequations_preserve_automatic_relation_alignment() {
             .is_err()
     );
 }
+
+#[test]
+fn gathered_equations_center_each_row_without_splitting_relations() {
+    for (start, attr) in [
+        ("", "<mtable columnspacing="),
+        (":step\n", "<mtable data-split='step'"),
+        ("::step\n", "<mtable data-branches='step'"),
+    ] {
+        let out = output(&format!(
+            "say ('$${start}gather(a=b,x+y=mat(1,2;3,4))$$).mathml"
+        ));
+        assert!(out.starts_with(attr), "{out}");
+        assert_eq!(out.matches("text-align:center").count(), 2);
+        assert!(!out.contains("text-align:left"));
+        assert_eq!(out.matches("<mo>=</mo>").count(), 2);
+    }
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "gather()",
+        "gather(x,,y)",
+        "gather(a&b,y)",
+        r"gather(a \ b,y)",
+        "x+gather(a,b)",
+    ] {
+        let src = format!("say ('$${body}$$).mathml");
+        assert!(lib.compile_script(src.into()).is_err(), "{body}");
+    }
+    assert!(
+        lib.compile_script("say ('$gather(a,b)$).mathml".into())
+            .is_err()
+    );
+}

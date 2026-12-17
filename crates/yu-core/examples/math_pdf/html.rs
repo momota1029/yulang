@@ -32,6 +32,7 @@ mtable[columnalign=left]>mtr>mtd{text-align:left}
   :is(mover,munder)>mo[stretchy=true]:not(.brace):last-child{font-size:0}
 }
 .equations{display:grid;align-items:center;grid-template-columns:1fr max-content max-content 1fr;row-gap:.8em;overflow-x:auto;overflow-y:hidden;padding-block:.45em;margin:.8em 0}
+.equations .intertext{grid-column:1/-1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;break-after:avoid}
 .equations math{grid-column:2/4;justify-self:center}
 .equations .lhs{grid-column:2;justify-self:end}
 .equations .rhs{grid-column:3;justify-self:start}
@@ -190,6 +191,14 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
                 aligned = true;
                 write!(out, "<div class='equations'{marker}>").unwrap();
                 marker.clear();
+            }
+            "intertext" if aligned => {
+                write!(
+                    out,
+                    "<div class='intertext'{site} style='{style};font-family:{font}'>{}</div>",
+                    escape(value)
+                )
+                .unwrap();
             }
             "endalign" if aligned => {
                 aligned = false;

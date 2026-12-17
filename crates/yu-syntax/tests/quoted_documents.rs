@@ -402,3 +402,20 @@ fn subequations_own_a_complete_double_colon_header_and_math_arguments() {
             .any(|t| t.kind() == K::ColonColon)
     );
 }
+
+#[test]
+fn gather_preserves_nested_commas_and_document_commands() {
+    let src = r#"'$$gather(a=b \tag("A"), mat(x,y) \notag)$$"#;
+    let file = parse(src);
+    assert!(file.structural_recoveries().is_empty());
+    let root = file.source_root();
+    let count = |k| {
+        root.syntax()
+            .descendants()
+            .filter(|n| n.kind() == k)
+            .count()
+    };
+    assert_eq!(count(K::MathGroup), 2);
+    assert_eq!(count(K::YmInlineRef), 2);
+    assert_eq!(root.syntax().text().to_string(), src);
+}

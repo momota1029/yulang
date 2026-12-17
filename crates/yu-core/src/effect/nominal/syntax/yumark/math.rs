@@ -82,10 +82,14 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
     let xs = items(&body);
     let branches = n.children_with_tokens().any(|t| t.kind() == K::ColonColon);
     let split = n.children_with_tokens().any(|t| t.kind() == K::Colon);
+    // A gather uses ordinary display numbering, with one unaligned
+    // cell per row. Nested groups and embedded calls own their commas.
+    let gather =
+        matches!(xs.as_slice(), [T(t), N(g)] if t.text() == "gather" && g.kind() == K::MathGroup);
     if split
         || branches
         || (n.kind() == K::BlockMathExpression
-            && xs.iter().any(|x| matches!(symbol(x), "&" | "\\")))
+            && (gather || xs.iter().any(|x| matches!(symbol(x), "&" | "\\"))))
     {
         let name = n.children_with_tokens().find_map(|x| match x {
             T(t) if t.kind() == K::Identifier => Some(t),
@@ -93,26 +97,30 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
         });
         let key = (split || branches).then(|| name.as_ref().map_or("", |t| t.text()));
         if let [T(t), N(g)] = xs.as_slice()
-            && t.text() == "multline"
+            && matches!(t.text(), "multline" | "gather")
             && g.kind() == K::MathGroup
         {
+            let inner = items(g);
+            if inner.iter().any(|x| matches!(symbol(x), "&" | "\\"))
+                || inner.split(|x| symbol(x) == ",").any(<[_]>::is_empty)
+            {
+                return Err(error(g, Cause::Arity));
+            }
+            if gather {
+                out.table(g, &inner, ",", "&", key.map(|k| (k, branches)))?;
+                return Ok(out.0);
+            }
             if branches {
                 return Err(unsupported(g));
             }
             let key = key.ok_or_else(|| unsupported(g))?;
-            let inner = items(g);
-            if !inner.iter().any(|x| symbol(x) == ",")
-                || inner.iter().any(|x| matches!(symbol(x), "&" | "\\"))
-            {
+            if !inner.iter().any(|x| symbol(x) == ",") {
                 return Err(error(g, Cause::Arity));
             }
             out.push("<mtable data-multline='");
             out.push(key);
             out.push("' columnspacing='0em' columnalign='right left'>");
             for line in inner.split(|x| symbol(x) == ",") {
-                if line.is_empty() {
-                    return Err(error(g, Cause::Arity));
-                }
                 out.push("<mtr><mtd style='text-align:right;padding-inline:0'>");
                 out.row(g, line)?;
                 out.push("</mtd></mtr>");
@@ -152,7 +160,7 @@ impl Output {
         } else {
             self.push("<mtable>");
         }
-        let multiline = col == "&" && xs.iter().any(|x| symbol(x) == row);
+        let multiline = row == "\\" && xs.iter().any(|x| symbol(x) == row);
         for line in xs.split(|x| symbol(x) == row) {
             let auto = multiline && !line.iter().any(|x| symbol(x) == col);
             self.push("<mtr>");
@@ -160,6 +168,7 @@ impl Output {
                 // Chromium ignores MathML's legacy columnalign. Assign the
                 // two edges explicitly, without changing matrix cells.
                 self.push(match (col, i % 2) {
+                    ("&", _) if row == "," => "<mtd style='text-align:center;padding-inline:0'>",
                     ("&", 0) => "<mtd style='text-align:right;padding-inline:0'>",
                     ("&", _) => RIGHT_CELL,
                     _ => "<mtd>",
@@ -502,7 +511,7 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
                 *xs = rest;
                 Ok(Primary::Group(t.text(), g))
             }
-            "multline" | "^" | "_" | "/" => Err(unsupported(n)),
+            "gather" | "multline" | "^" | "_" | "/" => Err(unsupported(n)),
             s => Ok(Primary::Symbol(s)),
         },
         _ => Err(unsupported(n)),

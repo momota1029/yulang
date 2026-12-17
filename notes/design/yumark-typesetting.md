@@ -1878,3 +1878,31 @@ cat notes/verification/yumark-annotations.yum >> "$out/paper.yu"
 Lean の `BoxPlacement.annotation_inset`、`annotation_clearance`、`horizontal_join` は
 `lake build --wfail` と `lake env lean --trust=0 Audit.lean` を通し、三補題の依存公理は
 `propext`、`Classical.choice`、`Quot.sound` に限られた。
+
+## 独立した式の中央揃え、任意番号、説明文（2026-12-17）
+
+[仕様](../../spec/yumark.md) と [見本](../verification/yumark-equations.yum)。
+`gather` の各行は中央揃えの一セルとなる。関係記号から二セルに分ける処理を
+通常の行区切りに限る。紙面では二セルの行だけで左右の最大幅を求める。
+HTML では説明文を同じグリッドの全列にまたがらせる。印刷時は一段落として数え、
+途中と直後の改段を禁止する。ラベルの索引も同じ段落数を使う。
+
+統合推論 §6 では数式中の各埋め込みを原稿順に一度評価する。`gather` は
+既存の `math` の構築、説明と任意番号はテンプレートの関数適用に帰着する。
+自動の番号を持つ行だけが `numbering::step` を要求し、任意番号と非表示の行は
+要求しない。枝番号では従来どおり親が一度だけ要求する。行の再配置で要求を再送しない。
+描画命令列と Rust の段落番号の対応は実行検査の範囲であり、Lean での証明は含まない。
+
+```sh
+cargo build --locked --release -p yu-core --features syntax,pdf --example math_pdf
+bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
+math=$(kpsewhich latinmodern-math.otf)
+mincho=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+gothic=/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf
+python3 -B tools/census/yumark_equations.py "$bin" "$math" "$mincho" "$gothic"
+out=$(mktemp -d)
+sed '/^\.\.\.$/q' notes/verification/yumark-math-script.yu > "$out/paper.yu"
+cat notes/verification/yumark-equations.yum >> "$out/paper.yu"
+"$bin" --html "$out/paper.yu" "$out/paper.html"
+"$bin" --flow "$out/paper.yu" "$out/paper.pdf" '𝑥𝑦𝑧𝑎𝑏+−=0123456789()' "$math" "$mincho" --body "$gothic"
+```
