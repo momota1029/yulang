@@ -484,7 +484,7 @@ Chromium の DOM で各表示を範囲選択すると、HTML/CSS と SVG はと�
 
 ### Yulang の関数で分数とアクセントを組む試作（未決、2026-12-17）
 
-[実行例](../verification/yumark-math-box.yu)では、著者が定義した `formula` を
+[実行例](../verification/yumark-math-box.yu)の初版（`a31453bd9`）では、著者が定義した `formula` を
 `RenderBlock html formula` で描く。末尾の原稿に `\ratio;` と `\widehat(ratio)` を置いた。
 二つ目の式では、子を組んだ結果を引数に取り、子の幅に合わせて二本の線を加える。
 帽子の形や位置を変えても、SVG 側は文字と線分の位置を受け取るだけでよい。
@@ -523,15 +523,76 @@ yulang run --host native "$src" > /tmp/yumark-math-box.html
 原稿の effect を繰り返さない。計測結果を再利用するときは、子の同一性のほかにフォント、
 字号、スタイル、組み方とその入力も区別する。任意の行幅で関数を再実行する方式は保留する。
 
-**現状の制約。** この実行例は Asana Math から採った定数と四字形の寸法を直接与えた。
-`math` は今も MathML 断片で、著者定義の `formula` に併せて持たせている。
-`$…$` からの自動変換、任意の字形の取得、PDF への受け渡しは未実装。
-試作の `place` は子の命令列を移動のたびに走査するので、偏った木では二次時間になり得る。
-本実装では子への参照と変位だけを保持し、最終出力で位置を累積する。
-印刷上の出現数と共有した節の数を分けて計測する。
+### フォント選択と計測の分離（提案・検算、2026-12-17）
 
-§6 では既存の関数適用、構造体、リスト、描画辞書の要求に対応する。
-今回の検算は型推論器や Lean の対象を広げていない。将来計測をプリミティブとして追加するときには、
+持ち主の提案を受け、[同じ実行例](../verification/yumark-math-box.yu)で
+フォント選択を読み取り専用の effect にした。公開 API は未決。
+選択の有効範囲は原稿の計算に沿い、箱の寿命とは独立する。
+
+```yu
+act typography:
+    our current: () -> int
+my with_font (a: [typography] _) slot = catch a:
+    typography::current(), k -> with_font (k slot) slot
+    x -> x
+```
+
+- `selection` の推論型は `() -> [typography] (int, int, int)`。
+  外側で読み、内側だけ別の設定で読み、再び外側で読む。shallow handler なので
+  `k slot` を再び包む。結果は `(0,1,0)` となる。
+- ここでの整数は一回の実行で不変な二つの表の添字である。
+  選択を済ませた後、Yulang の `build` が表を引き、分数やアクセントを組む。
+  字形の印にも選んだ添字を残す。SVG 出力と改ページの探索では設定を読み直さない。
+- 試した CLI では `current` が独自の構造体を直接返す署名で `Unsupported(TypeExpression)`、
+  `with_font (build()) 0` で `build` 内から読み `formula` を返す形で
+  `Unsupported(MlArgument)` になった。今回通したのは選択の結果を先に取り出す形までである。
+
+[計測例](../../crates/yu-core/examples/math_metrics.rs)は
+指定したファイルの先頭の face から別行用の定数六個と `𝑥+12` の各字の送り幅、上、下を読む。
+上と下は基線からの距離で、字形が片側に収まるときは反対側を 0 とする。
+単位は 1/1000 em で、ちょうど半分は絶対値を大きくする向きに丸める。
+以下はリポジトリ直下での実行例。引数を省いたときの検算値も同じ二書体から採った。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --example math_metrics
+probe=${CARGO_TARGET_DIR:-target}/debug/examples/math_metrics
+asana=$("$probe" /usr/share/fonts/opentype/asana-math/Asana-Math.otf) || exit 1
+stix=$("$probe" /usr/share/fonts/opentype/stix/STIXTwoMath-Regular.otf) || exit 1
+src=notes/verification/yumark-math-box.yu
+yulang run --host native "$src" -- $asana $stix > /tmp/measured.html
+yulang run --host native "$src" > /tmp/fixture.html
+cmp /tmp/measured.html /tmp/fixture.html
+```
+
+| 出現順 | 箱 | 幅 | 上 | 下 | 分数線の太さ |
+|---|---|---:|---:|---:|---:|
+| 1 | Asana Math | 2310 | 1419 | 713 | 70 |
+| 2 | STIX Two Math | 2418 | 1279 | 640 | 68 |
+| 3 | Asana Math に帽子を追加 | 2310 | 1739 | 713 | 70 |
+
+`a31453bd9` の CLI で更新後の例を型検査し、テストモードで 12 項目が通った。
+実測と検算値からの HTML はバイト単位で一致した。二番目の表の数式軸を 258 から 260 に
+変更すると、HTML で変化したのは中央の分数線の開始位置（−258 から −260）だけだった。
+IPAex 明朝を指定した場合は MATH 定数がないため計測段階で停止した。
+
+`place` は子の前後に移動量とその逆を加える。SVG 出力で移動量を累積し、各文字と線の
+座標を一度ずつ求める。隣の箱へ変位が漏れないことを、直接座標を与えた SVG と比較する。
+リストの連結コストや部分木の共有は未計測。参照と変位による木の実装は今後の課題。
+
+差分計算では選択を読む段階と、その結果に基づく計測を分ける案がある。
+例えば外側の本文フォントだけを替えても、内側で書体を指定した数式には同じ計測値を使える。
+計測を実行間で共有する場合、添字や書体名だけでは同名のファイル差し替えを識別できない。
+ファイルの内容、face 番号、可変軸、字号、スタイル、字形に影響する指定を区別し、
+箱の再利用には組み方と子の結果も照合する。任意の handler の実行を省略する規則は設けていない。
+
+**範囲。** 実行例は二書体を固定し、ブラウザ側でも同じ書体が利用できることを前提とする。
+単字の計測に限り、字形置換、可変軸の指定、フォント埋め込みは扱わない。
+`math` は MathML 断片で、著者定義の `formula` に併せて持たせる。
+`$…$` からの自動変換、PDF への受け渡しは未実装。
+
+§6 では既存の操作要求、shallow handler の再設置、関数適用、構造体、リスト、
+描画辞書の要求に対応する。フォントファイルを読むのは独立した Rust の実行例である。
+検算は型推論器や Lean の対象を広げていない。将来計測をプリミティブとして追加するときには、
 返す値の型と失敗時の扱いを別途定める必要がある。
 
 ## 式番号と前方参照

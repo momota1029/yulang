@@ -53,3 +53,7 @@ required-features = ["syntax"]
 [[example]]
 name = "run_cases"
 required-features = ["syntax"]
+
+[[example]]
+name = "math_metrics"
+required-features = ["pdf"]

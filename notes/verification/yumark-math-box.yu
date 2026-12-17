@@ -14,24 +14,49 @@ impl Format html:
     type block = str
 
 // Design experiment. No new Yulang primitives. Units are 1/1000 em,
-// y increases down from the baseline. Asana Math, display style only.
-// The flat list uses weight 0 for glyphs and positive weights for strokes.
-struct mark {x:int, y:int, text:str, dx:int, dy:int, weight:int}
+// y increases down from the baseline. Display style only.
+// Weight 0 means a glyph, positive a stroke, negative a translation.
+struct mark {x:int, y:int, text:str, face:int, dx:int, dy:int, weight:int}
 struct box {width:int, up:int, down:int, marks:list mark}
 struct formula {content:math, body:box}
 struct metrics {axis:int, thickness:int, rise:int, drop:int, gap_above:int, gap_below:int}
 
-// Display-style OpenType MATH constants. All other gaps are library choices.
-my font = metrics {axis:271, thickness:70, rise:725, drop:710, gap_above:130, gap_below:120}
+// Local handles into two immutable metric tables, in Asana Math / STIX Two Math order.
+act typography:
+    our current: () -> int
+my with_font (a: [typography] _) slot = catch a:
+    typography::current(), k -> with_font (k slot) slot
+    x -> x
+
+// Six MATH constants, then advance / ascent / descent for each of 𝑥 + 1 2.
+my fallback = [
+    271,70,725,710,130,120, 499,482,11, 668,538,0, 499,694,3, 499,689,3,
+    258,68,640,640,150,150, 559,479,10, 720,558,40, 495,639,0, 495,644,0
+]
+my number (s:str) = case s.to_int:
+    just n -> n
+    nil -> builtin::abort "invalid font metric"
+my data = case args::get():
+    [] -> fallback
+    xs -> if builtin::length xs == 36: xs.map number else: builtin::abort "expected two sets of 18 font metrics"
+my font_at (slot:int) = {
+    my i = slot * 18
+    metrics {axis:data[i], thickness:data[i+1], rise:data[i+2], drop:data[i+3], gap_above:data[i+4], gap_below:data[i+5]}
+}
 my maximum (a:int) (b:int) = if a > b: a else: b
 my half (x:int) = std::int::div x 2
-my stroke x y dx dy weight = mark {x:x, y:y, text:"", dx:dx, dy:dy, weight:weight}
-my letter symbol text w a d = {
-    my item = mark {x:0, y:0, text:text, dx:0, dy:0, weight:0}
+my stroke x y dx dy weight = mark {x:x, y:y, text:"", face:0, dx:dx, dy:dy, weight:weight}
+my letter slot symbol text offset = {
+    my i = slot * 18 + offset
+    my w = data[i]
+    my a = data[i+1]
+    my d = data[i+2]
+    my item = mark {x:0, y:0, text:text, face:slot, dx:0, dy:0, weight:0}
     formula {content:symbol, body:box {width:w, up:a, down:d, marks:[item]}}
 }
+// Translate a whole child and undo the offset before its next sibling.
 my place (b:box) (x:int) (y:int) =
-    b.marks.map (\p -> mark {x:p.x+x, y:p.y+y, text:p.text, dx:p.dx, dy:p.dy, weight:p.weight})
+    [stroke x y 0 0 (-1)] + b.marks + [stroke (0-x) (0-y) 0 0 (-1)]
 my beside (a:formula) gap (b:formula) = {
     my l = a.body
     my r = b.body
@@ -74,16 +99,26 @@ my widehat (a:formula) = {
     formula {content:math {mathml:accent,}, body:layout}
 }
 
-my x = letter '$x$ "𝑥" 499 482 11
-my plus = letter '$+$ "+" 668 538 0
-my one = letter '$1$ "1" 499 694 3
-my two = letter '$2$ "2" 499 689 3
-my sum = beside (beside x 222 plus) 222 one
-my ratio = fraction font sum two
+my build (slot:int) = {
+    my x = letter slot '$x$ "𝑥" 6
+    my plus = letter slot '$+$ "+" 9
+    my one = letter slot '$1$ "1" 12
+    my two = letter slot '$2$ "2" 15
+    my sum = beside (beside x 222 plus) 222 one
+    fraction (font_at slot) sum two
+}
+our selection () = (typography::current(), with_font (typography::current()) 1, typography::current())
+my settings = with_font (selection()) 0
+my ratio = case settings: (a,_,_) -> build a
+my other = case settings: (_,b,_) -> build b
+my again = case settings: (_,_,c) -> build c
 
 // This backend knows only text and relative line segments.
 my escape (s:str) = (((((s.split "&").join "&amp;").split "<").join "&lt;").split ">").join "&gt;"
-my glyph (p:mark) = "<tspan x='" + p.x.show + "' y='" + p.y.show + "'>" + escape p.text + "</tspan>"
+my glyph (p:mark) = {
+    my attr = if p.face == 0: "" else: " font-family='STIX Two Math'"
+    "<tspan" + attr + " x='" + p.x.show + "' y='" + p.y.show + "'>" + escape p.text + "</tspan>"
+}
 my line (p:mark) = {
     my path = "M" + p.x.show + " " + p.y.show + " l" + p.dx.show + " " + p.dy.show
     my cap = if p.dy == 0: "butt" else: "round"
@@ -93,9 +128,25 @@ my svg (b:box) = {
     my w = b.width + 160
     my h = b.up + b.down + 160
     my view = "-80 " + (0-b.up-80).show + " " + w.show + " " + h.show
-    my letters = (b.marks.map (\p -> if p.weight == 0: glyph p else: "")).join ""
-    my strokes = (b.marks.map (\p -> if p.weight == 0: "" else: line p)).join ""
-    my start = "<svg xmlns='http://www.w3.org/2000/svg' aria-hidden='true' viewBox='" + view + "'>"
+    my $x = 0
+    my $y = 0
+    my $letters = ""
+    my $strokes = ""
+    for p in b.marks:
+        if p.weight < 0:
+            &x = $x + p.x
+            &y = $y + p.y
+        else:
+            my u = $x + p.x
+            my v = $y + p.y
+            my t = mark {x:u, y:v, text:p.text, face:p.face, dx:p.dx, dy:p.dy, weight:p.weight}
+            if p.weight == 0:
+                &letters = $letters + glyph t
+            else:
+                &strokes = $strokes + line t
+    my letters = $letters
+    my strokes = $strokes
+    my start = "<svg xmlns='http://www.w3.org/2000/svg' aria-hidden='true' style='width:calc(0.001em * " + w.show + ")' viewBox='" + view + "'>"
     start + "<text font-size='1000'>" + letters + "</text>" + strokes + "</svg>"
 }
 my show_formula (a:formula) = {
@@ -111,12 +162,21 @@ impl RenderBlock html (blocks str):
     our f.render_block xs = xs.items.join ""
 
 say "<!doctype html><meta charset=utf-8><title>Yumark</title>"
-say "<style>body{display:flex;justify-content:center;align-items:flex-end;gap:6vw;margin:10vh auto}figure{margin:0}math{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(1px);user-select:none}svg{display:block;width:34vw;max-width:240px;color:#164459;fill:currentColor;font-family:'Asana Math',math}</style>"
+say "<style>body{font-size:min(10vw,80px);display:flex;justify-content:center;align-items:flex-end;gap:6vw;margin:10vh auto}figure{margin:0}math{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(1px);user-select:none}svg{display:block;color:#164459;fill:currentColor;font-family:'Asana Math',math}</style>"
 say ((html {tag:0,}).render (manuscript::get()))
 
 mod test:
-    my capped = widehat ratio
-    my nested = fraction font ratio ratio
+    my restore = case settings:
+        (0,1,0) -> assert true
+        _ -> assert false
+    my stix = assert (other.body.width == 2418 and other.body.up == 1279 and other.body.down == 640)
+    my repeat = assert (svg ratio.body == svg again.body)
+    my child = box {width:20, up:10, down:0, marks:[stroke 0 0 20 0 2]}
+    my shifted = box {width:60, up:10, down:0, marks:place child 37 (-9) + child.marks}
+    my direct = box {width:60, up:10, down:0, marks:[stroke 37 (-9) 20 0 2, stroke 0 0 20 0 2]}
+    my translate = assert (svg shifted == svg direct)
+    my capped = widehat again
+    my nested = fraction (font_at 0) ratio ratio
     my clearance = assert (nested.body.up == 2568 and nested.body.down == 2016)
     my normal = assert (ratio.body.width == 2310 and ratio.body.up == 1419 and ratio.body.down == 713)
     my accent = assert (capped.body.up == 1739 and capped.body.width == ratio.body.width and capped.body.down == ratio.body.down)
@@ -124,4 +184,6 @@ mod test:
 ...
 \ratio;
 
-\widehat(ratio)
+\other;
+
+\widehat(again)
