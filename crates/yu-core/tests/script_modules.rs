@@ -504,6 +504,91 @@ fn imported_operations_keep_their_act_and_lexical_scope() {
 }
 
 #[test]
+fn qualified_operation_arms_resolve_public_reexports() {
+    let target = "catch std::control::nondet::branch():";
+    for operation in [
+        "nondet::branch",
+        "std::control::nondet::nondet::branch",
+        "std::control::nondet::branch",
+    ] {
+        let source = format!("{target}\n    {operation}(), k -> k true");
+        assert_eq!(run(&source), ["true"]);
+    }
+    for name in ["missing::nondet::branch", "std::control::nondet::guard"] {
+        let source = format!("{target}\n    {name}(), k -> k true");
+        assert!(matches!(
+            compile(&source).err().unwrap().cause,
+            Cause::Unknown(_)
+        ));
+    }
+    let named = "my take(a:[nondet] _) = catch a:
+    std::control::nondet::branch(), k -> k true
+take (std::control::nondet::branch())";
+    assert_eq!(run(named), ["true"]);
+    let different_act = r#"act nondet:
+    our branch: () -> bool
+catch (catch std::control::nondet::branch():
+    nondet::branch(), k -> k false):
+    std::control::nondet::branch(), k -> k true"#;
+    assert_eq!(run(different_act), ["true"]);
+}
+
+#[test]
+fn qualified_operation_arms_do_not_bypass_lexical_modules() {
+    for (module, path) in [
+        (
+            "mod nondet:
+    pub branch() = false",
+            "nondet::branch",
+        ),
+        (
+            "mod std:
+    pub mod control:
+        pub mod nondet:
+            pub mod nondet:
+                pub branch() = false",
+            "std::control::nondet::nondet::branch",
+        ),
+    ] {
+        assert_eq!(run(&format!("{module}\n{path}()")), ["false"]);
+        let source = format!("{module}\ncatch nondet::branch():\n    {path}(), k -> k true");
+        let error = compile(&source).err().unwrap();
+        assert_eq!(error.cause, Cause::InvalidHandler);
+        assert!(source[error.range].trim().ends_with("branch"));
+    }
+
+    let source = "mod nondet:
+    pub use std::control::nondet::branch
+catch std::control::nondet::branch():
+    nondet::branch(), k -> k true";
+    assert_eq!(run(source), ["true"]);
+    for other in ["guard", "reject"] {
+        let wrong = source.replace(
+            "pub use std::control::nondet::branch",
+            &format!("pub use std::control::nondet::{other} as branch"),
+        );
+        assert_eq!(compile(&wrong).err().unwrap().cause, Cause::InvalidHandler);
+    }
+    let missing = source.replace(
+        "pub use std::control::nondet::branch",
+        "pub other() = false",
+    );
+    assert_eq!(
+        compile(&missing).err().unwrap().cause,
+        Cause::Unknown("branch".into())
+    );
+
+    let private_scope = "mod inner:
+    mod nondet:
+        pub branch() = false
+    pub local() = nondet::branch()
+inner::local()
+catch std::control::nondet::branch():
+    nondet::branch(), k -> k true";
+    assert_eq!(run(private_scope), ["false", "true"]);
+}
+
+#[test]
 fn standard_range_functions_preserve_endpoints_and_open_traversal() {
     let src = r#"use std::data::range::*
 our span x y = range x y

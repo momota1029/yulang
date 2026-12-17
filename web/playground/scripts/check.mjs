@@ -844,6 +844,27 @@ catch inner ${argument}: query::get(), k -> k 2`);
     }
 }
 
+// A module's ordinary function cannot stand in for a standard operation.
+const branchExport = "std::control::nondet::branch";
+const capturedBranch = `catch ${branchExport}():
+    ${branchExport}(), k -> k true`;
+assert.equal(run(capturedBranch).error, null);
+assert.deepEqual(run(capturedBranch).roots, ["true"]);
+const shadowedModule = "mod nondet:\n    pub branch() = false\n";
+assert.deepEqual(run(shadowedModule + "nondet::branch()").roots, ["false"]);
+const shadowedArm = "catch nondet::branch():\n    nondet::branch(), k -> k true";
+const shadowedBranch = run(shadowedModule + shadowedArm);
+assert.equal(shadowedBranch.error.message, "InvalidHandler");
+assert.deepEqual(run(shadowedModule + capturedBranch).roots, ["true"]);
+const sameBranch = `mod nondet:
+    pub use ${branchExport}
+`;
+assert.deepEqual(run(sameBranch + shadowedArm).roots, ["true"]);
+const differentBranch = sameBranch.replace(branchExport, "std::control::nondet::reject as branch");
+assert.equal(run(differentBranch + shadowedArm).error.message, "InvalidHandler");
+assert.ok(run(capturedBranch.replace(
+    `\n    ${branchExport}`, "\n    missing::nondet::branch")).error);
+
 // Grouped operation endpoints keep the scalar or unit type and its effect.
 const atomicOperation = `type score = int
 type label = str

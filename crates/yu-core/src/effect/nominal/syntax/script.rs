@@ -338,6 +338,9 @@ impl Prelude {
             d.load_testing(Node::new_root(module.clone()), test)?;
         }
         d.effects.intercept_output = link.is_some();
+        if let Some(link) = &link {
+            d.effects.catalog.lexical_arm_exports = link.lexical_arm_exports.clone();
+        }
         d.link = link.as_ref();
         if (self.standard_flow || imports("std::control::flow")) && (link.is_some() || flow) {
             d.load_flow()?;

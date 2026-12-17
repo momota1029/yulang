@@ -88,6 +88,23 @@ Y2 `web/docs/ja/reference/type-theory.md`「式は値型と effect row を持つ
 弱い変数や利用側の節点を含む結果を入力間で共有しない。構文位置ごとの
 実行計画が必要なら、スキームだけの再利用はできない。
 
+#### 修飾した操作腕と再公開
+
+[§2.3–2.4](../../spec/02-declarations.md) と [§5.1–5.2](../../spec/05-effects.md) に従い、
+修飾名の先頭が字句的なモジュールを指すなら、操作腕も式と同じ公開経路をたどる。
+たとえば `mod nondet` の `branch` が普通の関数なら、
+`nondet::branch(), k -> …` は標準の要求を捕まえない。その腕は操作名ではないとして拒否する。
+
+標準の `std::control::nondet::branch` は、公開された `nondet::branch` の再公開名である。
+標準モジュールから公開する時点で、値と腕の両方に同じ操作の識別子を登録する。
+字句モジュールの再公開を経る既存の腕でも、修飾名と公開元で操作が一致することを確認する。
+同じ末尾名だけでは一致と見なさない。操作を増やさないので、効果行・継続・捕捉の許可は変えない。
+
+[Reexports](../../lean/Yulang/Reexports.lean) の `table_exact` と `origin` は
+再公開が元の識別子を保つことに対応する。§6 では [ProductOperations](../../lean/Yulang/ProductOperations.lean)
+が変換前後の腕に同じ解決済みのキーを使う。Rust の字句パス選択と
+腕を核のキーに変換する処理は、これらの定理の対象外である。
+
 ## 2. Simple-sub の境界伝播
 
 [§4.7b](../../spec/04-types.md) の順序は、要求 `D` に対して

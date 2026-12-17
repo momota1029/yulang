@@ -13,6 +13,8 @@ pub(in super::super) struct Catalog {
     scoped: HashMap<String, HashMap<Node, (u64, usize)>>,
     pub(super) methods: super::methods::Methods,
     imports: HashMap<String, (Node, u64, usize)>,
+    operation_exports: HashMap<&'static str, HashMap<String, usize>>,
+    pub(in super::super) lexical_arm_exports: Rc<HashMap<Node, String>>,
     // Host capabilities belong to declaration identities. A local
     // declaration with the same spelling is an ordinary effect.
     pub(in super::super) writer: Option<usize>,
@@ -568,6 +570,24 @@ impl Catalog {
         self.by_parent.insert(parent, entries);
     }
 
+    // The export is another spelling of the same operation, not a
+    // family or a new operation. Leave row lookup on the family table.
+    pub(in super::super) fn publish_operation(
+        &mut self,
+        path: &'static str,
+        name: &str,
+        id: usize,
+    ) {
+        self.operation_exports
+            .entry(path)
+            .or_default()
+            .insert(name.to_owned(), id);
+    }
+
+    fn exported_operation(&self, path: &str, name: &str) -> Option<usize> {
+        self.operation_exports.get(path)?.get(name).copied()
+    }
+
     pub(in super::super) fn operation_pattern(
         &self,
         pat: &Node,
@@ -578,6 +598,7 @@ impl Catalog {
             .next()
             .filter(|n| n.kind() == K::IdentifierPattern)
             .ok_or_else(|| unsupported(pat))?;
+        let qualified = path.peek().is_some_and(|n| n.kind() == K::PatternPathTail);
         let (owner_id, op) = match path.next_if(|n| n.kind() == K::PatternPathTail) {
             Some(tail) => linked::member(
                 identifier(&head)?,
@@ -596,9 +617,24 @@ impl Catalog {
         if path.next().is_some() {
             return Err(unsupported(pat));
         }
-        let id = self
-            .operation(&owner_id, &identifier(&op)?, &op)?
-            .ok_or_else(|| error(&head, Cause::Unknown(owner_id)))?;
+        let name = identifier(&op)?;
+        let id = match qualified
+            .then(|| self.exported_operation(&owner_id, &name))
+            .flatten()
+        {
+            Some(id) => id,
+            None => self
+                .operation(&owner_id, &name, &op)?
+                .ok_or_else(|| error(&head, Cause::Unknown(owner_id)))?,
+        };
+        if let Some(key) = self.lexical_arm_exports.get(pat)
+            && key
+                .rsplit_once("::")
+                .and_then(|(scope, leaf)| self.exported_operation(scope, leaf))
+                != Some(id)
+        {
+            return Err(error(&op, Cause::InvalidHandler));
+        }
         Ok((id, arg))
     }
 
