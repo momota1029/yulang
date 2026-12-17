@@ -114,7 +114,10 @@ fn fixture() -> Trace {
 
 #[test]
 fn check_sparse_interface() {
-    let prelude = Prelude::standard().unwrap();
+    // LibraryCache stores the closed interfaces on the prelude. A
+    // neighbouring test may already have filled the shared cache,
+    // removing the library's input waves from this thread's log.
+    let prelude = Prelude::load_standard().unwrap();
     SAMPLES.with_borrow_mut(|s| *s = Some(Vec::new()));
     for code in [
         "our dup x=(x,x)\ndup 2",
@@ -123,6 +126,9 @@ fn check_sparse_interface() {
         "our ask f x=f x\nask (\\x -> x+1) 3",
         "my id x=x\nmy render (x:list _)=x.debug\nour p=id render\np [1]",
         "our pair {a=1} x=(a,x)\npair(2,a=true)",
+        "our first (xs:list int) = xs[0]\nfirst [1,2]",
+        "our render (xs:list _) = (xs.debug, (if true: xs[0] else: 1).debug)\nrender [2]",
+        "our callback (f,x) = (f x, x.debug)\ncallback (\\a -> a,2)",
     ] {
         assert!(
             prelude.compile_script(code.to_owned().into()).is_ok(),
@@ -151,7 +157,7 @@ fn check_sparse_interface() {
     let first = runs
         .iter()
         .find(|t| t.inputs.as_ref().is_some_and(|(_, xs)| !xs.is_empty()))
-        .unwrap();
+        .expect("a real dictionary wave with a nonempty waiting set");
     let distinct = scripts.len();
     let count = scripts
         .iter()

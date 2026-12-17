@@ -34,6 +34,6 @@ LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$weak"
 echo "PASS 16 script runs, 1 cyclic layout and 20 altered weak records"
 test "$(grep -c '^example : checkInputs .* = true := by decide +kernel' "$sparse")" -gt 0
 test "$(grep -c '^example : check .* = true := by decide +kernel' "$sparse")" -gt 10
-test "$(grep -c ' = false := by decide +kernel' "$sparse")" -eq 10
+test "$(grep -c ' = false := by decide +kernel' "$sparse")" -eq 13
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$sparse"
-echo "PASS $(grep -c ' = true := by decide +kernel' "$sparse") signed interfaces and waiting sets, 10 alterations rejected"
+echo "PASS $(grep -c ' = true := by decide +kernel' "$sparse") signed interfaces and waiting sets, 13 alterations rejected"
