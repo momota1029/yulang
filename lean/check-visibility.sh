@@ -16,7 +16,7 @@ fi
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.RustVisibility
+lake build --wfail Yulang.RustVisibility Yulang.RestoredFrames Yulang.SignedCallback Yulang.PendingBarriers
 lake env lean --trust=0 --run RunRustVisibility.lean
 YULANG_VISIBILITY_REPORT="$out/Trace.lean" cargo test --locked -p yu-core \
   --features syntax --lib check_visibility_traces

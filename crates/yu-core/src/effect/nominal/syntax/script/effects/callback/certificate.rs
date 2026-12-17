@@ -65,19 +65,128 @@ pub(in super::super) fn shot(
     });
 }
 
-fn groups(v: &Visibility) -> Vec<&[usize]> {
-    std::iter::successors(v.suspended.as_deref(), |g| g.outside.suspended.as_deref())
-        .map(|g| g.barriers.as_slice())
-        .collect()
+pub(super) fn select(window: &Window, caller: &Visibility, barriers: &[&Window]) {
+    REPORT.with_borrow_mut(|report| {
+        let Some(lines) = report else { return };
+        let history: Vec<_> = std::iter::successors(Some(window), |w| w.previous.as_deref())
+            .map(|w| (w.at, matches!(*w.grant, Permission::Glob)))
+            .collect();
+        let ids: Vec<_> = barriers.iter().map(|w| w.at).collect();
+        lines.insert(format!(
+            "checkSelection {:?} {history:?} = {ids:?}",
+            caller.scopes
+        ));
+    });
 }
 
-pub(super) fn restore(before: &Visibility, credits: &[usize], after: &Visibility, rest: &[usize]) {
+pub(super) fn pending(
+    source: &Visibility,
+    barriers: &[&Window],
+    windows: &[&Window],
+    mut after: Option<&Suspended>,
+) {
+    REPORT.with_borrow_mut(|report| {
+        let Some(lines) = report else { return };
+        let installed: Vec<_> =
+            std::iter::successors(Some(source), |v| v.suspended.as_ref().map(|g| &g.outside))
+                .flat_map(|v| v.frames.iter().map(|(_, _, at)| at))
+                .collect();
+        let ids: Vec<_> = barriers.iter().map(|w| w.at).collect();
+        let mut pending = Vec::new();
+        // A stage stores the offer just before crossing this boundary.
+        // Compare the actual stored masks to the full preceding prefix.
+        for i in (0..windows.len()).rev() {
+            let stage = after.unwrap();
+            pending.push(stage.barrier);
+            let frames = &stage.outside.frames;
+            assert_eq!(frames.len(), source.frames.len());
+            for ((id, mask, at), (saved, actual, installed_at)) in source.frames.iter().zip(frames)
+            {
+                assert!(id == saved && at == installed_at);
+                let mut parents = BTreeSet::new();
+                for grant in windows[..i].iter().map(|w| &w.grant).chain([mask, actual]) {
+                    if let Permission::Only(keys) = grant.as_ref() {
+                        parents.extend(keys.iter().copied());
+                    }
+                }
+                parents.insert((0..).find(|p| !parents.contains(p)).unwrap());
+                for p in parents {
+                    let prefix: Vec<_> = windows[..i]
+                        .iter()
+                        .map(|w| (w.at, w.grant.allows(p)))
+                        .collect();
+                    lines.insert(format!(
+                        "checkWindow none {} {:?} {at:?} {prefix:?} = {}",
+                        mask.allows(p),
+                        source.scopes,
+                        actual.allows(p)
+                    ));
+                }
+            }
+            after = stage.outside.suspended.as_deref();
+        }
+        assert_eq!(
+            after.map(std::ptr::from_ref),
+            source.suspended.as_deref().map(std::ptr::from_ref)
+        );
+        pending.reverse();
+        lines.insert(format!(
+            "Yulang.PendingBarriers.pending {installed:?} {ids:?} = {pending:?}"
+        ));
+    });
+}
+
+// Use one namespace per trace for all snapshots, on both sides of the
+// equality. Different masks or installation sites get different payloads.
+#[derive(Default)]
+struct Names {
+    ids: Vec<Delimiter>,
+    payloads: Vec<(Mask, Arc<[usize]>)>,
+}
+
+fn intern<T: Eq>(names: &mut Vec<T>, x: T) -> usize {
+    if let Some(i) = names.iter().position(|y| *y == x) {
+        return i;
+    }
+    names.push(x);
+    names.len() - 1
+}
+
+impl Names {
+    fn frames(&mut self, v: &Visibility) -> Vec<(usize, usize)> {
+        v.frames
+            .iter()
+            .map(|(d, m, s)| {
+                (
+                    intern(&mut self.ids, *d),
+                    intern(&mut self.payloads, (m.clone(), s.clone())),
+                )
+            })
+            .collect()
+    }
+
+    fn groups(&mut self, v: &Visibility) -> String {
+        let history: Vec<_> =
+            std::iter::successors(v.suspended.as_deref(), |g| g.outside.suspended.as_deref())
+                .map(|g| ([g.barrier], self.frames(&g.outside)))
+                .collect();
+        format!("{history:?}")
+    }
+}
+
+pub(super) fn restore(
+    before: &Visibility,
+    credits: &[Rc<Window>],
+    after: &Visibility,
+    rest: &[usize],
+) {
     REPORT.with_borrow_mut(|report| {
         if let Some(lines) = report {
+            let mut names = Names::default();
+            let ids: Vec<_> = credits.iter().map(|w| w.at).collect();
             lines.insert(format!(
-                "restore {:?} {credits:?} = ({:?}, {rest:?})",
-                groups(before),
-                groups(after)
+                "Yulang.RestoredFrames.restore (α := Nat) Yulang.RestoredFrames.multisetPay {} {ids:?} {:?} = ({}, {rest:?}, {:?})",
+                names.groups(before), names.frames(before), names.groups(after), names.frames(after)
             ));
         }
     });
@@ -94,26 +203,29 @@ fn read_state(cb: &Callback) -> String {
         .map(|w| w.at)
         .filter(|&i| i != 0)
         .collect();
-    let cs: Vec<_> = cb.credits.iter().rev().copied().collect();
+    let cs: Vec<_> = cb.credits.iter().rev().map(|w| w.at).collect();
     format!("⟨{ws:?}, {cs:?}⟩")
 }
 
 pub(super) fn transfer(
     before: Option<String>,
     barriers: &[&Window],
+    inverse: &[&Window],
     passage: &Passage,
     cb: &Callback,
 ) {
     if let Some(before) = before {
         let ids: Vec<_> = barriers.iter().map(|w| w.at).collect();
+        let cs: Vec<_> = inverse.iter().rev().map(|w| w.at).collect();
         let step = match passage {
-            Passage::Argument => "argument",
-            Passage::Result => "result",
+            Passage::Argument => "incoming",
+            Passage::Result => "outgoing",
         };
         REPORT.with_borrow_mut(|r| {
-            r.as_mut()
-                .unwrap()
-                .insert(format!("{step} {ids:?} {before} = {}", read_state(cb)));
+            r.as_mut().unwrap().insert(format!(
+                "{step} {ids:?} {cs:?} {before} = {}",
+                read_state(cb)
+            ));
         });
     }
 }
@@ -156,6 +268,27 @@ say (deep (hidden (\x -> \i -> x i + ask::get())))
 say (deep (hidden (\x -> x)))",
             "35\n30",
         ),
+        (
+            r"our read i = ask::get()
+our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> k 30
+our wrap q = \x -> q x
+our hidden q = expose (q read)
+our invoke (q: _ -> [ask] _) = q expose
+our blocked q = q expose
+say (deep (hidden (wrap (\x -> \i -> x i))))
+say (deep (invoke (\x -> x read)))
+say (deep (blocked (\x -> x read)))",
+            "30\n30\n5",
+        ),
+        (
+            r"our read i = ask::get()
+our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> k 30
+our wrap q = \x -> q (\j -> x j)
+our h q = expose (q read)
+our p q = h (wrap q)
+say (deep (p (\x -> \i -> x i)))",
+            "30",
+        ),
     ] {
         let src = format!(
             "act ask:\n    our get: () -> int\nour deep(x:[_] _) = catch x: ask::get(), k -> deep (k 5)\n{body}"
@@ -178,7 +311,14 @@ say (deep (hidden (\x -> x)))",
         }
     }
     let lines = REPORT.with_borrow_mut(|r| r.take().unwrap());
-    for name in ["checkBlock", "restore", "argument", "result"] {
+    for name in [
+        "checkBlock",
+        "Yulang.RestoredFrames.restore",
+        "checkSelection",
+        "Yulang.PendingBarriers.pending",
+        "incoming",
+        "outgoing",
+    ] {
         assert!(
             lines.iter().any(|line| line.starts_with(name)),
             "{name}: {lines:#?}"
@@ -196,7 +336,7 @@ say (deep (hidden (\x -> x)))",
     }
     if let Some(path) = std::env::var_os("YULANG_VISIBILITY_REPORT") {
         let mut source = String::from(
-            "import Yulang.RustVisibility\nopen Yulang.RustVisibility Yulang.ReturnedVisibility.Transfer\n",
+            "import Yulang.RustVisibility\nimport Yulang.RestoredFrames\nimport Yulang.SignedCallback\nimport Yulang.PendingBarriers\nopen Yulang.RustVisibility Yulang.SignedCallback\n",
         );
         for line in lines {
             source.push_str(&format!("example : {line} := by rfl\n"));

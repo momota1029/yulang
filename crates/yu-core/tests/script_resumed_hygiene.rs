@@ -453,3 +453,79 @@ say (deep (unnamed (delay read)))"
         "7\n7\n30\n30\n7",
     );
 }
+
+#[test]
+fn a_callback_argument_of_an_inverse_callback_is_guarded_again() {
+    for (param, expected) in [
+        ("q", "708"),
+        ("(q: _ -> [ask] _)", "3008"),
+        ("(q: _ -> [log] _)", "740"),
+        ("(q: _ -> [ask,log] _)", "3040"),
+        ("(q: _ -> [_] _)", "3040"),
+    ] {
+        check(
+            &format!(
+                r"{ASK}act log:
+    our get: () -> int
+our run(a:int,b:int,x:[_] _) = catch x:
+    ask::get(), k -> run(a,b,k a)
+    log::get(), k -> run(a,b,k b)
+    v -> v
+our expose (f: _ -> [_] _) = run(30,40,f 0)
+our read i = ask::get() * 100 + log::get()
+our h {param} = q expose
+our user() = h (\x -> x read)
+say (run(7,8,user()))"
+            ),
+            expected,
+        );
+    }
+}
+
+#[test]
+fn inverse_returns_and_separate_callbacks_can_repay_nested_crossings() {
+    for (path, expected) in [
+        (
+            r"our h q = expose (q (\i -> read))
+our user() = h (\x -> x 0)",
+            "30",
+        ),
+        (
+            r"our wrap q = \x -> q x
+our h q = expose (q read)
+our user() = h (wrap (\x -> \i -> x i))",
+            "30",
+        ),
+        (
+            r"our wrap q = \x -> q (\j -> x j)
+our h q = expose (q read)
+our p q = h (wrap q)
+our user() = p (\x -> \i -> x i)",
+            "30",
+        ),
+        (
+            r"our wrap q = \x -> q (\j -> x j)
+our h q f = expose (q f)
+our p q = h (wrap q) read
+our user() = p (\x -> \i -> x i)",
+            "7",
+        ),
+        // The second request runs after the shallow handler has resumed.
+        (
+            r"our h q = expose (q (\i -> read))
+our user() = h (\x -> \i -> x 0 i + x 1 i)",
+            "37",
+        ),
+    ] {
+        check(
+            &format!(
+                r"{ASK}our outer(x:[_] _) = catch x: ask::get(), k -> outer (k 7)
+our expose (f: _ -> [_] _) = catch (f 0): ask::get(), k -> k 30
+our read i = ask::get()
+{path}
+say (outer user())"
+            ),
+            expected,
+        );
+    }
+}

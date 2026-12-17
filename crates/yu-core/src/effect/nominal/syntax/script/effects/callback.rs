@@ -169,7 +169,7 @@ pub(in super::super) struct Visibility {
 }
 
 struct Suspended {
-    barriers: Vec<usize>,
+    barrier: usize,
     outside: Visibility,
 }
 
@@ -337,7 +337,7 @@ pub(in super::super) struct Callback {
     window: Window,
     // Inverse crossings of function-valued inputs (§10.3.4). The same
     // live stamp always denotes the same grant, even after forwarding.
-    credits: Vec<usize>,
+    credits: Vec<Rc<Window>>,
     // Applies only while carried as a declared data field (§5.4).
     field_mask: Option<Mask>,
     pub(in super::super) quantified: bool,
@@ -359,7 +359,83 @@ struct Window {
     previous: Option<Rc<Window>>,
 }
 
+impl Visibility {
+    fn restore(&self, inverse: &[Rc<Window>]) -> Option<Self> {
+        if inverse.is_empty() || self.suspended.is_none() {
+            return None;
+        }
+        let mut restored = self.clone();
+        let mut credits = inverse.iter().map(|w| w.at).collect::<Vec<_>>();
+        while let Some(prior) = &restored.suspended {
+            // Repay one occurrence, keeping all unrelated crossings.
+            let Some(i) = credits.iter().rposition(|&id| id == prior.barrier) else {
+                break;
+            };
+            credits.remove(i);
+            let outside = &prior.outside;
+            let mut frames = outside.frames.clone();
+            frames.extend(
+                restored
+                    .frames
+                    .drain(..)
+                    .filter(|(id, ..)| !outside.frames.iter().any(|(old, ..)| id == old)),
+            );
+            restored.frames = frames;
+            restored.suspended = outside.suspended.clone();
+        }
+        #[cfg(test)]
+        certificate::restore(self, inverse, &restored, &credits);
+        (credits.len() != inverse.len()).then_some(restored)
+    }
+
+    fn suspend(&self, barriers: &[&Window]) -> Option<Rc<Suspended>> {
+        // Only delimiters installed under this scope could require an
+        // inverse crossing, even among the temporarily hidden frames.
+        let mut pending = barriers.iter().copied().filter(|w| {
+            std::iter::successors(Some(self), |v| v.suspended.as_ref().map(|g| &g.outside))
+                .any(|v| v.frames.iter().any(|(_, _, at)| at.contains(&w.at)))
+        });
+        #[cfg(test)]
+        let selected = pending.clone().collect::<Vec<_>>();
+        // A nested call can repay the inner crossing before a captured
+        // value repays the outer one. Keep each intermediate offer.
+        let Some(mut prev) = pending.next() else {
+            #[cfg(test)]
+            certificate::pending(self, barriers, &selected, self.suspended.as_deref());
+            return self.suspended.clone();
+        };
+        let mut outside = self.clone();
+        for w in pending {
+            let mut next = outside.clone();
+            for (_, mask, at) in &mut next.frames {
+                if at.contains(&prev.at) {
+                    *mask = meet(mask, &prev.grant);
+                }
+            }
+            next.suspended = Some(Rc::new(Suspended {
+                barrier: prev.at,
+                outside,
+            }));
+            outside = next;
+            prev = w;
+        }
+        let result = Rc::new(Suspended {
+            barrier: prev.at,
+            outside,
+        });
+        #[cfg(test)]
+        certificate::pending(self, barriers, &selected, Some(&result));
+        Some(result)
+    }
+}
+
 impl Window {
+    fn body(&self, source: &Visibility, barriers: &[&Window]) -> Visibility {
+        let mut visible = self.visible(source);
+        visible.suspended = source.suspend(barriers);
+        visible
+    }
+
     fn visible(&self, caller: &Visibility) -> Visibility {
         let mut result = self.origin.clone();
         result.scopes.clone_from(&caller.scopes);
@@ -556,6 +632,13 @@ enum Passage {
 }
 
 impl Callback {
+    fn same_credits(&self, other: &Self) -> bool {
+        self.credits
+            .iter()
+            .map(|w| w.at)
+            .eq(other.credits.iter().map(|w| w.at))
+    }
+
     fn plain(callee: Data) -> Self {
         Self {
             callee,
@@ -579,49 +662,29 @@ impl Callback {
     // across matching inverse layers. The argument's own masks still
     // apply, and nested delimiters stay in installation order.
     fn body(&self, caller: &Visibility, barriers: &[&Window]) -> Visibility {
-        let mut restored;
-        let mut source = caller;
-        if !self.credits.is_empty() && caller.suspended.is_some() {
-            restored = caller.clone();
-            let mut credits = self.credits.as_slice();
-            while let Some(prior) = &restored.suspended {
-                let Some(rest) = credits.strip_suffix(prior.barriers.as_slice()) else {
-                    break;
-                };
-                credits = rest;
-                let outside = &prior.outside;
-                let mut frames = outside.frames.clone();
-                frames.extend(
-                    restored
+        if let Some(source) = caller.restore(&self.credits) {
+            // Partial grants can leave a stale mask in the origin. Only
+            // reconsider a copy of the same pre-restoration offer. An
+            // independently narrower lexical permission still wins.
+            let mut window = self.window.clone();
+            window.origin.frames.retain(|entry| {
+                !caller.frames.contains(entry)
+                    || !source
                         .frames
-                        .drain(..)
-                        .filter(|(id, ..)| !outside.frames.iter().any(|(old, ..)| id == old)),
-                );
-                restored.frames = frames;
-                restored.suspended = outside.suspended.clone();
-            }
-            #[cfg(test)]
-            certificate::restore(caller, &self.credits, &restored, credits);
-            source = &restored;
+                        .iter()
+                        .any(|(id, mask, at)| *id == entry.0 && *mask != entry.1 && *at == entry.2)
+            });
+            window.body(&source, barriers)
+        } else {
+            self.window.body(caller, barriers)
         }
-        let mut visible = self.window.visible(source);
-        visible.suspended =
-            if !barriers.is_empty() && (!source.frames.is_empty() || source.suspended.is_some()) {
-                Some(Rc::new(Suspended {
-                    barriers: barriers.iter().map(|w| w.at).collect(),
-                    outside: source.clone(),
-                }))
-            } else {
-                source.suspended.clone()
-            };
-        visible
     }
 
     // V_d(f)(x) = C_d(f(C_opposite(d)(x))). Cross each callable in
     // the input in reverse. On return an input crossing cancels, while
     // code from the callback gets its original protection, in order.
-    fn transfer(value: &mut Data, barriers: &[&Window], passage: Passage) {
-        if barriers.is_empty() {
+    fn transfer(value: &mut Data, barriers: &[&Window], inverse: &[&Window], passage: Passage) {
+        if barriers.is_empty() && inverse.is_empty() {
             return;
         }
         value.fields_mut(false, &mut |v, _| {
@@ -632,27 +695,30 @@ impl Callback {
             };
             #[cfg(test)]
             let prior = certificate::state(&cb);
-            match passage {
-                Passage::Argument => cb.credits.extend(barriers.iter().map(|w| w.at)),
-                Passage::Result => {
-                    for w in barriers.iter().rev() {
-                        if cb.credits.last() == Some(&w.at) {
-                            cb.credits.pop();
-                            continue;
-                        }
-                        cb.window = Window {
-                            at: w.at,
-                            origin: cb.window.visible(&w.origin),
-                            mask: meet(&cb.window.mask, &w.grant),
-                            grant: w.grant.clone(),
-                            previous: (cb.window.at != 0).then(|| Rc::new(cb.window)),
-                            annotation: None,
-                        };
-                    }
+            // SignedCallback.incoming/outgoing. An inverse crossing
+            // guards the next function argument and releases its result.
+            let (release, guard) = match passage {
+                Passage::Argument => (barriers, inverse),
+                Passage::Result => (inverse, barriers),
+            };
+            cb.credits
+                .extend(release.iter().map(|w| Rc::new((*w).clone())));
+            for w in guard.iter().rev() {
+                if let Some(pos) = cb.credits.iter().rposition(|c| c.at == w.at) {
+                    cb.credits.remove(pos);
+                    continue;
                 }
+                cb.window = Window {
+                    at: w.at,
+                    origin: cb.window.visible(&w.origin),
+                    mask: meet(&cb.window.mask, &w.grant),
+                    grant: w.grant.clone(),
+                    previous: (cb.window.at != 0).then(|| Rc::new(cb.window)),
+                    annotation: None,
+                };
             }
             #[cfg(test)]
-            certificate::transfer(prior, barriers, &passage, &cb);
+            certificate::transfer(prior, barriers, inverse, &passage, &cb);
             *v = if cb.credits.is_empty() && cb.checks.is_empty() && cb.window.at == 0 {
                 cb.callee
             } else {
@@ -732,7 +798,7 @@ impl Callback {
     pub(super) fn same_hidden_unit_contract(&self, wrapper: &Self) -> bool {
         self.initial_scalar_callback()
             && wrapper.initial_scalar_callback()
-            && self.credits == wrapper.credits
+            && self.same_credits(wrapper)
             && !self.quantified
             && !wrapper.quantified
             && self.field_mask.is_none()
@@ -755,7 +821,7 @@ impl Callback {
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {
         let scope = |f: &Self| f.window.visible(&env.visible);
-        self.credits == other.credits
+        self.same_credits(other)
             && self.field_mask == other.field_mask
             && self.checks.first().map_or_else(
                 || other.checks.is_empty(),
@@ -1259,9 +1325,17 @@ impl Driver<'_> {
         }
         let env = scope.body;
         let barriers = std::iter::successors(Some(&f.window), |w| w.previous.as_deref())
-            .filter(|w| env.visible.scopes.contains(&w.at) && !matches!(*w.grant, Permission::Glob))
+            .filter(|w| {
+                visibility::active(
+                    env.visible.scopes.contains(&w.at),
+                    matches!(*w.grant, Permission::Glob),
+                )
+            })
             .collect::<Vec<_>>();
-        Callback::transfer(&mut arg, &barriers, Passage::Argument);
+        #[cfg(test)]
+        certificate::select(&f.window, &env.visible, &barriers);
+        let inverse = f.credits.iter().map(Rc::as_ref).collect::<Vec<_>>();
+        Callback::transfer(&mut arg, &barriers, &inverse, Passage::Argument);
         let caller = Env {
             loop_label: env.loop_label,
             condition: env.condition,
@@ -1277,7 +1351,7 @@ impl Driver<'_> {
             arg,
             site,
         )?;
-        Callback::transfer(&mut result, &barriers, Passage::Result);
+        Callback::transfer(&mut result, &barriers, &inverse, Passage::Result);
         for (_, output) in &f.checks {
             if let Some(ty) = output {
                 result = self.callback_value(result, *ty, site)?;
