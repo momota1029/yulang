@@ -1,0 +1,127 @@
+role Format 'f:
+    type inline
+    type block
+
+role RenderBlock 'f 'x:
+    where 'f: Format(block = 'b)
+    type effects
+    our f.render_block: 'x -> [effects] 'b
+
+struct blocks 'b {items:list 'b}
+struct html {tag:int}
+impl Format html:
+    type inline = str
+    type block = str
+
+// Design experiment. No new Yulang primitives. Units are 1/1000 em,
+// y increases down from the baseline. Asana Math, display style only.
+// The flat list uses weight 0 for glyphs and positive weights for strokes.
+struct mark {x:int, y:int, text:str, dx:int, dy:int, weight:int}
+struct box {width:int, up:int, down:int, marks:list mark}
+struct formula {content:math, body:box}
+struct metrics {axis:int, thickness:int, rise:int, drop:int, gap_above:int, gap_below:int}
+
+// Display-style OpenType MATH constants. All other gaps are library choices.
+my font = metrics {axis:271, thickness:70, rise:725, drop:710, gap_above:130, gap_below:120}
+my maximum (a:int) (b:int) = if a > b: a else: b
+my half (x:int) = std::int::div x 2
+my stroke x y dx dy weight = mark {x:x, y:y, text:"", dx:dx, dy:dy, weight:weight}
+my letter symbol text w a d = {
+    my item = mark {x:0, y:0, text:text, dx:0, dy:0, weight:0}
+    formula {content:symbol, body:box {width:w, up:a, down:d, marks:[item]}}
+}
+my place (b:box) (x:int) (y:int) =
+    b.marks.map (\p -> mark {x:p.x+x, y:p.y+y, text:p.text, dx:p.dx, dy:p.dy, weight:p.weight})
+my beside (a:formula) gap (b:formula) = {
+    my l = a.body
+    my r = b.body
+    my row = box {
+        width:l.width + gap + r.width, up:maximum l.up r.up, down:maximum l.down r.down,
+        marks:l.marks + place r (l.width+gap) 0
+    }
+    my first = a.content
+    my second = b.content
+    formula {content:'$\first;\second;$, body:row}
+}
+
+my fraction (m:metrics) (a:formula) (b:formula) = {
+    my n = a.body
+    my d = b.body
+    my w = maximum n.width d.width + 200
+    my above = maximum m.rise (m.axis + half m.thickness + m.gap_above + n.down)
+    my below = maximum m.drop (d.up + m.gap_below + half m.thickness - m.axis)
+    my top = place n (half (w-n.width)) (0-above)
+    my bottom = place d (half (w-d.width)) below
+    my bar = stroke 0 (0-m.axis) w 0 m.thickness
+    my layout = box {width:w, up:above+n.up, down:below+d.down, marks:top + bottom + [bar]}
+    my numerator = a.content
+    my denominator = b.content
+    formula {content:'$frac(\numerator;, \denominator;)$, body:layout}
+}
+
+my widehat (a:formula) = {
+    my b = a.body
+    my mid = half b.width
+    my gap = 120
+    my rise = 180
+    my weight = 40
+    my y = 0 - b.up - gap
+    my inset = half weight
+    my left = stroke inset y (mid-inset) (0-rise) weight
+    my right = stroke mid (y-rise) (b.width-mid-inset) rise weight
+    my layout = box {width:b.width, up:b.up + gap + rise + half weight, down:b.down, marks:b.marks + [left,right]}
+    my accent = "<mover accent='true'>" + a.content.mathml + "<mo>^</mo></mover>"
+    formula {content:math {mathml:accent,}, body:layout}
+}
+
+my x = letter '$x$ "𝑥" 499 482 11
+my plus = letter '$+$ "+" 668 538 0
+my one = letter '$1$ "1" 499 694 3
+my two = letter '$2$ "2" 499 689 3
+my sum = beside (beside x 222 plus) 222 one
+my ratio = fraction font sum two
+
+// This backend knows only text and relative line segments.
+my escape (s:str) = (((((s.split "&").join "&amp;").split "<").join "&lt;").split ">").join "&gt;"
+my glyph (p:mark) = "<tspan x='" + p.x.show + "' y='" + p.y.show + "'>" + escape p.text + "</tspan>"
+my line (p:mark) = {
+    my path = "M" + p.x.show + " " + p.y.show + " l" + p.dx.show + " " + p.dy.show
+    my cap = if p.dy == 0: "butt" else: "round"
+    "<path d='" + path + "' stroke='currentColor' stroke-linecap='" + cap + "' stroke-width='" + p.weight.show + "'/>"
+}
+my svg (b:box) = {
+    my w = b.width + 160
+    my h = b.up + b.down + 160
+    my view = "-80 " + (0-b.up-80).show + " " + w.show + " " + h.show
+    my letters = (b.marks.map (\p -> if p.weight == 0: glyph p else: "")).join ""
+    my strokes = (b.marks.map (\p -> if p.weight == 0: "" else: line p)).join ""
+    my start = "<svg xmlns='http://www.w3.org/2000/svg' aria-hidden='true' viewBox='" + view + "'>"
+    start + "<text font-size='1000'>" + letters + "</text>" + strokes + "</svg>"
+}
+my show_formula (a:formula) = {
+    my hidden = "<math xmlns='http://www.w3.org/1998/Math/MathML' display='block'>" + a.content.mathml + "</math>"
+    "<figure>" + hidden + svg a.body + "</figure>"
+}
+
+impl RenderBlock html formula:
+    type effects = []
+    our f.render_block a = show_formula a
+impl RenderBlock html (blocks str):
+    type effects = []
+    our f.render_block xs = xs.items.join ""
+
+say "<!doctype html><meta charset=utf-8><title>Yumark</title>"
+say "<style>body{display:flex;justify-content:center;align-items:flex-end;gap:6vw;margin:10vh auto}figure{margin:0}math{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(1px);user-select:none}svg{display:block;width:34vw;max-width:240px;color:#164459;fill:currentColor;font-family:'Asana Math',math}</style>"
+say ((html {tag:0,}).render (manuscript::get()))
+
+mod test:
+    my capped = widehat ratio
+    my nested = fraction font ratio ratio
+    my clearance = assert (nested.body.up == 2568 and nested.body.down == 2016)
+    my normal = assert (ratio.body.width == 2310 and ratio.body.up == 1419 and ratio.body.down == 713)
+    my accent = assert (capped.body.up == 1739 and capped.body.width == ratio.body.width and capped.body.down == ratio.body.down)
+
+...
+\ratio;
+
+\widehat(ratio)
