@@ -1,0 +1,36 @@
+-- Guarantee of the resolved language and instructions
+import Yulang.Certified
+import Yulang.WindowArrowAssuredReceiver
+import Yulang.WindowArrowAbortClosed
+import Yulang.ArrowByteProgram
+
+-- Structural inference and compiled interface checks
+import Yulang.StructuralSourceReplay
+import Yulang.StructuralReadWitness
+
+-- Dependency analysis, sharing and method resolution
+import Yulang.MethodTermination
+import Yulang.MethodReplay
+import Yulang.CaptureFrontier
+import Yulang.DivisionWave
+
+-- Associated values, signed rows, choice and numeric conversion
+import Yulang.OutputReplay
+import Yulang.RoleReceiver
+import Yulang.InstantiatedReplay
+import Yulang.StoredReplay
+import Yulang.RustBinary64
+
+-- Host callbacks, sequential observations and permission transport
+import Yulang.WindowPaths
+import Yulang.WindowRecovery
+import Yulang.ExternalSequential
+import Yulang.HostPrimitives
+import Yulang.SequentialProviders
+
+-- Worked example
+import Yulang.ArrowCaptureExample
+
+/-! A small import surface for the current compiler guarantees.
+Start at Yulang.Certified for the contract. See ASSURANCE.md for scope,
+proof order and the distinction between theorems and compiler replays. -/
