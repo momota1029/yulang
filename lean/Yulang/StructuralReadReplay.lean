@@ -165,13 +165,13 @@ private def testRead (r : Arrow) : Bool :=
   let rows : Trace := ⟨#[[4],[4],[1,0],[],[1],[],[]], [1,4], #[1,1,2,3,1,5,6],
     #[[],[],[1],[],[],[],[]]⟩
   let base : Base := ⟨⟨3, [(0,1,2,2)], [], [], [], [], [], [], [], []⟩,
-    [], [], [(1,8)], [], [], [], [], [], [], [], [], allowed⟩
+    [], [], [(1,8)], [], [], [], [], [], [], [], [], allowed, ⟨[],[],[],[]⟩⟩
   let x := Ty.node (.input 8 none) []
   let y := Ty.node (.output [] Lower.empty) []
   check values (Array.replicate 3 Lower.empty) rows base
     [⟨[(⟨2, [], [2], [], [], true⟩, Lower.empty)],
       [⟨2, [(1,1,1),(4,1,4)], [2,1], [], [1,4], true⟩],
-      [((1,false),x), ((2,true),y), ((0,true),.node (.arrow r) [x,y])]⟩]
+      [((1,false),x), ((2,true),y), ((0,true),.node (.arrow r ⟨[],[]⟩) [x,y])]⟩]
 
 private def expected : Arrow := ⟨[(4,limited),(1,(none,[],[]))], true,
   .emitted [(1,true,[]),(4,false,[(21,1)])] [(21,1)]⟩
@@ -185,5 +185,34 @@ example : testRead {expected with result := .emitted [(1,true,[]),(4,false,[])] 
   decide +kernel
 example : arrow allowed (fun _ => none) 3 1 true false ≠
     some ⟨[],false,.imported 1 (none,[],[]) [0]⟩ := by decide +kernel
+
+end Yulang.UnifiedInference.SccProjection.Structural.Replay
+
+/- The same callback row is passed in two positions. The nested request
+leads back to the first row. A consumed sibling contributes its value
+slots, but its callback must not escape. -/
+namespace Yulang.UnifiedInference.SccProjection.Structural.Replay
+open Yulang.UnifiedInference.SccProjection.Structural.Family
+
+private def send : Exchange :=
+  ⟨1, 2, (4,0), none, false, some (0,3), some (0,4), [(1,0),(1,0)]⟩
+private def nested : Exchange :=
+  ⟨2, 1, (5,1), none, false, none, none, [(0,7)]⟩
+private def ignored := {nested with callbacks := [(0,13)]}
+private def routes : Routes :=
+  ⟨[send,nested,ignored], [send], [(0,[(1,false)]),(7,[(0,false),(2,true)])], [(2,[0])]⟩
+private def sendsAtSeven := sites routes allowed 1 7 true
+
+example : packetIds routes sendsAtSeven = [0,7] := by decide +kernel
+example : 13 ∉ packetIds routes sendsAtSeven := by decide +kernel
+example : packetIds routes (sites routes allowed 1 2 false) = [] := by decide +kernel
+example : children routes (sites routes allowed 1 2 false) = [(3,false),(4,true)] := by
+  decide +kernel
+example : children routes sendsAtSeven = [(3,true),(4,false),(3,true),(4,false)] := by
+  decide +kernel
+example : (gather routes allowed (fun i => if i = 7 then none else some []) sendsAtSeven).isSome =
+    false := by decide +kernel
+example : (gather routes allowed (fun _ => some []) sendsAtSeven).map
+    (fun q => q.packets.map Packet.id) = some [0,7] := by decide +kernel
 
 end Yulang.UnifiedInference.SccProjection.Structural.Replay

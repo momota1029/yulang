@@ -1,5 +1,5 @@
 import Yulang.SccScalarRead
-import Yulang.StructuralReadRows
+import Yulang.StructuralReadFamilies
 
 /-! Value projection of a solved boundary.
 
@@ -36,7 +36,7 @@ structure Layout where
 inductive Tag where
   | input (name : Nat) (upper : Option Lower)
   | output (vars : List Nat) (bound : Lower)
-  | arrow (rows : Effects.Arrow)
+  | arrow (rows : Effects.Arrow) (family : Family.Info)
   | list (center : Nat) (upper : Option Lower)
   | variant (head : Head)
   | packed (block : Nat)
@@ -86,6 +86,7 @@ structure Base where
   provided : List Nat
   alternatives : BoundaryCut.Rows
   effects : Effects.Data
+  routes : Family.Routes
 
 structure View extends Base where
   rowIds : Effects.Ids
@@ -119,6 +120,18 @@ private def product (g : Base) (i : Nat) (pos : Bool) (fields : PortProjection.L
     .simple (.product info) ((selected.map (fun f => (f.2, pos))) ++
       spread.toList.map (fun p => (p.1, true)) ++ (origins.filter literal).map (·, true))
 
+-- The two ordinary children precede the additional value slots carried
+-- by effect operations. Which slots exist, and their signs, are determined
+-- by the routed exchanges before reading any of their types.
+private def arrowRule (g : Base) (ids : Effects.Ids) (input output latent : Nat)
+    (pos : Bool) : Option Rule := do
+  let named := (g.names.lookup input).isSome && PortProjection.leaf g.ports input
+  let rows ← Effects.arrow g.effects ids input latent named pos
+  let sites := Family.sites g.routes g.effects input latent pos
+  let evidence ← Family.gather g.routes g.effects ids sites
+  return .simple (.arrow rows evidence)
+    ((input, !pos) :: (output, pos) :: Family.children g.routes sites)
+
 /-- Select a constructor from solved ports. In particular negative
 arrows flip only their domains and lists always read positive items.
 A missing variant head or an out-of-range query has no derivation. -/
@@ -128,9 +141,7 @@ def rule (g : View) (k : Key) : Option Rule := do
   if let some block := if pos then g.packed.lookup i else none then
     return .simple (.packed block) []
   if let some (input, output, latent) := g.ports.arrows.lookup i then
-    let named := (g.names.lookup input).isSome && PortProjection.leaf g.ports input
-    let rows ← Effects.arrow g.effects g.rowIds input latent named pos
-    return .simple (.arrow rows) [(input, !pos), (output, pos)]
+    return ← arrowRule g.toBase g.rowIds input output latent pos
   if let some child := g.ports.variants.lookup i then
     let head ← g.heads.lookup i
     return .simple (.variant head) [(child, pos)]
@@ -292,26 +303,37 @@ theorem Reads.mono {larger : Lookup} (h : Reads g inputs k y)
   | @form k r f ty shape _ made ih =>
     exact .form (children := f) shape ih (Rule.finish_mono subset made)
 
+private theorem arrow_mono {base : Base} {ids other : Effects.Ids}
+    {x y l : Nat} {pos : Bool} {r : Rule}
+    (subset : ∀ i vs, ids i = some vs → other i = some vs)
+    (h : arrowRule base ids x y l pos = some r) : arrowRule base other x y l pos = some r := by
+  have step {named : Bool} {a : Effects.Arrow}
+      (ok : Effects.arrow base.effects ids x l named pos = some a) :
+      Effects.arrow base.effects other x l named pos = some a := by
+    cases pos
+    · exact ok
+    · cases found : ids l with
+      | none => simp [Effects.arrow, found] at ok
+      | some vs => simpa only [Effects.arrow, found, subset l vs found] using ok
+  simp only [arrowRule, bind, Option.bind_eq_some_iff] at h ⊢
+  obtain ⟨a, arrow, info, sites, done⟩ := h
+  exact ⟨a, step arrow, info, Family.extend subset sites, done⟩
+
 theorem rule_rows {other : Effects.Ids} {r : Rule}
     (subset : ∀ i ids, g.rowIds i = some ids → other i = some ids)
     (shape : rule g k = some r) : rule {g with rowIds := other} k = some r := by
   obtain ⟨i, pos⟩ := k
-  cases h : g.ports.arrows.lookup i with
-  | none => simpa only [rule, h] using shape
-  | some a =>
-    obtain ⟨x,y,latent⟩ := a
-    cases pos with
-    | false => simpa only [rule, h, Effects.import_eq] using shape
-    | true =>
-      cases found : g.rowIds latent with
-      | some ids =>
-        simpa only [rule, h, Effects.arrow, found, subset _ _ found] using shape
-      | none =>
-        by_cases hi : i < g.ports.count
-        · cases packed : g.packed.lookup i with
-          | some block => simpa only [rule, packed, ↓reduceIte] using shape
-          | none => simp [rule, hi, packed, h, Effects.arrow, found] at shape
-        · simp [rule, guard, hi] at shape; contradiction
+  by_cases hi : i < g.ports.count
+  · cases packed : (if pos then g.packed.lookup i else none) with
+    | some block => simpa only [rule, packed] using shape
+    | none =>
+      cases h : g.ports.arrows.lookup i with
+      | none => simpa only [rule, h] using shape
+      | some a =>
+        obtain ⟨x,y,l⟩ := a
+        simp [rule, hi, packed, h] at shape ⊢
+        exact arrow_mono subset shape
+  · simp [rule, guard, hi] at shape; contradiction
 
 /-- Row evidence can be supplied sparsely, just like scalar evidence.
 Only positive arrows demand a query. -/
