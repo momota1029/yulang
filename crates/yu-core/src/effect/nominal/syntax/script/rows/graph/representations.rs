@@ -194,7 +194,7 @@ pub(in super::super) struct Cache {
     snapshot: Option<String>,
     base: Table,
     has_wide: bool,
-    requests: Box<[(Id, Option<Site>)]>,
+    requests: Option<Box<groups::Requests>>,
     sites: HashMap<Site, Id>,
     calls: HashMap<Site, Links>,
 }
@@ -215,6 +215,10 @@ pub(in super::super::super) struct Instance {
 }
 
 impl Cache {
+    pub(in super::super) fn tracks_roles(&self) -> bool {
+        self.requests.is_some()
+    }
+
     pub(in super::super) fn bind(
         self: &Arc<Self>,
         f: &Definition,
@@ -225,7 +229,7 @@ impl Cache {
             Box::new(Bindings {
                 cache: self.clone(),
                 body: offset(&f.body),
-                shared: groups::bind(&self.requests, shared),
+                shared: groups::bind(self.requests.as_deref(), shared),
                 inputs: params.iter().map(|(n, &i)| (n.clone(), i)).collect(),
             })
         })
@@ -235,6 +239,7 @@ impl Cache {
 impl Scheme {
     pub(in super::super::super) fn specialize_dispatch(&self, f: &Definition, local: &mut Env) {
         let Some(s) = &self.dispatch else { return };
+        let roles = local.role_slots.take();
         let entries = || {
             s.inputs
                 .iter()
@@ -243,7 +248,8 @@ impl Scheme {
         let supplied = local.numeric.as_ref().and_then(|s| s.received.as_ref());
         let transferred = || supplied.into_iter().flat_map(|xs| xs.iter());
         // Without a wide source no new widening can be selected.
-        if !s.cache.has_wide
+        if roles.is_none()
+            && !s.cache.has_wide
             && !transferred().any(|(_, v)| v.has_hit())
             && !entries().any(|(_, b)| matches!(b, Base::Float | Base::Rat))
         {
@@ -267,7 +273,7 @@ impl Scheme {
             shared: s
                 .shared
                 .as_ref()
-                .map(|groups| groups.select(&s.cache.base, &incoming)),
+                .map(|groups| groups.select(&s.cache.base, &incoming, roles.as_deref())),
             incoming,
             delta: s.body - offset(&f.body),
         }));
@@ -275,6 +281,19 @@ impl Scheme {
 }
 
 impl Instance {
+    pub(in super::super::super) fn for_call(
+        &self,
+        node: &Node,
+    ) -> Option<Rc<HashMap<usize, Base>>> {
+        let formal = self
+            .cache
+            .requests
+            .as_ref()?
+            .calls
+            .get(&Site::new(node, self.delta))?;
+        self.shared.as_ref()?.for_call(*formal)
+    }
+
     fn lookup(&self, node: &Node) -> Option<Option<Base>> {
         let site = Site::new(node, self.delta);
         if let Some(key) = self.shared.as_ref().and_then(|g| g.get(&site)) {

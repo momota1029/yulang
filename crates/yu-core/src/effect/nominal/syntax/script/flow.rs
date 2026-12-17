@@ -30,6 +30,7 @@ impl Family {
 pub(super) struct Env {
     pub(super) names: HashMap<String, Data>,
     pub(super) representations: Option<Rc<rows::Representations>>,
+    pub(super) role_slots: Option<Rc<HashMap<usize, Base>>>,
     pub(super) numeric: Option<Rc<rows::arithmetic::Selection>>,
     pub(super) peers: Option<Rc<Fields>>,
     pub visible: effects::Visibility,

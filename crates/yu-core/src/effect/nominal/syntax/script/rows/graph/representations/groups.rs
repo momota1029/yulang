@@ -1,18 +1,49 @@
-//! GroupedDispatch. Every occurrence in a shared unary dictionary
-//! request uses one receiver type. Its raw expression remains local.
+//! GroupedDispatch. A role gets one key across all its field sites.
+//! Forwarding a key to a named callee leaves the argument value intact.
 use super::*;
 
-// Preserve the source port order before collapsing cycles. A method
-// inherited through another call can contribute even if its field is
-// outside this function. Only local field sites receive a dispatch key.
-pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Box<[(Id, Option<Site>)]> {
-    if g.elements.len() < 2
-        || !g
-            .elements
-            .iter()
-            .any(|(_, k, _)| k.as_ref().is_some_and(|k| k.member.is_some()))
+impl Graph {
+    pub(in super::super::super) fn open_role_slots(
+        &mut self,
+        root: Id,
+        first: usize,
+        count: usize,
+    ) {
+        let Some(arrow) = self.ports[root].arrow else {
+            return;
+        };
+        for (slot, (_, key, item)) in self.elements[first..first + count].iter().enumerate() {
+            if let Some(m) = key.as_ref().and_then(|k| k.member.as_ref()) {
+                self.role_slots
+                    .get_or_insert_default()
+                    .insert((*item, m.range.start), (arrow.input, slot));
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Request {
+    source: Id,
+    field: Option<Site>,
+    call: Option<(Id, usize)>,
+}
+
+#[derive(Debug)]
+pub(super) struct Requests {
+    slots: Box<[Request]>,
+    pub(super) calls: HashMap<Site, Id>,
+}
+
+// Preserve source ports before SCC compression. calls_at names the
+// invocation's first formal, even for a delayed C-style application.
+pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Option<Box<Requests>> {
+    if !g
+        .elements
+        .iter()
+        .any(|(_, k, _)| k.as_ref().is_some_and(|k| k.member.is_some()))
     {
-        return Box::default();
+        return None;
     }
     let fields: HashMap<_, _> = sites
         .iter()
@@ -24,68 +55,114 @@ pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Box<[(Id, Option<Site
             ))
         })
         .collect();
-    g.elements
+    // Multiple calls can share a formal. Store the destination slot
+    // list once per formal, then resolve each site independently.
+    let calls = if g.role_slots.is_some() {
+        g.calls_at
+            .iter()
+            .map(|(_, input, n)| (Site::new(n, 0), *input))
+            .collect()
+    } else {
+        HashMap::new()
+    };
+    let slots = g
+        .elements
         .iter()
-        .map(|(id, key, _)| {
-            let site = key
+        .map(|(id, key, item)| {
+            let start = key
                 .as_ref()
                 .and_then(|k| k.member.as_ref())
-                .and_then(|m| fields.get(&(*id, m.range.start)))
+                .map(|m| m.range.start);
+            let field = start.and_then(|pos| fields.get(&(*id, pos))).copied();
+            let call = start
+                .and_then(|pos| g.role_slots.as_ref()?.get(&(*item, pos)))
                 .copied();
-            (*id, site)
+            Request {
+                source: *id,
+                field,
+                call,
+            }
         })
-        .collect()
+        .collect();
+    Some(Box::new(Requests { slots, calls }))
+}
+
+#[derive(Debug, Default)]
+struct Routes {
+    fields: HashMap<Site, usize>,
+    calls: HashMap<Id, Vec<(usize, usize)>>,
 }
 
 #[derive(Debug)]
 pub(super) struct Shared {
-    sites: Arc<HashMap<Site, usize>>,
+    routes: Arc<Routes>,
     sources: Box<[Vec<Id>]>,
 }
 
-pub(super) fn bind(requests: &[(Id, Option<Site>)], groups: &[Vec<usize>]) -> Option<Arc<Shared>> {
-    if requests.is_empty() || groups.is_empty() {
+pub(super) fn bind(requests: Option<&Requests>, groups: &[Vec<usize>]) -> Option<Arc<Shared>> {
+    let requests = &requests?.slots;
+    if groups.is_empty() {
         return None;
     }
-    let mut sites = HashMap::new();
-    let mut sources = Vec::new();
-    for group in groups {
-        let mut local = false;
+    let mut routes = Routes::default();
+    let mut sources = Vec::with_capacity(groups.len());
+    for (slot, group) in groups.iter().enumerate() {
         for &i in group {
-            if let Some(site) = requests[i].1 {
-                sites.insert(site, sources.len());
-                local = true;
+            if let Some(site) = requests[i].field {
+                routes.fields.insert(site, slot);
+            }
+            if let Some((formal, target)) = requests[i].call {
+                routes.calls.entry(formal).or_default().push((target, slot));
             }
         }
-        if local {
-            sources.push(group.iter().map(|&i| requests[i].0).collect());
-        }
+        sources.push(group.iter().map(|&i| requests[i].source).collect());
     }
-    (!sites.is_empty()).then(|| {
-        Arc::new(Shared {
-            sites: Arc::new(sites),
-            sources: sources.into_boxed_slice(),
-        })
-    })
+    Some(Arc::new(Shared {
+        routes: Arc::new(routes),
+        sources: sources.into_boxed_slice(),
+    }))
 }
 
 pub(super) struct Choices {
-    sites: Arc<HashMap<Site, usize>>,
+    routes: Arc<Routes>,
     keys: Box<[Option<Base>]>,
 }
 
 impl Choices {
     pub(super) fn get(&self, site: &Site) -> Option<Option<Base>> {
-        Some(self.keys[*self.sites.get(site)?])
+        Some(self.keys[*self.routes.fields.get(site)?])
+    }
+
+    pub(super) fn for_call(&self, formal: Id) -> Option<Rc<HashMap<usize, Base>>> {
+        let routes = self.routes.calls.get(&formal)?;
+        let mut keys = HashMap::new();
+        for &(dst, src) in routes {
+            if let Some(b) = self.keys[src] {
+                // Every reopened slot occurs once (GroupedDispatch.delivered).
+                let previous = keys.insert(dst, b);
+                debug_assert!(previous.is_none());
+            }
+        }
+        (!keys.is_empty()).then(|| Rc::new(keys))
     }
 }
 
 impl Shared {
-    pub(super) fn select(&self, base: &Table, incoming: &Table) -> Box<Choices> {
+    pub(super) fn select(
+        &self,
+        base: &Table,
+        incoming: &Table,
+        sent: Option<&HashMap<usize, Base>>,
+    ) -> Box<Choices> {
         let keys = self
             .sources
             .iter()
-            .map(|ids| {
+            .enumerate()
+            .map(|(slot, ids)| {
+                // GroupedDispatch.Route.preserves
+                if let Some(&b) = sent.and_then(|t| t.get(&slot)) {
+                    return Some(b);
+                }
                 // GroupedDispatch.test_iff. A hit at one site does not
                 // discharge the upper bounds imposed by all the others.
                 let accept = |s: &Marks, d: &Marks| {
@@ -102,7 +179,7 @@ impl Shared {
             })
             .collect();
         Box::new(Choices {
-            sites: self.sites.clone(),
+            routes: self.routes.clone(),
             keys,
         })
     }

@@ -147,3 +147,89 @@ read ()"
         ["(true, 99)"]
     );
 }
+
+#[test]
+fn pass_the_dictionary_without_widening_a_second_use_of_the_argument() {
+    for (defs, call) in [
+        ("my tag x=(x.f,x)", "tag x"),
+        ("my tag x=(x.f,x)", "tag(x)"),
+        ("my wrap x=(x.f,x)\nmy tag z=wrap z", "tag x"),
+    ] {
+        let source = format!(
+            "{EFFECTS}
+{defs}
+my p x=({call},(if true: x else: 1.0).f,x)
+our read ()=p 1
+catch read (): ask::get(),_ -> ((42,42),42,42)"
+        );
+        check(&source, &[("read", "() -> ((int, int), int, int)")]);
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            ["((99, 1), 99, 1)"]
+        );
+    }
+}
+
+#[test]
+fn two_slots_in_one_call_can_require_different_dictionaries() {
+    for (call, ty, value) in [
+        (
+            "tag 1 x",
+            "((bool, int, int, int), int, int)",
+            "((true, 99, 1, 1), 99, 1)",
+        ),
+        (
+            "tag(x,1)",
+            "((int, bool, int, int), int, int)",
+            "((99, true, 1, 1), 99, 1)",
+        ),
+    ] {
+        let source = format!(
+            "{VALUES}
+my tag a b=(a.f,b.f,a,b)
+my p x=({call},(if true: x else: 1.0).f,x)
+our read ()=p 1
+read ()"
+        );
+        check(&source, &[("read", &format!("() -> {ty}"))]);
+        assert_eq!(compile(&source).run(&mut Vec::new(), 64).unwrap(), [value]);
+    }
+}
+
+#[test]
+fn dictionary_slots_are_local_to_the_application() {
+    let source = format!(
+        "{VALUES}
+my tag x=(x.f,x)
+my p x=(tag 1,tag x,(if true: x else: 1.0).f,x)
+our read ()=p 1
+read ()"
+    );
+    check(
+        &source,
+        &[("read", "() -> ((bool, int), (int, int), int, int)")],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["((true, 1), (99, 1), 99, 1)"]
+    );
+}
+
+#[test]
+fn related_methods_preserve_the_same_associated_value() {
+    let source = "role F 'a:
+    type v
+    our a.f: v
+    our a.g: v
+impl F int {type v=bool; our x.f=true; our x.g=false}
+impl F float {type v=int; our x.f=99; our x.g=37}
+my tag x=(x.f,x.g,x)
+my p x=(tag x,(if true: x else: 1.0).f,x)
+our read ()=p 1
+read ()";
+    check(source, &[("read", "() -> ((int, int, int), int, int)")]);
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 64).unwrap(),
+        ["((99, 37, 1), 99, 1)"]
+    );
+}

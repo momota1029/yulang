@@ -168,4 +168,89 @@ theorem work (ok : Bounded q.graph) (xs : Bindings) (groups : List (List Nat)) :
   have calls := InstantiatedDispatch.work ok xs
   omega
 
+
+/-! An application transports a *dictionary slot*, independently of the
+value argument. For example, the x in tag x = (x.f, x) need not be
+converted to the representation selected for the use x.f. -/
+
+abbrev Slots := Nat → Option Base
+abbrev Routes := List (Nat × Nat)
+
+private def put (keys table : Slots) (r : Nat × Nat) : Slots :=
+  match keys r.2 with
+  | some b => fun i => if i = r.1 then some b else table i
+  | none => table
+
+/-- Pairs are (callee slot, caller slot). Only a known widening travels. -/
+def send (keys : Slots) (routes : Routes) : Slots :=
+  routes.foldl (put keys) (fun _ => none)
+
+def receive (sent defaults : Slots) : Slots := fun i => (sent i).or (defaults i)
+
+private theorem untouched (keys : Slots) (routes : Routes) (acc : Slots) (i : Nat)
+    (absent : i ∉ routes.map Prod.fst) :
+    (routes.foldl (put keys) acc) i = acc i := by
+  induction routes generalizing acc with
+  | nil => rfl
+  | cons r rs ih =>
+    obtain ⟨dst, src⟩ := r
+    simp only [List.map_cons, List.mem_cons, not_or] at absent
+    rw [List.foldl_cons, ih _ absent.2]
+    cases e : keys src <;> simp [put, e, absent.1]
+
+theorem unrelated (keys defaults : Slots) (routes : Routes) (i : Nat)
+    (absent : i ∉ routes.map Prod.fst) :
+    receive (send keys routes) defaults i = defaults i := by
+  rw [receive, send, untouched keys routes _ i absent]
+  rfl
+
+theorem delivered {keys : Slots} {routes : Routes} {src dst : Nat} {b : Base}
+    (unique : (routes.map Prod.fst).Nodup) (route : (dst,src) ∈ routes)
+    (selected : keys src = some b) (defaults : Slots) :
+    receive (send keys routes) defaults dst = some b := by
+  have step (acc : Slots) :
+      (routes.foldl (put keys) acc) dst = some b := by
+    induction routes generalizing acc with
+    | nil => cases route
+    | cons r rs ih =>
+      obtain ⟨away, rest⟩ := List.nodup_cons.mp unique
+      rcases List.mem_cons.mp route with eq | later
+      · subst r
+        rw [List.foldl_cons, untouched keys rs _ _ away]
+        simp [put, selected]
+      · rw [List.foldl_cons]
+        exact ih rest later _
+  rw [receive, send, step]
+  rfl
+
+inductive Route : Slots → Nat → Slots → Nat → Prop
+  | localUse (keys i) : Route keys i keys i
+  | call {start src keys i j} (path : Route start src keys i)
+      (routes : Routes) (unique : (routes.map Prod.fst).Nodup) (edge : (j,i) ∈ routes)
+      (defaults : Slots) : Route start src (receive (send keys routes) defaults) j
+
+theorem Route.preserves {start keys : Slots} {src dst : Nat} {b : Base}
+    (path : Route start src keys dst) (selected : start src = some b) :
+    keys dst = some b := by
+  induction path with
+  | localUse => exact selected
+  | call _ _ unique edge defaults ih => exact delivered unique edge ih defaults
+
+/-- A forwarded key fixes the method but is never substituted for the
+unrelated payload returned by the callee. The slot map must describe
+the actual calls and the endpoint must be a member of the group. -/
+theorem forwarded {keys start : Slots} {src dst i : Nat} {ξ : ι → Base}
+    {b result : Base} {α β γ δ} (ok : Bounded q.graph) (inside : Inside q group)
+    (valid : Valid q.graph.size xs)
+    (selected : specialize q xs group = some b) (origin : start src = specialize q xs group)
+    (route : Route start src keys dst) (legal : Admissible q.cap ξ)
+    (ty : ∀ t, Meaning q xs group ξ t ↔ (atom result).Has t)
+    (mem : i ∈ group) {x : Item α} (actual : Accepts q xs i ξ (.scalar (bit x.kind)))
+    (convert : Base → Item α → β) (dispatch : Base → β → γ) (payload : δ) :
+    keys dst = some b ∧ Safe (attach b x) ∧
+    (use convert dispatch (attach b x), payload) =
+      (dispatch result (convert result x), payload) := by
+  have result := faithful ok inside valid selected legal ty mem actual convert dispatch
+  exact ⟨route.preserves (origin.trans selected), result.1, congrArg (·, payload) result.2⟩
+
 end Yulang.UnifiedInference.GroupedDispatch

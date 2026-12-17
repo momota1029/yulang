@@ -643,6 +643,7 @@ impl Scheme {
             };
             g.request(carrier, result, demand.op);
         }
+        let first_slot = g.elements.len();
         for demand in self.elements.iter() {
             let container = match &demand.receiver {
                 Some(owner) => instance.open(g, owner, true),
@@ -702,6 +703,9 @@ impl Scheme {
             g.bind_arguments(at, root, bindings, &instance.values);
         } else if let (Some(links), Some(at)) = (&self.forwarding, site) {
             g.rebind_arguments(at, root, links, &instance.values);
+        }
+        if self.dispatch.is_some() && !self.elements.is_empty() {
+            g.open_role_slots(root, first_slot, self.elements.len());
         }
         if let Some(view) = &self.value_record_presence {
             g.result_record_views.insert(root, view.clone());

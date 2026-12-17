@@ -539,7 +539,13 @@ fn solve_component(
         .zip(g.members.iter())
         .map(|(((params, _, now, ..), f), &public)| {
             let mut shared = Vec::new();
-            let mut scheme = g.generalize_shared(public, dispatch.as_ref().map(|_| &mut shared))?;
+            let mut scheme = g.generalize_shared(
+                public,
+                dispatch
+                    .as_ref()
+                    .filter(|p| p.tracks_roles())
+                    .map(|_| &mut shared),
+            )?;
             scheme.dispatch = dispatch.as_ref().and_then(|p| p.bind(f, &params, &shared));
             scheme.error_lifts = conversions.remove(&now).unwrap_or_default();
             scheme.callback_sources = g.callback_sources(&params);

@@ -78,6 +78,9 @@ pub(super) fn group(
 ) -> Option<Vec<Element>> {
     // A single acyclic demand already has the desired representation.
     if let [d] = demands.as_slice() {
+        if let Some(shared) = shared {
+            shared.push(vec![0]);
+        }
         return (!d.inputs.contains(&d.item)
             && !d.key.as_ref().is_some_and(|k| k.vars.contains(&d.item)))
         .then_some(demands);
@@ -194,7 +197,11 @@ pub(super) fn group(
         }
     }
     let mut result = Vec::with_capacity(groups.len());
+    let mut order = Vec::new();
     while let Some(i) = ready.pop_front() {
+        if shared.is_some() {
+            order.push(i);
+        }
         // The inputs determine sharing. Only afterwards does the
         // associated item acquire all its uses' bounds (RoleDemand.associated).
         let mut upper = None;
@@ -232,7 +239,9 @@ pub(super) fn group(
     // Preserve the original request indices for dispatch. Reconstructing
     // them from the merged result would lose individual field occurrences.
     if let Some(shared) = shared {
-        shared.extend(groups.into_iter().filter(|group| group.len() > 1));
+        // Slot IDs in an opened scheme are in prerequisite order.
+        let mut groups = groups;
+        shared.extend(order.into_iter().map(|i| std::mem::take(&mut groups[i])));
     }
     Some(result)
 }

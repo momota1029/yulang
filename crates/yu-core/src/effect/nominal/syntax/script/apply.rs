@@ -466,6 +466,13 @@ impl Driver<'_> {
         if let Some(group) = part.group.take() {
             part.local.peers = Some(Rc::new(Partial::peers(group, &part.local)));
         }
+        if part.next == 0
+            && let Some(caller) = &env.representations
+        {
+            // This call chooses dictionaries independently of the payload
+            // held in the argument. Retain the choice across partial calls.
+            part.local.role_slots = caller.for_call(site);
+        }
         let f = &part.def;
         if let Some(entry) = f.entry
             && f.params.len() == 1
