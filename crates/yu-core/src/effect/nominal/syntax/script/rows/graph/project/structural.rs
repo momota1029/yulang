@@ -1,6 +1,7 @@
-//! Value-side readback. Capture the actual recursive returns, before
+//! Signed value and row readback. Capture the actual recursive returns, before
 //! an enclosing list can clear its child's variables or a union can
-//! merge two nominal arguments. Rows have separate observations.
+//! merge two nominal arguments.
+mod arrow;
 use super::*;
 use routes::observations::scc::lower;
 use std::cell::RefCell;
@@ -13,6 +14,7 @@ struct Sample {
     depth: usize,
     symbols: Symbols,
     scalars: BTreeSet<String>,
+    rows: BTreeSet<String>,
     results: Vec<String>,
 }
 
@@ -24,6 +26,7 @@ impl Recorder {
                 depth: 0,
                 symbols: Symbols::new(g),
                 scalars: BTreeSet::new(),
+                rows: BTreeSet::new(),
                 results: Vec::new(),
             });
             sample.depth += 1;
@@ -33,6 +36,12 @@ impl Recorder {
     pub(super) fn scalar(&self, query: String) {
         if let Some(sample) = self.0.borrow_mut().as_mut() {
             sample.scalars.insert(query);
+        }
+    }
+
+    pub(super) fn row(&self, query: String) {
+        if let Some(sample) = self.0.borrow_mut().as_mut() {
+            sample.rows.insert(query);
         }
     }
 
@@ -48,9 +57,10 @@ impl Recorder {
             let sample = current.take().unwrap();
             let view = sample.symbols.view(g, env);
             let scalars = sample.scalars.into_iter().collect::<Vec<_>>().join(",");
+            let rows = sample.rows.into_iter().collect::<Vec<_>>().join(",");
             let results = sample.results.join(",");
             let pass = g.replay.as_ref().unwrap().scalar_reads.as_ref().unwrap();
-            pass.structural(view, format!("⟨[{scalars}],[{results}]⟩"));
+            pass.structural(g, view, format!("⟨[{scalars}],[{rows}],[{results}]⟩"));
         }
     }
 }
@@ -62,6 +72,7 @@ struct Symbols {
     indexed: Vec<Id>,
     heads: Vec<Head>,
     blocks: HashMap<(Id, String), Id>,
+    names: HashMap<String, Id>,
 }
 
 impl Symbols {
@@ -79,6 +90,7 @@ impl Symbols {
             indexed: Vec::new(),
             heads: Vec::new(),
             blocks: HashMap::new(),
+            names: HashMap::new(),
         };
         for (i, key) in keys.into_iter().enumerate() {
             symbols.fields.insert(key.clone(), i);
@@ -198,13 +210,14 @@ impl Symbols {
             }
         }
         let upper = upper.join(",");
+        let effects = self.effects(g, env);
         let indexed = self.indexed;
         // These three unused tables serve scans of product bounds.
         // Boundary::read receives the scan's chosen alternatives.
         format!(
             "⟨⟨{n},{arrows:?},{products:?},{required:?},{optional:?},{lists:?},{variants:?},[],[],[]⟩,\
               {indexed:?},[{upper}],{names:?},{heads:?},{packed:?},{shared:?},{opened:?},\
-              {spreads:?},{origins:?},{provided:?},{alternatives:?}⟩"
+              {spreads:?},{origins:?},{provided:?},{alternatives:?},{effects}⟩"
         )
     }
 
@@ -215,10 +228,10 @@ impl Symbols {
         let tag = match t {
             Ty::Input(name, b) => format!("(.input {name} {})", upper(b)),
             Ty::Output(vars, b) => format!("(.output {vars:?} {})", lower(*b)),
-            Ty::Arrow(input, _, output) => {
+            Ty::Arrow(input, rows, output) => {
                 children.push(self.ty(input));
                 children.push(self.ty(output));
-                ".arrow".to_owned()
+                format!("(.arrow {})", self.arrow(rows))
             }
             Ty::List(center, item, b) => {
                 children.push(self.ty(item));

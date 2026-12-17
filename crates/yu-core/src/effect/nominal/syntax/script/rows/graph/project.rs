@@ -815,7 +815,10 @@ impl Boundary {
         origins.sort_unstable();
         origins.dedup();
         #[cfg(test)]
-        routes::observations::scc::row(g, row, &self.tails, &visited, &origins);
+        if let Some(query) = routes::observations::scc::row(g, row, &self.tails, &visited, &origins)
+        {
+            self.reading.row(query);
+        }
         let mut batch = self.batch_plans(g, row, &origins, sites);
         for from in origins {
             atoms.push(g.returned(

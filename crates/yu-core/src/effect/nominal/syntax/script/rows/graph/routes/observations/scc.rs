@@ -87,12 +87,24 @@ impl Before {
 }
 
 impl Pass {
-    pub(in super::super::super) fn structural(&self, view: String, sample: String) {
+    pub(in super::super::super) fn structural(&self, g: &Graph, view: String, sample: String) {
         REPORT.with_borrow_mut(|report| {
             let Some(log) = report else { return };
             log.cover("structural read", true);
+            // Calls and per-operation probes can leave the row graph
+            // intact even though the value graph has been reduced.
+            let rows = g.replay.as_ref().and_then(|r| r.row_reads.as_ref());
+            let trace = rows.map_or_else(
+                || {
+                    assert!(g.row_roots.is_empty());
+                    let ids: Vec<_> = (0..g.rows.len()).collect();
+                    format!("⟨#{0:?}, {ids:?}, #{ids:?}, #{0:?}⟩", g.rows)
+                },
+                |r| r.input.clone(),
+            );
+            log.cover("uncondensed row read", rows.is_none());
             let group = log.group(format!(
-                "Yulang.UnifiedInference.SccProjection.Structural.Replay.check {} {view}",
+                "Yulang.UnifiedInference.SccProjection.Structural.Replay.check {} {trace} {view}",
                 self.input
             ));
             log.project(&group, sample);
@@ -184,13 +196,29 @@ pub(in super::super::super) fn row(
     tails: &HashMap<Id, Vec<Id>>,
     visited: &[Id],
     origins: &[Id],
-) {
-    let Some(pass) = g.replay.as_ref().and_then(|r| r.row_reads.as_ref()) else {
-        return;
-    };
-    let entries = tails
+) -> Option<String> {
+    let replay = g.replay.as_ref()?;
+    replay.scalar_reads.as_ref()?;
+    let mut entries: Vec<_> = tails
         .iter()
         .flat_map(|(&slot, names)| names.iter().map(move |&s| (s, slot, s)))
         .collect();
-    pass.record(i, entries, visited, origins, None);
+    if let Some(pass) = replay.row_reads.as_ref() {
+        pass.record(i, entries, visited, origins, None)
+    } else {
+        entries.sort_unstable();
+        Some(format!(
+            "⟨{i}, {entries:?}, {visited:?}, [], {origins:?}, true⟩"
+        ))
+    }
+}
+
+pub(in super::super::super) fn paths(g: &Graph) -> String {
+    format!(
+        "{:?},{:?},{:?},{:?}",
+        raw::forwarded(g),
+        raw::next(g),
+        raw::handled(g),
+        raw::cells(g)
+    )
 }
