@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub mod arm;
+pub mod bytecode;
 pub mod call;
 pub(crate) mod chain;
 pub mod field;
