@@ -103,11 +103,15 @@ impl Driver<'_> {
             return None;
         }
         let key = open_argument(&one(&row, K::TypeExpression).ok()?)?;
-        let value = one(&value, K::TypeExpression).ok()?;
-        if value.first_child().is_some() {
+        let value = lists::ungroup_element(one(&value, K::TypeExpression).ok()?).ok()?;
+        if value.first_child().is_some() || !tokens(&value).map(|t| t.kind()).eq([K::Identifier]) {
             return None;
         }
-        Some((key, Base::from_name(&identifier(&value).ok()?)?))
+        let center = self
+            .types_at(&value)
+            .aliases
+            .primitive(&identifier(&value).ok()?)?;
+        Some((key, center))
     }
 }
 

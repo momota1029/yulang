@@ -133,6 +133,44 @@ read (SOURCE)"#,
 }
 
 #[test]
+fn reference_contents_use_the_same_scalar_aliases_and_groups_as_annotations() {
+    let lib = Prelude::standard().unwrap();
+    for path in ["ref", "std::prelude::ref", "std::control::var::ref"] {
+        for center in ["str", "((str))", "label", "(label)"] {
+            let src = format!(
+                r#"type label = str
+pub read (r: {path} 'e {center}) = r.get()
+{{my $buffer = "start"; my r: {path} _ {center} = &buffer; read r}}"#
+            );
+            let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+            assert_eq!(
+                types,
+                [("read".to_owned(), Some("ref 'e str -> ['e] str".to_owned()))],
+                "{src}"
+            );
+            assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""start""#]);
+            let bad = src.replace(r#""start""#, "7");
+            assert_eq!(
+                lib.compile_script(bad.into()).err().unwrap().cause,
+                Cause::InconsistentTypes,
+                "{src}"
+            );
+        }
+    }
+    for ty in [
+        "absent::ref _ (label)",
+        "std::text::str::ref _ (label)",
+        "ref _ (label,)",
+    ] {
+        let source = format!(
+            r#"type label = str
+{{my $buffer = "start"; my r: {ty} = &buffer; r.get()}}"#
+        );
+        assert!(lib.compile_script(source.into()).is_err(), "{ty}");
+    }
+}
+
+#[test]
 fn qualified_reference_keeps_the_exported_contents_and_row() {
     let lib = Prelude::standard().unwrap();
     let source = r#"pub act ask:

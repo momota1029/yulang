@@ -493,6 +493,16 @@ assert.ok(Buffer.from(removedType).subarray(removedEdit.error.start, removedEdit
     .toString().endsWith("ref_update"));
 assert.deepEqual(edit(refStart, refStart + "ref".length, "ref").types, referenceControl.types);
 
+const referenceCenter = `type label = str
+pub read (r: std::prelude::ref 'e (label)) = r.get()
+{my $buffer = "start"; my r: std::prelude::ref _ ((label)) = &buffer; read r}`;
+const canonicalReference = run(referenceCenter);
+assert.equal(canonicalReference.error, null);
+assert.deepEqual(canonicalReference.types, [["read", "ref 'e str -> ['e] str"]]);
+assert.deepEqual(canonicalReference.roots, ['"start"']);
+assert.equal(run(referenceCenter.replace('"start"', "7")).error.message, "InconsistentTypes");
+assert.ok(run(referenceCenter.replaceAll("std::prelude::ref", "absent::ref")).error);
+
 const groupedList = "pub f (x: list ((int))): list (int) = x\nf [42]";
 const groupedResult = run(groupedList);
 assert.equal(groupedResult.error, null);
