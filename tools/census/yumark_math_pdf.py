@@ -82,6 +82,30 @@ def check_script(binary, asana, stix, directory):
     # Change only the manuscript, keeping the layout code fixed.
     preamble = source.read_text(encoding="utf-8").split("\n...\n")[0]
     program = directory / "script.yu"
+    # Each occurrence must allocate fresh drawing nodes. Compare the shared
+    # document path with two ordinary calls to the public layout function.
+    body = "\n...\n$$x^2+1$$\n\n$$x^2+1$$\n"
+    program.write_text(preamble + body, encoding="utf-8")
+    shared = render(program, stix)
+    assert shared.returncode == 0, shared.stderr
+    twin = pdf.read_bytes()
+    header, marker, _ = preamble.partition("emit (output()) 0")
+    assert marker
+    direct = """
+my two () = {
+    my m = '$x^2+1$
+    my a = layout m
+    my b = layout m
+    if not (b.id > a.id): builtin::abort "expected fresh nodes"
+    my c = stack_boxes 1100 a b
+    say ("put " + at c.id (half (11654-c.width)) (half (16535-c.down-c.up) + c.up))
+}
+emit (two()) 0
+"""
+    program.write_text(header + direct + body, encoding="utf-8")
+    ordinary = render(program, stix)
+    assert ordinary.returncode == 0, ordinary.stderr
+    assert shared.stderr == ordinary.stderr and pdf.read_bytes() == twin
     # A nested fraction still requires a larger radical in both faces.
     program.write_text(preamble + "\n...\n$sqrt(x)$\n\n$sqrt((x^2+1)/2)$\n", encoding="utf-8")
     for font in (asana, stix):

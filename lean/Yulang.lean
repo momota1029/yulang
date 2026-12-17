@@ -200,6 +200,7 @@ import Yulang.MathStretch
 import Yulang.SourceMap
 import Yulang.PageSlots
 import Yulang.ArticleFrame
+import Yulang.MathRequests
 import Yulang.ColumnLayout
 import Yulang.CitationOrder
 import Yulang.JointLayout

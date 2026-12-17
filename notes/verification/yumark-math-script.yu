@@ -591,13 +591,19 @@ my matrix (f:metrics) level (cells:list int) cols rows flush_left = {
             box {id:id,width:row.width,up:above.up,down:y+row.down,slot:(-1)}
     recenter (metric f size 0) $out
 }
+// A row folds its children into a, keeping an unmatched left fence in mark.
+my finish_row (f:metrics) (p:frame) = {
+    if not (p.mark == ""):
+        my l = glyph f (em_at f p.level) (find_slot p.mark)
+        if p.a.id < 0: l else: beside l 0 p.a
+    else if p.a.id < 0: builtin::abort "empty mrow"
+    else: p.a
+}
 my finish (f:metrics) (p:frame) = {
     my a = p.a
     my b = p.b
     my size = em_at f p.level
-    if p.tag == "mrow" and not (p.mark == ""):
-        my l = glyph f size (find_slot p.mark)
-        if a.id < 0: l else: beside l 0 a
+    if p.tag == "mrow": finish_row f p
     else if a.id < 0: builtin::abort ("empty " + p.tag)
     else if is_arrow p: wide_arrow f size p.mark a b
     else if p.mark == "note" and (p.tag == "mover" or p.tag == "munder"):
@@ -605,12 +611,10 @@ my finish (f:metrics) (p:frame) = {
         annotated a b (scaled size 100) (p.tag == "mover")
     else if (p.mark == "⏞" or p.mark == "⏟") and (p.tag == "mover" or p.tag == "munder"):
         annotated a (wide f size p.mark a.width) (scaled size 100) (p.tag == "mover")
+    else if b.id < 0 and (p.tag == "mover" or p.tag == "munder"): decorate f size a p.mark
     else if b.id < 0:
         case p.tag:
-            "mover" -> decorate f size a p.mark
-            "munder" -> decorate f size a p.mark
             "msqrt" -> radical f size (p.level == 0) a
-            "mrow" -> a
             "mtext" -> a
             "mi" -> a
             "mn" -> a
@@ -790,7 +794,7 @@ my math_parts (f:metrics) level (m:math) wrap = {
             if word == "/" + p.tag + ">" or limit_end:
                 my split = wrap and builtin::length frames == 3 and frames[1].tag == "mrow" and frames[1].a.id > (-1) and frames[1].mark == ""
                 my kind = if not split: "" else if is_arrow p: "rel" else if p.tag == "mo": normalize_atom frames[1].atom p.atom else: ""
-                my next = if kind == "rel" or kind == "bin":
+                my pending = if kind == "rel" or kind == "bin":
                     my prev = frames[1]
                     my gap = atom_gap level prev.atom kind
                     my prefix = $whole
@@ -799,8 +803,9 @@ my math_parts (f:metrics) level (m:math) wrap = {
                     &parts = $parts + dimensions prev.a + " " + kind + " " + gap.show + " "
                     // Keep the left context for binary/unary classification.
                     my fresh = frame {tag:"mrow",level:level,tight:false,a:empty,b:empty,c:empty,atom:prev.atom,mark:"",cols:0,rows:0}
-                    close_tag f [p,fresh,frames[2]] $cells
-                else: close_tag f frames $cells
+                    [p,fresh,frames[2]]
+                else: frames
+                my next = close_tag f pending $cells
                 if p.tag == "mtd":
                     my blank = p.a.id < 0 and frames[1].cols == 1 and frames[2].mark == "cases"
                     my b = if blank: empty else: cell p
@@ -813,19 +818,35 @@ my math_parts (f:metrics) level (m:math) wrap = {
     my stack = $stack
     case stack:
         [p] ->
-            my last = finish f p
+            // The initial mrow has no closing tag in the input.
+            my last = finish_row f p
             my head = $whole
             if head.id < 0: (last,"")
             else: (beside head $space last, $parts + dimensions last)
         _ -> builtin::abort "unclosed MathML"
 }
+// One copy of the MathML interpreter for all sites in an article.
+// Only the code is shared. Each request runs under the current drawing
+// handler and allocates its own nodes, including for identical formulas.
+act math_job:
+    our shape: (int,int,int,int,int,str,bool) -> (int,int,int,int,int,str)
+my compose_math (a:[math_job] _) = catch a:
+    math_job::shape (slot,offset,body,roman,level,source,wrap), k ->
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman}
+        my (b,parts) = math_parts f level (math {mathml:source,}) wrap
+        compose_math (k (b.id,b.width,b.up,b.down,b.slot,parts))
+    v -> v
+my request_math (f:metrics) level source wrap = {
+    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,level,source,wrap)
+    (box {id:id,width:w,up:u,down:d,slot:slot},parts)
+}
 my typeset_math (f:metrics) level (m:math) = {
-    my (b,_) = math_parts f level m false
+    my (b,_) = request_math f level m.mathml false
     b
 }
 
 my layout_at f m = typeset_math f 0 m
-our layout (m:math) = layout_at (face 0) m
+our layout (m:math) = { my (b,_) = math_parts (face 0) 0 m false; b }
 
 role Format 'f:
     type inline
@@ -1218,7 +1239,7 @@ my group_center (f:metrics) (b:box) = {
 // Reuse the same leaves in the intact box and in the break candidates.
 // Only the intact grouped version centers its number vertically.
 my single_display (f:metrics) plain grouped = {
-    my (b,parts) = math_parts f 0 (math {mathml:plain,}) true
+    my (b,parts) = request_math f 0 plain true
     my whole = if grouped: group_center f b else: b
     if parts == "": "display " + dimensions whole
     else: "display wrap 400 " + dimensions whole + " " + parts
@@ -1329,7 +1350,7 @@ my sheet (document:rows) = {
         if not (p.kind == "display"): builtin::abort "use --flow for text"
         my a = $out
         my source = p.content
-        my b = layout (math {mathml:source,})
+        my b = layout_at (face 0) (math {mathml:source,})
         &out = if a.id < 0: b else: stack_boxes 1100 a b
     my b = $out
     if b.width > 11654 or b.up+b.down > 16535: builtin::abort "math exceeds the proof sheet"
@@ -1455,7 +1476,7 @@ my article (document:rows) format_block = {
 }
 my output_as (base:style) format_block = {
     my doc = with_style ((paper {site:"",}).render (manuscript::get())) base
-    if flow or web: numbered (article doc format_block) 0 0 1 1 1 1 else: sheet doc
+    compose_math (if flow or web: numbered (article doc format_block) 0 0 1 1 1 1 else: sheet doc)
 }
 my output () = output_as standard (\part -> part.font.paragraph)
 emit (output()) 0

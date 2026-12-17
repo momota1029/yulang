@@ -2469,6 +2469,7 @@ run_cmd do
 #print axioms Yulang.ArticleFrame.capacity
 #print axioms Yulang.ArticleFrame.actual
 #print axioms Yulang.ArticleFrame.opening
+#print axioms Yulang.MathRequests.shared
 #print axioms Yulang.PageSlots.layout_iff
 #print axioms Yulang.ColumnLayout.same_page
 #print axioms Yulang.ColumnLayout.width
