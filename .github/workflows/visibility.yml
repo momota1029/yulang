@@ -82,7 +82,7 @@ jobs:
           lake-package-directory: lean
           auto-config: false
           build: true
-          build-args: '--wfail Yulang.RustSweep Yulang.SccMeasuredRead Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.TransferAudit Yulang.RestoredFrames Yulang.PendingBarriers Yulang.WindowInputs Yulang.StructuralReadReplay'
+          build-args: '--wfail Yulang.RustSweep Yulang.SccMeasuredRead Yulang.GraphReplay Yulang.PortProjection Yulang.CallSite Yulang.FormalRoutes Yulang.ConsumerPlans Yulang.ReceiverScope Yulang.BypassSearch Yulang.TransferAudit Yulang.RestoredFrames Yulang.PendingBarriers Yulang.WindowPayments Yulang.StructuralReadReplay'
           use-mathlib-cache: false
       - name: Replay compiler and VM observations in the Lean kernel
         run: |
@@ -111,7 +111,7 @@ jobs:
           lake-package-directory: lean
           auto-config: false
           build: true
-          build-args: '--wfail Yulang.OutputReplay Yulang.InstantiatedReplay Yulang.TransportReplay Yulang.CaptureFrontier'
+          build-args: '--wfail Yulang.OutputReplay Yulang.InstantiatedReplay Yulang.TransportReplay Yulang.CaptureFrontier Yulang.RustPacked'
           use-mathlib-cache: false
       - name: Replay associated outputs, specialization tables and capture dependencies
         run: |
