@@ -84,6 +84,7 @@ fn check_output_reads() {
     let prelude = Prelude::standard().unwrap();
     REPORT.set(Some(Report::default()));
     for (source, expected) in cases::programs() {
+        grounded::clear();
         match prelude.compile_script(source.as_str().into()) {
             Ok(script) => assert_eq!(
                 script.run(&mut Vec::new(), 64).unwrap(),
@@ -98,6 +99,10 @@ fn check_output_reads() {
     }
     let log = REPORT.take().unwrap();
     log.require(&[
+        "integer receiver",
+        "integer key",
+        "boolean receiver",
+        "string receiver",
         "varying",
         "paired",
         "resolved",
@@ -111,8 +116,9 @@ fn check_output_reads() {
         "nonempty intersection",
     ]);
     if let Some(path) = std::env::var_os("YULANG_OUTPUT_REPORT") {
-        let mut proof =
-            String::from("import Yulang.OutputReplay\nopen Yulang.UnifiedInference.OutputReplay\n");
+        let mut proof = String::from(
+            "import Yulang.GroundedDispatch\nopen Yulang.UnifiedInference.OutputReplay\n",
+        );
         for line in log.finish() {
             writeln!(proof, "example : {line} := by decide +kernel").unwrap();
         }
@@ -121,3 +127,4 @@ fn check_output_reads() {
 }
 
 mod cases;
+pub(in super::super) mod grounded;

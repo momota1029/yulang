@@ -60,6 +60,23 @@ impl Table {
 }
 
 impl Graph {
+    pub(in super::super) fn direct_input(&mut self, ports: (Id, Id, Id), site: &Node) {
+        self.direct_inputs.insert(ports, site.clone());
+    }
+
+    // GroundedDispatch.delivered_iff. This exact key was chosen before
+    // consuming the demand. Keep it on its original source occurrence
+    // only. The packed pass already carries the two widening keys.
+    pub(super) fn retain_input(&mut self, ports: (Id, Id, Id), key: Base) {
+        if matches!(key, Base::Int | Base::Str | Base::Bool)
+            && let Some(site) = self.direct_inputs.remove(&ports)
+        {
+            #[cfg(test)]
+            attached::output_replay::grounded::emit(&site, ports);
+            self.inner_representations.push((site, key));
+        }
+    }
+
     // The formal port, not just the particular value that arrived,
     // determines which instance of a shared callback must be entered.
     pub(in super::super) fn argument_site(&mut self, callee: Id, argument: &Node) {
@@ -326,7 +343,15 @@ impl Driver<'_> {
             .representations
             .as_ref()
             .and_then(|p| p.lookup(node))
-            .unwrap_or_else(|| self.representations.get(node).copied());
+            // A direct method's non-widening key can refer to its first
+            // argument, not the receiver at this dot. Only fixed_input
+            // consumes such keys, at the dispatch point.
+            .unwrap_or_else(|| {
+                self.representations
+                    .get(node)
+                    .copied()
+                    .filter(|b| matches!(b, Base::Rat | Base::Float))
+            });
         tag.recover(selected).data(e)
     }
 }

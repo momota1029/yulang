@@ -209,6 +209,13 @@ impl Dot {
                 ));
             }
         }
+        if declaration.is_some()
+            && !collection
+            && wrapper.is_none()
+            && self.node.kind() == K::FieldTail
+        {
+            g.direct_input((self.value, key, item), &self.node);
+        }
         g.keyed_sites.push(self.node.clone());
         g.elements.push((
             self.value,
@@ -223,6 +230,13 @@ impl Dot {
             }),
             item,
         ));
+        #[cfg(test)]
+        if let Some((receiver, Some(selector), output)) = g.elements.last() {
+            attached::output_replay::grounded::demand(
+                &self.node,
+                (*receiver, selector.port, *output),
+            );
+        }
         Some(())
     }
 }

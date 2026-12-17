@@ -44,6 +44,7 @@ pub(super) fn read(
             .exact()
             .map_or_else(|| "none".into(), |b| format!("some {}", lower(b)));
         let answer = format!("⟨{blocked},{hi},{exact}⟩");
+        attached::output_replay::grounded::read(input, &original, &answer);
         log.insert(format!("check {original} {answer} = true"));
 
         // Mutate one side only. In particular, treating caps as fixed

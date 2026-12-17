@@ -7,6 +7,19 @@ use crate::effect::nominal::syntax::{
 };
 
 impl Driver<'_> {
+    // An untagged return from a closed entry still has a solved type
+    // at a direct method use. Its physical value alone is insufficient.
+    fn fixed_input(&self, site: &Node, mut value: Data) -> Data {
+        if let Data::Inferred(_, tag @ None) = &mut value
+            && let Some(&b @ (Base::Int | Base::Str | Base::Bool)) = self.representations.get(site)
+        {
+            *tag = Some(b);
+            #[cfg(test)]
+            output_replay::grounded::consume(site, &value);
+        }
+        value
+    }
+
     fn collection_element(&self, value: &Data) -> Option<Upper> {
         let Data::Record(Some(name), fields) = value else {
             return None;
@@ -50,6 +63,7 @@ impl Driver<'_> {
         {
             return self.draw_manuscript(env, value, site);
         }
+        key = self.fixed_input(site, key);
         let mut current = value;
         let mut delegate: Option<Rc<Delegate>> = None;
         // Each pending pair is a strict binary operation on two verified
@@ -180,6 +194,7 @@ impl Driver<'_> {
         call_end: &Node,
     ) -> Check<Data> {
         let env = scope.body;
+        let value = self.fixed_input(site, value);
         let (signature, _) = self
             .attached
             .signature(method)

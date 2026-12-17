@@ -271,6 +271,7 @@ impl Graph {
             {
                 use attached::evidence::{self, InputKey};
                 let mut receiver = None;
+                let mut exact = None;
                 let selected = if let Some(role) = selector.unary() {
                     use attached::ReceiverKey;
                     // Rigid parameters use the same given dictionaries as
@@ -287,6 +288,7 @@ impl Graph {
                                 let answer = role
                                     .scalar_answer(b)
                                     .inspect_err(|_| receiver = Some(input))?;
+                                exact = Some(b);
                                 return Ok((answer.value, answer.rows));
                             }
                         } else {
@@ -342,8 +344,9 @@ impl Graph {
                         if self.probing && !matches!(key, InputKey::Rigid(_)) {
                             self.assumed.selected.push((source, role, key));
                         }
-                        #[cfg(test)]
                         if let InputKey::Fixed(base) = key {
+                            exact = Some(base);
+                            #[cfg(test)]
                             self.record_prerequisite(source, role, base, &answer);
                         }
                         Ok((answer.value, answer.rows))
@@ -351,6 +354,9 @@ impl Graph {
                 };
                 match selected {
                     Ok((value, rows)) => {
+                        if let Some(b) = exact {
+                            self.retain_input((source, selector.port, item), b);
+                        }
                         for &(slot, row) in &selector.rows {
                             self.offer(row, &rows[slot]);
                         }

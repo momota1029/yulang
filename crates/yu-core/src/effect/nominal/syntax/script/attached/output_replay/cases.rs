@@ -29,6 +29,29 @@ impl F (w 't) where F('t,v=int):
 
 pub(super) fn programs() -> Vec<(String, Option<&'static str>)> {
     let mut cases = vec![(format!("{F}\nour read (x:float)=x.f\nread 2"), Some("99"))];
+    let keyed = "role Pick 'a 'k:
+    type v
+    type e
+    our a.pick: 'k -> [e] v
+struct c {n:int} with:
+    impl Pick int:
+        type v=int
+        type e=[ask]
+        our p.pick _=ask::get()";
+    for (result, body, answer) in [
+        ("n", "(go 2).f", "42"),
+        ("n", "(c {n:0}).pick (go 2)", "42"),
+        ("true", "(go 2).f", "1"),
+        ("\"z\"", "(go 2).f", "42"),
+    ] {
+        let closed = format!("my go n = if n==0:{result} else: go ((n-2)+1)");
+        cases.push((
+            format!(
+                "{F}\n{keyed}\n{closed}\nour read ()={body}\ncatch read (): ask::get(),_ -> 42"
+            ),
+            Some(answer),
+        ));
+    }
     // First read must wait for true.f, then see the rational floor.
     cases.push((
         format!("{F}\nour read ()=((true.f / 2) + 1).f\ncatch read (): ask::get(),_ -> 42"),

@@ -103,6 +103,9 @@ pub(super) struct Graph {
     demands: HashMap<Id, DemandSite>,
     expressions: HashMap<Id, Node>,
     representation_sites: Vec<(Id, Node)>,
+    // Direct source calls, keyed by (receiver, scalar input, answer).
+    // Forwarded and inherited premises have no occurrence here.
+    direct_inputs: HashMap<(Id, Id, Id), Node>,
     representation_links: Vec<(Node, representations::Links)>,
     pub(super) inner_calls: Vec<(Node, representations::Arguments)>,
     pub(super) lambda_slots: Vec<(Node, Arc<representations::Bindings>)>,

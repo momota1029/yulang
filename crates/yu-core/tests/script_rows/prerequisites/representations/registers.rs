@@ -87,3 +87,82 @@ fn the_initial_argument_and_back_edge_use_one_formal_key() {
         }
     }
 }
+
+#[test]
+fn a_closed_call_uses_the_fixed_receiver_or_fixed_key_at_the_consumer() {
+    let declarations = "impl F bool {type v=int; type e=[]; our x.f=101}
+impl F str {type v=int; type e=[]; our x.f=102}
+role Pick 'a 'k:
+    type v
+    type e
+    our a.pick: 'k -> [e] v
+struct c {n:int} with:
+    impl Pick int:
+        type v=int
+        type e=[ask]
+        our p.pick _=ask::get()
+    impl Pick float:
+        type v=int
+        type e=[]
+        our p.pick _=99";
+    for (result, step, row, n) in [
+        ("n", "1", "[ask] ", "42"),
+        ("n", "1.0", "", "99"),
+        ("true", "1", "", "101"),
+        ("\"z\"", "1", "", "102"),
+    ] {
+        let go = format!("{declarations}\nmy go n = if n==0:{result} else: go ((n-2)+{step})");
+        for i in [0, 2] {
+            evaluate(&format!("{go}\nour read ()=(go {i}).f"), row, n);
+            if result == "n" {
+                evaluate(
+                    &format!("{go}\nour read ()=(c {{n:0}}).pick (go {i})"),
+                    row,
+                    n,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn recursive_arithmetic_does_not_turn_an_open_upper_bound_into_int() {
+    for cap in ["int", "rat", "float"] {
+        for effect in ["[]", "[ask]"] {
+            let program = format!(
+                "impl F bool {{type v=int; type e=[]; our x.f=1}}
+my go n = if n==0:n else: go ((n-2)+1)
+struct w 't {{x:'t}}
+impl F (w 't) where F('t,v={cap}):
+    type v=int
+    type e={effect}
+    our p.f=(go p.x.f).f
+our read ()=(w {{x:true}}).f"
+            );
+            if cap == "int" && effect == "[ask]" {
+                evaluate(&program, "[ask] ", "42");
+            } else {
+                assert_eq!(
+                    reject(format!(
+                        "{EFFECT}\n{GENERIC}\n{program}\ncatch read (): ask::get(),_ -> 42"
+                    )),
+                    Cause::InconsistentTypes,
+                    "{program}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_case_or_list_projection_still_uses_its_own_demand() {
+    let f = "impl F bool {type v=int; type e=[]; our x.f=1}";
+    for expr in [
+        "(case true.f: x -> x)",
+        "[true.f][0]",
+        "[true.f,1][0]",
+        "(case [true.f]: [a,..] -> a, [] -> 1)",
+    ] {
+        evaluate(&format!("{f}\nour read ()=({expr}).f"), "[ask] ", "42");
+    }
+}
