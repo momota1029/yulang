@@ -6,6 +6,7 @@ use weak::positions::port;
 
 #[derive(Clone, Default)]
 pub(in super::super) struct Trace {
+    pub(in super::super) writes: usize,
     pub(in super::super) popped: usize,
     pub(in super::super) trace: Vec<usize>,
     pub(in super::super) sent: Vec<(Id, bool)>,
@@ -20,9 +21,14 @@ thread_local! {
 }
 
 impl Trace {
-    pub(in super::super) fn begin(stack: &[(Id, usize)], skip: bool) -> Option<Self> {
+    pub(in super::super) fn begin(
+        stack: &[(Id, usize)],
+        skip: bool,
+        table: Option<&[bool]>,
+    ) -> Option<Self> {
         SAMPLES.with_borrow(Option::is_some).then(|| Self {
             skip,
+            writes: table.map_or(0, <[bool]>::len),
             roots: stack.iter().map(|p| p.0).collect(),
             ..Self::default()
         })
@@ -47,8 +53,8 @@ impl Trace {
 
     fn replay(&self) -> String {
         let sample = format!(
-            "⟨#[{}], {}, {:?}, {}, {:?}, {:?}⟩",
-            self.graph, self.skip, self.roots, self.popped, self.trace, self.sent
+            "⟨#[{}], {}, {:?}, {}, {:?}, {:?}, {}⟩",
+            self.graph, self.skip, self.roots, self.popped, self.trace, self.sent, self.writes
         );
         match &self.inputs {
             None => format!("check {sample}"),
@@ -124,6 +130,22 @@ fn check_sparse_interface() {
         );
     }
     let example = fixture();
+    // One root with enough ports for a non-empty sparse phase.
+    let mut g = Graph::default();
+    for _ in 0..44 {
+        g.literal(Bound::scalar(Base::Int));
+    }
+    g.lists.insert(0, 1);
+    g.mark_interface([0], |_, _| {});
+    g.lists.insert(1, 2);
+    g.lists.insert(2, 0);
+    g.mark_interface([0], |_, _| {});
+    let promoted = SAMPLES.with_borrow_mut(|s| s.as_mut().unwrap().pop().unwrap());
+    let small = SAMPLES.with_borrow_mut(|s| s.as_mut().unwrap().pop().unwrap());
+    assert_eq!(
+        (small.writes, promoted.writes, example.writes),
+        (0, 135, 30)
+    );
     let runs = SAMPLES.with_borrow_mut(|s| s.take().unwrap());
     let scripts = runs.iter().map(Trace::replay).collect::<BTreeSet<_>>();
     let first = runs
@@ -146,7 +168,10 @@ fn check_sparse_interface() {
     let mut out = String::from(
         "import Yulang.ExposureTrial\nopen Yulang.UnifiedInference.SccProjection.Exposure.Sparse\n",
     );
-    for s in scripts.into_iter().chain([example.replay()]) {
+    for s in scripts
+        .into_iter()
+        .chain([example.replay(), small.replay(), promoted.replay()])
+    {
         out += &format!("example : {s} = true := by decide +kernel\n");
     }
     let mut reject = |src: &Trace, alter: fn(&mut Trace)| {
@@ -155,6 +180,9 @@ fn check_sparse_interface() {
         out += &format!("example : {} = false := by decide +kernel\n", t.replay());
     };
     reject(&example, |t| t.popped += 1);
+    reject(&small, |t| t.writes = 132);
+    reject(&promoted, |t| t.writes -= 1);
+    reject(&example, |t| t.writes = 0);
     reject(&example, |t| t.skip = true);
     reject(&example, |t| t.roots.push(10));
     reject(&example, |t| t.roots.reverse());

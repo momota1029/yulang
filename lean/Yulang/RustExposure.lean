@@ -1,4 +1,5 @@
 import Yulang.ExposureTrial
+import Yulang.RegionSwitch
 
 /-!
 # Render the proved queue update and transitions for Graph
@@ -66,7 +67,7 @@ private def compile (pad : String) : Command → String
     compile (pad ++ "    ") code ++ pad ++ "}\n"
 
 private def walk :=
-  "// Sparse.implements, Sparse.transition. This walk only preserves sets.\n" ++
+  "// Sparse.implements and Region.Switch.loop_iff. This walk only preserves sets.\n" ++
   "// The callback cannot depend on which position is visited first.\n" ++
   "impl Graph {\n" ++
   "    pub(super) fn mark_interface(\n" ++
@@ -77,19 +78,45 @@ private def walk :=
   "        let skip = self.product_bounds.is_empty();\n" ++
   "        let mut seen = HashSet::new();\n" ++
   "        let mut stack: Vec<_> = roots.into_iter().map(|i| (i, " ++ lane .pos ++ ")).collect();\n" ++
+  "        const { assert!(size_of::<Port>() >= 3) }\n" ++
+  "        let slots = 3 * self.ports.len();\n" ++
+  "        let cutoff = slots / " ++ toString Region.Switch.ratio ++ ";\n" ++
+  "        let mut dense = (stack.len() > cutoff).then(|| vec![false; slots]);\n" ++
   "        #[cfg(test)]\n" ++
-  "        let mut trace = upper_probe::sparse::Trace::begin(&stack, skip);\n" ++
+  "        let mut trace = upper_probe::sparse::Trace::begin(&stack, skip, dense.as_deref());\n" ++
   "        while let Some((i, mode)) = stack.pop() {\n" ++
   "            #[cfg(test)]\n" ++
   "            if let Some(t) = &mut trace {\n" ++
   "                t.popped += 1;\n" ++
   "            }\n" ++
-  "            if !seen.insert((i, mode)) {\n" ++
-  "                continue;\n" ++
+  "            let key = 3 * i + mode;\n" ++
+  "            if let Some(table) = &mut dense {\n" ++
+  "                if std::mem::replace(&mut table[key], true) {\n" ++
+  "                    continue;\n" ++
+  "                }\n" ++
+  "            } else {\n" ++
+  "                if !seen.insert(key) {\n" ++
+  "                    continue;\n" ++
+  "                }\n" ++
+  "                if seen.len() > cutoff {\n" ++
+  "                    let mut table = vec![false; slots];\n" ++
+  "                    #[cfg(test)]\n" ++
+  "                    if let Some(t) = &mut trace {\n" ++
+  "                        t.writes += table.len();\n" ++
+  "                    }\n" ++
+  "                    for k in std::mem::take(&mut seen) {\n" ++
+  "                        #[cfg(test)]\n" ++
+  "                        if let Some(t) = &mut trace {\n" ++
+  "                            t.writes += 1;\n" ++
+  "                        }\n" ++
+  "                        table[k] = true;\n" ++
+  "                    }\n" ++
+  "                    dense = Some(table);\n" ++
+  "                }\n" ++
   "            }\n" ++
   "            #[cfg(test)]\n" ++
   "            if let Some(t) = &mut trace {\n" ++
-  "                t.trace.push(3 * i + mode);\n" ++
+  "                t.trace.push(key);\n" ++
   "            }\n" ++
   "            if mode != " ++ lane .pred ++ " {\n" ++
   "                let positive = mode == " ++ lane .pos ++ ";\n" ++

@@ -45,7 +45,7 @@ fn children(g: &Graph, i: Id, mode: usize, skip: bool, mut push: impl FnMut(Id, 
     }
 }
 
-// Sparse.implements, Sparse.transition. This walk only preserves sets.
+// Sparse.implements and Region.Switch.loop_iff. This walk only preserves sets.
 // The callback cannot depend on which position is visited first.
 impl Graph {
     pub(super) fn mark_interface(
@@ -56,19 +56,45 @@ impl Graph {
         let skip = self.product_bounds.is_empty();
         let mut seen = HashSet::new();
         let mut stack: Vec<_> = roots.into_iter().map(|i| (i, 0)).collect();
+        const { assert!(size_of::<Port>() >= 3) }
+        let slots = 3 * self.ports.len();
+        let cutoff = slots / 64;
+        let mut dense = (stack.len() > cutoff).then(|| vec![false; slots]);
         #[cfg(test)]
-        let mut trace = upper_probe::sparse::Trace::begin(&stack, skip);
+        let mut trace = upper_probe::sparse::Trace::begin(&stack, skip, dense.as_deref());
         while let Some((i, mode)) = stack.pop() {
             #[cfg(test)]
             if let Some(t) = &mut trace {
                 t.popped += 1;
             }
-            if !seen.insert((i, mode)) {
-                continue;
+            let key = 3 * i + mode;
+            if let Some(table) = &mut dense {
+                if std::mem::replace(&mut table[key], true) {
+                    continue;
+                }
+            } else {
+                if !seen.insert(key) {
+                    continue;
+                }
+                if seen.len() > cutoff {
+                    let mut table = vec![false; slots];
+                    #[cfg(test)]
+                    if let Some(t) = &mut trace {
+                        t.writes += table.len();
+                    }
+                    for k in std::mem::take(&mut seen) {
+                        #[cfg(test)]
+                        if let Some(t) = &mut trace {
+                            t.writes += 1;
+                        }
+                        table[k] = true;
+                    }
+                    dense = Some(table);
+                }
             }
             #[cfg(test)]
             if let Some(t) = &mut trace {
-                t.trace.push(3 * i + mode);
+                t.trace.push(key);
             }
             if mode != 2 {
                 let positive = mode == 0;
