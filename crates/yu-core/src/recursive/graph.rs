@@ -7,6 +7,7 @@ pub(crate) struct Components {
     pub(crate) safe: Vec<bool>,
 }
 
+mod finish;
 mod transpose;
 
 pub(crate) use transpose::transpose;
@@ -15,29 +16,7 @@ pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usiz
     let n = edges.len();
     let (offsets, rev) = transpose(edges);
     // Finish times in the transpose put dependencies first in pass two.
-    let mut seen = vec![false; n];
-    let mut order = Vec::with_capacity(n);
-    let mut dfs = Vec::new();
-    for i in 0..n {
-        if seen[i] {
-            continue;
-        }
-        seen[i] = true;
-        dfs.push((i, offsets[i]));
-        while let Some((v, next)) = dfs.last_mut() {
-            if *next < offsets[*v + 1] {
-                let w = rev[*next];
-                *next += 1;
-                if !seen[w] {
-                    seen[w] = true;
-                    dfs.push((w, offsets[w]));
-                }
-            } else {
-                order.push(*v);
-                dfs.pop();
-            }
-        }
-    }
+    let order = finish::finish(&offsets, &rev);
 
     let mut index = vec![usize::MAX; n];
     let mut members = Vec::new();

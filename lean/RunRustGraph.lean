@@ -1,10 +1,11 @@
-import Yulang.RustTranspose
+import Yulang.RustFinish
 
 open Yulang.UnifiedInference.SccProjection
 
 def main (args : List String) : IO Unit := do
   let dir := "../crates/yu-core/src/recursive/graph/"
-  for (name, expected) in [("transpose", CSR.Rust.source)] do
+  for (name, expected) in [("transpose", CSR.Rust.source),
+      ("finish", Kosaraju.Cursor.Rust.source)] do
     let file := dir ++ name ++ ".rs"
     if args == ["--write"] then
       IO.FS.writeFile file expected

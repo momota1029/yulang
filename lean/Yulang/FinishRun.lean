@@ -78,4 +78,34 @@ theorem exact (ok : Bounded g) (done : Pass g k x) :
   rw [List.mem_range,← reverse_size g]
   exact ⟨iso.bounded i,iso.complete i⟩
 
+/-- A frame already on the stack still has its return to perform.
+Thus the proof of space usage needs no second set of DFS invariants. -/
+def storage (s : State) := s.todo.dfs.length + s.out.length
+
+theorem retained {r : State} (h : step b s = some r) : storage s ≤ storage r := by
+  rcases s with ⟨flags,⟨_|⟨f,rest⟩,roots⟩,out⟩
+  · cases roots with
+    | nil => cases h
+    | cons i tail =>
+      simp only [step,fetch,Option.map_some,visit] at h
+      split at h <;> cases h <;> simp [storage,descend]
+  · simp only [step,fetch] at h
+    split at h
+    · simp only [Option.map_some,visit] at h
+      split at h <;> cases h <;> simp [storage,descend] <;> omega
+    · cases h; simp [storage,visit,Nat.add_assoc,Nat.add_comm 1]
+
+theorem Run.space (done : Run b s k x) : storage s ≤ x.length := by
+  induction done with
+  | @done s h =>
+    have empty : s.todo.dfs = [] := by
+      rcases s with ⟨_,⟨frames,roots⟩,_⟩
+      cases frames with
+      | nil => rfl
+      | cons f rest =>
+        simp only [step,fetch] at h
+        split at h <;> cases h
+    simp [storage,empty]
+  | next first _ ih => exact Nat.le_trans (retained first) ih
+
 end Yulang.UnifiedInference.SccProjection.Kosaraju.Cursor
