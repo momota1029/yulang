@@ -4,7 +4,9 @@
 のうち、名前と依存先が解決した核を扱う。再帰の有限展開との比較は
 [SequentialLink](Yulang/SequentialLink.lean) の `Linked.closed`、
 関数を含む要求・応答と共有辞書の実行は
-[WindowArrowAssurance](Yulang/WindowArrowAssurance.lean) の `Windows.sound` から読む。
+[WindowArrowAssurance](Yulang/WindowArrowAssurance.lean) の `Windows.sound`、
+関数表まで含めた閉じた実行は
+[WindowArrowImageClosed](Yulang/WindowArrowImageClosed.lean) の `Closed.sound` から読む。
 最初の三節では定理名の先頭の `Yulang.UnifiedInference.SequentialExecution` を省く。
 
 ## 打ち切りと実行の区別
@@ -99,6 +101,43 @@
 任意の外部関数は計算の内部表現を検査できる。このため外部呼び出しでは元の表現に
 戻して渡し、返された計算を変換する。この変換のコスト、物理的な共有、
 Rust VM 全体との一致は上の探索数や同値の定理に含まれない。
+
+## 外部関数の本体まで同じ機械で動かす
+
+この節の名前空間は `Yulang.UnifiedInference.ArrowPackets.Windows.Image`。
+[WindowArrowImage](Yulang/WindowArrowImage.lean) では
+`external` が再帰プログラムの配列の位置を持つ。関数本体のスロット 0 に
+未評価の引数を、その後ろに自分自身を含む関数表を渡す。例えば先頭の関数から
+二番目を呼ぶときはスロット 2 を使い、二番目から先頭へはスロット 1 で戻れる。
+`prepare` はこの表を一度作る。`enter_body` は引数の内部にある継続もそのまま
+本体へ渡すことを示す。呼び出しのたびに元の表現へ戻す処理はない。
+
+| 入口 | 型を検査するもの | 実行について仮定するもの |
+|---|---|---|
+| [Image.sound](Yulang/WindowArrowImageAssurance.lean) | クライアント、補助関数、必要な辞書 | §6 の四条件のうち `Outer` が、外から渡す各計算について全観測深さでの型適合を含む |
+| [Image.Closed.sound](Yulang/WindowArrowImageClosed.lean) | 上記に加えて関数表の全本体。未使用の本体も含む | 入力計算は自分で作る。宣言の整合性、コンパイル成功、公開スキームの具体化から `Outer` を導く |
+
+開いた入口では任意の入力計算を受け取れる。外から渡すアドレスを関数型で
+使えることは `Outer` が要求し、その前提だけから表全体を検査したとは言えない。
+閉じた入口では各アドレスの引数・結果に値型と行を指定し、その矢印を全本体の
+環境で共有する。相互再帰の型は宣言する。
+[WindowArrowImageTyping](Yulang/WindowArrowImageTyping.lean) の `check_iff`
+は各本体で `inferGroups` が作る制約と型判断の一致を示す。`Checked.member` は
+観測深さへの強帰納で全アドレスの関数としての適合を導く。停止性は仮定しない。
+`Closed.compile` が成功しても、制約に解があるかは `Instance` の条件に残る。
+`Closed.compile_iff` はその解を本体・クライアントの型判断と双方向に結ぶ。
+
+閉じた実行は `Closed.boot` で開始する。
+[WindowArrowImageRuns](Yulang/WindowArrowImageRuns.lean) の `drive R m` は
+最大 `m + 1` 回進め、途中なら `step` に次の状態を返す。`split` により途中から
+続けても一度に進めた場合と一致する。`feed` で同じ要求に複数の応答を試せる。
+`Closed.failed_iff` は起動時のリンク失敗を、`Closed.observation_iff` は起動後の
+失敗を含むやり取りを参照機械と照合する。どちらも型適合を前提にしない。
+[WindowArrowImageSafety](Yulang/WindowArrowImageSafety.lean) の
+`SafeState.response` は型に合う応答・適用の先に安全な状態が存在することを示す。
+
+配列の位置の符号化や基本値 `Word` はこの Lean 実行器の表現である。
+Rust の値表現、アドレス割り当て、ネイティブ関数の実装はこの証明の対象外となる。
 
 ## Rust から検査する範囲
 
