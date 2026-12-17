@@ -255,6 +255,21 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ArrowPackets.Byte.read_build
 #print axioms Yulang.UnifiedInference.ArrowPackets.Byte.build_read
 #print axioms Yulang.UnifiedInference.ArrowPackets.Byte.build_size
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.tick_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.drive_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.feed_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.dialogue_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.failure_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.silent_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.shared_order
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.table_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.link_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.sound
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.closed
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.prefix_iff
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.observations
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.link_failed
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.resume_twice
 
 -- Signed structural interfaces
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.inspected

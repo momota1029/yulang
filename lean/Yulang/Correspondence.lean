@@ -2,7 +2,7 @@
 import Yulang.Certified
 import Yulang.WindowArrowAssuredReceiver
 import Yulang.WindowArrowAbortClosed
-import Yulang.ArrowByteProgram
+import Yulang.WindowByteAssurance
 
 -- Structural inference and compiled interface checks
 import Yulang.StructuralSourceInterface

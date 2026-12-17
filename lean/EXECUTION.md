@@ -139,6 +139,28 @@ Rust VM 全体との一致は上の探索数や同値の定理に含まれない
 配列の位置の符号化や基本値 `Word` はこの Lean 実行器の表現である。
 Rust の値表現、アドレス割り当て、ネイティブ関数の実装はこの証明の対象外となる。
 
+## 命令の番地を使って同じ計算をする
+
+[統合定理](ASSURANCE.md) から実行側だけをたどるときは
+[WindowByteAssurance.sound](Yulang/WindowByteAssurance.lean) を読む。
+名前空間は `Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode`。
+`Certified.infer` で得たコードに `lower` を適用した機械の安全性を同じ四条件から示す。
+
+1. [ArrowByteCode](Yulang/ArrowByteCode.lean) と [ArrowByteProgram](Yulang/ArrowByteProgram.lean)
+   は子から順に命令を置く。元の項に戻る向きはすべての項、逆向きは正準な配置が対象。
+   `compile_size` と `build_size` は構文の大きさと命令数の関係を与える。
+2. [WindowByteLink](Yulang/WindowByteLink.lean) は補助関数と辞書の実装を先に命令化して共有する。
+   `table_eq` は辞書要求ごとに元の計算と結果が等しいことを、`link_eq` は起動失敗も含む一致を示す。
+3. [WindowByteMachine](Yulang/WindowByteMachine.lean) で閉包と継続が持つのは命令を指す番地。
+   [WindowByteSimulation](Yulang/WindowByteSimulation.lean) は `tick_eq`、`drive_eq`、`feed_eq`
+   から、任意の対話、失敗、内部で進み続ける計算まで元の機械と対応させる。
+4. `prefix_iff` は正しい型の応答を与えて観測を繰り返したときの安全性を両方向に移す。
+   `observations` と `link_failed` は型の前提を使わず基準実行に直接つながる。
+   `resume_twice` では同じ番地と継続から二つの応答を独立に再開できる。
+
+ここでの命令は Lean の配列上のデータである。
+一つの命令が使う環境やスタックの長さ、Rust でのメモリ配置と転送費用は命令数に含めない。
+
 ## Rust から検査する範囲
 
 リポジトリのルートで [lean/check-visibility.sh](check-visibility.sh) を実行する。

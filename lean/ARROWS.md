@@ -4,6 +4,12 @@
 のうち、解決済みの再帰群と辞書を扱う。以下の名前は
 `Yulang.UnifiedInference.ArrowPackets` の中にある。
 
+この章では関数を送るための型判断から読む。起動から命令の実行までを追う場合は
+[統合定理](ASSURANCE.md) と [命令の対応](EXECUTION.md#命令の番地を使って同じ計算をする) を参照。
+数値を受け取る辞書を使う場合、[Receiver.assured](Yulang/WindowArrowAssuredReceiver.lean)
+が同じ安全性の四条件から観測できる値を取り出す。
+実際に使う位置では `CheckedCall` により、配線や呼び出し先を別に検査する必要がある。
+
 ## 保証の入口
 
 最初に [Assurance.sound](Yulang/ArrowAssurance.lean) を読む。ソースには外側の環境 Γ、

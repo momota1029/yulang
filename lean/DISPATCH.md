@@ -1,0 +1,51 @@
+# 辞書を選ぶ型と実際の値
+
+例えば片方の枝が `int`、もう片方が `float` を返すと、結果の型は `float` になる。
+`int` の枝を通ったときにも、次の呼び出しが使う辞書は `float` のものになる。
+辞書ごとに返り値や効果が違うので、この判断が外れると公開型の保証が崩れる。
+一方、数値の表現を必要とする前に、値を一律に変換する必要はない。
+
+## 1　解を列挙しないための仕様
+
+1. [AssociatedBounds](Yulang/AssociatedBounds.lean) の `Fixed` は、許されるすべての子辞書の
+   出力に対して同じ型になるという判断。`Capped` はすべての出力が指定の上界に収まるという判断。
+   例えば `value=float` と公開されていても、子の実際の出力は `int` のことがある。
+   `universal_iff` と `covariant_iff` はこの差を保ったまま、比較を端点に帰着する。
+   同じ変数が複数箇所に出ても、代入のたびに値は一つに決まる。
+2. [AssociatedRows](Yulang/AssociatedRows.lean) と [RowScan](Yulang/RowScan.lean) は行を扱う。
+   整列した操作の列について、共通の許可・包含・一致をカーソルで検査できる。
+   [PendingOutputs](Yulang/PendingOutputs.lean) の `stable` は、未解決の生成元に依存しない
+   読み取りが次の解決後も同じであることを示す。依存先の変更範囲を `Wave` の条件で明示する。
+3. [DispatchRepresentation](Yulang/DispatchRepresentation.lean) は、受け手の型を決める前に
+   残す情報を述べる。`float` と `rat` のそれぞれに対して、選べる根拠と選択を妨げる根拠を集める。
+   [DispatchProgram](Yulang/DispatchProgram.lean) は呼び出しを任意個つなげる。
+   具体化位置を結ぶ辺、共有する変数、各本体の循環を含めて、一つの代入に対する意味を定める。
+
+## 2　同値性と計算量
+
+| 定理 | 検査が置き換える計算 |
+|---|---|
+| [OutputScan.fixed_iff と capped_iff](Yulang/OutputScan.lean) | 到達する生成元を一度集計。上界だけ必要な箇所で単一の辞書を要求しない |
+| [PackedReach.linear と solve_iff](Yulang/PackedReach.lean) | 四つの事実をまとめてスタックで伝播。頂点数 `V`、辺数 `E` に対して pop は高々 `V + 4E` 回 |
+| [PackedDispatch.group_iff](Yulang/PackedDispatch.lean) | 事前に計算した本体の情報と各呼び出しの情報を合流。四つの独立な探索と各ビットが一致 |
+| [DispatchMachine.total、sound、exact_iff](Yulang/DispatchMachine.lean) | 有効な配線と添字の範囲で呼び出し列を処理。終了性と結果の両方向。中間の答えが正しいという仮定は不要 |
+| [NumericExecution.execution](Yulang/NumericExecution.lean) | 辞書の選択から必要な表現への変換まで。実行時の値は型に適合するものを任意に取る |
+
+`float` への変換は [Binary64Cast](Yulang/Binary64Cast.lean) の丸めを基準にする。
+[Binary64Plan](Yulang/Binary64Plan.lean) は有理数の除算を高々一回にする。
+[Binary64Integer](Yulang/Binary64Integer.lean) は整数の上位の桁と捨てた部分の非零性だけを使う。
+ちょうど中間の丸め、非正規化数、符号、無限大を含むビット列が一致する。
+桁の読み取りや多倍長の演算そのものを定数時間とは仮定しない。
+
+## 3　Rust 側との境界
+
+| 実行する検査 | 出力と観測 |
+|---|---|
+| [check-outputs.sh](check-outputs.sh) | [上界の判断表](../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/prerequisites/outputs.rs) と [実際の出力候補](Yulang/OutputReplay.lean) |
+| [check-stored.sh](check-stored.sh) | [束縛と射影](Yulang/StoredReplay.lean)。関数を取り出すたびに独立に開く位置と、共有する前提を検査 |
+| [check-dispatch.sh](check-dispatch.sh) | [伝播](../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/representations/packed.rs) と [引数](../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/representations/arguments.rs) の生成結果、[呼び出し列の再検査](Yulang/ChainReplay.lean) |
+| [check-binary64.sh](check-binary64.sh) | [丸め](../crates/yu-core/src/interval/rational/round.rs) の生成結果と、Rust が実際に渡した分子・分母・結果ビット |
+
+証明は、公開した上界と依存グラフ、配線が表す問題に対するもの。
+全プログラムからこれらを取り出す処理、辞書を実行する実際の VM、機械整数の容量やメモリ確保までの保証は残る。
+[実測値](../notes/verification/2026-12-18-outputs/README.md) は伝播、丸め、コンパイラ全体を別々に記録している。
