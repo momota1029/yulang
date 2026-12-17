@@ -68,6 +68,7 @@ impl Image {
                 self.steps[pc] = Step::Handler(Box::new(Control::Resume {
                     owner: 0,
                     source: None,
+                    between: [].into(),
                     hidden: [].into(),
                     answer: Some(answer),
                     dest: Some(dest),

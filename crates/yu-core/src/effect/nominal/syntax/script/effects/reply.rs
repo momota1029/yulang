@@ -25,41 +25,35 @@ struct Path {
     next: usize,
 }
 
-struct Shot {
+pub(super) struct Shot {
+    owner: usize,
     op: usize,
     pc: usize,
     callers: Vec<usize>,
-    blocked: Vec<(usize, u64)>,
+    active: Vec<usize>,
     visible: Visibility,
 }
 
 impl Effects {
     // A later arm may add a new way to reach this resumption. Save
     // the visibility at its use, not the environment of that arm.
-    pub(super) fn note_shot(&mut self, k: &Resumption, env: &Env, pc: usize) {
-        let mut blocked = Vec::new();
-        for &id in &self.active {
+    pub(super) fn shot(&self, k: &Resumption, env: &Env, pc: usize) -> Shot {
+        Shot {
+            owner: k.owner,
+            op: k.operation,
+            pc,
+            visible: env.visible.clone(),
+            callers: self.callers().collect(),
+            active: self.active.clone(),
+        }
+    }
+
+    pub(super) fn note_shot(&mut self, k: &Resumption, shot: Shot) {
+        for &id in &shot.active {
             if id > k.owner {
                 self.replies.entry(id).or_default().waiting.insert(k.owner);
             }
-            for &parent in self.parents[&id].iter() {
-                if !env.visible.admits(id, parent) {
-                    blocked.push((id, parent));
-                }
-            }
         }
-        let callers: Vec<_> = self.callers().collect();
-        let shot = Shot {
-            op: k.operation,
-            pc,
-            visible: if callers.is_empty() {
-                Visibility::default()
-            } else {
-                env.visible.clone()
-            },
-            callers,
-            blocked,
-        };
         self.replies.entry(k.owner).or_default().shots.push(shot);
     }
 }
@@ -274,23 +268,40 @@ impl Shot {
         let Control::Resume { hidden, .. } = step.as_mut() else {
             unreachable!()
         };
+        *hidden = self.route(catalog, row).into_iter().collect();
+    }
+
+    // A restriction at the shot applies to every send of that operation.
+    // A restriction at capture belongs only to the individual occurrence.
+    // The VM makes this second test on the request crossing the bare frame.
+    pub(super) fn route(
+        &self,
+        catalog: &Catalog,
+        row: &mut [Occurrence],
+    ) -> BTreeSet<(usize, usize)> {
         let mut denied = BTreeSet::new();
         for q in row {
             q.pc = self.pc;
             let parent = catalog.ops[q.operation].mark.parent;
+            let protected = q.hidden.contains(&self.owner);
             for &id in &self.callers {
                 if !self.visible.admits(id, parent) {
                     denied.insert((q.operation, id));
                 }
             }
-            for &(id, p) in &self.blocked {
-                if p == parent && !q.hidden.contains(&id) {
+            let mut skip = q.hidden.to_vec();
+            for &id in &self.active {
+                let blocked = !self.visible.admits(id, parent);
+                if blocked {
                     denied.insert((q.operation, id));
-                    q.hidden = q.hidden.iter().copied().chain([id]).collect();
+                }
+                if (blocked || (protected && id > self.owner)) && !skip.contains(&id) {
+                    skip.push(id);
                 }
             }
+            q.hidden = skip.into();
         }
-        *hidden = denied.into_iter().collect();
+        denied
     }
 }
 

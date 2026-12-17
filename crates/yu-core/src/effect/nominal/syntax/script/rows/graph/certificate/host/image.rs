@@ -97,13 +97,14 @@ pub(super) fn read(script: &Script, keys: &[Key], writer: usize) -> Projection {
                 Op::Resume {
                     owner: 0,
                     source: None,
+                    between,
                     hidden,
                     answer: None,
                     dest: None,
                     wrap,
                     after: None,
                     args,
-                } if arm && args.is_empty() && hidden.is_empty() => {
+                } if arm && args.is_empty() && hidden.is_empty() && between.is_empty() => {
                     result.arm.push(Event::Resume(*wrap))
                 }
                 _ => panic!("unexpected command at {pc}"),

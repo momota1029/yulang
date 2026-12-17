@@ -1,0 +1,130 @@
+#![cfg(feature = "syntax")]
+//! §§5.3–5.5. Crossing a bare resumption preserves each send's boundary.
+use yu_core::effect::nominal::syntax::Prelude;
+
+fn check(src: &str, expected: &str) {
+    let mut output = Vec::new();
+    Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+        .run(&mut output, 512)
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(output).unwrap(),
+        format!("{expected}\n"),
+        "{src}"
+    );
+}
+
+const ASK: &str = "act ask:\n    our get: () -> int\n";
+
+fn deep(body: &str, expected: &str) {
+    check(
+        &format!(
+            r#"{ASK}{body}
+our deep(x: [_] _) = catch x:
+    ask::get(), k -> deep (k 5)
+say (deep (g (\i -> ask::get() * 100)))"#
+        ),
+        expected,
+    );
+}
+
+#[test]
+fn origins_are_distinct_even_for_the_same_operation_in_one_suffix() {
+    let body = "our g h = catch (ask::get() + h 0):
+    ask::get(), k -> catch (k 1):
+        ask::get(), k2 -> k2 1000";
+    deep(body, "501");
+    deep(&body.replace("h 0", "h 0 + ask::get()"), "1501");
+    deep(&body.replace("g h", "g (h: _ -> [_] _)"), "100001");
+    deep(&body.replace("k 1", "k 1 + k 2"), "1003");
+}
+
+#[test]
+fn escaped_and_nested_resumers_preserve_the_original_boundary() {
+    deep(
+        r"our grab(x: [_] int) = catch x:
+    ask::get(), k -> k
+    v -> \_ -> v
+our fire (k: _ -> [_] _) = catch (k 1): ask::get(), j -> j 1000
+our g h =
+    my k = grab (ask::get() + h 0)
+    fire k",
+        "501",
+    );
+    deep(
+        "our w(x: [_] _) = catch x: ask::get(), k -> k 1000
+our g h = catch (ask::get() + h 0):
+    ask::get(), k -> w (w (w (k 1)))",
+        "501",
+    );
+    deep(
+        "our lb(x: [_] _) = catch x:
+    ask::get(), k -> lb (k 1000)
+our la(x: [_] _) = catch x:
+    ask::get(), k -> lb (k 1)
+our g h = la (ask::get() + h 0)",
+        "501",
+    );
+    deep(
+        "our lp(x: [_] _, n) = catch x:
+    ask::get(), k -> lp (k n) 1000
+our g h = lp (ask::get() + h 0) 1",
+        "501",
+    );
+}
+
+#[test]
+fn even_a_delimiter_for_a_different_family_preserves_protection() {
+    check(
+        &format!(
+            r"{ASK}pub act esc 'a:
+    pub ret: 'a -> never
+    pub run(x: [_] 'a): 'a = catch x:
+        ret a, _ -> a
+        a -> a
+our g h = catch (ask::get() + h 0):
+    ask::get(), k -> (esc::run (k 1)) + 1000
+say (esc::run (catch (g (\i -> esc::ret 77)): ask::get(), k -> k 5))"
+        ),
+        "77",
+    );
+    check(
+        &format!(
+            r#"{ASK}our g h = catch (ask::get() + h 0):
+    ask::get(), k ->
+        for z in [10, 20]:
+            k 1
+        1000
+for x in [1, 2, 3]:
+    say x
+    say (g (\i -> last))
+say "end""#
+        ),
+        "1\nend",
+    );
+}
+
+#[test]
+fn protected_payload_does_not_constrain_the_resumers_arm() {
+    for value in ["42", r#""zz""#] {
+        check(
+            &format!(
+                r#"act put 'a:
+    our send: 'a -> int
+our excl(s: str) = s + "!"
+our g h = catch (put::send "a" + h 0):
+    put::send s, k -> catch (k 1):
+        put::send s2, k2 -> excl s2
+        v -> "none"
+    v -> "none0"
+our deep(x: [_] _) = catch x:
+    put::send n, k -> deep (k 7)
+say (deep (g (\i -> put::send {value})))"#
+            ),
+            "none",
+        );
+    }
+}

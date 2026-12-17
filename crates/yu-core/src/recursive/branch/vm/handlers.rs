@@ -39,6 +39,8 @@ pub(crate) enum Op {
     Resume {
         owner: usize,
         source: Option<usize>,
+        // New delimiters around this bare shot, including procedure probes.
+        between: Arc<[usize]>,
         hidden: Arc<[(usize, usize)]>,
         answer: Option<usize>,
         dest: Option<usize>,
@@ -425,6 +427,7 @@ impl Op {
                 after,
                 args,
                 hidden,
+                between,
             } => {
                 let handler = match source {
                     None => scope(*owner),
@@ -447,6 +450,7 @@ impl Op {
                 };
                 handler.is_some_and(|h| {
                     port(*answer)
+                        && between.iter().all(|&id| !wrap && *owner < id && id < pc)
                         && after.is_none_or(|block| {
                             *wrap
                                 && source.is_none()
@@ -757,6 +761,7 @@ impl<'a> Runtime<'a> {
                 owner,
                 source,
                 hidden,
+                between: _,
                 answer,
                 dest,
                 wrap,
@@ -1020,29 +1025,39 @@ impl<'a> Runtime<'a> {
                 if (q.hidden.contains(&id) || request.hidden.contains(&id))
                     && let Some(back) = &frame.back
                     && let Some(Step::Handler(op)) = steps.get(back.pc.checked_sub(1)?)
-                    && let Op::Invoke(call) = op.as_ref()
                 {
-                    // A newly installed closure sees the caller of this
-                    // activation. Forwarding the same value does not reset
-                    // its boundary. Capture identity survives multi-shot.
-                    let visible = back.caller.as_ref().is_some_and(|(_, saved)| {
-                        request.installations.iter_mut().any(|(owner, value)| {
-                            if *owner != id
-                                || value
-                                    .as_ref()
-                                    .is_some_and(|v| !call.installed(&saved.main, v))
-                            {
-                                return false;
+                    if let Op::Resume { between, .. } = op.as_ref() {
+                        // Same operation, different origins: a local send in
+                        // the same suffix must still see the new handlers.
+                        for &handler in between.iter() {
+                            if !request.hidden.contains(&handler) {
+                                request.hidden.push(handler);
                             }
-                            *value = None;
-                            true
-                        })
-                    });
-                    for &handler in &call.between {
-                        if visible {
-                            request.hidden.retain(|&old| old != handler);
-                        } else if !request.hidden.contains(&handler) {
-                            request.hidden.push(handler);
+                        }
+                    }
+                    if let Op::Invoke(call) = op.as_ref() {
+                        // A newly installed closure sees the caller of this
+                        // activation. Forwarding the same value does not reset
+                        // its boundary. Capture identity survives multi-shot.
+                        let visible = back.caller.as_ref().is_some_and(|(_, saved)| {
+                            request.installations.iter_mut().any(|(owner, value)| {
+                                if *owner != id
+                                    || value
+                                        .as_ref()
+                                        .is_some_and(|v| !call.installed(&saved.main, v))
+                                {
+                                    return false;
+                                }
+                                *value = None;
+                                true
+                            })
+                        });
+                        for &handler in &call.between {
+                            if visible {
+                                request.hidden.retain(|&old| old != handler);
+                            } else if !request.hidden.contains(&handler) {
+                                request.hidden.push(handler);
+                            }
                         }
                     }
                 }

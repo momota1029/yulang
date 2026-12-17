@@ -162,9 +162,7 @@ impl Driver<'_> {
                         .map(|id| (event.operation, id)),
                 );
                 for &id in &self.effects.active {
-                    if self.effects.parents[&id].contains(&parent)
-                        && !local.visible.admits(id, parent)
-                    {
+                    if !local.visible.admits(id, parent) {
                         hidden.insert((event.operation, id));
                         skip.push(id);
                     }

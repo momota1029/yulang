@@ -430,15 +430,14 @@ impl Driver<'_> {
             Ty::NominalReply(id) => self.product_reply(ReplyProduct::Record(id), site)?,
             _ => self.fresh_port(output),
         };
-        // A callback preserves the delimiters visible at its argument
-        // boundary. An inner handler with the same parent cannot steal it.
+        // A delimiter can capture a continuation even when it handles
+        // another family. Record its visibility for this occurrence now:
+        // a later resumer can introduce handlers of any family.
         let hidden: Arc<[_]> = self
             .effects
             .active
             .iter()
-            .filter(|id| {
-                self.effects.parents[id].contains(&parent) && !env.visible.admits(**id, parent)
-            })
+            .filter(|id| !env.visible.admits(**id, parent))
             .copied()
             .collect();
         let ports =
@@ -598,31 +597,12 @@ impl Driver<'_> {
                     .push((pc, k.operation));
             }
         } else {
+            let shot = self.effects.shot(k, env, pc);
+            let mut row = k.suffix.bare.to_vec();
+            hidden = shot.route(&self.effects.catalog, &mut row);
+            self.effects.sends.extend(row);
             if k.source.is_none() && self.effects.parents.contains_key(&k.owner) {
-                self.effects.note_shot(k, env, pc);
-            }
-            for q in k.suffix.bare.iter() {
-                let parent = self.effects.catalog.ops[q.operation].mark.parent;
-                hidden.extend(
-                    self.effects
-                        .denied_callers(env, parent)
-                        .map(|id| (q.operation, id)),
-                );
-                let mut skip = q.hidden.to_vec();
-                for &id in &self.effects.active {
-                    if self.effects.parents[&id].contains(&parent)
-                        && !env.visible.admits(id, parent)
-                        && !skip.contains(&id)
-                    {
-                        hidden.insert((q.operation, id));
-                        skip.push(id);
-                    }
-                }
-                self.effects.sends.push(Occurrence {
-                    pc,
-                    hidden: skip.into(),
-                    ..q.clone()
-                });
+                self.effects.note_shot(k, shot);
             }
         }
         // On a normal return visit the scalar block before Yield.
@@ -642,6 +622,17 @@ impl Driver<'_> {
         let control = Control::Resume {
             owner: k.owner,
             source: k.source,
+            between: if wrap {
+                Arc::default()
+            } else {
+                self.effects
+                    .active
+                    .iter()
+                    .copied()
+                    .chain(self.effects.callers())
+                    .filter(|&id| id > k.owner)
+                    .collect()
+            },
             hidden: hidden.into_iter().collect(),
             answer: answer.slot(),
             dest: dest.slot(),

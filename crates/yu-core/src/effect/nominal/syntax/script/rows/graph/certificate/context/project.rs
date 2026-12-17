@@ -113,6 +113,7 @@ pub(super) fn read(program: &Program, steps: &[Step], keys: &[Key]) -> String {
             let Op::Resume {
                 owner: 0,
                 source: None,
+                between,
                 hidden,
                 answer: Some(a),
                 dest: Some(d),
@@ -123,7 +124,7 @@ pub(super) fn read(program: &Program, steps: &[Step], keys: &[Key]) -> String {
             else {
                 panic!("expected wrapped local continuation at {pc}")
             };
-            assert!(*a == slot && args.is_empty() && hidden.is_empty());
+            assert!(*a == slot && args.is_empty() && hidden.is_empty() && between.is_empty());
             pc += 1;
             let post = if let Some(end) = after.map(|block| block.end) {
                 let [body @ .., Step::Set { to, from }, Step::Jump(yield_pc)] = &steps[pc..end]
