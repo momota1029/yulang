@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.JumpRust Yulang.JumpScriptReplay
+lake build --wfail Yulang.JumpRust Yulang.JumpExprInput
 lake env lean --trust=0 --run RunRustJump.lean
 file="$out/Jump.lean"
 script="$out/Scalar.lean"
@@ -24,6 +24,10 @@ test "$(grep -c '^example := Script.script ' "$script")" -eq 10
 test "$(grep -c '^example := Script.finished ' "$script")" -eq 9
 test "$(grep -c '^example := @Script.observed ' "$script")" -eq 10
 test "$(grep -c '^example : Script.forward .* = false' "$script")" -eq 1
-test "$(grep -c ' = false := by decide +kernel' "$script")" -eq 24
+test "$(grep -c '^example := Expr.public_inputs ' "$script")" -eq 10
+test "$(grep -c '^example := Expr.script ' "$script")" -eq 10
+test "$(grep -c '^example := @Expr.observed ' "$script")" -eq 10
+test "$(grep -c '^example : Expr.verify ' "$script")" -eq 8
+test "$(grep -c ' = false := by decide +kernel' "$script")" -eq 32
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$script"
-echo "PASS 10 scalar images with checked initialization, control flow and public signatures, $(grep -c '^example := @observed ' "$script") typed evaluations, 23 alterations rejected"
+echo "PASS 10 scalar images with checked resolved expressions, initialization, control flow and public signatures, $(grep -c '^example := @observed ' "$script") typed evaluations, 31 alterations rejected"

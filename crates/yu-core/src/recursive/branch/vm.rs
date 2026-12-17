@@ -215,6 +215,8 @@ impl Program {
         steps: &mut [Step],
         kind: impl Fn(usize) -> handlers::Kind,
     ) -> bool {
+        #[cfg(test)]
+        Self::trace_steps(steps);
         // Step validation reads masks. Only the export API needs
         // absolute instruction operands for a relocated script.
         let image = &self.executable.0;

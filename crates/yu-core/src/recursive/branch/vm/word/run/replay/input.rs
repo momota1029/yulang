@@ -1,0 +1,130 @@
+//! Keep snapshots of the resolved expressions and script steps before
+//! compilation and validation. The independently captured machine rows
+//! are read only after preparation. No source operand is taken from them.
+use super::*;
+use crate::recursive::branch::{Binding, Expr, Function};
+
+fn term(e: &Expr) -> String {
+    match e {
+        Expr::Literal(v) => format!("(.literal {})", value(v)),
+        Expr::Read(i) => format!("(.read {i})"),
+        Expr::Capture(i) => format!("(.capture {i})"),
+        Expr::Binary(f, a, b) => format!("(.binary {} {} {})", op(*f), term(a), term(b)),
+        Expr::Branch(g, a, b) => format!("(.branch {} {} {})", term(g), term(a), term(b)),
+        Expr::Select(rows, fallback) => rows.iter().rev().fold(term(fallback), |rest, (g, a)| {
+            format!("(.branch {} {} {rest})", term(g), term(a))
+        }),
+        Expr::Call(i, a) => format!("(.call {i} {})", term(a)),
+        Expr::Display(a) => format!("(.unary .display {})", term(a)),
+        Expr::Abort(a) => format!("(.unary .stop {})", term(a)),
+        Expr::Ascribe(types, a) => format!("(.ascribe {} {})", mask(*types), term(a)),
+        _ => panic!("unsupported resolved scalar expression"),
+    }
+}
+
+impl Program {
+    pub(in crate::recursive::branch) fn trace_input(functions: &[Function], slots: &[Binding]) {
+        TRACE.with_borrow_mut(|slot| {
+            let Some(t) = slot else { return };
+            assert!(t.input.is_empty() && !slots.is_empty());
+            let (entry, defs) = functions.split_first().unwrap();
+            let slots = list(slots, |s| match s {
+                Binding::Value(i) => format!("some {i}"),
+                _ => "none".into(),
+            });
+            let fs = defs
+                .iter()
+                .map(|f| {
+                    assert!(f.bindings.is_empty());
+                    term(&f.body)
+                })
+                .collect::<Vec<_>>();
+            let vs = entry.bindings.iter().map(term).collect::<Vec<_>>();
+            t.input = format!(
+                "{slots},{},[{}],[{}]",
+                term(&entry.body),
+                fs.join(","),
+                vs.join(",")
+            );
+        });
+    }
+
+    pub(in crate::recursive::branch) fn trace_steps(steps: &[Step]) {
+        TRACE.with_borrow_mut(|slot| {
+            let Some(t) = slot else { return };
+            assert!(t.source_steps.is_empty());
+            t.source_steps = steps_text(steps);
+        });
+    }
+}
+
+pub(super) fn evidence(proof: &mut String, i: usize, t: &Trace) {
+    assert!(!t.input.is_empty() && !t.source_steps.is_empty());
+    writeln!(
+        proof,
+        "def input{i} : Expr.Input := ⟨{},{}⟩",
+        t.input, t.source_steps
+    )
+    .unwrap();
+    writeln!(
+        proof,
+        "theorem emitted{i} : Expr.verify input{i} program{i} = true := by decide +kernel"
+    )
+    .unwrap();
+    writeln!(proof, "def module{i} := Expr.moduleOf emitted{i}").unwrap();
+    writeln!(proof, "theorem linked{i} : Expr.check module{i}.defs rows{i} = true := (Expr.verified emitted{i}).2.1").unwrap();
+    writeln!(proof, "theorem typed{i} : Script.check (module{i}.program rows{i}) = true := Expr.certified emitted{i} safe{i}").unwrap();
+    writeln!(
+        proof,
+        "example := Expr.public_inputs linked{i} valid{i} inferred{i} (by decide +kernel)"
+    )
+    .unwrap();
+    writeln!(
+        proof,
+        "example := Expr.script (m := module{i}) linked{i} typed{i}"
+    )
+    .unwrap();
+    writeln!(
+        proof,
+        "example (b n : Nat) (s : Script.State) := @Expr.safe_prefix module{i} rows{i} b n s linked{i} typed{i}"
+    )
+    .unwrap();
+
+    if i == 1 {
+        // Each altered row still has ordinary scalar operands and forward labels.
+        for (from, to) in [
+            (".test 6", ".test 4"),
+            (".jump 10", ".jump 7"),
+            (".invoke 0", ".invoke 1"),
+            ("#[6]", "#[0]"),
+        ] {
+            let altered = changed(&t.file, from, to);
+            writeln!(
+                proof,
+                "example : Expr.verify input{i} ⟨{altered},{},{}⟩ = false := by decide +kernel",
+                t.slots, t.code
+            )
+            .unwrap();
+        }
+        for (from, to) in [("(.num (4))", "(.num (5))"), ("(.call 1", "(.call 0")] {
+            let altered = changed(&t.input, from, to);
+            writeln!(
+                proof,
+                "example : Expr.verify ⟨{altered},{}⟩ program{i} = false := by decide +kernel",
+                t.source_steps
+            )
+            .unwrap();
+        }
+    }
+    if i == 9 {
+        let altered = changed(&t.input, ".read 2", ".read 1");
+        let steps = changed(&t.source_steps, ".test 2 5", ".test 2 6");
+        for (terms, code) in [(&altered, &t.source_steps), (&t.input, &steps)] {
+            writeln!(
+                proof,
+                "example : Expr.verify ⟨{terms},{code}⟩ program{i} = false := by decide +kernel"
+            )
+            .unwrap();
+        }
+    }
+}
