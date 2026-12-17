@@ -42,6 +42,11 @@ pub(in super::super) fn begin(g: &Graph, display: &[Id], debug: &[Id]) -> Option
 }
 
 pub(in super::super) fn gathered(pops: usize, table: &[Bound]) {
+    // Other module decisions also read the lower table. Record only
+    // the pass paired with this display snapshot.
+    if LOG.with_borrow(Option::is_none) {
+        return;
+    }
     REPORT.with_borrow_mut(|slot| {
         if let Some(r) = slot {
             assert!(r.first.replace((pops, table.to_vec())).is_none());
