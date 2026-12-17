@@ -75,4 +75,5 @@ Lean の命令を Rust に出力した部分でも、出力器・Rust コンパ�
 `lean/` で `lake build --wfail` と `lake env lean --trust=0 Audit.lean` を実行する。
 [Audit.lean](Audit.lean) では入口の定理の公理を表示し、依存する宣言を検査する。
 個別の Rust の照合手順は各章と [辞書の検証記録](../notes/verification/2026-12-18-outputs/README.md)、
-[上界と命令の検証記録](../notes/verification/2026-12-18-instructions/README.md) にある。
+[上界と命令の検証記録](../notes/verification/2026-12-18-instructions/README.md)、
+[共有した探索と通常の VM の検証記録](../notes/verification/2026-12-18-interface/README.md) にある。
