@@ -140,20 +140,9 @@ impl Graph {
         // The module is opened into fresh ports. Its published SCCs
         // have already been decomposed when building the schemes.
         debug_assert!(self.value_roots.is_empty());
-        let leaves = |role| {
-            let mut ids = Vec::new();
-            let inputs = roots
-                .iter()
-                .filter_map(|&(id, r)| (r == role).then_some(id));
-            self.interface(inputs, |i, _| {
-                if self.leaf(i) || self.ports[i].arrow.is_some() {
-                    ids.push(i);
-                }
-            });
-            ids
-        };
-        let display = leaves(Formatting::Display);
-        let debug = leaves(Formatting::Debug);
+        // One walk for both roles. A predecessor is only a route to a
+        // product bound, not an exposed position of the receiver.
+        let (display, debug) = exposure::collect(self, roots);
         #[cfg(test)]
         let trace = weak_probe::begin(self, &display, &debug);
         let outcome = self.fix_displays(&display, &debug);

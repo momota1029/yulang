@@ -5,8 +5,9 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.UpperPublication Yulang.RustWeak Yulang.WeakReplay
+lake build --wfail Yulang.UpperPublication Yulang.RustWeak Yulang.RustExposure
 lake env lean --trust=0 --run RunRustWeak.lean
+lake env lean --trust=0 --run RunRustExposure.lean
 lake env lean --trust=0 --run RunRustUpper.lean
 file="$out/Upper.lean"
 history="$out/History.lean"
@@ -25,7 +26,7 @@ test "$(grep -c ' = false := by decide +kernel' "$history")" -eq 7
 test "$(grep -c '^example : checkpoint .* = true := by decide +kernel' "$history")" -gt 4
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$history"
 echo "PASS ordered checkpoints $(grep -c '^example : checkpoint .* = true ' "$history"), 7 public types, 7 altered histories or projections"
-test "$(grep -c ' = true := by decide +kernel' "$weak")" -eq 16
-test "$(grep -c ' = false := by decide +kernel' "$weak")" -eq 10
+test "$(grep -c ' = true := by decide +kernel' "$weak")" -eq 17
+test "$(grep -c ' = false := by decide +kernel' "$weak")" -eq 18
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$weak"
-echo "PASS 16 weak display runs and 10 altered records"
+echo "PASS 16 script runs, 1 cyclic layout and 18 altered weak records"

@@ -3,9 +3,12 @@
 use super::*;
 use history::caps;
 
+mod positions;
+
 #[derive(Default)]
 struct Report {
     first: Option<(usize, Vec<Bound>)>,
+    positions: Option<positions::Read>,
     runs: Vec<Trace>,
 }
 
@@ -15,6 +18,7 @@ thread_local! {
 
 #[derive(Clone, Default)]
 pub(in super::super) struct Trace {
+    positions: positions::Read,
     graph: Vec<Vec<Id>>,
     lower: Vec<Bound>,
     before: Vec<Option<Bound>>,
@@ -27,10 +31,27 @@ pub(in super::super) struct Trace {
     after: Vec<Option<Bound>>,
 }
 
+pub(in super::super) fn exposure(
+    g: &Graph,
+    requests: &[(Id, Formatting)],
+    visits: usize,
+    table: &[[u8; 3]],
+) {
+    REPORT.with_borrow_mut(|slot| {
+        if let Some(report) = slot {
+            positions::compare(g, requests, table);
+            let read = positions::Read::capture(g, requests, visits, table);
+            assert!(report.positions.replace(read).is_none());
+        }
+    });
+}
+
 pub(in super::super) fn begin(g: &Graph, display: &[Id], debug: &[Id]) -> Option<Trace> {
     REPORT.with_borrow(Option::is_some).then(|| {
         LOG.with_borrow_mut(|slot| assert!(slot.replace(Vec::new()).is_none()));
+        let positions = REPORT.with_borrow_mut(|s| s.as_mut().unwrap().positions.take().unwrap());
         Trace {
+            positions,
             graph: g.ports.iter().map(|p| p.before.clone()).collect(),
             lower: g.ports.iter().map(|p| p.lower).collect(),
             before: g.ports.iter().map(|p| p.upper).collect(),
@@ -70,7 +91,7 @@ impl Trace {
         });
     }
 
-    fn render(&self) -> String {
+    fn sample(&self) -> String {
         fn bound_list(xs: &[Bound]) -> String {
             xs.iter().copied().map(lower).collect::<Vec<_>>().join(",")
         }
@@ -80,7 +101,7 @@ impl Trace {
             None => "none",
         };
         format!(
-            "check ⟨#{:?}, #[{}], #[{}], ⟨{:?}, {:?}⟩, {}, #[{}], {:?}, {}, #[{}]⟩",
+            "⟨#{:?}, #[{}], #[{}], ⟨{:?}, {:?}⟩, {}, #[{}], {:?}, {}, #[{}]⟩",
             self.graph,
             bound_list(&self.lower),
             caps(&self.before),
@@ -92,6 +113,10 @@ impl Trace {
             error,
             caps(&self.after)
         )
+    }
+
+    fn render(&self) -> String {
+        format!("check ⟨{}, {}⟩", self.positions.render(), self.sample())
     }
 }
 
@@ -117,10 +142,11 @@ fn check_weak_displays() {
             }
         }
     }
+    positions::cyclic();
     let results = REPORT.with_borrow_mut(|slot| slot.take().unwrap().runs);
-    assert_eq!(results.len(), 16);
+    assert_eq!(results.len(), 17);
     let mut s = String::from(
-        "import Yulang.WeakReplay\nopen Yulang.UnifiedInference.SccProjection.WeakDisplays.Replay\n",
+        "import Yulang.ExposureReplay\nopen Yulang.UnifiedInference.SccProjection.Exposure.Replay\n",
     );
     for run in &results {
         s += &format!("example : {} = true := by decide +kernel\n", run.render());
@@ -132,6 +158,15 @@ fn check_weak_displays() {
         alter(&mut t);
         s += &format!("example : {} = false := by decide +kernel\n", t.render());
     };
+    let cyclic = results.last().unwrap();
+    reject(cyclic, |t| t.positions.visits += 1);
+    reject(cyclic, |t| t.positions.visits -= 1);
+    reject(cyclic, |t| t.positions.table[8 * 3 + 2] = 0);
+    reject(cyclic, |t| t.positions.table[7 * 3] = 1);
+    reject(cyclic, |t| t.positions.table[0] ^= 2);
+    reject(cyclic, |t| t.graph[3].clear());
+    reject(cyclic, |t| t.debug.push(2));
+    reject(cyclic, |t| t.display.swap(0, 1));
     reject(good, |t| t.pops += 1);
     reject(good, |t| t.pops -= 1);
     reject(good, |t| t.words.clear());

@@ -42,6 +42,7 @@ jobs:
           lake env lean --trust=0 --run RunRustWindow.lean
           lake env lean --trust=0 --run RunRustUpper.lean
           lake env lean --trust=0 --run RunRustWeak.lean
+          lake env lean --trust=0 --run RunRustExposure.lean
           lake env lean --trust=0 --run RunRustJump.lean
           lake env lean --trust=0 --run RunRustBinary64.lean
           lake env lean --trust=0 --run RunValueInference.lean
