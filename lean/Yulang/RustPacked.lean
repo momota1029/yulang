@@ -13,7 +13,7 @@ The separate `TransportReplay` compares the observations after compilation.
 namespace Yulang.UnifiedInference.PackedDispatch.Rust
 
 open SccProjection (Graph next)
-open SccProjection.Packed (Word Item State read emit pop Finishes)
+open SccProjection.Packed (Word Buffer read emit pop Finishes)
 open Fresh (Base)
 
 /-- Offsets are taken from the same table for encoding and selection. -/
@@ -44,7 +44,9 @@ theorem hit_eq : ∀ w, (w &&& (wide.hit ||| rational.hit) != 0) = hot w := by d
 inductive Value where
   | old | sent | joined
 
-def Value.get (old msg : Word) : Value → Word
+variable {width : Nat}
+
+def Value.get (old msg : BitVec width) : Value → BitVec width
   | .old => old
   | .sent => msg
   | .joined => old ||| msg
@@ -57,29 +59,39 @@ inductive Command where
 
 def program := Command.changed .joined .old (.both (.store .joined) (.fanout .joined))
 
-def Command.eval (g : Graph) (i : Nat) (old msg : Word) : Command → State → State
+def Command.eval (g : Graph) (i : Nat) (old msg : BitVec width) : Command → Buffer width → Buffer width
   | .store v, s => {s with table := s.table.setIfInBounds i (v.get old msg)}
   | .fanout v, s => {s with stack := emit g i (v.get old msg) ++ s.stack}
   | .both a b, s => b.eval g i old msg (a.eval g i old msg s)
   | .changed x y body, s =>
     if x.get old msg = y.get old msg then s else body.eval g i old msg s
 
-def step (g : Graph) (t : Array Word) (i : Nat) (w : Word) (xs : List Item) :=
+def step (g : Graph) (t : Array (BitVec width)) (i : Nat) (w : BitVec width) (xs : List (Nat × BitVec width)) :=
   program.eval g i (read t i) w ⟨t,xs⟩
 
-theorem step_eq (g : Graph) (t : Array Word) (i : Nat) (w : Word) (xs : List Item) :
+theorem step_eq (g : Graph) (t : Array (BitVec width)) (i : Nat) (w : BitVec width) (xs : List (Nat × BitVec width)) :
     step g t i w xs = pop g t i w xs := rfl
 
-theorem push_order (g : Graph) (i : Nat) (w : Word) (xs : List Item) :
+theorem push_order (g : Graph) (i : Nat) (w : BitVec width) (xs : List (Nat × BitVec width)) :
     (xs.reverse ++ (next g i).map (·,w)).reverse = emit g i w ++ xs := by
   simp [emit]
 
-inductive Run (g : Graph) : State → Nat → State → Prop where
-  | empty {t : Array Word} : Run g ⟨t,[]⟩ 0 ⟨t,[]⟩
-  | next {t : Array Word} {i k : Nat} {w : Word} {xs : List Item} {s : State} :
+inductive Run (g : Graph) : Buffer width → Nat → Buffer width → Prop where
+  | empty {t : Array (BitVec width)} : Run g ⟨t,[]⟩ 0 ⟨t,[]⟩
+  | next {t : Array (BitVec width)} {i k : Nat} {w : BitVec width} {xs : List (Nat × BitVec width)} {s : Buffer width} :
       Run g (step g t i w xs) k s → Run g ⟨t,(i,w)::xs⟩ (k+1) s
 
-theorem finishes_iff {g : Graph} {s t : State} {k : Nat} :
+theorem Run.unique {g : Graph} {s a b : Buffer width} {m n : Nat}
+    (h : Run g s m a) (other : Run g s n b) : n = m ∧ b = a := by
+  induction h generalizing n b with
+  | empty => cases other; exact ⟨rfl, rfl⟩
+  | next _ ih =>
+    cases other with
+    | next h =>
+      obtain ⟨rfl,rfl⟩ := ih h
+      exact ⟨rfl,rfl⟩
+
+theorem finishes_iff {g : Graph} {s t : Buffer width} {k : Nat} :
     Run g s k t ↔ Finishes g s k t := by
   constructor <;> intro h <;> induction h with
   | empty => exact .empty
@@ -87,10 +99,10 @@ theorem finishes_iff {g : Graph} {s t : State} {k : Nat} :
 
 /-- End-to-end agreement for any completed loop, without supplying
 a gas parameter to Rust. The second conjunct rules out vacuity. -/
-theorem run_spec {g : Graph} (ok : SccProjection.Bounded g) (seed : Nat → Word) :
+theorem run_spec {g : Graph} (ok : SccProjection.Bounded g) (seed : Nat → BitVec width) :
     (∀ k t, Run g (SccProjection.Packed.initial g seed) k t →
       ∀ i b, (read t.table i).getLsbD b ↔ SccProjection.Packed.Has g seed i b) ∧
-    (∃ k t, k ≤ g.size + 4 * SccProjection.Local.arcCount g ∧
+    (∃ k t, k ≤ g.size + width * SccProjection.Local.arcCount g ∧
       Run g (SccProjection.Packed.initial g seed) k t) := by
   open SccProjection.Packed in
     obtain ⟨n,bound,complete⟩ := linear ok seed
@@ -105,7 +117,7 @@ private def Value.rust : Value → String
   | .sent => "sent"
   | .joined => "joined"
 
-private def Command.rust (pad : String) : Command → String
+def Command.rust (pad : String) : Command → String
   | .store v => pad ++ "table[i] = " ++ v.rust ++ ";\n"
   | .fanout v => pad ++ "for &j in &after[i] {\n" ++
       pad ++ "    stack.push((j, " ++ v.rust ++ "));\n" ++ pad ++ "}\n"

@@ -112,6 +112,16 @@ theorem Loop.run (h : Loop g s order r) : Run g s order.length (reads g order) r
     simp only [reads,List.map_cons,List.sum_cons] at *
     exact .step ih
 
+theorem Loop.unique (h : Loop g s order r) {order' : List Nat} {r' : State}
+    (other : Loop g s order' r') : order = order' ∧ r = r' := by
+  induction h generalizing order' r' with
+  | done => cases other; exact ⟨rfl,rfl⟩
+  | step _ ih =>
+    cases other with
+    | step rest =>
+      obtain ⟨rfl,rfl⟩ := ih rest
+      exact ⟨rfl,rfl⟩
+
 theorem loop_iff (p e : Nat) :
     Run g s p e r ↔ ∃ order, Loop g s order r ∧ p = order.length ∧ e = reads g order := by
   constructor

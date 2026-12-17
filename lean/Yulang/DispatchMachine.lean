@@ -22,14 +22,7 @@ open PackedDispatch.Rust (Run finishes_iff)
 variable {ι : Type} {cap : ι → Base} {cs : Trace ι} {sites : List Nat}
 
 theorem unique {g : Graph} {s a b : State} {m n : Nat}
-    (h : Run g s m a) (other : Run g s n b) : n = m ∧ b = a := by
-  induction h generalizing n b with
-  | empty => cases other; exact ⟨rfl, rfl⟩
-  | next _ ih =>
-    cases other with
-    | next h =>
-      obtain ⟨rfl,rfl⟩ := ih h
-      exact ⟨rfl,rfl⟩
+    (h : Run g s m a) (other : Run g s n b) : n = m ∧ b = a := h.unique other
 
 theorem repack : ∀ w : Word, PackedDispatch.pack (decode w .float) (decode w .rat) = w :=
   by decide +kernel
