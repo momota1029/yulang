@@ -309,11 +309,11 @@ theorem grid_eq (b : Book α) (d : Book β) (f : α → β → Command) (a : α)
 
 /-- Partial application allocates a closed table. Reading its command
 does not rerun the generator. The fallback cannot occur on a typed tag. -/
-def lookup (b : Book α) (f : α → Command) : α → Command :=
+@[inline] def lookup (b : Book α) (f : α → Command) : α → Command :=
   let data := row b f
   fun a => (data[(b.encode a).toNat]?.bind Command.book.decode).getD .Reject
 
-def lookup₂ (b : Book α) (d : Book β) (f : α → β → Command) : α → β → Command :=
+@[inline] def lookup₂ (b : Book α) (d : Book β) (f : α → β → Command) : α → β → Command :=
   let data := grid b d f
   fun a x =>
     ((data[(b.encode a).toNat]?.bind (·[(d.encode x).toNat]?)).bind
