@@ -90,6 +90,10 @@ my read_and_parse path =
 
 出典はユーザーの決定（2026-12-15）、`main:lib/std/` の公開宣言と再公開、および [prelude](../lib/std/prelude.yu)。
 
+[文字列モジュール](../lib/std/text/str.yu)の `std::text::str::ref` は、
+文字列参照用の `lines` と `replace_once` を定義する場所に限る。型注釈には使えない。
+文字列参照の型は `ref 'e str` と書く（確定、2026-12-17 の[ユーザー決定](../notes/questions/text-reference-companion.md)）。
+
 ### `std::time::clock`　〔確定、Y2 の公開契約〕
 
 `std::time::clock::now` の型は `() -> [std::time::clock] std::time::instant`。公開された `instant` の `epoch_nanos: int` は Unix epoch からの経過ナノ秒数を表す。時刻を読むのは要求がユーザーの handler を通過してホストに届いた時点である。handler は明示的に構築した `instant` で再開できる。ホストに時計がないときもこの捕捉は可能で、捕捉されなかった要求を実行したときに `yulang.unsupported-host-capability` となる。

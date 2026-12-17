@@ -44,6 +44,11 @@ act ref_update 'a:
 - operation の signature は、最後の戻り位置に effect が書かれていなければ、その `act` の effect を**補う**（確定, 2026-11-04）。
   effect を送出しない operation は作れない。
   戻りに effect を書いたときも、その `act` 自身の effect は自動で足される（確定, 2026-11-04）。`our coin: () -> [io] bool` は `() -> [flip, io] bool` になる。書いた effect は追加であって、置き換えではない。
+- **unit を受ける操作名の値**（確定、2026-12-17 の[ユーザー決定](../notes/questions/bare-operation-reference.md)）。
+  §3.3 のとおり `()` は一つの引数である。例えば `act ask` の `our get: () -> int` では
+  最後の戻り位置に `[ask]` を補い、`ask::get` 自体は `() -> [ask] int` の関数値になる。
+  その名前を束縛したり渡したりするだけでは要求は生じない。`ask::get()` で unit を適用したときに要求が生じる。
+  `f ask::get` は `f (\() -> ask::get())` と同じラベルと保護を持つ（5.4・5.5）。
 - 一般に、関数型の戻り側には形式上いつも effect 行が付く。`'a -> ('b -> 'c)` には形式的に `'a -> [e] ('b -> 'c)` が付く。
   表示で行が見えなくても、型の中には行がある。
 
