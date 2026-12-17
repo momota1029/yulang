@@ -38,7 +38,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [signed-callbacks, deep-callbacks, callback-carriers, conditional-rows]
+        include:
+          - { group: signed-callbacks }
+          - { group: deep-callbacks }
+          - { group: callback-carriers }
+          - { group: conditional-rows, part: even }
+          - { group: conditional-rows, part: odd }
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -54,7 +59,7 @@ jobs:
       - name: Replay compiler and VM observations in the Lean kernel
         run: |
           cargo build --locked -p yu-core --features syntax --bin yulang
-          python3 notes/verification/2026-12-17-${{ matrix.group }}.py target/debug/yulang --lean
+          python3 notes/verification/2026-12-17-${{ matrix.group }}.py target/debug/yulang --lean ${{ matrix.part }}
       - name: Check mixed grants and nested callbacks
         if: matrix.group == 'signed-callbacks'
         run: |

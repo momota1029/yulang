@@ -331,6 +331,10 @@ def check(args, directory):
         return 1
     if args.lean:
         root = Path(__file__).resolve().parents[2]
+        # The CLI check and manifest always include every case. Split only
+        # the expensive kernel reduction over the two CI jobs.
+        if args.lean != "all":
+            paths = paths[int(args.lean == "odd")::2]
         subprocess.run([root / "lean/check-visibility.sh", *paths], check=True)
     return 0
 
@@ -338,7 +342,8 @@ def check(args, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("yulang", type=Path)
-    parser.add_argument("--lean", action="store_true")
+    parser.add_argument("--lean", nargs="?", choices=["all", "even", "odd"], const="all",
+                        help="also replay all sources in Lean, or one zero-based parity for CI")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--timeout", type=float, default=30, help="seconds per invocation")
     args = parser.parse_args()
