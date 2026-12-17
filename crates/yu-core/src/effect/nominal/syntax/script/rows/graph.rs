@@ -198,6 +198,7 @@ pub(super) struct Graph {
     pub projections: Vec<Id>,
     pub initializer: Option<Id>,
     pub boundaries: Vec<Id>,
+    parameters: Vec<Arrow>,
     exits: HashMap<Id, Vec<Id>>,
     next: Vec<Vec<Id>>,
     calls: HashMap<Id, (Id, Permission)>,

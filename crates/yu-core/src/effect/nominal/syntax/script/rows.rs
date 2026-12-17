@@ -580,6 +580,7 @@ impl Scheme {
 
     fn instantiate(&self, g: &mut Graph) -> Id {
         let value = self.open(g, false);
+        g.instantiated(value);
         if self.captures.is_none()
             && let Ty::List(i, item, None) = &self.ty
             && matches!(item.as_ref(),Ty::Output(vars,Bound::NEVER) if vars == &[*i])

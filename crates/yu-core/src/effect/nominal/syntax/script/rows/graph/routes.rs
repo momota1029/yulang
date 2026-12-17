@@ -99,6 +99,18 @@ impl Graph {
         for i in 0..self.boundaries.len() {
             self.boundary(self.boundaries[i]);
         }
+        if !self.parameters.is_empty() {
+            let listeners: HashSet<_> = self
+                .families
+                .iter()
+                .flat_map(|f| f.arms.iter().filter_map(|arm| arm.action))
+                .collect();
+            if !self.handled.is_empty() || !listeners.is_empty() {
+                for i in 0..self.parameters.len() {
+                    self.parameter_boundary(self.parameters[i], &listeners);
+                }
+            }
+        }
         let mut visible = if self.operations.is_empty() {
             Vec::new()
         } else {
@@ -129,6 +141,91 @@ impl Graph {
             );
         }
         self.visible = visible;
+    }
+
+    // Record the declared stages before substitution can turn a plain
+    // result into a further arrow. In (id expose) cb the argument cb is
+    // supplied to expose, after the boundary of id has already closed.
+    pub(in super::super) fn instantiated(&mut self, mut root: Id) {
+        while let Some(a) = self.ports[root].arrow {
+            if !self.is_arrow(a.input) && !self.computations.contains_key(&a.input) {
+                self.parameters.push(a);
+            }
+            root = a.output;
+        }
+    }
+
+    // A lambda has no previously solved scheme. Its body may have
+    // forced a parameter to be a function already.
+    pub(in super::super) fn lambda_parameter(&mut self, root: Id) {
+        if let Some(a) = self.ports[root].arrow
+            && !self.computations.contains_key(&a.input)
+        {
+            self.parameters.push(a);
+        }
+    }
+
+    // Follow values carried by an argument or a result, never the
+    // future arguments of a callback stored inside that value.
+    fn value_rows(&self, root: Id, rows: &mut Vec<Id>) {
+        let mut work = vec![root];
+        let mut seen = HashSet::new();
+        while let Some(i) = work.pop() {
+            if !seen.insert(i) {
+                continue;
+            }
+            if let Some(a) = self.ports[i].arrow {
+                rows.push(a.latent);
+                work.push(a.output);
+            } else if let Some(fields) = self.products.get(&i) {
+                work.extend(fields.values().copied());
+            } else if let Some(&child) = self.lists.get(&i) {
+                work.push(child);
+            } else if let Some((_, child)) = self.variants.get(&i) {
+                work.push(*child);
+            }
+        }
+    }
+
+    fn parameter_boundary(&mut self, a: Arrow, listeners: &HashSet<Id>) {
+        if self.leaf(a.input) {
+            return;
+        }
+        let mut inputs = Vec::new();
+        self.value_rows(a.input, &mut inputs);
+        if inputs.is_empty() {
+            return;
+        }
+        let mut outputs = vec![a.latent];
+        self.value_rows(a.output, &mut outputs);
+        outputs.extend_from_slice(&self.pure_rows);
+        for src in inputs {
+            // Stop at the first exit. An identity (including a weak
+            // alias of a handler) can even share its input and output
+            // row. Such a path has no local catch to bypass.
+            let mut exits = Vec::new();
+            let mut observes = false;
+            visit(
+                src,
+                |i| {
+                    if outputs.contains(&i) {
+                        &[]
+                    } else {
+                        &self.next[i]
+                    }
+                },
+                |i| {
+                    if outputs.contains(&i) {
+                        exits.push(i);
+                    } else {
+                        observes |= self.handled.contains_key(&i) || listeners.contains(&i);
+                    }
+                },
+            );
+            if observes {
+                self.exits.insert(src, exits);
+            }
+        }
     }
 
     // A function in the current SCC has no solved signature to open

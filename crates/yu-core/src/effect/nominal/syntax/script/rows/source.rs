@@ -1108,6 +1108,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let mut output = closure.expr(&body, latent)?;
                 for (input, row) in params.into_iter().rev() {
                     output = self.g.arrow(input, output, row);
+                    self.g.lambda_parameter(output);
                 }
                 if track {
                     self.g.end_lambda(output, n);

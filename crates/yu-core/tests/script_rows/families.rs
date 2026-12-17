@@ -187,3 +187,88 @@ our run ()=outer (inner (twice (\_ -> channel::ask())))"#;
         Cause::InconsistentTypes,
     );
 }
+
+const ESCAPE: &str = r#"pub act esc 'a:
+    pub ret: 'a -> never
+    pub run(x: [_] 'a): 'a = catch x:
+        ret a, _ -> a
+        a -> a
+my expose (h: _ -> [_] _) = esc::run:
+    h 0
+    "inner"
+my apply f x = f x
+my cb = \i -> esc::ret (i + 7)
+"#;
+
+#[test]
+fn polymorphic_protection_survives_later_callback_grants() {
+    let src = format!(
+        r#"{ESCAPE}
+our through() = apply expose cb
+our bad() = esc::run:
+    apply expose (\i -> esc::ret (i + 7))
+    "outer"
+our vals() = [bad(), "a"]
+say vals()"#
+    );
+    check(
+        &src,
+        &[
+            ("through", "() -> [esc int] str"),
+            ("bad", "() -> int | str"),
+            ("vals", "() -> list (int | str)"),
+        ],
+    );
+    let mut output = Vec::new();
+    compile(&src).run(&mut output, 64).unwrap();
+    assert_eq!(output, b"[7, a]\n");
+    let e = Prelude::standard()
+        .unwrap()
+        .compile_script(format!("{src}\nsay through()").into())
+        .err()
+        .unwrap();
+    assert!(matches!(e.cause, Cause::Unhandled(_)), "{e:?}");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .inspect_script(format!("{src}\nour fixed(): str = bad()").into())
+            .is_err()
+    );
+}
+
+#[test]
+fn protection_follows_the_actual_argument_not_the_returned_function() {
+    let helpers = r"my app2 (f, x) = f x
+my appr r = r.f r.x
+my id x = x
+my get() = expose
+my aware f (h: _ -> [_] _) = f h";
+    for (call, protected) in [
+        ("app2 (expose, cb)", true),
+        ("appr {f: expose, x: cb}", true),
+        ("cb | apply expose", true),
+        ("(apply expose) cb", true),
+        (r"apply (\h -> expose h) cb", true),
+        ("apply apply expose cb", true),
+        (r"(\h -> expose h) cb", true),
+        (r#"(\h -> esc::run {h 0; "inner"}) cb"#, true),
+        ("(id expose) cb", false),
+        ("expose (id cb)", false),
+        ("get() cb", false),
+        (r"(\f -> f cb) expose", false),
+        ("aware expose cb", false),
+    ] {
+        let src = format!(
+            "{ESCAPE}{helpers}\nour test() = esc::run:\n    {call}\n    \"outer\"\nsay test()"
+        );
+        let (ty, value) = if protected {
+            ("() -> int | str", "7\n")
+        } else {
+            ("() -> str", "outer\n")
+        };
+        check(&src, &[("test", ty)]);
+        let mut out = Vec::new();
+        compile(&src).run(&mut out, 64).unwrap();
+        assert_eq!(out, value.as_bytes(), "{call}");
+    }
+}
