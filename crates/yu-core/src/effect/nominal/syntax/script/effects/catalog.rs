@@ -13,6 +13,8 @@ pub(in super::super) struct Catalog {
     scoped: HashMap<String, HashMap<Node, (u64, usize)>>,
     pub(super) methods: super::methods::Methods,
     imports: HashMap<String, (Node, u64, usize)>,
+    operation_exports: HashMap<&'static str, HashMap<String, usize>>,
+    pub(in super::super) lexical_arm_exports: Rc<HashMap<Node, String>>,
     // Host capabilities belong to declaration identities. A local
     // declaration with the same spelling is an ordinary effect.
     pub(in super::super) writer: Option<usize>,
@@ -23,6 +25,9 @@ pub(in super::super) struct Catalog {
     pub(super) ops: Vec<Signature>,
     pub(super) replies: HashMap<usize, Payload>,
     named_replies: Vec<(usize, Node)>,
+    unresolved_return_rows: Vec<(usize, Node)>,
+    // Declared row bounds, not additional VM requests or permissions.
+    return_rows: HashMap<usize, Box<[rows::Operation]>>,
 }
 
 #[derive(Clone)]
@@ -85,7 +90,7 @@ impl Ty {
         use rows::{Bound, Payload};
         match self {
             Self::Packet(id) => Some(Payload::Packet(id)),
-            Self::Tuple(id) => Some(Payload::Reply(id)),
+            Self::ProductReply(id) => Some(Payload::Reply(id)),
             Self::Nominal(id) | Self::NominalReply(id) => Some(Payload::Record(id)),
             Self::UnresolvedReply => unreachable!("resolve operation signatures before use"),
             Self::NetResult(ok) => Some(Payload::NetResult(ok)),
@@ -185,6 +190,28 @@ impl Catalog {
         Ok(())
     }
 
+    pub(in super::super) fn resolve_return_rows(&mut self) -> Check<()> {
+        for (id, row) in std::mem::take(&mut self.unresolved_return_rows) {
+            // Resolve names at the signature, after every act has its keys.
+            // A qualified entry would also need the module linker to reject
+            // a shadowed standard path. This fragment accepts bare names.
+            if let Some(entry) = row.children().find(|entry| entry.first_child().is_some()) {
+                return Err(unsupported(&entry));
+            }
+            let mut extra = attached::Contract::fixed_row(self, &row)?;
+            let mark = &self.ops[id].mark;
+            extra.retain(|op| (op.parent, op.op) != (mark.parent, mark.op));
+            if !extra.is_empty() {
+                self.return_rows.insert(id, extra.into_boxed_slice());
+            }
+        }
+        Ok(())
+    }
+
+    pub(in super::super) fn return_row(&self, id: usize) -> &[rows::Operation] {
+        self.return_rows.get(&id).map_or(&[], |row| row.as_ref())
+    }
+
     pub(in super::super) fn host_act(
         &mut self,
         node: &Node,
@@ -255,7 +282,7 @@ impl Catalog {
         base: usize,
         position: Option<usize>,
         module: Option<(&str, &attached::Catalog)>,
-        allow_named_reply: bool,
+        script_act: bool,
     ) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let mut params = HashMap::new();
@@ -287,6 +314,7 @@ impl Catalog {
                 arity: params.len(),
             })
         });
+        let ordinary_script = script_act && !tokens(node).any(|t| t.text() == "host");
         let mut entries = HashMap::new();
         for stmt in acts::statements(&block) {
             let binding = one(&stmt, K::BindingStatement)?;
@@ -343,6 +371,11 @@ impl Catalog {
                     net::handle_ty(attached, net::LISTENER, &sig)?,
                     Payload::Single,
                 )
+            } else if ordinary_script
+                && tokens(&sig).next().is_none()
+                && let Some(input) = arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
+            {
+                (input, Payload::Single)
             } else if let Some(group) = &arg
                 && (group.kind() == K::NamedRecordType
                     || (group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some()))
@@ -363,11 +396,42 @@ impl Catalog {
             }
             let result = one(&arrow, K::TypeExpression)?;
             let mut fields = result.children().peekable();
-            let result_arg = fields.next_if(Ty::argument);
+            let return_row = fields.next_if(|n| n.kind() == K::BracketRow);
+            let result_arg = fields.next_if(|n| {
+                Ty::argument(n)
+                    || (n.kind() == K::NamedRecordType
+                        && ordinary_script
+                        && family.is_none()
+                        && locals.is_empty()
+                        && !payload.has_callback())
+            });
             let extra = fields.next();
-            // A closed one-field record uses one VM slot. Its nominal head
-            // remains part of both the reply and the type of k's argument.
-            let output = if let Some((net::MODULE, attached)) = module {
+            let output = if let Some(row) = return_row {
+                // §5.1: a closed named row adds to the declaring operation.
+                // Keep higher-order, polymorphic and structured signatures
+                // on their existing paths; this arm only accepts scalar replies.
+                if !ordinary_script
+                    || family.is_some()
+                    || !matches!(input, Ty::Unit | Ty::Scalar(_))
+                    || extra.is_some()
+                {
+                    return Err(unsupported(&result));
+                }
+                let output = match &result_arg {
+                    None => Ty::read(types, &result, None)?,
+                    Some(group) if tokens(&result).next().is_none() => {
+                        Ty::grouped_atom(types, group).ok_or_else(|| unsupported(&result))?
+                    }
+                    _ => return Err(unsupported(&result)),
+                };
+                if !matches!(output, Ty::Scalar(_)) {
+                    return Err(unsupported(&result));
+                }
+                if row.first_child().is_some() {
+                    self.unresolved_return_rows.push((self.ops.len(), row));
+                }
+                output
+            } else if let Some((net::MODULE, attached)) = module {
                 net::output(&result, attached)?
             } else if let Some((path, attached)) = module
                 && types.path_layout.is_some()
@@ -390,14 +454,23 @@ impl Catalog {
                 && layout.arity == 0
                 && let Some([(_, attached::Column::Fixed(base))]) = layout.fields.as_deref()
             {
+                // A closed host record uses one VM slot and keeps its
+                // nominal head in both the reply and k's argument.
                 Ty::Record(layout.id, *base)
+            } else if ordinary_script
+                && extra.is_none()
+                && tokens(&result).next().is_none()
+                && let Some(output) = result_arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
+            {
+                output
             } else if let Some(group) = &result_arg
                 && extra.is_none()
-                && group.kind() == K::ParenthesizedTypeGroup
-                && group.children().nth(1).is_some()
+                && (group.kind() == K::NamedRecordType
+                    || (group.kind() == K::ParenthesizedTypeGroup
+                        && group.children().nth(1).is_some()))
                 && tokens(&result).next().is_none()
             {
-                self.tuple_output(self.ops.len(), group, types)?
+                self.product_output(self.ops.len(), group, types)?
             } else {
                 let ordinary = if extra.is_some() {
                     Err(unsupported(&result))
@@ -407,7 +480,7 @@ impl Catalog {
                 match ordinary {
                     Ok(ty) => ty,
                     Err(_)
-                        if allow_named_reply
+                        if script_act
                             && family.is_none()
                             && tokens(&result).map(|t| t.kind()).eq([K::Identifier])
                             && result.children().all(|n| n.kind() == K::TypePathTail) =>
@@ -556,6 +629,24 @@ impl Catalog {
         self.by_parent.insert(parent, entries);
     }
 
+    // The export is another spelling of the same operation, not a
+    // family or a new operation. Leave row lookup on the family table.
+    pub(in super::super) fn publish_operation(
+        &mut self,
+        path: &'static str,
+        name: &str,
+        id: usize,
+    ) {
+        self.operation_exports
+            .entry(path)
+            .or_default()
+            .insert(name.to_owned(), id);
+    }
+
+    fn exported_operation(&self, path: &str, name: &str) -> Option<usize> {
+        self.operation_exports.get(path)?.get(name).copied()
+    }
+
     pub(in super::super) fn operation_pattern(
         &self,
         pat: &Node,
@@ -566,6 +657,7 @@ impl Catalog {
             .next()
             .filter(|n| n.kind() == K::IdentifierPattern)
             .ok_or_else(|| unsupported(pat))?;
+        let qualified = path.peek().is_some_and(|n| n.kind() == K::PatternPathTail);
         let (owner_id, op) = match path.next_if(|n| n.kind() == K::PatternPathTail) {
             Some(tail) => linked::member(
                 identifier(&head)?,
@@ -584,9 +676,35 @@ impl Catalog {
         if path.next().is_some() {
             return Err(unsupported(pat));
         }
-        let id = self
-            .operation(&owner_id, &identifier(&op)?, &op)?
-            .ok_or_else(|| error(&head, Cause::Unknown(owner_id)))?;
+        let name = identifier(&op)?;
+        let written = match qualified
+            .then(|| self.exported_operation(&owner_id, &name))
+            .flatten()
+        {
+            Some(id) => Ok(Some(id)),
+            None => self.operation(&owner_id, &name, &op),
+        };
+        let linked = self.lexical_arm_exports.get(pat).map(|key| {
+            let (scope, leaf) = key.rsplit_once("::")?;
+            self.exported_operation(scope, leaf)
+        });
+        // A linked public export can spell an operation without giving
+        // its module a family. Only use the exact linked key if no
+        // written operation resolved; a conflicting ID still rejects.
+        let reexport = if qualified && owner.is_none() {
+            linked.flatten()
+        } else {
+            None
+        };
+        let id = match (written, reexport) {
+            (Ok(Some(id)), _) | (Ok(None), Some(id)) => id,
+            (Err(err), Some(id)) if matches!(err.cause, Cause::Unknown(_)) => id,
+            (Ok(None), None) => return Err(error(&head, Cause::Unknown(owner_id))),
+            (Err(err), _) => return Err(err),
+        };
+        if linked.is_some_and(|linked_id| linked_id != Some(id)) {
+            return Err(error(&op, Cause::InvalidHandler));
+        }
         Ok((id, arg))
     }
 
@@ -955,6 +1073,31 @@ impl Catalog {
 impl Ty {
     pub(super) fn argument(n: &Node) -> bool {
         matches!(n.kind(), K::ParenthesizedTypeGroup | K::TypeApplyArgument)
+    }
+
+    // A comma-free group around a scalar or unit is the same atom.
+    // Keep products, arrows and type variables in their existing paths.
+    fn grouped_atom(types: &declarations::Scope, group: &Node) -> Option<Self> {
+        let mut group = group.clone();
+        while group.kind() == K::ParenthesizedTypeGroup && !product::comma(&group) {
+            let item = one(&group, K::TypeExpression).ok()?;
+            if types.aliases.unit(&item) {
+                return Some(Self::Unit);
+            }
+            if tokens(&item).next().is_none() {
+                group = one(&item, K::ParenthesizedTypeGroup).ok()?;
+            } else if item.first_child().is_none()
+                && tokens(&item).map(|t| t.kind()).eq([K::Identifier])
+            {
+                return types
+                    .aliases
+                    .primitive(&identifier(&item).ok()?)
+                    .map(Self::Scalar);
+            } else {
+                break;
+            }
+        }
+        None
     }
 
     fn signature(

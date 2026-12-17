@@ -158,6 +158,91 @@ m::demo 11"),
 }
 
 #[test]
+fn imports_use_the_same_lexical_module_as_qualified_references() {
+    let local = "mod std:
+    pub mod data:
+        pub mod list:
+            pub first xs = 99
+";
+    assert_eq!(
+        run(&format!(
+            "{local}use std::data::list::{{first as get}}
+use std::data::list::*
+mod front:
+    pub use std::data::list::first as take
+(std::data::list::first [7], get [7], first [7], front::take [7])"
+        )),
+        ["(99, 99, 99, 99)"]
+    );
+    let import = "use std::data::list::first as get
+get [7]";
+    for (source, missing) in [
+        (local.replace("pub first", "my first"), "first"),
+        (local.replace("pub first", "pub other"), "first"),
+        (local.replace("pub mod list", "mod list"), "list"),
+        (local.replace("pub mod data", "pub mod other"), "data"),
+    ] {
+        let source = format!("{source}{import}");
+        assert_eq!(
+            compile(&source).err().unwrap().cause,
+            Cause::Unknown(missing.into()),
+            "{source}"
+        );
+    }
+
+    // Linked scripts without a local std still use the bundled module.
+    assert_eq!(
+        run(&format!(
+            "mod unrelated:
+    pub marker = 1
+{import}"
+        )),
+        ["opt::just 7"]
+    );
+    // A normally pre-opened glob still opens the selected local module.
+    assert_eq!(
+        run("mod std:
+    pub mod control:
+        pub mod flow:
+            pub keep() = 77
+use std::control::flow::*
+keep()"),
+        ["77"]
+    );
+    // An imported ordinary function must not become an effect request.
+    assert_eq!(
+        run("mod std:
+    pub mod control:
+        pub mod nondet:
+            pub branch() = 37
+use std::control::nondet::branch as choose
+choose()"),
+        ["37"]
+    );
+}
+
+#[test]
+fn a_local_glob_does_not_install_bundled_helpers() {
+    let local = "mod std:
+    pub mod text:
+        pub mod parse:
+            pub local() = 37
+use std::text::parse::*
+";
+    assert_eq!(run(&format!("{local}local()")), ["37"]);
+    assert_eq!(
+        compile(&format!("{local}word()")).err().unwrap().cause,
+        Cause::Unknown("word".into())
+    );
+    assert_eq!(
+        run("use std::text::parse::*
+our parse_word() = word()
+37"),
+        ["37"]
+    );
+}
+
+#[test]
 fn ordered_inspection_uses_export_names_in_declaration_order() {
     let src = "mod a:
     our n = 21
@@ -501,6 +586,145 @@ fn imported_operations_keep_their_act_and_lexical_scope() {
     assert!(
         matches!(compile("branch()").err().unwrap().cause, Cause::Unknown(name) if name=="branch")
     );
+}
+
+#[test]
+fn qualified_operation_arms_resolve_public_reexports() {
+    let target = "catch std::control::nondet::branch():";
+    for operation in [
+        "nondet::branch",
+        "std::control::nondet::nondet::branch",
+        "std::control::nondet::branch",
+    ] {
+        let source = format!("{target}\n    {operation}(), k -> k true");
+        assert_eq!(run(&source), ["true"]);
+    }
+    for name in ["missing::nondet::branch", "std::control::nondet::guard"] {
+        let source = format!("{target}\n    {name}(), k -> k true");
+        assert!(matches!(
+            compile(&source).err().unwrap().cause,
+            Cause::Unknown(_)
+        ));
+    }
+    let named = "my take(a:[nondet] _) = catch a:
+    std::control::nondet::branch(), k -> k true
+take (std::control::nondet::branch())";
+    assert_eq!(run(named), ["true"]);
+    let different_act = r#"act nondet:
+    our branch: () -> bool
+catch (catch std::control::nondet::branch():
+    nondet::branch(), k -> k false):
+    std::control::nondet::branch(), k -> k true"#;
+    assert_eq!(run(different_act), ["true"]);
+}
+
+#[test]
+fn qualified_operation_arms_follow_renamed_exports() {
+    let front = "mod front:
+    pub use std::control::nondet::branch as choose
+";
+    for source in [
+        format!(
+            "{front}catch front::choose():
+    front::choose(), k -> k true"
+        ),
+        format!(
+            "{front}our take(a: [nondet] _) = catch a:
+    front::choose(), k -> k true
+take(front::choose())"
+        ),
+        format!(
+            "{front}mod back:
+    pub use front::choose as quoted
+catch back::quoted():
+    back::quoted(), k -> k true"
+        ),
+        format!(
+            "{}catch nondet::choose():
+    nondet::choose(), k -> k true",
+            front.replace("mod front", "mod nondet")
+        ),
+    ] {
+        assert_eq!(run(&source), ["true"]);
+    }
+
+    let target = "catch std::control::nondet::branch():
+    front::choose(), k -> k true";
+    for (source, cause) in [
+        (
+            front.replace("pub use", "use"),
+            Cause::Unknown("choose".into()),
+        ),
+        (
+            front.replace("::branch", "::guard"),
+            Cause::Unknown("front".into()),
+        ),
+        (
+            String::from("mod front:\n    pub choose() = false\n"),
+            Cause::InvalidHandler,
+        ),
+    ] {
+        assert_eq!(
+            compile(&format!("{source}{target}")).err().unwrap().cause,
+            cause,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn qualified_operation_arms_do_not_bypass_lexical_modules() {
+    for (module, path) in [
+        (
+            "mod nondet:
+    pub branch() = false",
+            "nondet::branch",
+        ),
+        (
+            "mod std:
+    pub mod control:
+        pub mod nondet:
+            pub mod nondet:
+                pub branch() = false",
+            "std::control::nondet::nondet::branch",
+        ),
+    ] {
+        assert_eq!(run(&format!("{module}\n{path}()")), ["false"]);
+        let source = format!("{module}\ncatch nondet::branch():\n    {path}(), k -> k true");
+        let error = compile(&source).err().unwrap();
+        assert_eq!(error.cause, Cause::InvalidHandler);
+        assert!(source[error.range].trim().ends_with("branch"));
+    }
+
+    let source = "mod nondet:
+    pub use std::control::nondet::branch
+catch std::control::nondet::branch():
+    nondet::branch(), k -> k true";
+    assert_eq!(run(source), ["true"]);
+    for other in ["guard", "reject"] {
+        let wrong = source.replace(
+            "pub use std::control::nondet::branch",
+            &format!("pub use std::control::nondet::{other} as branch"),
+        );
+        assert_eq!(compile(&wrong).err().unwrap().cause, Cause::InvalidHandler);
+    }
+    let missing = source.replace(
+        "pub use std::control::nondet::branch",
+        "pub other() = false",
+    );
+    assert_eq!(
+        compile(&missing).err().unwrap().cause,
+        Cause::Unknown("branch".into())
+    );
+
+    let private_scope = "mod inner:
+    mod nondet:
+        pub branch() = false
+    pub local() = nondet::branch()
+inner::local()
+catch std::control::nondet::branch():
+    nondet::branch(), k -> k true";
+    assert_eq!(run(private_scope), ["false", "true"]);
 }
 
 #[test]

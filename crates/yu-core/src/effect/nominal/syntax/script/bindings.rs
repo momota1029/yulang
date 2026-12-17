@@ -164,6 +164,7 @@ impl Driver<'_> {
 
 impl Driver<'_> {
     pub(super) fn load_nondet(&mut self) -> Check<()> {
+        const PATH: &str = "std::control::nondet";
         let module = self.lib.bundled(super::super::prelude::Module::Nondet)?;
         let mut items = module.children().peekable();
         while let Some(item) = items.next_if(|n| n.kind() == K::ActDeclaration) {
@@ -171,9 +172,7 @@ impl Driver<'_> {
                 .catalog
                 .declare(&item, &self.types, self.lib.exports.acts.len(), None)?;
         }
-        self.effects
-            .catalog
-            .publish_imports(&module, "std::control::nondet");
+        self.effects.catalog.publish_imports(&module, PATH);
         // A value in the bundled module can re-export a method.
         self.effects.catalog.link_methods(&self.types)?;
         for (name, owner) in super::super::modules::operation_exports(&module)? {
@@ -183,15 +182,13 @@ impl Driver<'_> {
                 .operation(&identifier(&owner)?, &name, &owner)?
                 .ok_or_else(|| unsupported(&owner))?;
             let path = identifier(&owner)?;
-            self.bundled.publish(
-                "std::control::nondet",
-                name,
-                Data::Operation(op, path.into(), owner),
-            );
+            self.effects.catalog.publish_operation(PATH, &name, op);
+            self.bundled
+                .publish(PATH, name, Data::Operation(op, path.into(), owner));
         }
         self.load_functions(
             items.filter(|n| n.kind() != K::UseDeclaration),
-            "std::control::nondet",
+            PATH,
             &self.lib.schemes().nondet,
         )
     }

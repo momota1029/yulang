@@ -128,8 +128,15 @@ impl Link {
         let node = &site.node;
         let request = imports::Request::parse(node)?;
         let wide = visibility(node);
-        let file = file_import(node).is_some();
-        let from = if !file && let Some((path, module)) = request.library() {
+        // §2.3–4. Select the lexical root before trying a bundled path,
+        // just as for a qualified reference. An invisible or missing
+        // descendant of that root does not cause a fallback to the library.
+        let allow_library = file_import(node).is_none()
+            && request
+                .names
+                .first()
+                .is_none_or(|name| self.lexical_module(site.owner, name).is_none());
+        let from = if allow_library && let Some((path, module)) = request.library() {
             if let Some(&id) = libraries.get(path) {
                 id
             } else {
@@ -148,7 +155,7 @@ impl Link {
                 libraries.insert(path, id);
                 id
             }
-        } else if !file
+        } else if allow_library
             && request.glob
             && request
                 .end

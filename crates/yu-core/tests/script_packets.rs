@@ -130,6 +130,57 @@ outer (inner (\() -> choose::pair {left:1,right:2}))"#;
 }
 
 #[test]
+fn operation_atoms_keep_their_type_inside_parentheses() {
+    let template = r#"type score = int
+type label = str
+act exchange:
+    our show: signature
+pub send n = exchange::show n
+catch send 7:
+    exchange::show n, k -> k "%{n}!""#;
+    for signature in ["int -> str", "((int)) -> (str)", "(score) -> ((label))"] {
+        let src = template.replace("signature", signature);
+        let code = compile(&src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        let (_, ty) = code.schemes().iter().find(|(n, _)| n == "send").unwrap();
+        assert_eq!(ty.to_string(), "int -> [exchange] str");
+        assert_eq!(code.run(&mut Vec::new(), 32).unwrap(), [r#""7!""#]);
+        for wrong in [
+            src.replace("= exchange::show n", "= exchange::show true"),
+            src.replace(r#"k "%{n}!""#, "k true"),
+        ] {
+            assert_eq!(
+                compile(&wrong).err().unwrap().cause,
+                Cause::InconsistentTypes
+            );
+        }
+    }
+    let tuple = template.replace("signature", "((score,)) -> ((label))");
+    assert!(compile(&tuple).is_err());
+}
+
+#[test]
+fn grouped_unit_operation_is_deferred_until_application() {
+    let init = r#"type empty = unit
+act tick:
+    our pulse: ((())) -> ((empty))
+pub defer = tick::pulse
+my ignore f = 7
+ignore defer"#;
+    let code = compile(init).unwrap();
+    let (_, ty) = code.schemes().iter().find(|(n, _)| n == "defer").unwrap();
+    assert_eq!(ty.to_string(), "() -> [tick] ()");
+    assert_eq!(code.run(&mut Vec::new(), 32).unwrap(), ["7"]);
+    assert_eq!(
+        run(&format!("{init}\ncatch defer(): tick::pulse(), k -> k ()")).0,
+        ["7", "()"]
+    );
+    assert!(matches!(
+        compile(&format!("{init}\ndefer()")).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+}
+
+#[test]
 fn request_and_reply_have_independent_product_shapes() {
     let src = r#"act exchange:
     our ask: (int, str) -> (str, (float, int))

@@ -1,0 +1,355 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/modules.rs b/crates/yu-core/src/effect/nominal/syntax/modules.rs
+index 30ff9dfb0e..1420ff32eb 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/modules.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/modules.rs
+@@ -33,6 +33,9 @@ pub(super) struct Link {
+     // Keep this lexical choice at the annotation, not at the site that
+     // later specializes a function carrying the annotation.
+     shadowed_std_types: HashSet<Node>,
++    // Qualified operation arms use the same lexical module as calls.
++    // Only paths that chose a linked module need to be recorded here.
++    pub lexical_arm_exports: Rc<HashMap<Node, String>>,
+     pub headers: Vec<Node>,
+     sources: Vec<(Node, super::SourceFile)>,
+     owners: Vec<usize>,
+@@ -244,6 +247,16 @@ impl Link {
+                         rowan::WalkEvent::Enter(node) => node,
+                         rowan::WalkEvent::Leave(_) => continue,
+                     };
++                    if ty.kind() == K::CatchArm {
++                        if let Some((pattern, key)) = link
++                            .at(i)
++                            .linked_arm_export(&ty)
++                            .map_err(|e| link.locate(&ty, e))?
++                        {
++                            Rc::make_mut(&mut link.lexical_arm_exports).insert(pattern, key);
++                        }
++                        continue;
++                    }
+                     if ty.kind() != K::TypeExpression {
+                         continue;
+                     }
+@@ -590,6 +603,36 @@ impl At<'_> {
+         false
+     }
+ 
++    fn linked_arm_export(self, arm: &Node) -> Result<Option<(Node, String)>, Diagnostic> {
++        let mut parts = arm.children();
++        let Some(pattern) = parts.next().filter(|n| n.kind() == K::Pattern) else {
++            return Ok(None);
++        };
++        if !parts.next().is_some_and(|n| n.kind() == K::Pattern) {
++            return Ok(None); // A value arm has no continuation pattern.
++        }
++        let mut head = pattern.children();
++        let Some(name) = head.next().filter(|n| n.kind() == K::IdentifierPattern) else {
++            return Ok(None);
++        };
++        let tails: Vec<_> = head
++            .take_while(|n| n.kind() == K::PatternPathTail)
++            .collect();
++        let Some(leaf) = tails.last() else {
++            return Ok(None);
++        };
++        if !self.has_module(&identifier(&name)?) {
++            return Ok(None);
++        }
++        let origin = self.path_origin(&name, &tails)?;
++        if origin.position.is_some() {
++            // These linked declarations are ordinary values and types.
++            // A function value cannot supply a static operation key.
++            return Err(error(leaf, Cause::InvalidHandler));
++        }
++        Ok(Some((pattern, origin.key)))
++    }
++
+     // Internal keys never become part of a user-facing identifier.
+     pub fn key(self) -> String {
+         format!("@{}", self.position)
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script.rs b/crates/yu-core/src/effect/nominal/syntax/script.rs
+index 4211219cdd..36e4bbbe9d 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -338,6 +338,9 @@ impl Prelude {
+             d.load_testing(Node::new_root(module.clone()), test)?;
+         }
+         d.effects.intercept_output = link.is_some();
++        if let Some(link) = &link {
++            d.effects.catalog.lexical_arm_exports = link.lexical_arm_exports.clone();
++        }
+         d.link = link.as_ref();
+         if (self.standard_flow || imports("std::control::flow")) && (link.is_some() || flow) {
+             d.load_flow()?;
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs b/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
+index 5c3c21ec49..017f5794eb 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
+@@ -164,6 +164,7 @@ impl Driver<'_> {
+ 
+ impl Driver<'_> {
+     pub(super) fn load_nondet(&mut self) -> Check<()> {
++        const PATH: &str = "std::control::nondet";
+         let module = self.lib.bundled(super::super::prelude::Module::Nondet)?;
+         let mut items = module.children().peekable();
+         while let Some(item) = items.next_if(|n| n.kind() == K::ActDeclaration) {
+@@ -171,9 +172,7 @@ impl Driver<'_> {
+                 .catalog
+                 .declare(&item, &self.types, self.lib.exports.acts.len(), None)?;
+         }
+-        self.effects
+-            .catalog
+-            .publish_imports(&module, "std::control::nondet");
++        self.effects.catalog.publish_imports(&module, PATH);
+         // A value in the bundled module can re-export a method.
+         self.effects.catalog.link_methods(&self.types)?;
+         for (name, owner) in super::super::modules::operation_exports(&module)? {
+@@ -183,15 +182,13 @@ impl Driver<'_> {
+                 .operation(&identifier(&owner)?, &name, &owner)?
+                 .ok_or_else(|| unsupported(&owner))?;
+             let path = identifier(&owner)?;
+-            self.bundled.publish(
+-                "std::control::nondet",
+-                name,
+-                Data::Operation(op, path.into(), owner),
+-            );
++            self.effects.catalog.publish_operation(PATH, &name, op);
++            self.bundled
++                .publish(PATH, name, Data::Operation(op, path.into(), owner));
+         }
+         self.load_functions(
+             items.filter(|n| n.kind() != K::UseDeclaration),
+-            "std::control::nondet",
++            PATH,
+             &self.lib.schemes().nondet,
+         )
+     }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+index 939261542a..0be24a07b4 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+@@ -13,6 +13,8 @@ pub(in super::super) struct Catalog {
+     scoped: HashMap<String, HashMap<Node, (u64, usize)>>,
+     pub(super) methods: super::methods::Methods,
+     imports: HashMap<String, (Node, u64, usize)>,
++    operation_exports: HashMap<&'static str, HashMap<String, usize>>,
++    pub(in super::super) lexical_arm_exports: Rc<HashMap<Node, String>>,
+     // Host capabilities belong to declaration identities. A local
+     // declaration with the same spelling is an ordinary effect.
+     pub(in super::super) writer: Option<usize>,
+@@ -568,6 +570,24 @@ impl Catalog {
+         self.by_parent.insert(parent, entries);
+     }
+ 
++    // The export is another spelling of the same operation, not a
++    // family or a new operation. Leave row lookup on the family table.
++    pub(in super::super) fn publish_operation(
++        &mut self,
++        path: &'static str,
++        name: &str,
++        id: usize,
++    ) {
++        self.operation_exports
++            .entry(path)
++            .or_default()
++            .insert(name.to_owned(), id);
++    }
++
++    fn exported_operation(&self, path: &str, name: &str) -> Option<usize> {
++        self.operation_exports.get(path)?.get(name).copied()
++    }
++
+     pub(in super::super) fn operation_pattern(
+         &self,
+         pat: &Node,
+@@ -578,6 +598,7 @@ impl Catalog {
+             .next()
+             .filter(|n| n.kind() == K::IdentifierPattern)
+             .ok_or_else(|| unsupported(pat))?;
++        let qualified = path.peek().is_some_and(|n| n.kind() == K::PatternPathTail);
+         let (owner_id, op) = match path.next_if(|n| n.kind() == K::PatternPathTail) {
+             Some(tail) => linked::member(
+                 identifier(&head)?,
+@@ -596,9 +617,24 @@ impl Catalog {
+         if path.next().is_some() {
+             return Err(unsupported(pat));
+         }
+-        let id = self
+-            .operation(&owner_id, &identifier(&op)?, &op)?
+-            .ok_or_else(|| error(&head, Cause::Unknown(owner_id)))?;
++        let name = identifier(&op)?;
++        let id = match qualified
++            .then(|| self.exported_operation(&owner_id, &name))
++            .flatten()
++        {
++            Some(id) => id,
++            None => self
++                .operation(&owner_id, &name, &op)?
++                .ok_or_else(|| error(&head, Cause::Unknown(owner_id)))?,
++        };
++        if let Some(key) = self.lexical_arm_exports.get(pat)
++            && key
++                .rsplit_once("::")
++                .and_then(|(scope, leaf)| self.exported_operation(scope, leaf))
++                != Some(id)
++        {
++            return Err(error(&op, Cause::InvalidHandler));
++        }
+         Ok((id, arg))
+     }
+ 
+diff --git a/crates/yu-core/tests/script_modules.rs b/crates/yu-core/tests/script_modules.rs
+index 8f2f1f95d1..fad4a72581 100644
+--- a/crates/yu-core/tests/script_modules.rs
++++ b/crates/yu-core/tests/script_modules.rs
+@@ -503,6 +503,91 @@ fn imported_operations_keep_their_act_and_lexical_scope() {
+     );
+ }
+ 
++#[test]
++fn qualified_operation_arms_resolve_public_reexports() {
++    let target = "catch std::control::nondet::branch():";
++    for operation in [
++        "nondet::branch",
++        "std::control::nondet::nondet::branch",
++        "std::control::nondet::branch",
++    ] {
++        let source = format!("{target}\n    {operation}(), k -> k true");
++        assert_eq!(run(&source), ["true"]);
++    }
++    for name in ["missing::nondet::branch", "std::control::nondet::guard"] {
++        let source = format!("{target}\n    {name}(), k -> k true");
++        assert!(matches!(
++            compile(&source).err().unwrap().cause,
++            Cause::Unknown(_)
++        ));
++    }
++    let named = "my take(a:[nondet] _) = catch a:
++    std::control::nondet::branch(), k -> k true
++take (std::control::nondet::branch())";
++    assert_eq!(run(named), ["true"]);
++    let different_act = r#"act nondet:
++    our branch: () -> bool
++catch (catch std::control::nondet::branch():
++    nondet::branch(), k -> k false):
++    std::control::nondet::branch(), k -> k true"#;
++    assert_eq!(run(different_act), ["true"]);
++}
++
++#[test]
++fn qualified_operation_arms_do_not_bypass_lexical_modules() {
++    for (module, path) in [
++        (
++            "mod nondet:
++    pub branch() = false",
++            "nondet::branch",
++        ),
++        (
++            "mod std:
++    pub mod control:
++        pub mod nondet:
++            pub mod nondet:
++                pub branch() = false",
++            "std::control::nondet::nondet::branch",
++        ),
++    ] {
++        assert_eq!(run(&format!("{module}\n{path}()")), ["false"]);
++        let source = format!("{module}\ncatch nondet::branch():\n    {path}(), k -> k true");
++        let error = compile(&source).err().unwrap();
++        assert_eq!(error.cause, Cause::InvalidHandler);
++        assert!(source[error.range].trim().ends_with("branch"));
++    }
++
++    let source = "mod nondet:
++    pub use std::control::nondet::branch
++catch std::control::nondet::branch():
++    nondet::branch(), k -> k true";
++    assert_eq!(run(source), ["true"]);
++    for other in ["guard", "reject"] {
++        let wrong = source.replace(
++            "pub use std::control::nondet::branch",
++            &format!("pub use std::control::nondet::{other} as branch"),
++        );
++        assert_eq!(compile(&wrong).err().unwrap().cause, Cause::InvalidHandler);
++    }
++    let missing = source.replace(
++        "pub use std::control::nondet::branch",
++        "pub other() = false",
++    );
++    assert_eq!(
++        compile(&missing).err().unwrap().cause,
++        Cause::Unknown("branch".into())
++    );
++
++    let private_scope = "mod inner:
++    mod nondet:
++        pub branch() = false
++    pub local() = nondet::branch()
++inner::local()
++catch std::control::nondet::branch():
++    nondet::branch(), k -> k true";
++    assert_eq!(run(private_scope), ["false", "true"]);
++}
++
+ #[test]
+ fn standard_range_functions_preserve_endpoints_and_open_traversal() {
+     let src = r#"use std::data::range::*
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index ff31ef7318..409ab5511e 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -88,6 +88,23 @@ Y2 `web/docs/ja/reference/type-theory.md`「式は値型と effect row を持つ
+ 弱い変数や利用側の節点を含む結果を入力間で共有しない。構文位置ごとの
+ 実行計画が必要なら、スキームだけの再利用はできない。
+ 
++#### 修飾した操作腕と再公開
++
++[§2.3–2.4](../../spec/02-declarations.md) と [§5.1–5.2](../../spec/05-effects.md) に従い、
++修飾名の先頭が字句的なモジュールを指すなら、操作腕も式と同じ公開経路をたどる。
++たとえば `mod nondet` の `branch` が普通の関数なら、
++`nondet::branch(), k -> …` は標準の要求を捕まえない。その腕は操作名ではないとして拒否する。
++
++標準の `std::control::nondet::branch` は、公開された `nondet::branch` の再公開名である。
++標準モジュールから公開する時点で、値と腕の両方に同じ操作の識別子を登録する。
++字句モジュールの再公開を経る既存の腕でも、修飾名と公開元で操作が一致することを確認する。
++同じ末尾名だけでは一致と見なさない。操作を増やさないので、効果行・継続・捕捉の許可は変えない。
++
++[Reexports](../../lean/Yulang/Reexports.lean) の `table_exact` と `origin` は
++再公開が元の識別子を保つことに対応する。§6 では [ProductOperations](../../lean/Yulang/ProductOperations.lean)
++が変換前後の腕に同じ解決済みのキーを使う。Rust の字句パス選択と
++腕を核のキーに変換する処理は、これらの定理の対象外である。
++
+ ## 2. Simple-sub の境界伝播
+ 
+ [§4.7b](../../spec/04-types.md) の順序は、要求 `D` に対して
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index 1f7fd444a3..0c5184ba2d 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -844,6 +844,27 @@ catch inner ${argument}: query::get(), k -> k 2`);
+     }
+ }
+ 
++// A module's ordinary function cannot stand in for a standard operation.
++const branchExport = "std::control::nondet::branch";
++const capturedBranch = `catch ${branchExport}():
++    ${branchExport}(), k -> k true`;
++assert.equal(run(capturedBranch).error, null);
++assert.deepEqual(run(capturedBranch).roots, ["true"]);
++const shadowedModule = "mod nondet:\n    pub branch() = false\n";
++assert.deepEqual(run(shadowedModule + "nondet::branch()").roots, ["false"]);
++const shadowedArm = "catch nondet::branch():\n    nondet::branch(), k -> k true";
++const shadowedBranch = run(shadowedModule + shadowedArm);
++assert.equal(shadowedBranch.error.message, "InvalidHandler");
++assert.deepEqual(run(shadowedModule + capturedBranch).roots, ["true"]);
++const sameBranch = `mod nondet:
++    pub use ${branchExport}
++`;
++assert.deepEqual(run(sameBranch + shadowedArm).roots, ["true"]);
++const differentBranch = sameBranch.replace(branchExport, "std::control::nondet::reject as branch");
++assert.equal(run(differentBranch + shadowedArm).error.message, "InvalidHandler");
++assert.ok(run(capturedBranch.replace(
++    `\n    ${branchExport}`, "\n    missing::nondet::branch")).error);
++
+ // Grouped operation endpoints keep the scalar or unit type and its effect.
+ const atomicOperation = `type score = int
+ type label = str

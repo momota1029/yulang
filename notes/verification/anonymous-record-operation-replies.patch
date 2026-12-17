@@ -1,0 +1,499 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects.rs
+index ef044698f8..9ee841c770 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects.rs
+@@ -108,7 +108,7 @@ struct Occurrence {
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ enum Ty {
+-    Tuple(usize),
++    ProductReply(usize),
+     Nominal(usize),
+     NominalReply(usize),
+     UnresolvedReply,
+@@ -225,7 +225,7 @@ impl Driver<'_> {
+             Ty::Request(_) | Ty::NetResult(_) => return self.net_reply(ty),
+             Ty::IoResult(op) => return self.file_reply(op),
+             Ty::Metadata(_) => return self.metadata_reply(),
+-            Ty::Tuple(_)
++            Ty::ProductReply(_)
+             | Ty::Nominal(_)
+             | Ty::NominalReply(_)
+             | Ty::UnresolvedReply
+@@ -302,8 +302,8 @@ impl Driver<'_> {
+             Ty::Request(_) | Ty::NetResult(_) => self.net_answer(ty, value, site),
+             Ty::IoResult(op) => self.file_answer(op, value, site),
+             Ty::Metadata(_) => self.metadata_answer(value, site),
+-            Ty::Tuple(id) => self.product_answer(ReplyProduct::Tuple(id), value, site),
+-            Ty::NominalReply(id) => self.product_answer(ReplyProduct::Record(id), value, site),
++            Ty::ProductReply(id) => self.product_answer(ReplyProduct::Structural(id), value, site),
++            Ty::NominalReply(id) => self.product_answer(ReplyProduct::Nominal(id), value, site),
+             Ty::UnresolvedReply => unreachable!("resolve operation signatures before use"),
+             Ty::Nominal(id) => {
+                 if !matches!(&value, Data::Record(Some(owner), _) if self.attached.layouts.get(owner).is_some_and(|layout| layout.id == id))
+@@ -425,8 +425,8 @@ impl Driver<'_> {
+             return Ok(Data::Manuscript);
+         }
+         let reply = match output {
+-            Ty::Tuple(id) => self.product_reply(ReplyProduct::Tuple(id), site)?,
+-            Ty::NominalReply(id) => self.product_reply(ReplyProduct::Record(id), site)?,
++            Ty::ProductReply(id) => self.product_reply(ReplyProduct::Structural(id), site)?,
++            Ty::NominalReply(id) => self.product_reply(ReplyProduct::Nominal(id), site)?,
+             _ => self.fresh_port(output),
+         };
+         // A callback preserves the delimiters visible at its argument
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+index 0be24a07b4..f7750e098c 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+@@ -87,7 +87,7 @@ impl Ty {
+         use rows::{Bound, Payload};
+         match self {
+             Self::Packet(id) => Some(Payload::Packet(id)),
+-            Self::Tuple(id) => Some(Payload::Reply(id)),
++            Self::ProductReply(id) => Some(Payload::Reply(id)),
+             Self::Nominal(id) | Self::NominalReply(id) => Some(Payload::Record(id)),
+             Self::UnresolvedReply => unreachable!("resolve operation signatures before use"),
+             Self::NetResult(ok) => Some(Payload::NetResult(ok)),
+@@ -289,7 +289,7 @@ impl Catalog {
+                 arity: params.len(),
+             })
+         });
+-        let grouped_atoms = script_act && !tokens(node).any(|t| t.text() == "host");
++        let ordinary_script = script_act && !tokens(node).any(|t| t.text() == "host");
+         let mut entries = HashMap::new();
+         for stmt in acts::statements(&block) {
+             let binding = one(&stmt, K::BindingStatement)?;
+@@ -346,7 +346,7 @@ impl Catalog {
+                     net::handle_ty(attached, net::LISTENER, &sig)?,
+                     Payload::Single,
+                 )
+-            } else if grouped_atoms
++            } else if ordinary_script
+                 && tokens(&sig).next().is_none()
+                 && let Some(input) = arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
+             {
+@@ -371,7 +371,14 @@ impl Catalog {
+             }
+             let result = one(&arrow, K::TypeExpression)?;
+             let mut fields = result.children().peekable();
+-            let result_arg = fields.next_if(Ty::argument);
++            let result_arg = fields.next_if(|n| {
++                Ty::argument(n)
++                    || (n.kind() == K::NamedRecordType
++                        && ordinary_script
++                        && family.is_none()
++                        && locals.is_empty()
++                        && !payload.has_callback())
++            });
+             let extra = fields.next();
+             // A closed one-field record uses one VM slot. Its nominal head
+             // remains part of both the reply and the type of k's argument.
+@@ -399,7 +406,7 @@ impl Catalog {
+                 && let Some([(_, attached::Column::Fixed(base))]) = layout.fields.as_deref()
+             {
+                 Ty::Record(layout.id, *base)
+-            } else if grouped_atoms
++            } else if ordinary_script
+                 && extra.is_none()
+                 && tokens(&result).next().is_none()
+                 && let Some(output) = result_arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
+@@ -407,11 +414,12 @@ impl Catalog {
+                 output
+             } else if let Some(group) = &result_arg
+                 && extra.is_none()
+-                && group.kind() == K::ParenthesizedTypeGroup
+-                && group.children().nth(1).is_some()
++                && (group.kind() == K::NamedRecordType
++                    || (group.kind() == K::ParenthesizedTypeGroup
++                        && group.children().nth(1).is_some()))
+                 && tokens(&result).next().is_none()
+             {
+-                self.tuple_output(self.ops.len(), group, types)?
++                self.product_output(self.ops.len(), group, types)?
+             } else {
+                 let ordinary = if extra.is_some() {
+                     Err(unsupported(&result))
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/reply.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/reply.rs
+index 433cfd68ca..4450cdf67a 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/reply.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/packet/reply.rs
+@@ -1,4 +1,4 @@
+-//! ProductPackets. Pack a tuple or a named record into the one-slot
++//! ProductPackets. Pack a tuple or a record into the one-slot
+ //! resumption interface. Leaf slots only stage an immutable packet;
+ //! the resumed value never aliases staging cells.
+ use super::*;
+@@ -6,8 +6,8 @@ use crate::recursive::branch::handlers::Closing;
+ 
+ #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+ pub(in super::super) enum ReplyProduct {
+-    Tuple(usize),
+-    Record(usize),
++    Structural(usize),
++    Nominal(usize),
+ }
+ 
+ pub(in super::super) struct ProductReply {
+@@ -16,22 +16,24 @@ pub(in super::super) struct ProductReply {
+ }
+ 
+ enum Layout {
+-    Product(Vec<Layout>),
+-    Record(usize, Vec<(String, Layout)>),
++    Tuple(Vec<Layout>),
++    Record(Option<usize>, Vec<(String, Layout)>),
+     Leaf(Ty, Option<usize>),
+ }
+ 
+ impl Catalog {
+-    pub(in super::super) fn tuple_output(
++    pub(in super::super) fn product_output(
+         &mut self,
+         id: usize,
+         group: &Node,
+         types: &declarations::Scope,
+     ) -> Check<Ty> {
+         let payload = Payload::product(group, types)?;
+-        payload.check_reply(group)?;
++        // Keep the existing tuple and host signatures in their fragment.
++        // Only a source declaration of a structural record reply admits records.
++        payload.check_reply(group, group.kind() == K::NamedRecordType)?;
+         self.replies.insert(id, payload);
+-        Ok(Ty::Tuple(id))
++        Ok(Ty::ProductReply(id))
+     }
+ 
+     pub(in super::super::super) fn reply_signature(&self, id: usize) -> Option<&Payload> {
+@@ -40,39 +42,74 @@ impl Catalog {
+ }
+ 
+ impl Payload {
+-    fn check_reply(&self, site: &Node) -> Check<()> {
+-        let Self::Tuple(fields) = self else {
+-            return Err(unsupported(site));
+-        };
+-        for col in fields.iter() {
+-            match &col.ty {
+-                ColumnType::Leaf(Ty::Scalar(_) | Ty::Unit | Ty::List(_)) => (),
+-                ColumnType::Nested(p) => p.check_reply(&col.node)?,
+-                _ => return Err(unsupported(&col.node)),
++    fn check_reply(&self, site: &Node, records: bool) -> Check<()> {
++        match self {
++            Self::Tuple(fields) => {
++                for col in fields.iter() {
++                    col.check_reply(records)?;
++                }
+             }
++            Self::Record(fields) if records => {
++                for (_, col) in fields.iter() {
++                    col.check_reply(records)?;
++                }
++            }
++            _ => return Err(unsupported(site)),
+         }
+         Ok(())
+     }
+ 
+     fn reply_layout(&self, d: &mut Driver<'_>, site: &Node) -> Check<(Layout, Data)> {
+-        let Self::Tuple(fields) = self else {
+-            return Err(unsupported(site));
+-        };
+-        let mut layout = Vec::with_capacity(fields.len());
+-        let mut items = Vec::with_capacity(fields.len());
+-        for col in fields.iter() {
+-            let (field, value) = match &col.ty {
+-                ColumnType::Nested(p) => p.reply_layout(d, site)?,
+-                ColumnType::Leaf(ty) => {
+-                    let port = d.fresh_port(*ty);
+-                    (Layout::Leaf(*ty, port.slot()), port.data(Some(*ty)))
++        match self {
++            Self::Tuple(fields) => {
++                let mut layout = Vec::with_capacity(fields.len());
++                let mut items = Vec::with_capacity(fields.len());
++                for col in fields.iter() {
++                    let (field, value) = col.reply_layout(d, site)?;
++                    layout.push(field);
++                    items.push(value);
+                 }
+-                _ => return Err(unsupported(&col.node)),
+-            };
+-            layout.push(field);
+-            items.push(value);
++                Ok((Layout::Tuple(layout), Data::Tuple(items.into())))
++            }
++            Self::Record(fields) => {
++                let mut layout = Vec::with_capacity(fields.len());
++                let mut items = Fields::with_capacity(fields.len());
++                for (name, col) in fields.iter() {
++                    let (field, value) = col.reply_layout(d, site)?;
++                    layout.push((name.clone(), field));
++                    items.insert(name.clone(), value);
++                }
++                Ok((
++                    Layout::Record(None, layout),
++                    Data::Record(None, Rc::new(items)),
++                ))
++            }
++            _ => Err(unsupported(site)),
++        }
++    }
++}
++
++impl Column {
++    fn check_reply(&self, records: bool) -> Check<()> {
++        if self.optional {
++            return Err(unsupported(&self.node));
++        }
++        match &self.ty {
++            ColumnType::Leaf(Ty::Scalar(_) | Ty::Unit | Ty::List(_)) => Ok(()),
++            ColumnType::Nested(p) => p.check_reply(&self.node, records),
++            _ => Err(unsupported(&self.node)),
++        }
++    }
++
++    fn reply_layout(&self, d: &mut Driver<'_>, site: &Node) -> Check<(Layout, Data)> {
++        match &self.ty {
++            ColumnType::Nested(p) => p.reply_layout(d, site),
++            ColumnType::Leaf(ty) => {
++                let port = d.fresh_port(*ty);
++                Ok((Layout::Leaf(*ty, port.slot()), port.data(Some(*ty))))
++            }
++            _ => Err(unsupported(&self.node)),
+         }
+-        Ok((Layout::Product(layout), Data::Tuple(items.into())))
+     }
+ }
+ 
+@@ -94,7 +131,7 @@ impl Layout {
+             record.insert(name.clone(), port.data(Some(ty)));
+         }
+         Ok((
+-            Self::Record(id, columns),
++            Self::Record(Some(id), columns),
+             Data::Record(Some(owner), Rc::new(record)),
+         ))
+     }
+@@ -107,7 +144,7 @@ impl Layout {
+         moves: &mut Vec<Step>,
+     ) -> Check<()> {
+         match self {
+-            Self::Product(fields) => {
++            Self::Tuple(fields) => {
+                 let Data::Tuple(items) = value else {
+                     return Err(mismatch(site));
+                 };
+@@ -118,17 +155,18 @@ impl Layout {
+                     field.sources(d, item.clone(), site, moves)?;
+                 }
+             }
+-            Self::Record(id, fields) => {
+-                let Data::Record(Some(actual), items) = value else {
++            Self::Record(owner, fields) => {
++                let Data::Record(actual, items) = value else {
+                     return Err(mismatch(site));
+                 };
+-                if !d
+-                    .attached
+-                    .layouts
+-                    .get(&actual)
+-                    .is_some_and(|layout| layout.id == *id)
+-                {
+-                    return Err(mismatch(site));
++                match (*owner, actual.as_deref()) {
++                    (None, None) => (),
++                    (Some(id), Some(name))
++                        if d.attached.layouts.get(name).is_some_and(|l| l.id == id) =>
++                    {
++                        ()
++                    }
++                    _ => return Err(mismatch(site)),
+                 }
+                 for (name, field) in fields {
+                     let item = items.get(name).ok_or_else(|| mismatch(site))?;
+@@ -157,14 +195,14 @@ impl Driver<'_> {
+     ) -> Check<Port> {
+         if !self.effects.products.contains_key(&product) {
+             let (fields, template) = match product {
+-                ReplyProduct::Tuple(id) => self
++                ReplyProduct::Structural(id) => self
+                     .effects
+                     .catalog
+                     .reply_signature(id)
+                     .ok_or_else(|| unsupported(site))?
+                     .clone()
+                     .reply_layout(self, site)?,
+-                ReplyProduct::Record(id) => Layout::record(self, id, site)?,
++                ReplyProduct::Nominal(id) => Layout::record(self, id, site)?,
+             };
+             let recipe = Rc::from([self.recipe(template, site)?]);
+             self.effects.products.insert(
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/specialization.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/specialization.rs
+index 69fdb1d383..7d5ee8c372 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/specialization.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/specialization.rs
+@@ -99,7 +99,7 @@ impl Driver<'_> {
+         }
+         let group = one(arg, K::ParenthesizedTypeGroup)?;
+         if reply {
+-            self.effects.catalog.tuple_output(id, &group, &self.types)
++            self.effects.catalog.product_output(id, &group, &self.types)
+         } else {
+             self.effects.catalog.ops[id].payload = Payload::product(&group, &self.types)?;
+             Ok(Ty::Packet(id))
+diff --git a/crates/yu-core/tests/script_rows/clauses.rs b/crates/yu-core/tests/script_rows/clauses.rs
+index cd2dde690b..fb3de94965 100644
+--- a/crates/yu-core/tests/script_rows/clauses.rs
++++ b/crates/yu-core/tests/script_rows/clauses.rs
+@@ -630,3 +630,95 @@ catch work():
+     );
+     assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["[1, 3]"]);
+ }
++
++const STRUCTURAL_REPLY: &str = r#"act ask:
++    our reply: () -> {count:int, label:str}
++pub receive() = ask::reply()
++"#;
++
++#[test]
++fn an_anonymous_record_reply_uses_declared_keys_after_strict_evaluation() {
++    let src = format!(
++        "{STRUCTURAL_REPLY}{}",
++        r#"my answer = catch receive():
++    ask::reply(), k -> k ({label:{say "label";"ok"},extra:{say "extra";0},count:{say "count";42}})
++(answer.count, answer.label, answer)"#
++    );
++    check(&src, &[("receive", "() -> [ask] {count: int, label: str}")]);
++    let mut stdout = Vec::new();
++    assert_eq!(
++        compile(&src).run(&mut stdout, 128).unwrap(),
++        [r#"(42, "ok", {count: 42, label: "ok"})"#]
++    );
++    assert_eq!(stdout, b"label\nextra\ncount\n");
++}
++
++#[test]
++fn each_resumption_freezes_its_own_anonymous_record() {
++    let src = format!(
++        "{STRUCTURAL_REPLY}{}",
++        r#"my work() = {
++    my packet = receive()
++    [(packet.count,packet.label)]
++}
++catch work():
++    ask::reply(), k -> k ({count:1,label:"first"}) + k ({label:"second",count:3})"#
++    );
++    assert_eq!(
++        compile(&src).run(&mut Vec::new(), 128).unwrap(),
++        [r#"[(1, "first"), (3, "second")]"#]
++    );
++}
++
++#[test]
++fn an_anonymous_record_reply_requires_its_fields_without_changing_the_owner() {
++    let prelude = Prelude::standard().unwrap();
++    for value in [
++        r#"{count:42,}"#,
++        r#"{count:false,label:"wrong"}"#,
++        r#"same {count:42,label:"nominal"}"#,
++        r#"(42,"tuple")"#,
++    ] {
++        let src = format!(
++            "struct same {{count:int,label:str}}\n{STRUCTURAL_REPLY}catch receive():\n    ask::reply(), k -> k ({value})"
++        );
++        let d = prelude
++            .compile_script(src.as_str().into())
++            .err()
++            .expect(&src);
++        assert_eq!(d.cause, Cause::InconsistentTypes, "{value}: {d:?}");
++    }
++}
++
++#[test]
++fn a_bare_operation_can_return_a_nested_anonymous_record_when_applied() {
++    let src = r#"act ask:
++    our reply: () -> {info:{code:int}, label:str}
++pub saved = ask::reply
++my ignore f = 5
++ignore saved
++my answer = catch saved():
++    ask::reply(), k -> k ({label:"ok",info:{code:42,}})
++(answer.info.code, answer.label)"#;
++    check(
++        &src,
++        &[("saved", "() -> [ask] {info: {code: int}, label: str}")],
++    );
++    assert_eq!(
++        compile(src).run(&mut Vec::new(), 128).unwrap(),
++        ["5", r#"(42, "ok")"#]
++    );
++}
++
++#[test]
++fn record_reply_declarations_stay_in_the_closed_first_order_fragment() {
++    let prelude = Prelude::standard().unwrap();
++    for result in ["{count?:int}", "{count:int, ..'r}", "{call:() -> int}"] {
++        let src = format!("act ask:\n    our reply: () -> {result}");
++        let d = prelude
++            .compile_script(src.as_str().into())
++            .err()
++            .expect(&src);
++        assert!(matches!(d.cause, Cause::Unsupported(_)), "{src}: {d:?}");
++    }
++}
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index 409ab5511e..ebb335f612 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -2879,6 +2879,21 @@ Rust は積を包む直前、その経路で必要な文字列の分岐・連結
+ 遅延計算の環境にはこの評価を適用しない。`roundtrip` は積の復元についての
+ 定理であり、パターン照合や Rust のスロットへの変換の正しさは含まない。
+ 
++単相の操作は `our reply: () -> {count:int, label:str}` のような無名レコードも
++応答にできる。応答を受ける式と継続の引数には、同じフィールド名と型を使う。
++継続に渡す式は記述順に評価し、名前で照合して宣言されたフィールドを保存する。
++幅の部分型付けにより余分なフィールドを持つ値も渡せるが、その値を作る効果を
++省かず、応答側から見えるのは宣言にあるフィールドだけである。再開ごとに値を
++保存するので、次の応答が先の保存値を書き換えることはない。必須フィールドと
++固定型の葉から成る閉じた積に限り、省略可能なフィールド、開いた末尾、関数の
++葉は含まない。名前付き構造体を無名レコードとはみなさない。
++
++核では解決済みラベルを持つフィールド列を `Format.atom` のレコード型として扱い、
++[OperationPackets](../../lean/Yulang/OperationPackets.lean) の `Fits.record` と
++`Fits.mono` がフィールドの型と幅の部分型付けを保つ。
++`ProductOperations.integrated` が扱うのはこの解決済みの形式であり、Rust の
++フィールド名解決、スロット順への配置や復元そのものを証明するわけではない。
++
+ 固定スカラーのフィールドだけを持つ閉じた名前付き構造体も、操作の応答にできる。
+ たとえば `struct face {axis:int, name:str}` に対し、`our current: () -> face` の
+ 要求では、継続に `face` の値だけを渡す。同じフィールドを持つ別の構造体や
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index 0c5184ba2d..9461a2737c 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -1018,6 +1018,25 @@ for (const wrong of [
+     assert.equal(badRecord.error.message, "InconsistentTypes");
+ }
+ 
++const structuralReply = `act ask:
++    our reply: () -> {count:int, label:str}
++pub receive() = ask::reply()
++my work() = {
++    my packet = receive()
++    [(packet.count,packet.label)]
++}
++catch work():
++    ask::reply(), k -> k ({label:"first", extra:{say "extra";0}, count:1}) + k ({count:3,label:"second"})`;
++const structuralResponse = run(structuralReply);
++assert.equal(structuralResponse.error, null);
++assert.deepEqual(structuralResponse.types, [["receive", "() -> [ask] {count: int, label: str}"]]);
++assert.equal(structuralResponse.stdout, "extra\n");
++assert.deepEqual(structuralResponse.roots, ['[(1, "first"), (3, "second")]']);
++for (const wrong of ["{count:3,}", '{count:false,label:"second"}', '(3,"second")']) {
++    const invalid = run(structuralReply.replace('{count:3,label:"second"}', wrong));
++    assert.equal(invalid.error.message, "InconsistentTypes");
++}
++
+ const shallowConsole = `our log x=say x
+ our relay (a:[out] _)=catch a: out::write s,k -> {k ();k ()}
+ our main ()=relay {log 1; log 2}

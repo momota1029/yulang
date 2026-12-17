@@ -466,6 +466,49 @@ assert.equal(Buffer.from(nestedInvalid).subarray(nestedEdit.error.start, nestedE
 assert.deepEqual(edit(nestedStart, nestedStart + "std::prelude".length, "std::prelude").types,
     validNested.types);
 
+// Import paths choose the same lexical module as qualified calls.
+const localLibraryRoot = `mod std:
+    pub mod data:
+        pub mod list:
+            pub first xs = 99
+`;
+const lexicalImports = run(localLibraryRoot + `use std::data::list::{first as get}
+use std::data::list::*
+mod front:
+    pub use std::data::list::first as take
+(std::data::list::first [7], get [7], first [7], front::take [7])`);
+assert.equal(lexicalImports.error, null);
+assert.deepEqual(lexicalImports.roots, ["(99, 99, 99, 99)"]);
+const bundledImport = "use std::data::list::first as get\nget [7]";
+assert.equal(run(localLibraryRoot.replace("pub first", "my first") + bundledImport).error.message,
+    'Unknown("first")');
+assert.equal(run(localLibraryRoot.replace("pub mod list", "mod list") + bundledImport).error.message,
+    'Unknown("list")');
+assert.deepEqual(run("mod unrelated:\n    pub marker = 1\n" + bundledImport).roots, ["opt::just 7"]);
+assert.deepEqual(run(`mod std:
+    pub mod control:
+        pub mod flow:
+            pub keep() = 77
+use std::control::flow::*
+keep()`).roots, ["77"]);
+assert.deepEqual(run(`mod std:
+    pub mod control:
+        pub mod nondet:
+            pub branch() = 37
+use std::control::nondet::branch as choose
+choose()`).roots, ["37"]);
+
+// Selecting a local glob does not open the bundled parser.
+const localParser = `mod std:
+    pub mod text:
+        pub mod parse:
+            pub local() = 37
+use std::text::parse::*
+`;
+assert.deepEqual(run(localParser + "local()").roots, ["37"]);
+assert.equal(run(localParser + "word()").error.message, 'Unknown("word")');
+assert.deepEqual(run("use std::text::parse::*\nour parse_word() = word()\n37").roots, ["37"]);
+
 // An unrelated struct must not determine whether a module path is checked.
 const localTypePath = "// 編集 🦋\nmod a:\n    pub value = 1\npub read (x: list (int)) = x";
 const localTypeChecked = run(localTypePath);
@@ -502,6 +545,28 @@ assert.deepEqual(canonicalReference.types, [["read", "ref 'e str -> ['e] str"]])
 assert.deepEqual(canonicalReference.roots, ['"start"']);
 assert.equal(run(referenceCenter.replace('"start"', "7")).error.message, "InconsistentTypes");
 assert.ok(run(referenceCenter.replaceAll("std::prelude::ref", "absent::ref")).error);
+
+// The function in a fresh cell is a value, not a reusable let template.
+const callbackCell = `my loud() = {say "loud"; 1}
+my silent() = 2
+pub select(c:bool) =
+    my $r = loud
+    if c: &r = silent
+    $r()
+pub deferred(): [] int = {my $r = loud; 7}
+(select true, select false, deferred())`;
+const cellEvaluation = run(callbackCell);
+assert.equal(cellEvaluation.error, null);
+assert.deepEqual(cellEvaluation.types, [
+    ["select", "bool -> [out] int"],
+    ["deferred", "() -> int"],
+]);
+assert.deepEqual(cellEvaluation.roots, ["(2, 1, 7)"]);
+assert.equal(cellEvaluation.stdout, "loud\n");
+assert.equal(run(callbackCell.replace("pub select(c:bool) =", "pub select(c:bool): [] int ="))
+    .error.message, "InconsistentTypes");
+assert.equal(run("my zero() = 0\npub bad(): bool = {my $r = zero; $r()}")
+    .error.message, "InconsistentTypes");
 
 const groupedAlias = `type length = ((meters))
 type meters = (int)
@@ -642,6 +707,34 @@ parse_with_request "take groups"`);
 assert.equal(requestedTextPacket.error, null);
 assert.equal(requestedTextPacket.stdout, "caught\ncaught\n");
 assert.deepEqual(requestedTextPacket.roots, ['"users:7"', '"miss"', '"groups:7"']);
+
+const sharedProductPrefix = 'my keep x y = y\n';
+const sharedProductUse = '\nif p true: p 41+1 else: 0';
+for (const binding of [
+    'my (p, _) = (keep (0+1), ())',
+    'my {p} = {p:keep (0+1),}',
+    'my r = (keep (0+1), ())\nmy (p, _) = r',
+    'my r = {p:keep (0+1),}\nmy p = r.p',
+    'my r={p:(keep (0+1),()),}\nmy (p,_)=r.p',
+]) {
+    assert.equal(run(sharedProductPrefix + binding + sharedProductUse).error.message, "Branch(Inconsistent)");
+}
+const repeatedProjection = run(sharedProductPrefix +
+    'my r={p:keep (0+1),}\nmy p=r.p\nmy q=r.p\nif p true: q 41+1 else: 0');
+assert.equal(repeatedProjection.error.message, "Branch(Inconsistent)");
+const weakProduct = run(sharedProductPrefix + 'pub (p, _) = (keep (0+1), ())');
+assert.equal(weakProduct.error, null);
+assert.deepEqual(weakProduct.types, [["p", "'_a -> '_a"]]);
+const weakProductAlias = run(sharedProductPrefix + 'my r={p:keep (0+1),}\npub {p}=r\npub t=(r,keep 1)');
+assert.equal(weakProductAlias.error, null);
+assert.deepEqual(weakProductAlias.types, [["p", "'_a -> '_a"], ["t", "({p: '_a -> '_a}, 'b -> 'b)"]]);
+const independentProduct = run(sharedProductPrefix +
+    'my (p, q) = (keep (0+1), keep (0+2))\nif p true: q 41+1 else: 0');
+assert.equal(independentProduct.error, null);
+assert.deepEqual(independentProduct.roots, ["42"]);
+const valueProduct = run(sharedProductPrefix + 'my (p, _) = (keep 1, ())' + sharedProductUse);
+assert.equal(valueProduct.error, null);
+assert.deepEqual(valueProduct.roots, ["42"]);
 
 const rotatingCallbacks = `pub go(n: int, f: () -> int, g: () -> int): int =
     if n == 0: f()*10+g() else: go(n-1,g,f)
@@ -816,6 +909,122 @@ catch inner ${argument}: query::get(), k -> k 2`);
     }
 }
 
+// A declared operation row is latent until application. Catching the
+// requested key does not remove another family's declared row or send it.
+const operationReturnRow = `type answer = int
+act query:
+    our get: () -> [spare, spare, query] (answer)
+act spare:
+    our note: () -> int
+pub saved = query::get
+pub called() = saved()
+pub delayed(): [] int = {my f = query::get; 7}
+pub residual() = catch query::get():
+    query::get(), _ -> 42
+delayed()
+residual()
+catch (catch called():
+    query::get(), k -> {say 5; k 5}
+):
+    spare::note(), _ -> {say 99; 99}`;
+const returnedRow = run(operationReturnRow);
+assert.equal(returnedRow.error, null);
+assert.deepEqual(returnedRow.types, [
+    ["saved", "() -> [query, spare] int"],
+    ["called", "() -> [query, spare] int"],
+    ["delayed", "() -> int"],
+    ["residual", "() -> [spare] int"],
+]);
+assert.deepEqual(returnedRow.roots, ["7", "42", "5"]);
+assert.equal(returnedRow.stdout, "5\n");
+const emptyReturnRow = run(operationReturnRow.replace("[spare, spare, query]", "[]"));
+assert.equal(emptyReturnRow.error, null);
+assert.deepEqual(emptyReturnRow.types, [
+    ["saved", "() -> [query] int"],
+    ["called", "() -> [query] int"],
+    ["delayed", "() -> int"],
+    ["residual", "() -> int"],
+]);
+assert.deepEqual(emptyReturnRow.roots, returnedRow.roots);
+assert.equal(emptyReturnRow.stdout, returnedRow.stdout);
+assert.equal(run(operationReturnRow.replace("pub residual() =", "pub residual(): [] int ="))
+    .error.message, "InconsistentTypes");
+assert.ok(run(operationReturnRow.replace("[spare, spare, query]", "[std::io::console::out]")).error);
+
+// A module's ordinary function cannot stand in for a standard operation.
+const branchExport = "std::control::nondet::branch";
+const capturedBranch = `catch ${branchExport}():
+    ${branchExport}(), k -> k true`;
+assert.equal(run(capturedBranch).error, null);
+assert.deepEqual(run(capturedBranch).roots, ["true"]);
+const shadowedModule = "mod nondet:\n    pub branch() = false\n";
+assert.deepEqual(run(shadowedModule + "nondet::branch()").roots, ["false"]);
+const shadowedArm = "catch nondet::branch():\n    nondet::branch(), k -> k true";
+const shadowedBranch = run(shadowedModule + shadowedArm);
+assert.equal(shadowedBranch.error.message, "InvalidHandler");
+assert.deepEqual(run(shadowedModule + capturedBranch).roots, ["true"]);
+const sameBranch = `mod nondet:
+    pub use ${branchExport}
+`;
+assert.deepEqual(run(sameBranch + shadowedArm).roots, ["true"]);
+const differentBranch = sameBranch.replace(branchExport, "std::control::nondet::reject as branch");
+assert.equal(run(differentBranch + shadowedArm).error.message, "InvalidHandler");
+assert.ok(run(capturedBranch.replace(
+    `\n    ${branchExport}`, "\n    missing::nondet::branch")).error);
+
+// Qualified arms follow the exact declaration through renamed exports.
+const renamedOperation = `mod front:
+    pub use ${branchExport} as choose
+`;
+const renamedArm = `catch front::choose():
+    front::choose(), k -> k true`;
+assert.deepEqual(run(renamedOperation + renamedArm).roots, ["true"]);
+assert.deepEqual(run(renamedOperation + `mod back:
+    pub use front::choose as quoted
+catch back::quoted():
+    back::quoted(), k -> k true`).roots, ["true"]);
+const renamedPattern = `catch ${branchExport}():
+    front::choose(), k -> k true`;
+assert.equal(run(renamedOperation.replace("pub use", "use") + renamedPattern).error.message,
+    'Unknown("choose")');
+assert.equal(run(renamedOperation.replace("::branch", "::guard") + renamedPattern).error.message,
+    'Unknown("front")');
+
+// Grouped operation endpoints keep the scalar or unit type and its effect.
+const atomicOperation = `type score = int
+type label = str
+act exchange:
+    our show: signature
+pub send n = exchange::show n
+catch send 7:
+    exchange::show n, k -> k "%{n}!"`;
+for (const signature of ["int -> str", "((int)) -> (str)", "(score) -> ((label))"]) {
+    const source = atomicOperation.replace("signature", signature);
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [["send", "int -> [exchange] str"]]);
+    assert.deepEqual(result.roots, ['"7!"']);
+    for (const wrong of [
+        source.replace("= exchange::show n", "= exchange::show true"),
+        source.replace('k "%{n}!"', "k true"),
+    ]) {
+        assert.equal(run(wrong).error.message, "InconsistentTypes");
+    }
+}
+assert.ok(run(atomicOperation.replace("signature", "((score,)) -> ((label))")).error);
+const deferredUnit = `type empty = unit
+act tick:
+    our pulse: ((())) -> ((empty))
+pub defer = tick::pulse
+my ignore f = 7
+ignore defer`;
+const deferredResult = run(deferredUnit);
+assert.equal(deferredResult.error, null);
+assert.deepEqual(deferredResult.types, [["defer", "() -> [tick] ()"]]);
+assert.deepEqual(deferredResult.roots, ["7"]);
+assert.deepEqual(run(deferredUnit + "\ncatch defer(): tick::pulse(), k -> k ()").roots, ["7", "()"]);
+assert.match(run(deferredUnit + "\ndefer()").error.message, /^Unhandled\(/);
+
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");
@@ -888,6 +1097,27 @@ both (log ())`);
     assert.equal(output.stdout, expected);
     assert.deepEqual(output.roots, ["()"]);
 }
+// The trailing comma keeps its callback in position 0 of a tuple.
+const singletonCallback = String.raw`act observe:
+    our ask: (() -> int,) -> int
+pub send(n:int) = observe::ask ((\() -> n),)
+my handle(a:[observe] _) = catch a:
+    observe::ask (f,), k -> k (f() + 1)
+handle (send 7)
+handle (send 30)`;
+const singletonPayload = run(singletonCallback);
+assert.equal(singletonPayload.error, null);
+assert.deepEqual(singletonPayload.types, [["send", "int -> [observe] int"]]);
+assert.deepEqual(singletonPayload.roots, ["8", "31"]);
+const nakedCallback = singletonCallback.replace(String.raw`((\() -> n),)`, String.raw`(\() -> n)`)
+    .replace("(f,),", "f,");
+assert.equal(run(nakedCallback).error.message, "InconsistentTypes");
+assert.deepEqual(run(nakedCallback.replace("int,) ->", "int) ->")).roots, singletonPayload.roots);
+assert.equal(run(singletonCallback.replace("-> n),", "-> true),")).error.message, "InconsistentTypes");
+const abstractSingleton = singletonCallback.replace("() -> int,", "() -> ['e] int,");
+assert.equal(run(abstractSingleton).error.message, "InconsistentTypes");
+assert.deepEqual(run(abstractSingleton.replace("k (f() + 1)", "k 5")).roots, ["5", "5"]);
+
 const recordReply = `struct face {axis:int, name:str}
 struct twin {axis:int, name:str}
 act font:
@@ -911,6 +1141,25 @@ for (const wrong of [
 ]) {
     const badRecord = run(recordReply.replace('face {name:"first", axis:7}', wrong));
     assert.equal(badRecord.error.message, "InconsistentTypes");
+}
+
+const structuralReply = `act ask:
+    our reply: () -> {count:int, label:str}
+pub receive() = ask::reply()
+my work() = {
+    my packet = receive()
+    [(packet.count,packet.label)]
+}
+catch work():
+    ask::reply(), k -> k ({label:"first", extra:{say "extra";0}, count:1}) + k ({count:3,label:"second"})`;
+const structuralResponse = run(structuralReply);
+assert.equal(structuralResponse.error, null);
+assert.deepEqual(structuralResponse.types, [["receive", "() -> [ask] {count: int, label: str}"]]);
+assert.equal(structuralResponse.stdout, "extra\n");
+assert.deepEqual(structuralResponse.roots, ['[(1, "first"), (3, "second")]']);
+for (const wrong of ["{count:3,}", '{count:false,label:"second"}', '(3,"second")']) {
+    const invalid = run(structuralReply.replace('{count:3,label:"second"}', wrong));
+    assert.equal(invalid.error.message, "InconsistentTypes");
 }
 
 const shallowConsole = `our log x=say x

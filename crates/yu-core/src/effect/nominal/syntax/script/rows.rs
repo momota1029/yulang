@@ -144,6 +144,7 @@ pub struct Scheme {
     pub(super) fresh_callbacks: Box<[FreshCallback]>,
     stored: Option<usize>,
     captures: Option<Box<graph::shared::Captures>>,
+    weak_names: Box<[Id]>,
     ty: Ty,
     elements: Requirements,
     displays: Vec<(Ty, Formatting)>,
@@ -694,6 +695,11 @@ impl Scheme {
         for (key, site) in &self.demands {
             if let Some(&id) = instance.values.get(key) {
                 g.direct_demands.push((id, site.clone()));
+            }
+        }
+        for id in &self.weak_names {
+            if let Some(&value) = instance.values.get(id) {
+                g.weak_names.insert(value);
             }
         }
         root

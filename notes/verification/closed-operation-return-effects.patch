@@ -1,0 +1,427 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script.rs b/crates/yu-core/src/effect/nominal/syntax/script.rs
+index 36e4bbbe9d..7bd9f88e43 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -537,6 +537,7 @@ impl Prelude {
+                 flat_types.contains(name.as_str()).then_some(name)
+             })?;
+         }
++        d.effects.catalog.resolve_return_rows()?;
+         if handlers || link.is_some() {
+             d.check_arms(super::modules::Link::stream(link.as_ref(), &root));
+         }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+index f7750e098c..2baf40856e 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+@@ -25,6 +25,9 @@ pub(in super::super) struct Catalog {
+     pub(super) ops: Vec<Signature>,
+     pub(super) replies: HashMap<usize, Payload>,
+     named_replies: Vec<(usize, Node)>,
++    unresolved_return_rows: Vec<(usize, Node)>,
++    // Declared row bounds, not additional VM requests or permissions.
++    return_rows: HashMap<usize, Box<[rows::Operation]>>,
+ }
+ 
+ #[derive(Clone)]
+@@ -187,6 +190,28 @@ impl Catalog {
+         Ok(())
+     }
+ 
++    pub(in super::super) fn resolve_return_rows(&mut self) -> Check<()> {
++        for (id, row) in std::mem::take(&mut self.unresolved_return_rows) {
++            // Resolve names at the signature, after every act has its keys.
++            // A qualified entry would also need the module linker to reject
++            // a shadowed standard path. This fragment accepts bare names.
++            if let Some(entry) = row.children().find(|entry| entry.first_child().is_some()) {
++                return Err(unsupported(&entry));
++            }
++            let mut extra = attached::Contract::fixed_row(self, &row)?;
++            let mark = &self.ops[id].mark;
++            extra.retain(|op| (op.parent, op.op) != (mark.parent, mark.op));
++            if !extra.is_empty() {
++                self.return_rows.insert(id, extra.into_boxed_slice());
++            }
++        }
++        Ok(())
++    }
++
++    pub(in super::super) fn return_row(&self, id: usize) -> &[rows::Operation] {
++        self.return_rows.get(&id).map_or(&[], |row| row.as_ref())
++    }
++
+     pub(in super::super) fn host_act(
+         &mut self,
+         node: &Node,
+@@ -371,6 +396,7 @@ impl Catalog {
+             }
+             let result = one(&arrow, K::TypeExpression)?;
+             let mut fields = result.children().peekable();
++            let return_row = fields.next_if(|n| n.kind() == K::BracketRow);
+             let result_arg = fields.next_if(|n| {
+                 Ty::argument(n)
+                     || (n.kind() == K::NamedRecordType
+@@ -380,9 +406,32 @@ impl Catalog {
+                         && !payload.has_callback())
+             });
+             let extra = fields.next();
+-            // A closed one-field record uses one VM slot. Its nominal head
+-            // remains part of both the reply and the type of k's argument.
+-            let output = if let Some((net::MODULE, attached)) = module {
++            let output = if let Some(row) = return_row {
++                // §5.1: a closed named row adds to the declaring operation.
++                // Keep higher-order, polymorphic and structured signatures
++                // on their existing paths; this arm only accepts scalar replies.
++                if !ordinary_script
++                    || family.is_some()
++                    || !matches!(input, Ty::Unit | Ty::Scalar(_))
++                    || extra.is_some()
++                {
++                    return Err(unsupported(&result));
++                }
++                let output = match &result_arg {
++                    None => Ty::read(types, &result, None)?,
++                    Some(group) if tokens(&result).next().is_none() => {
++                        Ty::grouped_atom(types, group).ok_or_else(|| unsupported(&result))?
++                    }
++                    _ => return Err(unsupported(&result)),
++                };
++                if !matches!(output, Ty::Scalar(_)) {
++                    return Err(unsupported(&result));
++                }
++                if row.first_child().is_some() {
++                    self.unresolved_return_rows.push((self.ops.len(), row));
++                }
++                output
++            } else if let Some((net::MODULE, attached)) = module {
+                 net::output(&result, attached)?
+             } else if let Some((path, attached)) = module
+                 && types.path_layout.is_some()
+@@ -405,6 +454,8 @@ impl Catalog {
+                 && layout.arity == 0
+                 && let Some([(_, attached::Column::Fixed(base))]) = layout.fields.as_deref()
+             {
++                // A closed host record uses one VM slot and keeps its
++                // nominal head in both the reply and k's argument.
+                 Ty::Record(layout.id, *base)
+             } else if ordinary_script
+                 && extra.is_none()
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+index bad7f4d13f..bf5ee0f071 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+@@ -1387,7 +1387,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
+             Data::Operation(id, owner, head) => {
+                 let (op, input, output) =
+                     self.d.effects.catalog.strict_operation(*id, owner, head)?;
+-                self.operation_value(op, input, output)
++                self.operation_value(*id, op, input, output)
+             }
+             Data::Handler(spec, None) if !self.in_arm => {
+                 let h = self.d.effects.catalog.row_handler(spec)?;
+@@ -2052,7 +2052,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
+                     self.actual(&single(&arg).ok()?, now)?
+                 }
+                 None if catalog.monomorphic_unit_value(id) => {
+-                    return self.operation_value(op, input, output);
++                    return self.operation_value(id, op, input, output);
+                 }
+                 None if input == Payload::Scalar(Bound::UNIT) && catalog.is_error_variant(id) => {
+                     self.g.literal(Bound::UNIT)
+@@ -2088,7 +2088,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
+                     },
+                 );
+             }
+-            self.g.emit(op, now);
++            self.emit_operation(id, op, now);
+             reply
+         } else {
+             self.expr(&head, now)?
+@@ -2096,11 +2096,26 @@ impl<'a, 'lib> Source<'a, 'lib> {
+         self.arguments(f, parts, now)
+     }
+ 
+-    fn operation_value(&mut self, op: Operation, input: Payload, output: Payload) -> Option<Id> {
++    fn emit_operation(&mut self, id: usize, op: Operation, row: Id) {
++        self.g.emit(op, row);
++        // All declared possibilities belong to the same computation stage.
++        // They are row seeds only: there is no send for an added key.
++        for extra in self.d.effects.catalog.return_row(id) {
++            self.g.emit(extra.clone(), row);
++        }
++    }
++
++    fn operation_value(
++        &mut self,
++        id: usize,
++        op: Operation,
++        input: Payload,
++        output: Payload,
++    ) -> Option<Id> {
+         let input = self.payload_port(input, false)?;
+         let output = self.payload_port(output, true)?;
+         let latent = self.g.row();
+-        self.g.emit(op, latent);
++        self.emit_operation(id, op, latent);
+         Some(self.g.arrow(input, output, latent))
+     }
+ 
+diff --git a/crates/yu-core/tests/script_rows/annotations.rs b/crates/yu-core/tests/script_rows/annotations.rs
+index 3de421617d..791adea2cf 100644
+--- a/crates/yu-core/tests/script_rows/annotations.rs
++++ b/crates/yu-core/tests/script_rows/annotations.rs
+@@ -402,3 +402,167 @@ our strict (x: [_] 'a) (y: 'a): 'a = x
+         [r#"(7, "x", true)"#]
+     );
+ }
++
++#[test]
++fn a_declared_operation_return_row_is_additive_and_latent() {
++    let src = r#"type answer = int
++type noarg = unit
++act query:
++    our get: ((noarg)) -> [query, spare, spare] ((answer))
++act spare:
++    our note: () -> int
++    our unused: () -> int
++pub direct() = query::get()
++pub saved = query::get
++pub called() = saved()
++pub deferred(): [] int = {my value = query::get; 7}
++pub caught() = catch query::get():
++    query::get(), _ -> 42
++pub residual() = catch caught():
++    spare::note(), _ -> 93
++pub cleared() = catch caught():
++    spare::note(), _ -> 93
++    spare::unused(), _ -> 94
++(deferred(), caught(), residual(), cleared())
++catch (catch called():
++    query::get(), k -> {say 5; k 5}
++):
++    spare::note(), _ -> {say 93; 93}
++    spare::unused(), _ -> {say 94; 94}"#;
++    check(
++        src,
++        &[
++            ("direct", "() -> [query, spare] int"),
++            ("saved", "() -> [query, spare] int"),
++            ("called", "() -> [query, spare] int"),
++            ("deferred", "() -> int"),
++            ("caught", "() -> [spare] int"),
++            ("residual", "() -> [spare] int"),
++            ("cleared", "() -> int"),
++        ],
++    );
++    let mut out = Vec::new();
++    assert_eq!(
++        compile(src).run(&mut out, 128).unwrap(),
++        ["(7, 42, 42, 42)", "5"]
++    );
++    assert_eq!(out, b"5\n");
++}
++
++#[test]
++fn an_empty_return_row_cannot_remove_the_declaring_operation() {
++    for (row, residual) in [("[]", "() -> int"), ("[query, query]", "() -> [query] int")] {
++        let src = format!(
++            "act query:
++    our get: () -> {row} int
++    our other: () -> int
++pub direct() = query::get()
++pub caught() = catch query::get():
++    query::get(), _ -> 42
++caught()"
++        );
++        check(
++            &src,
++            &[("direct", "() -> [query] int"), ("caught", residual)],
++        );
++        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["42"]);
++    }
++}
++
++#[test]
++fn payload_effect_and_return_annotation_both_reach_the_caller() {
++    let src = r#"act input:
++    our get: () -> int
++act spare:
++    our note: () -> int
++act target:
++    our echo: int -> [spare] int
++pub total() = target::echo(input::get())
++catch (catch total():
++    input::get(), k -> k 17
++):
++    target::echo item, k -> k (item + 1)"#;
++    check(src, &[("total", "() -> [input, spare, target] int")]);
++    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["18"]);
++}
++
++#[test]
++fn operation_return_rows_do_not_widen_callback_permissions() {
++    let src = r#"act spare:
++    our note: () -> int
++act query:
++    our get: () -> [spare] int
++my visible (f: () -> [query] int) = catch f():
++    query::get(), _ -> 41
++    spare::note(), _ -> 99
++pub via() = visible query::get
++via()"#;
++    check(src, &[("via", "() -> [spare] int")]);
++    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["41"]);
++    let bad = src.replace("pub via() =", "pub via(): [] int =");
++    let err = Prelude::standard()
++        .unwrap()
++        .compile_script(bad.into())
++        .err()
++        .unwrap();
++    assert_eq!(err.cause, Cause::InconsistentTypes);
++}
++
++#[test]
++fn operation_return_row_names_resolve_in_the_declaring_module() {
++    let origin = r#"mod origin:
++    pub act query:
++        our get: () -> [spare] int
++    pub act spare:
++        our note: () -> int
++    pub open() = catch query::get():
++        query::get(), _ -> 42
++    pub clear() = catch open():
++        spare::note(), _ -> 99
++"#;
++    let src = format!("{origin}origin::clear()");
++    check(
++        &src,
++        &[
++            ("origin::open", "() -> [spare] int"),
++            ("origin::clear", "() -> int"),
++        ],
++    );
++    assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["42"]);
++    let bad = format!(
++        "{origin}mod shadow:
++    pub act spare:
++        our note: () -> int
++    pub wrong(): [spare] int = origin::open()"
++    );
++    let err = Prelude::standard()
++        .unwrap()
++        .compile_script(bad.into())
++        .err()
++        .unwrap();
++    assert_eq!(err.cause, Cause::InconsistentTypes);
++}
++
++#[test]
++fn unresolved_operation_return_rows_are_rejected_at_the_declaration() {
++    let lib = Prelude::standard().unwrap();
++    let source = "act query:\n    our get: () -> [unknown] int";
++    let err = lib.compile_script(source.into()).err().unwrap();
++    assert_eq!(err.cause, Cause::Unknown("unknown".into()));
++    assert_eq!(&source[err.range], "unknown");
++    for source in [
++        "act query:\n    our get: () -> [_] int",
++        "act query:\n    our get: () -> ['r] int",
++        "act query 'a:\n    our get: () -> [] 'a",
++        "act query:\n    our get: () -> [] (int, int)",
++        "act query:\n    our get: () -> [std::io::console::out] int",
++        "mod std:
++    mod control:
++        mod nondet:
++            pub ordinary() = 42
++act query:
++    our get: () -> [std::control::nondet::nondet] int",
++    ] {
++        assert!(lib.compile_script(source.into()).is_err(), "{source}");
++    }
++}
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index ebb335f612..2e2ededa71 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -308,6 +308,29 @@ edge₂ ∘ edge₁ = (Δ₁ + Δ₂, F₁ ∪ { p − Δ₁ | p ∈ F₂ })
+ 十分条件の不成立は非所属や型矛盾の根拠にならない。一般の禁止点付き再帰の
+ 停止性はこの設計からは導いていない。
+ 
++### 操作の戻りに明記した行
++
++操作の戻りに `[spare]` と書いても、宣言した親の要求は消えない。
++例えば `act query` の `our get: () -> [spare] int` を呼ぶ計算の行は
++`[query, spare]`。追加の行が空なら `[query]` である。操作を関数値として
++束縛しただけでは行は生じず、適用する矢印の潜在行に両方を置く。
++厳格な引数を評価する行も呼出しの行に合流する。
++
++通常の単相操作のうち、引数が単位型か基本型で応答が閉じた基本型の場合を
++実装する。追加行に並ぶ、修飾のない引数なしの親を宣言位置で解決し、
++各親の操作の key に展開する。同じ key は一回だけ数えるが、
++宣言した親の別の操作は残す。修飾名の解決はこの経路で扱わない。
++これらの key は型の上界であり、実行時に発行するのは呼び出した操作の要求
++だけである。追加行は捕捉の許可も変えない。捕捉後の行は、例えば
++`query::get` を覆う腕だけで継続を使わなければ `[spare]` が残る。
++型引数や行変数を含む追加行と host 操作はこの経路で扱わない。
++
++[RowInference](../../lean/Yulang/RowInference.lean) の `request_constraints_exact` と
++[CommonEffectRequestGeneration](../../lean/Yulang/CommonEffectRequestGeneration.lean)
++の `generate_declared_request_exact` は、解決済みの署名で、引数の行、
++呼び出した操作の key、追加行の和を制約に使う根拠である。
++§6 で必要なソース上の名前解決、Rust の伝播、実行の対応までを示す定理ではない。
++
+ ### handler の制約生成
+ 
+ 同じ親の各型引数には、見える要求の受け取りの和と再開値への要求の交わりを集める。
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index 9461a2737c..71d02e0502 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -844,6 +844,48 @@ catch inner ${argument}: query::get(), k -> k 2`);
+     }
+ }
+ 
++// A declared operation row is latent until application. Catching the
++// requested key does not remove another family's declared row or send it.
++const operationReturnRow = `type answer = int
++act query:
++    our get: () -> [spare, spare, query] (answer)
++act spare:
++    our note: () -> int
++pub saved = query::get
++pub called() = saved()
++pub delayed(): [] int = {my f = query::get; 7}
++pub residual() = catch query::get():
++    query::get(), _ -> 42
++delayed()
++residual()
++catch (catch called():
++    query::get(), k -> {say 5; k 5}
++):
++    spare::note(), _ -> {say 99; 99}`;
++const returnedRow = run(operationReturnRow);
++assert.equal(returnedRow.error, null);
++assert.deepEqual(returnedRow.types, [
++    ["saved", "() -> [query, spare] int"],
++    ["called", "() -> [query, spare] int"],
++    ["delayed", "() -> int"],
++    ["residual", "() -> [spare] int"],
++]);
++assert.deepEqual(returnedRow.roots, ["7", "42", "5"]);
++assert.equal(returnedRow.stdout, "5\n");
++const emptyReturnRow = run(operationReturnRow.replace("[spare, spare, query]", "[]"));
++assert.equal(emptyReturnRow.error, null);
++assert.deepEqual(emptyReturnRow.types, [
++    ["saved", "() -> [query] int"],
++    ["called", "() -> [query] int"],
++    ["delayed", "() -> int"],
++    ["residual", "() -> int"],
++]);
++assert.deepEqual(emptyReturnRow.roots, returnedRow.roots);
++assert.equal(emptyReturnRow.stdout, returnedRow.stdout);
++assert.equal(run(operationReturnRow.replace("pub residual() =", "pub residual(): [] int ="))
++    .error.message, "InconsistentTypes");
++assert.ok(run(operationReturnRow.replace("[spare, spare, query]", "[std::io::console::out]")).error);
++
+ // A module's ordinary function cannot stand in for a standard operation.
+ const branchExport = "std::control::nondet::branch";
+ const capturedBranch = `catch ${branchExport}():

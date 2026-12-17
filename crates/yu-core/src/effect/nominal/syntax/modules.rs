@@ -33,6 +33,9 @@ pub(super) struct Link {
     // Keep this lexical choice at the annotation, not at the site that
     // later specializes a function carrying the annotation.
     shadowed_std_types: HashSet<Node>,
+    // Qualified operation arms use the same lexical module as calls.
+    // Only paths that chose a linked module need to be recorded here.
+    pub lexical_arm_exports: Rc<HashMap<Node, String>>,
     pub headers: Vec<Node>,
     sources: Vec<(Node, super::SourceFile)>,
     owners: Vec<usize>,
@@ -244,6 +247,16 @@ impl Link {
                         rowan::WalkEvent::Enter(node) => node,
                         rowan::WalkEvent::Leave(_) => continue,
                     };
+                    if ty.kind() == K::CatchArm {
+                        if let Some((pattern, key)) = link
+                            .at(i)
+                            .linked_arm_export(&ty)
+                            .map_err(|e| link.locate(&ty, e))?
+                        {
+                            Rc::make_mut(&mut link.lexical_arm_exports).insert(pattern, key);
+                        }
+                        continue;
+                    }
                     if ty.kind() != K::TypeExpression {
                         continue;
                     }
@@ -530,24 +543,29 @@ impl Link {
         }
     }
 
-    fn namespace(
-        &self,
-        mut owner: usize,
-        path: &[String],
-        site: &Node,
-    ) -> Result<usize, Diagnostic> {
+    fn lexical_module(&self, mut owner: usize, name: &str) -> Option<usize> {
+        loop {
+            let frame = &self.scopes[owner];
+            if let Some(&(module, _)) = frame.children.get(name) {
+                return Some(module);
+            }
+            owner = frame.parent?;
+        }
+    }
+
+    // Startup imports scanned from the entry file use its module scope.
+    pub fn shadows_entry_library(&self, path: &str) -> bool {
+        let head = path.split_once("::").map_or(path, |(head, _)| head);
+        self.lexical_module(0, head).is_some()
+    }
+
+    fn namespace(&self, owner: usize, path: &[String], site: &Node) -> Result<usize, Diagnostic> {
         let Some((head, rest)) = path.split_first() else {
             return Err(unsupported(site));
         };
-        let mut current = loop {
-            let frame = &self.scopes[owner];
-            if let Some(&(i, _)) = frame.children.get(head) {
-                break i;
-            }
-            owner = frame
-                .parent
-                .ok_or_else(|| error(site, Cause::Unknown(head.clone())))?;
-        };
+        let mut current = self
+            .lexical_module(owner, head)
+            .ok_or_else(|| error(site, Cause::Unknown(head.clone())))?;
         for name in rest {
             let Some(&(next, true)) = self.scopes[current].children.get(name) else {
                 return Err(error(site, Cause::Unknown(name.clone())));
@@ -579,15 +597,39 @@ impl Link {
 
 impl At<'_> {
     pub fn has_module(self, name: &str) -> bool {
-        let mut scope = Some(self.link.owners[self.position]);
-        while let Some(i) = scope {
-            let frame = &self.link.scopes[i];
-            if frame.children.contains_key(name) {
-                return true;
-            }
-            scope = frame.parent;
+        self.link
+            .lexical_module(self.link.owners[self.position], name)
+            .is_some()
+    }
+
+    fn linked_arm_export(self, arm: &Node) -> Result<Option<(Node, String)>, Diagnostic> {
+        let mut parts = arm.children();
+        let Some(pattern) = parts.next().filter(|n| n.kind() == K::Pattern) else {
+            return Ok(None);
+        };
+        if !parts.next().is_some_and(|n| n.kind() == K::Pattern) {
+            return Ok(None); // A value arm has no continuation pattern.
         }
-        false
+        let mut head = pattern.children();
+        let Some(name) = head.next().filter(|n| n.kind() == K::IdentifierPattern) else {
+            return Ok(None);
+        };
+        let tails: Vec<_> = head
+            .take_while(|n| n.kind() == K::PatternPathTail)
+            .collect();
+        let Some(leaf) = tails.last() else {
+            return Ok(None);
+        };
+        if !self.has_module(&identifier(&name)?) {
+            return Ok(None);
+        }
+        let origin = self.path_origin(&name, &tails)?;
+        if origin.position.is_some() {
+            // These linked declarations are ordinary values and types.
+            // A function value cannot supply a static operation key.
+            return Err(error(leaf, Cause::InvalidHandler));
+        }
+        Ok(Some((pattern, origin.key)))
     }
 
     // Internal keys never become part of a user-facing identifier.

@@ -79,6 +79,129 @@ fn partial_values_generalize_but_computed_arguments_stay_shared() {
     );
 }
 
+const PARTIAL_IDENTITY: &str = "my keep x y = y\n";
+
+#[test]
+fn computed_product_projections_do_not_quantify_weak_callbacks_again() {
+    let use_twice = "if p true: p 41+1 else: 0";
+    for binding in [
+        "my (p, _) = (keep (0+1), ())",
+        "my {p} = {p:keep (0+1),}",
+        "my r = (keep (0+1), ())\nmy (p, _) = r",
+        "my r = {p:keep (0+1),}\nmy {p} = r",
+        "my r = {p:keep (0+1),}\nmy p = r.p",
+        "my (p, _) = (keep (0+1), ())\nmy q = p",
+    ] {
+        let body = if binding.ends_with("my q = p") {
+            "if p true: q 41+1 else: 0"
+        } else {
+            use_twice
+        };
+        conflict(&format!("{PARTIAL_IDENTITY}{binding}\n{body}"));
+    }
+    for tuple in ["(old, old)", "(old, id old)"] {
+        conflict(&format!(
+            "{PARTIAL_IDENTITY}my id x=x\nmy old = keep (0+1)\nmy (p, q) = {tuple}\nif p true: q 41+1 else: 0"
+        ));
+    }
+    conflict(&format!(
+        "{PARTIAL_IDENTITY}my r={{p:keep (0+1),}}\nmy p=r.p\nmy q=r.p\nif p true: q 41+1 else: 0"
+    ));
+    for binding in [
+        "my ((p,_),_) = ((keep (0+1),()),())",
+        "my r={p:(keep (0+1),()),}\nmy (p,_)=r.p",
+    ] {
+        conflict(&format!("{PARTIAL_IDENTITY}{binding}\n{use_twice}"));
+    }
+    let public = format!("{PARTIAL_IDENTITY}pub (p, _) = (keep (0+1), ())");
+    assert_eq!(
+        compile(&public).unwrap().schemes()[0].1.to_string(),
+        "'_a -> '_a"
+    );
+}
+
+#[test]
+fn independent_and_value_product_components_keep_their_own_types() {
+    for binding in [
+        "my (p, _) = (keep 1, ())",
+        "my {p} = {p:keep 1,}",
+        "my r = (keep 1, ())\nmy (p, _) = r",
+    ] {
+        assert_eq!(
+            run(&format!(
+                "{PARTIAL_IDENTITY}{binding}\nif p true: p 41+1 else: 0"
+            )),
+            ["42"]
+        );
+    }
+    assert_eq!(
+        run(&format!(
+            "{PARTIAL_IDENTITY}my (p, q) = (keep (0+1), keep (0+2))\nif p true: q 41+1 else: 0"
+        )),
+        ["42"]
+    );
+    assert_eq!(
+        run(&format!(
+            "{PARTIAL_IDENTITY}my r={{p:{{a:keep (0+1),b:keep (0+2),}},}}\nmy p=r.p.a\nmy q=r.p.b\nif p true: q 41+1 else: 0"
+        )),
+        ["42"]
+    );
+    assert_eq!(
+        run(&format!(
+            "{PARTIAL_IDENTITY}my (p, _) = (keep (0+1), ())\np true\np 1"
+        )),
+        ["true", "1"]
+    );
+
+    let shadow = r#"my keep x y = y
+my (p, _) = (keep (0+1), ())
+our witness () =
+    my p x = x
+    if p true: p 41+1 else: 0
+(witness(), p 9)"#;
+    assert_eq!(run(shadow), ["(42, 9)"]);
+}
+
+#[test]
+fn public_product_aliases_mark_only_the_weak_type_parameters() {
+    let head = format!("{PARTIAL_IDENTITY}my r={{p:keep (0+1),}}\n");
+    for (declaration, expected) in [
+        ("pub {p}=r", "'_a -> '_a"),
+        ("my {p}=r\npub q=p", "'_a -> '_a"),
+        ("pub t=r", "{p: '_a -> '_a}"),
+        ("pub t=(r,keep 1)", "({p: '_a -> '_a}, 'b -> 'b)"),
+    ] {
+        assert_eq!(
+            compile(&format!("{head}{declaration}")).unwrap().schemes()[0]
+                .1
+                .to_string(),
+            expected,
+            "{declaration}"
+        );
+    }
+}
+
+#[test]
+fn a_stored_product_keeps_the_latent_effect_without_replaying_the_initializer() {
+    let src = r#"act ask:
+    our get: () -> int
+my keep x y = ask::get()+y
+my (p, _) = (keep ({say "init"; 1}), ())
+catch p 3: ask::get(), k -> k 9
+catch p 4: ask::get(), k -> k 9"#;
+    let mut stdout = Vec::new();
+    assert_eq!(
+        compile(src).unwrap().run(&mut stdout, 100).unwrap(),
+        ["12", "13"]
+    );
+    assert_eq!(stdout, b"init\n");
+    let unhandled = src.replace("catch p 4: ask::get(), k -> k 9", "p 4");
+    assert!(matches!(
+        compile(&unhandled).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+}
+
 #[test]
 fn product_projections_link_by_position_and_field_name() {
     conflict(&format!(

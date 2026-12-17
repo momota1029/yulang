@@ -1,0 +1,511 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script.rs b/crates/yu-core/src/effect/nominal/syntax/script.rs
+index 158fc64b1c8cf387f2afc9ebe258de1c65cce077..06a72249cd0f3ee8833ac8299e37b3810b3a0053 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -797,7 +797,7 @@ enum Data {
+     Continuation(Rc<Env>, Node, Node),
+     // Keep the endpoint expressions out of every recursive evaluator frame.
+     Range(Rc<flow::Range>),
+-    Operation(usize, Node),
++    Operation(usize, Rc<str>, Node),
+     Handler(Rc<effects::Template>, Option<Rc<effects::Bound>>),
+     Callback(Rc<effects::Callback>),
+     Computation(Rc<effects::Computation>),
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/apply.rs b/crates/yu-core/src/effect/nominal/syntax/script/apply.rs
+index c9d4e0e57e533107c6369cb6c27c84d6b2904109..e9474e0060486342988282ece9e18cf06fe83e59 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/apply.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/apply.rs
+@@ -324,7 +324,7 @@ impl Driver<'_> {
+                 let (range, insert) = Rc::unwrap_or_clone(pair);
+                 return self.splice_string(arg, range, insert, site);
+             }
+-            Data::Operation(id, _) => return self.perform(env, id, arg, site),
++            Data::Operation(id, ..) => return self.perform(env, id, arg, site),
+             Data::Callback(f) => return self.callback(scope, &f, arg, site),
+             Data::Resume(k) => return self.resume(env, &k, arg, None, site),
+             Data::Closure(slot) => return self.call_closure(slot, scope, arg, site),
+@@ -633,6 +633,14 @@ impl Partial {
+         .then_some((&self.def.body, &self.local))
+     }
+ 
++    pub(super) fn unannotated_local_thunk(&self) -> Option<(&Node, &Env)> {
++        self.def
++            .result
++            .is_none()
++            .then(|| self.local_thunk())
++            .flatten()
++    }
++
+     // Local definitions have the same value environment as lambdas.
+     // Reuse the partial closure at argument zero, capturing only lexical
+     // reads. Dynamic handlers enter separately when the function is
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs b/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
+index ecb1d81075765ba5c66216cc0d541ef00673d8ae..7f71c2ccb2175c092adff19bd9f9a5d6a6118026 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
+@@ -182,8 +182,12 @@ impl Driver<'_> {
+                 .catalog
+                 .operation(&identifier(&owner)?, &name, &owner)?
+                 .ok_or_else(|| unsupported(&owner))?;
+-            self.bundled
+-                .publish("std::control::nondet", name, Data::Operation(op, owner));
++            let path = identifier(&owner)?;
++            self.bundled.publish(
++                "std::control::nondet",
++                name,
++                Data::Operation(op, path.into(), owner),
++            );
+         }
+         self.load_functions(
+             items.filter(|n| n.kind() != K::UseDeclaration),
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/callback.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/callback.rs
+index e10656ab337c92788b506cebb3d481d96c96e1a2..8d2e2d61a4013adb7c385255955fc658ffb65f76 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/callback.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/callback.rs
+@@ -447,6 +447,16 @@ impl Callback {
+             )
+     }
+ 
++    pub(super) fn same_hidden_unit_contract(&self, wrapper: &Self) -> bool {
++        self.initial_scalar_callback()
++            && wrapper.initial_scalar_callback()
++            && !self.quantified
++            && !wrapper.quantified
++            && self.field_mask.is_none()
++            && wrapper.field_mask.is_none()
++            && self.checks == wrapper.checks
++    }
++
+     // An implicit unit parameter has no runtime port annotations,
+     // but it is still protected. Select from its concrete lexical
+     // closures and keep the same mask and visibility at transfer.
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+index 3ff14bf795e13afcf952ca796ec428b657f0538c..eef82f50da087d9643abeb5351da26cf72657b54 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/catalog.rs
+@@ -547,6 +547,14 @@ impl Catalog {
+             .ok_or_else(|| error(site, Cause::Unknown(label.into())))
+     }
+ 
++    pub(in super::super) fn monomorphic_unit_value(&self, id: usize) -> bool {
++        let signature = &self.ops[id];
++        signature.input == Ty::Unit
++            && signature.family.is_none()
++            && !matches!(signature.output, Ty::Local(_) | Ty::Param(_))
++            && !self.is_error_variant(id)
++    }
++
+     pub(in super::super) fn strict_operation(
+         &self,
+         id: usize,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/tail.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/tail.rs
+index 435d0728a36578a1fe5af77ba9a97c7cac1cefe8..e9c15da0ab038f80303caa0132b7c0624f7f8f5d 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/tail.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/tail.rs
+@@ -137,7 +137,7 @@ impl Driver<'_> {
+                 staged = Some((name, from));
+             }
+             let frame = &self.effects.tails[index];
+-            let params = frame.arguments(local, &self.effects, site, staged.as_ref())?;
++            let params = frame.arguments(local, &self.effects, site, staged.as_ref(), member)?;
+             if self.depth != frame.depth + 1
+                 || !tail_position(site, body, member)
+                 || frame.active != self.effects.active
+@@ -624,12 +624,82 @@ impl Driver<'_> {
+ }
+ 
+ impl Loop {
++    // After checking the source and its specialization, an adapter whose
++    // only action is a unit call of the older protected scalar callback
++    // has no observable operation or conversion of its own. Transport the
++    // older callback, never the visibility of the newly created adapter.
++    fn hidden_forwarder<'a>(
++        &self,
++        name: &str,
++        slot: usize,
++        original: &Callback,
++        actual: &'a Callback,
++        effects: &Effects,
++        site: &Node,
++    ) -> Option<&'a Callback> {
++        if self.active.len() >= effects.active.len()
++            || !effects.active.starts_with(&self.active)
++            || self.fresh_callback.is_some()
++            || self.callback_swap.is_some()
++            || !original.same_hidden_unit_contract(actual)
++        {
++            return None;
++        }
++        let Target::Definition(body, 0) = &self.target else {
++            return None;
++        };
++        let (wrapper, wrapper_body, captured) = match &actual.callee {
++            Data::Lambda(env, lambda, 0) if unit_lambda(lambda) => {
++                (lambda.clone(), lambda.last_child()?, env.as_ref())
++            }
++            Data::Partial(part) => {
++                let (code, env) = part.unannotated_local_thunk()?;
++                (code.parent()?.parent()?, code.clone(), env)
++            }
++            _ => return None,
++        };
++        let reference = wrapper_body.first_child()?;
++        if wrapper_body.kind() != K::OperatorChain
++            || wrapper_body.children().count() != 2
++            || !bare_unit_read(&reference, name)
++            || !wrapper.ancestors().any(|n| &n == body)
++            || !site.ancestors().any(|n| &n == body)
++        {
++            return None;
++        }
++        if body.descendants().any(|n| match n.kind() {
++            K::BindingStatement | K::LambdaExpression => n != wrapper,
++            K::CaseArm | K::CatchArm | K::WithBodyTail | K::RuleItem => true,
++            K::PrefixOperatorUse | K::InfixOperatorUse => {
++                tokens(&n).next().is_some_and(|t| t.text() == name)
++            }
++            K::IdentifierExpression => {
++                tokens(&n).next().is_some_and(|t| t.text() == name) && !bare_unit_read(&n, name)
++            }
++            _ => false,
++        }) {
++            return None;
++        }
++        if captured.loop_label.is_some()
++            || captured.condition.is_some()
++            || captured.marker.is_some()
++            || captured.visible.exits().next().is_some()
++        {
++            return None;
++        }
++        let Data::Callback(parent) = captured.get(name)? else {
++            return None;
++        };
++        matches!(parent.callee, Data::Closure(i) if i == slot).then_some(parent)
++    }
++
+     fn arguments(
+         &self,
+         local: &Env,
+         effects: &Effects,
+         site: &Node,
+         staged: Option<&(String, usize)>,
++        member: bool,
+     ) -> Check<Vec<(Data, usize)>> {
+         let mut moves = self
+             .params
+@@ -643,6 +713,14 @@ impl Loop {
+                 let arg = local.get(name).ok_or_else(|| unsupported(site))?;
+                 let value = match (self.initial.get(name), arg) {
+                     (Some(Data::Callback(original)), Data::Callback(f)) => {
++                        let f = if matches!(f.callee, Data::Closure(_)) {
++                            f.as_ref()
++                        } else if member {
++                            return Err(unsupported(site));
++                        } else {
++                            self.hidden_forwarder(name, *to, original, f, effects, site)
++                                .ok_or_else(|| unsupported(site))?
++                        };
+                         let Data::Closure(i) = f.callee else {
+                             return Err(unsupported(site));
+                         };
+@@ -717,6 +795,18 @@ impl Effects {
+     }
+ }
+ 
++fn bare_unit_read(reference: &Node, name: &str) -> bool {
++    reference.kind() == K::IdentifierExpression
++        && tokens(reference).next().is_some_and(|t| t.text() == name)
++        && reference.next_sibling().is_some_and(|tail| {
++            tail.kind() == K::CallTail
++                && tail.first_child().is_none()
++                && tail
++                    .next_sibling()
++                    .is_none_or(|n| n.kind() == K::InfixOperatorUse)
++        })
++}
++
+ pub(in super::super) fn unit_lambda(node: &Node) -> bool {
+     use super::super::lambda;
+     let mut parameters = lambda::parameters(node);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/expression.rs b/crates/yu-core/src/effect/nominal/syntax/script/expression.rs
+index 3bccefd90b28e1f54cee9bcc17f5eeff25563b12..50f5e709ec1d4aa04ddd456fe5b41c6047fa35ef 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/expression.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/expression.rs
+@@ -610,6 +610,8 @@ impl Driver<'_> {
+             if nullary && rest.first().is_some_and(|node| node.kind() == K::FieldTail) {
+                 // A method receiver is a value, e.g. E::empty.throw.
+                 Data::Symbol(Tag::Error(id), None)
++            } else if rest.is_empty() && self.effects.catalog.monomorphic_unit_value(id) {
++                Data::Operation(id, name.into(), first.clone())
+             } else {
+                 let value = if nullary && rest.is_empty() {
+                     Data::unit()
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+index f8bf9395cdec9888e944f69376659c590c97b262..a9c636a8b07912dbbea9312d8d582b21c5064f4d 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+@@ -1373,17 +1373,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
+             return self.schedule.reference(self.g, self.locals, self.owner, f);
+         }
+         match value {
+-            Data::Operation(id, head) => {
++            Data::Operation(id, owner, head) => {
+                 let (op, input, output) =
+-                    self.d
+-                        .effects
+-                        .catalog
+-                        .strict_operation(*id, &identifier(head).ok()?, head)?;
+-                let input = self.payload_port(input, false)?;
+-                let output = self.payload_port(output, true)?;
+-                let row = self.g.row();
+-                self.g.emit(op, row);
+-                Some(self.g.arrow(input, output, row))
++                    self.d.effects.catalog.strict_operation(*id, owner, head)?;
++                self.operation_value(op, input, output)
+             }
+             Data::Handler(spec, None) if !self.in_arm => {
+                 let h = self.d.effects.catalog.row_handler(spec)?;
+@@ -2047,7 +2040,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
+                 {
+                     self.actual(&single(&arg).ok()?, now)?
+                 }
+-                None if input == Payload::Scalar(Bound::UNIT) => self.g.literal(Bound::UNIT),
++                None if catalog.monomorphic_unit_value(id) => {
++                    return self.operation_value(op, input, output);
++                }
++                None if input == Payload::Scalar(Bound::UNIT) && catalog.is_error_variant(id) => {
++                    self.g.literal(Bound::UNIT)
++                }
+                 _ => return None,
+             };
+             let mut callbacks = products::Callbacks::default();
+@@ -2087,6 +2085,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
+         self.arguments(f, parts, now)
+     }
+ 
++    fn operation_value(&mut self, op: Operation, input: Payload, output: Payload) -> Option<Id> {
++        let input = self.payload_port(input, false)?;
++        let output = self.payload_port(output, true)?;
++        let latent = self.g.row();
++        self.g.emit(op, latent);
++        Some(self.g.arrow(input, output, latent))
++    }
++
+     fn arguments(&mut self, mut f: Id, parts: impl Iterator<Item = Node>, now: Id) -> Option<Id> {
+         for arg in parts {
+             match arg.kind() {
+diff --git a/crates/yu-core/tests/script_operation_callbacks.rs b/crates/yu-core/tests/script_operation_callbacks.rs
+index 7a1ed41ea0a4731131736c315a70041646b403b8..c0ded05c74806291fcd6ddfd8cd97ce654770c31 100644
+--- a/crates/yu-core/tests/script_operation_callbacks.rs
++++ b/crates/yu-core/tests/script_operation_callbacks.rs
+@@ -18,6 +18,44 @@ fn reject(src: &str) {
+     assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+ }
+ 
++const UNIT_OPERATION: &str = "act ask:\n    our get: () -> int\n";
++
++#[test]
++fn a_unit_operation_name_is_a_function_until_applied() {
++    let src = format!(
++        "{UNIT_OPERATION}our c = ask::get\nour app f = f ask::get\nour eager f = f (ask::get())\nmy ignore f = 7\nignore ask::get\ncatch c(): ask::get(), k -> k 4"
++    );
++    let program = compile(&src).unwrap();
++    let types = program.schemes();
++    for (name, expected) in [
++        ("c", "() -> [ask] int"),
++        ("app", "((() -> [ask] int) -> ['e] 'a) -> ['e] 'a"),
++        ("eager", "(int -> ['e] 'a) -> ['e, ask] 'a"),
++    ] {
++        let (_, ty) = types.iter().find(|(n, _)| n == name).unwrap();
++        assert_eq!(ty.to_string(), expected);
++    }
++    assert_eq!(program.run(&mut Vec::new(), 32).unwrap(), ["7", "4"]);
++
++    let unhandled = format!("{UNIT_OPERATION}our c = ask::get\nc()");
++    assert!(matches!(
++        compile(&unhandled).err().unwrap().cause,
++        Cause::Unhandled(_)
++    ));
++}
++
++#[test]
++fn passing_a_unit_operation_matches_the_explicit_callback_boundary() {
++    for (param, expected) in [(" f", "2"), ("(f: () -> [ask] int)", "1")] {
++        for actual in ["ask::get", r"(\() -> ask::get())"] {
++            let src = format!(
++                "{UNIT_OPERATION}my inner{param} = catch f(): ask::get(), k -> k 1\ncatch inner {actual}: ask::get(), k -> k 2"
++            );
++            assert_eq!(run(&src), [expected]);
++        }
++    }
++}
++
+ #[test]
+ fn single_callback_must_accept_unit_and_return_the_declared_value() {
+     let src = r#"act observe:
+diff --git a/crates/yu-core/tests/script_rows/callback_routes.rs b/crates/yu-core/tests/script_rows/callback_routes.rs
+index 7b1238f15eb0d9450d5b19b0b0bfcf70a0ebb265..c02a53e15a933955c268a07c855dac7e2f92656b 100644
+--- a/crates/yu-core/tests/script_rows/callback_routes.rs
++++ b/crates/yu-core/tests/script_rows/callback_routes.rs
+@@ -391,3 +391,34 @@ our z() = ask::get()
+         Cause::Unhandled(_)
+     ));
+ }
++
++#[test]
++fn a_unit_forwarder_does_not_expose_the_handlers_added_by_recursion() {
++    let prefix = r#"act ask:
++    our get: () -> int
++our run(n: int, a: [ask] _) = catch a:
++    ask::get(), k -> run(n, k n)
++    v -> v
++our z() = ask::get()
++our go(n: int, f: () -> int): int = if n == 0: f() else:
++"#;
++    let cases = "\nrun(9, go(0, z))\nrun(8, go(1, z))\nrun(9, go(3, z))\nrun(8, go(4, z))";
++    for body in [
++        "    run(n, go(n-1, f))",
++        r#"    run(n, go(n-1, \() -> f()))"#,
++        "    my g() = f()\n    run(n, go(n-1, g))",
++    ] {
++        let src = format!("{prefix}{body}{cases}");
++        assert_eq!(roots(&src), ["9", "8", "9", "8"]);
++        let bad = format!("{prefix}{body}\ngo(2, z)");
++        assert!(matches!(
++            Prelude::standard()
++                .unwrap()
++                .compile_script(bad.into())
++                .err()
++                .unwrap()
++                .cause,
++            Cause::Unhandled(_)
++        ));
++    }
++}
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index e605b0af4a9463c3fbe68dcb0021c89294d520d3..c0b9fc77ce116f1e36b478284265268932d6936a 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -684,6 +684,20 @@ Y2 は `view_raw` の節の形も比較したが、Y3 では長さと順序付
+ 引数を呼ばず、テスト実行は左から一度ずつ呼び、不一致の場合だけ値を表示する。
+ この選択は関数の公開行 `[assertion]` に影響しない。
+ 
++#### 単位引数を受ける操作の値
++
++[`ask::get` の規則](../../spec/05-effects.md)では、単位引数を渡す前の操作名は値であり、
++取得した位置の行に要求を加えない。推論は操作の宣言から入力・応答の型を読み、矢印の潜在行に要求を置く。
++実行時の値は解決済みの操作を保持し、引数を適用した時だけ通常の要求を発行する。
++関数の引数として渡すときも、新しい捕捉境界を作らず、既存のコールバックの保護規則で扱う。
++`error` の variant は値の構築と送出で使い分けるため、この変換の対象にしない。
++family の引数や操作局所の型を含む型スキームの持ち出しは、この単相の経路では扱わない。
++
++核では単位引数のラムダの本体に要求を置くことに対応する。
++[ProductOperations](../../lean/Yulang/ProductOperations.lean) の `lower` はラムダの本体と要求の引数を別々に下げる。
++[OperationalTyping](../../lean/Yulang/OperationalTyping.lean) の評価でも、ラムダを値にする段階では本体を評価せず、
++適用後に要求が生じる。この対応は構文の名前解決や Rust 全体の対応を証明するものではない。
++
+ #### 操作の局所行と純粋な関数
+ 
+ 出典は §5.1、§5.5、2026-12-15 のユーザー判断（操作の局所行の脱出、
+@@ -2864,6 +2878,15 @@ Rust の [再帰呼び出し](../../crates/yu-core/src/effect/nominal/syntax/scr
+ 他の関数の遅延引数を通る場合や各段で新しいハンドラーを設置する場合に、
+ 同じ境界や同じ許可を仮定してはならない。
+ 
++ただし，新しく作る単位引数のラッパーが元のコールバックをそのまま一度呼ぶだけなら，
++同じ検査済みスカラー型と空の許可の下で，実行時には元の閉包を渡せる。
++元の閉包の捕捉元，許可，可視性をそのまま照合してから通常の再帰呼び出しを行う。
++新しいラッパーの可視性を元の閉包へ移すことはない。
++値として持ち出す使い方，ラッパー独自の要求・変換，局所脱出はこの置換の対象でない。
++要求と全応答の後の返り値が恒等な場合の核での等式は
++[SignatureRequests](../../lean/Yulang/SignatureRequests.lean) の `Tree.bind_return` である。
++この等式は，動的に重なったハンドラーのどれが新しい要求を捕捉するかを決めるものではない。
++
+ ### §6 追補　編集をまたぐ推論結果の共有（2026-12-16）
+ 
+ [Incremental](../../lean/Yulang/Incremental.lean) の `Entry.valid` は、保存した値が
+diff --git a/notes/verification/2026-12-15-check-types-census/recursive-forwarding/callback-rotation.py b/notes/verification/2026-12-15-check-types-census/recursive-forwarding/callback-rotation.py
+index cc6f55199c58053f5ed55ad3a4db1a46f96c2518..a4262f4aadf77e8b1cdaf75696816d4f824e246f 100644
+--- a/notes/verification/2026-12-15-check-types-census/recursive-forwarding/callback-rotation.py
++++ b/notes/verification/2026-12-15-check-types-census/recursive-forwarding/callback-rotation.py
+@@ -111,6 +111,32 @@ programs["pure-callback-permutation"] = (
+     programs["typed-callback-permutation"][0].replace("() -> int", "() -> [] int"),
+     target,
+ )
++# Compare the same outer handler with an explicit call and with a new
++# identity wrapper. The two outer return values distinguish which handler ran.
++protected_unit = ask + r"""our z() = ask::get()
++our go(n: int, f: () -> int): int = if n == 0: f() else:
++"""
++protected_roots = """say: run(9, go(0, z))
++say: run(8, go(1, z))
++say: run(9, go(3, z))
++say: run(8, go(4, z))
++"""
++for shape, body in (
++    ("direct", "    run(n, go(n - 1, f))\n"),
++    ("lambda", "    run(n, go(n - 1, \\() -> f()))\n"),
++    ("local", "    my g() = f()\n    run(n, go(n - 1, g))\n"),
++):
++    name = "hidden-unit-" + shape
++    programs[name] = (protected_unit + body + protected_roots, "9\n8\n9\n8\n")
++    programs[name + "-without-handler"] = (protected_unit + body + "go(2, z)\n", None)
++# A body containing arithmetic cannot be collapsed to the captured f.
++# Record the real rejection until this larger case is supported; when
++# accepted it must yield 12, not 9.
++programs["protected-incrementing-wrapper"] = (
++    protected_unit + "    run(n, go(n - 1, \\() -> f() + 1))\nsay: run(9, go(3, z))\n",
++    "12\n",
++)
++
+ p = argparse.ArgumentParser(description=__doc__)
+ p.add_argument("binary", type=Path)
+ p.add_argument("--emit-dir", type=Path)
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index e3aef4fbf2877e0eb08b2520bc1e380ec9855f73..73beedd4ab23ebc0d0c00a31ff486bff2049e1ab 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -699,6 +699,43 @@ for (const [ty, shown, value, root, wrong] of [
+     assert.equal(run(`${decl}\nf ${wrong}`).error.message, "InconsistentTypes");
+ }
+ 
++const forwardingAdapter = String.raw`pub go(n: int, f: () -> int): int = if n == 0: f() else:
++    my g() = f()
++    run(n, go(n-1, g))
++our z() = ask::get()
++run(9, go(0, z))
++run(8, go(1, z))
++run(9, go(3, z))
++run(8, go(4, z))`;
++const forwarded = run(callbackOuter + forwardingAdapter);
++assert.equal(forwarded.error, null);
++assert.deepEqual(forwarded.roots, ["9", "8", "9", "8"]);
++assert.equal(forwarded.types.find(([name]) => name === "go")[1],
++    "int -> (() -> ['e] int) -> ['e] int");
++
++const operationValue = run(String.raw`act query:
++    our get: () -> int
++pub first = query::get
++pub apply_query f = f query::get
++my ignore f = 7
++ignore query::get
++catch first(): query::get(), k -> k 4`);
++assert.equal(operationValue.error, null);
++assert.deepEqual(operationValue.roots, ["7", "4"]);
++assert.equal(operationValue.types.find(([name]) => name === "first")[1], "() -> [query] int");
++assert.equal(operationValue.types.find(([name]) => name === "apply_query")[1],
++    "((() -> [query] int) -> ['e] 'a) -> ['e] 'a");
++for (const [parameter, expected] of [[" f", "2"], ["(f: () -> [query] int)", "1"]]) {
++    for (const argument of ["query::get", String.raw`(\() -> query::get())`]) {
++        const result = run(`act query:
++    our get: () -> int
++my inner${parameter} = catch f(): query::get(), k -> k 1
++catch inner ${argument}: query::get(), k -> k 2`);
++        assert.equal(result.error, null);
++        assert.deepEqual(result.roots, [expected]);
++    }
++}
++
+ const bad = "// 編集 🦋\nunknown";
+ const { error } = run(bad);
+ assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");

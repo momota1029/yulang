@@ -245,3 +245,148 @@ fn unused_writes_cannot_add_fields_change_fixed_types_or_open_private_data() {
         assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
     }
 }
+
+#[test]
+fn a_function_cell_keeps_the_initializer_type_and_latent_effects() {
+    let src = r#"my loud() = {say "loud"; 1}
+my silent() = 2
+pub from_name() = {my $r = silent; $r()}
+pub from_lambda() = {my $r = \() -> true; $r()}
+pub select(c:bool) =
+    my $r = loud
+    if c: &r = silent
+    $r()
+pub deferred(): [] int = {my $r = loud; 7}
+(from_name(), from_lambda(), select true, select false, deferred())"#;
+    check(
+        src,
+        &[
+            ("from_name", "() -> int"),
+            ("from_lambda", "() -> bool"),
+            ("select", "bool -> [out] int"),
+            ("deferred", "() -> int"),
+        ],
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut out, 128).unwrap(),
+        ["(2, true, 2, 1, 7)"]
+    );
+    assert_eq!(out, b"loud\n");
+}
+
+#[test]
+fn callback_cell_reads_cannot_hide_wrong_values_or_effects() {
+    for src in [
+        "my zero() = 0\npub bad(): bool = {my $r = zero; $r()}",
+        "act ask:\n    our get: () -> int\nmy read() = ask::get()\npub bad(): [] int = {my $r = read; $r()}",
+    ] {
+        let lib = Prelude::standard().unwrap();
+        let err = lib
+            .inspect_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn a_selected_reference_still_reads_the_initialized_function() {
+    let src = r#"my zero() = 0
+my seven() = 7
+pub select(c:bool) =
+    my $r = zero
+    my $s = seven
+    my &picked = if c: &r else: &s
+    $picked()
+(select true, select false)"#;
+    check(src, &[("select", "bool -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["(0, 7)"]);
+}
+
+#[test]
+fn a_function_cell_does_not_quantify_its_contents_on_each_read() {
+    for second_name in ["r", "alias"] {
+        let src = format!(
+            "my identity x = x
+pub shared() =
+    my $r = identity
+    my &alias = &r
+    my n: int = $r 41
+    my b: bool = ${second_name} true
+    (n,b)"
+        );
+        let lib = Prelude::standard().unwrap();
+        let err = lib
+            .inspect_script(src.clone().into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert!(
+            matches!(
+                err.cause,
+                Cause::InconsistentTypes
+                    | Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
+            ),
+            "{src}: {err:?}"
+        );
+        assert!(lib.compile_script(src.into()).is_err());
+    }
+
+    let src = "my identity x = x
+pub together() =
+    my $r = identity
+    my &alias = &r
+    $r 40 + $alias 2
+pub independent() =
+    my $r = identity
+    my $s = identity
+    my &alias = &s
+    my n: int = $r 41
+    my b: bool = $alias true
+    (n,b)
+(together(), independent())";
+    check(
+        src,
+        &[
+            ("together", "() -> int"),
+            ("independent", "() -> (int, bool)"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(42, (41, true))"]
+    );
+}
+
+#[test]
+fn a_cell_opens_its_function_once_without_changing_ordinary_value_aliases() {
+    let src = r#"act ask:
+    our get: () -> int
+my response() = ask::get()
+my identity x = x
+pub read() = {my $r = response; $r()}
+pub bare() = {my $r = ask::get; $r()}
+pub reuses_value() = {my local = identity; (local 1, local false)}
+catch read(): ask::get(), k -> k 42
+catch bare(): ask::get(), k -> k 43
+reuses_value()"#;
+    check(
+        src,
+        &[
+            ("read", "() -> [ask] int"),
+            ("bare", "() -> [ask] int"),
+            ("reuses_value", "() -> (int, bool)"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["42", "43", "(1, false)"]
+    );
+    let computed = r#"my build() = {say "make"; \() -> 5}
+pub reads() = {my $r = build(); ($r(), $r())}
+reads()"#;
+    check(computed, &[("reads", "() -> [out] (int, int)")]);
+    let mut out = Vec::new();
+    assert_eq!(compile(computed).run(&mut out, 128).unwrap(), ["(5, 5)"]);
+    assert_eq!(out, b"make\n");
+}

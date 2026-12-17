@@ -1,0 +1,182 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/effects/tail.rs b/crates/yu-core/src/effect/nominal/syntax/script/effects/tail.rs
+index e9c15da0ab038f80303caa0132b7c0624f7f8f5d..72d2f074ceb7d52f890fe85c3808e21b28f84361 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/tail.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/tail.rs
+@@ -386,11 +386,10 @@ impl Driver<'_> {
+             return None;
+         }
+         let arg = strip(&args.items[slot].1).ok()?;
+-        let mut nested = f.body.descendants().filter(|n| {
+-            matches!(
+-                n.kind(),
+-                K::BindingStatement | K::CaseArm | K::CatchArm | K::LambdaExpression
+-            )
++        let mut nested = f.body.descendants().filter(|n| match n.kind() {
++            K::CaseArm => !scalar_case_arm(n, &scalars),
++            K::BindingStatement | K::CatchArm | K::LambdaExpression => true,
++            _ => false,
+         });
+         let wrapper = nested.next()?;
+         if nested.next().is_some() {
+@@ -820,6 +819,37 @@ pub(in super::super) fn unit_lambda(node: &Node) -> bool {
+         })
+ }
+ 
++// These arms do not add bindings, evaluate a guard, or move a handler
++// boundary. A closed recipe can read the same scalar formal as in an if.
++fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> bool {
++    let Ok((pat, None, _)) = super::super::control::case_arm(arm) else {
++        return false;
++    };
++    let Some(case) = arm.parent().and_then(|block| block.parent()) else {
++        return false;
++    };
++    if case.kind() != K::CaseExpression {
++        return false;
++    }
++    let Ok([subject, _]) = children(&case, [K::CaseScrutinee, K::CaseBlock]) else {
++        return false;
++    };
++    let mut atoms = pat.children();
++    let simple = match (atoms.next(), atoms.next()) {
++        (Some(atom), None) => match atom.kind() {
++            K::IntegerPattern => true,
++            K::IdentifierPattern => identifier(&atom).as_deref() == Ok("_"),
++            _ => false,
++        },
++        _ => false,
++    };
++    simple
++        && one(&subject, K::OperatorChain)
++            .and_then(|chain| one(&chain, K::IdentifierExpression))
++            .and_then(|id| identifier(&id))
++            .is_ok_and(|name| scalars.contains(&name))
++}
++
+ // A fresh argument must be passed by a complete call in the function
+ // body, not inside another call's unevaluated argument. An infix operand
+ // uses the same lexical window but keeps a continuation after Invoke.
+@@ -895,3 +925,22 @@ fn tail_position(site: &Node, body: &Node, member: bool) -> bool {
+     }
+     true
+ }
++
++#[cfg(test)]
++#[test]
++fn a_transparent_scalar_case_adds_no_guard_or_binding() {
++    let scalars = std::collections::BTreeSet::from(["n".into()]);
++    let prelude = Prelude::standard().unwrap();
++    for (source, allowed) in [
++        ("case n: 0 -> 1", true),
++        ("case n: _ -> 1", true),
++        ("case n: f -> f", false),
++        ("case n: _ if ask::get() -> 1", false),
++        ("case ask::get(): _ -> 1", false),
++        ("case other: _ -> 1", false),
++    ] {
++        let root = prelude.parse(source.into()).unwrap();
++        let arm = root.descendants().find(|n| n.kind() == K::CaseArm).unwrap();
++        assert_eq!(scalar_case_arm(&arm, &scalars), allowed, "{source}");
++    }
++}
+diff --git a/crates/yu-core/tests/script_rows/callback_routes.rs b/crates/yu-core/tests/script_rows/callback_routes.rs
+index c02a53e15a933955c268a07c855dac7e2f92656b..570c4bb129ed269dabae704b7f96ebb6e3db4430 100644
+--- a/crates/yu-core/tests/script_rows/callback_routes.rs
++++ b/crates/yu-core/tests/script_rows/callback_routes.rs
+@@ -354,6 +354,53 @@ go(3, \() -> 70)"#;
+     assert_eq!(roots(source), ["17", "18", "23", "76"]);
+ }
+ 
++const SCALAR_CASE_CALLBACK: &str = r#"our go(n: int, f: () -> int): int = case n:
++    0 -> f()
++    _ -> go(n - 1, \() -> f() + n)
++"#;
++
++#[test]
++fn a_scalar_case_wrapper_saves_its_callback_and_current_argument() {
++    let source = format!(
++        "{SCALAR_CASE_CALLBACK}{}",
++        r#"go(0, \() -> 7)
++go(1, \() -> 7)
++go(3, \() -> 7)
++go(3, \() -> 30)"#
++    );
++    check(&source, &[("go", "int -> (() -> ['e] int) -> ['e] int")]);
++    assert_eq!(roots(&source), ["7", "8", "13", "36"]);
++
++    let bad = source.replace(r#"go(3, \() -> 30)"#, r#"go(3, \() -> true)"#);
++    let err = Prelude::standard()
++        .unwrap()
++        .compile_script(bad.into())
++        .err()
++        .unwrap();
++    assert_eq!(err.cause, Cause::InconsistentTypes);
++}
++
++#[test]
++fn a_scalar_case_wrapper_does_not_absorb_a_captured_effect() {
++    let source = format!(
++        r#"act ask:
++    our get: () -> int
++my run (action:[ask] _) = catch action:
++    ask::get(), k -> k 9
++{SCALAR_CASE_CALLBACK}my get () = ask::get()
++run (go(3, get))"#
++    );
++    assert_eq!(roots(&source), ["15"]);
++
++    let unhandled = source.replace("run (go(3, get))", "go(3, get)");
++    let err = Prelude::standard()
++        .unwrap()
++        .compile_script(unhandled.into())
++        .err()
++        .unwrap();
++    assert!(matches!(err.cause, Cause::Unhandled(_)));
++}
++
+ #[test]
+ fn a_fresh_callback_survives_a_recursive_call_that_keeps_a_caller() {
+     let source = r#"our go(n: int, f: () -> int): int =
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index 160425a7824785a7146066ec641b84d4c1c081d2..30a73cef4a79527892d9e2b379781fe765901dc0 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -2894,6 +2894,14 @@ Rust の [再帰呼び出し](../../crates/yu-core/src/effect/nominal/syntax/scr
+ 引数を上書きする。対応する同時代入は [ScriptTail](../../lean/Fresh/ScriptTail.lean) の
+ `parallel` が、任意の旧スロット値に対して扱う。
+ 
++
++スカラーの仮引数を調べる `case` でも、パターンが整数リテラルか `_` で、
++ガードのない腕の末尾なら同じ閉包の転送を使う。腕は名前やハンドラー境界を
++導入しない。比較は既存の `case` の命令に任せ、閉包の保存は再帰呼び出しに
++進んだ腕でだけ行う。パターンが名前を束縛する腕、ガードを持つ腕、
++計算を評価してから照合する場合に、この入口で新たな仮定を置かない。
++この扱いは閉包の保存範囲を変えず、腕の行を合流する規則も変えない。
++
+ [ScriptFreshCallback](../../lean/Fresh/ScriptFreshCallback.lean) の
+ `Layout.replay` と `Layout.invoke` が扱うのは、この保存した環境を開く処理である。
+ 名前付きと匿名の別ではなく、保存したスロットと開いた後のスロットの対応を使う。
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index bfb7e49384ee2f0ef7a9a07a58313181713c2cb4..7dd565f0d236ec9f6f013981ba0e734dc21bf05f 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -649,6 +649,19 @@ assert.equal(freshCallback.error, null);
+ assert.deepEqual(freshCallback.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
+ assert.deepEqual(freshCallback.roots, ["10", "11", "13", "32"]);
+ 
++// A binding-free integer case uses the same callback and scalar slots as an if.
++const caseCallbacks = String.raw`pub go(n: int, f: () -> int): int = case n:
++    0 -> f()
++    _ -> go(n - 1, \() -> f() + n)
++go(0, \() -> 7)
++go(1, \() -> 7)
++go(3, \() -> 7)
++go(3, \() -> 30)`;
++const caseCallback = run(caseCallbacks);
++assert.equal(caseCallback.error, null);
++assert.deepEqual(caseCallback.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
++assert.deepEqual(caseCallback.roots, ["7", "8", "13", "36"]);
++
+ // The callbacks still see their original outer handler after transfer.
+ const callbackOuter = `act ask:
+     our get: () -> int

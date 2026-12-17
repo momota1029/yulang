@@ -151,7 +151,8 @@ impl Payload {
         if group.kind() != K::ParenthesizedTypeGroup || !group.children().any(|n| callback(&n)) {
             return Self::product(group, types);
         }
-        let single = group.children().nth(1).is_none();
+        // A comma describes a tuple even when the group has one child.
+        let single = group.children().nth(1).is_none() && !product::comma(group);
         let mut fields = Vec::new();
         for node in group.children() {
             if node.kind() != K::TypeExpression {

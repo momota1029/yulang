@@ -1,4 +1,4 @@
-//! ProductPackets. Pack a tuple or a named record into the one-slot
+//! ProductPackets. Pack a tuple or a record into the one-slot
 //! resumption interface. Leaf slots only stage an immutable packet;
 //! the resumed value never aliases staging cells.
 use super::*;
@@ -6,8 +6,8 @@ use crate::recursive::branch::handlers::Closing;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in super::super) enum ReplyProduct {
-    Tuple(usize),
-    Record(usize),
+    Structural(usize),
+    Nominal(usize),
 }
 
 pub(in super::super) struct ProductReply {
@@ -16,22 +16,24 @@ pub(in super::super) struct ProductReply {
 }
 
 enum Layout {
-    Product(Vec<Layout>),
-    Record(usize, Vec<(String, Layout)>),
+    Tuple(Vec<Layout>),
+    Record(Option<usize>, Vec<(String, Layout)>),
     Leaf(Ty, Option<usize>),
 }
 
 impl Catalog {
-    pub(in super::super) fn tuple_output(
+    pub(in super::super) fn product_output(
         &mut self,
         id: usize,
         group: &Node,
         types: &declarations::Scope,
     ) -> Check<Ty> {
         let payload = Payload::product(group, types)?;
-        payload.check_reply(group)?;
+        // Keep the existing tuple and host signatures in their fragment.
+        // Only a source declaration of a structural record reply admits records.
+        payload.check_reply(group, group.kind() == K::NamedRecordType)?;
         self.replies.insert(id, payload);
-        Ok(Ty::Tuple(id))
+        Ok(Ty::ProductReply(id))
     }
 
     pub(in super::super::super) fn reply_signature(&self, id: usize) -> Option<&Payload> {
@@ -40,39 +42,74 @@ impl Catalog {
 }
 
 impl Payload {
-    fn check_reply(&self, site: &Node) -> Check<()> {
-        let Self::Tuple(fields) = self else {
-            return Err(unsupported(site));
-        };
-        for col in fields.iter() {
-            match &col.ty {
-                ColumnType::Leaf(Ty::Scalar(_) | Ty::Unit | Ty::List(_)) => (),
-                ColumnType::Nested(p) => p.check_reply(&col.node)?,
-                _ => return Err(unsupported(&col.node)),
+    fn check_reply(&self, site: &Node, records: bool) -> Check<()> {
+        match self {
+            Self::Tuple(fields) => {
+                for col in fields.iter() {
+                    col.check_reply(records)?;
+                }
             }
+            Self::Record(fields) if records => {
+                for (_, col) in fields.iter() {
+                    col.check_reply(records)?;
+                }
+            }
+            _ => return Err(unsupported(site)),
         }
         Ok(())
     }
 
     fn reply_layout(&self, d: &mut Driver<'_>, site: &Node) -> Check<(Layout, Data)> {
-        let Self::Tuple(fields) = self else {
-            return Err(unsupported(site));
-        };
-        let mut layout = Vec::with_capacity(fields.len());
-        let mut items = Vec::with_capacity(fields.len());
-        for col in fields.iter() {
-            let (field, value) = match &col.ty {
-                ColumnType::Nested(p) => p.reply_layout(d, site)?,
-                ColumnType::Leaf(ty) => {
-                    let port = d.fresh_port(*ty);
-                    (Layout::Leaf(*ty, port.slot()), port.data(Some(*ty)))
+        match self {
+            Self::Tuple(fields) => {
+                let mut layout = Vec::with_capacity(fields.len());
+                let mut items = Vec::with_capacity(fields.len());
+                for col in fields.iter() {
+                    let (field, value) = col.reply_layout(d, site)?;
+                    layout.push(field);
+                    items.push(value);
                 }
-                _ => return Err(unsupported(&col.node)),
-            };
-            layout.push(field);
-            items.push(value);
+                Ok((Layout::Tuple(layout), Data::Tuple(items.into())))
+            }
+            Self::Record(fields) => {
+                let mut layout = Vec::with_capacity(fields.len());
+                let mut items = Fields::with_capacity(fields.len());
+                for (name, col) in fields.iter() {
+                    let (field, value) = col.reply_layout(d, site)?;
+                    layout.push((name.clone(), field));
+                    items.insert(name.clone(), value);
+                }
+                Ok((
+                    Layout::Record(None, layout),
+                    Data::Record(None, Rc::new(items)),
+                ))
+            }
+            _ => Err(unsupported(site)),
         }
-        Ok((Layout::Product(layout), Data::Tuple(items.into())))
+    }
+}
+
+impl Column {
+    fn check_reply(&self, records: bool) -> Check<()> {
+        if self.optional {
+            return Err(unsupported(&self.node));
+        }
+        match &self.ty {
+            ColumnType::Leaf(Ty::Scalar(_) | Ty::Unit | Ty::List(_)) => Ok(()),
+            ColumnType::Nested(p) => p.check_reply(&self.node, records),
+            _ => Err(unsupported(&self.node)),
+        }
+    }
+
+    fn reply_layout(&self, d: &mut Driver<'_>, site: &Node) -> Check<(Layout, Data)> {
+        match &self.ty {
+            ColumnType::Nested(p) => p.reply_layout(d, site),
+            ColumnType::Leaf(ty) => {
+                let port = d.fresh_port(*ty);
+                Ok((Layout::Leaf(*ty, port.slot()), port.data(Some(*ty))))
+            }
+            _ => Err(unsupported(&self.node)),
+        }
     }
 }
 
@@ -94,7 +131,7 @@ impl Layout {
             record.insert(name.clone(), port.data(Some(ty)));
         }
         Ok((
-            Self::Record(id, columns),
+            Self::Record(Some(id), columns),
             Data::Record(Some(owner), Rc::new(record)),
         ))
     }
@@ -107,7 +144,7 @@ impl Layout {
         moves: &mut Vec<Step>,
     ) -> Check<()> {
         match self {
-            Self::Product(fields) => {
+            Self::Tuple(fields) => {
                 let Data::Tuple(items) = value else {
                     return Err(mismatch(site));
                 };
@@ -118,17 +155,18 @@ impl Layout {
                     field.sources(d, item.clone(), site, moves)?;
                 }
             }
-            Self::Record(id, fields) => {
-                let Data::Record(Some(actual), items) = value else {
+            Self::Record(owner, fields) => {
+                let Data::Record(actual, items) = value else {
                     return Err(mismatch(site));
                 };
-                if !d
-                    .attached
-                    .layouts
-                    .get(&actual)
-                    .is_some_and(|layout| layout.id == *id)
-                {
-                    return Err(mismatch(site));
+                match (*owner, actual.as_deref()) {
+                    (None, None) => (),
+                    (Some(id), Some(name))
+                        if d.attached.layouts.get(name).is_some_and(|l| l.id == id) =>
+                    {
+                        ()
+                    }
+                    _ => return Err(mismatch(site)),
                 }
                 for (name, field) in fields {
                     let item = items.get(name).ok_or_else(|| mismatch(site))?;
@@ -157,14 +195,14 @@ impl Driver<'_> {
     ) -> Check<Port> {
         if !self.effects.products.contains_key(&product) {
             let (fields, template) = match product {
-                ReplyProduct::Tuple(id) => self
+                ReplyProduct::Structural(id) => self
                     .effects
                     .catalog
                     .reply_signature(id)
                     .ok_or_else(|| unsupported(site))?
                     .clone()
                     .reply_layout(self, site)?,
-                ReplyProduct::Record(id) => Layout::record(self, id, site)?,
+                ReplyProduct::Nominal(id) => Layout::record(self, id, site)?,
             };
             let recipe = Rc::from([self.recipe(template, site)?]);
             self.effects.products.insert(

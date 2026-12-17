@@ -214,16 +214,27 @@ impl Driver<'_> {
             return Err(self.locate(&root, g.explain(self, mismatch(&root))));
         }
         if valid == Some(true) {
+            g.mark_weak_projections();
             let mut retained = false;
             let mut arrow = None;
             if let Some(at) = position.and_then(|i| self.link.map(|l| l.at(i))) {
+                // Each projection uses IDs from the same initializer
+                // graph. Pair each ID with one initializer key, not
+                // one key per binder. Previously captured positions
+                // are installed by Captures::open before this key is used.
+                let weak = (item.kind() == K::BindingStatement
+                    && !bindings.is_empty()
+                    && g.product_has_callable_field(result)
+                    && !self.initializer_is_value(&Env::at(position), &root))
+                .then(|| self.weak.shared_center());
                 for (name, port) in bindings {
                     if g.is_arrow(port) && port == result {
                         arrow = Some(at.binding_key(&name));
                         continue;
                     }
                     g.share_binding(port, &mut self.weak);
-                    if let Some(s) = g.generalize(port) {
+                    if let Some(mut s) = g.generalize(port) {
+                        s.stored = weak;
                         let s = Arc::new(s);
                         self.stored.note(&s);
                         self.stored.values.insert(at.binding_key(&name), s);
@@ -1247,7 +1258,19 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let [header, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
         let pattern = one(&header, K::Pattern).ok()?;
         let rhs = single(&body).ok()?;
+        let head = pattern.first_child();
+        let cell = head.as_ref().is_some_and(|head| {
+            head.kind() == K::IdentifierPattern
+                && tokens(head)
+                    .next()
+                    .is_some_and(|t| t.kind() == K::SigilIdentifier && t.text().starts_with('$'))
+        });
         let id = self.scoped(env).ordered(*now, |s, r| {
+            // A fresh cell stores the actual value. Its reads go through
+            // the reference's center, not through a scheme on a name.
+            if cell {
+                return s.initializer(Some(&pattern), &rhs, r);
+            }
             if let Ok(head) = strip(&rhs).and_then(|chain| single(&chain))
                 && head.kind() == K::IdentifierExpression
                 && let Ok(name) = identifier(&head)
@@ -1286,7 +1309,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             self.g.field_uses.entry(id).or_default();
         }
         self.g.bind_value(id);
-        if let Some(head) = pattern.first_child()
+        if let Some(head) = head
             && head.kind() == K::IdentifierPattern
             && tokens(&head).next()?.kind() == K::SigilIdentifier
         {
@@ -1377,7 +1400,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             Data::Operation(id, owner, head) => {
                 let (op, input, output) =
                     self.d.effects.catalog.strict_operation(*id, owner, head)?;
-                self.operation_value(op, input, output)
+                self.operation_value(*id, op, input, output)
             }
             Data::Handler(spec, None) if !self.in_arm => {
                 let h = self.d.effects.catalog.row_handler(spec)?;
@@ -2042,7 +2065,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     self.actual(&single(&arg).ok()?, now)?
                 }
                 None if catalog.monomorphic_unit_value(id) => {
-                    return self.operation_value(op, input, output);
+                    return self.operation_value(id, op, input, output);
                 }
                 None if input == Payload::Scalar(Bound::UNIT) && catalog.is_error_variant(id) => {
                     self.g.literal(Bound::UNIT)
@@ -2078,7 +2101,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     },
                 );
             }
-            self.g.emit(op, now);
+            self.emit_operation(id, op, now);
             reply
         } else {
             self.expr(&head, now)?
@@ -2086,11 +2109,26 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.arguments(f, parts, now)
     }
 
-    fn operation_value(&mut self, op: Operation, input: Payload, output: Payload) -> Option<Id> {
+    fn emit_operation(&mut self, id: usize, op: Operation, row: Id) {
+        self.g.emit(op, row);
+        // All declared possibilities belong to the same computation stage.
+        // They are row seeds only: there is no send for an added key.
+        for extra in self.d.effects.catalog.return_row(id) {
+            self.g.emit(extra.clone(), row);
+        }
+    }
+
+    fn operation_value(
+        &mut self,
+        id: usize,
+        op: Operation,
+        input: Payload,
+        output: Payload,
+    ) -> Option<Id> {
         let input = self.payload_port(input, false)?;
         let output = self.payload_port(output, true)?;
         let latent = self.g.row();
-        self.g.emit(op, latent);
+        self.emit_operation(id, op, latent);
         Some(self.g.arrow(input, output, latent))
     }
 

@@ -296,10 +296,14 @@ impl Prelude {
         }
         let aliases = super::aliases::Aliases::collect(&root)?;
         let imports = |path: &str| {
-            root.children().any(|item| {
-                item.kind() == K::UseDeclaration
-                    && super::declarations::glob(&item).as_deref() == Ok(path)
-            })
+            // A local glob cannot also activate bundled helpers or roles.
+            !link
+                .as_ref()
+                .is_some_and(|link| link.shadows_entry_library(path))
+                && root.children().any(|item| {
+                    item.kind() == K::UseDeclaration
+                        && super::declarations::glob(&item).as_deref() == Ok(path)
+                })
         };
         let mut d = self.script_driver(imports)?;
         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
@@ -338,6 +342,9 @@ impl Prelude {
             d.load_testing(Node::new_root(module.clone()), test)?;
         }
         d.effects.intercept_output = link.is_some();
+        if let Some(link) = &link {
+            d.effects.catalog.lexical_arm_exports = link.lexical_arm_exports.clone();
+        }
         d.link = link.as_ref();
         if (self.standard_flow || imports("std::control::flow")) && (link.is_some() || flow) {
             d.load_flow()?;
@@ -534,6 +541,7 @@ impl Prelude {
                 flat_types.contains(name.as_str()).then_some(name)
             })?;
         }
+        d.effects.catalog.resolve_return_rows()?;
         if handlers || link.is_some() {
             d.check_arms(super::modules::Link::stream(link.as_ref(), &root));
         }

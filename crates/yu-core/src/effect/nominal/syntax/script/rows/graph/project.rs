@@ -207,6 +207,24 @@ impl Graph {
             Some(g) => Some(Box::new(g.read_defaults(root)?)),
         };
         let captures = (!self.shared.is_empty()).then(|| env.capture(self));
+        let weak_names = if self.weak_names.is_empty() {
+            Box::default()
+        } else {
+            let ports: HashSet<_> = self
+                .weak_names
+                .iter()
+                .map(|&i| self.value_root(i))
+                .collect();
+            let mut names: Vec<_> = env
+                .values
+                .iter()
+                .filter(|(id, _)| ports.contains(id))
+                .flat_map(|(_, names)| names.iter().copied())
+                .collect();
+            names.sort_unstable();
+            names.dedup();
+            names.into_boxed_slice()
+        };
         Some(Scheme {
             error_lifts: Box::default(),
             pure_rows: self
@@ -219,6 +237,7 @@ impl Graph {
             fresh_callbacks: Box::default(),
             stored: None,
             captures,
+            weak_names,
             #[cfg(test)]
             collector_report: self.collector_report(root, &ty, &elements),
             #[cfg(test)]

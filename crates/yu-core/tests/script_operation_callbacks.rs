@@ -74,6 +74,39 @@ handle (observe::ask (\_ -> true))"#;
 }
 
 #[test]
+fn singleton_callback_payload_is_a_tuple_not_the_function() {
+    let src = r#"act observe:
+    our ask: (() -> int,) -> int
+pub send(n:int) = observe::ask ((\() -> n),)
+my handle(a:[observe] _) = catch a:
+    observe::ask (f,), k -> k (f() + 1)
+handle (send 7)
+handle (send 30)"#;
+    let script = compile(src).unwrap();
+    let (_, ty) = script.schemes().iter().find(|(n, _)| n == "send").unwrap();
+    assert_eq!(ty.to_string(), "int -> [observe] int");
+    assert_eq!(script.run(&mut Vec::new(), 32).unwrap(), ["8", "31"]);
+
+    let bare = src
+        .replace(r"((\() -> n),)", r"(\() -> n)")
+        .replace("(f,),", "f,");
+    reject(&bare);
+    assert_eq!(run(&bare.replace("int,) ->", "int) ->")), ["8", "31"]);
+    reject(&src.replace("-> n),", "-> true),"));
+}
+
+#[test]
+fn a_singleton_callback_tuple_keeps_the_local_row_abstract() {
+    let src = r#"act observe:
+    our ask: (() -> ['e] int,) -> int
+my handle(a:[observe] _) = catch a:
+    observe::ask (f,), k -> k (f())
+handle (observe::ask ((\() -> 7),))"#;
+    reject(src);
+    assert_eq!(run(&src.replace("k (f())", "k 5")), ["5"]);
+}
+
+#[test]
 fn product_callbacks_share_the_operation_local_type() {
     let src = r#"act observe:
     our inspect: (

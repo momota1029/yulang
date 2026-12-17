@@ -1,0 +1,639 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/bindings/values.rs b/crates/yu-core/src/effect/nominal/syntax/script/bindings/values.rs
+index e9c186a09ea84f0d4b53b7ae202ffb9dafc14ca6..201ad25e4b712fe436ed0a6517e3f80089a41dd4 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/bindings/values.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/bindings/values.rs
+@@ -39,7 +39,16 @@ impl Driver<'_> {
+         let Some(call) = Application::read(body) else {
+             return Instantiation::Shared;
+         };
+-        let scope = Values {
++        self.with_value_scope(env, |scope| scope.classify(&call))
++            .unwrap_or(Instantiation::Shared)
++    }
++
++    pub(in super::super) fn initializer_is_value(&self, env: &Env, body: &Node) -> bool {
++        self.with_value_scope(env, |scope| scope.is_value(body))
++    }
++
++    fn with_value_scope<A>(&self, env: &Env, query: impl FnOnce(Values<'_, '_>) -> A) -> A {
++        query(Values {
+             driver: self,
+             is_bound: &|name| !matches!(env.get(name), Some(Data::Computation(_))),
+             named: &|name, head| {
+@@ -48,8 +57,7 @@ impl Driver<'_> {
+                     .or_else(|| self.lookup_global(env, name, head).ok().flatten())?;
+                 self.remaining_prefix(value).map(|p| (p, 0))
+             },
+-        };
+-        scope.classify(&call).unwrap_or(Instantiation::Shared)
++        })
+     }
+ 
+     pub(in super::super) fn remaining_prefix(&self, callee: &Data) -> Option<ValuePrefix> {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
+index c8996f20429ae4ce6010c3a0a0a6daa5ac376339..5f053ce40162b21552ed7ef5dfc7e1939383e24e 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
+@@ -144,6 +144,7 @@ pub struct Scheme {
+     pub(super) fresh_callbacks: Box<[FreshCallback]>,
+     stored: Option<usize>,
+     captures: Option<Box<graph::shared::Captures>>,
++    weak_names: Box<[Id]>,
+     ty: Ty,
+     elements: Requirements,
+     displays: Vec<(Ty, Formatting)>,
+@@ -695,6 +696,11 @@ impl Scheme {
+                 g.direct_demands.push((id, site.clone()));
+             }
+         }
++        for id in &self.weak_names {
++            if let Some(&value) = instance.values.get(id) {
++                g.weak_names.insert(value);
++            }
++        }
+         root
+     }
+ }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/display.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/display.rs
+index 27ee60134e2c474ac8b3d13ba9c92b55a928cbb8..9406e1a5b0b98350bc092d930e89d3ae678d7932 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/display.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/display.rs
+@@ -11,6 +11,7 @@ impl fmt::Display for Scheme {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         let mut names = Names {
+             weak: self.stored.is_some(),
++            weak_names: self.weak_names.clone(),
+             parameters: self.has_origins.then(HashSet::new),
+             ..Names::default()
+         };
+@@ -248,6 +249,7 @@ fn together(ids: &[Id], inputs: &[Id]) -> bool {
+ #[derive(Default)]
+ struct Names {
+     weak: bool,
++    weak_names: Box<[Id]>,
+     multiple_replies: bool,
+     aliases: HashMap<Id, Id>,
+     nominals: HashMap<Id, Arc<str>>,
+@@ -369,7 +371,11 @@ impl Names {
+                     (false, false) => b"abcfghijklmnopqstuvwxyz",
+                 };
+                 let letter = letters[n % letters.len()] as char;
+-                let mark = if self.weak { "_" } else { "" };
++                let mark = if self.weak || self.weak_names.binary_search(&i).is_ok() {
++                    "_"
++                } else {
++                    ""
++                };
+                 if n < letters.len() {
+                     format!("'{mark}{letter}")
+                 } else {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+index 94c26aa3c7c0b071531eb6695b00c01a72904281..e311fb4d4a3152b92faa7dd96333497f8eee9a88 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -80,6 +80,8 @@ pub(super) struct Graph {
+     pub list_eq: Vec<Base>,
+     pub shared: stored::Slots,
+     shared_fields: HashMap<(Id, Field), Id>,
++    projection_origins: HashMap<Id, Id>,
++    pub(super) weak_names: HashSet<Id>,
+     #[cfg(test)]
+     shared_rows: Vec<(Id, Id)>,
+     #[cfg(test)]
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/project.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/project.rs
+index 0d0c2aeba96b20db59b3787f7151107b5944adda..a6a0ae24a01f459ca398d5eac14685c482f46c0b 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/project.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/project.rs
+@@ -207,6 +207,24 @@ impl Graph {
+             Some(g) => Some(Box::new(g.read_defaults(root)?)),
+         };
+         let captures = (!self.shared.is_empty()).then(|| env.capture(self));
++        let weak_names = if self.weak_names.is_empty() {
++            Box::default()
++        } else {
++            let ports: HashSet<_> = self
++                .weak_names
++                .iter()
++                .map(|&i| self.value_root(i))
++                .collect();
++            let mut names: Vec<_> = env
++                .values
++                .iter()
++                .filter(|(id, _)| ports.contains(id))
++                .flat_map(|(_, names)| names.iter().copied())
++                .collect();
++            names.sort_unstable();
++            names.dedup();
++            names.into_boxed_slice()
++        };
+         Some(Scheme {
+             error_lifts: Box::default(),
+             pure_rows: self
+@@ -219,6 +237,7 @@ impl Graph {
+             fresh_callbacks: Box::default(),
+             stored: None,
+             captures,
++            weak_names,
+             #[cfg(test)]
+             collector_report: self.collector_report(root, &ty, &elements),
+             #[cfg(test)]
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/shared.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/shared.rs
+index 9331282dd6976b6ab3d0090f6179eac99a3e7075..a3d2776b195e8a2a2d8a308aeca2ac6ebf17aa2c 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/shared.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/shared.rs
+@@ -97,6 +97,64 @@ impl Ports {
+ }
+ 
+ impl Graph {
++    pub(in super::super) fn direct_bound_field(&self, root: Id, key: &Field) -> Option<Id> {
++        if !self.provided.contains(&root)
++            || self.spreads.contains_key(&root)
++            || self.open_records.contains(&root)
++            || self.is_optional(root, key)
++        {
++            return None;
++        }
++        self.products.get(&root)?.get(key).copied()
++    }
++
++    pub(in super::super) fn name_projection(&mut self, target: Id, actual: Option<Id>) {
++        if let Some(origin) = actual.filter(|&i| i != target) {
++            self.projection_origins.insert(target, origin);
++        }
++    }
++
++    // A pattern demand has its own input ports. Its type names can be
++    // traced to the actual value without equating any inference ports.
++    pub(in super::super) fn mark_weak_projections(&mut self) {
++        if self.projection_origins.is_empty() {
++            return;
++        }
++        let weak = self.weak_value_ports();
++        let mut paths: Vec<_> = self.projection_origins.drain().collect();
++        let mut seen = HashSet::new();
++        while let Some((target, origin)) = paths.pop() {
++            if !seen.insert((target, origin)) {
++                continue;
++            }
++            if weak.contains(&self.value_root(origin)) {
++                self.weak_names.insert(target);
++            } else if let (Some(a), Some(b)) = (self.ports[target].arrow, self.ports[origin].arrow)
++            {
++                paths.extend([(a.input, b.input), (a.output, b.output)]);
++            } else if let (Some(a), Some(b)) =
++                (self.products.get(&target), self.products.get(&origin))
++            {
++                paths.extend(
++                    a.iter()
++                        .filter_map(|(field, &id)| Some((id, *b.get(field)?))),
++                );
++            } else if let (Some(&a), Some(&b)) = (self.lists.get(&target), self.lists.get(&origin))
++            {
++                paths.push((a, b));
++            }
++        }
++    }
++
++    fn weak_value_ports(&self) -> HashSet<Id> {
++        Ports::new(self)
++            .leaves
++            .into_iter()
++            .chain(self.weak_names.iter().copied())
++            .map(|id| self.value_root(id))
++            .collect()
++    }
++
+     pub(in super::super) fn share_binding(&mut self, id: Id, groups: &mut weak::Groups) {
+         self.share_list(id, groups);
+         if let Some((head, tuple)) = self.variants.get(&id)
+@@ -116,10 +174,38 @@ impl Graph {
+         }
+     }
+ 
++    pub(in super::super) fn product_has_callable_field(&self, root: Id) -> bool {
++        let Some(fields) = self.products.get(&root) else {
++            return false;
++        };
++        if fields.values().any(|&port| self.is_arrow(port)) {
++            return true;
++        }
++        let mut pending: Vec<_> = fields
++            .values()
++            .copied()
++            .filter(|port| self.products.contains_key(port))
++            .collect();
++        let mut seen = HashSet::new();
++        while let Some(port) = pending.pop() {
++            if seen.insert(port) {
++                if self.is_arrow(port) {
++                    return true;
++                }
++                if let Some(fields) = self.products.get(&port) {
++                    pending.extend(fields.values().copied());
++                }
++            }
++        }
++        false
++    }
++
+     // Only the final module solution fixes a weak variable's domain.
+     // Width has already removed fields absent from some producer.
+     pub(in super::super) fn close_shared(&mut self) {
+-        for (id, shape) in Ports::new(self).shapes {
++        let ports = Ports::new(self);
++        self.weak_names.extend(ports.leaves);
++        for (id, shape) in ports.shapes {
+             match shape {
+                 Shape::Variant(..) => {
+                     self.enum_sites.entry(id).or_insert(true);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/requirements.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/requirements.rs
+index 5d4f509b0b2ee94302fde6665021fde77705774b..3aff91755e6fb25c633631919bed13aaeeb40401 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/requirements.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/requirements.rs
+@@ -144,6 +144,7 @@ impl Scheme {
+             fresh_callbacks: Box::default(),
+             stored: None,
+             captures: None,
++            weak_names: Box::default(),
+             displays: Vec::new(),
+             arithmetic: Vec::new(),
+             has_origins: false,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+index a9c636a8b07912dbbea9312d8d582b21c5064f4d..bad7f4d13f8b20d81218e55d00e38b907611d027 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+@@ -214,16 +214,27 @@ impl Driver<'_> {
+             return Err(self.locate(&root, g.explain(self, mismatch(&root))));
+         }
+         if valid == Some(true) {
++            g.mark_weak_projections();
+             let mut retained = false;
+             let mut arrow = None;
+             if let Some(at) = position.and_then(|i| self.link.map(|l| l.at(i))) {
++                // Each projection uses IDs from the same initializer
++                // graph. Pair each ID with one initializer key, not
++                // one key per binder. Previously captured positions
++                // are installed by Captures::open before this key is used.
++                let weak = (item.kind() == K::BindingStatement
++                    && !bindings.is_empty()
++                    && g.product_has_callable_field(result)
++                    && !self.initializer_is_value(&Env::at(position), &root))
++                .then(|| self.weak.shared_center());
+                 for (name, port) in bindings {
+                     if g.is_arrow(port) && port == result {
+                         arrow = Some(at.binding_key(&name));
+                         continue;
+                     }
+                     g.share_binding(port, &mut self.weak);
+-                    if let Some(s) = g.generalize(port) {
++                    if let Some(mut s) = g.generalize(port) {
++                        s.stored = weak;
+                         let s = Arc::new(s);
+                         self.stored.note(&s);
+                         self.stored.values.insert(at.binding_key(&name), s);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/products.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/products.rs
+index 2145d84b1fa27ad4f3690416c3326b724aabc2b1..ebc948f95764bab14d336b461790816d55b751eb 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/products.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/products.rs
+@@ -445,6 +445,18 @@ pub(super) fn bind(
+     value: Id,
+     stage: Id,
+     defaults: &mut Vec<Fallback>,
++) -> Option<()> {
++    bind_value(g, names, pat, value, stage, defaults, None)
++}
++
++fn bind_value(
++    g: &mut Graph,
++    names: &mut HashMap<String, Id>,
++    pat: &Node,
++    value: Id,
++    stage: Id,
++    defaults: &mut Vec<Fallback>,
++    actual: Option<Id>,
+ ) -> Option<()> {
+     let head = single(pat).ok()?;
+     let mut fields = Product::new();
+@@ -455,6 +467,7 @@ pub(super) fn bind(
+                 return None;
+             }
+             if name != "_" {
++                g.name_projection(value, actual);
+                 names.insert(name, value);
+             }
+             return Some(());
+@@ -467,12 +480,14 @@ pub(super) fn bind(
+             if !syntax::comma(&head)
+                 && let Ok(p) = one(&head, K::Pattern)
+             {
+-                return bind(g, names, &p, value, stage, defaults);
++                return bind_value(g, names, &p, value, stage, defaults, actual);
+             }
+             for (i, p) in head.children().enumerate() {
++                let key = Field::Index(i);
++                let field = actual.and_then(|id| g.direct_bound_field(id, &key));
+                 let item = g.port();
+-                bind(g, names, &p, item, stage, defaults)?;
+-                fields.insert(Field::Index(i), item);
++                bind_value(g, names, &p, item, stage, defaults, field)?;
++                fields.insert(key, item);
+             }
+         }
+         K::RecordPattern => {
+@@ -480,13 +495,14 @@ pub(super) fn bind(
+             for field in head.children() {
+                 if field.kind() == K::RecordPatternSpreadItem {
+                     // §3b.3 binds the whole record, including named fields.
+-                    bind(
++                    bind_value(
+                         g,
+                         names,
+                         &one(&field, K::Pattern).ok()?,
+                         value,
+                         stage,
+                         defaults,
++                        actual,
+                     )?;
+                     continue;
+                 }
+@@ -494,10 +510,13 @@ pub(super) fn bind(
+                     return None;
+                 }
+                 let key = identifier(&field).ok()?;
++                let column = Field::Name(key.clone());
+                 let item = g.port();
+                 let mut parts = field.children().peekable();
+                 let nested = parts.next_if(|n| n.kind() == K::Pattern);
+-                let bound = if let Some(body) = parts.next_if(|n| n.kind() == K::OperatorChain) {
++                let (bound, field) = if let Some(body) =
++                    parts.next_if(|n| n.kind() == K::OperatorChain)
++                {
+                     let result = g.port();
+                     let row = g.row();
+                     defaults.push(Fallback {
+@@ -506,25 +525,24 @@ pub(super) fn bind(
+                         value: result,
+                         effects: row,
+                     });
+-                    g.or_else(
+-                        demand,
+-                        Field::Name(key.clone()),
++                    let bound = g.or_else(demand, column.clone(), item, result, Some((row, stage)));
++                    (bound, None)
++                } else {
++                    (
+                         item,
+-                        result,
+-                        Some((row, stage)),
++                        actual.and_then(|id| g.direct_bound_field(id, &column)),
+                     )
+-                } else {
+-                    item
+                 };
+                 if parts.next().is_some() {
+                     return None;
+                 }
+                 if let Some(p) = nested {
+-                    bind(g, names, &p, bound, stage, defaults)?;
++                    bind_value(g, names, &p, bound, stage, defaults, field)?;
+                 } else if key != "_" {
+-                    names.insert(key.clone(), bound);
++                    g.name_projection(bound, field);
++                    names.insert(key, bound);
+                 }
+-                if fields.insert(Field::Name(key), item).is_some() {
++                if fields.insert(column, item).is_some() {
+                     return None;
+                 }
+             }
+@@ -560,7 +578,17 @@ impl Source<'_, '_> {
+             return;
+         }
+         let mut defaults = Vec::new();
+-        if bind(self.g, slots, pat, value, now, &mut defaults).is_none()
++        // Track names only for strict projections; do not replace the
++        // pattern's type demands with the source value's ports.
++        let actual = (!self.g.shared.is_empty()
++            && !pat.descendants().any(|n| {
++                matches!(
++                    n.kind(),
++                    K::OperatorChain | K::RecordPatternSpreadItem | K::PatternTypeAnnotation
++                )
++            }))
++        .then_some(value);
++        if bind_value(self.g, slots, pat, value, now, &mut defaults, actual).is_none()
+             || self.defaults(&defaults).is_none()
+         {
+             slots.clear();
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/stored.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/stored.rs
+index 72303a20915268b563d93567a343949124c9344a..e13f4b99ba9cc43b0b5e123461e98f9b1ca0ec92 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/stored.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/stored.rs
+@@ -126,7 +126,7 @@ impl Store {
+     }
+ 
+     pub(super) fn note(&mut self, scheme: &Arc<Scheme>) {
+-        if scheme.captures.is_some() {
++        if scheme.stored.is_some() || scheme.captures.is_some() {
+             self.uses.push(scheme.clone());
+         }
+     }
+diff --git a/crates/yu-core/tests/script_weak.rs b/crates/yu-core/tests/script_weak.rs
+index 7d14a84315d72314c7ccc24b43220c25067debef..9598064ac72326ababc0bc194eb5c7b117672bf5 100644
+--- a/crates/yu-core/tests/script_weak.rs
++++ b/crates/yu-core/tests/script_weak.rs
+@@ -79,6 +79,129 @@ fn partial_values_generalize_but_computed_arguments_stay_shared() {
+     );
+ }
+ 
++const PARTIAL_IDENTITY: &str = "my keep x y = y\n";
++
++#[test]
++fn computed_product_projections_do_not_quantify_weak_callbacks_again() {
++    let use_twice = "if p true: p 41+1 else: 0";
++    for binding in [
++        "my (p, _) = (keep (0+1), ())",
++        "my {p} = {p:keep (0+1),}",
++        "my r = (keep (0+1), ())\nmy (p, _) = r",
++        "my r = {p:keep (0+1),}\nmy {p} = r",
++        "my r = {p:keep (0+1),}\nmy p = r.p",
++        "my (p, _) = (keep (0+1), ())\nmy q = p",
++    ] {
++        let body = if binding.ends_with("my q = p") {
++            "if p true: q 41+1 else: 0"
++        } else {
++            use_twice
++        };
++        conflict(&format!("{PARTIAL_IDENTITY}{binding}\n{body}"));
++    }
++    for tuple in ["(old, old)", "(old, id old)"] {
++        conflict(&format!(
++            "{PARTIAL_IDENTITY}my id x=x\nmy old = keep (0+1)\nmy (p, q) = {tuple}\nif p true: q 41+1 else: 0"
++        ));
++    }
++    conflict(&format!(
++        "{PARTIAL_IDENTITY}my r={{p:keep (0+1),}}\nmy p=r.p\nmy q=r.p\nif p true: q 41+1 else: 0"
++    ));
++    for binding in [
++        "my ((p,_),_) = ((keep (0+1),()),())",
++        "my r={p:(keep (0+1),()),}\nmy (p,_)=r.p",
++    ] {
++        conflict(&format!("{PARTIAL_IDENTITY}{binding}\n{use_twice}"));
++    }
++    let public = format!("{PARTIAL_IDENTITY}pub (p, _) = (keep (0+1), ())");
++    assert_eq!(
++        compile(&public).unwrap().schemes()[0].1.to_string(),
++        "'_a -> '_a"
++    );
++}
++
++#[test]
++fn independent_and_value_product_components_keep_their_own_types() {
++    for binding in [
++        "my (p, _) = (keep 1, ())",
++        "my {p} = {p:keep 1,}",
++        "my r = (keep 1, ())\nmy (p, _) = r",
++    ] {
++        assert_eq!(
++            run(&format!(
++                "{PARTIAL_IDENTITY}{binding}\nif p true: p 41+1 else: 0"
++            )),
++            ["42"]
++        );
++    }
++    assert_eq!(
++        run(&format!(
++            "{PARTIAL_IDENTITY}my (p, q) = (keep (0+1), keep (0+2))\nif p true: q 41+1 else: 0"
++        )),
++        ["42"]
++    );
++    assert_eq!(
++        run(&format!(
++            "{PARTIAL_IDENTITY}my r={{p:{{a:keep (0+1),b:keep (0+2),}},}}\nmy p=r.p.a\nmy q=r.p.b\nif p true: q 41+1 else: 0"
++        )),
++        ["42"]
++    );
++    assert_eq!(
++        run(&format!(
++            "{PARTIAL_IDENTITY}my (p, _) = (keep (0+1), ())\np true\np 1"
++        )),
++        ["true", "1"]
++    );
++
++    let shadow = r#"my keep x y = y
++my (p, _) = (keep (0+1), ())
++our witness () =
++    my p x = x
++    if p true: p 41+1 else: 0
++(witness(), p 9)"#;
++    assert_eq!(run(shadow), ["(42, 9)"]);
++}
++
++#[test]
++fn public_product_aliases_mark_only_the_weak_type_parameters() {
++    let head = format!("{PARTIAL_IDENTITY}my r={{p:keep (0+1),}}\n");
++    for (declaration, expected) in [
++        ("pub {p}=r", "'_a -> '_a"),
++        ("my {p}=r\npub q=p", "'_a -> '_a"),
++        ("pub t=r", "{p: '_a -> '_a}"),
++        ("pub t=(r,keep 1)", "({p: '_a -> '_a}, 'b -> 'b)"),
++    ] {
++        assert_eq!(
++            compile(&format!("{head}{declaration}")).unwrap().schemes()[0]
++                .1
++                .to_string(),
++            expected,
++            "{declaration}"
++        );
++    }
++}
++
++#[test]
++fn a_stored_product_keeps_the_latent_effect_without_replaying_the_initializer() {
++    let src = r#"act ask:
++    our get: () -> int
++my keep x y = ask::get()+y
++my (p, _) = (keep ({say "init"; 1}), ())
++catch p 3: ask::get(), k -> k 9
++catch p 4: ask::get(), k -> k 9"#;
++    let mut stdout = Vec::new();
++    assert_eq!(
++        compile(src).unwrap().run(&mut stdout, 100).unwrap(),
++        ["12", "13"]
++    );
++    assert_eq!(stdout, b"init\n");
++    let unhandled = src.replace("catch p 4: ask::get(), k -> k 9", "p 4");
++    assert!(matches!(
++        compile(&unhandled).err().unwrap().cause,
++        Cause::Unhandled(_)
++    ));
++}
++
+ #[test]
+ fn product_projections_link_by_position_and_field_name() {
+     conflict(&format!(
+diff --git a/notes/design/2026-12-15-unified-inference.md b/notes/design/2026-12-15-unified-inference.md
+index 1d9e2ed39b37f52f80f34b74208a8b32b21da398..dcdfd9d64dd2dfc9d33c55b05990739c909bcefa 100644
+--- a/notes/design/2026-12-15-unified-inference.md
++++ b/notes/design/2026-12-15-unified-inference.md
+@@ -974,6 +974,21 @@ struct の型引数や外側の弱い変数はこの操作で新たに量化さ
+ 閉じた場合の `sound_bind_closed` は両側の解から任意の深さの安全性を導く。
+ 解の存在を判定する手続きはこの定理の範囲に含まれない。
+ 
++匿名のタプルやレコードを計算して得た場合、分割代入は各フィールドを
++別々に一般化しない。Rust は、関数を含む積をモジュールの束縛として保存するとき、
++右辺を既存の値制限で判定する。計算であれば、各射影のスキームが同じ右辺の
++識別子を持ち、同じグラフの位置を開く。異なる位置は独立し、既に外側から
++取り込んだ弱い位置はそのまま使う。値だけで組み立てた積にはこの共有を加えない。
++この処理は右辺を再実行せず、操作の順序やハンドラーの可視性を変えない。
++公開型では、別名を経由しても弱い位置だけを `'_a` のように表示する。
++既知の必須フィールドを分割する場合、表示に必要な元の位置を記録するが、
++パターンの型制約は変えない。
++
++核の [Inference](../../lean/Yulang/Inference.lean) では積の成分がすべて値なら
++値として扱い、`Typing.letComputed` では計算結果を単相で束縛する。
++[WeakCalls](../../lean/Fresh/WeakCalls.lean) の `models` は同じ型位置の共有を
++表す。Rust の宣言からその位置を割り当てる経路全体の証明ではない。
++
+ ### 局所変数の境界伝播
+ 
+ §2 の包含規則を、§8 のスキームの存在量化に適用する。実装上の単位を値と行の
+diff --git a/web/playground/scripts/check.mjs b/web/playground/scripts/check.mjs
+index 3b9092356647344c39cc57915069529ec7270b55..96639f3fdf6bdf3e2fdde566e42fd5176fef22c3 100644
+--- a/web/playground/scripts/check.mjs
++++ b/web/playground/scripts/check.mjs
+@@ -643,6 +643,34 @@ assert.equal(requestedTextPacket.error, null);
+ assert.equal(requestedTextPacket.stdout, "caught\ncaught\n");
+ assert.deepEqual(requestedTextPacket.roots, ['"users:7"', '"miss"', '"groups:7"']);
+ 
++const sharedProductPrefix = 'my keep x y = y\n';
++const sharedProductUse = '\nif p true: p 41+1 else: 0';
++for (const binding of [
++    'my (p, _) = (keep (0+1), ())',
++    'my {p} = {p:keep (0+1),}',
++    'my r = (keep (0+1), ())\nmy (p, _) = r',
++    'my r = {p:keep (0+1),}\nmy p = r.p',
++    'my r={p:(keep (0+1),()),}\nmy (p,_)=r.p',
++]) {
++    assert.equal(run(sharedProductPrefix + binding + sharedProductUse).error.message, "Branch(Inconsistent)");
++}
++const repeatedProjection = run(sharedProductPrefix +
++    'my r={p:keep (0+1),}\nmy p=r.p\nmy q=r.p\nif p true: q 41+1 else: 0');
++assert.equal(repeatedProjection.error.message, "Branch(Inconsistent)");
++const weakProduct = run(sharedProductPrefix + 'pub (p, _) = (keep (0+1), ())');
++assert.equal(weakProduct.error, null);
++assert.deepEqual(weakProduct.types, [["p", "'_a -> '_a"]]);
++const weakProductAlias = run(sharedProductPrefix + 'my r={p:keep (0+1),}\npub {p}=r\npub t=(r,keep 1)');
++assert.equal(weakProductAlias.error, null);
++assert.deepEqual(weakProductAlias.types, [["p", "'_a -> '_a"], ["t", "({p: '_a -> '_a}, 'b -> 'b)"]]);
++const independentProduct = run(sharedProductPrefix +
++    'my (p, q) = (keep (0+1), keep (0+2))\nif p true: q 41+1 else: 0');
++assert.equal(independentProduct.error, null);
++assert.deepEqual(independentProduct.roots, ["42"]);
++const valueProduct = run(sharedProductPrefix + 'my (p, _) = (keep 1, ())' + sharedProductUse);
++assert.equal(valueProduct.error, null);
++assert.deepEqual(valueProduct.roots, ["42"]);
++
+ const rotatingCallbacks = `pub go(n: int, f: () -> int, g: () -> int): int =
+     if n == 0: f()*10+g() else: go(n-1,g,f)
+ go(0, \\() -> 1, \\() -> 2)

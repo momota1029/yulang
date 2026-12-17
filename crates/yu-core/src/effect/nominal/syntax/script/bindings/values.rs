@@ -39,7 +39,16 @@ impl Driver<'_> {
         let Some(call) = Application::read(body) else {
             return Instantiation::Shared;
         };
-        let scope = Values {
+        self.with_value_scope(env, |scope| scope.classify(&call))
+            .unwrap_or(Instantiation::Shared)
+    }
+
+    pub(in super::super) fn initializer_is_value(&self, env: &Env, body: &Node) -> bool {
+        self.with_value_scope(env, |scope| scope.is_value(body))
+    }
+
+    fn with_value_scope<A>(&self, env: &Env, query: impl FnOnce(Values<'_, '_>) -> A) -> A {
+        query(Values {
             driver: self,
             is_bound: &|name| !matches!(env.get(name), Some(Data::Computation(_))),
             named: &|name, head| {
@@ -48,8 +57,7 @@ impl Driver<'_> {
                     .or_else(|| self.lookup_global(env, name, head).ok().flatten())?;
                 self.remaining_prefix(value).map(|p| (p, 0))
             },
-        };
-        scope.classify(&call).unwrap_or(Instantiation::Shared)
+        })
     }
 
     pub(in super::super) fn remaining_prefix(&self, callee: &Data) -> Option<ValuePrefix> {

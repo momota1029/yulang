@@ -446,6 +446,18 @@ pub(super) fn bind(
     stage: Id,
     defaults: &mut Vec<Fallback>,
 ) -> Option<()> {
+    bind_value(g, names, pat, value, stage, defaults, None)
+}
+
+fn bind_value(
+    g: &mut Graph,
+    names: &mut HashMap<String, Id>,
+    pat: &Node,
+    value: Id,
+    stage: Id,
+    defaults: &mut Vec<Fallback>,
+    actual: Option<Id>,
+) -> Option<()> {
     let head = single(pat).ok()?;
     let mut fields = Product::new();
     match head.kind() {
@@ -455,6 +467,7 @@ pub(super) fn bind(
                 return None;
             }
             if name != "_" {
+                g.name_projection(value, actual);
                 names.insert(name, value);
             }
             return Some(());
@@ -467,12 +480,14 @@ pub(super) fn bind(
             if !syntax::comma(&head)
                 && let Ok(p) = one(&head, K::Pattern)
             {
-                return bind(g, names, &p, value, stage, defaults);
+                return bind_value(g, names, &p, value, stage, defaults, actual);
             }
             for (i, p) in head.children().enumerate() {
+                let key = Field::Index(i);
+                let field = actual.and_then(|id| g.direct_bound_field(id, &key));
                 let item = g.port();
-                bind(g, names, &p, item, stage, defaults)?;
-                fields.insert(Field::Index(i), item);
+                bind_value(g, names, &p, item, stage, defaults, field)?;
+                fields.insert(key, item);
             }
         }
         K::RecordPattern => {
@@ -480,13 +495,14 @@ pub(super) fn bind(
             for field in head.children() {
                 if field.kind() == K::RecordPatternSpreadItem {
                     // §3b.3 binds the whole record, including named fields.
-                    bind(
+                    bind_value(
                         g,
                         names,
                         &one(&field, K::Pattern).ok()?,
                         value,
                         stage,
                         defaults,
+                        actual,
                     )?;
                     continue;
                 }
@@ -494,10 +510,13 @@ pub(super) fn bind(
                     return None;
                 }
                 let key = identifier(&field).ok()?;
+                let column = Field::Name(key.clone());
                 let item = g.port();
                 let mut parts = field.children().peekable();
                 let nested = parts.next_if(|n| n.kind() == K::Pattern);
-                let bound = if let Some(body) = parts.next_if(|n| n.kind() == K::OperatorChain) {
+                let (bound, field) = if let Some(body) =
+                    parts.next_if(|n| n.kind() == K::OperatorChain)
+                {
                     let result = g.port();
                     let row = g.row();
                     defaults.push(Fallback {
@@ -506,25 +525,24 @@ pub(super) fn bind(
                         value: result,
                         effects: row,
                     });
-                    g.or_else(
-                        demand,
-                        Field::Name(key.clone()),
-                        item,
-                        result,
-                        Some((row, stage)),
-                    )
+                    let bound = g.or_else(demand, column.clone(), item, result, Some((row, stage)));
+                    (bound, None)
                 } else {
-                    item
+                    (
+                        item,
+                        actual.and_then(|id| g.direct_bound_field(id, &column)),
+                    )
                 };
                 if parts.next().is_some() {
                     return None;
                 }
                 if let Some(p) = nested {
-                    bind(g, names, &p, bound, stage, defaults)?;
+                    bind_value(g, names, &p, bound, stage, defaults, field)?;
                 } else if key != "_" {
-                    names.insert(key.clone(), bound);
+                    g.name_projection(bound, field);
+                    names.insert(key, bound);
                 }
-                if fields.insert(Field::Name(key), item).is_some() {
+                if fields.insert(column, item).is_some() {
                     return None;
                 }
             }
@@ -560,7 +578,17 @@ impl Source<'_, '_> {
             return;
         }
         let mut defaults = Vec::new();
-        if bind(self.g, slots, pat, value, now, &mut defaults).is_none()
+        // Track names only for strict projections; do not replace the
+        // pattern's type demands with the source value's ports.
+        let actual = (!self.g.shared.is_empty()
+            && !pat.descendants().any(|n| {
+                matches!(
+                    n.kind(),
+                    K::OperatorChain | K::RecordPatternSpreadItem | K::PatternTypeAnnotation
+                )
+            }))
+        .then_some(value);
+        if bind_value(self.g, slots, pat, value, now, &mut defaults, actual).is_none()
             || self.defaults(&defaults).is_none()
         {
             slots.clear();
