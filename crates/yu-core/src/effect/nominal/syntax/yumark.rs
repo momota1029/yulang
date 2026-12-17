@@ -7,6 +7,27 @@ pub(super) use surface::{FORMAT, embed, ordinal, piece_index, suspend};
 mod tests;
 pub use quote::{Document, Leaf, Paragraph, quotation};
 
+/// Recover the original spans for a standalone, single-quotation manuscript.
+/// Multiple block quotations require an explicit choice by the renderer.
+pub fn single_block(
+    source: std::sync::Arc<str>,
+) -> Result<Option<Vec<Paragraph>>, super::Diagnostic> {
+    let root = super::Prelude::standard()?.parse(source)?;
+    let mut blocks = root
+        .descendants()
+        .filter(|n| n.kind() == super::K::BlockDocumentExpression);
+    let Some(node) = blocks.next() else {
+        return Ok(None);
+    };
+    if blocks.next().is_some() {
+        return Ok(None);
+    }
+    match quotation(&node)? {
+        Document::Block(paragraphs) => Ok(Some(paragraphs)),
+        Document::Inline(_) => unreachable!(),
+    }
+}
+
 /// The join sees the two child results in source order.
 pub enum InlineStep<'a, T, V> {
     Leaf(&'a T),

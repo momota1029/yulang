@@ -101,6 +101,34 @@ pub fn render(
     links: &[Link],
     max_pieces: usize,
 ) -> Result<Vec<u8>, Error> {
+    render_with_positions(paragraphs, font, settings, links, max_pieces, None)
+}
+
+/// One visible shaping cluster, with a half-open advance box in points.
+/// Paragraph, row and page are zero-based. A ligature owns its entire range.
+/// These are layout coordinates, independent of the PDF's internal text encoding.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Placement {
+    pub paragraph: usize,
+    pub bytes: Range<usize>,
+    pub page: usize,
+    pub row: usize,
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
+    pub bottom: f32,
+}
+
+/// Report body clusters in drawing order. Discard the observations on error.
+/// A no-op observer requires no extra storage and no separate pass over the PDF.
+pub fn render_with_positions(
+    paragraphs: &[String],
+    font: Vec<u8>,
+    settings: &Settings,
+    links: &[Link],
+    max_pieces: usize,
+    mut observe: Option<&mut dyn FnMut(Placement)>,
+) -> Result<Vec<u8>, Error> {
     if paragraphs.is_empty() {
         return Err(Error::Empty);
     }
@@ -203,6 +231,20 @@ pub fn render(
                     row: row as f32 + offset as f32 / 1000.,
                 },
                 &mut annotations,
+                observe.as_deref_mut().map(|f| {
+                    move |bytes, left, right, top, bottom| {
+                        f(Placement {
+                            paragraph: i,
+                            bytes,
+                            page: page_index,
+                            row,
+                            left,
+                            right,
+                            top,
+                            bottom,
+                        })
+                    }
+                }),
             )?;
         }
         if settings.folios {

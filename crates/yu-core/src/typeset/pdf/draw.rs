@@ -94,6 +94,7 @@ pub(super) fn line(
     geo: &Geometry<'_>,
     row: Row<'_>,
     annotations: &mut Vec<Annotation>,
+    observe: Option<impl FnMut(std::ops::Range<usize>, f32, f32, f32, f32)>,
 ) -> Result<(), Error> {
     let s = geo.settings;
     let baseline = s.margin_y + s.leading * row.row + (s.leading + geo.ascent - geo.descent) / 2.;
@@ -115,6 +116,29 @@ pub(super) fn line(
             s.size,
             false,
         );
+    }
+    // Multiple glyphs can belong to one indivisible input cluster. Use the
+    // same adjusted pen positions and baseline as the link annotations.
+    if let Some(mut observe) = observe {
+        let x = |i| s.margin_x + (g.position(i) - g.position(a)) as f32 * geo.scale;
+        let mut i = a;
+        while i < b {
+            let bytes = &g.items[i].text_range;
+            let mut end = i + 1;
+            while end < b && g.items[end].text_range == *bytes {
+                end += 1;
+            }
+            if g.position(i) < g.position(end) {
+                observe(
+                    bytes.clone(),
+                    x(i),
+                    x(end),
+                    baseline - geo.ascent,
+                    baseline + geo.descent,
+                );
+            }
+            i = end;
+        }
     }
     for m in row.marks {
         let top = baseline - geo.ascent;

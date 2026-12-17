@@ -3,6 +3,10 @@
 use std::{env, io, num::NonZeroU32, process::ExitCode};
 use yu_core::typeset::{Error, typeset};
 
+#[cfg(all(feature = "pdf", feature = "syntax"))]
+#[path = "typeset/positions.rs"]
+mod positions;
+
 fn preview() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let first = args.next();
@@ -256,7 +260,7 @@ fn paper(args: impl Iterator<Item = String>) -> Result<(), String> {
         links: Vec<Link>,
     }
     let paths = args.collect::<Vec<_>>();
-    let [font, config, output] = paths.as_slice() else {
+    let [font, config, output, rest @ ..] = paths.as_slice() else {
         return Err("usage: typeset --pdf FONT CONFIG OUTPUT".into());
     };
     let read = |path: &str| fs::read(path).map_err(|e| format!("{path}: {e}"));
@@ -266,12 +270,30 @@ fn paper(args: impl Iterator<Item = String>) -> Result<(), String> {
         &io::read_to_string(io::stdin()).map_err(|e| e.to_string())?,
         &mut options.settings,
     )?;
-    let bytes = pdf::render(
+    #[cfg(feature = "syntax")]
+    let mut map = match rest {
+        [] => None,
+        [flag, path] if flag == "--ordered-map" => {
+            Some(positions::Map::ordered(path, &paragraphs)?)
+        }
+        _ => return Err("expected --ordered-map SOURCE".into()),
+    };
+    #[cfg(not(feature = "syntax"))]
+    if !rest.is_empty() {
+        return Err("source mapping requires the syntax feature".into());
+    }
+    #[cfg(feature = "syntax")]
+    let mut collect = map.as_mut().map(|m| move |p| m.push(p));
+    let bytes = pdf::render_with_positions(
         &paragraphs,
         read(font)?,
         &options.settings,
         &options.links,
         1_000_000,
+        #[cfg(feature = "syntax")]
+        collect.as_mut().map(|f| f as &mut dyn FnMut(_)),
+        #[cfg(not(feature = "syntax"))]
+        None,
     )
     .map_err(|e| match e {
         pdf::Error::MissingGlyph {
@@ -293,5 +315,10 @@ fn paper(args: impl Iterator<Item = String>) -> Result<(), String> {
         ),
         other => format!("{other:?}"),
     })?;
-    fs::write(output, bytes).map_err(|e| format!("{output}: {e}"))
+    fs::write(output, bytes).map_err(|e| format!("{output}: {e}"))?;
+    #[cfg(feature = "syntax")]
+    if let Some(result) = map {
+        serde_json::to_writer(io::stdout().lock(), &result).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
