@@ -215,15 +215,41 @@ impl Driver<'_> {
             self.effects.active.push(owner);
             for call in calls {
                 let start = self.effects.sends.len();
-                let allowed: HashMap<_, _> = action
-                    .iter()
-                    .filter(|q| q.pc == call.gate)
-                    .map(|q| ((q.operation, q.hidden.clone()), q.ports))
-                    .collect();
+                let gate = call.gate;
                 self.late_block(*family, call)?;
+                // A late variant must have the same possible receivers as
+                // its gate. A delimiter for another family matters to a
+                // future resumption, but cannot receive this payload.
+                // Keep the full masks on the gate's individual occurrences.
+                let receivers = |q: &Occurrence| {
+                    let parent = self.effects.catalog.ops[q.operation].mark.parent;
+                    let hidden = q
+                        .hidden
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            self.effects
+                                .parents
+                                .get(id)
+                                .is_some_and(|ps| ps.contains(&parent))
+                        })
+                        .collect::<Vec<_>>();
+                    (q.operation, hidden)
+                };
+                // Factor the flow through one pair of ports per receiver
+                // set rather than linking every variant to every gate slot.
+                let mut allowed = HashMap::new();
+                for q in action.iter().filter(|q| q.pc == gate) {
+                    let link = allowed.entry(receivers(q)).or_insert_with(|| {
+                        self.effects
+                            .ports
+                            .fresh(&self.effects.catalog.ops[q.operation])
+                    });
+                    self.effects.ports.link(*link, q.ports);
+                }
                 for q in self.effects.sends.drain(start..) {
                     let to = allowed
-                        .get(&(q.operation, q.hidden))
+                        .get(&receivers(&q))
                         .ok_or_else(|| unsupported(site))?;
                     self.effects.ports.link(q.ports, *to);
                 }
