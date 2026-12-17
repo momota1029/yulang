@@ -213,6 +213,91 @@ theorem resume_once {a : Trace n Key Atom A} {key : Key} {answer : Atom}
   intro o _ _ hit _ resume
   exact resume answer (by rw [List.mem_singleton.mp hit.1]; exact reply)
 
+/-- Fix the handler itself. Only the computation placed inside it varies. -/
+def answerWith (key : Key) (x : Atom) (a : Trace n Key Atom A) : Trace n Key Atom A :=
+  Computation.shallowHandle [key] (continueWith done) (fun _ _ k => k x) a
+
+/-- The same realizable input row and inhabited result predicate admit
+both computations. Neither witness uses an exhausted unfolding. The
+first invocation returns the chosen value, the second exposes a request
+excluded by the residual. Both computations even use the same payload. -/
+theorem same_row {m : Occurrence n Key} {key : Key} {d x : Atom} {v : A}
+    (hit : Capturable [key] m) (member : r m)
+    (input : Fits (σ.input m.key) (σ.describe d))
+    (reply : Fits (σ.output key) (σ.describe x)) (value : p v) :
+    let once : Trace n Key Atom A := .request m d (fun _ => done v)
+    let twice : Trace n Key Atom A := .request m d (fun _ => once)
+    Meets σ r p once ∧ Meets σ r p twice ∧
+      answerWith key x once = done v ∧ answerWith key x twice = once ∧
+      Meets σ (residualRow [key] r) p (answerWith key x once) ∧
+      ¬ Meets σ (residualRow [key] r) p (answerWith key x twice) ∧
+      ¬ Bounded σ [key] twice 1 := by
+  have one : Meets σ r p (.request m d (fun _ => done v)) :=
+    ⟨member, input, fun _ _ => value⟩
+  simp only [answerWith, Computation.shallowHandle, hit, ↓reduceIte]
+  refine ⟨one, ⟨member, input, fun _ _ => one⟩, trivial, trivial, value,
+    fun h => h.1.2 hit, ?_⟩
+  intro h
+  have bad := (h.2 x (by rw [List.mem_singleton.mp hit.1]; exact reply)).1
+  simp [hit] at bad
+
+omit [DecidableEq Key] in
+/-- An input packet witnesses realizability at every emitted occurrence. -/
+private theorem transport {a : Trace n Key Atom A} (typed : Meets σ r p a)
+    (keep : ∀ o d, r o → Fits (σ.input o.key) (σ.describe d) → l o) :
+    Meets σ l p a := by
+  induction a with
+  | pure v => cases v <;> exact typed
+  | request o d k ih =>
+    exact ⟨keep o d typed.1 typed.2.1, typed.2.1, fun x hx => ih x (typed.2.2 x hx)⟩
+
+/-- Exact characterization of all sound output rows when only the
+input row and result predicate are available. A visible occurrence
+can be repeated after the trigger. Every other occurrence, including a
+protected occurrence of that key, can simply be forwarded. -/
+theorem row_only_iff {key : Key} {x : Atom} {v : A} {out : A → Prop}
+    (reply : Fits (σ.output key) (σ.describe x)) (value : p v) :
+    (∀ a : Trace n Key Atom A, Meets σ r p a → Meets σ l out (answerWith key x a)) ↔
+      (∀ y, p y → out y) ∧ (∀ o d, r o → Fits (σ.input o.key) (σ.describe d) → l o) := by
+  constructor
+  · intro sound
+    refine ⟨fun y hy => sound (done y) hy, ?_⟩
+    intro o d member input
+    by_cases hit : Capturable [key] o
+    · obtain ⟨_, twice, _, eq, _⟩ := same_row hit member input reply value
+      have h := sound _ twice
+      rw [eq] at h
+      exact h.1
+    · have h := sound (.request o d (fun _ => done v)) ⟨member, input, fun _ _ => value⟩
+      simp only [answerWith, Computation.shallowHandle, hit, ↓reduceIte] at h
+      exact h.1
+  · rintro ⟨values, keep⟩ a typed
+    refine Meets.mono (l := l) (p := p) ?_ (fun _ => id) values
+    induction a with
+    | pure v => cases v <;> exact typed
+    | request o d k ih =>
+      by_cases hit : Capturable [key] o
+      · simp only [answerWith, Computation.shallowHandle, hit, ↓reduceIte]
+        exact transport (typed.2.2 x (by rw [List.mem_singleton.mp hit.1]; exact reply)) keep
+      · simp only [answerWith, Computation.shallowHandle, hit, ↓reduceIte]
+        exact ⟨keep o d typed.1 typed.2.1, typed.2.1, fun y hy => ih y (typed.2.2 y hy)⟩
+
+/-- In particular, fixing an arbitrary realizable result type does not
+let a partial checker eliminate the visible key on any accepted input.
+The checker may depend on the interface, handler and result type, but
+must give the same judgment to all computations at that input type. -/
+theorem checker_keeps_key {s : Shape} {t out : CoreType n Key} {v : Val n Key Atom s}
+    {key : Key} {d x : Atom}
+    (check : SetRow n Key → SetRow n Key → Prop)
+    (sound : ∀ a b, check a b → ∀ c : Result n Key Atom s, Good σ (t, a) c →
+      Good σ (s := s) (out, b) (answerWith key x c))
+    (accepted : check r l) (member : r (raw key))
+    (input : Fits (σ.input key) (σ.describe d))
+    (reply : Fits (σ.output key) (σ.describe x)) (value : Member σ t s v) :
+    l (raw key) :=
+  ((row_only_iff (out := Member σ out s) reply value).mp (sound r l accepted)).2
+    (raw key) d member input
+
 /-- Two separate handler sites in the evaluator. The first returns
 its continuation and the second surrounds an application of that
 value. The later handler covers only the resumed suffix. Its bound
