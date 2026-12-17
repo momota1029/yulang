@@ -121,7 +121,7 @@ impl Plan {
             .iter()
             .filter_map(|(s, k, v)| {
                 let key = (k.as_ref()?.unary()?.id, *v);
-                (targets.contains(&key) && g.leaf(*s)).then_some((key, *s))
+                (targets.contains_key(&key) && g.leaf(*s)).then_some((key, *s))
             })
             .peekable();
         if sources.peek().is_none() {
@@ -192,7 +192,13 @@ impl Plan {
     // Rejected choices have no consequences. The whole wave reads
     // the same original bounds, independent of declaration order.
     pub(super) fn commit(self, g: &mut Graph) {
-        for choice in self.0.into_values().flatten().filter(|c| c.used) {
+        for (key, choice) in self.0 {
+            let Some(choice) = choice.filter(|c| c.used) else {
+                continue;
+            };
+            if let Some(table) = g.weak_unary.as_mut() {
+                table.insert(key, Some(choice.base));
+            }
             for (id, upper) in choice.pins {
                 g.require(id, upper);
             }

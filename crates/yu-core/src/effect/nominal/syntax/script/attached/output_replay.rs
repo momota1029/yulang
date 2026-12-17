@@ -123,6 +123,7 @@ fn check_output_reads() {
         "weak tuple coordinates",
         "supplied weak role",
         "unsupplied weak role",
+        "distinct weak terminal slots",
         "late row rejected",
         "binding argument",
         "stored callback argument",
@@ -130,7 +131,7 @@ fn check_output_reads() {
     ]);
     if let Some(path) = std::env::var_os("YULANG_OUTPUT_REPORT") {
         let mut proof = String::from(
-            "import Yulang.GroundedDispatch\nimport Yulang.PendingTuple\nimport Yulang.InitializerInputs\nimport Yulang.WeakKeys\nopen Yulang.UnifiedInference.OutputReplay\n",
+            "import Yulang.GroundedDispatch\nimport Yulang.PendingTuple\nimport Yulang.InitializerInputs\nimport Yulang.WeakKeys\nimport Yulang.WeakTail\nopen Yulang.UnifiedInference.OutputReplay\n",
         );
         for line in log.finish() {
             writeln!(proof, "example : {line} := by decide +kernel").unwrap();

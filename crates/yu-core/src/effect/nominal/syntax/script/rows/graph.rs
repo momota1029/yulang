@@ -86,7 +86,7 @@ pub(super) struct Graph {
     projection_origins: HashMap<Id, Id>,
     pub(super) weak_names: HashSet<Id>,
     // Set only in the closed module graph, after collecting weak uses.
-    pub(super) weak_unary: Option<Box<HashSet<(u64, Id)>>>,
+    pub(super) weak_unary: Option<Box<HashMap<(u64, Id), Option<Base>>>>,
     limits: Vec<shared::Limit<Id>>,
     #[cfg(test)]
     shared_rows: Vec<(Id, Id)>,

@@ -594,14 +594,15 @@ impl Prelude {
         let mut frontier = d.capture_frontier(scope, &headers);
         let mut deferred = Vec::new();
         let mut initialized = false;
-        for (i, item) in statements.into_iter().enumerate() {
+        let mut inspection = rows::Store::inspection(&statements);
+        for (i, item) in statements.iter().enumerate() {
             while let Some((_, label, key)) = aliases.next_if(|(before, _, _)| *before == i) {
                 public.push((label, exports::Export::Global(key)));
             }
             if item.kind() == K::TypeDeclaration {
-                let name = identifier(&item)?;
+                let name = identifier(item)?;
                 let owner = scope.structure(&scope.at(i).key()).unwrap_or(&name);
-                d.export_companion(owner, &item, &mut public)?;
+                d.export_companion(owner, item, &mut public)?;
                 continue;
             }
             if matches!(item.kind(), K::ActDeclaration | K::StructDeclaration) {
@@ -629,24 +630,22 @@ impl Prelude {
             }
             d.define_group(&mut group)?;
             if item.kind() == K::Manuscript {
-                d.check_manuscript(&item, position)?;
+                d.check_manuscript(item, position)?;
                 continue;
             }
             if let Some(plan) = tests.as_deref_mut() {
                 plan.start(i, &mut d.steps);
             }
-            match revision.as_deref_mut() {
-                Some(rev) => rev.check_root(&mut d, &item, i),
-                None => d.check_root(&item, position),
-            }
-            .map_err(|e| d.locate(&item, e))?;
+            inspection
+                .check(&mut d, &statements, i, &public, revision.as_deref_mut())
+                .map_err(|e| d.locate(item, e))?;
             if matches!(
                 item.kind(),
                 K::OperatorChain | K::ForStatement | K::PostfixIfExpression
             ) {
                 let value = d
-                    .expr(&mut Env::at(position), &item)
-                    .map_err(|e| d.locate(&item, e))?;
+                    .expr(&mut Env::at(position), item)
+                    .map_err(|e| d.locate(item, e))?;
                 if let Data::Inferred(expr, _) = value {
                     d.push(expr, Event::ScalarRoot);
                 } else if let Data::Pending(i) = value {
@@ -656,20 +655,20 @@ impl Prelude {
                     d.push(text, Event::Root);
                 } else {
                     let text = d
-                        .render(&value, &item, product::Rendering::Debug)
-                        .map_err(|e| d.locate(&item, e))?;
+                        .render(&value, item, product::Rendering::Debug)
+                        .map_err(|e| d.locate(item, e))?;
                     d.push(text, Event::Root);
                 }
             } else if item.kind() == K::BindingStatement {
                 let mut env = Env::at(position);
-                d.statement(&mut env, &item)
-                    .map_err(|e| scope.locate(&item, e))?;
+                d.statement(&mut env, item)
+                    .map_err(|e| scope.locate(item, e))?;
                 initialized = true;
                 let at = scope.at(i);
                 let mut bindings = env.names.into_iter().collect::<Vec<_>>();
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                 for (name, value) in bindings {
-                    if let Some(label) = exports::public_name(&item, &name, Some(at)) {
+                    if let Some(label) = exports::public_name(item, &name, Some(at)) {
                         if scope.external_value(i) {
                             external.insert(label.clone());
                         }
@@ -683,9 +682,9 @@ impl Prelude {
                     d.infer_rows(&mut ready)?;
                 }
             } else if item.kind() == K::CastDeclaration {
-                cast_headers.next().unwrap().validate(&mut d, &item)?;
+                cast_headers.next().unwrap().validate(&mut d, item)?;
             } else {
-                d.declare(&item)?;
+                d.declare(item)?;
             }
             if let Some(plan) = tests.as_deref_mut() {
                 plan.end(i, &mut d.steps);

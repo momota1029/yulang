@@ -40,6 +40,18 @@ pub(super) fn programs() -> Vec<(String, Option<&'static str>)> {
     let mut cases = vec![(format!("{F}\nour read (x:float)=x.f\nread 2"), Some("99"))];
     cases.push((format!("{}\nw (1,1)", unbound_weak()), Some("99")));
     cases.push((
+        format!(
+            "{F}
+my id x=x
+my pick p=p.0.f+p.1.f
+my w=id pick
+our read ()=w (1,true)
+our other ()=w (2.0,false)
+read ()"
+        ),
+        Some("100"),
+    ));
+    cases.push((
         "act ask:
     our get: () -> int
 role F 'a:

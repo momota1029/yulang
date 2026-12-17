@@ -268,3 +268,60 @@ my w=id pick"
         );
     }
 }
+
+#[test]
+fn terminal_calls_share_one_dictionary_in_both_orders() {
+    for pick in [
+        "my pick p=(if true: p.0 else: 1).f",
+        "my pick ((x,y))=(if true: x else: 1).f",
+    ] {
+        let defs = format!("{EFFECTS}{WEAK_ROLE}\nmy id x=x\n{pick}\nmy w=id pick");
+        let first = "outside (w (1,1))";
+        let next = "outside (w (2.0,1))";
+        for body in [
+            format!("{first}\n{next}"),
+            format!("{next}\n{first}"),
+            format!(
+                "our read ()=w (1,1)\nour other ()=w (2.0,1)\noutside (read ())\noutside (other ())"
+            ),
+            format!("my alias=w\noutside (alias (1,1))\n{next}"),
+            format!("my app f=f (1,1)\noutside (app w)\n{next}"),
+        ] {
+            let src = format!("{defs}\n{body}");
+            assert_eq!(
+                compile(&src).run(&mut Vec::new(), 128).unwrap(),
+                ["2", "2"],
+                "{src}"
+            );
+        }
+        let src = format!("{defs}\nmy fresh=id pick\n{first}\noutside (fresh (2.0,1))");
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["55", "2"]
+        );
+        let src = format!("{defs}\n{first}");
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["55"]);
+        reject(&format!("{defs}\nour read (): [] int=w (1,1)\n{next}"));
+    }
+}
+
+#[test]
+fn preparing_weak_calls_preserves_the_first_error() {
+    let defs = format!("{EFFECTS}{WEAK_ROLE}\nmy id x=x\nmy pick p=p.0.f\nmy w=id pick\nw (1,1)");
+    for (a, b, expected) in [
+        (
+            "unknown_name 1",
+            "1 + true",
+            Cause::Unknown("unknown_name".into()),
+        ),
+        ("1 + true", "unknown_name 1", Cause::InconsistentTypes),
+    ] {
+        let src = format!("{defs}\n{a}\n{b}");
+        let e = Prelude::standard()
+            .unwrap()
+            .compile_script(src.as_str().into())
+            .err()
+            .unwrap();
+        assert_eq!(e.cause, expected, "{src}");
+    }
+}

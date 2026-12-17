@@ -5,6 +5,7 @@ mod constant;
 mod dictionaries;
 pub(super) mod flat;
 mod projection;
+mod terminal;
 pub(in super::super) use dictionaries::Stamp;
 #[cfg(test)]
 pub(super) use dictionaries::replay;
@@ -47,6 +48,7 @@ pub(in super::super) struct Store {
     interfaces: HashMap<flat::Interface, Arc<Scheme>>,
     uses: Vec<Arc<Scheme>>,
     resolved: HashMap<*const Scheme, Arc<Scheme>>,
+    terminal: Option<Box<terminal::Solved>>,
 }
 
 impl Data {
@@ -160,7 +162,32 @@ impl Store {
             .iter()
             .filter_map(|(_, v)| v.as_ref().map(Arc::as_ptr))
             .collect();
+        if let Some(early) = self.terminal.take() {
+            // WeakTail.same. Uses are append-only. The only possible
+            // additions here are late declaration checks or exports.
+            if early.unchanged(self.uses.len(), &wanted) {
+                return Ok(());
+            }
+            self.resolved.clear();
+            let mut latest = terminal::Selections::default();
+            self.solve(site, &wanted, catalog, Some(&mut latest))?;
+            if !early.agrees(&latest) {
+                return Err(inconsistent(site));
+            }
+            return Ok(());
+        }
+        self.solve(site, &wanted, catalog, None)
+    }
+
+    fn solve(
+        &mut self,
+        site: &Node,
+        wanted: &HashSet<*const Scheme>,
+        catalog: &attached::Catalog,
+        selections: Option<&mut terminal::Selections>,
+    ) -> Check<()> {
         let mut g = Graph::with_outputs(catalog);
+        let mut slots = Vec::new();
         let mut exports = Vec::new();
         let mut weak_ops = Vec::new();
         let mut weak_elements = Vec::new();
@@ -192,6 +219,13 @@ impl Store {
             g.projections.push(root);
             if s.stored.is_some() {
                 weak_ops.extend_from_slice(&g.operators[ops..]);
+                if selections.is_some() && !s.elements.is_empty() {
+                    let first = weak_elements.len();
+                    // Scheme::open emits one demand per original slot.
+                    // Keep holes, even if some demands solve earlier.
+                    debug_assert_eq!(s.elements.len(), g.elements.len() - elements);
+                    slots.push((Arc::as_ptr(s), first..first + s.elements.len()));
+                }
                 weak_elements.extend_from_slice(&g.elements[elements..]);
                 weak_displays.extend_from_slice(&g.displays[displays..]);
             }
@@ -211,7 +245,7 @@ impl Store {
             if let Some(role) = key.as_ref().and_then(|k| k.unary()) {
                 g.weak_unary
                     .get_or_insert_default()
-                    .insert((role.id, *item));
+                    .insert((role.id, *item), None);
             }
         }
         match g.solve_stored() {
@@ -241,6 +275,11 @@ impl Store {
         }
         if let Err(role) = g.resolve_weak_displays(&weak_displays) {
             return Err(error(site, Cause::Ambiguous(role.role().into())));
+        }
+        if let (Some(out), Some(keys)) = (selections, g.weak_unary.as_deref()) {
+            for (binding, range) in slots {
+                terminal::publish(out, binding, &weak_elements[range], keys);
+            }
         }
         for (s, root, mut local_ops, mut local_elements, mut displays) in exports {
             local_ops.retain(|(id, _, _)| operators.contains(id));

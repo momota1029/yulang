@@ -212,12 +212,19 @@ impl Store {
             .slots
             .as_ref()
             .and_then(|held| held.sites.get(&usize::from(site.text_range().start())));
-        if selected.is_none() && mark.is_none() {
+        if selected.is_none() && mark.is_none() && self.terminal.is_none() {
             return None;
         }
         let old = key
             .and_then(|k| self.values.get(k))
             .or_else(|| self.binding(v));
+        let selected = match (self.terminal.as_deref(), old) {
+            (Some(early), Some(s)) => early.apply(s, selected),
+            _ => selected,
+        };
+        if selected.is_none() && mark.is_none() {
+            return None;
+        }
         let Some(tree) = old.and_then(|s| s.saved.as_ref()?.0.get()?.as_ref()) else {
             if let Some(mark) = mark {
                 match v.owned_callee() {
