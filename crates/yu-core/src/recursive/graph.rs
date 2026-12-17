@@ -10,6 +10,8 @@ pub(crate) struct Components {
 mod collect;
 mod finish;
 mod publish;
+#[cfg(test)]
+pub(super) mod replay;
 mod transpose;
 
 pub(crate) use transpose::transpose;
@@ -20,12 +22,25 @@ pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usiz
     let order = finish::finish(&offsets, &rev);
 
     let (index, members) = collect::collect(edges, &order);
+    #[cfg(test)]
+    let mut sites = replay::start();
+    #[cfg(test)]
+    let pending = pending.inspect(|&i| {
+        if let Some(xs) = &mut sites {
+            xs.push(i);
+        }
+    });
     let safe = publish::publish(edges, &index, &members, pending);
-    Components {
+    let c = Components {
         index,
         members,
         safe,
+    };
+    #[cfg(test)]
+    if let Some(p) = sites {
+        replay::snapshot(edges, p, offsets, rev, order, &c);
     }
+    c
 }
 
 #[cfg(test)]

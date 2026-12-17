@@ -36,6 +36,8 @@ pub(super) fn run(mut group: Group) -> Result<Resolved, Error> {
         }
         stats.rounds += 1;
         let selected = probe(&group, &c, &saved, &captures, &mut stats);
+        #[cfg(test)]
+        graph::replay::selected(&selected);
         let before = plan.len();
         for (site, pick) in std::mem::take(&mut group.pending).into_iter().zip(selected) {
             if let Some(j) = pick {
