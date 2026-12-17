@@ -4,6 +4,14 @@ import Yulang.WindowArrowAssuredReceiver
 import Yulang.WindowArrowAbortClosed
 import Yulang.WindowByteAssurance
 
+-- Instruction arrays, native stack windows and solver visits
+import Yulang.WindowByteNative
+import Yulang.StructuralSourcePhysical
+
+-- Upper bounds and dictionary keys
+import Yulang.UpperReplay
+import Yulang.GroundedDispatch
+
 -- Structural inference and compiled interface checks
 import Yulang.StructuralSourceInterface
 import Yulang.StructuralReadWitness

@@ -271,6 +271,80 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.link_failed
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.resume_twice
 
+-- Instruction plans, native arrays and physical execution
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Control.Book.decode_encode
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Control.lookup_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Control.lookup₂_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Control.evaluate_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Control.tick_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Control.exchange_eq
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Control.drive_spec
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Control.sound
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder.shape
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder.issued
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder.at_address
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder.validate
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder.linear
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder.first_cell
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Decoder.first_edge
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Replay.correspondence
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Replay.certified
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Replay.total
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Replay.faithful
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Replay.detects
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.observations
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.link_failed
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.sound
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.closed
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Trace.checked_start
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Trace.certified
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Trace.detects
+#print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Bytecode.Physical.Trace.sound
+
+-- Resolved visits, checked interfaces and exact instruction logs
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.public_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.certified
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.recovered
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.unique
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.observations
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.sound
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.decode_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.checkEvents_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.read_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.send_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.one_send
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.assure
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.measured
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.verified
+#print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.inspectLog
+
+-- Dictionaries and upper propagation
+#print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.accepts_iff
+#print axioms Yulang.UnifiedInference.DispatchRegisters.missing_iff
+#print axioms Yulang.UnifiedInference.DispatchRegisters.faithful
+#print axioms Yulang.UnifiedInference.DispatchRegisters.transfer
+#print axioms Yulang.UnifiedInference.DispatchRegisters.Audit.entry_iff
+#print axioms Yulang.UnifiedInference.GroundedDispatch.direct_iff
+#print axioms Yulang.UnifiedInference.GroundedDispatch.candidate_iff
+#print axioms Yulang.UnifiedInference.GroundedDispatch.delivered_iff
+#print axioms Yulang.UnifiedInference.GroundedDispatch.faithful
+#print axioms Yulang.UnifiedInference.GroundedDispatch.checked
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.linear
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.solve_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.ground_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.assignments_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.source_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.normal_cost
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.run_spec
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.pass_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.loop_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.Loop.result
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.measure_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.all_tags
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.core_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.measured_cost
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.complete_iff
+
 -- Signed structural interfaces
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.inspected
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.instances
