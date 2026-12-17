@@ -26,6 +26,7 @@ on:
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects.rs'
       - 'crates/yu-core/tests/script_rows/prerequisites.rs'
       - 'crates/yu-core/tests/script_rows/console.rs'
+      - 'crates/yu-core/tests/script_rows/attached/initializer.rs'
       - 'crates/yu-core/tests/script_rows/products/positions.rs'
       - 'crates/yu-core/tests/script_rows/prerequisites/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
@@ -66,6 +67,7 @@ on:
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects.rs'
       - 'crates/yu-core/tests/script_rows/prerequisites.rs'
       - 'crates/yu-core/tests/script_rows/console.rs'
+      - 'crates/yu-core/tests/script_rows/attached/initializer.rs'
       - 'crates/yu-core/tests/script_rows/products/positions.rs'
       - 'crates/yu-core/tests/script_rows/prerequisites/**'
       - 'crates/yu-core/tests/script_resumed_hygiene.rs'
@@ -150,4 +152,4 @@ jobs:
           ./lean/check-stored.sh
           ./lean/check-graph.sh
       - name: Compare public instance types, dictionary results and actual effects
-        run: cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core --features syntax --test script_rows -- prerequisites console:: products::positions
+        run: cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core --features syntax --test script_rows -- prerequisites console:: products::positions attached::initializer

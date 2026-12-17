@@ -441,6 +441,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Replay.cost_and_result
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Replay.decision
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Replay.every_slot
+#print axioms Yulang.BoundaryShape.root_exact
+#print axioms Yulang.UnifiedInference.InitializerInputs.negative
+#print axioms Yulang.UnifiedInference.InitializerInputs.must_wait
+#print axioms Yulang.UnifiedInference.InitializerInputs.no_early_dictionary
 
 -- Signed structural interfaces
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.inspected

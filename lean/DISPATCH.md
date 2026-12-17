@@ -44,6 +44,11 @@
 [PendingTuple](Yulang/PendingTuple.lean) はまだ要素数が決まっていない積での射影を扱う。
 `Local.close_iff` は局所の部分適用を閉じるとき、`Allocation.plan_iff` は
 必要な要素だけに新しい位置を割り当てるときの条件を与える。
+[InitializerInputs](Yulang/InitializerInputs.lean) が、束縛の右辺も型の入口に含める。
+例えば `my w = pick` の `pick` が未注釈の引数と `1` を合流させて辞書を使う場合、
+整数が既に供給されていても、後から `w` を通して浮動小数が届き得る。
+`BoundaryShape.root_exact` は記録に含まれる位置と経路が一致することを、
+`no_early_dictionary` は照合に通った選択でこのような負の入力を待つことを示す。
 [表示の制約](UPPER.md) では、一般化できない束縛について合流前の根拠を保存する。
 
 ## 4　Rust 側との境界

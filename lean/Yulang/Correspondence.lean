@@ -18,6 +18,7 @@ import Yulang.UpperPublication
 import Yulang.PendingTuple
 import Yulang.WeakReplay
 import Yulang.RustWeak
+import Yulang.InitializerInputs
 
 -- Structural inference and compiled interface checks
 import Yulang.StructuralSourceInterface
