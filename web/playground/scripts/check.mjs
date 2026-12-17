@@ -652,6 +652,31 @@ assert.deepEqual(aliasedGroups.types, [["twice", "int -> int"], ["send", "() -> 
 assert.deepEqual(aliasedGroups.roots, ["42", "()"]);
 assert.ok(run(groupedAlias.replace("meters = (int)", "meters = (int,)")).error);
 
+const groupedEnumPayload = `pub enum item 'a = vacant | wrap ('a)
+pub struct holder {choice:item int}
+pub make(n:int) = holder {choice:item::wrap n}
+pub get(h:holder) = case h.choice:
+    item::wrap n -> n
+    item::vacant -> 0
+pub text() = case item::wrap "kept":
+    item::wrap s -> s
+    item::vacant -> ""
+(get (make 42), text())`;
+const groupedEnum = run(groupedEnumPayload);
+assert.equal(groupedEnum.error, null);
+assert.deepEqual(groupedEnum.types, [
+    ["make", "int -> holder"], ["get", "holder -> int"], ["text", "() -> str"],
+]);
+assert.deepEqual(groupedEnum.roots, ['(42, "kept")']);
+const bareEnum = run(groupedEnumPayload.replace("wrap ('a)", "wrap 'a"));
+assert.deepEqual(bareEnum.types, groupedEnum.types);
+assert.deepEqual(bareEnum.roots, groupedEnum.roots);
+const unknownEnumParameter = run("enum item 'a = wrap ('b)").error;
+assert.equal(unknownEnumParameter.message, `Unknown("'b")`);
+assert.equal(unknownEnumParameter.start, 21);
+assert.equal(unknownEnumParameter.end, 23);
+assert.ok(run("enum item 'a = wrap (('a,))").error);
+
 const groupedList = "pub f (x: list ((int))): list (int) = x\nf [42]";
 const groupedResult = run(groupedList);
 assert.equal(groupedResult.error, null);

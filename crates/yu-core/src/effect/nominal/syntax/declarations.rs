@@ -124,13 +124,28 @@ impl Scope {
                         layout.push(None);
                         continue;
                     }
-                    if tokens(&child).any(|t| t.kind() != K::Identifier) {
-                        return Err(unsupported(&child));
-                    }
-                    let field = if child.children().next().is_none() {
-                        None
+                    let payload = if tokens(&child).all(|t| t.kind() == K::Identifier) {
+                        child
+                            .first_child()
+                            .map(|_| one(&child, K::TypeExpression))
+                            .transpose()?
+                    } else if script
+                        && !params.is_empty()
+                        && tokens(&child).map(|t| t.kind()).eq([
+                            K::Identifier,
+                            K::LParen,
+                            K::RParen,
+                        ])
+                        && let Ok(field) = one(&child, K::StructField)
+                        && tokens(&field).next().is_none()
+                    {
+                        // §4.5: one named type parameter in the positional
+                        // field list is the same payload as the bare spelling.
+                        Some(one(&field, K::TypeExpression)?)
                     } else {
-                        let ty = one(&child, K::TypeExpression)?;
+                        return Err(unsupported(&child));
+                    };
+                    let field = if let Some(ty) = payload {
                         let mut parts = tokens(&ty);
                         let t = parts.next().ok_or_else(|| unsupported(&ty))?;
                         if t.kind() != K::SigilIdentifier
@@ -144,6 +159,8 @@ impl Scope {
                                 .get(t.text())
                                 .ok_or_else(|| error(&ty, Cause::Unknown(t.text().to_owned())))?,
                         )
+                    } else {
+                        None
                     };
                     layout.push(field);
                 }
