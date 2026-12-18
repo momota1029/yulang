@@ -83,6 +83,13 @@ export async function checkInspection(preview) {
     assert.equal(await input.inputValue(), source);
     await preview.locator("#pdf:enabled").waitFor();
     await at(startKey+1);
+    await input.press("Shift+F12");
+    await list.waitFor();
+    assert.match(await list.textContent(), /添付資料に同名の文献キーがありません/);
+    assert.equal(await list.locator("button").count(), 0);
+    await input.press("Enter");
+    assert.equal(await input.inputValue(), source);
+    assert.ok(await list.isHidden());
     await input.press("F12");
     await preview.locator("#filename").filter({hasText:"conclusion.yu"}).waitFor();
     assert.equal(await selection(), "\\books()");

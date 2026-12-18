@@ -6,12 +6,13 @@ export function inspection(source, list, request, go, textRect) {
         active = undefined;
         list.hidden = true;
         list.replaceChildren();
+        list.setAttribute("aria-label", "補完候補");
         source.removeAttribute("aria-activedescendant");
     }
     function current() {
         return active && source.selectionStart === active.at && source.selectionEnd === active.end;
     }
-    function place() {
+    function place(reveal = false) {
         if (list.hidden || !active) return;
         const name = textRect(active.start);
         if (!name) {
@@ -19,6 +20,12 @@ export function inspection(source, list, request, go, textRect) {
             return;
         }
         const box = source.getBoundingClientRect();
+        // A tab can restore a caret outside its current viewport. Bring
+        // it into view once when opening/resizing, never while scrolling.
+        if (reveal && (name.top < box.top || name.bottom > box.bottom)) {
+            source.scrollTop += name.top - box.top - box.height / 3;
+            // The editor syncs the mirror on scroll and calls place again.
+        }
         const x = name.left - box.left;
         const below = name.bottom - box.top + 6;
         const above = name.top - box.top - list.offsetHeight - 6;
@@ -26,20 +33,21 @@ export function inspection(source, list, request, go, textRect) {
         list.style.left = Math.max(4, Math.min(x, box.width - list.offsetWidth - 4)) + "px";
         list.style.top = Math.max(4, Math.min(y, box.height - list.offsetHeight - 4)) + "px";
     }
-    new ResizeObserver(place).observe(source);
+    new ResizeObserver(() => place(true)).observe(source);
     function choose(index) {
-        const items = list.children;
+        const items = active.items;
+        if (!items.length) return;
+        items[selected]?.setAttribute("aria-selected", "false");
         selected = (index + items.length) % items.length;
-        for (const [i, row] of Array.from(items).entries()) {
-            row.setAttribute("aria-selected", String(i === selected));
-        }
+        items[selected].setAttribute("aria-selected", "true");
         source.setAttribute("aria-activedescendant", items[selected].id);
         items[selected].scrollIntoView({block:"nearest"});
     }
-    function accept(name) {
+    function accept(name, target) {
         if (!current()) return hide();
         const {start, end, keyEnd} = active;
         hide();
+        if (target) return go(name, target);
         const suffix = source.value.slice(end).match(/^[\p{L}\p{M}\p{N}_]*/u)[0];
         const stop = keyEnd ?? (source.selectionStart === end ? end + suffix.length : end);
         source.setRangeText(name, start, stop, "end");
@@ -48,12 +56,16 @@ export function inspection(source, list, request, go, textRect) {
     }
     function receive(id, answer) {
         if (id !== active?.id || !current()) return;
-        if (!active.complete) {
+        if (!active.complete && !active.attachments) {
             hide();
             if (answer) go(...answer);
             return;
         }
-        if (Array.isArray(answer?.keys)) {
+        const note = answer?.note;
+        if (active.attachments) {
+            list.setAttribute("aria-label", active.complete ? "添付資料の文献キー" : "添付資料の同名キー");
+            answer = answer?.hits;
+        } else if (Array.isArray(answer?.keys)) {
             // These candidates already match the entire prefix up to the
             // cursor. Replace the complete key, including punctuation.
             const start = active.at - answer.before;
@@ -65,12 +77,13 @@ export function inspection(source, list, request, go, textRect) {
             answer = answer.keys;
         }
         for (const item of answer ?? []) {
-            const [name, summary] = Array.isArray(item) ? item : [item];
+            const [name, summary, target] = Array.isArray(item) ? item : [item];
             if (!name.startsWith(active.prefix)) continue;
             const row = document.createElement("button");
             row.id = "name-" + list.childElementCount;
             row.tabIndex = -1;
             row.setAttribute("role","option");
+            row.setAttribute("aria-selected", "false");
             row.value = name;
             if (summary) {
                 const key = document.createElement("span");
@@ -84,12 +97,19 @@ export function inspection(source, list, request, go, textRect) {
                 row.textContent = name;
             }
             row.onmousedown = e => e.preventDefault();
-            row.onclick = () => accept(name);
+            row.onclick = () => accept(name, target);
+            active.items.push(row);
             list.append(row);
+        }
+        if (note) {
+            const message = document.createElement("div");
+            message.setAttribute("role","status");
+            message.textContent = note;
+            list.append(message);
         }
         if (!list.childElementCount) return hide();
         list.hidden = false;
-        place();
+        place(true);
         choose(0);
     }
     source.addEventListener("pointerdown",hide);
@@ -108,13 +128,22 @@ export function inspection(source, list, request, go, textRect) {
             const offset = encoder.encode(left.slice(0,start)).length;
             const cursor = prefix ? offset + encoder.encode(prefix).length : offset;
             const id = ++serial;
-            if (request({offset, cursor, complete, id})) {
+            // The library rejects empty keys before emitting a catalogue.
+            // Offer explicitly labelled attachment keys in that empty slot.
+            const empty = complete && at === end && left.endsWith('\\bib("') && source.value.startsWith('")', at);
+            const attachments = empty || (!complete && e.shiftKey);
+            const selection = attachments && source.value.slice(at, end);
+            if (request({offset, cursor, complete, id, attachments, selection})) {
                 e.preventDefault();
-                active = {id, complete, start, at, end, prefix};
+                active = {id, complete, start, at, end, prefix, attachments, items:[]};
             }
         } else if (!list.hidden && ["ArrowDown","ArrowUp","Tab","Enter"].includes(e.key)) {
+            if (!active.items.length) {
+                if (e.key === "Enter") e.preventDefault();
+                return hide();
+            }
             e.preventDefault();
-            if (e.key === "Tab" || e.key === "Enter") accept(list.children[selected].value);
+            if (e.key === "Tab" || e.key === "Enter") active.items[selected].click();
             else choose(selected + (e.key === "ArrowDown" ? 1 : -1));
         } else if (active) {
             if (e.key === "Escape") e.preventDefault();

@@ -11,9 +11,11 @@ let file, worker, timer, watchdog, onEdit, busy = false, ready = false, composin
 let frame, zoom, revision = 0, requested = 0, displayed = -1, started;
 const testing = new URLSearchParams(location.search).has("measure");
 
+const bibliography = path => /\.(bib|toml)$/i.test(path);
 const names = inspection(source, $("names"), query => {
     if (!ready || !worker || composing || !file?.endsWith(".yu")) return false;
-    const sources = Object.fromEntries(Object.entries(files).filter(([path]) => path.endsWith(".yu")));
+    const sources = Object.fromEntries(Object.entries(files).filter(([path]) =>
+        query.attachments ? bibliography(path) : path.endsWith(".yu")));
     worker.postMessage({revision, query: {...query, file, sources}});
     return true;
 }, go, textRect);
@@ -34,7 +36,7 @@ let colorTimer;
 function requestColors() {
     clearTimeout(colorTimer);
     colorTimer = setTimeout(() => {
-        if (!busy && !composing && ready && file?.endsWith(".yu")) {
+        if (!busy && !composing && ready && (file?.endsWith(".yu") || bibliography(file))) {
             worker.postMessage({revision, highlight: {file, text: source.value}});
         }
     }, 180);

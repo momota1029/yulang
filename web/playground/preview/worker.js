@@ -13,6 +13,51 @@ function serve(session, region, heading) {
     // The previous book is still scrollable until the editor accepts a
     // replacement. A newer edit may supersede even a successful build.
     let current, pending, indexed;
+    // Only inspect attachments on demand. Reuse a tab's syntax for manual
+    // searches in the same revision, including a failed typesetting.
+    const scanned = new Map();
+    let scanRevision;
+    function attachment(revision, file, text) {
+        if (revision !== scanRevision) {
+            scanned.clear();
+            scanRevision = revision;
+        }
+        if (!scanned.has(file)) {
+            const raw = session.attachment(file, text);
+            scanned.set(file, raw ? JSON.parse(raw) : null);
+        }
+        return scanned.get(file);
+    }
+
+    function lookup(revision, {sources, file, cursor, complete, selection}) {
+        const wanted = selection || (!complete && indexed === revision && session.citation_key(file, cursor));
+        if (!complete && !wanted) return {note:"検索する文献キーを選択してください"};
+        const hits = [], skipped = [], names = new Map();
+        for (const path of Object.keys(sources).sort()) {
+            const view = attachment(revision, path, sources[path]);
+            if (!view) { skipped.push(path); continue; }
+            for (const [key, range, line] of view.keys) {
+                if (complete) {
+                    // A raw key must be insertable without escaping or interpolation.
+                    if (!key || /["\\%\p{Cc}]/u.test(key)) continue;
+                    if (!names.has(key)) names.set(key, new Set());
+                    names.get(key).add(path);
+                } else if (key === wanted) {
+                    hits.push([path, line + " 行目　" + key, range]);
+                }
+            }
+        }
+        if (complete) {
+            for (const key of Array.from(names.keys()).sort()) {
+                hits.push([key, "添付資料　" + Array.from(names.get(key)).join("、")]);
+            }
+        }
+        const notes = [];
+        if (!hits.length) notes.push(complete ? "添付資料に入力候補がありません" : "添付資料に同名の文献キーがありません");
+        if (skipped.length) notes.push("解析できなかった資料　" + skipped.join("、"));
+        return {hits, note:notes.join("\n")};
+    }
+
     self.onmessage = ({data}) => {
         const {revision, files, reset, accept, viewport} = data;
         if (accept !== undefined) {
@@ -26,6 +71,11 @@ function serve(session, region, heading) {
         if (data.query) {
             const {id, file, offset, cursor, complete, sources} = data.query;
             try {
+                if (data.query.attachments) {
+                    const answer = lookup(revision, data.query);
+                    self.postMessage({revision, query:id, file, answer});
+                    return;
+                }
                 // A failed layout can still have a complete bibliography.
                 // Never take keys from a previous revision of the PDF.
                 const citation = indexed === revision ? session.citation(file, cursor, complete) : undefined;
@@ -41,7 +91,9 @@ function serve(session, region, heading) {
         if (data.highlight) {
             const {file, text} = data.highlight;
             try {
-                self.postMessage({revision, file, tokens: JSON.parse(session.highlight(text))});
+                const tokens = file.endsWith(".yu") ? JSON.parse(session.highlight(text))
+                    : attachment(revision, file, text)?.tokens ?? [];
+                self.postMessage({revision, file, tokens});
             } catch (error) {
                 if (error instanceof WebAssembly.RuntimeError)
                     self.postMessage({revision, error: String(error), fatal: true});
@@ -69,6 +121,7 @@ function serve(session, region, heading) {
                 pending?.proof.free();
                 pending = undefined;
                 if (reset) session.reset();
+                if (revision !== scanRevision) scanned.clear();
                 indexed = revision;
                 const proof = session.build(JSON.stringify(files));
                 pending = {proof, revision, info: JSON.parse(proof.info())};

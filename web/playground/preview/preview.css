@@ -44,6 +44,7 @@ nav [aria-pressed=true]{color:var(--green);background:#dfefea;box-shadow:inset 3
 #editor{position:relative;flex:1;min-height:0}
 #source,#mirror{position:absolute;inset:0;display:block;width:100%;height:100%;overflow-y:scroll;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;line-break:normal;padding:22px 25px 50px;margin:0;border:none;font:15px/1.9 ui-monospace,"Cascadia Mono",monospace,YuBody;tab-size:4;letter-spacing:0;font-variant-ligatures:none;resize:none}
 #names{position:absolute;top:12px;left:12px;width:max-content;max-width:calc(100% - 24px);max-height:40%;overflow:auto;background:white;box-shadow:0 3px 12px #19353226;border:1px solid var(--edge);border-radius:7px;padding:4px}
+#names [role=status]{white-space:pre-line;overflow-wrap:anywhere;color:var(--muted);padding:5px 7px;font:12px/1.5 system-ui,sans-serif}
 #names button{display:block;min-width:100%;text-align:left;font:14px ui-monospace,monospace}
 #names .citation{width:100%;text-overflow:ellipsis;overflow:hidden;font-weight:bold}
 #names .citation small{display:block;margin-top:3px;font:12px/1.5 system-ui,sans-serif;color:#445d5b;text-overflow:ellipsis;overflow:hidden}

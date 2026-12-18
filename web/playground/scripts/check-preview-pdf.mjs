@@ -57,6 +57,7 @@ try {
         assert.deepEqual(await source.evaluate(s => [s.selectionStart, s.selectionEnd]),
             [at, at + selection.length]);
     };
+    const at = index => source.evaluate((s, i) => {s.focus(); s.setSelectionRange(i, i);}, index);
     const output = name => readFile(join(process.argv[3], name + ".pdf"));
     const guide = await readFile(new URL("README.md", sample), "utf8");
     const snippets = [...guide.matchAll(/```yu\n([\s\S]*?)\n```/g)].map(match => match[1]);
@@ -114,6 +115,16 @@ try {
     await choices.first().click();
     await savePDF("article-renamed");
     assert.ok((await output("article-renamed")).equals(await output("article-edited")));
+    await source.press("Shift+F12");
+    await choices.first().waitFor();
+    assert.deepEqual(await choices.evaluateAll(rows => rows.map(row => row.value)), ["refs.bib"]);
+    assert.match(await choices.first().textContent(), /3 行目.*check-new:2026/);
+    await source.press("Enter");
+    assert.equal(await page.locator("#filename").textContent(), "refs.bib");
+    assert.equal(await selected(), replacement);
+    await page.locator("#mirror .label").filter({hasText:replacement}).waitFor();
+    await page.locator("#mirror .property").filter({hasText:"journal"}).first().waitFor();
+    await tab("method.yu");
     await source.press("F12");
     await page.locator("#filename").filter({hasText:"conclusion.yu"}).waitFor();
     assert.equal(await selected(), "\\books()");
@@ -167,6 +178,42 @@ try {
     await savePDF("toml");
     assert.ok((await output("sources")).equals(await output("toml")));
 
+    // Both attachments define the same keys. Show file choices even if
+    // only one of the attachments was used by the rendering.
+    await tab("refs.bib");
+    await source.fill("% 文献📚\n" + original);
+    await tab("main.yu");
+    const main = await source.inputValue();
+    const keyAt = main.indexOf('"check"') + 1;
+    assert.ok(keyAt > 0);
+    await source.fill(main.replace('"check"', '""'));
+    await page.locator("#error").waitFor();
+    await at(keyAt);
+    await source.press("Control+Space");
+    await choices.first().waitFor();
+    assert.deepEqual(await choices.evaluateAll(rows => rows.map(row => row.value)), ["check", "rules"]);
+    assert.match(await choices.first().textContent(), /添付資料.*refs.bib、src.toml/);
+    assert.ok(await pdf.isDisabled());
+    await source.press("Enter");
+    assert.equal(await source.inputValue(), main);
+    await ready();
+    await source.press("Shift+F12");
+    await choices.first().waitFor();
+    assert.deepEqual(await choices.evaluateAll(rows => rows.map(row => row.value)), ["refs.bib", "src.toml"]);
+    assert.match(await choices.first().textContent(), /4 行目.*check/);
+    await source.press("ArrowDown");
+    await source.press("Enter");
+    assert.equal(await page.locator("#filename").textContent(), "src.toml");
+    assert.equal(await selected(), "check");
+    await page.locator("#mirror .label").filter({hasText:"check"}).waitFor();
+    assert.equal(await page.locator("#mirror").textContent(), toml + "\n");
+    await tab("main.yu");
+    await source.press("Shift+F12");
+    await choices.first().click();
+    assert.equal(await selected(), "check");
+    assert.equal(await page.locator("#filename").textContent(), "refs.bib");
+    assert.ok(await pdf.isEnabled());
+
     // A manuscript handler can supply the bibliography without any
     // corresponding attachment, even in an offline browser.
     await tab("main.yu");
@@ -188,6 +235,17 @@ try {
     await source.fill(withArticles(handler));
     await savePDF("handler");
     assert.ok(!(await output("sources")).equals(await output("handler")));
+    // A malformed attachment has no navigable ranges left from past
+    // editions. Search does not assert that any hit supplied the paper.
+    const body = await source.inputValue();
+    await at(body.indexOf('bib("check")') + 6);
+    await source.press("Shift+F12");
+    await choices.first().waitFor();
+    assert.deepEqual(await choices.evaluateAll(rows => rows.map(row => row.value)), ["src.toml"]);
+    assert.match(await page.locator("#names [role=status]").textContent(), /refs\.bib/);
+    await source.press("Escape");
+    assert.ok(await page.locator("#names").isHidden());
+    assert.ok(await pdf.isEnabled());
     assert.deepEqual(errors,[]);
     console.log("Offline PDF export, stale revision, attachment and restore OK");
 } finally {
