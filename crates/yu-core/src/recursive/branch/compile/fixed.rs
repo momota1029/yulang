@@ -46,6 +46,33 @@ impl Fixed {
             return Err(expr);
         }
         let result = match expr {
+            Expr::Display(x) if self.operand(&x).is_some() => (
+                Union::atom(Base::Str),
+                vec![load(*x), I::Display, I::Return],
+            ),
+            Expr::Format(spec, x)
+                if self
+                    .operand(&x)
+                    .is_some_and(|ty| !spec.integer() || ty == Union::atom(Base::Int)) =>
+            {
+                (
+                    Union::atom(Base::Str),
+                    vec![load(*x), I::Format(spec), I::Return],
+                )
+            }
+            Expr::Ascribe(ty, x)
+                if self
+                    .operand(&x)
+                    .is_some_and(|lower| lower.subset(ty.downward())) =>
+            {
+                // Match Frame::annotate, including the raw result mask
+                // declared by the author, even when it admits more tags.
+                let code = match ty.widening() {
+                    Some(to) => vec![load(*x), I::Cast(to), I::Return],
+                    None => vec![load(*x), I::Return],
+                };
+                (ty, code)
+            }
             Expr::Branch(c, y, n) => {
                 let (Some(t), Some(a), Some(b)) =
                     (self.operand(&c), self.operand(&y), self.operand(&n))
@@ -170,6 +197,59 @@ mod tests {
             ],
             Links::default,
             false,
+        );
+    }
+
+    #[test]
+    fn unary_initializers_preserve_domains_masks_and_conversions() {
+        use crate::recursive::branch::format::{Format, Kind};
+        let hex = |x| {
+            Expr::Format(
+                Box::new(Format {
+                    kind: Kind::Upper,
+                    alternate: true,
+                    width: 9,
+                    ..Default::default()
+                }),
+                Box::new(x),
+            )
+        };
+        let cast = |ty, x| Expr::Ascribe(ty, Box::new(x));
+        let display = |x| Expr::Display(Box::new(x));
+        let rat = Union::atom(Base::Rat);
+        let float = Union::atom(Base::Float);
+        let int = Union::atom(Base::Int);
+        let text = Union::atom(Base::Str);
+        let cells = vec![
+            num(42),
+            hex(Expr::Read(1)),
+            cast(rat, Expr::Read(1)),
+            cast(float, Expr::Read(3)),
+            display(Expr::Read(4)),
+            cast(int.join(text), Expr::Read(1)),
+            display(Expr::Read(6)),
+        ];
+        let mut fixed = Fixed::new(cells.len(), &Links::default());
+        for (i, (expr, want)) in cells
+            .iter()
+            .zip([int, text, rat, float, text, int.join(text), text])
+            .enumerate()
+        {
+            assert_eq!(fixed.lower(i, expr.clone()).unwrap().0, want);
+        }
+        compare(cells, Links::default, true);
+        compare(vec![cast(text, num(1))], Links::default, false);
+        compare(
+            vec![hex(Expr::Literal(Value::Bit(true)))],
+            Links::default,
+            false,
+        );
+        compare(vec![display(Expr::Read(2))], Links::default, false);
+        // A nested expression must still go through the graph emitter.
+        compare(
+            vec![display(binary(Op::Div, num(3), num(2)))],
+            Links::default,
+            true,
         );
     }
 

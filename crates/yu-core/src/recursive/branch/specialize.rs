@@ -66,6 +66,17 @@ pub(super) fn link(
             };
             let entries = if i < public {
                 KINDS.map(specialize).into()
+            } else if let Some(lower) = row.fixed {
+                // Fixed::lower has already checked the operand domains
+                // and selected every opcode. There are no calls or stops.
+                // Loading an external image still verifies every body.
+                debug_assert!(row.calls.is_empty() && invocations == 0);
+                debug_assert!(
+                    specialize(Base::Bool).is_some_and(|entry| entry.returns == lower
+                        && entry.nominal.is_none()
+                        && entry.calls.is_empty())
+                );
+                Entries::Boolean(Some(Mask::Scalar(lower).entry(Vec::new())))
             } else {
                 // Private initializers have exactly one input kind.
                 Entries::Boolean(specialize(Base::Bool))

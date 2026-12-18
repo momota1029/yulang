@@ -12,6 +12,7 @@ def Fits (a b : Mask) := ∀ t, a t → b t
 
 inductive Expr where
   | source (lower : Mask)
+  | unary (operand : Expr) (domain result : Mask)
   | binary (left right : Expr) (domain result : Mask)
   | branch (test yes no : Expr) (boolean : Mask)
 
@@ -19,6 +20,8 @@ inductive Expr where
 hiding the private operand slots. -/
 def Admits : Expr → Mask → Prop
   | .source lower, out => Fits lower out
+  | .unary x domain result, out =>
+    ∃ a, Admits x a ∧ Fits a domain ∧ Fits result out
   | .binary l r domain result, out =>
     ∃ a b, Admits l a ∧ Admits r b ∧ Fits a domain ∧ Fits b domain ∧ Fits result out
   | .branch c y n boolean, out =>
@@ -28,6 +31,8 @@ def Admits : Expr → Mask → Prop
 /-- Only a successful bottom-up check may replace the original constraints. -/
 inductive Closed : Expr → Mask → Prop where
   | source (lower) : Closed (.source lower) lower
+  | unary {x a domain result} :
+    Closed x a → Fits a domain → Closed (.unary x domain result) result
   | binary {l r a b domain result} :
     Closed l a → Closed r b → Fits a domain → Fits b domain →
     Closed (.binary l r domain result) result
@@ -39,6 +44,12 @@ theorem masks {e lower} (ok : Closed e lower) (out : Mask) :
     Admits e out ↔ Fits lower out := by
   induction ok generalizing out with
   | source => exact Iff.rfl
+  | @unary _ a _ _ _ ha ix =>
+    constructor
+    · rintro ⟨_, _, _, h⟩
+      exact h
+    · intro h
+      exact ⟨a, (ix a).mpr (fun _ p => p), ha, h⟩
   | @binary _ _ a b _ _ _ _ ha hb il ir =>
     constructor
     · rintro ⟨_, _, _, _, _, _, h⟩
