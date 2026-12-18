@@ -22,6 +22,45 @@ function coordinates(text:string, result:Analysis) {
     for (const s of result.symbols) { convert(s.range); convert(s.scope); }
 }
 
+// Both lists follow source order. Paint the intervening uncolored text
+// too, since a stray delimiter can be the only error on a line.
+function highlight(source:string, file:Analysis["files"][number]) {
+    const fragment = document.createDocumentFragment();
+    let cursor = 0, next = 0, issueEnd = 0;
+    function span(end:number, classes:string) {
+        const item = document.createElement("span");
+        item.className = classes;
+        item.dataset.start = String(cursor);
+        item.textContent = source.slice(cursor,end);
+        fragment.append(item);
+    }
+    function append(end:number, kind?:string) {
+        while (cursor < end) {
+            while (next < file.problems.length && file.problems[next].range.start <= cursor) {
+                const r = file.problems[next++].range;
+                if (r.end === cursor) span(cursor,"missing");
+                issueEnd = Math.max(issueEnd,r.end);
+            }
+            const issue = cursor < issueEnd;
+            const stop = Math.min(end, file.problems[next]?.range.start ?? end, issue ? issueEnd : end);
+            if (kind || issue) {
+                span(stop,"tok" + (kind ? " tok-"+kind : "") + (issue ? " issue" : ""));
+            } else {
+                fragment.append(source.slice(cursor,stop));
+            }
+            cursor = stop;
+        }
+    }
+    for (const token of file.tokens) {
+        append(token.range.start);
+        append(token.range.end,token.kind);
+    }
+    append(source.length);
+    if (next < file.problems.length) span(cursor,"missing");
+    if (source.endsWith("\n")) fragment.append(" ");
+    return fragment;
+}
+
 export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:()=>void,
     request:(revision:number, memberStart?:number)=>void) {
     const status = document.querySelector<HTMLButtonElement>("#inspection")!;
@@ -29,15 +68,18 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
     let revision = 0, timer = 0, current:Analysis|undefined;
     let pending: string|undefined;
     let memberRequest:{start:number;offset:number;end:number}|undefined;
-    let selected = 0;
+    let selected = 0, problem = -1;
     function binding() {
         const pos = input.selectionStart;
         const match = current?.files[0].tokens.find(t => t.symbol != null && t.range.start <= pos && pos <= t.range.end);
         return match?.symbol == null ? undefined : current?.symbols[match.symbol];
     }
     function update() {
-        const b = binding(), p = current?.files[0].problems[0];
-        status.textContent = p?.message ?? (b ? b.name + (b.ty ? ": " + b.ty : " · " + b.kind) : "");
+        const problems = current?.files[0].problems ?? [];
+        const i = Math.max(0,problem), p = problems[i];
+        const b = p ? undefined : binding();
+        const count = problems.length > 1 ? (i+1)+"/"+problems.length+" · " : "";
+        status.textContent = p ? count+p.message : b ? b.name + (b.ty ? ": " + b.ty : " · " + b.kind) : "";
         status.title = status.textContent;
         status.classList.toggle("problem", !!p);
         status.disabled = !p && !b;
@@ -105,7 +147,12 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
             if (i===selected) button.scrollIntoView({block:"nearest"});
         }
     }
-    status.onclick = () => select(current?.files[0].problems[0]?.range ?? binding()?.range);
+    status.onclick = () => {
+        const problems = current?.files[0].problems;
+        if (!problems?.length) return select(binding()?.range);
+        problem = (problem+1) % problems.length;
+        select(problems[problem].range);
+    };
     input.addEventListener("selectionchange", update);
     input.addEventListener("blur",hide);
     input.addEventListener("pointerdown",hide);
@@ -132,6 +179,7 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
     return {
         change() {
             current = undefined;
+            problem = -1;
             hide();
             update();
             const id = ++revision;
@@ -141,22 +189,7 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
         },
         render() {
             if (!current) return false;
-            const source = input.value, file = current.files[0];
-            const fragment = document.createDocumentFragment();
-            let cursor = 0;
-            for (const token of file.tokens) {
-                const {start,end} = token.range;
-                fragment.append(source.slice(cursor,start));
-                const span = document.createElement("span");
-                span.className = "tok tok-" + token.kind;
-                if (file.problems.some(p=>p.range.start<end && p.range.end>start)) span.classList.add("issue");
-                span.dataset.start = String(start);
-                span.textContent = source.slice(start,end);
-                fragment.append(span);
-                cursor = end;
-            }
-            fragment.append(source.slice(cursor),source.endsWith("\n")?" ":"");
-            target.replaceChildren(fragment);
+            target.replaceChildren(highlight(input.value,current.files[0]));
             target.dataset.analyzed = String(revision);
             return true;
         },

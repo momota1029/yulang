@@ -172,6 +172,20 @@ read (ref {run: \\f -> {f "wasm"; ()}})`);
     await page.locator("#suggestions button").filter({hasText:"value"}).waitFor();
     await source.press("Enter");
     assert.equal(await source.inputValue(),nested+"value");
+    const broken = 'say "和🦋"; ]\nmy ok = 3\nmy open = (1';
+    await source.fill(broken);
+    const inspect = page.locator("#inspection.problem");
+    await inspect.filter({hasText:"1/2"}).waitFor();
+    assert.equal(await editor.textContent(),broken);
+    assert.deepEqual(await editor.locator(".issue").allTextContents(),["]"]);
+    assert.equal(await editor.locator(".missing").count(),1);
+    for (const i of [1,2,1]) {
+        await inspect.click();
+        const at = i === 1 ? broken.indexOf("]") : broken.length;
+        assert.deepEqual(await source.evaluate(e=>[e.selectionStart,e.selectionEnd]),
+            [at, i === 1 ? at+1 : at]);
+        assert.ok((await inspect.textContent()).startsWith(i+"/2"));
+    }
     await source.fill("my bad: int = true");
     await page.locator("#inspection.problem").filter({hasText:"expected int"}).waitFor();
     await page.locator("#inspection").click();

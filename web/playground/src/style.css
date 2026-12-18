@@ -1045,4 +1045,15 @@ code {
 #suggestions button:hover, #suggestions button.active { background: var(--selection-bg); }
 .tok-label { color: var(--tok-pattern); }
 .tok-regexp { color: var(--tok-type); }
-.tok.issue { text-decoration: underline wavy var(--error-text); }
+.tok.issue { text-decoration: underline wavy var(--error-text); text-decoration-skip-ink: none; }
+#editor-highlight-content .missing {
+  position: relative;
+}
+#editor-highlight-content .missing::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: -3px;
+  border: 3px solid transparent;
+  border-bottom-color: var(--error-text);
+}
