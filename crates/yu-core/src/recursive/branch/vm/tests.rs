@@ -62,6 +62,7 @@ fn siblings_recover_the_callers_logical_depth_after_a_tail_chain() {
 fn direct_cells_agree_with_the_stack_machine() {
     use super::super::{
         Base, Union,
+        format::{Format, Kind},
         image::{Body, Entry},
     };
     let exe = Program::compile(vec![countdown()])
@@ -73,6 +74,38 @@ fn direct_cells_agree_with_the_stack_machine() {
     let cases = [
         vec![I::Push(Value::Bit(true)), I::Return],
         vec![capture(), I::Return],
+        vec![capture(), I::Display, I::Return],
+        vec![I::Capture(2), I::Display, I::Return],
+        vec![I::Capture(3), I::Display, I::Return],
+        vec![I::Push(Value::float(-0.0)), I::Display, I::Return],
+        vec![
+            I::Push(Value::Num(num_bigint::BigInt::from(1) << 127)),
+            I::Display,
+            I::Return,
+        ],
+        vec![capture(), I::Cast(Base::Rat), I::Return],
+        vec![capture(), I::Cast(Base::Float), I::Return],
+        vec![
+            capture(),
+            I::Format(Box::new(Format {
+                kind: Kind::Lower,
+                alternate: true,
+                width: 6,
+                zero: true,
+                ..Default::default()
+            })),
+            I::Return,
+        ],
+        vec![
+            I::Capture(3),
+            I::Format(Box::new(Format {
+                kind: Kind::Debug,
+                fill: Some('蝶'),
+                width: 6,
+                ..Default::default()
+            })),
+            I::Return,
+        ],
         vec![
             I::Capture(2),
             I::JumpUnless(4),

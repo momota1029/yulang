@@ -586,6 +586,14 @@ impl<'a> Machine<'a> {
                 };
                 read(if *test { yes } else { no })?
             }
+            [x, I::Display, I::Return] => match read(x)? {
+                text @ Value::Text(_) => text,
+                value => return Some(Exit::Return(Value::Text(value.to_string().into()))),
+            },
+            [x, I::Format(spec), I::Return] => return Some(Exit::Return(spec.render(read(x)?)?)),
+            [x, I::Cast(to), I::Return] => {
+                return Some(Exit::Return(read(x)?.clone().convert(*to)?));
+            }
             [a, b, I::Op(op), I::Return] => {
                 return op.borrowed(read(a)?, read(b)?);
             }
@@ -710,7 +718,7 @@ impl<'a> Machine<'a> {
                 I::Jump(dest) => pc = *dest,
                 I::Format(spec) => {
                     let value = stack.pop()?.take()?.value;
-                    stack.push(Slot::scalar(spec.render(value)?));
+                    stack.push(Slot::scalar(spec.render(&value)?));
                 }
                 I::Display => {
                     let value = stack.pop()?.take()?.value;

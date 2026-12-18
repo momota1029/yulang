@@ -37,7 +37,7 @@ impl Format {
         matches!(self.kind, Kind::Lower | Kind::Upper)
     }
 
-    pub(super) fn render(&self, value: Value) -> Option<Value> {
+    pub(super) fn render(&self, value: &Value) -> Option<Value> {
         let (head, body) = match (self.kind, value) {
             (Kind::Lower, Value::Num(x)) => ("0x", format!("{x:x}")),
             (Kind::Upper, Value::Num(x)) => ("0X", format!("{x:X}")),
