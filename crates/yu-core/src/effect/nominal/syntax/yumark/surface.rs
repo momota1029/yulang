@@ -38,15 +38,39 @@ pub(in super::super) fn suspend(n: GreenNode) -> GreenNode {
     GreenNode::new(K::LambdaExpression.into(), lambda)
 }
 
-// Keep the wrapper as the source site for the drawing requirement. The
-// contents take the usual name resolution and call path, including SCCs.
+type Part = NodeOrToken<GreenNode, GreenToken>;
+
+fn finish_call(parts: &mut Vec<Part>, pending: &mut Vec<Part>) {
+    if !pending.is_empty() {
+        parts.push(GreenNode::new(K::CallTail.into(), pending.drain(..)).into());
+    }
+}
+
+// Both spellings use the same call groups (CommandArguments.order).
+// A postfix name has a zero-width head. Leave its written tokens after
+// the suspended left operand so every source offset stays unchanged.
 pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
+    let mut children = n.children().peekable();
     let mut parts = Vec::new();
-    let mut args = None;
-    for child in n.children() {
+    let postfix = n.kind() == K::YmInlineApply.into();
+    if postfix {
+        let mut left = Vec::new();
+        while let Some(c) = children.next_if(|c| c.kind() != K::Colon.into()) {
+            left.push(c.to_owned());
+        }
+        parts.push(arg(suspend(GreenNode::new(
+            K::InlineDocumentExpression.into(),
+            left,
+        ))));
+    }
+    let mut pending = Vec::new();
+    for child in children {
         match child {
             // A chapter carries a module route instead of a value argument.
             NodeOrToken::Node(tree) if tree.kind() == K::UseTree.into() => return n,
+            NodeOrToken::Node(head) if head.kind() == K::YmInlineApplyHead.into() => {
+                parts.extend(head.children().map(|x| x.to_owned()));
+            }
             NodeOrToken::Token(t) if t.kind() == K::Identifier.into() => {
                 parts.push(
                     GreenNode::new(K::IdentifierExpression.into(), [child.to_owned()]).into(),
@@ -55,23 +79,35 @@ pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
             NodeOrToken::Token(t) if t.kind() == K::YmText.into() => {
                 parts.push(text(t.text()));
             }
-            NodeOrToken::Node(list) if list.kind() == K::YmYulangArgs.into() => {
-                args = Some(list.children().map(|c| c.to_owned()).collect::<Vec<_>>());
+            NodeOrToken::Node(list)
+                if list.kind() == K::YmYulangArgs.into()
+                    || list.kind() == K::YmInlineApplyArgs.into() =>
+            {
+                finish_call(&mut parts, &mut pending);
+                pending.extend(list.children().map(|c| c.to_owned()));
+                // An empty list supplies unit even before a document.
+                if !pending.iter().any(|c| matches!(c, NodeOrToken::Node(_))) {
+                    finish_call(&mut parts, &mut pending);
+                }
             }
             NodeOrToken::Node(body) if body.kind() == K::LambdaExpression.into() => {
-                args.get_or_insert_with(Vec::new)
-                    .push(GreenNode::new(K::OperatorChain.into(), [child.to_owned()]).into());
+                pending.push(GreenNode::new(K::OperatorChain.into(), [child.to_owned()]).into());
+            }
+            NodeOrToken::Token(t)
+                if !pending.is_empty()
+                    && (t.kind() == K::Whitespace.into() || t.kind() == K::Newline.into()) =>
+            {
+                pending.push(child.to_owned());
             }
             _ => {
-                if let Some(items) = args.take() {
-                    parts.push(GreenNode::new(K::CallTail.into(), items).into());
-                }
+                finish_call(&mut parts, &mut pending);
                 parts.push(child.to_owned());
             }
         }
     }
-    if let Some(items) = args {
-        parts.push(GreenNode::new(K::CallTail.into(), items).into());
+    finish_call(&mut parts, &mut pending);
+    if postfix {
+        return command(K::Colon, parts);
     }
     let chain = GreenNode::new(K::OperatorChain.into(), parts);
     GreenNode::new(n.kind(), [chain.into()])
@@ -159,7 +195,6 @@ pub(in super::super) fn definition(n: GreenNode) -> GreenNode {
 
 // A projected head occupies no bytes. Its marker identifies the implicit
 // heading command or the postfix name kept at its original source offset.
-// All arguments are ordinary ML applications, including nested quotes.
 fn command(marker: K, args: Vec<NodeOrToken<GreenNode, GreenToken>>) -> GreenNode {
     let head = GreenNode::new(
         K::IdentifierExpression.into(),
@@ -217,44 +252,6 @@ pub(in super::super) fn heading(n: GreenNode) -> GreenNode {
         parts.push(text(""));
     }
     command(K::YmHeadingMarker, parts)
-}
-
-pub(in super::super) fn postfix(n: GreenNode) -> GreenNode {
-    let Some(NodeOrToken::Node(body)) = n.children().last() else {
-        return n;
-    };
-    if body.kind() != K::LambdaExpression.into() && body.kind() != K::YmInlineApplyArgs.into() {
-        return n;
-    }
-    let mut children = n.children().peekable();
-    let mut left = Vec::new();
-    while let Some(c) = children.next_if(|c| c.kind() != K::Colon.into()) {
-        left.push(c.to_owned());
-    }
-    let mut parts = vec![arg(suspend(GreenNode::new(
-        K::InlineDocumentExpression.into(),
-        left,
-    )))];
-    for c in children {
-        if let NodeOrToken::Node(head) = c
-            && head.kind() == K::YmInlineApplyHead.into()
-        {
-            parts.extend(head.children().map(|x| x.to_owned()));
-        } else if let NodeOrToken::Node(doc) = c
-            && doc.kind() == K::LambdaExpression.into()
-        {
-            parts.push(arg(doc.to_owned()));
-        } else if let NodeOrToken::Node(args) = c
-            && args.kind() == K::YmInlineApplyArgs.into()
-        {
-            parts.push(
-                GreenNode::new(K::CallTail.into(), args.children().map(|x| x.to_owned())).into(),
-            );
-        } else {
-            parts.push(c.to_owned());
-        }
-    }
-    command(K::Colon, parts)
 }
 
 // The call has an empty head in the projection so its operands retain

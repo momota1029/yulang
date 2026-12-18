@@ -4,7 +4,7 @@ mod quote;
 pub(super) use quote::{Plan, RunPlan, Step, indexed_run, plan};
 mod surface;
 pub(super) use surface::{
-    FORMAT, command_site, definition, embed, heading, ordinal, piece_index, postfix, suspend,
+    FORMAT, command_site, definition, embed, heading, ordinal, piece_index, suspend,
 };
 #[cfg(test)]
 mod tests;

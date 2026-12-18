@@ -182,6 +182,7 @@ impl Surface {
                     s.chars()
                         .all(|c| c.is_alphanumeric() || " \t、。！？,，".contains(c))
                 };
+                let previous = token.prev_token()?;
                 if !safe(before)
                     || !safe(text)
                     // Edits can change whether a following slash pair
@@ -189,7 +190,11 @@ impl Surface {
                     || token.next_token().is_some_and(|next| {
                         matches!(next.kind(), K::LineComment | K::BlockComment)
                     })
-                    || !token.prev_token()?.text().ends_with(['[', '{', ';', '\n'])
+                    || !previous.text().ends_with(['[', '{', ';', '\n'])
+                    // A newly blank prefix can attach [next] to a
+                    // block argument on the preceding line.
+                    || (previous.kind() == K::Newline
+                        && text.trim().is_empty() && !before.trim().is_empty())
                     || !matches!(
                         owner.ancestors().find(|n| n.kind() != K::YmDoc)?.kind(),
                         K::InlineDocumentExpression | K::BlockDocumentExpression

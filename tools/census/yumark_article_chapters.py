@@ -280,7 +280,10 @@ def check_contents(binary, folder):
     assert fresh(body)[0] == fresh("\\begin_body()\n\n" + body)[0]
     assert fresh("\\contents()\n\n" + body)[0] == fresh("\\contents(())\n\n" + body)[0]
     explicit = r'\contents(page_number_sample="888", ())'
-    assert fresh(explicit + "\n\n" + body)[0] == fresh('\\outline("888")\n\n' + body)[0]
+    chained = r'\contents(page_number_sample="888")()'
+    fixed_pdf = fresh('\\outline("888")\n\n' + body)[0]
+    for command in [explicit, chained]:
+        assert fresh(command + "\n\n" + body)[0] == fixed_pdf
 
     # With one digit both rows fit. Widening for 99 wraps the outline,
     # moving its target to 100 and forcing a second growth. Rewind afterwards.

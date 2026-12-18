@@ -122,11 +122,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
                         parent.replace(super::yumark::suspend(current.finish()).into());
                     } else if kind == K::YmHeading.into() {
                         parent.replace(super::yumark::heading(current.finish()).into());
-                    } else if kind == K::YmInlineApply.into() {
-                        parent.replace(super::yumark::postfix(current.finish()).into());
                     } else if kind == K::YmMy.into() {
                         parent.replace(super::yumark::definition(current.finish()).into());
-                    } else if kind == K::YmInlineRef.into() {
+                    } else if kind == K::YmInlineRef.into() || kind == K::YmInlineApply.into() {
                         parent.replace(super::yumark::embed(current.finish()).into());
                     } else if !current.edits.is_empty() {
                         parent.replace(current.finish().into());

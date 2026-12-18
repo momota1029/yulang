@@ -1371,6 +1371,8 @@ run_cmd do
 #print axioms Yulang.CallSite.solutions_iff
 #print axioms Yulang.UnitCall.apply_unit
 #print axioms Yulang.UnitCall.explicit_record
+#print axioms Yulang.CommandArguments.order
+#print axioms Yulang.CommandArguments.unit_boundary
 #print axioms Yulang.DispatchKernel.seek_absent
 #print axioms Yulang.FormalRoutes.closure_iff
 #print axioms Yulang.FormalRoutes.skipped

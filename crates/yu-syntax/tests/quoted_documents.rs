@@ -179,11 +179,11 @@ fn unclosed_math_stops_at_its_boundary_and_preserves_the_next_declaration() {
 }
 
 #[test]
-fn touching_braces_supply_a_nested_block_only_in_executable_documents() {
+fn braces_after_an_optional_gap_supply_a_block_only_in_executable_documents() {
     for (src, count) in [
         ("...\n\\theorem(ref=\"pyth\"){本文$x$。\n\n\\g{す}}", 2),
         ("'[\\f(42){本文}]", 1),
-        ("...\n\\f {本文}", 0),
+        ("...\n\\f {本文}", 1),
         ("...\n\\f;{本文}", 0),
         ("---\n\\f{本文}\n---\nmy x = 1", 0),
     ] {
@@ -418,4 +418,180 @@ fn gather_preserves_nested_commas_and_document_commands() {
     assert_eq!(count(K::MathGroup), 2);
     assert_eq!(count(K::YmInlineRef), 2);
     assert_eq!(root.syntax().text().to_string(), src);
+}
+
+#[test]
+fn command_arguments_mix_documents_and_yulang_lists_on_both_heads() {
+    for (head, kind, args) in [
+        ("\\f", K::YmInlineRef, K::YmYulangArgs),
+        ("[前]:f", K::YmInlineApply, K::YmInlineApplyArgs),
+    ] {
+        for (tail, expected) in [
+            (
+                "[題] {本文}",
+                vec![K::InlineDocumentExpression, K::BlockDocumentExpression],
+            ),
+            ("()()", vec![args, args]),
+            (
+                "[][][]()[]",
+                vec![
+                    K::InlineDocumentExpression,
+                    K::InlineDocumentExpression,
+                    K::InlineDocumentExpression,
+                    args,
+                    K::InlineDocumentExpression,
+                ],
+            ),
+            (
+                "(1) \t{中} [後](2)",
+                vec![
+                    args,
+                    K::BlockDocumentExpression,
+                    K::InlineDocumentExpression,
+                    args,
+                ],
+            ),
+            (
+                " {甲}  {乙}\t()",
+                vec![K::BlockDocumentExpression, K::BlockDocumentExpression, args],
+            ),
+        ] {
+            let spelling = format!("{head}{tail}");
+            let src = format!("...\n前{spelling}。");
+            let file = parse(&src);
+            let root = file.source_root();
+            let node = root
+                .syntax()
+                .descendants()
+                .find(|n| n.kind() == kind)
+                .unwrap();
+            assert!(file.structural_recoveries().is_empty(), "{src}: {node:#?}");
+            assert_eq!(node.text().to_string(), spelling);
+            let actual: Vec<_> = node
+                .children()
+                .map(|n| n.kind())
+                .filter(|k| !matches!(k, K::YmDoc | K::YmInlineApplyHead))
+                .collect();
+            assert_eq!(actual, expected, "{src}");
+        }
+        for (suffix, end) in [
+            (" (1)", ""),
+            (" [題]", ""),
+            ("[題] (1)", "[題]"),
+            ("[題] [本文]", "[題]"),
+            ("{本文} 終", "{本文}"),
+            (";{本文}", ";"),
+        ] {
+            let src = format!("...\n前{head}{suffix}");
+            let file = parse(&src);
+            let root = file.source_root();
+            let node = root
+                .syntax()
+                .descendants()
+                .find(|n| n.kind() == kind)
+                .unwrap();
+            assert_eq!(node.text().to_string(), format!("{head}{end}"), "{src}");
+        }
+    }
+}
+
+#[test]
+fn a_later_missing_argument_close_is_reported_at_its_own_boundary() {
+    for head in ["\\f", "[前]:f"] {
+        for end in ["[未完", "(1", "{本文"] {
+            let src = format!("...\n{head}[題](2){end}");
+            let file = parse(&src);
+            assert_eq!(
+                file.structural_recoveries().len(),
+                1,
+                "{src}: {:#?}",
+                file.source_root().syntax()
+            );
+            assert_eq!(
+                file.structural_recoveries()[0].range(),
+                &(src.len()..src.len())
+            );
+        }
+        let src = format!("...\n{head}[題][未完\r\n次");
+        let pos = src.find('\r').unwrap();
+        let file = parse(&src);
+        assert_eq!(file.structural_recoveries().len(), 1, "{src}");
+        assert_eq!(file.structural_recoveries()[0].range(), &(pos..pos));
+    }
+}
+
+#[test]
+fn only_an_adjacent_block_allows_one_physical_line_break_between_arguments() {
+    for (head, kind) in [("\\f", K::YmInlineRef), ("[前]:f", K::YmInlineApply)] {
+        for newline in ["\n", "\r\n"] {
+            for (left, right, take) in [
+                ("", "{本文}", true),
+                ("[題]", "{本文}", true),
+                ("{本文}", "(1)", true),
+                ("{本文}", "[次]", true),
+                ("{甲}", "{乙}", true),
+                ("()", "[次]", false),
+                ("[題]", "()", false),
+                ("{本文}", "続き", false),
+            ] {
+                for empty in [false, true] {
+                    let prefix = format!("{head}{left}");
+                    let blank = if empty { newline } else { "" };
+                    let command = format!("{prefix} \t{newline} {blank}\t{right}");
+                    let src = format!("...\n{command}。");
+                    let file = parse(&src);
+                    let root = file.source_root();
+                    let node = root
+                        .syntax()
+                        .descendants()
+                        .find(|n| n.kind() == kind)
+                        .unwrap();
+                    assert!(file.structural_recoveries().is_empty(), "{src}: {node:#?}");
+                    assert_eq!(
+                        node.text().to_string(),
+                        if take && !empty { command } else { prefix },
+                        "{src}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn comment_references_still_have_at_most_one_parenthesized_list() {
+    let src = "---\n前\\f(1)(2) 。[前]:f(3)(4) 。\\g[題] {本文}\n---\nmy x = 1";
+    let file = parse(src);
+    let root = file.source_root();
+    assert!(
+        file.structural_recoveries().is_empty(),
+        "{:#?}",
+        root.syntax()
+    );
+    let spellings: Vec<_> = root
+        .syntax()
+        .descendants()
+        .filter(|n| matches!(n.kind(), K::YmInlineRef | K::YmInlineApply))
+        .map(|n| n.text().to_string())
+        .collect();
+    assert_eq!(spellings, ["\\f(1)", "[前]:f(3)", "\\g"]);
+}
+
+#[test]
+fn long_argument_sequences_are_flat_and_stop_before_an_outer_quote() {
+    let suffix = "()[文]{} ".repeat(256);
+    let src = format!("'[\\command{suffix}]");
+    let file = parse(&src);
+    assert!(file.structural_recoveries().is_empty());
+    let root = file.source_root();
+    let command = root
+        .syntax()
+        .descendants()
+        .find(|n| n.kind() == K::YmInlineRef)
+        .unwrap();
+    assert_eq!(command.children().count(), 3 * 256);
+    assert_eq!(
+        command.text().to_string(),
+        format!("\\command{}", suffix.trim_end())
+    );
 }

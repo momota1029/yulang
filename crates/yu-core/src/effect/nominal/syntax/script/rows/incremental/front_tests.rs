@@ -311,3 +311,29 @@ fn paired_reference_path() {
         last = y;
     }
 }
+
+#[test]
+fn removing_text_can_attach_the_next_group_to_the_previous_block() {
+    let lib = Prelude::standard().unwrap();
+    for head in [r"\wrap{本文}", r"[題]:wrap{本文}"] {
+        let src = format!("our doc = '{{{head}\n前[次]:view}}");
+        let old = lib.surface(src.clone().into()).unwrap();
+        let at = src.find('前').unwrap();
+        let end = at + '前'.len_utf8();
+        let changed = src.replace('前', " ");
+        let reparsed = lib.surface(changed.clone().into()).unwrap();
+        let refs = |s: &Surface| {
+            s.root
+                .descendants()
+                .filter(|n| n.kind() == K::YmInlineRef)
+                .count()
+        };
+        assert_eq!((refs(&old), refs(&reparsed)), (2, 1));
+        assert!(old.edit(&src, &changed).is_none(), "{head}");
+        assert!(old.splice(at..end, " ").is_none(), "{head}");
+        let ordinary = src.replace('前', "字");
+        let updated = old.edit(&src, &ordinary).unwrap();
+        let batch = lib.surface(ordinary.into()).unwrap();
+        assert_eq!(updated.root.green(), batch.root.green());
+    }
+}

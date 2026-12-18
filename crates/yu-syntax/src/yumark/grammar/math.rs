@@ -100,7 +100,7 @@ where
                 continue;
             }
             if ch == '\\' && s[1..].chars().next().is_some_and(identifier_start) {
-                self.parse_inline_reference(b.end);
+                self.parse_inline_reference(b.end, b.display);
                 continue;
             }
             let mut len = ch.len_utf8();

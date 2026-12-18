@@ -291,3 +291,122 @@ say ((html {{tag:0,}}).render (manuscript::get()))
         "<p>前</p><p><p>結城</p></p><p><p>澪</p></p><p>step</p>\n",
     );
 }
+
+#[test]
+fn command_argument_lists_keep_unit_boundaries_and_apply_from_the_left() {
+    let src = format!(
+        r#"{}my view d = d (html {{tag:0,}})
+my twice () () = "two"
+my together a b = a + b
+my pair a b = view a + view b
+my sequence a b c () d = view a + view b + view c + view d + "!"
+my with_title {{prefix = "default"}} a b = prefix + view a + view b
+my nested () d = view d
+my choose {{x=7}} () = x.show
+say ((html {{tag:0,}}).render (manuscript::get()))
+...
+\twice()()
+
+\together("first")("second")
+
+\pair[題] {{本文}}
+
+\pair[]{{}}
+
+\sequence[][][]()[]
+
+\sequence[a][b][c]()[d]
+
+\nested()[後]
+
+\with_title(prefix="名前")[題] {{中}}
+
+\with_title[題]{{中}}
+
+\choose(x=8)()
+
+\choose(x=8, ())
+"#,
+        header()
+    );
+    run(
+        &src,
+        concat!(
+            "<p>two</p><p>firstsecond</p><p>題<p>本文</p></p><p></p>",
+            "<p>!</p><p>abcd!</p><p>後</p><p>名前題<p>中</p></p>",
+            "<p>default題<p>中</p></p><p>8</p><p>8</p>\n",
+        ),
+    );
+}
+
+#[test]
+fn postfix_commands_share_the_tail_and_keep_the_left_document_first() {
+    let src = format!(
+        r#"{}my view d = d (html {{tag:0,}})
+my twice d () () = view d
+my many d a b c () e = view d + view a + view b + view c + view e
+my mix a b n c d = view a + view b + n.show + view c + view d
+say ((html {{tag:0,}}).render (manuscript::get()))
+...
+[甲]:view
+
+[乙]:twice()()
+
+[前]:many[a][b][c]()[後]
+
+[前]:mix[題](3)
+  {{中}}
+ [後]
+
+[前]:view;の続き
+"#,
+        header()
+    );
+    run(
+        &src,
+        "<p>甲</p><p>乙</p><p>前abc後</p><p>前題3<p>中</p>後</p><p>前の続き</p>\n",
+    );
+}
+
+#[test]
+fn document_arguments_are_suspended_and_preserve_text_after_the_last_group() {
+    let src = format!(
+        r#"{}my log s = {{ say s; s }}
+my view d = d (html {{tag:0,}})
+my mixed a b c d = b + view d + view a + view a
+say ((html {{tag:0,}}).render (manuscript::get()))
+...
+前\mixed[\log("A")](log "B")
+  {{\log("unused")}} [\log("D")] 後
+次
+"#,
+        header()
+    );
+    run(&src, "B\nD\nA\nA\n<p>前BDAA 後\n次</p>\n");
+}
+
+#[test]
+fn command_diagnostics_point_into_the_correct_group_even_after_a_newline() {
+    for body in [
+        "\\wrap[題]\r\n\t{中\\unknown[値]}",
+        "[前]:wrap\n {\\unknown}",
+        "[前]:unknown[題] {文}",
+        "\\wrap[題](unknown)",
+    ] {
+        let src = format!(
+            r#"{}my view d = d (html {{tag:0,}})
+my wrap a b = view a + view b
+say ((html {{tag:0,}}).render (manuscript::get()))
+...
+{body}"#,
+            header()
+        );
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.clone().into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::Unknown("unknown".into()), "{body}");
+        assert_eq!(&src[err.range], "unknown", "{body}");
+    }
+}

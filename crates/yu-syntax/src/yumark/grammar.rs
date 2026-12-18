@@ -2714,7 +2714,7 @@ where
                 let close_start = self.position;
                 self.emit_token(close_token(frame.close), close_start..close_start + length);
                 if frame.close == InlineClose::RightBracket {
-                    self.finish_group_tail(&frame, limit);
+                    self.finish_group_tail(&frame, limit, !reference);
                 } else {
                     self.sink.exit();
                 }
@@ -2779,7 +2779,7 @@ where
                 continue;
             }
             if chunk.kind == ChunkKind::Backslash {
-                self.parse_inline_reference(limit);
+                self.parse_inline_reference(limit, !reference);
                 continue;
             }
             debug_assert_eq!(chunk.kind, ChunkKind::RawText);
@@ -2825,7 +2825,12 @@ where
         });
     }
 
-    fn finish_group_tail(&mut self, frame: &InlineFrame<S::Checkpoint>, limit: usize) {
+    fn finish_group_tail(
+        &mut self,
+        frame: &InlineFrame<S::Checkpoint>,
+        limit: usize,
+        multiline: bool,
+    ) {
         if self.position < limit && self.source.as_bytes()[self.position] == b'(' {
             let owner = if frame.node == SyntaxKind::YmInlineImage {
                 RecoveryOwner::InlineImage
@@ -2857,32 +2862,8 @@ where
                 self.emit_token(SyntaxKind::Identifier, name_start..name_end);
             }
             self.sink.exit();
-            if self.executable
-                && self.position < limit
-                && matches!(self.source.as_bytes()[self.position], b'[' | b'{')
-            {
-                use SyntaxKind as K;
-                let block = self.source.as_bytes()[self.position] == b'{';
-                let (kind, open, close, byte) = if block {
-                    (K::BlockDocumentExpression, K::LBrace, K::RBrace, b'}')
-                } else {
-                    (K::InlineDocumentExpression, K::LBracket, K::RBracket, b']')
-                };
-                self.sink.enter(kind);
-                self.emit_token(open, self.position..self.position + 1);
-                self.sink.enter(K::YmDoc);
-                self.parse_inline_content(limit, Some(byte), block, !block);
-                self.sink.exit();
-                if self.position < limit && self.source.as_bytes()[self.position] == byte {
-                    self.emit_token(close, self.position..self.position + 1);
-                } else {
-                    self.missing(
-                        RecoveryOwner::InlineApply,
-                        RecoverySlot::ClosingDelimiter,
-                        self.position,
-                    );
-                }
-                self.sink.exit();
+            if self.executable {
+                self.command_arguments(RecoveryOwner::InlineApply, limit, multiline);
             } else if self.position < limit && self.source.as_bytes()[self.position] == b'(' {
                 self.parse_yulang_arguments(
                     SyntaxKind::YmInlineApplyArgs,
@@ -2916,7 +2897,80 @@ where
         }
     }
 
-    fn parse_inline_reference(&mut self, limit: usize) {
+    // Commit a gap only once the next argument is known. All other
+    // whitespace belongs to the containing document, including blank lines.
+    fn command_arguments(&mut self, owner: RecoveryOwner, limit: usize, multiline: bool) {
+        use SyntaxKind as K;
+        let home = if owner == RecoveryOwner::InlineApply {
+            K::YmInlineApplyArgs
+        } else {
+            K::YmYulangArgs
+        };
+        let mut after_block = false;
+        while self.position < limit {
+            let gap = self.horizontal_end(limit);
+            let newline = if !multiline {
+                0
+            } else if self.source[gap..limit].starts_with("\r\n") {
+                2
+            } else {
+                usize::from(self.source[gap..limit].starts_with('\n'))
+            };
+            let start = if newline == 0 {
+                gap
+            } else {
+                limit
+                    - self.source[gap + newline..limit]
+                        .trim_start_matches([' ', '\t'])
+                        .len()
+            };
+            if start == limit {
+                break;
+            }
+            let open = self.source.as_bytes()[start];
+            if !matches!(open, b'(' | b'[' | b'{')
+                || start != self.position && !after_block && open != b'{'
+            {
+                break;
+            }
+            self.emit_horizontal_to(gap);
+            if newline != 0 {
+                self.emit_token(K::Newline, gap..gap + newline);
+                self.emit_horizontal_to(start);
+            }
+            after_block = open == b'{';
+            if open == b'(' {
+                self.parse_yulang_arguments(home, owner, limit);
+            } else {
+                self.command_document(owner, limit, after_block);
+            }
+        }
+        if self.position < limit && self.source.as_bytes()[self.position] == b';' {
+            self.emit_token(K::Semicolon, self.position..self.position + 1);
+        }
+    }
+
+    fn command_document(&mut self, owner: RecoveryOwner, limit: usize, block: bool) {
+        use SyntaxKind as K;
+        let (kind, open, close, byte) = if block {
+            (K::BlockDocumentExpression, K::LBrace, K::RBrace, b'}')
+        } else {
+            (K::InlineDocumentExpression, K::LBracket, K::RBracket, b']')
+        };
+        self.sink.enter(kind);
+        self.emit_token(open, self.position..self.position + 1);
+        self.sink.enter(K::YmDoc);
+        self.parse_inline_content(limit, Some(byte), block, !block);
+        self.sink.exit();
+        if self.position < limit && self.source.as_bytes()[self.position] == byte {
+            self.emit_token(close, self.position..self.position + 1);
+        } else {
+            self.missing(owner, RecoverySlot::ClosingDelimiter, self.position);
+        }
+        self.sink.exit();
+    }
+
+    fn parse_inline_reference(&mut self, limit: usize, multiline: bool) {
         self.sink.enter(SyntaxKind::YmInlineRef);
         let slash = self.position;
         self.emit_token(SyntaxKind::YmBackslash, slash..slash + 1);
@@ -2936,36 +2990,21 @@ where
                     self.position,
                 );
             }
-        } else if self.position < limit && self.source.as_bytes()[self.position] == b'(' {
-            self.parse_yulang_arguments(
-                SyntaxKind::YmYulangArgs,
-                RecoveryOwner::InlineReference,
-                limit,
-            );
         }
-        // A touching block is the final argument, with the same contents
-        // and nesting budget as an explicit block quotation.
-        if self.executable && self.position < limit && self.source.as_bytes()[self.position] == b'{'
-        {
-            self.sink.enter(SyntaxKind::BlockDocumentExpression);
-            self.emit_token(SyntaxKind::LBrace, self.position..self.position + 1);
-            self.sink.enter(SyntaxKind::YmDoc);
-            self.parse_inline_owned_until(limit, Some(b'}'), true);
-            self.sink.exit();
-            if self.position < limit && self.source.as_bytes()[self.position] == b'}' {
-                self.emit_token(SyntaxKind::RBrace, self.position..self.position + 1);
-            } else {
-                self.missing(
+        if self.executable {
+            self.command_arguments(RecoveryOwner::InlineReference, limit, multiline);
+        } else {
+            // Doc comments keep their single optional parenthesized list.
+            if self.position < limit && self.source.as_bytes()[self.position] == b'(' {
+                self.parse_yulang_arguments(
+                    SyntaxKind::YmYulangArgs,
                     RecoveryOwner::InlineReference,
-                    RecoverySlot::ClosingDelimiter,
-                    self.position,
+                    limit,
                 );
             }
-            self.sink.exit();
-        }
-        if self.position < limit && self.source.as_bytes()[self.position] == b';' {
-            let semi = self.position;
-            self.emit_token(SyntaxKind::Semicolon, semi..semi + 1);
+            if self.position < limit && self.source.as_bytes()[self.position] == b';' {
+                self.emit_token(SyntaxKind::Semicolon, self.position..self.position + 1);
+            }
         }
         self.sink.exit();
     }
