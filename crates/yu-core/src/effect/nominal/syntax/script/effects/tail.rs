@@ -206,7 +206,7 @@ impl Driver<'_> {
         // input outside it. Recipe scratch is written immediately before
         // Make. Only the copied root and slice cursors are live at entry.
         for name in &names {
-            self.enter_tree(local.names.get_mut(name).unwrap(), site)?;
+            self.enter_tree(local.names_mut().get_mut(name).unwrap(), site)?;
         }
         let mut installations = Vec::new();
         let mut first = self.cells.len();
@@ -230,7 +230,7 @@ impl Driver<'_> {
         let fresh_callback = if let Origin::Function(f) = origin
             && let Some(plan) = self.direct_callback_wrapper(f, local)
         {
-            let Some(Data::Callback(cb)) = local.names.get_mut(&plan.name) else {
+            let Some(Data::Callback(cb)) = local.names_mut().get_mut(&plan.name) else {
                 return Err(unsupported(site));
             };
             let Port::Closure(from) = self.port(cb.callee.clone(), site)? else {
@@ -246,7 +246,7 @@ impl Driver<'_> {
             None
         };
         for name in names {
-            let value = local.names.get_mut(&name).unwrap();
+            let value = local.names_mut().get_mut(&name).unwrap();
             match value {
                 Data::Packed(_) | Data::Variant(..) => {
                     if !self.tree_argument(value, site)? {

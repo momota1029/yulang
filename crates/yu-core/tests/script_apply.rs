@@ -34,6 +34,25 @@ run()"#,
 }
 
 #[test]
+fn branches_and_reused_partials_keep_their_own_lexical_bindings() {
+    let src = r#"my compute x =
+    my add = \a b -> x + a + b
+    my plus = add 2
+    my choose flag =
+        if flag:
+            my x = 100
+            plus x
+        else:
+            my x = 200
+            plus x
+    my x = 300
+    (choose true, choose false, plus x, add 3 4)
+compute 1
+compute 10"#;
+    assert_eq!(run(src).0, ["(103, 203, 303, 8)", "(112, 212, 312, 17)"]);
+}
+
+#[test]
 fn higher_order_example_and_reusable_partial_calls() {
     let source = include_str!("../../../examples/effect-hygiene/01_higher_order_inference.yu");
     assert_eq!(run(source).1, "22\n");

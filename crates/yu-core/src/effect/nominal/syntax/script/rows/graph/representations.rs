@@ -242,7 +242,7 @@ impl Scheme {
             for (name, port) in &plan.inputs {
                 if keys.contains(name)
                     && let Some(b) = plan.cache.base.read(&instance.incoming, *port)
-                    && let Some(arg) = local.names.get_mut(name)
+                    && let Some(arg) = Rc::make_mut(&mut local.names).get_mut(name)
                 {
                     let tag = arg.scalar_tag().recover(Some(b));
                     if let Data::Scalar(_, e) | Data::Inferred(e, _) = arg {

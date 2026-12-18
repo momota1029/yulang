@@ -895,7 +895,9 @@ impl Prelude {
                     .map_err(|e| scope.locate(item, e))?;
                 initialized = true;
                 let at = scope.at(i);
-                let mut bindings = env.names.into_iter().collect::<Vec<_>>();
+                let mut bindings = Rc::unwrap_or_clone(env.names)
+                    .into_iter()
+                    .collect::<Vec<_>>();
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                 for (name, value) in bindings {
                     if let Some(label) = exports::public_name(item, &name, Some(at)) {

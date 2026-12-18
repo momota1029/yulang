@@ -165,7 +165,7 @@ impl Driver<'_> {
                 let id = self.effects.next_local;
                 self.effects.next_local += 1;
                 let actual = local
-                    .names
+                    .names_mut()
                     .insert(param.name.clone(), Data::Abstract(id))
                     .ok_or_else(|| unsupported(site))?;
                 if matches!(scheme.result,Slot::Variable(j) if i==j) {

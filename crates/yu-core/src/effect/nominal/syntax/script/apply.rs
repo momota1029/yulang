@@ -737,7 +737,8 @@ impl Partial {
                 Self::capture_name(&mut captured, env, key);
             }
         }
-        env.names.extend(Self::peers(Rc::new(members), &captured));
+        env.names_mut()
+            .extend(Self::peers(Rc::new(members), &captured));
     }
 
     pub(super) fn peers(group: Rc<Fields>, captured: &Env) -> Fields {

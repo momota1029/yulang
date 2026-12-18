@@ -13,7 +13,7 @@ pub(super) struct Modules {
     enum_scopes: HashMap<&'static str, super::super::declarations::Scope>,
     console: Option<ConsoleScope>,
     private: HashMap<&'static str, HashMap<String, Data>>,
-    exports: HashMap<&'static str, HashMap<String, Data>>,
+    exports: HashMap<&'static str, Rc<Fields>>,
     structures: HashMap<String, (Node, bool)>,
 }
 
@@ -34,7 +34,7 @@ impl Modules {
     }
 
     pub(super) fn publish(&mut self, path: &'static str, name: String, value: Data) {
-        self.exports.entry(path).or_default().insert(name, value);
+        Rc::make_mut(self.exports.entry(path).or_default()).insert(name, value);
     }
 
     pub(super) fn imported(&self, key: &str) -> Option<&Data> {
@@ -452,6 +452,7 @@ impl Driver<'_> {
                 .bundled
                 .exports
                 .get(path)
+                .map(Rc::as_ref)
                 .into_iter()
                 .chain(self.bundled.private.get(path))
                 .flat_map(|entries| entries.values().filter_map(Data::row_definition))

@@ -122,7 +122,7 @@ impl Driver<'_> {
             }
         }
         for (name, to) in replacements {
-            let Some(Data::Callback(cb)) = local.names.get_mut(name) else {
+            let Some(Data::Callback(cb)) = local.names_mut().get_mut(name) else {
                 return Err(unsupported(site));
             };
             Rc::make_mut(cb).callee = Data::Closure(to);
