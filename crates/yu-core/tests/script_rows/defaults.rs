@@ -466,7 +466,7 @@ catch field(): p::get(), k -> 42"
 }
 
 #[test]
-fn unknown_record_shape_waits_but_unit_and_ml_never_insert() {
+fn unknown_record_shape_waits_and_only_c_calls_insert_before_unit() {
     let src = "our get {x=1} y=x\nour either a = get(a)\neither 3\neither {x:true,} 3";
     let (code, types) = Prelude::standard()
         .unwrap()
@@ -474,8 +474,12 @@ fn unknown_record_shape_waits_but_unit_and_ml_never_insert() {
         .unwrap();
     assert_eq!(types[1].1, None);
     assert_eq!(code.run(&mut Vec::new(), 64).unwrap(), ["1", "true"]);
+    for call in ["get()", "get(())"] {
+        let source = format!("our get {{x=1}} y=x\nour value () = {call}\nvalue()");
+        assert_eq!(compile(&source).run(&mut Vec::new(), 64).unwrap(), ["1"]);
+    }
     for source in [
-        "our get {x=1} y=x\nour bad () = get()",
+        "our get {x=1} y=x\nour bad () = get ()",
         "our get {x=1} y=x\nour bad () = get 2",
         "our check {x=true} = if x: 1 else: 2\nour bad () = check(x=1)",
         "our bad {x=1} = if x: 1 else: 2",

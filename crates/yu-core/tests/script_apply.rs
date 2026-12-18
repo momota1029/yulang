@@ -49,7 +49,7 @@ add 4: 8"#;
 }
 
 #[test]
-fn optional_head_only_in_nonempty_c_calls() {
+fn optional_head_only_in_c_calls() {
     let f = "my f {x = 0} y = x + y\n";
     let src = format!(
         "{f}f(2)
@@ -71,6 +71,40 @@ f({{}},6)"
     }
     assert!(compile("my f {x} y = x+y\nf(2)").is_err());
     assert_eq!(run("my hello () = 7\nhello()").0, ["7"]);
+}
+
+#[test]
+fn an_empty_c_call_supplies_one_unit_after_the_same_defaults_as_explicit_unit() {
+    let src = r#"my f {x = {say "default"; 3}} () = x
+my g = f(x=9)
+my from_default () = f()
+my from_unit () = f(())
+from_default()
+from_unit()
+f()
+f(())
+f(x=4, ())
+g()
+g(())"#;
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["3", "3", "3", "3", "4", "9", "9"]);
+    assert_eq!(out, "default\ndefault\ndefault\ndefault\n");
+    for f in [
+        "my f = \\{x = 4} () -> x",
+        "my f {x = 4} (a:[] ()) = { a; x }",
+        "my id x = x\nmy a {x = 4} () = x\nmy f = id a",
+    ] {
+        assert_eq!(run(&format!("{f}\nf()\nf(())")).0, ["4", "4"]);
+    }
+    for bad in ["f ()", "f((), ())", "f({x: true,}, ())"] {
+        assert!(
+            compile(&format!("my f {{x = 3}} () = x+1\n{bad}")).is_err(),
+            "{bad}"
+        );
+    }
+    for call in ["f()", "f(())"] {
+        assert!(compile(&format!("my f {{x}} () = x\n{call}")).is_err());
+    }
 }
 
 #[test]

@@ -60,6 +60,11 @@ impl Source<'_, '_> {
         let mut fields = Product::new();
         let mut args = Vec::new();
         let mut early = 0;
+        // §3.3: f() supplies one positional unit, so even a domain
+        // resolved later must see the same omission choice as f(()).
+        if call.items.is_empty() {
+            args.push((self.g.literal(Bound::UNIT), None, tail.clone()));
+        }
         for (index, (key, arg)) in call.items.into_iter().enumerate() {
             if let Some(name) = key {
                 let value = self.actual(&arg, now)?;

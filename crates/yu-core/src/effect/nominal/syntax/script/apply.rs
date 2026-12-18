@@ -48,9 +48,6 @@ impl Driver<'_> {
         if let Some(slot) = self.before_arguments(&callee, true) {
             return self.invoke_targets(slot, env, &callee, tail, effects::Invocation::C);
         }
-        if tail.first_child().is_none() {
-            return self.supply(env, callee, Data::unit(), tail);
-        }
         let call = Arguments::read(tail)?;
         let mut args = call.items.into_iter();
         if call.named_end != 0 {
@@ -61,7 +58,15 @@ impl Driver<'_> {
             // Insertion is a property of this call's first domain, even
             // when an alternative also accepts arbitrary first arguments.
             let plan = self.call_plans.get(tail).copied();
-            if plan.unwrap_or_else(|| callee.optional_head()) {
+            let optional = plan.unwrap_or_else(|| callee.optional_head());
+            if args.len() == 0 {
+                // Unit is a known non-record first argument.
+                if optional {
+                    callee = self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
+                }
+                return self.supply(env, callee, Data::unit(), tail);
+            }
+            if optional {
                 let (_, first) = args.next().ok_or_else(|| unsupported(tail))?;
                 if callee.computation(1).is_some() || callee.param(1).is_none() {
                     if plan == Some(true)

@@ -76,9 +76,18 @@ both false
         compile(src).run(&mut Vec::new(), 128).unwrap(),
         ["4", "2", "4", "2"]
     );
+    for unit in ["()", "(())"] {
+        let source = src.replace("(3)", unit);
+        check(&source, &[("both", "bool -> int")]);
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 128).unwrap(),
+            ["4", "2", "4", "2"]
+        );
+    }
     for (domain, bad) in [
         ("{n}", "(choose b)(3)"),
-        ("r", "(choose b)()"),
+        ("{n}", "(choose b)()"),
+        ("r", "(choose b) ()"),
         ("r", "(choose b) 3"),
         ("r", "3 | (choose b)"),
     ] {

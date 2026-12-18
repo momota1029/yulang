@@ -2303,10 +2303,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 K::MlArgument | K::ColonApplicationTail => {
                     f = self.argument(f, &arg, now)?;
                 }
-                K::CallTail if arg.first_child().is_none() => {
-                    let x = self.g.literal(Bound::UNIT);
-                    f = self.g.call(f, x, None, now);
-                }
                 K::CallTail => f = self.c_call(f, &arg, now)?,
                 K::IndexTail => {
                     let key = single(&one(&arg, K::IndexItem).ok()?).ok()?;
