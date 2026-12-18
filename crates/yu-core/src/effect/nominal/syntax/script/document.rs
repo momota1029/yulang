@@ -243,6 +243,8 @@ enum Shape {
     Text,
     Formula(K),
     Expression(Option<usize>, rowan::GreenNode),
+    Quote(rowan::GreenNode),
+    EndQuote,
 }
 
 impl Key {
@@ -313,50 +315,69 @@ impl FilePlan {
                 .to_owned(),
             steps: Vec::new(),
         };
-        match yumark::plan(&doc).ok()? {
-            Plan::Single(run) => key.run(file, run, inputs),
+        key.document(&doc, file, yumark::plan(&doc).ok()?, inputs);
+        Some(key)
+    }
+
+    fn document(&mut self, doc: &Node, file: usize, plan: Plan, inputs: &mut Inputs) {
+        match plan {
+            Plan::Single(run) => self.run(doc, file, run, inputs),
             Plan::Blocks(ps) => {
                 for p in ps {
-                    key.run(file, p.into(), inputs);
+                    self.run(doc, file, p.into(), inputs);
                 }
             }
             Plan::Scoped(steps) => {
                 for step in steps {
                     match step {
-                        yumark::Step::Define(n) => key.steps.push(Shape::Define(
+                        yumark::Step::Define(n) => self.steps.push(Shape::Define(
                             n.text_range().start().into(),
                             n.green().into_owned(),
                         )),
-                        yumark::Step::Draw(p) => key.run(file, p.into(), inputs),
+                        yumark::Step::Draw(p) => self.run(doc, file, p.into(), inputs),
                     }
                 }
             }
         }
-        Some(key)
     }
 
-    fn run(&mut self, file: usize, run: RunPlan, inputs: &mut Inputs) {
+    fn run(&mut self, doc: &Node, file: usize, run: RunPlan, inputs: &mut Inputs) {
         self.steps
             .push(Shape::Run(run.method, run.paragraph, run.leaves.len()));
         for leaf in run.leaves {
             let (kind, range) = site(&leaf);
             let start = range.start;
-            inputs.add(Place::Site(file, start), marker(file, kind, range));
+            inputs.add(Place::Site(doc.clone(), start), marker(file, kind, range));
             match leaf {
                 Leaf::Text { value, .. } => {
                     self.steps.push(Shape::Text);
-                    inputs.add(Place::Text(file, start), value);
+                    inputs.add(Place::Text(doc.clone(), start), value);
                 }
                 Leaf::Embedded(n) => {
                     if let Some((expr, value)) = constant_formula(&n) {
                         self.steps.push(Shape::Formula(expr.kind()));
                         inputs.add(Place::Formula(expr), value);
                     } else {
-                        // Top-level site arguments relocate with the leaf.
-                        // Nested quotes also have sites of their own.
-                        let fixed = n.descendants().any(|n| n.kind() == K::YmDoc);
+                        let mut quotes = n.descendants().filter(|child| {
+                            matches!(
+                                child.kind(),
+                                K::InlineDocumentExpression | K::BlockDocumentExpression
+                            )
+                        });
+                        let first = quotes.next();
+                        if let Some(quote) = &first
+                            && quotes.next().is_none()
+                            && let Some((call, plan)) = quoted_argument(&n, quote)
+                        {
+                            self.steps.push(Shape::Quote(call));
+                            self.document(quote, file, plan, inputs);
+                            self.steps.push(Shape::EndQuote);
+                            continue;
+                        }
+                        // Opaque expressions with their own source markers
+                        // cannot move without recompilation.
                         self.steps.push(Shape::Expression(
-                            fixed.then_some(start),
+                            first.map(|_| start),
                             n.green().into_owned(),
                         ));
                     }
@@ -364,6 +385,20 @@ impl FilePlan {
             }
         }
     }
+}
+
+// Keep the entire application, including the quote kind and every other
+// argument. Only the document contents are compared by their drawing plan.
+// With multiple quotes in one call, retain the exact expression instead.
+fn quoted_argument(n: &Node, quote: &Node) -> Option<(rowan::GreenNode, Plan)> {
+    let mut child = one(quote, K::YmDoc).ok()?;
+    let mut key = rowan::GreenNode::new(K::YmDoc.into(), std::iter::empty());
+    while child != *n {
+        let parent = child.parent()?;
+        key = parent.green().replace_child(child.index(), key.into());
+        child = parent;
+    }
+    Some((key, yumark::plan(quote).ok()?))
 }
 
 fn constant_formula(n: &Node) -> Option<(Node, String)> {
@@ -407,8 +442,10 @@ fn marker(file: usize, kind: &str, range: std::ops::Range<usize>) -> String {
 
 #[derive(PartialEq, Eq, Hash)]
 enum Place {
-    Site(usize, usize),
-    Text(usize, usize),
+    // Match only the quote in this compilation, never an unrelated
+    // library or sibling document at the same byte offset.
+    Site(Node, usize),
+    Text(Node, usize),
     Formula(Node),
 }
 
@@ -462,11 +499,8 @@ impl Driver<'_> {
     }
 
     pub(super) fn document_text(&self, n: &Node, start: usize, value: &str) -> Expr {
-        if n.kind() == K::Manuscript
-            && let Some(params) = self.parameters()
-            && let Some(slot) = params
-                .0
-                .get(&Place::Text(self.link.map_or(0, |l| l.source_id(n)), start))
+        if let Some(params) = self.parameters()
+            && let Some(slot) = params.0.get(&Place::Text(n.clone(), start))
         {
             return Expr::Read(*slot);
         }
@@ -475,14 +509,13 @@ impl Driver<'_> {
 
     pub(super) fn document_site(&self, n: &Node, leaf: &Leaf) -> Expr {
         let (kind, range) = site(leaf);
-        let file = self.link.map_or(0, |l| l.source_id(n));
-        if n.kind() == K::Manuscript
-            && let Some(slot) = self
-                .parameters()
-                .and_then(|p| p.0.get(&Place::Site(file, range.start)))
+        if let Some(slot) = self
+            .parameters()
+            .and_then(|p| p.0.get(&Place::Site(n.clone(), range.start)))
         {
             return Expr::Read(*slot);
         }
+        let file = self.link.map_or(0, |l| l.source_id(n));
         Expr::Literal(Value::Text(marker(file, kind, range).into()))
     }
 }

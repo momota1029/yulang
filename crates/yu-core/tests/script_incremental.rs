@@ -379,6 +379,36 @@ say ((html {{site:"",}}).render book)
     }
 
     #[test]
+    fn a_document_argument_rebinds_its_sites_but_keeps_the_enclosing_call() {
+        let mut editor = session();
+        let header =
+            include_str!("fixtures/yumark_sites.yu").replace("= escape s", "= f.site + escape s");
+        let prefix = format!(
+            r#"{header}
+my wrap tag d = {{ say tag; d (html {{site:"",}}) }}
+my other tag d = {{ say tag; d (html {{site:"",}}) }}
+say ((html {{site:"",}}).render (manuscript::get()))
+...
+"#
+        );
+        for (cmd, tag, body, hit) in [
+            ("wrap", "a", "前 $x$。\n\n$$x+1$$\n\n後", false),
+            ("wrap", "a", "日本語 $x/y$。\n\n$$x+12$$\n\n次", true),
+            ("wrap", "b", "日本語 $x/y$。\n\n$$x+12$$\n\n次", false),
+            ("other", "b", "日本語 $x/y$。\n\n$$x+12$$\n\n次", false),
+            ("other", "b", "前と後", false),
+            ("other", "b", "改訂", true),
+            ("other", "b", r#"改訂\escape("x")"#, false),
+            ("other", "b", r#"改訂\escape("y")"#, false),
+        ] {
+            let src = format!(r#"{prefix}\{cmd}("{tag}"){{{body}}}"#);
+            let result = compare(&mut editor, &src, hit);
+            assert!(result.starts_with(&format!("{tag}\n")));
+            assert!(result.contains("text:"));
+        }
+    }
+
+    #[test]
     fn formula_values_change_but_structure_and_embedded_code_invalidate() {
         let mut editor = session();
         let (prefix, _) = SOURCE.split_once("\n...\n").unwrap();
