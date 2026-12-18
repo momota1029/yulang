@@ -193,6 +193,7 @@ import Yulang.BlockDocument
 import Yulang.Manuscript
 import Yulang.ManuscriptBindings
 import Yulang.ManuscriptDispatch
+import Yulang.DirectDictionary
 import Yulang.Pagination
 import Yulang.LineBreaking
 import Yulang.GlyphLayout

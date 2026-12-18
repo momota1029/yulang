@@ -4,6 +4,8 @@ Navigation aid. Each document is authoritative only for its own text and scope; 
 
 - [Yumark の文書値と組版の境界](yumark-typesetting.md) — Draft。[文書値の仕様](../../spec/yumark.md)、描画の辞書、文書の評価と Rust の組版、ページ参照、改ページの検算、証明の範囲を扱う。[論文を書くまでの開発計画](../plan/yumark.md) と [決定記録](../questions/yumark-document-expression.md) を参照。
 
+- [型が決まった辞書の直接適用](2026-12-18-direct-dictionary.md) — Draft。文字列を扱う辞書の検査と特殊化、原稿の独立した数式を扱う。
+
 - [スクリプトの実行と残りの型検査](2026-12-18-run-before-check.md) — Draft。単一ファイルの独立な関数群、実行済みの副作用、実行と検査の診断を扱う。
 
 - [型と符号付き effect 行を一つの制約グラフで解く](2026-12-15-unified-inference.md) — Draft。Simple-sub の境界伝播、符号付き重みと残余、一般化と辞書解決、健全性の目標、構造体と parser token の実装・核の照合。

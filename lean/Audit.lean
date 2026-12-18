@@ -12521,3 +12521,4 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Bindings.compound_demand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Bindings.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Dispatch.sound
+#print axioms Yulang.DirectDictionary.exact
