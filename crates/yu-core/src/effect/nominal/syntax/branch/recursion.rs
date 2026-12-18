@@ -2,9 +2,11 @@
 //! A dependency on a script-only definition keeps the whole caller SCC
 //! in the script elaborator. No partly resolved group reaches inference.
 use super::*;
-use crate::recursive::graph;
+use crate::recursive::{branch::Union, graph};
 use std::{collections::HashSet, rc::Rc};
+mod header;
 mod objects;
+use header::Parameter;
 use objects::Object;
 pub(in super::super) use objects::Objects;
 
@@ -72,8 +74,11 @@ impl Library {
 
     pub fn add_case(&mut self, group: Vec<(Function, Node)>) -> Result<usize, Diagnostic> {
         let root = self.next_symbol();
-        self.objects
-            .extend(group.into_iter().map(|(f, n)| Some((Object::Owned(f), n))));
+        self.objects.extend(
+            group
+                .into_iter()
+                .map(|(f, n)| Some((Object::Owned(f, None), n))),
+        );
         self.addresses.resize(self.objects.len(), 0);
         self.link([root])?;
         Ok(self.addresses[root])
@@ -98,8 +103,10 @@ impl Library {
         let mut cursor = 0;
         while let Some(&id) = queue.get(cursor) {
             let (object, site) = self.objects[id].take().expect("closed dependency");
-            let mut f = object.relocatable();
-            let linked = calls(&mut f, |target| *target = activate(*target, &mut queue));
+            let (mut f, input) = object.relocatable();
+            let linked = calls(&mut f, input, |target| {
+                *target = activate(*target, &mut queue)
+            });
             if !linked {
                 return Err(unsupported(&site));
             }
@@ -122,13 +129,17 @@ impl Prelude {
         let mut seen = HashSet::new();
         let mut shadowed = HashSet::new();
         let mut candidates = Vec::new();
+        let mut casts = false;
         for (index, item) in items
-            .filter(|n| n.kind() == K::BindingStatement)
+            .filter(|n| {
+                casts |= n.kind() == K::CastDeclaration;
+                n.kind() == K::BindingStatement
+            })
             .enumerate()
         {
             let binding = match cache.as_ref().and_then(|(old, _)| old.header(index, &item)) {
                 Some((name, param, rhs)) => Ok((name, Some(param), rhs)),
-                None => self.binding(&item),
+                None => self.recursive_binding(&item, types),
             };
             let name = match &binding {
                 Ok((name, ..)) => Some(name.clone()),
@@ -147,7 +158,10 @@ impl Prelude {
                 candidates.push((name, param, rhs));
             }
         }
-        candidates.retain(|(name, ..)| !shadowed.contains(name));
+        // The script elaborator owns implicit conversions at annotated
+        // boundaries. A cast may be declared after its use.
+        candidates
+            .retain(|(name, param, _)| !shadowed.contains(name) && !(casts && param.annotated()));
         if candidates.is_empty() {
             return Ok(Library::default());
         }
@@ -188,8 +202,13 @@ impl Prelude {
             }
             let key = edits.as_ref().map(|_| param.clone());
             let offset = scope.lifted.len();
-            let body = match scope.function(param, &rhs) {
-                Ok(body) => Some(body),
+            let body = match scope.function(param.name, &rhs) {
+                Ok(mut f) => {
+                    if let Some(ty) = param.output {
+                        f.body = Expr::Ascribe(ty, Box::new(f.body));
+                    }
+                    Some(f)
+                }
                 // A missing integer or Boolean arm is a source error,
                 // including in an unused declaration.
                 Err(e) if e.cause == Cause::NonExhaustiveCase => return Err(e),
@@ -208,7 +227,7 @@ impl Prelude {
                 {
                     e.save(i, key, &sites[i].1, f)
                 } else {
-                    Object::Owned(f)
+                    Object::Owned(f, param.input)
                 }
             }));
         }
@@ -217,7 +236,7 @@ impl Prelude {
         for lifted in scope.lifted {
             let (body, site) = lifted.expect("completed lifted body");
             sites.push((None, site));
-            bodies.push(Some(Object::Owned(body)));
+            bodies.push(Some(Object::Owned(body, None)));
         }
         let mut edges = vec![Vec::new(); bodies.len()];
         for (i, body) in bodies.iter_mut().enumerate() {
@@ -271,11 +290,19 @@ impl Prelude {
 }
 
 // The same walk identifies scalar dependencies and relocates their calls.
-fn calls(f: &mut Function, mut visit: impl FnMut(&mut usize)) -> bool {
+fn calls(f: &mut Function, mut input: Option<Union>, mut visit: impl FnMut(&mut usize)) -> bool {
     let mut stack = vec![&mut f.body];
     stack.extend(&mut f.bindings);
     while let Some(e) = stack.pop() {
         match e {
+            // Every Read(0) constrains the same immutable argument. At
+            // link time attach one exact (non-widening) ascription to
+            // an existing read, including reads inside unexecuted arms.
+            Expr::Read(0) => {
+                if let Some(ty) = input.take() {
+                    *e = Expr::Ascribe(ty, Box::new(Expr::Read(0)));
+                }
+            }
             Expr::Literal(_) | Expr::Read(_) | Expr::Capture(_) => (),
             Expr::Call(i, x) => {
                 visit(i);
@@ -306,6 +333,10 @@ fn calls(f: &mut Function, mut visit: impl FnMut(&mut usize)) -> bool {
                 return false;
             }
         }
+    }
+    if let Some(ty) = input {
+        // Even a discarded argument has to satisfy the signature.
+        f.bindings.push(Expr::Ascribe(ty, Box::new(Expr::Read(0))));
     }
     true
 }

@@ -60,20 +60,25 @@ pub(super) enum Param {
     },
 }
 
-impl Param {
-    pub(super) fn read(mut node: Node) -> Self {
-        while let Ok(group) = one(&node, K::ParenthesizedPattern) {
-            if group.first_child().is_none() {
-                return Self::Unit;
-            }
-            if product::comma(&group) {
-                break;
-            }
-            let Ok(inner) = one(&group, K::Pattern) else {
-                break;
-            };
-            node = inner;
+pub(in super::super) fn parameter_pattern(mut node: Node) -> Option<Node> {
+    while let Ok(group) = one(&node, K::ParenthesizedPattern) {
+        group.first_child()?;
+        if product::comma(&group) {
+            break;
         }
+        let Ok(inner) = one(&group, K::Pattern) else {
+            break;
+        };
+        node = inner;
+    }
+    Some(node)
+}
+
+impl Param {
+    pub(super) fn read(node: Node) -> Self {
+        let Some(node) = parameter_pattern(node) else {
+            return Self::Unit;
+        };
         let optional_record = node
             .first_child()
             .filter(|n| n.kind() == K::RecordPattern)

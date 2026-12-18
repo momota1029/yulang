@@ -1,7 +1,7 @@
 //! First-order functions still use logical symbols here. A cached
 //! object has no source locations, runtime addresses or lifted arms.
 use super::super::super::{K, children, one};
-use super::{Function, Node, Rc, calls};
+use super::{Function, Node, Parameter, Rc, Union, calls};
 use rowan::GreenNode;
 
 #[derive(Default)]
@@ -18,24 +18,26 @@ pub(super) struct Edits<'a> {
 }
 
 pub(super) enum Object {
-    Owned(Function),
+    Owned(Function, Option<Union>),
     Shared(Rc<Lowered>),
 }
 
 pub(super) struct Lowered {
     header: GreenNode,
-    param: String,
+    param: Parameter,
     rhs: GreenNode,
     code: Function,
     targets: Vec<usize>,
 }
 
 impl Objects {
-    // Only cache a successful unary header from Prelude::binding. The
-    // prelude is fixed, but the current RHS and duplicate-name checks
-    // must still come from this revision. An index is just a hint.
-    pub(super) fn header(&self, i: usize, item: &Node) -> Option<(String, String, Node)> {
+    // A type alias can change independently of the header. Resolve typed
+    // headers again and compare the resulting parameter before reusing IR.
+    pub(super) fn header(&self, i: usize, item: &Node) -> Option<(String, Parameter, Node)> {
         let entry = self.slots.get(i)?.as_ref()?;
+        if entry.param.annotated() {
+            return None;
+        }
         let [head, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
         if &*entry.header != head.green().as_ref() {
             return None;
@@ -47,7 +49,7 @@ impl Objects {
     pub(super) fn start<'a>(
         &'a mut self,
         old: &'a Self,
-        candidates: &[(String, String, Node)],
+        candidates: &[(String, Parameter, Node)],
     ) -> Edits<'a> {
         self.slots.resize(candidates.len(), None);
         let old = if old
@@ -66,9 +68,9 @@ impl Objects {
 }
 
 impl Edits<'_> {
-    pub(super) fn load(&mut self, i: usize, param: &str, rhs: &Node) -> Option<Object> {
+    pub(super) fn load(&mut self, i: usize, param: &Parameter, rhs: &Node) -> Option<Object> {
         let entry = self.old.get(i)?.as_ref()?;
-        if entry.param != param || &*entry.rhs != rhs.green().as_ref() {
+        if &entry.param != param || &*entry.rhs != rhs.green().as_ref() {
             return None;
         }
         self.next.slots[i] = Some(entry.clone());
@@ -79,16 +81,16 @@ impl Edits<'_> {
     pub(super) fn save(
         &mut self,
         i: usize,
-        param: String,
+        param: Parameter,
         rhs: &Node,
         mut code: Function,
     ) -> Object {
         let mut targets = Vec::new();
-        if !calls(&mut code, |t| targets.push(*t)) {
-            return Object::Owned(code);
+        if !calls(&mut code, None, |t| targets.push(*t)) {
+            return Object::Owned(code, param.input);
         }
         let Some(head) = rhs.parent().and_then(|body| body.prev_sibling()) else {
-            return Object::Owned(code);
+            return Object::Owned(code, param.input);
         };
         let entry = Rc::new(Lowered {
             header: head.green().into_owned(),
@@ -106,7 +108,7 @@ impl Edits<'_> {
 impl Object {
     pub(super) fn dependencies(&mut self, edges: &mut Vec<usize>) -> bool {
         match self {
-            Self::Owned(f) => calls(f, |target| edges.push(*target)),
+            Self::Owned(f, _) => calls(f, None, |target| edges.push(*target)),
             Self::Shared(e) => {
                 edges.extend_from_slice(&e.targets);
                 true
@@ -115,10 +117,10 @@ impl Object {
     }
 
     // Only reachable objects need a private copy for address patching.
-    pub(super) fn relocatable(self) -> Function {
+    pub(super) fn relocatable(self) -> (Function, Option<Union>) {
         match self {
-            Self::Owned(f) => f,
-            Self::Shared(e) => e.code.clone(),
+            Self::Owned(f, input) => (f, input),
+            Self::Shared(e) => (e.code.clone(), e.param.input),
         }
     }
 }

@@ -508,9 +508,16 @@ fn solve_component(
     }
     if !valid {
         let site = &fs[0].body;
-        // Report a closed recursive entry at its declaration, with the
-        // same diagnostic as the branch image checker.
-        let mut issue = if g.has_script_family(d.lib.exports.acts.len()) || fs[0].entry.is_some() {
+        // A written signature is checked by the source solver, even when
+        // the group also qualifies for a scalar entry. Only wholly inferred
+        // recursive groups share the branch image checker's diagnostic.
+        let inferred_entry = fs[0].entry.is_some()
+            && fs.iter().all(|f| {
+                f.result.is_none()
+                    && matches!(f.params.as_slice(), [Param::Pattern { node, .. }]
+                if node.last_child().is_some_and(|n| n.kind() == K::IdentifierPattern))
+            });
+        let mut issue = if g.has_script_family(d.lib.exports.acts.len()) || inferred_entry {
             stored::inconsistent(site)
         } else {
             mismatch(site)

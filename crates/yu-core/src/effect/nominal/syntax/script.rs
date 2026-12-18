@@ -44,6 +44,7 @@ mod lists;
 mod patterns;
 mod poly;
 mod product;
+pub(super) use bindings::parameter_pattern;
 pub(super) use product::record_literal;
 mod document;
 mod manuscript;

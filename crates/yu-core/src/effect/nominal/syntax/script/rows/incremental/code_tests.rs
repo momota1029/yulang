@@ -138,3 +138,19 @@ fn paired_codegen() {
         println!("pair {i} inference_us={a} code_us={b} {:?}", edit.stats());
     }
 }
+
+#[test]
+fn scalar_header_edits_invalidate_argument_and_result_constraints() {
+    let mut session = Incremental::default();
+    let source = "my down x = if x == 0: 1 else: down (x-1)\nsay (down 3)\nsay [1,2]";
+    for param in ["x", "(x:int)", "(x:int):int", "(x:int)", "x"] {
+        let edited = source.replace("down x =", &format!("down {param} ="));
+        assert_eq!(compare(&mut session, &edited), "1\n[1, 2]\n");
+        assert_eq!(session.stats().reused_objects, 0);
+        assert_eq!(
+            compare(&mut session, &edited.replace("down 3", "down 2")),
+            "1\n[1, 2]\n"
+        );
+        assert!(session.stats().reused_objects > 0);
+    }
+}
