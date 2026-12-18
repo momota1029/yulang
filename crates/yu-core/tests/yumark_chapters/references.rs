@@ -96,3 +96,98 @@ fn chapter_handles_survive_text_edits_but_a_rename_invalidates_the_import() {
         output(&book.compile(&changed).unwrap(), &[])
     );
 }
+
+#[test]
+fn a_caption_posts_when_the_title_is_drawn_even_if_the_body_is_dropped() {
+    let book = Book::new("caption-handler");
+    let src = r#"use std::yumark::format::*
+use std::yumark::html::*
+my capture(a: [label] _) = catch a:
+    label::named(), k -> capture k("図")
+    label::posted (name, title), k -> name + title + k()
+    v -> v
+my draw(title: _ -> [label] _, body): str = capture title(html {tag:0,})
+my skip(title: _ -> [label] _, body) = body(html {tag:0,})
+say skipped.name
+say((html {tag:0,}).render(manuscript::get()))
+...
+\draw:picture[題]{捨てる}
+\skip:skipped[捨てる]{本文}
+"#;
+    assert_eq!(
+        output(&book.compile(src).unwrap(), &[]),
+        "skipped\n<p>picture図題</p><p><p>本文</p></p>\n"
+    );
+}
+
+#[test]
+fn display_and_row_names_are_file_bindings_at_their_own_source_spans() {
+    let book = Book::new("formula-sites");
+    let src = r#"use std::yumark::format::*
+use std::yumark::typeset::*
+say whole.name
+say pair.name
+say left.name
+say right.name
+my legacy = "literal"
+say legacy
+...
+$$:whole
+x = 1
+$$
+$$::pair
+a = 1 \label:left \
+b = 2 \label:right
+$$
+$$
+c = 3 \label("legacy")
+$$
+"#;
+    assert_eq!(
+        output(&book.compile(src).unwrap(), &["--html".into()]),
+        "whole\npair\nleft\nright\nliteral\n"
+    );
+    for name in ["whole", "pair", "left", "right"] {
+        let twice = src.replace("...\n", &format!("...\n#:{name} 先に宣言\n"));
+        let err = book.error(&twice);
+        assert_eq!(err.cause, Cause::Duplicate(name.into()));
+        assert_eq!(&twice[err.range.clone()], name);
+        assert!(err.range.start > twice.find("先に宣言").unwrap());
+    }
+}
+
+#[test]
+fn row_declarations_are_local_to_direct_displays_including_gather() {
+    let book = Book::new("formula-boundaries");
+    let src = r#"use std::yumark::format::*
+use std::yumark::typeset::*
+my outside = "quoted"
+my local = "nested"
+my short = "inline"
+my sample = '{
+$$:outside
+x = 7
+$$
+$$
+c = 4 \label:local
+$$
+}
+say outside
+say local
+say short
+say plain.name
+say inner.name
+...
+$$
+c = 2 \label:plain
+$$
+$$
+gather(a=1 \label:inner,b=2)
+$$
+$x \label:short$
+"#;
+    assert_eq!(
+        output(&book.compile(src).unwrap(), &["--html".into()]),
+        "quoted\nnested\ninline\nplain\ninner\n"
+    );
+}

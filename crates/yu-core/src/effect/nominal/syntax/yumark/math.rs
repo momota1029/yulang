@@ -77,7 +77,17 @@ fn items(n: &Node) -> Vec<Item> {
 }
 
 pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
-    let body = one(n, K::MathBody)?;
+    // The projected manuscript gives a declared group its own site.
+    // Quoted and nested formulas retain the literal identifier token.
+    let mut children = n.children().peekable();
+    let declared = children.next_if(|c| c.kind() == K::IdentifierExpression);
+    let body = children
+        .next()
+        .filter(|c| c.kind() == K::MathBody)
+        .ok_or_else(|| unsupported(n))?;
+    if children.next().is_some() {
+        return Err(unsupported(n));
+    }
     let mut out = Output::default();
     let xs = items(&body);
     let branches = n.children_with_tokens().any(|t| t.kind() == K::ColonColon);
@@ -91,9 +101,11 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
         || (n.kind() == K::BlockMathExpression
             && (gather || xs.iter().any(|x| matches!(symbol(x), "&" | "\\"))))
     {
-        let name = n.children_with_tokens().find_map(|x| match x {
-            T(t) if t.kind() == K::Identifier => Some(t),
-            _ => None,
+        let name = declared.and_then(|id| id.first_token()).or_else(|| {
+            n.children_with_tokens().find_map(|x| match x {
+                T(t) if t.kind() == K::Identifier => Some(t),
+                _ => None,
+            })
         });
         let key = (split || branches).then(|| name.as_ref().map_or("", |t| t.text()));
         if let [T(t), N(g)] = xs.as_slice()

@@ -130,7 +130,7 @@ pub(in super::super) fn embed(n: GreenNode, line_command: bool) -> GreenNode {
 }
 
 // The private companion call has exactly the width of the written name.
-// Only the first block gets the registration, even in a longer argument list.
+// Only the first document gets the registration, including a caption title.
 fn register(name: &str) -> GreenNode {
     let head = GreenNode::new(
         K::IdentifierExpression.into(),
@@ -150,9 +150,17 @@ fn register(name: &str) -> GreenNode {
 
 fn labelled(mut prefix: Vec<Part>, lambda: &rowan::GreenNodeData) -> GreenNode {
     let mut block = prefix.split_off(1);
-    // suspend() used the opening brace for its parameter. Restore that
-    // byte here so all embedded source locations keep their old offsets.
-    block.push(GreenToken::new(K::LBrace.into(), "{").into());
+    // Restore the opening delimiter consumed by suspend(). A caption
+    // posts when the title is drawn, before any part of the body.
+    let inline = lambda
+        .children()
+        .any(|c| c.kind() == K::InlineDocumentExpression.into());
+    let (kind, opening) = if inline {
+        (K::LBracket, "[")
+    } else {
+        (K::LBrace, "{")
+    };
+    block.push(GreenToken::new(kind.into(), opening).into());
     block.push(
         GreenNode::new(
             K::Statement.into(),

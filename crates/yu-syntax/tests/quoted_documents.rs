@@ -621,3 +621,24 @@ fn long_argument_sequences_are_flat_and_stop_before_an_outer_quote() {
         format!("\\command{}", suffix.trim_end())
     );
 }
+
+#[test]
+fn a_title_declares_a_reference_only_with_its_following_block() {
+    let src = "...\n  \\figure:plot[外[内]側] {図}\n\\table:data[表題]\r\n\t{表}\n  \\f:ordinary[題]\n\n{段落}\n前\\f:other[題]{本文}\n\\f:more[一][二]{本文}\n";
+    let file = parse(src);
+    assert!(file.structural_recoveries().is_empty());
+    let commands: Vec<_> = file
+        .source_root()
+        .syntax()
+        .descendants()
+        .filter(|n| n.kind() == K::YmCommand)
+        .map(|n| n.text().to_string())
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            "  \\figure:plot[外[内]側] {図}",
+            "\\table:data[表題]\r\n\t{表}"
+        ]
+    );
+}

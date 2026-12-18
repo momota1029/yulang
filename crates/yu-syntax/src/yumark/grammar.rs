@@ -2585,12 +2585,23 @@ where
                     if self.manuscript
                         && outer_close.is_none()
                         && colon > start + 1
-                        && self.labelled_block(colon, limit)
+                        && let Some(opening) = self.named_document_start(colon, limit)
                     {
-                        self.sink.enter(SyntaxKind::YmCommand);
-                        self.emit_horizontal_to(start);
-                        self.parse_inline_reference(limit, true);
-                        self.sink.exit();
+                        // A title can itself contain commands and brackets.
+                        // Classify it only after the ordinary argument parser
+                        // has seen the following block. Never rescan the title.
+                        let mark = self.sink.checkpoint();
+                        let titled = opening == SyntaxKind::LBracket;
+                        if titled && self.position < start {
+                            self.emit_token(SyntaxKind::YmText, self.position..start);
+                        } else {
+                            self.emit_horizontal_to(start);
+                        }
+                        let captioned = self.parse_inline_reference(limit, true);
+                        if !titled || captioned {
+                            self.sink.start_enter_at(&mark, SyntaxKind::YmCommand);
+                            self.sink.exit();
+                        }
                         continue;
                     }
                 }
@@ -2911,20 +2922,27 @@ where
         }
     }
 
-    fn labelled_block(&self, mut end: usize, limit: usize) -> bool {
+    fn named_document_start(&self, mut end: usize, limit: usize) -> Option<SyntaxKind> {
         while self.source[end..limit].starts_with("::") {
             let next = identifier_end(self.source, end + 2, limit);
             if next == end + 2 {
-                return false;
+                return None;
             }
             end = next;
         }
         if !self.source[end..limit].starts_with(':') {
-            return false;
+            return None;
         }
         let name = identifier_end(self.source, end + 1, limit);
-        name > end + 1
-            && self.source[self.argument_gap(name, limit, true).1..limit].starts_with('{')
+        if name == end + 1 {
+            return None;
+        }
+        if self.source[name..limit].starts_with('[') {
+            return Some(SyntaxKind::LBracket);
+        }
+        self.source[self.argument_gap(name, limit, true).1..limit]
+            .starts_with('{')
+            .then_some(SyntaxKind::LBrace)
     }
 
     fn argument_gap(&self, from: usize, limit: usize, multiline: bool) -> (usize, usize) {
@@ -2946,7 +2964,7 @@ where
 
     // Commit a gap only once the next argument is known. All other
     // whitespace belongs to the containing document, including blank lines.
-    fn command_arguments(&mut self, owner: RecoveryOwner, limit: usize, multiline: bool) {
+    fn command_arguments(&mut self, owner: RecoveryOwner, limit: usize, multiline: bool) -> bool {
         use SyntaxKind as K;
         let home = if owner == RecoveryOwner::InlineApply {
             K::YmInlineApplyArgs
@@ -2954,6 +2972,8 @@ where
             K::YmYulangArgs
         };
         let mut after_block = false;
+        let mut count = 0;
+        let mut captioned = false;
         while self.position < limit {
             let (gap, start) = self.argument_gap(self.position, limit, multiline);
             if start == limit {
@@ -2976,6 +2996,8 @@ where
                 self.emit_horizontal_to(start);
             }
             after_block = open == b'{';
+            captioned |= count == 1 && after_block;
+            count += 1;
             if open == b'(' {
                 self.parse_yulang_arguments(home, owner, limit);
             } else {
@@ -2985,6 +3007,7 @@ where
         if self.position < limit && self.source.as_bytes()[self.position] == b';' {
             self.emit_token(K::Semicolon, self.position..self.position + 1);
         }
+        captioned
     }
 
     fn command_document(&mut self, owner: RecoveryOwner, limit: usize, block: bool) {
@@ -3007,7 +3030,7 @@ where
         self.sink.exit();
     }
 
-    fn parse_inline_reference(&mut self, limit: usize, multiline: bool) {
+    fn parse_inline_reference(&mut self, limit: usize, multiline: bool) -> bool {
         self.sink.enter(SyntaxKind::YmInlineRef);
         let slash = self.position;
         self.emit_token(SyntaxKind::YmBackslash, slash..slash + 1);
@@ -3042,8 +3065,8 @@ where
                 );
             }
         }
-        if self.executable {
-            self.command_arguments(RecoveryOwner::InlineReference, limit, multiline);
+        let captioned = if self.executable {
+            self.command_arguments(RecoveryOwner::InlineReference, limit, multiline)
         } else {
             // Doc comments keep their single optional parenthesized list.
             if self.position < limit && self.source.as_bytes()[self.position] == b'(' {
@@ -3056,8 +3079,10 @@ where
             if self.position < limit && self.source.as_bytes()[self.position] == b';' {
                 self.emit_token(SyntaxKind::Semicolon, self.position..self.position + 1);
             }
-        }
+            false
+        };
         self.sink.exit();
+        captioned
     }
 
     fn finish_line(&mut self, line: PhysicalLine) {

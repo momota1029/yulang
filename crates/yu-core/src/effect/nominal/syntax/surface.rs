@@ -86,16 +86,21 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
             }
             Some(NodeOrToken::Token(t)) => {
                 let kind = frame.node.kind();
-                let heading = kind == K::YmHeading.into() && t.kind() == K::Identifier.into();
-                let command = kind == K::YmInlineRef.into() && t.kind() == K::YmText.into();
-                if heading || command {
-                    let mut parents = stack.iter().rev().skip(1).map(|f| f.node.kind());
-                    if (!command || parents.next() == Some(K::YmCommand.into()))
-                        && parents.next() == Some(K::YmDoc.into())
-                        && parents.next() == Some(K::Manuscript.into())
-                        && yu_syntax::is_yumark_identifier(t.text())
-                    {
-                        sites.anchors.push(rowan::TextSize::from(offset as u32));
+                let equation =
+                    kind == K::BlockMathExpression.into() && t.kind() == K::Identifier.into();
+                if (equation
+                    || kind == K::YmHeading.into() && t.kind() == K::Identifier.into()
+                    || kind == K::YmInlineRef.into() && t.kind() == K::YmText.into())
+                    && declaration_site(&stack)
+                    && yu_syntax::is_yumark_identifier(t.text())
+                {
+                    sites.anchors.push(rowan::TextSize::from(offset as u32));
+                    if equation {
+                        // Preserve the name's exact span as a declaration site.
+                        stack.last_mut().unwrap().replace(
+                            GreenNode::new(K::IdentifierExpression.into(), [t.to_owned().into()])
+                                .into(),
+                        );
                     }
                 }
                 offset += usize::from(t.text_len());
@@ -183,6 +188,38 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
         testing,
         math,
         math_type,
+    }
+}
+
+// Only the immediate manuscript declares names. Stop at the first
+// intervening quotation, inline formula or embedded Yulang expression.
+fn declaration_site(stack: &[Frame<'_>]) -> bool {
+    let mut path = stack.iter().rev().map(|f| f.node.kind());
+    let direct_display: [rowan::SyntaxKind; 3] =
+        [K::YmInlineRef, K::YmDoc, K::Manuscript].map(Into::into);
+    let document: [rowan::SyntaxKind; 2] = [K::YmDoc, K::Manuscript].map(Into::into);
+    match path.next() {
+        Some(k) if k == K::YmHeading.into() => path.take(2).eq(document),
+        Some(k) if k == K::BlockMathExpression.into() => path.take(3).eq(direct_display),
+        Some(k) if k == K::YmInlineRef.into() => {
+            let mut owners = path.skip_while(|&k| k == K::MathGroup.into());
+            match owners.next() {
+                Some(k) if k == K::YmCommand.into() => owners.take(2).eq(document),
+                Some(k) if k == K::MathBody.into() => {
+                    // Only the unqualified short form \label:name.
+                    owners.next() == Some(K::BlockMathExpression.into())
+                        && owners.take(3).eq(direct_display)
+                        && stack.last().unwrap().node.children().all(|c| match c {
+                            NodeOrToken::Token(t) => {
+                                t.kind() != K::Identifier.into() || t.text() == "label"
+                            }
+                            NodeOrToken::Node(_) => false,
+                        })
+                }
+                _ => false,
+            }
+        }
+        _ => false,
     }
 }
 
