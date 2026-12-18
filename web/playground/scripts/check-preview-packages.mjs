@@ -6,8 +6,9 @@ import {pathToFileURL} from "node:url";
 import {isDeepStrictEqual} from "node:util";
 import {chromium} from "playwright-core";
 
-const [packages, article] = process.argv.slice(2);
-assert.ok(packages && article, "expected packages and default preview HTML paths");
+const [packages, article, option] = process.argv.slice(2);
+assert.ok(option === undefined || option === "--compare-edits", "unknown comparison mode");
+assert.ok(packages && article, "expected two preview HTML paths");
 const files = {"introduction.yu": "", "conclusion.yu": "", "experiment.yu": ""};
 for (const name of ["main.yu", "method.yu"]) {
     files[name] = readFileSync(new URL("../../../examples/yumark_packages/" + name, import.meta.url),
@@ -24,7 +25,7 @@ function equal(a, b) {
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
 
-async function open(prepared) {
+async function open(prepared, path = prepared ? packages : article) {
     const page = await browser.newPage({viewport: {width: 940, height: 780}, locale: "ja-JP"});
     const errors = [];
     page.on("pageerror", e => errors.push(String(e)));
@@ -41,7 +42,7 @@ async function open(prepared) {
             window.result = {times: {compile, execute, layout, drawn, elapsed}, reused, count, pages, map};
         });
     }, prepared ? null : files);
-    await page.goto(pathToFileURL(prepared ? packages : article).href + "?measure");
+    await page.goto(pathToFileURL(path).href + "?measure");
 
     async function read() {
         await page.waitForFunction(() => window.result || !document.querySelector("#error").hidden);
@@ -94,7 +95,33 @@ async function edits({first, edit}) {
     return samples;
 }
 
-try {
+// With --compare-edits the two paths are prepared package builds of the
+// same manuscript. Keep both workers and their fonts alive for all pairs.
+async function compareEdits() {
+    const before = await open(true, article);
+    const after = await open(true, packages);
+    equal(before.first, after.first);
+    const samples = [];
+    let reference;
+    for (let i = 0; i <= 3; i++) {
+        const pair = {};
+        for (const run of i % 2 ? [after, before] : [before, after]) {
+            const changed = await run.edit(edited, false);
+            const restored = await run.edit(original, false);
+            assert.ok(!isDeepStrictEqual(changed.pages, run.first.pages));
+            reference ??= changed;
+            equal(reference, changed);
+            equal(run.first, restored);
+            pair[run === after ? "after" : "before"] = [changed.times, restored.times];
+        }
+        if (i) samples.push(pair);
+    }
+    equal(reference, await after.edit(edited, true));
+    equal(after.first, await after.edit(original, true));
+    return {samples};
+}
+
+async function compareStartup() {
     const startup = [];
     for (let i = 0; i <= 3; i++) {
         const pair = {};
@@ -110,7 +137,12 @@ try {
     }
     const run = await open(true);
     const samples = await edits(run);
-    console.log(JSON.stringify({browser: browser.version(), startup, edits: samples}));
+    return {startup, edits: samples};
+}
+
+try {
+    const results = option === "--compare-edits" ? await compareEdits() : await compareStartup();
+    console.log(JSON.stringify({browser: browser.version(), ...results}));
 } finally {
     await browser.close();
 }

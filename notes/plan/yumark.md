@@ -15,6 +15,10 @@ Status: Draft
    [子原稿](../../examples/yumark_packages/method.yu)の式と図表を参照する。
 3. 同じ原稿で HTML と PDF のリンク、Wasm の起動、数式の編集と取り消しを調べる。
    [検査と計測の再現手順](../verification/2026-12-19-yumark-packages.md)に結果をまとめる。
+4. 数式を直すたびに繰り返す引数の構築と、書体データの十進変換を減らす。
+   [同じ原稿での比較](../verification/2026-12-19-yumark-metrics.md)では引数準備と VM の
+   中央値が 9.55 ms から 7.85 ms に下がった。更新後の第2フレームまでは 42.05 ms で、
+   30 ms 前後という目安には届いていない。
 
 ### パッケージを選ぶ
 
