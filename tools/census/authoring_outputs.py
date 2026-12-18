@@ -26,6 +26,26 @@ def scripts(builds):
     print("40 scripts: types, output and roots agree", flush=True)
 
 
+def record_errors(builds):
+    # Check both the category and the entire printed range, including a
+    # failure inside a nested default and a tuple/record disagreement.
+    cases = [
+        "our f r = {..r,port:0}\nour bad () = (f {}).x",
+        "our f r = {x:true,..r}\nour bad () = (f {x:0,}).x 3",
+        "our f r = {..r}\nour bad () = f (1,2)",
+        "our read r s = {..r,child:s}.child.x\nour bad () = read {child:{},} {x:1,}",
+    ]
+    for source in cases:
+        outputs = []
+        for build in builds:
+            result = subprocess.run([build / "yulang", "check", "-"], input=source.encode(),
+                                    capture_output=True, timeout=15)
+            assert result.returncode == 1 and b"InconsistentTypes" in result.stderr, (source, result)
+            outputs.append((result.returncode, result.stdout, result.stderr))
+        assert outputs[0] == outputs[1], (source, outputs)
+    print("Record and tuple diagnostics agree", flush=True)
+
+
 def manuscripts(builds, folder):
     template = Path("notes/verification/yumark-math-script.yu").read_text()
     folder.mkdir()
@@ -40,6 +60,12 @@ def manuscripts(builds, folder):
     child = folder / "method.yu"
     source = child.read_text()
     compare(builds, main, child, source, source.replace("sqrt(3^2+4^2)", "sqrt(4^2+3^2)"))
+
+    sources = Path("examples/yumark_sources")
+    for name in ("refs.bib", "refs.toml"):
+        main.write_text((sources / "main.yu").read_text().replace("refs.bib", name))
+        original = (sources / name).read_text()
+        compare(builds, main, folder / name, original, original.replace("検証記録", "再検証記録"))
 
 
 def compare(builds, main, target, original, change):
@@ -69,4 +95,5 @@ if __name__ == "__main__":
     before, after = map(Path, sys.argv[1:])
     with tempfile.TemporaryDirectory() as tmp:
         scripts((before, after))
+        record_errors((before, after))
         manuscripts((before, after), Path(tmp) / "paper")
