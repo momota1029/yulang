@@ -4,12 +4,15 @@
 章をまたぐ参照と目次、編集後の再実行を検査した。[従来の一段・二段の検算](yumark-article/README.md)は
 固定した比較用の原稿として残している。
 
+以下の件数と時間は `55143836cf` 時点の原稿に対する記録である。
+その後の[定理・証明・図表・文献を含む版](2026-12-18-yumark-article-experiment.md)も同じ手順で出力できる。
+
 ## 論文を出力する
 
 [親原稿](../../examples/yumark_article/main.yu)で描画規約、数式を含む組版、
 和文の体裁を開き、`write_article (manuscript::get())` で出力する。題名、著者、要旨、
-目次は親に一度だけ書く。本文の各ファイルは `emit (manuscript::get())` と
-`...` で始まる。実際に並ぶ順は、親の次の三行で決まる。
+目次は親に一度だけ書く。本文の各ファイルは `emit (manuscript::get())` で
+`...` 以降の原稿を送る。実際に並ぶ順は、親の次の三行で決まる。
 
 ```text
 \embed mod introduction
