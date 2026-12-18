@@ -20,6 +20,7 @@ pub(super) type Id = usize;
 // These keys are dense, compiler-assigned port numbers. Keep the
 // randomized hasher for field names and other source-controlled keys.
 pub(super) type PortMap<V> = rustc_hash::FxHashMap<Id, V>;
+type PortSet = rustc_hash::FxHashSet<Id>;
 
 // Deduplicate incoming value edges in first-occurrence order. Ports
 // created during shape expansion have no entry in the initial index.
@@ -142,8 +143,8 @@ pub(super) struct Graph {
     upper_uses: upper_probe::Inputs,
     ports: Vec<Port>,
     pub direct_demands: Vec<(Id, DemandSite)>,
-    demands: HashMap<Id, DemandSite>,
-    expressions: HashMap<Id, Node>,
+    demands: PortMap<DemandSite>,
+    expressions: PortMap<Node>,
     representation_sites: Vec<(Id, Node)>,
     // Direct source calls, keyed by (receiver, scalar input, answer).
     // Forwarded and inherited premises have no occurrence here.
@@ -177,9 +178,9 @@ pub(super) struct Graph {
     // Receivers.construct_valid. A projected constructor whose entire
     // argument tuple consists of closed nominal types has no scalar,
     // list center, row or free parameter to instantiate.
-    closed_nominals: HashSet<Id>,
+    closed_nominals: PortSet,
     outputs: Option<attached::OutputLayouts>,
-    enum_sites: HashMap<Id, bool>,
+    enum_sites: PortMap<bool>,
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,
     // Invariant contents of the reference, index, replacement.
@@ -196,7 +197,7 @@ pub(super) struct Graph {
     pub displays: Vec<(Id, Formatting)>,
     pub display_sites: Vec<Node>,
     pub keyed_sites: Vec<Node>,
-    list_sites: HashMap<Id, bool>,
+    list_sites: PortMap<bool>,
     pub general_empty: HashSet<Id>,
     pub locals: HashMap<Id, Rc<stored::Local>>,
     early_results: Vec<(Id, Id)>,
@@ -204,11 +205,11 @@ pub(super) struct Graph {
     pub operator_sites: HashMap<Id, Vec<arithmetic::Site>>,
     pub products: PortMap<Product<Id>>,
     /// A writable projection also feeds its new value back into the selected slot.
-    pub field_writes: HashSet<Id>,
+    pub field_writes: PortSet,
     pub tuple_reads: Vec<Id>,
     pub positions: Vec<Position<Id>>,
     product_inputs: PortMap<Vec<Id>>,
-    pub provided: HashSet<Id>,
+    pub provided: PortSet,
     pub spreads: std::collections::BTreeMap<Id, product::Spread<Id>>,
     open_records: HashSet<Id>,
     pub optional: HashMap<Id, std::collections::BTreeSet<Field>>,
@@ -224,7 +225,7 @@ pub(super) struct Graph {
     strict_binding_views: Vec<(Id, Node)>,
     strict_called_products: Vec<(Id, Node)>,
     pub opened_products: HashMap<Id, Vec<defaults::OpenedProduct>>,
-    product_bounds: HashMap<Id, Vec<Id>>,
+    product_bounds: PortMap<Vec<Id>>,
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
     pub pending_infix: Vec<InfixCall>,
@@ -235,7 +236,7 @@ pub(super) struct Graph {
     pub buffered: Vec<(Node, Id)>,
     pub settled_buffers: Vec<(Node, bool)>,
     pub methods: Vec<(Node, usize)>,
-    required: HashMap<Id, HashSet<Field>>,
+    required: PortMap<HashSet<Field>>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
     rows: Vec<Vec<Id>>,
@@ -1033,8 +1034,8 @@ impl Graph {
         }
         let mut incoming = Incoming::new(self.ports.len());
         let mut centers = lists::Centers::default();
-        let mut enum_sources = HashMap::<Id, Vec<Id>>::new();
-        let mut reference_payloads = HashSet::new();
+        let mut enum_sources = PortMap::<Vec<Id>>::default();
+        let mut reference_payloads = PortSet::default();
         while let Some((s, t)) = self.pending.pop_front() {
             if !incoming.insert(s, t) {
                 continue;

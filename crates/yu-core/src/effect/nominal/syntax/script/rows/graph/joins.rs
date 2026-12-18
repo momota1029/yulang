@@ -33,14 +33,20 @@ impl Graph {
         {
             return;
         }
-        let mut first = vec![None; self.ports.len()];
-        let mut joins = HashSet::new();
+        // Edges and their representatives use the original dense port
+        // numbers throughout this pass. No new ports are materialized.
+        let mut first = vec![Id::MAX; self.ports.len()];
+        let mut joins = vec![false; self.ports.len()];
+        let mut any = false;
         for &(s, t) in &self.pending {
-            if *first[t].get_or_insert(s) != s && self.free_leaf(t) {
-                joins.insert(t);
+            if first[t] == Id::MAX {
+                first[t] = s;
+            } else if first[t] != s && !joins[t] && self.free_leaf(t) {
+                joins[t] = true;
+                any = true;
             }
         }
-        if joins.is_empty() {
+        if !any {
             return;
         }
         // Determine the shapes that hold independently of the join.
@@ -55,7 +61,7 @@ impl Graph {
             .pending
             .iter()
             .copied()
-            .filter(|(_, t)| !joins.contains(t))
+            .filter(|(_, t)| !joins[*t])
             .collect();
         if shapes.close(rest, &self.spreads).is_none() {
             // Preserve the original obligations for the diagnostic pass.
@@ -66,7 +72,7 @@ impl Graph {
         let mut outgoing = vec![Vec::new(); self.ports.len()];
         let mut incoming = vec![Vec::new(); self.ports.len()];
         for &(s, t) in &self.pending {
-            if joins.contains(&t) {
+            if joins[t] {
                 let (s, t) = (root(s), root(t));
                 incoming[t].push(s);
                 outgoing[s].push(t);
@@ -74,7 +80,7 @@ impl Graph {
         }
         // A demand constrains every incoming branch, transitively. In
         // contrast, a producer cannot require anything of its siblings.
-        let mut demanded = HashSet::new();
+        let mut demanded = vec![false; self.ports.len()];
         let mut work: Vec<_> = self
             .ports
             .iter()
@@ -83,13 +89,14 @@ impl Graph {
             .map(|(i, _)| root(i))
             .collect();
         while let Some(t) = work.pop() {
-            if demanded.insert(t) {
+            if !demanded[t] {
+                demanded[t] = true;
                 work.extend_from_slice(&incoming[t]);
             }
         }
         // Width, invariant lists and function joins retain their own
         // decomposition unless they participate in a nominal union.
-        let mut nominal = HashSet::new();
+        let mut nominal = vec![false; self.ports.len()];
         work.extend(
             self.variants
                 .iter()
@@ -97,7 +104,8 @@ impl Graph {
                 .map(|(&s, _)| root(s)),
         );
         while let Some(t) = work.pop() {
-            if nominal.insert(t) {
+            if !nominal[t] {
+                nominal[t] = true;
                 work.extend_from_slice(&outgoing[t]);
             }
         }
@@ -155,9 +163,9 @@ impl Graph {
             }
         }
         self.pending.retain(|&(s, t)| {
-            if joins.contains(&t)
-                && !demanded.contains(&root(t))
-                && nominal.contains(&root(t))
+            if joins[t]
+                && !demanded[root(t)]
+                && nominal[root(t)]
                 && !matches!(lower[root(t)], Heads::One(_))
                 && (matches!(lower[root(s)], Heads::One(_)) || !atomic(s))
             {
