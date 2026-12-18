@@ -123,8 +123,27 @@ Yumark では地の文の my と use が予約語扱いされないことを確�
 
 標準 LSP は保存済みの子を親の解析に使う。編集中で内容が異なる子への移動を抑止し、
 子を保存した時点で読み込み元を再解析する。未保存の子を親に反映した一括解析、
-複数の診断の同時収集、標準ライブラリを含む補完、他の GUI エディターとの接続は
-未検証。構文エラーからの回復時は型や定義が得られない場合がある。
+標準ライブラリを含む補完、他の GUI エディターとの接続は未検証。
+構文エラーからの回復時は型や定義が得られない場合がある。
+
+### 構文エラーが複数あるとき
+
+`845c675468` では、最初に構文エラーを検出したファイルについて、
+[解析器がすでに返す診断](../../../crates/yu-syntax/src/full_parse.rs)を原文順に渡す。
+構文を再解析せず、同じ位置の閉じ括弧の不足も個別に保持する。
+CLI の診断の優先順位と核の項は変わらない。名前と型の診断は先頭の一件まで。
+
+上の言語サーバーの手順で、共通の解析 6 件、位置変換 2 件と標準入出力の検査が成功した。
+和文と 🦋 を含む CRLF の原稿で、余分な `]` と末尾に足りない `)`、`]` を報告し、
+修正すると三件から一件、零件になる。保存済みの子ファイルでも同じ三件が子の位置に出る。
+Neovim で別の行に余分な括弧を二つ入力し、両方の表示位置と undo による解除を検査した。
+
+`04397f9d65` の Playground のコード欄では、複数ある診断を下端から順にたどれる。
+上の `npm --prefix web/playground test` で Chromium の選択範囲、挿入位置と
+一周したときの選択を確認した。文字列を追加せず、着色対象の間にある約物にも印を付ける。
+トークンと診断はともに原文順のため、二つの列を一方向に読み進める。
+LSP は診断が複数あれば端点を整列し、同じ行の先頭を何度も変換せずに UTF-16 の列を求める。
+端点の表の大きさは異なる位置の数に比例する。
 
 ## 実行系と共通の検査
 
@@ -133,13 +152,17 @@ cargo test --locked -p yu-core --features syntax,pdf --lib -- \
   recursive::branch::compile:: recursive::branch::infer:: recursive::branch::vm:: \
   syntax::script::document:: --test-threads=2
 cargo test --locked -p yu-core --features syntax,pdf --test script_modules --test script_rows -- --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf --test cli_input --test script_shape_diagnostics --test script_modules --test script_reexports --test script_surface -- --test-threads=2
 cargo check --locked -p yu-core --no-default-features
 cargo fmt --check
 cargo xtask check-graph
 cargo check --locked --workspace
 ```
 
-上のライブラリ検査 70 件、モジュール 52 件、行推論 805 件とビルド検査が成功した。
+最初のライブラリ検査 70 件、モジュール 52 件、行推論 805 件とビルド検査が成功した。
 同じ原稿セット内で埋め込み先だけを変更する場合、リストの値を添字と同じ場所に
-書く場合、範囲外の読み取りと木構造への退避を含む。全テスト、Lean と公理の監査は
-この作業では実行していない。
+書く場合、範囲外の読み取りと木構造への退避を含む。
+[グラフと単項命令の変更後の出力照合と対象の Lean 検査](speed.md#閉じた初期値と-vm-の単項命令)に続き、
+`04397f9d65` で CLI・診断・モジュールなどの 108 件とビルド検査、Wasm と Chromium の
+検査が成功した。オフライン版も再構築し、二つの原稿で PDF がネイティブ版と一致した。
+リポジトリの全テストと Lean 全体の公理監査は行っていない。
