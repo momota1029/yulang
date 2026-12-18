@@ -8,7 +8,7 @@ mkdir -p "$dest"
 cargo rustc --release --locked --target wasm32-unknown-unknown -p yu-core \
     --features syntax,pdf,yu-syntax/playground-stack --example yumark_preview -- \
     -C link-arg=-z -C link-arg=stack-size=16777216
-wasm-bindgen --target web --out-dir "$dest" \
+wasm-bindgen --target web --remove-name-section --out-dir "$dest" \
     "$target/wasm32-unknown-unknown/release/examples/yumark_preview.wasm"
 for face in STIXTwoMath-Regular HaranoAjiMincho-Regular HaranoAjiGothic-Medium; do
     path=$(kpsewhich "$face.otf") || { echo "Missing $face.otf" >&2; exit 1; }

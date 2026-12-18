@@ -2,6 +2,7 @@
 // the build directory, outside the site bundle and outside version control.
 import {readFileSync, readdirSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {gzipSync} from "node:zlib";
 
 const dir = process.argv[2];
 const read = (file, encoding = "utf8") => readFileSync(join(dir, file), encoding);
@@ -14,28 +15,46 @@ const assets = {
 for (const file of readdirSync("examples/yumark_article")) {
     if (file.endsWith(".yu")) assets[file] = "text/plain";
 }
-const payload = Object.entries(assets).map(([name, type]) => [name, type, read(name, "base64")]);
+const payload = Object.entries(assets).map(([name, type]) => {
+    const bytes = read(name, null);
+    const gzip = bytes.length >= 65536;
+    const packed = gzip ? gzipSync(bytes, {level: 9}) : bytes;
+    return [name, type, packed.toString("base64"), gzip];
+});
 
-function openPreview(files, css, worker) {
+async function openPreview(files, css, worker) {
     const urls = globalThis.yumarkFiles = {};
     const blobs = globalThis.yumarkBlobs = {};
-    for (const [name, type, b64] of files) {
-        const raw = atob(b64);
-        const bytes = new Uint8Array(raw.length);
-        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-        blobs[name] = new Blob([bytes], {type});
-        urls[name] = URL.createObjectURL(blobs[name]);
-    }
+    await Promise.all(files.map(async ([name, type, b64, gzip]) => {
+        let bytes;
+        if (Uint8Array.fromBase64) bytes = Uint8Array.fromBase64(b64);
+        else {
+            const raw = atob(b64);
+            bytes = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        }
+        let blob = new Blob([bytes], {type});
+        if (gzip) {
+            const stream = blob.stream().pipeThrough(new DecompressionStream("gzip"));
+            const decoded = await new Response(stream).blob();
+            blob = decoded.slice(0, decoded.size, type);
+        }
+        blobs[name] = blob;
+        urls[name] = URL.createObjectURL(blob);
+    }));
     const style = document.createElement("style");
     style.textContent = css.replace("HaranoAjiGothic-Medium.otf", urls["HaranoAjiGothic-Medium.otf"]);
     document.head.append(style);
     urls["./worker.js"] = URL.createObjectURL(new Blob([worker], {type:"text/javascript"}));
-    import(urls["preview.js"]);
+    await import(urls["preview.js"]);
 }
 
 const args = JSON.stringify([payload, read("preview.css"), read("worker.js")]).replaceAll("<", "\\u003c");
 const html = read("index.html")
     .replace('<link rel="stylesheet" href="preview.css">', "")
     .replace('<script type="module" src="preview.js"></script>',
-        () => "<script>(" + openPreview.toString() + ")(..." + args + ")</script>");
+        () => "<script>(" + openPreview.toString() + ")(..." + args + `).catch(e => {
+            document.getElementById("state").textContent = "起動エラー";
+            document.getElementById("empty").textContent = String(e);
+        })</script>`);
 writeFileSync(dir + ".html", html);
