@@ -203,7 +203,7 @@ pub(super) struct Graph {
     early_results: Vec<(Id, Id)>,
     pub operators: Vec<(Id, Id, Arithmetic)>,
     pub operator_sites: HashMap<Id, Vec<arithmetic::Site>>,
-    pub products: PortMap<Product<Id>>,
+    pub products: PortMap<product::FieldPorts>,
     /// A writable projection also feeds its new value back into the selected slot.
     pub field_writes: PortSet,
     pub tuple_reads: Vec<Id>,

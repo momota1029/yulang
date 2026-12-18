@@ -22,7 +22,15 @@ impl Width {
                     class.push(child);
                 }
             }
-            g.products.get_mut(&out)?.extend(inherited.clone());
+            let fields = g.products.get_mut(&out)?;
+            let inherited = product::FieldPorts::from(inherited);
+            if fields.is_empty() {
+                *fields = inherited.clone();
+            } else if !inherited.is_empty() {
+                fields
+                    .edit()
+                    .extend(inherited.iter().map(|(k, &v)| (k.clone(), v)));
+            }
             g.products.insert(tail, inherited);
             self.before.insert(out, vec![tail]);
             self.after.insert(tail, vec![out]);

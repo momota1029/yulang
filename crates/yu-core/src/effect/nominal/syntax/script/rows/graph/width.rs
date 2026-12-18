@@ -52,7 +52,7 @@ impl Width {
                     (key.clone(), g.port())
                 })
                 .collect();
-            g.products.insert(id, items);
+            g.product(id, items, false);
         }
         self.before.entry(to).or_default().push(from);
         self.after.entry(from).or_default().push(to);
@@ -194,8 +194,9 @@ impl Width {
             }
             if !g.is_optional(id, &k)
                 && let Some(fields) = g.products.get_mut(&id)
+                && fields.contains_key(&k)
             {
-                fields.remove(&k);
+                fields.edit().remove(&k);
             }
             for &p in self.after.get(&id).into_iter().flatten() {
                 if g.products[&p].contains_key(&k) {

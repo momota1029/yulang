@@ -19,14 +19,14 @@ enum Shape {
 pub(super) struct Classes {
     parent: Vec<Id>,
     shape: Vec<Shape>,
-    products: Vec<Product<Id>>,
+    products: Vec<product::FieldPorts>,
     variants: Vec<(Head, Id)>,
 }
 
 impl Classes {
     pub fn new(
         shapes: impl Iterator<Item = Option<Arrow>>,
-        products: &PortMap<Product<Id>>,
+        products: &PortMap<product::FieldPorts>,
         lists: &PortMap<Id>,
         variants: &PortMap<(Head, Id)>,
     ) -> Self {
@@ -184,7 +184,7 @@ impl Classes {
                     }
                 } else {
                     *left = left.checked_sub(1)?;
-                    fields.insert(key.clone(), i);
+                    fields.edit().insert(key.clone(), i);
                     todo.push((b, key.clone(), i));
                 }
             }
@@ -222,11 +222,18 @@ impl Classes {
                 {
                     return None;
                 }
-                for (key, v) in right {
-                    if let Some(&u) = left.get(&key) {
-                        work.push_back((u, v));
-                    } else {
-                        left.insert(key, v);
+                // ShapeProducts.disjoint, ShapeProducts.covered. Share an
+                // entire right table with an empty record. Otherwise detach
+                // only on a new key. Common ports still emit equations in order.
+                if left.is_empty() {
+                    *left = right;
+                } else {
+                    for (key, &v) in &right {
+                        if let Some(&u) = left.get(key) {
+                            work.push_back((u, v));
+                        } else {
+                            left.edit().insert(key.clone(), v);
+                        }
                     }
                 }
             }
@@ -281,6 +288,50 @@ impl Classes {
 mod tests {
     use super::*;
     use product::Field;
+
+    #[test]
+    fn record_unions_preserve_child_order_and_leave_source_tables_intact() {
+        // Equal payloads under distinct keys still contribute two equations.
+        let table = |mask: usize, start: Id| -> Product<Id> {
+            ["a", "b", "c", "d"]
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(i, name)| (Field::Name(name.into()), start + i % 3))
+                .collect()
+        };
+        for a in 0..16 {
+            for b in 0..16 {
+                let left = table(a, 2);
+                let right = table(b, 5);
+                let inputs = [(0, left.clone().into()), (1, right.clone().into())]
+                    .into_iter()
+                    .collect::<PortMap<product::FieldPorts>>();
+                let mut classes = Classes::new(
+                    [None; 8].into_iter(),
+                    &inputs,
+                    &PortMap::default(),
+                    &PortMap::default(),
+                );
+                let mut queue = VecDeque::from([(4, 6)]);
+                classes.merge(0, 1, &mut queue).unwrap();
+                let mut expected = VecDeque::from([(4, 6)]);
+                expected.extend(right.iter().filter_map(|(k, &v)| Some((*left.get(k)?, v))));
+                assert_eq!(queue, expected);
+                let merged = classes.product(0).unwrap();
+                let mut union = right.clone();
+                union.extend(left.clone());
+                assert_eq!(merged, &union);
+                assert_eq!(&*inputs[&0], &left);
+                assert_eq!(&*inputs[&1], &right);
+                if a == 0 && b != 0 {
+                    assert!(std::ptr::eq(merged, &*inputs[&1]));
+                } else if a != 0 && b & !a == 0 {
+                    assert!(std::ptr::eq(merged, &*inputs[&0]));
+                }
+            }
+        }
+    }
 
     #[test]
     fn streamed_equations_keep_initial_edges_ahead_of_generated_children() {
@@ -359,7 +410,7 @@ mod tests {
         for edges in [vec![], vec![(0, 1)], vec![(1, 0)]] {
             let mut graph = Classes::new(
                 [None, None, None].into_iter(),
-                &[(0, Product::new())].into_iter().collect(),
+                &[(0, Default::default())].into_iter().collect(),
                 &[(0, 2)].into_iter().collect(),
                 &PortMap::default(),
             );
@@ -371,7 +422,7 @@ mod tests {
     fn even_an_empty_product_conflicts_with_a_list() {
         let mut graph = Classes::new(
             [None, None, None].into_iter(),
-            &[(0, Product::new())].into_iter().collect(),
+            &[(0, Default::default())].into_iter().collect(),
             &[(1, 2)].into_iter().collect(),
             &PortMap::default(),
         );

@@ -88,7 +88,7 @@ impl Ports {
                     .cloned()
                     .collect();
                 Shape::Product(
-                    fields.clone(),
+                    Product::clone(fields),
                     required,
                     g.optional.get(&i).cloned().unwrap_or_default(),
                 )

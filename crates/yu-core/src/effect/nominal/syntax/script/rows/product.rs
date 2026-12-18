@@ -3,6 +3,9 @@
 use super::*;
 use std::collections::BTreeMap;
 
+mod ports;
+pub(super) use ports::FieldPorts;
+
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub(in super::super) enum Field {
     Index(usize),
@@ -173,7 +176,7 @@ impl Graph {
         if provided {
             self.provided.insert(id);
         }
-        self.products.insert(id, items);
+        self.products.insert(id, items.into());
     }
 
     pub fn require_field(&mut self, value: Id, name: String, result: Id) {
