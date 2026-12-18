@@ -173,6 +173,7 @@ pub(super) fn run(report: &Report, count: u64) -> (u64, Vec<u64>) {
     let result = code.run_script(
         &steps,
         32,
+        None,
         |_, _| None,
         |slot, v| {
             if slot == Some(root) || slot == Some(value) {

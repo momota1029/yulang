@@ -137,7 +137,7 @@ impl ManuscriptSession {
             let track = key.is_some().then_some(Reuse::Document(&mut inputs));
             let result =
                 lib.compile_reporting(surface.clone(), Some(&self.file), false, None, None, track);
-            let script = match result {
+            let mut script = match result {
                 Ok(image) => image,
                 // Some specialized expressions demand a literal. Keep the
                 // ordinary compiler authoritative, including for diagnostics.
@@ -156,6 +156,9 @@ impl ManuscriptSession {
                     .any(|pos| !pos.within_prefix(k.prefix.len()))
             }) {
                 key = None;
+            }
+            if key.is_some() && script.words.is_none() {
+                script.memo = Some(Default::default());
             }
             self.cached = Some(Compiled {
                 script,
@@ -407,5 +410,44 @@ fn reparsing_a_manuscript_preserves_the_full_surface() {
             got.map(|s| s.root.green().into_owned()),
             expected.map(|s| s.root.green().into_owned())
         );
+    }
+}
+#[test]
+fn rebinding_preserves_only_exact_text_answers_and_repeats_output() {
+    let src = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/yumark_math.yu"
+    ));
+    let prefix = src
+        .split_once("say \"<!")
+        .unwrap()
+        .0
+        .replace("tag:int", "site:str")
+        .replace(
+            "f.render_inline s = escape s",
+            "f.render_inline s = s.len.show",
+        );
+    let mut session = ManuscriptSession::new(Path::new("paper.yu"), "html", "site");
+    for (i, (body, count, hits)) in [
+        ("e\u{301}", 1, 0),
+        ("e\u{301}", 1, 1),
+        ("ab", 2, 1),
+        ("ab", 2, 2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text = format!(
+            "{prefix}\nsay \"tick\"\nsay ((html {{site:\"\",}}).render (manuscript::get()))\n...\n{body}"
+        );
+        let (script, reused) = session.compile(text.into(), |_| {}).unwrap();
+        assert_eq!(reused, i > 0);
+        let mut bytes = vec![];
+        script.run(&mut bytes, 256).unwrap();
+        assert_eq!(
+            String::from_utf8(bytes).unwrap(),
+            format!("tick\n<p>{count}</p>\n")
+        );
+        assert_eq!(script.memo.as_ref().unwrap().borrow().hits, hits);
     }
 }

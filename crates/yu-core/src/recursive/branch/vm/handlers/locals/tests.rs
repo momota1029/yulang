@@ -103,12 +103,41 @@ fn a_primitive_overlapping_only_at_its_second_output_preserves_the_range() {
         result: 1,
     };
     assert!(matches!(
-        call.execute(&mut cells, &mut choices),
+        call.execute(&mut cells, &mut choices, None),
         Some(crate::fatal::Exit::Return(()))
     ));
     check(&cells[2..], &[42, 3]);
     k.restore(&mut cells, &mut choices);
     check(&cells[2..], &[2, 3]);
+}
+
+#[test]
+fn cached_multi_output_still_snapshots_the_live_range() {
+    let mut cells = [
+        Slot::scalar(Value::Text("42".into())),
+        slot(1),
+        slot(2),
+        slot(3),
+    ];
+    let mut choices = Choices::default();
+    let call = primitive::Call {
+        op: primitive::Op::Decimal,
+        args: [0; 3],
+        result: 1,
+    };
+    let mut memo = primitive::Memo::default();
+    for original in [7, 11] {
+        cells[2] = slot(original);
+        let k = Locals::capture(&Code { first: 2, ..code() }, &cells, &mut choices).unwrap();
+        assert!(matches!(
+            call.execute(&mut cells, &mut choices, Some(&mut memo)),
+            Some(crate::fatal::Exit::Return(()))
+        ));
+        check(&cells[2..], &[42, 3]);
+        k.restore(&mut cells, &mut choices);
+        check(&cells[2..], &[original, 3]);
+    }
+    assert_eq!(memo.hits, 1);
 }
 
 #[test]

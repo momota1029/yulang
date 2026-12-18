@@ -9,7 +9,8 @@ use crate::{
     fatal::Exit,
     interval::Base,
     recursive::branch::{
-        Binding, Expr, Function, Op, Outcome, Program, Step, Union, Value, WordPlan, handlers::Kind,
+        Binding, Expr, Function, Op, Outcome, Program, Step, Union, Value, WordPlan,
+        handlers::Kind, primitive,
     },
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
@@ -81,6 +82,7 @@ pub struct Script {
     steps: Vec<Step>,
     publish: Vec<Event>,
     words: Option<WordPlan>,
+    memo: Option<Box<std::cell::RefCell<primitive::Memo>>>,
     host_sites: HashMap<usize, host::Location>,
 }
 
@@ -107,6 +109,7 @@ impl Script {
             steps,
             publish,
             words,
+            memo: None,
             schemes: Vec::new(),
             external_values: Default::default(),
             host_sites: HashMap::new(),
@@ -199,9 +202,13 @@ impl Script {
                 |i, v| emit(Some(i), v),
             )
         } else {
+            // A writer can re-enter the same script. Run the inner call
+            // without sharing a mutable execution cache.
+            let mut memo = self.memo.as_ref().and_then(|m| m.try_borrow_mut().ok());
             self.code.run_script(
                 steps,
                 depth,
+                memo.as_deref_mut(),
                 |pc, request| match host.serve(
                     request,
                     self.host_sites.get(&pc),

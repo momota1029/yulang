@@ -204,6 +204,7 @@ import Yulang.ArticleFrame
 import Yulang.MathRequests
 import Yulang.LocatedSpans
 import Yulang.ManuscriptEdits
+import Yulang.PrimitiveMemo
 import Yulang.PackedCenterEdges
 import Yulang.ColumnLayout
 import Yulang.CitationOrder

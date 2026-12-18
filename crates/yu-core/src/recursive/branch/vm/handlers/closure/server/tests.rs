@@ -93,6 +93,7 @@ fn accept(hidden: bool, slots: &[u32]) -> (usize, Vec<u32>) {
     let result = image.run_script(
         &steps,
         1,
+        None,
         |_, request| {
             let RequestKind::Accept(listener) = request else {
                 panic!()

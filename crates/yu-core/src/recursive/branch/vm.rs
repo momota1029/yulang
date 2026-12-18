@@ -301,6 +301,7 @@ impl Program {
         &self,
         steps: &[Step],
         depth: usize,
+        mut memo: Option<&mut primitive::Memo>,
         mut provider: impl FnMut(usize, handlers::RequestKind<'_>) -> Option<handlers::Response>,
         mut publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
@@ -347,7 +348,9 @@ impl Program {
                     }
                 }
                 Step::Primitive(ref call) => {
-                    if let Exit::Abort(msg) = call.execute(&mut machine.stack, &mut choices)? {
+                    if let Exit::Abort(msg) =
+                        call.execute(&mut machine.stack, &mut choices, memo.as_deref_mut())?
+                    {
                         return Some(Exit::Abort(msg));
                     }
                 }

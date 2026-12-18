@@ -8,6 +8,9 @@ use num_traits::Zero;
 use std::sync::Arc;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
+mod memo;
+pub(crate) use memo::Memo;
+
 #[derive(Clone)]
 pub(crate) struct Call {
     pub op: Op,
@@ -15,7 +18,7 @@ pub(crate) struct Call {
     pub result: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Op {
     Length,
     Slice,
@@ -132,11 +135,23 @@ impl Call {
             })
     }
 
-    pub(super) fn execute(&self, cells: &mut [Slot], choices: &mut Choices) -> Option<Exit<()>> {
+    pub(super) fn execute(
+        &self,
+        cells: &mut [Slot],
+        choices: &mut Choices,
+        memo: Option<&mut Memo>,
+    ) -> Option<Exit<()>> {
         let end = self.result.checked_add(self.op.signature().1.len())?;
         let cells = cells.get_mut(..end)?;
         choices.before_writes(cells, self.result..end);
         let (inputs, outputs) = cells.split_at_mut_checked(self.result)?;
+        if let Some(memo) = memo {
+            return memo.run(self, inputs, outputs);
+        }
+        self.calculate(inputs, outputs)
+    }
+
+    fn calculate(&self, inputs: &[Slot], outputs: &mut [Slot]) -> Option<Exit<()>> {
         let val = |k: usize| Some(&inputs.get(self.args[k])?.atom()?.value);
         let text = |k| match val(k)? {
             Value::Text(s) => Some(s),
