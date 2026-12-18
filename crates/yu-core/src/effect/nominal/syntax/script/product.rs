@@ -655,7 +655,8 @@ impl Driver<'_> {
                 self.function_field(value, ty, arrow, site, shape)
             }
             Some(ty)
-                if let Some(Some(key)) = open_list_element(ty)
+                if ty.first_child().is_some()
+                    && let Some(Some(key)) = open_list_element(ty)
                     && shape.slot(&key).is_some() =>
             {
                 let value = self.list_input(value);
@@ -869,14 +870,15 @@ impl Driver<'_> {
 
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
         // §4.2. A hole can also be one component of a tuple annotation.
+        let bare = ty.first_child().is_none();
         if matches!(arg, Data::Never(_))
-            || (ty.first_child().is_none() && tokens(ty).next().is_some_and(|t| t.text() == "_"))
+            || (bare && tokens(ty).next().is_some_and(|t| t.text() == "_"))
         {
             return Ok(arg);
         }
         // A grouping does not change the value category. Unwrap before
         // choosing the list, variant or reference checks; tuples keep commas.
-        if let Some(inner) = transparent_type_group(ty, false) {
+        if !bare && let Some(inner) = transparent_type_group(ty, false) {
             return self.expect(arg, &inner, site);
         }
         if let Some(link) = self.link
@@ -887,6 +889,21 @@ impl Driver<'_> {
             } else {
                 Err(mismatch(site))
             };
+        }
+        // Scalars and nominal records need no layout or tag dispatch.
+        // A bare name can still denote a transparent record alias.
+        if bare
+            && matches!(
+                arg,
+                Data::Scalar(..) | Data::Inferred(..) | Data::Record(Some(_), _)
+            )
+        {
+            let aliases = &self.types_at(ty).aliases;
+            if let Some(group) = aliases.record(ty, false) {
+                return self.annotated_record(arg, &group, site);
+            }
+            let target = self.named_target(ty, aliases)?;
+            return self.expect_named_type(arg, target, site);
         }
         if self.standard_str_annotation(ty) {
             let arg = self.scalar_input(arg, site);
@@ -1084,12 +1101,22 @@ impl Driver<'_> {
     }
 
     fn expect_named(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
-        let name = identifier(ty)?;
-        let to = self
+        let target = self.named_target(ty, &self.types_at(ty).aliases)?;
+        self.expect_named_type(arg, target, site)
+    }
+
+    fn named_target(&self, ty: &Node, aliases: &super::super::aliases::Aliases) -> Check<String> {
+        let owned;
+        let name = if let Some(name) = plain_identifier(ty) {
+            name
+        } else {
+            owned = identifier(ty)?;
+            &owned
+        };
+        Ok(self
             .bundled
-            .annotation(self.types_at(ty).aliases.canonical(&name), ty)
-            .to_owned();
-        self.expect_named_type(arg, to, site)
+            .annotation(aliases.canonical(name), ty)
+            .to_owned())
     }
 
     fn expect_named_type(&mut self, arg: Data, to: String, site: &Node) -> Check<Data> {

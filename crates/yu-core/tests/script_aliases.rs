@@ -33,6 +33,20 @@ fn annotations_use_the_primitive_lattice() {
 }
 
 #[test]
+fn repeated_parameter_annotations_check_each_argument_in_order() {
+    let src = r#"type amount = frac
+my scale (x:amount) (y:amount) = x + y
+my note x = {say x; x}
+scale (note 2) (1/2)
+scale (1/4) (note 3)"#;
+    let mut output = Vec::new();
+    let code = compile(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    assert_eq!(code.run(&mut output, 100).unwrap(), ["5/2", "13/4"]);
+    assert_eq!(output, b"2\n3\n");
+    assert!(compile(&format!("{src}\nscale 1 true")).is_err());
+}
+
+#[test]
 fn grouped_aliases_keep_the_same_scalar_and_unit_types() {
     let src = r#"type length = ((meters))
 type meters = (int)

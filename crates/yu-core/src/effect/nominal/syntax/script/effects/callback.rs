@@ -993,6 +993,7 @@ pub(in super::super) struct Parameter {
 #[derive(Clone)]
 enum ParameterMode {
     Plain,
+    Annotated(Node),
     Computation(Node),
     Function(Option<Endpoint>, Option<Endpoint>, Mask),
 }
@@ -1076,6 +1077,10 @@ impl Driver<'_> {
         let value = match plan.mode {
             ParameterMode::Computation(ann) => self.bind_computation(&ann, arg, site)?,
             ParameterMode::Plain => self.hidden_callback(origin, arg),
+            ParameterMode::Annotated(ty) => {
+                let arg = self.hidden_callback(origin, arg);
+                self.expect(arg, &ty, site)?
+            }
             ParameterMode::Function(input, output, grant) => match arg {
                 Data::Handler(spec, mut bound)
                     if spec.parameters.unary()
@@ -1124,6 +1129,18 @@ impl Driver<'_> {
                     ..
                 } = self.callback_signature(&ty, arrow, None)?;
                 ParameterMode::Function(input, output, Rc::new(permission))
+            } else if ty.first_child().is_none() && references::key(&id).is_none() {
+                // No applied list or reference type can occur here. Leave
+                // invalid names to bind_pattern, after the argument check.
+                let Ok(name) = self.binding_name(&id) else {
+                    return Ok(None);
+                };
+                let mode = if product::parameter_variable(&ty).is_some() {
+                    ParameterMode::Plain
+                } else {
+                    ParameterMode::Annotated(ty)
+                };
+                return Ok(Some(Parameter { name, mode }));
             } else {
                 return Ok(None);
             };
