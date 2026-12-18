@@ -1,5 +1,5 @@
-// Lexical colors only. Editing does not wait for Wasm or submit an
-// incomplete program to the compiler. Indices here are UTF-16 offsets.
+// Immediate fallback while the worker analyzes the current revision.
+// Indices here are UTF-16 offsets.
 const keywords = new Set(
     ("my our pub act struct enum type case if else for in use catch sub do " +
         "role impl with mod return guard last next rule error and or not true false")

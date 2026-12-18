@@ -21,17 +21,29 @@ function position() {
     $("position").textContent = lines.length + " 行　" + (lines.at(-1).length + 1) + " 列";
 }
 
-function highlight() {
+// Display the new text immediately. Color just the active manuscript
+// after a pause, once the worker has handled the pending layout.
+let colorTimer;
+function requestColors() {
+    clearTimeout(colorTimer);
+    colorTimer = setTimeout(() => {
+        if (!busy && !composing && ready && file?.endsWith(".yu")) {
+            worker.postMessage({revision, highlight: {file, text: source.value}});
+        }
+    }, 180);
+}
+
+function highlight(spans) {
+    if (!spans) requestColors();
     const value = source.value;
     const result = document.createDocumentFragment();
-    const tokens = /(?<comment>\/\/.*$)|(?<head>^#.*$|^\.\.\.$|\b(?:my|use|mod|emit|if|else|for)\b)|(?<command>\\[a-zA-Z_]+:?)|(?<math>\$\$?[^$\n]*\$\$?|"(?:[^"\\\n]|\\.)*")/gm;
     let end = 0;
-    for (const match of value.matchAll(tokens)) {
+    for (const [start, stop, kind] of spans ?? []) {
         const node = document.createElement("span");
-        node.className = Object.keys(match.groups).find(k => match.groups[k] !== undefined);
-        node.textContent = match[0];
-        result.append(value.slice(end, match.index), node);
-        end = match.index + match[0].length;
+        node.className = kind;
+        node.textContent = value.slice(start, stop);
+        result.append(value.slice(end, start), node);
+        end = stop;
     }
     result.append(value.slice(end) + "\n");
     mirror.replaceChildren(result);
@@ -233,6 +245,10 @@ function start() {
     };
     worker.onmessage = ({data}) => {
         if (worker !== owner) return;
+        if (data.tokens) {
+            if (data.revision === revision && data.file === file) highlight(data.tokens);
+            return;
+        }
         if (data.pdf || data.exportError) {
             if (data.fatal) { fail(data.exportError, true); return; }
             if (data.revision !== revision || displayed !== revision) return;
@@ -281,6 +297,7 @@ function start() {
             send();
             return;
         }
+        requestColors();
         if (data.error) { fail(data.error, false); return; }
         if (data.base !== undefined && data.base !== displayed) {
             fail("差分の基準と表示中の原稿が一致しない", true);

@@ -47,9 +47,10 @@ nav [aria-pressed=true]{color:var(--green);background:#dfefea;box-shadow:inset 3
 #mirror::-webkit-scrollbar{visibility:hidden}
 #source{color:transparent;caret-color:#172e31;background:transparent;outline:none}
 #source::selection{background:rgba(35,143,135,.24)}
-#mirror .command{color:#066d68}
-#mirror .math{color:#984420}
-#mirror .head{color:#4651a5}
+#mirror :is(.function,.namespace,.property){color:#066d68}
+#mirror :is(.regexp,.number,.string,.operator){color:#984420}
+#mirror :is(.keyword,.type,.label){color:#4651a5}
+#mirror .parameter{color:#7a3d8e}
 #mirror .comment{color:#637b7b}
 #error{white-space:pre-wrap;overflow:auto;max-height:26%;overflow-wrap:anywhere;margin:0;padding:14px 18px;background:#fff4ec;border-top:1px solid #edd5c7}
 #proof .bar{gap:5px}

@@ -23,6 +23,16 @@ function serve(session, region, heading) {
             }
             return;
         }
+        if (data.highlight) {
+            const {file, text} = data.highlight;
+            try {
+                self.postMessage({revision, file, tokens: JSON.parse(session.highlight(text))});
+            } catch (error) {
+                if (error instanceof WebAssembly.RuntimeError)
+                    self.postMessage({revision, error: String(error), fatal: true});
+            }
+            return;
+        }
         if (data.pdf) {
             try {
                 if (revision !== current?.revision) throw "紙面の更新後にもう一度試してください。";

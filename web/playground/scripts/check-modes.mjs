@@ -31,8 +31,11 @@ try {
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
     if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/mark.png"});
     const src = preview.locator("#source");
-    const edited = (await src.inputValue()).replace("選択", "検討");
+    const edited = (await src.inputValue()).replace("選択", "検討") + "\n\n地の文の my と use";
     await src.fill(edited);
+    await preview.locator("#mirror .keyword").filter({hasText:"use"}).first().waitFor();
+    assert.equal(await preview.locator("#mirror").textContent(), edited + "\n");
+    assert.equal(await preview.locator("#mirror .keyword").filter({hasText:"my"}).count(), 0);
     await preview.locator("#pdf:enabled").click();
     await preview.locator("#document[open]").waitFor();
     const transfer = page.waitForEvent("download");

@@ -168,6 +168,26 @@ impl Proof {
 
 #[wasm_bindgen]
 impl Preview {
+    /// Only the current tab crosses the worker boundary. Convert the
+    /// ordered, disjoint UTF-8 spans in a single pass for textarea indices.
+    pub fn highlight(&self, text: &str) -> Result<String, String> {
+        let lib = yu_core::effect::nominal::syntax::Prelude::standard()
+            .map_err(|e| format!("{:?}", e.cause))?;
+        let mut byte = 0;
+        let mut unit = 0;
+        let spans = lib
+            .editor_tokens(text.into())
+            .into_iter()
+            .map(|t| {
+                let start = unit + text[byte..t.range.start].encode_utf16().count();
+                unit = start + text[t.range.clone()].encode_utf16().count();
+                byte = t.range.end;
+                (start, unit, t.kind)
+            })
+            .collect::<Vec<_>>();
+        serde_json::to_string(&spans).map_err(|e| e.to_string())
+    }
+
     #[wasm_bindgen(constructor)]
     pub fn new(
         symbols: &str,

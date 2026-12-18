@@ -59,6 +59,14 @@ pub struct Problem {
 }
 
 impl Prelude {
+    /// Color the active buffer while typesetting is idle. No module
+    /// discovery, type inference or execution is needed for local names.
+    pub fn editor_tokens(&self, text: Arc<str>) -> Vec<Token> {
+        let mut index = Analysis::default();
+        let _ = index.parse(self, Path::new(""), text);
+        index.files.remove(0).tokens
+    }
+
     /// No VM or host effects. A supplied source set is closed, as in the
     /// browser preview. Recoverable syntax keeps its own token index.
     pub fn analyze(
