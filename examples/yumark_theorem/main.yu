@@ -1,0 +1,22 @@
+use std::yumark::format::*
+use std::yumark::article::*
+
+write_article (manuscript::get())
+...
+\title: 平方から偶奇を知る
+
+\theorem_ref("square")を示すために、先に\lemma_ref("odd")を証明する。
+
+\definition(ref="parity"){二で割った余りが零の整数を偶数、一の整数を奇数という。}
+
+\lemma(ref="odd"){奇数の平方は奇数である。}
+
+\proof{奇数を $2 k + 1$ と書く。平方を展開すると、
+
+$$(2 k + 1)^2 = 2 (2 k^2 + 2 k) + 1$$
+
+となる。右辺を二で割った余りは一で、\definition_ref("parity")より奇数である。}
+
+\theorem(ref="square"){整数の平方が偶数なら、もとの整数も偶数である。}
+
+\proof{もとの整数が奇数なら、\lemma_ref("odd")より平方も奇数となり、仮定に反する。}

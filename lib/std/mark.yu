@@ -1,0 +1,31 @@
+use std::yumark::typeset::*
+
+// Families distinguish references. The numbering handler counts the final
+// occurrences of all three kinds of statements in a single sequence.
+pub theorem {ref = ""} (d:_ -> [typography] _) = statement "theorem" "定理" ref (fragment d)
+pub lemma {ref = ""} (d:_ -> [typography] _) = statement "lemma" "補題" ref (fragment d)
+pub definition {ref = ""} (d:_ -> [typography] _) = statement "definition" "定義" ref (fragment d)
+
+pub theorem_ref name = cite "theorem" name
+pub lemma_ref name = cite "lemma" name
+pub definition_ref name = cite "definition" name
+
+// Render the body once, outside the styles of both marks.
+pub proof {ink=(current()).ink,heading_font=(current()).fonts} (d:_ -> [typography] _) = {
+    my body = fragment d
+    my p = paper {site:"",}
+    my start = color (with_family (p.render_inline "証明　") heading_font) ink
+    my end = color (p.render_inline "　□") ink
+    my marked = case body.items:
+        [first,..rest] -> if first.kind == "paragraph": [first] + start.items + rest
+            else: (p.render_block start).items + body.items
+        _ -> (p.render_block start).items
+    // Source ranges can close after the last display. A display cannot
+    // carry inline text, so give the mark a paragraph of its own there.
+    my $inline = true
+    for part in body.items:
+        if part.kind == "paragraph": &inline = true
+        if part.kind == "display" or part.kind == "grid" or part.kind == "sketch": &inline = false
+    my tail = if $inline: end.items else: (p.render_block end).items
+    rows {items:marked + tail,}
+}

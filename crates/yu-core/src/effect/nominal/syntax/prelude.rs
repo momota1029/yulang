@@ -87,6 +87,7 @@ struct Bundled {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum ScriptModule {
     Typeset,
+    Mark,
     Article,
 }
 
@@ -100,6 +101,7 @@ impl ScriptModule {
     pub fn resolve(path: &str) -> Option<Self> {
         match path {
             "std::yumark::typeset" => Some(Self::Typeset),
+            "std::mark" => Some(Self::Mark),
             "std::yumark::article" => Some(Self::Article),
             _ => None,
         }
@@ -112,6 +114,7 @@ impl ScriptModule {
         }
         let source = match self {
             Self::Typeset => include_str!("../../../../../../lib/std/yumark/typeset.yu"),
+            Self::Mark => include_str!("../../../../../../lib/std/mark.yu"),
             Self::Article => include_str!("../../../../../../lib/std/yumark/article.yu"),
         };
         let surface = lib.surface(source.into())?;

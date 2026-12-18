@@ -26,18 +26,31 @@ impl Loader<'_> {
             }
         }
         for module in requests {
-            if self.link.programs.contains_key(&module) {
-                continue;
-            }
-            let program = module.load(self.lib)?;
-            self.link.args |= program.args;
-            self.link.math |= program.math;
-            let root = Node::new_root(program.root.clone());
-            let id = self.link.scopes.len();
-            self.link.programs.insert(module, id);
-            self.link.program_roots.insert(root.clone(), id);
-            self.collect(None, &root, None, &[])?;
+            self.load_program(module)?;
+        }
+        // Article loads Typeset transitively. Open the document prelude
+        // only in the entry scope, never inside its own dependencies.
+        if self.link.entry.as_ref() == Some(root)
+            && self.link.programs.contains_key(&ScriptModule::Typeset)
+            && !self.link.programs.contains_key(&ScriptModule::Mark)
+        {
+            let from = self.load_program(ScriptModule::Mark)?;
+            self.link.install_glob(self.lib, 0, from, &HashSet::new())?;
         }
         Ok(())
+    }
+
+    fn load_program(&mut self, module: ScriptModule) -> Result<usize, Diagnostic> {
+        if let Some(&id) = self.link.programs.get(&module) {
+            return Ok(id);
+        }
+        let program = module.load(self.lib)?;
+        self.link.args |= program.args;
+        self.link.math |= program.math;
+        let root = Node::new_root(program.root.clone());
+        let id = self.link.scopes.len();
+        self.link.programs.insert(module, id);
+        self.link.program_roots.insert(root.clone(), id);
+        self.collect(None, &root, None, &[])
     }
 }

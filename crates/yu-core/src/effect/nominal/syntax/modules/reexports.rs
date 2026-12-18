@@ -359,21 +359,30 @@ impl Link {
                     self.scopes[owner].imports.bind(&site.node, alias, key)?;
                 }
             }
-            Selection::Glob(excluded) => {
-                let frame = &self.scopes[from];
-                let mut keys = Vec::new();
-                for name in frame.exported.keys().chain(frame.aliases.0.keys()) {
-                    if !excluded.contains(name) {
-                        keys.extend(
-                            self.origins(from, name, owner)
-                                .map(|o| (name.clone(), o.key)),
-                        );
-                    }
-                }
-                for (name, key) in keys {
-                    self.scopes[owner].imports.open(lib, name, key)?;
-                }
+            Selection::Glob(excluded) => self.install_glob(lib, owner, from, &excluded)?,
+        }
+        Ok(())
+    }
+
+    pub(super) fn install_glob(
+        &mut self,
+        lib: &Prelude,
+        owner: usize,
+        from: usize,
+        excluded: &HashSet<String>,
+    ) -> Result<(), Diagnostic> {
+        let frame = &self.scopes[from];
+        let mut keys = Vec::new();
+        for name in frame.exported.keys().chain(frame.aliases.0.keys()) {
+            if !excluded.contains(name) {
+                keys.extend(
+                    self.origins(from, name, owner)
+                        .map(|o| (name.clone(), o.key)),
+                );
             }
+        }
+        for (name, key) in keys {
+            self.scopes[owner].imports.open(lib, name, key)?;
         }
         Ok(())
     }

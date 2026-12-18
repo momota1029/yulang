@@ -881,7 +881,7 @@ my stack_boxes gap (a:box) (b:box) = {
     box {id:id,width:w,up:a.up,down:y+b.down,slot:(-1)}
 }
 struct citation {family:str, name:str}
-my cite family name = citation {family:family,name:name}
+pub cite family name = citation {family:family,name:name}
 pub struct span {font:style,kind:str,content:str,target:citation}
 my plain (s:style) kind content = span {font:s,kind:kind,content:content,target:cite "" ""}
 // Mark the rendered fragment, not its evaluation. A value can be
@@ -1023,7 +1023,6 @@ my equation_link (term:str) (name:str) = phrase {items:[
 ],}
 pub eq a b = equation_link (letters a) (letters b)
 pub eq_name a name = equation_link (letters a) name
-pub theorem_ref name = cite "theorem" name
 impl RenderInline paper citation:
     type effects = [typography]
     our f.render_inline x = {
@@ -1033,7 +1032,7 @@ impl RenderInline paper citation:
 
 // Supply an ordinary, already rendered block. The heading has its own
 // style, independent of the body, and also supplies the reference text.
-my statement (family:str) (title:str) (name:str) (body:rows) = {
+pub statement (family:str) (title:str) (name:str) (body:rows) = {
     my s = current()
     my prefix = [span {font:s,kind:"heading",content:title,target:cite family name}]
     my space = plain s "text" "　"
@@ -1045,7 +1044,6 @@ my statement (family:str) (title:str) (name:str) (body:rows) = {
     else:
         rows {items:[plain s "paragraph" ""] + prefix + body.items,}
 }
-pub theorem {ref = ""} (d:_ -> [typography] _) = statement "theorem" "定理" ref (fragment d)
 
 // Book template. The author supplies the reference width sample and
 // chooses the web alternative without depending on a physical page.

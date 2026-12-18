@@ -6,6 +6,9 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, ManuscriptSession, RunError, Script},
 };
 
+#[path = "yumark_chapters/mark.rs"]
+mod mark;
+
 const FORMAT: &str = "use std::yumark::format::*\nuse std::yumark::html::*\n";
 const DRAW: &str = "say ((html {tag:0,}).render (manuscript::get()))\n";
 const SEND: &str = "emit (manuscript::get())\n...\n";
