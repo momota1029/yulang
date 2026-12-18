@@ -7,6 +7,7 @@ pub(super) struct Reader {
     pub role: Node,
     pub doc: Node,
     pub position: usize,
+    pub parameters: Option<document::Parameters>,
     drawing: bool,
 }
 
@@ -28,6 +29,7 @@ impl Driver<'_> {
             doc,
             position: 0,
             drawing: false,
+            parameters: None,
         });
         Ok(())
     }

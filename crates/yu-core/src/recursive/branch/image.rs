@@ -49,6 +49,38 @@ fn no_initializers(count: &usize) -> bool {
     *count == 0
 }
 
+#[cfg(feature = "syntax")]
+impl super::Program {
+    /// Only the private, uniquely owned string inputs can change. Validate
+    /// the complete window before changing a single instruction.
+    pub(crate) fn rebind_text(&mut self, first: usize, values: &[Arc<str>]) -> bool {
+        use super::Value;
+        let image = &mut self.executable.0;
+        if self.relocation.is_some() || first > image.initializers {
+            return false;
+        }
+        let start = image.public() + first;
+        let Some(bodies) = image.bodies[start..].get_mut(..values.len()) else {
+            return false;
+        };
+        if !bodies.iter_mut().all(|body| {
+            Arc::get_mut(body).is_some_and(|b| {
+                matches!(
+                    b.code.as_slice(),
+                    [Instruction::Push(Value::Text(_)), Instruction::Return]
+                )
+            })
+        }) {
+            return false;
+        }
+        for (body, value) in bodies.iter_mut().zip(values) {
+            let body = Arc::get_mut(body).expect("private initializer");
+            body.code[0] = Instruction::Push(Value::Text(value.clone()));
+        }
+        true
+    }
+}
+
 impl Image {
     // Determine the inputs from the actual initializer, after linking.
     // Calls, control flow and reads from any other slot keep the snapshot.

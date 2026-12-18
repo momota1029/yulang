@@ -268,3 +268,144 @@ fn body_edit_can_change_dependencies_without_changing_the_header() {
     assert_eq!(out, "true\n");
     assert_eq!(session.stats().reused, 3);
 }
+
+mod manuscript_edits {
+    use super::*;
+    use std::path::Path;
+    use yu_core::effect::nominal::syntax::script::ManuscriptSession;
+
+    const SOURCE: &str = include_str!("../../../examples/yumark_math.yu");
+
+    fn compare(session: &mut ManuscriptSession, source: &str, reused: bool) -> String {
+        let path = Path::new("paper.yu");
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        let (script, hit) = session
+            .compile(source.into(), |s| a.push(s.to_owned()))
+            .unwrap();
+        assert_eq!(hit, reused, "{}", source.rsplit_once("\n...\n").unwrap().1);
+        let batch = Prelude::standard()
+            .unwrap()
+            .compile_with_math_literals(source.into(), path, "html", "site", |s| {
+                b.push(s.to_owned())
+            })
+            .unwrap();
+        assert_eq!(a, b);
+        let (mut x, mut y) = (Vec::new(), Vec::new());
+        assert_eq!(
+            script.run(&mut x, 256).unwrap(),
+            batch.run(&mut y, 256).unwrap()
+        );
+        assert_eq!(x, y);
+        String::from_utf8(x).unwrap()
+    }
+
+    fn session() -> ManuscriptSession {
+        ManuscriptSession::new(Path::new("paper.yu"), "html", "site")
+    }
+
+    #[test]
+    fn update_moves_sites_and_reexecutes_actions_on_each_render() {
+        let mut editor = session();
+        let header = SOURCE
+            .split_once("say \"<!")
+            .unwrap()
+            .0
+            .replace("tag:int", "site:str")
+            .replace(
+                "escape s\nimpl RenderBlock",
+                "f.site + escape s\nimpl RenderBlock",
+            );
+        let base = format!(
+            r#"{header}
+my word () = {{ say "tick"; "!" }}
+my book = manuscript::get()
+say ((html {{site:"",}}).render book)
+say ((html {{site:"",}}).render book)
+...
+"#
+        );
+        let revision = |s: &str| format!("{base}{s}");
+        for (i, body) in [
+            r#"前\word()$x$。"#,
+            r#"序文\word()$y+1$です。"#,
+            r#"序文\word()$y+1$です。"#,
+            r#"前\word()$x$。"#,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let output = compare(&mut editor, &revision(body), i != 0);
+            assert_eq!(output.matches("tick").count(), 2);
+            assert_eq!(output.matches("text:").count(), 4);
+        }
+        let invalid = revision("文中の\\missing()。");
+        let e = editor
+            .compile(invalid.clone().into(), |_| {})
+            .err()
+            .unwrap();
+        assert_eq!(&invalid[e.range], "missing");
+        compare(&mut editor, &revision(r#"後\word()$x$。"#), true);
+        // A new overlapping dictionary in the prefix must be diagnosed
+        // even when every leaf is unchanged. Retain the last good image.
+        let duplicate = revision(r#"後\word()$x$。"#).replace(
+            "impl RenderBlock html str:",
+            "impl RenderInline html str:\n    type effects = []\n    our f.render_inline s = s\nimpl RenderBlock html str:",
+        );
+        let err = editor
+            .compile(duplicate.clone().into(), |_| {})
+            .err()
+            .unwrap();
+        let cold = Prelude::standard()
+            .unwrap()
+            .compile_with_math_literals(
+                duplicate.into(),
+                Path::new("paper.yu"),
+                "html",
+                "site",
+                |_| {},
+            )
+            .err()
+            .unwrap();
+        assert_eq!(format!("{err:?}"), format!("{cold:?}"));
+        compare(&mut editor, &revision(r#"後\word()$x$。"#), true);
+        // A changed dictionary body and a changed application must not hit.
+        let changed = revision(r#"後\word()$x$。"#).replace("tick", "tock");
+        assert_eq!(
+            compare(&mut editor, &changed, false)
+                .matches("tock")
+                .count(),
+            2
+        );
+        compare(
+            &mut editor,
+            &changed.replace(r"\word()", r#"\escape("a")"#),
+            false,
+        );
+    }
+
+    #[test]
+    fn formula_values_change_but_structure_and_embedded_code_invalidate() {
+        let mut editor = session();
+        let (prefix, _) = SOURCE.split_once("\n...\n").unwrap();
+        let source = |body: &str| format!("{prefix}\n...\n{body}");
+        for (body, hit) in [
+            ("A $x$.\n\n$$x+1$$", false),
+            ("B $x/y$.\n\n$$sqrt(x)$$", true),
+            ("C $x$.\n\n$$cases(x & x>0, 0 & \"other\")$$", true),
+            ("$x$\n\n$$x+1$$", false),
+            ("$x$\n\n$$x+1$$\n\n別の段落", false),
+            (
+                r"\my id x = x;
+$id(x)$",
+                false,
+            ),
+            (
+                r"\my id x = x;
+$id(y)$",
+                false,
+            ),
+        ] {
+            compare(&mut editor, &source(body), hit);
+        }
+    }
+}

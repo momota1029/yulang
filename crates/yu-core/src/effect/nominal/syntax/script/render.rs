@@ -40,21 +40,24 @@ impl Prelude {
         let mut lib = self.clone();
         lib.render_site = Some((format, field));
         let surface = lib.surface(text)?;
-        for tok in surface
-            .root
-            .descendants_with_tokens()
-            .filter(|e| e.kind() == K::MathSymbol)
-            .filter_map(|e| e.into_token())
-        {
-            if let Some(s) = tok
-                .text()
-                .strip_prefix('"')
-                .and_then(|s| s.strip_suffix('"'))
-            {
-                literal(s);
-            }
-        }
+        math_literals(&surface.root, &mut literal);
         lib.compile_reporting(surface, Some(file), false, None, None, None)
+    }
+}
+
+pub(super) fn math_literals(root: &Node, mut literal: impl FnMut(&str)) {
+    for tok in root
+        .descendants_with_tokens()
+        .filter(|e| e.kind() == K::MathSymbol)
+        .filter_map(|e| e.into_token())
+    {
+        if let Some(s) = tok
+            .text()
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+        {
+            literal(s);
+        }
     }
 }
 
@@ -394,8 +397,9 @@ impl Driver<'_> {
             let (origin, state, input, args, site) = match step {
                 InlineStep::Leaf(leaf) => {
                     let (key, site) = match leaf {
-                        Leaf::Text { value, .. } => {
-                            (Data::literal(Value::Text(value.as_str().into())), n)
+                        Leaf::Text { value, span } => {
+                            let expr = self.document_text(n, span.start, value);
+                            (Data::Scalar(Base::Str, expr), n)
                         }
                         Leaf::Embedded(node) => {
                             (self.expr(env, &one(node, K::OperatorChain)?)?, node)
@@ -456,13 +460,9 @@ impl Driver<'_> {
                         if !matches!(fields.get(slot), Some(Data::Scalar(Base::Str, _))) {
                             return Err(mismatch(site));
                         }
-                        let (kind, range) = match leaf {
-                            Leaf::Text { span, .. } => ("text", span.clone()),
-                            Leaf::Embedded(node) => ("embed", node.text_range().into()),
-                        };
-                        let marker = format!("{kind}:{}:{}", range.start, range.end);
+                        let marker = self.document_site(n, leaf);
                         Rc::make_mut(fields)
-                            .insert(slot.to_owned(), Data::literal(Value::Text(marker.into())));
+                            .insert(slot.to_owned(), Data::Scalar(Base::Str, marker));
                     }
                     self.call_dictionary(env, receiver, method, key, site, n)?
                 }
@@ -516,6 +516,9 @@ impl Driver<'_> {
 impl Driver<'_> {
     pub(super) fn formula(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         use super::super::yumark::math::{Part, plan};
+        if let Some(value) = self.document_formula(n) {
+            return self.formula_value(value, n);
+        }
         let mut parts = Vec::new();
         for part in plan(n)? {
             parts.push(match part {
@@ -534,7 +537,11 @@ impl Driver<'_> {
                 }
             });
         }
-        let field = Data::Scalar(Base::Str, product::join(parts.into_iter()));
+        self.formula_value(product::join(parts.into_iter()), n)
+    }
+
+    fn formula_value(&mut self, value: Expr, n: &Node) -> Check<Data> {
+        let field = Data::Scalar(Base::Str, value);
         let fields = Fields::from([("mathml".into(), field)]);
         self.construct("math".into(), Data::Record(None, Rc::new(fields)), n)
     }

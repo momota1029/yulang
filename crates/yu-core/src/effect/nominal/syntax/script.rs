@@ -42,7 +42,9 @@ mod patterns;
 mod poly;
 mod product;
 pub(super) use product::record_literal;
+mod document;
 mod manuscript;
+pub use document::ManuscriptSession;
 mod references;
 mod registers;
 mod render;
@@ -58,6 +60,11 @@ mod tree_tests;
 mod weak;
 #[cfg(test)]
 mod word_tests;
+
+enum Reuse<'a, 'b> {
+    Components(&'a mut rows::Revision<'b>),
+    Document(&'a mut document::Inputs),
+}
 
 pub struct Script {
     #[cfg(test)]
@@ -269,8 +276,13 @@ impl Prelude {
         test: bool,
         report: Option<&mut Types>,
         mut tests: Option<&mut test_runner::Plan>,
-        revision: Option<&mut rows::Revision<'_>>,
+        reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
+        let (revision, document) = match reuse {
+            Some(Reuse::Components(revision)) => (Some(revision), None),
+            Some(Reuse::Document(inputs)) => (None, Some(inputs)),
+            None => (None, None),
+        };
         let super::surface::Surface {
             root,
             handlers,
@@ -389,6 +401,9 @@ impl Prelude {
         let mut roles = Vec::new();
         if let Some(doc) = tail {
             d.load_manuscript(doc)?;
+            if let Some(inputs) = document {
+                inputs.install(&mut d);
+            }
         }
         let mut structures = Vec::new();
         let mut sums = Vec::new();

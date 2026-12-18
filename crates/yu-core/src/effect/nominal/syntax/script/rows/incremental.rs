@@ -153,7 +153,7 @@ impl Incremental {
             false,
             Some(&mut types),
             None,
-            Some(&mut revision),
+            Some(super::super::Reuse::Components(&mut revision)),
         );
         self.stats = revision.stats;
         self.stats.generated_bodies = revision.next.bodies.generated;

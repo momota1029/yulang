@@ -163,6 +163,10 @@ pub(super) struct Location {
 }
 
 impl Location {
+    pub(super) fn within_prefix(&self, len: usize) -> bool {
+        self.call_end <= len
+    }
+
     pub(super) fn at(head: &Node) -> Self {
         let mut tail = head.siblings(rowan::Direction::Next).skip(1).peekable();
         let mut end = head.text_range().end();
