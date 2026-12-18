@@ -93,16 +93,11 @@ impl Source<'_, '_> {
         if let Some(&(value, _, _)) = args.first() {
             self.g.call_site(f, value, tail);
         }
-        // A known partial value has a declaration and a fixed arity.
-        // An omitted optional argument, if any, is not a value stage.
-        if self.g.locals.contains_key(&f) && !optional {
-            return Some(self.g.positions(f, args, now, false, tail));
-        }
-        // A unit domain cannot receive an inserted record. Keep the direct
-        // result port so a closed nominal result can retain its type when
-        // reopened through this call. Unresolved domains still defer.
-        if !optional
-            && matches!(args.as_slice(), [(value, _, _)] if self.g.fixed_unit_call(input, *value))
+        // §3.3. A known partial has fixed arity. A non-record domain
+        // also rules out insertion, independently of the actual argument.
+        // Keep the result connected: an omission probe would otherwise
+        // have to solve consumers (e.g. comparisons) without their input.
+        if !optional && (self.g.locals.contains_key(&f) || self.g.record_kind(input) == Some(false))
         {
             return Some(self.g.positions(f, args, now, false, tail));
         }

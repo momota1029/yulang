@@ -492,3 +492,15 @@ fn unknown_record_shape_waits_and_only_c_calls_insert_before_unit() {
         assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
     }
 }
+
+#[test]
+fn a_non_record_domain_passes_the_result_to_comparisons_in_every_call_style() {
+    for call in ["weighted s 2", "weighted s: 2", "weighted(s, 2)"] {
+        let source = format!(
+            "struct scale {{n:int}}
+my weighted(s: scale, i: int) = s.n*i
+our below(s: scale, limit) = {{ my w = {call}; w < limit }}"
+        );
+        check(&source, &[("below", "scale -> float -> bool")]);
+    }
+}
