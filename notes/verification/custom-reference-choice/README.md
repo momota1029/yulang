@@ -12,8 +12,8 @@ The cases check that selecting a custom reference does not execute its
 arm. They also cover aliases, products, continuation resumption, and
 implicit versus explicit conversion of the selected reference's contents.
 The flat chains exercise different arm counts, not a timing threshold.
-The expected exit status of the mixed cell/custom case records that this
-combination is still unsupported; it does not specify future behavior.
+The mixed cell/custom case checks that reads select the correct side
+without writing to the cell. Its baseline still rejects the selection.
 
 To reproduce the original behavior with a separately built baseline
 binary, pass that binary and `--baseline`. Baseline mode checks exit

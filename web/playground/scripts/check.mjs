@@ -713,6 +713,20 @@ assert.deepEqual(selectedReference.types, [["observe", "bool -> [out] int"]]);
 assert.deepEqual(selectedReference.roots, ["(7, 8)"]);
 assert.equal(selectedReference.stdout, "11\n100\n1\n22\n100\n2\n");
 
+const selectMixedReference = String.raw`pub observe(flag: bool) = {
+    my $cell = 7
+    my b: ref _ int = ref {run: \f -> {say 20; f 8; say 21; ()}}
+    my r = if flag: &cell else: b
+    my before = r.get()
+    r.update(\v -> v+1)
+    (before,$cell)
+}
+(observe true, observe false)`;
+const mixedReference = run(selectMixedReference);
+assert.equal(mixedReference.error, null);
+assert.deepEqual(mixedReference.roots, ["((7, 8), (8, 7))"]);
+assert.equal(mixedReference.stdout, "20\n20\n21\n");
+
 // The function in a fresh cell is a value, not a reusable let template.
 const callbackCell = `my loud() = {say "loud"; 1}
 my silent() = 2

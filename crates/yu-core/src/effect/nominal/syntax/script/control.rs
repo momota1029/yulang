@@ -93,19 +93,20 @@ impl Driver<'_> {
         // would copy the alternatives of every suffix of the chain.
         if just.is_none()
             && pending.size_hint().0 > 1
-            && value.reference_run().is_some()
-            && pending
-                .clone()
-                .all(|(_, _, arm)| arm.reference_run().is_some())
+            && value.is_reference()
+            && pending.clone().all(|(_, _, arm)| arm.is_reference())
+            && (value.reference_run().is_some()
+                || pending
+                    .clone()
+                    .any(|(_, _, arm)| arm.reference_run().is_some()))
         {
             // No dispatch packet is needed when every branch returns the
             // same reference. The arm bodies have already been emitted.
-            let Data::Record(_, fields) = &value else {
-                unreachable!("custom references are nominal records");
-            };
-            if pending.clone().all(
-                |(_, _, arm)| matches!(arm, Data::Record(_, other) if Rc::ptr_eq(fields, &other)),
-            ) {
+            if let Data::Record(_, fields) = &value
+                && pending.clone().all(
+                    |(_, _, arm)| matches!(arm, Data::Record(_, other) if Rc::ptr_eq(fields, &other)),
+                )
+            {
                 for (_, skip, _) in pending {
                     self.patch(skip);
                 }

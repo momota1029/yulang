@@ -229,6 +229,12 @@ impl Driver<'_> {
                 })))
             }
             (Data::Cell(x), Data::Cell(y)) => Ok(self.pick(branch, x, y)),
+            (left @ Data::Cell(_), right) | (left, right @ Data::Cell(_))
+                if left.is_reference() && right.is_reference() =>
+            {
+                let fields = self.merge_reference_values(branch, left, right, site)?;
+                Ok(Data::Record(Some(references::OWNER.into()), fields))
+            }
             (Data::Label(x), Data::Label(y)) if x == y => Ok(Data::Label(x)),
             (Data::Abstract(x), Data::Abstract(y)) if x == y => Ok(Data::Abstract(x)),
             (a @ Data::Tuple(_), b @ Data::Tuple(_)) | (a @ Data::List(_), b @ Data::List(_)) => {

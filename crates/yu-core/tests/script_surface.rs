@@ -504,6 +504,142 @@ fn selected_custom_reference_runs_only_when_read() {
 }
 
 #[test]
+fn mixed_reference_choice_uses_only_the_selected_run_and_live_cell() {
+    let source = r#"pub observe(flag: bool) = {
+    my $cell = 7
+    my a: ref _ int = &cell
+    my b: ref _ int = ref {run: \f -> {say 20; f 8; say 21; ()}}
+    my r = if flag: a else: b
+    say 10
+    my before = r.get()
+    say 11
+    r.update(\v -> {say v; v+1})
+    (before,$cell)
+}
+(observe true, observe false)"#;
+    let case = source
+        .replace("flag: bool", "flag: int")
+        .replace("if flag: a else: b", "(case flag: 1 -> a, _ -> b)")
+        .replace("observe true, observe false", "observe 1, observe 2");
+    for source in [source, &case] {
+        assert_eq!(
+            run(source),
+            (
+                vec!["((7, 8), (8, 7))".into()],
+                "10\n11\n7\n10\n20\n11\n20\n8\n21\n".into()
+            )
+        );
+        assert!(compile(&source.replace("say v; v+1", "say v; false")).is_err());
+    }
+}
+
+#[test]
+fn mixed_reference_choice_preserves_replacement_ranges_and_callback_permissions() {
+    let replaced = r#"pub observe(flag: bool) = {
+    my $cell = 7
+    my a: ref _ int = &cell
+    my b: ref _ int = ref {run: \f -> {say: f 8; ()}}
+    my $flag = flag
+    my &r = if $flag: a else: b
+    &flag = if flag: false else: true
+    &r=42
+    $cell
+}
+(observe true, observe false)"#;
+    assert_eq!(run(replaced), (vec!["(42, 7)".into()], "42\n".into()));
+    let range = r#"pub observe(flag: bool) = {
+    my $cell = "hello!"
+    my a: ref _ str = &cell
+    my b: ref _ str = ref {run: \f -> {say: f "world?"; ()}}
+    my &chosen = if flag: a else: b
+    &chosen[1..<3] = "X"
+    $cell
+}
+(observe true, observe false)"#;
+    assert_eq!(
+        run(range),
+        (vec![r#"("hXlo!", "hello!")"#.into()], "wXld?\n".into())
+    );
+    let handled = r#"act ask:
+    our get: () -> int
+our with(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> with(n, k n)
+    v -> v
+pub observe(flag: bool) = {
+    my $cell = 7
+    my a: ref _ int = &cell
+    my b: ref _ int = ref {run: \f -> with(1, say: f (ask::get()))}
+    my updater x = x * 10 + ask::get()
+    my chosen = if flag: a else: b
+    my method = chosen.run
+    method updater
+    $cell
+}
+with(9, observe true)
+with(9, observe false)"#;
+    assert_eq!(run(handled), (vec!["79".into(), "7".into()], "19\n".into()));
+}
+
+#[test]
+fn mixed_reference_choices_keep_the_initializer_and_reject_a_dead_location() {
+    let source = r#"pub observe(flag: bool) = {
+    my $cell = (7,"hello")
+    my b = ref {run: \f -> {f (8,"world"); ()}}
+    my chosen = if flag: &cell else: b
+    my nested = if flag: b else: chosen
+    my marked: ref _ (float,str) = nested
+    marked.get()
+}
+observe true"#;
+    let error = compile(source).err().unwrap();
+    assert_eq!(error.cause, Cause::InconsistentTypes);
+    let origins = error.origins.unwrap();
+    assert_eq!(&source[origins.expected.range], "(float,str)");
+    assert_eq!(&source[origins.actual.range], r#"(7,"hello")"#);
+    assert_eq!(origins.expected.ty, "(float, str)");
+    assert_eq!(origins.actual.ty, "(int, str)");
+
+    let escaped = r#"pub observe(flag: bool) = {
+    my a = {my $cell = 7; &cell}
+    my b: ref _ int = ref {run: \f -> {f 8; ()}}
+    my chosen = if flag: a else: b
+    chosen.get()
+}
+observe true"#;
+    assert_eq!(
+        compile(escaped).err().unwrap().cause,
+        Cause::UnhandledReference
+    );
+}
+
+#[test]
+fn a_flat_mixed_reference_chain_updates_the_saved_location() {
+    for size in [4, 16, 64] {
+        let mut source = String::from(
+            r#"pub observe(flag: int) = {
+    my $left = 7
+    my $right = 8
+    my a: ref _ int = &left
+    my b: ref _ int = &right
+    my c: ref _ int = ref {run: \f -> {say: f 9; ()}}
+    my $flag = flag
+    my &r = if $flag == 0: a"#,
+        );
+        for i in 1..size {
+            let arm = if i % 2 == 0 { "a" } else { "c" };
+            source.push_str(&format!(" elsif $flag == {i}: {arm}"));
+        }
+        source.push_str(
+            " else: b\n    &flag = 0\n    &r=42\n    ($left,$right)\n}\n(observe 0, observe 3, observe 65)",
+        );
+        assert_eq!(
+            run(&source),
+            (vec!["((42, 8), (7, 8), (7, 42))".into()], "42\n".into())
+        );
+    }
+}
+
+#[test]
 fn selected_custom_references_keep_their_shape_in_products() {
     for src in [
         r#"pub observe(flag: bool) = {

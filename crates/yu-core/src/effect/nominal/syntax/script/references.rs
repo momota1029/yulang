@@ -15,10 +15,22 @@ pub(super) enum Center {
 pub(super) struct RunChoice {
     center: Option<Center>,
     all_checked: bool,
+    locations: BTreeMap<usize, Rc<Location>>,
     pub(super) callee: Data,
 }
 
 impl Center {
+    fn from_storage(slots: &Data) -> Option<Self> {
+        if let Data::Tuple(items) = slots {
+            let bases = items
+                .iter()
+                .map(Data::upper_tag)
+                .collect::<Option<Vec<_>>>()?;
+            return Some(Self::FlatTuple(bases.into()));
+        }
+        slots.upper_tag().map(Self::Scalar)
+    }
+
     fn matches_storage(&self, slots: &Data) -> bool {
         match (self, slots) {
             (Self::Scalar(base), slots) => slots.upper_tag() == Some(*base),
@@ -41,14 +53,13 @@ impl Center {
         annotation: &Node,
         loc: &Location,
     ) -> Option<Box<TypeOrigins>> {
-        let (Self::FlatTuple(required), Data::Tuple(items)) = (self, &loc.slots) else {
-            return None;
-        };
-        let actual = items
-            .iter()
-            .map(Data::upper_tag)
-            .collect::<Option<Vec<_>>>()?;
-        fn tuple(bases: &[Base]) -> String {
+        fn name(center: &Center) -> String {
+            let Center::FlatTuple(bases) = center else {
+                let Center::Scalar(base) = center else {
+                    unreachable!()
+                };
+                return base.name().to_owned();
+            };
             let names = bases
                 .iter()
                 .map(|b| b.name())
@@ -69,8 +80,12 @@ impl Center {
             })
         };
         Some(Box::new(TypeOrigins {
-            expected: origin(annotation, OriginKind::TypeAnnotation, tuple(required))?,
-            actual: origin(&loc.initializer, OriginKind::Expression, tuple(&actual))?,
+            expected: origin(annotation, OriginKind::TypeAnnotation, name(self))?,
+            actual: origin(
+                &loc.initializer,
+                OriginKind::Expression,
+                name(&Self::from_storage(&loc.slots)?),
+            )?,
             callee: None,
         }))
     }
@@ -135,6 +150,16 @@ impl Data {
                 let run = Rc::make_mut(fields)
                     .get_mut("run")
                     .ok_or_else(|| mismatch(site))?;
+                if let Some(locations) = run.run_locations() {
+                    for loc in locations.values() {
+                        if !center.matches_storage(loc.get(site)?) {
+                            let mut error = mismatch(site);
+                            error.origins =
+                                annotation.and_then(|(d, ty)| center.storage_origins(d, ty, loc));
+                            return Err(error);
+                        }
+                    }
+                }
                 let (previous, checked) = match run {
                     Self::CheckedRun(previous, _) => (Some(&*previous), true),
                     Self::SelectedRun(choice) => (choice.center.as_ref(), choice.all_checked),
@@ -150,6 +175,17 @@ impl Data {
             _ => return Err(mismatch(site)),
         }
         Ok(self)
+    }
+
+    fn run_locations(&self) -> Option<&BTreeMap<usize, Rc<Location>>> {
+        let mut run = self;
+        loop {
+            match run {
+                Self::CheckedRun(_, next) => run = next,
+                Self::SelectedRun(choice) => return Some(&choice.locations),
+                _ => return None,
+            }
+        }
     }
 
     pub(super) fn reference_run(&self) -> Option<Data> {
@@ -188,9 +224,29 @@ fn reference_alternative(
     value: Data,
     center: &mut Option<Center>,
     all_checked: &mut bool,
+    locations: &mut BTreeMap<usize, Rc<Location>>,
     site: &Node,
 ) -> Check<Data> {
+    let mut check_center = |previous: &Center| match center {
+        Some(expected) if expected != previous => Err(mismatch(site)),
+        Some(_) => Ok(()),
+        None => {
+            *center = Some(previous.clone());
+            Ok(())
+        }
+    };
+    if let Data::Cell(place) = &value {
+        for (&id, loc) in &place.targets {
+            let provided = Center::from_storage(loc.get(site)?).ok_or_else(|| mismatch(site))?;
+            check_center(&provided)?;
+            locations.insert(id, loc.clone());
+        }
+        return Ok(Data::ReferenceRun(Rc::new(value)));
+    }
     let run = value.reference_run().ok_or_else(|| mismatch(site))?;
+    if let Some(witnesses) = run.run_locations() {
+        locations.extend(witnesses.iter().map(|(&id, loc)| (id, loc.clone())));
+    }
     let (previous, checked, selected) = match &run {
         Data::CheckedRun(center, _) => (Some(center), true, None),
         Data::SelectedRun(choice) => (
@@ -202,13 +258,7 @@ fn reference_alternative(
     };
     *all_checked &= checked;
     if let Some(previous) = previous {
-        if let Some(expected) = center {
-            if expected != previous {
-                return Err(mismatch(site));
-            }
-        } else {
-            *center = Some(previous.clone());
-        }
+        check_center(previous)?;
     }
     Ok(match selected {
         Some(run) => run.clone(),
@@ -216,10 +266,16 @@ fn reference_alternative(
     })
 }
 
-fn run_fields(callee: Data, center: Option<Center>, all_checked: bool) -> Rc<Fields> {
+fn run_fields(
+    callee: Data,
+    center: Option<Center>,
+    all_checked: bool,
+    locations: BTreeMap<usize, Rc<Location>>,
+) -> Rc<Fields> {
     let run = Data::SelectedRun(Rc::new(RunChoice {
         center,
         all_checked,
+        locations,
         callee,
     }));
     Rc::new(Fields::from([("run".into(), run)]))
@@ -233,20 +289,31 @@ impl Driver<'_> {
         right: &Rc<Fields>,
         site: &Node,
     ) -> Check<Rc<Fields>> {
+        self.merge_reference_values(
+            branch,
+            Data::Record(Some(OWNER.into()), left.clone()),
+            Data::Record(Some(OWNER.into()), right.clone()),
+            site,
+        )
+    }
+
+    pub(super) fn merge_reference_values(
+        &mut self,
+        branch: usize,
+        left: Data,
+        right: Data,
+        site: &Node,
+    ) -> Check<Rc<Fields>> {
         let mut center = None;
         let mut all_checked = true;
-        let mut take = |fields: &Rc<Fields>| {
-            reference_alternative(
-                Data::Record(Some(OWNER.into()), fields.clone()),
-                &mut center,
-                &mut all_checked,
-                site,
-            )
+        let mut locations = BTreeMap::new();
+        let mut take = |value| {
+            reference_alternative(value, &mut center, &mut all_checked, &mut locations, site)
         };
         let left = take(left)?;
         let right = take(right)?;
         let run = self.join_boxed(branch, left, right, site)?;
-        Ok(run_fields(run, center, all_checked))
+        Ok(run_fields(run, center, all_checked, locations))
     }
 
     pub(super) fn merge_reference_arms(
@@ -257,8 +324,10 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let mut center = None;
         let mut all_checked = true;
-        let mut take =
-            |value: Data| reference_alternative(value, &mut center, &mut all_checked, site);
+        let mut locations = BTreeMap::new();
+        let mut take = |value| {
+            reference_alternative(value, &mut center, &mut all_checked, &mut locations, site)
+        };
         let mut runs = vec![(None, take(fallback)?)];
         for (_, skip, value) in arms {
             runs.push((Some(skip), take(value)?));
@@ -266,7 +335,7 @@ impl Driver<'_> {
         let run = self.join_produced_closures(runs, site)?;
         Ok(Data::Record(
             Some(OWNER.into()),
-            run_fields(run, center, all_checked),
+            run_fields(run, center, all_checked, locations),
         ))
     }
 
