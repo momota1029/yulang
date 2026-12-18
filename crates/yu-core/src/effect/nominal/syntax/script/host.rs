@@ -8,6 +8,8 @@ use num_bigint::BigInt;
 pub enum Host {
     #[default]
     Native,
+    /// In-memory preview. Supply arguments and collect output, without ambient I/O.
+    Preview,
     Unsupported,
     MockServer,
 }
@@ -15,7 +17,9 @@ pub enum Host {
 impl Host {
     pub(super) fn write(self, out: &mut impl io::Write, text: &str) -> Result<(), RunError> {
         match self {
-            Host::Native | Host::MockServer => out.write_all(text.as_bytes()).map_err(RunError::Io),
+            Host::Native | Host::Preview | Host::MockServer => {
+                out.write_all(text.as_bytes()).map_err(RunError::Io)
+            }
             Host::Unsupported => Err(unavailable("std::io::console::out", None)),
         }
     }

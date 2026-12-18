@@ -80,3 +80,8 @@ name = "yumark_preview"
 path = "examples/math_pdf/preview.rs"
 crate-type = ["cdylib"]
 required-features = ["pdf", "syntax"]
+
+[[example]]
+name = "yumark_canvas"
+path = "examples/math_pdf/editor.rs"
+required-features = ["pdf", "syntax"]

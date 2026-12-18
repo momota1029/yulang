@@ -3,7 +3,7 @@
 //! Reorder text, never rerun an embedding or move its style commands.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) mod attachment;
-#[cfg(any(test, target_arch = "wasm32"))]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(super) mod index;
 
 use std::collections::{BTreeMap, BTreeSet};

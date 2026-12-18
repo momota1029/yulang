@@ -1,7 +1,7 @@
 //! Resolve explicit source scopes against the final advance rectangles.
 //! Neither the text nor the ordinal of a paragraph identifies its origin.
 use serde::Serialize;
-use std::ops::Range;
+use std::{ops::Range, path::Path};
 use yu_core::effect::nominal::syntax::SourceFile;
 use yu_core::typeset::pdf::Placement;
 
@@ -49,12 +49,27 @@ pub(super) struct Entry {
     placement: Placement,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[allow(dead_code)] // Used by the interactive targets only.
 impl Entry {
+    pub(super) fn distance(
+        &self,
+        root: &Path,
+        path: &Path,
+        offset: usize,
+    ) -> Option<(usize, usize)> {
+        if self.file.as_deref().unwrap_or(root) != path {
+            return None;
+        }
+        let closest = offset.clamp(
+            self.source.start,
+            self.source.end.saturating_sub(1).max(self.source.start),
+        );
+        Some((offset.abs_diff(closest), self.source.len()))
+    }
+
     // The preview sends the path, never the rest of the source file.
     // Comparing the whole source at every glyph would be quadratic.
     pub(super) fn same_location(&self, other: &Self) -> bool {
-        use std::path::Path;
         self.source == other.source
             && self.kind == other.kind
             && self.placement == other.placement
