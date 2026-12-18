@@ -31,7 +31,11 @@ impl Driver<'_> {
         let [field] = layout.list_slots.first()?.as_slice() else {
             return None;
         };
-        match fields.get(field)? {
+        self.list_element_key(fields.get(field)?)
+    }
+
+    fn list_element_key(&self, value: &Data) -> Option<Upper> {
+        match value {
             Data::Sequence(i) => self
                 .fixed_list(*i)
                 .or_else(|| self.list_tags.get(i).copied())
@@ -214,6 +218,10 @@ impl Driver<'_> {
                     .ok_or_else(|| mismatch(site))?;
                 ReceiverKey::Nominal(layout.id, owner.as_str().into())
             }
+            Data::Sequence(_) | Data::Columns(_) => ReceiverKey::List(
+                self.list_element_key(&value)
+                    .ok_or_else(|| mismatch(site))?,
+            ),
             _ => ReceiverKey::Scalar(value.upper_tag().ok_or_else(|| mismatch(site))?),
         };
         let instance = signature.unary_instance(&input).map_err(|err| {

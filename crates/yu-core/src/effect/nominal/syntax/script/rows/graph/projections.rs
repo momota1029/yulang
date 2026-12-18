@@ -275,6 +275,12 @@ impl Graph {
                                 ReceiverKey::Nominal(id, self.variants[&source].0.name.clone());
                             role.unary_instance(&input)
                                 .inspect_err(|_| receiver = Some(input))?;
+                        } else if let Some(&center) = self.lists.get(&source) {
+                            let input = ReceiverKey::List(self.list_element_key(center, &inputs)?);
+                            let answer = role
+                                .closed_answer(&input)
+                                .inspect_err(|_| receiver = Some(input))?;
+                            return Ok((answer.value, answer.rows));
                         } else if self.leaf(source) {
                             let input = match weak.read(role.id, item) {
                                 Some(key) => InputKey::Fixed(key?),
@@ -283,7 +289,7 @@ impl Graph {
                             if let InputKey::Fixed(b) = input {
                                 let input = ReceiverKey::Scalar(b);
                                 let answer = role
-                                    .scalar_answer(b)
+                                    .closed_answer(&input)
                                     .inspect_err(|_| receiver = Some(input))?;
                                 exact = Some(b);
                                 weak.selected(role.id, item);

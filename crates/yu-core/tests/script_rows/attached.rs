@@ -931,3 +931,78 @@ marked().text";
         ["\"+*yes\""]
     );
 }
+
+#[test]
+fn closed_list_receivers_select_by_element_and_preserve_the_associated_row() {
+    let src = r#"act ask:
+    our get: () -> int
+struct book {title:str,year:int}
+role Read 'a:
+    type effects
+    our a.read: [effects] int
+impl Read str:
+    type effects = []
+    our text.read = 5
+impl Read (list int):
+    type effects = [ask]
+    our numbers.read = ask::get()
+impl Read (list str):
+    type effects = []
+    our words.read = builtin::length words
+impl Read (list book):
+    type effects = []
+    our books.read = books[0].year
+our read x = x.read
+my ask_list(values:list int) = read values
+our selected() = read [2]
+our first() = read [book {title:"A",year:2026}]
+catch ask_list []: ask::get(), k -> k 42
+read "text"
+read ["one","two"]
+first()"#;
+    check(
+        src,
+        &[
+            ("read", "'a -> ['e] int where 'a: Read(effects = 'e)"),
+            ("selected", "() -> [ask] int"),
+            ("first", "() -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["42", "5", "2", "2026"]
+    );
+    let wrong = src.replace("books[0].year", "books[0].title");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(wrong.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn closed_list_receivers_do_not_match_other_elements_or_break_ties() {
+    let prelude = Prelude::standard().unwrap();
+    let src = "struct pair {v:int}
+struct other {v:int}
+role Read 'a:
+    our a.read: int
+impl Read (list pair):
+    our xs.read = 1
+impl Read (list int):
+    our xs.read = 2
+my read x = x.read";
+    for input in ["[other {v:1,}]", "[true]"] {
+        let source = format!("{src}\nread {input}");
+        let err = prelude
+            .compile_script(source.as_str().into())
+            .err()
+            .unwrap();
+        assert_eq!(&source[err.range], "read");
+        assert!(matches!(err.cause, Cause::MissingImpl {receiver,..} if receiver=="list"));
+    }
+    let duplicate = format!("{src}\nimpl Read (list int):\n    our ys.read = 3\nread [1]");
+    let err = prelude.compile_script(duplicate.into()).err().unwrap();
+    assert!(matches!(err.cause, Cause::AmbiguousImpl {candidates,..} if candidates.len()==2));
+}

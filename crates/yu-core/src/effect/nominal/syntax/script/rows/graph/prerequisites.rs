@@ -267,18 +267,25 @@ impl Graph {
             if layout.arity == 1 && layout.in_list(0) {
                 let list = self.parameter(input, 0)?;
                 let center = *self.lists.get(&list).ok_or(Selection::Open)?;
-                let element = if let Some((id, 0)) = self.nominal(center) {
-                    Upper::Nominal(id)
-                } else {
-                    match self.scalar_key(center, open)? {
-                        InputKey::Fixed(base) => Upper::Scalar(base),
-                        _ => return Err(Selection::Open),
-                    }
-                };
+                let element = self.list_element_key(center, open)?;
                 return Ok(InputKey::ListField(layout.id, element));
             }
         }
         self.scalar_key(input, open)
+    }
+
+    pub(super) fn list_element_key(
+        &self,
+        center: Id,
+        open: &HashSet<Id>,
+    ) -> Result<Upper, Selection> {
+        if let Some((id, 0)) = self.nominal(center) {
+            return Ok(Upper::Nominal(id));
+        }
+        match self.scalar_key(center, open)? {
+            InputKey::Fixed(base) => Ok(Upper::Scalar(base)),
+            _ => Err(Selection::Open),
+        }
     }
 
     // OutputScan.fixed_iff. Use the same predecessors as the lower

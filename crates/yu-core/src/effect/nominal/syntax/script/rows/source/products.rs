@@ -351,6 +351,13 @@ pub(super) fn opaque(g: &mut Graph, name: &'static str, provided: bool) -> Id {
     g.variant(head, args, provided)
 }
 
+pub(super) fn element(d: &Driver<'_>, g: &mut Graph, element: attached::Upper) -> Option<Id> {
+    match element {
+        attached::Upper::Scalar(base) => Some(g.literal(Bound::scalar(base))),
+        attached::Upper::Nominal(id) => nominal(d, g, id, true),
+    }
+}
+
 pub(super) fn nominal(d: &Driver<'_>, g: &mut Graph, id: usize, provided: bool) -> Option<Id> {
     let (name, layout) = d.attached.layout_by_id(id)?;
     if let Some(key) = text::opaque(name) {

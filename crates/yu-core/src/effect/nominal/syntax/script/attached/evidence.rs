@@ -90,10 +90,13 @@ pub(in super::super) trait Inputs<T: Copy> {
 }
 
 impl Signature {
-    // Scalar receivers have no layout or child parameters. Their
-    // complete instance table travels with the generalized demand.
-    pub(in super::super) fn scalar_answer<T>(&self, base: Base) -> Result<Answer<T>, Selection> {
-        let instance = self.unary_instance(&ReceiverKey::Scalar(base))?;
+    // A closed scalar or list head has no layout or child premises.
+    // Its complete instance table travels with the generalized demand.
+    pub(in super::super) fn closed_answer<T>(
+        &self,
+        input: &ReceiverKey,
+    ) -> Result<Answer<T>, Selection> {
+        let instance = self.unary_instance(input)?;
         let value = match instance.output {
             Some(Output::Direct(Column::Fixed(b))) => Some(ValueOf::Fixed(b)),
             Some(Output::Nominal(id)) => Some(ValueOf::Nominal(id)),
@@ -291,7 +294,7 @@ pub(in super::super) fn resolve_in<T: Copy>(
                 && env.nominal(t).is_none()
                 && let InputKey::Fixed(b) = key_of(t)?
             {
-                frame.accept(env, need.role.scalar_answer(b)?)?;
+                frame.accept(env, need.role.closed_answer(&ReceiverKey::Scalar(b))?)?;
                 continue;
             }
             let child = (Receiver::of(env, t), need.role.id, key);

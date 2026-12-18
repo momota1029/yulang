@@ -97,6 +97,11 @@ impl Driver<'_> {
             attached::Input::Receiver(base) => {
                 (Vec::new(), Vec::new(), g.literal(Bound::scalar(base)))
             }
+            attached::Input::List(element) => {
+                let center = products::element(self, &mut g, element)
+                    .ok_or_else(|| unsupported(&body.expr))?;
+                (Vec::new(), Vec::new(), g.list(center, true))
+            }
             attached::Input::Nominal | attached::Input::Key(_) => {
                 let layout = &self.attached.layouts[&body.owner];
                 // Each type parameter can occur in several fields. Its output
@@ -161,11 +166,8 @@ impl Driver<'_> {
                         .attached
                         .layout_by_id(id)
                         .ok_or_else(|| unsupported(&body.expr))?;
-                    let inner = match element {
-                        attached::Upper::Scalar(b) => g.literal(Bound::scalar(b)),
-                        attached::Upper::Nominal(id) => products::nominal(self, &mut g, id, true)
-                            .ok_or_else(|| unsupported(&body.expr))?,
-                    };
+                    let inner = products::element(self, &mut g, element)
+                        .ok_or_else(|| unsupported(&body.expr))?;
                     g.list_field_key(name, layout, inner)
                 }
                 attached::InputKey::Unary | attached::InputKey::Rigid(_) => {

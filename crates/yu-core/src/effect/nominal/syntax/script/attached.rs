@@ -114,6 +114,7 @@ pub(super) enum PendingInput {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Input {
     Receiver(Base),
+    List(Upper),
     Nominal,
     Key(InputKey),
 }
@@ -206,6 +207,7 @@ pub(super) enum Selection {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum ReceiverKey {
     Scalar(Base),
+    List(Upper),
     Nominal(usize, Arc<str>),
 }
 
@@ -213,6 +215,7 @@ impl ReceiverKey {
     fn name(&self) -> &str {
         match self {
             Self::Scalar(base) => base.name(),
+            Self::List(_) => "list",
             Self::Nominal(_, name) => name,
         }
     }

@@ -45,3 +45,20 @@ Status: Draft
 
 公開 API と言語仕様はユーザーの決定を記録してから実装する。各検証には対象の版、
 コマンド、入力、結果、未確認の範囲を添える。
+
+## 文献の受け手と核
+
+2026-12-19 のユーザー決定で、従来の `bibliography [work …]` に加えて
+`\bibliography("refs.bib")` を使う。[仕様 6.2](../../spec/06-roles.md) の
+`impl Display (list int)` と同様、閉じたリスト型を単項 role の受け手として使う。
+
+核の [ReceiverIndex.exact_candidates](../../lean/Yulang/ReceiverIndex.lean) では
+`list t` は `Term.app list [Term.app t []]` である。ここで扱うのは要素がスカラーまたは
+引数のない名前付き型のときだけで、置換する変数はない。外側の構築子に加えて要素の型の
+同一性まで比較すれば、この範囲での照合になる。型変数が未解決なら選択を保留し、
+空リストでも要素の値を調べない。実装本体の検査には同じ要素型を使う。
+一般の `list 'a` との重複、入れ子、Rust 実装との対応の証明はこの検査の範囲外。
+
+`cargo test --locked -p yu-core --features syntax,pdf --test script_rows -- --test-threads=3`
+で型の違うリスト、同じ形の別の名前付き型、関連する効果行、空リストの注釈、
+実装の重複、型が合わない実装本体を検査する。

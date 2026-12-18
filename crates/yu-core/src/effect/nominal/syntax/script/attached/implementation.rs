@@ -193,6 +193,13 @@ impl Catalog {
                     ReceiverKey::Nominal(layout.id, owner.into()),
                     parameters(&ty, fields)?,
                 )
+            } else if owner == "list" {
+                // §6.2. A closed list head is selected by its element
+                // type, including the identity of a nominal element.
+                let item = one(&one(&ty, K::TypeApplyArgument)?, K::TypeExpression)?;
+                let element = self.closed_element(&item)?;
+                self.list_keys = true;
+                (ReceiverKey::List(element), HashMap::new())
             } else {
                 (
                     ReceiverKey::Scalar(primitive(&self.aliases, &ty)?),
@@ -299,6 +306,13 @@ impl Catalog {
         )
     }
 
+    fn closed_element(&self, ty: &Node) -> Check<Upper> {
+        match self.nominal_key(ty)? {
+            Some(id) => Ok(Upper::Nominal(id)),
+            None => Ok(Upper::Scalar(primitive(&self.aliases, ty)?)),
+        }
+    }
+
     fn install(
         &mut self,
         owner: &str,
@@ -395,10 +409,7 @@ impl Catalog {
                 })
                 .ok_or_else(|| unsupported(&input))?;
             let ty = one(&arg, K::TypeExpression)?;
-            let element = match self.nominal_key(&ty)? {
-                Some(id) => Upper::Nominal(id),
-                None => Upper::Scalar(primitive(&self.aliases, &ty)?),
-            };
+            let element = self.closed_element(&ty)?;
             self.list_keys = true;
             InputKey::ListField(layout.id, element)
         } else if let Some(id) = self.nominal_key(&input)? {
@@ -696,6 +707,7 @@ impl Catalog {
                 ordinary: declared.ordinary.clone(),
                 input: match input {
                     ReceiverKey::Scalar(b) => Input::Receiver(b),
+                    ReceiverKey::List(element) => Input::List(element),
                     ReceiverKey::Nominal(..) => Input::Nominal,
                 },
                 wrapper: None,
