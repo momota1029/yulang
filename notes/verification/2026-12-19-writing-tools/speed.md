@@ -956,3 +956,76 @@ cargo test --locked -p yu-core --features syntax,pdf --lib -- --test-threads=2
 セマンティックトークン、縦タブ、PDF 保存、オフラインでの差分更新、下書きの復元、
 章への移動が成功し、保存した PDF がネイティブ出力とバイト単位で一致した。
 ワークスペース全体のテスト、Lean 全体の公理監査、取り下げ後の新たな計時は行っていない。
+
+## VM で代入に必要な複製だけを行う
+
+2026-12-19。比較元は `6cad4ff46e`、核は `0d9a30f652`、実装は `da4a5a8bc1`。
+[直前の集計](#初回と編集時に時間がかかる処理)で、編集後にはコンパイルと VM の合計の
+九割以上が VM にある。代入の時間比率はその集計からは分からない。
+
+[スクリプト VM](../../../crates/yu-core/src/recursive/branch/vm.rs) の `Step::Set` は
+コピー先の型検査の前に値を複製していた。今は元の値を借りて検査する。
+[書き込み前の記録](../../../crates/yu-core/src/recursive/branch/vm/choices.rs) を終えてから、
+異なるレジスタ間なら従来どおり値を複製する。自己代入でも退避の記録は行い、値の複製だけを省く。
+この判定は位置の比較一回で、値の等値判定は行わない。観測、ホストへの要求や出力の順序は変えない。
+`&x = $x` のようなソースでも、読み出しが独立した一時領域を使う場合は自己代入に該当しない。
+この変更で異なる位置の間の代入回数は減らない。
+
+`4ceb58f509` では、無印の整数同士なら代入と継続の復元でも `BigInt::clone_from` を使うようにした。
+[固定した依存関係](../../../Cargo.lock) の `num-bigint 0.4.8` で `src/big_digit.rs` の
+`BigDigits::clone` と `clone_from` を調べた。通常の複製でも絶対値が一桁で収まる数は
+値の内部に入る。一桁はこの環境のネイティブで 64 ビット、Wasm32 で 32 ビットである。
+一方、以前に大きな整数を持っていたコピー先の配列は、`clone_from` で小さい整数を
+代入しても確保したままになり得る。共通の代入と復元への拡張は取り下げた。
+既存のリスト読み出しと分岐選択の扱いは変えていない。
+
+### 代入を含む継続の検査
+
+[DeferredRegisters.transfer_exact](../../../lean/Yulang/DeferredRegisters.lean) は保存状態が
+`Valid` を満たすとき、一回の代入に続く任意の有限イベント列で、書き込み前に記録する版と
+代入元を先に読み出す即時退避版の最終レジスタとログの一致を示す。記録操作が
+生きている値を変えないことを使う。Rust の割り当てや所有権、処理系全体との対応は対象外。
+
+```sh
+(
+  cd lean
+  LEAN_NUM_THREADS=4 lake build --wfail Yulang.DeferredRegisters
+  printf '%s\n' 'import Yulang.DeferredRegisters' '#print axioms Yulang.DeferredRegisters.transfer_exact' |
+    lake env lean --trust=0 --stdin
+)
+cargo test --locked -p yu-core --features syntax,pdf --lib \
+  --test script_choice --test script_handler_state --test script_handlers --test script_resumed_hygiene \
+  --test script_operation_callbacks --test script_tail --test script_escape --test script_poly --test script_incremental \
+  --test script_apply --test script_modules --test script_text --test yumark_chapters --test script_patterns \
+  --test recursive --test union_program --test union_numbers --test script_surface -- --test-threads=2
+cargo fmt --check
+cargo xtask check-graph
+cargo check --workspace --locked
+cargo check --locked -p yu-core --no-default-features
+cargo check --locked -p yu-core --features syntax,pdf --lib --tests
+```
+
+Rust の単体 276 件と結合 371 件が成功した。計測用 12 件を除外した。続く五つの検査も成功した。
+[四つのスロットのテスト](../../../crates/yu-core/src/recursive/branch/vm/handlers/locals/tests.rs)
+では三回の代入全 4,096 通りで、各回の値と退避数、二度の再開時の値を比較した。
+選択肢を巻き戻してからの復元も検査した。
+[値のテスト](../../../crates/yu-core/src/recursive/branch/vm/tests.rs) では正負の
+`2^513`、ゼロ、小さい整数、タグ付きの整数、和文、リストの全 49 通りで両側の値を検査した。
+
+対象の Lean ビルドは成功し、上の補題は `propext` と `Quot.sound` に依存した。
+
+[リリース版の出力照合](#レコードの同じ項目を伝えるときに頂点番号だけを積む)で比較元を
+`6cad4ff46e`、候補を `da4a5a8bc1` とした。通常例 40 本の型・出力・実行後の値、
+レコードと組の診断、100 式・別章・BibTeX・TOML の変更と取り消しを含む PDF と原稿位置が
+一致した。独自の読み手と書式、リンクを含む PDF と HTML の更新と復元も成功した。
+MuPDF は ICC 非対応の警告を出した。
+
+[リリース版 LSP](README.md#章を新しく保存したときの診断と定義) を stdio と Neovim で操作し、
+章と文献への移動、100 式の原稿の編集と取り消しを確認した。
+[Playground と PDF](README.md#playground-と-pdf) の本番ビルド、通常の 26 例、
+オフラインでの編集・復元、古い版の保存の抑止、章への移動が成功し、ブラウザで
+保存した PDF はネイティブ出力とバイト単位で一致した。
+
+ワークスペース全体のテストと Lean 全体の公理監査は行っていない。
+この変更後の命令数の集計と速度の比較は未実施。計測回数は累計 19 起動のままである。
+実原稿の自己代入の頻度や、この変更による所要時間の短縮は未確認。
