@@ -5,6 +5,23 @@
 コンパイルと実行は Web Worker が担当する。実行中に停止ボタンを押すか
 コードを編集すると、その Worker を終了する。再実行は Ctrl+Enter または ⌘+Enter。
 
+## Yumark のローカルプレビュー
+
+リポジトリ直下で次を実行し、`target/yumark-preview.html` を直接開く。
+下記の Wasm 用ツールのほか、TeX Live の `kpsewhich`、STIX Two Math、
+原ノ味明朝 Regular と原ノ味角ゴシック Medium を使用する。
+
+```sh
+npm ci --prefix web/playground
+sh web/playground/scripts/build-preview.sh
+```
+
+Wizer がインストールされていれば、標準ライブラリと見本を事前にコンパイルする。
+保存した下書きの読込み、実行、組版はブラウザで行う。
+`--no-precompile` で容量の小さい通常版を作れる。`--precompile` は Wizer を必須とする。
+どちらの HTML も通常の Playground の配布物には含めない。
+[比較と検査手順](../../notes/verification/2026-12-18-yumark-precompile.md)を参照。
+
 ## ビルドと検査
 
 Rust、Node.js、npm とシェルを使用する。以下はリポジトリ直下から実行する。
