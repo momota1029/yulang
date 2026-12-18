@@ -217,3 +217,39 @@ cargo check --locked --workspace
 Neovim では `\titl:` の候補を確定して元の和文の表題に戻した。ブラウザでは
 `\conte(` から名前だけを補っても PDF を保存できず、閉じ括弧を戻すと出力が再び可能になった。
 子の章では親が開く `proof` を補い、本文と引数が元の原稿に一致した。
+
+### 描画関数を通る診断と補完での修正
+
+親原稿と子の章にそれぞれ `\unknown;`、`\unknown()`、`本文 🦋\unknown{abc}`、
+`\theorem{\unknown()}`、`\proof{\unknown()}` と `\unknown(1)` を書いて比較した。
+`f33e527a40` では親の六例がすべて `write_article` に渡した `manuscript::get()` を
+指し、子の証明内では行末に空の範囲が出た。`18165ba1b5` 後は十二例とも
+元のファイルの `unknown` 七文字を指す。
+
+[文書の位置を保つ処理](../../../crates/yu-core/src/effect/nominal/syntax/script/origin.rs)は
+原稿内で位置が決まった診断に、その版の識別子を付ける。ライブラリ呼出しを抜けるとき、
+すでにファイルが確定した診断は位置も保つ。外部に返すときだけ親原稿の識別子を外し、
+従来どおり親では `source` を空にする。正常時には原文の参照を共有する。
+差分編集で構文木だけを保持しているときは、この診断の版を作るために一度原文を復元する。
+変更は診断に限り、核の項、効果の順序、公開する診断の型は変わらない。
+
+```sh
+cargo test --locked -p yu-core --features syntax,pdf \
+  --test script_docs --test script_errors --test script_apply --test script_modules \
+  --test script_reexports --test script_file_at --test script_incremental \
+  --test script_shape_diagnostics --test script_surface --test yumark_chapters \
+  --test editor --test script_rows -- --test-threads=2
+```
+
+上の 994 件が成功した。計測用の `paired_edits` は除外した。範囲指定で名前を
+書き換えて失敗した場合、直前の成功した版を保持することも検査した。
+言語サーバーの手順で `和文🦋\proof{本文\unknown()}` の UTF-16 の列と
+修正後の診断の解除を標準入出力で検査し、Neovim の操作も再確認した。
+
+`f2ce13db85` と `18eafbbaac` では [ブラウザでの検査](../../../web/playground/scripts/check-inspection.mjs)
+に原稿の修正を加えた。本番用の Playground とオフラインの単一 HTML で、別のタブに
+移ってからエラー欄を押しても親と子の正しい七文字を選択し、修正すると PDF を保存できた。
+位置を持たない資料の読み出し失敗には移動ボタンを出さない。候補を開いている間だけ
+着色用の要素で名前の位置を調べる。`\conte()` から `\contents()` に戻すとき、
+通常の幅では名前の下、幅 320 px の画面の入力欄の下端では名前の上に候補が出た。
+上のブラウザと PDF の手順で、文献変更と復元を含めネイティブ出力との一致を再確認した。
