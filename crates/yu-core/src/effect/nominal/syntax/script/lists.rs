@@ -434,11 +434,14 @@ impl Driver<'_> {
 
     pub(super) fn list_end(&mut self, xs: usize) -> Expr {
         let len = self.list_length(xs);
-        Expr::Binary(
+        // The traversal fixes the length before entering the loop. Save
+        // its inclusive bound there too, including -1 for the empty list.
+        let last = Expr::Binary(
             Op::Sub,
             Box::new(len),
             Box::new(Expr::Literal(Value::Num(1.into()))),
-        )
+        );
+        self.push(last, Event::Private)
     }
 
     pub(super) fn show_columns(&mut self, columns: &Columns, debug: bool) -> Expr {
