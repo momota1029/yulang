@@ -290,6 +290,16 @@ impl Preview {
         canvas::outline(&self.fonts, key)
     }
 
+    pub fn attachment(&self, name: &str, text: &str) -> Option<String> {
+        serde_json::to_string(&bibliography::attachment::scan(name, text)?).ok()
+    }
+
+    pub fn citation_key(&self, file: &str, cursor: usize) -> Option<String> {
+        self.citations
+            .at(Path::new(file), cursor)
+            .map(|(key, _)| key.to_owned())
+    }
+
     pub fn citation(&self, file: &str, cursor: usize, complete: bool) -> Option<String> {
         self.citations.query(Path::new(file), cursor, complete)
     }

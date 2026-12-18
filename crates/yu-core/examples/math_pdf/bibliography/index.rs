@@ -41,10 +41,15 @@ impl Index {
         result
     }
 
-    pub(crate) fn query(&self, file: &Path, cursor: usize, complete: bool) -> Option<String> {
+    pub(crate) fn at(&self, file: &Path, cursor: usize) -> Option<(&str, usize)> {
         let (&start, key) = self.citations.get(file)?.range(..=cursor).next_back()?;
         let inside = cursor - start;
-        let prefix = key.get(..inside)?;
+        key.is_char_boundary(inside).then_some((key, inside))
+    }
+
+    pub(crate) fn query(&self, file: &Path, cursor: usize, complete: bool) -> Option<String> {
+        let (key, inside) = self.at(file, cursor)?;
+        let prefix = &key[..inside];
         if !complete {
             return serde_json::to_string(
                 &self.works.get(key).and_then(|work| work.target.as_ref()),

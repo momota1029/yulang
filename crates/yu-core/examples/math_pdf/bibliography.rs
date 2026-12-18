@@ -2,6 +2,8 @@
 //! contributes the mark for each ordinal and the text for each work.
 //! Reorder text, never rerun an embedding or move its style commands.
 #[cfg(any(test, target_arch = "wasm32"))]
+pub(super) mod attachment;
+#[cfg(any(test, target_arch = "wasm32"))]
 pub(super) mod index;
 
 use std::collections::{BTreeMap, BTreeSet};
