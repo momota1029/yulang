@@ -49,6 +49,20 @@ pub(super) struct Entry {
     placement: Placement,
 }
 
+#[cfg(target_arch = "wasm32")]
+impl Entry {
+    // The preview sends the path, never the rest of the source file.
+    // Comparing the whole source at every glyph would be quadratic.
+    pub(super) fn same_location(&self, other: &Self) -> bool {
+        use std::path::Path;
+        self.source == other.source
+            && self.kind == other.kind
+            && self.placement == other.placement
+            && self.file.as_deref().map(Path::as_os_str)
+                == other.file.as_deref().map(Path::as_os_str)
+    }
+}
+
 fn serialize_file<S: serde::Serializer>(
     file: &Option<SourceFile>,
     out: S,

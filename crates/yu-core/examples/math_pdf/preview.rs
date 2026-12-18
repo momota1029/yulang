@@ -77,6 +77,30 @@ pub struct Proof {
     starts: Vec<usize>,
 }
 
+// One splice per visible page and a separate one for the source map.
+// Reflow can change both lengths. Never count a shared element twice.
+#[derive(Serialize)]
+struct Splice<'a, T> {
+    start: usize,
+    end: usize,
+    items: &'a [T],
+}
+
+fn changes<'a, T>(old: &[T], new: &'a [T], same: impl Fn(&T, &T) -> bool) -> Splice<'a, T> {
+    let start = old.iter().zip(new).take_while(|(a, b)| same(a, b)).count();
+    let suffix = old[start..]
+        .iter()
+        .rev()
+        .zip(new[start..].iter().rev())
+        .take_while(|(a, b)| same(a, b))
+        .count();
+    Splice {
+        start,
+        end: old.len() - suffix,
+        items: &new[start..new.len() - suffix],
+    }
+}
+
 #[wasm_bindgen]
 impl Proof {
     pub fn info(&self) -> Result<String, String> {
@@ -99,6 +123,36 @@ impl Proof {
                 file: "main.yu",
                 entries,
             },
+        })
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn patch(&self, previous: &Proof, first: usize, end: usize) -> Result<String, String> {
+        #[derive(Serialize)]
+        struct Patch<'a> {
+            first: usize,
+            pages: Vec<Splice<'a, canvas::Item>>,
+            entries: Splice<'a, origins::Entry>,
+        }
+        let old = previous
+            .pages
+            .get(first..end)
+            .ok_or("invalid previous page range")?;
+        let new = self.pages.get(first..end).ok_or("invalid page range")?;
+        let pages = old
+            .iter()
+            .zip(new)
+            .map(|(a, b)| changes(a, b, PartialEq::eq))
+            .collect();
+        let entries = changes(
+            &previous.entries[previous.starts[first]..previous.starts[end]],
+            &self.entries[self.starts[first]..self.starts[end]],
+            origins::Entry::same_location,
+        );
+        serde_json::to_string(&Patch {
+            first,
+            pages,
+            entries,
         })
         .map_err(|e| e.to_string())
     }

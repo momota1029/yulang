@@ -4,23 +4,34 @@ const glyphs = new Map();
 export function remember(paths) {
     for (const [key, path] of paths) {
         const at = path.indexOf(" ");
-        glyphs.set(key, {em: Number(path.slice(0, at)), shape: new Path2D(path.slice(at + 1))});
+        const [em, radius] = path.slice(0, at).split(",").map(Number);
+        glyphs.set(key, {em, extent: radius / em, shape: new Path2D(path.slice(at + 1))});
     }
 }
 
 // The source map can change even when an entire page is visually
 // unchanged. Reuse only its pixels and compare all drawing operands.
 const painted = new WeakMap();
-function samePage(previous, frame, width, items) {
+function changedBand(previous, frame, width, items, pixels) {
     if (!previous || previous.width !== width || previous.ratio !== devicePixelRatio ||
         previous.w !== frame.width || previous.h !== frame.height ||
-        previous.items.length !== items.length) return false;
+        previous.items.length !== items.length) return [0, pixels];
+    if (previous.items === items) return null;
+    let top = pixels, bottom = 0;
+    const sy = pixels / frame.height;
     for (let i = 0; i < items.length; ++i) {
         const a = previous.items[i], b = items[i];
-        if (a.length !== b.length) return false;
-        for (let j = 0; j < a.length; ++j) if (a[j] !== b[j]) return false;
+        if (a === b || (a.length === b.length && a.every((x, j) => x === b[j]))) continue;
+        // Include the old ink that must disappear. Pad for antialiasing
+        // and clip on device pixel boundaries, at the actual zoom.
+        for (const [key, , y, size] of [a, b]) {
+            if (key < 0) return [0, pixels];
+            const radius = Math.abs(size) * glyphs.get(key).extent;
+            top = Math.min(top, Math.floor((y - radius) * sy) - 2);
+            bottom = Math.max(bottom, Math.ceil((y + radius) * sy) + 2);
+        }
     }
-    return true;
+    return top < bottom ? [Math.max(0, top), Math.min(pixels, bottom)] : null;
 }
 
 // Keep one page on either side. The worker uses exactly the same geometry
@@ -58,19 +69,37 @@ export function draw(container, frame, {width, height, total}) {
         }
         canvas.style.top = gap + i * (height + gap) + "px";
         canvas.style.left = gap + "px";
-        if (samePage(painted.get(canvas), frame, width, items)) continue;
+        const density = Math.min(Math.max(devicePixelRatio, 1.5), 4096 / Math.max(width, height));
+        const pixels = Math.max(1, Math.round(height * density));
+        const band = changedBand(painted.get(canvas), frame, width, items, pixels);
+        if (!band) continue;
+        const [top, bottom] = band;
+        const partial = top > 0 || bottom < pixels;
         canvas.style.width = width + "px";
         canvas.style.height = height + "px";
-        const density = Math.min(Math.max(devicePixelRatio, 1.5), 4096 / Math.max(width, height));
-        canvas.width = Math.max(1, Math.round(width * density));
-        canvas.height = Math.max(1, Math.round(height * density));
+        if (!partial) {
+            canvas.width = Math.max(1, Math.round(width * density));
+            canvas.height = pixels;
+        }
         const ctx = canvas.getContext("2d", {alpha: false});
+        ctx.save();
+        if (partial) {
+            ctx.beginPath();
+            ctx.rect(0, top, canvas.width, bottom - top);
+            ctx.clip();
+        }
         ctx.fillStyle = "#fff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillRect(0, top, canvas.width, bottom - top);
         const sx = canvas.width / frame.width, sy = canvas.height / frame.height;
         let last;
         for (const item of items) {
             const [key, x, y, size] = item;
+            // Replay all overlapping marks, including strokes and rules,
+            // in the original order. Skip only provably disjoint glyphs.
+            if (partial && key >= 0) {
+                const radius = Math.abs(size) * glyphs.get(key).extent;
+                if ((y + radius) * sy < top - 2 || (y - radius) * sy > bottom + 2) continue;
+            }
             const ink = item.at(-1);
             if (ink !== last) {
                 ctx.fillStyle = ctx.strokeStyle = "#" + ink.toString(16).padStart(6, "0");
@@ -93,6 +122,7 @@ export function draw(container, frame, {width, height, total}) {
                 }
             }
         }
+        ctx.restore();
         painted.set(canvas, {width, ratio: devicePixelRatio, w: frame.width, h: frame.height, items});
     }
 }

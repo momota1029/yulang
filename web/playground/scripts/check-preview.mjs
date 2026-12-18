@@ -17,6 +17,23 @@ try {
     page.setDefaultTimeout(15000);
     await page.addInitScript(() => {
         window.framesSeen = 0;
+        window.submitted = 0;
+        window.Worker = class extends Worker {
+            postMessage(message, ...args) {
+                if (message?.files) window.submitted++;
+                return super.postMessage(message, ...args);
+            }
+            constructor(...args) {
+                super(...args);
+                this.addEventListener("message", ({data}) => {
+                    if (!data.frame || data.scroll) return;
+                    window.patch = data.base === undefined ? null : {
+                        commands: data.frame.pages.reduce((n, p) => n + p.items.length, 0),
+                        entries: data.frame.entries.items.length,
+                    };
+                });
+            }
+        };
         addEventListener("painted", e => {
             window.shown = e.detail;
             window.framesSeen++;
@@ -65,14 +82,55 @@ try {
     const a = await source.inputValue(), b = a.replace("1^2+", "1^3+");
     assert.notEqual(a, b);
     const baseline = await first.evaluate(c => c.toDataURL());
+    const sent = await page.evaluate(() => window.submitted);
     const answer = await edit(b);
+    assert.equal(await page.evaluate(() => window.submitted), sent + 1);
     assert.equal(answer.frame.reused, true);
+    const patch = await page.evaluate(() => window.patch);
+    assert.ok(patch.commands > 0 && patch.commands < answer.frame.pages[0].length);
+    assert.equal(patch.entries, 0);
     assert.equal(answer.frame.paragraphs, 37);
-    assert.notEqual(await first.evaluate(c => c.toDataURL()), baseline);
+    const editedPixels = await first.evaluate(c => c.toDataURL());
+    assert.notEqual(editedPixels, baseline);
+    // Resizing discards the bitmap, forcing a full redraw at both scales.
+    await page.locator("#plus").click();
+    const zoomed = await first.evaluate(c => c.toDataURL());
+    await edit(a);
+    await edit(b);
+    assert.equal(await first.evaluate(c => c.toDataURL()), zoomed);
+    await page.locator("#fit").click();
+    assert.equal(await first.evaluate(c => c.toDataURL()), editedPixels);
     const fresh = await edit(b, true);
     assert.equal(fresh.frame.reused, false);
+    assert.equal(await page.evaluate(() => window.patch), null);
     assert.deepEqual(answer.frame.pages, fresh.frame.pages);
     assert.deepEqual(answer.frame.map, fresh.frame.map);
+    // A comment moves the UTF-8 ranges without changing any pixels.
+    const annotated = b.replace("...\n", "...\n// 組版用メモ\n");
+    assert.notEqual(annotated, b);
+    const moved = await edit(annotated);
+    assert.deepEqual(moved.frame.pages, fresh.frame.pages);
+    assert.notDeepEqual(moved.frame.map, fresh.frame.map);
+    const positions = await page.evaluate(() => window.patch);
+    assert.equal(positions.commands, 0);
+    assert.ok(positions.entries > 0);
+    const rebuilt = await edit(annotated, true);
+    assert.deepEqual(moved.frame.map, rebuilt.frame.map);
+    const previousFrames = await next();
+    const beforeComposition = await page.evaluate(() => window.submitted);
+    await source.evaluate(async (el, text) => {
+        document.body.removeAttribute("data-reset");
+        el.dispatchEvent(new CompositionEvent("compositionstart"));
+        el.value = text + "入力中";
+        el.dispatchEvent(new Event("input"));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        el.dispatchEvent(new CompositionEvent("compositionend"));
+        el.value = text;
+        el.dispatchEvent(new Event("input"));
+    }, b);
+    await wait(previousFrames);
+    assert.equal(await page.evaluate(() => window.submitted), beforeComposition + 1);
+    assert.deepEqual(await page.evaluate(() => window.shown.frame.map), answer.frame.map);
     const previous = await first.evaluate(c => c.toDataURL());
     await source.fill(b + "\n\\unknown;");
     await page.locator("#error").waitFor({state:"visible"});
@@ -116,7 +174,8 @@ try {
     assert.equal((await first.boundingBox()).width, box.width);
     assert.equal(await next(), count);
     assert.deepEqual(errors, []);
-    console.log(browser.version(), "offline edits, maps, recovery, source jumps, superseded builds and zoom OK");
+    console.log(browser.version(), "formula patch", patch, "position patch", positions,
+        "offline edits, maps, recovery, source jumps, superseded builds and zoom OK");
     if (process.argv.includes("--measure")) {
         const samples = {full: [], incremental: []};
         for (let i = 0; i < 4; i++) {

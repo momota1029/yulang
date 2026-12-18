@@ -109,7 +109,7 @@ pub fn render(
 /// One visible shaping cluster, with a half-open advance box in points.
 /// Paragraph, row and page are zero-based. A ligature owns its entire range.
 /// These are layout coordinates, independent of the PDF's internal text encoding.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Placement {
     pub paragraph: usize,
     pub bytes: Range<usize>,

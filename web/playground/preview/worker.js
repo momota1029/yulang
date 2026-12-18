@@ -27,6 +27,9 @@ function serve(session, region) {
         try {
             if (scroll) {
                 if (current?.revision !== revision) return;
+                // A scroll reply may be ignored after another viewport
+                // change. Only an explicit accept establishes a base.
+                current.range = undefined;
             } else {
                 pending?.proof.free();
                 pending = undefined;
@@ -36,14 +39,17 @@ function serve(session, region) {
             }
             const {proof, info} = scroll ? current : pending;
             const {first, end} = region(info, viewport);
-            const frame = {...info, ...JSON.parse(proof.view(first, end))};
+            const patch = !scroll && !reset && current?.range?.first === first && current.range.end === end;
+            if (!scroll) pending.range = {first, end};
+            const view = patch ? proof.patch(current.proof, first, end) : proof.view(first, end);
+            const frame = {...info, ...JSON.parse(view)};
             const paths = new Map();
             for (const page of frame.pages) {
-                for (const [key] of page) {
+                for (const [key] of patch ? page.items : page) {
                     if (key >= 0 && !known.has(key) && !paths.has(key)) paths.set(key, session.outline(key));
                 }
             }
-            self.postMessage({revision, frame, paths, scroll});
+            self.postMessage({revision, frame, paths, scroll, base: patch ? current.revision : undefined});
             for (const key of paths.keys()) known.add(key);
         } catch (e) {
             self.postMessage({revision, scroll, error: String(e), fatal: e instanceof Error});

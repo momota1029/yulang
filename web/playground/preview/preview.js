@@ -162,9 +162,9 @@ function send() {
     if (!ready) return;
     busy = true;
     requested = revision;
+    worker.postMessage({revision, files, viewport: viewport(), reset: testing && document.body.hasAttribute("data-reset")});
     status("組版中", "busy");
     $("run").textContent = "停止";
-    worker.postMessage({revision, files, viewport: viewport(), reset: testing && document.body.hasAttribute("data-reset")});
     watchdog = setTimeout(() => fail("組版が 15 秒を超えたため停止", true), 15000);
 }
 
@@ -173,6 +173,18 @@ function schedule() {
     // Collapse events from the same task (notably compositionend + input).
     // While busy, the reply itself releases the newest pending revision.
     if (!busy && !composing) timer = setTimeout(send, 0);
+}
+
+function splice(previous, {start, end, items}) {
+    if (start === end && !items.length) return previous;
+    return previous.slice(0, start).concat(items, previous.slice(end));
+}
+
+function applyPatch(previous, {entries, pages, ...info}) {
+    return {...info,
+        pages: pages.map((change, i) => splice(previous.pages[i], change)),
+        map: {file: previous.map.file, entries: splice(previous.map.entries, entries)},
+    };
 }
 
 function start() {
@@ -210,7 +222,11 @@ function start() {
             return;
         }
         if (data.error) { fail(data.error, false); return; }
-        frame = data.frame;
+        if (data.base !== undefined && data.base !== displayed) {
+            fail("差分の基準と表示中の原稿が一致しない", true);
+            return;
+        }
+        frame = data.base === undefined ? data.frame : applyPatch(frame, data.frame);
         displayed = data.revision;
         worker.postMessage({accept: displayed});
         scrolling = false;
@@ -231,14 +247,18 @@ function update() {
     status("編集中", "busy");
     if (!composing) schedule();
 }
+let highlightTimer;
 source.oninput = () => {
     files[file] = source.value;
     onEdit();
     update();
-    highlight();
+    // A multiline paste may fire many input events in one task. Rebuild
+    // the mirror once, after dispatching the latest revision to the worker.
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(highlight, 0);
 };
-source.oncompositionstart = () => { composing = true; };
-source.oncompositionend = () => { composing = false; schedule(); };
+source.addEventListener("compositionstart", () => { composing = true; });
+source.addEventListener("compositionend", () => { composing = false; schedule(); });
 source.onscroll = () => { mirror.scrollTop = source.scrollTop; };
 source.addEventListener("selectionchange", position);
 $("run").onclick = () => {

@@ -14,7 +14,7 @@ use yu_core::typeset::pdf::{
     mixed::{BookTarget, Page},
 };
 
-#[derive(Serialize)]
+#[derive(PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Item {
     Glyph(u32, f32, f32, f32, u32),
@@ -135,14 +135,20 @@ impl Page for Sheets<'_> {
     }
 }
 
-// Paths are in font units. Return the em once per glyph so the browser
-// can scale a cached path at any zoom level without parsing the font.
+// Paths are in font units. Include the vertical extent for partial redraws.
 pub fn outline(fonts: &[Data], key: u32) -> Result<String, String> {
     let bytes = fonts.get((key >> 16) as usize).ok_or("unknown face")?;
     let face = Face::parse(bytes.as_ref(), 0).map_err(|e| e.to_string())?;
-    let mut path = Path(format!("{} ", face.units_per_em()));
-    face.outline_glyph(GlyphId(key as u16), &mut path);
-    Ok(path.0)
+    let mut path = Path(String::new());
+    let bounds = face.outline_glyph(GlyphId(key as u16), &mut path);
+    // Pad integer bounds by one font unit on each side. A missing
+    // bounding box on a nonempty outline disables clipping that glyph.
+    let radius = match bounds {
+        Some(r) => u32::from(r.y_min.unsigned_abs().max(r.y_max.unsigned_abs())) + 1,
+        None if path.0.is_empty() => 0,
+        None => u32::MAX,
+    };
+    Ok(format!("{},{} {}", face.units_per_em(), radius, path.0))
 }
 
 struct Path(String);
