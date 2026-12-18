@@ -14,6 +14,45 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn literal_symbol_case_checks_dead_arms_without_running_them() {
+    let src = r#"our result() = case (:ready):
+    :waiting -> {say 99; 2}
+    :ready -> 7
+    _ -> {say 98; 5}
+result()"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("result".into(), Some("() -> [out] int".into()))]);
+    let mut out = Vec::new();
+    assert_eq!(code.run(&mut out, 100).unwrap(), ["7"]);
+    assert!(out.is_empty());
+
+    let invalid = src.replace("{say 98; 5}", "{my v: int = true; v}");
+    assert_eq!(
+        compile(&invalid).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+
+    let guard_only = src
+        .replace(":waiting -> {say 99; 2}", ":waiting if {say 99; true} -> 2")
+        .replace("{say 98; 5}", "5");
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(guard_only.into())
+        .unwrap();
+    assert_eq!(types, [("result".into(), Some("() -> [out] int".into()))]);
+    let mut out = Vec::new();
+    assert_eq!(code.run(&mut out, 100).unwrap(), ["7"]);
+    assert!(out.is_empty());
+    assert_eq!(
+        run(&src.replace(":ready -> 7", ":ready -> {say 7; 7}")),
+        (vec!["7".into()], "7\n".into())
+    );
+}
+
+#[test]
 fn pipe_passes_the_left_computation_to_the_last_argument() {
     assert_eq!(run("my inc x = x+1\n41 | inc").0, ["42"]);
     assert_eq!(run("my add x y = x+y\n1+1 | add 20 | add 20").0, ["42"]);

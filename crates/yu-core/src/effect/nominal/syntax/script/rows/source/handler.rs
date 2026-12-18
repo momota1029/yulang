@@ -242,6 +242,43 @@ impl Dot {
 }
 
 impl<'lib> Source<'_, 'lib> {
+    // This probe is deliberately graph-free: a rejected shape must not leave
+    // any constraints behind before ordinary case elaboration begins.
+    fn closed_literal_symbol_case(subject: &Node, arms: &[Arm]) -> bool {
+        let mut literal = subject.clone();
+        loop {
+            match literal.kind() {
+                K::SymbolExpression => break,
+                K::OperatorChain => {}
+                K::ParenthesizedExpression if !syntax::comma(&literal) => {}
+                _ => return false,
+            }
+            let Ok(inner) = single(&literal) else {
+                return false;
+            };
+            literal = inner;
+        }
+        let Ok(label) = identifier(&literal) else {
+            return false;
+        };
+        let mut covered = false;
+        for arm in arms {
+            let Some(atom) = arm.pattern.as_ref().and_then(|pat| single(pat).ok()) else {
+                return false;
+            };
+            let Ok(name) = identifier(&atom) else {
+                return false;
+            };
+            let matches = match atom.kind() {
+                K::SymbolPattern => name == label,
+                K::IdentifierPattern if name == "_" => true,
+                _ => return false,
+            };
+            covered |= matches && arm.guard.is_none();
+        }
+        covered
+    }
+
     pub(super) fn case(&mut self, n: &Node, now: Id) -> Option<Id> {
         use super::super::super::super::branch::decision::Case;
         let case = Case::read(n).ok()?;
@@ -279,6 +316,25 @@ impl<'lib> Source<'_, 'lib> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
+        if Self::closed_literal_symbol_case(&case.subject, &arms) {
+            // A literal and these patterns have neither effects nor bindings.
+            // Reachability certifies coverage only; it must not prune typing.
+            let result = self.g.port();
+            let mut join = None;
+            for arm in &arms {
+                let mut nested = self.arm_scope(self.params, self.position);
+                if let Some(guard) = &arm.guard {
+                    nested.test_expression(now, guard)?;
+                }
+                let value = if arms.len() > 1 {
+                    nested.branch(&arm.body, now, &mut join)?
+                } else {
+                    nested.expr(&arm.body, now)?
+                };
+                self.g.flow(value, result);
+            }
+            return Some(result);
+        }
         let value = self.expr(&case.subject, now)?;
         let result = self.g.port();
         self.value_arms(

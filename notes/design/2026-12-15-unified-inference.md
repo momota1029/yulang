@@ -3603,3 +3603,16 @@ cast のある場合の選択と内部の制約、保留した呼び出しの後
 関数内の局所束縛と再帰を含む。別に、許可を共通部分にまとめた記録だけでは
 負の初期重みに対する捕捉を復元できない反例を得た。[検証記録](../verification/2026-12-18-positions/README.md)
 では、通常の VM の観測と履歴を与えて比較した範囲を区別した。
+
+### §6 追補　リテラルの symbol を調べる case
+
+対象は括弧で包める payload なしの symbol リテラルを対象とし、各 pattern
+が payload のない symbol または `_` で、guard なしで合う arm がある
+`case`。対象のリテラルと pattern は行を増やさず、名前も束縛しない。
+一致は網羅性の判定にだけ用いる。型検査では spec §3.7 のとおり全 guard
+を bool として調べ、全 body の値と全 guard・body の行を通常の分岐と
+同じように合流する。実行時の選択順と評価範囲は変えない。
+
+行の合流は `CommonSymbolicRowConstraints.branch_rows_exact` の既存の
+核に対応する。symbol リテラルの認定と Rust の構文からこの核への対応は
+Lean の定理ではない。symbol の値一般・payload・型注釈への対応は主張しない。

@@ -1329,6 +1329,32 @@ for (const [source, root] of [
     assert.deepEqual(result.roots, [root], source);
 }
 
+// Literal symbol cases check all arms but execute only the selected arm.
+const literalSymbolCase = `our result() = case (:ready):
+    :waiting -> {say 99; 2}
+    :ready -> 7
+    _ -> {say 98; 5}
+result()`;
+const literalGuard = literalSymbolCase
+    .replace(":waiting -> {say 99; 2}", ":waiting if {say 99; true} -> 2")
+    .replace("{say 98; 5}", "5");
+for (const [source, type, stdout] of [
+    [literalSymbolCase, "() -> [out] int", ""],
+    [literalGuard, "() -> [out] int", ""],
+    [literalSymbolCase.replace(":ready -> 7", ":ready -> {say 7; 7}"), "() -> [out] int", "7\n"],
+    [literalSymbolCase.replace("{say 99; 2}", "2").replace("{say 98; 5}", '"text"'), "() -> int | str", ""],
+]) {
+    const result = run(source);
+    assert.equal(result.error, null, source);
+    assert.deepEqual(result.types, [["result", type]], source);
+    assert.equal(result.stdout, stdout, source);
+    assert.deepEqual(result.roots, ["7"], source);
+}
+const badLiteralCase = run(literalSymbolCase.replace("{say 98; 5}", "{my v: int = true; v}"));
+assert.ok(badLiteralCase.error);
+assert.match(badLiteralCase.error.message, /InconsistentTypes|bool is not int/);
+assert.equal(badLiteralCase.stdout, "");
+
 // The callbacks still see their original outer handler after transfer.
 const callbackOuter = `act ask:
     our get: () -> int
