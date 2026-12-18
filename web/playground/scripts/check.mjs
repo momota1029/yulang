@@ -360,6 +360,34 @@ for (const text of graphemePanels) {
     assert.equal(result.error, null, text);
     assert.deepEqual(result.roots, expected, text);
 }
+// Subjectless case is unary syntax, including the unparenthesized pipe.
+const caseFunctionSource = "// 編集 🦋\nour choose = case: 0 -> 7, _ -> 8\nchoose 0\n5 | case:\n    5 -> 41\n    _ -> 0";
+const shortCaseHead = "case:";
+const longCaseHead = "\\x -> case x:";
+const caseHeadStart = Buffer.byteLength(caseFunctionSource.slice(0, caseFunctionSource.indexOf(shortCaseHead)));
+const caseFunctionOriginal = run(caseFunctionSource);
+const caseFunctionExplicit = caseFunctionSource.replace(shortCaseHead, longCaseHead);
+const caseFunctionEdited = edit(caseHeadStart, caseHeadStart + Buffer.byteLength(shortCaseHead), longCaseHead);
+const caseFunctionRestored = edit(caseHeadStart, caseHeadStart + Buffer.byteLength(longCaseHead), shortCaseHead);
+for (const result of [
+    caseFunctionOriginal,
+    caseFunctionEdited,
+    JSON.parse(new Playground().run(caseFunctionExplicit)),
+    caseFunctionRestored,
+]) {
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [["choose", "int -> int"]]);
+    assert.deepEqual(result.roots, ["7", "41"]);
+    assert.equal(result.stdout, "");
+}
+const nonExhaustiveCaseFunction = "// 編集 🦋\nour choose = case : 0 -> 7\nchoose 0";
+const caseFunctionError = run(nonExhaustiveCaseFunction).error;
+assert.equal(caseFunctionError.message, "NonExhaustiveCase");
+assert.equal(
+    Buffer.from(nonExhaustiveCaseFunction).subarray(caseFunctionError.start, caseFunctionError.end).toString(),
+    "0",
+);
+
 const groupedCase = run(`pub choose value = case value:
     ((n: int)) -> n
 choose 41`);

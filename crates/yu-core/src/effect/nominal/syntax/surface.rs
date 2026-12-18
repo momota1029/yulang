@@ -178,6 +178,8 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                     } else if kind == K::YmInlineRef.into() || kind == K::YmInlineApply.into() {
                         let command = parent.node.kind() == K::YmCommand.into();
                         parent.replace(super::yumark::embed(current.finish(), command).into());
+                    } else if kind == K::CaseExpression.into() && subjectless_case(current.node) {
+                        parent.replace(case_function(current.finish()).into());
                     } else if !current.edits.is_empty() {
                         parent.replace(current.finish().into());
                     }
@@ -201,6 +203,40 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
         math,
         math_type,
     })
+}
+
+// §3.7. Only the checked, unlabeled form has exactly the case keyword
+// and its block. The empty, unspellable parameter cannot capture a
+// source name, and no source range moves.
+fn subjectless_case(case: &GreenNodeData) -> bool {
+    let mut children = case.children();
+    matches!(children.next(), Some(NodeOrToken::Token(t)) if t.kind() == K::CaseKw.into())
+        && matches!(children.next(), Some(NodeOrToken::Node(n)) if n.kind() == K::CaseBlock.into())
+        && children.next().is_none()
+}
+
+fn case_function(case: GreenNode) -> GreenNode {
+    let token = |kind: K| Element::Token(GreenToken::new(kind.into(), ""));
+    let node = |kind: K, children: Vec<Element>| GreenNode::new(kind.into(), children);
+    let value = node(K::IdentifierExpression, vec![token(K::Identifier)]);
+    let subject = node(
+        K::CaseScrutinee,
+        vec![node(K::OperatorChain, vec![value.into()]).into()],
+    );
+    let mut children = case.children().map(|child| child.to_owned());
+    let keyword = children.next().expect("checked subjectless case keyword");
+    let block = children.next().expect("checked subjectless case block");
+    let case = node(K::CaseExpression, vec![keyword, subject.into(), block]);
+    let body = node(K::OperatorChain, vec![case.into()]);
+    node(
+        K::LambdaExpression,
+        vec![
+            token(K::Backslash),
+            token(K::Identifier),
+            token(K::Arrow),
+            body.into(),
+        ],
+    )
 }
 
 // Only the immediate manuscript declares names. Stop at the first

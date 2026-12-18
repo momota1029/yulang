@@ -33,6 +33,61 @@ fn public_names_survive_private_shadowing_for_duplicate_detection() {
 }
 
 #[test]
+fn subjectless_case_is_a_single_argument_function() {
+    for (source, roots) in [
+        (
+            "my choose = case: 0 -> 1, _ -> 2\n(choose 0, choose 9)",
+            "(1, 2)",
+        ),
+        (
+            "my apply f x = f x\napply (case: (a,b) -> a+b) (10,20)",
+            "30",
+        ),
+        ("5 | (case: 5 -> 1, _ -> 2)", "1"),
+        ("5 | case:\n    5 -> 1\n    _ -> 2", "1"),
+        (
+            "my x = 41\nmy choose = case: x -> x + 1\n(choose 5, x)",
+            "(6, 41)",
+        ),
+        (
+            "my choose = case: _ -> (case: 7 -> 9, _ -> 0)\nchoose 0 7",
+            "9",
+        ),
+    ] {
+        assert_eq!(
+            run(source),
+            (vec![roots.to_owned()], String::new()),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn subjectless_case_keeps_the_guard_order_and_latent_effects() {
+    let source = "our choose = case: _ -> 1, n if ({say n; true}) -> 2\nchoose 5";
+    let explicit = source.replace("case:", "\\x -> case x:");
+    let lib = Prelude::standard().unwrap();
+    let (actual, inferred) = lib.inspect_script(source.into()).unwrap();
+    let (_, expected) = lib.inspect_script(explicit.into()).unwrap();
+    assert_eq!(inferred, expected);
+    assert!(format!("{inferred:?}").contains("[out]"), "{inferred:?}");
+    let mut output = Vec::new();
+    assert_eq!(actual.run(&mut output, 100).unwrap(), ["1"]);
+    assert!(output.is_empty());
+
+    let reached = "my choose = case: x if ({say x; x < 0}) -> 1, _ -> 2\n(choose 5, choose (-1))";
+    assert_eq!(run(reached), (vec!["(2, 1)".into()], "5\n-1\n".into()));
+}
+
+#[test]
+fn subjectless_case_reports_the_original_pattern_range() {
+    let source = "// 日本語\nmy choose = case: 0 -> 1\nchoose 0";
+    let error = compile(source).err().unwrap();
+    assert_eq!(error.cause, Cause::NonExhaustiveCase);
+    assert_eq!(&source[error.range], "0");
+}
+
+#[test]
 fn products_bind_in_module_block_and_parameter_positions() {
     for src in [
         "my (a,b)=(1,2)\na+b",

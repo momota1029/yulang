@@ -3206,6 +3206,13 @@ Rust の [再帰呼び出し](../../crates/yu-core/src/effect/nominal/syntax/scr
 `false` の二腕を持つ `case` でも、同じ交換を使う。既存の真偽値分岐の
 判定を使い、計算を含む照合対象をこの条件には含めない。
 
+[§3.7](../../spec/03-expressions.md) の対象なしの `case:` では、
+検査済み CST を意味解析へ渡すときに、一引数のラムダと通常の
+`case` に展開する。仮引数の内部名はソースに書けず、元の腕と
+その範囲は変えない。対象の評価、網羅性、ガードと全腕の効果の合流は
+通常のラムダと `case` の処理を用いる。ここで CST 展開の正当性を
+Lean で新たに証明してはいない。
+
 [ScriptFreshCallback](../../lean/Fresh/ScriptFreshCallback.lean) の
 `Layout.replay` と `Layout.invoke` が扱うのは、この保存した環境を開く処理である。
 名前付きと匿名の別ではなく、保存したスロットと開いた後のスロットの対応を使う。

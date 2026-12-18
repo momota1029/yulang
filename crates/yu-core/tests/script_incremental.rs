@@ -46,6 +46,22 @@ fn an_edit_cannot_reuse_a_scheme_with_an_overflowing_float_literal() {
 }
 
 #[test]
+fn editing_a_subjectless_case_matches_a_cold_check() {
+    let mut session = Incremental::default();
+    let source = "our choose = case: 0 -> 7, _ -> 8\nsay (choose 0)";
+    assert_eq!(compare(&mut session, source).1, "7\n");
+    assert_eq!(
+        compare(&mut session, &source.replace("-> 7", "-> 9")).1,
+        "9\n"
+    );
+    assert_eq!(
+        compare(&mut session, &source.replace("case:", "\\x -> case x:")).1,
+        "7\n"
+    );
+    assert_eq!(compare(&mut session, source).1, "7\n");
+}
+
+#[test]
 fn identical_interfaces_share_storage_across_names_and_edits() {
     let mut session = Incremental::default();
     let (initial, _) = session
