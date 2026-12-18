@@ -23,14 +23,17 @@ Status: Draft
 - 標準 LSP で診断、定義への移動、型表示、補完、意味に応じた色分けを提供する。
   解析結果は Playground の編集にも使う。
 
-## 到達条件の案
+## 到達条件と再現手順
+
+[検証手順と結果](../verification/2026-12-19-writing-tools/README.md)と
+[速度の比較](../verification/2026-12-19-writing-tools/speed.md)を参照。
 
 | 項目 | 現在の入口 | 確かめること |
 |---|---|---|
 | 組版と文献 | [文書テンプレート](../../spec/yumark.md#章節の採番と文献引用確定文書テンプレート)、[文献解決](../../crates/yu-core/examples/math_pdf/bibliography.rs) | 外部の BibTeX を利用し、複数の著者、和文と欧文、引用順、重複と欠落、引用先のリンク、書誌の変更を通して確かめる。本文以外も含めて実原稿の紙面を確認する |
 | VM とコンパイル | [初回の内訳](../verification/2026-12-18-compile-phases/README.md)、[編集時の比較](../verification/2026-12-19-yumark-column/README.md) | 通常例40本、別行式100個、上の実原稿で初回と編集を分ける。コンパイルと実行を別に計測し、どの処理を減らしたかを示す。診断、効果の順序、出力、参照と原稿位置を照合する |
 | Playground の PDF | [通常の Playground](../../web/playground/README.md)、[Wasm の組版](../../crates/yu-core/examples/math_pdf/preview.rs)、[PDF の出力](../../crates/yu-core/examples/math_pdf/main.rs) | ブラウザで編集し PDF を生成、表示、保存する。ページ数、文字、数式、リンクをネイティブ出力と照合する。編集直後や失敗後に古い版を誤って保存しない。通常のコード実行も維持する |
-| LS と構文ハイライト | [構文木](../../crates/yu-syntax/src/lib.rs)、[Playground の色分け](../../web/playground/src/highlight.ts)、[過去の回復監査](../audit/ls-recovery-audit.md) | 未完成の入力でも解析を継続し、日本語・補助平面文字・改行の位置を実際のエディタと照合する。コードと原稿の境界、名前のスコープ、複数ファイルの変更、エラー後の復帰を扱う |
+| LS と構文ハイライト | [構文木](../../crates/yu-syntax/src/lib.rs)、[言語サーバー](../../apps/yulang-lsp/README.md)、[共通の解析](../../crates/yu-core/src/effect/nominal/syntax/script/editor.rs)、[過去の回復監査](../audit/ls-recovery-audit.md) | 未完成の入力でも解析を継続し、日本語・補助平面文字・改行の位置を実際のエディタと照合する。コードと原稿の境界、名前のスコープ、複数ファイルの変更、エラー後の復帰を扱う |
 
 ## 検証の進め方
 

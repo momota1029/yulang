@@ -1,9 +1,10 @@
-# 書誌、ブラウザでの編集と PDF の照合
+# 論文の組版、編集支援と速度の検証
 
 [計画とユーザー決定](../../plan/2026-12-19-writing-tools.md)。
 開始時点は `ff0fc73e21`。文献の受け手は `34d666328b`、ホストは
 `e90e656589`、書誌と作例は `1de04b7f90`。Wasm の出力は `02b7a60c33`、
 画面と Playground は `29a217c099`、`10606717ae`。
+[コンパイルと VM の計測](speed.md)には比較用のプローブ、入力、全標本と未解決の差を記した。
 
 ## 書誌と組版
 
@@ -61,3 +62,58 @@ Chromium 159.0.8154.58 で通常の実行例 26 件と検索、言語変更、�
 文献だけの編集では内容が変化し、下書きを再読込みすると編集後の PDF と一致した。
 PDF の URL とダウンロードを検査した。ブラウザ内蔵ビューアの画素比較、他ブラウザ、
 GitHub Pages 上の公開、長い文書で増える保持メモリの測定は行っていない。
+
+`fbfeeb49fd` では見本の書式、独自の読み手、読み取りを差し替える handler の
+コードをそのまま検査した。オフラインでも BibTeX 版と TOML 版の PDF が一致し、
+添付していない `virtual.bib` に handler が応答すると「[1] 規則」「[2] 検算」と表示された。
+Chromium から保存した論文の二ページと文献見本の一ページを
+`mutool draw -r 82 -o page-%d.png manuscript.pdf` で画像にして目視し、
+目次、脚注、番号付き数式、定理、表、図、文献とページ番号を確認した。
+本番ビルドの遅延読み込み対象のうち、組版 Wasm と三書体は計 44,954,257 バイト
+（圧縮前）。配信経路上の転送量や実機での起動時間は未計測。
+
+## 言語サーバーと色分け
+
+`35de818540` と `250e2e53c3` の解析を、stdio の [yulang-lsp](../../../apps/yulang-lsp/README.md)
+と [Playground](../../../web/playground/README.md) で共用する。通常のコンパイル結果を
+観察し、構文木上の宣言と元の位置を対応させる。解析だけでは VM やホストの
+操作を呼び出さず、核の値、型、効果を追加しない。Yumark のプレビューの色分けは
+`0faf54d751` で開いたタブの構文とローカル宣言の解析に限った。
+
+```sh
+cargo test --locked -p yu-core --features syntax,pdf --test editor -- --test-threads=1
+cargo test --locked -p yulang-lsp
+cargo build --locked -p yulang-lsp
+python3 -B tools/census/yulang_lsp.py "${CARGO_TARGET_DIR:-target}/debug/yulang-lsp"
+```
+
+解析 3 件、UTF-16 変換 1 件と実プロセスの検査が成功。日本語と 🦋 を含む CRLF の
+入力で部分編集、診断と回復、定義への移動、型表示、補完、意味に応じた色分け、
+版の逆転と終了を検査した。`examples/yumark_packages/main.yu` の前方参照から
+`method.yu` の式へ移動できた。子の修正による診断の解除と、開いた子の定義を
+移したあとの親からのジャンプを検査した（`d408360a44`）。
+Chromium でもエディターへの入力、F12、Ctrl+Space、診断からの回復を検査し、
+Yumark では地の文の my と use が予約語扱いされないことを確認した。
+
+現在は保存済みの子を親の解析に使う。編集中で内容が異なる子への移動を抑止し、
+子を保存した時点で読み込み元を再解析する。未保存の子を親に反映した一括解析、
+複数の診断の同時収集、標準ライブラリを含む補完、実際のデスクトップエディターとの
+接続は未検証。構文エラーからの回復時は型や定義が得られない場合がある。
+
+## 実行系と共通の検査
+
+```sh
+cargo test --locked -p yu-core --features syntax,pdf --lib -- \
+  recursive::branch::compile:: recursive::branch::infer:: recursive::branch::vm:: \
+  syntax::script::document:: --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf --test script_modules --test script_rows -- --test-threads=2
+cargo check --locked -p yu-core --no-default-features
+cargo fmt --check
+cargo xtask check-graph
+cargo check --locked --workspace
+```
+
+上のライブラリ検査 70 件、モジュール 52 件、行推論 805 件とビルド検査が成功した。
+同じ原稿セット内で埋め込み先だけを変更する場合、リストの値を添字と同じ場所に
+書く場合、範囲外の読み取りと木構造への退避を含む。全テスト、Lean と公理の監査は
+この作業では実行していない。
