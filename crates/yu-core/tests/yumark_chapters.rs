@@ -219,6 +219,64 @@ fn the_article_template_and_math_library_share_one_private_initialization() {
 }
 
 #[test]
+fn chapter_and_section_resets_keep_independent_figure_and_table_counters() {
+    let src = r#"use std::yumark::format::*
+use std::yumark::typeset::*
+my chart key = figure key "図版" (grid [["a"]])
+my data_table key = tabular key "記録" (grid [["b"]])
+output (manuscript::get())
+...
+\chapter("c", "初め")
+
+\subsection("s", "測定")
+
+\chart("a")
+
+\data_table("b")
+
+\chart("c2")
+
+\subsection("t", "再測定")
+
+\chart("d")
+
+\chapter("e", "結び")
+
+\data_table("f")
+
+"#;
+    // Compiling the complete typesetting library in debug mode needs
+    // the same stack allowance as the native math_pdf entry point.
+    let commands = std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(move || {
+            let book = Book::new("numbering");
+            output(&book.compile(src).unwrap(), &["--html".into()])
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let headings: Vec<_> = commands
+        .lines()
+        .filter_map(|line| line.strip_prefix("heading "))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "1　初め",
+            "1.1　測定",
+            "図1.1.1",
+            "表1.1.1",
+            "図1.1.2",
+            "1.2　再測定",
+            "図1.2.1",
+            "2　結び",
+            "表2.1",
+        ]
+    );
+}
+
+#[test]
 fn each_revision_relinks_paths_but_reuses_the_code_for_independent_file_slots() {
     let book = Book::new("slots");
     let format = include_str!("fixtures/yumark_sites.yu").replace("= escape s", "= f.site + s");

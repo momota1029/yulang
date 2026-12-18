@@ -966,13 +966,16 @@ my hierarchy chapter section = {
 my numbered (a:[numbering] _) ch sec eq th fig tab = catch a:
     numbering::step family, k ->
         my p = hierarchy ch sec
-        case family:
-            "chapter" -> numbered (k (ch+1).show) (ch+1) 0 1 1 1 1
-            "section" -> numbered (k (hierarchy ch 0 + (sec+1).show)) ch (sec+1) 1 1 1 1
-            "equation" -> numbered (k (p + eq.show)) ch sec (eq+1) th fig tab
-            "figure" -> numbered (k (p + fig.show)) ch sec eq th (fig+1) tab
-            "table" -> numbered (k (p + tab.show)) ch sec eq th fig (tab+1)
+        // Keep a single tail resume. No counter needs the suspended
+        // article again once its label and next state have been chosen.
+        my (label,c,s,e,t,f,b) = case family:
+            "chapter" -> ((ch+1).show,ch+1,0,1,1,1,1)
+            "section" -> (hierarchy ch 0 + (sec+1).show,ch,sec+1,1,1,1,1)
+            "equation" -> (p + eq.show,ch,sec,eq+1,th,fig,tab)
+            "figure" -> (p + fig.show,ch,sec,eq,th,fig+1,tab)
+            "table" -> (p + tab.show,ch,sec,eq,th,fig,tab+1)
             _ -> builtin::abort "unknown numbering counter"
+        numbered (k label) c s e t f b
     numbering::statement family, k -> numbered (k (hierarchy ch sec + th.show)) ch sec eq (th+1) fig tab
     v -> v
 
