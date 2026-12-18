@@ -163,8 +163,14 @@ pub(super) struct Location {
 }
 
 impl Location {
-    pub(super) fn within_prefix(&self, len: usize) -> bool {
-        self.call_end <= len
+    // Only the tail of the declaring file can move during rebinding.
+    // A bundled library has no tail, regardless of the entry prefix length.
+    pub(super) fn in_manuscript(&self) -> bool {
+        Node::new_root(self.tree.clone())
+            .last_child()
+            .is_some_and(|n| {
+                n.kind() == K::Manuscript && self.call_end > usize::from(n.text_range().start())
+            })
     }
 
     pub(super) fn at(head: &Node) -> Self {

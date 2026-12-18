@@ -9,7 +9,7 @@ use super::super::{
 use super::*;
 use std::path::{Path, PathBuf};
 
-/// One file, one standard prelude and one instrumented rendering format.
+/// One entry file, one standard prelude and one instrumented rendering format.
 /// A successful build returns the checked program and whether code was
 /// reused. Execute the program anew with that revision's arguments.
 pub struct ManuscriptSession {
@@ -127,14 +127,22 @@ impl ManuscriptSession {
         let link = lib.link_script(&surface, Some(&self.file), false)?;
         render::math_literals(&surface.root, link.as_ref(), literal);
         let mut inputs = Inputs::default();
-        let mut key = Key::extract(&surface, &text, &mut inputs);
+        let mut key = Key::extract(&surface, &text, link.as_ref(), &mut inputs);
         let reused = key.is_some()
             && self.cached.as_mut().is_some_and(|old| {
                 old.key == key
                     && old.script.words.is_none()
                     && old.script.code.rebind_text(old.first, &inputs.values)
             });
-        if !reused {
+        if reused {
+            if let Some(link) = &link {
+                let script = &mut self.cached.as_mut().unwrap().script;
+                script.render_sources.clear();
+                script
+                    .render_sources
+                    .extend(link.sources.iter().map(|(_, file)| file.clone()));
+            }
+        } else {
             let track = key.is_some().then_some(Reuse::Document(&mut inputs));
             let result = lib.compile_linked(surface.clone(), &link, false, None, None, track);
             let mut script = match result {
@@ -149,12 +157,12 @@ impl ManuscriptSession {
             };
             // A native diagnostic stores the original source tree. It
             // remains valid in the fixed prefix, not in an edited tail.
-            if key.as_ref().is_some_and(|k| {
-                script
+            if key.is_some()
+                && script
                     .host_sites
                     .values()
-                    .any(|pos| !pos.within_prefix(k.prefix.len()))
-            }) {
+                    .any(host::Location::in_manuscript)
+            {
                 key = None;
             }
             if key.is_some() && script.words.is_none() {
@@ -172,9 +180,23 @@ impl ManuscriptSession {
 
 #[derive(PartialEq)]
 struct Key {
-    prefix: String,
+    entry: FilePlan,
     // Surface projection can load modules based on individual tokens.
     flags: [bool; 10],
+    dependencies: Option<Box<Dependencies>>,
+}
+
+#[derive(PartialEq)]
+struct Dependencies {
+    files: Vec<(PathBuf, FilePlan)>,
+    args: bool,
+    math: bool,
+    libraries: std::collections::BTreeSet<&'static str>,
+}
+
+#[derive(PartialEq)]
+struct FilePlan {
+    prefix: String,
     steps: Vec<Shape>,
 }
 
@@ -203,25 +225,63 @@ impl Key {
         ]
     }
 
-    fn extract(surface: &Surface, source: &str, inputs: &mut Inputs) -> Option<Self> {
-        let root = &surface.root;
-        let doc = root.last_child().filter(|n| n.kind() == K::Manuscript)?;
-        // A linked file can change without any change to the entry source.
-        if !surface.embeds.is_empty() || root.children().any(modules::needs_link) {
-            return None;
-        }
+    fn extract(
+        surface: &Surface,
+        source: &str,
+        link: Option<&modules::Link>,
+        inputs: &mut Inputs,
+    ) -> Option<Self> {
+        surface
+            .root
+            .last_child()
+            .filter(|n| n.kind() == K::Manuscript)?;
+        let entry = FilePlan::read(&surface.root, source, 0, inputs)?;
+        let dependencies = if let Some(link) = link {
+            // Resolve paths on every request, including ambiguous or missing
+            // alternatives. A repeated embed shares one file's inputs.
+            let mut files = Vec::with_capacity(link.sources.len());
+            for (id, (root, file)) in link.sources.iter().enumerate() {
+                let plan = FilePlan::read(root, file.text(), id + 1, inputs)?;
+                files.push((file.to_path_buf(), plan));
+            }
+            Some(Box::new(Dependencies {
+                files,
+                args: link.args,
+                math: link.math,
+                libraries: link.libraries.clone(),
+            }))
+        } else {
+            None
+        };
+        // Slots are addressed by their origin on a miss and by order on
+        // a hit. If any origins alias, use the ordinary compiler instead.
+        (inputs.params.0.len() == inputs.values.len()).then_some(Self {
+            entry,
+            flags: Self::flags(surface),
+            dependencies,
+        })
+    }
+}
+
+impl FilePlan {
+    fn read(root: &Node, source: &str, file: usize, inputs: &mut Inputs) -> Option<Self> {
+        let Some(doc) = root.last_child().filter(|n| n.kind() == K::Manuscript) else {
+            return Some(Self {
+                prefix: source.to_owned(),
+                steps: Vec::new(),
+            });
+        };
         let mut key = Self {
             prefix: source
                 .get(..usize::from(doc.text_range().start()))?
                 .to_owned(),
-            flags: Self::flags(surface),
             steps: Vec::new(),
         };
         match yumark::plan(&doc).ok()? {
-            Plan::Single(run) => key.run(run, inputs),
+            Plan::Single(run) => key.run(file, run, inputs),
             Plan::Blocks(ps) => {
                 for p in ps {
-                    key.run(p.into(), inputs);
+                    key.run(file, p.into(), inputs);
                 }
             }
             Plan::Scoped(steps) => {
@@ -231,27 +291,25 @@ impl Key {
                             n.text_range().start().into(),
                             n.green().into_owned(),
                         )),
-                        yumark::Step::Draw(p) => key.run(p.into(), inputs),
+                        yumark::Step::Draw(p) => key.run(file, p.into(), inputs),
                     }
                 }
             }
         }
-        // Slots are addressed by their origin on a miss and by order on
-        // a hit. If any origins alias, use the ordinary compiler instead.
-        (inputs.params.0.len() == inputs.values.len()).then_some(key)
+        Some(key)
     }
 
-    fn run(&mut self, run: RunPlan, inputs: &mut Inputs) {
+    fn run(&mut self, file: usize, run: RunPlan, inputs: &mut Inputs) {
         self.steps
             .push(Shape::Run(run.method, run.paragraph, run.leaves.len()));
         for leaf in run.leaves {
             let (kind, range) = site(&leaf);
             let start = range.start;
-            inputs.add(Place::Site(start), marker(0, kind, range));
+            inputs.add(Place::Site(file, start), marker(file, kind, range));
             match leaf {
                 Leaf::Text { value, .. } => {
                     self.steps.push(Shape::Text);
-                    inputs.add(Place::Text(start), value);
+                    inputs.add(Place::Text(file, start), value);
                 }
                 Leaf::Embedded(n) => {
                     if let Some((expr, value)) = constant_formula(&n) {
@@ -313,8 +371,8 @@ fn marker(file: usize, kind: &str, range: std::ops::Range<usize>) -> String {
 
 #[derive(PartialEq, Eq, Hash)]
 enum Place {
-    Site(usize),
-    Text(usize),
+    Site(usize, usize),
+    Text(usize, usize),
     Formula(Node),
 }
 
@@ -369,7 +427,10 @@ impl Driver<'_> {
 
     pub(super) fn document_text(&self, n: &Node, start: usize, value: &str) -> Expr {
         if n.kind() == K::Manuscript
-            && let Some(slot) = self.parameters().and_then(|p| p.0.get(&Place::Text(start)))
+            && let Some(params) = self.parameters()
+            && let Some(slot) = params
+                .0
+                .get(&Place::Text(self.link.map_or(0, |l| l.source_id(n)), start))
         {
             return Expr::Read(*slot);
         }
@@ -378,14 +439,14 @@ impl Driver<'_> {
 
     pub(super) fn document_site(&self, n: &Node, leaf: &Leaf) -> Expr {
         let (kind, range) = site(leaf);
+        let file = self.link.map_or(0, |l| l.source_id(n));
         if n.kind() == K::Manuscript
             && let Some(slot) = self
                 .parameters()
-                .and_then(|p| p.0.get(&Place::Site(range.start)))
+                .and_then(|p| p.0.get(&Place::Site(file, range.start)))
         {
             return Expr::Read(*slot);
         }
-        let file = self.link.map_or(0, |l| l.source_id(n));
         Expr::Literal(Value::Text(marker(file, kind, range).into()))
     }
 }

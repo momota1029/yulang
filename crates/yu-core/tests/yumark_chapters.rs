@@ -117,14 +117,14 @@ fn sending_is_lazy_and_nested_uses_run_again_at_each_draw() {
 }
 
 #[test]
-fn replacing_only_a_chapter_invalidates_the_parent_image_and_preserves_file_diagnostics() {
+fn a_closed_chapter_formula_rebinds_and_still_checks_new_expressions_in_the_child() {
     let book = Book::new("edits");
     let src = format!("{FORMAT}use std::yumark::math::*\n{DRAW}...\n\\embed(mod chapter)");
     let mut session = ManuscriptSession::new(&book.0.join("main.yu"), "html", "site");
-    for name in ["x", "y"] {
+    for (name, hit) in [("x", false), ("y", true)] {
         book.write("chapter.yu", &format!("{SEND}${name}$"));
         let (edited, reused) = session.compile(src.as_str().into(), |_| {}).unwrap();
-        assert!(!reused);
+        assert_eq!(reused, hit);
         let result = output(edited, &[]);
         assert!(result.contains(&format!("<mi>{name}</mi>")));
         assert_eq!(result, output(&book.compile(&src).unwrap(), &[]));
@@ -132,6 +132,8 @@ fn replacing_only_a_chapter_invalidates_the_parent_image_and_preserves_file_diag
     let invalid = format!("{SEND}\\unknown;");
     book.write("chapter.yu", &invalid);
     let diagnostic = book.error(&src);
+    let incremental = session.compile(src.as_str().into(), |_| {}).err().unwrap();
+    assert_eq!(incremental, diagnostic);
     assert_eq!(diagnostic.cause, Cause::Unknown("unknown".into()));
     assert_eq!(
         diagnostic.source.as_deref(),
@@ -214,4 +216,48 @@ fn the_article_template_and_math_library_share_one_private_initialization() {
         book.error(&format!("{src}\nsay headline")).cause,
         Cause::Unknown("headline".into())
     );
+}
+
+#[test]
+fn each_revision_relinks_paths_but_reuses_the_code_for_independent_file_slots() {
+    let book = Book::new("slots");
+    let format = include_str!("fixtures/yumark_sites.yu").replace("= escape s", "= f.site + s");
+    let src = format!(
+        "{format}\nsay \"tick\"\nsay ((html {{site:\"\",}}).render (manuscript::get()))\n...\n\\embed mod intro\n\\embed mod back\n\\embed intro"
+    );
+    let entry = book.0.join("main.yu");
+    let mut session = ManuscriptSession::new(&entry, "html", "site");
+    book.write("intro.yu", &format!("{SEND}前\n\\embed mod nested"));
+    book.write("back.yu", &format!("{SEND}後"));
+    for (body, hit) in [
+        ("一", false),
+        ("二つ", true),
+        ("三\n\n四", false),
+        ("五\n\n六", true),
+    ] {
+        book.write("nested.yu", &format!("{SEND}{body}"));
+        let (edited, reused) = session.compile(src.as_str().into(), |_| {}).unwrap();
+        assert_eq!(reused, hit);
+        let cold = Prelude::standard()
+            .unwrap()
+            .compile_with_render_sites(src.as_str().into(), &entry, "html", "site")
+            .unwrap();
+        assert_eq!(edited.render_sources(), cold.render_sources());
+        let result = output(edited, &[]);
+        assert_eq!(result, output(&cold, &[]));
+        assert_eq!(result.matches("tick").count(), 1);
+        assert_eq!(result.matches('前').count(), 2);
+        assert_eq!(result.matches('後').count(), 1);
+        assert_eq!(result.matches(body.chars().next().unwrap()).count(), 2);
+    }
+    book.write("nested/mod.yu", SEND);
+    let diagnostic = session.compile(src.as_str().into(), |_| {}).err().unwrap();
+    assert!(
+        matches!(diagnostic.cause, Cause::ModuleLoad(e) if matches!(*e, ModuleError::Conflict(..)))
+    );
+    fs::remove_file(book.0.join("nested/mod.yu")).unwrap();
+    book.write("nested.yu", &format!("say \"added\"\n{SEND}五\n\n六"));
+    let (script, reused) = session.compile(src.into(), |_| {}).unwrap();
+    assert!(!reused);
+    assert_eq!(output(script, &[]).matches("added").count(), 1);
 }
