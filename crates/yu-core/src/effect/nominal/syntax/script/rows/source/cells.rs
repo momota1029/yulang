@@ -142,7 +142,21 @@ impl Source<'_, '_> {
         if !key.starts_with('$') {
             return None;
         }
-        let reference = *self.params.get(key)?;
+        let Some(&reference) = self.params.get(key) else {
+            // Local scopes and reference parameters already use the same
+            // $name key. A known captured global can still require the
+            // executable path; only diagnose an actually missing binding.
+            match self.d.global_at(self.position, key, head) {
+                Ok(Some(_)) => (),
+                Ok(None) => {
+                    let missing = self.d.locate(head, error(head, Cause::Unknown(key.into())));
+                    self.schedule.missing.get_or_insert(missing);
+                }
+                Err(e) if matches!(e.cause, Cause::BeforeInitialization(_)) => (),
+                Err(e) => self.schedule.invalid = Some(self.d.locate(head, e)),
+            }
+            return None;
+        };
         if alias.is_some() {
             Some(reference)
         } else {

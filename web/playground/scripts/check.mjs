@@ -615,6 +615,23 @@ assert.ok(Buffer.from(removedType).subarray(removedEdit.error.start, removedEdit
     .toString().endsWith("ref_update"));
 assert.deepEqual(edit(refStart, refStart + "ref".length, "ref").types, referenceControl.types);
 
+// A dormant read still resolves its sigil against the checked lexical scope.
+const dormantReference = "// 編集 🦋\nmy $x = 7\nour dormant() = &x\n7";
+const dormantValid = run(dormantReference);
+assert.equal(dormantValid.error, null);
+const dormantStart = Buffer.byteLength(dormantReference.slice(0, dormantReference.lastIndexOf("&x")));
+const dormantInvalid = dormantReference.replace("&x", "&ghost");
+const dormantEdited = edit(dormantStart, dormantStart + "&x".length, "&ghost");
+assert.deepEqual(dormantEdited.error, JSON.parse(new Playground().run(dormantInvalid)).error);
+assert.equal(dormantEdited.error.message, 'Unknown("$ghost")');
+assert.equal(Buffer.from(dormantInvalid).subarray(dormantEdited.error.start, dormantEdited.error.end)
+    .toString(), "&ghost");
+// A rejected edit does not replace the last successfully compiled source.
+const dormantRestored = edit(dormantStart, dormantStart + "&x".length, "&x");
+assert.equal(dormantRestored.error, null);
+assert.deepEqual(dormantRestored.types, dormantValid.types);
+assert.deepEqual(dormantRestored.roots, dormantValid.roots);
+
 const referenceCenter = `type label = str
 pub read (r: std::prelude::ref 'e (label)) = r.get()
 {my $buffer = "start"; my r: std::prelude::ref _ ((label)) = &buffer; read r}`;

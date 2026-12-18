@@ -173,7 +173,54 @@ fn aliases_pass_through_functions_and_keep_the_selected_location() {
 }
 
 #[test]
+fn dormant_functions_check_reference_names_without_specializing() {
+    for (source, spelling, key) in [
+        ("my x = 1\nour f() = &x\n7", "&x", "$x"),
+        ("my x = 1\nour f(): int = $x\n7", "$x", "$x"),
+        (
+            "my f() = &never_declared\n7",
+            "&never_declared",
+            "$never_declared",
+        ),
+        ("our f() = {my g() = $x; 7}\n7", "$x", "$x"),
+        (
+            "our f(n: int): int = if n == 0: $x else: f(n - 1)\n7",
+            "$x",
+            "$x",
+        ),
+    ] {
+        let error = compile(source).err().unwrap_or_else(|| panic!("{source}"));
+        assert_eq!(error.cause, Cause::Unknown(key.into()), "{source}");
+        assert_eq!(&source[error.range], spelling, "{source}");
+    }
+}
+
+#[test]
+fn dormant_reference_reads_keep_capture_and_shadowing_rules() {
+    for (source, expected) in [
+        ("my $x = 1\nmy x = 20\nour f() = $x\nf()", "1"),
+        ("our f() = $x\nmy $x = 7\nf()", "7"),
+        ("my $x = 7\nour f() = $x\nmy $x = 8\nf()", "7"),
+        ("my $x = 1\nour f() = &x\nmy &r = f()\n$r", "1"),
+        ("our f(&r) = $r\nmy $x = 4\nf &x", "4"),
+        ("our f() = {my $x = 1; my g() = $x; g()}\nf()", "1"),
+        ("our f() = {my $x = 1; {my $x = 2; $x}}\nf()", "2"),
+    ] {
+        assert_eq!(run(source).0, [expected], "{source}");
+    }
+}
+
+#[test]
 fn using_an_alias_requires_a_live_owner_and_compatible_slots() {
+    for source in [
+        "our f() = $x\nf()\nmy $x = 7",
+        "our f() = &x\nmy &r = f()\nmy $x = 7\n$r",
+    ] {
+        let error = compile(source).err().unwrap();
+        assert_eq!(error.cause, Cause::BeforeInitialization("$x".into()));
+        assert!(matches!(&source[error.range], "$x" | "&x"));
+    }
+
     for src in [
         "my &b = {my $a=1; &a}\n$b",
         "my &b = {my $a=1; &a}\n&b=2",
