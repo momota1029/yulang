@@ -25,7 +25,7 @@ use std::{
 use wasm_bindgen::prelude::*;
 use yu_core::effect::nominal::syntax::{
     Cause,
-    script::{Host, ManuscriptSession},
+    script::{Host, ManuscriptSession, RunError},
 };
 use yu_core::typeset::pdf::{
     Settings,
@@ -45,6 +45,19 @@ pub struct Preview {
     fonts: [Data; 3],
     tables: Rc<[measure::Table; 1]>,
     arguments: Vec<String>,
+}
+
+// Both the compiler and the resource decoder return UTF-8 byte ranges.
+// Only present a link into the very same revision that supplied the text.
+fn diagnostic(message: &str, path: &Path, file: &str, range: std::ops::Range<usize>) -> JsValue {
+    let line = file[..range.start].bytes().filter(|&b| b == b'\n').count() + 1;
+    JsValue::from(vec![
+        JsValue::from_str(message),
+        JsValue::from_str(&path.to_string_lossy()),
+        (range.start as u32).into(),
+        (range.end as u32).into(),
+        (line as u32).into(),
+    ])
 }
 
 fn editor() -> ManuscriptSession {
@@ -298,26 +311,13 @@ impl Preview {
                         e.cause
                     ));
                 };
-                // Keep the byte range intact for the same navigation as a
-                // page click. Only errors in this revision carry a location.
-                let line = file[..e.range.start]
-                    .bytes()
-                    .filter(|&b| b == b'\n')
-                    .count()
-                    + 1;
                 let message = match e.cause {
                     Cause::Unknown(name) => format!("「{name}」という名前が見つかりません"),
                     Cause::Duplicate(name) => format!("「{name}」が重複しています"),
                     Cause::Ambiguous(name) => format!("「{name}」の候補が複数あります"),
                     cause => format!("{cause:?}"),
                 };
-                JsValue::from(vec![
-                    JsValue::from_str(&message),
-                    JsValue::from_str(&path.to_string_lossy()),
-                    (e.range.start as u32).into(),
-                    (e.range.end as u32).into(),
-                    (line as u32).into(),
-                ])
+                diagnostic(&message, path, file, e.range)
             })?;
         let compiled = now();
         let bodies = &self.fonts[..2];
@@ -329,14 +329,35 @@ impl Preview {
             texts::Texts::prepare(bodies.iter().map(AsRef::as_ref), args.to_mut(), literals)
         };
         let mut out = Vec::new();
+        let mut location = None;
         let (_, boxes) = script
-            .run_with_resources(&mut out, 65_536, Host::Native, &args, |name| {
-                files
-                    .get(Path::new(name))
-                    .cloned()
-                    .ok_or_else(|| format!("missing manuscript resource {name:?}"))
-            })
-            .map_err(|e| format!("run: {e:?}"))?;
+            .run_with_resource_diagnostics(
+                &mut out,
+                65_536,
+                Host::Native,
+                &args,
+                |name| {
+                    files
+                        .get(Path::new(name))
+                        .cloned()
+                        .ok_or_else(|| format!("missing manuscript resource {name:?}"))
+                },
+                |name, input, range| {
+                    // A manuscript handler can answer a request for an existing
+                    // attachment with its own text, even an identical string.
+                    if let Some((path, file)) = files.get_key_value(Path::new(name))
+                        && Arc::ptr_eq(input, file)
+                    {
+                        location = Some((path, file, range));
+                    }
+                },
+            )
+            .map_err(|e| match (&e, location) {
+                (RunError::Abort(message), Some((path, file, range))) => {
+                    diagnostic(message, path, file, range)
+                }
+                _ => JsValue::from_str(&format!("run: {e:?}")),
+            })?;
         let ran = now();
         let commands = bibliography::resolve(String::from_utf8(out).map_err(|e| e.to_string())?)?;
         let mut sites = origins::Origins::new(true, script.render_sources().to_vec());

@@ -40,6 +40,23 @@ try {
     const sample = new URL("../../../examples/yumark_sources/",import.meta.url);
     const article = await source.inputValue();
     const tab = name => page.locator(`nav button[title="${name}"]`).click();
+    const jump = async (file, text, token, selection = token) => {
+        const at = text.indexOf(token);
+        assert.ok(at >= 0);
+        const line = text.slice(0, at).split("\n").length;
+        const error = page.locator("#error");
+        await error.waitFor();
+        assert.ok(await pdf.isDisabled());
+        assert.equal(await page.locator("#download").getAttribute("href"), null);
+        const button = error.locator("button");
+        assert.equal(await button.count(), 1, await error.textContent());
+        assert.equal(await button.textContent(), file + " の " + line + " 行目へ");
+        await tab("main.yu");
+        await button.click();
+        assert.equal(await source.inputValue(), text);
+        assert.deepEqual(await source.evaluate(s => [s.selectionStart, s.selectionEnd]),
+            [at, at + selection.length]);
+    };
     const output = name => readFile(join(process.argv[3], name + ".pdf"));
     const guide = await readFile(new URL("README.md", sample), "utf8");
     const snippets = [...guide.matchAll(/```yu\n([\s\S]*?)\n```/g)].map(match => match[1]);
@@ -84,6 +101,17 @@ try {
     await source.fill(text);
     await ready();
     await tab("refs.bib");
+    // Offsets after non-BMP text refer to the exact failing revision.
+    // A missing "=" is an insertion point. The duplicate is a range.
+    const broken = original.replace("検証記録", "検証📚記録").replace("year =", "year ?");
+    await source.fill(broken);
+    await jump("refs.bib", broken, "?", "");
+    const duplicate = broken.replace("year ?", "TITLE = {重複}, year =");
+    await source.fill(duplicate);
+    await jump("refs.bib", duplicate, "TITLE");
+    const orphan = original.replace("journal = notes", "crossref = {orphan}");
+    await source.fill(orphan);
+    await jump("refs.bib", orphan, "orphan");
     await source.fill(original + original);
     await page.locator("#error").waitFor();
     assert.ok(await pdf.isDisabled());
@@ -102,6 +130,14 @@ try {
         name: "src.toml", mimeType: "text/plain", buffer: await readFile(new URL("refs.toml",sample)),
     });
     await page.locator('nav button[title="src.toml"]').waitFor();
+    const toml = await source.inputValue();
+    const badYear = toml.replace("year = 2026", "# 検証📚記録\nyear = []");
+    await source.fill(badYear);
+    await jump("src.toml", badYear, "[]");
+    await page.keyboard.insertText("2026");
+    await savePDF("repaired");
+    assert.ok((await output("sources")).equals(await output("repaired")));
+    await source.fill(toml);
     await savePDF("toml");
     assert.ok((await output("sources")).equals(await output("toml")));
 
@@ -109,8 +145,21 @@ try {
     // corresponding attachment, even in an offline browser.
     await tab("main.yu");
     const handler = snippets.find(code => code.includes("virtual.bib"));
-    await source.fill(text.replace("write_article",handler+"\nwrite_article")
-        .replace('"refs.bib"', "articles"));
+    // A handler may answer with the same bytes as a real attachment.
+    // It owns that text. Navigation into the attachment would be spurious.
+    const virtual = "@misc{rules, title ? {題}}";
+    await tab("refs.bib");
+    await source.fill(virtual);
+    await tab("main.yu");
+    const withArticles = code => text.replace('"refs.bib"', "articles")
+        .replace("write_article", code + "\nwrite_article");
+    const shadow = handler.replace("virtual.bib", "refs.bib").replace(/k "@misc.*"/, 'k "' + virtual + '"');
+    await source.fill(withArticles(shadow));
+    await page.locator("#error").waitFor();
+    assert.match(await page.locator("#error").textContent(), /refs\.bib.*expected equals/);
+    assert.equal(await page.locator("#error button").count(), 0);
+    assert.ok(await pdf.isDisabled());
+    await source.fill(withArticles(handler));
     await savePDF("handler");
     assert.ok(!(await output("sources")).equals(await output("handler")));
     assert.deepEqual(errors,[]);

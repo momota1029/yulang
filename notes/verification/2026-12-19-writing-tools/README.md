@@ -104,6 +104,45 @@ cmp "$folder/article.pdf" "$folder/article-bib.pdf"
 
 この手順では `$folder/article.yumark.json` に原稿一式が残る。
 
+### 添付した文献の診断から原稿を直す
+
+[文献の読み取り](../../../crates/yu-core/src/recursive/branch/vm/primitive/references.rs)
+で判明したエラーには、取得できた場合だけ元の UTF-8 バイト範囲を添える。
+TOML は一度解析した表から各項目の値と位置を同時に取り出す。
+BibTeX では構文解析器の範囲や重複した項目名、親文献への参照の範囲を使う。
+原文の文字境界にならない範囲は渡さない。
+
+核の終端結果は従来どおり中断である。プリミティブが失敗したときに限り、
+診断を受け取る組版側に入力と位置を渡せる。言語の値や操作は追加せず、
+`run_with_resources` の返り値も変えない。成功した呼び出しのメモに位置は残らない。
+[プレビュー](../../../crates/yu-core/examples/math_pdf/preview.rs)は同じ版の同名の資料が
+実際に渡した文字列と同一の `Arc` を指している場合だけ移動先を付ける。
+診断のために原稿の実行、資料の読み直し、エラー文字列からの位置の復元は行わない。
+エラー時にだけ、その位置までの行数を数える。
+
+```sh
+cargo test --locked -p yu-core --features syntax --lib recursive::branch::vm::
+cargo test --locked -p yu-core --features syntax,pdf --test script_order --test script_text \
+  --test script_casts --test script_surface --test union_numbers --test union_program \
+  --test union_index --test yumark_chapters --test script_incremental -- --skip paired_edits --test-threads=3
+python3 -B tools/census/yumark_sources.py "$binary"
+python3 -B tools/census/yumark_browser_pdf.py "$binary" "$html"
+```
+
+VM の 54 件と結合テスト 172 件が成功した。時間計測用の一件は除外した。
+項目の重複、親文献の欠落、構文の誤り、著者の配列、年の整数変換と範囲外を検査した。
+[ブラウザの検査](../../../web/playground/scripts/check-preview-pdf.mjs)では、
+日本語と絵文字が手前にある資料でも、別タブから BibTeX の挿入位置、重複名、欠落した
+親への参照、TOML の不正な配列を選択できた。PDF はエラー時に無効になり、
+選択された `[]` を `2026` に置き換えて再出力した PDF は元の書誌による出力と一致した。
+同じ名前と同じ内容でも原稿のハンドラが別に生成した文字列には移動先が付かなかった。
+
+上の手順で作った `article.yumark.json` をオフラインで開き、`refs.bib` の
+`journal = notes` を `title = notes` に変更して「結論」に移る。
+「refs.bib の 13 行目へ」を押すと重複した `title` だけが選択される。
+`journal` と打って保存した PDF は元の `article.pdf` とバイト単位で一致した。
+原稿を実行する組版時の診断であり、エディターの静的解析は外部資料を実行時の入力とみなさない。
+
 ## 言語サーバーと色分け
 
 `35de818540` と `250e2e53c3` の解析を、stdio の [yulang-lsp](../../../apps/yulang-lsp/README.md)
