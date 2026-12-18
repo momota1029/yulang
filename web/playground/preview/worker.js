@@ -23,6 +23,18 @@ function serve(session, region, heading) {
             }
             return;
         }
+        if (data.query) {
+            const {id, file, offset, complete, sources} = data.query;
+            try {
+                const answer = JSON.parse(session.inspect(JSON.stringify(sources), file, offset, complete));
+                self.postMessage({revision, query:id, file, answer});
+            } catch (error) {
+                if (error instanceof WebAssembly.RuntimeError)
+                    self.postMessage({revision, error:String(error), fatal:true});
+                else self.postMessage({revision, query:id, file, answer:null});
+            }
+            return;
+        }
         if (data.highlight) {
             const {file, text} = data.highlight;
             try {

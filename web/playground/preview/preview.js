@@ -1,7 +1,7 @@
 // A local single-file build supplies blob URLs for these same assets.
 const asset = name => globalThis.yumarkFiles?.[name] ?? name;
-const [{ draw, remember, region }, { archive }] = await Promise.all([
-    import(asset("./paper.js")), import(asset("./archive.js")),
+const [{ draw, remember, region }, { archive }, { inspection }] = await Promise.all([
+    import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")),
 ]);
 
 const $ = id => document.getElementById(id);
@@ -10,6 +10,13 @@ const files = Object.create(null), tabs = new Map(), positions = new Map();
 let file, worker, timer, watchdog, onEdit, busy = false, ready = false, composing = false;
 let frame, zoom, revision = 0, requested = 0, displayed = -1, started;
 const testing = new URLSearchParams(location.search).has("measure");
+
+const names = inspection(source, $("names"), query => {
+    if (!ready || !worker || composing || !file?.endsWith(".yu")) return false;
+    const sources = Object.fromEntries(Object.entries(files).filter(([path]) => path.endsWith(".yu")));
+    worker.postMessage({revision, query: {...query, file, sources}});
+    return true;
+}, go);
 
 function status(text, kind = "") {
     state.textContent = text;
@@ -53,6 +60,7 @@ function highlight(spans) {
 
 function select(name) {
     if (name === file) return;
+    names.hide();
     if (file) positions.set(file, [source.selectionStart, source.selectionEnd, source.scrollTop]);
     file = name;
     for (const [key, tab] of tabs) tab.setAttribute("aria-pressed", String(key === file));
@@ -245,6 +253,10 @@ function start() {
     };
     worker.onmessage = ({data}) => {
         if (worker !== owner) return;
+        if (data.query !== undefined) {
+            if (data.revision === revision && data.file === file) names.receive(data.query, data.answer);
+            return;
+        }
         if (data.tokens) {
             if (data.revision === revision && data.file === file) highlight(data.tokens);
             return;
@@ -320,6 +332,7 @@ function start() {
 }
 
 function update() {
+    names.hide();
     $("error").hidden = true;
     invalidatePDF();
     started = performance.now();

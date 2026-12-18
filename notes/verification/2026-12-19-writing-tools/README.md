@@ -49,6 +49,8 @@ html="$(realpath "${CARGO_TARGET_DIR:-target}/yumark-preview.html")"
 node web/playground/scripts/check-preview.mjs "file://$html"
 node web/playground/scripts/check-preview-archive.mjs "$html"
 python3 -B tools/census/yumark_browser_pdf.py "$binary" "$html"
+sh web/playground/scripts/build-preview.sh --packages
+node web/playground/scripts/check-preview-labels.mjs "${CARGO_TARGET_DIR:-target}/yumark-packages.html"
 ```
 
 Chromium 159.0.8154.58 で通常の実行例 26 件と検索、言語変更、停止、再実行を検査。
@@ -109,7 +111,17 @@ Yumark では地の文の my と use が予約語扱いされないことを確�
 再公開の検査 10 件とモジュールの検査 52 件が成功し、Chromium のコード欄でも
 空の末尾と入力途中の末尾から補完できた。
 
-現在は保存済みの子を親の解析に使う。編集中で内容が異なる子への移動を抑止し、
+ブラウザの Yumark 欄では、[通常のサイトとオフライン共通の操作](../../../web/playground/scripts/check-inspection.mjs)
+で `experiment.yu` の定義の前に和文と 🦋 の一行を挿入した。
+`method.yu` から `experiment::res` を補完し、未保存の定義の位置へ移れた。
+[数式の検査](../../../web/playground/scripts/check-preview-labels.mjs)では
+`\method::w;` と、すでに `walk` があるときの `w` の直後から補完した。
+いずれも前後の本文が一致し、F12 で `method.yu` の `$$:walk` の名前全体を選択できた。
+版・タブ・選択範囲が変われば応答を捨てる。明示した操作のときだけ開いている
+原稿のテキストを Worker に送り、名前と位置を調べる。資料の読み出しや原稿の実行は行わない。
+修飾名の補完は編集中のファイルを入口とし、定義への移動は親原稿を入口とする。
+
+標準 LSP は保存済みの子を親の解析に使う。編集中で内容が異なる子への移動を抑止し、
 子を保存した時点で読み込み元を再解析する。未保存の子を親に反映した一括解析、
 複数の診断の同時収集、標準ライブラリを含む補完、他の GUI エディターとの接続は
 未検証。構文エラーからの回復時は型や定義が得られない場合がある。

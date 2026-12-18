@@ -1,5 +1,6 @@
 // Verify the actual download, picker, reload and storage failure paths.
 import assert from "node:assert/strict";
+import {checkInspection} from "./check-inspection.mjs";
 import {mkdtemp, readFile, rm} from "node:fs/promises";
 import {homedir} from "node:os";
 import {join} from "node:path";
@@ -46,6 +47,7 @@ try {
     if (process.argv[3]) await page.screenshot({path: process.argv[3]});
     const initial = await file();
     assert.deepEqual(Object.keys(initial.files).sort(), ["conclusion.yu", "experiment.yu", "introduction.yu", "main.yu", "method.yu"]);
+    await checkInspection(page);
     await tab("introduction");
     const intro = (await source.inputValue()) + "\n日本語の追記。";
     await source.fill(intro);

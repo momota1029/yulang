@@ -68,6 +68,35 @@ impl Prelude {
         index.files.remove(0).tokens
     }
 
+    /// Build a name index on request in the typesetter. The supplied
+    /// project already contains every unsaved chapter. Do not run the
+    /// type checker, the VM or the layout engine to follow a reference.
+    pub fn editor_names(&self, path: &Path, sources: &HashMap<PathBuf, Arc<str>>) -> Analysis {
+        let mut index = Analysis::default();
+        if let Some(text) = sources.get(path)
+            && let Ok((surface, Some(link))) =
+                self.editor_link(&mut index, path, text.clone(), Some(sources))
+        {
+            let statements: Vec<_> = Link::stream(Some(&link), &surface.root).collect();
+            index.resolve(&link, &statements);
+            index.globals.clear();
+        }
+        index
+    }
+
+    fn editor_link(
+        &self,
+        index: &mut Analysis,
+        path: &Path,
+        text: Arc<str>,
+        sources: Option<&HashMap<PathBuf, Arc<str>>>,
+    ) -> Result<(syntax::surface::Surface, Option<Link>), Diagnostic> {
+        let surface = index.parse(self, path, text)?;
+        syntax::binders::exports(&surface.root)?;
+        let link = self.link_script(&surface, Some(path), false, sources, Some(index))?;
+        Ok((surface, link))
+    }
+
     /// No VM or host effects. A supplied source set is closed, as in the
     /// browser preview. Recoverable syntax keeps its own token index.
     pub fn analyze(
@@ -78,9 +107,7 @@ impl Prelude {
     ) -> Analysis {
         let mut index = Analysis::default();
         let result = (|| {
-            let surface = index.parse(self, path, text)?;
-            syntax::binders::exports(&surface.root)?;
-            let link = self.link_script(&surface, Some(path), false, sources, Some(&mut index))?;
+            let (surface, link) = self.editor_link(&mut index, path, text, sources)?;
             self.compile_linked(
                 surface,
                 &link,

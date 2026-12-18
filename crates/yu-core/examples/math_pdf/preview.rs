@@ -168,6 +168,50 @@ impl Proof {
 
 #[wasm_bindgen]
 impl Preview {
+    /// F12 and Ctrl+Space use an isolated index of the open sources.
+    /// No read from disk and no change to the compiled manuscript.
+    pub fn inspect(
+        &self,
+        json: &str,
+        active: &str,
+        offset: usize,
+        complete: bool,
+    ) -> Result<String, String> {
+        let sources: HashMap<PathBuf, Arc<str>> =
+            serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let path = Path::new(active);
+        let text = sources.get(path).ok_or("missing active file")?;
+        let lib = yu_core::effect::nominal::syntax::Prelude::standard()
+            .map_err(|e| format!("{:?}", e.cause))?;
+        if complete
+            && text
+                .get(..offset)
+                .is_some_and(|prefix| prefix.ends_with("::"))
+        {
+            let names = lib.editor_members(path, text, Some(&sources), offset);
+            return serde_json::to_string(&names).map_err(|e| e.to_string());
+        }
+        let index = lib.editor_names(Path::new("main.yu"), &sources);
+        let current = index.files.iter().position(|file| file.path == path);
+        if complete {
+            let names: BTreeSet<_> = index
+                .symbols
+                .iter()
+                .filter(|s| {
+                    Some(s.file) == current && s.scope.start <= offset && offset <= s.scope.end
+                })
+                .map(|s| &s.name)
+                .collect();
+            return serde_json::to_string(&names).map_err(|e| e.to_string());
+        }
+        let target = current.and_then(|id| {
+            let token = index.files[id].token_at(offset)?;
+            let symbol = &index.symbols[token.symbol?];
+            Some((&index.files[symbol.file].path, &symbol.range))
+        });
+        serde_json::to_string(&target).map_err(|e| e.to_string())
+    }
+
     /// Only the current tab crosses the worker boundary. Convert the
     /// ordered, disjoint UTF-8 spans in a single pass for textarea indices.
     pub fn highlight(&self, text: &str) -> Result<String, String> {

@@ -9,7 +9,7 @@ const read = (file, encoding = "utf8") => readFileSync(join(dir, file), encoding
 const assets = {
     "HaranoAji-LICENSE.txt": "text/plain", "STIXTwoMath-OFL.txt": "text/plain",
     "./paper.js": "text/javascript", "preview.js": "text/javascript",
-    "./archive.js": "text/javascript",
+    "./archive.js": "text/javascript", "./inspect.js": "text/javascript",
     "./yumark_preview.js": "text/javascript", "yumark_preview_bg.wasm": "application/wasm",
     "HaranoAjiMincho-Regular.otf": "font/otf", "HaranoAjiGothic-Medium.otf": "font/otf",
     "STIXTwoMath-Regular.otf": "font/otf",

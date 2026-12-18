@@ -1,6 +1,7 @@
 // Test the production build. Nothing specific to composition is fetched
 // by the code tab, and switching modes must not throw away either editor.
 import assert from "node:assert/strict";
+import {checkInspection} from "./check-inspection.mjs";
 import {chromium} from "playwright-core";
 import {preview} from "vite";
 
@@ -30,6 +31,7 @@ try {
     assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3);
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
     if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/mark.png"});
+    await checkInspection(preview);
     const src = preview.locator("#source");
     const edited = (await src.inputValue()).replace("選択", "検討") + "\n\n地の文の my と use";
     await src.fill(edited);

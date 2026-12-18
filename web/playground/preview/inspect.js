@@ -1,0 +1,83 @@
+// Manual queries never change the displayed proof. A selection change,
+// a new tab or an edit can invalidate a reply even within one revision.
+export function inspection(source, list, request, go) {
+    let serial = 0, active, selected = 0;
+    function hide() {
+        active = undefined;
+        list.hidden = true;
+        list.replaceChildren();
+        source.removeAttribute("aria-activedescendant");
+    }
+    function current() {
+        return active && source.selectionStart === active.at && source.selectionEnd === active.end;
+    }
+    function choose(index) {
+        const items = list.children;
+        selected = (index + items.length) % items.length;
+        for (const [i, row] of Array.from(items).entries()) {
+            row.setAttribute("aria-selected", String(i === selected));
+        }
+        source.setAttribute("aria-activedescendant", items[selected].id);
+        items[selected].scrollIntoView({block:"nearest"});
+    }
+    function accept(name) {
+        if (!current()) return hide();
+        const {start, end} = active;
+        hide();
+        const suffix = source.value.slice(end).match(/^[\p{L}\p{M}\p{N}_]*/u)[0];
+        const stop = source.selectionStart === end ? end + suffix.length : end;
+        source.setRangeText(name, start, stop, "end");
+        source.focus({preventScroll:true});
+        source.dispatchEvent(new Event("input", {bubbles:true}));
+    }
+    function receive(id, answer) {
+        if (id !== active?.id || !current()) return;
+        if (!active.complete) {
+            hide();
+            if (answer) go(...answer);
+            return;
+        }
+        for (const name of answer ?? []) {
+            if (!name.startsWith(active.prefix)) continue;
+            const row = document.createElement("button");
+            row.id = "name-" + list.childElementCount;
+            row.tabIndex = -1;
+            row.setAttribute("role","option");
+            row.textContent = name;
+            row.onmousedown = e => e.preventDefault();
+            row.onclick = () => accept(name);
+            list.append(row);
+        }
+        if (!list.childElementCount) return hide();
+        list.hidden = false;
+        choose(0);
+    }
+    source.addEventListener("pointerdown",hide);
+    source.addEventListener("blur",hide);
+    source.addEventListener("selectionchange",() => { if (active && !current()) hide(); });
+    source.addEventListener("keydown", e => {
+        if (e.isComposing) return;
+        const complete = (e.ctrlKey || e.metaKey) && e.code === "Space";
+        if (e.key === "F12" || complete) {
+            hide();
+            const at = source.selectionStart, end = source.selectionEnd;
+            const left = source.value.slice(0,at);
+            const prefix = complete ? left.match(/[\p{L}\p{M}\p{N}_]*$/u)[0] : "";
+            const start = at - prefix.length;
+            const offset = new TextEncoder().encode(left.slice(0,start)).length;
+            const id = ++serial;
+            if (request({offset, complete, id})) {
+                e.preventDefault();
+                active = {id, complete, start, at, end, prefix};
+            }
+        } else if (!list.hidden && ["ArrowDown","ArrowUp","Tab","Enter"].includes(e.key)) {
+            e.preventDefault();
+            if (e.key === "Tab" || e.key === "Enter") accept(list.children[selected].textContent);
+            else choose(selected + (e.key === "ArrowDown" ? 1 : -1));
+        } else if (active) {
+            if (e.key === "Escape") e.preventDefault();
+            hide();
+        }
+    });
+    return {receive, hide};
+}

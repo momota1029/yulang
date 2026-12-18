@@ -20,7 +20,8 @@
     <nav aria-label="ファイル"></nav>
     <div id="editor">
       <pre id="mirror" aria-hidden="true"></pre>
-      <textarea id="source" aria-label="原稿の編集" disabled spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <textarea id="source" aria-label="原稿の編集" aria-controls="names" title="定義へ移動（F12）　名前を補完（Ctrl / ⌘ + Space）" disabled spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div id="names" role="listbox" aria-label="補完候補" hidden></div>
     </div>
     </div>
     <pre id="error" role="alert" hidden></pre>

@@ -62,6 +62,16 @@ fn manuscript_and_chapter_references_use_source_bytes() {
                 );
                 assert!(!members.iter().any(|n| n == "gap"));
             }
+            let mut edited = sources.clone();
+            edited.insert("main.yu".into(), parent.into());
+            let shifted = format!("// 編集 🦋\n{method}");
+            edited.insert("method.yu".into(), shifted.clone().into());
+            let names = lib.editor_names(Path::new("main.yu"), &edited);
+            let token = names.files[0].token_at(start).unwrap();
+            let to = &names.symbols[token.symbol.unwrap()];
+            assert_eq!(names.files[to.file].path, Path::new("method.yu"));
+            assert_eq!(&shifted[to.range.clone()], "walk");
+
             let a = lib.analyze(Path::new("main.yu"), parent.into(), Some(&sources));
             let f = &a.files[0];
             assert!(
