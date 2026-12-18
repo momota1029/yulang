@@ -58,6 +58,18 @@ fn output(script: &Script, args: &[String]) -> String {
 }
 
 #[test]
+fn typeset_can_define_renderers_without_installing_a_manuscript_reader() {
+    let book = Book::new("renderer");
+    let preamble = "use std::yumark::format::*\nuse std::yumark::typeset::*\n";
+    let script = book.compile(&format!("{preamble}say \"ready\"")).unwrap();
+    assert_eq!(output(&script, &["--html".into()]), "ready\n");
+    assert!(matches!(
+        book.error(&format!("{preamble}say manuscript::get()")).cause,
+        Cause::Unknown(name) if name == "manuscript"
+    ));
+}
+
+#[test]
 fn malformed_font_metric_fails_before_table_validation() {
     std::thread::Builder::new()
         .stack_size(32 * 1024 * 1024)

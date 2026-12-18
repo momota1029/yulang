@@ -500,12 +500,11 @@ impl Prelude {
         // The visible role and companion declarations belong to the entire
         // file. Runtime bindings still execute in their original order.
         let mut roles = Vec::new();
-        let chapters = link.as_ref().is_some_and(|l| l.has_chapters());
-        if tail.is_some() || chapters {
-            d.load_manuscript(chapters)?;
-            if let Some(inputs) = document {
-                inputs.install(&mut d);
-            }
+        let render_role = d.load_manuscript(tail.is_some())?;
+        if let Some(inputs) = document
+            && d.effects.manuscript.is_some()
+        {
+            inputs.install(&mut d);
         }
         let mut preamble = super::modules::Preamble::default();
         let mut structures = Vec::new();
@@ -699,11 +698,10 @@ impl Prelude {
         for role in roles {
             d.attached.declare(&role, &d.effects.catalog, &d.types)?;
         }
-        if let Some(reader) = &d.effects.manuscript
+        if let Some(role) = render_role
             && d.attached.needs_document_role()
         {
-            d.attached
-                .declare(&reader.role, &d.effects.catalog, &d.types)?;
+            d.attached.declare(&role, &d.effects.catalog, &d.types)?;
         }
         d.attached.validate_parents()?;
         for (node, name, position, repr) in structures {

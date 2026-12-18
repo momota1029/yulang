@@ -6,7 +6,6 @@ mod references;
 
 pub(super) struct Reader {
     pub get: usize,
-    pub role: Node,
     pub emit: Option<usize>,
     sent: std::collections::HashSet<usize>,
     pub parameters: Option<document::Parameters>,
@@ -17,9 +16,20 @@ pub(super) struct Reader {
 }
 
 impl Driver<'_> {
-    pub(super) fn load_manuscript(&mut self, chapters: bool) -> Check<()> {
+    // A renderer can be defined in a library with no manuscript of its own.
+    // Its Render constraint still needs the declaration, but only a source
+    // with a manuscript or chapters can provide the reader operation.
+    pub(super) fn load_manuscript(&mut self, has_tail: bool) -> Check<Option<Node>> {
+        let chapters = self.link.is_some_and(|link| link.has_chapters());
+        let reader = has_tail || chapters;
+        if !reader && !self.link.is_some_and(|link| link.uses_typeset()) {
+            return Ok(None);
+        }
         let module = self.lib.bundled(Module::Manuscript)?;
         let [act, role] = super::super::children(&module, [K::ActDeclaration, K::RoleDeclaration])?;
+        if !reader {
+            return Ok(Some(role));
+        }
         let catalog = &mut self.effects.catalog;
         catalog.declare(&act, &self.types, self.lib.exports.acts.len(), None)?;
         catalog.publish_imports(&module, "std::yumark");
@@ -42,14 +52,13 @@ impl Driver<'_> {
         };
         self.effects.manuscript = Some(Reader {
             get,
-            role,
             emit,
             sent: Default::default(),
             literals: HashMap::new(),
             drawing: Vec::new(),
             parameters: None,
         });
-        Ok(())
+        Ok(Some(role))
     }
 
     pub(super) fn check_manuscript(&mut self, doc: &Node, position: Option<usize>) -> Check<()> {

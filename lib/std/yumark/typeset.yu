@@ -399,7 +399,7 @@ my wide(f: metrics, size, mark: str, need) = {
     if r == 0: builtin::abort: "missing horizontal construction " + mark
     my $choice = -1
     for i in data[f.offset+r]..<data[f.offset+r+1]:
-        my w = metric(f, size, data[f.offset+18]+4*i)
+        my w = metric f size: data[f.offset+18]+4*i
         if $choice < 0 and not (w < need): &choice = i
     if $choice < 0: assemble f size r need true else: glyph f size $choice
 }
