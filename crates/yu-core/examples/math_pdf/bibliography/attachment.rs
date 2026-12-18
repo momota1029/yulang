@@ -9,67 +9,10 @@ pub(crate) struct Attachment {
     tokens: Vec<(usize, usize, &'static str)>,
 }
 
-struct Mark {
-    span: Range<usize>,
-    kind: &'static str,
-    key: Option<String>,
-}
-
-impl Mark {
-    fn token(span: Range<usize>, kind: &'static str) -> Self {
-        Self {
-            span,
-            kind,
-            key: None,
-        }
-    }
-
-    fn key(span: Range<usize>, key: &str) -> Self {
-        Self {
-            span,
-            kind: "label",
-            key: Some(key.to_owned()),
-        }
-    }
-}
-
 pub(crate) fn scan(name: &str, source: &str) -> Option<Attachment> {
-    let mut marks = Vec::new();
-    match name.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
-        "bib" => {
-            let raw = biblatex::RawBibliography::parse(source).ok()?;
-            for abbreviation in raw.abbreviations {
-                marks.push(Mark::token(abbreviation.key.span, "property"));
-            }
-            for item in raw.entries {
-                let entry = item.v;
-                marks.push(Mark::token(entry.kind.span, "keyword"));
-                if !entry.kind.v.eq_ignore_ascii_case("xdata") {
-                    marks.push(Mark::key(entry.key.span, entry.key.v));
-                }
-                for field in entry.fields {
-                    marks.push(Mark::token(field.key.span, "property"));
-                }
-            }
-        }
-        "toml" => {
-            let root = toml::de::DeTable::parse(source).ok()?;
-            for (id, value) in root.into_inner() {
-                let Some(table) = value.get_ref().as_table() else {
-                    continue;
-                };
-                marks.push(Mark::key(id.span(), id.get_ref().as_ref()));
-                for (key, _) in table {
-                    marks.push(Mark::token(key.span(), "property"));
-                }
-            }
-        }
-        _ => return None,
-    }
-
-    // Table iteration and separate BibTeX abbreviation lists need not be
-    // source-ordered. Count lines and UTF-16 units in one forward pass.
-    marks.sort_unstable_by_key(|m| m.span.start);
+    use yu_core::effect::nominal::syntax::script::editor::attachment::{self, Mark};
+    let marks = attachment::scan(std::path::Path::new(name), source)?.ok()?;
+    // Count lines and textarea units in one forward pass.
     let mut result = Attachment::default();
     let (mut byte, mut unit, mut line) = (0, 0, 1);
     for Mark { span, kind, key } in marks {

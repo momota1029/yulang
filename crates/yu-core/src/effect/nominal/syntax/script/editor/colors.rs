@@ -1,6 +1,12 @@
 use super::*;
 
-pub(super) fn tokens(root: &Node, first: usize, symbols: &[Symbol]) -> Vec<Token> {
+pub(super) fn tokens(
+    root: &Node,
+    first: usize,
+    symbols: &[Symbol],
+    text: &str,
+    citations: &mut Vec<(usize, Range<usize>)>,
+) -> Vec<Token> {
     let mut declarations = HashMap::new();
     let mut by_name = HashMap::<&str, Vec<usize>>::new();
     for (id, s) in symbols.iter().enumerate() {
@@ -27,6 +33,14 @@ pub(super) fn tokens(root: &Node, first: usize, symbols: &[Symbol]) -> Vec<Token
         {
             "comment"
         } else if matches!(t.kind(), K::Identifier | K::SigilIdentifier) {
+            // Use the parser's command boundary, not a text search through
+            // code, comments, or prose. Keep an insertion site for bib("").
+            if parent.kind() == K::YmInlineRef
+                && t.text() == "bib"
+                && let Some(key) = literal_citation(text, span(parent.text_range()))
+            {
+                citations.push((out.len(), key));
+            }
             let usage = match parent.kind() {
                 K::FieldTail | K::StructField | K::TypeRecordField => "property",
                 K::PathTail => "variable",
@@ -85,6 +99,17 @@ pub(super) fn tokens(root: &Node, first: usize, symbols: &[Symbol]) -> Vec<Token
         });
     }
     out
+}
+
+fn literal_citation(text: &str, site: Range<usize>) -> Option<Range<usize>> {
+    let command = text.get(site.clone())?;
+    let command = command.strip_suffix(';').unwrap_or(command);
+    let key = command.strip_prefix("\\bib(\"")?.strip_suffix("\")")?;
+    if key.contains(['"', '\\', '%', '\n', '\r']) {
+        return None;
+    }
+    let start = site.start + "\\bib(\"".len();
+    Some(start..start + key.len())
 }
 
 fn color(kind: K) -> Option<&'static str> {

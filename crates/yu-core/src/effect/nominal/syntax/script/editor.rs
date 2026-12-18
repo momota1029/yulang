@@ -11,6 +11,8 @@ use std::{
 };
 use yu_syntax::{SyntaxToken, parse_file, scan_header};
 
+#[doc(hidden)]
+pub mod attachment;
 mod bindings;
 mod colors;
 mod completion;
@@ -32,6 +34,9 @@ pub struct File {
     pub text: Arc<str>,
     pub tokens: Vec<Token>,
     pub problems: Vec<Problem>,
+    // Token of the command head plus the byte range inside its quotes.
+    #[serde(skip)]
+    citations: Vec<(usize, Range<usize>)>,
 }
 
 #[derive(Serialize)]
@@ -163,18 +168,37 @@ impl Analysis {
         let id = self.files.len();
         let start = self.symbols.len();
         bindings::collect(&mut self.symbols, id, &root, surface.as_ref().ok());
-        let tokens = colors::tokens(&root, start, &self.symbols[start..]);
+        let mut citations = Vec::new();
+        let tokens = colors::tokens(&root, start, &self.symbols[start..], &text, &mut citations);
         self.files.push(File {
             path: path.into(),
             text,
             tokens,
             problems,
+            citations,
         });
         surface
     }
 }
 
 impl File {
+    /// Literal citation sites, excluding locally resolved replacements of bib.
+    /// The runtime catalogue and handlers are not available to this query.
+    #[doc(hidden)]
+    pub fn citations(&self) -> impl Iterator<Item = &Range<usize>> {
+        self.citations
+            .iter()
+            .filter_map(|(head, range)| self.tokens[*head].symbol.is_none().then_some(range))
+    }
+
+    /// The end is an insertion point, including for an empty quoted key.
+    #[doc(hidden)]
+    pub fn citation_at(&self, offset: usize) -> Option<&Range<usize>> {
+        let i = self.citations.partition_point(|(_, r)| r.start <= offset);
+        let (head, range) = self.citations.get(i.checked_sub(1)?)?;
+        (offset <= range.end && self.tokens[*head].symbol.is_none()).then_some(range)
+    }
+
     pub fn token_at(&self, offset: usize) -> Option<&Token> {
         let i = self.tokens.partition_point(|t| t.range.start <= offset);
         let last = self.tokens.get(i.checked_sub(1)?)?;

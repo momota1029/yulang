@@ -268,3 +268,53 @@ fn nested_document_errors_keep_the_written_name_through_library_calls() {
         assert_eq!(&child[diagnostic.range.clone()], "unbound");
     }).unwrap().join().unwrap();
 }
+
+#[test]
+fn citation_positions_keep_literal_keys_separate_from_document_labels() {
+    let source = r#"// \bib("comment")
+my text = "check"
+...
+#:check 題
+本\bib("check")、\bib("")、\bib("論-📚")。
+\bib("a\"b")
+\bib(text)
+\theorem_ref("check")
+"#;
+    let index = analyze(source);
+    let sites: Vec<_> = index.files[0]
+        .citations()
+        .map(|r| &source[r.clone()])
+        .collect();
+    assert_eq!(sites, ["check", "", "論-📚"]);
+    let file = &index.files[0];
+    for range in file.citations() {
+        assert_eq!(file.citation_at(range.start), Some(range));
+        assert_eq!(file.citation_at(range.end), Some(range));
+        assert!(file.citation_at(range.start - 1).is_none());
+        assert!(file.citation_at(range.end + 1).is_none());
+    }
+    let local = analyze("my bib x = x\n...\n文\\bib(\"my text\")");
+    assert_eq!(local.files[0].citations().count(), 0);
+    assert!(
+        local.files[0]
+            .citation_at(local.files[0].text.find("my text").unwrap())
+            .is_none()
+    );
+}
+
+#[test]
+fn opened_bibliography_has_only_its_own_keys_and_source_ranges() {
+    let source = "% 和文📚\r\n@string{a=\"b\"}\r\n@article{論-1, title = a}\r\n";
+    let index = Analysis::attachment(Path::new("refs.bib"), source.into()).unwrap();
+    let file = &index.files[0];
+    assert!(file.problems.is_empty());
+    assert_eq!(index.symbols.len(), 1);
+    let key = &index.symbols[0];
+    assert_eq!(&source[key.range.clone()], "論-1");
+    assert!(file.token_at(key.range.start).unwrap().declaration);
+    let bad = "# 📚\n[s]\nx = [\n";
+    let index = Analysis::attachment(Path::new("refs.toml"), bad.into()).unwrap();
+    assert!(index.symbols.is_empty());
+    assert_eq!(index.files[0].problems.len(), 1);
+    assert!(Analysis::attachment(Path::new("not.yu"), "".into()).is_none());
+}
