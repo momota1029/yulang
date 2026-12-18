@@ -1,0 +1,18 @@
+paper 70891
+argument_value    18683   1541
+arguments_read        9      9
+bare_type         10092    248
+bind_argument        22     12
+bind_pattern       8495    195
+expect            10214    260
+expect_named      10092    248
+prepare             361    351
+text 2182
+argument_value        8      8
+bare_type             1      1
+expect                1      1
+expect_named          1      1
+prepare               3      3
+bindings 26720
+argument_value     2000   2000
+prepare               2      2

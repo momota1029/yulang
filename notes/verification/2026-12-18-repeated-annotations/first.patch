@@ -1,0 +1,72 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/product.rs b/crates/yu-core/src/effect/nominal/syntax/script/product.rs
+index 32ead63d69..1ed51c1186 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/product.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/product.rs
+@@ -655,8 +655,7 @@ impl Driver<'_> {
+                 self.function_field(value, ty, arrow, site, shape)
+             }
+             Some(ty)
+-                if ty.first_child().is_some()
+-                    && let Some(Some(key)) = open_list_element(ty)
++                if let Some(Some(key)) = open_list_element(ty)
+                     && shape.slot(&key).is_some() =>
+             {
+                 let value = self.list_input(value);
+@@ -890,20 +889,23 @@ impl Driver<'_> {
+                 Err(mismatch(site))
+             };
+         }
+-        // Scalars and nominal records need no layout or tag dispatch.
+-        // A bare name can still denote a transparent record alias.
++        // A bare name cannot carry a path, a row or type arguments.
++        // Tags, list layouts and record aliases still need their own checks.
+         if bare
+             && matches!(
+                 arg,
+                 Data::Scalar(..) | Data::Inferred(..) | Data::Record(Some(_), _)
+             )
++            && let Some(name) = plain_identifier(ty)
+         {
+             let aliases = &self.types_at(ty).aliases;
+-            if let Some(group) = aliases.record(ty, false) {
+-                return self.annotated_record(arg, &group, site);
++            if !aliases.has_records() {
++                let to = self
++                    .bundled
++                    .annotation(aliases.canonical(name), ty)
++                    .to_owned();
++                return self.expect_named_type(arg, to, site);
+             }
+-            let target = self.named_target(ty, aliases)?;
+-            return self.expect_named_type(arg, target, site);
+         }
+         if self.standard_str_annotation(ty) {
+             let arg = self.scalar_input(arg, site);
+@@ -1101,22 +1103,12 @@ impl Driver<'_> {
+     }
+
+     fn expect_named(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+-        let target = self.named_target(ty, &self.types_at(ty).aliases)?;
+-        self.expect_named_type(arg, target, site)
+-    }
+-
+-    fn named_target(&self, ty: &Node, aliases: &super::super::aliases::Aliases) -> Check<String> {
+-        let owned;
+-        let name = if let Some(name) = plain_identifier(ty) {
+-            name
+-        } else {
+-            owned = identifier(ty)?;
+-            &owned
+-        };
+-        Ok(self
++        let name = identifier(ty)?;
++        let to = self
+             .bundled
+-            .annotation(aliases.canonical(name), ty)
+-            .to_owned())
++            .annotation(self.types_at(ty).aliases.canonical(&name), ty)
++            .to_owned();
++        self.expect_named_type(arg, to, site)
+     }
+
+     fn expect_named_type(&mut self, arg: Data, to: String, site: &Node) -> Check<Data> {
