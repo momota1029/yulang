@@ -1,7 +1,40 @@
 //! Private input codec for std::mark. Neither citation order nor the printed
 //! form belongs here. The VM passes one immutable string per source entry.
 use biblatex::{Bibliography, ChunksExt, Date, DateValue, Person, RawBibliography, RawChunk};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
+
+#[derive(Debug)]
+pub(super) struct Error {
+    pub message: String,
+    pub span: Option<Range<usize>>,
+}
+
+impl Error {
+    fn at(message: String, span: Range<usize>) -> Self {
+        Self {
+            message,
+            span: Some(span),
+        }
+    }
+}
+
+impl From<String> for Error {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            span: None,
+        }
+    }
+}
+
+impl From<biblatex::ParseError> for Error {
+    fn from(e: biblatex::ParseError) -> Self {
+        Self::at(e.to_string(), e.span)
+    }
+}
 
 const FIELDS: [&str; 12] = [
     "title",
@@ -18,16 +51,19 @@ const FIELDS: [&str; 12] = [
     "note",
 ];
 
-pub(super) fn rows(path: &str, source: &str) -> Result<Vec<String>, String> {
+pub(super) fn rows(path: &str, source: &str) -> Result<Vec<String>, Error> {
     let ext = path
         .rsplit_once('.')
         .map(|(_, ext)| ext.to_ascii_lowercase());
     match ext.as_deref() {
         Some("bib") => bib(source),
         Some("toml") => tables(source),
-        _ => Err("expected a .bib or .toml file".into()),
+        _ => Err("expected a .bib or .toml file".to_string().into()),
     }
-    .map_err(|e| format!("{path}: {e}"))
+    .map_err(|e| Error {
+        message: format!("{path}: {}", e.message),
+        span: e.span.filter(|range| source.get(range.clone()).is_some()),
+    })
 }
 
 // Author names and values occupy a single printed line. After normalization,
@@ -41,13 +77,17 @@ fn row(
     key: &str,
     kind: &str,
     authors: Vec<String>,
-    get: impl Fn(&str) -> Result<Option<String>, String>,
-) -> Result<String, String> {
+    author_span: impl FnOnce() -> Option<Range<usize>>,
+    get: impl Fn(&str) -> Result<Option<String>, Error>,
+) -> Result<String, Error> {
     if key.is_empty() || key.contains(['\t', '\r', '\n']) {
-        return Err(format!("invalid bibliography key {key:?}"));
+        return Err(format!("invalid bibliography key {key:?}").into());
     }
     if authors.iter().any(|a| a.trim().is_empty()) {
-        return Err(format!("empty author for {key:?}"));
+        return Err(Error {
+            message: format!("empty author for {key:?}"),
+            span: author_span(),
+        });
     }
     let mut record = vec![
         key.to_owned(),
@@ -64,75 +104,131 @@ fn row(
     Ok(record.join("\t"))
 }
 
-fn tables(source: &str) -> Result<Vec<String>, String> {
-    let root = source.parse::<toml::Table>().map_err(|e| e.to_string())?;
-    root.iter()
-        .map(|(key, item)| {
-            let table = item
-                .as_table()
-                .ok_or_else(|| format!("expected a table for {key:?}"))?;
-            let invalid = |field: &str| format!("invalid bibliography field [{key}].{field}");
+fn tables(source: &str) -> Result<Vec<String>, Error> {
+    use serde::Deserialize;
+    use toml::{
+        Spanned, Value,
+        de::{DeTable, ValueDeserializer},
+    };
+
+    let parse_error = |mut e: toml::de::Error| {
+        e.set_input(Some(source));
+        Error {
+            message: e.to_string(),
+            span: e.span(),
+        }
+    };
+    // Keep root order and the parser's byte spans. Deserialize each entry
+    // from the parsed table so numbers follow toml::Value's conversions.
+    let root = DeTable::parse(source).map_err(parse_error)?;
+    root.into_inner()
+        .into_iter()
+        .map(|(id, item)| {
+            let key = id.get_ref().as_ref();
+            if item.get_ref().as_table().is_none() {
+                return Err(Error::at(
+                    format!("expected a table for {key:?}"),
+                    item.span(),
+                ));
+            }
+            let table =
+                HashMap::<String, Spanned<Value>>::deserialize(ValueDeserializer::from(item))
+                    .map_err(parse_error)?;
+            let invalid = |field: &str, value: &Spanned<Value>| {
+                Error::at(
+                    format!("invalid bibliography field [{key}].{field}"),
+                    value.span(),
+                )
+            };
             let kind = match table.get("kind") {
                 None => "misc",
-                Some(v) => v.as_str().ok_or_else(|| invalid("kind"))?,
+                Some(v) => v.get_ref().as_str().ok_or_else(|| invalid("kind", v))?,
             };
             let mut authors = vec![];
-            if let Some(v) = table.get("authors") {
-                for name in v.as_array().ok_or_else(|| invalid("authors"))? {
-                    authors.push(name.as_str().ok_or_else(|| invalid("authors"))?.to_owned());
+            let names = table.get("authors");
+            if let Some(v) = names {
+                for name in v
+                    .get_ref()
+                    .as_array()
+                    .ok_or_else(|| invalid("authors", v))?
+                {
+                    authors.push(
+                        name.as_str()
+                            .ok_or_else(|| invalid("authors", v))?
+                            .to_owned(),
+                    );
                 }
             }
-            row(key, kind, authors, |name| match table.get(name) {
-                None => Ok(None),
-                Some(toml::Value::String(s)) => Ok(Some(s.clone())),
-                Some(toml::Value::Integer(n)) => Ok(Some(n.to_string())),
-                _ => Err(invalid(name)),
+            row(
+                key,
+                kind,
+                authors,
+                || names.map(Spanned::span),
+                |name| match table.get(name) {
+                    None => Ok(None),
+                    Some(v) => match v.get_ref() {
+                        Value::String(s) => Ok(Some(s.clone())),
+                        Value::Integer(n) => Ok(Some(n.to_string())),
+                        _ => Err(invalid(name, v)),
+                    },
+                },
+            )
+            .map_err(|mut e| {
+                e.span.get_or_insert_with(|| id.span());
+                e
             })
         })
         .collect()
 }
 
-fn bib(source: &str) -> Result<Vec<String>, String> {
-    let raw = RawBibliography::parse(source).map_err(|e| e.to_string())?;
+fn bib(source: &str) -> Result<Vec<String>, Error> {
+    let raw = RawBibliography::parse(source)?;
     let kinds: Vec<_> = raw
         .entries
         .iter()
         .map(|item| item.v.kind.v.to_ascii_lowercase())
         .collect();
     check_expansion(&raw)?;
-    let db = Bibliography::from_raw(raw).map_err(|e| e.to_string())?;
+    let db = Bibliography::from_raw(raw)?;
     db.iter()
         .zip(kinds)
         .filter(|(_, kind)| kind != "xdata")
         .map(|(item, kind)| {
-            let authors = match item.get("author") {
+            let field = item.get("author");
+            let authors = match field {
                 Some(names) => names
                     .parse::<Vec<Person>>()
-                    .map_err(|e| format!("author for {:?}: {e}", item.key))?
+                    .map_err(|e| Error::at(format!("author for {:?}: {e}", item.key), e.span))?
                     .into_iter()
                     .map(|person| person.to_string())
                     .collect(),
                 None => vec![],
             };
-            row(&item.key, &kind, authors, |name| {
-                let chunks = item.get(name).or_else(|| match name {
-                    "journal" => item.get("journaltitle"),
-                    "number" => item.get("issue"),
-                    _ => None,
-                });
-                // A year inherited through crossref can arrive as a date.
-                // Preserve literal years (including empty ones) when present.
-                if name == "year"
-                    && chunks.is_none()
-                    && let Ok(Date {
-                        value: DateValue::At(date),
-                        ..
-                    }) = item.get_as::<Date>("date")
-                {
-                    return Ok(Some(date.year.to_string()));
-                }
-                Ok(chunks.map(|cs| cs.format_verbatim()))
-            })
+            row(
+                &item.key,
+                &kind,
+                authors,
+                || field.map(ChunksExt::span),
+                |name| {
+                    let chunks = item.get(name).or_else(|| match name {
+                        "journal" => item.get("journaltitle"),
+                        "number" => item.get("issue"),
+                        _ => None,
+                    });
+                    // A year inherited through crossref can arrive as a date.
+                    // Preserve literal years (including empty ones) when present.
+                    if name == "year"
+                        && chunks.is_none()
+                        && let Ok(Date {
+                            value: DateValue::At(date),
+                            ..
+                        }) = item.get_as::<Date>("date")
+                    {
+                        return Ok(Some(date.year.to_string()));
+                    }
+                    Ok(chunks.map(|cs| cs.format_verbatim()))
+                },
+            )
         })
         .collect()
 }
@@ -140,7 +236,7 @@ fn bib(source: &str) -> Result<Vec<String>, String> {
 // biblatex resolves both abbreviations and parent entries recursively. Check
 // the actual expansion graph before calling it, including names obtained by
 // concatenation. A bad editing revision must not overflow the Wasm stack.
-fn check_expansion(raw: &RawBibliography<'_>) -> Result<(), String> {
+fn check_expansion(raw: &RawBibliography<'_>) -> Result<(), Error> {
     let defs: HashMap<_, _> = raw
         .abbreviations
         .iter()
@@ -154,17 +250,20 @@ fn check_expansion(raw: &RawBibliography<'_>) -> Result<(), String> {
             let name = pair.key.v.to_ascii_lowercase();
             parents |= matches!(name.as_str(), "crossref" | "xdata");
             if !names.insert(name.clone()) {
-                return Err(format!(
-                    "duplicate field {name} for {:?} at {:?}",
-                    item.v.key.v, pair.key.span
+                return Err(Error::at(
+                    format!(
+                        "duplicate field {name} for {:?} at {:?}",
+                        item.v.key.v, pair.key.span
+                    ),
+                    pair.key.span.clone(),
                 ));
             }
             let mut todo = vec![(&pair.value.v, 0)];
             while let Some((chunks, depth)) = todo.pop() {
                 if depth > 32 || remaining < chunks.len() {
-                    return Err(format!(
-                        "cyclic or excessive abbreviation for {:?}",
-                        item.v.key.v
+                    return Err(Error::at(
+                        format!("cyclic or excessive abbreviation for {:?}", item.v.key.v),
+                        pair.value.span.clone(),
                     ));
                 }
                 remaining -= chunks.len();
@@ -195,26 +294,40 @@ fn check_expansion(raw: &RawBibliography<'_>) -> Result<(), String> {
             true
         });
     }
-    let db = Bibliography::from_raw(links).map_err(|e| e.to_string())?;
+    let db = Bibliography::from_raw(links)?;
     for item in db.iter() {
-        let mut todo = vec![(item, 0)];
-        while let Some((entry, depth)) = todo.pop() {
+        // Keep the incoming field on the stack. This also identifies the
+        // offending edge if the bounded traversal runs out of depth.
+        let mut todo = vec![(item, 0, None)];
+        while let Some((entry, depth, incoming)) = todo.pop() {
             if depth > 32 || remaining == 0 {
-                return Err(format!("cyclic or excessive crossref for {:?}", item.key));
+                return Err(Error {
+                    message: format!("cyclic or excessive crossref for {:?}", item.key),
+                    span: incoming.map(ChunksExt::span),
+                });
             }
             remaining -= 1;
             let mut names = Vec::new();
             if let Some(field) = entry.get("parent") {
-                names.push(field.parse::<String>().map_err(|e| e.to_string())?);
+                let name = field
+                    .parse::<String>()
+                    .map_err(|e| Error::at(e.to_string(), e.span))?;
+                names.push((name, field));
             }
             if let Some(field) = entry.get("parents") {
-                names.extend(field.parse::<Vec<String>>().map_err(|e| e.to_string())?);
+                let aliases = field
+                    .parse::<Vec<String>>()
+                    .map_err(|e| Error::at(e.to_string(), e.span))?;
+                names.extend(aliases.into_iter().map(|name| (name, field)));
             }
-            for name in names {
-                let parent = db
-                    .get(&name)
-                    .ok_or_else(|| format!("missing parent {name:?} for {:?}", entry.key))?;
-                todo.push((parent, depth + 1));
+            for (name, field) in names {
+                let parent = db.get(&name).ok_or_else(|| {
+                    Error::at(
+                        format!("missing parent {name:?} for {:?}", entry.key),
+                        field.span(),
+                    )
+                })?;
+                todo.push((parent, depth + 1, Some(field)));
             }
         }
     }
@@ -266,6 +379,18 @@ title = "題""#,
     }
 
     #[test]
+    fn toml_preserves_integer_conversion_and_rejects_overflow() {
+        let expected = rows("refs.toml", "[x]\nyear = 2026").unwrap();
+        for value in ["2_026", "+2026", "0x7ea"] {
+            let text = format!("[x]\nyear = {value}");
+            assert_eq!(rows("refs.toml", &text).unwrap(), expected);
+        }
+        let text = "[x]\nyear = 9223372036854775808";
+        let span = rows("refs.toml", text).unwrap_err().span.unwrap();
+        assert_eq!(&text[span], "9223372036854775808");
+    }
+
+    #[test]
     fn bibtex_crossrefs_supply_parent_metadata() {
         let rows = rows(
             "refs.bib",
@@ -278,6 +403,28 @@ title = "題""#,
             (fields[3], fields[4], fields[6]),
             ("Paper", "2020", "Collected Works")
         );
+    }
+
+    #[test]
+    fn locations_use_byte_offsets_in_the_unmodified_source() {
+        for (path, text, token) in [
+            ("refs.bib", "@misc{x, title={題📚},\n journal ? {誌}}", "?"),
+            ("refs.bib", "@misc{x, title={題📚},\n TITLE={別}}", "TITLE"),
+            ("refs.bib", "@misc{x,\n crossref={missing}}", "missing"),
+            ("refs.bib", "@misc{x,\n xdata={notfound}}", "notfound"),
+            ("refs.toml", "[x]\ntitle=\"題📚\"\nyear ? 2026", "?"),
+            ("refs.toml", "[x]\ntitle=\"題📚\"\nyear = []", "[]"),
+            ("refs.toml", "[x]\nauthors = [\"青山\", 3]", "[\"青山\", 3]"),
+            ("refs.toml", "[x]\nauthors = [\" \"]", "[\" \"]"),
+        ] {
+            let e = rows(path, text).unwrap_err();
+            let span = e.span.clone().unwrap();
+            let at = text.find(token).unwrap();
+            assert_eq!(span.start, at, "{e:?}");
+            if token != "?" {
+                assert_eq!(text.get(span), Some(token));
+            }
+        }
     }
 
     #[test]
@@ -302,7 +449,7 @@ title = "題""#,
             ("refs.toml", "[a]\n[a]", ""),
             ("refs.txt", "", ".toml"),
         ] {
-            let err = rows(name, text).unwrap_err();
+            let err = rows(name, text).unwrap_err().message;
             assert!(
                 err.starts_with(name) && err.contains(reason),
                 "{text} {err}"

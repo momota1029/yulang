@@ -1,7 +1,7 @@
 //! VM primitives for standard-library functions. A call writes one
 //! scalar, a fixed product of scalars, or one immutable list. The Yulang
 //! wrappers own the public option constructors and branch on success.
-use super::{Exit, Slot, Value, choices::Choices, handlers::Kind, lists::List};
+use super::{Slot, Value, choices::Choices, handlers::Kind, lists::List};
 use crate::{interval::Base, recursive::branch::Union};
 use num_bigint::BigInt;
 use num_traits::Zero;
@@ -12,6 +12,23 @@ mod memo;
 #[cfg(feature = "syntax")]
 mod references;
 pub(crate) use memo::Memo;
+
+// Keep the ordinary success path small. Only an abort can carry a span,
+// paired with the exact immutable text consumed by the decoder.
+type Computation = Option<Result<(), Box<Failure>>>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Failure {
+    pub message: Arc<str>,
+    pub resource: Option<(Arc<str>, Arc<str>, std::ops::Range<usize>)>,
+}
+
+fn abort(message: &str) -> Computation {
+    Some(Err(Box::new(Failure {
+        message: message.into(),
+        resource: None,
+    })))
+}
 
 #[derive(Clone)]
 pub(crate) struct Call {
@@ -185,7 +202,7 @@ impl Call {
         cells: &mut [Slot],
         choices: &mut Choices,
         memo: Option<&mut Memo>,
-    ) -> Option<Exit<()>> {
+    ) -> Computation {
         let end = self.result.checked_add(self.op.signature().1.len())?;
         let cells = cells.get_mut(..end)?;
         choices.before_writes(cells, self.result..end);
@@ -199,7 +216,7 @@ impl Call {
         {
             outputs[0] = Slot::scalar(Value::Bit(true));
             outputs[1] = Slot::scalar(Value::Num(n));
-            return Some(Exit::Return(()));
+            return Some(Ok(()));
         }
         if let Some(memo) = memo {
             return memo.run(self, inputs, outputs);
@@ -207,7 +224,7 @@ impl Call {
         self.calculate(inputs, outputs)
     }
 
-    fn calculate(&self, inputs: &[Slot], outputs: &mut [Slot]) -> Option<Exit<()>> {
+    fn calculate(&self, inputs: &[Slot], outputs: &mut [Slot]) -> Computation {
         let val = |k: usize| Some(&inputs.get(self.args[k])?.atom()?.value);
         let text = |k| match val(k)? {
             Value::Text(s) => Some(s),
@@ -228,14 +245,14 @@ impl Call {
                     return None;
                 };
                 if y.is_zero() {
-                    return Some(Exit::Abort("division by zero".into()));
+                    return abort("division by zero");
                 }
                 Value::Num(if self.op == Op::IntDiv { x / y } else { x % y })
             }
             Op::Encode => {
                 let bytes = text(0)?.bytes().map(|b| Value::Num(b.into())).collect();
                 put(0, Slot::List(List::leaf(bytes)))?;
-                return Some(Exit::Return(()));
+                return Some(Ok(()));
             }
             Op::DecodeLossy => {
                 let Slot::List(list) = inputs.get(self.args[0])? else {
@@ -248,7 +265,7 @@ impl Call {
                         return None;
                     };
                     let Ok(b) = u8::try_from(n) else {
-                        return Some(Exit::Abort("byte out of range".into()));
+                        return abort("byte out of range");
                     };
                     buf.push(b);
                 }
@@ -266,7 +283,7 @@ impl Call {
             Op::WordPrefix => {
                 let s = text(0)?;
                 let Some(at) = index(1) else {
-                    return Some(Exit::Abort("string range out of bounds".into()));
+                    return abort("string range out of bounds");
                 };
                 let suffix = s
                     .grapheme_indices(true)
@@ -316,7 +333,7 @@ impl Call {
             Op::LineBounds => {
                 let s = text(0)?;
                 let Some((start, end)) = index(1).and_then(|line| line_bounds(s, line)) else {
-                    return Some(Exit::Abort("string range out of bounds".into()));
+                    return abort("string range out of bounds");
                 };
                 put(1, Slot::scalar(Value::Num(end.into())))?;
                 Value::Num(start.into())
@@ -332,13 +349,13 @@ impl Call {
                     parts.push(Value::Text("".into()));
                 }
                 put(0, Slot::List(List::leaf(parts)))?;
-                return Some(Exit::Return(()));
+                return Some(Ok(()));
             }
             Op::Slice | Op::SliceRange | Op::SplitRange => {
                 let s = text(0)?;
                 let range = index(1).zip(index(2)).and_then(|(lo, hi)| slice(s, lo, hi));
                 let Some((start, stop)) = range else {
-                    return Some(Exit::Abort("string range out of bounds".into()));
+                    return abort("string range out of bounds");
                 };
                 if self.op == Op::SplitRange {
                     put(1, Slot::scalar(Value::Text(s[stop..].into())))?;
@@ -356,10 +373,10 @@ impl Call {
                 if !s.is_empty() && count.sign() == num_bigint::Sign::Plus {
                     let Some((n, size)) = index(1).and_then(|n| Some((n, n.checked_mul(s.len())?)))
                     else {
-                        return Some(Exit::Abort("string too large".into()));
+                        return abort("string too large");
                     };
                     if out.try_reserve_exact(size).is_err() {
-                        return Some(Exit::Abort("string too large".into()));
+                        return abort("string too large");
                     }
                     for _ in 0..n {
                         out.push_str(s);
@@ -386,12 +403,18 @@ impl Call {
             }
             #[cfg(feature = "syntax")]
             Op::ReferenceRows => {
-                let items = match references::rows(text(0)?, text(1)?) {
+                let (path, source) = (text(0)?, text(1)?);
+                let items = match references::rows(path, source) {
                     Ok(rows) => rows.into_iter().map(|s| Value::Text(s.into())).collect(),
-                    Err(e) => return Some(Exit::Abort(e.into())),
+                    Err(e) => {
+                        return Some(Err(Box::new(Failure {
+                            message: e.message.into(),
+                            resource: e.span.map(|range| (path.clone(), source.clone(), range)),
+                        })));
+                    }
                 };
                 put(0, Slot::List(List::leaf(items)))?;
-                return Some(Exit::Return(()));
+                return Some(Ok(()));
             }
             Op::Split => {
                 let s = text(0)?;
@@ -400,7 +423,7 @@ impl Call {
                 // the separator can keep its original immutable text.
                 if sep.is_empty() || !s.contains(&**sep) {
                     put(0, Slot::List(List::one(Value::Text(s.clone()))))?;
-                    return Some(Exit::Return(()));
+                    return Some(Ok(()));
                 }
                 let items = if (&**sep == "\n" || s.is_ascii()) && !s.contains('\r') {
                     // CRLF forms one cluster. Keep it on the general path.
@@ -418,7 +441,7 @@ impl Call {
                     parts
                 };
                 put(0, Slot::List(List::leaf(items)))?;
-                return Some(Exit::Return(()));
+                return Some(Ok(()));
             }
             Op::Partition => {
                 let s = text(0)?;
@@ -441,7 +464,7 @@ impl Call {
                     return None;
                 };
                 put(0, Slot::List(decimals(list.slice())?))?;
-                return Some(Exit::Return(()));
+                return Some(Ok(()));
             }
             Op::Decimal => {
                 let n = long_decimal(text(0)?);
@@ -451,7 +474,7 @@ impl Call {
             }
         };
         put(0, Slot::scalar(result))?;
-        Some(Exit::Return(()))
+        Some(Ok(()))
     }
 }
 
@@ -529,7 +552,7 @@ fn decimal_batch_matches_scalar_calls_and_discards_a_partial_result() {
         ];
         assert!(matches!(
             scalar.execute(&mut cells, &mut Choices::default(), None),
-            Some(Exit::Return(()))
+            Some(Ok(()))
         ));
         assert_eq!(cells[1].atom().unwrap().value, Value::Bit(true));
         raw.push(value);

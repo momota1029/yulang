@@ -158,7 +158,7 @@ fn a_primitive_overlapping_only_at_its_second_output_preserves_the_range() {
     };
     assert!(matches!(
         call.execute(&mut cells, &mut choices, None),
-        Some(crate::fatal::Exit::Return(()))
+        Some(Ok(()))
     ));
     check(&cells[2..], &[42, 3]);
     k.restore(&mut cells, &mut choices);
@@ -197,7 +197,7 @@ fn decimal_snapshots(text: &str) -> primitive::Memo {
         let k = Locals::capture(&Code { first: 2, ..code() }, &cells, &mut choices).unwrap();
         assert!(matches!(
             call.execute(&mut cells, &mut choices, Some(&mut memo)),
-            Some(crate::fatal::Exit::Return(()))
+            Some(Ok(()))
         ));
         check(&cells[2..], &[42, 3]);
         k.restore(&mut cells, &mut choices);

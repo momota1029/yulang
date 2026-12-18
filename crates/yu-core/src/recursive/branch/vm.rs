@@ -350,6 +350,7 @@ impl Program {
             calls,
             memo,
             deferred::Session::Collect(&mut Vec::new()),
+            |_, _, _| {},
             provider,
             publish,
         )
@@ -362,6 +363,7 @@ impl Program {
         calls: Option<&CallPlan>,
         mut memo: Option<&mut Memo>,
         mut session: deferred::Session<'_, '_>,
+        report: impl FnOnce(&str, &std::sync::Arc<str>, std::ops::Range<usize>),
         mut provider: impl FnMut(usize, handlers::RequestKind<'_>) -> Option<handlers::Response>,
         mut publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
@@ -428,12 +430,15 @@ impl Program {
                     }
                 }
                 Step::Primitive(ref call) => {
-                    if let Exit::Abort(msg) = call.execute(
+                    if let Err(failure) = call.execute(
                         &mut machine.stack,
                         &mut choices,
                         memo.as_deref_mut().map(|m| &mut m.primitives),
                     )? {
-                        return Some(Exit::Abort(msg));
+                        if let Some((path, source, range)) = failure.resource {
+                            report(&path, &source, range);
+                        }
+                        return Some(Exit::Abort(failure.message));
                     }
                 }
                 Step::List(ref op) => {

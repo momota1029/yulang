@@ -40,6 +40,7 @@ impl Evaluate for DeferredBoxes<'_> {
                 error: &mut error,
                 scratch: &self.scratch,
             },
+            |_, _, _| {},
             |_, _| None,
             |i, _| {
                 matches!(self.script.publish.get(i?)?, Event::Private | Event::List).then_some(())

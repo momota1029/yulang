@@ -237,3 +237,61 @@ fn only_bundled_templates_can_decode_the_private_reference_rows() {
     book.write("child.yu", call);
     assert!(book.compile(&format!("{preamble}mod child")).is_err());
 }
+
+#[test]
+fn a_catalogue_error_describes_only_the_resource_supplied_to_this_render() {
+    use std::sync::Arc;
+
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let book = Book::new("mark-resource-diagnostics");
+            let script = book
+                .compile(include_str!("../../../../examples/yumark_sources/main.yu"))
+                .unwrap();
+            let args = &["--html".into()];
+            for input in [
+                "@misc{x,title={題📚},\n TITLE={別}}",
+                "@misc{x,\n title ? {題}}",
+            ] {
+                let supplied: Arc<str> = input.into();
+                let mut reads = 0;
+                let mut site = None;
+                let result = script.run_with_resource_diagnostics(
+                    &mut Vec::new(),
+                    65536,
+                    Host::Native,
+                    args,
+                    |path| {
+                        assert_eq!(path, "refs.bib");
+                        reads += 1;
+                        Ok(supplied.clone())
+                    },
+                    |path, source, range| {
+                        assert_eq!(path, "refs.bib");
+                        assert!(Arc::ptr_eq(&supplied, source));
+                        site = Some(range);
+                    },
+                );
+                assert!(matches!(result, Err(RunError::Abort(s)) if s.starts_with("refs.bib:")));
+                assert_eq!(reads, 1);
+                let range = site.unwrap();
+                assert_eq!(
+                    range.start,
+                    input.find("TITLE").or_else(|| input.find('?')).unwrap()
+                );
+            }
+            let result = script.run_with_resource_diagnostics(
+                &mut Vec::new(),
+                65536,
+                Host::Native,
+                args,
+                |_| Ok(include_str!("../../../../examples/yumark_sources/refs.bib").into()),
+                |_, _, _| panic!("a repaired source has no diagnostic"),
+            );
+            assert!(result.is_ok());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

@@ -237,7 +237,22 @@ impl Script {
         depth: usize,
         host: Host,
         args: &[String],
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.run_with_resource_diagnostics(out, depth, host, args, resource, |_, _, _| {})
+    }
+
+    // Internal bridge to the compositor. The name might have been answered
+    // by a user handler. Check the identity of the source before navigating.
+    #[doc(hidden)]
+    pub fn run_with_resource_diagnostics(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        host: Host,
+        args: &[String],
         mut resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
         let mut boxes = DeferredBoxes::new(self, depth);
         let mut roots = Vec::new();
@@ -289,6 +304,7 @@ impl Script {
                 self.word_calls.as_deref(),
                 vm,
                 crate::recursive::branch::deferred::Session::Collect(&mut boxes.captures),
+                report,
                 |pc, request| match host.serve(
                     request,
                     self.host_sites.get(&pc),

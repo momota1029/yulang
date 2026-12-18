@@ -1,7 +1,7 @@
 //! Manuscript revisions can change literals and host replies without
 //! changing a PC. Use the actual text operands, never the PC. See
 //! Yulang.PrimitiveMemo.replay for the collision and replay invariant.
-use super::{Call, Exit, List, Op, Slot, Value};
+use super::{Call, Computation, List, Op, Slot, Value};
 use std::{
     hash::{BuildHasher, RandomState},
     sync::Arc,
@@ -70,7 +70,7 @@ impl Memo {
         call: &Call,
         inputs: &[Slot],
         outputs: &mut [Slot],
-    ) -> Option<Exit<()>> {
+    ) -> Computation {
         let arg = |i: usize| match &inputs.get(call.args[i])?.atom()?.value {
             Value::Text(text) => Some(text),
             _ => None,
@@ -100,10 +100,10 @@ impl Memo {
             {
                 self.hits += 1;
             }
-            return Some(Exit::Return(()));
+            return Some(Ok(()));
         }
         let result = call.calculate(inputs, outputs)?;
-        if matches!(result, Exit::Return(())) {
+        if matches!(result, Ok(())) {
             // Split produces a single leaf, so this does not flatten a tree.
             if matches!(outputs, [Slot::List(xs)] if xs.slice().len() > 513) {
                 return Some(result);
@@ -123,7 +123,7 @@ impl Memo {
 
     // ScriptBatches.reuse_fields_exact. The VM has already logged the
     // write for this run. Only the pure, ordered conversion is omitted.
-    fn column(&mut self, call: &Call, inputs: &[Slot], outputs: &mut [Slot]) -> Option<Exit<()>> {
+    fn column(&mut self, call: &Call, inputs: &[Slot], outputs: &mut [Slot]) -> Computation {
         let Slot::List(source) = inputs.get(call.args[0])? else {
             return None;
         };
@@ -136,10 +136,10 @@ impl Memo {
             {
                 self.decimal_hits += 1;
             }
-            return Some(Exit::Return(()));
+            return Some(Ok(()));
         }
         let result = call.calculate(inputs, outputs)?;
-        if let (Exit::Return(()), [Slot::List(values)]) = (&result, outputs) {
+        if let (Ok(()), [Slot::List(values)]) = (&result, outputs) {
             self.decimals = DecimalColumn::remember(items, values);
         }
         Some(result)
@@ -164,17 +164,11 @@ mod tests {
             let inputs = [s, sep].map(|s| Slot::scalar(Value::Text(s.into())));
             let mut out = vec![Slot::scalar(Value::Bit(false)); op.signature().1.len()];
             let mut plain = out.clone();
-            assert!(matches!(
-                call.calculate(&inputs, &mut plain),
-                Some(Exit::Return(()))
-            ));
+            assert!(matches!(call.calculate(&inputs, &mut plain), Some(Ok(()))));
             let old = memo.hits;
             for hits in [old, old + 1] {
                 out.fill(Slot::scalar(Value::Bit(false)));
-                assert!(matches!(
-                    memo.run(&call, &inputs, &mut out),
-                    Some(Exit::Return(()))
-                ));
+                assert!(matches!(memo.run(&call, &inputs, &mut out), Some(Ok(()))));
                 assert_eq!(memo.hits, hits);
                 for (got, want) in out.iter().zip(&plain) {
                     match (got, want) {
@@ -211,14 +205,8 @@ mod tests {
             let inputs = [Slot::List(List::leaf(items))];
             let mut out = [Slot::scalar(Value::Bit(false))];
             let mut plain = out.clone();
-            assert!(matches!(
-                call.calculate(&inputs, &mut plain),
-                Some(Exit::Return(()))
-            ));
-            assert!(matches!(
-                memo.run(&call, &inputs, &mut out),
-                Some(Exit::Return(()))
-            ));
+            assert!(matches!(call.calculate(&inputs, &mut plain), Some(Ok(()))));
+            assert!(matches!(memo.run(&call, &inputs, &mut out), Some(Ok(()))));
             let ([Slot::List(got)], [Slot::List(expected)]) = (out, plain) else {
                 panic!("expected decimal lists")
             };
@@ -260,10 +248,7 @@ mod tests {
             Slot::scalar(Value::Text(".".into())),
         ];
         let mut out = [Slot::scalar(Value::Bit(false))];
-        assert!(matches!(
-            memo.run(&split, &inputs, &mut out),
-            Some(Exit::Return(()))
-        ));
+        assert!(matches!(memo.run(&split, &inputs, &mut out), Some(Ok(()))));
         assert!(matches!(&out[0],Slot::List(xs) if xs.slice().len()==514));
         assert!(memo.entries.is_empty());
     }
