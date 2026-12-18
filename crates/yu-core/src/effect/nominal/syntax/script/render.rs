@@ -544,8 +544,13 @@ impl Driver<'_> {
         if let Some(value) = self.document_formula(n) {
             return self.formula_value(value, n);
         }
+        let plan = plan(n)?;
+        if let [Part::Text(text)] = plan.as_slice() {
+            let value = self.literal_formula(n, text);
+            return self.formula_value(value, n);
+        }
         let mut parts = Vec::new();
-        for part in plan(n)? {
+        for part in plan {
             parts.push(match part {
                 Part::Text(s) => product::text(&s),
                 Part::Embed(expr) => {

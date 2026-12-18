@@ -274,6 +274,15 @@ impl Key {
 
 fn constant_formula(n: &Node) -> Option<(Node, String)> {
     let chain = one(n, K::OperatorChain).ok()?;
+    let expr = single_formula(&chain)?;
+    let mut parts = math::plan(&expr).ok()?.into_iter();
+    let math::Part::Text(value) = parts.next()? else {
+        return None;
+    };
+    parts.next().is_none().then_some((expr, value))
+}
+
+pub(super) fn single_formula(chain: &Node) -> Option<Node> {
     let mut children = chain.children();
     let expr = children.next()?;
     if children.next().is_some()
@@ -284,11 +293,7 @@ fn constant_formula(n: &Node) -> Option<(Node, String)> {
     {
         return None;
     }
-    let mut parts = math::plan(&expr).ok()?.into_iter();
-    let math::Part::Text(value) = parts.next()? else {
-        return None;
-    };
-    parts.next().is_none().then_some((expr, value))
+    Some(expr)
 }
 
 fn site(leaf: &Leaf) -> (&'static str, std::ops::Range<usize>) {
@@ -343,7 +348,15 @@ impl Driver<'_> {
     }
 
     pub(super) fn document_formula(&self, expr: &Node) -> Option<Expr> {
-        self.parameters()?
+        let reader = self.effects.manuscript.as_ref()?;
+        let Some(params) = &reader.parameters else {
+            return reader
+                .literals
+                .get(expr)
+                .cloned()
+                .map(|s| Expr::Literal(Value::Text(s)));
+        };
+        params
             .0
             .get(&Place::Formula(expr.clone()))
             .copied()
