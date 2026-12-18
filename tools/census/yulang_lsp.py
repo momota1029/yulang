@@ -1,0 +1,141 @@
+"""Exercise the shipped stdio server, including incremental UTF-16 edits."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+class Client:
+    def __init__(self, server):
+        self.server = server
+        self.ident = 0
+        self.diagnostics = {}
+
+    def send(self, method, params, ident=None):
+        message = dict(jsonrpc="2.0", method=method, params=params)
+        if ident is not None:
+            message["id"] = ident
+        data = json.dumps(message, ensure_ascii=False).encode()
+        self.server.stdin.write(f"Content-Length: {len(data)}\r\n\r\n".encode() + data)
+        self.server.stdin.flush()
+
+    def request(self, method, **params):
+        self.ident += 1
+        self.send(method, params, self.ident)
+        while True:
+            stream = self.server.stdout
+            header = stream.readline()
+            assert header.startswith(b"Content-Length: "), header
+            size = int(header.split(b":")[1])
+            assert stream.readline() == b"\r\n"
+            msg = json.loads(stream.read(size))
+            if "method" in msg:
+                assert msg["method"] == "textDocument/publishDiagnostics", msg
+                notice = msg["params"]
+                self.diagnostics[notice["uri"]] = notice
+            else:
+                assert msg["id"] == self.ident and "result" in msg, msg
+                return msg["result"]
+
+    def open(self, uri, source):
+        self.send("textDocument/didOpen", dict(textDocument=dict(
+            uri=uri, text=source, version=1, languageId="yulang")))
+
+    def change(self, uri, version, *changes):
+        self.send("textDocument/didChange", dict(textDocument=dict(uri=uri, version=version),
+                                               contentChanges=changes))
+
+    def query(self, uri, name, line=0, col=0):
+        return self.request("textDocument/" + name, textDocument=dict(uri=uri),
+                            position=dict(line=line, character=col))
+
+    def close(self, uri):
+        self.send("textDocument/didClose", dict(textDocument=dict(uri=uri)))
+        assert self.query(uri, "hover") is None
+        assert not self.diagnostics[uri]["diagnostics"]
+
+
+def span(line, start, end):
+    return dict(start=dict(line=line, character=start), end=dict(line=line, character=end))
+
+
+def check(client, root):
+    caps = client.request("initialize", processId=None, rootUri=root.as_uri(),
+                          capabilities={})["capabilities"]
+    assert caps["positionEncoding"] == "utf-16"
+    legend = caps["semanticTokensProvider"]["legend"]["tokenTypes"]
+    client.send("initialized", {})
+    uri = (root / "試作 🦋.yu").as_uri()
+    prefix = 'say "和文 🦋"; '
+    width = len(prefix.encode("utf-16-le")) // 2
+    source = "my inc(n: int) = n + 1\r\n" + prefix + "inc 2"
+    client.open(uri, source)
+    hover = client.query(uri, "hover", 1, width + 1)
+    assert not client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
+    assert hover["contents"]["value"].startswith("inc: int"), hover
+    assert hover["range"] == span(1, width, width + 3), hover
+    definition = client.query(uri, "definition", 1, width + 2)
+    assert definition == dict(uri=uri, range=span(0, 3, 6)), definition
+    data = client.query(uri, "semanticTokens/full")["data"]
+    line = col = 0
+    indexed = {}
+    for i in range(0, len(data), 5):
+        dy, dx, length, kind, flags = data[i:i+5]
+        line += dy
+        col = dx if dy else col + dx
+        indexed[line, col] = (legend[kind], length, flags)
+    assert indexed[0, 3] == ("function", 3, 1)
+    assert indexed[0, 7] == ("parameter", 1, 1)
+    assert indexed[1, width] == ("function", 3, 0), indexed
+    client.change(uri, 2, dict(range=span(1, width+4, width+5), text="true"))
+    client.query(uri, "hover")
+    assert client.diagnostics[uri]["version"] == 2
+    assert client.diagnostics[uri]["diagnostics"][0]["range"]["start"]["line"] == 1
+    client.change(uri, 3, dict(text=source), dict(range=span(1, width+2, width+5), text=""))
+    items = client.query(uri, "completion", 1, width+2)["items"]
+    assert [item["label"] for item in items] == ["inc"], items
+    client.change(uri, 4, dict(text=source))
+    client.change(uri, 3, dict(text="my bad = ("))
+    client.query(uri, "hover")
+    assert client.diagnostics[uri] == dict(uri=uri, version=4, diagnostics=[])
+    client.close(uri)
+
+    child = root / "child.yu"
+    child.write_text("our value: int = true")
+    client.open(uri, "mod child;\nsay child::value")
+    client.query(uri, "hover")
+    assert client.diagnostics.get(child.as_uri(), {}).get("diagnostics"), client.diagnostics
+    child.write_text("our value = 3")
+    client.send("textDocument/didSave", dict(textDocument=dict(uri=uri)))
+    resolved = client.query(uri, "definition", 1, 12)
+    assert resolved["uri"] == child.as_uri(), resolved
+    assert not client.diagnostics[child.as_uri()]["diagnostics"]
+    client.close(uri)
+
+    # Unsaved main buffer and an actual chapter, with a forward reference.
+    main = Path("examples/yumark_packages/main.yu").resolve()
+    parent = main.read_text()
+    before = parent[:parent.index("walk;")]
+    client.open(main.as_uri(), parent)
+    pos = len(before.split("\n")[-1].encode("utf-16-le")) // 2
+    target = client.query(main.as_uri(), "definition", before.count("\n"), pos)
+    method = main.with_name("method.yu")
+    assert target["uri"] == method.as_uri(), target
+    start = target["range"]["start"]
+    assert "walk" in method.read_text().splitlines()[start["line"]]
+    client.close(main.as_uri())
+    assert client.request("shutdown") is None
+    client.send("exit", {})
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
+            [sys.argv[1]], stdout=subprocess.PIPE, stdin=subprocess.PIPE) as server:
+        try:
+            check(Client(server), Path(tmp))
+            assert server.wait(timeout=5) == 0
+        finally:
+            if server.poll() is None:
+                server.kill()
+    print("stdio, UTF-16 edits, diagnostics, definitions, hover, completion and semantic tokens OK")

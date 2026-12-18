@@ -1,0 +1,140 @@
+use crate::{
+    features,
+    positions::{self, Lines},
+};
+use lsp_types::{DidChangeTextDocumentParams, DidOpenTextDocumentParams, Url};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, sync::Arc};
+use yu_core::effect::nominal::syntax::{Prelude, script::editor::Analysis};
+
+#[derive(Default)]
+pub struct Workspace {
+    open: BTreeMap<Url, Document>,
+    published: BTreeMap<Url, Value>,
+}
+
+struct Document {
+    version: i32,
+    source: Arc<str>,
+    analysis: Analysis,
+}
+
+impl Workspace {
+    pub fn query(&self, method: &str, params: &Value) -> Option<Value> {
+        let uri = uri(params)?;
+        let doc = self.open.get(&uri)?;
+        features::query(&doc.analysis, 0, method, params)
+    }
+
+    pub fn notify(&mut self, method: &str, params: &Value) -> Vec<Value> {
+        let Some(uri) = uri(params) else {
+            return Vec::new();
+        };
+        let Some(path) = uri.to_file_path().ok() else {
+            return Vec::new();
+        };
+        let (source, version) = match method {
+            "textDocument/didOpen" => {
+                let Ok(p) = serde_json::from_value::<DidOpenTextDocumentParams>(params.clone())
+                else {
+                    return Vec::new();
+                };
+                (p.text_document.text.into(), p.text_document.version)
+            }
+            "textDocument/didChange" => {
+                let Some(doc) = self.open.get(&uri) else {
+                    return Vec::new();
+                };
+                let Ok(p) = serde_json::from_value::<DidChangeTextDocumentParams>(params.clone())
+                else {
+                    return Vec::new();
+                };
+                if p.text_document.version <= doc.version {
+                    return Vec::new();
+                }
+                let Some(text) = positions::edit(&doc.source, p.content_changes) else {
+                    return Vec::new();
+                };
+                (text.into(), p.text_document.version)
+            }
+            "textDocument/didSave" => {
+                let Some(doc) = self.open.get(&uri) else {
+                    return Vec::new();
+                };
+                (doc.source.clone(), doc.version)
+            }
+            "textDocument/didClose" => {
+                self.open.remove(&uri);
+                return self.diagnostics(Some(&uri));
+            }
+            _ => return Vec::new(),
+        };
+        let lib = Prelude::standard().expect("standard prelude");
+        let analysis = lib.analyze(&path, source.clone(), None);
+        self.open.insert(
+            uri,
+            Document {
+                source,
+                version,
+                analysis,
+            },
+        );
+        self.diagnostics(None)
+    }
+
+    fn diagnostics(&mut self, closed: Option<&Url>) -> Vec<Value> {
+        let mut messages = BTreeMap::new();
+        for (uri, doc) in &self.open {
+            for (id, file) in doc.analysis.files.iter().enumerate() {
+                let (target, version) = if id == 0 {
+                    (uri.clone(), Some(doc.version))
+                } else {
+                    // Never attach offsets for a saved dependency to a
+                    // different, unsaved buffer. A closed dependency can
+                    // still have a diagnostic in a parent compilation.
+                    let Ok(target) = Url::from_file_path(&file.path) else {
+                        continue;
+                    };
+                    if file.problems.is_empty()
+                        || self.open.contains_key(&target)
+                        || Some(&target) == closed
+                    {
+                        continue;
+                    }
+                    (target, None)
+                };
+                let lines = Lines::new(&file.text);
+                let problems = file.problems.iter().map(|problem|json!({
+                    "range":lines.range(&problem.range), "severity":1, "source":"yulang","message":problem.message
+                })).collect();
+                let event = publish(&target, version, problems);
+                messages.insert(target, event);
+            }
+        }
+        let mut events = Vec::new();
+        for uri in self.published.keys() {
+            if !messages.contains_key(uri) {
+                events.push(publish(uri, None, Vec::new()));
+            }
+        }
+        for (uri, message) in &messages {
+            if self.published.get(uri) != Some(message) {
+                events.push(message.clone());
+            }
+        }
+        self.published = messages;
+        events
+    }
+}
+
+fn uri(params: &Value) -> Option<Url> {
+    Url::parse(params["textDocument"]["uri"].as_str()?).ok()
+}
+
+fn publish(uri: &Url, version: Option<i32>, diagnostics: Vec<Value>) -> Value {
+    let mut params = json!({"uri":uri,"diagnostics":diagnostics});
+    if let Some(version) = version {
+        params["version"] = version.into()
+    }
+    json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":params})
+}
