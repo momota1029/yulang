@@ -374,16 +374,18 @@ impl Closing {
                     Self::Make { tag, .. } => (*tag, Self::recipe(steps, *tag)?),
                     _ => unreachable!(),
                 };
-                let fields = layout
-                    .iter()
-                    .map(|s| match *s {
+                // The fallible iterator has a zero lower bound. Reserve the
+                // checked arity up front to avoid growing and shrinking packs.
+                let mut fields = Vec::with_capacity(layout.len());
+                for source in layout {
+                    fields.push(match *source {
                         Source::Cell(i) => cells.get(i).cloned(),
                         Source::Answer(owner) => runtime.answer(owner).map(Slot::Answer),
-                    })
-                    .collect::<Option<Box<[_]>>>()?;
+                    }?);
+                }
                 let value = Slot::Closure(Rc::new(Closure {
                     tag,
-                    fields: Fields::Pack(fields),
+                    fields: Fields::Pack(fields.into_boxed_slice()),
                 }));
                 put(Some(*to), Some(value), cells, choices)?;
             }

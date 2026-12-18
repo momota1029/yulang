@@ -337,7 +337,12 @@ impl Program {
             .relocation
             .as_ref()
             .map_or(exe.0.initializers, |map| map.pages.len() - first);
-        machine.stack.resize(slots, Slot::scalar(Value::Bit(false)));
+        // Scalar evaluation pushes temporaries above the register file.
+        // Leave a little headroom so the first push needn't double it.
+        machine.stack.reserve(slots + slots.min(16));
+        machine
+            .stack
+            .resize_with(slots, || Slot::scalar(Value::Bit(false)));
         let mut choices = choices::Choices::default();
         let mut handlers = handlers::Runtime::new(&mut provider);
         let mut walks = lists::Walks::default();
