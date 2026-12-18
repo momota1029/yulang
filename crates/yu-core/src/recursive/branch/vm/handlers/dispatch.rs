@@ -50,9 +50,8 @@ impl Runtime<'_> {
         }
         self.frames.frames().all(|frame| {
             !matches!(frame.mode, Mode::Active(_))
-                || table(steps, frame.owner).is_some_and(|code| {
-                    code.clauses.iter().all(|arm| arm.operation != q.operation)
-                })
+                || table(steps, frame.owner)
+                    .is_some_and(|code| code.clauses.iter().all(|arm| arm.operation != q.operation))
         })
     }
 }
