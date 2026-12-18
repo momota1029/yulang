@@ -273,3 +273,77 @@ cargo test --locked -p yu-core --features syntax,pdf --lib 'syntax::script::rows
 同じ節のリリース版の比較で基準を `b93eb16535` に置き換え、書誌の変更 `9aebc9240c`
 を含むこの版と照合した。通常例 40 本、数式 100 個と方眼紙の論文の各三状態で
 型表示・実行結果または PDF・原稿位置が一致した。追加の時間計測は行っていない。
+
+## レコードと組の項目表を共有する
+
+`00130443ca` では、[形の照合](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs)
+を始めるごとに、レコードの項目名や組の添字から型の頂点番号への表を全件複製していた。
+同じグラフでも分岐の合流、演算子、最後の値の照合でそれぞれ形を調べることがある。
+メソッドなどの選択のためにグラフを仮に解くときにも複製していた。
+標準ライブラリの `reference_record` が扱う条件付きのレコード拡張も対象になる。
+この経路が以前の初回コンパイルの遅れをどれだけ説明するかは不明。
+
+`9f994787ab` は [項目表](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/product/ports.rs)
+を読み取り中は共有する。型の頂点番号が同じ仮のグラフでも、上限・下限、効果行、
+項目の有無は別々に処理する。別の成分で開き直す型のための記録は従来どおり独立して保持する。
+[型の仕様 §4.3](../../../spec/04-types.md) の幅の検査や、重複する項目でどちらを優先するかは変わらない。
+
+- 非空の表を初めて持つときに `Rc` 一つ分の確保が増える。空の表には不要。
+  表の共有は項目数と名前の長さに依存せず一回の参照カウント更新で済む。
+  グラフ全体の複製には項目表の個数や他の辺の数に応じた処理が残る。
+- 共有中の表への最初の書き込みでは元の表を複製する。空のレコードと併合するときには
+  相手の表をそのまま使う。両方にある項目の方程式は同じ順で一つずつ生成する。
+  表の変更が多い場合や、共有されない小さな表では追加の確保や検索の負担が残る。
+- [ShapeProducts](../../../lean/Yulang/ShapeProducts.lean) の `disjoint` は、右の名前が一意で
+  左にないとき、併合結果が全項目を順に入れた表と一致し、子の方程式が空になることを扱う。
+  `covered` は、右の全項目が左にあれば元の表を保ち、対応する方程式の列が得られることを扱う。
+  項目と頂点の番号を自然数で表したモデルである。Rust の順序付き表やメモリ管理の正しさ、
+  推論全体の健全性までは述べていない。
+
+```sh
+tmp=$(mktemp -d)
+printf '%s\n' 'import Yulang.ShapeProducts' '#print axioms Yulang.ShapeProducts.disjoint' \
+  '#print axioms Yulang.ShapeProducts.covered' > "$tmp/FieldAudit.lean"
+(cd lean && LEAN_NUM_THREADS=2 lake build --wfail Yulang.ShapeProducts &&
+  lake env lean --trust=0 "$tmp/FieldAudit.lean")
+cargo test --locked -p yu-core --features syntax,pdf --lib -- \
+  'syntax::script::rows::shape::' 'graph::project::spreads::' 'rows::product::ports::' --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf --lib -- \
+  check_weak_displays_mixed_polarities check_sparse_interface --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf \
+  --test script_modules --test script_order --test script_casts --test script_incremental \
+  --test script_surface --test script_text --test script_rows --test editor \
+  --test yumark_chapters --test script_shape_diagnostics --test script_errors --test script_apply \
+  -- --test-threads=2
+git worktree add --detach "$tmp/base" 00130443ca
+git worktree add --detach "$tmp/new" 9f994787ab
+for version in base new; do
+  (cd "$tmp/$version" && CARGO_TARGET_DIR="$tmp/out-$version" cargo build --locked --release \
+    -p yu-core --features syntax,pdf --lib --bin yulang --example math_pdf) || exit 1
+done
+# 照合用スクリプトには 57d03f8b9c の版を使う。
+python3 -B tools/census/authoring_outputs.py "$tmp/out-base/release" "$tmp/out-new/release"
+for version in base new; do
+  python3 -B tools/census/yumark_sources.py "$tmp/out-$version/release/examples/math_pdf" || exit 1
+  git worktree remove "$tmp/$version"
+done
+```
+
+Lean の二つの補題はいずれも公理への依存がなかった。ライブラリの 9 件と 2 件、
+結合テスト 1,048 件が成功し、計測用の `paired_edits` 一件を除外した。
+四項目から左右に選ぶ全 256 組で併合結果と方程式の順序、元の表が不変であることを検査した。
+仮のグラフで展開元の一項目を消しても、共有していた結果や元のグラフには波及しない。
+
+[リリース版の照合](../../../tools/census/authoring_outputs.py)で、通常の 40 例の型、
+出力と実行後の値が一致した。既定値や組の取り違えなど四例で診断の種類と出力全体が一致した。
+別行式 100 個、方眼紙の子章、`refs.bib` と `refs.toml` のそれぞれで、初版・編集後・取り消し後の
+PDF と原稿位置が一致した。編集時には再利用され、取り消すと最初の結果に戻る。
+両版の [書誌検査](../../../tools/census/yumark_sources.py)も成功した。追加の時間計測は行っていない。
+
+[検査手順](README.md)の標準入出力、Neovim、Playground と単一 HTML の操作も成功した。
+Chromium で保存した文献の編集前後と復元後の PDF はネイティブ版と一致した。
+リンク検査で使う `mutool` が ICC 非対応を警告した。色管理は検証対象に含めていない。
+`cargo fmt --check`、`cargo xtask check-graph`、`cargo check --workspace --locked`、
+`cargo check --locked -p yu-core --no-default-features` と
+`cargo check --locked -p yu-core --features syntax,pdf --lib --tests` も成功した。
+全テストの実行と Lean 全体の公理監査は行っていない。
