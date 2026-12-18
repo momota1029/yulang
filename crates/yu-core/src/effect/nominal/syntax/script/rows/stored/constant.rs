@@ -130,13 +130,13 @@ mod tests {
         let mut leaves = String::new();
         for i in 0..32 {
             leaves.push_str(&format!(
-                "my word{i} = leaf (\\_ -> word {{text:\"{i}\",}})\n"
+                "my word{i} = leaf(\\_ -> word {{text:\"{i}\",}})\n"
             ));
         }
         let src = DOC
             .replace("my a = leaf", &format!("{leaves}my a = leaf"))
             .replace(
-                "my doc = branch a (branch b c)",
+                "my doc = branch a: branch b c",
                 "my doc = branch word0 word31",
             );
         let (image, _) = lib.inspect_script(src.into()).unwrap();

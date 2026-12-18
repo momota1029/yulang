@@ -27,7 +27,7 @@ impl Format html:
     type block = str
 
 // Escape HTML text nodes, including ampersands in the original text.
-my escape (s: str) = (((((s.split "&").join "&amp;").split "<").join "&lt;").split ">").join "&gt;"
+my escape(s: str) = (((((s.split "&").join "&amp;").split "<").join "&lt;").split ">").join "&gt;"
 
 // Pure shape values. The figure in this sketch stores rendered SVG fragments.
 struct point {x:int, y:int}
@@ -36,16 +36,16 @@ enum shape:
     edge point point str
 struct figure {items:list str}
 
-my coords (x:int) (y:int) = x.show + " " + y.show
+my coords(x: int, y: int) = x.show + " " + y.show
 my at x y = "<g transform='translate(" + coords x y + ")'>"
 my text_at x y s = at x y + "<text y='14'>" + escape s + "</text></g>"
-my vertex_svg (p:point) s = {
+my vertex_svg(p: point, s) = {
     my x = 2*p.x
     my y = 2*p.y
     at x y + "<circle r='44' fill='#eef5ff' stroke='#254887' stroke-width='3'/>" + text_at 0 0 s + "</g>"
 }
 // Double the coordinates so the midpoint needs no rounding.
-my edge_svg (a:point) (b:point) s = {
+my edge_svg(a: point, b: point, s) = {
     my horizontal = a.y == b.y
     if horizontal and a.x == b.x: builtin::abort "Coincident nodes" else: ()
     if not horizontal and not (a.x == b.x): builtin::abort "Expected a horizontal or vertical edge" else: ()
@@ -54,37 +54,37 @@ my edge_svg (a:point) (b:point) s = {
     // 48 + 52 units of endpoint clearance and a 23-unit arrowhead.
     my length = (b.x-a.x)*dx + (b.y-a.y)*dy
     if length < 62: builtin::abort "Nodes too close for arrowhead" else: ()
-    my start = coords (2*a.x + 48*dx) (2*a.y + 48*dy)
-    my tip = coords (2*b.x - 52*dx) (2*b.y - 52*dy)
+    my start = coords(2*a.x + 48*dx, 2*a.y + 48*dy)
+    my tip = coords(2*b.x - 52*dx, 2*b.y - 52*dy)
     my head = if horizontal:
         if dx > 0: "l-23 -11v22Z" else: "l23 -11v22Z"
     else:
         if dy > 0: "l-11 -23h22Z" else: "l-11 23h22Z"
     my line = "<path stroke='#264972' stroke-width='3' d='M" + start + " L" + tip + "'/>"
     my triangle = "<path fill='#264972' d='M" + tip + head + "'/>"
-    line + triangle + text_at (a.x+b.x - 40*dy) (a.y+b.y - 36*dx) s
+    line + triangle + text_at(a.x+b.x - 40*dy, a.y+b.y - 36*dx, s)
 }
-my svg (item:shape) = case item:
+my svg(item: shape) = case item:
     shape::vertex p s -> vertex_svg p s
     shape::edge a b s -> edge_svg a b s
 
 act canvas:
     our put: str -> ()
 
-my collect (body: [canvas] ()) = catch body:
-    canvas::put item, k -> [item] + collect (k ())
+my collect(body: [canvas] ()) = catch body:
+    canvas::put item, k -> [item] + collect(k())
     () -> []
 
-my drawing (body: [canvas] ()) = figure {items:collect body,}
-my draw item = canvas::put (svg item)
+my drawing(body: [canvas] ()) = figure {items:collect body,}
+my draw item = canvas::put:svg item
 my node x y s = {
     my p = point {x:x, y:y}
-    draw (shape::vertex p s)
+    draw:shape::vertex p s
     p
 }
-my arrow a b s = draw (shape::edge a b s)
+my arrow a b s = draw:shape::edge a b s
 
-my to_svg size (pic:figure) = {
+my to_svg(size, pic: figure) = {
     my view = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 480' "
     my style = "text-anchor='middle' font-family='serif' font-style='italic' font-size='42' fill='#163055'>"
     view + size + style + pic.items.join "" + "</svg>"
@@ -109,16 +109,16 @@ impl RenderBlock html (blocks str):
     type effects = []
     our f.render_block xs = xs.items.join ""
 
-say ((html {tag:0,}).render (manuscript::get()))
+say: (html {tag:0,}).render manuscript::get()
 
 ...
 \drawing({
-    my a = node(60, 48, "A")
-    my b = node(260, 48, "B")
-    my c = node(60, 192, "C")
-    my d = node(260, 192, "D")
-    arrow(a, b, "f")
-    arrow(a, c, "g")
-    arrow(b, d, "h")
-    arrow(c, d, "k")
+    my a = node 60 48 "A"
+    my b = node 260 48 "B"
+    my c = node 60 192 "C"
+    my d = node 260 192 "D"
+    arrow a b "f"
+    arrow a c "g"
+    arrow b d "h"
+    arrow c d "k"
 })

@@ -38,7 +38,7 @@ try {
     }
     const first = await edit(sample);
     assert.equal(first.pages.length, 1);
-    const change = sample.replace('width "甲"', 'width "甲甲"');
+    const change = sample.replace('width("甲")', 'width("甲甲")');
     const updated = await edit(change);
     assert.notDeepEqual(updated.pages, first.pages);
     assert.deepEqual(await edit(sample, true), first);

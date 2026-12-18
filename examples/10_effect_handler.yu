@@ -11,7 +11,7 @@ our add_and_say() =
     a + b
 
 our listen(x: [_] _, log: str): (_, str) = catch x:
-    out::say o, k -> listen(k (), log + o + "\n")
+    out::say o, k -> listen k(): log + o + "\n"
     v -> (v, log)
 
 listen add_and_say() ""

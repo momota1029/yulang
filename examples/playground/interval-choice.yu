@@ -1,12 +1,12 @@
 act choice 'a:
     our pick: 'a -> 'a
 
-my branch(a:[choice _] _) = catch a:
-    choice::pick x,k -> k x + k (x + 1)
+my branch(a: [choice _] _) = catch a:
+    choice::pick x,k -> k x + k(x + 1)
 
-my outer(a:[choice _] _) = catch a:
-    choice::pick x,k -> outer (k (x * 10))
+my outer(a: [choice _] _) = catch a:
+    choice::pick x,k -> outer:k(x * 10)
 
-my work n = [choice::pick (choice::pick n)]
+my work n = [choice::pick choice::pick(n)]
 
-say (outer (branch (work 2)))
+say:outer:branch:work 2

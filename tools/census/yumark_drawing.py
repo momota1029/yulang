@@ -31,8 +31,8 @@ def main(binary):
     assert [t.text for t in picture.findall(".//{*}text")] == list("ABCDfghk")
 
     # Move the identical expression before the output command.
-    preamble, output = program.rsplit("\nsay ", 1)
-    named = f"{preamble}\nmy square = {call[1:]}\nsay {output}\n...\n\\square;\n"
+    preamble, output = program.rsplit("\nsay:", 1)
+    named = f"{preamble}\nmy square = {call[1:]}\nsay:{output}\n...\n\\square;\n"
     assert run(binary, named) == direct
     paragraphs = run(binary, f"{program}\n...\n前\n\n{call}\n\n後\n")
     assert paragraphs == "<p>前</p>".encode() + direct.rstrip() + "<p>後</p>\n".encode()
@@ -41,12 +41,18 @@ def main(binary):
     assert inline.endswith("</svg>だ。</p>\n".encode())
 
     assert b"&lt;&amp;&gt;" in run(binary, source.replace('"f"', '"<&>"'))
-    reverse = run(binary, source.replace("arrow(a, b", "arrow(b, a").replace("arrow(a, c", "arrow(c, a"))
+
+    # Only edit the calls. The declaration also contains "arrow a b".
+    def drawing(edited):
+        return f"{program}\n...\n{edited}"
+
+    reversed_arrows = body.replace("arrow a b", "arrow b a").replace("arrow a c", "arrow c a")
+    reverse = run(binary, drawing(reversed_arrows))
     assert b"l23 -11" in reverse and b"l-11 23" in reverse
-    run(binary, source.replace("arrow(a, b", "arrow(a, d"), b"horizontal")
-    run(binary, source.replace("arrow(a, b", "arrow(a, a"), b"Coincident")
-    run(binary, source.replace("260, 48", "85, 48"), b"too close")
-    run(binary, source.replace("arrow(a, b", "arrow(42, b"), b"InconsistentTypes")
+    run(binary, drawing(body.replace("arrow a b", "arrow a d")), b"horizontal")
+    run(binary, drawing(body.replace("arrow a b", "arrow a a")), b"Coincident")
+    run(binary, drawing(body.replace("260 48", "85 48")), b"too close")
+    run(binary, drawing(body.replace("arrow a b", "arrow 42 b")), b"InconsistentTypes")
     print("Named, direct, block and inline SVG drawings and diagnostics passed.")
 
 

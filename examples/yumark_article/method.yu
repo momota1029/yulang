@@ -2,17 +2,17 @@ mod experiment;
 
 my center = para {align:"center",indent:0,before:6}
 my ink = rgb {red:22,green:54,blue:82}
-my claim name (d:_ -> [typography] _) = together (color (theorem {ref:name,} d) ink)
+my claim(name, d: _ -> [typography] _) = together:color(theorem {ref:name,} d, ink)
 
-my scores () = {
+my scores() = {
     my $cells = [["一頁目","二頁目","三頁目","全ページ","末尾を除く"]]
     for p in experiment::results:
         my n = p.lines
         &cells = $cells + [[n[0].show,n[1].show,n[2].show,p.all.show,p.except_last.show]]
-    color (paragraph (tabular "scores" "各ページの行数と余白の二乗和" (grid $cells)) center) ink
+    color paragraph(tabular "scores" "各ページの行数と余白の二乗和" grid($cells), center) ink
 }
 
-my strip (p:experiment::placement) y = {
+my strip(p: experiment::placement, y) = {
     my $lines = []
     my $offset = 0
     for i in 0..<3:
@@ -22,19 +22,19 @@ my strip (p:experiment::placement) y = {
         &lines = $lines + [(x,y,u,y),(u,y,u,v),(u,v,x,v),(x,v,x,y)]
         for j in 0..<p.lines[i]:
             my h = y + 500 + 500*j
-            my indent = if experiment::begins ($offset+j): 750 else: 0
+            my indent = if experiment::begins($offset+j): 750 else: 0
             &lines = $lines + [(x+500+indent,h,u-500,h)]
         &offset = $offset + p.lines[i]
     $lines
 }
-my diagram () = {
+my diagram() = {
     my upper = strip experiment::including_last 100
     my lower = strip experiment::excluding_last 4500
-    my pages = sketch 16100 8100 65 (upper + lower)
-    color (paragraph (figure "pages" "余白の数え方による最適配置の違い" pages) center) ink
+    my pages = sketch 16100 8100 65: upper + lower
+    color paragraph(figure "pages" "余白の数え方による最適配置の違い" pages, center) ink
 }
 
-emit (manuscript::get())
+emit manuscript::get()
 ...
 #:cost 余白を数える
 十三行は二ページに収まらない。まずページ数を三に抑え、その上で余白をできるだけ均等にしたい。第$i$ページに入る行数を$n_i$とし、三ページの費用を次の式で定める\note("ここでは全行が同じ高さとし、段落間は空けない。")。

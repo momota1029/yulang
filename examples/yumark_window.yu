@@ -32,7 +32,7 @@ impl RenderBlock paper title:
     our f.render_block t = flow_box {paragraphs:[part {head:true,text:t.text}],}
 impl RenderBlock paper (blocks flow_box):
     type effects = []
-    our f.render_block xs = flow_box {paragraphs:xs.items.map (\p -> p.paragraphs[0]),}
+    our f.render_block xs = flow_box {paragraphs:xs.items.map(\p -> p.paragraphs[0]),}
 
 role JoinInline 'f:
     where 'f: Format(inline = 'i)
@@ -49,7 +49,7 @@ struct policy {target:int, weight:weights, space:spacing}
 my w = weights {line:1, tail:16, tracking:1, page:1, gap:10}
 my s = spacing {low:100, normal:250, high:500}
 my p = policy {target:40, weight:w, space:s}
-my emit_policy (x:policy) = {
+my emit_policy(x: policy) = {
     say "Yumark/1"
     say x.target
     say x.weight.line
@@ -75,7 +75,7 @@ our doc = '{\heading1;
 
 鳥が飛び立つと、猫はまた目を閉じた。}
 
-our layout () = doc (paper {tag:0,})
-my emit (s:str) = {say (std::text::str::to_bytes s).len; say s}
-my emit_part (v:part) = {say (if v.head: "H" else: "P"); emit v.text}
+our layout() = doc:paper {tag:0,}
+my emit(s: str) = {say std::text::str::to_bytes(s).len; say s}
+my emit_part(v: part) = {say: if v.head: "H" else: "P"; emit v.text}
 layout().paragraphs.map emit_part

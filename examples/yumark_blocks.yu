@@ -22,7 +22,7 @@ impl Format html:
     type block = str
 
 // Escape HTML text nodes, including ampersands in the original text.
-my escape (s: str) = (((((s.split "&").join "&amp;").split "<").join "&lt;").split ">").join "&gt;"
+my escape(s: str) = (((((s.split "&").join "&amp;").split "<").join "&lt;").split ">").join "&gt;"
 impl RenderInline html str:
     type effects = []
     our f.render_inline s = escape s
@@ -46,13 +46,13 @@ impl RenderBlock paper str:
     our f.render_block s = flow_box {paragraphs:[s],}
 impl RenderBlock paper (blocks flow_box):
     type effects = []
-    our f.render_block xs = flow_box {paragraphs:xs.items.map (\p -> p.paragraphs[0]),}
+    our f.render_block xs = flow_box {paragraphs:xs.items.map(\p -> p.paragraphs[0]),}
 
 our doc = '{行間と余白
 
 0 < x && x < 1}
-our layout () = doc (paper {tag:0,})
-our web () = doc (html {tag:0,})
+our layout() = doc:paper {tag:0,}
+our web() = doc:html {tag:0,}
 
-say (web())
-say (layout().paragraphs)
+say web()
+say layout().paragraphs

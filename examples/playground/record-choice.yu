@@ -11,5 +11,5 @@ my work n =
     my value = choose::pair {right: n + 2, left: n}
     [value]
 
-say (both (skip_zero (work 0)))
-say (both (skip_zero (work 4)))
+say:both:skip_zero:work 0
+say:both:skip_zero:work 4

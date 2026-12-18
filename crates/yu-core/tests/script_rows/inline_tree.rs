@@ -32,7 +32,7 @@ fn document(names: &[&str]) -> String {
     .unwrap()
     .unwrap();
     DOC.replace(
-        "my doc = branch a (branch b c)",
+        "my doc = branch a: branch b c",
         &format!("{code}my doc = {root}"),
     )
 }
@@ -84,10 +84,10 @@ fn a_resumption_repeats_only_the_remaining_work() {
     let (before, _) = DOC.split_once("say \"ready\"").unwrap();
     let src = format!("{before}say (handle (html_parts()))");
     output(
-        &src.replace("handle (k 42)", "handle (k 42) + handle (k 3)"),
+        &src.replace("handle:k 42", "handle k(42) + handle k(3)"),
         "ask\nlog\nread\n(43|C)\n(A|(43|C))\nlog\nread\n(4|C)\n(A|(4|C))\n(A|(43|C))(A|(4|C))\n",
     );
-    output(&src.replace("handle (k 42)", "\"stop\""), "ask\nstop\n");
+    output(&src.replace("handle:k 42", "\"stop\""), "ask\nstop\n");
 }
 
 fn reject(src: &str, want: Cause) {
@@ -107,8 +107,8 @@ fn missing_leaf_is_required_at_use_and_declared_rows_bound_both_kinds_of_body() 
         "",
     );
     let html_only = incomplete
-        .replace("our paper_parts () = doc paper_pack (paper { id:1, })", "")
-        .replace("say (handle (paper_parts()))", "");
+        .replace("our paper_parts() = doc paper_pack: paper { id:1, }", "")
+        .replace("say:handle paper_parts()", "");
     check(&html_only, &[HTML]);
     output(
         &html_only,
@@ -149,8 +149,8 @@ fn structural_pass_is_linear_in_calls_and_logarithmic_in_depth() {
 #[test]
 fn separately_defined_words_share_types_but_keep_their_own_values() {
     let more = concat!(
-        "our e = leaf (\\_ -> formula { n:1, })\n",
-        "our d = leaf (\\_ -> word { text:\"D\", })\n",
+        "our e = leaf(\\_ -> formula { n:1, })\n",
+        "our d = leaf(\\_ -> word { text:\"D\", })\n",
         "my b = leaf",
     );
     let src = document(&["a", "d", "d", "a"])
@@ -177,8 +177,8 @@ fn separately_defined_words_share_types_but_keep_their_own_values() {
 #[test]
 fn positional_calls_reuse_the_prefix_and_preserve_leaf_values_and_effects() {
     let src = DOC.replace(
-        "my doc = branch a (branch b c)",
-        r#"my d = leaf (\_ -> word { text:"D", })
+        "my doc = branch a: branch b c",
+        r#"my d = leaf(\_ -> word { text:"D", })
 our left = branch(a, b)
 our right = branch(d, b)
 our other = branch(a, c)

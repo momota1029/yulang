@@ -6,7 +6,7 @@ my trim_setting(pair: (str, str)): (str, str) = case pair:
     (key, value) -> (key.trim, value.trim)
 
 my parse_setting(clean: str): opt (str, str) = case clean.split_once "=":
-    just pair -> just (trim_setting pair)
+    just pair -> just:trim_setting pair
     nil -> nil
 
 my read_config(path: str): (int, list (str, str), int, int) =
@@ -15,7 +15,7 @@ my read_config(path: str): (int, list (str, str), int, int) =
     my $comments = 0
     my $blanks = 0
     my source = std::io::file::read_text:
-        std::text::path::of_bytes (std::text::str::to_bytes path)
+        std::text::path::of_bytes:std::text::str::to_bytes path
     for line in source.split "\n":
         my clean = line.trim
         if clean == "":

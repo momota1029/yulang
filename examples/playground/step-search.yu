@@ -7,13 +7,13 @@ my step(action: [search] _) = catch action:
     search::pick(), k -> :more k
     x -> :done x
 
-my digit () = if search::pick(): 1 else: 2
-my result = step (digit()*10 + digit())
+my digit() = if search::pick(): 1 else: 2
+my result = step: digit()*10 + digit()
 
 // Advance only one choice. Both callers retain the first continuation.
 my advance side = case result:
     :none -> :none
-    :more k -> step(k side)
+    :more k -> step:k side
     :done x -> :done x
 
 my finish v = case v:
@@ -21,5 +21,5 @@ my finish v = case v:
     :more k -> [k true, k false]
     :done x -> [x]
 
-say (finish (advance true))
-say (finish (advance false))
+say:finish:advance true
+say:finish:advance false

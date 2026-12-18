@@ -1,5 +1,5 @@
 my count = "六行"
-emit (manuscript::get())
+emit manuscript::get()
 ...
 第一章　段を作る
 

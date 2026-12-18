@@ -43,7 +43,8 @@ fn manuscript_can_be_drawn_from_a_library_without_capturing_its_scope() {
             "our build f",
             "mod commands:\n    my escape s = \"wrong\"\n    our build f",
         )
-        .replace("(build (", "(commands::build (");
+        .replace("say:build:", "say:commands::build:")
+        .replace("say build(", "say commands::build(");
     check(&src, &[("commands::build", BUILD)]);
     run(&src, OUTPUT);
 }

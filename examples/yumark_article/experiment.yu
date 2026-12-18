@@ -19,19 +19,19 @@ my allowed start end = {
 }
 
 pub struct placement {lines:list int,all:int,except_last:int}
-my square (n:int) = n * n
-my measure (lines:list int) = {
-    my first_two = square (6-lines[0]) + square (6-lines[1])
-    my total = first_two + square (6-lines[2])
+my square(n: int) = n * n
+my measure(lines: list int) = {
+    my first_two = square(6-lines[0]) + square(6-lines[1])
+    my total = first_two + square(6-lines[2])
     placement {lines:lines,all:total,except_last:first_two}
 }
 
-my placements () = {
+my placements() = {
     my $cases = []
     for a in 1..<7:
         for b in 1..<7:
             my c = 13 - a - b
-            if c > 0 and c < 7 and allowed 0 a and allowed a (a+b) and allowed (a+b) 13:
+            if c > 0 and c < 7 and allowed 0 a and allowed(a, a+b) and allowed(a+b, 13):
                 &cases = $cases + [[a,b,c]]
     $cases.map measure
 }
@@ -44,5 +44,5 @@ my best cases cost = {
 }
 
 pub results = placements()
-pub including_last = best results (\p -> p.all)
-pub excluding_last = best results (\p -> p.except_last)
+pub including_last = best results: \p -> p.all
+pub excluding_last = best results: \p -> p.except_last

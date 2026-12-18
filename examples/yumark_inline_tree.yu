@@ -24,16 +24,16 @@ role JoinInline 'f 'x:
     our f.join_inline: 'x -> [effects] 'i
 
 // Let an enclosing handler see the effects of the suspended calls.
-my leaf (make: () -> [_] _) pack f = f.render_inline (make())
-my branch (left: _ -> [_] _) (right: _ -> [_] _) pack f =
-    f.join_inline (pack (left pack f) (right pack f))
+my leaf(make: () -> [_] _, pack, f) = f.render_inline make()
+my branch(left: _ -> [_] _, right: _ -> [_] _, pack, f) =
+    f.join_inline pack(left pack f, right pack f)
 
 struct word { text:str }
 struct formula { n:int }
-my a = leaf (\_ -> word { text:"A", })
-my b = leaf (\_ -> formula { n:ask::get(), })
-my c = leaf (\_ -> word { text:read::next(), })
-my doc = branch a (branch b c)
+my a = leaf(\_ -> word { text:"A", })
+my b = leaf(\_ -> formula { n:ask::get(), })
+my c = leaf(\_ -> word { text:read::next(), })
+my doc = branch a: branch b c
 
 struct html { tag:int }
 impl Format html:
@@ -63,22 +63,22 @@ struct html_pair { left:str, right:str }
 struct paper_pair { left:int, right:int }
 impl JoinInline html html_pair:
     type effects = [joined]
-    our f.join_inline p = joined::wrap ("(" + p.left + "|" + p.right + ")")
+    our f.join_inline p = joined::wrap: "(" + p.left + "|" + p.right + ")"
 impl JoinInline paper paper_pair:
     type effects = []
     our f.join_inline p = p.left + p.right
 my html_pack x y = html_pair { left:x, right:y }
 my paper_pack x y = paper_pair { left:x, right:y }
-our html_parts () = doc html_pack (html { tag:0, })
-our paper_parts () = doc paper_pack (paper { id:1, })
+our html_parts() = doc html_pack: html { tag:0, }
+our paper_parts() = doc paper_pack: paper { id:1, }
 
-my handle (a: [ask, log, read, joined] _) = catch a:
-    ask::get(), k -> { say "ask"; handle (k 42) }
-    log::tell n, k -> { say "log"; handle (k (n + 1)) }
-    read::next(), k -> { say "read"; handle (k "C") }
-    joined::wrap s, k -> { say s; handle (k s) }
+my handle(a: [ask, log, read, joined] _) = catch a:
+    ask::get(), k -> { say "ask"; handle:k 42 }
+    log::tell n, k -> { say "log"; handle:k(n + 1) }
+    read::next(), k -> { say "read"; handle:k "C" }
+    joined::wrap s, k -> { say s; handle:k s }
     v -> v
 
 say "ready"
-say (handle (html_parts()))
-say (handle (paper_parts()))
+say:handle html_parts()
+say:handle paper_parts()

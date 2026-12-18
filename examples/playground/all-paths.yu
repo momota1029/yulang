@@ -6,7 +6,7 @@ our all_paths(action: [flip] _) = catch action:
     v -> [v]
 
 my digit() = if flip::coin(): 1 else: 2
-my paths = all_paths (digit() * 10 + digit())
+my paths = all_paths: digit() * 10 + digit()
 say paths
 
 my $total = 0

@@ -61,13 +61,13 @@ def main(yulang, binary, japanese, latin):
         # Move the manuscript behind the commands and the reader into
         # a library. Positions must now point into the new file tail.
         before, rest = window.read_text().split("our doc = '{")
-        body, after = rest.split("}\n\nour layout () = doc ")
+        body, after = rest.split("}\n\nour layout() = doc")
         book = pdf.with_name("book.yu")
         book.with_name("commands.yu").write_text(
-            "pub build f = f.render (manuscript::get())\n"
+            "pub build f = f.render manuscript::get()\n"
         )
         book.write_text(
-            "mod commands;\n" + before + "our layout () = commands::build " + after
+            "mod commands;\n" + before + "our layout() = commands::build" + after
             + "\n...\n" + body + "\n"
         )
         built = subprocess.check_output([yulang, "run", "--host", "native", book])

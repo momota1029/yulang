@@ -3,29 +3,29 @@ act search:
     our pick: () -> bool
     our reject: () -> never
 
-my empty () = search::reject()
+my empty() = search::reject()
 my pure x () = x
 
-my append(left: () -> [search] _, right: () -> [search] _) () =
+my append(left: () -> [search] _, right: () -> [search] _, ()) =
     if search::pick(): left() else: right()
 
 my msplit(action: [search] _) = catch action:
     search::reject(), _ -> :none
     search::pick(), k -> case msplit(k true):
-        :none -> msplit(k false)
-        :some (x, rest) -> :some (x, append rest (\() -> k false))
+        :none -> msplit:k false
+        :some (x, rest) -> :some (x, append(rest, \() -> k false))
     x -> :some (x, empty)
 
-my interleave(left: () -> [search] _, right: () -> [search] _) () = case msplit(left()):
+my interleave(left: () -> [search] _, right: () -> [search] _, ()) = case msplit left():
     :none -> right()
     :some (x, rest) ->
         if search::pick(): x else: interleave right rest ()
 
-my fair_bind(xs: () -> [search] _, f: _ -> [search] _) () = case msplit(xs()):
+my fair_bind(xs: () -> [search] _, f: _ -> [search] _, ()) = case msplit xs():
     :none -> empty()
-    :some (x, rest) -> interleave (\() -> f x) (fair_bind rest f) ()
+    :some (x, rest) -> interleave(\() -> f x, fair_bind rest f, ())
 
-my naturals n () = if search::pick(): n else: naturals (n + 1) ()
+my naturals n () = if search::pick(): n else: naturals(n + 1, ())
 
 my show_head item = case item:
     :none -> []
@@ -35,20 +35,20 @@ my next item = case item:
     :none -> empty()
     :some (_, rest) -> rest()
 
-my rows = fair_bind (naturals 0) (\n -> naturals (n * 10) ())
-my a = msplit(rows())
-say (show_head a)
-my b = msplit(next a)
-say (show_head b)
-my c = msplit(next b)
-say (show_head c)
-my d = msplit(next c)
-say (show_head d)
-my e = msplit(next d)
-say (show_head e)
-my f = msplit(next e)
-say (show_head f)
-my g = msplit(next f)
-say (show_head g)
-my h = msplit(next g)
-say (show_head h)
+my rows = fair_bind(naturals 0, \n -> naturals(n * 10, ()))
+my a = msplit rows()
+say:show_head a
+my b = msplit: next a
+say:show_head b
+my c = msplit: next b
+say:show_head c
+my d = msplit: next c
+say:show_head d
+my e = msplit: next d
+say:show_head e
+my f = msplit: next e
+say:show_head f
+my g = msplit: next f
+say:show_head g
+my h = msplit: next g
+say:show_head h

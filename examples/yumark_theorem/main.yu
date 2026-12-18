@@ -1,7 +1,7 @@
 use std::yumark::format::*
 use std::yumark::article::*
 
-write_article (manuscript::get())
+write_article manuscript::get()
 ...
 \title: 平方から偶奇を知る
 

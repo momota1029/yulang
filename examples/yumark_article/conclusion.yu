@@ -1,8 +1,8 @@
 my rules = work "rules" "Yulang" "固定行の改ページ" "Yumark の文書値と描画" 2026
 my check = work "check" "Yulang" "固定行の改ページと最適性" "検証記録" 2026
-my books () = paragraph (with_size (bibliography [check,rules]) 9) (para {align:"left",indent:0,before:3})
+my books() = paragraph with_size(bibliography [check,rules], 9): para {align:"left",indent:0,before:3}
 
-emit (manuscript::get())
+emit manuscript::get()
 ...
 #:last 最終ページを除くとき
 \ref:scores;の最終行に注目しよう。五行、六行、二行と前から詰めると、全ページの費用は十七である。そのうち十六は最終ページの空き四行が占める。このページを数えなければ、費用は一になる。

@@ -3,8 +3,8 @@
 use std::yumark::format::*
 use std::yumark::paper::*
 
-my square (n:int) = n * n
-my cost a b c = square (6 - a) + square (6 - b) + square (6 - c)
+my square(n: int) = n * n
+my cost a b c = square(6 - a) + square(6 - b) + square(6 - c)
 my tight = (cost 5 6 2).show
 my balanced = (cost 5 4 4).show
 
@@ -38,6 +38,6 @@ our doc = '{01　紙をめくる
 
 　この見本では、段落の最終行を横の余白の計算から外し、最終ページは縦の余白の計算に含めた。一つひとつの行やページの切れ目がどこに来るか、判断の手順と計算例は Yumark の改行と改ページの仕様を参照してほしい。}
 
-our layout () = doc (paper {tag:0,})
-my emit (s:str) = {say (std::text::str::to_bytes s).len; say s}
+our layout() = doc:paper {tag:0,}
+my emit(s: str) = {say std::text::str::to_bytes(s).len; say s}
 layout().paragraphs.map emit

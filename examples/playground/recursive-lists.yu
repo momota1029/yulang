@@ -6,8 +6,8 @@ my suspend(action: [ask] _) = catch action:
     ask::get(), k -> k
     x -> (\_ -> x)
 
-my collect n = if n==0: [ask::get()] else: [n, ..collect (n-1)]
+my collect n = if n==0: [ask::get()] else: [n, ..collect(n-1)]
 
-my finish = suspend (collect 3)
-say (finish 42)
-say (finish 88)
+my finish = suspend:collect 3
+say:finish 42
+say:finish 88

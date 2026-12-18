@@ -2,12 +2,12 @@ use std::yumark::format::*
 use std::yumark::typeset::*
 use std::yumark::article::*
 
-my observation (d:_ -> [typography,label] _) = {
-    my (title,key,body) = labelled (d (paper {site:"",})) "観察" ""
+my observation(d: _ -> [typography, label] _) = {
+    my (title, key, body) = labelled d(paper {site:"",}) "観察" ""
     statement "observation" title key body
 }
-my location () = odd::get() + "は" + (layout::page odd.name).show + "ページにある。"
-write_article (manuscript::get())
+my location() = odd::get() + "は" + layout::page(odd.name).show + "ページにある。"
+write_article manuscript::get()
 ...
 \title: 奇数の平方
 

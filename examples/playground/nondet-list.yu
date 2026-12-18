@@ -8,7 +8,7 @@ my each xs = sub:
         if nondet::branch(): return x
     nondet::reject()
 
-my collect (x: [nondet] _) = catch x:
+my collect(x: [nondet] _) = catch x:
     nondet::branch(), k -> collect(k true) + collect(k false)
     nondet::reject(), _ -> []
     v -> [v]

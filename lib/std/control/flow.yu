@@ -10,7 +10,7 @@ pub act loop:
             case 'retry ():
                 _ -> catch f x:
                     loop::next(), _ -> ()
-                    loop::redo(), _ -> 'retry.again ()
+                    loop::redo(), _ -> 'retry.again()
                     _ -> ()
         catch xs.fold () step:
             loop::last(), _ -> ()

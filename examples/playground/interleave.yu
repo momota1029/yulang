@@ -3,40 +3,40 @@ act search:
     our pick: () -> bool
     our reject: () -> never
 
-my empty () = search::reject()
+my empty() = search::reject()
 my pure x () = x
 
-my append(left: () -> [search] _, right: () -> [search] _) () =
+my append(left: () -> [search] _, right: () -> [search] _, ()) =
     if search::pick(): left() else: right()
 
 my msplit(action: [search] _) = catch action:
     search::reject(), _ -> :none
     search::pick(), k -> case msplit(k true):
-        :none -> msplit(k false)
-        :some (x, rest) -> :some (x, append rest (\() -> k false))
+        :none -> msplit:k false
+        :some (x, rest) -> :some (x, append(rest, \() -> k false))
     x -> :some (x, empty)
 
-my interleave(left: () -> [search] _, right: () -> [search] _) () = case msplit(left()):
+my interleave(left: () -> [search] _, right: () -> [search] _, ()) = case msplit left():
     :none -> right()
     :some (x, rest) ->
         if search::pick(): x else: interleave right rest ()
 
-my naturals n () = if search::pick(): n else: naturals (n + 1) ()
+my naturals n () = if search::pick(): n else: naturals(n + 1, ())
 
 my show_head item = case item:
     :none -> []
     :some (x, _) -> [x]
 
-my numbers_and_marker = interleave (naturals 0) (\() -> 99)
-my first = msplit(numbers_and_marker())
-say (show_head first)
+my numbers_and_marker = interleave(naturals 0, \() -> 99)
+my first = msplit numbers_and_marker()
+say:show_head first
 
 my second = case first:
     :none -> :none
-    :some (_, rest) -> msplit(rest())
-say (show_head second)
+    :some (_, rest) -> msplit rest()
+say:show_head second
 
 my third = case second:
     :none -> :none
-    :some (_, rest) -> msplit(rest())
-say (show_head third)
+    :some (_, rest) -> msplit rest()
+say:show_head third

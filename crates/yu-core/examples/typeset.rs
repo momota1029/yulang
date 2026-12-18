@@ -218,11 +218,11 @@ fn flow_is_byte_counted_even_for_empty_or_multiline_paragraphs() {
 fn render_the_yumark_example_once_and_reflow_its_output() {
     use yu_core::effect::nominal::syntax::Prelude;
     let src = include_str!("../../../examples/yumark_blocks.yu")
-        .split_once("say (web())")
+        .split_once("say web()")
         .unwrap()
         .0;
     let program = format!(
-        "{src}\nmy emit (s:str) = {{say (std::text::str::to_bytes s).len; say s}}\nlayout().paragraphs.map emit\n"
+        "{src}\nmy emit(s: str) = {{say std::text::str::to_bytes(s).len; say s}}\nlayout().paragraphs.map emit\n"
     );
     let script = Prelude::standard()
         .unwrap()

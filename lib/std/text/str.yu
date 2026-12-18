@@ -30,12 +30,12 @@ pub type ref_lines with:
         my rewrite f old =
             my (start, stop) = builtin::str_line_bounds old i
             my line = std::text::str::index_range_raw old start stop
-            std::text::str::splice_raw old start stop (f line)
-        ref { run: \f -> (&doc).update (rewrite f) }
+            std::text::str::splice_raw old start stop: f line
+        ref { run: \f -> (&doc).update:rewrite f }
     pub ls.each =
         my &doc = ls.source
         my count = std::text::str::line_count $doc
-        ls.index (std::control::nondet::each (0..<count))
+        ls.index:std::control::nondet::each(0..<count)
 
 pub line_view(source: ref 'e str) = std::text::str::ref_lines { source: source }
 
@@ -43,9 +43,9 @@ pub type lines with:
     struct self:
         source: str
 
-    pub ls.each = std::control::nondet::each (builtin::str_lines ls.source)
+    pub ls.each = std::control::nondet::each:builtin::str_lines ls.source
     pub ls.fold z f = (builtin::str_lines ls.source).fold z f
-    pub ls.index i = std::text::str::index_range ls.source (std::text::str::line_range ls.source i)
+    pub ls.index i = std::text::str::index_range ls.source: std::text::str::line_range ls.source i
 
 pub str_line_view(s: str) = std::text::str::lines { source: s }
 pub line_count s = builtin::str_line_count s
@@ -67,7 +67,7 @@ pub find source needle =
     my (found, left, _) = builtin::str_partition source needle
     if found:
         my start = std::text::str::len left
-        opt::just (start..<(start + std::text::str::len needle))
+        opt::just: start..<(start + std::text::str::len needle)
     else:
         opt::nil
 
@@ -95,7 +95,7 @@ pub to_bytes s = builtin::string_to_bytes s
 
 pub splice_raw(source: str, start: int, end: int, insert: str) =
     my prefix = std::text::str::index_range_raw source 0 start
-    my suffix = std::text::str::index_range_raw source end (std::text::str::len source)
+    my suffix = std::text::str::index_range_raw source end: std::text::str::len source
     prefix + insert + suffix
 
 pub replace_once(source: str, pattern: str, replacement: str) =

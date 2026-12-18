@@ -3,25 +3,25 @@ act search:
     our pick: () -> bool
     our reject: () -> never
 
-my empty () = search::reject()
-my append(left: () -> [search] _, right: () -> [search] _) () =
+my empty() = search::reject()
+my append(left: () -> [search] _, right: () -> [search] _, ()) =
     if search::pick(): left() else: right()
 
 my msplit(action: [search] _) = catch action:
     search::reject(), _ -> :none
     search::pick(), k -> case msplit(k true):
-        :none -> msplit(k false)
-        :some (x, rest) -> :some (x, append rest (\() -> k false))
+        :none -> msplit:k false
+        :some (x, rest) -> :some (x, append(rest, \() -> k false))
     x -> :some (x, empty)
 
-my digit () = if search::pick(): 1 else: 2
+my digit() = if search::pick(): 1 else: 2
 my values result = case result:
     :none -> []
     :some (x, _) -> [x]
 
-my first = msplit (digit()*10 + digit())
-say (values first)
+my first = msplit: digit()*10 + digit()
+say:values first
 my second = case first:
     :none -> :none
-    :some (_, rest) -> msplit(rest())
-say (values second)
+    :some (_, rest) -> msplit rest()
+say:values second

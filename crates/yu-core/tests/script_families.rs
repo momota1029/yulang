@@ -26,7 +26,7 @@ fn conflict(src: &str) {
 fn each_shallow_resume_reaches_the_outer_operation() {
     let src = include_str!("../../../examples/playground/interval-choice.yu");
     assert_eq!(run(src).1, "[20, 30]\n");
-    let src = src.replace("outer (branch (work 2))", "branch (work 2)");
+    let src = src.replace("outer:branch:work 2", "branch:work 2");
     assert!(matches!(
         compile(&src).err().unwrap().cause,
         Cause::Unhandled(_)

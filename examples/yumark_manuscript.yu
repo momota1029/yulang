@@ -5,9 +5,9 @@ use std::yumark::html::*
 use std::yumark::paper::*
 
 // The two calls use the same suspended manuscript with different formats.
-our build f = f.render (manuscript::get())
-say (build (html {tag:0,}))
-say ((build (paper {tag:0,})).paragraphs)
+our build f = f.render manuscript::get()
+say:build:html {tag:0,}
+say build(paper {tag:0,}).paragraphs
 
 ...
 行間と余白

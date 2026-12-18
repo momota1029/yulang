@@ -6,13 +6,13 @@ act search:
 my once(action: [search] _) = catch action:
     search::reject(), _ -> :none
     search::pick(), k -> case once(k true):
-        :none -> once(k false)
+        :none -> once:k false
         :found x -> :found x
     x -> :found x
 
 my right a b c = a * a + b * b == c * c
 
-my triangle () = sub:
+my triangle() = sub:
     for c in 3..:
         for b in 2..<c:
             for a in 1..<b:
@@ -23,7 +23,7 @@ my triangle () = sub:
                         search::reject()
     search::reject()
 
-my first = once(triangle())
+my first = once triangle()
 say: case first:
     :none -> "none"
     :found x -> x

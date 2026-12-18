@@ -1,5 +1,5 @@
 my count = "十二行"
-emit (manuscript::get())
+emit manuscript::get()
 ...
 第二章　紙をめくる
 

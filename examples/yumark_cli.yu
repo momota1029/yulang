@@ -4,14 +4,14 @@ use std::yumark::format::*
 use std::yumark::html::*
 use std::yumark::paper::*
 
-our build f = f.render (manuscript::get())
-my emit (s:str) = {say (std::text::str::to_bytes s).len; say s}
-my html_doc () = {
+our build f = f.render manuscript::get()
+my emit(s: str) = {say std::text::str::to_bytes(s).len; say s}
+my html_doc() = {
     say "<!doctype html><meta charset=utf-8><title>Yumark</title>"
-    say (build (html {tag:0,}))
+    say:build:html {tag:0,}
 }
-my paper_doc () = {
-    (build (paper {tag:0,})).paragraphs.map emit
+my paper_doc() = {
+    build(paper {tag:0,}).paragraphs.map emit
     ()
 }
 case args::get():

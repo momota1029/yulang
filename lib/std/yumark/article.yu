@@ -3,11 +3,15 @@ use std::yumark::typeset::*
 // A horizontal text frame. Stock and margins are PDF points.
 // em and leading are whole points, ascent is in thousandths of an em.
 struct article_grid {width:float,height:float,em:int,leading:int,chars:int,lines:int,columns:int,gutter:int,ascent:int,trim_open:bool}
-pub a4 {em=10,leading=17,lines=38,gutter=20,ascent=880,trim_open=true} (chars:int) (columns:int) =
+pub a4(
+    {em = 10, leading = 17, lines = 38, gutter = 20, ascent = 880, trim_open = true},
+    chars: int,
+    columns: int
+) =
     article_grid {width:595.276,height:841.89,em:em,leading:leading,chars:chars,lines:lines,columns:columns,gutter:gutter,ascent:ascent,trim_open:trim_open}
-my grid_width (g:article_grid) = g.columns * g.chars * g.em + (g.columns - 1) * g.gutter
-my grid_height (g:article_grid) = g.em + (g.lines - 1) * g.leading
-pub stock (g:article_grid) {inner=(g.width - grid_width g)/2.0,top=(g.height - grid_height g)/2.0} = {
+my grid_width(g: article_grid) = g.columns * g.chars * g.em + (g.columns - 1) * g.gutter
+my grid_height(g: article_grid) = g.em + (g.lines - 1) * g.leading
+pub stock(g: article_grid, {inner = (g.width - grid_width g)/2.0, top = (g.height - grid_height g)/2.0}) = {
     if g.em < 1 or g.chars < 1 or g.lines < 1: builtin::abort "invalid text frame"
     if g.columns < 1 or g.columns > 2 or g.gutter < 0: builtin::abort "invalid columns"
     if g.ascent < 1 or g.ascent > 999: builtin::abort "invalid text ascent"
@@ -17,15 +21,15 @@ pub stock (g:article_grid) {inner=(g.width - grid_width g)/2.0,top=(g.height - g
     if inner < 0 or top < 0 or outer < 0 or bottom < 0: builtin::abort "text frame outside paper"
     page_format {width:g.width,height:g.height,inner:inner,outer:outer,top:top,bottom:bottom,leading:g.leading}
 }
-pub measure_grid (g:article_grid) = just (g.em,g.ascent,grid_width g,grid_height g,g.trim_open)
-pub body_style (g:article_grid) (indent:int) = change standard {size:g.em,paragraph:para {align:"auto",indent:indent,before:0}}
+pub measure_grid(g: article_grid) = just (g.em,g.ascent,grid_width g,grid_height g,g.trim_open)
+pub body_style(g: article_grid, indent: int) = change standard {size:g.em,paragraph:para {align:"auto",indent:indent,before:0}}
 // A paragraph indent does not move a centered equation or a figure.
-pub article_block (part:span) = {
+pub article_block(part: span) = {
     my p = part.font.paragraph
     if part.kind == "paragraph": p
     else: para {align:p.align,indent:0,before:p.before}
 }
-pub body_columns (g:article_grid) (gap:int) (setup:rows) =
+pub body_columns(g: article_grid, gap: int, setup: rows) =
     if g.columns == 1: setup
     else:
         my start = two_columns g.gutter gap
@@ -37,24 +41,24 @@ my indent = layout.em
 my headline = 19
 my subhead = 12
 my note_size = 8
-my setup () = page_setup {area:measure_grid layout,left:fixed_head "組版研究",right:"section",position:"center",hide_head:true} page
+my setup() = page_setup {area:measure_grid layout,left:fixed_head "組版研究",right:"section",position:"center",hide_head:true} page
 
 // Keep the full-width material above the columns.
 my navy = rgb {red:22,green:54,blue:82}
 my teal = rgb {red:0,green:105,blue:104}
-my center (d:_ -> [typography] _) n gap = paragraph (with_size (fragment d) n) (para {align:"center",indent:0,before:gap})
-pub title (d:_ -> [typography] _) = color (with_body (center d headline 0) 1) navy
-pub author (d:_ -> [typography] _) = center d 12 8
-pub affiliation (d:_ -> [typography] _) = center d 9 2
-my small (d:_ -> [typography] _) gap = paragraph (with_size (fragment d) 9) (para {align:"left",indent:0,before:gap})
-pub abstract (d:_ -> [typography] _) = small d 11
-pub keywords (d:_ -> [typography] _) = color (small d 4) teal
+my center(d: _ -> [typography] _, n, gap) = paragraph(with_size fragment(d) n, para {align:"center",indent:0,before:gap})
+pub title(d: _ -> [typography] _) = color with_body(center d headline 0, 1) navy
+pub author(d: _ -> [typography] _) = center d 12 8
+pub affiliation(d: _ -> [typography] _) = center d 9 2
+my small(d: _ -> [typography] _, gap) = paragraph(with_size fragment(d) 9, para {align:"left",indent:0,before:gap})
+pub abstract(d: _ -> [typography] _) = small d 11
+pub keywords(d: _ -> [typography] _) = color(small d 4, teal)
 // Existing documents may still mark the body explicitly.
-pub begin_body () = body_columns layout 16 (setup())
+pub begin_body() = body_columns layout 16 setup()
 pub heading level key title = {
     my ink = if level == 1: navy else: teal
     my size = if level == 1: subhead else: layout.em
-    paragraph (color (with_body (with_size (subsection key title) size) 1) ink) (para {align:"left",indent:0,before:9})
+    paragraph color(with_body with_size(subsection key title, size) 1, ink): para {align:"left",indent:0,before:9}
 }
 pub note text = bottom_text note_size "＊" text
 // An empty sample leaves the width to the print layout.
@@ -62,5 +66,5 @@ pub contents {page_number_sample = ""} () =
     if page_number_sample == "": auto_outline()
     else: outline page_number_sample
 my base = body_style layout indent
-my page_defaults = just (with_style (setup()) base)
+my page_defaults = just:with_style setup() base
 pub write_article manuscript = output_with_defaults manuscript base article_block page_defaults

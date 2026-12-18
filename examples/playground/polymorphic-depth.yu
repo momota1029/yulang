@@ -2,6 +2,6 @@ my depth(x: 'a, n: int): int =
     if n == 0: 1
     else: depth((x, x), n - 1) + 1
 my from_text = depth "seed"
-say (depth(1, 2))
-say (from_text 4)
-say (depth((true, 1), 6))
+say:depth 1 2
+say:from_text 4
+say:depth (true, 1) 6

@@ -18,7 +18,7 @@ fn run(src: &str) -> (Vec<String>, String) {
 fn each_shallow_resume_forwards_the_next_list_to_the_outer_handler() {
     let src = include_str!("../../../examples/playground/list-ports.yu");
     assert_eq!(run(src).1, "[7, 1, 9, 7, 2, 9]\n");
-    let unhandled = src.replace("outer (k (xs + [9]))", "k (xs + [9])");
+    let unhandled = src.replace("outer:k(xs + [9])", "k(xs + [9])");
     assert!(matches!(
         compile(&unhandled).err().unwrap().cause,
         Cause::Unhandled(_)

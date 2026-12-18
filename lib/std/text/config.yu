@@ -16,7 +16,7 @@ pub parse(source: str) =
     for line in source.split "\n":
         my clean = line.trim
         if clean.starts_with "[" and clean.ends_with "]":
-            &section = (std::text::str::index_range_raw clean 1 (clean.len - 1)).trim
+            &section = std::text::str::index_range_raw(clean, 1, clean.len - 1).trim
             my $seen = false
             for name in $names:
                 if name == $section:
@@ -32,7 +32,7 @@ pub parse(source: str) =
                 _ -> ()
     std::text::config::config { entries: $entries, names: $names }
 
-my read_section (c: config) (name: str) =
+my read_section(c: config, name: str) =
     my $pairs: list (str, str) = []
     for (section, key, value) in c.entries:
         if section == name:
@@ -40,7 +40,7 @@ my read_section (c: config) (name: str) =
     std::text::config::section { name: name, entries: $pairs }
 
 pub sections(c: config) =
-    std::data::list::map c.names (read_section c)
+    std::data::list::map c.names: read_section c
 
 pub get(c: config, section: str, key: str) =
     my $found = false
@@ -52,5 +52,5 @@ pub get(c: config, section: str, key: str) =
     if $found: opt::just $text else: opt::nil
 
 pub load(path: str) =
-    my location = std::text::path::of_bytes (std::text::str::to_bytes path)
-    std::text::config::parse (std::io::file::read_text location)
+    my location = std::text::path::of_bytes:std::text::str::to_bytes path
+    std::text::config::parse:std::io::file::read_text location

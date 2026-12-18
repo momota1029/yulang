@@ -19,19 +19,24 @@ pub type char with:
 
 pub struct str_error { line: int, column: int, unexpected: opt char, expected: list str, message: list str }
 
-pub run_prefix_str (input: str) (line: int) (column: int) (parser: [parse char str_error (int, int) (str, int, int)] _) = catch parser:
-    parse::item(), _ if input.len == 0 -> result::err (str_error {line:line, column:column, unexpected:nil, expected:[], message:[]})
+pub run_prefix_str(
+    input: str,
+    line: int,
+    column: int,
+    parser: [parse char str_error (int, int) (str, int, int)] _
+) = catch parser:
+    parse::item(), _ if input.len == 0 -> result::err:str_error {line:line, column:column, unexpected:nil, expected:[], message:[]}
     parse::item(), k ->
         my head = std::text::str::index_range_raw input 0 1
         my tail = std::text::str::index_range_raw input 1 input.len
         my (lines, width) = builtin::str_line_extent head
         my start = if lines == 0: column else: 1
-        run_prefix_str tail (line + lines) (start + width): k (char {text:head,})
+        run_prefix_str(tail, line + lines, start + width): k:char {text:head,}
     parse::fail e, _ -> result::err e
-    parse::eof(), k -> run_prefix_str input line column: k (input.len == 0)
-    parse::pos(), k -> run_prefix_str input line column: k ((line, column))
+    parse::eof(), k -> run_prefix_str input line column: k: input.len == 0
+    parse::pos(), k -> run_prefix_str input line column: k (line, column)
     parse::cut(), k -> run_prefix_str input line column: k()
-    parse::snapshot(), k -> run_prefix_str input line column: k ((input, line, column))
+    parse::snapshot(), k -> run_prefix_str input line column: k (input, line, column)
     parse::restore (saved, l, c), k -> run_prefix_str saved l c: k()
     parse::source(), k -> run_prefix_str input line column: k input
     parse::line(), k -> run_prefix_str input line column: k line
@@ -42,14 +47,14 @@ pub run_prefix_str (input: str) (line: int) (column: int) (parser: [parse char s
         my tail = std::text::str::index_range_raw input end input.len
         my (lines, width) = builtin::str_line_extent head
         my start = if lines == 0: column else: 1
-        run_prefix_str tail (line + lines) (start + width): k()
-    parse::expected label, _ -> result::err (str_error {line:line, column:column, unexpected:nil, expected:[label], message:[]})
+        run_prefix_str(tail, line + lines, start + width): k()
+    parse::expected label, _ -> result::err:str_error {line:line, column:column, unexpected:nil, expected:[label], message:[]}
     v -> result::ok {value:v, rest:input}
 
-pub read_prefix (source: str) (parser: () -> [parse] _) = run_prefix_str source 1 1: parser()
+pub read_prefix(source: str, parser: () -> [parse] _) = run_prefix_str source 1 1: parser()
 
 pub word() =
-    my found = std::text::str::word_prefix_at (parse::source()) 0
+    my found = std::text::str::word_prefix_at parse::source() 0
     if found.len == 0: parse::expected "word"
     else:
         parse::advance found.len
@@ -60,7 +65,7 @@ pub rest() =
     parse::advance input.len
     input
 
-pub token (expected: str) () =
+pub token(expected: str, ()) =
     my input = parse::source()
     if input.starts_with expected: parse::advance expected.len
     else: parse::expected expected

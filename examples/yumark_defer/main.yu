@@ -2,11 +2,11 @@ use std::yumark::format::*
 use std::yumark::typeset::*
 use std::yumark::article::*
 
-my cite_odd () = layout::reference "odd" + "（" + (layout::page "odd").show + "ページ）"
-my folio () = (layout::here()).show + " / " + (layout::pages()).show
-my em () = (layout::width "甲").show
+my cite_odd() = layout::reference "odd" + "（" + layout::page("odd").show + "ページ）"
+my folio() = layout::here().show + " / " + layout::pages().show
+my em() = layout::width("甲").show
 
-write_article (manuscript::get())
+write_article manuscript::get()
 ...
 \title: 文字の幅と参照
 

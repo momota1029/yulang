@@ -2,30 +2,30 @@ use std::yumark::typeset::*
 
 // Families distinguish references. The numbering handler counts the final
 // occurrences of all three kinds of statements in a single sequence.
-pub labelled (a:[label] _) (title:str) (key:str) = catch a:
-    label::named(),k -> labelled (k title) title key
-    label::posted (name,caption),k -> labelled (k ()) caption name
-    v -> (title,key,v)
+pub labelled(a: [label] _, title: str, key: str) = catch a:
+    label::named(), k -> labelled k(title) title key
+    label::posted (name, caption), k -> labelled k() caption name
+    v -> (title, key, v)
 
-pub named_statement family title ref (d:_ -> [typography,label] _) = {
-    my (caption,name,body) = labelled (d (paper {site:"",})) title ref
+pub named_statement(family, title, ref, d: _ -> [typography, label] _) = {
+    my (caption, name, body) = labelled d(paper {site:"",}) title ref
     statement family caption name body
 }
 
-pub theorem {ref = ""} (d:_ -> [typography,label] _) = named_statement "theorem" "定理" ref d
-pub lemma {ref = ""} (d:_ -> [typography,label] _) = named_statement "lemma" "補題" ref d
-pub definition {ref = ""} (d:_ -> [typography,label] _) = named_statement "definition" "定義" ref d
+pub theorem({ref = ""}, d: _ -> [typography, label] _) = named_statement "theorem" "定理" ref d
+pub lemma({ref = ""}, d: _ -> [typography, label] _) = named_statement "lemma" "補題" ref d
+pub definition({ref = ""}, d: _ -> [typography, label] _) = named_statement "definition" "定義" ref d
 
 pub theorem_ref name = cite "theorem" name
 pub lemma_ref name = cite "lemma" name
 pub definition_ref name = cite "definition" name
 
 // Render the body once, outside the styles of both marks.
-pub proof {ink=(current()).ink,heading_font=(current()).fonts} (d:_ -> [typography] _) = {
+pub proof({ink = current().ink, heading_font = current().fonts}, d: _ -> [typography] _) = {
     my body = fragment d
     my p = paper {site:"",}
-    my start = color (with_family (p.render_inline "証明　") heading_font) ink
-    my end = color (p.render_inline "　□") ink
+    my start = color(with_family(p.render_inline "証明　", heading_font), ink)
+    my end = color(p.render_inline "　□", ink)
     my marked = case body.items:
         [first,..rest] -> if first.kind == "paragraph": [first] + start.items + rest
             else: (p.render_block start).items + body.items

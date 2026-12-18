@@ -20,12 +20,12 @@ fn run(src: &str) -> (Vec<String>, String) {
 fn a_finite_branch_is_not_starved() {
     assert_eq!(run(PROGRAM).1, "[0]\n[99]\n[1]\n");
     for (args, expected) in [
-        ("empty (naturals 8)", "[8]\n[9]\n[10]\n"),
-        ("(naturals 8) empty", "[8]\n[9]\n[10]\n"),
-        ("(pure true) (pure false)", "[true]\n[false]\n[]\n"),
-        ("(append (pure 7) (pure 7)) (pure 9)", "[7]\n[9]\n[7]\n"),
+        ("empty, naturals 8", "[8]\n[9]\n[10]\n"),
+        ("naturals 8, empty", "[8]\n[9]\n[10]\n"),
+        ("pure true, pure false", "[true]\n[false]\n[]\n"),
+        ("append(pure 7, pure 7), pure 9", "[7]\n[9]\n[7]\n"),
     ] {
-        let input = PROGRAM.replace(r"(naturals 0) (\() -> 99)", args);
+        let input = PROGRAM.replace(r"naturals 0, \() -> 99", args);
         assert_eq!(run(&input).1, expected);
     }
 }
@@ -34,10 +34,10 @@ fn a_finite_branch_is_not_starved() {
 fn the_same_remainder_replays_without_restarting_the_stream() {
     let input = PROGRAM
         .replace(
-            "if search::pick(): n else: naturals (n + 1) ()",
-            "{say n; if search::pick(): n else: naturals (n + 1) ()}",
+            "if search::pick(): n else: naturals(n + 1, ())",
+            "{say n; if search::pick(): n else: naturals(n + 1, ())}",
         )
-        .replace(r"(\() -> 99)", "(naturals 100)");
+        .replace(r"\() -> 99", "naturals 100");
     let extra = input[input.find("my third").unwrap()..].replace("third", "again");
     assert_eq!(
         run(&format!("{input}\n{extra}")).1,
@@ -51,7 +51,7 @@ fn the_first_answer_does_not_evaluate_the_other_thunk() {
         .split_once("my second")
         .unwrap()
         .0
-        .replace(r"(\() -> 99)", r#"(\() -> builtin::abort "unused")"#);
+        .replace(r"\() -> 99", r#"\() -> builtin::abort "unused""#);
     assert_eq!(run(&src).1, "[0]\n");
 }
 

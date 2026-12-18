@@ -37,8 +37,8 @@ fn demand_reaches_new_rows_and_advances_existing_ones() {
         "[0]\n[10]\n[1]\n[20]\n[2]\n[11]\n[3]\n[30]\n"
     );
     let nested = PROGRAM.replace(
-        "(naturals 0)",
-        r"(fair_bind (naturals 0) (\n -> naturals (n*100) ()))",
+        "naturals 0",
+        r"fair_bind(naturals 0, \n -> naturals(n*100, ()))",
     );
     assert_eq!(
         trace(&nested, 16),
@@ -49,15 +49,12 @@ fn demand_reaches_new_rows_and_advances_existing_ones() {
 #[test]
 fn a_finite_input_can_skip_rows_and_exhaust_the_last_one() {
     let src = PROGRAM
-        .replace(
-            "(naturals 0)",
-            "(append (pure 1) (append (pure 2) (pure 3)))",
-        )
-        .replace("naturals (n * 10) ()", "if n==2: empty() else: n");
+        .replace("naturals 0", "append(pure 1, append(pure 2, pure 3))")
+        .replace("naturals(n * 10, ())", "if n==2: empty() else: n");
     assert_eq!(trace(&src, 8), "[1]\n[3]\n[]\n[]\n[]\n[]\n[]\n[]\n");
     let one = PROGRAM.split_once("my b =").unwrap().0.replace(
-        "(naturals 0)",
-        r#"(append (pure 8) (\() -> builtin::abort "too early"))"#,
+        "naturals 0",
+        r#"append(pure 8, \() -> builtin::abort "too early")"#,
     );
     assert_eq!(trace(&one, 8), "[80]\n");
 }
@@ -175,8 +172,8 @@ my walk",
 #[test]
 fn the_outer_handler_observes_exactly_the_rows_and_elements_demanded() {
     let src = PROGRAM.replace("my naturals", "act log:\n    our put: int -> ()\nmy capture(a: [log] _) = catch a: log::put n, k -> {say n;capture(k())}\nmy naturals")
-        .replace("if search::pick(): n else: naturals (n + 1) ()",
-            "{log::put n; if search::pick(): n else: naturals (n + 1) ()}");
+        .replace("if search::pick(): n else: naturals(n + 1, ())",
+            "{log::put n; if search::pick(): n else: naturals(n + 1, ())}");
     let (head, body) = src.split_once("my rows").unwrap();
     let body = body.trim_end().replace('\n', "\n    ");
     let src = format!("{head}my test () =\n    my rows{body}\ncapture (test())");

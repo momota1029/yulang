@@ -1,16 +1,16 @@
 pub struct instant { epoch_nanos: int } with:
-    pub x.eq (y: instant) = x.epoch_nanos == y.epoch_nanos
-    pub x.lt (y: instant) = x.epoch_nanos < y.epoch_nanos
-    pub x.gt (y: instant) = x.epoch_nanos > y.epoch_nanos
+    pub x.eq(y: instant) = x.epoch_nanos == y.epoch_nanos
+    pub x.lt(y: instant) = x.epoch_nanos < y.epoch_nanos
+    pub x.gt(y: instant) = x.epoch_nanos > y.epoch_nanos
     pub x.debug = "instant { epoch_nanos: " + x.epoch_nanos.show + " }"
     pub x.show: [] str = instant_rfc3339_utc x
 
 pub struct duration { nanos: int } with:
     pub x.add y = std::time::duration_add x y
     pub x.sub y = std::time::duration_sub x y
-    pub x.eq (y: duration) = x.nanos == y.nanos
-    pub x.lt (y: duration) = x.nanos < y.nanos
-    pub x.gt (y: duration) = x.nanos > y.nanos
+    pub x.eq(y: duration) = x.nanos == y.nanos
+    pub x.lt(y: duration) = x.nanos < y.nanos
+    pub x.gt(y: duration) = x.nanos > y.nanos
     pub x.debug = "duration { nanos: " + x.nanos.show + " }"
 
 pub host act clock:
@@ -32,12 +32,12 @@ pub duration_sub(x: duration, y: duration): duration =
     std::time::duration { nanos: x.nanos - y.nanos }
 
 pub nanos(count: int) = std::time::duration { nanos: count }
-pub micros(count: int) = std::time::nanos (count * 1000)
-pub millis(count: int) = std::time::micros (count * 1000)
-pub secs(count: int) = std::time::millis (count * 1000)
-pub mins(count: int) = std::time::secs (count * 60)
-pub hours(count: int) = std::time::mins (count * 60)
-pub days(count: int) = std::time::hours (count * 24)
+pub micros(count: int) = std::time::nanos: count * 1000
+pub millis(count: int) = std::time::micros: count * 1000
+pub secs(count: int) = std::time::millis: count * 1000
+pub mins(count: int) = std::time::secs: count * 60
+pub hours(count: int) = std::time::mins: count * 60
+pub days(count: int) = std::time::hours: count * 24
 
 -- Gregorian conversion from Yulang2 std::time. Division by a positive
 -- period rounds down so the remainder always lies in that period.
@@ -49,18 +49,18 @@ my civil_from_epoch_days days_since_epoch =
     my z = days_since_epoch + 719468
     my era = floor_div z 146097
     my doe = z - (era * 146097)
-    my yoe = std::int::div (doe - (std::int::div doe 1460) + (std::int::div doe 36524) - (std::int::div doe 146096)) 365
+    my yoe = std::int::div(doe - (std::int::div doe 1460) + (std::int::div doe 36524) - (std::int::div doe 146096), 365)
     my year = yoe + (era * 400)
     my doy = doe - ((365 * yoe) + (std::int::div yoe 4) - (std::int::div yoe 100))
-    my mp = std::int::div ((5 * doy) + 2) 153
-    my day = doy - (std::int::div ((153 * mp) + 2) 5) + 1
+    my mp = std::int::div((5 * doy) + 2, 153)
+    my day = doy - (std::int::div((153 * mp) + 2, 5)) + 1
     my month = mp + (if mp < 10: 3 else: -9)
     (if month < 3: year + 1 else: year, month, day)
 
 my pad width n =
     my text = n.show
     if text.len < width:
-        std::text::str::index_range_raw "000000000" 0 (width - text.len) + text
+        std::text::str::index_range_raw("000000000", 0, width - text.len) + text
     else:
         text
 
@@ -71,7 +71,7 @@ my fraction_text nanos =
         my digits = pad 9 nanos
         my $needed = 0
         for i in 0..<9:
-            if std::text::str::index_range_raw digits i (i + 1) == "0": () else: &needed = i + 1
+            if std::text::str::index_range_raw(digits, i, i + 1) == "0": () else: &needed = i + 1
         "." + std::text::str::index_range_raw digits 0 $needed
 
 my instant_rfc3339_utc(x: instant) =
@@ -81,7 +81,7 @@ my instant_rfc3339_utc(x: instant) =
     my second_of_day = seconds - (days * 86400)
     my (year, month, day) = civil_from_epoch_days days
     my hour = std::int::div second_of_day 3600
-    my minute = std::int::div (std::int::mod second_of_day 3600) 60
+    my minute = std::int::div(std::int::mod second_of_day 3600, 60)
     my second = std::int::mod second_of_day 60
     my date = pad 4 year + "-" + pad 2 month + "-" + pad 2 day
     my clock = pad 2 hour + ":" + pad 2 minute + ":" + pad 2 second

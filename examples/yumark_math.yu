@@ -5,7 +5,7 @@ use std::yumark::math::*
 say "<!doctype html><meta charset=utf-8><title>平方和とノルム</title>"
 say "<style>body{max-width:34em;margin:2em auto;padding:0 1em;color:#1d2939;font:19px/1.8 serif}h1{font-size:1.4em;border-bottom:1px solid #ccd5de}math{color:#163d72;font-family:'Asana Math',math}math[display=block]{font-size:1.25em}mtd{math-style:normal}</style>"
 say "<h1>平方和とノルム</h1>"
-say ((html {tag:0,}).render (manuscript::get()))
+say: (html {tag:0,}).render manuscript::get()
 ...
 \my norm x = '$lr(|| \x ||)$;
 ベクトルのノルムの二乗 $norm(x)^2$ を成分で表す。

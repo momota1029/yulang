@@ -17,4 +17,4 @@ my run() = case (app_err::wrap: app_err::up: read()):
     result::ok x -> [x]
     result::err e -> {say e.show; []}
 
-say (both (run()))
+say:both run()

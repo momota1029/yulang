@@ -2,10 +2,10 @@ act batch:
     our change: list int -> list int
 
 my branch(action: [batch] list int) = catch action:
-    batch::change xs, k -> k (xs + [1]) + k (xs + [2])
+    batch::change xs, k -> k(xs + [1]) + k(xs + [2])
 
 my outer(action: [batch] list int) = catch action:
-    batch::change xs, k -> outer (k (xs + [9]))
+    batch::change xs, k -> outer:k(xs + [9])
 
-my work n = batch::change (batch::change [n])
-say (outer (branch (work 7)))
+my work n = batch::change:batch::change [n]
+say:outer:branch:work 7

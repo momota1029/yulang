@@ -44,7 +44,7 @@ test "ok word""#;
 fn guard_miss_forwards_the_record_and_its_original_continuation() {
     let src = include_str!("../../../examples/playground/record-choice.yu");
     assert_eq!(run(src).1, "[2]\n[4, 6]\n");
-    let missed = src.replace("both (skip_zero (work 4))", "skip_zero (work 4)");
+    let missed = src.replace("both:skip_zero:work 4", "skip_zero:work 4");
     assert!(matches!(
         compile(&missed).err().unwrap().cause,
         Cause::Unhandled(_)
