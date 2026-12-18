@@ -5,6 +5,7 @@
 use super::*;
 
 mod binders;
+mod spreads;
 #[cfg(test)]
 mod structural;
 mod sweep;
@@ -358,6 +359,7 @@ pub(super) struct Boundary {
     counts: std::cell::OnceCell<families::count::Projection>,
     records: HashSet<Id>,
     origins: HashMap<Id, Vec<Id>>,
+    spread_scans: spreads::Scans,
     alternatives: HashMap<Id, Vec<Id>>,
     values: HashMap<Id, Vec<Id>>,
     // Keep source slots in lockstep. folds::group may rename stored IDs.
@@ -696,6 +698,7 @@ impl Boundary {
             return None;
         }
         if let Some(a) = g.ports[i].arrow {
+            self.spread_scans.arrow();
             let sites = g.family_sites(a, pos);
             let packets = g.latent_packets(&sites);
             for site in sites
@@ -792,7 +795,7 @@ impl Boundary {
                 }
             }
             if pos && let Some(spread) = g.spreads.get(&i) {
-                self.scan(g, spread.tail, true, left, depth + 1)?;
+                self.scan_tail(g, spread.tail, left, depth + 1)?;
             }
             for (key, &item) in fields {
                 if pos || g.exposes(i, key) {

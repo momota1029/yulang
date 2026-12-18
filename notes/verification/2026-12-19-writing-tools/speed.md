@@ -114,3 +114,31 @@ HTML は 21,539,231 から 22,504,165 バイトに増えた。
 経過時間の中央値はほぼ同じ。最終の方眼紙の HTML は 22,509,675 バイト。
 命令の調査二起動、ブラウザ二起動、ネイティブ四起動で通常枠の計八起動を使用した。
 最後の比較は 6.42 秒で、全計測は合計約一分。
+
+## 条件付きのレコード拡張
+
+上の比較後に、書誌レコードの省略可能な項目に着目した。
+`reference_record` のように既存のレコードと一項目追加したものを合流させると、
+[境界の走査](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/project.rs)
+が同じ展開元へ複数の経路で戻る。合流を繰り返すと展開する木は指数的に大きくなり得る。
+探索には木の大きさと深さの上限がある。
+
+[展開元の記録](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/project/spreads.rs)
+は不変のグラフから一つの型を取り出す間だけ保持する。正の位置で関数を含まない場合、
+同じ頂点に記録する展開元・選択肢・閉じた型は同一になる。
+成功済みの深さ以下では、その部分木と同じ予算を消費して走査を省く。
+関数を含む経路では引数と効果行の観測の順序と重複が必要なため再走査する。
+追加の領域は記録した展開元の数に比例する。関数の訪問時にカウンタを一つ進める。
+核の型規則、探索上限、実行する命令列は変更しない。
+
+```sh
+cargo test --locked -p yu-core --features syntax,pdf --lib 'graph::project::spreads::' -- --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf --test script_rows --test editor --test yumark_chapters -- --test-threads=2
+tmp=$(mktemp -d)
+sed -n '/^my reference_record(/,/^}/p' lib/std/yumark/typeset.yu | sed '1s/^my /our /' > "$tmp/record.yu"
+cargo run --locked -p yu-core --features syntax,pdf --bin yulang -- check --types-full "$tmp/record.yu"
+```
+
+直接走査と比べる三件で、四段と十二段の拡張、深さと残り予算の境界、入れ子の関数の
+引数の観測を検査した。十二項目の書誌を単独で検査したときの型表示は変更前後とも
+`…` のまま。上限を超えた型を表示できるようにはならない。この変更の時間は未計測。
