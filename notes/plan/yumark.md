@@ -26,7 +26,12 @@ Status: Draft
 
 [三章の原稿](../../examples/yumark_article/main.yu)と
 [出力手順・三章版の編集時間](../verification/2026-12-18-yumark-article-chapters.md)、
-[定理・証明・図表・文献を加えた版の検査](../verification/2026-12-18-yumark-article-experiment.md)を参照。
+[定理・証明・図表・文献を加えた版の検査](../verification/2026-12-18-yumark-article-experiment.md)、
+[論文クラスの目次と編集時の出力](../verification/2026-12-18-yumark-article-contents.md)を参照。
+
+論文クラスは用紙と本文の既定値を提供し、原稿には `\contents()` で目次の位置を指定する。
+章ごとに異なる値の描画を検査する。目次が折り返して参照先のページ番号が増える例と、
+編集して桁数が戻る例を一括実行と照合する。
 
 ## 最初の論文
 
