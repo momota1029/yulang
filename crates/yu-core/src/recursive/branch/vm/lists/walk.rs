@@ -20,6 +20,7 @@ pub(in super::super) struct Walks {
 struct Seek {
     root: Weak<Node>,
     index: usize,
+    slot: usize,
     leaf: Weak<Node>,
     offset: usize,
 }
@@ -46,7 +47,9 @@ impl Walks {
         let bucket = |index: usize| (index ^ (address.addr() >> 4)) % SIZE;
         // Repeated indexing of consecutive rows in an append chain
         // otherwise starts at the root on every row. Keep sparse reads
-        // cheap until the immediately preceding index is seen.
+        // cheap until the same instruction reads consecutive indices.
+        // Unrelated reads of adjacent fields (e.g. font metrics) would
+        // otherwise keep rebuilding the pending path at each field.
         if i > 0 {
             if let Some(cursor) = self.walks.get_mut(&slot)
                 && cursor.next == i
@@ -55,7 +58,7 @@ impl Walks {
                 return cursor.at(xs, i);
             }
             let prev = &self.seeks[bucket(i - 1)];
-            if prev.index == i - 1 && prev.root.as_ptr() == address {
+            if prev.slot == slot && prev.index == i - 1 && prev.root.as_ptr() == address {
                 return self.at(slot, xs, i);
             }
         }
@@ -68,6 +71,7 @@ impl Walks {
         *entry = Seek {
             root: Rc::downgrade(root),
             index: i,
+            slot,
             leaf: Rc::downgrade(leaf),
             offset,
         };
@@ -193,6 +197,22 @@ mod tests {
         }
         drop(b);
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn adjacent_fields_at_distinct_sites_share_sparse_reads_without_restarting_a_walk() {
+        let mut xs = List::default();
+        for i in 0..512 {
+            xs = xs.append(&List::one(Value::Num(i.into()))).unwrap();
+        }
+        let mut walks = Walks::default();
+        for start in [18, 104, 18, 33, 104] {
+            for field in 0..4 {
+                let i = start + field;
+                assert_eq!(walks.read(field, &xs, i).as_ref(), xs.get(i));
+            }
+        }
+        assert!(walks.walks.is_empty());
     }
 
     #[test]
