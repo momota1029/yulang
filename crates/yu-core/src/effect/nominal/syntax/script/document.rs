@@ -794,3 +794,65 @@ rows[1]
         );
     }
 }
+
+#[test]
+fn metric_reuse_survives_math_text_changes_but_rechecks_every_field() {
+    let mut session = ManuscriptSession::new(Path::new("paper.yu"), "paper", "site");
+    let header = r#"use std::mark::format::*
+use std::mark::typeset::*
+say "ready"
+...
+"#;
+    let mut fields = vec!["0".to_owned(); 1546];
+    fields[18] = "34".into();
+    fields[19] = fields.len().to_string();
+    for (i, (text, last, hits)) in [
+        ("", "1", 0),
+        ("", "1", 1),
+        ("0:前<0 12 8 2", "1", 2),
+        ("0:後<0 13 9 2", "1", 3),
+        ("", "2", 3),
+        ("", "３", 3),
+        ("", "2", 3),
+        ("", "2", 4),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (script, reused) = session
+            .compile(format!("{header}本文{i}").into(), |_| {})
+            .unwrap();
+        assert_eq!(reused, i != 0);
+        let mut args = vec!["--flow".to_string()];
+        if !text.is_empty() {
+            args.extend(["--mtext".into(), text.into()]);
+        }
+        args.push(String::new());
+        *fields.last_mut().unwrap() = last.to_owned();
+        args.extend_from_slice(&fields);
+        let run = || {
+            let mut log = Vec::new();
+            let result = script
+                .run_with_args(&mut log, 512, Host::Native, &args)
+                .map_err(|err| match err {
+                    RunError::Abort(msg) => msg,
+                    other => panic!("{other:?}"),
+                });
+            (log, result)
+        };
+        let memo = script.memo.as_ref().unwrap();
+        let expected = {
+            let _busy = memo.borrow_mut();
+            run()
+        };
+        let actual = run();
+        assert_eq!(actual, expected);
+        if last == "３" {
+            assert_eq!(&*actual.1.unwrap_err(), "invalid metric");
+        } else {
+            actual.1.unwrap();
+            assert_eq!(actual.0, b"ready\n");
+        }
+        assert_eq!(memo.borrow().vm.primitives.decimal_hits, hits);
+    }
+}

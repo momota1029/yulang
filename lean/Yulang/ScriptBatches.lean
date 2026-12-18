@@ -127,6 +127,7 @@ theorem column_exact (old : Option (List A)) (rows : List (List A)) (acc : List 
   | cons x xs ih => simp [← ih]
 
 end Columns
+
 section DecimalBatch
 
 variable {A B : Type} (parse : A → Option B)
@@ -161,6 +162,19 @@ theorem nonempty_batch_exact (x : A) (xs : List A) :
   cases h : parse x with
   | none => simp [List.mapM_cons, h]
   | some n => cases ht : xs.mapM parse <;> simp [List.mapM_cons, h, ht]
+
+/-- A single entry holds only a successfully decoded column. Replacement,
+    eviction and skipping an insertion may all supply a different valid
+    entry on the next call. The key includes each original field. -/
+theorem reuse_fields_exact [DecidableEq A] (x : A) (xs : List A)
+    (key : List A) (values : List B) (valid : key.mapM parse = some values) :
+    (if key = x :: xs then some values else (x :: xs).mapM parse) =
+      readFields parse [] (x :: xs) := by
+  rw [readFields_exact]
+  split
+  · subst key
+    simp [valid]
+  · simp
 
 end DecimalBatch
 end Yulang.ScriptBatches

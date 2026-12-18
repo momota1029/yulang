@@ -1,7 +1,7 @@
 //! Manuscript revisions can change literals and host replies without
 //! changing a PC. Use the actual text operands, never the PC. See
 //! Yulang.PrimitiveMemo.replay for the collision and replay invariant.
-use super::{Call, Exit, Op, Slot, Value};
+use super::{Call, Exit, List, Op, Slot, Value};
 use std::{
     hash::{BuildHasher, RandomState},
     sync::Arc,
@@ -13,6 +13,9 @@ const BUCKETS: usize = 256;
 pub(crate) struct Memo {
     hash: RandomState,
     entries: Vec<Option<Entry>>,
+    decimals: Option<DecimalColumn>,
+    #[cfg(test)]
+    pub(crate) decimal_hits: usize,
     #[cfg(test)]
     pub(crate) hits: usize,
 }
@@ -22,6 +25,41 @@ struct Entry {
     text: Arc<str>,
     separator: Option<Arc<str>>,
     result: Box<[Slot]>,
+}
+
+// The input may be a slice of a much larger argument list. Keep just
+// the decimal fields, never the owner or a variable prefix of math text.
+struct DecimalColumn {
+    fields: Box<[Arc<str>]>,
+    values: List,
+}
+
+impl DecimalColumn {
+    fn matches(&self, items: &[Value]) -> bool {
+        self.fields.len() == items.len()
+            && self.fields.iter().zip(items).all(
+                |(old, item)| matches!(item, Value::Text(s) if Arc::ptr_eq(old, s) || old == s),
+            )
+    }
+
+    fn remember(items: &[Value], values: &List) -> Option<Self> {
+        // At most 128 KiB of digit strings, with bounded integer sizes.
+        // Empty output is the failure sentinel, not a reusable prefix.
+        if items.len() > 4096 || values.slice().is_empty() {
+            return None;
+        }
+        let fields = items
+            .iter()
+            .map(|item| match item {
+                Value::Text(s) if s.len() <= 32 => Some(s.clone()),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        Some(Self {
+            fields,
+            values: values.clone(),
+        })
+    }
 }
 
 impl Memo {
@@ -38,6 +76,7 @@ impl Memo {
             _ => None,
         };
         let sep = match call.op {
+            Op::Decimals => return self.column(call, inputs, outputs),
             Op::Length | Op::Decimal | Op::LineExtent | Op::LineCount => None,
             Op::Split | Op::Partition => Some(arg(1)?),
             _ => return call.calculate(inputs, outputs),
@@ -78,6 +117,30 @@ impl Memo {
                 separator: sep.cloned(),
                 result: outputs.into(),
             });
+        }
+        Some(result)
+    }
+
+    // ScriptBatches.reuse_fields_exact. The VM has already logged the
+    // write for this run. Only the pure, ordered conversion is omitted.
+    fn column(&mut self, call: &Call, inputs: &[Slot], outputs: &mut [Slot]) -> Option<Exit<()>> {
+        let Slot::List(source) = inputs.get(call.args[0])? else {
+            return None;
+        };
+        let items = source.slice();
+        if let Some(old) = &self.decimals
+            && old.matches(items)
+        {
+            *outputs.first_mut()? = Slot::List(old.values.clone());
+            #[cfg(test)]
+            {
+                self.decimal_hits += 1;
+            }
+            return Some(Exit::Return(()));
+        }
+        let result = call.calculate(inputs, outputs)?;
+        if let (Exit::Return(()), [Slot::List(values)]) = (&result, outputs) {
+            self.decimals = DecimalColumn::remember(items, values);
         }
         Some(result)
     }
@@ -134,6 +197,54 @@ mod tests {
         check(Op::LineExtent, "e\u{301}\r\n", "");
         check(Op::Decimal, "900719925474099312345678901", "");
         check(Op::Decimal, "invalid", "");
+    }
+
+    #[test]
+    fn decimal_columns_require_the_same_fields_and_keep_only_bounded_successes() {
+        let mut memo = Memo::default();
+        let call = Call {
+            op: Op::Decimals,
+            args: [0; 3],
+            result: 1,
+        };
+        let mut check = |items: Vec<Value>, hits, stored| {
+            let inputs = [Slot::List(List::leaf(items))];
+            let mut out = [Slot::scalar(Value::Bit(false))];
+            let mut plain = out.clone();
+            assert!(matches!(
+                call.calculate(&inputs, &mut plain),
+                Some(Exit::Return(()))
+            ));
+            assert!(matches!(
+                memo.run(&call, &inputs, &mut out),
+                Some(Exit::Return(()))
+            ));
+            let ([Slot::List(got)], [Slot::List(expected)]) = (out, plain) else {
+                panic!("expected decimal lists")
+            };
+            assert_eq!(got.slice(), expected.slice());
+            assert_eq!(memo.decimal_hits, hits);
+            assert_eq!(memo.decimals.is_some(), stored);
+            got
+        };
+        let pair = |a: &str, b: &str| vec![Value::Text(a.into()), Value::Text(b.into())];
+        let first = check(pair("1", "23"), 0, true);
+        let same = check(pair("1", "23"), 1, true);
+        assert!(std::ptr::eq(first.slice(), same.slice()));
+        check(pair("12", "3"), 1, true);
+        check(pair("3", "12"), 1, true);
+        check(pair("3", "+12"), 1, true);
+        check(pair("3", "invalid"), 1, false);
+        check(pair("3", "invalid"), 1, false);
+        check(pair("3", &"9".repeat(32)), 1, true);
+        check(pair("3", &"9".repeat(33)), 1, false);
+        check(vec![Value::Text("2".into()); 4096], 1, true);
+        check(vec![Value::Text("2".into()); 4097], 1, false);
+        check(vec![], 1, false);
+        assert_eq!(
+            first.slice(),
+            &[Value::Num(1.into()), Value::Num(23.into())]
+        );
     }
 
     #[test]
