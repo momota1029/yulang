@@ -51,10 +51,7 @@ pub(super) fn link(
                 return body.clone();
             }
             check.has_stop = false;
-            let entries = KINDS.map(|a| {
-                if i >= public && a != Base::Bool {
-                    return None;
-                }
+            let mut specialize = |a| {
                 let returns = signatures[i].apply(Union::atom(a))?;
                 let mut calls = Vec::with_capacity(invocations);
                 let ty = check
@@ -66,7 +63,15 @@ pub(super) fn link(
                     .expect("resolved call and valid frame for each inferred input");
                 debug_assert!(ty.subset(&returns));
                 Some(returns.entry(calls))
-            });
+            };
+            let entries = if i < public {
+                KINDS.map(specialize)
+            } else {
+                // Private initializers have exactly one input kind.
+                let mut entries = [const { None }; KINDS.len()];
+                entries[Base::Bool as usize] = specialize(Base::Bool);
+                entries
+            };
             let mut body = Body { code, entries };
             if check.has_stop {
                 cuts.prune(&mut body);

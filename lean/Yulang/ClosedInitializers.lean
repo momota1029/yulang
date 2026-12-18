@@ -1,0 +1,66 @@
+/-! Private scalar initializers whose operands already have fixed lower
+bounds. A captured result is imported at its solved mask. There is no
+back edge into the producer and the dummy argument is unused.
+
+A mask is a set of raw tags. An operator carries its already selected
+input domain and result. The application to a concrete instruction
+requires checking that selection independently. -/
+namespace Yulang.ClosedInitializers
+
+abbrev Mask := Fin 5 → Prop
+def Fits (a b : Mask) := ∀ t, a t → b t
+
+inductive Expr where
+  | source (lower : Mask)
+  | binary (left right : Expr) (domain result : Mask)
+  | branch (test yes no : Expr) (boolean : Mask)
+
+/-- Project the interval constraints onto their result, existentially
+hiding the private operand slots. -/
+def Admits : Expr → Mask → Prop
+  | .source lower, out => Fits lower out
+  | .binary l r domain result, out =>
+    ∃ a b, Admits l a ∧ Admits r b ∧ Fits a domain ∧ Fits b domain ∧ Fits result out
+  | .branch c y n boolean, out =>
+    ∃ test a b, Admits c test ∧ Fits test boolean ∧ Admits y a ∧ Admits n b ∧
+      Fits a out ∧ Fits b out
+
+/-- Only a successful bottom-up check may replace the original constraints. -/
+inductive Closed : Expr → Mask → Prop where
+  | source (lower) : Closed (.source lower) lower
+  | binary {l r a b domain result} :
+    Closed l a → Closed r b → Fits a domain → Fits b domain →
+    Closed (.binary l r domain result) result
+  | branch {c y n test a b boolean} :
+    Closed c test → Closed y a → Closed n b → Fits test boolean →
+    Closed (.branch c y n boolean) (fun t => a t ∨ b t)
+
+theorem masks {e lower} (ok : Closed e lower) (out : Mask) :
+    Admits e out ↔ Fits lower out := by
+  induction ok generalizing out with
+  | source => exact Iff.rfl
+  | @binary _ _ a b _ _ _ _ ha hb il ir =>
+    constructor
+    · rintro ⟨_, _, _, _, _, _, h⟩
+      exact h
+    · intro h
+      exact ⟨a, b, (il a).mpr (fun _ p => p), (ir b).mpr (fun _ p => p), ha, hb, h⟩
+  | @branch _ _ _ test a b _ _ _ _ hc ic iy ino =>
+    constructor
+    · rintro ⟨_, x, z, _, _, hy, hn, hx, hz⟩ t (h | h)
+      · exact hx t ((iy x).mp hy t h)
+      · exact hz t ((ino z).mp hn t h)
+    · intro h
+      exact ⟨test, a, b, (ic test).mpr (fun _ p => p), hc, (iy a).mpr (fun _ p => p),
+        (ino b).mpr (fun _ p => p), fun t p => h t (.inl p), fun t p => h t (.inr p)⟩
+
+/-- The rest of the component may constrain the output arbitrarily. -/
+theorem replace {e lower} (ok : Closed e lower) (rest : Mask → Prop) :
+    (∃ out, Admits e out ∧ rest out) ↔ (∃ out, Fits lower out ∧ rest out) := by
+  constructor
+  · rintro ⟨out, h, r⟩
+    exact ⟨out, (masks ok out).mp h, r⟩
+  · rintro ⟨out, h, r⟩
+    exact ⟨out, (masks ok out).mpr h, r⟩
+
+end Yulang.ClosedInitializers

@@ -106,14 +106,14 @@ pub(super) fn resolve_scoped(
 
 struct Slot {
     owner: usize,
-    users: Vec<usize>,
+    users: smallvec::SmallVec<[usize; 1]>,
 }
 
 impl Slot {
     fn new(owner: usize) -> Self {
         Self {
             owner,
-            users: Vec::new(),
+            users: Default::default(),
         }
     }
 }

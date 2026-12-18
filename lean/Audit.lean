@@ -2485,6 +2485,8 @@ run_cmd do
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact
+#print axioms Yulang.ClosedInitializers.masks
+#print axioms Yulang.ClosedInitializers.replace
 #print axioms Yulang.PackedCenterEdges.neighbors
 #print axioms Yulang.PackedCenterEdges.equivalent
 #print axioms Yulang.PackedCenterEdges.complete

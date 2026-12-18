@@ -41,6 +41,13 @@ pub(super) fn compile(
             bindings: Vec::new(),
             body,
         }));
+    // Incremental body keys include every erased import. Retain the
+    // full call table there, and for multi-function or role inference.
+    let mut fixed = if public == 1 && module.is_some() && cache.is_none() && roles.is_none() {
+        fixed::Fixed::new(count - public, &links)
+    } else {
+        fixed::Fixed::default()
+    };
     let mut pending = Vec::with_capacity(if widen { count } else { 0 });
     let mut graph = System::default();
     let mut shared = capture::Spans::default();
@@ -50,12 +57,33 @@ pub(super) fn compile(
 
     for (i, function) in bodies.enumerate() {
         let arg = graph.fresh(Union::NEVER);
+        let body = if i >= public {
+            match fixed.lower(i - public, function.body) {
+                Ok((lower, instructions)) => {
+                    let result = Place::scalar(graph.fresh(lower));
+                    rows.push(infer::Function {
+                        range: arg..graph.len(),
+                        result,
+                        calls: Vec::new(),
+                    });
+                    if widen {
+                        pending.push(Vec::new());
+                    }
+                    code.push((instructions, 0));
+                    continue;
+                }
+                Err(body) => body,
+            }
+        } else {
+            function.body
+        };
         slots.clear();
         slots.push(Place::scalar(arg));
         let mut frame = Frame {
             heads: &heads,
             public,
             shared: &mut shared,
+            fixed: &fixed,
             bindings,
             module_frame: module.is_some() && (i == 0 || i >= public),
             layouts: &mut layouts,
@@ -75,7 +103,7 @@ pub(super) fn compile(
             frame.connect(src, dest);
             frame.slots.push(dest);
         }
-        let result = frame.emit(function.body).map_err(diagnostic)?;
+        let result = frame.emit(body).map_err(diagnostic)?;
         if let Some(plan) = &mut roles {
             plan.record(i, &mut frame.slots);
         }
@@ -122,6 +150,7 @@ pub(super) fn compile(
 struct Frame<'a> {
     heads: &'a [Shape],
     shared: &'a mut capture::Spans,
+    fixed: &'a fixed::Fixed,
     public: usize,
     bindings: &'a [super::Binding],
     module_frame: bool,
@@ -373,3 +402,4 @@ impl Frame<'_> {
 
 mod capture;
 mod dispatch;
+mod fixed;

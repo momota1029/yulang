@@ -63,6 +63,9 @@ impl Frame<'_> {
 
     pub(super) fn capture(&mut self, slot: usize) -> Result<Place, Error> {
         self.code.push(I::Capture(slot));
+        if let Some(lower) = self.fixed.get(slot) {
+            return Ok(Place::scalar(self.graph.fresh(lower)));
+        }
         let shape = *self.heads[self.public..]
             .get(slot)
             .ok_or(Error::Unbound(slot))?;
