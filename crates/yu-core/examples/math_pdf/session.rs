@@ -23,14 +23,11 @@ pub(super) struct Editor {
 pub(super) fn run(args: &[OsString]) -> Result<(), String> {
     let rest = &args[usize::from(args.first().is_some_and(|s| s == "--timings"))..];
     let rest = &rest[usize::from(rest.first().is_some_and(|s| s == "--map"))..];
-    let [mode, file, _, _, _, _, ..] = rest else {
-        return Err(
-            "expected --session [--timings] [--map] --flow SOURCE OUTPUT SYMBOLS MATH BODY".into(),
-        );
+    let file = match rest {
+        [mode, file, _] if mode == "--html" && rest.len() == args.len() => file,
+        [mode, file, _, _, _, _, ..] if mode == "--flow" => file,
+        _ => return Err("expected --session --html SOURCE OUTPUT or --session [--timings] [--map] --flow SOURCE OUTPUT SYMBOLS MATH BODY".into()),
     };
-    if mode != "--flow" {
-        return Err("--session requires --flow".into());
-    }
     let mut editor = Editor {
         compiler: ManuscriptSession::new(Path::new(file), "paper", "site"),
         reused: false,

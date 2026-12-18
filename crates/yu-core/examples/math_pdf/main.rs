@@ -1,5 +1,5 @@
 //! Execute the Yulang program on every build, then paint its immutable boxes.
-//! Usage: math_pdf --html SOURCE.yu OUTPUT.html
+//! Usage: math_pdf [--session] --html SOURCE.yu OUTPUT.html
 //!        math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
 //!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
 #[path = "../../native/allocator.rs"]
@@ -297,22 +297,6 @@ fn main() -> Result<(), String> {
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    if let [mode, source, output] = args.as_slice()
-        && mode == "--html"
-    {
-        let input = fs::read_to_string(source).map_err(|e| e.to_string())?;
-        let rendered = layout(
-            Path::new(source),
-            &input,
-            &mut vec!["--html".into()],
-            &mut Texts::default(),
-            true,
-            &mut Timing::default(),
-            None,
-        )?;
-        let page = html::render(&rendered, &input, Path::new(source))?;
-        return fs::write(output, page).map_err(|e| e.to_string());
-    }
     if args.first().is_some_and(|arg| arg == "--session") {
         return session::run(&args[1..]);
     }
@@ -323,6 +307,26 @@ fn build(
     args: &[std::ffi::OsString],
     mut session: Option<&mut session::Editor>,
 ) -> Result<(), String> {
+    if let [mode, source, output] = args
+        && mode == "--html"
+    {
+        let input = fs::read_to_string(source).map_err(|e| e.to_string())?;
+        let rendered = layout(
+            Path::new(source),
+            &input,
+            &mut vec!["--html".into()],
+            &mut Texts::default(),
+            true,
+            &mut Timing::default(),
+            session.as_deref_mut(),
+        )?;
+        let page = html::render(&rendered, &input, Path::new(source))?;
+        fs::write(output, page).map_err(|e| e.to_string())?;
+        if let Some(editor) = session {
+            editor.done(None)?;
+        }
+        return Ok(());
+    }
     let timed = args.first().is_some_and(|arg| arg == "--timings");
     let args = &args[usize::from(timed)..];
     let mapping = args.first().is_some_and(|arg| arg == "--map");
