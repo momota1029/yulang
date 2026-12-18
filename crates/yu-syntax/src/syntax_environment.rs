@@ -112,6 +112,10 @@ impl SyntaxEnvironment {
         &self.operators
     }
 
+    pub(crate) fn shared_operators(&self) -> Arc<OperatorTable> {
+        Arc::clone(&self.operators)
+    }
+
     pub fn provenance(&self) -> &[SyntaxDependencyProvenance] {
         &self.provenance
     }

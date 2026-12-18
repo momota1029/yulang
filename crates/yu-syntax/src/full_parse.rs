@@ -421,8 +421,17 @@ pub fn parse_file(
     // The accepted table is prepared once before the direct root loop. Duplicate
     // capabilities keep the first accepted site without replacing this parser
     // authority or mutating the table while parsing.
-    let operators = effective_full_parse_operators(syntax.operators(), header.operators())
-        .expect("complete header operators and validated imports never have empty spellings");
+    // Without local declarations the imported table already contains
+    // every accepted fixity, its matching tries and its original site.
+    let operators = if header.operators().is_empty() {
+        syntax.shared_operators()
+    } else {
+        Arc::new(
+            effective_full_parse_operators(syntax.operators(), header.operators()).expect(
+                "complete header operators and validated imports never have empty spellings",
+            ),
+        )
+    };
     let (green, green_depth, has_recovery) =
         crate::cursor::parse_root_with_depth(source.as_ref(), &operators);
 
@@ -431,7 +440,7 @@ pub fn parse_file(
         revision: SourceRevision::UNTRACKED,
         header,
         syntax,
-        operators: Arc::new(operators),
+        operators,
         green_lifetime: Arc::new(GreenLifetime {
             green: green.clone(),
             green_depth,
@@ -618,6 +627,45 @@ mod tests {
                 crate::SyntaxKind::BindingStatement,
             ]
         );
+    }
+
+    #[test]
+    fn only_local_operators_need_a_new_table() {
+        let slot = SyntaxDependencySlot::from_index(0).unwrap();
+        let origin = SyntaxDependencyProvenance::new("lib".into(), SourceRevision::UNTRACKED);
+        let imports = OperatorTable::from_declarations([OperatorDeclaration::imported_at_range(
+            "?",
+            OperatorFixities::new().with_prefix(BindingPower::scalar(70)),
+            slot,
+            4..20,
+        )])
+        .unwrap();
+        let syntax = Arc::new(
+            SyntaxEnvironment::from_imported(
+                SyntaxEnvironmentKey::from_fingerprint(7),
+                Arc::new(imports),
+                Arc::from([origin.clone()]),
+            )
+            .unwrap(),
+        );
+        let parse = |text: &str| {
+            let source: Arc<SourceText> = text.into();
+            parse_file(
+                source.clone(),
+                Arc::new(crate::scan_header(source)),
+                syntax.clone(),
+            )
+        };
+        let local = parse("prefix (?) 71 = value\nmy x = ?1");
+        assert!(!std::ptr::eq(local.operators(), syntax.operators()));
+        assert_eq!(local.syntax_diagnostics().unwrap().len(), 1);
+        let file = parse("my x = ?1");
+        assert!(std::ptr::eq(file.operators(), syntax.operators()));
+        assert!(file.syntax_diagnostics().unwrap().is_empty());
+        let site = file
+            .operator_provenance("?", OperatorFixity::Prefix)
+            .unwrap();
+        assert_eq!(site.dependency(), Some(&origin));
     }
 
     #[test]
