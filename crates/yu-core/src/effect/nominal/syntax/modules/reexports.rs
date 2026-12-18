@@ -168,7 +168,13 @@ impl Link {
         {
             return Ok(None);
         }
-        let from = if allow_library && let Some((path, module)) = request.library() {
+        let from = if allow_library
+            && self.scopes[site.owner].parent.is_none()
+            && let Some(module) = bundled::request(node)
+            && let Some(&id) = self.programs.get(&module)
+        {
+            id
+        } else if allow_library && let Some((path, module)) = request.library() {
             if let Some(&id) = libraries.get(path) {
                 id
             } else {

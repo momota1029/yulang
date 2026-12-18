@@ -50,6 +50,7 @@ pub struct Prelude {
 struct Bundled {
     implicit_values: OnceLock<HashMap<String, String>>,
     direct_type_exports: Mutex<HashMap<&'static str, Option<Arc<HashSet<String>>>>>,
+    scripts: [OnceLock<Library>; ScriptModule::Article as usize + 1],
     manuscript: OnceLock<rowan::GreenNode>,
     chapters: OnceLock<rowan::GreenNode>,
     headers: [OnceLock<rowan::GreenNode>; Headers::Math as usize + 1],
@@ -79,6 +80,47 @@ struct Bundled {
     net: OnceLock<rowan::GreenNode>,
     time: OnceLock<rowan::GreenNode>,
     opt: OnceLock<rowan::GreenNode>,
+}
+
+// Bundled Yulang programs have their own lexical scope. Cache the syntax
+// and the loading requirements, never the initialized values.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum ScriptModule {
+    Typeset,
+    Article,
+}
+
+pub(super) struct Library {
+    pub root: rowan::GreenNode,
+    pub args: bool,
+    pub math: bool,
+}
+
+impl ScriptModule {
+    pub fn resolve(path: &str) -> Option<Self> {
+        match path {
+            "std::yumark::typeset" => Some(Self::Typeset),
+            "std::yumark::article" => Some(Self::Article),
+            _ => None,
+        }
+    }
+
+    pub fn load(self, lib: &Prelude) -> Result<&Library, Diagnostic> {
+        let cache = &lib.modules.scripts[self as usize];
+        if let Some(program) = cache.get() {
+            return Ok(program);
+        }
+        let source = match self {
+            Self::Typeset => include_str!("../../../../../../lib/std/yumark/typeset.yu"),
+            Self::Article => include_str!("../../../../../../lib/std/yumark/article.yu"),
+        };
+        let surface = lib.surface(source.into())?;
+        Ok(cache.get_or_init(|| Library {
+            root: surface.root.green().into_owned(),
+            args: surface.args,
+            math: surface.math || surface.math_type,
+        }))
+    }
 }
 
 // Declaration-only libraries enter the same role/instance pass as

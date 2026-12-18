@@ -10,7 +10,9 @@ use std::{
     rc::Rc,
 };
 
+mod bundled;
 mod chapters;
+use super::prelude::ScriptModule;
 mod files;
 use files::Directories;
 mod imports;
@@ -21,6 +23,8 @@ use reexports::{Aliases, Origin, Pending};
 #[derive(Default)]
 pub(super) struct Link {
     entry: Option<Node>,
+    programs: HashMap<ScriptModule, usize>,
+    program_roots: HashMap<Node, usize>,
     pub args: bool,
     pub math: bool,
     chapters: chapters::Chapters,
@@ -143,6 +147,7 @@ fn file_import(node: &Node) -> Option<Node> {
 pub(super) fn needs_link(node: Node) -> bool {
     node.kind() == K::ModDeclaration
         || file_import(&node).is_some()
+        || bundled::request(&node).is_some()
         || (node.kind() == K::UseDeclaration
             && reexports::visibility(&node).is_some()
             && imports::Request::parse(&node)
@@ -542,23 +547,29 @@ impl Link {
         site: &Node,
         prebound: bool,
     ) -> Result<Option<String>, Diagnostic> {
+        let mut owner = 0;
         if !self.flat {
             if let Some(i) = position {
                 return self.at(i).lookup(name, site);
             }
             // Entry impls are headers with no item index. Resolve their
             // helpers in the declaring scope, never in the calling module.
-            if site.ancestors().last() != self.entry
-                || !site.ancestors().any(|n| n.kind() == K::ImplDeclaration)
-            {
+            if !site.ancestors().any(|n| n.kind() == K::ImplDeclaration) {
                 return Ok(None);
+            }
+            let root = site.ancestors().last().unwrap();
+            if self.entry.as_ref() != Some(&root) {
+                let Some(id) = self.program_roots.get(&root) else {
+                    return Ok(None);
+                };
+                owner = *id;
             }
         } else if position.is_none()
             && self.items.first().and_then(Node::parent) != site.ancestors().last()
         {
             return Ok(None);
         }
-        let frame = &self.scopes[0];
+        let frame = &self.scopes[owner];
         let key = if let Some(ids) = frame.local.get(name) {
             let k = match position {
                 Some(i) => ids.partition_point(|&id| id <= i),

@@ -17,6 +17,7 @@ impl Loader<'_> {
         folder: Option<&Directories>,
         embeds: &[rowan::TextSize],
     ) -> Result<(), Diagnostic> {
+        let mut files = Vec::new();
         for &start in embeds {
             let site = root
                 .token_at_offset(start)
@@ -32,16 +33,24 @@ impl Loader<'_> {
                 .names
                 .push(request.single.ok_or_else(|| unsupported(&tree))?);
             if tokens(&tree).any(|t| t.kind() == K::ModKw) {
-                let name = &request.names[0];
-                if !self.link.scopes[owner].children.contains_key(name) {
-                    let child = self.file(owner, folder, name, &site)?;
-                    self.mount(owner, name.clone(), child, &site)?;
-                }
+                files.push((request.names[0].clone(), site.clone()));
             }
             self.link
                 .chapters
                 .pending
                 .push((owner, site, request.names));
+        }
+        // Initializers from the preamble precede chapter initializers.
+        // A chapter named std still shadows the bundled namespace.
+        if self.link.scopes[owner].parent.is_none() && !files.iter().any(|(name, _)| name == "std")
+        {
+            self.load_programs(root)?;
+        }
+        for (name, site) in files {
+            if !self.link.scopes[owner].children.contains_key(&name) {
+                let child = self.file(owner, folder, &name, &site)?;
+                self.mount(owner, name, child, &site)?;
+            }
         }
         Ok(())
     }

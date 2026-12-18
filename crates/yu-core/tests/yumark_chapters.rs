@@ -197,3 +197,21 @@ fn render_sites_and_formula_literals_refer_to_the_revision_that_was_read() {
         "{html}"
     );
 }
+
+#[test]
+fn the_entry_namespace_takes_precedence_over_bundled_programs() {
+    let book = Book::new("local-std");
+    let text = "use std::yumark::article::*\nmod std:\n    pub mod yumark:\n        pub mod article:\n            pub title = \"local\"\nsay title";
+    assert_eq!(output(&book.compile(text).unwrap(), &[]), "local\n");
+}
+
+#[test]
+fn the_article_template_and_math_library_share_one_private_initialization() {
+    let book = Book::new("libraries");
+    let src = "use std::yumark::format::*\nuse std::yumark::article::*\nuse std::yumark::typeset::*\nuse std::yumark::article::*\nmy title = \"local\"\nsay title\nsay (a4 {} 42 1).chars.show";
+    assert_eq!(output(&book.compile(src).unwrap(), &[]), "local\n42\n");
+    assert_eq!(
+        book.error(&format!("{src}\nsay headline")).cause,
+        Cause::Unknown("headline".into())
+    );
+}
