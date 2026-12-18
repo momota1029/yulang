@@ -167,3 +167,33 @@ fn bare_routes_end_at_the_newline_and_keep_ordinary_identifiers() {
     let missing = src.replace("mod chapter1", "mod ");
     assert_eq!(book.error(&missing).cause, Cause::Syntax);
 }
+
+#[test]
+fn render_sites_and_formula_literals_refer_to_the_revision_that_was_read() {
+    let book = Book::new("sites");
+    let format = include_str!("fixtures/yumark_sites.yu").replace("= escape s", "= f.site + s");
+    let text = format!(
+        "{format}\nsay ((html {{site:\"\",}}).render (manuscript::get()))\n...\n親\n\\embed mod intro"
+    );
+    let intro = format!("{SEND}子\n\n$\"語\"$");
+    book.write("intro.yu", &intro);
+    let mut strings = Vec::new();
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_with_math_literals(text.into(), &book.0.join("main.yu"), "html", "site", |s| {
+            strings.push(s.to_string())
+        })
+        .unwrap();
+    book.write("intro.yu", "changed");
+    assert_eq!(strings, ["語"]);
+    let files = script.render_sources();
+    assert_eq!(files.len(), 1);
+    assert_eq!(&*files[0], book.0.join("intro.yu"));
+    assert_eq!(files[0].text(), intro);
+    let start = intro.find('子').unwrap();
+    let html = output(&script, &[]);
+    assert!(
+        html.contains(&format!("text:{start}:{}:1子", start + '子'.len_utf8())),
+        "{html}"
+    );
+}

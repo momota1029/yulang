@@ -89,6 +89,7 @@ pub struct Script {
     word_calls: Option<Box<CallPlan>>,
     memo: Option<Box<std::cell::RefCell<Memo>>>,
     host_sites: HashMap<usize, host::Location>,
+    render_sources: Vec<super::SourceFile>,
 }
 
 #[derive(Debug)]
@@ -127,6 +128,7 @@ impl Script {
             schemes: Vec::new(),
             external_values: Default::default(),
             host_sites: HashMap::new(),
+            render_sources: Vec::new(),
             #[cfg(test)]
             method_reports: Vec::new(),
             #[cfg(test)]
@@ -136,6 +138,11 @@ impl Script {
             #[cfg(test)]
             recursive_report: None,
         }
+    }
+
+    /// Child revisions in the order used by the render-site markers (id minus one).
+    pub fn render_sources(&self) -> &[super::SourceFile] {
+        &self.render_sources
     }
 
     /// Public declaration types in declaration order, including shared weak bindings.
@@ -297,6 +304,38 @@ impl Prelude {
         file: Option<&std::path::Path>,
         test: bool,
         report: Option<&mut Types>,
+        tests: Option<&mut test_runner::Plan>,
+        reuse: Option<Reuse<'_, '_>>,
+    ) -> Result<Script, Diagnostic> {
+        let mut link = self.link_script(&surface, file, test)?;
+        if tests.is_some()
+            && let Some(link) = &mut link
+        {
+            link.trace_tests();
+        }
+        self.compile_linked(surface, &link, test, report, tests, reuse)
+    }
+
+    fn link_script(
+        &self,
+        surface: &super::surface::Surface,
+        file: Option<&std::path::Path>,
+        test: bool,
+    ) -> Check<Option<super::modules::Link>> {
+        let root = &surface.root;
+        let embeds = &surface.embeds;
+        (!embeds.is_empty() || root.children().any(super::modules::needs_link))
+            .then(|| super::modules::Link::collect(self, root, file, test, embeds))
+            .transpose()
+    }
+
+    // A session must compile the very same files that supplied its key.
+    fn compile_linked(
+        &self,
+        surface: super::surface::Surface,
+        link: &Option<super::modules::Link>,
+        test: bool,
+        report: Option<&mut Types>,
         mut tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
@@ -308,7 +347,7 @@ impl Prelude {
         };
         let super::surface::Surface {
             root,
-            embeds,
+            embeds: _,
             handlers,
             flow,
             args,
@@ -320,14 +359,6 @@ impl Prelude {
             math,
             math_type,
         } = surface;
-        let mut link = (!embeds.is_empty() || root.children().any(super::modules::needs_link))
-            .then(|| super::modules::Link::collect(self, &root, file, test, &embeds))
-            .transpose()?;
-        if tests.is_some()
-            && let Some(link) = &mut link
-        {
-            link.trace_tests();
-        }
         let (aliases, record_sources) = super::aliases::Aliases::collect_script(&root)?;
         let imports = |path: &str| {
             // A local glob cannot also activate bundled helpers or roles.
@@ -393,7 +424,7 @@ impl Prelude {
             d.load_testing(Node::new_root(module.clone()), test)?;
         }
         d.effects.intercept_output = link.is_some();
-        if let Some(link) = &link {
+        if let Some(link) = link {
             d.effects.catalog.lexical_arm_exports = link.lexical_arm_exports.clone();
         }
         d.link = link.as_ref();
@@ -425,7 +456,7 @@ impl Prelude {
         if time {
             d.load_library("std::time")?;
         }
-        if let Some(link) = &link {
+        if let Some(link) = link {
             for path in &link.libraries {
                 d.load_library(path)?;
             }
@@ -534,7 +565,7 @@ impl Prelude {
             }
         }
         let file_scope;
-        let scope = if let Some(link) = &link {
+        let scope = if let Some(link) = link {
             link
         } else {
             file_scope = super::modules::Link::file_scope(
@@ -595,7 +626,7 @@ impl Prelude {
                     .collect()
             };
             d.effects.catalog.resolve_named_replies(&d.attached, |ty| {
-                if let Some(link) = &link {
+                if let Some(link) = link {
                     return link.structure_annotation(ty).map(str::to_owned);
                 }
                 let name = ty
@@ -839,13 +870,18 @@ impl Prelude {
         if !code.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
         }
-        if let (Some(plan), Some(link)) = (tests, &link) {
+        if let (Some(plan), Some(link)) = (tests, link) {
             plan.finish(link);
         }
         let mut script = Script::new(code, d.steps, d.publish);
         script.schemes = exports::finish(public, &d.stored, report);
         script.external_values = external;
         script.host_sites = d.effects.host_sites;
+        if self.render_site.is_some()
+            && let Some(link) = link
+        {
+            script.render_sources = link.sources.iter().map(|(_, file)| file.clone()).collect();
+        }
         #[cfg(test)]
         {
             script.constant_hits = d.stored.constant_hits;

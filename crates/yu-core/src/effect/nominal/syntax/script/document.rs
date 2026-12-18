@@ -124,7 +124,8 @@ impl ManuscriptSession {
         let mut lib = Prelude::standard()?.clone();
         lib.render_site = Some(self.site);
         let surface = Prefix::parse(&mut self.prefix, &lib, text.clone())?;
-        render::math_literals(&surface.root, literal);
+        let link = lib.link_script(&surface, Some(&self.file), false)?;
+        render::math_literals(&surface.root, link.as_ref(), literal);
         let mut inputs = Inputs::default();
         let mut key = Key::extract(&surface, &text, &mut inputs);
         let reused = key.is_some()
@@ -135,15 +136,14 @@ impl ManuscriptSession {
             });
         if !reused {
             let track = key.is_some().then_some(Reuse::Document(&mut inputs));
-            let result =
-                lib.compile_reporting(surface.clone(), Some(&self.file), false, None, None, track);
+            let result = lib.compile_linked(surface.clone(), &link, false, None, None, track);
             let mut script = match result {
                 Ok(image) => image,
                 // Some specialized expressions demand a literal. Keep the
                 // ordinary compiler authoritative, including for diagnostics.
                 Err(_) if key.is_some() => {
                     key = None;
-                    lib.compile_reporting(surface, Some(&self.file), false, None, None, None)?
+                    lib.compile_linked(surface, &link, false, None, None, None)?
                 }
                 Err(e) => return Err(e),
             };
@@ -247,7 +247,7 @@ impl Key {
         for leaf in run.leaves {
             let (kind, range) = site(&leaf);
             let start = range.start;
-            inputs.add(Place::Site(start), marker(kind, range));
+            inputs.add(Place::Site(start), marker(0, kind, range));
             match leaf {
                 Leaf::Text { value, .. } => {
                     self.steps.push(Shape::Text);
@@ -303,8 +303,12 @@ fn site(leaf: &Leaf) -> (&'static str, std::ops::Range<usize>) {
     }
 }
 
-fn marker(kind: &str, range: std::ops::Range<usize>) -> String {
-    format!("{kind}:{}:{}", range.start, range.end)
+fn marker(file: usize, kind: &str, range: std::ops::Range<usize>) -> String {
+    if file == 0 {
+        format!("{kind}:{}:{}", range.start, range.end)
+    } else {
+        format!("{kind}:{}:{}:{file}", range.start, range.end)
+    }
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -381,7 +385,8 @@ impl Driver<'_> {
         {
             return Expr::Read(*slot);
         }
-        Expr::Literal(Value::Text(marker(kind, range).into()))
+        let file = self.link.map_or(0, |l| l.source_id(n));
+        Expr::Literal(Value::Text(marker(file, kind, range).into()))
     }
 }
 

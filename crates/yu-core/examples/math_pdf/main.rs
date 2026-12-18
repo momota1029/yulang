@@ -143,6 +143,11 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
     pdf.finish().map_err(|e| format!("PDF: {e:?}"))
 }
 
+struct Layout {
+    commands: String,
+    files: Vec<yu_core::effect::nominal::syntax::SourceFile>,
+}
+
 fn layout(
     source: &Path,
     text: &str,
@@ -151,7 +156,7 @@ fn layout(
     mapping: bool,
     timing: &mut Timing,
     session: Option<&mut session::Editor>,
-) -> Result<String, String> {
+) -> Result<Layout, String> {
     let lib = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
     timing.end("prelude");
     let mut strings = std::collections::BTreeSet::new();
@@ -190,11 +195,14 @@ fn layout(
     timing.end("execute");
     let output = bibliography::resolve(String::from_utf8(commands).map_err(|e| e.to_string())?);
     timing.end("references");
-    output
+    Ok(Layout {
+        commands: output?,
+        files: script.render_sources().to_vec(),
+    })
 }
 
 fn flow_pdf(
-    commands: &str,
+    layout: Layout,
     fonts: &[Font],
     tables: &[Table],
     mut texts: Texts,
@@ -203,9 +211,9 @@ fn flow_pdf(
     timing: &mut Timing,
     lines: Option<&mut mixed::LineCache>,
 ) -> Result<(Scene, Vec<u8>), String> {
-    let mut sites = origins::Origins::new(entries.is_some());
+    let mut sites = origins::Origins::new(entries.is_some(), layout.files);
     let (mut scene, paragraphs) = Scene::flow_observed(
-        commands,
+        &layout.commands,
         tables,
         1_000_000,
         Some((source, &mut sites)),
@@ -293,7 +301,7 @@ fn run() -> Result<(), String> {
         && mode == "--html"
     {
         let input = fs::read_to_string(source).map_err(|e| e.to_string())?;
-        let commands = layout(
+        let rendered = layout(
             Path::new(source),
             &input,
             &mut vec!["--html".into()],
@@ -302,7 +310,7 @@ fn run() -> Result<(), String> {
             &mut Timing::default(),
             None,
         )?;
-        let page = html::render(&commands, &input)?;
+        let page = html::render(&rendered, &input, Path::new(source))?;
         return fs::write(output, page).map_err(|e| e.to_string());
     }
     if args.first().is_some_and(|arg| arg == "--session") {
@@ -385,7 +393,7 @@ fn build(
             .bodies
             .push(fs::read(body).map_err(|e| format!("{body:?}: {e}"))?);
     }
-    let commands = layout(
+    let rendered = layout(
         Path::new(source),
         &text,
         &mut args,
@@ -405,7 +413,7 @@ fn build(
     };
     let (scene, pdf) = if flow {
         flow_pdf(
-            &commands,
+            rendered,
             &fonts,
             &tables,
             texts,
@@ -415,7 +423,7 @@ fn build(
             session.as_deref_mut().map(|s| &mut s.lines),
         )?
     } else {
-        let scene = Scene::parse(&commands, &tables, 1_000_000)?;
+        let scene = Scene::parse(&rendered.commands, &tables, 1_000_000)?;
         let pdf = paint(&scene, &fonts, &tables)?;
         (scene, pdf)
     };

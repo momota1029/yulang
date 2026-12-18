@@ -45,7 +45,12 @@ mtable[columnalign=left]>mtr>mtd{text-align:left}
 <body>
 "#;
 
-pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
+pub(super) fn render(
+    layout: &super::Layout,
+    source: &str,
+    entry: &std::path::Path,
+) -> Result<String, String> {
+    let commands = layout.commands.as_str();
     let labels = Index::read(commands)?;
     let mut out = HEADER.to_string();
     let mut open = false;
@@ -76,13 +81,21 @@ pub(super) fn render(commands: &str, source: &str) -> Result<String, String> {
         } else {
             style
         };
-        let site = sites
-            .last()
-            .map_or(String::new(), |s| format!(" data-source='{s}'"));
+        let site = sites.last().cloned().unwrap_or_default();
         match op {
             "enter" => {
-                let (_, span) = super::origins::site(value, source).map_err(|_| fail())?;
-                sites.push(format!("{}:{}", span.start, span.end));
+                let (_, span, file) =
+                    super::origins::site(value, source, &layout.files).map_err(|_| fail())?;
+                let mut attrs = format!(" data-source='{}:{}'", span.start, span.end);
+                if let Some(file) = file {
+                    // Published pages must not contain the local build directory.
+                    let path = file
+                        .strip_prefix(entry.parent().ok_or_else(fail)?)
+                        .map_err(|_| fail())?;
+                    let name = escape(path.to_str().ok_or_else(fail)?).replace('\'', "&#39;");
+                    write!(attrs, " data-file='{name}'").unwrap();
+                }
+                sites.push(attrs);
             }
             "leave" => {
                 sites.pop().ok_or_else(fail)?;

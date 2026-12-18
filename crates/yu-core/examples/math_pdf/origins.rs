@@ -2,17 +2,20 @@
 //! Neither the text nor the ordinal of a paragraph identifies its origin.
 use serde::Serialize;
 use std::ops::Range;
+use yu_core::effect::nominal::syntax::SourceFile;
 use yu_core::typeset::pdf::Placement;
 
 #[derive(Default)]
 pub(super) struct Origins {
     collect: bool,
+    files: Vec<SourceFile>,
     stack: Vec<Site>,
     runs: Vec<Run>,
 }
 
 #[derive(Clone)]
 struct Site {
+    file: Option<SourceFile>,
     span: Range<usize>,
     literal: bool,
     consumed: usize,
@@ -36,12 +39,28 @@ pub(super) struct Map<'a> {
 
 #[derive(Serialize)]
 pub(super) struct Entry {
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_file"
+    )]
+    file: Option<SourceFile>,
     source: Range<usize>,
     kind: &'static str,
     placement: Placement,
 }
 
-pub(super) fn site(spec: &str, source: &str) -> Result<(bool, Range<usize>), String> {
+fn serialize_file<S: serde::Serializer>(
+    file: &Option<SourceFile>,
+    out: S,
+) -> Result<S::Ok, S::Error> {
+    file.as_deref().serialize(out)
+}
+
+pub(super) fn site<'a>(
+    spec: &str,
+    source: &str,
+    files: &'a [SourceFile],
+) -> Result<(bool, Range<usize>, Option<&'a SourceFile>), String> {
     let mut parts = spec.split(':');
     let literal = match parts.next() {
         Some("text") => true,
@@ -55,27 +74,40 @@ pub(super) fn site(spec: &str, source: &str) -> Result<(bool, Range<usize>), Str
             .ok_or("invalid origin offset")
     };
     let span = offset()?..offset()?;
-    if parts.next().is_some() || source.get(span.clone()).is_none() {
+    let file = parts
+        .next()
+        .map(|id| {
+            id.parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|i| files.get(i))
+                .ok_or("invalid source file")
+        })
+        .transpose()?;
+    let text = file.map_or(source, SourceFile::text);
+    if parts.next().is_some() || text.get(span.clone()).is_none() {
         return Err(format!("invalid source range {span:?}"));
     }
-    Ok((literal, span))
+    Ok((literal, span, file))
 }
 
 impl Origins {
     /// Plain --flow only tracks active sites for diagnostic locations.
-    pub fn new(collect: bool) -> Self {
+    pub fn new(collect: bool, files: Vec<SourceFile>) -> Self {
         Self {
             collect,
+            files,
             ..Self::default()
         }
     }
 
     pub fn enter(&mut self, spec: &str, source: &str) -> Result<(), String> {
-        let (literal, span) = site(spec, source)?;
+        let (literal, span, file) = site(spec, source, &self.files)?;
         if self.stack.last().is_some_and(|s| s.literal) {
             return Err("nested source inside literal".into());
         }
         self.stack.push(Site {
+            file: file.cloned(),
             span,
             literal,
             consumed: 0,
@@ -112,6 +144,7 @@ impl Origins {
         let mut omitted = Vec::new();
         let mut gaps = Vec::new();
         if let Some(last) = self.stack.last_mut().filter(|s| s.literal) {
+            let source = last.file.as_ref().map_or(source, SourceFile::text);
             let input = &source[last.span.start + last.consumed..last.span.end];
             let value = text.ok_or("expected text for literal origin")?;
             let mut at = 0;
@@ -196,6 +229,7 @@ impl Origins {
                     (site.span.clone(), "embedding")
                 };
                 entries.push(Entry {
+                    file: site.file.clone(),
                     source: span,
                     kind,
                     placement: p.clone(),

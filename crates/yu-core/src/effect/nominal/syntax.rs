@@ -45,6 +45,13 @@ pub struct Checked {
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourceFile(Arc<(std::path::PathBuf, Arc<str>)>);
 
+impl SourceFile {
+    /// Exact revision read while resolving the entry file.
+    pub fn text(&self) -> &str {
+        &self.0.1
+    }
+}
+
 impl std::ops::Deref for SourceFile {
     type Target = std::path::Path;
 

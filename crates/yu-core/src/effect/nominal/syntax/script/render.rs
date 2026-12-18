@@ -42,12 +42,26 @@ impl Prelude {
         let mut lib = self.clone();
         lib.render_site = Some((format, field));
         let surface = lib.surface(text)?;
-        math_literals(&surface.root, &mut literal);
-        lib.compile_reporting(surface, Some(file), false, None, None, None)
+        let link = lib.link_script(&surface, Some(file), false)?;
+        math_literals(&surface.root, link.as_ref(), &mut literal);
+        lib.compile_linked(surface, &link, false, None, None, None)
     }
 }
 
-pub(super) fn math_literals(root: &Node, mut literal: impl FnMut(&str)) {
+pub(super) fn math_literals(
+    root: &Node,
+    link: Option<&super::super::modules::Link>,
+    mut literal: impl FnMut(&str),
+) {
+    file_literals(root, &mut literal);
+    if let Some(link) = link {
+        for (child, _) in &link.sources {
+            file_literals(child, &mut literal);
+        }
+    }
+}
+
+fn file_literals(root: &Node, literal: &mut impl FnMut(&str)) {
     // Only token spelling matters. No parent handles, offsets or other
     // red nodes are needed, even for a deeply nested source.
     let green = root.green();
@@ -465,13 +479,6 @@ impl Driver<'_> {
                         && id == owner
                         && fields.contains_key(slot)
                     {
-                        if self
-                            .link
-                            .is_some_and(|link| link.source_of(n).flatten().is_some())
-                        {
-                            // A one-file map cannot use another module's byte offsets.
-                            return Err(self.locate(n, unsupported(n)));
-                        }
                         if !matches!(fields.get(slot), Some(Data::Scalar(Base::Str, _))) {
                             return Err(mismatch(site));
                         }

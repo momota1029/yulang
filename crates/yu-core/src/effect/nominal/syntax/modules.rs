@@ -41,7 +41,8 @@ pub(super) struct Link {
     pub lexical_arm_exports: Rc<HashMap<Node, String>>,
     pub headers: Vec<Node>,
     pub preamble: Preamble,
-    sources: Vec<(Node, super::SourceFile)>,
+    pub sources: Vec<(Node, super::SourceFile)>,
+    source_indices: HashMap<Node, usize>,
     owners: Vec<usize>,
     scopes: Vec<Scope>,
     widened: HashSet<usize>,
@@ -504,16 +505,25 @@ impl Link {
             .chain(link.into_iter().flat_map(|l| l.items.iter().cloned()))
     }
 
+    // Zero is reserved for the entry file. Nonzero ids address the
+    // immutable revisions retained by an instrumented script.
+    pub fn source_id(&self, site: &Node) -> usize {
+        if self.sources.is_empty() {
+            return 0;
+        }
+        let root = site.ancestors().last().unwrap();
+        self.source_indices.get(&root).map_or(0, |i| i + 1)
+    }
+
     // A site from the prelude must not be attributed to the user's file.
     pub fn source_of(&self, site: &Node) -> Option<Option<super::SourceFile>> {
         let root = site.ancestors().last()?;
         if self.entry.as_ref() == Some(&root) {
             return Some(None);
         }
-        self.sources
-            .iter()
-            .find(|(n, _)| *n == root)
-            .map(|(_, f)| Some(f.clone()))
+        self.source_indices
+            .get(&root)
+            .map(|&i| Some(self.sources[i].1.clone()))
     }
 
     pub fn locate(&self, site: &Node, mut d: Diagnostic) -> Diagnostic {
@@ -962,6 +972,9 @@ impl Loader<'_> {
             self.link.libraries.insert("std::time");
         }
         let root = source.root;
+        self.link
+            .source_indices
+            .insert(root.clone(), self.link.sources.len());
         self.link.sources.push((root.clone(), original.clone()));
         let dirs = Directories::for_file(&file);
         let child = self
