@@ -588,3 +588,165 @@ MuPDF は ICC 非対応の警告を出した。色管理は検査していない
 `cargo check --locked -p yu-core --features syntax,pdf --lib --tests` が成功した。
 [ブラウザでの操作](README.md#playground-と-pdf)とネイティブ版との出力一致を再確認した。
 ワークスペース全体のテストと Lean 全体の公理監査は行っていない。
+
+## 同一プロセスで型注釈と数値演算を比較する
+
+2026-12-19。実装は `4068c221d1`、計測用コードは `f171debadb`。
+直前の版は `2364c822f2`。前節のレコード推論の変更は直前の版と候補の両方に入っている。
+
+### 一回の呼び出しで省く処理
+
+- [以前の別行式 100 個の調査](../2026-12-18-repeated-annotations/README.md)では
+  10,214 回の注釈検査のうち 10,092 回が単独の型名だった。この回数は今回の割り当て削減数を表さない。
+  [注釈の照合](../../../crates/yu-core/src/effect/nominal/syntax/script/product.rs)では
+  単純な名前を別名と標準定義に照らして解決した後、その文字列を借用して比較する。
+  著者の変換関数を実行するときだけ解決後の型名を複製し、結果の名義型を検査する。
+  基底型の検索を一回にまとめ、数値を広い型に変換するときは引数の式を移動する。
+  単独の名前に対しても透明なレコード別名を先に調べる。呼び出しごとに引数を検査し、結果を保存しない。
+- [VM の演算](../../../crates/yu-core/src/recursive/branch/numbers.rs)では
+  二つのレジスターまたはリテラルから直接値を作れる場合に、多倍長整数の加減乗算と
+  浮動小数点演算の入力を借用する。演算自体が必要とする桁の複製や結果領域の確保は残る。
+  除算と有理数演算は従来の所有権を渡す経路を使う。一般のスタック演算と整数専用 VM は変更しない。
+- [核の数値計算](../../../lean/Fresh/Number.lean)と
+  [型注釈の変換](../../../lean/Fresh/UnionNumber.lean)の `Cast.run` が扱う値と
+  [適用規則](../../../lean/Yulang/PartialEvaluation.lean)の引数を変えない。
+  Rust の参照やバッファーの所有はこの核の対象外で、両実装の一致の証明はない。
+  [VM の検査](../../../crates/yu-core/src/recursive/branch/vm/tests.rs)では
+  正負の 1,200 ビット級の整数、ゼロ、有理数、負のゼロ、無限大、NaN、型違いを含む
+  12 値の全順序対で、同じ値を二度渡す場合も含め、12 演算の結果と失敗を従来の経路と比較する。
+
+### 再現
+
+別々のプロセスを行き来した測定で先後の影響が大きかったため、
+[プローブ](../../../tools/census/inference_time/authoring.rs)に二つのコンパイラをリンクした。
+同じ release ビルドの依存ライブラリ、mimalloc、入力データと書体を共有し、各版の標準環境は別々に用意する。
+計時区間は従来と同じ。毎回新しい原稿セッションから始め、51 番目の式または別章の式を変更し、取り消す。
+各版の予熱 1 回と 12 組を同じ CPU 4 で実行する。先頭の版は 1, 1, 0, 0 を 3 回繰り返す。
+各組で通常例の制御語数、両原稿の VM の返り値と組版命令列を全バイト比較し、初回だけが
+新規コンパイルであることも検査する。組版と PDF 出力はこの計測に含まない。
+
+二つの比較で `Cargo.lock` と機能構成を固定し、`crates/yu-core/src` と `lib/std` を入れ替える。
+開始時の版は書誌用の依存ライブラリを呼び出さない。再現時も一つの一時作業ツリーで
+同じ依存ライブラリを再利用する。別の出力先でビルドした二つの依存ライブラリを混ぜると
+Rust のクレート識別子が衝突することがある。
+
+```sh
+set -e
+tmp=$(mktemp -d)
+git worktree add --detach "$tmp/compare" 2364c822f2
+compile_core() {
+  (cd "$tmp/compare" && CARGO_TARGET_DIR="$tmp/build" cargo rustc --release --locked \
+    -p yu-core --features syntax,pdf --lib -- -C metadata=compare_"$1")
+}
+git diff --binary 2364c822f2 4068c221d1 -- crates/yu-core/src > "$tmp/change.patch"
+git diff --binary 2364c822f2 ff0fc73e21 -- crates/yu-core/src lib/std > "$tmp/start.patch"
+compile_core old
+cp "$tmp/build/release/libyu_core.rlib" "$tmp/libyu_core-old.rlib"
+for base in old start; do
+  if [ "$base" = start ]; then
+    git -C "$tmp/compare" apply "$tmp/start.patch"
+    compile_core start
+    cp "$tmp/build/release/libyu_core.rlib" "$tmp/libyu_core-start.rlib"
+    git -C "$tmp/compare" apply -R "$tmp/start.patch"
+  fi
+  git -C "$tmp/compare" apply "$tmp/change.patch"
+  compile_core new
+  timeout 56 taskset -c 4 python3 -B tools/census/inference_time/authoring.py \
+    --single-process --balanced --pairs 12 "$tmp/libyu_core-$base.rlib" "$tmp/build" > "$tmp/$base.txt"
+  python3 -B tools/census/inference_time/authoring_slots.py "$tmp/$base.txt"
+  git -C "$tmp/compare" apply -R "$tmp/change.patch"
+done
+git worktree remove "$tmp/compare"
+```
+
+### 結果
+
+単位は ms。中央値の後に最小–最大を示す。初回は各 12 標本、編集時は変更と取り消しを合わせて
+各 24 標本。短縮した回数は上の `authoring_slots.py` で同じ先後と先頭直前の版の関係をそろえて比較した。
+同じ実行ファイルでもコードとデータの配置やアロケーターの状態は完全には一致しない。
+
+[直前の版との比較](native-borrow-single-12.txt)は型注釈と VM の入力を借用する変更だけを含む。
+
+| 入力と処理 | 比較元 | 候補 | 中央値の変化 | 短縮した回数 |
+|---|---:|---:|---:|---:|
+| 通常例 40 本のコンパイルの和 | 15.832 (15.068–18.985) | 16.209 (14.629–21.439) | +2.4% | 5/12 |
+| 100 式の初回コンパイル | 113.114 (104.624–128.860) | 108.617 (102.808–126.689) | -4.0% | 10/12 |
+| 100 式の編集時コンパイル | 1.384 (1.179–3.054) | 1.373 (1.261–1.702) | -0.8% | 14/24 |
+| 100 式の初回 VM | 21.598 (20.231–23.862) | 21.250 (19.706–23.031) | -1.6% | 6/12 |
+| 100 式の編集時 VM | 21.321 (19.892–24.053) | 21.363 (19.389–25.062) | +0.2% | 12/24 |
+| 方眼紙の初回コンパイル | 130.971 (116.511–147.080) | 126.392 (117.879–133.546) | -3.5% | 6/12 |
+| 方眼紙の編集時コンパイル | 0.363 (0.299–0.468) | 0.360 (0.285–0.462) | -0.8% | 14/24 |
+| 方眼紙の初回 VM | 4.900 (4.462–5.853) | 4.633 (4.271–5.431) | -5.4% | 7/12 |
+| 方眼紙の編集時 VM | 4.613 (3.949–6.136) | 4.286 (3.786–5.254) | -7.1% | 18/24 |
+
+100 式の初回コンパイルと方眼紙の編集時 VM では、先頭・連続、先頭・交替、後半の
+三つの位置すべてで時間差の中央値が負になった。通常例は後半で +2.811 ms、先頭は
+どちらも短縮した。方眼紙の初回コンパイルは短くなった回と長くなった回が半々である。
+入力の複製と不要な検索を減らし、これらの照合で一貫した悪化が見られなかったため、
+今回の変更を採用した。通常例や 100 式の VM での改善は確認できていない。
+
+[目標開始時との比較](native-start-single-12.txt)は `ff0fc73e21` からの変更全体を含む。
+
+| 入力と処理 | 比較元 | 候補 | 中央値の変化 | 短縮した回数 |
+|---|---:|---:|---:|---:|
+| 通常例 40 本のコンパイルの和 | 15.439 (14.145–18.919) | 14.979 (14.305–17.255) | -3.0% | 7/12 |
+| 100 式の初回コンパイル | 108.769 (101.804–118.825) | 108.288 (99.131–205.563) | -0.4% | 6/12 |
+| 100 式の編集時コンパイル | 1.329 (1.238–2.118) | 1.313 (1.256–3.144) | -1.2% | 14/24 |
+| 100 式の初回 VM | 21.474 (20.223–23.799) | 20.785 (19.875–24.721) | -3.2% | 8/12 |
+| 100 式の編集時 VM | 21.940 (19.863–24.820) | 20.846 (19.861–24.620) | -5.0% | 17/24 |
+| 方眼紙の初回コンパイル | 126.712 (118.945–146.012) | 122.578 (117.182–132.857) | -3.3% | 7/12 |
+| 方眼紙の編集時コンパイル | 1.489 (1.312–1.706) | 0.328 (0.287–0.429) | -78.0% | 24/24 |
+| 方眼紙の初回 VM | 4.717 (4.436–6.537) | 4.384 (4.052–4.910) | -7.1% | 12/12 |
+| 方眼紙の編集時 VM | 4.383 (3.999–5.600) | 4.230 (3.920–4.816) | -3.5% | 18/24 |
+
+方眼紙の編集時コンパイルでは、短縮幅は実行位置をそろえた全 24 回で 0.951–1.357 ms。
+初回 VM も全 12 回で 0.229–2.019 ms 短縮した。今回の借用だけでこれらの差が生じたとは言えない。
+別プロセスで見られた方眼紙の初回コンパイルの増加は再現しなかった。比較の方法と
+候補の実装がともに変わっており、差が出た理由は特定できていない。100 式の初回コンパイルは
+ほぼ横ばいで、候補側の最大 205.563 ms も含めて集計した。次の調査では
+[本体の特殊化](../2026-12-18-compile-phases/README.md)で繰り返す環境の準備と
+式の複製を調べる。初回全体を大きく短縮する課題は残っている。
+
+追加計測はユーザーの承認範囲で各 1 起動、リンクを含めて順に 14.76 秒、14.67 秒。
+追加の合計は 29.43 秒、累計 18 起動。二つの比較で使用した候補の `libyu_core.rlib`
+は再ビルドの前後で同一だった。全回で出力比較と差分再利用の検査が成功した。
+上のコマンドで計測を再実行せず、保存済みの標本だけを検査するには次を使う。
+
+```sh
+python3 -B tools/census/inference_time/test_authoring.py
+for log in notes/verification/2026-12-19-writing-tools/native-*-single-12.txt; do
+  python3 -B tools/census/inference_time/authoring_slots.py "$log"
+done
+```
+
+### 正しさの検査
+
+```sh
+cargo test --locked -p yu-core --features syntax,pdf --lib -- \
+  'recursive::branch::vm::' 'syntax::script::document::' --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf --test script_aliases \
+  --test union_numbers --test recursive --test union_program -- --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf \
+  --test script_modules --test script_order --test script_casts --test script_incremental \
+  --test script_surface --test script_text --test script_rows --test editor --test yumark_chapters \
+  --test script_shape_diagnostics --test script_errors --test script_apply -- --test-threads=2
+cargo fmt --check
+cargo xtask check-graph
+cargo check --workspace --locked
+cargo check --locked -p yu-core --no-default-features
+cargo check --locked -p yu-core --features syntax,pdf --lib --tests
+```
+
+順にライブラリ 64 件、結合テスト 41 件と 1,051 件が成功し、計測用の `paired_edits`
+は除外した。上の書式、依存グラフ、ビルド検査と計測器の 5 件の検査が成功した。
+[前節の release 版の比較](#レコードの同じ項目を伝えるときに頂点番号だけを積む)で
+比較元を `2364c822f2`、候補を `4068c221d1` にすると、通常例 40 本の型・出力・実行後の値、
+四つの診断、100 式・別章・BibTeX・TOML の初回・編集・取り消し時の PDF と原稿位置が一致した。
+書誌の標準書式・自作の読み手と書式、PDF・HTML の編集と復元が成功した。
+MuPDF の ICC 非対応の警告は残る。
+
+[ブラウザの操作](README.md#playground-と-pdf)で、縦タブ、遅延読み込み、数式の編集、
+誤りからの復元、保存した PDF の全ページ・リンク・文字列とネイティブ版との一致を確認した。
+[release 版の LSP](README.md#長い前置部と本文の編集)でも 100 式の編集・取り消し、
+Neovim での補完・定義移動・色分けを確認した。Wasm の再計時、ワークスペース全体のテスト、
+Lean のビルドと公理監査は今回行っていない。

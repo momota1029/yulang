@@ -73,18 +73,27 @@ class AuthoringPairs(unittest.TestCase):
             with self.assertRaises(ValueError):
                 matches(bad)
 
-    def test_replay_alternating_logs(self):
+    def test_replay_alternating_and_balanced_logs(self):
         records = Path(__file__).resolve().parents[3] / "notes/verification/2026-12-19-writing-tools"
-        for count, log in [(5, "native-shared-5.txt"), (12, "native-catalogue-12.txt")]:
+        for count, log, balanced in [
+            (5, "native-shared-5.txt", False),
+            (12, "native-catalogue-12.txt", False),
+            (12, "native-borrow-single-12.txt", True),
+            (12, "native-start-single-12.txt", True),
+        ]:
             lines = (records / log).read_text().splitlines()
-            if count == 12:
+            if balanced:
+                slots = matches(lines)
+                self.assertEqual({k: len(v) for k, v in slots.items()},
+                                 {"first after self": 3, "first after other": 3, "second": 6})
+            elif count == 12:
                 slots = matches(lines)
                 # First position: trial 2 (version 0) vs trial 1 (version 1).
                 # Second position: trial 1 (version 0) vs trial 2 (version 1).
                 rows = [list(map(int, line.split()))[2:] for line in lines[:4]]
                 self.assertEqual(slots["first after self"][0], (rows[2], rows[0]))
                 self.assertEqual(slots["second"][0], (rows[1], rows[3]))
-            order = pair_order(count)
+            order = pair_order(count, balanced)
             groups = [[], []]
             for trial, first in enumerate(order[1:], 1):
                 for version in (first, 1 - first):
@@ -93,7 +102,7 @@ class AuthoringPairs(unittest.TestCase):
                     groups[side].append(values)
             output = StringIO()
             with redirect_stdout(output):
-                summarize(groups, order, False)
+                summarize(groups, order, balanced)
             self.assertEqual(output.getvalue().splitlines(), lines)
 
 
