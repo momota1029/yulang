@@ -1,6 +1,6 @@
 import Yulang.PrimitiveMemo
 
-/-! Two local transformations of the script VM. Neither encompasses a
+/-! Local transformations of the script VM. Neither encompasses a
     request, an invocation, a public initializer or a control transfer. -/
 namespace Yulang.ScriptBatches
 
@@ -127,4 +127,40 @@ theorem column_exact (old : Option (List A)) (rows : List (List A)) (acc : List 
   | cons x xs ih => simp [← ih]
 
 end Columns
+section DecimalBatch
+
+variable {A B : Type} (parse : A → Option B)
+
+/-- The original left fold stops at the first rejected field. -/
+def readFields : List B → List A → Option (List B)
+  | acc, [] => some acc
+  | acc, x :: xs => do
+    let n ← parse x
+    readFields (acc ++ [n]) xs
+
+/-- Build one column in input order. No partial prefix escapes. -/
+theorem readFields_exact (acc : List B) (xs : List A) :
+    readFields parse acc xs = (xs.mapM parse).map (acc ++ ·) := by
+  induction xs generalizing acc with
+  | nil => simp [readFields]
+  | cons x xs ih =>
+    cases h : parse x with
+    | none => simp [readFields, List.mapM_cons, h]
+    | some n =>
+      simp only [readFields, List.mapM_cons, h, pure, bind, Option.bind]
+      rw [ih]
+      cases xs.mapM parse <;> simp
+
+/-- The library has checked the minimum header size. For nonempty
+    input, an empty output therefore encodes precisely a failed fold. -/
+theorem nonempty_batch_exact (x : A) (xs : List A) :
+    (match ((x :: xs).mapM parse).getD [] with
+      | [] => none
+      | ys => some ys) = readFields parse [] (x :: xs) := by
+  rw [readFields_exact]
+  cases h : parse x with
+  | none => simp [List.mapM_cons, h]
+  | some n => cases ht : xs.mapM parse <;> simp [List.mapM_cons, h, ht]
+
+end DecimalBatch
 end Yulang.ScriptBatches

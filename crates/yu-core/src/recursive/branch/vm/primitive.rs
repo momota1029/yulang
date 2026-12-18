@@ -39,6 +39,7 @@ pub(crate) enum Op {
     Split,
     Partition,
     Decimal,
+    Decimals,
     Encode,
     DecodeLossy,
     IntDiv,
@@ -75,11 +76,14 @@ impl Op {
     }
 
     pub fn list_input(self, index: usize) -> bool {
-        index == 0 && matches!(self, Self::DecodeLossy | Self::Join)
+        index == 0 && matches!(self, Self::DecodeLossy | Self::Join | Self::Decimals)
     }
 
     pub fn list_result(self) -> bool {
-        matches!(self, Self::Split | Self::Lines | Self::Encode)
+        matches!(
+            self,
+            Self::Split | Self::Lines | Self::Encode | Self::Decimals
+        )
     }
 
     pub fn signature(self) -> (&'static [Base], &'static [Base]) {
@@ -87,7 +91,7 @@ impl Op {
         match self {
             Self::Starts | Self::Ends => (&[Str, Str], &[Bool]),
             Self::DecodeLossy => (&[Int], &[Str]),
-            Self::Length | Self::LineCount | Self::Encode => (&[Str], &[Int]),
+            Self::Length | Self::LineCount | Self::Encode | Self::Decimals => (&[Str], &[Int]),
             Self::Slice | Self::SliceRange => (&[Str, Int, Int], &[Str]),
             Self::SplitRange => (&[Str, Int, Int], &[Str, Str]),
             Self::LineBounds => (&[Str, Int], &[Int, Int]),
@@ -101,6 +105,37 @@ impl Op {
             Self::Decimal => (&[Str], &[Bool, Int]),
         }
     }
+}
+
+fn short_decimal(s: &str) -> Option<BigInt> {
+    if s.len() > 20 {
+        return None;
+    }
+    s.parse::<i64>().ok().map(Into::into)
+}
+
+fn long_decimal(s: &str) -> Option<BigInt> {
+    // BigInt also accepts underscores. Yulang2 digit_value only accepts
+    // ASCII digits with one optional leading sign.
+    let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+// Private to bundled Yulang programs. An invalid field discards the
+// entire prefix. The caller checks the length and owns the diagnostic.
+fn decimals(items: &[Value]) -> Option<List> {
+    let mut values = Vec::with_capacity(items.len());
+    for item in items {
+        let Value::Text(s) = item else { return None };
+        let Some(n) = short_decimal(s).or_else(|| long_decimal(s)) else {
+            return Some(List::default());
+        };
+        values.push(Value::Num(n));
+    }
+    Some(List::leaf(values))
 }
 
 impl Call {
@@ -150,11 +185,10 @@ impl Call {
         // or malformed input for the full arbitrary-precision conversion.
         if self.op == Op::Decimal
             && let Value::Text(text) = &inputs.get(self.args[0])?.atom()?.value
-            && text.len() <= 20
-            && let Ok(n) = text.parse::<i64>()
+            && let Some(n) = short_decimal(text)
         {
             outputs[0] = Slot::scalar(Value::Bit(true));
-            outputs[1] = Slot::scalar(Value::Num(n.into()));
+            outputs[1] = Slot::scalar(Value::Num(n));
             return Some(Exit::Return(()));
         }
         if let Some(memo) = memo {
@@ -383,16 +417,15 @@ impl Call {
                 put(2, Slot::scalar(Value::Text(Arc::from(right))))?;
                 Value::Bit(parts.is_some())
             }
-            Op::Decimal => {
-                let s = text(0)?;
-                // BigInt also accepts underscores. Yulang2 digit_value only
-                // accepts ASCII digits, with one optional leading sign.
-                let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
-                let n = if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
-                    s.parse::<BigInt>().ok()
-                } else {
-                    None
+            Op::Decimals => {
+                let Slot::List(list) = inputs.get(self.args[0])? else {
+                    return None;
                 };
+                put(0, Slot::List(decimals(list.slice())?))?;
+                return Some(Exit::Return(()));
+            }
+            Op::Decimal => {
+                let n = long_decimal(text(0)?);
                 let ok = n.is_some();
                 put(1, Slot::scalar(Value::Num(n.unwrap_or_default())))?;
                 Value::Bit(ok)
@@ -446,4 +479,58 @@ fn slice(s: &str, lo: usize, hi: usize) -> Option<(usize, usize)> {
         edges.nth(width - 1)?
     };
     Some((start, end))
+}
+
+#[cfg(test)]
+#[test]
+fn decimal_batch_matches_scalar_calls_and_discards_a_partial_result() {
+    let scalar = Call {
+        op: Op::Decimal,
+        args: [0; 3],
+        result: 1,
+    };
+    let mut raw = Vec::new();
+    let mut expected = Vec::new();
+    for text in [
+        "0",
+        "+00012",
+        "-42",
+        "9223372036854775807",
+        "-9223372036854775808",
+        "9223372036854775808",
+        "-9223372036854775809",
+        "+00000000000000000000000001",
+        "1234567890123456789012345678901234567890",
+    ] {
+        let value = Value::Text(text.into());
+        let mut cells = [
+            Slot::scalar(value.clone()),
+            Slot::scalar(Value::Bit(false)),
+            Slot::scalar(Value::Bit(false)),
+        ];
+        assert!(matches!(
+            scalar.execute(&mut cells, &mut Choices::default(), None),
+            Some(Exit::Return(()))
+        ));
+        assert_eq!(cells[1].atom().unwrap().value, Value::Bit(true));
+        raw.push(value);
+        expected.push(cells[2].atom().unwrap().value.clone());
+    }
+    assert_eq!(decimals(&raw).unwrap().slice(), expected);
+    for text in [
+        "",
+        "+",
+        "-",
+        "1_0",
+        "３",
+        " 3",
+        "4x",
+        "0000000000000000000001_",
+    ] {
+        for i in [0, raw.len() / 2, raw.len()] {
+            let mut invalid = raw.clone();
+            invalid.insert(i, Value::Text(text.into()));
+            assert!(decimals(&invalid).unwrap().slice().is_empty());
+        }
+    }
 }

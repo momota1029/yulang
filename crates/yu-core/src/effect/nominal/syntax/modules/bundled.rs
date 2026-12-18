@@ -19,6 +19,16 @@ impl imports::Request {
     }
 }
 
+impl Link {
+    // Test the declaration tree itself. Importing a bundled program
+    // does not grant its private primitives to the importing file.
+    pub(in super::super) fn in_bundled_program(&self, site: &Node) -> bool {
+        site.ancestors()
+            .last()
+            .is_some_and(|root| self.program_roots.contains_key(&root))
+    }
+}
+
 impl Loader<'_> {
     pub(super) fn load_programs(&mut self, root: &Node) -> Result<(), Diagnostic> {
         let mut requests = root.children().filter_map(|item| request(&item)).peekable();

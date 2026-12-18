@@ -658,7 +658,7 @@ impl Driver<'_> {
             };
             Data::Scalar(Base::Int, self.list_length(slot))
         } else if name == "builtin"
-            && let Some(op) = crate::recursive::branch::primitive::Op::resolve(&path)
+            && let Some(op) = self.resolve_primitive(&path, first)
         {
             self.primitive_builtin(env, op, &mut rest, site)?
         } else if let Some(spec) = self

@@ -2496,6 +2496,8 @@ run_cmd do
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact
 #print axioms Yulang.ScriptBatches.column_exact
+#print axioms Yulang.ScriptBatches.readFields_exact
+#print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ClosedInitializers.masks
 #print axioms Yulang.ClosedInitializers.replace
 #print axioms Yulang.RunBeforeCheck.stays

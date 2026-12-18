@@ -543,6 +543,13 @@ impl Driver<'_> {
         Ok(self.methods.get(&("str".into(), key.into())).cloned())
     }
 
+    pub(super) fn resolve_primitive(&self, name: &str, site: &Node) -> Option<Primitive> {
+        if name == "str_decimals" && self.link?.in_bundled_program(site) {
+            return Some(Primitive::Decimals);
+        }
+        Primitive::resolve(name)
+    }
+
     pub(super) fn primitive_builtin(
         &mut self,
         env: &mut Env,
@@ -677,14 +684,14 @@ impl Driver<'_> {
         self.steps
             .push(Step::Primitive(Box::new(Call { op, args, result })));
         if op.list_result() {
-            let seed = if op != Primitive::Encode {
-                product::text("")
-            } else {
-                Expr::Literal(Value::Num(0.into()))
+            let element = op.signature().1[0];
+            let seed = match element {
+                Base::Str => product::text(""),
+                Base::Int => Expr::Literal(Value::Num(0.into())),
+                _ => unreachable!(),
             };
             let i = self.list_slot(seed);
-            self.list_writers
-                .insert(i, lists::Writer::Fixed(op.signature().1[0]));
+            self.list_writers.insert(i, lists::Writer::Fixed(element));
             return Data::Sequence(i);
         }
         let mut allocate = |&ty: &Base| {

@@ -140,3 +140,49 @@ my hidden = lemma
 "#;
     assert_eq!(book.error(src).cause, Cause::Unknown("lemma".into()));
 }
+
+#[test]
+fn the_metric_decoder_is_private_even_when_typeset_is_open() {
+    let book = Book::new("private-metrics");
+    let preamble = "use std::mark::format::*\nuse std::mark::typeset::*\n";
+    let call = r#"my xs: list int = builtin::str_decimals ["1","2"]"#;
+    for header in ["", preamble] {
+        assert!(book.compile(&format!("{header}{call}")).is_err());
+    }
+    book.write("child.yu", call);
+    assert!(book.compile(&format!("{preamble}mod child")).is_err());
+}
+
+#[test]
+fn cached_metrics_still_check_the_host_and_the_last_field_after_an_edit() {
+    let book = Book::new("metric-session");
+    let mut session = ManuscriptSession::new(&book.0.join("main.yu"), "paper", "site");
+    let preamble = r#"use std::mark::format::*
+use std::mark::typeset::*
+say "ready"
+...
+"#;
+    let mut args = vec!["--flow".to_owned(), String::new()];
+    args.extend(vec!["0".to_owned(); 34]);
+    args[2 + 18] = "34".into();
+    args[2 + 19] = "34".into();
+    for (i, last) in ["+0", "+0", "３", "３", "-000"].into_iter().enumerate() {
+        let src = format!("{preamble}本文{i}");
+        let (script, reused) = session.compile(src.into(), |_| {}).unwrap();
+        assert_eq!(reused, i > 0);
+        *args.last_mut().unwrap() = last.into();
+        let mut log = vec![];
+        let run = script.run_with_args(&mut log, 512, Host::Native, &args);
+        if last == "３" {
+            assert!(matches!(run, Err(RunError::Abort(s)) if &*s == "invalid metric"));
+            assert!(log.is_empty());
+        } else {
+            run.unwrap();
+            assert_eq!(log, b"ready\n");
+        }
+        assert!(matches!(
+            script.run_with_args(&mut Vec::new(), 512, Host::Unsupported, &args),
+            Err(RunError::Abort(s)) if s.contains("std::io::args")
+        ));
+    }
+}

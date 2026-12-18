@@ -2155,7 +2155,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.arguments(callee, parts, now);
             }
             if owner == "builtin"
-                && let Some(op) = crate::recursive::branch::primitive::Op::resolve(&name)
+                && let Some(op) = self.d.resolve_primitive(&name, &head)
             {
                 let callee = self.g.primitive(op);
                 return self.arguments(callee, parts, now);
