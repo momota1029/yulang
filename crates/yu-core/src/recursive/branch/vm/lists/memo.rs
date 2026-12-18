@@ -5,7 +5,7 @@ use super::{List, Node, Rc, Value};
 use std::hash::{BuildHasher, RandomState};
 
 const BUCKETS: usize = 512;
-const MAX_ITEMS: usize = 8;
+pub(super) const MAX_ITEMS: usize = 8;
 
 #[derive(Default)]
 pub(crate) struct Memo {
@@ -16,15 +16,18 @@ pub(crate) struct Memo {
 }
 
 impl Memo {
+    fn part(&self, value: &Value) -> Option<usize> {
+        match value {
+            Value::Bit(b) => Some(usize::from(*b) + 257),
+            Value::Num(n) => Some(i64::try_from(n).ok()? as usize),
+            Value::Text(t) if t.len() <= 64 => Some(self.hash.hash_one(t) as usize),
+            _ => None,
+        }
+    }
+
     pub(super) fn one(&mut self, x: &Value) -> List {
-        let hash = match x {
-            Value::Bit(b) => usize::from(*b) + 257,
-            Value::Num(n) => match i64::try_from(n) {
-                Ok(i) => i as usize,
-                Err(_) => return List::one(x.clone()),
-            },
-            Value::Text(t) if t.len() <= 64 => self.hash.hash_one(t) as usize,
-            _ => return List::one(x.clone()),
+        let Some(hash) = self.part(x) else {
+            return List::one(x.clone());
         };
         let entry = self.bucket(hash);
         if matches!(entry.0.as_deref(), Some(Node::One(old)) if old == x) {
@@ -65,6 +68,38 @@ impl Memo {
             *entry = result.clone();
         }
         Some(result)
+    }
+
+    // Repeated style columns in a document are often short runs of
+    // identical values. Copy only the run on a miss, never its backing list.
+    pub(super) fn chunk<'a>(
+        &mut self,
+        values: impl ExactSizeIterator<Item = &'a Value> + Clone,
+    ) -> List {
+        let make = || List::leaf(values.clone().cloned().collect());
+        if values.len() < 2 || values.len() > MAX_ITEMS {
+            return make();
+        }
+        let mut hash = values.len();
+        for value in values.clone() {
+            let Some(part) = self.part(value) else {
+                return make();
+            };
+            hash = hash.wrapping_mul(31).wrapping_add(part);
+        }
+        let entry = self.bucket(hash);
+        if let Some(Node::Leaf(chunk)) = entry.0.as_deref()
+            && chunk.iter().eq(values.clone())
+        {
+            let found = entry.clone();
+            #[cfg(test)]
+            {
+                self.hits += 1;
+            }
+            return found;
+        }
+        *entry = make();
+        entry.clone()
     }
 
     fn bucket(&mut self, hash: usize) -> &mut List {
@@ -130,6 +165,29 @@ mod tests {
         assert!(shared(&triple, &memo.append(&a, &pair).unwrap()));
         assert_eq!(triple.slice(), &values[..3]);
         assert_eq!(memo.one(&values[0]).slice(), &values[..1]);
+    }
+
+    #[test]
+    fn chunks_compare_every_value_and_own_only_the_requested_range() {
+        let mut memo = Memo {
+            entries: vec![List::default()],
+            ..Default::default()
+        };
+        let a = Value::Text("本文".into());
+        let b = Value::Text("目次".into());
+        let mut data = vec![a.clone(); 4096];
+        data[2] = b;
+        for range in [0..2, 0..3, 1..3, 2..4, 1..3] {
+            let xs = &data[range];
+            let run = memo.chunk(xs.iter());
+            assert_eq!(run.slice(), xs);
+            assert!(shared(&run, &memo.chunk(xs.iter())));
+            assert!(matches!(run.0.as_deref(), Some(Node::Leaf(c)) if c.items.len() == xs.len()));
+        }
+        data[0] = Value::Text("字".repeat(65).into());
+        for xs in [&data[..2], &data[2..]] {
+            assert!(!shared(&memo.chunk(xs.iter()), &memo.chunk(xs.iter())));
+        }
     }
 
     #[test]

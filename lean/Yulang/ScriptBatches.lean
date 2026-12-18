@@ -52,6 +52,7 @@ open PrimitiveMemo
     A miss may construct a different identity with the same contents. -/
 inductive Key (A R : Type) where
   | one (x : A)
+  | chunk (xs : List A)
   | join (left right : R)
 deriving DecidableEq
 
@@ -59,6 +60,7 @@ variable {A R I : Type} [DecidableEq A] [DecidableEq R] [DecidableEq I]
 
 def contents (items : R → List A) : Key A R → List A
   | .one x => [x]
+  | .chunk xs => xs
   | .join l r => items l ++ items r
 
 variable (items : R → List A) (make : Key A R → R) (bucket : Key A R → I)

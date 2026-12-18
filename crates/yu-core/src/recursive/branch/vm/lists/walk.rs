@@ -32,18 +32,34 @@ struct Offsets {
 }
 
 impl Walks {
-    pub(super) fn read(&mut self, xs: &List, i: usize) -> Option<Value> {
+    pub(super) fn read(&mut self, slot: usize, xs: &List, i: usize) -> Option<Value> {
         use crate::fatal::Indexed;
         const SIZE: usize = 256;
         let root = xs.0.as_ref()?;
-        if !matches!(root.as_ref(), Node::Link { len: 32.., .. }) {
+        if !matches!(root.as_ref(), Node::Link { len: 32.., flat, .. } if flat.get().is_none()) {
             return xs.get(i).cloned();
         }
         if self.seeks.is_empty() {
             self.seeks.resize_with(SIZE, Seek::default);
         }
         let address = Rc::as_ptr(root);
-        let entry = &mut self.seeks[(i ^ (address.addr() >> 4)) % SIZE];
+        let bucket = |index: usize| (index ^ (address.addr() >> 4)) % SIZE;
+        // Repeated indexing of consecutive rows in an append chain
+        // otherwise starts at the root on every row. Keep sparse reads
+        // cheap until the immediately preceding index is seen.
+        if i > 0 {
+            if let Some(cursor) = self.walks.get_mut(&slot)
+                && cursor.next == i
+                && cursor.root.as_ptr() == address
+            {
+                return cursor.at(xs, i);
+            }
+            let prev = &self.seeks[bucket(i - 1)];
+            if prev.index == i - 1 && prev.root.as_ptr() == address {
+                return self.at(slot, xs, i);
+            }
+        }
+        let entry = &mut self.seeks[bucket(i)];
         if entry.index == i && entry.root.as_ptr() == address {
             // The live root still owns the path we followed.
             return entry.leaf.upgrade()?.item(entry.offset).cloned();
@@ -163,20 +179,36 @@ mod tests {
         let b = List::one(Value::Bit(false)).append(&a).unwrap();
         let weak = Rc::downgrade(b.0.as_ref().unwrap());
         for i in [0, 0, 256, 0, 4095, 4096] {
-            assert_eq!(reads.read(&b, i).as_ref(), b.get(i));
+            assert_eq!(reads.read(0, &b, i).as_ref(), b.get(i));
         }
         assert!(matches!(b.0.as_deref(), Some(Node::Link {flat,..}) if flat.get().is_none()));
         for i in [0, 1, 2030, 4095] {
             for xs in [&a, &b, &b, &a] {
-                assert_eq!(reads.read(xs, i).as_ref(), xs.get(i));
+                assert_eq!(reads.read(0, xs, i).as_ref(), xs.get(i));
             }
         }
         let _ = b.slice();
         for i in [0, 256, 256, 4096] {
-            assert_eq!(reads.read(&b, i).as_ref(), b.get(i));
+            assert_eq!(reads.read(0, &b, i).as_ref(), b.get(i));
         }
         drop(b);
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn consecutive_indexing_reuses_the_path_but_not_after_a_jump_or_root_change() {
+        let mut xs = List::default();
+        for i in 0..512 {
+            xs = xs.append(&List::one(Value::Num(i.into()))).unwrap();
+        }
+        let ys = List::one(Value::Bit(false)).append(&xs).unwrap();
+        let mut walks = Walks::default();
+        for seq in [&xs, &ys, &xs] {
+            for i in (0..250).chain([401, 401, 17]).chain(0..512) {
+                assert_eq!(walks.read(42, seq, i).as_ref(), seq.get(i));
+            }
+            assert_eq!(walks.walks[&42].next, 512);
+        }
     }
 
     #[test]

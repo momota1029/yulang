@@ -643,3 +643,42 @@ fn a_single_list_cell_survives_only_exact_arguments_and_the_same_image() {
         assert_eq!(script.memo.as_ref().unwrap().borrow().lists.hits, hits);
     }
 }
+
+#[test]
+fn packed_and_extracted_rows_use_the_current_arguments_across_revisions() {
+    let mut session = ManuscriptSession::new(Path::new("paper.yu"), "html", "site");
+    let prefix = r#"my x = args::get()[0]
+my rows = [["頭",x,"尾"],[x,"中",x]]
+say rows[0]
+say rows[1]
+rows[0]
+rows[1]
+...
+"#;
+    for (i, arg) in ["前", "前", "後", "前"].into_iter().enumerate() {
+        let (script, reused) = session
+            .compile(format!("{prefix}本文{i}").into(), |_| {})
+            .unwrap();
+        assert_eq!(reused, i != 0);
+        let execute = || {
+            let mut out = Vec::new();
+            let roots = script
+                .run_with_args(&mut out, 256, Host::Native, &[arg.into()])
+                .unwrap();
+            (String::from_utf8(out).unwrap(), roots)
+        };
+        let expected = {
+            let _busy = script.memo.as_ref().unwrap().borrow_mut();
+            execute()
+        };
+        assert_eq!(execute(), expected);
+        let (_, roots) = expected;
+        assert_eq!(
+            &roots[roots.len() - 2..],
+            [
+                format!(r#"["頭", "{arg}", "尾"]"#),
+                format!(r#"["{arg}", "中", "{arg}"]"#)
+            ]
+        );
+    }
+}

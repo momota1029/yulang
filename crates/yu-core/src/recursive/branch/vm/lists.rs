@@ -283,11 +283,23 @@ impl Instruction {
                     None => List::one(x.clone()),
                 })
             }
-            Op::Pack(xs) => Slot::List(List::leaf(
-                xs.iter()
-                    .map(|i| values(*i).cloned())
-                    .collect::<Option<_>>()?,
-            )),
+            Op::Pack(xs) => Slot::List(
+                if let Some(m) = memo
+                    && (2..=memo::MAX_ITEMS).contains(&xs.len())
+                {
+                    let mut items = smallvec::SmallVec::<[&Value; memo::MAX_ITEMS]>::new();
+                    for &i in xs {
+                        items.push(values(i)?);
+                    }
+                    m.chunk(items.iter().copied())
+                } else {
+                    List::leaf(
+                        xs.iter()
+                            .map(|i| values(*i).cloned())
+                            .collect::<Option<_>>()?,
+                    )
+                },
+            ),
             Op::Range(a, b) => {
                 let mut x = number(*a)?.clone();
                 let end = number(*b)?;
@@ -317,7 +329,7 @@ impl Instruction {
                 if let Ok(i) = usize::try_from(key)
                     && i < xs.len()
                 {
-                    Slot::scalar(walks.read(xs, i)?)
+                    Slot::scalar(walks.read(self.to, xs, i)?)
                 } else {
                     return Some(fatal::checked_index(xs, key).map(|v| Slot::scalar(v.clone())));
                 }
@@ -345,7 +357,11 @@ impl Instruction {
                 }
                 let pos = usize::try_from(key).ok()?;
                 let (start, end) = walks.segment(self.to, sizes, pos)?;
-                Slot::List(List::leaf(list(*values)?.slice().get(start..end)?.to_vec()))
+                let items = list(*values)?.slice().get(start..end)?;
+                Slot::List(match memo {
+                    Some(m) => m.chunk(items.iter()),
+                    None => List::leaf(items.to_vec()),
+                })
             }
             Op::EqualInts(a, b) => Slot::scalar(Value::Bit(list(*a)?.equal_ints(list(*b)?))),
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
