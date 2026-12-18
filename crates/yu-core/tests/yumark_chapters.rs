@@ -261,3 +261,25 @@ fn each_revision_relinks_paths_but_reuses_the_code_for_independent_file_slots() 
     assert!(!reused);
     assert_eq!(output(script, &[]).matches("added").count(), 1);
 }
+
+#[test]
+fn each_chapter_selects_its_own_inline_dictionary_for_the_parent_format() {
+    let book = Book::new("typed");
+    book.write(
+        "names.yu",
+        &format!("my item = \"a < b\"\n{SEND}式　\\item;"),
+    );
+    book.write("numbers.yu", &format!("my item = 3\n{SEND}値　\\item;"));
+    let src = format!(
+        r#"{FORMAT}impl RenderInline html int:
+    type effects = []
+    our f.render_inline n = n.show
+{DRAW}...
+\embed mod names
+\embed mod numbers"#
+    );
+    assert_eq!(
+        output(&book.compile(&src).unwrap(), &[]),
+        "<p>式　a &lt; b</p><p>値　3</p>\n"
+    );
+}
