@@ -22,6 +22,35 @@ variable {A : Type} {n : Nat} {Key Atom α : Type}
 def trace (doc : Tree A) (actions : List Action) : List (Term × A) :=
   (formats actions).flatMap fun f => (leaves doc).map (Prod.mk f)
 
+/-- The handler substitutes the suspended child schedule at each use.
+No shared result is introduced when two uses name the same child. -/
+def embed {ι : Type} (child : ι → Tree A) : Tree (A ⊕ ι) → Tree A
+  | .empty => .empty
+  | .leaf (.inl x) => .leaf x
+  | .leaf (.inr i) => child i
+  | .branch l r => .branch (embed child l) (embed child r)
+
+theorem embed_order {ι : Type} (child : ι → Tree A) (book : Tree (A ⊕ ι)) :
+    leaves (embed child book) =
+      (leaves book).flatMap (Sum.elim (fun x => [x]) (fun i => leaves (child i))) := by
+  induction book with
+  | empty => rfl
+  | leaf x => cases x <;> simp [leaves, embed]
+  | branch l r left right => simp [leaves, embed, left, right]
+
+theorem embed_trace {ι : Type} (child : ι → Tree A) (book : Tree (A ⊕ ι))
+    (actions : List Action) :
+    trace (embed child book) actions =
+      (formats actions).flatMap fun f =>
+        (leaves book).flatMap (Sum.elim (fun x => [(f, x)])
+          (fun i => (leaves (child i)).map (Prod.mk f))) := by
+  simp only [trace, embed_order, List.map_flatMap]
+  apply congrArg (List.flatMap · (formats actions))
+  funext f
+  apply congrArg (List.flatMap · (leaves book))
+  funext x
+  cases x <;> rfl
+
 theorem get (doc : Tree A) (rest : List Action) :
     trace doc (.get :: rest) = trace doc rest := rfl
 

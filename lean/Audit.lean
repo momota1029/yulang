@@ -12517,6 +12517,7 @@ run_cmd do
 
 #print axioms Fresh.Rule.Item.tokenAt_exact
 #print axioms Fresh.Rule.Item.tokenAt_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.embed_trace
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Bindings.compound_demand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Bindings.sound
