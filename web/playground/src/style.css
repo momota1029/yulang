@@ -151,6 +151,7 @@ textarea {
 
 .site-copy {
   max-width: 720px;
+  margin-right: auto;
 }
 
 .site-copy h1 {
@@ -254,7 +255,7 @@ textarea {
   height: max(580px, calc(100dvh - 130px));
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: white;
+  background: var(--surface-bg);
 }
 
 .workspace {
@@ -284,7 +285,7 @@ textarea {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
@@ -308,7 +309,15 @@ h2 {
   font-weight: 650;
 }
 
-.pane-actions {
+#example-title {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preferences {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -926,8 +935,14 @@ code {
   }
 
   .site-intro {
-    display: block;
+    flex-wrap: wrap;
+    gap: 12px;
     margin-bottom: 12px;
+  }
+
+  .site-copy {
+    flex-basis: 100%;
+    max-width: none;
   }
 
   .site-copy h1 {
@@ -936,7 +951,6 @@ code {
 
   .site-nav {
     justify-content: flex-start;
-    margin-top: 12px;
   }
 
   .workspace {
@@ -948,13 +962,15 @@ code {
     min-height: 520px;
   }
 
-  .pane-head {
-    align-items: flex-start;
+  .preferences {
+    gap: 6px;
+    flex-wrap: wrap;
+    max-width: 100%;
   }
 
-  .pane-actions {
-    flex-wrap: wrap;
-    justify-content: flex-end;
+  .theme-button, .language-button {
+    min-width: 0;
+    padding: 0 8px;
   }
 }
 

@@ -96,6 +96,18 @@ try {
     await source.fill(intro + "別案");
     await wait("下書き未保存 · ファイルに保存");
     assert.equal((await file()).files["introduction.yu"], intro + "別案");
+    // Switching the offline sample still preserves both drafts in memory.
+    await page.locator("#theme").selectOption("dark");
+    await page.locator("#language").selectOption("en");
+    await page.locator('html[lang="en"][data-resolved-theme="dark"] #pdf:enabled').waitFor();
+    assert.match(await source.inputValue(), /Where should a page end/);
+    const en = (await source.inputValue()) + "\n\nOffline note.";
+    await source.fill(en);
+    await page.locator("#language").selectOption("ja");
+    assert.equal(await source.inputValue(), intro + "別案");
+    await page.locator("#language").selectOption("en");
+    assert.equal(await source.inputValue(), en);
+    await wait("Draft not saved · Save to file");
     assert.deepEqual(errors, []);
     console.log(browser.version(), "offline draft, download, reload, import, invalid archives, cancellation and quota error OK");
 } finally {

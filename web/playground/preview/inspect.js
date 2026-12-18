@@ -1,12 +1,12 @@
 // Manual queries never change the displayed proof. A selection change,
 // a new tab or an edit can invalidate a reply even within one revision.
-export function inspection(source, list, request, go, textRect) {
+export function inspection(source, list, request, go, textRect, t) {
     let serial = 0, active, selected = 0;
     function hide() {
         active = undefined;
         list.hidden = true;
         list.replaceChildren();
-        list.setAttribute("aria-label", "補完候補");
+        list.setAttribute("aria-label", t("補完候補", "Suggestions"));
         source.removeAttribute("aria-activedescendant");
     }
     function current() {
@@ -63,7 +63,7 @@ export function inspection(source, list, request, go, textRect) {
         }
         const note = answer?.note;
         if (active.attachments) {
-            list.setAttribute("aria-label", active.complete ? "添付資料の文献キー" : "添付資料の同名キー");
+            list.setAttribute("aria-label", active.complete ? t("添付資料の文献キー", "Attached citations") : t("添付資料の同名キー", "Matching keys in attachments"));
             answer = answer?.hits;
         } else if (Array.isArray(answer?.keys)) {
             // These candidates already match the entire prefix up to the

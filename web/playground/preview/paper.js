@@ -64,7 +64,7 @@ export function draw(container, frame, {width, height, total}) {
         if (!canvas) {
             canvas = document.createElement("canvas");
             canvas.dataset.page = i;
-            canvas.setAttribute("aria-label", (i + 1) + " 頁");
+            canvas.setAttribute("aria-label", document.documentElement.lang === "en" ? "Page " + (i + 1) : (i + 1) + " 頁");
             container.insertBefore(canvas, container.children[offset] ?? null);
         }
         canvas.style.top = gap + i * (height + gap) + "px";

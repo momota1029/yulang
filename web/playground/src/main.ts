@@ -365,11 +365,16 @@ function resolveTheme(choice: ThemeChoice): ResolvedTheme {
     return choice;
 }
 
+function preference(name: "theme" | "lang"): string | null {
+    try {
+        return localStorage.getItem("yulang-playground-" + name);
+    } catch {
+        return null;
+    }
+}
+
 function resolveInitialTheme(): ThemeChoice {
-    const stored =
-        typeof localStorage !== "undefined"
-            ? localStorage.getItem("yulang-playground-theme")
-            : null;
+    const stored = preference("theme");
     return isThemeChoice(stored) ? stored : "system";
 }
 
@@ -382,7 +387,11 @@ function setLanguage(lang: Lang): void {
         return;
     }
     activeLang = lang;
-    localStorage.setItem("yulang-playground-lang", lang);
+    try {
+        localStorage.setItem("yulang-playground-lang", lang);
+    } catch (error) {
+        console.warn("Yulang language persistence failed", error);
+    }
     applyLanguage();
     renderExamplePicker();
     renderRunOutput();
@@ -428,6 +437,7 @@ function setupExampleButtons(): void {
 }
 
 function renderExamplePicker(): void {
+    updateExampleTitle();
     renderExampleCategoryButtons();
     renderExampleButtons();
 }
@@ -502,7 +512,12 @@ function loadExample(index: number): void {
     updateExampleButtonState();
 }
 
+function updateExampleTitle(): void {
+    requireElement<HTMLElement>("#example-title").textContent = examples[activeExampleIndex].label[activeLang];
+}
+
 function updateExampleButtonState(): void {
+    updateExampleTitle();
     exampleButtons.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
         const index = Number(button.dataset.exampleIndex);
         const example = examples[index];
@@ -588,7 +603,7 @@ function keepSourceScrollAtOrigin(): void {
 }
 
 function resolveInitialLang(): Lang {
-    const stored = localStorage.getItem("yulang-playground-lang");
+    const stored = preference("lang");
     if (stored === "ja" || stored === "en") {
         return stored;
     }

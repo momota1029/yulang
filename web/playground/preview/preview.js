@@ -1,12 +1,13 @@
 // A local single-file build supplies blob URLs for these same assets.
 const asset = name => globalThis.yumarkFiles?.[name] ?? name;
-const [{ draw, remember, region }, { archive }, { inspection }] = await Promise.all([
-    import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")),
+const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }] = await Promise.all([
+    import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")), import(asset("./display.js")),
 ]);
 
 const $ = id => document.getElementById(id);
 const source = $("source"), mirror = $("mirror"), desk = $("desk"), state = $("state");
-const files = Object.create(null), tabs = new Map(), positions = new Map();
+const files = Object.create(null), tabs = new Map();
+let positions;
 let file, worker, timer, watchdog, onEdit, busy = false, ready = false, composing = false;
 let frame, zoom, revision = 0, requested = 0, displayed = -1, started;
 const testing = new URLSearchParams(location.search).has("measure");
@@ -18,16 +19,17 @@ const names = inspection(source, $("names"), query => {
         query.attachments ? bibliography(path) : path.endsWith(".yu")));
     worker.postMessage({revision, query: {...query, file, sources}});
     return true;
-}, go, textRect);
+}, go, textRect, t);
 
 function status(text, kind = "") {
-    state.textContent = text;
+    state.textContent = state.title = text;
     state.dataset.kind = kind;
 }
 
 function position() {
     const lines = source.value.slice(0, source.selectionStart).split("\n");
-    $("position").textContent = lines.length + " 行　" + (lines.at(-1).length + 1) + " 列";
+    const column = lines.at(-1).length + 1;
+    $("position").textContent = t(lines.length + " 行　" + column + " 列", "Ln " + lines.length + ", Col " + column);
 }
 
 // Display the new text immediately. Color just the active manuscript
@@ -135,7 +137,7 @@ function paint() {
     requestAnimationFrame(() => requestAnimationFrame(() => {
         if (id !== revision) return;
         const elapsed = performance.now() - started;
-        $("time").textContent = "表示まで " + Math.round(elapsed) + " ms";
+        $("time").textContent = t("表示まで ", "Rendered in ") + Math.round(elapsed) + " ms";
         if (testing) dispatchEvent(new CustomEvent("painted", {detail: {frame, elapsed}}));
     }));
 }
@@ -177,8 +179,12 @@ function invalidatePDF() {
     documentURL = undefined;
 }
 
+function pages(count) {
+    return t("全 " + count + " 頁", count + (count === 1 ? " page" : " pages"));
+}
+
 function showPDF() {
-    $("pdf-pages").textContent = "全 " + frame.count + " 頁";
+    $("pdf-pages").textContent = pages(frame.count);
     $("download").href = documentURL;
     const fallback = navigator.pdfViewerEnabled === false;
     $("no-viewer").hidden = !fallback;
@@ -191,8 +197,8 @@ pdf.onclick = () => {
     if (busy || displayed !== revision || !worker || !ready) return;
     if (documentURL) return showPDF();
     pdf.disabled = true;
-    pdf.textContent = "PDF 作成中";
-    exportTimer = setTimeout(() => fail("PDF の作成が 30 秒を超えたため停止", true), 30000);
+    pdf.textContent = t("PDF 作成中", "Creating PDF");
+    exportTimer = setTimeout(() => fail(t("PDF の作成が 30 秒を超えたため停止", "PDF export timed out after 30 seconds."), true), 30000);
     worker.postMessage({revision, pdf: true});
 };
 
@@ -206,14 +212,14 @@ function fail(message, fatal, site) {
         worker = null;
         ready = false;
     }
-    $("run").textContent = fatal ? "再起動" : "再組版";
+    $("run").textContent = fatal ? t("再起動", "Restart") : t("再組版", "Typeset");
     const error = $("error");
     error.textContent = message;
     if (site && tabs.has(site.file)) {
         const target = document.createElement("button");
         const id = revision;
         target.type = "button";
-        target.textContent = site.file + " の " + site.line + " 行目へ";
+        target.textContent = t(site.file + " の " + site.line + " 行目へ", site.file + ", line " + site.line);
         target.onclick = () => {
             if (revision === id && !error.hidden) go(site.file, site);
         };
@@ -221,9 +227,9 @@ function fail(message, fatal, site) {
     }
     error.hidden = false;
     $("empty").hidden = true;
-    status(frame ? "エラー · 前の紙面を表示中" : "組版エラー", "error");
+    status(frame ? t("エラー · 前の紙面を表示中", "Error · Showing previous pages") : t("組版エラー", "Typesetting error"), "error");
     $("time").textContent = "";
-    $("info").textContent = "原稿を修正して再組版";
+    $("info").textContent = t("原稿を修正して再組版", "Edit the manuscript and try again");
     if (fatal && requested !== revision && !composing) { requested = revision; schedule(); }
 }
 
@@ -234,10 +240,11 @@ function send() {
     if (!ready) return;
     busy = true;
     requested = revision;
-    worker.postMessage({revision, files, viewport: viewport(), reset: testing && document.body.hasAttribute("data-reset")});
-    status("組版中", "busy");
-    $("run").textContent = "停止";
-    watchdog = setTimeout(() => fail("組版が 15 秒を超えたため停止", true), 15000);
+    worker.postMessage({revision, files, viewport: viewport(), full: !frame,
+        english: document.documentElement.lang === "en", reset: testing && document.body.hasAttribute("data-reset")});
+    status(t("組版中", "Typesetting"), "busy");
+    $("run").textContent = t("停止", "Stop");
+    watchdog = setTimeout(() => fail(t("組版が 15 秒を超えたため停止", "Typesetting timed out after 15 seconds."), true), 15000);
 }
 
 function schedule() {
@@ -261,12 +268,12 @@ function applyPatch(previous, {entries, pages, ...info}) {
 
 function start() {
     ready = false;
-    status("準備中", "busy");
+    status(t("準備中", "Preparing"), "busy");
     worker = new Worker(asset("./worker.js"));
-    worker.postMessage(globalThis.yumarkBlobs);
+    worker.postMessage({blobs: globalThis.yumarkBlobs, lang: document.documentElement.lang});
     const owner = worker;
     worker.onerror = e => {
-        if (worker === owner) fail(e.message || "Worker の起動に失敗", true);
+        if (worker === owner) fail(e.message || t("Worker の起動に失敗", "Worker failed to start"), true);
     };
     worker.onmessage = ({data}) => {
         if (worker !== owner) return;
@@ -285,7 +292,7 @@ function start() {
             pdf.textContent = "PDF";
             pdf.disabled = false;
             if (data.exportError) {
-                $("error").textContent = "PDF の作成に失敗　" + data.exportError;
+                $("error").textContent = t("PDF の作成に失敗　", "PDF export failed. ") + data.exportError;
                 $("error").hidden = false;
                 return;
             }
@@ -320,7 +327,7 @@ function start() {
         }
         clearTimeout(watchdog);
         busy = false;
-        $("run").textContent = "再組版";
+        $("run").textContent = t("再組版", "Typeset");
         if (data.revision !== revision) {
             clearTimeout(timer);
             send();
@@ -329,7 +336,7 @@ function start() {
         requestColors();
         if (data.error) { fail(data.error, false, data.site); return; }
         if (data.base !== undefined && data.base !== displayed) {
-            fail("差分の基準と表示中の原稿が一致しない", true);
+            fail(t("差分の基準と表示中の原稿が一致しない", "The preview and the edited version are out of sync."), true);
             return;
         }
         frame = data.base === undefined ? data.frame : applyPatch(frame, data.frame);
@@ -338,13 +345,15 @@ function start() {
         pdf.disabled = false;
         scrolling = false;
         $("empty").hidden = $("error").hidden = true;
-        $("count").textContent = "全 " + frame.count + " 頁";
-        $("info").textContent = frame.reused && !frame.paragraphs ? "コンパイル済みのコードを再利用" :
-            frame.reused ? "コードと " + frame.paragraphs + " 段落を再利用" :
-            frame.paragraphs ? frame.paragraphs + " 段落を再利用" : "紙面をクリックして原稿へ";
+        $("count").textContent = pages(frame.count);
+        const n = frame.paragraphs;
+        const reused = n + (n === 1 ? " paragraph" : " paragraphs");
+        $("info").textContent = frame.reused && !n ? t("コンパイル済みのコードを再利用", "Reused compiled code") :
+            frame.reused ? t("コードと " + n + " 段落を再利用", "Reused code and " + reused) :
+            n ? t(n + " 段落を再利用", "Reused " + reused) : t("紙面をクリックして原稿へ", "Click the page to find its source");
         awaitingPaint = true;
         paint();
-        status("組版済み");
+        status(t("組版済み", "Ready"));
     };
 }
 
@@ -354,7 +363,7 @@ function update() {
     invalidatePDF();
     started = performance.now();
     revision++;
-    status("編集中", "busy");
+    status(t("編集中", "Editing"), "busy");
     if (!composing) schedule();
 }
 let highlightTimer;
@@ -378,7 +387,7 @@ $("run").onclick = () => {
     if (busy) {
         clearTimeout(timer);
         requested = revision;
-        fail("組版を停止", true);
+        fail(t("組版を停止", "Typesetting stopped"), true);
     } else {
         update();
     }
@@ -401,17 +410,22 @@ function addTab(name, title) {
 }
 
 try {
-    const list = {main: "親原稿", introduction: "序論", method: "方法", conclusion: "結論", experiment: "計算"};
-    await Promise.all(Object.entries(list).map(async ([id, title]) => {
-        const name = id + ".yu";
-        addTab(name, title).disabled = true;
-        const response = await fetch(asset(name));
-        if (!response.ok) throw Error(name + " を読み込めない");
-        files[name] = (await response.text()).replace(/\r\n?/g, "\n");
-    }));
-    for (const tab of tabs.values()) tab.disabled = false;
+    const titles = {
+        "main.yu": ["親原稿", "Main"], "introduction.yu": ["序論", "Intro"],
+        "method.yu": ["方法", "Method"], "conclusion.yu": ["結論", "Conclusion"],
+        "experiment.yu": ["計算", "Calculation"],
+    };
+    const samples = {ja: {}, en: {}};
+    await Promise.all(Object.entries(samples).flatMap(([lang, book]) =>
+        Object.keys(titles).map(async name => {
+            const response = await fetch(asset(lang === "ja" ? name : "en/" + name));
+            if (!response.ok) throw Error(t(name + " を読み込めない", "Cannot load " + name));
+            book[name] = (await response.text()).replace(/\r\n?/g, "\n");
+        })
+    ));
+    for (const name of Object.keys(titles)) addTab(name, "");
     source.disabled = $("run").disabled = false;
-    onEdit = archive(files, () => file, book => {
+    const drafts = archive(files, () => file, (book, imported) => {
         for (const [name, tab] of tabs) {
             if (Object.hasOwn(book.files, name)) continue;
             delete files[name];
@@ -420,11 +434,30 @@ try {
         }
         for (const name of Object.keys(book.files)) if (!tabs.has(name)) addTab(name, name);
         Object.assign(files, book.files);
-        positions.clear();
+        if (imported) positions.clear();
         file = undefined;
         select(book.active);
         if (onEdit) update();
+    }, samples);
+    const selections = {ja: new Map(), en: new Map()};
+    display(language => {
+        // Invalidate the entire previous proof, including late worker replies.
+        // The worker and fonts survive a switch. A theme change never comes here.
+        if (file) positions.set(file, [source.selectionStart, source.selectionEnd, source.scrollTop]);
+        positions = selections[language];
+        frame = stride = undefined;
+        displayed = -1;
+        awaitingPaint = scrolling = composing = false;
+        $("paper").replaceChildren();
+        $("paper").removeAttribute("style");
+        desk.scrollTo(0, 0);
+        $("count").textContent = $("time").textContent = $("zoom").textContent = "";
+        $("info").textContent = "Wasm";
+        $("run").textContent = busy ? t("停止", "Stop") : t("再組版", "Typeset");
+        for (const [name, title] of Object.entries(titles)) tabs.get(name).textContent = t(...title);
+        drafts.switchTo(language);
     });
+    onEdit = drafts.edit;
     $("attach").disabled = false;
     $("attach").onclick = () => $("attachment").click();
     $("attachment").onchange = async event => {
@@ -434,18 +467,18 @@ try {
         const before = revision;
         const name = input.name;
         if (!/^[^/\\\x00-\x1f]+\.(?:bib|toml|txt|csv)$/i.test(name)) {
-            alert("資料には .bib、.toml、.txt、.csv を選んでください。");
+            alert(t("資料には .bib、.toml、.txt、.csv を選んでください。", "Choose a .bib, .toml, .txt or .csv file."));
             return;
         }
         let text;
         try {
             text = new TextDecoder("utf-8", {fatal:true}).decode(await input.arrayBuffer());
         } catch {
-            alert("UTF-8 の資料を読み込めませんでした。");
+            alert(t("UTF-8 の資料を読み込めませんでした。", "Cannot read the attachment as UTF-8."));
             return;
         }
         if (revision !== before) return;
-        if (tabs.has(name) && !confirm(name + " を置き換える？")) return;
+        if (tabs.has(name) && !confirm(t(name + " を置き換える？", "Replace " + name + "?"))) return;
         if (!tabs.has(name)) addTab(name,name);
         files[name] = text.replace(/\r\n?/g, "\n");
         if (file === name) file = undefined;
@@ -455,7 +488,6 @@ try {
         onEdit();
         update();
     };
-    if (!file) select("main.yu");
     started = performance.now();
     start();
 } catch (e) {

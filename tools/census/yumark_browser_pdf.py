@@ -21,6 +21,7 @@ def check(binary, preview, work):
         return downloaded
 
     article = compare("article", BOOK / "main.yu")
+    assert compare("article-en", BOOK / "en/main.yu") != article
     sources = BOOK.parent / "yumark_sources"
     original = compare("sources", sources / "main.yu")
     # The saved draft and its restored copy could agree with each other

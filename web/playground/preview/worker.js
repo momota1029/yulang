@@ -3,9 +3,11 @@ const asset = name => urls[name] ?? name;
 
 const symbols = "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧+−=0123456789√()×,⋅≤≥→∑∫C";
 const known = new Set();
+let english = false;
+const t = (ja, en) => english ? en : ja;
 async function font(name) {
     const response = await fetch(asset(name + ".otf"));
-    if (!response.ok) throw Error(name + " を読み込めない");
+    if (!response.ok) throw Error(t(name + " を読み込めない", "Cannot load " + name));
     return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -31,7 +33,7 @@ function serve(session, region, heading) {
 
     function lookup(revision, {sources, file, cursor, complete, selection}) {
         const wanted = selection || (!complete && indexed === revision && session.citation_key(file, cursor));
-        if (!complete && !wanted) return {note:"検索する文献キーを選択してください"};
+        if (!complete && !wanted) return {note:t("検索する文献キーを選択してください", "Select a citation key to look up.")};
         const hits = [], skipped = [], names = new Map();
         for (const path of Object.keys(sources).sort()) {
             const view = attachment(revision, path, sources[path]);
@@ -43,18 +45,18 @@ function serve(session, region, heading) {
                     if (!names.has(key)) names.set(key, new Set());
                     names.get(key).add(path);
                 } else if (key === wanted) {
-                    hits.push([path, line + " 行目　" + key, range]);
+                    hits.push([path, t(line + " 行目　", "Line " + line + "  ") + key, range]);
                 }
             }
         }
         if (complete) {
             for (const key of Array.from(names.keys()).sort()) {
-                hits.push([key, "添付資料　" + Array.from(names.get(key)).join("、")]);
+                hits.push([key, t("添付資料　", "Attached  ") + Array.from(names.get(key)).join(t("、", ", "))]);
             }
         }
         const notes = [];
-        if (!hits.length) notes.push(complete ? "添付資料に入力候補がありません" : "添付資料に同名の文献キーがありません");
-        if (skipped.length) notes.push("解析できなかった資料　" + skipped.join("、"));
+        if (!hits.length) notes.push(complete ? t("添付資料に入力候補がありません", "No suggestions in attachments.") : t("添付資料に同名の文献キーがありません", "No matching keys in attachments."));
+        if (skipped.length) notes.push(t("解析できなかった資料　", "Could not read  ") + skipped.join(t("、", ", ")));
         return {hits, note:notes.join("\n")};
     }
 
@@ -102,7 +104,7 @@ function serve(session, region, heading) {
         }
         if (data.pdf) {
             try {
-                if (revision !== current?.revision) throw "紙面の更新後にもう一度試してください。";
+                if (revision !== current?.revision) throw t("紙面の更新後にもう一度試してください。", "Try again after the preview updates.");
                 const pdf = current.proof.pdf();
                 self.postMessage({revision, pdf}, [pdf.buffer]);
             } catch (e) {
@@ -121,14 +123,15 @@ function serve(session, region, heading) {
                 pending?.proof.free();
                 pending = undefined;
                 if (reset) session.reset();
+                english = data.english;
                 if (revision !== scanRevision) scanned.clear();
                 indexed = revision;
-                const proof = session.build(JSON.stringify(files));
+                const proof = session.build(JSON.stringify(files), english);
                 pending = {proof, revision, info: JSON.parse(proof.info())};
             }
             const {proof, info} = scroll ? current : pending;
             const {first, end} = region(info, viewport);
-            const patch = !scroll && !reset && current?.range?.first === first && current.range.end === end;
+            const patch = !scroll && !reset && !data.full && current?.range?.first === first && current.range.end === end;
             if (!scroll) pending.range = {first, end};
             const view = patch ? proof.patch(current.proof, first, end) : proof.view(first, end);
             const frame = {...info, ...JSON.parse(view)};
@@ -152,7 +155,8 @@ function serve(session, region, heading) {
 
 // A file:// worker needs object URLs in its own origin. A served build
 // loads the same resources relative to this script.
-self.onmessage = async ({data: blobs}) => {
+self.onmessage = async ({data: {blobs, lang}}) => {
+    english = lang === "en";
     try {
         for (const [name, data] of Object.entries(blobs ?? {})) {
             urls[name] = data instanceof WebAssembly.Module ? data : URL.createObjectURL(data);

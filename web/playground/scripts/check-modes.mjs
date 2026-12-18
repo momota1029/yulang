@@ -56,6 +56,57 @@ try {
     await mark.click();
     assert.equal(await src.inputValue(),edited);
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
+    // Theme changes must keep the canvas, PDF and current draft. Language
+    // changes have independent sources and must never reuse the other PDF.
+    const lang = value => page.locator('[data-language-choice="' + value + '"]').click();
+    const theme = async value => {
+        await page.locator('[data-theme-choice="' + value + '"]').click();
+        await preview.locator('html[data-resolved-theme="' + value + '"]').waitFor();
+    };
+    const canvas = preview.locator("#paper canvas").first();
+    await canvas.evaluate(c => window.originalCanvas = c);
+    await theme("dark");
+    assert.ok(await canvas.evaluate(c => c === window.originalCanvas &&
+        getComputedStyle(c).colorScheme === "light" &&
+        c.getContext("2d").getImageData(0,0,1,1).data.every(x => x === 255)));
+    assert.equal(await src.inputValue(), edited);
+    await lang("en");
+    await preview.locator('html[lang="en"] #pdf:enabled').waitFor();
+    assert.equal(await preview.locator("#state").textContent(), "Ready");
+    assert.equal(await preview.locator("#count").textContent(), "2 pages");
+    assert.match(await src.inputValue(), /\n\n\.\.\.\n\n\\title: Where should a page end\?/);
+    assert.equal(await preview.locator("#download").getAttribute("href"), null);
+    await exportPDF();
+    const englishPDF = await preview.locator("#download").getAttribute("href");
+    await theme("light");
+    assert.ok(englishPDF && englishPDF === await preview.locator("#download").getAttribute("href"));
+    await page.emulateMedia({colorScheme: "dark"});
+    await page.locator('[data-theme-choice="system"]').click();
+    await preview.locator('html[data-resolved-theme="dark"]').waitFor();
+    if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/english-dark.png"});
+    await page.emulateMedia({colorScheme: "light"});
+    await preview.locator('html[data-resolved-theme="light"]').waitFor();
+    const tab = name => preview.locator('nav button[title="' + name + '.yu"]').click();
+    await tab("method");
+    const method = await src.inputValue();
+    assert.match(method, /Measuring empty space/);
+    await src.fill(method + "\n\n\\unknown()");
+    await preview.locator("#error button").waitFor();
+    assert.match(await preview.locator("#error").textContent(), /method\.yu, line \d+.*Unknown name/);
+    assert.ok(await preview.locator("#pdf").isDisabled());
+    const enEdit = method + "\n\nAn English note.";
+    await src.fill(enEdit);
+    await lang("ja");
+    await preview.locator('html[lang="ja"] #pdf:enabled').waitFor();
+    assert.equal(await src.inputValue(), edited);
+    await lang("en");
+    await preview.locator('html[lang="en"] #pdf:enabled').waitFor();
+    assert.equal(await src.inputValue(), enEdit);
+    assert.equal(await preview.locator("#filename").textContent(), "method.yu");
+    assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length, 1);
+    assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3);
+    await lang("ja");
+    await preview.locator('html[lang="ja"] #pdf:enabled').waitFor();
     await page.setViewportSize({width:320,height:845});
     await checkCommandFix(preview, true);
     await exportPDF();
@@ -69,8 +120,15 @@ try {
         }
         if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/"+await mode.getAttribute("id")+".png"});
     }
+    await page.reload();
+    await mark.click();
+    await preview.locator('html[lang="ja"] #pdf:enabled').waitFor();
+    assert.equal(await src.inputValue(), edited);
+    await lang("en");
+    await preview.locator('html[lang="en"] #pdf:enabled').waitFor();
+    assert.equal(await src.inputValue(), enEdit);
     assert.deepEqual(errors,[]);
-    console.log("Vertical tabs, lazy resources, editor retention and PDF download OK");
+    console.log("Vertical tabs, lazy resources, bilingual drafts, theme changes and PDF download OK");
 } finally {
     await browser?.close();
     server.httpServer.close();

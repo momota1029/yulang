@@ -304,7 +304,8 @@ impl Preview {
         self.citations.query(Path::new(file), cursor, complete)
     }
 
-    pub fn build(&mut self, json: &str) -> Result<Proof, JsValue> {
+    pub fn build(&mut self, json: &str, english: Option<bool>) -> Result<Proof, JsValue> {
+        let english = english.unwrap_or(false);
         self.citations = Default::default();
         let start = now();
         let files: HashMap<PathBuf, Arc<str>> =
@@ -330,6 +331,9 @@ impl Preview {
                     ));
                 };
                 let message = match e.cause {
+                    Cause::Unknown(name) if english => format!("Unknown name “{name}”"),
+                    Cause::Duplicate(name) if english => format!("Duplicate name “{name}”"),
+                    Cause::Ambiguous(name) if english => format!("Ambiguous name “{name}”"),
                     Cause::Unknown(name) => format!("「{name}」という名前が見つかりません"),
                     Cause::Duplicate(name) => format!("「{name}」が重複しています"),
                     Cause::Ambiguous(name) => format!("「{name}」の候補が複数あります"),
@@ -391,6 +395,7 @@ impl Preview {
                     return JsValue::from_str(&error.message);
                 };
                 let message = match error.missing {
+                    Some(key) if english => format!("No bibliography entry for “{key}”"),
                     Some(key) => format!("参考文献に「{key}」が見つかりません"),
                     None => error.message,
                 };

@@ -5,6 +5,23 @@
 解析、コンパイルと実行は Web Worker が担当する。実行中に停止ボタンを押すか
 コードを編集すると、その Worker を終了する。再実行は Ctrl+Enter または ⌘+Enter。
 
+## 言語と配色
+
+画面上部の「日本語」「English」と「自動」「ライト」「ダーク」は Yulang と Yumark で共通。
+「自動」は OS の配色に追従する。Yumark の紙面と PDF はどの配色でも白いまま。
+配色を変えても再組版せず、生成した PDF は引き続き保存できる。
+
+Yumark で言語を選ぶと、操作画面と一緒に
+[日本語の論文](../../examples/yumark_article/main.yu)と
+[英語の論文](../../examples/yumark_article/en/main.yu)が切り替わる。
+どちらも改ページの例で、計算、図表、参考文献まで含む。
+下書きと添付資料は言語ごとに分けて保存する。以前の下書きは「日本語」で開く。
+保存が無効な環境でも、画面を閉じるまでは両方の編集を保持する。
+ファイルとして保存する場合は、表示中の言語の原稿一式だけが対象となる。
+
+原稿では [正書法](../../notes/style/yulang.md#yumark-の末尾原稿)に沿って
+`...` の前後に空行を一行ずつ置く。直後の一行は区切りに含まれる。
+
 ## 編集支援
 
 コードの入力中は字句を色分けし、入力が止まると
@@ -100,7 +117,11 @@ npm ci --prefix web/playground
 sh web/playground/scripts/build-preview.sh
 ```
 
-Wizer がインストールされていれば、標準ライブラリと見本を事前にコンパイルする。
+単体 HTML では上部の選択欄で言語と配色を変更できる。
+`--packages` で作る方眼紙の見本も
+[日本語](../../examples/yumark_packages/main.yu)と[英語](../../examples/yumark_packages/en/main.yu)を収録する。
+Wizer がインストールされていれば、標準ライブラリと日本語の見本を事前にコンパイルする。
+英語の見本も同じ Wasm と書体を使い、原稿に応じてコンパイルする。
 保存した下書きの読込み、実行、組版はブラウザで行う。
 `--no-precompile` で容量の小さい通常版を作れる。`--precompile` は Wizer を必須とする。
 どちらの HTML も通常の Playground の配布物には含めない。

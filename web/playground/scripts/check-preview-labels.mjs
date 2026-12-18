@@ -36,6 +36,14 @@ try {
     const equation = child.indexOf("$$:walk") + 3;
     assert.deepEqual(await input.evaluate(e=>[e.selectionStart,e.selectionEnd]),[equation,equation+4]);
     assert.equal(await page.locator("#pdf").isEnabled(),true);
+    await page.locator("#language").selectOption("en");
+    await page.locator('html[lang="en"] #pdf:enabled').waitFor();
+    assert.match(await input.inputValue(), /Two distances on a grid/);
+    await page.locator('nav button[title="method.yu"]').click();
+    assert.match(await input.inputValue(), /Step counts and distances/);
+    await page.locator("#language").selectOption("ja");
+    assert.equal(await input.inputValue(), child);
+    assert.deepEqual(await input.evaluate(e=>[e.selectionStart,e.selectionEnd]),[equation,equation+4]);
     assert.deepEqual(errors,[]);
     console.log("Offline equation completion and jump from parent to child OK");
 } finally {

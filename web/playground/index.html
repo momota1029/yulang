@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Yulang Playground</title>
+    <link rel="icon" href="data:," />
     <meta
       name="description"
       content="Try Yulang in your browser."
@@ -39,6 +40,52 @@
           <h1>Yulang</h1>
           <p>A functional core with algebraic effects, shaped by lightweight scripting syntax.</p>
         </div>
+        <div class="preferences">
+          <div class="theme-switch" role="group" aria-label="Theme">
+            <button
+              class="theme-button"
+              type="button"
+              data-theme-choice="system"
+              data-i18n="themeSystem"
+            >
+              Auto
+            </button>
+            <button
+              class="theme-button"
+              type="button"
+              data-theme-choice="light"
+              data-i18n="themeLight"
+            >
+              Light
+            </button>
+            <button
+              class="theme-button"
+              type="button"
+              data-theme-choice="dark"
+              data-i18n="themeDark"
+            >
+              Dark
+            </button>
+          </div>
+          <div class="language-switch" role="group" aria-label="Language">
+            <button
+              class="language-button"
+              type="button"
+              data-language-choice="ja"
+              lang="ja"
+            >
+              日本語
+            </button>
+            <button
+              class="language-button"
+              type="button"
+              data-language-choice="en"
+              lang="en"
+            >
+              English
+            </button>
+          </div>
+        </div>
         <nav class="site-nav" aria-label="Primary">
           <a class="lang-ja" href="/ja/guide/">ガイド</a>
           <a class="lang-en" href="/guide/" lang="en">Guide</a>
@@ -66,53 +113,8 @@
         <section class="workspace" id="code-pane" role="tabpanel" aria-labelledby="code-tab">
           <div class="editor-pane">
             <div class="pane-head">
-              <div class="pane-actions">
-                <div class="theme-switch" role="group" aria-label="Theme">
-                  <button
-                    class="theme-button"
-                    type="button"
-                    data-theme-choice="system"
-                    data-i18n="themeSystem"
-                  >
-                    Auto
-                  </button>
-                  <button
-                    class="theme-button"
-                    type="button"
-                    data-theme-choice="light"
-                    data-i18n="themeLight"
-                  >
-                    Light
-                  </button>
-                  <button
-                    class="theme-button"
-                    type="button"
-                    data-theme-choice="dark"
-                    data-i18n="themeDark"
-                  >
-                    Dark
-                  </button>
-                </div>
-                <div class="language-switch" role="group" aria-label="Language">
-                  <button
-                    class="language-button"
-                    type="button"
-                    data-language-choice="ja"
-                    lang="ja"
-                  >
-                    日本語
-                  </button>
-                  <button
-                    class="language-button"
-                    type="button"
-                    data-language-choice="en"
-                    lang="en"
-                  >
-                    English
-                  </button>
-                </div>
-                <button id="run-button" type="button" data-i18n="run">Run</button>
-              </div>
+              <strong id="example-title"></strong>
+              <button id="run-button" type="button" data-i18n="run">Run</button>
             </div>
             <div class="example-picker">
               <input

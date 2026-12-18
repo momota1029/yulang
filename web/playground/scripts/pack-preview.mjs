@@ -9,13 +9,13 @@ const read = (file, encoding = "utf8") => readFileSync(join(dir, file), encoding
 const assets = {
     "HaranoAji-LICENSE.txt": "text/plain", "STIXTwoMath-OFL.txt": "text/plain",
     "./paper.js": "text/javascript", "preview.js": "text/javascript",
-    "./archive.js": "text/javascript", "./inspect.js": "text/javascript",
+    "./display.js": "text/javascript", "./archive.js": "text/javascript", "./inspect.js": "text/javascript",
     "./yumark_preview.js": "text/javascript", "yumark_preview_bg.wasm": "application/wasm",
     "HaranoAjiMincho-Regular.otf": "font/otf", "HaranoAjiGothic-Medium.otf": "font/otf",
     "STIXTwoMath-Regular.otf": "font/otf",
 };
 for (const file of readdirSync("examples/yumark_article")) {
-    if (file.endsWith(".yu")) assets[file] = "text/plain";
+    if (file.endsWith(".yu")) assets[file] = assets["en/" + file] = "text/plain";
 }
 const payload = Object.entries(assets).map(([name, type]) => {
     const bytes = read(name, null);

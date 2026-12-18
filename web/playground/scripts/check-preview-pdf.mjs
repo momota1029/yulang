@@ -37,6 +37,13 @@ try {
         await page.locator("#close").click();
     };
     await savePDF("article");
+    await page.locator("#theme").selectOption("dark");
+    await page.locator("#language").selectOption("en");
+    await page.locator('html[lang="en"][data-resolved-theme="dark"]').waitFor();
+    await savePDF("article-en");
+    await page.locator("#language").selectOption("ja");
+    await page.locator("#theme").selectOption("light");
+    await ready();
     const sample = new URL("../../../examples/yumark_sources/",import.meta.url);
     const article = await source.inputValue();
     const tab = name => page.locator(`nav button[title="${name}"]`).click();

@@ -40,10 +40,15 @@ for face in STIXTwoMath-Regular HaranoAjiMincho-Regular HaranoAjiGothic-Medium; 
     cp "$path" "$dest/$face.otf"
 done
 # Preserve the same five editor slots and archive format in both demos.
+mkdir -p "$dest/en"
 if [ "$example" = packages ]; then
-    for slot in introduction conclusion experiment; do : > "$dest/$slot.yu"; done
+    for slot in introduction conclusion experiment; do
+        : > "$dest/$slot.yu"
+        : > "$dest/en/$slot.yu"
+    done
 fi
 cp examples/yumark_"$example"/*.yu web/playground/preview/* "$dest/"
+cp examples/yumark_"$example"/en/*.yu "$dest/en/"
 cp web/playground/fonts/*.txt "$dest/"
 if [ "${1:-}" = --playground ]; then exit 0; fi
 node web/playground/scripts/pack-preview.mjs "$dest"
