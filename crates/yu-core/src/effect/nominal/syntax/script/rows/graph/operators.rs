@@ -156,9 +156,8 @@ impl Graph {
             .pending
             .iter()
             .copied()
-            .filter(|(_, t)| !carriers.contains_key(t))
-            .collect();
-        shapes.close(edges, &self.spreads)?;
+            .filter(|(_, t)| !carriers.contains_key(t));
+        shapes.close_stream(edges, &self.spreads)?;
         if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {
             self.expand_equality(&shapes, &mut carriers);
         }

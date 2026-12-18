@@ -1010,7 +1010,10 @@ impl Graph {
             &self.lists,
             &self.variants,
         );
-        if shapes.close(self.pending.clone(), &self.spreads).is_none() {
+        if shapes
+            .close_stream(self.pending.iter().copied(), &self.spreads)
+            .is_none()
+        {
             if self.local_conflict() {
                 return Some(false);
             }

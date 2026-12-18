@@ -57,13 +57,8 @@ impl Graph {
             &self.lists,
             &self.variants,
         );
-        let rest = self
-            .pending
-            .iter()
-            .copied()
-            .filter(|(_, t)| !joins[*t])
-            .collect();
-        if shapes.close(rest, &self.spreads).is_none() {
+        let rest = self.pending.iter().copied().filter(|(_, t)| !joins[*t]);
+        if shapes.close_stream(rest, &self.spreads).is_none() {
             // Preserve the original obligations for the diagnostic pass.
             return;
         }

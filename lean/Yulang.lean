@@ -212,6 +212,7 @@ import Yulang.ManuscriptEdits
 import Yulang.PrimitiveMemo
 import Yulang.ScriptBatches
 import Yulang.ClosedInitializers
+import Yulang.ShapeQueue
 import Yulang.RunBeforeCheck
 import Yulang.PackedCenterEdges
 import Yulang.ColumnLayout

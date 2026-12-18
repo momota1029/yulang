@@ -108,6 +108,22 @@ impl Classes {
         }
     }
 
+    // ShapeQueue.equivalent. While the initial equations are available
+    // by reference, the pending FIFO is the unread suffix followed by
+    // these generated child equations. Preserve the left representative
+    // and the first failure, including in filtered operator and join probes.
+    pub fn close_stream(
+        &mut self,
+        initial: impl Iterator<Item = (Id, Id)>,
+        spreads: &BTreeMap<Id, product::Spread<Id>>,
+    ) -> Option<()> {
+        let mut generated = VecDeque::new();
+        for (x, y) in initial {
+            self.merge(x, y, &mut generated)?;
+        }
+        self.close(generated, spreads)
+    }
+
     pub fn close(
         &mut self,
         mut work: VecDeque<(Id, Id)>,
@@ -115,7 +131,12 @@ impl Classes {
     ) -> Option<()> {
         let mut left = TREE_LIMIT;
         loop {
-            self.unite(&mut work)?;
+            while let Some((x, y)) = work.pop_front() {
+                self.merge(x, y, &mut work)?;
+            }
+            for i in 0..self.len() {
+                self.parent[i] = self.root(i);
+            }
             if spreads.is_empty() {
                 break;
             }
@@ -171,52 +192,47 @@ impl Classes {
         Some(())
     }
 
-    fn unite(&mut self, work: &mut VecDeque<(Id, Id)>) -> Option<()> {
-        while let Some((x, y)) = work.pop_front() {
-            let (x, y) = (self.root(x), self.root(y));
-            if x == y {
-                continue;
-            }
-            self.parent[y] = x;
-            match (self.shape[x], self.shape[y]) {
-                (Shape::Unknown, head) => self.shape[x] = head,
-                (_, Shape::Unknown) => (),
-                (Shape::Arrow(a), Shape::Arrow(b)) => {
-                    work.push_back((a.input, b.input));
-                    work.push_back((a.output, b.output));
-                }
-                (Shape::List(a), Shape::List(b)) => work.push_back((a, b)),
-                (Shape::Variant(a), Shape::Variant(b)) => {
-                    let (other, left) = &self.variants[a];
-                    let (head, right) = &self.variants[b];
-                    if head.owner != other.owner {
-                        return None;
-                    }
-                    work.push_back((*left, *right));
-                }
-                (Shape::Product(a), Shape::Product(b)) => {
-                    let right = std::mem::take(&mut self.products[b]);
-                    let left = &mut self.products[a];
-                    if product::tuple(left) != product::tuple(&right)
-                        || product::tuple(left) && left.len() != right.len()
-                    {
-                        return None;
-                    }
-                    for (key, v) in right {
-                        if let Some(&u) = left.get(&key) {
-                            work.push_back((u, v));
-                        } else {
-                            left.insert(key, v);
-                        }
-                    }
-                }
-                _ => return None,
-            }
-            self.shape[y] = Shape::Unknown;
+    fn merge(&mut self, x: Id, y: Id, work: &mut VecDeque<(Id, Id)>) -> Option<()> {
+        let (x, y) = (self.root(x), self.root(y));
+        if x == y {
+            return Some(());
         }
-        for i in 0..self.len() {
-            self.parent[i] = self.root(i);
+        self.parent[y] = x;
+        match (self.shape[x], self.shape[y]) {
+            (Shape::Unknown, head) => self.shape[x] = head,
+            (_, Shape::Unknown) => (),
+            (Shape::Arrow(a), Shape::Arrow(b)) => {
+                work.push_back((a.input, b.input));
+                work.push_back((a.output, b.output));
+            }
+            (Shape::List(a), Shape::List(b)) => work.push_back((a, b)),
+            (Shape::Variant(a), Shape::Variant(b)) => {
+                let (other, left) = &self.variants[a];
+                let (head, right) = &self.variants[b];
+                if head.owner != other.owner {
+                    return None;
+                }
+                work.push_back((*left, *right));
+            }
+            (Shape::Product(a), Shape::Product(b)) => {
+                let right = std::mem::take(&mut self.products[b]);
+                let left = &mut self.products[a];
+                if product::tuple(left) != product::tuple(&right)
+                    || product::tuple(left) && left.len() != right.len()
+                {
+                    return None;
+                }
+                for (key, v) in right {
+                    if let Some(&u) = left.get(&key) {
+                        work.push_back((u, v));
+                    } else {
+                        left.insert(key, v);
+                    }
+                }
+            }
+            _ => return None,
         }
+        self.shape[y] = Shape::Unknown;
         Some(())
     }
 
@@ -265,6 +281,56 @@ impl Classes {
 mod tests {
     use super::*;
     use product::Field;
+
+    #[test]
+    fn streamed_equations_keep_initial_edges_ahead_of_generated_children() {
+        // The first pair of arrows enqueues (2,4). The original edge
+        // (4,2) must still win before the generated equation is solved.
+        let make = || {
+            let mut ports = [None; 10];
+            ports[0] = Some(Arrow {
+                input: 2,
+                output: 3,
+                latent: 0,
+            });
+            ports[1] = Some(Arrow {
+                input: 4,
+                output: 5,
+                latent: 1,
+            });
+            let record = |child| [(Field::Name("value".into()), child)].into();
+            Classes::new(
+                ports.into_iter(),
+                &[(3, record(6)), (5, record(7))].into_iter().collect(),
+                &[(6, 8), (7, 9)].into_iter().collect(),
+                &PortMap::default(),
+            )
+        };
+        let spreads = BTreeMap::new();
+        for (first, second, success) in [
+            ((1, 0), (4, 2), true),
+            ((9, 8), (5, 3), true),
+            ((3, 6), (1, 0), false), // immediate product/list conflict
+            ((8, 3), (9, 6), false), // generated element equation conflicts
+            ((8, 0), (1, 0), false), // recursive list element
+        ] {
+            let input = [(0, 1), (4, 2), first, second];
+            let mut queued = make();
+            let mut streamed = make();
+            let expected = queued.close(input.into(), &spreads);
+            assert_eq!(expected.is_some(), success);
+            assert_eq!(
+                streamed.close_stream(input.iter().copied(), &spreads),
+                expected
+            );
+            assert_eq!(streamed.parent, queued.parent);
+            if success {
+                assert_eq!(streamed.representative(2), 4);
+                assert_eq!(streamed.representative(8), streamed.representative(9));
+                assert_eq!(streamed.product(5), queued.product(5));
+            }
+        }
+    }
 
     #[test]
     fn shared_children_and_collapsed_cycles_use_the_representative() {
