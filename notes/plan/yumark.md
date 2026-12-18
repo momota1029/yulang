@@ -5,6 +5,45 @@ Status: Draft
 作成日 2026-12-16。対象は Y3 の文書値、標準ライブラリと Rust の組版エンジン。
 決定した[文書値の仕様](../../spec/yumark.md)と、実装案と検査例を置く[組版の設計](../design/yumark-typesetting.md)を分ける。
 
+## 数式と図表を参照する二ページの論文〔2026-12-19〕
+
+1. 式全体、枝番号の親、各行を参照値で指す。題付きのコマンドは最初に渡した
+   行内文書を描くときに名前を登録する。[仕様](../../spec/yumark.md#参照値の宣言確定末尾原稿)と
+   [核での扱い](../design/yumark-typesetting.md#数式と題付き文書の参照値2026-12-19ユーザー決定と実装範囲)を参照。
+2. [amsmath](../../lib/std/mark/amsmath.yu) と [jlreq](../../lib/std/mark/jlreq.yu) を
+   `std::mark` の下に置く。[親原稿](../../examples/yumark_packages/main.yu)から
+   [子原稿](../../examples/yumark_packages/method.yu)の式と図表を参照する。
+3. 同じ原稿で HTML と PDF のリンク、Wasm の起動、数式の編集と取り消しを調べる。
+   [検査と計測の再現手順](../verification/2026-12-19-yumark-packages.md)に結果をまとめる。
+
+### パッケージを選ぶ
+
+```text
+use std::mark::format::*
+use std::mark::typeset::* without figure
+use std::mark::article::*
+use std::mark::amsmath::*
+use std::mark::jlreq::*
+
+write_japanese(lines=34, running = "道のりと距離", manuscript::get())
+...
+```
+
+`format`、`html`、`paper`、`math`、`typeset`、`article` には従来の `std::yumark`
+からも同じ宣言を開ける。`std::mark::*` は従来どおり定理、補題、定義、証明の入口である。
+`typeset` の `figure name title body` と `tabular name title body` は従来のまま使える。
+上の例では `without figure` で図の関数を一つに絞る。
+
+| モジュール | 使い方 | 初版の範囲 |
+|---|---|---|
+| `amsmath` | `\equation_ref(step)`、`\equation_text(step)[式]` | 参照値を受け取り、式番号だけ、または前に語を添えて出す。式以外を指すと解決時に診断する |
+| `amsmath` | `overset(3,a)`、`underset(3,a)` | 数式の第2引数の上または下に第1引数を置く |
+| `jlreq` | `\figure:routes[題]{本文}`、`\table:values[題]{本文}` | 図と表は別々に採番する。題と本文を中央に置く |
+| `jlreq` | `write_japanese` | 横書き A4 一段。字数 `chars`、行数 `lines`、文字サイズ `em`、行送り `leading`、字下げの字数 `indent`、柱 `running` を指定できる |
+
+両モジュールは Yumark 向けに Yulang で書いた小さな部品である。LaTeX の同名パッケージとの
+互換性や和文組版要件全体への適合は検証の対象外とする。
+
 ## 定理と証明のライブラリ〔2026-12-18〕
 
 和文の論文を題材に、定理と証明の表記を標準の Yulang モジュールにまとめる。
