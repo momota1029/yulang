@@ -78,11 +78,16 @@ def summarize(groups, order, balanced):
             for bucket, values in sorted(deltas.items()):
                 print(f"  {bucket}, paired delta {median(values)/1e6:+.3f} ms")
 
-    report("40-scripts", [0])
+    for name, indices in stages():
+        report(name, indices)
+
+
+def stages():
+    yield "40-scripts", [0]
     for doc, start in [("100-formulas", 1), ("packages", 7)]:
         for k, stage in enumerate(["compile", "run"]):
-            report(doc+"-"+stage, [start+k])
-            report(doc+"-edit-"+stage, [start+k+2, start+k+4])
+            yield doc+"-"+stage, [start+k]
+            yield doc+"-edit-"+stage, [start+k+2, start+k+4]
 
 
 if __name__ == "__main__":

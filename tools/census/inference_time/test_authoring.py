@@ -7,6 +7,7 @@ from pathlib import Path
 import unittest
 
 from authoring import pair_order, summarize
+from authoring_slots import matches
 
 
 class AuthoringPairs(unittest.TestCase):
@@ -39,10 +40,33 @@ class AuthoringPairs(unittest.TestCase):
             "  1 first after self, paired delta +1.000 ms",
         ])
 
+    def test_same_position_and_same_predecessor(self):
+        lines = []
+        for trial, first in enumerate([1, 1, 0, 0], 1):
+            for pos, version in enumerate([first, 1 - first]):
+                value = 10 * trial + pos
+                lines.append(f"{trial} {version}" + f" {value}" * 13)
+        actual = {slot: [(a[0], b[0]) for a, b in pairs]
+                  for slot, pairs in matches(lines).items()}
+        self.assertEqual(actual, {
+            "first after self": [(30, 10)], "first after other": [(40, 20)],
+            "second": [(11, 31), (21, 41)],
+        })
+        for bad in (lines[:-1], lines[:6], [lines[0], lines[0], *lines[2:]]):
+            with self.assertRaises(ValueError):
+                matches(bad)
+
     def test_replay_alternating_logs(self):
         records = Path(__file__).resolve().parents[3] / "notes/verification/2026-12-19-writing-tools"
         for count, log in [(5, "native-shared-5.txt"), (12, "native-catalogue-12.txt")]:
             lines = (records / log).read_text().splitlines()
+            if count == 12:
+                slots = matches(lines)
+                # First position: trial 2 (version 0) vs trial 1 (version 1).
+                # Second position: trial 1 (version 0) vs trial 2 (version 1).
+                rows = [list(map(int, line.split()))[2:] for line in lines[:4]]
+                self.assertEqual(slots["first after self"][0], (rows[2], rows[0]))
+                self.assertEqual(slots["second"][0], (rows[1], rows[3]))
             order = pair_order(count)
             groups = [[], []]
             for trial, first in enumerate(order[1:], 1):
