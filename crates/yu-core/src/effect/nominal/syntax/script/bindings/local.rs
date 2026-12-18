@@ -5,7 +5,7 @@ use crate::recursive::graph::partition;
 
 pub(in super::super) struct Group {
     pub functions: Vec<(String, Data)>,
-    pub components: Vec<Vec<usize>>,
+    pub components: Vec<crate::recursive::graph::Group>,
     pub(super) after: Option<Node>,
 }
 

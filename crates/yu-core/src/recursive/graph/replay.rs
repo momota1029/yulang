@@ -20,7 +20,7 @@ struct Report {
     sources: Vec<usize>,
     order: Vec<usize>,
     index: Vec<usize>,
-    members: Vec<Vec<usize>>,
+    members: Vec<super::Group>,
     flags: Vec<bool>,
 }
 

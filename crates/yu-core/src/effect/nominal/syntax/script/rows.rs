@@ -1152,7 +1152,8 @@ impl Driver<'_> {
                 if schedule.scheme(&group[component[0]]).is_some() {
                     continue;
                 }
-                let members: Vec<_> = component.iter().map(|&i| group[i].as_ref()).collect();
+                let members: smallvec::SmallVec<[_; 2]> =
+                    component.iter().map(|&i| group[i].as_ref()).collect();
                 // The emitter must close a back edge even when it goes
                 // through a peer and no body mentions its own name.
                 if schedule.preview.is_none()

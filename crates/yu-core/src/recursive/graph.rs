@@ -1,9 +1,14 @@
 //! Current call graph. Iterative Kosaraju in dependency-first order.
 //! An unfinished dot blocks its component and all reverse dependents.
 
+// Acyclic vertices and mutually recursive pairs fit in the space of
+// the previous Vec header (smallvec's union feature). Larger components
+// use the same push order with heap storage.
+pub(crate) type Group = smallvec::SmallVec<[usize; 2]>;
+
 pub(crate) struct Components {
     pub(crate) index: Vec<usize>,
-    pub(crate) members: Vec<Vec<usize>>,
+    pub(crate) members: Vec<Group>,
     pub(crate) safe: Vec<bool>,
 }
 
@@ -82,6 +87,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn inline_and_spilled_components_preserve_the_same_visit_order() {
+        assert!(size_of::<Group>() <= size_of::<Vec<usize>>());
+        // The three-vertex cycle depends on a pair which depends on a
+        // singleton. Blocking the pair also blocks its caller.
+        let edges = [vec![], vec![0, 2], vec![1], vec![2, 4], vec![5], vec![3]];
+        let c = partition(&edges, std::iter::once(1));
+        assert_eq!(c.index, [0, 1, 1, 2, 2, 2]);
+        assert_eq!(c.safe, [true, false, false]);
+        assert_eq!(c.members[0].as_slice(), [0]);
+        assert_eq!(c.members[1].as_slice(), [1, 2]);
+        assert_eq!(c.members[2].as_slice(), [3, 4, 5]);
+        assert!(!c.members[0].spilled());
+        assert!(!c.members[1].spilled());
+        assert!(c.members[2].spilled());
     }
 
     #[test]

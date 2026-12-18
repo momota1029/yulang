@@ -160,7 +160,7 @@ impl View {
 
 /// As in Program.required, keep only the common table of each final
 /// component. No individual offer is needed for this existential check.
-pub(super) fn required(schemes: &[Option<Shared>], components: &[Vec<usize>]) -> Bounds {
+pub(super) fn required(schemes: &[Option<Shared>], components: &[super::graph::Group]) -> Bounds {
     let mut out = Vec::new();
     let mut next = 1;
     for ids in components {

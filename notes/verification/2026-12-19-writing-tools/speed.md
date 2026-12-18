@@ -142,3 +142,30 @@ cargo run --locked -p yu-core --features syntax,pdf --bin yulang -- check --type
 直接走査と比べる三件で、四段と十二段の拡張、深さと残り予算の境界、入れ子の関数の
 引数の観測を検査した。十二項目の書誌を単独で検査したときの型表示は変更前後とも
 `…` のまま。上限を超えた型を表示できるようにはならない。この変更の時間は未計測。
+
+## 推論グラフの小さい強連結成分
+
+[グラフの分割](../../../crates/yu-core/src/recursive/graph.rs)で、一頂点の成分と
+二頂点の相互再帰のために個別の配列を確保していた。各成分の先頭二要素までは
+`SmallVec` の内部に置く。二要素以内なら構築時にその成分専用のヒープ領域が要らない。
+三要素以降で配列に移し、そのとき先頭の二語をコピーする。成分一覧そのものの領域は必要。
+型推論の処理に渡す定義の参照も二つまで同様に保持する。計算量は引き続き頂点数と
+辺数の和に比例する。この変更の速度は未計測。
+
+核の [RustCollect](../../../lean/Yulang/RustCollect.lean) と
+[RustPublication](../../../lean/Yulang/RustPublication.lean) は頂点の列の順序、
+割当ての成功と配列操作の意味を前提とする。生成する Rust の格納型だけを変更した。
+`SmallVec` 自体の正しさを Lean で証明したものではない。
+
+```sh
+tmp=$(mktemp -d)
+(cd lean && LEAN_NUM_THREADS=3 lake build --wfail Yulang.RustPublication Yulang.RustFinish Yulang.MethodReplay &&
+  lake env lean --trust=0 --run RunRustGraph.lean)
+YULANG_GRAPH_REPORT="$tmp/Replay.lean" cargo test --locked -p yu-core --features syntax,pdf --lib 'recursive::graph::' -- --test-threads=2
+(cd lean && lake env lean --trust=0 "$tmp/Replay.lean")
+```
+
+生成する四ファイルが一致し、Rust の四件と Lean による再生が成功した。
+三頂点の有向グラフ全通りと保留箇所の全組合せ、十万頂点の閉路、成分サイズ
+一・二・三を連ねたグラフ、実際のメソッド解決を含む。再生時には順序や安全性判定を
+故意に破った六件も拒否する。全ライブラリの公理監査はここでは行っていない。
