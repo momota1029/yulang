@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build a separate local directory. Nothing here is copied into the Pages bundle.
+# Standalone archives stay local. The Playground serves individual assets on demand.
 set -eu
 cd "$(dirname "$0")/../../.."
 target=${CARGO_TARGET_DIR:-target}
@@ -10,12 +10,13 @@ wizer=web/playground/node_modules/.bin/wizer
 case "${1:-}" in
     --no-precompile) wizer= ;;
     --precompile) ;;
+    --playground) dest="$target/playground-static/yumark" ;;
     --packages) example=packages; dest="$target/yumark-packages" ;;
     "") if [ ! -x "$wizer" ]; then
         echo "Run npm ci --prefix web/playground to precompile the article. Building without it." >&2
         wizer=
     fi ;;
-    *) echo "Usage: $0 [--precompile|--no-precompile|--packages]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--precompile|--no-precompile|--packages|--playground]" >&2; exit 2 ;;
 esac
 if [ -n "$wizer" ]; then features="$features,preview-cache"; fi
 mkdir -p "$dest"
@@ -31,7 +32,11 @@ if [ -n "$wizer" ]; then
 fi
 wasm-bindgen --target web --remove-name-section --out-dir "$dest" --out-name yumark_preview "$wasm"
 for face in STIXTwoMath-Regular HaranoAjiMincho-Regular HaranoAjiGothic-Medium; do
-    path=$(kpsewhich "$face.otf") || { echo "Missing $face.otf" >&2; exit 1; }
+    if [ -n "${YUMARK_FONTS:-}" ]; then
+        path="$YUMARK_FONTS/$face.otf"
+    else
+        path=$(kpsewhich "$face.otf") || { echo "Missing $face.otf" >&2; exit 1; }
+    fi
     cp "$path" "$dest/$face.otf"
 done
 # Preserve the same five editor slots and archive format in both demos.
@@ -39,6 +44,8 @@ if [ "$example" = packages ]; then
     for slot in introduction conclusion experiment; do : > "$dest/$slot.yu"; done
 fi
 cp examples/yumark_"$example"/*.yu web/playground/preview/* "$dest/"
+cp web/playground/fonts/*.txt "$dest/"
+if [ "${1:-}" = --playground ]; then exit 0; fi
 node web/playground/scripts/pack-preview.mjs "$dest"
 printf "Open %s.html\n" "$dest"
 printf 'python3 -m http.server 8765 --bind 127.0.0.1 --directory "%s"\n' "$dest"

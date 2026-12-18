@@ -138,6 +138,7 @@ let worker: Worker | undefined;
 let isRunning = false;
 let latestRun: { output: Response; source: string } | undefined;
 
+setupModes();
 setupI18n();
 setupTheme();
 setupExampleButtons();
@@ -245,6 +246,33 @@ function renderRunOutput(): void {
         : t("noExportedTypes");
     console.debug("Yulang", {cached: output.cached, replayed: output.replayed, workerMs: output.workerMs});
 }
+function setupModes(): void {
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".modes [role=tab]"));
+    const preview = requireElement<HTMLIFrameElement>("#yumark");
+    for (const tab of tabs) {
+        tab.addEventListener("click", () => {
+            const isMark = tab.id === "mark-tab";
+            for (const option of tabs) {
+                const chosen = option === tab;
+                option.setAttribute("aria-selected", String(chosen));
+                option.tabIndex = chosen ? 0 : -1;
+                requireElement<HTMLElement>("#" + option.getAttribute("aria-controls")).hidden = !chosen;
+            }
+            // Keep both editors alive when switching. In particular the first
+            // page visit must not fetch the typesetter, fonts or manuscript.
+            if (isMark && !preview.hasAttribute("src")) preview.src = "./yumark/index.html";
+            if (!isMark) syncEditorLayout();
+        });
+        tab.addEventListener("keydown", event => {
+            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const next = event.key === "Home" ? tabs[0] : event.key === "End"
+                ? tabs[tabs.length - 1] : tabs.find(item => item !== tab)!;
+            next.focus();
+        });
+    }
+}
+
 function setupI18n(): void {
     languageButtons.forEach((button) => {
         const lang = button.dataset.languageChoice;
@@ -439,6 +467,7 @@ function renderExampleButtons(): void {
         button.dataset.exampleIndex = String(index);
         button.textContent = example.label[activeLang];
         button.classList.toggle("is-active", index === activeExampleIndex);
+        button.setAttribute("aria-pressed", String(index === activeExampleIndex));
         button.addEventListener("click", () => {
             loadExample(index);
             runSource();
@@ -469,6 +498,7 @@ function updateExampleButtonState(): void {
         }
         button.textContent = example.label[activeLang];
         button.classList.toggle("is-active", index === activeExampleIndex);
+        button.setAttribute("aria-pressed", String(index === activeExampleIndex));
     });
 }
 

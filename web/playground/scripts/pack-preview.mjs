@@ -7,6 +7,7 @@ import {gzipSync} from "node:zlib";
 const dir = process.argv[2];
 const read = (file, encoding = "utf8") => readFileSync(join(dir, file), encoding);
 const assets = {
+    "HaranoAji-LICENSE.txt": "text/plain", "STIXTwoMath-OFL.txt": "text/plain",
     "./paper.js": "text/javascript", "preview.js": "text/javascript",
     "./archive.js": "text/javascript",
     "./yumark_preview.js": "text/javascript", "yumark_preview_bg.wasm": "application/wasm",
@@ -51,7 +52,7 @@ async function openPreview(files, css, worker) {
         urls[name] = URL.createObjectURL(blob);
     }));
     const style = document.createElement("style");
-    style.textContent = css.replace("HaranoAjiGothic-Medium.otf", urls["HaranoAjiGothic-Medium.otf"]);
+    style.textContent = css;
     document.head.append(style);
     urls["./worker.js"] = URL.createObjectURL(new Blob([worker], {type:"text/javascript"}));
     await import(urls["preview.js"]);

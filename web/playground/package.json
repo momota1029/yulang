@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "build:wasm": "sh scripts/build-wasm.sh",
-    "build": "npm run build:wasm && tsc --noEmit && vite build",
-    "dev": "npm run build:wasm && vite --host 127.0.0.1",
-    "test": "node scripts/check.mjs && node scripts/browser.mjs"
+    "build:yumark": "sh scripts/build-preview.sh --playground",
+    "build": "npm run build:wasm && npm run build:yumark && tsc --noEmit && vite build",
+    "dev": "npm run build:wasm && npm run build:yumark && vite --host 127.0.0.1",
+    "test": "node scripts/check.mjs && node scripts/browser.mjs && node scripts/check-modes.mjs"
   },
   "devDependencies": {
     "@bytecodealliance/wizer": "11.0.3",
