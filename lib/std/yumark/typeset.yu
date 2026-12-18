@@ -62,9 +62,9 @@ my draw_boxes (a:[drawing] _) n = catch a:
     }
     x -> x
 
-my number (s:str) = case s.to_int:
-    just n -> n
-    nil -> builtin::abort "invalid metric"
+my number (s:str) =
+    my (valid, n) = builtin::str_decimal s
+    if valid: n else: builtin::abort "invalid metric"
 my options = args::get()
 my web = case options:
     ["--html"] -> true

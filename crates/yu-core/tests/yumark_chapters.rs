@@ -3,7 +3,7 @@
 use std::{fs, path::PathBuf};
 use yu_core::effect::nominal::syntax::{
     Cause, Diagnostic, ModuleError, Prelude,
-    script::{Host, ManuscriptSession, Script},
+    script::{Host, ManuscriptSession, RunError, Script},
 };
 
 const FORMAT: &str = "use std::yumark::format::*\nuse std::yumark::html::*\n";
@@ -48,6 +48,25 @@ fn output(script: &Script, args: &[String]) -> String {
         .run_with_args(&mut out, 512, Host::Native, args)
         .unwrap();
     String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn malformed_font_metric_fails_before_table_validation() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let script = Book::new("metric")
+                .compile("use std::yumark::format::*\nuse std::yumark::typeset::*\noutput (manuscript::get())\n...\n本文")
+                .unwrap();
+            let mut args = vec![String::from("--flow"), String::new()];
+            args.extend(vec!["0".to_string(); 33]);
+            args.push("1_0".into());
+            let result = script.run_with_args(&mut Vec::new(), 512, Host::Native, &args);
+            assert!(matches!(result, Err(RunError::Abort(s)) if &*s == "invalid metric"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
