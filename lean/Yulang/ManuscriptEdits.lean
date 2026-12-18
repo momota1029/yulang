@@ -65,6 +65,62 @@ theorem rebind_files (old fresh : List (K × List (Piece K)))
   have h := congrArg (List.flatMap (fun f : K × List (Shape K) => .fixed f.1 :: f.2)) same
   simpa [List.map_flatMap, List.flatMap_map, Function.comp_def, filePieces, shape] using h
 
+/-- A block already known to need the collection dictionary. K describes
+    a fixed computation after its ordinary scalar slots have been rebound.
+    A plain paragraph runs the same inline and block dictionaries each time. -/
+inductive Block (K : Type) where
+  | plain (text site : String)
+  | draw (code : K)
+
+namespace Block
+
+abbrev Gap := List String × List String
+
+def fixed : List (Block K) → List K
+  | [] => []
+  | .plain .. :: rest => fixed rest
+  | .draw k :: rest => k :: fixed rest
+
+/-- Keep the leading gap even when it is empty, and one more gap per draw. -/
+def columns : List (Block K) → Gap × List Gap
+  | [] => (([], []), [])
+  | .plain t s :: rest =>
+    let (g, gs) := columns rest
+    ((t :: g.1, s :: g.2), gs)
+  | .draw _ :: rest =>
+    let (g, gs) := columns rest
+    (([], []), g :: gs)
+
+def following : List K → List Gap → List (Block K)
+  | k :: ks, g :: gs => draw k :: (g.1.zipWith plain g.2 ++ following ks gs)
+  | _, _ => []
+
+def replay (ks : List K) (gs : Gap × List Gap) : List (Block K) :=
+  gs.1.1.zipWith plain gs.1.2 ++ following ks gs.2
+
+/-- Equality of the fixed computations suffices to recover the entire
+    ordered call sequence, with fresh text and source sites. -/
+theorem rebind_paragraphs (old fresh : List (Block K)) (same : fixed old = fixed fresh) :
+    replay (fixed old) (columns fresh) = fresh := by
+  rw [same]
+  clear same
+  induction fresh with
+  | nil => rfl
+  | cons b rest ih =>
+    cases b with
+    | plain t s =>
+      rw [fixed, columns]
+      generalize columns rest = c at *
+      rcases c with ⟨⟨ts, ss⟩, gs⟩
+      exact congrArg (List.cons (plain t s)) ih
+    | draw k =>
+      rw [fixed, columns]
+      generalize columns rest = c at *
+      rcases c with ⟨g, gs⟩
+      exact congrArg (List.cons (draw k)) ih
+
+end Block
+
 /-- A result before pagination, with its exact charge against the shared
     piece limit. No absolute paragraph index is stored in L. -/
 structure Entry (prepare : P → Option (L × Nat)) where

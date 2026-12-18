@@ -2487,6 +2487,7 @@ run_cmd do
 #print axioms Yulang.LocatedSpans.preserve
 #print axioms Yulang.ManuscriptEdits.rebind
 #print axioms Yulang.ManuscriptEdits.rebind_files
+#print axioms Yulang.ManuscriptEdits.Block.rebind_paragraphs
 #print axioms Yulang.ManuscriptEdits.reuse_eq
 #print axioms Yulang.ManuscriptEdits.rows_eq
 #print axioms Yulang.ManuscriptEdits.rebuild_eq
