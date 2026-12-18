@@ -12,14 +12,14 @@ from pypdf import PdfReader
 
 def check(binary, math, mincho, gothic, directory):
     examples = Path(__file__).resolve().parents[2] / "notes/verification"
-    header, marker, _ = (examples / "yumark-math-script.yu").read_text().partition("\n...\n")
+    header = "use std::mark::format::*\nuse std::mark::typeset::*\noutput manuscript::get()\n...\n"
     sample = (examples / "yumark-bibliography.yum").read_text()
     source = directory / "article.yu"
     page = directory / "article.html"
     pdf = directory / "article.pdf"
 
     def render(body, print_copy=False, error=None):
-        source.write_text(header + marker + body)
+        source.write_text(header + body)
         output = pdf if print_copy else page
         previous = output.read_bytes() if error else None
         args = (["--map", "--flow", source, pdf, "𝑥𝑦𝑎𝑏𝑐𝑛+−=0123456789√()", math, mincho,
