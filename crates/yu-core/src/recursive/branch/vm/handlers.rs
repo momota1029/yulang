@@ -8,6 +8,8 @@ use crate::{
 };
 use std::{ops::Range, rc::Rc, sync::Arc};
 
+mod arguments;
+pub(crate) use arguments::Arguments;
 mod call;
 mod context;
 mod dispatch;
@@ -167,7 +169,7 @@ pub(crate) enum RequestKind<'a> {
     Raise(&'static str),
 }
 pub(crate) enum Response {
-    Arguments(Vec<Arc<str>>),
+    Arguments(Arguments),
     Clock(num_bigint::BigInt),
     Listen(num_bigint::BigInt),
     Port(num_bigint::BigInt),
@@ -1055,13 +1057,7 @@ impl<'a> Runtime<'a> {
                         else {
                             return None;
                         };
-                        let values = args.into_iter().map(super::Value::Text).collect();
-                        put(
-                            q.reply,
-                            Some(Slot::List(super::lists::List::leaf(values))),
-                            cells,
-                            choices,
-                        )?;
+                        put(q.reply, Some(Slot::List(args.0)), cells, choices)?;
                     }
                     HostOp::Clock => {
                         let Response::Clock(nanos) =

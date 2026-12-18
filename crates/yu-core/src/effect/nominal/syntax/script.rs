@@ -10,7 +10,8 @@ use crate::{
     interval::Base,
     recursive::branch::{
         Binding, CallPlan, Expr, Function, Memo, Op, Outcome, Program, Step, Union, Value,
-        WordPlan, handlers::Kind,
+        WordPlan,
+        handlers::{Arguments, Kind},
     },
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
@@ -89,9 +90,15 @@ pub struct Script {
     publish: Vec<Event>,
     words: Option<WordPlan>,
     word_calls: Option<Box<CallPlan>>,
-    memo: Option<Box<std::cell::RefCell<Memo>>>,
+    memo: Option<Box<std::cell::RefCell<SessionMemo>>>,
     host_sites: HashMap<usize, host::Location>,
     render_sources: Vec<super::SourceFile>,
+}
+
+#[derive(Default)]
+struct SessionMemo {
+    vm: Memo,
+    arguments: Arguments,
 }
 
 #[derive(Debug)]
@@ -169,7 +176,7 @@ impl Script {
         self.memo
             .as_ref()
             .and_then(|m| m.try_borrow().ok())
-            .map_or(0, |m| m.lists.columns.reused)
+            .map_or(0, |m| m.vm.lists.columns.reused)
     }
 
     /// Run the complete checked image. No I/O occurs while specializing.
@@ -249,18 +256,22 @@ impl Script {
             // A writer can re-enter the same script. Run the inner call
             // without sharing a mutable execution cache.
             let mut memo = self.memo.as_ref().and_then(|m| m.try_borrow_mut().ok());
+            let (vm, mut arguments) = match memo.as_deref_mut() {
+                Some(m) => (Some(&mut m.vm), Some(&mut m.arguments)),
+                None => (None, None),
+            };
             self.code.run_session(
                 steps,
                 depth,
                 self.word_calls.as_deref(),
-                memo.as_deref_mut(),
+                vm,
                 crate::recursive::branch::deferred::Session::Collect(&mut boxes.captures),
                 |pc, request| match host.serve(
                     request,
                     self.host_sites.get(&pc),
                     &mut files,
                     &mut server,
-                    args,
+                    || Arguments::materialize(args, arguments.as_deref_mut()),
                 ) {
                     Ok(value) => Some(value),
                     Err(e) => {

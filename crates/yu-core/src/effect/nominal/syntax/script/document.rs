@@ -620,7 +620,10 @@ fn rebinding_preserves_only_exact_text_answers_and_repeats_output() {
             String::from_utf8(bytes).unwrap(),
             format!("tick\n<p>{count}</p>\n")
         );
-        assert_eq!(script.memo.as_ref().unwrap().borrow().primitives.hits, hits);
+        assert_eq!(
+            script.memo.as_ref().unwrap().borrow().vm.primitives.hits,
+            hits
+        );
     }
 }
 
@@ -718,7 +721,7 @@ fn a_single_list_cell_survives_only_exact_arguments_and_the_same_image() {
             .run_with_args(&mut out, 256, Host::Native, &[arg.into()])
             .unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), format!("[{arg}]\n"));
-        assert_eq!(script.memo.as_ref().unwrap().borrow().lists.hits, hits);
+        assert_eq!(script.memo.as_ref().unwrap().borrow().vm.lists.hits, hits);
     }
 }
 

@@ -26,7 +26,7 @@ impl Host {
         site: Option<&Location>,
         files: &mut Files,
         server: &mut Server,
-        args: &[String],
+        args: impl FnOnce() -> Arguments,
     ) -> Result<Response, RunError> {
         match request {
             RequestKind::NetRaise(label) => Err(RunError::Abort(
@@ -56,9 +56,7 @@ impl Host {
                 if self == Host::Unsupported {
                     return Err(unavailable("std::io::args", site));
                 }
-                Ok(Response::Arguments(
-                    args.iter().map(|s| Arc::from(s.as_str())).collect(),
-                ))
+                Ok(Response::Arguments(args()))
             }
             RequestKind::Clock => self
                 .now()
