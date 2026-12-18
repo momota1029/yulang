@@ -1,0 +1,146 @@
+//! Canvas items omit source text and link targets. Keep the original page
+//! operations beside them until the worker drops the corresponding proof.
+use super::{measure::Table, painter::Painter, scene::Scene, texts::Texts};
+use krilla::{
+    Data,
+    geom::{Point, Rect},
+    text::{Font, KrillaGlyph},
+};
+use std::{ops::Range, rc::Rc};
+use yu_core::typeset::pdf::{
+    Error, Settings,
+    mixed::{self, BookTarget, Page},
+};
+
+pub struct Edition {
+    pub pages: Pages,
+    pub texts: Texts,
+    pub scene: Scene,
+    pub fonts: [Data; 3],
+    pub tables: Rc<[Table; 1]>,
+}
+
+type Ink = [u8; 3];
+enum Draw {
+    Text(Point, Range<usize>, usize, Range<usize>, f32, Ink),
+    Rule(f32, f32, f32, f32, Ink),
+    Object(usize, f32, f32, f32, Ink),
+    Link(Rect, usize, Point),
+}
+
+#[derive(Default)]
+pub struct Pages {
+    starts: Vec<(Settings, usize)>,
+    commands: Vec<Draw>,
+    glyphs: Vec<KrillaGlyph>,
+    source: String,
+}
+
+impl Pages {
+    pub fn begin(&mut self, settings: &Settings) {
+        self.starts.push((settings.clone(), self.commands.len()));
+    }
+
+    fn render(
+        &self,
+        mut target: impl BookTarget<Output = Vec<u8>>,
+        fonts: &[Data],
+    ) -> Result<Vec<u8>, Error> {
+        target.prepare(fonts)?;
+        for (i, (settings, start)) in self.starts.iter().enumerate() {
+            let end = self.starts.get(i + 1).map_or(self.commands.len(), |p| p.1);
+            target.page(i, settings, |page| {
+                for draw in &self.commands[*start..end] {
+                    match *draw {
+                        Draw::Text(at, ref glyphs, face, ref text, size, ink) => page.text(
+                            at,
+                            &self.glyphs[glyphs.clone()],
+                            face,
+                            &self.source[text.clone()],
+                            size,
+                            ink,
+                        ),
+                        Draw::Rule(x, y, w, h, ink) => page.rule(x, y, w, h, ink)?,
+                        Draw::Object(id, x, y, size, ink) => page.object(id, x, y, size, ink),
+                        Draw::Link(rect, to, point) => page.link(rect, to, point),
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        target.finish()
+    }
+}
+
+impl Page for Pages {
+    fn text(
+        &mut self,
+        at: Point,
+        items: &[KrillaGlyph],
+        face: usize,
+        text: &str,
+        size: f32,
+        ink: Ink,
+    ) {
+        let glyphs = self.glyphs.len();
+        let bytes = self.source.len();
+        self.glyphs.extend_from_slice(items);
+        self.source.push_str(text);
+        self.commands.push(Draw::Text(
+            at,
+            glyphs..self.glyphs.len(),
+            face,
+            bytes..self.source.len(),
+            size,
+            ink,
+        ));
+    }
+    fn rule(&mut self, x: f32, y: f32, w: f32, h: f32, ink: Ink) -> Result<(), Error> {
+        self.commands.push(Draw::Rule(x, y, w, h, ink));
+        Ok(())
+    }
+    fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: Ink) {
+        self.commands.push(Draw::Object(id, x, y, size, ink));
+    }
+    fn link(&mut self, rect: Rect, page: usize, point: Point) {
+        self.commands.push(Draw::Link(rect, page, point));
+    }
+}
+
+impl Edition {
+    pub fn pdf(&self) -> Result<Vec<u8>, String> {
+        let fonts = self
+            .fonts
+            .iter()
+            .map(|f| Font::new(f.clone(), 0).ok_or("invalid font"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let painter = Painter {
+            texts: &self.texts,
+            bodies: &fonts[..2],
+            fonts: &fonts[2..],
+            tables: &self.tables[..],
+        };
+        let mut invalid = false;
+        let target = mixed::pdf_target(|surface, id, x, y, size, ink| {
+            let scale = size / 1000.;
+            self.scene.visit_box(id, |dx, dy, mark| {
+                invalid |= !painter.draw(
+                    surface,
+                    x + dx as f32 * scale,
+                    y + dy as f32 * scale,
+                    scale,
+                    mark,
+                    ink,
+                );
+            });
+        });
+        let bytes = self
+            .pages
+            .render(target, &self.fonts[..2])
+            .map_err(|e| format!("PDF: {e:?}"))?;
+        if invalid {
+            return Err("invalid line segment".into());
+        }
+        Ok(bytes)
+    }
+}

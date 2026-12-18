@@ -501,15 +501,23 @@ pub fn render_book_deferred(
         book,
         min_gap,
         max_pieces,
-        output::Pdf {
-            pdf: krilla::Document::new(),
-            fonts: Vec::new(),
-            object: paint,
-        },
+        pdf_target(paint),
         trace,
         cache,
         deferred,
     )
+}
+
+/// Create the PDF target independently of pagination. A preview can replay
+/// the exact pages it displayed without re-evaluating document effects.
+pub fn pdf_target(
+    paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
+) -> impl BookTarget<Output = Vec<u8>> {
+    output::Pdf {
+        pdf: krilla::Document::new(),
+        fonts: Vec::new(),
+        object: paint,
+    }
 }
 
 /// Run the same shaping, pagination and placement for any drawing target.

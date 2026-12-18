@@ -3,12 +3,13 @@
 #![cfg(target_arch = "wasm32")]
 mod bibliography;
 mod canvas;
-#[allow(dead_code)] // PDF font advance and fallback policy
 mod measure;
 mod origins;
+mod painter;
 mod panels;
 #[cfg(feature = "preview-cache")]
 mod preview_cache;
+mod print;
 #[allow(dead_code)] // standalone proof sheets
 mod scene;
 mod texts;
@@ -18,6 +19,7 @@ use serde::Serialize;
 use std::{
     collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
+    rc::Rc,
     sync::Arc,
 };
 use wasm_bindgen::prelude::*;
@@ -38,7 +40,7 @@ pub struct Preview {
     compiler: ManuscriptSession,
     lines: LineCache,
     fonts: [Data; 3],
-    tables: [measure::Table; 1],
+    tables: Rc<[measure::Table; 1]>,
     arguments: Vec<String>,
 }
 
@@ -75,6 +77,7 @@ pub struct Proof {
     pages: Vec<Vec<canvas::Item>>,
     entries: Vec<origins::Entry>,
     starts: Vec<usize>,
+    edition: print::Edition,
 }
 
 // One splice per visible page and a separate one for the source map.
@@ -103,6 +106,11 @@ fn changes<'a, T>(old: &[T], new: &'a [T], same: impl Fn(&T, &T) -> bool) -> Spl
 
 #[wasm_bindgen]
 impl Proof {
+    /// Export this immutable revision, including offscreen pages.
+    pub fn pdf(&self) -> Result<Vec<u8>, String> {
+        self.edition.pdf()
+    }
+
     pub fn info(&self) -> Result<String, String> {
         serde_json::to_string(&self.frame).map_err(|e| e.to_string())
     }
@@ -174,7 +182,7 @@ impl Preview {
             compiler: initial_editor(),
             lines: LineCache::default(),
             fonts: [regular.into(), bold.into(), math.into()],
-            tables: [table],
+            tables: Rc::new([table]),
             arguments,
         })
     }
@@ -234,7 +242,7 @@ impl Preview {
         let mut sites = origins::Origins::new(true, script.render_sources().to_vec());
         let (mut scene, paragraphs, labels) = scene::Scene::flow_observed(
             &commands,
-            &self.tables,
+            &self.tables[..],
             1_000_000,
             Some((source, &mut sites)),
             &texts,
@@ -248,13 +256,14 @@ impl Preview {
         book.columns = scene.columns;
         let mut entries = Vec::new();
         let mut starts = Vec::new();
+        let mut print = print::Pages::default();
         let pages = mixed::layout_book_deferred(
             &paragraphs,
             bodies,
             &book,
             2.,
             1_000_000,
-            canvas::Sheets::new(&scene, &self.tables[0], &texts),
+            canvas::Sheets::new(&scene, &self.tables[0], &texts, &mut print),
             BookTrace {
                 phase: &mut |_| {},
                 placements: Some(&mut |p| {
@@ -288,6 +297,13 @@ impl Preview {
         };
         Ok(Proof {
             frame,
+            edition: print::Edition {
+                pages: print,
+                scene,
+                texts,
+                fonts: self.fonts.clone(),
+                tables: self.tables.clone(),
+            },
             pages,
             entries,
             starts,

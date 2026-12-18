@@ -2,10 +2,15 @@
 //! OpenType outlines, including math variants with no Unicode spelling.
 use super::{
     measure::Table,
+    print::Pages,
     scene::{Mark, Scene},
     texts::Texts,
 };
-use krilla::{Data, geom::Point, text::KrillaGlyph};
+use krilla::{
+    Data,
+    geom::{Point, Rect},
+    text::KrillaGlyph,
+};
 use rustybuzz::ttf_parser::{Face, GlyphId, OutlineBuilder};
 use serde::Serialize;
 use std::fmt::Write;
@@ -27,16 +32,18 @@ pub struct Sheets<'a> {
     table: &'a Table,
     texts: &'a Texts,
     pages: Vec<Vec<Item>>,
+    print: &'a mut Pages,
     items: Vec<Item>,
 }
 
 impl<'a> Sheets<'a> {
-    pub fn new(scene: &'a Scene, table: &'a Table, texts: &'a Texts) -> Self {
+    pub fn new(scene: &'a Scene, table: &'a Table, texts: &'a Texts, print: &'a mut Pages) -> Self {
         Self {
             scene,
             table,
             texts,
             pages: vec![],
+            print,
             items: vec![],
         }
     }
@@ -47,9 +54,10 @@ impl BookTarget for Sheets<'_> {
     fn page(
         &mut self,
         _: usize,
-        _: &Settings,
+        settings: &Settings,
         paint: impl FnOnce(&mut dyn Page) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        self.print.begin(settings);
         paint(self)?;
         self.pages.push(std::mem::take(&mut self.items));
         Ok(())
@@ -81,22 +89,28 @@ fn glyphs(dst: &mut Vec<Item>, at: Point, run: &[KrillaGlyph], face: usize, size
 }
 
 impl Page for Sheets<'_> {
+    fn link(&mut self, rect: Rect, page: usize, point: Point) {
+        self.print.link(rect, page, point);
+    }
     fn text(
         &mut self,
         at: Point,
         items: &[KrillaGlyph],
         face: usize,
-        _: &str,
+        text: &str,
         size: f32,
         ink: [u8; 3],
     ) {
+        self.print.text(at, items, face, text, size, ink);
         glyphs(&mut self.items, at, items, face, size, color(ink));
     }
     fn rule(&mut self, x: f32, y: f32, w: f32, h: f32, ink: [u8; 3]) -> Result<(), Error> {
+        self.print.rule(x, y, w, h, ink)?;
         self.items.push(Item::Rule(-2, x, y, w, h, color(ink)));
         Ok(())
     }
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: [u8; 3]) {
+        self.print.object(id, x, y, size, ink);
         let s = size / 1000.;
         let ink = color(ink);
         self.scene.visit_box(id, |dx, dy, mark| {
