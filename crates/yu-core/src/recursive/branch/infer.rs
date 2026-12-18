@@ -163,11 +163,15 @@ pub(super) struct Call {
     pub out: usize,
 }
 
+// Most interval cells have at most one neighbour in each direction.
+// Keep that edge in the row, including the temporary edges for precision.
+type Edges = smallvec::SmallVec<[usize; 1]>;
+
 struct Row {
     lower: Union,
     upper: Union,
-    successors: Vec<usize>,
-    predecessors: Vec<usize>,
+    successors: Edges,
+    predecessors: Edges,
     // Input stamp during independent walks, then a dense component id.
     mark: usize,
 }
@@ -185,8 +189,8 @@ impl System {
         self.0.push(Row {
             lower,
             upper: Union::ALL,
-            successors: Vec::new(),
-            predecessors: Vec::new(),
+            successors: Edges::new(),
+            predecessors: Edges::new(),
             mark: usize::MAX,
         });
         index

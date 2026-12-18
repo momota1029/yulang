@@ -99,12 +99,15 @@ impl Driver<'_> {
                 self.render_document(env, n)
             }
             K::OperatorChain => {
-                // Only the operand list is immutable. Each application
-                // resolves names and effects against the current environment.
+                // The operator table is fixed within one driver. Keep
+                // only grouping and syntax, never resolved values.
                 if self.depth != 0
-                    && let Some(nodes) = self.operands.get(n).cloned()
+                    && let Some(chain) = self.chains.get(n).cloned()
                 {
-                    return self.apply(env, &nodes, n);
+                    if let condition::SavedGroup::Operand(nodes) = &*chain {
+                        return self.apply(env, nodes, n);
+                    }
+                    return self.group(env, chain.view(), n);
                 }
                 let mut nodes = n.children().collect::<Vec<_>>();
                 let mut reusable = self.depth != 0;
@@ -176,10 +179,22 @@ impl Driver<'_> {
                     return self.return_to(id, mark, value, op);
                 }
                 let group = condition::parse(self.lib, &nodes, n)?;
-                if reusable && matches!(group, Group::Operand(_)) {
-                    let operands: Rc<[Node]> = nodes.into();
-                    self.operands.insert(n.clone(), operands.clone());
-                    return self.apply(env, &operands, n);
+                if reusable {
+                    if matches!(group, Group::Operand(_)) {
+                        let chain =
+                            Rc::new(condition::SavedGroup::Operand(nodes.into_boxed_slice()));
+                        self.chains.insert(n.clone(), chain.clone());
+                        // Bypass the recursive operator evaluator for the
+                        // common bare call, just as on a cache hit.
+                        let condition::SavedGroup::Operand(operands) = &*chain else {
+                            unreachable!()
+                        };
+                        return self.apply(env, operands, n);
+                    }
+                    // Bound the additional stack needed to save a left spine.
+                    if nodes.len() <= 64 {
+                        self.chains.insert(n.clone(), Rc::new(group.save()));
+                    }
                 }
                 self.group(env, group, n)
             }
@@ -546,9 +561,30 @@ impl Driver<'_> {
     }
 
     fn string(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let parts = super::super::format::parts(n).map_err(|err| unsupported(&err))?;
-        let mut rendered = Vec::new();
-        for part in parts {
+        // Decode once per literal in a function. Interpolations retain
+        // their syntax, so names, values and effects are always fresh.
+        let decoded;
+        let saved;
+        let parts = if self.depth == 0 {
+            decoded = super::super::format::parts(n).map_err(|err| unsupported(&err))?;
+            decoded.as_slice()
+        } else {
+            let chunks = match self.strings.entry(n.clone()) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => e.insert(
+                    super::super::format::parts(n)
+                        .map_err(|err| unsupported(&err))?
+                        .into(),
+                ),
+            };
+            saved = chunks.clone();
+            &saved[..]
+        };
+        if let [Part::Text(s)] = parts {
+            return Ok(Data::literal(Value::Text(s.clone())));
+        }
+        let mut rendered = Vec::with_capacity(parts.len());
+        for part in parts.iter().cloned() {
             rendered.push(match part {
                 Part::Text(t) => Expr::Literal(Value::Text(t)),
                 Part::Value((x, fmt)) => {

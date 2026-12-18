@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use yu_syntax::{SyntaxKind as K, SyntaxNode as Node};
 
+#[derive(Clone)]
 pub(super) enum Part<T> {
     Text(Arc<str>),
     Value(T),

@@ -154,11 +154,42 @@ enum Delimiter {
     Exit(usize, u64, u64),
 }
 
+type Frame = (Delimiter, Mask, Arc<[usize]>);
+
+// An ordinary call inherits all installed delimiters. Keep this operation
+// constant time even for a long handler stack. Only a change of the stack
+// or a change of grants needs a private copy.
+#[derive(Default, Clone)]
+struct Frames(Option<Rc<Vec<Frame>>>);
+
+impl Frames {
+    fn edit(&mut self) -> &mut Vec<Frame> {
+        Rc::make_mut(self.0.get_or_insert_with(Default::default))
+    }
+}
+
+impl std::ops::Deref for Frames {
+    type Target = [Frame];
+
+    fn deref(&self) -> &[Frame] {
+        self.0.as_deref().map_or(&[], Vec::as_slice)
+    }
+}
+
+impl<'a> IntoIterator for &'a Frames {
+    type Item = &'a Frame;
+    type IntoIter = std::slice::Iter<'a, Frame>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
 #[derive(Default, Clone)]
 pub(in super::super) struct Visibility {
     // Each delimiter remembers which parameter boundaries surrounded
     // its installation. A closure can re-enter those boundaries later.
-    frames: Vec<(Delimiter, Mask, Arc<[usize]>)>,
+    frames: Frames,
     scopes: Arc<[usize]>,
     // Parameters crossed by the producer of a request. These are
     // independent of the scopes surrounding a newly installed handler.
@@ -262,7 +293,7 @@ impl Visibility {
     }
 
     pub(super) fn push(&mut self, owner: usize) {
-        self.frames.push((
+        self.frames.edit().push((
             Delimiter::Handler(owner),
             Rc::new(Permission::Glob),
             self.scopes.clone(),
@@ -270,7 +301,7 @@ impl Visibility {
     }
 
     pub(super) fn pop(&mut self, owner: usize) {
-        let frame = self.frames.pop();
+        let frame = self.frames.edit().pop();
         debug_assert!(frame.is_some_and(|(id, _, _)| id == Delimiter::Handler(owner)));
     }
 
@@ -284,7 +315,7 @@ impl Visibility {
     // *visible* handler of this operation. An explicit label instead
     // carries its lexical jump target even across callback boundaries.
     pub(in super::super) fn enter_exit(&mut self, label: usize, mark: &Mark) {
-        self.frames.push((
+        self.frames.edit().push((
             Delimiter::Exit(label, mark.parent, mark.op),
             Rc::new(Permission::Glob),
             self.scopes.clone(),
@@ -305,7 +336,7 @@ impl Visibility {
     }
 
     pub(in super::super) fn enter_condition(&mut self, label: usize, parent: u64) {
-        self.frames.push((
+        self.frames.edit().push((
             Delimiter::Condition(label, parent),
             Rc::new(Permission::Glob),
             self.scopes.clone(),
@@ -313,7 +344,7 @@ impl Visibility {
     }
 
     pub(in super::super) fn leave_condition(&mut self, label: usize) {
-        let frame = self.frames.pop();
+        let frame = self.frames.edit().pop();
         debug_assert!(matches!(frame, Some((Delimiter::Condition(id, _), _, _)) if id == label));
     }
 
@@ -330,7 +361,9 @@ impl Visibility {
         }
         for (owner, m, scopes) in &caller.frames {
             if !self.frames.iter().any(|(id, _, _)| id == owner) {
-                self.frames.push((*owner, meet(m, mask), scopes.clone()));
+                self.frames
+                    .edit()
+                    .push((*owner, meet(m, mask), scopes.clone()));
             }
         }
     }
@@ -379,11 +412,12 @@ impl Visibility {
             credits.remove(i);
             let outside = &prior.outside;
             let mut frames = outside.frames.clone();
-            frames.extend(
+            frames.edit().extend(
                 restored
                     .frames
-                    .drain(..)
-                    .filter(|(id, ..)| !outside.frames.iter().any(|(old, ..)| id == old)),
+                    .iter()
+                    .filter(|(id, ..)| !outside.frames.iter().any(|(old, ..)| id == old))
+                    .cloned(),
             );
             restored.frames = frames;
             restored.suspended = outside.suspended.clone();
@@ -412,7 +446,7 @@ impl Visibility {
         let mut outside = self.clone();
         for w in pending {
             let mut next = outside.clone();
-            for (_, mask, at) in &mut next.frames {
+            for (_, mask, at) in next.frames.edit() {
                 if at.contains(&prev.at) {
                     *mask = meet(mask, &prev.grant);
                 }
@@ -468,7 +502,7 @@ impl Window {
                 cursor = window.previous.as_deref();
             }
             if !matches!(*offered, Permission::Hidden) {
-                result.frames.push((*id, offered, installed.clone()));
+                result.frames.edit().push((*id, offered, installed.clone()));
             }
         }
         #[cfg(test)]
@@ -546,29 +580,56 @@ impl Data {
         )
     }
 
-    fn fields_mut(&mut self, declared: bool, visit: &mut impl FnMut(&mut Data, bool)) {
+    // The three boundary walks below leave these values alone. Scan once
+    // before requesting a mutable view: a read of a shared record should
+    // not duplicate all its fields just to pass through a function.
+    fn inert_product(&self) -> bool {
+        match self {
+            Self::Scalar(..)
+            | Self::Inferred(..)
+            | Self::Sequence(_)
+            | Self::Columns(_)
+            | Self::Pending(_) => true,
+            Self::Record(_, fields) => fields.values().all(Self::inert_product),
+            Self::Tuple(_) | Self::List(_) => self.elements().iter().all(Self::inert_product),
+            Self::ListView(xs) | Self::ViewLeft(_, xs) => xs.inert_product(),
+            Self::Symbol(_, Some(arg)) => arg.inert_product(),
+            Self::Optional(pair) => pair.1.inert_product(),
+            _ => false,
+        }
+    }
+
+    fn fields_mut(&mut self, visit: &mut impl FnMut(&mut Data, bool)) {
+        if !self.inert_product() {
+            self.visit_fields(false, visit);
+        }
+    }
+
+    fn visit_fields(&mut self, declared: bool, visit: &mut impl FnMut(&mut Data, bool)) {
         match self {
             Self::Record(owner, fields) => {
                 for item in Rc::make_mut(fields).values_mut() {
-                    item.fields_mut(declared || owner.is_some(), visit);
+                    item.visit_fields(declared || owner.is_some(), visit);
                 }
             }
-            Self::ListView(xs) | Self::ViewLeft(_, xs) => Rc::make_mut(xs).fields_mut(false, visit),
+            Self::ListView(xs) | Self::ViewLeft(_, xs) => {
+                Rc::make_mut(xs).visit_fields(false, visit)
+            }
             Self::Tuple(_) | Self::List(_) => {
                 for item in self.elements_mut() {
-                    item.fields_mut(false, visit);
+                    item.visit_fields(false, visit);
                 }
             }
             Self::Symbol(tag, Some(arg)) => {
-                Rc::make_mut(arg).fields_mut(matches!(tag, Tag::Enum(_)), visit)
+                Rc::make_mut(arg).visit_fields(matches!(tag, Tag::Enum(_)), visit)
             }
-            Self::Optional(pair) => Rc::make_mut(pair).1.fields_mut(false, visit),
+            Self::Optional(pair) => Rc::make_mut(pair).1.visit_fields(false, visit),
             v => visit(v, declared),
         }
     }
 
     fn protect_fields(&mut self, caller: &Env, next: &mut usize) {
-        self.fields_mut(false, &mut |value, declared| match value {
+        self.fields_mut(&mut |value, declared| match value {
             Self::Packed(xs) => {
                 Rc::make_mut(xs)
                     .origin
@@ -596,7 +657,7 @@ impl Data {
     // ReturnedVisibility.pop_cancel / caller_kept. Only pop a contiguous
     // prefix; keep the first live window and everything behind it.
     pub(in super::super) fn release_while(&mut self, leaving: &impl Fn(usize) -> bool) {
-        self.fields_mut(false, &mut |value, _| match value {
+        self.fields_mut(&mut |value, _| match value {
             Self::Restricted(_, v) => Rc::make_mut(v).release_while(leaving),
             Self::Callback(f) if leaving(f.window.at) => {
                 let f = Rc::make_mut(f);
@@ -676,7 +737,7 @@ impl Callback {
             // reconsider a copy of the same pre-restoration offer. An
             // independently narrower lexical permission still wins.
             let mut window = self.window.clone();
-            window.origin.frames.retain(|entry| {
+            window.origin.frames.edit().retain(|entry| {
                 !caller.frames.contains(entry)
                     || !source
                         .frames
@@ -696,7 +757,7 @@ impl Callback {
         if barriers.is_empty() && inverse.is_empty() {
             return;
         }
-        value.fields_mut(false, &mut |v, _| {
+        value.fields_mut(&mut |v, _| {
             let mut cb = match v {
                 Data::Callback(cb) => (**cb).clone(),
                 _ if v.callable() => Self::plain(v.clone()),
@@ -742,7 +803,7 @@ impl Callback {
 
     pub(super) fn installed_at(&mut self, owner: usize, slot: usize, grant: Mask) {
         let origin = &mut self.window.origin;
-        origin.frames.push((
+        origin.frames.edit().push((
             Delimiter::Installation(owner, slot),
             grant,
             origin.scopes.clone(),
@@ -1383,4 +1444,36 @@ impl Driver<'_> {
         }
         Ok(result)
     }
+}
+
+#[test]
+fn inherited_frames_detach_only_on_change() {
+    let mut caller = Visibility::default();
+    caller.push(3);
+    let mut callee = Visibility::default();
+    callee.enter(&caller);
+    assert!(std::ptr::eq(&caller.frames[0], &callee.frames[0]));
+    callee.push(5);
+    assert!(callee.admits(3, 0) && callee.admits(5, 0));
+    assert!(caller.admits(3, 0) && !caller.admits(5, 0));
+    caller.pop(3);
+    assert!(callee.admits(3, 0) && !caller.admits(3, 0));
+}
+
+#[test]
+fn callback_free_records_remain_shared() {
+    let value = Data::Scalar(Base::Str, product::text("text"));
+    let fields = Rc::new(Fields::from([("x".to_owned(), value)]));
+    let mut item = Data::Record(None, fields.clone());
+    let mut crossings = 0;
+    item.protect_fields(&Env::default(), &mut crossings);
+    item.release_while(&|_| true);
+    assert_eq!(crossings, 0);
+    assert_eq!(Rc::strong_count(&fields), 2);
+    let mut mixed = Data::Tuple([item, Data::Closure(3)].into());
+    mixed.protect_fields(&Env::default(), &mut crossings);
+    assert!(matches!(mixed.elements()[1], Data::Callback(_)));
+    assert_eq!(crossings, 1);
+    mixed.release_while(&|_| true);
+    assert!(matches!(mixed.elements()[1], Data::Closure(3)));
 }

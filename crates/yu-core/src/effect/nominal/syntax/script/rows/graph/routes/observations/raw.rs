@@ -115,9 +115,10 @@ pub(super) fn cells(g: &Graph) -> Vec<(Id, &Vec<Id>, &Vec<Id>)> {
     cells
 }
 
-pub(super) fn next(g: &Graph) -> Vec<(Id, &Vec<Id>)> {
+pub(super) fn next(g: &Graph) -> Vec<(Id, &[Id])> {
     g.next
         .iter()
+        .map(|xs| xs.as_slice())
         .enumerate()
         .filter(|(_, xs)| !xs.is_empty())
         .collect()

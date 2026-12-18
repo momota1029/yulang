@@ -109,7 +109,9 @@ impl System {
                 for j in &mut out {
                     *j = self.0[*j].mark;
                 }
-                out
+                // The generated SCC kernel consumes Vec rows. Only a
+                // condensed component needs to materialize inline edges.
+                out.into_vec()
             })
             .collect();
         let parts = graph::partition(&edges, std::iter::empty());

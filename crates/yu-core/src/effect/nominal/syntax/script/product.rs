@@ -137,7 +137,15 @@ impl Driver<'_> {
 }
 
 pub(super) fn comma(n: &Node) -> bool {
-    tokens(n).any(|t| t.text() == ",")
+    n.green()
+        .children()
+        .filter_map(|e| e.into_token())
+        .any(|t| {
+            t.text() == ","
+                && !super::super::trivia_kind(
+                    <yu_syntax::YulangLanguage as rowan::Language>::kind_from_raw(t.kind()),
+                )
+        })
 }
 
 pub(in super::super) fn record_literal(n: &Node) -> bool {

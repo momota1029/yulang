@@ -292,3 +292,16 @@ fn explicit_buffer_references_commit_only_after_the_callback_returns() {
         include_str!("../../../tests/yulang/regressions/runtime/ref_str_mutating_methods_local.yu");
     assert_eq!(run(edits).0, [r#"("done: one", "keep done tail")"#]);
 }
+
+#[test]
+fn repeated_syntax_rebinds_do_operands_and_interpolation() {
+    let (_, output) = run(r#"my give n k = k n
+my report n = {
+    my x = give n do
+    my y = x + 2 * 3
+    say "input %{x} gives %{y}"
+}
+report 5
+report 8"#);
+    assert_eq!(output, "input 5 gives 11\ninput 8 gives 14\n");
+}

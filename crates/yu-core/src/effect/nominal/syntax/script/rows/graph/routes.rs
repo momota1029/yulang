@@ -108,6 +108,16 @@ impl Graph {
         routes.into()
     }
 
+    pub(super) fn route_successors(&self) -> Vec<smallvec::SmallVec<[Id; 1]>> {
+        let mut edges = vec![smallvec::SmallVec::new(); self.rows.len()];
+        for (to, inputs) in self.rows.iter().enumerate() {
+            for &from in inputs {
+                edges[from].push(to);
+            }
+        }
+        edges
+    }
+
     pub(super) fn propagate(&mut self) {
         if self.operations.is_empty()
             && self.grants.is_empty()
@@ -116,12 +126,7 @@ impl Graph {
         {
             return;
         }
-        self.next = vec![Vec::new(); self.rows.len()];
-        for (to, inputs) in self.rows.iter().enumerate() {
-            for &from in inputs {
-                self.next[from].push(to);
-            }
-        }
+        self.next = self.route_successors();
         #[cfg(test)]
         observations::begin(self);
         for i in 0..self.members.len() {

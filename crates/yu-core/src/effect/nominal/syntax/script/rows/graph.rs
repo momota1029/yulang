@@ -237,7 +237,9 @@ pub(super) struct Graph {
     exits: HashMap<Id, routes::Exit>,
     #[cfg(test)]
     replay: Option<Box<routes::observations::Replay>>,
-    next: Vec<Vec<Id>>,
+    // Reverse routing is commonly a single path. Branching rows spill
+    // to the heap in the same order, retaining repeated destinations.
+    next: Vec<smallvec::SmallVec<[Id; 1]>>,
     calls: HashMap<Id, (Id, Permission)>,
     // A recursive slot can itself be selected, as well as receiving
     // values from other slots. Separate uses name each slot directly.

@@ -66,16 +66,11 @@ impl Graph {
         }
         // propagate() can skip the transpose for a component that only
         // forwards unannotated callbacks.
-        let mut edges;
+        let edges;
         let next = if self.next.len() == self.rows.len() {
             &self.next
         } else {
-            edges = vec![vec![]; self.rows.len()];
-            for (to, before) in self.rows.iter().enumerate() {
-                for &from in before {
-                    edges[from].push(to);
-                }
-            }
+            edges = self.route_successors();
             &edges
         };
         while let Some((i, n)) = pending.pop() {

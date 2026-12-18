@@ -84,10 +84,14 @@ impl Routes {
     }
 }
 
+// Ordinary instructions fall through to a single successor. Keep that
+// edge in the row itself. Preserve order and duplicates at branches.
+type Successors = smallvec::SmallVec<[usize; 1]>;
+
 pub(super) struct Graph {
     owner: usize,
     end: usize,
-    edges: Vec<Vec<usize>>,
+    edges: Vec<Successors>,
     // A slice at this PC can reach the arm iff the child row still
     // contains the triggering slot. Fresh entrants use ordinary edges.
     gates: HashMap<usize, Vec<(usize, usize)>>,
@@ -101,7 +105,7 @@ impl Graph {
         let g = Self {
             owner: 0,
             end: edges.len(),
-            edges,
+            edges: edges.into_iter().map(Successors::from_vec).collect(),
             gates: HashMap::new(),
             suspended: HashSet::new(),
         };
@@ -195,7 +199,7 @@ impl Graph {
         let mut g = Self {
             owner,
             end: steps.len(),
-            edges: vec![Vec::new(); steps.len() - owner],
+            edges: vec![Successors::new(); steps.len() - owner],
             gates: HashMap::new(),
             suspended: HashSet::new(),
         };
@@ -267,7 +271,7 @@ impl Graph {
 
     fn vertex(&mut self) -> usize {
         let i = self.edges.len();
-        self.edges.push(Vec::new());
+        self.edges.push(Successors::new());
         i
     }
 

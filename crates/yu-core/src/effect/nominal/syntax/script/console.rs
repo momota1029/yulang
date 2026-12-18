@@ -21,7 +21,9 @@ impl Prelude {
             local_groups: Default::default(),
             call_plans: Default::default(),
             parameters: Default::default(),
-            operands: Default::default(),
+            chains: Default::default(),
+            strings: Default::default(),
+            statements: Default::default(),
             field_checks: Default::default(),
             reference_checks: Default::default(),
             column_plans: Default::default(),
@@ -129,7 +131,7 @@ struct Prefix {
     catalog: effects::Catalog,
     methods: HashMap<(String, String), Rc<bindings::Definition>>,
     bundled: text::Modules,
-    display: std::collections::HashSet<Node>,
+    display: rustc_hash::FxHashSet<Node>,
     junction: Option<junction::Family>,
 }
 

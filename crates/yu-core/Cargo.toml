@@ -5,11 +5,13 @@ edition = "2024"
 publish = false
 
 [features]
-syntax = ["dep:yu-syntax", "dep:rowan"]
+syntax = ["dep:yu-syntax", "dep:rowan", "dep:rustc-hash"]
 pdf = ["dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script"]
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
 
 [dependencies]
+rustc-hash = { version = "2", optional = true }
+smallvec = { version = "1", features = ["union"] }
 krilla = { version = "0.8.2", default-features = false, optional = true }
 rustybuzz = { version = "0.20.1", optional = true }
 http = { version = "1", optional = true }

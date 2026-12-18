@@ -99,6 +99,31 @@ impl Param {
     }
 }
 
+// Pure decisions about an immutable statement. Keep bindings, captured
+// environments, continuation values and type checks out of this cache.
+#[derive(Clone)]
+pub(super) enum LocalStep {
+    Expr(Node),
+    Functions(Node),
+    Continue(Node, Node, Node),
+    Value(Node),
+}
+
+impl LocalStep {
+    fn read(stmt: &Node) -> Check<Self> {
+        let item = single(stmt)?;
+        Ok(if item.kind() != K::BindingStatement {
+            Self::Expr(item)
+        } else if super::super::modules::function(&item) {
+            Self::Functions(item)
+        } else if let Some((pat, rhs, marker)) = continuation(&item)? {
+            Self::Continue(pat, rhs, marker)
+        } else {
+            Self::Value(item)
+        })
+    }
+}
+
 enum Rhs {
     Function(Data),
     Initializer {
@@ -620,9 +645,17 @@ impl Driver<'_> {
             if stmt.kind() == K::BlockStatementSeparator {
                 continue;
             }
-            let item = single(&stmt)?;
-            value = if item.kind() == K::BindingStatement {
-                if super::super::modules::function(&item) {
+            let step = if self.depth == 0 {
+                LocalStep::read(&stmt)?
+            } else if let Some(step) = self.statements.get(&stmt) {
+                step.clone()
+            } else {
+                let step = LocalStep::read(&stmt)?;
+                self.statements.insert(stmt.clone(), step.clone());
+                step
+            };
+            value = match step {
+                LocalStep::Functions(item) => {
                     let group = if let Some(group) = self.local_groups.get(&item) {
                         group.clone()
                     } else {
@@ -640,18 +673,18 @@ impl Driver<'_> {
                     };
                     next = group.after.clone();
                     group.install(&mut local);
-                    value = Data::unit();
-                    continue;
+                    Data::unit()
                 }
-                if let Some((pat, rhs, marker)) = continuation(&item)? {
+                LocalStep::Continue(pat, rhs, marker) => {
                     let k = Data::Continuation(Rc::new(local.clone()), pat, stmt);
                     local.marker = Some((marker, k));
                     return self.expr(&mut local, &rhs);
                 }
-                self.statement(&mut local, &item)?;
-                Data::unit()
-            } else {
-                self.expr(&mut local, &item)?
+                LocalStep::Value(item) => {
+                    self.statement(&mut local, &item)?;
+                    Data::unit()
+                }
+                LocalStep::Expr(item) => self.expr(&mut local, &item)?,
             };
         }
         Ok(value)

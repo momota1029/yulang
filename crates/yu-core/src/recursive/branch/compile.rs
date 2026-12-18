@@ -21,26 +21,37 @@ pub(super) fn compile(
     let heads = if module.is_none() {
         shape::resolve(&functions)?
     } else {
-        let heads = shape::resolve_scoped(&functions, module)?;
-        let values = std::mem::take(&mut functions[0].bindings);
-        functions.extend(values.into_iter().map(|body| Function {
-            bindings: Vec::new(),
-            body,
-        }));
-        heads
+        shape::resolve_scoped(&functions, module)?
     };
     let mut layouts = std::collections::BTreeMap::new();
     let widen = functions
         .iter()
         .any(|f| f.body.may_widen() || f.bindings.iter().any(Expr::may_widen));
-    let mut pending = Vec::new();
+    // The initializer functions are private and numbered directly after
+    // the public ones. Stream their bodies without building a second table.
+    let initializers = if module.is_some() {
+        std::mem::take(&mut functions[0].bindings)
+    } else {
+        Vec::new()
+    };
+    let count = public + initializers.len();
+    let bodies = functions
+        .into_iter()
+        .chain(initializers.into_iter().map(|body| Function {
+            bindings: Vec::new(),
+            body,
+        }));
+    let mut pending = Vec::with_capacity(if widen { count } else { 0 });
     let mut graph = System::default();
     let mut shared = capture::Spans::default();
-    let mut rows = Vec::with_capacity(functions.len());
-    let mut code = Vec::with_capacity(functions.len());
+    let mut rows = Vec::with_capacity(count);
+    let mut code = Vec::with_capacity(count);
+    let mut slots = Vec::new();
 
-    for (i, function) in functions.into_iter().enumerate() {
+    for (i, function) in bodies.enumerate() {
         let arg = graph.fresh(Union::NEVER);
+        slots.clear();
+        slots.push(Place::scalar(arg));
         let mut frame = Frame {
             heads: &heads,
             public,
@@ -49,12 +60,13 @@ pub(super) fn compile(
             module_frame: module.is_some() && (i == 0 || i >= public),
             layouts: &mut layouts,
             graph: &mut graph,
-            slots: vec![Place::scalar(arg)],
+            slots,
             lists: Default::default(),
             precision: widen.then(Vec::new),
             calls: Vec::new(),
             constraints: Vec::new(),
-            code: Vec::new(),
+            // A constant or a capture needs just one opcode and Return.
+            code: Vec::with_capacity(2),
         };
         let diagnostic = |error| Diagnostic { function: i, error };
         for rhs in function.bindings {
@@ -65,8 +77,9 @@ pub(super) fn compile(
         }
         let result = frame.emit(function.body).map_err(diagnostic)?;
         if let Some(plan) = &mut roles {
-            plan.record(i, frame.slots);
+            plan.record(i, &mut frame.slots);
         }
+        slots = frame.slots;
         frame.code.push(I::Return);
         // Real operands occupy a dense prefix. Erased calls contribute
         // SCC dependencies and interval bounds, but no VM operands.
@@ -74,7 +87,11 @@ pub(super) fn compile(
             pending.push(ops);
         }
         code.push((frame.code, frame.calls.len()));
-        frame.calls.extend(frame.constraints);
+        if frame.calls.is_empty() {
+            frame.calls = frame.constraints;
+        } else {
+            frame.calls.extend(frame.constraints);
+        }
         rows.push(infer::Function {
             range: arg..frame.graph.len(),
             result,

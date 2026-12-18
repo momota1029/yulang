@@ -62,11 +62,11 @@ impl Plan {
         }))
     }
 
-    pub(super) fn record(&mut self, owner: usize, locals: Vec<Place>) {
+    pub(super) fn record(&mut self, owner: usize, locals: &mut Vec<Place>) {
         if let Some(uses) = self.sites.get_mut(owner)
             && !uses.items.is_empty()
         {
-            uses.locals = locals;
+            uses.locals = std::mem::take(locals);
         }
     }
 
