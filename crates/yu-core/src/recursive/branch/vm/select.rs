@@ -147,15 +147,7 @@ impl Selection {
                     v
                 }
             };
-            if let Value::Num(n) = value
-                && let Slot::Atom(old) = dst
-                && old.tag.is_none()
-                && let Value::Num(x) = &mut old.value
-            {
-                x.clone_from(n);
-            } else {
-                *dst = Slot::scalar(value.clone());
-            }
+            dst.copy_scalar(value);
         }
         Some(self.fields.len())
     }

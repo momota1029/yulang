@@ -2,15 +2,13 @@
 //! restart or resumption, check both identity and index. On a miss, seek
 //! directly to the requested leaf and rebuild the pending right branches.
 use super::{List, Node, Value};
-use std::{
-    collections::HashMap,
-    rc::{Rc, Weak},
-};
+use rustc_hash::FxHashMap;
+use std::rc::{Rc, Weak};
 
 #[derive(Default)]
 pub(in super::super) struct Walks {
-    walks: HashMap<usize, Cursor>,
-    offsets: HashMap<usize, Offsets>,
+    walks: FxHashMap<usize, Cursor>,
+    offsets: FxHashMap<usize, Offsets>,
     seeks: Vec<Seek>,
 }
 

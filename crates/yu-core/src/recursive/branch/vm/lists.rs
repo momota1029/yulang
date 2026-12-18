@@ -246,6 +246,44 @@ impl Instruction {
         }
     }
 
+    // A flat immutable column needs neither a seek cursor nor a cloned
+    // scalar on its way to the destination. On any miss leave the stack
+    // untouched, including for checked_index's original abort message.
+    #[inline]
+    pub(super) fn read_flat(
+        &self,
+        cells: &mut [Slot],
+        choices: &mut super::choices::Choices,
+    ) -> bool {
+        let (Op::Read(xs, key) | Op::Walk(xs, key)) = self.op else {
+            return false;
+        };
+        let Some(Slot::List(List(Some(root)))) = cells.get(xs) else {
+            return false;
+        };
+        let Some(Value::Num(index)) = cells.get(key).and_then(Slot::atom).map(|a| &a.value) else {
+            return false;
+        };
+        let Ok(i) = usize::try_from(index) else {
+            return false;
+        };
+        if xs >= self.to || self.to >= cells.len() {
+            return false;
+        }
+        if root.item(i).is_none() {
+            return false;
+        }
+        // The watch and undo log inspect the complete old register file.
+        // The column lives strictly before the output slot.
+        choices.before_write(cells, self.to).unwrap();
+        let (before, after) = cells.split_at_mut(self.to);
+        let Slot::List(List(Some(root))) = &before[xs] else {
+            unreachable!()
+        };
+        after[0].copy_scalar(root.item(i).unwrap());
+        true
+    }
+
     pub(super) fn execute(
         &self,
         cells: &[Slot],
@@ -668,6 +706,46 @@ impl Drop for List {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_reads_agree_with_cursor_and_leave_failures_untouched() {
+        let first = List::one(Value::Num(9.into()));
+        let second = List::leaf(vec![Value::Text("乙".into()), Value::Num(3.into())]);
+        let tree = first.append(&second).unwrap();
+        for op in [Op::Walk(0, 1), Op::Read(0, 1)] {
+            let mut choices = super::super::choices::Choices::default();
+            let mut walks = Walks::default();
+            for to in [1, 2] {
+                let inst = Instruction {
+                    op: op.clone(),
+                    to,
+                    cast: None,
+                };
+                for xs in [&first, &second, &tree] {
+                    for key in [-1, 0, 1, 2, 3] {
+                        let mut cells = [
+                            Slot::List(xs.clone()),
+                            Slot::scalar(Value::Num(key.into())),
+                            Slot::scalar(Value::Num(7.into())),
+                        ];
+                        let before = cells[to].atom().unwrap().value.clone();
+                        let expected = inst.execute(&cells, &mut walks, None).unwrap();
+                        let handled = inst.read_flat(&mut cells, &mut choices);
+                        let actual = &cells[to].atom().unwrap().value;
+                        if handled {
+                            let Exit::Return(result) = expected else {
+                                panic!("lost an abort")
+                            };
+                            assert_eq!(actual, &result.atom().unwrap().value);
+                        } else {
+                            assert_eq!(actual, &before);
+                            assert!(std::ptr::eq(xs, &tree) || matches!(expected, Exit::Abort(_)));
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn halves_and_packed_ranges_split_at_the_same_offset() {

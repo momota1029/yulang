@@ -39,6 +39,19 @@ impl Slot {
         Self::Atom(Atom { tag: None, value })
     }
 
+    #[cfg(feature = "syntax")]
+    fn copy_scalar(&mut self, value: &Value) {
+        if let Value::Num(n) = value
+            && let Self::Atom(old) = self
+            && old.tag.is_none()
+            && let Value::Num(x) = &mut old.value
+        {
+            x.clone_from(n);
+        } else {
+            *self = Self::scalar(value.clone());
+        }
+    }
+
     fn atom(&self) -> Option<&Atom> {
         match self {
             Self::Atom(v) => Some(v),
@@ -424,6 +437,9 @@ impl Program {
                     }
                 }
                 Step::List(ref op) => {
+                    if op.read_flat(&mut machine.stack, &mut choices) {
+                        continue;
+                    }
                     let slot = match op.execute(
                         &machine.stack,
                         &mut walks,

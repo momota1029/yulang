@@ -152,10 +152,15 @@ impl Choices {
         cells: &'a mut [Slot],
         i: usize,
     ) -> Option<&'a mut Slot> {
+        self.before_write(cells, i)?;
+        cells.get_mut(i)
+    }
+
+    #[inline]
+    pub(super) fn before_write(&mut self, cells: &[Slot], i: usize) -> Option<()> {
         self.watch.before_write(cells, i);
-        let cell = cells.get_mut(i)?;
-        self.save(i, cell);
-        Some(cell)
+        self.save(i, cells.get(i)?);
+        Some(())
     }
 
     /// A full range is overwritten without intervening requests. Inspect
