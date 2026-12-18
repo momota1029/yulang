@@ -1,12 +1,14 @@
-// Compare two offline builds in isolated browser contexts. Only the first
-// build has an article prepared by Wizer. No user code runs during packing.
+// Compare two offline builds in isolated browser contexts. The candidate
+// always has an article prepared by Wizer, the baseline optionally does.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const [candidate, baseline, option] = process.argv.slice(2);
-assert.ok(candidate && baseline, "expected prepared and unprepared HTML paths");
+const [candidate, baseline, ...options] = process.argv.slice(2);
+const bothPrepared = options.includes("--both-prepared");
+const editing = options.includes("--edit");
+assert.ok(candidate && baseline, "expected candidate and baseline HTML paths");
 const article = {};
 for (const name of ["main", "introduction", "method", "conclusion", "experiment"]) {
     const file = name + ".yu";
@@ -42,7 +44,7 @@ async function open(html, files, reuse) {
             await page.locator("#source").fill(article["experiment.yu"]);
             await page.waitForFunction(() => window.first);
             assert.ok(await page.locator("#error").isHidden());
-            reuse = html === candidate;
+            reuse = bothPrepared || html === candidate;
         } else {
             assert.equal(error, "");
         }
@@ -50,23 +52,30 @@ async function open(html, files, reuse) {
         assert.equal(result.reused, reuse);
         assert.equal(result.count, 2);
         assert.equal(result.pages.length, 2);
-        if (option === "--edit") {
+        if (editing) {
             await page.locator('nav button[title="method.yu"]').click();
             const edits = [];
             for (let n = 0; n < 3; n++) {
                 const edited = await page.locator("#source").evaluate((el, n) => {
+                    const views = new WeakMap();
+                    const record = e => views.set(e.detail, performance.now() - start);
+                    addEventListener("view", record);
                     const painted = new Promise(resolve => addEventListener("painted", e => {
+                        removeEventListener("view", record);
                         const {elapsed, frame} = e.detail;
+                        const drawn = views.get(frame);
                         const {compile, execute, layout, reused, pages, map} = frame;
-                        resolve({times: {elapsed, compile, execute, layout}, reused, pages, map});
+                        resolve({times: {elapsed, drawn, compile, execute, layout}, reused, pages, map});
                     }, {once: true}));
                     const text = n % 2 ? el.value.replace("1^3+", "1^2+") : el.value.replace("1^2+", "1^3+");
                     if (text === el.value) throw Error("formula missing");
                     el.value = text;
+                    const start = performance.now();
                     el.dispatchEvent(new Event("input"));
                     return painted;
                 }, n);
                 assert.ok(edited.reused);
+                assert.ok(edited.times.drawn > 0);
                 if (n % 2) assert.deepEqual(edited.pages, result.pages);
                 else assert.notDeepEqual(edited.pages, result.pages);
                 assert.deepEqual(errors, []);
@@ -85,7 +94,7 @@ async function pair(files, reuse, reverse) {
     const outcomes = {};
     for (const key of reverse ? ["after", "before"] : ["before", "after"]) {
         outcomes[key] = await open(key === "before" ? baseline : candidate, files,
-            key === "before" && reuse !== null ? false : reuse);
+            key === "before" && !bothPrepared && reuse !== null ? false : reuse);
     }
     const {before, after} = outcomes;
     assert.deepEqual(after.error, before.error);
@@ -95,9 +104,10 @@ async function pair(files, reuse, reverse) {
 }
 
 try {
-    if (option === "--measure" || option === "--edit") {
+    if (options.includes("--measure") || editing) {
         const samples = [];
-        for (let i = 0; i <= 3; i++) {
+        const pairs = options.includes("--five") ? 5 : 3;
+        for (let i = 0; i <= pairs; i++) {
             const sample = await pair(null, true, i % 2);
             if (i) samples.push(sample);
         }
