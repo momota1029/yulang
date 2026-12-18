@@ -62,6 +62,60 @@ fn writes_and_repeated_shots_match_eager_restoration() {
 }
 
 #[test]
+fn enclosing_shot_returns_without_copying_an_untouched_inner_range() {
+    let mut cells = [0, 1, 2, 3].map(slot);
+    let mut choices = Choices::default();
+    let inner = Locals::capture(&code(), &cells, &mut choices).unwrap();
+    *choices.destination(&mut cells, 1).unwrap() = slot(7);
+    let outer = Locals::capture(&Code { first: 0, ..code() }, &cells, &mut choices).unwrap();
+    *choices.destination(&mut cells, 0).unwrap() = slot(8);
+    outer.restore(&mut cells, &mut choices);
+    check(&cells, &[0, 7, 2, 3]);
+    drop(outer);
+    *choices.destination(&mut cells, 0).unwrap() = slot(9);
+    inner.restore(&mut cells, &mut choices);
+    check(&cells, &[9, 1, 2, 3]);
+    let Locals::Live(saved) = inner else { panic!() };
+    assert!(saved.get().is_none());
+}
+
+#[test]
+fn nested_loans_match_eager_copies_across_writes_and_either_resumption_order() {
+    for mut trace in 0..6usize.pow(4) {
+        let mut cells = [0, 1, 2, 3].map(slot);
+        let mut choices = Choices::default();
+        let inner = Locals::capture(&code(), &cells, &mut choices).unwrap();
+        *choices.destination(&mut cells, 1).unwrap() = slot(7);
+        let outer = Locals::capture(&Code { first: 0, ..code() }, &cells, &mut choices).unwrap();
+        let mut expected = [0, 7, 2, 3];
+        for n in 10..14 {
+            let event = trace % 6;
+            trace /= 6;
+            match event {
+                5 => {
+                    outer.restore(&mut cells, &mut choices);
+                    expected[..3].copy_from_slice(&[0, 7, 2]);
+                }
+                4 => {
+                    inner.restore(&mut cells, &mut choices);
+                    expected[1..3].copy_from_slice(&[1, 2]);
+                }
+                3 => {
+                    choices.before_writes(&cells, 2..4);
+                    cells[2..].fill_with(|| slot(n));
+                    expected[2..].fill(n);
+                }
+                i => {
+                    *choices.destination(&mut cells, i).unwrap() = slot(n);
+                    expected[i] = n;
+                }
+            }
+            check(&cells, &expected);
+        }
+    }
+}
+
+#[test]
 fn choice_undo_preserves_the_value_at_capture() {
     let mut cells = [0, 1, 2, 3].map(slot);
     let mut choices = Choices::default();

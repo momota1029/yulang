@@ -1,6 +1,6 @@
-//! Yulang.DeferredRegisters. Only one contiguous action may still be
-//! backed by live registers. Remember the original value of each overwritten
-//! slot until the next shot. Competing captures use dense snapshots.
+//! Yulang.DeferredRegisters. A single first-write log tracks the active
+//! loan. An enclosing capture may park one inner loan until their first
+//! conflicting write. The parked range is unchanged throughout that time.
 use super::*;
 use std::{cell::OnceCell, collections::HashMap, rc::Weak};
 
@@ -17,12 +17,13 @@ impl Locals {
         }
         let span = h.first..h.body_end;
         cells.get(span.clone())?;
-        choices.watch.freeze(cells);
+        let parked = choices.watch.park(cells, &span);
         let saved = Rc::new(OnceCell::new());
         choices.watch = Watch {
             span,
             saved: Rc::downgrade(&saved),
             undo: HashMap::new(),
+            parked,
         };
         Some(Self::Live(saved))
     }
@@ -31,9 +32,15 @@ impl Locals {
         match self {
             Self::Frozen(body) => body.restore(cells, choices),
             Self::Live(saved) => {
-                // Even identical writes can populate the junction undo log.
-                if saved.get().is_none() && choices.has_pending() {
-                    choices.watch.freeze(cells);
+                if saved.get().is_none() {
+                    // Even identical writes can populate the junction undo log.
+                    // A non-LIFO shot also needs the enclosing loan preserved.
+                    let pending = choices.has_pending();
+                    let watch = &mut choices.watch;
+                    watch.prune();
+                    if pending || watch.saved.as_ptr() != Rc::as_ptr(saved) {
+                        watch.freeze(cells);
+                    }
                 }
                 if let Some(snapshot) = saved.get() {
                     snapshot.restore(cells, choices);
@@ -58,32 +65,63 @@ pub(in super::super) struct Watch {
     span: Range<usize>,
     saved: Weak<OnceCell<Snapshot>>,
     undo: HashMap<usize, Slot>,
+    parked: Option<Box<Watch>>,
 }
 
 impl Watch {
+    // Limit the nesting to one. A request to an outer handler often
+    // returns immediately without ever touching the suspended body.
+    fn park(&mut self, cells: &[Slot], outer: &Range<usize>) -> Option<Box<Self>> {
+        self.prune();
+        if self.parked.is_none()
+            && !self.span.is_empty()
+            && outer.start <= self.span.start
+            && self.span.end <= outer.end
+            && self.span != *outer
+        {
+            return Some(Box::new(std::mem::take(self)));
+        }
+        self.freeze(cells);
+        None
+    }
+
     #[inline]
     pub(in super::super) fn before_write(&mut self, cells: &[Slot], i: usize) {
-        if self.span.contains(&i) && self.retained() {
-            self.remember(cells, i);
+        if self.span.contains(&i) {
+            self.prune();
+            if self.span.contains(&i) {
+                self.remember(cells, i);
+            }
         }
     }
 
-    fn retained(&mut self) -> bool {
+    fn prune(&mut self) {
+        if self.saved.strong_count() == 0
+            && let Some(inner) = self.parked.take()
+        {
+            *self = *inner;
+        }
         if self.saved.strong_count() == 0 {
             *self = Self::default();
-            return false;
         }
-        true
     }
 
     fn remember(&mut self, cells: &[Slot], i: usize) {
+        // Hence replay of this undo table cannot touch a parked range.
+        if self.parked.as_ref().is_some_and(|p| p.span.contains(&i)) {
+            self.parked.take().unwrap().freeze(cells);
+        }
         self.undo.entry(i).or_insert_with(|| cells[i].clone());
     }
 
     pub(in super::super) fn before_range(&mut self, cells: &[Slot], range: Range<usize>) {
+        if range.end <= self.span.start || self.span.end <= range.start {
+            return;
+        }
+        self.prune();
         let start = self.span.start.max(range.start);
         let end = self.span.end.min(range.end);
-        if start >= end || !self.retained() {
+        if start >= end {
             return;
         }
         if start == self.span.start && end == self.span.end {
@@ -96,6 +134,9 @@ impl Watch {
     }
 
     pub(in super::super) fn freeze(&mut self, cells: &[Slot]) {
+        if let Some(mut inner) = self.parked.take() {
+            inner.freeze(cells);
+        }
         let watch = std::mem::take(self);
         if let Some(saved) = watch.saved.upgrade() {
             // capture checked the span. The register file has fixed size

@@ -1658,6 +1658,7 @@ run_cmd do
 #print axioms Yulang.CallbackDenial.grant_visible_iff
 
 -- Overlapping register windows and multiple shots
+#print axioms Yulang.DeferredRegisters.parked_valid
 #print axioms Yulang.DeferredRegisters.replay
 #print axioms Yulang.DeferredRegisters.materialize_exact
 #print axioms Yulang.DeferredRegisters.step_exact

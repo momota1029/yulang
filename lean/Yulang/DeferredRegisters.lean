@@ -1,7 +1,8 @@
 import Yulang.ResumerRegisters
 
-/-! A single private range backed by live registers and a first-write log.
-Before another capture or a server fork, materialize a dense snapshot.
+/-! A private range backed by live registers and a first-write log.
+An enclosing capture can leave this range parked until a conflicting write.
+At a conflict or server fork, materialize a dense snapshot.
 Shots with pending choices also expose the original sequence of writes. -/
 namespace Yulang.DeferredRegisters
 open Fresh Fresh.ScriptHandler Yulang.ResumerRegisters
@@ -30,6 +31,16 @@ def Valid (w : Span) (original : Cells α) (s : State α) : Prop :=
     (undo.map Prod.fst).Nodup ∧
     (∀ p ∈ undo, w.owns p.1 = true ∧ p.2 = original p.1) ∧
     (∀ i, w.owns i = true → i ∉ undo.map Prod.fst → s.live i = original i)
+
+/-- A parked loan keeps the same log through any writes outside its range,
+including replay of an enclosing loan's log with disjoint keys. -/
+theorem parked_valid {w : Span} {original live : Cells α} {undo : Log α}
+    (ok : Valid w original ⟨live, .sparse undo⟩) (ws : Log α)
+    (outside : ∀ p ∈ ws, w.owns p.1 = false) :
+    Valid w original ⟨writes live ws, .sparse undo⟩ := by
+  obtain ⟨unique, values, clean⟩ := ok
+  exact ⟨unique, values, fun i inside miss =>
+    (unchanged w.owns live ws outside i inside).trans (clean i inside miss)⟩
 
 -- This statement accepts any enumeration of the distinct entries.
 theorem replay {w : Span} {original live : Cells α} {undo : Log α}
