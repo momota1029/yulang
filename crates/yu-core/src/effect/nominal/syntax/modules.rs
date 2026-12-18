@@ -16,6 +16,8 @@ use super::prelude::ScriptModule;
 mod files;
 pub(super) type Sources = HashMap<PathBuf, std::sync::Arc<str>>;
 use files::Directories;
+
+pub(super) use files::ParsedFiles;
 mod imports;
 mod reexports;
 pub(super) use imports::{Imports, operation_exports};
@@ -228,6 +230,7 @@ impl Link {
         test: bool,
         embeds: &[rowan::TextSize],
         sources: Option<&Sources>,
+        parsed: Option<&mut ParsedFiles>,
     ) -> Result<Self, Diagnostic> {
         let mut link = Link {
             entry: Some(root.clone()),
@@ -252,8 +255,12 @@ impl Link {
             pending: &mut pending,
             active,
             sources,
+            parsed,
         };
         loader.collect(None, root, folder.as_ref(), embeds)?;
+        if let Some(parsed) = loader.parsed {
+            parsed.truncate(loader.link.sources.len());
+        }
         // Module segments are installed by mount after each child is
         // collected. Qualify constructors only once the path is complete.
         for (i, item) in link.items.iter().enumerate() {
@@ -806,6 +813,7 @@ struct Loader<'a> {
     pending: &'a mut Vec<Pending>,
     active: HashSet<PathBuf>,
     sources: Option<&'a Sources>,
+    parsed: Option<&'a mut ParsedFiles>,
 }
 
 impl Loader<'_> {
@@ -984,7 +992,13 @@ impl Loader<'_> {
             }
             d
         };
-        let source = self.lib.surface(text).map_err(locate)?;
+        // Selection, cycle detection, linking and name resolution are run
+        // for every revision. Only parsing of identical bytes is shared.
+        let parse = || self.lib.surface(text).map_err(locate);
+        let source = match &mut self.parsed {
+            Some(cache) => cache.read(self.link.sources.len(), &original, parse)?,
+            None => parse()?,
+        };
         self.link.args |= source.args;
         self.link.math |= source.math;
         if source.net {

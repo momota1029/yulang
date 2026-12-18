@@ -17,6 +17,7 @@ pub struct ManuscriptSession {
     site: (&'static str, &'static str),
     cached: Option<Compiled>,
     prefix: Option<Prefix>,
+    parsed: modules::ParsedFiles,
 }
 
 // The root parser gives a final manuscript all remaining bytes. Keep the
@@ -113,6 +114,7 @@ impl ManuscriptSession {
             site: (format, field),
             cached: None,
             prefix: None,
+            parsed: Default::default(),
         }
     }
 
@@ -144,7 +146,13 @@ impl ManuscriptSession {
         let mut lib = Prelude::standard()?.clone();
         lib.render_site = Some(self.site);
         let surface = Prefix::parse(&mut self.prefix, &lib, text.clone())?;
-        let link = lib.link_script(&surface, Some(&self.file), false, sources)?;
+        let link = lib.link_script(
+            &surface,
+            Some(&self.file),
+            false,
+            sources,
+            Some(&mut self.parsed),
+        )?;
         render::math_literals(&surface.root, link.as_ref(), literal);
         let mut inputs = Inputs::default();
         let mut key = Key::extract(&surface, &text, link.as_ref(), &mut inputs);
@@ -469,6 +477,35 @@ impl Driver<'_> {
         }
         Expr::Literal(Value::Text(marker(file, kind, range).into()))
     }
+}
+
+#[test]
+fn only_identical_child_revisions_share_syntax_at_the_same_mount() {
+    let mut session = ManuscriptSession::new(Path::new("main.yu"), "html", "site");
+    let root: Arc<str> = "use std::yumark::format::*\nuse std::yumark::html::*\n\
+        say ((html {tag:0,}).render (manuscript::get()))\n...\n\\embed mod a\n\\embed mod b"
+        .into();
+    let mut files = modules::Sources::new();
+    let chapter = |text: &str| Arc::<str>::from(format!("emit (manuscript::get())\n...\n{text}"));
+    files.insert("a.yu".into(), chapter("甲"));
+    files.insert("b.yu".into(), chapter("乙"));
+    let mut read = |files: &modules::Sources| {
+        session
+            .compile_with_sources(root.clone(), files, |_| {})
+            .unwrap();
+        session.parsed.roots()
+    };
+    let first = read(&files);
+    files.insert("a.yu".into(), chapter("甲"));
+    files.insert("b.yu".into(), chapter("丙"));
+    let second = read(&files);
+    assert_eq!(first[0], second[0]);
+    assert_ne!(first[1], second[1]);
+    files.remove(Path::new("a.yu"));
+    files.insert("a/mod.yu".into(), chapter("甲"));
+    let third = read(&files);
+    assert_ne!(second[0], third[0]);
+    assert_eq!(second[1], third[1]);
 }
 
 #[test]

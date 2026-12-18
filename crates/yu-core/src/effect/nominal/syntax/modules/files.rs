@@ -1,6 +1,7 @@
 //! §2.3. Derive both candidate directories from the lexical file path.
 //! Canonical paths are used later, only for checking the active chain.
-use super::{ModuleError, Path, PathBuf};
+use super::super::{SourceFile, surface::Surface};
+use super::{Diagnostic, ModuleError, Path, PathBuf};
 
 pub(super) struct Directories {
     beside: PathBuf,
@@ -69,5 +70,45 @@ impl Directories {
             let [flat, nested] = forms(&self.beside);
             ModuleError::Missing(flat, nested)
         })
+    }
+}
+
+/// Projected syntax for one session with a fixed prelude. Keep separate
+/// roots for separate occurrences, even if two paths reach the same file.
+#[derive(Default)]
+pub(in super::super) struct ParsedFiles(Vec<(SourceFile, Surface)>);
+
+impl ParsedFiles {
+    pub(super) fn truncate(&mut self, count: usize) {
+        self.0.truncate(count);
+    }
+
+    #[cfg(test)]
+    pub(in super::super) fn roots(&self) -> Vec<super::Node> {
+        self.0
+            .iter()
+            .map(|(_, surface)| surface.root.clone())
+            .collect()
+    }
+
+    pub(super) fn read(
+        &mut self,
+        i: usize,
+        file: &SourceFile,
+        parse: impl FnOnce() -> Result<Surface, Diagnostic>,
+    ) -> Result<Surface, Diagnostic> {
+        if let Some((old, surface)) = self.0.get(i)
+            && old == file
+        {
+            return Ok(surface.clone());
+        }
+        let surface = parse()?;
+        let entry = (file.clone(), surface.clone());
+        if i == self.0.len() {
+            self.0.push(entry);
+        } else {
+            self.0[i] = entry;
+        }
+        Ok(surface)
     }
 }
