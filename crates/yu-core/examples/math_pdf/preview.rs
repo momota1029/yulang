@@ -191,7 +191,16 @@ impl Preview {
             let names = lib.editor_members(path, text, Some(&sources), offset);
             return serde_json::to_string(&names).map_err(|e| e.to_string());
         }
-        let index = lib.editor_names(Path::new("main.yu"), &sources);
+        let entry = Path::new("main.yu");
+        if complete
+            && text
+                .get(..offset)
+                .is_some_and(|prefix| prefix.ends_with('\\') || prefix.ends_with("]:"))
+        {
+            let names = lib.editor_commands(entry, path, text, Some(&sources), offset);
+            return serde_json::to_string(&names).map_err(|e| e.to_string());
+        }
+        let index = lib.editor_names(entry, &sources);
         let current = index.files.iter().position(|file| file.path == path);
         if complete {
             let names: BTreeSet<_> = index

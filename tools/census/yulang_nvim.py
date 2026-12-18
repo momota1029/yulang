@@ -105,9 +105,25 @@ def check(editor, binary, folder):
     for name in ("main.yu", "method.yu"):
         shutil.copyfile(Path("examples/yumark_packages") / name, folder / name)
     assert edit(folder / "main.yu") == client
+    lua("vim.lsp.completion.enable(true, ..., 0)", client)
+    assert editor.funcs.search("title:") > 0
+    heading = editor.current.line
+    editor.input("ciwtitl")
+    wait("partial command", """
+        return vim.fn.mode() == 'i' and vim.api.nvim_get_current_line() == arg[1]
+    """, heading.replace("title:", "titl:"))
+    lua("vim.lsp.completion.get()")
+    wait("imported command", """
+        local items = vim.fn.complete_info().items
+        return #items == 1 and items[1].word == 'title' and vim.fn.pumvisible() == 1
+    """)
+    editor.input("<C-n><C-y><Esc>")
+    wait("restored title", """
+        return vim.fn.mode() == 'n' and vim.api.nvim_get_current_line() == arg[1]
+            and #vim.diagnostic.get(0) == 0
+    """, heading)
     assert editor.funcs.search("walk;") > 0
     original = editor.current.line
-    lua("vim.lsp.completion.enable(true, ..., 0)", client)
     editor.input("ciww")
     wait("partial reference", """
         return vim.fn.mode() == 'i' and vim.api.nvim_get_current_line() == arg[1]

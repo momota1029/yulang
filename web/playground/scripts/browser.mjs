@@ -172,6 +172,18 @@ read (ref {run: \\f -> {f "wasm"; ()}})`);
     await page.locator("#suggestions button").filter({hasText:"value"}).waitFor();
     await source.press("Enter");
     assert.equal(await source.inputValue(),nested+"value");
+    const commands = "mod a:\n    pub headline d = d\nuse a::headline as caption\n...\n和文🦋";
+    for (const lead of ["\\", "[本文]:"]) {
+        const start = commands + lead;
+        await source.fill(start + "capt;続き");
+        await source.evaluate((e,i)=>e.setSelectionRange(i,i),start.length+4);
+        await source.press("Control+Space");
+        const names = page.locator("#suggestions button");
+        await names.first().waitFor();
+        assert.deepEqual(await names.allTextContents(),["caption"]);
+        await source.press("Tab");
+        assert.equal(await source.inputValue(),start+"caption;続き");
+    }
     const broken = 'say "和🦋"; ]\nmy ok = 3\nmy open = (1';
     await source.fill(broken);
     const inspect = page.locator("#inspection.problem");

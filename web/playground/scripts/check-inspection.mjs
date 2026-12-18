@@ -6,19 +6,43 @@ export async function checkInspection(preview) {
     const input = preview.locator("#source");
     const tab = name => preview.locator('nav button[title="' + name + '.yu"]').click();
     const at = index => input.evaluate((e,i) => {e.focus(); e.setSelectionRange(i,i);}, index);
+    const list = preview.locator("#names");
+    const command = async (document, complete, partial, name) => {
+        const pos = document.indexOf(complete);
+        assert.ok(pos >= 0);
+        const edited = document.replace(complete,partial);
+        await input.fill(edited);
+        await at(pos + partial.indexOf("("));
+        await input.press("Control+Space");
+        await list.waitFor();
+        assert.deepEqual(await list.locator("button").allTextContents(), [name]);
+        await input.press("Enter");
+        assert.equal(await input.inputValue(), edited.replace(partial, "\\" + name + "("));
+    };
+    // The scratch parse can complete an open call. It must never insert
+    // its temporary closer or re-enable PDF export for this revision.
+    const main = await input.inputValue();
+    await command(main, "\\contents()", "\\conte(", "contents");
+    await preview.locator("#error").waitFor();
+    assert.ok(await preview.locator("#pdf").isDisabled());
+    await input.fill(main);
+    await preview.locator("#pdf:enabled").waitFor();
     await tab("experiment");
     const original = await input.inputValue();
     const shifted = "// 編集 🦋\n" + original;
     await input.fill(shifted);
     await tab("method");
     const source = await input.inputValue();
+    // The child's proof command is brought into scope by the parent's
+    // typesetting prelude. It is not declared in either editor buffer.
+    await command(source, "\\proof(", "\\proo(", "proof");
+    assert.equal(await input.inputValue(), source);
     const start = source.indexOf("experiment::results") + "experiment::".length;
     assert.equal(source.slice(start, start+7), "results");
     const partial = source.slice(0,start) + "res" + source.slice(start+7);
     await input.fill(partial);
     await at(start+3);
     await input.press("Control+Space");
-    const list = preview.locator("#names");
     await list.waitFor();
     assert.deepEqual(await list.locator("button").allTextContents(), ["results"]);
     await input.press("Enter");

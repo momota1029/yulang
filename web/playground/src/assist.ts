@@ -106,7 +106,8 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
         const offset = input.selectionStart;
         const prefix = input.value.slice(0,offset).match(/[\p{L}\p{M}\p{N}_]*$/u)![0];
         const start = offset-prefix.length;
-        if (input.value.slice(Math.max(0,start-2),start) === "::") {
+        const before = input.value.slice(Math.max(0,start-2),start);
+        if (before === "::" || before.endsWith("\\") || before === "]:") {
             memberRequest = {start, offset, end:input.selectionEnd};
             request(revision,new TextEncoder().encode(input.value.slice(0,start)).length);
             return;

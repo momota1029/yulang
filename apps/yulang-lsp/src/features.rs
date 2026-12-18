@@ -53,7 +53,8 @@ pub fn query(
             })
             .map_or(offset, |token| token.range.end);
         let range = lines.range(&(start..end));
-        if file.text[..start].ends_with("::") {
+        let before = &file.text[..start];
+        if before.ends_with("::") || before.ends_with('\\') || before.ends_with("]:") {
             let lib = yu_core::effect::nominal::syntax::Prelude::standard().ok()?;
             let items = lib
                 .editor_members(&file.path, &file.text, None, start)

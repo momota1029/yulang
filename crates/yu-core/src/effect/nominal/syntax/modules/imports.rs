@@ -297,3 +297,23 @@ pub(in super::super) fn operation_exports(
     }
     Ok(ops)
 }
+
+// Collect spellings, not declaration keys. A local definition or a named
+// import can disambiguate two globs, also in an enclosing chapter scope.
+impl<'a> At<'a> {
+    pub fn visible_values(self, site: &Node) -> impl Iterator<Item = &'a str> {
+        let mut names = HashSet::new();
+        let mut scope = Some(self.link.owners[self.position]);
+        while let Some(id) = scope {
+            let frame = &self.link.scopes[id];
+            names.extend(frame.local.keys());
+            names.extend(frame.imports.explicit.keys());
+            names.extend(frame.imports.opened.keys());
+            scope = frame.parent;
+        }
+        names
+            .into_iter()
+            .filter(move |name| matches!(self.lookup(name, site), Ok(Some(_))))
+            .map(String::as_str)
+    }
+}

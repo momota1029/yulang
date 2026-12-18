@@ -162,3 +162,76 @@ fn editor_reports_both_operator_conflicts_and_recovery() {
     assert!(operator.message.contains("<+>"));
     assert_eq!(&text[extra.range.clone()], "]");
 }
+
+#[test]
+fn command_completion_resolves_imports_in_the_actual_chapter() {
+    let lib = Prelude::standard().unwrap();
+    let header = r#"mod a:
+    pub title = 1
+    pub conflict = 2
+    pub skipped = 3
+    my hidden = 4
+mod b:
+    pub conflict = 1
+use a::* without skipped
+use b::*
+use a::skipped as rename
+my headline text = text
+...
+\embed mod child
+"#;
+    let root = Path::new("main.yu");
+    let active = Path::new("child.yu");
+    let names = |before: &str, after: &str| {
+        let source = format!("{before}{after}");
+        let files = HashMap::from([
+            (root.into(), header.into()),
+            (active.into(), source.clone().into()),
+        ]);
+        lib.editor_commands(root, active, &source, Some(&files), before.len())
+    };
+    let want = ["headline", "local", "rename", "title"];
+    let intro = "my local = true\nemit manuscript::get()\n...\n和文🦋";
+    for tail in [
+        "",
+        "ti",
+        "title",
+        "ti(",
+        "ti[題",
+        "ti{本文",
+        "ti{\\local[本文",
+    ] {
+        assert_eq!(names(&format!("{intro}\\"), tail), want);
+        assert_eq!(names(&format!("{intro}[文字]:"), tail), want);
+    }
+    assert!(names(&format!("{intro} // \\"), "ti").is_empty());
+    assert!(
+        names(
+            "my other = \"\\\\",
+            "ti\"\nemit manuscript::get()\n...\n本文"
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn completing_past_an_open_call_keeps_the_document_and_diagnostics() {
+    let lib = Prelude::standard().unwrap();
+    let main = Path::new("main.yu");
+    let header = "mod a:\n    pub answer = 42\n";
+    let text = format!("{header}say [(a::an");
+    let files = HashMap::new();
+    let offset = text.find("::an").unwrap() + 2;
+    assert_eq!(
+        lib.editor_members(main, &text, Some(&files), offset),
+        ["answer"]
+    );
+    let view = lib.analyze(main, text.clone().into(), Some(&files));
+    assert_eq!(view.files[0].text.as_ref(), text);
+    assert_eq!(view.files[0].problems.len(), 2);
+    let invalid = format!("{text}] )");
+    assert!(
+        lib.editor_members(main, &invalid, Some(&files), offset)
+            .is_empty()
+    );
+}

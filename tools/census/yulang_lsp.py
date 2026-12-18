@@ -170,6 +170,25 @@ def check(client, root):
     assert [item["label"] for item in items] == ["walk"], items
     assert items[0]["textEdit"]["range"] == span(line, pos, pos+1)
     client.close(main.as_uri())
+    article = Path("examples/yumark_article/main.yu").resolve()
+    text = article.read_text()
+    line = text[:text.index("\\contents()")].count("\n")
+    client.open(article.as_uri(), text.replace("\\contents()", "\\conte("))
+    items = client.query(article.as_uri(), "completion", line, 6)["items"]
+    assert items == [dict(label="contents", textEdit=dict(
+        range=span(line, 1, 6), newText="contents"))], items
+    # The speculative ')' does not repair the original diagnostic.
+    missing = client.diagnostics[article.as_uri()]["diagnostics"]
+    assert len(missing) == 1 and missing[0]["range"] == span(line, 7, 7), missing
+    client.change(article.as_uri(), 2, dict(range=span(line, 1, 6), text="contents"))
+    items = client.query(article.as_uri(), "completion", line, 4)["items"]
+    assert any(item["textEdit"] == dict(range=span(line, 1, 9), newText="contents")
+               for item in items), items
+    assert client.diagnostics[article.as_uri()]["diagnostics"][0]["range"] == span(line, 10, 10)
+    client.change(article.as_uri(), 3, dict(range=span(line, 10, 10), text=")"))
+    client.query(article.as_uri(), "hover")
+    assert not client.diagnostics[article.as_uri()]["diagnostics"]
+    client.close(article.as_uri())
     assert client.request("shutdown") is None
     client.send("exit", {})
 
