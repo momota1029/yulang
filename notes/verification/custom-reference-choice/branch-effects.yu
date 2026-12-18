@@ -1,0 +1,15 @@
+pub act alpha:
+    our get: () -> int
+pub act beta:
+    our get: () -> int
+pub make(flag:bool) = {
+    my a: ref _ int = ref {run: \f -> {f (alpha::get()); ()}}
+    my b: ref _ int = ref {run: \f -> {f (beta::get()); ()}}
+    if flag: a else: b
+}
+pub ask(flag:bool) = (make flag).get()
+our handle(action: [alpha, beta] _) = catch action:
+    alpha::get(), k -> {say 1; handle(k 7)}
+    beta::get(), k -> {say 2; handle(k 8)}
+    v -> v
+(handle(ask true), handle(ask false))

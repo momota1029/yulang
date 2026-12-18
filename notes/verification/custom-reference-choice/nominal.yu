@@ -1,0 +1,7 @@
+struct holder 't { x: 't }
+pub observe(flag: bool) = {
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; say 90; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; f 8; say 91; ()}}
+    my x = holder {x:a}; my y = holder {x:b}; my chosen = if flag: x else: y; chosen.x.get()
+}
+(observe true, observe false)

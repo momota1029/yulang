@@ -477,3 +477,210 @@ make().get()"#;
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn selected_custom_reference_runs_only_when_read() {
+    let src = r#"pub observe(flag: bool) = {
+    my $flag = flag
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; say 90; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; f 8; say 91; ()}}
+    my chosen = if $flag: ({say 11; a}) else: ({say 22; b})
+    say 100
+    &flag = if flag: false else: true
+    chosen.get()
+}
+(observe true, observe false)"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("observe".into(), Some("bool -> [out] int".into()))]
+    );
+    let mut output = Vec::new();
+    assert_eq!(script.run(&mut output, 100).unwrap(), ["(7, 8)"]);
+    assert_eq!(output, b"11\n100\n1\n22\n100\n2\n");
+}
+
+#[test]
+fn selected_custom_references_keep_their_shape_in_products() {
+    for src in [
+        r#"pub observe(flag: bool) = {
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; say 90; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; f 8; say 91; ()}}
+    my x = {x:a,}; my y = {x:b,}; my chosen = if flag: x else: y; chosen.x.get()
+}
+(observe true, observe false)"#,
+        r#"struct holder 't { x: 't }
+pub observe(flag: bool) = {
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; say 90; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; f 8; say 91; ()}}
+    my x = holder {x:a}; my y = holder {x:b}; my chosen = if flag: x else: y; chosen.x.get()
+}
+(observe true, observe false)"#,
+    ] {
+        let (roots, output) = run(src);
+        assert_eq!(roots, ["(7, 8)"]);
+        assert_eq!(output, "1\n2\n");
+    }
+    let (roots, output) = run(r#"pub observe(flag: int) = {
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; say 90; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; f 8; say 91; ()}}
+    my chosen = (case flag: 1 -> a, _ -> b)
+    chosen.get()
+}
+(observe 1, observe 2)"#);
+    assert_eq!(roots, ["(7, 8)"]);
+    assert_eq!(output, "1\n2\n");
+    let (roots, output) = run(r#"pub observe(flag: bool) = {
+    my a: ref _ (int,str) = ref {run: \f -> {say 1; f (7,"a"); say 90; ()}}
+    my b: ref _ (int,str) = ref {run: \f -> {say 2; f (8,"b"); say 91; ()}}
+    my chosen = if flag: a else: b; chosen.get()
+}
+(observe true, observe false)"#);
+    assert_eq!(roots, [r#"((7, "a"), (8, "b"))"#]);
+    assert_eq!(output, "1\n2\n");
+}
+
+#[test]
+fn selected_custom_reference_keeps_checked_content_type() {
+    let src = r#"pub observe(flag: bool) = {
+    my a: ref _ (int,str) = ref {run: \f -> {f (7,"a"); ()}}
+    my b: ref _ (int,str) = ref {run: \f -> {f (8,"b"); ()}}
+    my chosen = if flag: a else: b
+    my same: ref _ (int,str) = chosen
+    42
+}
+observe true"#;
+    assert_eq!(run(src).0, ["42"]);
+    for value in ["chosen", "a"] {
+        let bad = src.replace(
+            "my same: ref _ (int,str) = chosen",
+            &format!("my same: ref _ (float,str) = {value}"),
+        );
+        assert_eq!(compile(&bad).err().unwrap().cause, Cause::InconsistentTypes);
+    }
+    let unannotated = src
+        .replace(": ref _ (int,str) = ref", " = ref")
+        .replace("same: ref _ (int,str)", "same: ref _ (float,str)")
+        .replace("    42", "    same.get()");
+    assert_eq!(run(&unannotated).0, [r#"(7.0, "a")"#]);
+}
+
+#[test]
+fn selected_custom_reference_retains_each_arms_casts_until_ascribed() {
+    let source = r#"pub go(flag: bool) = {
+    my a: ref _ float = ref {run: \f -> {say: f 7; ()}}
+    my b = ref {run: \f -> {say: f 8; ()}}
+    my chosen = if flag: a else: b
+    chosen.update(\x -> x)
+}
+(go true, go false)"#;
+    assert_eq!(run(source).1, "7.0\n8\n");
+    let annotated = source.replace(
+        "chosen.update",
+        "my normalized: ref _ float = chosen; normalized.update",
+    );
+    assert_eq!(run(&annotated).1, "7.0\n8.0\n");
+}
+
+#[test]
+fn selected_custom_reference_preserves_callback_permissions_and_reentry() {
+    let oracle = r#"act ask:
+    our get: () -> int
+our with(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> with(n, k n)
+    v -> v
+pub observe(flag: bool) = {
+    my a: ref _ int = ref {run: \f -> with(1, say: f (ask::get()))}
+    my b: ref _ int = ref {run: \f -> with(2, say: f (ask::get()))}
+    my f x = x * 10 + ask::get()
+    my chosen = if flag: a else: b
+    my method = chosen.run
+    method f
+}
+with(9, observe true)
+with(9, observe false)"#;
+    assert_eq!(
+        run(oracle),
+        (vec!["()".into(), "()".into()], "19\n29\n".into())
+    );
+    let oracle = r#"act flip:
+    our coin: () -> bool
+our all_paths(action: [flip] _) = catch action:
+    flip::coin(), k -> all_paths(k true) + all_paths(k false)
+    v -> [v]
+our read(): int = {
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; f 8; ()}}
+    my chosen = if flip::coin(): a else: b
+    chosen.get()
+}
+all_paths(read())"#;
+    assert_eq!(run(oracle), (vec!["[7, 8]".into()], "1\n2\n".into()));
+}
+
+#[test]
+fn selected_custom_reference_runs_all_updates_but_requires_a_first_read() {
+    let each = r#"pub observe(flag: bool) = {
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; say 90; say: f 9; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; f 8; say 91; say: f 10; ()}}
+    my chosen = if flag: a else: b; chosen.update(\x -> x+1)
+}
+(observe true, observe false)"#;
+    assert_eq!(
+        run(each),
+        (vec!["((), ())".into()], "1\n90\n10\n2\n91\n11\n".into())
+    );
+    let absent = compile(
+        r#"pub observe(flag: bool) = {
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; say 90; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; ()}}
+    my chosen = if flag: a else: b; chosen.get()
+}
+(observe true, observe false)"#,
+    )
+    .unwrap();
+    let mut output = Vec::new();
+    let Err(yu_core::effect::nominal::syntax::script::RunError::Abort(message)) =
+        absent.run(&mut output, 100)
+    else {
+        panic!("get must abort when the selected run does not call back");
+    };
+    assert_eq!(
+        &*message,
+        "ref.get: run returned without calling the callback"
+    );
+    assert_eq!(output, b"1\n2\n");
+}
+
+#[test]
+fn selected_custom_reference_leaves_unreached_arms_unpacked() {
+    let src = r#"pub observe(n: int) = {
+    my chosen = if n == 1: ({my captured = n+10; say 1; ref {run: \f -> {f captured; ()}}})
+    elsif n == 2: ({my captured = n+20; say 2; ref {run: \f -> {f captured; ()}}})
+    else: ({my captured = n+30; say 3; ref {run: \f -> {f captured; ()}}})
+    (chosen.get(), chosen.get())
+}
+(observe 1, observe 2, observe 3)"#;
+    let (roots, output) = run(src);
+    assert_eq!(roots, ["((11, 11), (22, 22), (33, 33))"]);
+    assert_eq!(output, "1\n2\n3\n");
+}
+
+#[test]
+fn repeated_arm_reference_keeps_its_identity_and_branch_effects() {
+    let src = r#"pub observe(n: int) = {
+    my r: ref _ int = ref {run: \f -> {say 10; f 7; say 90; ()}}
+    my chosen = if n == 1: ({say 1; r})
+    elsif n == 2: ({say 2; r})
+    else: ({say 3; r})
+    chosen.get()
+}
+(observe 1, observe 2, observe 3)"#;
+    assert_eq!(
+        run(src),
+        (vec!["(7, 7, 7)".into()], "1\n10\n2\n10\n3\n10\n".into())
+    );
+}

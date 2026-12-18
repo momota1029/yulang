@@ -1,0 +1,8 @@
+pub observe(flag: bool) = {
+    my a: ref _ (int,str) = ref {run: \f -> {f (7,"a"); ()}}
+    my b: ref _ (int,str) = ref {run: \f -> {f (8,"b"); ()}}
+    my selected = if flag: a else: b
+    my reject: ref _ (float,str) = selected
+    0
+}
+observe true

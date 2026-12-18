@@ -1,0 +1,12 @@
+pub ref_at(k:int) = {
+    my chosen = if k == 0: ({my v=k+0; ref {run: \f -> {say 0; f v; ()}}})
+    elsif k == 1: ({my v=k+1; ref {run: \f -> {say 1; f v; ()}}})
+    elsif k == 2: ({my v=k+2; ref {run: \f -> {say 2; f v; ()}}})
+    elsif k == 3: ({my v=k+3; ref {run: \f -> {say 3; f v; ()}}})
+    elsif k == 4: ({my v=k+4; ref {run: \f -> {say 4; f v; ()}}})
+    elsif k == 5: ({my v=k+5; ref {run: \f -> {say 5; f v; ()}}})
+    elsif k == 6: ({my v=k+6; ref {run: \f -> {say 6; f v; ()}}})
+    else: ({my v=k+7; ref {run: \f -> {say 7; f v; ()}}})
+    chosen.get()
+}
+(ref_at 0, ref_at 4, ref_at 8)

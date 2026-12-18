@@ -1,0 +1,8 @@
+pub observe(flag: bool) = {
+    my $storage = 7
+    my a: ref _ int = &storage
+    my b: ref _ int = ref {run: \f -> {f 8; ()}}
+    my chosen = if flag: a else: b
+    (chosen.get(), $storage)
+}
+(observe true, observe false)

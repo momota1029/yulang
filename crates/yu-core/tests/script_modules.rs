@@ -1548,6 +1548,39 @@ fn a_unary_enum_annotation_keeps_its_structural_payload_type() {
 }
 
 #[test]
+fn imported_selected_reference_keeps_captures_and_rejects_a_dead_cell() {
+    let dir = std::env::temp_dir().join(format!("yu-selected-reference-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let module = dir.join("refs.yu");
+    let entry = dir.join("entry.yu");
+    let producer = r#"pub make(flag: bool) = {
+    my first = 7
+    my second = 8
+    my a: ref _ int = ref {run: \f -> {f first; ()}}
+    my b: ref _ int = ref {run: \f -> {f second; ()}}
+    if flag: a else: b
+}"#;
+    let source = "use mod refs::make\npub again(flag: bool) = make flag\n((again true).get(), (again false).get())";
+    fs::write(&module, producer).unwrap();
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_at(source.into(), Some(&entry)).unwrap();
+    assert!(
+        types.contains(&("again".into(), Some("bool -> ref '[] int".into()))),
+        "{types:?}"
+    );
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["(7, 8)"]);
+
+    let captured = producer
+        .replace("my first", "my $first")
+        .replace("f first", "&first = f $first");
+    fs::write(&module, captured).unwrap();
+    let lib = Prelude::standard().unwrap();
+    let error = lib.inspect_at(source.into(), Some(&entry)).err().unwrap();
+    assert_eq!(error.cause, Cause::UnhandledReference);
+}
+
+#[test]
 fn imported_tuple_reference_keeps_its_closed_contents() {
     let dir = std::env::temp_dir().join(format!("yu-tuple-reference-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();

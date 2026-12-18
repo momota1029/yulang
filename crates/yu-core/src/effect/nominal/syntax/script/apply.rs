@@ -271,6 +271,9 @@ impl Driver<'_> {
             Data::ReferenceRun(reference) => {
                 return self.run_reference(scope, &reference, arg, site);
             }
+            Data::SelectedRun(choice) => {
+                return self.supply_in(scope, Rc::unwrap_or_clone(choice).callee, arg, site);
+            }
             Data::CheckedRun(center, run) => {
                 let callback = Data::CheckedUpdate(center, Rc::new(arg));
                 return self.supply_in(scope, Rc::unwrap_or_clone(run), callback, site);

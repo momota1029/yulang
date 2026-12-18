@@ -1,0 +1,7 @@
+pub go(flag: bool) = {
+    my a: ref _ float = ref {run: \f -> {say: f 7; ()}}
+    my b = ref {run: \f -> {say: f 8; ()}}
+    my chosen = if flag: a else: b
+    chosen.update(\x -> x)
+}
+(go true, go false)

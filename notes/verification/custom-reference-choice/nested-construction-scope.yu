@@ -1,0 +1,19 @@
+struct holder 't { x: 't }
+pub observe(flag: bool) = {
+    my $state = 10
+    my make captured = ref {run: \f -> {&state = f ($state+captured); ()}}
+    my chosen = if flag: ({
+        my captured = 1
+        say 11
+        my r = make captured
+        holder {x:r}
+    }) else: ({
+        my captured = 2
+        say 22
+        my r = make captured
+        holder {x:r}
+    })
+    chosen.x.update(\x -> x+100)
+    ($state, chosen.x.get(), $state)
+}
+(observe true, observe false)

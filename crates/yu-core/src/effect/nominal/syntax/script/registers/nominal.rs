@@ -15,6 +15,9 @@ impl Driver<'_> {
         if Rc::ptr_eq(left, right) {
             return Ok(left.clone());
         }
+        if owner == references::OWNER {
+            return self.merge_reference(branch, left, right, site);
+        }
         // Immutable subtrees may be shared by several parameters.
         // Process each pair once per test, in declaration order.
         let mut done = HashMap::new();
@@ -38,6 +41,10 @@ impl Driver<'_> {
                         l.clone()
                     } else if let Some(fields) = done.get(&(Rc::as_ptr(l), Rc::as_ptr(r))) {
                         fields.clone()
+                    } else if a == references::OWNER {
+                        let fields = self.merge_reference(branch, l, r, site)?;
+                        done.insert((Rc::as_ptr(l), Rc::as_ptr(r)), fields.clone());
+                        fields
                     } else {
                         let next = Frame::new(self, a, l, r, site)?;
                         stack.push(frame);

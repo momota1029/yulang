@@ -1,0 +1,12 @@
+act flip:
+    our coin: () -> bool
+our all_paths(action: [flip] _) = catch action:
+    flip::coin(), k -> all_paths(k true) + all_paths(k false)
+    v -> [v]
+our read(): int = {
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; f 8; ()}}
+    my chosen = if flip::coin(): a else: b
+    chosen.get()
+}
+all_paths(read())

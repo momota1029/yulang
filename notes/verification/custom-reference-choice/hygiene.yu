@@ -1,0 +1,15 @@
+act ask:
+    our get: () -> int
+our with(n: int, action: [ask] _) = catch action:
+    ask::get(), k -> with(n, k n)
+    v -> v
+pub observe(flag: bool) = {
+    my a: ref _ int = ref {run: \f -> {with(1, {my arg = ask::get(); my v = f arg; say v}); ()}}
+    my b: ref _ int = ref {run: \f -> {with(2, {my arg = ask::get(); my v = f arg; say v}); ()}}
+    my f x = x * 10 + ask::get()
+    my chosen = if flag: a else: b
+    my method = chosen.run
+    method f
+}
+with(9, observe true)
+with(9, observe false)

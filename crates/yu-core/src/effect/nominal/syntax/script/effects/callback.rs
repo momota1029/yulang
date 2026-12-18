@@ -565,6 +565,7 @@ impl Data {
                 | Self::ReferenceRun(_)
                 | Self::CheckedUpdate(..)
                 | Self::CheckedRun(..)
+                | Self::SelectedRun(..)
                 | Self::RuleAction(_)
                 | Self::Operation(..)
                 | Self::Partial(_)

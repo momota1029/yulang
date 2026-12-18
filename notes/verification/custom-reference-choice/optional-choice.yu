@@ -1,0 +1,6 @@
+pub observe(flag: bool) = {
+    my a: ref _ int = ref {run: \f -> {say 1; f 7; say 90; ()}}
+    my b: ref _ int = ref {run: \f -> {say 2; f 8; say 91; ()}}
+    my chosen = (case flag: true -> a, false -> b); chosen.get()
+}
+(observe true, observe false)

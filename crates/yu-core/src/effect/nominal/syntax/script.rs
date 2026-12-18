@@ -935,6 +935,7 @@ enum Data {
     Cell(Rc<references::Reference>),
     ReferenceRun(Rc<Data>),
     CheckedRun(references::Center, Rc<Data>),
+    SelectedRun(Rc<references::RunChoice>),
     CheckedUpdate(references::Center, Rc<Data>),
     ReadFirst(usize),
     Replace(Rc<Data>),

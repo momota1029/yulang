@@ -1,0 +1,146 @@
+[
+  {
+    "name": "simple",
+    "code": 0,
+    "out": "1\n2\nrun roots [(7, 8)]\n",
+    "baseline": 1
+  },
+  {
+    "name": "tuple",
+    "code": 0,
+    "out": "1\n2\nrun roots [((7, \"a\"), (8, \"b\"))]\n",
+    "baseline": 1
+  },
+  {
+    "name": "struct",
+    "code": 0,
+    "out": "1\n2\nrun roots [(7, 8)]\n",
+    "baseline": 1
+  },
+  {
+    "name": "nominal",
+    "code": 0,
+    "out": "1\n2\nrun roots [(7, 8)]\n",
+    "baseline": 1
+  },
+  {
+    "name": "optional-choice",
+    "code": 0,
+    "out": "1\n2\nrun roots [(7, 8)]\n",
+    "baseline": 1
+  },
+  {
+    "name": "alias",
+    "code": 0,
+    "out": "1\n1\nrun roots [(7, 7)]\n",
+    "baseline": 0
+  },
+  {
+    "name": "cells",
+    "code": 0,
+    "out": "run roots [(7, 8)]\n",
+    "baseline": 0
+  },
+  {
+    "name": "hygiene",
+    "code": 0,
+    "out": "19\n29\nrun roots [(), ()]\n",
+    "baseline": 1
+  },
+  {
+    "name": "two-resumptions",
+    "code": 0,
+    "out": "1\n2\nrun roots [[7, 8]]\n",
+    "baseline": 1
+  },
+  {
+    "name": "saved-choice-and-order",
+    "code": 0,
+    "out": "11\n100\n1\n22\n100\n2\nrun roots [(7, 8)]\n",
+    "baseline": 1
+  },
+  {
+    "name": "no-callback",
+    "code": 1,
+    "out": "1\n2\n",
+    "baseline": 1
+  },
+  {
+    "name": "twice-update",
+    "code": 0,
+    "out": "1\n90\n10\n2\n91\n11\nrun roots [((), ())]\n",
+    "baseline": 1
+  },
+  {
+    "name": "incorrect-ascription-unused",
+    "code": 1,
+    "out": "",
+    "baseline": 1
+  },
+  {
+    "name": "incorrect-ascription-single-unused",
+    "code": 1,
+    "out": "",
+    "baseline": 1
+  },
+  {
+    "name": "unannotated-custom-then-ascribe",
+    "code": 0,
+    "out": "run roots [((7.0, \"a\"), (8.0, \"b\"))]\n",
+    "baseline": 1
+  },
+  {
+    "name": "mixed",
+    "code": 1,
+    "out": "",
+    "baseline": 1
+  },
+  {
+    "name": "short-chain",
+    "code": 0,
+    "out": "0\n4\n7\nrun roots [(0, 8, 15)]\n",
+    "baseline": 1
+  },
+  {
+    "name": "medium-chain",
+    "code": 0,
+    "out": "0\n16\n31\nrun roots [(0, 32, 63)]\n",
+    "baseline": 1
+  },
+  {
+    "name": "wide-chain",
+    "code": 0,
+    "out": "0\n64\n127\nrun roots [(0, 128, 255)]\n",
+    "baseline": 1
+  },
+  {
+    "name": "implicit-checked-arm",
+    "code": 0,
+    "out": "7.0\n8\nrun roots [((), ())]\n",
+    "baseline": 1
+  },
+  {
+    "name": "explicit-checked-arm",
+    "code": 0,
+    "out": "7.0\n8.0\nrun roots [((), ())]\n",
+    "baseline": 1
+  },
+  {
+    "name": "nested-construction-scope",
+    "code": 0,
+    "out": "11\n22\nrun roots [((111, 112, 111), (112, 114, 112))]\n",
+    "baseline": 1
+  },
+  {
+    "name": "branch-effects",
+    "code": 0,
+    "out": "1\n2\nrun roots [(7, 8)]\n",
+    "baseline": 1
+  },
+  {
+    "name": "hygiene-nominal-parameter",
+    "code": 0,
+    "out": "19\n29\nrun roots [(), ()]\n",
+    "baseline": 1
+  }
+]

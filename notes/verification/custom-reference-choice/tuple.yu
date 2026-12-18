@@ -1,0 +1,6 @@
+pub observe(flag: bool) = {
+    my a: ref _ (int,str) = ref {run: \f -> {say 1; f (7,"a"); say 90; ()}}
+    my b: ref _ (int,str) = ref {run: \f -> {say 2; f (8,"b"); say 91; ()}}
+    my chosen = if flag: a else: b; chosen.get()
+}
+(observe true, observe false)

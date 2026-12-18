@@ -1,0 +1,6 @@
+pub observe(flag: bool) = {
+    my $x=7; my a = &x
+    my $y=8; my b = &y
+    my chosen = if flag: a else: b; chosen.get()
+}
+(observe true, observe false)

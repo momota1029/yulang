@@ -11,6 +11,13 @@ pub(super) enum Center {
     FlatTuple(Rc<[Base]>),
 }
 
+#[derive(Clone)]
+pub(super) struct RunChoice {
+    center: Option<Center>,
+    all_checked: bool,
+    pub(super) callee: Data,
+}
+
 impl Center {
     fn matches_storage(&self, slots: &Data) -> bool {
         match (self, slots) {
@@ -94,7 +101,7 @@ pub(super) fn key(id: &Node) -> Option<String> {
 // This owner is created only by the standard reference constructor.
 // The tag cannot be obtained by qualifying a user-written declaration.
 // Public type names come from the graph's Nominal::Reference, not this tag.
-const OWNER: &str = "\0std::prelude::ref";
+pub(super) const OWNER: &str = "\0std::prelude::ref";
 
 impl Data {
     pub(super) fn is_reference(&self) -> bool {
@@ -128,11 +135,15 @@ impl Data {
                 let run = Rc::make_mut(fields)
                     .get_mut("run")
                     .ok_or_else(|| mismatch(site))?;
-                if let Self::CheckedRun(previous, _) = run {
-                    if *previous != center {
-                        return Err(mismatch(site));
-                    }
-                } else {
+                let (previous, checked) = match run {
+                    Self::CheckedRun(previous, _) => (Some(&*previous), true),
+                    Self::SelectedRun(choice) => (choice.center.as_ref(), choice.all_checked),
+                    _ => (None, false),
+                };
+                if previous.is_some_and(|previous| *previous != center) {
+                    return Err(mismatch(site));
+                }
+                if !checked {
                     *run = Self::CheckedRun(center, Rc::new(run.clone()));
                 }
             }
@@ -170,7 +181,95 @@ pub(super) fn from_record(value: Data, site: &Node) -> Check<Data> {
     Ok(Data::Record(Some(OWNER.into()), fields))
 }
 
+// Keep the type witness outside the choice packet. Reusing an already
+// selected run needs no extra callback boundary. A new alternative keeps
+// the original wrapper, just as it would when selected via .run.
+fn reference_alternative(
+    value: Data,
+    center: &mut Option<Center>,
+    all_checked: &mut bool,
+    site: &Node,
+) -> Check<Data> {
+    let run = value.reference_run().ok_or_else(|| mismatch(site))?;
+    let (previous, checked, selected) = match &run {
+        Data::CheckedRun(center, _) => (Some(center), true, None),
+        Data::SelectedRun(choice) => (
+            choice.center.as_ref(),
+            choice.all_checked,
+            Some(&choice.callee),
+        ),
+        _ => (None, false, None),
+    };
+    *all_checked &= checked;
+    if let Some(previous) = previous {
+        if let Some(expected) = center {
+            if expected != previous {
+                return Err(mismatch(site));
+            }
+        } else {
+            *center = Some(previous.clone());
+        }
+    }
+    Ok(match selected {
+        Some(run) => run.clone(),
+        None => Data::ReferenceRun(Rc::new(value)),
+    })
+}
+
+fn run_fields(callee: Data, center: Option<Center>, all_checked: bool) -> Rc<Fields> {
+    let run = Data::SelectedRun(Rc::new(RunChoice {
+        center,
+        all_checked,
+        callee,
+    }));
+    Rc::new(Fields::from([("run".into(), run)]))
+}
+
 impl Driver<'_> {
+    pub(super) fn merge_reference(
+        &mut self,
+        branch: usize,
+        left: &Rc<Fields>,
+        right: &Rc<Fields>,
+        site: &Node,
+    ) -> Check<Rc<Fields>> {
+        let mut center = None;
+        let mut all_checked = true;
+        let mut take = |fields: &Rc<Fields>| {
+            reference_alternative(
+                Data::Record(Some(OWNER.into()), fields.clone()),
+                &mut center,
+                &mut all_checked,
+                site,
+            )
+        };
+        let left = take(left)?;
+        let right = take(right)?;
+        let run = self.join_boxed(branch, left, right, site)?;
+        Ok(run_fields(run, center, all_checked))
+    }
+
+    pub(super) fn merge_reference_arms(
+        &mut self,
+        fallback: Data,
+        arms: impl Iterator<Item = (usize, usize, Data)>,
+        site: &Node,
+    ) -> Check<Data> {
+        let mut center = None;
+        let mut all_checked = true;
+        let mut take =
+            |value: Data| reference_alternative(value, &mut center, &mut all_checked, site);
+        let mut runs = vec![(None, take(fallback)?)];
+        for (_, skip, value) in arms {
+            runs.push((Some(skip), take(value)?));
+        }
+        let run = self.join_produced_closures(runs, site)?;
+        Ok(Data::Record(
+            Some(OWNER.into()),
+            run_fields(run, center, all_checked),
+        ))
+    }
+
     pub(super) fn reference_center_value(
         &mut self,
         value: Data,

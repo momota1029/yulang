@@ -55,6 +55,43 @@ impl Driver<'_> {
         Ok(out.data(None))
     }
 
+    // Each producer is reached either by fallthrough of the final
+    // arm or by that arm's existing jump; none executes another arm.
+    pub(in super::super) fn join_produced_closures(
+        &mut self,
+        producers: Vec<(Option<usize>, Data)>,
+        site: &Node,
+    ) -> Check<Data> {
+        let mut arms = Vec::with_capacity(producers.len());
+        let mut transfers = Vec::with_capacity(producers.len());
+        for (incoming, value) in producers {
+            if let Some(incoming) = incoming {
+                self.patch(incoming);
+            }
+            let arm = self.port(value, site)?;
+            let from = arm.slot().ok_or_else(|| mismatch(site))?;
+            arms.push(arm);
+            let set = self.steps.len();
+            self.steps.push(Step::Set {
+                to: usize::MAX,
+                from,
+            });
+            let skip = self.steps.len();
+            self.steps.push(Step::Jump(usize::MAX));
+            transfers.push((set, skip));
+        }
+        let out = self.join_closures(&arms, site)?;
+        let slot = out.slot().ok_or_else(|| mismatch(site))?;
+        for (set, skip) in transfers {
+            let Step::Set { to, .. } = &mut self.steps[set] else {
+                unreachable!()
+            };
+            *to = slot;
+            self.patch(skip);
+        }
+        Ok(out.data(None))
+    }
+
     pub(super) fn opaque(&mut self, kind: Kind) -> usize {
         let i = self.transfer_cell(Expr::Literal(Value::Bit(false)));
         self.publish[i] = Event::Opaque(kind);
@@ -504,6 +541,7 @@ fn relocate_product(
         | Data::CheckedRun(_, value)
         | Data::ReferenceRun(value)
         | Data::Replace(value) => relocate(Rc::make_mut(value), site, map)?,
+        Data::SelectedRun(choice) => relocate(&mut Rc::make_mut(choice).callee, site, map)?,
         Data::ReadFirst(_) => (),
         Data::Cell(cell) => relocate_expr(&mut Rc::make_mut(cell).selected, site, map)?,
         Data::Handler(_, Some(bound)) => {

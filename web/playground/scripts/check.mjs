@@ -697,6 +697,22 @@ get(true)`,
 }
 assert.equal(run(openLocalRef.replace("REF", "absent::ref")).error?.message, 'Unknown("absent")');
 
+const selectCustomReference = `pub observe(flag: bool) = {
+    my $flag = flag
+    my a: ref _ int = ref {run: \\f -> {say 1; f 7; say 90; ()}}
+    my b: ref _ int = ref {run: \\f -> {say 2; f 8; say 91; ()}}
+    my chosen = if $flag: ({say 11; a}) else: ({say 22; b})
+    say 100
+    &flag = if flag: false else: true
+    chosen.get()
+}
+(observe true, observe false)`;
+const selectedReference = run(selectCustomReference);
+assert.equal(selectedReference.error, null);
+assert.deepEqual(selectedReference.types, [["observe", "bool -> [out] int"]]);
+assert.deepEqual(selectedReference.roots, ["(7, 8)"]);
+assert.equal(selectedReference.stdout, "11\n100\n1\n22\n100\n2\n");
+
 // The function in a fresh cell is a value, not a reusable let template.
 const callbackCell = `my loud() = {say "loud"; 1}
 my silent() = 2
