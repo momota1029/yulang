@@ -23,16 +23,11 @@ pub fn query(
     snapshot: &Analysis,
     file_id: usize,
     method: &str,
-    params: &Value,
+    offset: usize,
+    lines: &Lines<'_>,
     current_target: impl Fn(&Url, &str) -> bool,
 ) -> Option<Value> {
     let file = &snapshot.files[file_id];
-    let lines = Lines::new(&file.text);
-    if method == "textDocument/semanticTokens/full" {
-        return Some(semantic_tokens(file, &lines));
-    }
-    let position: Position = serde_json::from_value(params.get("position")?.clone()).ok()?;
-    let offset = lines.byte(position)?;
     if method == "textDocument/completion" {
         let mut visible = std::collections::BTreeMap::new();
         let prefix = file.text[..offset]
@@ -113,7 +108,7 @@ pub fn query(
     }
 }
 
-fn semantic_tokens(file: &File, lines: &Lines<'_>) -> Value {
+pub fn semantic_tokens(file: &File, lines: &Lines<'_>) -> Value {
     let mut data = Vec::new();
     let mut previous = Position::default();
     // Tokens are in source order. Advance only across the gap and the

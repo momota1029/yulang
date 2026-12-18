@@ -50,6 +50,11 @@ class Client:
         return self.request("textDocument/" + name, textDocument=dict(uri=uri),
                             position=dict(line=line, character=col))
 
+    def references(self, uri, line, col, declarations=True):
+        return self.request("textDocument/references", textDocument=dict(uri=uri),
+                            position=dict(line=line, character=col),
+                            context=dict(includeDeclaration=declarations))
+
     def close(self, uri):
         self.send("textDocument/didClose", dict(textDocument=dict(uri=uri)))
         assert self.query(uri, "hover") is None
@@ -60,10 +65,71 @@ def span(line, start, end):
     return dict(start=dict(line=line, character=start), end=dict(line=line, character=end))
 
 
+def bibliography(client, root, legend):
+    # Only virtual buffers. The script's path and its requested resource
+    # do not exist on disk. No evaluation is needed for navigation.
+    sample = Path("examples/yumark_sources")
+    bib, tables, main = [(root / name).as_uri() for name in ("refs.bib", "refs.toml", "main.yu")]
+    other = (root / "elsewhere/refs.toml").as_uri()
+    source = (sample / "main.yu").read_text().replace("#:condition", "#:check").replace(
+        'い\\bib("check")', 'い📚\\bib("check")')
+    before = source.split('"check"')[0] + '"'
+    line, col = before.count("\n"), len(before.split("\n")[-1].encode("utf-16-le")) // 2
+    mention = dict(uri=main, range=span(line, col, col+5))
+    text = (sample / "refs.bib").read_text().replace("\n", "\r\n")
+    client.open(main, source)
+    client.open(bib, text)
+    client.open(tables, '["check"]\r\ntitle = "確認"\r\n["a\\u002Eb"]\ntitle = "題"')
+    client.open(other, '[check]\ntitle = "unrelated"\n[secret]\nyear = 2026')
+    tokens = client.query(tables, "semanticTokens/full")["data"]
+    assert tokens[:5] == [0, 1, 7, legend.index("label"), 1], tokens
+    for uri in (main, bib, tables, other):
+        assert not client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
+
+    def items(at=col):
+        return client.query(main, "completion", line, at)["items"]
+
+    matches = client.references(main, line, col + 1)
+    assert len(matches) == 3 and mention in matches, matches
+    assert dict(uri=bib, range=span(2, 6, 11)) in matches
+    assert dict(uri=tables, range=span(0, 1, 8)) in matches
+    assert client.references(tables, 0, 2, False) == [mention]
+    assert client.references(bib, 2, 6) == matches
+    assert client.query(main, "definition", line, col + 1) is None
+    hover = client.query(main, "hover", line, col + 1)
+    assert "refs.bib、refs.toml" in hover["contents"]["value"] and hover["range"] == mention["range"]
+    hit, = items(col + 2)
+    assert hit["detail"] == "refs.bib、refs.toml"
+    assert hit["textEdit"] == dict(newText="check", range=mention["range"])
+    client.change(main, 2, dict(range=mention["range"], text=""))
+    assert [i["label"] for i in items()] == ["a.b", "check", "rules"]
+    assert all(i["textEdit"]["range"] == span(line, col, col) for i in items())
+
+    client.change(bib, 2, dict(range=span(2, 6, 11), text="check-v2:論"))
+    client.change(bib, 1, dict(text="broken"))
+    client.close(tables)
+    assert [i["label"] for i in items()] == ["check-v2:論", "rules"]
+    client.change(main, 3, dict(range=span(line, col, col), text="check-v2:論"))
+    assert items(col+7)[0]["textEdit"]["range"] == span(line, col, col+10)
+    assert client.references(bib, 2, 7, False) == [dict(uri=main, range=span(line, col, col+10))]
+
+    client.change(bib, 3, dict(text='% 文献📚\r\n@misc{b,title ? {題}}'))
+    assert not items()
+    problem, = client.diagnostics[bib]["diagnostics"]
+    assert problem["range"]["start"] == dict(line=1, character=14), problem
+    client.change(bib, 4, dict(text=text))
+    assert [i["label"] for i in items()] == ["check", "rules"]
+    assert not client.diagnostics[bib]["diagnostics"]
+    client.close(bib)
+    assert not items()
+    client.close(other)
+    client.close(main)
+
+
 def check(client, root):
     caps = client.request("initialize", processId=None, rootUri=root.as_uri(),
                           capabilities={})["capabilities"]
-    assert caps["positionEncoding"] == "utf-16"
+    assert caps["positionEncoding"] == "utf-16" and caps["referencesProvider"]
     legend = caps["semanticTokensProvider"]["legend"]["tokenTypes"]
     client.send("initialized", {})
     uri = (root / "試作 🦋.yu").as_uri()
@@ -77,6 +143,9 @@ def check(client, root):
     assert hover["range"] == span(1, width, width + 3), hover
     definition = client.query(uri, "definition", 1, width + 2)
     assert definition == dict(uri=uri, range=span(0, 3, 6)), definition
+    uses = client.references(uri, 1, width + 2)
+    assert uses == [definition, dict(uri=uri, range=span(1, width, width + 3))], uses
+    assert client.references(uri, 0, 4, False) == uses[1:]
     data = client.query(uri, "semanticTokens/full")["data"]
     line = col = 0
     indexed = {}
@@ -132,15 +201,21 @@ def check(client, root):
     assert resolved["uri"] == child.as_uri(), resolved
     assert not client.diagnostics[child.as_uri()]["diagnostics"]
     client.open(child.as_uri(), "our value = 3")
+    refs = client.references(child.as_uri(), 0, 5)
+    assert len(refs) == 2 and resolved in refs, refs
+    assert client.references(child.as_uri(), 0, 5, False) == [dict(uri=uri, range=span(1, 11, 16))]
     moved = "// 定義を一行移動\nour value = 3"
     client.change(child.as_uri(), 2, dict(text=moved))
     target = client.query(uri, "definition", 1, 12)
     # Do not jump to an offset in a different version of the file.
     assert target is None or target["range"] == span(1, 4, 9), target
+    assert not client.references(uri, 1, 12)
+    assert not client.references(child.as_uri(), 1, 5, False)
     child.write_text(moved)
     client.send("textDocument/didSave", dict(textDocument=dict(uri=child.as_uri())))
     target = client.query(uri, "definition", 1, 12)
     assert target == dict(uri=child.as_uri(), range=span(1, 4, 9)), target
+    assert target in client.references(uri, 1, 12)
     client.close(child.as_uri())
     for version, fragment in enumerate(("", "va"), 2):
         client.change(uri, version, dict(text="mod child;\n" + prefix + "child::" + fragment))
@@ -199,6 +274,7 @@ def check(client, root):
     client.query(article.as_uri(), "hover")
     assert not client.diagnostics[article.as_uri()]["diagnostics"]
     client.close(article.as_uri())
+    bibliography(client, root, legend)
     assert client.request("shutdown") is None
     client.send("exit", {})
 
@@ -212,4 +288,4 @@ if __name__ == "__main__":
         finally:
             if server.poll() is None:
                 server.kill()
-    print("stdio, UTF-16 edits, diagnostics, definitions, hover, completion and semantic tokens OK")
+    print("stdio, UTF-16 edits, diagnostics, definitions, hover, completion, semantic tokens and bibliography references OK")

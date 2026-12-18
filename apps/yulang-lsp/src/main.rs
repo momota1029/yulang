@@ -42,7 +42,7 @@ fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
                     "capabilities":{
                         "positionEncoding":"utf-16",
                         "textDocumentSync":{"openClose":true,"change":2,"save":true},
-                        "hoverProvider":true, "definitionProvider":true,
+                        "hoverProvider":true, "definitionProvider":true, "referencesProvider":true,
                         "completionProvider":{"resolveProvider":false},
                         "semanticTokensProvider":{
                             "legend":{"tokenTypes":features::LEGEND,"tokenModifiers":["declaration"]},
@@ -64,6 +64,7 @@ fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
                 }
                 "textDocument/hover"
                 | "textDocument/definition"
+                | "textDocument/references"
                 | "textDocument/completion"
                 | "textDocument/semanticTokens/full" => {
                     workspace.query(method, params).unwrap_or(Value::Null)

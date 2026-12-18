@@ -22,7 +22,7 @@ def check(editor, binary, folder):
 
     def edit(path):
         lua("vim.cmd.edit(vim.fn.fnameescape(...))", str(path))
-        editor.current.buffer.options["filetype"] = "yulang"
+        editor.current.buffer.options["filetype"] = "bib" if path.suffix == ".bib" else "yulang"
         client = lua("""
             local server, root = ...
             return vim.lsp.start({
@@ -142,6 +142,54 @@ def check(editor, binary, folder):
     wait("chapter definition", """
         return vim.fn.expand('%:t') == 'method.yu' and vim.fn.expand('<cword>') == 'walk'
     """)
+    editor.options["hidden"] = True
+    sample = Path("examples/yumark_sources")
+    article = folder / "article.yu"
+    bib = folder / "refs.bib"
+    shutil.copyfile(sample / "main.yu", article)
+    shutil.copyfile(sample / "refs.bib", bib)
+    assert edit(article) == client
+    article_id = editor.current.buffer.number
+    assert edit(bib) == client
+    assert editor.funcs.search("check") == 3
+    editor.input("ciwchecknew<Esc>")
+    wait("unsaved bibliography", """
+        local ts = vim.lsp.semantic_tokens.get_at_pos(0, 2, 7) or {}
+        return ts[1] and ts[1].type == "label" and ts[1].end_col == 14
+            and vim.bo.modified and #vim.diagnostic.get(0) == 0
+    """)
+    lua("vim.cmd.buffer(...)", article_id)
+    lua("vim.lsp.completion.enable(true, ..., 0)", client)
+    citation_line = editor.funcs.search("check")
+    assert citation_line > 0
+    original = editor.current.line
+    editor.input("ciwche")
+    wait("citation prefix", """
+        return vim.fn.mode() == 'i' and vim.api.nvim_get_current_line() == arg[1]
+    """, original.replace("check", "che"))
+    lua("vim.lsp.completion.get()")
+    wait("bibliography completion", """
+        local items = vim.fn.complete_info().items
+        return #items == 1 and items[1].word == 'checknew' and vim.fn.pumvisible() == 1
+    """)
+    editor.input("<C-n><C-y><Esc>")
+    wait("accept citation", """
+        return vim.fn.mode() == 'n' and vim.api.nvim_get_current_line() == arg[1]
+            and #vim.diagnostic.get(0) == 0
+    """, original.replace("check", "checknew"))
+    lua("vim.lsp.buf.references({includeDeclaration=true})")
+    wait("references list", "return #vim.fn.getqflist() == 2 and vim.bo.buftype == 'quickfix'")
+    results = editor.funcs.getqflist()
+    hit, = [i for i in results if i["bufnr"] == article_id]
+    assert (hit["lnum"], hit["col"]) == (citation_line, original.encode().index(b"check") + 1)
+    entry, = [n for n, i in enumerate(results, 1) if i["bufnr"] != article_id]
+    editor.command(f"cc {entry}")
+    wait("unsaved citation target", """
+        return vim.fn.expand('%:t') == 'refs.bib' and vim.fn.expand('<cword>') == 'checknew'
+            and vim.deep_equal(vim.api.nvim_win_get_cursor(0), {3, 6}) and vim.bo.modified
+    """)
+    assert bib.read_bytes() == (sample / "refs.bib").read_bytes()
+    assert article.read_bytes() == (sample / "main.yu").read_bytes()
     lua("vim.lsp.stop_client(...)", client)
     wait("shutdown", "return vim.lsp.get_client_by_id(arg[1]) == nil", client)
 
@@ -155,4 +203,4 @@ if __name__ == "__main__":
             check(nvim, Path(sys.argv[1]).resolve(strict=True), Path(tmp))
         finally:
             nvim.close()
-    print("Neovim edits, undo, completion menu, hover, highlighting and chapter jump OK")
+    print("Neovim edits, undo, completion menu, hover, highlighting, chapter and citation jumps OK")

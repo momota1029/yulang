@@ -23,7 +23,28 @@
 
 現在の単体解析は file URI ごとに一つの原稿を入口とし、依存先はディスクから読む。
 入力途中には構文木から得られた情報だけを表示できる場合がある。
-ワークスペース全体の索引、リネーム、外部文献の内容検査は含まない。
+ワークスペース全体の索引とリネームは含まない。
+
+## 参照と文献の検索
+
+`textDocument/references` は開いている原稿と解析済みの依存先にある、同じ宣言を指す
+箇所を返す。子の内容が親を解析したときと異なる間は、古い位置への移動を抑止する。
+`includeDeclaration` で定義位置を含めるかを指定できる。
+
+[文献の見本](../../examples/yumark_sources/)の `main.yu` と `refs.bib` を同じサーバーで開く。
+`\bib("check")` の引用符の内側で、次の操作を試せる。
+
+- `completion` はカーソルの手前までを前方一致で検索し、キー全体を置き換える。
+  `\bib("")` でも候補を選べる。未保存の改名やファイルを閉じた操作を反映する。
+- `hover` は同名の項目があるファイルを表示する。`references` は本文の同名の引用を
+  返す。宣言を含めると文献側のキーも返す。文献側からも本文へ移動できる。
+- 同じディレクトリで開いた `.bib` と `.toml` を対象とする。資料側では構文エラーを
+  通知し、キーと項目名を色分けする。ディレクトリの走査やファイルの自動読込は行わない。
+
+この検索は文字列で直接指定した引用に限る。式、文字列のエスケープや展開は扱わない。
+実際の出典は `resource` のハンドラや書式関数に依存する。開いた資料に同名の項目があれば
+使われないものも列挙し、特定の項目に `definition` で直接移動することはしない。
+未登録の引用や書誌の内容は組版時に検査する。
 
 ```sh
 cargo test --locked -p yulang-lsp
@@ -37,16 +58,17 @@ python3 -B tools/census/yulang_lsp.py target/debug/yulang-lsp
 ## Neovim 0.11 の例
 
 `server` はビルドした実行ファイルの絶対パスに書き換える。次の設定では
-`.yu` を開くとサーバーに接続する。挿入モードで Ctrl+Space を押し、
+`.yu` と見本の文献ファイルを開くとサーバーに接続する。文献の名前は原稿に合わせて選ぶ。
+挿入モードで Ctrl+Space を押し、
 Ctrl+N と Ctrl+Y で補完候補を選んで確定する。通常モードの K で型を表示し、
-F12 で定義へ移動する。
+F12 で定義へ移動する。Shift+F12 で参照一覧を開く。
 
 ```lua
 local server = "/path/to/yulang/target/debug/yulang-lsp"
 vim.api.nvim_create_autocmd({"BufRead", "BufNewFile"}, {
-  pattern = "*.yu",
+  pattern = {"*.yu", "refs.bib", "refs.toml"},
   callback = function(ev)
-    vim.bo[ev.buf].filetype = "yulang"
+    if ev.file:match("%.yu$") then vim.bo[ev.buf].filetype = "yulang" end
     local id = vim.lsp.start({name = "yulang-lsp", cmd = {server}, root_dir = vim.fn.getcwd()})
     if not id then return end
     vim.bo[ev.buf].completeopt = "menuone,noselect"
@@ -55,6 +77,9 @@ vim.api.nvim_create_autocmd({"BufRead", "BufNewFile"}, {
     vim.keymap.set("i", "<C-Space>", vim.lsp.completion.get, opts)
     vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
     vim.keymap.set("n", "<F12>", vim.lsp.buf.definition, opts)
+    vim.keymap.set("n", "<S-F12>", function()
+      vim.lsp.buf.references({includeDeclaration = true})
+    end, opts)
   end,
 })
 ```
