@@ -1546,3 +1546,32 @@ fn a_unary_enum_annotation_keeps_its_structural_payload_type() {
         }
     }
 }
+
+#[test]
+fn imported_tuple_reference_keeps_its_closed_contents() {
+    let dir = std::env::temp_dir().join(format!("yu-tuple-reference-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    fs::write(
+        dir.join("refs.yu"),
+        r#"pub make() = {my r: ref _ (float,str) = ref {run: \f -> {f (7,"s"); ()}}; r}"#,
+    )
+    .unwrap();
+    let file = dir.join("entry.yu");
+    let lib = Prelude::standard().unwrap();
+    let src = "use mod refs::make\npub again() = make()\nagain().get()";
+    let (script, types) = lib.inspect_at(src.into(), Some(&file)).unwrap();
+    assert!(
+        types.contains(&("again".into(), Some("() -> ref '[] (float, str)".into()))),
+        "{types:?}"
+    );
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), [r#"(7.0, "s")"#]);
+    let invalid = src.replace("again().get()", r#"again().update(\_ -> (false,"s"))"#);
+    assert_eq!(
+        lib.inspect_at(invalid.into(), Some(&file))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}

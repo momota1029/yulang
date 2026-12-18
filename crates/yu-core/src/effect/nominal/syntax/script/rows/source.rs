@@ -933,7 +933,7 @@ fn annotate_parameter(
         };
         g.bind_list(id, center, true);
     } else if let Some((row, base)) = d.reference_annotation(ty) {
-        let latent = g.annotate_reference(id, Some(base));
+        let (_, latent) = g.annotate_reference(id, Some(base));
         if let Some(row) = row {
             let shared = *variables.entry(format!("row:{row}")).or_insert(latent);
             if shared != latent {
@@ -1403,9 +1403,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if annotation(&ty).is_some() || tokens(&head).count() != 1 {
                 return None;
             }
-            let declared = if self.d.open_reference_annotation(&ty) {
+            let declared = if let Some(contents) = self.d.local_reference_contents(&ty) {
                 let declared = self.g.port();
-                annotate_reference_value(self.g, declared, &ty, None);
+                let (center, _) = self.g.annotate_reference(declared, None);
+                if let Some((contents, _)) = contents {
+                    annotate_value(self.d, self.g, center, &contents, true)?;
+                }
+                self.g.reference_checks.push(ty.clone());
                 self.check_ascription(id, declared, &ty)
             } else {
                 self.ascribe(id, &ty)?

@@ -436,11 +436,19 @@ impl Driver<'_> {
                 v = self.restrict_binding(v, &body, env);
                 self.stored.bind(node, &v, &self.weak);
                 if let Some(t) = result {
-                    // Only local initializer elaboration installs this
-                    // check for a reference with two holes.
-                    if self.reference_checks.contains(&t) && self.open_reference_annotation(&t) {
-                        if !v.is_reference() && !matches!(v, Data::Never(_)) {
-                            return Err(mismatch(&body));
+                    if self.reference_checks.contains(&t)
+                        && let Some(contents) = self.local_reference_contents(&t)
+                    {
+                        if !matches!(v, Data::Never(_)) {
+                            if let Some((annotation, bases)) = contents {
+                                v = v.check_reference_center(
+                                    references::Center::FlatTuple(bases),
+                                    &body,
+                                    Some((self, &annotation)),
+                                )?;
+                            } else if !v.is_reference() {
+                                return Err(mismatch(&body));
+                            }
                         }
                     } else {
                         v = self.expect(v, &t, &body)?;
@@ -451,7 +459,7 @@ impl Driver<'_> {
                         return Err(mismatch(&id));
                     }
                 } else if name.starts_with('$') {
-                    v = self.cell(&v, &id)?;
+                    v = self.cell(&v, &id, &body)?;
                 }
                 v
             }

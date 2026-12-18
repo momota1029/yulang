@@ -77,6 +77,39 @@ get(true)"""
         assert r.returncode == 1 and 'Unknown("absent")' in r.stderr, r
 
 
+def closed_local_tuples(cli):
+    pair = r'{my $cell = (7, "s"); my r: HEAD _ (int, str) = &cell; my alias = r; alias.update(\v -> (v.0+1, "t")); (r.get(), $cell)}'
+    single = r'{my $cell = ("s",); my r: HEAD _ (str,) = &cell; r.update(\_ -> ("t",)); r.get()}'
+    custom = r"""act ask:
+    our get: () -> int
+pub observe() = {my r: HEAD _ (int, str) = ref {run: \f -> {f (ask::get(), "seen"); ()}}; r.get()}
+catch observe(): ask::get(), k -> k 7"""
+    for head in PATHS:
+        for source, typ, value in (
+            (pair, "", '((8, "t"), (8, "t"))'),
+            (single, "", '("t",)'),
+            (custom, "observe: () -> [ask] (int, str)\n", '(7, "seen")'),
+            (custom.replace("HEAD _ (int, str)", "HEAD _ (float, str)"), "observe: () -> [ask] (float, str)\n", '(7.0, "seen")'),
+        ):
+            source = source.replace("HEAD", head)
+            typed, ran = (call(cli, mode, source) for mode in ("type", "run"))
+            assert (typed.returncode, typed.stdout, typed.stderr) == (0, typ, ""), typed
+            assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"run roots [{value}]\n", ""), ran
+        for source in (
+            pair.replace('(7, "s")', '(7, "s", true)'),
+            pair.replace('(v.0+1, "t")', '(v.0+1, "t", true)'),
+        ):
+            for mode in ("type", "run"):
+                got = call(cli, mode, source.replace("HEAD", head))
+                assert got.returncode == 1 and not got.stdout and "Arity" in got.stderr, got
+        for mode in ("type", "run"):
+            wrong_storage = '{my $c=(7,"s"); my r: HEAD _ (float,str) = &c; r.get()}'
+            got = call(cli, mode, wrong_storage.replace("HEAD", head))
+            assert got.returncode == 1 and not got.stdout and "InconsistentTypes" in got.stderr, got
+            got = call(cli, mode, single.replace("HEAD", head).replace('("s",)', '"s"'))
+            assert got.returncode == 1 and not got.stdout and 'required shape ' in got.stderr and 'tuple(1)' in got.stderr, got
+
+
 def main():
     cli = str(Path(sys.argv[1]).resolve(strict=True))
     passed = rejected = 0
@@ -101,6 +134,8 @@ def main():
                                for r in (typed, ran)), (source, typed, ran)
                     rejected += 1
     open_locals(cli)
+    closed_local_tuples(cli)
+    print("Local tuple references keep their exact shape, identity, and latent effect.")
     print(f"{passed} typed and ran with matching values; {rejected} rejected in both modes")
 
 

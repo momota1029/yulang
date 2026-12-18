@@ -613,6 +613,25 @@ assert.deepEqual(canonicalReference.roots, ['"start"']);
 assert.equal(run(referenceCenter.replace('"start"', "7")).error.message, "InconsistentTypes");
 assert.ok(run(referenceCenter.replaceAll("std::prelude::ref", "absent::ref")).error);
 
+const closedTupleReference = '{my $cell = (7,"s"); my r: std::prelude::ref _ (int,str) = &cell; my a = r; a.update(\\v -> (v.0+1,"t")); (r.get(),$cell)}';
+const closedTupleResult = run(closedTupleReference);
+assert.equal(closedTupleResult.error, null);
+assert.deepEqual(closedTupleResult.roots, ['((8, "t"), (8, "t"))']);
+const floatTupleStorage = '{my $c=(7.0,"s"); my r: ref _ (float,str) = &c; r.get()}';
+assert.deepEqual(run(floatTupleStorage).roots, ['(7.0, "s")']);
+assert.equal(run(floatTupleStorage.replace('7.0', '7')).error.message, "InconsistentTypes");
+const customFloatTuple = '{my r: ref _ (float,str) = ref {run: \\f -> {f (7,"s"); ()}}; r.get()}';
+assert.deepEqual(run(customFloatTuple).roots, ['(7.0, "s")']);
+const closedSingletonReference = '{my $cell = ("s",); my r: ref _ (str,) = &cell; r.get()}';
+assert.deepEqual(run(closedSingletonReference).roots, ['("s",)']);
+for (const source of [
+    closedTupleReference.replace('(7,"s")', '(7,"s",true)'),
+    closedTupleReference.replace('(v.0+1,"t")', '(v.0+1,"t",true)'),
+]) {
+    assert.equal(run(source).error.message, "Arity");
+}
+assert.equal(run(closedTupleReference.replace('v.0+1', 'false')).error.message, "InconsistentTypes");
+
 const referenceRowCaller = `pub keep(r: ref _ str): [out] REF = {say "seen"; r}
 {my $b = "start"; keep(&b).get()}`;
 for (const name of ["ref", "std::prelude::ref", "std::control::var::ref"]) {

@@ -671,12 +671,13 @@ impl Graph {
             {
                 connect(self.lists[&origin], self.lists[&i]);
             }
-            // A projected struct carries its ordered type arguments in a
-            // product. Decompose only a directed use of the same head.
+            // Projected structs carry an argument product; references
+            // carry an arrow with the same center in both positions.
+            // Diagnose child constraints only at a directed use of that head.
             if self.enum_sites.get(&i) == Some(&false)
                 && let (Some((lower, args)), Some((upper, expected))) =
                     (self.variants.get(&origin), self.variants.get(&i))
-                && matches!(lower.owner, Nominal::Projected(_))
+                && matches!(lower.owner, Nominal::Projected(_) | Nominal::Reference)
                 && lower.owner == upper.owner
             {
                 connect(*args, *expected);

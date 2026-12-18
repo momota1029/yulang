@@ -155,15 +155,9 @@ impl DemandSite {
 
     fn new(d: &Driver<'_>, node: &Node, kind: OriginKind, bound: Bound) -> Option<Self> {
         let source = d.link?.source_of(node)?;
-        let mut tokens = node
-            .descendants_with_tokens()
-            .filter_map(|e| e.into_token())
-            .filter(|t| !super::super::super::super::trivia(t));
-        let first = tokens.next()?.text_range();
-        let end = tokens.last().map_or(first.end(), |t| t.text_range().end());
         Some(Self {
             source,
-            range: usize::from(first.start())..usize::from(end),
+            range: super::super::super::super::origin_range(node)?,
             kind,
             bound,
         })

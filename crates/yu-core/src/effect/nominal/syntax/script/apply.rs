@@ -266,14 +266,14 @@ impl Driver<'_> {
             Data::ReferenceRun(reference) => {
                 return self.run_reference(scope, &reference, arg, site);
             }
-            Data::CheckedRun(base, run) => {
-                let callback = Data::CheckedUpdate(base, Rc::new(arg));
+            Data::CheckedRun(center, run) => {
+                let callback = Data::CheckedUpdate(center, Rc::new(arg));
                 return self.supply_in(scope, Rc::unwrap_or_clone(run), callback, site);
             }
-            Data::CheckedUpdate(base, callback) => {
-                let value = self.reference_value(arg, base, site)?;
+            Data::CheckedUpdate(center, callback) => {
+                let value = self.reference_center_value(arg, &center, site)?;
                 let next = self.supply_in(scope, Rc::unwrap_or_clone(callback), value, site)?;
-                return self.reference_value(next, base, site);
+                return self.reference_center_value(next, &center, site);
             }
             Data::ReadFirst(id) => {
                 if self.labels[id].closed {

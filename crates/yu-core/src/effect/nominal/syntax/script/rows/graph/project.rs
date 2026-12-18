@@ -930,6 +930,40 @@ impl Boundary {
         (vars, lower)
     }
 
+    // A reference's writable and readable positions share one cell. If
+    // its write variable is bounded by B, then read = B | write | others
+    // is exactly B | others. Normalize this in the scheme so reopening
+    // and returning the cell preserves its type across module boundaries.
+    fn close_reference_tuple(payload: &mut Ty) {
+        let Ty::Arrow(input, _, output) = payload else {
+            return;
+        };
+        let (Some(Ty::Product(input, _)), Some(Ty::Product(output, _))) =
+            (Arc::get_mut(input), Arc::get_mut(output))
+        else {
+            return;
+        };
+        if input.is_empty()
+            || !input.keys().eq(output.keys())
+            || !input.iter().zip(output.iter()).enumerate().all(
+                |(index, ((key, write), (_, read)))| {
+                    *key == Field::Index(index)
+                        && matches!((write, read), (Ty::Input(_, _), Ty::Output(..)))
+                },
+            )
+        {
+            return;
+        }
+        for (write, read) in input.values().zip(output.values_mut()) {
+            if let (Ty::Input(write, Some(upper)), Ty::Output(vars, lower)) = (write, read)
+                && upper == lower
+                && *lower != Bound::NEVER
+            {
+                vars.retain(|id| id != write);
+            }
+        }
+    }
+
     pub(super) fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
         #[cfg(test)]
         self.reading.enter(g);
@@ -1001,7 +1035,11 @@ impl Boundary {
                 Arc::new(self.read(g, a.output, pos)),
             )
         } else if let Some((head, item)) = g.variants.get(&i) {
-            Ty::Enum(head.clone(), Box::new(self.read(g, *item, pos)))
+            let mut payload = self.read(g, *item, pos);
+            if pos && head.owner == Nominal::Reference {
+                Self::close_reference_tuple(&mut payload);
+            }
+            Ty::Enum(head.clone(), Box::new(payload))
         } else if let Some(&center) = g.lists.get(&i) {
             let upper = g.ports[center].upper;
             let mut item = self.read(g, center, true);

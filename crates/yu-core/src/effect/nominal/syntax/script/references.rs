@@ -4,6 +4,71 @@
 use super::*;
 use std::{collections::BTreeMap, rc::Weak};
 
+/// Runtime representation promised at a checked reference boundary.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Center {
+    Scalar(Base),
+    FlatTuple(Rc<[Base]>),
+}
+
+impl Center {
+    fn matches_storage(&self, slots: &Data) -> bool {
+        match (self, slots) {
+            (Self::Scalar(base), slots) => slots.upper_tag() == Some(*base),
+            (Self::FlatTuple(bases), Data::Tuple(items)) => {
+                bases.len() == items.len()
+                    && items
+                        .iter()
+                        .zip(bases.iter())
+                        .all(|(item, base)| item.upper_tag() == Some(*base))
+            }
+            _ => false,
+        }
+    }
+
+    // Only describe known representations. The witness is the entire stored
+    // initializer, which need not itself be a tuple literal.
+    fn storage_origins(
+        &self,
+        d: &Driver<'_>,
+        annotation: &Node,
+        loc: &Location,
+    ) -> Option<Box<TypeOrigins>> {
+        let (Self::FlatTuple(required), Data::Tuple(items)) = (self, &loc.slots) else {
+            return None;
+        };
+        let actual = items
+            .iter()
+            .map(Data::upper_tag)
+            .collect::<Option<Vec<_>>>()?;
+        fn tuple(bases: &[Base]) -> String {
+            let names = bases
+                .iter()
+                .map(|b| b.name())
+                .collect::<Vec<_>>()
+                .join(", ");
+            if bases.len() == 1 {
+                format!("({names},)")
+            } else {
+                format!("({names})")
+            }
+        }
+        let origin = |node: &Node, kind, ty| {
+            Some(TypeOrigin {
+                source: d.link?.source_of(node)?,
+                range: super::super::origin_range(node)?,
+                kind,
+                ty,
+            })
+        };
+        Some(Box::new(TypeOrigins {
+            expected: origin(annotation, OriginKind::TypeAnnotation, tuple(required))?,
+            actual: origin(&loc.initializer, OriginKind::Expression, tuple(&actual))?,
+            callee: None,
+        }))
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Reference {
     pub(super) selected: Expr,
@@ -13,6 +78,7 @@ pub(super) struct Reference {
 struct Location {
     owner: Weak<()>,
     slots: Data,
+    initializer: Node,
 }
 
 fn tag(id: usize) -> Expr {
@@ -37,12 +103,24 @@ impl Data {
 
     // Inspect slot types without invoking a user-defined run or taking
     // a snapshot. The graph checks the private run of a non-local ref.
-    pub(super) fn check_reference(mut self, base: Base, site: &Node) -> Check<Self> {
+    pub(super) fn check_reference(self, base: Base, site: &Node) -> Check<Self> {
+        self.check_reference_center(Center::Scalar(base), site, None)
+    }
+
+    pub(super) fn check_reference_center(
+        mut self,
+        center: Center,
+        site: &Node,
+        annotation: Option<(&Driver<'_>, &Node)>,
+    ) -> Check<Self> {
         match &mut self {
             Self::Cell(place) => {
                 for loc in place.targets.values() {
-                    if loc.get(site)?.upper_tag() != Some(base) {
-                        return Err(mismatch(site));
+                    if !center.matches_storage(loc.get(site)?) {
+                        let mut error = mismatch(site);
+                        error.origins =
+                            annotation.and_then(|(d, ty)| center.storage_origins(d, ty, loc));
+                        return Err(error);
                     }
                 }
             }
@@ -51,11 +129,11 @@ impl Data {
                     .get_mut("run")
                     .ok_or_else(|| mismatch(site))?;
                 if let Self::CheckedRun(previous, _) = run {
-                    if *previous != base {
+                    if *previous != center {
                         return Err(mismatch(site));
                     }
                 } else {
-                    *run = Self::CheckedRun(base, Rc::new(run.clone()));
+                    *run = Self::CheckedRun(center, Rc::new(run.clone()));
                 }
             }
             _ => return Err(mismatch(site)),
@@ -93,6 +171,30 @@ pub(super) fn from_record(value: Data, site: &Node) -> Check<Data> {
 }
 
 impl Driver<'_> {
+    pub(super) fn reference_center_value(
+        &mut self,
+        value: Data,
+        center: &Center,
+        site: &Node,
+    ) -> Check<Data> {
+        match (center, value) {
+            (Center::Scalar(base), value) => self.reference_value(value, *base, site),
+            (_, never @ Data::Never(_)) => Ok(never),
+            (Center::FlatTuple(bases), Data::Tuple(items)) => {
+                if items.len() != bases.len() {
+                    return Err(error(site, Cause::Arity));
+                }
+                let items = items
+                    .iter()
+                    .zip(bases.iter())
+                    .map(|(item, base)| self.reference_value(item.clone(), *base, site))
+                    .collect::<Check<Vec<_>>>()?;
+                Ok(Data::Tuple(items.into()))
+            }
+            _ => Err(mismatch(site)),
+        }
+    }
+
     // A custom run may offer an int at a float center. Materialize the
     // conversion on every crossing, including the first nonlocal return.
     pub(super) fn reference_value(&mut self, value: Data, base: Base, site: &Node) -> Check<Data> {
@@ -133,7 +235,7 @@ impl Driver<'_> {
         }
     }
 
-    pub(super) fn cell(&mut self, value: &Data, site: &Node) -> Check<Data> {
+    pub(super) fn cell(&mut self, value: &Data, site: &Node, initializer: &Node) -> Check<Data> {
         let owner = Rc::downgrade(&self.region);
         // Allocate the solved row width before the first read, even
         // when no iteration executes. A computed list keeps its slots.
@@ -150,7 +252,14 @@ impl Driver<'_> {
         self.next_cell += 1;
         Ok(Data::Cell(Rc::new(Reference {
             selected: tag(id),
-            targets: BTreeMap::from([(id, Rc::new(Location { owner, slots }))]),
+            targets: BTreeMap::from([(
+                id,
+                Rc::new(Location {
+                    owner,
+                    slots,
+                    initializer: initializer.clone(),
+                }),
+            )]),
         })))
     }
 

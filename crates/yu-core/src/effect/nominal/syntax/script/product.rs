@@ -92,11 +92,38 @@ impl Driver<'_> {
             .map(|(_, base)| base)
     }
 
-    pub(super) fn open_reference_annotation(&self, ty: &Node) -> bool {
-        self.reference_annotation_arguments(ty, false)
-            .is_some_and(|(row, value)| {
-                open_argument(&row) == Some(None) && open_argument(&value) == Some(None)
+    // The local checker recognizes only a row hole and either an inferred
+    // center or an explicitly closed tuple of scalar centers.
+    pub(super) fn local_reference_contents(&self, ty: &Node) -> Option<Option<(Node, Rc<[Base]>)>> {
+        let (row, value) = self.reference_annotation_arguments(ty, false)?;
+        if open_argument(&row) != Some(None) {
+            return None;
+        }
+        if open_argument(&value) == Some(None) {
+            return Some(None);
+        }
+        let group = one(&value, K::ParenthesizedTypeGroup).ok()?;
+        if !comma(&group) || group.first_child().is_none() {
+            return None;
+        }
+        let bases = group
+            .children()
+            .map(|component| {
+                let component = lists::ungroup_element(component).ok()?;
+                if self.standard_str_annotation(&component) {
+                    return Some(Base::Str);
+                }
+                if component.first_child().is_some()
+                    || !tokens(&component).map(|t| t.kind()).eq([K::Identifier])
+                {
+                    return None;
+                }
+                self.types_at(&component)
+                    .aliases
+                    .primitive(&identifier(&component).ok()?)
             })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Some((value, bases.into())))
     }
 
     fn reference_annotation_payload(

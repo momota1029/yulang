@@ -350,6 +350,17 @@ fn trivia_kind(kind: K) -> bool {
     )
 }
 
+/// Byte range of the expression or annotation, excluding surrounding trivia.
+fn origin_range(node: &Node) -> Option<std::ops::Range<usize>> {
+    let mut tokens = node
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| !trivia(t));
+    let first = tokens.next()?.text_range();
+    let end = tokens.last().map_or(first.end(), |t| t.text_range().end());
+    Some(usize::from(first.start())..usize::from(end))
+}
+
 fn tokens(node: &Node) -> impl Iterator<Item = SyntaxToken> {
     node.children_with_tokens()
         .filter_map(|e| e.into_token())

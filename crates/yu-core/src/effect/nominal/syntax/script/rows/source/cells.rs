@@ -53,7 +53,7 @@ impl Graph {
 
     // A declared ref fixes the same center on both sides of run's
     // callback, even if this particular binding is never read.
-    pub(super) fn annotate_reference(&mut self, id: Id, base: Option<Base>) -> Id {
+    pub(super) fn annotate_reference(&mut self, id: Id, base: Option<Base>) -> (Id, Id) {
         let center = self.port();
         if let Some(base) = base {
             self.annotate(center, Bound::scalar(base));
@@ -61,7 +61,7 @@ impl Graph {
         let latent = self.row();
         let argument = self.arrow(center, center, latent);
         self.annotate_variant(id, reference_head(), argument);
-        latent
+        (center, latent)
     }
 
     pub(super) fn reference_parameter(&mut self) -> Id {

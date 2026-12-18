@@ -368,3 +368,112 @@ fn reference_annotation_holes_preserve_the_reference_contents() {
         Cause::Unknown("absent".into())
     );
 }
+
+#[test]
+fn local_tuple_reference_annotations_keep_the_exact_contents() {
+    let pair = r#"{my $cell=(7,"s"); my r: ref _ (int,str) = &cell; my alias = r; alias.update(\v -> (v.0+1,"t")); (r.get(),$cell)}"#;
+    assert_eq!(run(pair).0, [r#"((8, "t"), (8, "t"))"#]);
+    let singleton = r#"{my $cell = ("s",); my r: std::prelude::ref _ (str,) = &cell; r.update(\_ -> ("t",)); r.get()}"#;
+    assert_eq!(run(singleton).0, [r#"("t",)"#]);
+
+    for bad in [
+        pair.replace(r#"(7,"s")"#, r#"(7,"s",true)"#),
+        pair.replace("(int,str)", "(str,int)"),
+        pair.replace("v.0+1", "false"),
+        pair.replace(r#"(v.0+1,"t")"#, r#"(v.0+1,"t",true)"#),
+        singleton.replace(r#"= ("s",)"#, r#"= "s""#),
+        r#"{my $c=(7,"s"); my r: ref _ (str,int) = &c; 0}"#.to_owned(),
+        r#"{my r: ref _ (int,str)=ref {run: \f -> {my next = f (7,"s"); my name: int = next.1; ()}}; 0}"#.to_owned(),
+    ] {
+        assert!(
+            matches!(
+                compile(&bad).err().unwrap().cause,
+                Cause::Arity | Cause::InconsistentTypes
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn local_tuple_reference_representation_matches_its_center() {
+    let direct = r#"pub observed() = {my $c=(7.0,"s"); my r: ref _ (float,str) = &c; r.get()}
+observed()"#;
+    let custom = r#"pub observed() = {my r: ref _ (float,str) = ref {run: \f -> {f (7,"s"); ()}}; r.get()}
+observed()"#;
+    for source in [direct, custom] {
+        assert_eq!(run(source).0, [r#"(7.0, "s")"#]);
+    }
+    for bad in [
+        direct.replace("7.0", "7"),
+        custom.replace("r.get()", r#"r.update(\_ -> ("bad","s"))"#),
+    ] {
+        assert_eq!(
+            compile(&bad).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn tuple_reference_error_names_the_annotation_and_the_stored_initializer() {
+    use yu_core::effect::nominal::syntax::OriginKind;
+
+    for (source, stored) in [
+        (
+            r#"pub observed() = {my $c=(7,"s"); my r: ref _ (float,str) = &c; r.get()}
+observed()"#,
+            r#"(7,"s")"#,
+        ),
+        (
+            r#"my pair()=(7,"s")
+pub observed() = {my $c=pair(); my r: ref _ (float,str) = &c; r.get()}
+observed()"#,
+            "pair()",
+        ),
+        (
+            r#"pub observed(flag: bool) = {my $a=(1.0,"a"); my $b=(2,"b"); my r: ref _ (float,str) = if flag: &b else: &a; r.get()}
+observed true"#,
+            r#"(2,"b")"#,
+        ),
+    ] {
+        let err = compile(source).err().unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
+        let origins = err
+            .origins
+            .unwrap_or_else(|| panic!("no witnesses: {source}"));
+        let expected = &origins.expected;
+        let actual = &origins.actual;
+        assert_eq!(expected.kind, OriginKind::TypeAnnotation);
+        assert_eq!(actual.kind, OriginKind::Expression);
+        assert_eq!(&source[expected.range.clone()], "(float,str)");
+        assert_eq!(&source[actual.range.clone()], stored);
+        assert_eq!(expected.ty, "(float, str)");
+        assert_eq!(actual.ty, "(int, str)");
+        // The computed initializer is the call, not the function declaration.
+        assert_eq!(actual.range.start, source.rfind(stored).unwrap());
+    }
+}
+
+#[test]
+fn returned_annotated_tuple_reference_has_closed_contents() {
+    let src = r#"pub make() = {my r: ref _ (float,str) = ref {run: \f -> {f (7,"s"); ()}}; r}
+make().get()"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("make".into(), Some("() -> ref '[] (float, str)".into()))]
+    );
+    assert_eq!(code.run(&mut Vec::new(), 100).unwrap(), [r#"(7.0, "s")"#]);
+    assert_eq!(
+        compile(&src.replace("make().get()", r#"make().update(\_ -> (false,"s"))"#))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}
