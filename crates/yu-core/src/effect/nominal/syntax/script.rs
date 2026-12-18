@@ -29,6 +29,7 @@ mod deferred;
 mod demand;
 pub use deferred::DeferredBoxes;
 pub use demand::ScriptError;
+pub mod editor;
 mod effects;
 mod host;
 use effects::Tag;
@@ -67,6 +68,11 @@ mod tree_tests;
 mod weak;
 #[cfg(test)]
 mod word_tests;
+
+enum Inspection<'a> {
+    Public(&'a mut Types),
+    Editor(&'a mut editor::Analysis),
+}
 
 enum Reuse<'a, 'b> {
     Components(&'a mut rows::Revision<'b>),
@@ -364,7 +370,14 @@ impl Prelude {
         {
             link.trace_tests();
         }
-        self.compile_linked(surface, &link, test, report, tests, reuse)
+        self.compile_linked(
+            surface,
+            &link,
+            test,
+            report.map(Inspection::Public),
+            tests,
+            reuse,
+        )
     }
 
     fn link_script(
@@ -373,7 +386,7 @@ impl Prelude {
         file: Option<&std::path::Path>,
         test: bool,
         sources: Option<&super::modules::Sources>,
-        parsed: Option<&mut super::modules::ParsedFiles>,
+        parsed: Option<&mut (dyn super::modules::ChildParser + 'static)>,
     ) -> Check<Option<super::modules::Link>> {
         let root = &surface.root;
         let sites = &surface.sites;
@@ -388,7 +401,7 @@ impl Prelude {
         surface: super::surface::Surface,
         link: &Option<super::modules::Link>,
         test: bool,
-        report: Option<&mut Types>,
+        mut report: Option<Inspection<'_>>,
         mut tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
@@ -651,6 +664,9 @@ impl Prelude {
             )?;
             &file_scope
         };
+        if let Some(Inspection::Editor(index)) = &mut report {
+            index.resolve(scope, &statements);
+        }
         d.link = Some(scope);
         let typeset = scope.uses_typeset();
         if typeset || !anchors.is_empty() {
@@ -907,6 +923,14 @@ impl Prelude {
             })
             .collect();
         d.stored.finish(&root, &public, &d.attached)?;
+        let report = match report {
+            Some(Inspection::Editor(index)) => {
+                index.inferred(&d);
+                None
+            }
+            Some(Inspection::Public(types)) => Some(types),
+            None => None,
+        };
         let links = crate::recursive::branch::Links {
             equal: d.weak.ties,
             flow,

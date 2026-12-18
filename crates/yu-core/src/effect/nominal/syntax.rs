@@ -194,6 +194,11 @@ fn checked_file(
     env: Arc<SyntaxEnvironment>,
 ) -> Result<yu_syntax::ParsedFile, Diagnostic> {
     let file = parse_file(text.clone(), header, env);
+    validate(&file)?;
+    Ok(file)
+}
+
+fn validate(file: &yu_syntax::ParsedFile) -> Result<(), Diagnostic> {
     if let Some(r) = file.structural_recoveries().first() {
         return Err(Diagnostic {
             range: r.range().clone(),
@@ -205,7 +210,7 @@ fn checked_file(
         });
     }
     let issues = file.syntax_diagnostics().map_err(|_| Diagnostic {
-        range: 0..text.len(),
+        range: 0..file.source().len(),
         cause: Cause::Syntax,
         constructor: None,
         shape: None,
@@ -222,7 +227,7 @@ fn checked_file(
             source: None,
         });
     }
-    Ok(file)
+    Ok(())
 }
 
 fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnostic> {

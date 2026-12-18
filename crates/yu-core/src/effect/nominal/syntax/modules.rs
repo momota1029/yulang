@@ -19,6 +19,31 @@ pub(super) type Sources = HashMap<PathBuf, std::sync::Arc<str>>;
 use files::Directories;
 
 pub(super) use files::ParsedFiles;
+
+pub(super) trait ChildParser {
+    fn child(
+        &mut self,
+        lib: &Prelude,
+        id: usize,
+        file: &super::SourceFile,
+    ) -> Result<super::surface::Surface, Diagnostic>;
+    fn finish(&mut self, _count: usize) {}
+}
+
+impl ChildParser for ParsedFiles {
+    fn child(
+        &mut self,
+        lib: &Prelude,
+        id: usize,
+        file: &super::SourceFile,
+    ) -> Result<super::surface::Surface, Diagnostic> {
+        self.read(id, file, || lib.surface(file.0.1.clone()))
+    }
+    fn finish(&mut self, count: usize) {
+        self.truncate(count);
+    }
+}
+
 mod imports;
 mod reexports;
 pub(super) use imports::{Imports, operation_exports};
@@ -246,7 +271,7 @@ impl Link {
         test: bool,
         sites: &Sites,
         sources: Option<&Sources>,
-        parsed: Option<&mut ParsedFiles>,
+        parsed: Option<&mut (dyn ChildParser + 'static)>,
     ) -> Result<Self, Diagnostic> {
         let mut link = Link {
             entry: Some(root.clone()),
@@ -275,7 +300,7 @@ impl Link {
         };
         loader.collect(None, root, folder.as_ref(), sites)?;
         if let Some(parsed) = loader.parsed {
-            parsed.truncate(loader.link.sources.len());
+            parsed.finish(loader.link.sources.len());
         }
         // Module segments are installed by mount after each child is
         // collected. Qualify constructors only once the path is complete.
@@ -829,7 +854,7 @@ struct Loader<'a> {
     pending: &'a mut Vec<Pending>,
     active: HashSet<PathBuf>,
     sources: Option<&'a Sources>,
-    parsed: Option<&'a mut ParsedFiles>,
+    parsed: Option<&'a mut (dyn ChildParser + 'static)>,
 }
 
 impl Loader<'_> {
@@ -1027,11 +1052,11 @@ impl Loader<'_> {
         };
         // Selection, cycle detection, linking and name resolution are run
         // for every revision. Only parsing of identical bytes is shared.
-        let parse = || self.lib.surface(text).map_err(locate);
         let source = match &mut self.parsed {
-            Some(cache) => cache.read(self.link.sources.len(), &original, parse)?,
-            None => parse()?,
-        };
+            Some(parser) => parser.child(self.lib, self.link.sources.len(), &original),
+            None => self.lib.surface(text),
+        }
+        .map_err(locate)?;
         self.link.args |= source.args;
         self.link.math |= source.math;
         if source.net {
