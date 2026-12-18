@@ -45,6 +45,7 @@ export async function checkInspection(preview) {
     assert.ok(await preview.locator("#pdf").isDisabled());
     await input.fill(main);
     await preview.locator("#pdf:enabled").waitFor();
+    await checkCommandFix(preview);
     await diagnostic("main", "method", main);
     await tab("experiment");
     const original = await input.inputValue();
@@ -75,5 +76,35 @@ export async function checkInspection(preview) {
     assert.equal(await input.inputValue(), shifted);
     await input.fill(original);
     await tab("main");
+    await preview.locator("#pdf:enabled").waitFor();
+}
+
+// Follow a diagnostic and complete the selection without touching the
+// surrounding parentheses. On a short screen the list has to open above.
+export async function checkCommandFix(preview, nearBottom = false) {
+    const input = preview.locator("#source");
+    const original = await input.inputValue();
+    await input.fill(original.replace("\\contents()", "\\conte()"));
+    await preview.locator("#error button").click();
+    assert.equal(await input.evaluate(e=>e.value.slice(e.selectionStart,e.selectionEnd)), "conte");
+    await input.press("ArrowRight");
+    const name = preview.locator("#mirror .function").filter({hasText:/^conte$/});
+    await name.waitFor();
+    if (nearBottom) {
+        await name.evaluate(node => {
+            const editor = document.getElementById("source");
+            editor.scrollTop += node.getBoundingClientRect().bottom - editor.getBoundingClientRect().bottom + 10;
+        });
+    }
+    await input.press("Control+Space");
+    const list = preview.locator("#names");
+    await list.waitFor();
+    const word = await name.boundingBox(), menu = await list.boundingBox(), box = await input.boundingBox();
+    const gap = nearBottom ? word.y - (menu.y + menu.height) : menu.y - (word.y + word.height);
+    assert.ok(gap >= 0 && gap <= 12, JSON.stringify({gap, word, menu, box}));
+    assert.ok(menu.x >= box.x && menu.x + menu.width <= box.x + box.width);
+    assert.ok(menu.y >= box.y && menu.y + menu.height <= box.y + box.height);
+    await input.press("Enter");
+    assert.equal(await input.inputValue(), original);
     await preview.locator("#pdf:enabled").waitFor();
 }

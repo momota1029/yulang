@@ -1,7 +1,7 @@
 // Test the production build. Nothing specific to composition is fetched
 // by the code tab, and switching modes must not throw away either editor.
 import assert from "node:assert/strict";
-import {checkInspection} from "./check-inspection.mjs";
+import {checkCommandFix, checkInspection} from "./check-inspection.mjs";
 import {chromium} from "playwright-core";
 import {preview} from "vite";
 
@@ -57,6 +57,7 @@ try {
     assert.equal(await src.inputValue(),edited);
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
     await page.setViewportSize({width:320,height:845});
+    await checkCommandFix(preview, true);
     await exportPDF();
     await page.setViewportSize({width:390,height:845});
     for (const mode of [mark,code]) {

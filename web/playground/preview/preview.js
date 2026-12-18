@@ -16,7 +16,7 @@ const names = inspection(source, $("names"), query => {
     const sources = Object.fromEntries(Object.entries(files).filter(([path]) => path.endsWith(".yu")));
     worker.postMessage({revision, query: {...query, file, sources}});
     return true;
-}, go);
+}, go, textRect);
 
 function status(text, kind = "") {
     state.textContent = text;
@@ -55,6 +55,7 @@ function highlight(spans) {
     result.append(value.slice(end) + "\n");
     mirror.replaceChildren(result);
     mirror.scrollTop = source.scrollTop;
+    names.place();
     position();
 }
 
@@ -72,6 +73,20 @@ function select(name) {
     highlight();
 }
 
+// The mirror wraps just like the textarea. Its last newline gives an
+// empty final line a position even when the document ends in a command.
+function textRect(offset) {
+    const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+    for (let node; (node = walker.nextNode()); offset -= node.length) {
+        if (offset >= node.length) continue;
+        const probe = document.createRange();
+        probe.setStart(node, offset);
+        probe.collapse(true);
+        const rect = probe.getBoundingClientRect();
+        if (rect.height) return rect;
+    }
+}
+
 function go(name, range) {
     if (!tabs.has(name)) return;
     select(name);
@@ -80,19 +95,8 @@ function go(name, range) {
     const index = byte => new TextDecoder().decode(bytes.subarray(0, byte)).length;
     source.focus({preventScroll: true});
     source.setSelectionRange(index(range.start), index(range.end));
-    const probe = document.createRange();
-    probe.selectNodeContents(mirror);
-    const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
-    let offset = source.selectionStart, node;
-    while ((node = walker.nextNode())) {
-        if (offset <= node.length) {
-            probe.setStart(node, offset);
-            probe.collapse(true);
-            source.scrollTop += probe.getBoundingClientRect().top - source.getBoundingClientRect().top - source.clientHeight / 3;
-            break;
-        }
-        offset -= node.length;
-    }
+    const rect = textRect(source.selectionStart);
+    if (rect) source.scrollTop += rect.top - source.getBoundingClientRect().top - source.clientHeight / 3;
     position();
 }
 
@@ -363,7 +367,10 @@ source.oninput = () => {
 };
 source.addEventListener("compositionstart", () => { composing = true; });
 source.addEventListener("compositionend", () => { composing = false; schedule(); });
-source.onscroll = () => { mirror.scrollTop = source.scrollTop; };
+source.onscroll = () => {
+    mirror.scrollTop = source.scrollTop;
+    names.place();
+};
 source.addEventListener("selectionchange", position);
 $("run").onclick = () => {
     if (busy) {

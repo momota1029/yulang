@@ -1,6 +1,6 @@
 // Manual queries never change the displayed proof. A selection change,
 // a new tab or an edit can invalidate a reply even within one revision.
-export function inspection(source, list, request, go) {
+export function inspection(source, list, request, go, textRect) {
     let serial = 0, active, selected = 0;
     function hide() {
         active = undefined;
@@ -11,6 +11,22 @@ export function inspection(source, list, request, go) {
     function current() {
         return active && source.selectionStart === active.at && source.selectionEnd === active.end;
     }
+    function place() {
+        if (list.hidden || !active) return;
+        const name = textRect(active.start);
+        if (!name) {
+            list.style.left = list.style.top = "";
+            return;
+        }
+        const box = source.getBoundingClientRect();
+        const x = name.left - box.left;
+        const below = name.bottom - box.top + 6;
+        const above = name.top - box.top - list.offsetHeight - 6;
+        const y = below + list.offsetHeight <= box.height - 4 ? below : above;
+        list.style.left = Math.max(4, Math.min(x, box.width - list.offsetWidth - 4)) + "px";
+        list.style.top = Math.max(4, Math.min(y, box.height - list.offsetHeight - 4)) + "px";
+    }
+    new ResizeObserver(place).observe(source);
     function choose(index) {
         const items = list.children;
         selected = (index + items.length) % items.length;
@@ -50,6 +66,7 @@ export function inspection(source, list, request, go) {
         }
         if (!list.childElementCount) return hide();
         list.hidden = false;
+        place();
         choose(0);
     }
     source.addEventListener("pointerdown",hide);
@@ -79,5 +96,5 @@ export function inspection(source, list, request, go) {
             hide();
         }
     });
-    return {receive, hide};
+    return {receive, hide, place};
 }
