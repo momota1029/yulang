@@ -177,8 +177,18 @@ fn may_widen_input(input: &Input<Box<super::action::Closed>>) -> bool {
 }
 
 impl Op {
+    #[cfg(feature = "syntax")]
+    pub(super) fn borrowed(self, left: &Value, right: &Value) -> Option<Exit<Value>> {
+        match self {
+            Self::Add | Self::Sub | Self::Mul | Self::Div | Self::Real(_) | Self::Rational(_) => {
+                self.apply(left.clone(), right.clone())
+            }
+            _ => Some(Exit::Return(self.compare_or_append(left, right)?)),
+        }
+    }
+
     pub(super) fn apply(self, left: Value, right: Value) -> Option<Exit<Value>> {
-        use Value::{Bit, Num, Text};
+        use Value::Num;
         let result = match (self, left, right) {
             (Self::Add, Num(x), Num(y)) => Num(x + y),
             (Self::Sub, Num(x), Num(y)) => Num(x - y),
@@ -187,6 +197,16 @@ impl Op {
                 Some(q) => Value::Rat(q),
                 None => return Some(Exit::Abort("division by zero".into())),
             },
+            (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),
+            (Self::Rational(op), x, y) => return Some(op.exact(x.rational()?, y.rational()?)),
+            (op, x, y) => op.compare_or_append(&x, &y)?,
+        };
+        Some(Exit::Return(result))
+    }
+
+    fn compare_or_append(self, left: &Value, right: &Value) -> Option<Value> {
+        use Value::{Bit, Num, Text};
+        Some(match (self, left, right) {
             (Self::Eq, Num(x), Num(y)) => Bit(x == y),
             (Self::TextEq, Text(x), Text(y)) => Bit(x == y),
             // UTF-8 preserves scalar order, including the proper-prefix case.
@@ -194,12 +214,9 @@ impl Op {
             (Self::TextGreater, Text(x), Text(y)) => Bit(x > y),
             (Self::Less, Num(x), Num(y)) => Bit(x < y),
             (Self::Greater, Num(x), Num(y)) => Bit(x > y),
-            (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),
-            (Self::Rational(op), x, y) => return Some(op.exact(x.rational()?, y.rational()?)),
-            (Self::Append, Text(a), Text(b)) => append(&a, &b),
+            (Self::Append, Text(a), Text(b)) => append(a, b),
             _ => return None,
-        };
-        Some(Exit::Return(result))
+        })
     }
 }
 

@@ -387,12 +387,11 @@ impl Program {
                             Some(map) => map.lookup(first + i, &cursor)?,
                             None => (exe.0.bodies.get(first + i)?.as_ref(), 0),
                         };
-                        let x = if self.relocation.is_some()
-                            && matches!(step, Step::EvalRange { .. })
-                        {
-                            // The interval check ensures both operands are text.
-                            // Keep writes, choice snapshots and observers in order.
-                            machine.append(body, bias)?
+                        let x = if let Some(result) = machine.direct(body, bias) {
+                            match result {
+                                Exit::Return(value) => Slot::scalar(value),
+                                Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                            }
                         } else {
                             match machine.eval_at(
                                 exe,
@@ -471,23 +470,33 @@ impl<'a> Machine<'a> {
     }
 
     #[cfg(feature = "syntax")]
-    fn append(&self, body: &super::image::Body, bias: isize) -> Option<Slot> {
-        fn text<'s>(stack: &'s [Slot], op: &'s I, bias: isize) -> Option<&'s str> {
-            let value = match op {
-                I::Push(v) => v,
-                I::Capture(i) => &stack.get(i.checked_add_signed(bias)?)?.atom()?.value,
-                _ => return None,
-            };
-            let Value::Text(s) = value else { return None };
-            Some(s)
-        }
-        let [l, r, I::Op(super::Op::Append), I::Return] = body.code.as_slice() else {
-            return None;
+    fn direct<'s>(&'s self, body: &'s super::image::Body, bias: isize) -> Option<Exit<Value>> {
+        // Straight scalar initializers never read their dummy argument.
+        // Each pattern below ends at Return and leaves the operand stack
+        // unchanged. A miss has no side effects, including on a dead arm.
+        body.entries[super::Base::Bool as usize].as_ref()?;
+        let read = |op: &'s I| match op {
+            I::Push(v) => Some(v),
+            I::Capture(i) => {
+                let cell = self.stack.get(i.checked_add_signed(bias)?)?.atom()?;
+                cell.tag.is_none().then_some(&cell.value)
+            }
+            _ => None,
         };
-        Some(Slot::scalar(super::numbers::append(
-            text(&self.stack, l, bias)?,
-            text(&self.stack, r, bias)?,
-        )))
+        let value = match body.code.as_slice() {
+            [x, I::Return] => read(x)?,
+            [cond, I::JumpUnless(4), yes, I::Jump(5), no, I::Return] => {
+                let Value::Bit(test) = read(cond)? else {
+                    return None;
+                };
+                read(if *test { yes } else { no })?
+            }
+            [a, b, I::Op(op), I::Return] => {
+                return op.borrowed(read(a)?, read(b)?);
+            }
+            _ => return None,
+        };
+        Some(Exit::Return(value.clone()))
     }
 
     // Nonzero bias is confined to straight initializers with no calls.

@@ -56,3 +56,95 @@ fn siblings_recover_the_callers_logical_depth_after_a_tail_chain() {
         Some(Exit::Return(Outcome::Value(Value::Num(0.into()))))
     );
 }
+
+#[cfg(feature = "syntax")]
+#[test]
+fn direct_cells_agree_with_the_stack_machine() {
+    use super::super::{
+        Base, Union,
+        image::{Body, Entry},
+    };
+    let exe = Program::compile(vec![countdown()])
+        .unwrap()
+        .into_image()
+        .link()
+        .unwrap();
+    let capture = || I::Capture(1);
+    let cases = [
+        vec![I::Push(Value::Bit(true)), I::Return],
+        vec![capture(), I::Return],
+        vec![
+            I::Capture(2),
+            I::JumpUnless(4),
+            capture(),
+            I::Jump(5),
+            I::Push(Value::Num(7.into())),
+            I::Return,
+        ],
+        vec![
+            capture(),
+            I::Push(Value::Num(3.into())),
+            I::Op(Op::Add),
+            I::Return,
+        ],
+        vec![
+            capture(),
+            I::Push(Value::Num(3.into())),
+            I::Op(Op::Greater),
+            I::Return,
+        ],
+        vec![
+            capture(),
+            I::Push(Value::Num(0.into())),
+            I::Op(Op::Div),
+            I::Return,
+        ],
+        vec![
+            I::Capture(3),
+            I::Push(Value::Text("後".into())),
+            I::Op(Op::Append),
+            I::Return,
+        ],
+    ];
+    for code in cases {
+        let body = Body {
+            code,
+            entries: std::array::from_fn(|i| {
+                (i == Base::Bool as usize).then(|| Entry {
+                    returns: Union::ALL,
+                    nominal: None,
+                    calls: vec![],
+                })
+            }),
+        };
+        for bit in [true, false] {
+            for bias in [-1, 0, 1] {
+                let mut machine = Machine::default();
+                machine
+                    .stack
+                    .resize((1 + bias) as usize, Slot::scalar(Value::Bit(false)));
+                machine.stack.extend(
+                    [
+                        Value::Num(4.into()),
+                        Value::Bit(bit),
+                        Value::Text("前".into()),
+                    ]
+                    .map(Slot::scalar),
+                );
+                let n = machine.stack.len();
+                let got = machine.direct(&body, bias).unwrap();
+                let plain = machine
+                    .eval_at(&exe, &body, Value::Bit(false), 1, bias)
+                    .unwrap();
+                // eval_at restores the temporary stack on successful
+                // return. Abort terminates the VM with no live caller.
+                let completed = matches!(plain, Exit::Return(_));
+                assert_eq!(got, plain.map(|s| s.unwrap().take().unwrap().value));
+                if completed {
+                    assert_eq!(machine.stack.len(), n);
+                }
+                assert!(machine.frames.is_empty());
+            }
+        }
+    }
+}
