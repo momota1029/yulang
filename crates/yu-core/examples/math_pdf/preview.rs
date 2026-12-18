@@ -213,8 +213,13 @@ impl Preview {
             })?;
         let compiled = now();
         let bodies = &self.fonts[..2];
-        let mut args = self.arguments.clone();
-        let texts = texts::Texts::prepare(bodies.iter().map(AsRef::as_ref), &mut args, literals);
+        // The font table is fixed. Only literal math text needs a per-build prefix.
+        let mut args = std::borrow::Cow::Borrowed(&self.arguments);
+        let texts = if literals.is_empty() {
+            texts::Texts::default()
+        } else {
+            texts::Texts::prepare(bodies.iter().map(AsRef::as_ref), args.to_mut(), literals)
+        };
         let mut out = Vec::new();
         script
             .run_with_args(&mut out, 65_536, Host::Native, &args)
