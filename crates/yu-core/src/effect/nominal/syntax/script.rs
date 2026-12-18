@@ -216,6 +216,21 @@ impl Script {
         host: Host,
         args: &[String],
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.run_with_resources(out, depth, host, args, |path| {
+            Err(format!("no document resource provider for {path:?}"))
+        })
+    }
+
+    /// Supply a read-only resource provider for this rendering. The callback
+    /// sees only requests forwarded by every manuscript handler.
+    pub fn run_with_resources(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        host: Host,
+        args: &[String],
+        mut resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
         let mut boxes = DeferredBoxes::new(self, depth);
         let mut roots = Vec::new();
         let mut failure = None;
@@ -271,6 +286,7 @@ impl Script {
                     self.host_sites.get(&pc),
                     &mut files,
                     &mut server,
+                    &mut resource,
                     || Arguments::materialize(args, arguments.as_deref_mut()),
                 ) {
                     Ok(value) => Some(value),
@@ -482,14 +498,17 @@ impl Prelude {
             )?;
         }
         if link.as_ref().is_some_and(|l| l.uses_typeset()) {
-            let module = self.bundled(super::prelude::Module::Layout)?;
-            d.effects.catalog.host_act(
-                &one(&module, K::ActDeclaration)?,
-                &d.types,
-                self.exports.acts.len(),
-                "std::yumark",
-                &d.attached,
-            )?;
+            use super::prelude::Module;
+            for kind in [Module::Layout, Module::Resource] {
+                let module = self.bundled(kind)?;
+                d.effects.catalog.host_act(
+                    &one(&module, K::ActDeclaration)?,
+                    &d.types,
+                    self.exports.acts.len(),
+                    "std::yumark",
+                    &d.attached,
+                )?;
+            }
         }
         if files {
             d.load_library("std::io::file")?;

@@ -57,6 +57,7 @@ struct Bundled {
     headers: [OnceLock<rowan::GreenNode>; Headers::Math as usize + 1],
     args: OnceLock<rowan::GreenNode>,
     layout: OnceLock<rowan::GreenNode>,
+    resource: OnceLock<rowan::GreenNode>,
     console: OnceLock<rowan::GreenNode>,
     schemes: super::script::LibrarySchemes,
     format: OnceLock<rowan::GreenNode>,
@@ -172,6 +173,7 @@ pub(super) enum Module {
     Chapters,
     Args,
     Layout,
+    Resource,
     Console,
     Format,
     Junction,
@@ -549,6 +551,10 @@ impl Prelude {
                 include_str!("../../../../../../lib/std/yumark/chapters.yu"),
             ),
             Module::Headers(h) => (&self.modules.headers[h as usize], h.source()),
+            Module::Resource => (
+                &self.modules.resource,
+                include_str!("../../../../../../lib/std/yumark/resource.yu"),
+            ),
             Module::Layout => (
                 &self.modules.layout,
                 include_str!("../../../../../../lib/std/yumark/layout.yu"),

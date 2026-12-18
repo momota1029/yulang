@@ -186,3 +186,44 @@ say "ready"
         ));
     }
 }
+
+#[test]
+fn resource_reads_obey_handlers_and_get_fresh_answers_on_each_render() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let book = Book::new("mark-resource");
+            let src = r#"use std::mark::format::*
+use std::mark::typeset::*
+my local = catch resource::read "hidden":
+    resource::read path, k -> k: "local-" + path
+my supplied = resource::read "refs.txt"
+output manuscript::get()
+...
+原稿は\local、\supplied。"#;
+            let script = book.compile(src).unwrap();
+            let args = &["--html".into()];
+            for revision in ["初版", "改訂"] {
+                let mut out = Vec::new();
+                let mut reads = Vec::new();
+                script
+                    .run_with_resources(&mut out, 1024, Host::Native, args, |path| {
+                        reads.push(path.to_owned());
+                        Ok(revision.into())
+                    })
+                    .unwrap();
+                assert_eq!(reads, ["refs.txt"]);
+                let output = String::from_utf8(out).unwrap();
+                assert!(output.contains("local-hidden"));
+                assert!(output.contains(revision));
+            }
+            let failure =
+                script.run_with_resources(&mut Vec::new(), 1024, Host::Native, args, |path| {
+                    Err(format!("missing {path}"))
+                });
+            assert!(matches!(failure, Err(RunError::Abort(s)) if &*s=="missing refs.txt"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

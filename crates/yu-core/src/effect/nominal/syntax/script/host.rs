@@ -26,6 +26,7 @@ impl Host {
         site: Option<&Location>,
         files: &mut Files,
         server: &mut Server,
+        resource: &mut impl FnMut(&str) -> Result<Arc<str>, String>,
         args: impl FnOnce() -> Arguments,
     ) -> Result<Response, RunError> {
         match request {
@@ -52,6 +53,9 @@ impl Host {
             RequestKind::Accept(_) | RequestKind::Respond { .. } => {
                 Err(unavailable("std::io::net::server", site))
             }
+            RequestKind::Resource(path) => resource(path)
+                .map(Response::Resource)
+                .map_err(|message| RunError::Abort(message.into())),
             RequestKind::Arguments => {
                 if self == Host::Unsupported {
                     return Err(unavailable("std::io::args", site));

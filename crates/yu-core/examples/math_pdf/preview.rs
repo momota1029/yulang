@@ -222,7 +222,12 @@ impl Preview {
         };
         let mut out = Vec::new();
         let (_, boxes) = script
-            .run_with_boxes(&mut out, 65_536, Host::Native, &args)
+            .run_with_resources(&mut out, 65_536, Host::Native, &args, |name| {
+                files
+                    .get(Path::new(name))
+                    .cloned()
+                    .ok_or_else(|| format!("missing manuscript resource {name:?}"))
+            })
             .map_err(|e| format!("run: {e:?}"))?;
         let ran = now();
         let commands = bibliography::resolve(String::from_utf8(out).map_err(|e| e.to_string())?)?;

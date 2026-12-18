@@ -97,6 +97,7 @@ pub(crate) struct Clause {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HostOp {
     Write,
+    Resource,
     Arguments,
     Clock,
     Listen([usize; 7]),
@@ -150,6 +151,7 @@ impl FileKind {
 pub(crate) const IO_ERRORS: [&str; 4] = ["not_found", "denied", "invalid_path", "failed"];
 
 pub(crate) enum RequestKind<'a> {
+    Resource(&'a str),
     Arguments,
     Clock,
     Listen(&'a num_bigint::BigInt),
@@ -169,6 +171,7 @@ pub(crate) enum RequestKind<'a> {
     Raise(&'static str),
 }
 pub(crate) enum Response {
+    Resource(Arc<str>),
     Arguments(Arguments),
     Clock(num_bigint::BigInt),
     Listen(num_bigint::BigInt),
@@ -425,6 +428,13 @@ impl Op {
                                 }
                                 _ => false,
                             }
+                        }
+                        Some(HostOp::Resource) => {
+                            let text = |i| {
+                                kind(i) == Kind::Scalar
+                                    && mask(i) == Some(Union::atom(crate::interval::Base::Str))
+                            };
+                            q.payload.is_some_and(text) && q.reply.is_some_and(text)
                         }
                         Some(HostOp::Arguments) => {
                             q.payload.is_none()
@@ -1050,6 +1060,23 @@ impl<'a> Runtime<'a> {
                             (self.provider)(request.send, request_kind)
                         })?;
                         put(q.reply, answer, cells, choices)?;
+                    }
+                    HostOp::Resource => {
+                        let super::Value::Text(path) = &request.payload.as_ref()?.atom()?.value
+                        else {
+                            return None;
+                        };
+                        let Response::Resource(text) =
+                            (self.provider)(request.send, RequestKind::Resource(path))?
+                        else {
+                            return None;
+                        };
+                        put(
+                            q.reply,
+                            Some(Slot::scalar(super::Value::Text(text))),
+                            cells,
+                            choices,
+                        )?;
                     }
                     HostOp::Arguments => {
                         let Response::Arguments(args) =

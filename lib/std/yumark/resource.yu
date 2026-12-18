@@ -1,0 +1,4 @@
+// The compositor supplies read-only files relative to the root manuscript.
+// A manuscript can handle these requests before the compositor sees them.
+pub host act resource:
+    pub read: str -> str

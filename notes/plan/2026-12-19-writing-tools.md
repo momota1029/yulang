@@ -62,3 +62,20 @@ Status: Draft
 `cargo test --locked -p yu-core --features syntax,pdf --test script_rows -- --test-threads=3`
 で型の違うリスト、同じ形の別の名前付き型、関連する効果行、空リストの注釈、
 実装の重複、型が合わない実装本体を検査する。
+
+## 入力形式と読み込み
+
+2026-12-19 のユーザー決定。標準の入力は BibTeX と TOML。TOML の表名をキーとし、
+`[odd]` の下に `kind = "article"` や `authors = ["青山", "佐藤"]` を書く。
+書誌ごとにキー、種類、著者リストと省略可能な項目を持つレコードを作る。
+`references format path` はそのレコードに書式を適用し、`entry key text` のリストを返す。
+独自形式の読み手も同じリストを作って `bibliography` に渡せる。
+従来の `bibliography_with mark format books` は保つ。
+
+`resource::read "refs.txt"` は原稿の読み取り専用の操作である。核では文字列から
+文字列を受け取る通常の操作であり、内側からハンドラを探索する。
+利用者のハンドラが処理しなかったときに限り組版側が応答する。
+ネイティブは親原稿のディレクトリ、ブラウザは開いた原稿セットを使う。
+応答は実行のたびに取得する。通常の `std::io::file` の探索先と、
+遅延ボックスの中で許す操作の集合は変えない。ホストによるファイル取得の正しさは
+Lean の対象外。検査は `cargo test --locked -p yu-core --features syntax,pdf --test yumark_chapters resource_reads`。

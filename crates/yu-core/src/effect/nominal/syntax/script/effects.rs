@@ -529,6 +529,7 @@ impl Driver<'_> {
             host,
             Some(
                 HostOp::Arguments
+                    | HostOp::Resource
                     | HostOp::Clock
                     | HostOp::File(..)
                     | HostOp::Metadata(_)

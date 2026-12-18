@@ -259,6 +259,15 @@ impl Catalog {
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
         let ops = &self.by_parent[&parent];
+        if qualified == "std::yumark::resource"
+            && ops.len() == 1
+            && let Some(&id) = ops.get("read")
+            && let (Ty::Scalar(Base::Str), Ty::Scalar(Base::Str)) =
+                (self.ops[id].input, self.ops[id].output)
+        {
+            self.hosts.insert(id, HostOp::Resource);
+            return Ok(());
+        }
         if qualified == "std::yumark::layout" {
             use crate::typeset::deferred::Query::*;
             let text = Ty::Scalar(Base::Str);

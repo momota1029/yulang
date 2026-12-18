@@ -199,7 +199,12 @@ fn layout<'a>(
     let texts = Texts::prepare(bodies.iter().map(Vec::as_slice), args, strings);
     let mut commands = Vec::new();
     let (_, boxes) = script
-        .run_with_boxes(&mut commands, 65_536, Host::Native, args)
+        .run_with_resources(&mut commands, 65_536, Host::Native, args, |name| {
+            let path = source.with_file_name(name);
+            fs::read_to_string(&path)
+                .map(Into::into)
+                .map_err(|e| format!("resource {}: {e}", path.display()))
+        })
         .map_err(|e| format!("run: {e:?}"))?;
     timing.end("execute");
     let output = bibliography::resolve(String::from_utf8(commands).map_err(|e| e.to_string())?);
