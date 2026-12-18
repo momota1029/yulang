@@ -232,7 +232,8 @@ fn materialize(pages: &Pages) -> Executable {
             let entries = body
                 .entries
                 .each_ref()
-                .map(|entry| entry.as_ref().map(|e| e.mask().entry(Vec::new())));
+                .map(|entry| entry.as_ref().map(|e| e.mask().entry(Vec::new())))
+                .into();
             bodies.push(Arc::new(Body { code, entries }));
         }
     }
@@ -255,7 +256,7 @@ fn summarizing_a_cut_preserves_cross_page_dependencies() {
                 I::Op(Op::Append),
                 I::Return,
             ],
-            entries: Default::default(),
+            entries: std::array::from_fn(|_| None).into(),
         })
     };
     let mut original = Pages::default();

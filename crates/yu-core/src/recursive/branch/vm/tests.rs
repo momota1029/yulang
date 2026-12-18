@@ -115,7 +115,8 @@ fn direct_cells_agree_with_the_stack_machine() {
                     nominal: None,
                     calls: vec![],
                 })
-            }),
+            })
+            .into(),
         };
         for bit in [true, false] {
             for bias in [-1, 0, 1] {

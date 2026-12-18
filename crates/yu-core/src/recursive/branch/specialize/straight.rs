@@ -5,7 +5,7 @@
 use super::super::relocation::{Map, Pages, Span};
 use super::super::{Expr, Function, Links, Op, Program, Signature, Value, infer::Profile};
 use super::Check;
-use super::{Base, Body, Cache, I, Image, KINDS, Mask, Union};
+use super::{Base, Body, Cache, Entries, I, Image, KINDS, Mask, Union};
 use std::sync::Arc;
 
 pub(in super::super) fn compile(
@@ -79,9 +79,13 @@ fn initializer(
     } else {
         Arc::new(Body {
             code: op.emit(),
-            entries: KINDS.map(|a| {
-                (i == 0 || a == Base::Bool).then(|| Mask::Scalar(result).entry(Vec::new()))
-            }),
+            entries: if i == 0 {
+                KINDS
+                    .map(|_| Some(Mask::Scalar(result).entry(Vec::new())))
+                    .into()
+            } else {
+                Entries::Boolean(Some(Mask::Scalar(result).entry(Vec::new())))
+            },
         })
     };
     Some((body, result))

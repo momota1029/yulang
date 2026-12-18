@@ -4,6 +4,9 @@
 use super::{Base, Instruction, Nominal, Union, cases::Layout, mask::Mask, specialize::Check};
 use std::{collections::BTreeMap, sync::Arc};
 
+mod entries;
+pub(super) use entries::Entries;
+
 pub(super) type Layouts = BTreeMap<usize, Arc<Layout>>;
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +27,7 @@ pub struct Image {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Body {
     pub code: Vec<Instruction>,
-    pub entries: [Option<Entry>; KINDS.len()],
+    pub entries: Entries,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -165,7 +168,8 @@ impl Image {
     pub fn entries(&self) -> impl Iterator<Item = (usize, &Entry)> {
         self.bodies.iter().enumerate().flat_map(|(i, b)| {
             b.entries
-                .iter()
+                .each_ref()
+                .into_iter()
                 .enumerate()
                 .filter_map(move |(a, e)| Some((STRIDE * i + a, e.as_ref()?)))
         })
@@ -220,7 +224,7 @@ impl Image {
         let mut todo = Vec::new();
         for (ready, init) in self.bodies[first..].iter().enumerate() {
             let id = first + ready;
-            if !matches!(init.entries, [None, Some(_), None, None, None]) {
+            if !init.entries.only_boolean() {
                 return Err(bad(id));
             }
             todo.push(id);
@@ -238,7 +242,7 @@ impl Image {
                         _ => {}
                     }
                 }
-                for e in body.entries.iter().flatten() {
+                for e in body.entries.stored().iter().flatten() {
                     for &op in &e.calls {
                         if op / STRIDE >= first {
                             return Err(bad(i));

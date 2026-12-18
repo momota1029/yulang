@@ -3,7 +3,7 @@
 //! The same traversal checks serialized code, without copying the stack.
 use super::{
     Base, Executable, Image, Instruction as I, Union,
-    image::{Body, KINDS, Layouts, SWITCH},
+    image::{Body, Entries, KINDS, Layouts, SWITCH},
     infer::{Function, Profile},
     mask::Mask,
 };
@@ -65,12 +65,10 @@ pub(super) fn link(
                 Some(returns.entry(calls))
             };
             let entries = if i < public {
-                KINDS.map(specialize)
+                KINDS.map(specialize).into()
             } else {
                 // Private initializers have exactly one input kind.
-                let mut entries = [const { None }; KINDS.len()];
-                entries[Base::Bool as usize] = specialize(Base::Bool);
-                entries
+                Entries::Boolean(specialize(Base::Bool))
             };
             let mut body = Body { code, entries };
             if check.has_stop {

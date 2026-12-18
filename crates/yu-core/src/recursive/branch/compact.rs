@@ -32,9 +32,9 @@ impl Cuts {
                 I::JumpUnless(alt) => self.boundary.push(*alt - 1),
                 I::Jump(end) => self.boundary.push(*end),
                 I::Stop => live = false,
-                I::Invoke(slot) => relocate(slot, 1, &mut calls, &mut body.entries),
+                I::Invoke(slot) => relocate(slot, 1, &mut calls, body.entries.stored_mut()),
                 I::Dispatch { start, count, .. } => {
-                    relocate(start, *count, &mut calls, &mut body.entries)
+                    relocate(start, *count, &mut calls, body.entries.stored_mut())
                 }
                 _ => {}
             }
@@ -49,7 +49,7 @@ impl Cuts {
                 *pc = self.relocated[*pc];
             }
         }
-        for e in body.entries.iter_mut().flatten() {
+        for e in body.entries.stored_mut().iter_mut().flatten() {
             e.calls.truncate(calls);
         }
     }
