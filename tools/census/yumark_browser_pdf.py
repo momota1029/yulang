@@ -17,6 +17,11 @@ def check(binary, preview, work):
         subprocess.run([binary, "--flow", main, reference, *fonts()], check=True, timeout=60)
         downloaded = (work / (book + ".pdf")).read_bytes()
         assert downloaded.startswith(b"%PDF") and downloaded == reference.read_bytes(), book
+    # With no virtual.bib in the source set, these two works were
+    # supplied entirely by a Yulang resource handler.
+    from pypdf import PdfReader
+    content = "".join(page.extract_text() for page in PdfReader(work / "handler.pdf").pages)
+    assert "[1]規則[2]検算" in "".join(content.split()), content
     edited = (work / "edited.pdf").read_bytes()
     assert edited != downloaded and edited == (work / "restored.pdf").read_bytes()
     print("Native and browser PDFs match, including all pages, links and text")

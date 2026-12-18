@@ -56,15 +56,17 @@ my articles = references short "data.bib"'''
     assert "数理年報8(3)pp.11–16doi:10.1/abc" in long
     assert long == render(original.replace("refs.bib", "data.toml"))
     (folder / "refs.txt").write_text("check:検算|rules:先に引用")
-    reader = r'''my read_entries path = {
-    my source = resource::read path
-    (source.split "|").map: \item -> {
-        my (_,key,text) = builtin::str_partition item ":"
-        entry key text
-    }
-}
-my articles = read_entries "refs.txt"'''
-    assert "[1]先に引用[2]検算" in render(custom.replace(style, reader))
+    # Exercise the published snippets in the original document. The
+    # heading named works also declares a value with that spelling.
+    guide = (EXAMPLE / "README.md").read_text()
+    snippets = re.findall(r"```yu\n(.*?)\n```", guide, re.S)
+    format_books = next(s for s in snippets if 'references short "refs.bib"' in s)
+    read_books = next(s for s in snippets if 'read_entries "refs.txt"' in s)
+    provide_books = next(s for s in snippets if 'virtual.bib' in s)
+    assert "[1]Yulang「固定行の改ページ」2026" in render(custom.replace(style, format_books))
+    assert "[1]先に引用[2]検算" in render(custom.replace(style, read_books))
+    assert not (folder / "virtual.bib").exists()
+    assert "[1]規則[2]検算" in render(custom.replace(style, provide_books))
 
 
 def edits(binary, folder):

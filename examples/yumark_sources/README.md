@@ -7,12 +7,12 @@
 
 ## 表示を変える
 
-`write_article` の前に次の定義を追加し、末尾を `\bibliography(works)` に置き換える。
+`write_article` の前に次の定義を追加し、末尾を `\bibliography(articles)` に置き換える。
 
 ```yu
 my short {authors, title = "無題", year = "年不詳"} =
     (authors.join "・") + "「" + title + "」" + year
-my works = references short "refs.bib"
+my articles = references short "refs.bib"
 ```
 
 書式関数は一件分のレコードを受け取り、本文と同じ書体で出す一行の文字列を返す。
@@ -42,8 +42,25 @@ my read_entries path = {
         entry key text
     }
 }
-my works = read_entries "refs.txt"
+my articles = read_entries "refs.txt"
 ```
+
+## 読み取りを差し替える
+
+`resource::read` は読み取り専用の effect である。次の定義と
+`\bibliography(articles)` を使うと、`virtual.bib` が手元になくても
+「規則」「検算」の二件を表示できる。見出し `#:works` は同名の参照値を
+宣言するため、ここでは文献一覧を `articles` と呼んでいる。
+
+```yu
+my short {title = "無題"} = title
+my articles = catch references short "virtual.bib":
+    resource::read path, k -> k "@misc{rules, title={規則}} @misc{check, title={検算}}"
+```
+
+この例の handler は `catch` 内のどの読み取りにも同じ文字列で答える。
+処理されなかった読み取りには組版側が答える。ブラウザでは原稿セットにある
+資料だけを読み、ネイティブでは親原稿の位置を基準にする。
 
 従来の `bibliography [work …]` と `bibliography_with mark format books` も利用できる。
 文献一覧は一原稿に一つ。標準の読み手は UTF-8 のファイルを対象とし、項目内の改行や

@@ -61,6 +61,28 @@ try {
     await ready();
     assert.equal(await source.inputValue(),original.replace("検証記録","再検証記録"));
     await savePDF("restored");
+    await page.locator('nav button[title="main.yu"]').click();
+    await source.fill(text.replace("refs.bib","src.toml"));
+    await page.locator("#error").waitFor();
+    assert.match(await page.locator("#error").textContent(),/src\.toml/);
+    await page.locator("#attachment").setInputFiles({
+        name: "src.toml", mimeType: "text/plain", buffer: await readFile(new URL("refs.toml",sample)),
+    });
+    await page.locator('nav button[title="src.toml"]').waitFor();
+    await savePDF("toml");
+    const output = name => readFile(join(process.argv[3],name+".pdf"));
+    assert.ok((await output("sources")).equals(await output("toml")));
+
+    // A manuscript handler can supply the bibliography without any
+    // corresponding attachment, even in an offline browser.
+    await page.locator('nav button[title="main.yu"]').click();
+    const guide = await readFile(new URL("README.md",sample),"utf8");
+    const handler = [...guide.matchAll(/```yu\n([\s\S]*?)\n```/g)]
+        .find(match => match[1].includes("virtual.bib"))[1];
+    await source.fill(text.replace("write_article",handler+"\nwrite_article")
+        .replace('"refs.bib"', "articles"));
+    await savePDF("handler");
+    assert.ok(!(await output("sources")).equals(await output("handler")));
     assert.deepEqual(errors,[]);
     console.log("Offline PDF export, stale revision, attachment and restore OK");
 } finally {
