@@ -177,3 +177,84 @@ taskset -c 4 python3 -B tools/census/yumark_stages.py "$bin" \
 `tools/census/` の `yumark_article.py --jlreq`、`yumark_math_pdf.py`、
 `yumark_equations.py`、`yumark_fonts.py` が通過。一段・二段の和文論文は
 それぞれ旧版と PDF、HTML の両方がバイト単位で一致した。
+
+## 文書片の組み立てとリストの型伝播（2026-12-18）
+
+`e23d822498` の別行式 100 個に対し、コンパイル中に生じる二つの処理を減らした。
+事前に `gprofng` で採った標本では、式の展開、リストの型伝播と
+`recursive::branch::compile` が見えた。個々の関数の標本数は少ない。
+
+- [論文テンプレート](yumark-math-script.yu)は文字列、行内式、別行式、引用参照を
+  一要素のリストに入れ、書体を先頭から読み直して原稿位置の印を付けていた。
+  `span` のリストでは各項目が独立した列になり、両端への印の連結も列ごとに展開される。
+  `located_one` は一度読んだ書体を用い、印の有無に応じて一要素か三要素のリストを直接作る。
+  段落の開始を追加する箇所では、開始の印を原稿範囲の外に置く。
+  形の分からない既存の文書片では先頭の検査を保つ。
+- `59e52db924` の[リスト推論](../../crates/yu-core/src/effect/nominal/syntax/script/centers.rs)は、
+  型を伝える辺を一つの配列に置く。各位置は未訪問なら先頭の添字、訪問後なら固定した型を保持する。
+  逆順に辺を追加して従来の巡回順を保つ。直接のリスト転送数の 4 倍以内のレジスタ数なら
+  添字で引き、それを超えるときは疎な表を使う。弱い束縛を介する辺も両方向にたどる。
+  この閾値は初期化費用を抑える実装上の選択で、最適値は未測定。
+
+[LocatedSpans.preserve](../../lean/Yulang/LocatedSpans.lean) は文書片を作る計算と
+後続の処理を任意に取り、印を付けた列、状態、出力、失敗の保存を示す。
+[PackedCenterEdges](../../lean/Yulang/PackedCenterEdges.lean) は、スカラーと一般化可能な
+空リストへの辺を除いた後の任意の転送グラフを扱う。隣接列を重複と順序を含めて保存し、
+初期要求数＋辺数の 2 倍の取り出し予算で `Fresh.ScriptCenters.solve` と結果が一致し、
+固定した型の全要求と辺上の等式を満たす割当てがある場合に限って成功する。
+Rust の実装では予算による打ち切りを行わない。辺の抽出、Rust のメモリ操作、
+Yulang ソース全体からの対応はこの証明の範囲外。
+`lake build --wfail`、`lake env lean --trust=0 Audit.lean`、CI の実行例 24 本が通った。
+追加した監査対象の公理は `propext`、`Quot.sound`、`Classical.choice` の範囲内。
+
+### 測定
+
+Linux x86-64、Core i7-12700、CPU 4、rustc 1.100.1、release。
+STIX Two Math と原ノ味明朝を使用。本文は同一でヘッダー込みの入力は
+旧 70,457 バイト、新 70,891 バイト。各版で対応するバイナリとテンプレートを使った。
+
+```sh
+# old_bin は e23d822498、bin は変更後。両方とも上記と同じ release ビルド。
+tmp=$(mktemp -d)
+git show e23d822498:notes/verification/yumark-math-script.yu > "$tmp/old.yu"
+taskset -c 4 python3 -B tools/census/yumark_stages.py "$bin" \
+  "$(kpsewhich STIXTwoMath-Regular.otf)" "$(kpsewhich HaranoAjiMincho-Regular.otf)" \
+  --baseline-template "$tmp/old.yu" --baseline-binary "$old_bin"
+```
+
+実測では旧版の事前実行にプロファイル収集を含め、新版の事前実行とも PDF を照合した。
+上のコマンドに `--warm-pdf` で旧版の PDF を渡し、旧新、新旧、旧新の順で比較。
+事前実行 0.55 秒と 0.48 秒、比較 2.71 秒、計 8 回。すべての PDF が 9,564 バイトで一致。
+各欄は中央値（最小〜最大）、単位はミリ秒。
+
+| 工程 | 旧 | 新 |
+| --- | ---: | ---: |
+| コンパイル | 356.115（353.208〜444.100） | 307.376（250.272〜312.263） |
+| Yulang 実行 | 82.931（80.916〜95.749） | 83.858（80.396〜90.915） |
+| 解放 | 17.529（16.475〜18.613） | 10.968（10.335〜12.114） |
+| 全計測区間の合計 | 460.438（460.247〜566.498） | 406.441（351.878〜423.358） |
+| 実時間 | 465.746（465.636〜572.890） | 411.740（357.521〜430.696） |
+
+コンパイルの中央値は 13.7%、実時間は 11.6% 短縮した。実行には明瞭な差がない。
+別のビルドが並走していた。二つの変更の個別の寄与、別種の原稿の速度、規模による変化は未測定。
+
+### 回帰
+
+Rust の検査では 3 位置に 4 本の辺を張る全 6,561 通りに孤立点を加え、
+密・疎の両表を従来の隣接列と照合した。次のテストは 1,132 件が通過し、
+計測用の 12 件は既定どおり対象外。Core CI の 3 検査も通過した。
+
+```sh
+cargo test --locked -j4 -p yu-core --features syntax --lib \
+  --test script_weak --test script_lists --test script_list_view --test script_list_ports \
+  --test script_incremental --test script_docs --test script_handler_state --test script_handlers \
+  --test script_rows --test script_poly --test union_numbers --test list_builder --test list_program \
+  -- --test-threads=3
+```
+
+`tools/census/yumark_*.py` の `article --jlreq`、`links`、`mixed_pdf`、`fonts`、`ink`、
+`math_pdf`、`equations`、`annotations`、`ams`、`journal`、`spread`、`pages`、
+`bibliography` が通過。一段・二段の和文論文は旧版と PDF がバイト単位で一致した。
+テンプレートが 434 バイト長くなったため、本文先頭からの相対位置に直して
+HTML の各 31 範囲と PDF の原稿対応の各 940 件を比較した。
+本文、位置を補正した HTML、原稿範囲と紙面上の配置がすべて一致した。

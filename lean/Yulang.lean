@@ -202,6 +202,7 @@ import Yulang.SourceMap
 import Yulang.PageSlots
 import Yulang.ArticleFrame
 import Yulang.MathRequests
+import Yulang.LocatedSpans
 import Yulang.PackedCenterEdges
 import Yulang.ColumnLayout
 import Yulang.CitationOrder
