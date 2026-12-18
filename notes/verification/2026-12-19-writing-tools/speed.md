@@ -753,7 +753,8 @@ Lean のビルドと公理監査は今回行っていない。
 
 ## 関数本体の特殊化で字句環境の名前表を共有する
 
-2026-12-19。比較元は `40df30b1c5`、核のモデルは `885286d7fe`、実装は `0eca81b13e`。
+2026-12-19。比較元は `40df30b1c5`、核のモデルは `885286d7fe`、試作は `0eca81b13e`。
+[比較後に共有を取り下げた](#名前表の比較と採否)。
 
 [以前の内訳](../2026-12-18-compile-phases/README.md)で、100 式の原稿には
 `apply::finish` を経た関数本体が 132 個あり、合計 5,759 回処理された。
@@ -828,6 +829,130 @@ MuPDF は ICC 非対応の警告を出した。
 Neovim での補完・色分け・章や文献の定義への移動が成功した。
 ワークスペース全体のテストと Lean 全体の公理監査は行っていない。
 
-この変更については、[同一プロセスでの比較](#同一プロセスで型注釈と数値演算を比較する)と
-同じ方法で新旧両方のコンパイラをリンクできることまで確認した。
-累計 18 起動後の追加計時は行っていない。今回の変更を含む初回と編集時の所要時間は未確認。
+### 名前表の比較と採否
+
+**共有版は採用しなかった。** 通常例では短縮する傾向がある一方、実原稿の初回コンパイルで
+短縮を確認できなかった。`8322244604` で名前表を比較元と同じ所有方法に戻した。
+分岐の両側からの書き換え、部分適用、継続の再開のテストと Lean の比較モデルは残した。
+
+[同一プロセスでの比較](#同一プロセスで型注釈と数値演算を比較する)と同じ入力と手順で
+`40df30b1c5` と `0eca81b13e` を比較した。Core i7-12700、WSL2 Linux x86-64、
+Rust 1.100.1、release、mimalloc、論理 CPU 4。ビルドを終えてから計測した。
+同じマシンの他の作業は止めていない。各版の予熱 1 回と本測定 12 組をユーザー承認の
+追加 1 起動で実行した。プローブのリンク込みで 16.579 秒、累計 19 起動。
+予熱を含む全回で制御語数、返り値、組版命令列、差分再利用の照合に成功した。
+組版と PDF 出力の時間は含まない。
+
+[保存した標本](native-frames-single-12.txt)を再集計した。単位は ms。
+各欄は中央値（最小–最大）。初回は各 12 回、編集時は変更と取り消しの計 24 回。
+短縮回数は直前の版との関係と組内の位置をそろえて比較した。
+
+| 入力と処理 | 比較元 | 候補 | 中央値の変化 | 短縮した回数 |
+|---|---:|---:|---:|---:|
+| 通常例 40 本のコンパイルの和 | 17.941 (15.399–44.789) | 16.408 (15.058–21.339) | -8.5% | 8/12 |
+| 100 式の初回コンパイル | 120.659 (111.910–136.429) | 121.352 (109.282–138.729) | +0.6% | 5/12 |
+| 100 式の編集時コンパイル | 1.523 (1.416–2.473) | 1.578 (1.415–4.077) | +3.7% | 9/24 |
+| 100 式の初回 VM | 22.571 (21.025–28.381) | 24.167 (20.499–35.385) | +7.1% | 4/12 |
+| 100 式の編集時 VM | 23.893 (21.294–52.824) | 23.539 (20.613–36.315) | -1.5% | 11/24 |
+| 方眼紙の初回コンパイル | 135.199 (125.729–164.090) | 147.934 (125.633–207.655) | +9.4% | 4/12 |
+| 方眼紙の編集時コンパイル | 0.397 (0.352–1.135) | 0.392 (0.355–0.513) | -1.2% | 13/24 |
+| 方眼紙の初回 VM | 5.309 (4.585–7.756) | 5.516 (4.897–6.778) | +3.9% | 4/12 |
+| 方眼紙の編集時 VM | 4.995 (4.632–6.720) | 5.367 (4.596–8.155) | +7.5% | 12/24 |
+
+方眼紙の初回コンパイルでは、位置をそろえた時間差の中央値は同じ版に続く先頭で
++12.200 ms、ほかの版に続く先頭で −5.188 ms、後半で +6.601 ms。合計 12 回中
+8 回は共有版が遅かった。100 式でも初回コンパイルは横ばいで、編集時の改善も見えない。
+VM の命令処理を変えていないのに、実行時間も測定位置で増減した。差のすべてを
+名前表に帰属させることはできない。複製を省ける場面があっても、空の表の確保と
+書き込みごとの共有判定をすべての環境に加える根拠は得られなかった。
+
+保存した記録のみを調べるには次を実行する。
+
+```sh
+python3 -B tools/census/inference_time/authoring_slots.py \
+  notes/verification/2026-12-19-writing-tools/native-frames-single-12.txt
+```
+
+比較の再現には別の作業ツリーで同じ依存ライブラリを使う。
+
+```sh
+set -e
+tmp=$(mktemp -d)
+git worktree add --detach "$tmp/compare" 40df30b1c5
+compile_core() {
+  (cd "$tmp/compare" && CARGO_TARGET_DIR="$tmp/build" cargo rustc --release --locked \
+    -p yu-core --features syntax,pdf --lib -- -C metadata=compare_"$1")
+}
+compile_core new
+cp "$tmp/build/release/libyu_core.rlib" "$tmp/libyu_core-frames-old.rlib"
+git diff --binary 40df30b1c5 0eca81b13e -- crates/yu-core/src > "$tmp/change.patch"
+git -C "$tmp/compare" apply "$tmp/change.patch"
+compile_core frames
+timeout 56 taskset -c 4 python3 -B tools/census/inference_time/authoring.py \
+  --single-process --balanced --pairs 12 "$tmp/libyu_core-frames-old.rlib" "$tmp/build" > "$tmp/frames.txt"
+python3 -B tools/census/inference_time/authoring_slots.py "$tmp/frames.txt"
+git -C "$tmp/compare" apply -R "$tmp/change.patch"
+git worktree remove "$tmp/compare"
+```
+
+### 初回と編集時に時間がかかる処理
+
+[目標開始時からの記録](native-start-single-12.txt)で、各回のコンパイルと VM の時間を足してから
+中央値を求めた。比較は `ff0fc73e21` と `4068c221d1` で、上の共有版を含まない。
+追加の起動はない。単位は ms。各欄は中央値（最小–最大）。
+VM の割合は候補側の各回について VM 時間をその回の合計で割った値の中央値。
+標準環境と文字の準備、組版、PDF 出力、ブラウザの表示は含まない。
+
+| 入力 | 目標開始時 | 候補 | 変化 | 短縮回数 | VM の割合 |
+|---|---:|---:|---:|---:|---:|
+| 100 式の初回 | 131.711 (122.734–142.373) | 129.099 (119.151–226.471) | −2.0% | 7/12 | 16.1% |
+| 100 式の編集時 | 23.273 (21.134–26.194) | 22.149 (21.131–27.755) | −4.8% | 17/24 | 94.0% |
+| 方眼紙の初回 | 131.720 (123.711–151.128) | 126.774 (121.763–137.376) | −3.8% | 9/12 | 3.4% |
+| 方眼紙の編集時 | 5.869 (5.326–7.307) | 4.564 (4.212–5.219) | −22.2% | 24/24 | 92.7% |
+
+両原稿の初回にはコンパイルの影響が大きい。編集時は同じ二つの区間のうち VM が九割を超える。
+方眼紙で見られた差分コンパイルの短縮が、そのままプレビューの短縮率になるとは言えない。
+編集時の次の調査対象は、毎回実行している文書の描画から組版命令列の出力までとする。
+
+```sh
+PYTHONPATH=tools/census/inference_time python3 -B - <<'PY'
+from pathlib import Path
+from statistics import median
+from authoring_slots import matches
+from authoring import stages
+
+path = Path("notes/verification/2026-12-19-writing-tools/native-start-single-12.txt")
+groups = matches(path.read_text().splitlines())
+indices = dict(stages())
+for name in ["100-formulas", "100-formulas-edit", "packages", "packages-edit"]:
+    samples = [(a[i]+a[i+1], b[i]+b[i+1], b[i+1]/(b[i]+b[i+1]))
+               for g in groups.values() for a, b in g for i in indices[name+"-compile"]]
+    old, new, vm = zip(*samples)
+    print(name, len(new), sum(b<a for a, b, _ in samples),
+          f"{median(new)/median(old)-1:+.1%}", f"{median(vm):.1%}")
+    for series in [old, new]:
+        print(*(f"{f(series)/1e6:.3f}" for f in [median, min, max]))
+PY
+```
+
+### 共有を取り下げた版の検査
+
+`8322244604` で [照合手順](#照合手順)の Rust の単体テストを次に広げた。
+
+```sh
+cargo test --locked -p yu-core --features syntax,pdf --lib -- --test-threads=2
+```
+
+単体 273 件と、同じ手順の二つの結合テスト群で 196 件と 1,053 件が成功した。
+計測用 12 件を除外した。書式、依存グラフ、ワークスペース、既定機能なし、テストの
+ビルド検査と `python3 -B tools/census/inference_time/test_authoring.py` の 5 件も成功した。
+[release 版の照合](#レコードの同じ項目を伝えるときに頂点番号だけを積む)では比較元の
+`4068c221d1` と通常例 40 本の型・出力・実行結果、診断、100 式と別章、BibTeX と TOML の
+変更・取り消しを含む PDF と原稿位置が一致した。独自形式と表示、HTML と PDF の更新と
+復元を検査した。MuPDF は ICC 非対応の警告を出した。
+
+[LSP](README.md#章を新しく保存したときの診断と定義) の単体 2 件と stdio・Neovim の両方での
+操作が成功した。[Playground と PDF](README.md#playground-と-pdf) の本番ビルド、通常の 26 例、
+セマンティックトークン、縦タブ、PDF 保存、オフラインでの差分更新、下書きの復元、
+章への移動が成功し、保存した PDF がネイティブ出力とバイト単位で一致した。
+ワークスペース全体のテスト、Lean 全体の公理監査、取り下げ後の新たな計時は行っていない。
