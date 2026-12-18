@@ -1,0 +1,41 @@
+import { build } from "esbuild";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+process.chdir(fileURLToPath(new URL(".", import.meta.url)));
+const root = resolve("../..");
+const triple = process.env.CARGO_BUILD_TARGET || execFileSync("rustc", ["-vV"], {encoding:"utf8"}).match(/^host: (.+)$/m)[1];
+const platform = triple.includes("-windows-") ? "win32" : triple.endsWith("-darwin") ? "darwin"
+    : triple.endsWith("-linux-gnu") ? "linux" : null;
+const arch = {x86_64: "x64", aarch64: "arm64"}[triple.split("-")[0]];
+if (!platform || !arch) throw Error("Unsupported extension target " + triple);
+const suffix = platform === "win32" ? ".exe" : "";
+const target = resolve(root, process.env.CARGO_TARGET_DIR || "target");
+const release = join(target, process.env.CARGO_BUILD_TARGET || "", "release");
+for (const args of [["-p","yu-core","--features","syntax,pdf","--example","yumark_canvas"],["-p","yulang-lsp"]]) {
+    execFileSync("cargo", ["build","--locked","--release",...args], {cwd:root,stdio:"inherit"});
+}
+
+rmSync("dist", {force:true,recursive:true});
+mkdirSync("dist/fonts", {recursive:true});
+for (const name of ["STIXTwoMath-Regular.otf","HaranoAjiMincho-Regular.otf","HaranoAjiGothic-Medium.otf"]) {
+    const path = process.env.YUMARK_FONTS ? join(process.env.YUMARK_FONTS,name)
+        : execFileSync("kpsewhich", [name], {encoding:"utf8"}).trim();
+    copyFileSync(path, join("dist/fonts",name));
+}
+for (const license of ["STIXTwoMath-OFL.txt","HaranoAji-LICENSE.txt"]) {
+    copyFileSync(join(root,"web/playground/fonts", license), join("dist/fonts",license));
+}
+for (const file of ["yulang-lsp","examples/yumark_canvas"]) {
+    copyFileSync(join(release,file+suffix), join("dist",file.split("/").pop()+suffix));
+}
+await build({entryPoints:["src/extension.mjs"],outfile:"dist/extension.cjs",platform:"node",
+    bundle:true,external:["vscode"],target:"node18",format:"cjs"});
+await build({entryPoints:["media/panel.js"],outfile:"dist/panel.js",bundle:true,target:"es2022"});
+copyFileSync("media/panel.css","dist/panel.css");
+if (process.argv.includes("--package")) {
+    execFileSync(process.execPath,["node_modules/@vscode/vsce/vsce","package","--no-dependencies",
+        "--target",platform+"-"+arch], {stdio:"inherit"});
+}

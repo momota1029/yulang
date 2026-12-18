@@ -1,0 +1,54 @@
+# Yulang and Yumark for Visual Studio Code
+
+Open a trusted folder with a `.yu` file. The bundled `yulang-lsp` provides
+diagnostics, semantic highlighting, hover, completion, definitions and references.
+Install the VSIX matching the **extension host** using **Extensions → … → Install
+from VSIX…**. A local Windows window uses the Windows package. A window connected
+to WSL uses the Linux package in WSL. The installed extension includes the
+native typesetter, STIX Two Math and Harano Aji. No runtime TeX or Rust setup is required.
+
+## Live typesetting
+
+1. Open the parent file, for example
+   [main.yu](https://github.com/momota1029/yulang/tree/main/examples/yumark_article)
+   with its sibling chapters. Use the preview icon or **Yumark: Open Live Preview**.
+   This runs the manuscript locally. Only open trusted projects.
+2. Edit a paragraph in `introduction.yu` without saving. The canvas updates from
+   the open buffers. **Follow** highlights the nearest mapped text. Use **Yumark:
+   Show Cursor in Preview** for a single jump. The − and + controls zoom the page.
+3. Click a mapped character to select its source. Click a reference to go to its
+   target on paper, or Alt+click it to edit the source. Generated decorations
+   can have no source position.
+4. Type an undefined command in the paragraph. The last good pages remain visible
+   while the footer reports the error. Undo to recover.
+5. **Yumark: Export PDF** or the PDF button saves the latest successful revision
+   after choosing a file. Live updates use drawing commands and cached glyphs.
+   PDF generation runs only on request and is disabled during edits and errors.
+
+One preview can be open at a time. Opening another parent replaces it. The preview
+loads sibling UTF-8 files ending in `.yu`, `.bib`, `.toml`, `.txt` or `.csv`.
+Keep chapters and resources beside the parent. New files need a path on disk.
+The preview provides in-memory resources, arguments and captured output.
+Ambient file operations, network and clock effects are unavailable. An engine
+request times out after 30 seconds. Reopen the preview to restart it.
+
+## Development
+
+From the repository root, use a stable Rust toolchain, Node.js 22 and npm.
+Set `YUMARK_FONTS` to a directory containing `STIXTwoMath-Regular.otf`,
+`HaranoAjiMincho-Regular.otf` and `HaranoAjiGothic-Medium.otf`.
+Without that variable the build locates the files with `kpsewhich`.
+
+```sh
+npm ci --prefix apps/vscode
+npm --prefix apps/vscode run build
+npm --prefix apps/vscode test
+code --extensionDevelopmentPath="$PWD/apps/vscode" examples/yumark_article
+npm --prefix apps/vscode run package
+```
+
+The tests run the native session against the article and check source positions,
+page patches, link destinations, diagnostics, recovery, host restrictions and PDF
+exports. The build writes platform-specific packages to `apps/vscode`. Set
+`CARGO_BUILD_TARGET` when cross-compiling with a suitable Rust target and linker.
+Run the integration tests on a host matching the built binaries.

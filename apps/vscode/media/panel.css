@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+body { padding: 0; margin: 0; display: flex; flex-direction: column; height: 100vh; color: var(--vscode-foreground); }
+header, footer { display: flex; align-items: center; padding: 7px 10px; gap: 4px; flex-wrap: wrap; }
+header { border-bottom: 1px solid var(--vscode-panel-border); }
+button { border: 1px solid transparent; padding: 4px 7px; border-radius: 4px; font: inherit; background: transparent; color: inherit; cursor: pointer; }
+button:hover { background: var(--vscode-toolbar-hoverBackground); }
+button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+button:disabled { opacity: .5; cursor: default; }
+#pdf { margin-left: auto; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+#pdf:enabled:hover { background: var(--vscode-button-hoverBackground); }
+#follow[aria-pressed=true] { color: var(--vscode-textLink-foreground); border-color: currentColor; }
+output { font-variant-numeric: tabular-nums; text-align: center; }
+#pages { margin-right: auto; }
+#zoom { min-width: 4ch; }
+#plus, #minus { font-size: 18px; line-height: 18px; }
+#desk { overflow: auto; position: relative; flex: 1; background: var(--vscode-sideBar-background); outline: none; }
+#paper { position: relative; margin: auto; overflow-anchor: none; }
+canvas { position: absolute; background: white; color-scheme: light; box-shadow: 0 2px 10px #0003; cursor: text; }
+#mark { position: absolute; pointer-events: none; border-radius: 2px; background: #168ddd35; outline: 1.5px solid #168ddd; }
+footer { border-top: 1px solid var(--vscode-panel-border); font-size: 12px; color: var(--vscode-descriptionForeground); max-height: 25vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+footer.error { color: var(--vscode-errorForeground); }

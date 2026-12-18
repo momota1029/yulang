@@ -1,0 +1,38 @@
+{
+  "name": "yulang",
+  "displayName": "Yulang and Yumark",
+  "description": "Edit Yulang and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
+  "version": "0.2.0",
+  "publisher": "momota1029",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/momota1029/yulang", "directory": "apps/vscode" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Programming Languages", "Visualization"],
+  "extensionKind": ["workspace"],
+  "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": { "supported": false } },
+  "main": "./dist/extension.cjs",
+  "contributes": {
+    "languages": [{ "id": "yulang", "aliases": ["Yulang", "Yumark"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
+    "commands": [
+      { "command": "yumark.preview", "title": "Yumark: Open Live Preview", "icon": "$(open-preview)" },
+      { "command": "yumark.reveal", "title": "Yumark: Show Cursor in Preview" },
+      { "command": "yumark.export", "title": "Yumark: Export PDF" }
+    ],
+    "menus": {
+      "editor/title": [{ "command": "yumark.preview", "when": "resourceLangId == yulang", "group": "navigation" }],
+      "commandPalette": [
+        { "command": "yumark.preview", "when": "editorLangId == yulang" },
+        { "command": "yumark.reveal", "when": "editorLangId == yulang && yumark.open" },
+        { "command": "yumark.export", "when": "yumark.open" }
+      ]
+    },
+    "configurationDefaults": { "[yulang]": { "editor.semanticHighlighting.enabled": true } }
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "package": "node build.mjs --package",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": { "vscode-languageclient": "9.0.1" },
+  "devDependencies": { "@vscode/vsce": "4.1.1", "esbuild": "0.27.4" }
+}

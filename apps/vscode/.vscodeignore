@@ -1,0 +1,6 @@
+**
+!dist/**
+!package.json
+!language-configuration.json
+!LICENSE
+!README.md
