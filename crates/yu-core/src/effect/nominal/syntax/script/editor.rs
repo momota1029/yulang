@@ -175,7 +175,7 @@ impl Analysis {
                 problems = issues.iter().map(problems::describe).collect();
                 return Err(error);
             }
-            Ok(syntax::surface::project(&parsed))
+            syntax::surface::project(&parsed)
         });
         let id = self.files.len();
         let start = self.symbols.len();

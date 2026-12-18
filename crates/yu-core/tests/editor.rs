@@ -81,6 +81,28 @@ fn incomplete_edit_keeps_lexical_bindings_and_reports_errors() {
 }
 
 #[test]
+fn invalid_literals_keep_their_source_ranges_and_stop_speculative_completion() {
+    let lib = Prelude::standard().unwrap();
+    let main = Path::new("main.yu");
+    let files = HashMap::new();
+    for literal in [r#""\u{D800}""#, "1.0e309"] {
+        let header = format!("// 原稿🦋\nmy dormant() = {literal}\nmod a:\n    pub answer = 42\n");
+        let view = lib.analyze(main, header.clone().into(), Some(&files));
+        let file = &view.files[0];
+        assert_eq!(file.problems.len(), 1);
+        assert_eq!(&file.text[file.problems[0].range.clone()], literal);
+        assert!(!file.tokens.is_empty());
+        for suffix in ["say a::", "...\n\\"] {
+            let text = format!("{header}{suffix}");
+            assert!(
+                lib.editor_members(main, &text, Some(&files), text.len())
+                    .is_empty()
+            );
+        }
+    }
+}
+
+#[test]
 fn manuscript_and_chapter_references_use_source_bytes() {
     std::thread::Builder::new()
         .stack_size(32 * 1024 * 1024)

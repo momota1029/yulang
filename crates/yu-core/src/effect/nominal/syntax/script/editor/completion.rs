@@ -20,7 +20,9 @@ impl Prelude {
         let Some(parsed) = scratch(self, before, &text[start..]) else {
             return Vec::new();
         };
-        let surface = syntax::surface::project(&parsed);
+        let Ok(surface) = syntax::surface::project(&parsed) else {
+            return Vec::new();
+        };
         if syntax::binders::exports(&surface.root).is_err() {
             return Vec::new();
         }
@@ -101,7 +103,9 @@ impl Prelude {
             return Vec::new();
         }
 
-        let active = syntax::surface::project(&parsed);
+        let Ok(active) = syntax::surface::project(&parsed) else {
+            return Vec::new();
+        };
         if syntax::binders::exports(&active.root).is_err() {
             return Vec::new();
         }
