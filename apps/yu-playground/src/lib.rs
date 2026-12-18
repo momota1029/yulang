@@ -44,6 +44,13 @@ impl Playground {
         Self::default()
     }
 
+    /// Analysis never advances the execution or replay revision.
+    pub fn analyze(&self, source: &str) -> String {
+        let lib = yu_core::effect::nominal::syntax::Prelude::standard().expect("standard prelude");
+        let result = lib.analyze("main.yu".as_ref(), source.into(), Some(&Default::default()));
+        serde_json::to_string(&result).unwrap()
+    }
+
     pub fn run(&mut self, source: &str) -> String {
         if let Some(image) = &self.last
             && let Some(answer) = &image.success

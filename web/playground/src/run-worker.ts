@@ -4,16 +4,18 @@ import wasmUrl from "./wasm/yu_playground_bg.wasm?url";
 import type { Response } from "./response";
 
 const worker = self as DedicatedWorkerGlobalScope;
-let session: Playground | undefined;
+const ready = init({ module_or_path: wasmUrl }).then(() => new Playground());
 
-worker.onmessage = async ({ data }: MessageEvent<string>) => {
+worker.onmessage = async ({ data }: MessageEvent<{source:string; revision?:number}>) => {
     try {
-        if (!session) {
-            await init({ module_or_path: wasmUrl });
-            session = new Playground();
+        const session = await ready;
+        if (data.revision !== undefined) {
+            const analysis = JSON.parse(session.analyze(data.source));
+            worker.postMessage({revision:data.revision, analysis});
+            return;
         }
         const start = performance.now();
-        const output = JSON.parse(session.run(data));
+        const output = JSON.parse(session.run(data.source));
         output.workerMs = performance.now() - start;
         worker.postMessage(output);
     } catch (error) {

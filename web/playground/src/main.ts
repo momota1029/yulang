@@ -1,4 +1,5 @@
 import { examples, type Category, type CategoryFilter } from "./examples";
+import { assistance, type Analysis } from "./assist";
 import { highlight } from "./highlight";
 import { renderDiagnosticSourceFrame, renderRelatedDiagnostics } from "./diagnostic";
 import type { Response } from "./response";
@@ -138,6 +139,12 @@ let worker: Worker | undefined;
 let isRunning = false;
 let latestRun: { output: Response; source: string } | undefined;
 
+const assist = assistance(sourceInput, editorHighlightContent, syncEditorLayout, revision => {
+    try {
+        getWorker().postMessage({revision, source:sourceInput.value});
+    } catch { /* Lexical highlighting remains available offline. */ }
+});
+
 setupModes();
 setupI18n();
 setupTheme();
@@ -147,6 +154,7 @@ runSource();
 
 sourceInput.addEventListener("input", () => {
     invalidateRun();
+    assist.change();
     scheduleRenderColor();
 });
 sourceInput.addEventListener("scroll", keepSourceScrollAtOrigin);
@@ -178,27 +186,29 @@ function runSource(): void {
     renderColor();
     showRunLoading();
     try {
-        const active = worker ??= new Worker(new URL("./run-worker.ts", import.meta.url), {
-            type: "module",
-        });
-        active.onmessage = ({data}: MessageEvent<Response>) => {
-            if (active !== worker) return;
-            if (data.failed) {
-                worker.terminate();
-                worker = undefined;
-            }
-            finish(source, data);
-        };
-        active.onerror = (event) => {
-            if (active !== worker) return;
-            worker.terminate();
-            worker = undefined;
-            finish(source, {failed: event.message || "Worker error"});
-        };
-        active.postMessage(source);
+        getWorker().postMessage({source});
     } catch (error) {
         finish(source, {failed: String(error)});
     }
+}
+
+function getWorker(): Worker {
+    if (worker) return worker;
+    const active = worker = new Worker(new URL("./run-worker.ts", import.meta.url), {type:"module"});
+    function failed(message:string) {
+        if (active !== worker) return;
+        active.terminate();
+        worker = undefined;
+        if (isRunning) finish(sourceInput.value,{failed:message});
+    }
+    active.onmessage = ({data}: MessageEvent<Response | {revision:number; analysis:Analysis}>) => {
+        if (active !== worker) return;
+        if ("revision" in data) assist.receive(data.revision,data.analysis);
+        else if (data.failed) failed(data.failed);
+        else finish(sourceInput.value,data);
+    };
+    active.onerror = event => failed(event.message || "Worker error");
+    return active;
 }
 
 function finish(source: string, output: Response): void {
@@ -483,6 +493,7 @@ function renderExampleButtons(): void {
 function loadExample(index: number): void {
     activeExampleIndex = index;
     sourceInput.value = examples[index].source;
+    assist.change();
     editorSurface.scrollTop = 0;
     editorSurface.scrollLeft = 0;
     keepSourceScrollAtOrigin();
@@ -541,7 +552,7 @@ function scheduleRenderColor(): void {
 }
 
 function renderColor(): void {
-    highlight(editorHighlightContent, sourceInput.value);
+    if (!assist.render()) highlight(editorHighlightContent, sourceInput.value);
     syncEditorLayout();
 }
 

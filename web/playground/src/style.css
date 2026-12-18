@@ -276,7 +276,7 @@ textarea {
   min-height: 520px;
   display: grid;
   grid-template-columns: clamp(176px, 16vw, 226px) minmax(0, 1fr);
-  grid-template-rows: auto minmax(320px, 1fr);
+  grid-template-rows: auto minmax(280px, 1fr) auto;
   overflow: hidden;
 }
 
@@ -968,7 +968,7 @@ code {
   }
   .editor-pane {
     grid-template-columns: 1fr;
-    grid-template-rows: auto 155px minmax(240px, 1fr);
+    grid-template-rows: auto 155px minmax(210px, 1fr) auto;
     height: max(590px, 88dvh);
   }
   .example-picker {
@@ -999,3 +999,50 @@ code {
   }
   #yumark { height: 95dvh; }
 }
+
+.inspection-bar {
+  grid-column: 1 / -1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--tok-namespace);
+  font-size: 12px;
+  white-space: nowrap;
+}
+#inspection, #suggestions button {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding: 2px;
+  border: 0;
+  font: 13px/18px var(--editor-font);
+  background: transparent;
+  color: var(--tok-type);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#inspection:disabled { cursor: default; }
+#inspection.problem { color: var(--error-text); }
+#suggestions {
+  position: absolute;
+  bottom: 100%;
+  left: 10px;
+  width: min(92%, 370px);
+  max-height: 165px;
+  overflow: auto;
+  padding: 5px;
+  background: var(--surface-bg);
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  box-shadow: 0 3px 14px #0002;
+}
+#suggestions button { padding: 5px 10px; }
+#suggestions button:hover, #suggestions button.active { background: var(--selection-bg); }
+.tok-label { color: var(--tok-pattern); }
+.tok-regexp { color: var(--tok-type); }
+.tok.issue { text-decoration: underline wavy var(--error-text); }
