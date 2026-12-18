@@ -9,6 +9,7 @@ import statistics
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 from pypdf import PdfReader
 from yumark_article import SYMBOLS, chars
@@ -51,20 +52,95 @@ def revisions(method):
     yield "section", inserted, False, 3
 
 
-def check_links(html, pdf, mapping, section):
-    headings = ["どこで段落を切れるか", "余白を数える", "最小値の確かめ方", "最終ページを除くとき"]
+def check_experiment(html, pdf, glyphs, table, figure, same_cost):
+    # Independent list of page lengths from the fixed-line worked example.
+    lengths = [(3, 4, 6), (3, 6, 4), (5, 2, 6), (5, 4, 4), (5, 5, 3), (5, 6, 2)]
+    rows = [["一頁目", "二頁目", "三頁目", "全ページ", "末尾を除く"]]
+    for pages in lengths:
+        cost = sum((6 - n)**2 for n in pages)
+        other = cost if same_cost else cost - (6 - pages[-1])**2
+        rows.append(list(map(str, (*pages, cost, other))))
+    assert [re.findall(r"<td>(.*?)</td>", row) for row in re.findall(r"<tr>(.*?)</tr>", html)] == rows
+
+    # Read cells by baseline and inter-column gaps, preserving multi-digit scores.
+    printed = {}
+    previous = 0
+    for c, page, x, y in glyphs:
+        if page == table["page"] and table["top"] <= y <= table["bottom"]:
+            row = printed.setdefault(y, [])
+            if not row or x - previous > 15:  # 10 pt type, 20 pt column gap
+                row.append("")
+            row[-1] += c
+            previous = x
+    assert list(printed.values()) == rows, printed
+
+    check_diagram(html, pdf, figure, same_cost)
+
+
+def check_diagram(html, pdf, figure, same_cost):
+    [svg] = re.findall(r"<svg .*?</svg>", html, re.S)
+    lines = [tuple(int(line.get(k)) for k in ("x1", "y1", "x2", "y2"))
+             for line in ET.fromstring(svg).findall("line")]
+    # Each paper has a left and right edge. Count only strokes inside the frame.
+    edges = sorted((min(y, v), max(y, v), x) for x, y, u, v in lines if x == u)
+    assert len(edges) == 12
+    upper = (5, 4, 4)
+    lower = upper if same_cost else (5, 6, 2)
+    for i, pages in enumerate([upper, lower]):
+        start = 0
+        for j, count in enumerate(pages):
+            k = 6*i + 2*j
+            (top, bottom, left), (_, _, right) = edges[k:k+2]
+            strokes = sorted((y, x) for x, y, u, v in lines
+                             if top < y < bottom and y == v and left < x < u < right)
+            assert len(strokes) == count
+            margin = min(x for _, x in strokes)
+            assert [start+n for n, (_, x) in enumerate(strokes) if x > margin] == [
+                n for n in (0, 3, 7) if start <= n < start + count]
+            start += count
+
+    # The 10 pt drawing uses thousandths of an em in HTML and points in PDF.
+    # Compare all strokes relative to the first corner, allowing for baseline placement.
+    trace = subprocess.check_output(["mutool", "draw", "-q", "-F", "trace", pdf,
+                                     str(figure["page"] + 1)])
+    drawn = []
+    for path in ET.fromstring(trace).iter("stroke_path"):
+        a, b = path.find("moveto"), path.find("lineto")
+        if a is not None and b is not None and figure["top"] - 3 < float(a.get("y")) < figure["bottom"]:
+            drawn.append(tuple(float(pt.get(axis)) for pt in (a, b) for axis in ("x", "y")))
+    for segment, stroke in zip(lines, drawn, strict=True):
+        for i, (s, d) in enumerate(zip(segment, stroke)):
+            assert abs((s - lines[0][i % 2]) / 100 - (d - drawn[0][i % 2])) < .02
+
+
+def check_links(html, pdf, mapping, section, same_cost):
+    headings = ["どこで段落を切れるか", "余白を数える", "六通りの配置を比べる", "最終ページを除くとき", "参考文献"]
     if section == 3:
         headings.insert(1, "準備")
     titles = [f"{i}　{title}" for i, title in enumerate(headings, 1)]
     label = f"式({section}.1)"
     links = re.findall(r"<a href='#(p\d+)'[^>]*>([^<]*)</a>", html)
     targets = re.findall(r"<strong id='(p\d+)'[^>]*>([^<]*)</strong>", html)
-    assert [s for _, s in targets] == titles, targets
+    theorem, table, figure = f"定理{section}.1", f"表{section+1}.1", f"図{section+1}.1"
+    assert [s for _, s in targets] == (titles[:section] + [theorem, titles[section], table, figure]
+                                        + titles[section+1:] + ["[1]", "[2]"]), targets
+    anchors = {s: key for key, s in targets}
+    assert len(set(anchors.values())) == len(targets)
     [eq] = re.findall(r"<math display='block' id='(p\d+)'[^>]*data-file='method.yu'", html)
-    assert links == targets + [(eq, label)] * 2 + [(targets[0][0], "第1節")], links
+    anchors[label] = eq
+    anchors["第1節"] = anchors[titles[0]]
+    refs = titles + ["[1]", label, theorem, label, table, "[2]", figure, table, figure, "第1節", "[1]"]
+    assert links == [(anchors[s], s) for s in refs], links
     assert re.findall(r"<span class='tag'[^>]*>([^<]+)</span>", html) == [label[1:]]
+    assert "href='#n0'" in html and "id='n0'" in html
     assert "data-file='introduction.yu'" in html and "data-file='conclusion.yu'" in html
-    body = "".join(c[0] for c in chars(pdf))
+    glyphs = chars(pdf)
+    body = "".join(c[0] for c in glyphs)
+    for s in (theorem, table, figure, "[1]", "[2]"):
+        assert body.count(s) == refs.count(s) + 1, s
+    for text in (body, "".join(re.sub(r"<[^>]*>", "", html).split())):
+        assert text.index("証明") < text.index("□") < text.index("一頁目")
+        assert text.index("[1]Yulang「固定行の改ページ」") < text.index("[2]Yulang「固定行の改ページと最適性」")
     assert body.count(label) == 2 and "第1節" in body, body
     files = {p: p.read_bytes() for p in Path(mapping["file"]).parent.glob("*.yu")}
     by_site = {}
@@ -74,41 +150,76 @@ def check_links(html, pdf, mapping, section):
         assert 0 <= a < b <= len(files[path])
         raw = files[path][a:b].decode()
         if e["kind"] == "embedding":
-            by_site.setdefault((path.name, raw), e["placement"])
-    assert ("introduction.yu", r"\ref:costall;") in by_site
-    assert ("conclusion.yu", r"\ref:rule;") in by_site
+            pos = e["placement"]
+            by_site.setdefault((path.name, raw), {}).setdefault(pos["paragraph"], pos)
+    for cmd in (r"\ref:costall;", r"\ref:minimum;", r'\bib("rules")'):
+        assert ("introduction.yu", cmd) in by_site
+    for cmd in (r"\ref:rule;", r"\ref:scores;", r"\ref:pages;", r'\bib("rules")'):
+        assert ("conclusion.yu", cmd) in by_site
+    [grid, table_caption] = by_site["method.yu", r"\scores()"].values()
+    [drawing, figure_caption] = by_site["method.yu", r"\diagram()"].values()
+    [rules, check] = by_site["conclusion.yu", r"\books()"].values()
+    assert grid["page"] == table_caption["page"] and drawing["page"] == figure_caption["page"]
+    check_experiment(html, pdf, glyphs, grid, drawing, same_cost)
     pages = PdfReader(pdf).pages
     destinations = []
     for page in pages:
         for ref in page.get("/Annots", []):
             dest = ref.get_object()["/Dest"]
             destinations.append((dest[0].idnum, float(dest[3])))
+
     def destination(item):
         page = pages[item["page"]]
         return page.indirect_reference.idnum, float(page.mediabox.height) - item["top"]
+
     def matches(actual, expected):
         return actual[0] == expected[0] and abs(actual[1] - expected[1]) < .02
+
+    def positions(prefix, suffix=""):
+        [group] = [v for (_, k), v in by_site.items() if k.startswith(prefix) and k.endswith(suffix)]
+        return group.values()
+
     # The title and page number in each outline row link to the same heading.
     for i, title in enumerate(headings):
-        [pos] = [v for (_, k), v in by_site.items() if k.startswith("#") and k.endswith(title)]
+        [pos] = positions("#", title)
         assert all(matches(destinations[j], destination(pos)) for j in (2*i, 2*i+1))
         assert body.count(titles[i].replace("　", "")) == 2
         assert titles[i].replace("　", "") + str(pos["page"] + 1) in body
-    [formula] = [v for (file, k), v in by_site.items() if file == "method.yu" and "costall" in k and k.startswith("$$")]
+    [intro] = positions("#:rule ")
+    [formula] = by_site["method.yu", r'$$C=sum_(i=1)^3 (6-n_i)^2 \label("costall")$$'].values()
+    [claim] = positions(r'\claim("minimum")')
+    [proof] = positions(r"\proof()")
+    [qed] = positions(r"\qed()")
+    [mark, footnote] = positions(r"\note(")
+    assert claim["page"] == proof["page"] == qed["page"]
+    assert mark["page"] == footnote["page"]
     assert sum(matches(d, destination(formula)) for d in destinations) == 2
-    assert destinations[-1] == destinations[0]
+    assert destinations[-2] == destinations[0]  # Conclusion and outline both link to section one.
+    expected = [rules, formula, claim, footnote, formula, table_caption, check,
+                figure_caption, table_caption, figure_caption, intro, rules]
+    for d, pos in zip(destinations[2*len(headings):], expected, strict=True):
+        assert matches(d, destination(pos)), (d, pos)
+
+
+def edits(folder):
+    method = folder / "method.yu"
+    for name, text, hit, section in revisions(method):
+        method.write_text(text)
+        yield name, hit, section
+    # Change only the nested dependency. In this copy both columns count the last page.
+    experiment = folder / "experiment.yu"
+    experiment.write_text(experiment.read_text().replace("except_last:first_two", "except_last:total"))
+    yield "experiment", False, section
 
 
 def check(binary, folder):
     main = folder / "main.yu"
-    method = folder / "method.yu"
     pdf, html = folder / "edited.pdf", folder / "edited.html"
     flow = ["--map", "--flow", main, pdf, *fonts()]
     web = ["--html", main, html]
     with editor(binary, flow) as paper, editor(binary, web) as page:
         previous = (b"", b"")
-        for name, text, hit, section in revisions(method):
-            method.write_text(text)
+        for name, hit, section in edits(folder):
             result, browser = paper(), page()
             for answer in (result, browser):
                 assert answer["ok"] and answer["reused"] == hit, (name, answer.get("error"))
@@ -120,14 +231,18 @@ def check(binary, folder):
             assert result["map"] == json.loads(cold)
             assert pdf.read_bytes() == fresh.read_bytes() != previous[0]
             assert html.read_bytes() == fresh.with_suffix(".html").read_bytes() != previous[1]
-            check_links(html.read_text(), pdf, result["map"], section)
+            check_links(html.read_text(), pdf, result["map"], section, name == "experiment")
             previous = pdf.read_bytes(), html.read_bytes()
             print(name, "reused code", hit, "reused paragraphs", result["reused_paragraphs"])
-        method.write_text(text.replace("costall", "missing", 1))
-        for build, path, data in zip([paper, page], [pdf, html], previous, strict=True):
-            answer = build()
-            assert not answer["ok"] and "costall" in answer["error"], answer.get("error")
-            assert data == path.read_bytes()
+        for filename, key in [("method.yu", "costall"), ("conclusion.yu", "rules")]:
+            source = folder / filename
+            text = source.read_text()
+            source.write_text(text.replace(f'"{key}"', '"missing"', 1))
+            for build, path, data in zip([paper, page], [pdf, html], previous, strict=True):
+                answer = build()
+                assert not answer["ok"] and key in answer["error"], answer.get("error")
+                assert data == path.read_bytes()
+            source.write_text(text)
 
 
 def compare(before, after, folder):

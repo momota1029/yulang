@@ -1,13 +1,62 @@
+mod experiment;
+
+my center = para {align:"center",indent:0,before:6}
+my ink = rgb {red:22,green:54,blue:82}
+my claim name (d:_ -> [typography] _) = together (color (theorem {ref:name,} d) ink)
+
+my proof () = color (with_body ((paper {site:"",}).render_inline "証明　") 1) ink
+my qed () = color ((paper {site:"",}).render_inline "　□") ink
+
+my scores () = {
+    my $cells = [["一頁目","二頁目","三頁目","全ページ","末尾を除く"]]
+    for p in experiment::results:
+        my n = p.lines
+        &cells = $cells + [[n[0].show,n[1].show,n[2].show,p.all.show,p.except_last.show]]
+    color (paragraph (tabular "scores" "各ページの行数と余白の二乗和" (grid $cells)) center) ink
+}
+
+my strip (p:experiment::placement) y = {
+    my $lines = []
+    my $offset = 0
+    for i in 0..<3:
+        my x = 100 + 5700*i
+        my u = x + 4500
+        my v = y + 3500
+        &lines = $lines + [(x,y,u,y),(u,y,u,v),(u,v,x,v),(x,v,x,y)]
+        for j in 0..<p.lines[i]:
+            my h = y + 500 + 500*j
+            my indent = if experiment::begins ($offset+j): 750 else: 0
+            &lines = $lines + [(x+500+indent,h,u-500,h)]
+        &offset = $offset + p.lines[i]
+    $lines
+}
+my diagram () = {
+    my upper = strip experiment::including_last 100
+    my lower = strip experiment::excluding_last 4500
+    my pages = sketch 16100 8100 65 (upper + lower)
+    color (paragraph (figure "pages" "余白の数え方による最適配置の違い" pages) center) ink
+}
+
 emit (manuscript::get())
 ...
 #:cost 余白を数える
-ページ数を最小にした上で、各ページの余白をできるだけ均等にしたい。第$i$ページに入る行数を$n_i$とし、三ページの費用を次の式で定める\note("ここでは全行が同じ高さとし、段落間は空けない。")。
+十三行は二ページに収まらない。まずページ数を三に抑え、その上で余白をできるだけ均等にしたい。第$i$ページに入る行数を$n_i$とし、三ページの費用を次の式で定める\note("ここでは全行が同じ高さとし、段落間は空けない。")。
 
 $$C=sum_(i=1)^3 (6-n_i)^2 \label("costall")$$
 
-\ref:costall;には最終ページも含めた。五行、四行、四行に分けたとき、余白は一行、二行、二行となる。したがって費用は次の値になる。
+\claim("minimum"){\ref:costall;の最小値は九である。これを達成する配置は、順に五行、四行、四行を置くものに限る。}
+
+\proof()空きは合計五行である。段落の条件をいったん外す。二ページの空きの差が二行以上なら、多い方から少ない方へ空きを一行分移すと、二乗和は減る。したがって最小のとき、空きは順序を除けば一行、二行、二行となる。
 
 $$1^2+2^2+2^2=9$$
 
-##:verify 最小値の確かめ方
-空きは合計五行である。二ページの空きが二行以上違うとき、多い方から少ない方へ一行分を移すと二乗和は減る。段落の条件を外しても、三ページで九より小さな値は取れない。先ほどの配置は段落の条件を満たすので、これが最小値である。
+第一ページが四行では第二段落の一行目が孤立する。五行なら、次の四行を第二段落と第三段落から二行ずつ取り、最後に四行を残せる。\qed()
+
+#:verify 六通りの配置を比べる
+最初の二ページの行数をそれぞれ一から六まで動かし、残りが一行以上六行以下になる場合を調べた。どの段落も一行だけの断片を持たない配置を\ref:scores;に示す。全ページを数えたときの最小値は、固定行の検算結果\bib("check")とも一致する。
+
+\scores()
+
+\ref:pages;では横線一本が一行を表し、段落の先頭を字下げした。上段は全ページを数えた場合、下段は最終ページを除いた場合の最適配置である。
+
+\diagram()
