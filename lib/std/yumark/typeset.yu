@@ -1004,6 +1004,13 @@ pub tag s = directive "tag" s
 pub notag = directive "notag" "1"
 pub intertext s = directive "intertext" s
 pub ref name = phrase {items:[plain (current()) "auto-ref" name],}
+// Keep the handle independent of this occurrence's font and source site.
+impl RenderInline paper reference:
+    type effects = [typography]
+    our f.render_inline x = f.render_inline (ref x.name)
+impl RenderBlock paper reference:
+    type effects = [typography]
+    our f.render_block x = f.render_block (ref x.name)
 pub defer {sample = "8",html=sample} (build:() -> [layout] str) = {
     my s = current()
     if web:

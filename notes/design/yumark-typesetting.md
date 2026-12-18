@@ -1167,11 +1167,64 @@ first at 1 and 3
 上の検算は既存の Yulang だけを使う。数式のパーサー、任意個の参照を解決する登録表、
 実際の HTML と PDF へのリンク出力、§6 との対応証明は含まない。
 
-### 参照名ごとの post と get〔検討案、2026-12-18〕
+### 原稿の参照値〔2026-12-18、ユーザー決定と実装範囲〕
+
+末尾原稿直下の行頭の `\f:odd {本文}` は `our odd` を先に束縛する。
+`odd` は登録名を持つ不変の値であり、章の外からは `\chapter1::odd` と読める。
+`#:odd 題名` も値を宣言し、`heading` の呼び出しは変えない。
+章から値を読む式は通常のモジュールのパスとして解決する。核では解決済みの変数である。
+
+`f` の引数は引用一つで、形式を受け取った時点で、本文の計算より先に
+`odd::post(label::named())` を実行する。名前ごとの shallow handler が投稿を受け、
+その名前と応答を環境へ渡す。`f` が本文を描かなければこの計算も起きない。
+`f` は表示を決め、返す断片に印を残す。標準の環境は表示の先頭の文字列を応答し、
+最後の出現順で採番する。印を含む断片を捨てたり複製したりすれば、印も消えたり増えたりする。
+`\odd` は通常の描画辞書を通じて、実際の出力に対する読み出しを残す。
+名前による宣言の衝突と、組版時の印の重複は別の検査である。
+
+初版の [操作の定義](../../lib/std/yumark/references.yu)では、`reference` が `name:str` を持つ。
+`label::named()` への応答は `str` とし、名前ごとの `post: str -> ()` を
+局所的に処理する。`label::posted (name,caption)` が登録名と応答をまとめて環境へ渡す。
+これらの操作は組版のホストを通らない。[標準の環境](../../lib/std/mark.yu)では
+`labelled (d (paper {site:"",})) title fallback` が見出しの文言、登録名、本文の組を返す。
+`fallback` は従来の `ref` 引数で、指定がなければ空文字列である。
+`named_statement` を使う場合も、本文の引数には `(d:_ -> [typography,label] _)` と
+許す操作を書く。[作例](../../examples/yumark_references/main.yu)の `observation` は
+標準の定理と同じ番号列で「観察」を表示する。
+
+`typeset` の `RenderInline` と `RenderBlock` は使用位置の書式で `auto-ref` を作る。
+`\defer` の中で同じファイルの `odd::get()` を呼ぶと、`layout::reference "odd"` で
+番号を含む文字列を読む。`get` は組版用の問い合わせを行う companion 関数である。
+章の参照値は `layout::page chapter1::odd.name` のようにも使える。`defer` が返す文字列
+自体にはリンクを付けない。モジュールによる可視性と出力内の登録名は独立しており、
+異なる章でも同じ名前の印を一つの出力に配置すると重複となる。
+
+第6節の核では、閉じたレコード、宣言ごとの操作、引数のラムダ内の順序付けと
+浅いハンドラを組み合わせる。前方参照のために未初期化の変数を読む必要はない。
+`CommandArguments.order` の段階では元のブロック引数が一つあるだけで、
+その本体に登録を追加する。読み出し結果で改ページが変わるときは `DeferredLayout` の
+対象となる。[NamedReference](../../lean/Yulang/NamedReference.lean) は採番後の列を
+仮定し、読み出しの挿入による解決結果の不変性、前後からの読み出し、唯一の印を含む列の
+複製による重複を扱う。構文からこの核への変換、Rust のリンクと PDF 生成の対応は未証明である。
+
+再現には `cargo test --locked -p yu-core --features syntax,pdf --test yumark_chapters` と
+次の検査を使う。PDF と HTML のリンク、登録位置の消失と重複、編集後の復旧は
+[出力の検査](../../tools/census/yumark_named_references.py)に含めた。ブラウザの検査は
+既存のオフラインプレビューの準備を済ませ、`CHROMIUM` にブラウザのパスを設定して実行する。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
+target_dir="${CARGO_TARGET_DIR:-target}"
+python3 -B tools/census/yumark_named_references.py "$target_dir/debug/examples/math_pdf"
+sh web/playground/scripts/build-preview.sh --precompile
+node web/playground/scripts/check-deferred-preview.mjs "$target_dir/yumark-preview.html"
+```
+
+### 参照名ごとの post と get〔先行実験、2026-12-18〕
 
 ユーザー案の `\lemma:odd {本文}` で、`odd` を参照値と effect family の両方の名前に使う。
 この節は[ラベルの仕様](../../spec/yumark.md#数式のラベルと採番確定)を満たすための実験である。
-現在の `\f:name` は文字列引数を渡す。名前を宣言する構文や既定の可視性は未決である。
+先行実験では名前と操作を明示的に宣言した。上記の表記を導入する前の検算である。
 
 [三段落の実行例](../verification/yumark-label-effects.yu)は既存の構文だけで次の順序を試す。
 

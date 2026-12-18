@@ -10,7 +10,7 @@ pub(super) use edit::{Change, Update};
 #[derive(Clone)]
 pub(super) struct Surface {
     pub root: Node,
-    pub embeds: Vec<rowan::TextSize>,
+    pub sites: Sites,
     pub handlers: bool,
     pub flow: bool,
     pub args: bool,
@@ -23,12 +23,37 @@ pub(super) struct Surface {
     pub math_type: bool,
 }
 
+#[derive(Clone, Default)]
+pub(super) struct Sites {
+    pub embeds: Vec<rowan::TextSize>,
+    pub anchors: Vec<rowan::TextSize>,
+}
+
+impl Sites {
+    // Positions were collected before projection, in original source bytes.
+    pub fn declarations(&self, root: &Node) -> impl Iterator<Item = Node> {
+        self.anchors.iter().map(|&start| {
+            let name = root
+                .token_at_offset(start)
+                .right_biased()
+                .unwrap()
+                .parent()
+                .unwrap();
+            debug_assert!(matches!(
+                name.kind(),
+                K::IdentifierExpression | K::StringLiteral
+            ));
+            name
+        })
+    }
+}
+
 pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
     project_root(file.green(), file.source())
 }
 
 pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
-    let mut embeds = Vec::new();
+    let mut sites = Sites::default();
     let mut handlers = false;
     let mut flow = false;
     let mut args = false;
@@ -52,7 +77,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
             }
             Some(NodeOrToken::Node(node)) => {
                 if node.kind() == K::UseTree.into() && frame.node.kind() == K::YmInlineRef.into() {
-                    embeds.push(rowan::TextSize::from(offset as u32));
+                    sites.embeds.push(rowan::TextSize::from(offset as u32));
                 }
                 math |= node.kind() == K::InlineMathExpression.into()
                     || node.kind() == K::BlockMathExpression.into();
@@ -60,6 +85,19 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
                 stack.push(Frame::new(node));
             }
             Some(NodeOrToken::Token(t)) => {
+                let kind = frame.node.kind();
+                let heading = kind == K::YmHeading.into() && t.kind() == K::Identifier.into();
+                let command = kind == K::YmInlineRef.into() && t.kind() == K::YmText.into();
+                if heading || command {
+                    let mut parents = stack.iter().rev().skip(1).map(|f| f.node.kind());
+                    if (!command || parents.next() == Some(K::YmCommand.into()))
+                        && parents.next() == Some(K::YmDoc.into())
+                        && parents.next() == Some(K::Manuscript.into())
+                        && yu_syntax::is_yumark_identifier(t.text())
+                    {
+                        sites.anchors.push(rowan::TextSize::from(offset as u32));
+                    }
+                }
                 offset += usize::from(t.text_len());
                 // As for file and time, this only controls loading. Resolution
                 // and dispatch use the declarations in the imported module.
@@ -67,7 +105,6 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
                     testing = true;
                 }
                 if t.kind() == K::Identifier.into() {
-                    let kind = frame.node.kind();
                     math_type |= t.text() == "math" && kind == K::TypeExpression.into();
                     config |= t.text() == "config"
                         && (kind == K::PathTail.into() || kind == K::TypePathTail.into());
@@ -100,14 +137,11 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
                     };
                 }
                 if !flow
-                    && (t.kind() == K::Identifier.into()
-                        || frame.node.kind() == K::NullfixOperatorUse.into())
+                    && (t.kind() == K::Identifier.into() || kind == K::NullfixOperatorUse.into())
                 {
                     flow = match t.text() {
                         "loop" => t.kind() == K::Identifier.into(),
-                        "last" | "next" | "redo" => {
-                            frame.node.kind() == K::NullfixOperatorUse.into()
-                        }
+                        "last" | "next" | "redo" => kind == K::NullfixOperatorUse.into(),
                         _ => false,
                     };
                 }
@@ -125,7 +159,8 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
                     } else if kind == K::YmMy.into() {
                         parent.replace(super::yumark::definition(current.finish()).into());
                     } else if kind == K::YmInlineRef.into() || kind == K::YmInlineApply.into() {
-                        parent.replace(super::yumark::embed(current.finish()).into());
+                        let command = parent.node.kind() == K::YmCommand.into();
+                        parent.replace(super::yumark::embed(current.finish(), command).into());
                     } else if !current.edits.is_empty() {
                         parent.replace(current.finish().into());
                     }
@@ -137,7 +172,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
     };
     Surface {
         root,
-        embeds,
+        sites,
         handlers,
         flow,
         args,

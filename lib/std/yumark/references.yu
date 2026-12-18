@@ -1,0 +1,15 @@
+// Declare the handle before drawing. The environment supplies the caption
+// when it draws its argument and receives the post for that occurrence.
+struct reference {name:str}
+act label:
+    our named: () -> str
+    our posted: (str,str) -> ()
+
+// One instance per name in its declaring file. The projection substitutes
+// target in identifiers and literals and keeps register private.
+act target:
+    our post: str -> ()
+    our register() = catch target::post(label::named()):
+        target::post text,k -> { label::posted ("target",text); k () }
+        v -> v
+    our get() = layout::reference "target"

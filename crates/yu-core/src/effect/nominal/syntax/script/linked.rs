@@ -161,6 +161,21 @@ impl Driver<'_> {
         let mut headers = Vec::with_capacity(items.len());
         let mut open = Vec::new();
         for (i, item) in items.iter().enumerate() {
+            if let Some(name) = super::super::yumark::anchor_name(item) {
+                let at = link.at(i);
+                let key = at.binding_key(&name);
+                let label = at.public_name(&name).map(|label| (label, key.clone()));
+                let fields =
+                    Fields::from([("name".into(), Data::literal(Value::Text(name.into())))]);
+                let value = self.construct(
+                    "reference".into(),
+                    Data::Record(None, Rc::new(fields)),
+                    item,
+                )?;
+                self.globals.insert(key, value.clone());
+                headers.push(Some((label, value)));
+                continue;
+            }
             if item.kind() != K::BindingStatement {
                 headers.push(None);
                 continue;

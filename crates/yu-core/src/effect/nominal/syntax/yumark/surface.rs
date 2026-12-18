@@ -49,7 +49,7 @@ fn finish_call(parts: &mut Vec<Part>, pending: &mut Vec<Part>) {
 // Both spellings use the same call groups (CommandArguments.order).
 // A postfix name has a zero-width head. Leave its written tokens after
 // the suspended left operand so every source offset stays unchanged.
-pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
+pub(in super::super) fn embed(n: GreenNode, line_command: bool) -> GreenNode {
     let mut children = n.children().peekable();
     let mut parts = Vec::new();
     let postfix = n.kind() == K::YmInlineApply.into();
@@ -64,6 +64,7 @@ pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
         ))));
     }
     let mut pending = Vec::new();
+    let mut registration = Vec::new();
     for child in children {
         match child {
             // A chapter carries a module route instead of a value argument.
@@ -75,6 +76,16 @@ pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
                 parts.push(
                     GreenNode::new(K::IdentifierExpression.into(), [child.to_owned()]).into(),
                 );
+            }
+            NodeOrToken::Token(t) if line_command && t.kind() == K::Colon.into() => {
+                // The colon supplies the byte for the suspended format parameter.
+                registration.push(GreenToken::new(K::Identifier.into(), FORMAT).into());
+            }
+            NodeOrToken::Token(t) if line_command && t.kind() == K::YmText.into() => {
+                registration.push(register(t.text()).into());
+            }
+            NodeOrToken::Token(_) if !registration.is_empty() => {
+                registration.push(child.to_owned())
             }
             NodeOrToken::Token(t) if t.kind() == K::YmText.into() => {
                 parts.push(text(t.text()));
@@ -91,7 +102,12 @@ pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
                 }
             }
             NodeOrToken::Node(body) if body.kind() == K::LambdaExpression.into() => {
-                pending.push(GreenNode::new(K::OperatorChain.into(), [child.to_owned()]).into());
+                let lambda = if registration.is_empty() {
+                    child.to_owned()
+                } else {
+                    labelled(std::mem::take(&mut registration), body).into()
+                };
+                pending.push(GreenNode::new(K::OperatorChain.into(), [lambda]).into());
             }
             NodeOrToken::Token(t)
                 if !pending.is_empty()
@@ -111,6 +127,41 @@ pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
     }
     let chain = GreenNode::new(K::OperatorChain.into(), parts);
     GreenNode::new(n.kind(), [chain.into()])
+}
+
+// The private companion call has exactly the width of the written name.
+// Only the first block gets the registration, even in a longer argument list.
+fn register(name: &str) -> GreenNode {
+    let head = GreenNode::new(
+        K::IdentifierExpression.into(),
+        [GreenToken::new(K::Identifier.into(), name).into()],
+    );
+    let tail = GreenNode::new(
+        K::PathTail.into(),
+        [GreenToken::new(K::YmBackslash.into(), "").into()],
+    );
+    let unit = GreenNode::new(K::CallTail.into(), []);
+    let call = GreenNode::new(
+        K::OperatorChain.into(),
+        [head.into(), tail.into(), unit.into()],
+    );
+    GreenNode::new(K::Statement.into(), [call.into()])
+}
+
+fn labelled(mut prefix: Vec<Part>, lambda: &rowan::GreenNodeData) -> GreenNode {
+    let mut block = prefix.split_off(1);
+    // suspend() used the opening brace for its parameter. Restore that
+    // byte here so all embedded source locations keep their old offsets.
+    block.push(GreenToken::new(K::LBrace.into(), "{").into());
+    block.push(
+        GreenNode::new(
+            K::Statement.into(),
+            lambda.children().skip(1).map(|c| c.to_owned()),
+        )
+        .into(),
+    );
+    prefix.push(GreenNode::new(K::BracedStatementBlockExpression.into(), block).into());
+    GreenNode::new(K::LambdaExpression.into(), prefix)
 }
 
 // This is the private, post-parse projection. The parser and recovery

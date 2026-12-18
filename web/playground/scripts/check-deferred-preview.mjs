@@ -66,8 +66,28 @@ try {
     assert.equal(await screenshot(), before);
     assert.deepEqual(await edit(stable), prev);
     assert.deepEqual(await edit(sample), first);
+    // A child owns the declaration. Its use in the parent precedes the
+    // embed, and the parent's deferred box also reads its own local name.
+    const example = file => readFile(new URL("../../../examples/yumark_references/" + file, import.meta.url), "utf8");
+    const tab = name => page.locator('nav button[title="' + name + '.yu"]');
+    await tab("method").click();
+    const chapter = await example("method.yu");
+    await edit(chapter);
+    await tab("main").click();
+    const named = await edit(await example("main.yu"));
+    await tab("method").click();
+    const revised = chapter.replace("整数の二倍", "どの整数の二倍も");
+    const changed = await edit(revised);
+    assert.notDeepEqual(changed.pages, named.pages);
+    assert.deepEqual(await edit(chapter, true), named);
+    assert.deepEqual(await edit(revised, true), changed);
+    await page.evaluate(() => document.body.removeAttribute("data-reset"));
+    await source.fill(revised.replaceAll("double", "renamed"));
+    await error.waitFor({state: "visible"});
+    assert.match(await error.textContent(), /double/);
+    assert.deepEqual(await edit(chapter), named);
     assert.deepEqual(errors, []);
-    console.log("Offline deferred text, fresh vs edited pages and map, oscillation and recovery OK");
+    console.log("Offline deferred text, chapter references, fresh vs edited pages and map, oscillation and recovery OK");
 } finally {
     await browser.close();
 }

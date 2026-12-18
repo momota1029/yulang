@@ -87,7 +87,7 @@ impl Surface {
         first: usize,
         mut try_token: impl FnMut(&SyntaxToken) -> Option<Update>,
     ) -> Option<Update> {
-        if !self.embeds.is_empty() {
+        if !self.sites.embeds.is_empty() || !self.sites.anchors.is_empty() {
             return None;
         }
         // A pure insertion can belong to either adjacent token. Probe a

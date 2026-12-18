@@ -2574,9 +2574,23 @@ where
                         && outer_close.is_none()
                         && &self.source[start + 1..colon] == "embed"
                         && colon < limit
+                        && !self.source[colon..limit].starts_with("::")
                         && matches!(self.source.as_bytes()[colon], b' ' | b'\t' | b'(' | b':')
                     {
                         self.chapter_line(start, colon, physical_line(content, start).content_end);
+                        continue;
+                    }
+                    // A name only declares a reference on the outermost
+                    // manuscript line, followed by a block argument.
+                    if self.manuscript
+                        && outer_close.is_none()
+                        && colon > start + 1
+                        && self.labelled_block(colon, limit)
+                    {
+                        self.sink.enter(SyntaxKind::YmCommand);
+                        self.emit_horizontal_to(start);
+                        self.parse_inline_reference(limit, true);
+                        self.sink.exit();
                         continue;
                     }
                 }
@@ -2897,6 +2911,39 @@ where
         }
     }
 
+    fn labelled_block(&self, mut end: usize, limit: usize) -> bool {
+        while self.source[end..limit].starts_with("::") {
+            let next = identifier_end(self.source, end + 2, limit);
+            if next == end + 2 {
+                return false;
+            }
+            end = next;
+        }
+        if !self.source[end..limit].starts_with(':') {
+            return false;
+        }
+        let name = identifier_end(self.source, end + 1, limit);
+        name > end + 1
+            && self.source[self.argument_gap(name, limit, true).1..limit].starts_with('{')
+    }
+
+    fn argument_gap(&self, from: usize, limit: usize, multiline: bool) -> (usize, usize) {
+        let gap = limit
+            - self.source[from..limit]
+                .trim_start_matches([' ', '\t'])
+                .len();
+        let rest = &self.source[gap..limit];
+        if multiline
+            && let Some(after) = rest
+                .strip_prefix("\r\n")
+                .or_else(|| rest.strip_prefix('\n'))
+        {
+            (gap, limit - after.trim_start_matches([' ', '\t']).len())
+        } else {
+            (gap, gap)
+        }
+    }
+
     // Commit a gap only once the next argument is known. All other
     // whitespace belongs to the containing document, including blank lines.
     fn command_arguments(&mut self, owner: RecoveryOwner, limit: usize, multiline: bool) {
@@ -2908,22 +2955,7 @@ where
         };
         let mut after_block = false;
         while self.position < limit {
-            let gap = self.horizontal_end(limit);
-            let newline = if !multiline {
-                0
-            } else if self.source[gap..limit].starts_with("\r\n") {
-                2
-            } else {
-                usize::from(self.source[gap..limit].starts_with('\n'))
-            };
-            let start = if newline == 0 {
-                gap
-            } else {
-                limit
-                    - self.source[gap + newline..limit]
-                        .trim_start_matches([' ', '\t'])
-                        .len()
-            };
+            let (gap, start) = self.argument_gap(self.position, limit, multiline);
             if start == limit {
                 break;
             }
@@ -2934,7 +2966,12 @@ where
                 break;
             }
             self.emit_horizontal_to(gap);
-            if newline != 0 {
+            if start != gap {
+                let newline = if self.source.as_bytes()[gap] == b'\r' {
+                    2
+                } else {
+                    1
+                };
                 self.emit_token(K::Newline, gap..gap + newline);
                 self.emit_horizontal_to(start);
             }
@@ -2977,6 +3014,20 @@ where
         let name_start = self.position;
         let name_end = identifier_end(self.source, name_start, limit);
         self.emit_token(SyntaxKind::Identifier, name_start..name_end);
+        // A qualified executable command has ordinary path tails. Only a
+        // single colon introduces the short string argument.
+        while self.executable && self.source[self.position..limit].starts_with("::") {
+            self.sink.enter(SyntaxKind::PathTail);
+            self.emit_token(SyntaxKind::ColonColon, self.position..self.position + 2);
+            let end = identifier_end(self.source, self.position, limit);
+            if end == self.position {
+                self.missing(RecoveryOwner::InlineReference, RecoverySlot::Name, end);
+                self.sink.exit();
+                break;
+            }
+            self.emit_token(SyntaxKind::Identifier, self.position..end);
+            self.sink.exit();
+        }
         if self.executable && self.position < limit && self.source.as_bytes()[self.position] == b':'
         {
             self.emit_token(SyntaxKind::Colon, self.position..self.position + 1);

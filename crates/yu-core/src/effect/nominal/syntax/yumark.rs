@@ -10,6 +10,18 @@ pub(super) use surface::{
 mod tests;
 pub use quote::{Document, Leaf, Paragraph, quotation};
 
+// These nodes can occur in a statement stream only as projected
+// manuscript declarations. Ordinary expressions have an OperatorChain.
+pub(super) fn anchor_name(item: &super::Node) -> Option<String> {
+    matches!(
+        item.kind(),
+        super::K::IdentifierExpression | super::K::StringLiteral
+    )
+    .then(|| item.first_token().unwrap().text().to_owned())
+}
+
+pub(super) const REGISTER: &str = "'register";
+
 /// Recover the original spans for a standalone, single-quotation manuscript.
 /// Multiple block quotations require an explicit choice by the renderer.
 pub fn single_block(

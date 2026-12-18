@@ -349,9 +349,9 @@ impl Prelude {
         parsed: Option<&mut super::modules::ParsedFiles>,
     ) -> Check<Option<super::modules::Link>> {
         let root = &surface.root;
-        let embeds = &surface.embeds;
-        (!embeds.is_empty() || root.children().any(super::modules::needs_link))
-            .then(|| super::modules::Link::collect(self, root, file, test, embeds, sources, parsed))
+        let sites = &surface.sites;
+        (!sites.embeds.is_empty() || root.children().any(super::modules::needs_link))
+            .then(|| super::modules::Link::collect(self, root, file, test, sites, sources, parsed))
             .transpose()
     }
 
@@ -373,7 +373,7 @@ impl Prelude {
         };
         let super::surface::Surface {
             root,
-            embeds: _,
+            sites,
             handlers,
             flow,
             args,
@@ -513,6 +513,7 @@ impl Prelude {
         let mut cast_headers = Vec::new();
         let mut implementations = Vec::new();
         let mut statements = Vec::new();
+        let mut anchors = Vec::new();
         let headers = link.iter().flat_map(|l| l.headers.iter().cloned());
         let mut fixed_prefix = self.standard_entry && link.is_none() && !test && !testing && !flow;
         for item in headers.chain(stream()) {
@@ -529,6 +530,17 @@ impl Prelude {
             }
             match item.kind() {
                 _ if super::aliases::declaration(&item) => continue,
+                K::Manuscript if link.is_none() => {
+                    for site in sites.declarations(&root) {
+                        anchors.push(statements.len());
+                        statements.push(site);
+                    }
+                    statements.push(item);
+                }
+                K::IdentifierExpression | K::StringLiteral => {
+                    anchors.push(statements.len());
+                    statements.push(item);
+                }
                 K::ErrorDeclaration => {
                     d.effects
                         .catalog
@@ -611,6 +623,10 @@ impl Prelude {
             &file_scope
         };
         d.link = Some(scope);
+        let typeset = scope.uses_typeset();
+        if typeset || !anchors.is_empty() {
+            structures.push((d.load_references(&statements, &anchors, typeset)?, None));
+        }
         if link.is_none() && d.bundled.imports.has_named() {
             for item in statements
                 .iter()

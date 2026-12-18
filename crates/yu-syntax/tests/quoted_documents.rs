@@ -578,6 +578,32 @@ fn comment_references_still_have_at_most_one_parenthesized_list() {
 }
 
 #[test]
+fn only_a_direct_manuscript_line_with_a_named_block_declares_a_reference() {
+    let src = "...\n  \\f:odd {本文}\n\\a::f:even\r\n\t{\\g:inner {中}}\n\\ref:odd;。\n前\\f:inline{外}\n\\f:blank\n\n{外}\n";
+    let file = parse(src);
+    assert!(file.structural_recoveries().is_empty());
+    let root = file.source_root();
+    let declarations: Vec<_> = root
+        .syntax()
+        .descendants()
+        .filter(|n| n.kind() == K::YmCommand)
+        .map(|n| n.text().to_string())
+        .collect();
+    assert_eq!(
+        declarations,
+        ["  \\f:odd {本文}", "\\a::f:even\r\n\t{\\g:inner {中}}"]
+    );
+    let quote = parse("'{\\f:ordinary {文}}");
+    assert!(
+        !quote
+            .source_root()
+            .syntax()
+            .descendants()
+            .any(|n| n.kind() == K::YmCommand)
+    );
+}
+
+#[test]
 fn long_argument_sequences_are_flat_and_stop_before_an_outer_quote() {
     let suffix = "()[文]{} ".repeat(256);
     let src = format!("'[\\command{suffix}]");

@@ -1373,6 +1373,9 @@ run_cmd do
 #print axioms Yulang.UnitCall.explicit_record
 #print axioms Yulang.CommandArguments.order
 #print axioms Yulang.CommandArguments.unit_boundary
+#print axioms Yulang.NamedReference.read_invariant
+#print axioms Yulang.NamedReference.forward_backward
+#print axioms Yulang.NamedReference.copied
 #print axioms Yulang.DispatchKernel.seek_absent
 #print axioms Yulang.FormalRoutes.closure_iff
 #print axioms Yulang.FormalRoutes.skipped

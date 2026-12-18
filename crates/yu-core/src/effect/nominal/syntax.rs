@@ -433,6 +433,14 @@ fn plain_identifier(node: &Node) -> Option<&str> {
 
 fn identifier(node: &Node) -> Result<String, Diagnostic> {
     let green = node.green();
+    if node.kind() == K::PathTail
+        && green.text_len() == 0.into()
+        && node
+            .first_token()
+            .is_some_and(|t| t.kind() == K::YmBackslash)
+    {
+        return Ok(yumark::REGISTER.into());
+    }
     if node.kind() == K::IdentifierExpression && green.text_len() == 0.into() {
         match tokens(node).next().map(|t| t.kind()) {
             Some(K::YmHeadingMarker) => return Ok("heading".into()),

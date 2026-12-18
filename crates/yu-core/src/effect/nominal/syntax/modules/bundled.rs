@@ -51,6 +51,6 @@ impl Loader<'_> {
         let id = self.link.scopes.len();
         self.link.programs.insert(module, id);
         self.link.program_roots.insert(root.clone(), id);
-        self.collect(None, &root, None, &[])
+        self.collect(None, &root, None, &Sites::default())
     }
 }

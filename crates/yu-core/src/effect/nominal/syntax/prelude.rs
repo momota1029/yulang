@@ -52,6 +52,7 @@ struct Bundled {
     direct_type_exports: Mutex<HashMap<&'static str, Option<Arc<HashSet<String>>>>>,
     scripts: [OnceLock<Library>; ScriptModule::Article as usize + 1],
     manuscript: OnceLock<rowan::GreenNode>,
+    references: OnceLock<rowan::GreenNode>,
     chapters: OnceLock<rowan::GreenNode>,
     headers: [OnceLock<rowan::GreenNode>; Headers::Math as usize + 1],
     args: OnceLock<rowan::GreenNode>,
@@ -161,6 +162,7 @@ impl Headers {
 pub(super) enum Module {
     Headers(Headers),
     Manuscript,
+    References,
     Chapters,
     Args,
     Layout,
@@ -531,6 +533,10 @@ impl Prelude {
             Module::Manuscript => (
                 &self.modules.manuscript,
                 include_str!("../../../../../../lib/std/yumark.yu"),
+            ),
+            Module::References => (
+                &self.modules.references,
+                include_str!("../../../../../../lib/std/yumark/references.yu"),
             ),
             Module::Chapters => (
                 &self.modules.chapters,

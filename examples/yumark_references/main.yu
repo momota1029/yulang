@@ -1,0 +1,24 @@
+use std::yumark::format::*
+use std::yumark::typeset::*
+use std::yumark::article::*
+
+my observation (d:_ -> [typography,label] _) = {
+    my (title,key,body) = labelled (d (paper {site:"",})) "観察" ""
+    statement "observation" title key body
+}
+my location () = odd::get() + "は" + (layout::page odd.name).show + "ページにある。"
+write_article (manuscript::get())
+...
+\title: 奇数の平方
+
+\odd;を示す準備として、\method::preparation;の\method::double;を使う。
+\embed mod method
+
+#:result 平方を展開する
+\theorem:odd {奇数の平方は奇数である。}
+
+\proof{奇数を $2 k + 1$ と書く。平方は $4 k (k + 1) + 1$ となる。\method::double;より、最初の項は偶数である。}
+
+\observation:remainder {同じ計算から、奇数の平方を四で割った余りは一と分かる。}
+
+\remainder;は\odd;を少し強めた結果である。\defer(html="",location)

@@ -824,6 +824,45 @@ fn public_deep_frame_matrix_is_iterative_and_linear() {
 }
 
 #[test]
+fn executable_command_path_precedes_the_single_colon_name() {
+    use SyntaxKind::*;
+    let source = "...\n先に\\chapter::inner::name:key;。\n";
+    let parsed = parse(source);
+    assert_eq!(parsed.green().to_string(), source);
+    assert_recoveries("command path", source, &parsed, &[]);
+    let root = SyntaxNode::new_root(parsed.green().clone());
+    let reference = root
+        .descendants()
+        .find(|n| n.kind() == YmInlineRef)
+        .unwrap();
+    assert_eq!(
+        reference
+            .children_with_tokens()
+            .map(|t| t.kind())
+            .collect::<Vec<_>>(),
+        [
+            YmBackslash,
+            Identifier,
+            PathTail,
+            PathTail,
+            Colon,
+            YmText,
+            Semicolon
+        ]
+    );
+    let bad = "...\n\\chapter::;";
+    let parsed = parse(bad);
+    assert_eq!(parsed.green().to_string(), bad);
+    let facts = parsed
+        .structural_recoveries()
+        .into_iter()
+        .collect::<Vec<_>>();
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].kind(), StructuralRecoveryKind::Missing);
+    assert_eq!(facts[0].range().clone(), bad.len() - 1..bad.len() - 1);
+}
+
+#[test]
 fn manuscript_embed_keeps_the_same_route_as_use_and_owns_the_close() {
     use SyntaxKind::*;
     for route in ["mod child", "section_n", "author/title::section_n"] {

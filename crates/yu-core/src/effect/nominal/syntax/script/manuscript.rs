@@ -2,6 +2,7 @@
 //! only instantiating Render traverses the suspended block document.
 use super::super::prelude::Module;
 use super::*;
+mod references;
 
 pub(super) struct Reader {
     pub get: usize,

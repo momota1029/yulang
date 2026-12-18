@@ -13,6 +13,7 @@ use std::{
 mod bundled;
 mod chapters;
 use super::prelude::ScriptModule;
+use super::surface::Sites;
 mod files;
 pub(super) type Sources = HashMap<PathBuf, std::sync::Arc<str>>;
 use files::Directories;
@@ -212,6 +213,17 @@ impl Link {
     fn binders(items: &[Node]) -> Result<HashMap<String, Vec<usize>>, Diagnostic> {
         let mut local = HashMap::<String, Vec<usize>>::new();
         for (position, item) in items.iter().enumerate() {
+            if let Some(name) = super::yumark::anchor_name(item) {
+                let ids = local.entry(name.clone()).or_default();
+                if ids.iter().any(|&i| {
+                    super::yumark::anchor_name(&items[i]).is_some()
+                        || super::script::exports::public(&items[i])
+                }) {
+                    return Err(error(item, Cause::Duplicate(name)));
+                }
+                ids.push(position);
+                continue;
+            }
             if item.kind() != K::BindingStatement {
                 continue;
             }
@@ -232,7 +244,7 @@ impl Link {
         root: &Node,
         path: Option<&Path>,
         test: bool,
-        embeds: &[rowan::TextSize],
+        sites: &Sites,
         sources: Option<&Sources>,
         parsed: Option<&mut ParsedFiles>,
     ) -> Result<Self, Diagnostic> {
@@ -261,7 +273,7 @@ impl Link {
             sources,
             parsed,
         };
-        loader.collect(None, root, folder.as_ref(), embeds)?;
+        loader.collect(None, root, folder.as_ref(), sites)?;
         if let Some(parsed) = loader.parsed {
             parsed.truncate(loader.link.sources.len());
         }
@@ -826,14 +838,14 @@ impl Loader<'_> {
         parent: Option<usize>,
         root: &Node,
         folder: Option<&Directories>,
-        embeds: &[rowan::TextSize],
+        sites: &Sites,
     ) -> Result<usize, Diagnostic> {
         let id = self.link.scopes.len();
         self.link.scopes.push(Scope {
             parent,
             ..Default::default()
         });
-        self.collect_chapters(id, root, folder, embeds)?;
+        self.collect_chapters(id, root, folder, &sites.embeds)?;
         for n in root.children() {
             let node = match n.kind() {
                 K::Statement => n.first_child().ok_or_else(|| unsupported(&n))?,
@@ -864,7 +876,7 @@ impl Loader<'_> {
                         .find(|n| n.kind() == K::IndentedStatementBlock)
                     {
                         let next = folder.map(|base| base.inline(name.as_deref().unwrap_or("")));
-                        self.collect(Some(id), &block, next.as_ref(), &[])?
+                        self.collect(Some(id), &block, next.as_ref(), &Sites::default())?
                     } else if let Some(name) = &name {
                         self.file(id, folder, name, &node)?
                     } else {
@@ -934,6 +946,23 @@ impl Loader<'_> {
                     }
                 }
                 K::Manuscript => {
+                    // Give every declared name its own normal, file-scoped
+                    // slot. Its source node remains in the suspended body.
+                    for site in sites.declarations(root) {
+                        let name =
+                            super::yumark::anchor_name(&site).ok_or_else(|| unsupported(&site))?;
+                        let index = self.link.items.len();
+                        let scope = &mut self.link.scopes[id];
+                        if scope.exported.insert(name.clone(), index).is_some() {
+                            return Err(error(&site, Cause::Duplicate(name)));
+                        }
+                        Rc::make_mut(&mut scope.local)
+                            .entry(name)
+                            .or_default()
+                            .push(index);
+                        self.link.owners.push(id);
+                        self.link.items.push(site);
+                    }
                     self.link.chapters.children |= parent.is_some();
                     self.link.scopes[id].manuscript = Some(self.link.items.len());
                 }
@@ -1024,7 +1053,7 @@ impl Loader<'_> {
         self.link.sources.push((root.clone(), original.clone()));
         let dirs = Directories::for_file(&file);
         let child = self
-            .collect(Some(id), &root, dirs.as_ref(), &source.embeds)
+            .collect(Some(id), &root, dirs.as_ref(), &source.sites)
             .map_err(locate)?;
         self.active.remove(&path);
         Ok(child)

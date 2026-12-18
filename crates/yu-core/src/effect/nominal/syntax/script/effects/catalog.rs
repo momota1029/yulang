@@ -162,6 +162,33 @@ impl Catalog {
         self.declare_in(node, types, base, position, None, true)
     }
 
+    pub(in super::super) fn declare_reference(
+        &mut self,
+        act: &Node,
+        types: &declarations::Scope,
+        base: usize,
+        position: usize,
+        site: &Node,
+        name: &str,
+    ) -> Check<()> {
+        if self.names.contains_key(name) {
+            return Err(error(site, Cause::Duplicate(name.into())));
+        }
+        self.declare_script_act(act, types, base, Some(position))?;
+        // The authored file and the instantiated companion see exactly
+        // the same family. A sibling file with this spelling has its own.
+        let family = self.names.remove(name).unwrap();
+        let scopes = self.scoped.entry(name.into()).or_default();
+        scopes.insert(act.clone(), family);
+        if scopes
+            .insert(site.ancestors().last().unwrap(), family)
+            .is_some()
+        {
+            return Err(error(site, Cause::Duplicate(name.into())));
+        }
+        Ok(())
+    }
+
     pub(in super::super) fn has_unresolved_replies(&self) -> bool {
         !self.named_replies.is_empty()
     }

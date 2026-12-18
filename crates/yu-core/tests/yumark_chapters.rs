@@ -10,6 +10,8 @@ use yu_core::effect::nominal::syntax::{
 mod deferred;
 #[path = "yumark_chapters/mark.rs"]
 mod mark;
+#[path = "yumark_chapters/references.rs"]
+mod references;
 
 const FORMAT: &str = "use std::yumark::format::*\nuse std::yumark::html::*\n";
 const DRAW: &str = "say ((html {tag:0,}).render (manuscript::get()))\n";
@@ -96,6 +98,29 @@ fn book_order_is_the_reading_order_and_each_format_keeps_every_paragraph() {
     let paper = paragraphs.map(|p| format!("{}\n{p}\n", p.len())).concat();
     assert_eq!(output(&script, &[]), html);
     assert_eq!(output(&script, &["paper".into()]), paper);
+}
+
+#[test]
+fn qualified_commands_use_the_chapter_namespace_before_the_string_argument() {
+    let book = Book::new("qualified");
+    let src = format!(
+        "{FORMAT}mod chapter;\n{DRAW}...\n{}",
+        r"先に\chapter::odd;、次に\chapter::inner::title:key;。"
+    );
+    book.write(
+        "chapter.yu",
+        "our odd = \"補題\"\npub mod inner:\n    pub title x = x",
+    );
+    assert_eq!(
+        output(&book.compile(&src).unwrap(), &[]),
+        "<p>先に補題、次にkey。</p>\n"
+    );
+    book.write("chapter.yu", "my odd = \"非公開\"");
+    assert_eq!(book.error(&src).cause, Cause::Unknown("odd".into()));
+    assert!(matches!(
+        book.error(&src.replace("::odd;", "::;")).cause,
+        Cause::Syntax
+    ));
 }
 
 #[test]
