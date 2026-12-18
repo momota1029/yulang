@@ -500,6 +500,13 @@ impl Graph {
         })
     }
 
+    pub fn fixed_unit_call(&self, input: Id, argument: Id) -> bool {
+        self.ports[input].upper == Some(Bound::UNIT)
+            && self.ports[argument].lower == Bound::UNIT
+            && !self.products.contains_key(&input)
+            && !self.products.contains_key(&argument)
+    }
+
     pub fn record_kind(&self, id: Id) -> Option<bool> {
         if let Some(fields) = self.products.get(&id) {
             return Some(!product::tuple(fields));

@@ -165,6 +165,34 @@ fn abbreviating_a_closed_type_preserves_the_reopened_scheme_and_argument_order()
 }
 
 #[test]
+fn explicit_unit_reopens_the_same_deep_type_as_an_empty_call() {
+    let mut source = String::from(
+        "struct leaf {v:int}\nstruct group 'a 'b {left:'a,right:'b}\n\
+         our doc () =\n    my s0 = leaf {v:0}\n",
+    );
+    for i in 0..130 {
+        source.push_str(&format!(
+            "    my s{} = group {{left:s{i},right:leaf {{v:1}}}}\n",
+            i + 1
+        ));
+    }
+    source.push_str("    s130\nour empty () = doc()\nour unit () = doc(())\n");
+    source.push_str("our right () = (unit(())).right\n");
+    let checked = check_stdin("--types-full", &source);
+    assert!(checked.status.success(), "{checked:?}");
+    let ty = format!(
+        "() -> {}leaf{}",
+        "group(".repeat(130),
+        ", leaf)".repeat(130)
+    );
+    assert_eq!(
+        String::from_utf8(checked.stdout).unwrap(),
+        format!("doc: {ty}\nempty: {ty}\nunit: {ty}\nright: () -> leaf\n")
+    );
+    assert!(checked.stderr.is_empty());
+}
+
+#[test]
 fn script_arguments_preserve_boundaries_and_stop_option_parsing() {
     let source = "args::get()";
     for args in [

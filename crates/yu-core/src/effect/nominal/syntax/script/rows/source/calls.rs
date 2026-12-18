@@ -98,6 +98,14 @@ impl Source<'_, '_> {
         if self.g.locals.contains_key(&f) && !optional {
             return Some(self.g.positions(f, args, now, false, tail));
         }
+        // A unit domain cannot receive an inserted record. Keep the direct
+        // result port so a closed nominal result can retain its type when
+        // reopened through this call. Unresolved domains still defer.
+        if !optional
+            && matches!(args.as_slice(), [(value, _, _)] if self.g.fixed_unit_call(input, *value))
+        {
+            return Some(self.g.positions(f, args, now, false, tail));
+        }
         // A projection or a join need not have its producer's domain
         // yet. An explicit record always settles the plan immediately.
         if let Some(record) = self.g.record_kind(args.first()?.0)
