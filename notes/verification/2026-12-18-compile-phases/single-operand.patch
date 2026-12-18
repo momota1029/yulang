@@ -1,0 +1,288 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/expression.rs b/crates/yu-core/src/effect/nominal/syntax/script/expression.rs
+index 051bf5a912..1856e046b3 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/expression.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/expression.rs
+@@ -9,4 +9,7 @@ use super::*;
+ use product::Rendering;
+
++#[cfg(test)]
++mod atoms;
++
+ // The head may be a module or a constructor. Keep the spelling borrowed
+ // until a path, a constructed value or a diagnostic needs its own copy.
+@@ -69,8 +72,81 @@ impl Driver<'_> {
+
+     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
+-        let value = self.emit_expression(env, n)?;
++        let value = if n.kind() == K::IdentifierExpression {
++            self.identifier_value(env, n)?
++        } else {
++            self.emit_expression(env, n)?
++        };
+         Ok(self.at_representation(env, n, value))
+     }
+
++    fn identifier_value(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
++        if let Some((marker, k)) = &env.marker
++            && marker == n
++        {
++            return Ok(k.clone());
++        }
++        let owned;
++        let name = if let Some(name) = plain_identifier(n) {
++            name
++        } else {
++            if let Some(name) = labels::name(n) {
++                return self.lookup(env, &name, n);
++            }
++            if let Some(t) = tokens(n).next()
++                && t.kind() == K::SigilIdentifier
++            {
++                if let Some(name) = references::key(n) {
++                    return self.lookup(env, &name, n);
++                }
++                let v = self.lookup(env, t.text(), n)?;
++                return self.read_reference(env, &v, n);
++            }
++            owned = identifier(n)?;
++            if tokens(n).count() != 1 {
++                return Err(unsupported(n));
++            }
++            owned.as_str()
++        };
++        match name {
++            "true" | "false" => Ok(Data::literal(Value::Bit(name == "true"))),
++            "ok" | "err" => {
++                if let Some(x) = self.lookup_value(env, name, n)? {
++                    return self.force_argument(env, x);
++                }
++                let resolved = self.types.resolve(n, None)?;
++                if !resolved.is_some_and(|key| self.types.owner("result") == Some(key.owner)) {
++                    return Err(error(n, Cause::Unknown(name.to_owned())));
++                }
++                Ok(Data::Symbol(
++                    if name == "ok" {
++                        Tag::Ok(None)
++                    } else {
++                        Tag::Err
++                    },
++                    None,
++                ))
++            }
++            _ => {
++                if let Some(link) = self.link
++                    && env.get(name).is_none()
++                    && let Some(owner) = link.local_structure(env.position, name, n)?
++                {
++                    return self.construct_shape(env, owner.to_owned(), &mut &[][..], n);
++                }
++                if let Some(value) = self.lookup_value(env, name, n)? {
++                    return self.force_argument(env, value);
++                }
++                if self.shapes.get(name).is_some_and(|s| s.ordered.is_empty()) {
++                    return self.construct_shape(env, name.to_owned(), &mut &[][..], n);
++                }
++                let key = self
++                    .types
++                    .resolve(n, None)?
++                    .ok_or_else(|| error(n, Cause::Unknown(name.to_owned())))?;
++                Ok(Data::Symbol(Tag::Enum(key), None))
++            }
++        }
++    }
++
+     fn emit_expression(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
+         // Grouping and ML argument wrappers have no runtime work of their own.
+@@ -208,74 +284,5 @@ impl Driver<'_> {
+             K::StringLiteral => self.string(env, n),
+             K::RuleLiteral | K::RuleExpression => self.rule(env, n),
+-            K::IdentifierExpression | K::NullfixOperatorUse => {
+-                if let Some((marker, k)) = &env.marker
+-                    && marker == n
+-                {
+-                    return Ok(k.clone());
+-                }
+-                let owned;
+-                let name = if let Some(name) = plain_identifier(n) {
+-                    name
+-                } else {
+-                    if let Some(name) = labels::name(n) {
+-                        return self.lookup(env, &name, n);
+-                    }
+-                    if let Some(t) = tokens(n).next()
+-                        && t.kind() == K::SigilIdentifier
+-                    {
+-                        if let Some(name) = references::key(n) {
+-                            return self.lookup(env, &name, n);
+-                        }
+-                        let v = self.lookup(env, t.text(), n)?;
+-                        return self.read_reference(env, &v, n);
+-                    }
+-                    owned = identifier(n)?;
+-                    if tokens(n).count() != 1 {
+-                        return Err(unsupported(n));
+-                    }
+-                    owned.as_str()
+-                };
+-                match name {
+-                    "true" | "false" => Ok(Data::literal(Value::Bit(name == "true"))),
+-                    "ok" | "err" => {
+-                        if let Some(x) = self.lookup_value(env, name, n)? {
+-                            return self.force_argument(env, x);
+-                        }
+-                        let resolved = self.types.resolve(n, None)?;
+-                        if !resolved
+-                            .is_some_and(|key| self.types.owner("result") == Some(key.owner))
+-                        {
+-                            return Err(error(n, Cause::Unknown(name.to_owned())));
+-                        }
+-                        Ok(Data::Symbol(
+-                            if name == "ok" {
+-                                Tag::Ok(None)
+-                            } else {
+-                                Tag::Err
+-                            },
+-                            None,
+-                        ))
+-                    }
+-                    _ => {
+-                        if env.get(name).is_none()
+-                            && let Some(link) = self.link
+-                            && let Some(owner) = link.local_structure(env.position, name, n)?
+-                        {
+-                            return self.construct_shape(env, owner.to_owned(), &mut &[][..], n);
+-                        }
+-                        if let Some(value) = self.lookup_value(env, name, n)? {
+-                            return self.force_argument(env, value);
+-                        }
+-                        if self.shapes.get(name).is_some_and(|s| s.ordered.is_empty()) {
+-                            return self.construct_shape(env, name.to_owned(), &mut &[][..], n);
+-                        }
+-                        let key = self
+-                            .types
+-                            .resolve(n, None)?
+-                            .ok_or_else(|| error(n, Cause::Unknown(name.to_owned())))?;
+-                        Ok(Data::Symbol(Tag::Enum(key), None))
+-                    }
+-                }
+-            }
++            K::IdentifierExpression | K::NullfixOperatorUse => self.identifier_value(env, n),
+             K::SymbolExpression => Ok(Data::Symbol(Tag::Symbol(identifier(n)?), None)),
+             K::CaseExpression => self.case(env, n),
+@@ -733,20 +740,53 @@ impl Driver<'_> {
+     }
+
++    fn variant_head(
++        &mut self,
++        env: &mut Env,
++        v: Data,
++        rest: &mut &[Node],
++        site: &Node,
++    ) -> Check<Data> {
++        // Qualified and glob-imported names refer to the same checked
++        // constructor. Collect a closed payload before ordinary application.
++        if let Data::Symbol(tag @ Tag::Enum(_), None) = &v
++            && self.attached.variants.contains_key(tag)
++        {
++            return self.construct_variant(env, tag.clone(), rest, site);
++        }
++        Ok(v)
++    }
++
+     fn apply(&mut self, env: &mut Env, nodes: &[Node], site: &Node) -> Check<Data> {
++        // A single non-operator head has no field tail to open a receiver
++        // scope or select a derived method. Keep the lexical exit check.
++        if let [head] = nodes
++            && matches!(
++                head.kind(),
++                K::IdentifierExpression | K::IntegerLiteral | K::FloatLiteral | K::StringLiteral
++            )
++        {
++            if let Some(mark) = self.bare_return(env.position, head, |name| {
++                env.get(name).is_some() || env.marker.as_ref().is_some_and(|(node, _)| node == head)
++            }) {
++                let id = env
++                    .visible
++                    .exit(&mark)
++                    .ok_or_else(|| error(head, Cause::Unhandled(mark.clone())))?;
++                return self.return_to(id, &mark, Data::unit(), head);
++            }
++            #[cfg(test)]
++            if atoms::ORDINARY.get() {
++                return self.application(env, nodes, site);
++            }
++            let value = self.expr(env, head)?;
++            return self.variant_head(env, value, &mut &[][..], site);
++        }
++        self.application(env, nodes, site)
++    }
++
++    fn application(&mut self, env: &mut Env, nodes: &[Node], site: &Node) -> Check<Data> {
+         let Some((first, mut rest)) = nodes.split_first() else {
+             return Err(unsupported(site));
+         };
+-        if rest.is_empty()
+-            && let Some(mark) = self.bare_return(env.position, first, |name| {
+-                env.get(name).is_some()
+-                    || env.marker.as_ref().is_some_and(|(node, _)| node == first)
+-            })
+-        {
+-            let id = env
+-                .visible
+-                .exit(&mark)
+-                .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
+-            return self.return_to(id, &mark, Data::unit(), first);
+-        }
+         if first.kind() == K::NullfixOperatorUse
+             && let Some(op) = tokens(first).next()
+@@ -844,11 +884,5 @@ impl Driver<'_> {
+             self.expr(env, first)?
+         };
+-        // Qualified and glob-imported names refer to the same checked
+-        // constructor. Collect a closed payload before ordinary application.
+-        if let Data::Symbol(tag @ Tag::Enum(_), None) = &v
+-            && self.attached.variants.contains_key(tag)
+-        {
+-            v = self.construct_variant(env, tag.clone(), &mut rest, site)?;
+-        }
++        v = self.variant_head(env, v, &mut rest, site)?;
+         while let Some(t) = rest.first() {
+             if let Data::Handler(spec, bound) = &v
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/expression/atoms.rs b/crates/yu-core/src/effect/nominal/syntax/script/expression/atoms.rs
+new file mode 100644
+index 0000000000..5dddb33dca
+--- /dev/null
++++ b/crates/yu-core/src/effect/nominal/syntax/script/expression/atoms.rs
+@@ -0,0 +1,32 @@
++use super::*;
++
++thread_local! {
++    pub(super) static ORDINARY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
++#[test]
++fn single_operands_keep_the_same_image_and_observations() {
++    let lib = Prelude::standard().unwrap();
++    let compare = |source: &str, ordinary: bool| {
++        ORDINARY.set(ordinary);
++        let result = lib.inspect_script(source.into());
++        ORDINARY.set(false);
++        let (script, types) = result.unwrap_or_else(|issue| panic!("{source}: {issue:?}"));
++        let mut output = Vec::new();
++        let roots = script.run(&mut output, 256).unwrap();
++        (
++            serde_json::to_vec(script.code.image()).unwrap(),
++            types,
++            roots,
++            output,
++        )
++    };
++    for source in [
++        "our f x = if true: x else: x\n(f 42, f 0.5, f \"word\")",
++        "pub f(return:int):int = return\nf 42",
++        "enum light = red | green\nuse light::*\nmy x = red\ncase x: red -> 1, green -> 2",
++        "my stop() = sub: {return; say \"skipped\"; ()}\nstop()",
++    ] {
++        assert_eq!(compare(source, false), compare(source, true), "{source}");
++    }
++}

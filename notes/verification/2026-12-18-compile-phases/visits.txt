@@ -1,0 +1,30 @@
+paper 70891
+apply             57309   5153
+chain_hit         44044   2108
+check_method        112     11
+expect            10214    260
+expression        92685   8130
+finish             5759    132
+finish_site        5759    604
+member              101      2
+member_site         101    101
+method_graph          9      9
+single            32813   2647
+text 2182
+apply               117    117
+check_method          5      4
+expect                1      1
+expression          224    224
+finish                3      3
+finish_site           3      3
+member                1      1
+member_site           1      1
+method_graph          1      1
+single              106    106
+bindings 26720
+apply             11000   3008
+chain_hit          3996      4
+expression        18000   6012
+finish             1000      1
+finish_site        1000   1000
+single             9000   2007
