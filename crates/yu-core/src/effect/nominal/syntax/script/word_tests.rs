@@ -79,3 +79,41 @@ catch (ask::get() + 1): ask::get(), k -> k 1 + k 2";
     assert!(script.words.is_none());
     assert_eq!(script.run(&mut Vec::new(), 32).unwrap(), ["5"]);
 }
+
+#[test]
+fn mixed_script_keeps_closed_calls_and_output_order() {
+    let source = "say [1, 2]
+my even n = if n == 0: true else: odd (n - 1)
+my odd n = if n == 0: false else: even (n - 1)
+my fib n = if n < 2: n else: fib (n-1) + fib (n-2)
+my x = fib 6
+say [x, fib 5]
+even x";
+    let (out, roots) = compare_mixed(source, 12);
+    assert_eq!(out, b"[1, 2]\n[8, 5]\n");
+    assert_eq!(roots.unwrap(), ["()", "()", "true"]);
+}
+
+fn compare_mixed(source: &str, depth: usize) -> (Vec<u8>, Result<Vec<String>, String>) {
+    let mut script = compile(source);
+    assert!(script.words.is_none());
+    let plan = script.word_calls.take().expect("closed calls");
+    let baseline = (0..=depth).map(|d| observe(&script, d)).collect::<Vec<_>>();
+    script.word_calls = Some(plan);
+    for (d, expected) in baseline.into_iter().enumerate() {
+        assert_eq!(observe(&script, d), expected, "depth {d}");
+    }
+    observe(&script, depth)
+}
+
+#[test]
+fn mixed_calls_propagate_abort_and_large_results_without_replaying_output() {
+    let source = "my add n = if n == 0: 9223372036854775807 else: add (n-1) + 1
+my bad n = if n == 0: 1 / n else: bad (n-1)
+say [add 1, add 2]
+say (bad 3)
+say 4";
+    let (out, result) = compare_mixed(source, 8);
+    assert_eq!(out, b"[9223372036854775808, 9223372036854775809]\n");
+    assert_eq!(result.unwrap_err(), "Abort(\"division by zero\")");
+}

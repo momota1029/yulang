@@ -93,6 +93,8 @@ fn returns(code: &[I], mut pc: usize) -> bool {
 struct Machine<'a> {
     stack: Vec<Slot>,
     frames: Vec<Frame<'a>>,
+    #[cfg(feature = "syntax")]
+    calls: Option<word::Machine<'a>>,
 }
 
 impl Executable {
@@ -155,7 +157,7 @@ mod select;
 #[cfg(feature = "syntax")]
 mod word;
 #[cfg(feature = "syntax")]
-pub(crate) use word::WordPlan;
+pub(crate) use word::{CallPlan, WordPlan};
 #[cfg(feature = "syntax")]
 pub(crate) mod handlers;
 #[cfg(feature = "syntax")]
@@ -313,6 +315,7 @@ impl Program {
         &self,
         steps: &[Step],
         depth: usize,
+        calls: Option<&CallPlan>,
         mut memo: Option<&mut Memo>,
         mut provider: impl FnMut(usize, handlers::RequestKind<'_>) -> Option<handlers::Response>,
         mut publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
@@ -320,8 +323,11 @@ impl Program {
         if depth == 0 {
             return Some(Exit::Return(Outcome::Timeout));
         }
-        let mut machine = Machine::default();
         let exe = &self.executable;
+        let mut machine = Machine {
+            calls: calls.map(|plan| plan.machine(&exe.0)),
+            ..Machine::default()
+        };
         let first = exe.0.public();
         let cursor = std::cell::Cell::new(0);
         let slots = self
@@ -532,7 +538,7 @@ impl<'a> Machine<'a> {
         mut depth: usize,
         bias: isize,
     ) -> Option<Exit<Option<Slot>>> {
-        let Self { stack, frames } = self;
+        let Self { stack, frames, .. } = self;
         let mut active = body.entries[v.kind() as usize].as_ref()?;
         let (mut pc, mut base) = (0, stack.len());
         stack.push(Slot::scalar(v));
@@ -572,6 +578,22 @@ impl<'a> Machine<'a> {
                     if depth == 1 {
                         return Some(Exit::Return(None));
                     }
+                    let address = active.calls[slot];
+                    #[cfg(feature = "syntax")]
+                    if let Some(vm) = &mut self.calls
+                        && vm.accepts(address)
+                    {
+                        let arg = stack.pop()?.take()?;
+                        if arg.tag.is_some() {
+                            return None;
+                        }
+                        match vm.call(address, arg.value, depth - 1)? {
+                            Exit::Return(Some(value)) => stack.push(Slot::scalar(value)),
+                            Exit::Return(None) => return Some(Exit::Return(None)),
+                            Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                        }
+                        continue;
+                    }
                     if returns(&body.code, pc) {
                         // Frame.enter: retain the argument and the caller's
                         // prefix. No other local is live across the jump.
@@ -588,7 +610,6 @@ impl<'a> Machine<'a> {
                         });
                         base = stack.len() - 1;
                     }
-                    let address = active.calls[slot];
                     body = &exe.0.bodies[address / super::STRIDE];
                     let tag = match address % super::STRIDE {
                         SWITCH => stack[base].atom()?.value.kind() as usize,

@@ -94,6 +94,7 @@ fn accept(hidden: bool, slots: &[u32]) -> (usize, Vec<u32>) {
         &steps,
         1,
         None,
+        None,
         |_, request| {
             let RequestKind::Accept(listener) = request else {
                 panic!()

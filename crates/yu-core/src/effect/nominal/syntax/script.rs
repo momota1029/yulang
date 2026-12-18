@@ -9,8 +9,8 @@ use crate::{
     fatal::Exit,
     interval::Base,
     recursive::branch::{
-        Binding, Expr, Function, Memo, Op, Outcome, Program, Step, Union, Value, WordPlan,
-        handlers::Kind,
+        Binding, CallPlan, Expr, Function, Memo, Op, Outcome, Program, Step, Union, Value,
+        WordPlan, handlers::Kind,
     },
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
@@ -85,6 +85,7 @@ pub struct Script {
     steps: Vec<Step>,
     publish: Vec<Event>,
     words: Option<WordPlan>,
+    word_calls: Option<Box<CallPlan>>,
     memo: Option<Box<std::cell::RefCell<Memo>>>,
     host_sites: HashMap<usize, host::Location>,
 }
@@ -107,16 +108,20 @@ fn display(value: &Value) -> String {
 impl Script {
     fn new(code: Program, mut steps: Vec<Step>, publish: Vec<Event>) -> Self {
         let words = WordPlan::prepare(&code, &steps);
-        if words.is_none() {
+        let word_calls = if words.is_none() {
             code.group_selections(&mut steps, |i| {
                 matches!(publish.get(i), Some(Event::Private))
             });
-        }
+            CallPlan::prepare(&code).map(Box::new)
+        } else {
+            None
+        };
         Self {
             code,
             steps,
             publish,
             words,
+            word_calls,
             memo: None,
             schemes: Vec::new(),
             external_values: Default::default(),
@@ -216,6 +221,7 @@ impl Script {
             self.code.run_script(
                 steps,
                 depth,
+                self.word_calls.as_deref(),
                 memo.as_deref_mut(),
                 |pc, request| match host.serve(
                     request,

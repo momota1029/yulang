@@ -1,6 +1,5 @@
-//! Fresh.WordMachine and Fresh.WordProgram. A script either starts with
-//! prepared scalar code or uses the general VM for its entire execution.
-//! There is no restart after an observable action.
+//! Fresh.WordMachine and Fresh.WordProgram. Prepare a whole scalar script
+//! or closed callees of the general VM. Neither route restarts execution.
 use super::{Outcome, Program, Step, Value};
 use crate::{
     fatal::Exit,
@@ -15,6 +14,22 @@ mod run;
 
 pub(crate) struct WordPlan {
     bodies: Vec<Vec<Cmd>>,
+}
+
+/// Only the public function prefix. No initializer or captured register
+/// is copied, so a manuscript can still replace its private text slots.
+pub(crate) struct CallPlan(WordPlan);
+
+impl CallPlan {
+    pub(super) fn machine<'a>(&'a self, image: &'a Image) -> Machine<'a> {
+        Machine {
+            plan: &self.0,
+            image,
+            cells: Vec::new(),
+            stack: Vec::new(),
+            frames: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -119,7 +134,7 @@ struct Frame<'a> {
     depth: usize,
 }
 
-struct Machine<'a> {
+pub(super) struct Machine<'a> {
     plan: &'a WordPlan,
     image: &'a Image,
     cells: Vec<Word>,

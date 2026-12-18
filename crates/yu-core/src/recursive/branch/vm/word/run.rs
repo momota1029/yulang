@@ -62,7 +62,7 @@ impl Machine<'_> {
             [Cmd::Pair(x, y, op), Cmd::Return] => {
                 pair(&self.cells, &[Word::Bit(false)], 0, x, y, *op)
             }
-            _ => self.execute(i, depth),
+            _ => self.execute(i, Base::Bool as usize, Word::Bit(false), depth),
         };
         #[cfg(test)]
         replay::record(self, i, depth, &result);
@@ -73,9 +73,41 @@ impl Machine<'_> {
         src.read(&self.cells, &[Word::Bit(false)], 0)
     }
 
-    fn execute(&mut self, i: usize, mut depth: usize) -> Result<Word, Fault> {
+    pub(in super::super) fn accepts(&self, address: usize) -> bool {
+        !self.plan.bodies[address / STRIDE].is_empty()
+    }
+
+    // The general VM has charged the call and resolved any nominal dispatch.
+    // Each successful return restores the empty operand and frame stacks.
+    pub(in super::super) fn call(
+        &mut self,
+        address: usize,
+        arg: Value,
+        depth: usize,
+    ) -> Option<Exit<Option<Value>>> {
+        let tag = match address % STRIDE {
+            SWITCH => arg.kind() as usize,
+            direct => direct,
+        };
+        match self.execute(address / STRIDE, tag, Word::pack(arg), depth) {
+            Ok(v) => Some(Exit::Return(Some(v.unpack()))),
+            Err(Fault::Timeout) => Some(Exit::Return(None)),
+            Err(Fault::Abort(msg)) => Some(Exit::Abort(msg)),
+            Err(Fault::Invalid) => None,
+        }
+    }
+
+    fn execute(
+        &mut self,
+        i: usize,
+        tag: usize,
+        arg: Word,
+        mut depth: usize,
+    ) -> Result<Word, Fault> {
         let mut code = self.plan.bodies[i].as_slice();
-        let mut entry = self.image.entry(i, Base::Bool).ok_or(Fault::Invalid)?;
+        let mut entry = self.image.bodies[i].entries[tag]
+            .as_ref()
+            .ok_or(Fault::Invalid)?;
         let Self {
             cells,
             stack,
@@ -83,7 +115,7 @@ impl Machine<'_> {
             ..
         } = self;
         let (mut pc, mut base) = (0, 0);
-        stack.push(Word::Bit(false));
+        stack.push(arg);
         #[cfg(test)]
         let mut dispatches = replay::Counter::default();
         loop {

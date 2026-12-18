@@ -207,6 +207,7 @@ mod tests {
                         ops,
                         depth,
                         None,
+                        None,
                         |_, _| None,
                         |i, v| {
                             if i? >= 6 {
