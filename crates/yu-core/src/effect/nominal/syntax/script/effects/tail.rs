@@ -511,6 +511,7 @@ impl Driver<'_> {
         let name = identifier(&header.first_child()?).ok()?;
         let mut positions = BTreeMap::new();
         let mut roots = BTreeSet::new();
+        let mut scalars = BTreeSet::new();
         for (i, param) in f.params.iter().enumerate() {
             let Param::Pattern {
                 node,
@@ -535,16 +536,17 @@ impl Driver<'_> {
                 {
                     return None;
                 }
+            } else if matches!(local.get(&id), Some(Data::Scalar(..) | Data::Inferred(..))) {
+                scalars.insert(id);
             }
         }
         if positions.len() < 2 {
             return None;
         }
-        if f.body.descendants().any(|n| {
-            matches!(
-                n.kind(),
-                K::BindingStatement | K::LambdaExpression | K::CaseArm | K::CatchArm
-            )
+        if f.body.descendants().any(|n| match n.kind() {
+            K::CaseArm => !scalar_case_arm(&n, &scalars),
+            K::BindingStatement | K::LambdaExpression | K::CatchArm => true,
+            _ => false,
         }) {
             return None;
         }

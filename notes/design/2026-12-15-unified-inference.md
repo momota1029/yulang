@@ -3187,6 +3187,10 @@ Rust の [再帰呼び出し](../../crates/yu-core/src/effect/nominal/syntax/scr
 進んだ腕でだけ行う。パターンが名前を束縛する腕、ガードを持つ腕、
 計算を評価してから照合する場合に、この入口で新たな仮定を置かない。
 この扱いは閉包の保存範囲を変えず、腕の行を合流する規則も変えない。
+既存のコールバックを直接交換する再帰でも、この条件を満たす腕では
+同じ `parallel` を用いる。照合の形だけで交換を拒否せず、引数ごとの
+捕捉元と許可は従来の転送経路で検査する。ソースの腕からその経路を
+得る Rust の処理を `parallel` が証明するわけではない。
 
 [ScriptFreshCallback](../../lean/Fresh/ScriptFreshCallback.lean) の
 `Layout.replay` と `Layout.invoke` が扱うのは、この保存した環境を開く処理である。

@@ -537,6 +537,28 @@ run(9, go(4, left, right))"#
 }
 
 #[test]
+fn a_scalar_case_exchanges_recursive_callbacks_in_parallel() {
+    let pure = r#"our go(n: int, f, g) = case n:
+    0 -> f() * 10 + g()
+    _ -> go(n - 1, g, f)
+go(2, \() -> 1, \() -> 2)
+go(3, \() -> 1, \() -> 2)"#;
+    assert_eq!(roots(pure), ["12", "21"]);
+    let effects = format!(
+        r#"{NUMBERED}our go(n: int, f: () -> [ask] _, g) = case n:
+    0 -> f() * 10 + g()
+    _ -> run(n, go(n - 1, g, f))
+our z() = ask::get()
+run(9, go(0, z, z))
+run(9, go(1, z, z))
+run(9, go(2, z, z))
+run(9, go(3, z, z))
+run(9, go(4, z, z))"#
+    );
+    assert_eq!(roots(&effects), ["99", "91", "29", "93", "49"]);
+}
+
+#[test]
 fn recursion_from_inside_a_callback_restores_each_saved_argument() {
     let src = format!(
         r#"{NUMBERED}our a(n: int, h) = run(n, h (\() -> ask::get()))
