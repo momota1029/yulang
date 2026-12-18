@@ -2572,6 +2572,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.sound
 #print axioms Yulang.FileSearch.bounded
 #print axioms Yulang.FileSearch.select_exact
+#print axioms Yulang.FileSearch.select_congr
 #print axioms Yulang.FileSearch.follow_exact
 #print axioms Yulang.FileSearch.trace_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.LexicalFiles.alias_slot

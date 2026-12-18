@@ -4,7 +4,7 @@ use super::super::{self as syntax, modules::Link};
 use super::{Diagnostic, Driver, Inspection, K, Node, Prelude, tokens};
 use serde::Serialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ops::Range,
     path::{Path, PathBuf},
     sync::Arc,
@@ -25,6 +25,8 @@ pub struct Analysis {
     pub symbols: Vec<Symbol>,
     #[serde(skip)]
     globals: HashMap<String, usize>,
+    #[serde(skip)]
+    disk_candidates: HashSet<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -133,6 +135,10 @@ impl Prelude {
 }
 
 impl syntax::modules::ChildParser for Analysis {
+    fn disk_candidate(&mut self, path: &Path) {
+        self.disk_candidates.insert(path.to_owned());
+    }
+
     fn child(
         &mut self,
         lib: &Prelude,
@@ -147,6 +153,12 @@ impl syntax::modules::ChildParser for Analysis {
 }
 
 impl Analysis {
+    // Used by the stdio editor only. In-memory source sets never consult disk.
+    #[doc(hidden)]
+    pub fn depends_on_disk_path(&self, path: &Path) -> bool {
+        self.disk_candidates.contains(path)
+    }
+
     fn parse(
         &mut self,
         lib: &Prelude,

@@ -126,6 +126,59 @@ def bibliography(client, root, legend):
     client.close(main)
 
 
+def saved_modules(client, root):
+    # The entry stays open and unchanged while the search result changes.
+    # The first two roots share a transitive search for the same child.
+    folder = root / "章 🦋"
+    folder.mkdir()
+    parent = (folder / "paper.yu").as_uri()
+    middle = folder / "part.yu"
+    middle.write_text("pub mod late;")
+    child = folder / "part" / "late" / "mod.yu"
+    child.parent.mkdir(parents=True)
+    other = folder / "late.yu"
+    client.open(parent, "mod part;\nsay part::late::value")
+    client.open(middle.as_uri(), middle.read_text())
+
+    def target():
+        return client.query(parent, "definition", 1, 17)
+
+    def problem(word):
+        assert target() is None
+        event = client.diagnostics[middle.as_uri()]
+        issue, = event["diagnostics"]
+        assert word in issue["message"], event
+        assert event["version"] == 1, event
+
+    def save(path):
+        client.send("textDocument/didSave", dict(textDocument=dict(uri=path.as_uri())))
+
+    problem("Missing")
+    source = "// 新規\nour value = 7"
+    client.open(child.as_uri(), source)
+    child.write_text(source)
+    save(child)
+    expected = dict(uri=child.as_uri(), range=span(1, 4, 9))
+    assert target() == expected, client.diagnostics
+    for uri in (parent, middle.as_uri()):
+        assert client.diagnostics[uri] == dict(uri=uri, version=1, diagnostics=[])
+    assert expected in client.references(parent, 1, 17)
+
+    # A second candidate changes the result even if the contents match.
+    client.open(other.as_uri(), source)
+    other.write_text(source)
+    save(other)
+    problem("Conflict")
+    assert not client.references(parent, 1, 17)
+    client.close(other.as_uri())
+    other.unlink()
+    save(child)
+    assert target() == expected, client.diagnostics
+    assert not client.diagnostics[middle.as_uri()]["diagnostics"]
+    for uri in (child.as_uri(), middle.as_uri(), parent):
+        client.close(uri)
+
+
 def formula_paper(client, root):
     # The authoring comparison uses a long inline preamble. Use a release
     # build, since the parser guards stack bytes, not the number of nodes.
@@ -254,6 +307,8 @@ def check(client, root, formulas):
             range=span(1, pos, pos+len(fragment)), newText="value"))], result
         assert client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
     client.close(uri)
+
+    saved_modules(client, root)
 
     # Unsaved main buffer and an actual chapter, with a forward reference.
     main = Path("examples/yumark_packages/main.yu").resolve()

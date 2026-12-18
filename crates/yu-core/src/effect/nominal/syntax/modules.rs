@@ -21,6 +21,10 @@ use files::Directories;
 pub(super) use files::ParsedFiles;
 
 pub(super) trait ChildParser {
+    // Observe disk dependencies before selection, even for missing and
+    // ambiguous modules that never produce a child syntax tree.
+    fn disk_candidate(&mut self, _path: &Path) {}
+
     fn child(
         &mut self,
         lib: &Prelude,
@@ -1032,7 +1036,13 @@ impl Loader<'_> {
     ) -> Result<usize, Diagnostic> {
         let failure = |e| error(node, Cause::ModuleLoad(Box::new(e)));
         let dir = folder.ok_or_else(|| failure(ModuleError::NoDirectory(name.into())))?;
-        let file = dir.select(name, self.sources).map_err(failure)?;
+        let file = dir
+            .select(name, self.sources, |path| {
+                if let Some(parser) = &mut self.parsed {
+                    parser.disk_candidate(path);
+                }
+            })
+            .map_err(failure)?;
         let io = |e: std::io::Error| failure(ModuleError::Io(file.clone(), e.kind()));
         let path = if self.sources.is_some() {
             file.clone()

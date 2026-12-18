@@ -96,17 +96,12 @@ impl Workspace {
         };
         let attached = Analysis::attachment(&path, source.clone());
         if method == "textDocument/didSave" && attached.is_none() {
-            // Each analysis already lists transitive files in loader order.
-            // A saved child can move a definition or change what the parent
-            // accepts without changing the parent's own document version.
+            // The loader also probes absent paths. Saving a new file may
+            // satisfy a missing import or make a previously unique one ambiguous.
             for (parent, doc) in &mut self.open {
-                if parent == &uri {
-                    continue;
-                }
-                let files = &doc.analysis.files;
-                if files.iter().skip(1).any(|file| file.path == path) {
+                if parent != &uri && doc.analysis.depends_on_disk_path(&path) {
                     doc.analysis = Prelude::standard().expect("standard prelude").analyze(
-                        &files[0].path,
+                        &doc.analysis.files[0].path,
                         doc.source.clone(),
                         None,
                     );

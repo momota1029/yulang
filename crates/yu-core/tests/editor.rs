@@ -9,6 +9,44 @@ fn analyze(text: &str) -> Analysis {
 }
 
 #[test]
+fn saved_module_inputs_include_absent_candidates_only_for_disk_analysis() {
+    let root = std::env::temp_dir().join(format!("yu-unsaved-{}", std::process::id()));
+    assert!(!root.exists());
+    let lib = Prelude::standard().unwrap();
+    let src = "mod chapter;\nsay chapter::value";
+    let entry = root.join("paper.yu");
+    let disk = lib.analyze(&entry, src.into(), None);
+    assert_eq!(disk.files.len(), 1);
+    assert!(disk.files[0].problems[0].message.contains("Missing"));
+    let directory_entry = lib.analyze(&root.join("mod.yu"), src.into(), None);
+    let files = HashMap::from([(root.join("chapter.yu"), "our value = 42".into())]);
+    let memory = lib.analyze(&entry, src.into(), Some(&files));
+    assert_eq!(memory.files.len(), 2);
+    assert!(memory.files[0].problems.is_empty());
+    for relative in [
+        "chapter.yu",
+        "chapter/mod.yu",
+        "paper/chapter.yu",
+        "paper/chapter/mod.yu",
+    ] {
+        let path = root.join(relative);
+        assert!(disk.depends_on_disk_path(&path));
+        assert_eq!(
+            directory_entry.depends_on_disk_path(&path),
+            !relative.starts_with("paper/")
+        );
+        assert!(!memory.depends_on_disk_path(&path));
+    }
+    assert!(!disk.depends_on_disk_path(&root.join("other.yu")));
+    assert!(
+        serde_json::to_value(&disk)
+            .unwrap()
+            .get("disk_candidates")
+            .is_none()
+    );
+}
+
+#[test]
 fn private_type_and_shadowing() {
     let text = "// 編集 🦋\nmy x = true\nmy inc(n: int) = n + 1\nmy pick x = inc x\nsay (pick 2)\n";
     let a = analyze(text);

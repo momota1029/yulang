@@ -60,6 +60,15 @@ variable {A : Type} (disk : Disk A)
 def select (parent : Path) (name : String) :=
   choose ((candidates parent name).filter fun p => (disk p).isSome)
 
+/-- File selection only depends on the presence of candidates. This
+    includes absent paths whose creation would change uniqueness. -/
+theorem select_congr (other : Disk A) (parent : Path) (name : String)
+    (same : ∀ p ∈ candidates parent name, (disk p).isSome = (other p).isSome) :
+    select disk parent name = select other parent name := by
+  apply congrArg choose
+  apply List.filter_congr
+  exact same
+
 def Unique (parent : Path) (name : String) (path : Path) : Prop :=
   path ∈ candidates parent name ∧ (disk path).isSome ∧
     ∀ p ∈ candidates parent name, (disk p).isSome → p = path

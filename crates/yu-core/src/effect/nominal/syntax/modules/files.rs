@@ -34,6 +34,7 @@ impl Directories {
         &self,
         name: &str,
         sources: Option<&super::Sources>,
+        mut disk_candidate: impl FnMut(&Path),
     ) -> Result<PathBuf, ModuleError> {
         let forms = |dir: &Path| {
             let base = dir.join(name);
@@ -45,6 +46,7 @@ impl Directories {
                 let exists = if let Some(files) = sources {
                     files.contains_key(&path)
                 } else {
+                    disk_candidate(&path);
                     match path.metadata() {
                         Ok(meta) => meta.is_file(),
                         Err(e)

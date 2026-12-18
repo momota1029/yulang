@@ -102,9 +102,31 @@ def check(editor, binary, folder):
     editor.command("write")
     assert file.read_bytes() == source.encode()
 
-    for name in ("main.yu", "method.yu"):
-        shutil.copyfile(Path("examples/yumark_packages") / name, folder / name)
+    # Keep the parent loaded without editing it. The first save of an
+    # embedded chapter must clear its missing-file diagnostic in place.
+    editor.options["hidden"] = True
+    paper = Path("examples/yumark_packages")
+    shutil.copyfile(paper / "main.yu", folder / "main.yu")
     assert edit(folder / "main.yu") == client
+    parent = editor.current.buffer.number
+    tick = lua("return vim.api.nvim_buf_get_changedtick(0)")
+    wait("missing chapter", """
+        local d = vim.diagnostic.get(0)
+        return d[1] and d[1].message:find("Missing", 1, true)
+    """)
+    assert edit(folder / "method.yu") == client
+    editor.current.buffer[:] = (paper / "method.yu").read_text().splitlines()
+    editor.command("write")
+    wait("chapter saved", "return #vim.diagnostic.get(arg[1]) == 0", parent)
+    lua("vim.cmd.buffer(...)", parent)
+    assert lua("return vim.api.nvim_buf_get_changedtick(0)") == tick
+    assert editor.funcs.search("walk;") > 0
+    lua("vim.lsp.buf.definition()")
+    wait("saved chapter definition", """
+        return vim.fn.expand('%:t') == 'method.yu' and vim.fn.expand('<cword>') == 'walk'
+    """)
+    lua("vim.cmd.buffer(...)", parent)
+    editor.current.window.cursor = (1, 0)
     lua("vim.lsp.completion.enable(true, ..., 0)", client)
     assert editor.funcs.search("title:") > 0
     heading = editor.current.line
@@ -142,7 +164,6 @@ def check(editor, binary, folder):
     wait("chapter definition", """
         return vim.fn.expand('%:t') == 'method.yu' and vim.fn.expand('<cword>') == 'walk'
     """)
-    editor.options["hidden"] = True
     sample = Path("examples/yumark_sources")
     article = folder / "article.yu"
     bib = folder / "refs.bib"
