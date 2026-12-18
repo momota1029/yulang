@@ -3,7 +3,9 @@ use std::yumark::typeset::*
 use std::yumark::article::*
 
 write_article manuscript::get()
+
 ...
+
 \title: 余白の二乗和を用いた改ページの選択
 \author: 結城　澪
 \affiliation: 数理ノート編集室　｜　組版のための計算例

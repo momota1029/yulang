@@ -3,7 +3,9 @@ use std::mark::typeset::*
 use std::mark::article::*
 
 write_article manuscript::get()
+
 ...
+
 \title: 改ページの費用を比べる
 
 #:condition 条件

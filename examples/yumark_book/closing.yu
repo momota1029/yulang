@@ -1,6 +1,8 @@
 my count = "十二行"
 emit manuscript::get()
+
 ...
+
 第二章　紙をめくる
 
 \columns;を合わせて\count;になる。次の行は次のページへ送る。

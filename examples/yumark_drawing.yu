@@ -112,6 +112,7 @@ impl RenderBlock html (blocks str):
 say: (html {tag:0,}).render manuscript::get()
 
 ...
+
 \drawing({
     my a = node 60 48 "A"
     my b = node 260 48 "B"

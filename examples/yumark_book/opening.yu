@@ -1,6 +1,8 @@
 my count = "六行"
 emit manuscript::get()
+
 ...
+
 第一章　段を作る
 
 一ページを\columns;に分ける。一段には\count;が入る。

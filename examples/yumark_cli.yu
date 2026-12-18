@@ -20,6 +20,7 @@ case args::get():
     _ -> say "usage: --format html | --format paper"
 
 ...
+
 行間と余白
 
 0 < x && x < 1

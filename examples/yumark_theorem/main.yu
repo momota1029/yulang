@@ -2,7 +2,9 @@ use std::yumark::format::*
 use std::yumark::article::*
 
 write_article manuscript::get()
+
 ...
+
 \title: 平方から偶奇を知る
 
 \theorem_ref("square")を示すために、先に\lemma_ref("odd")を証明する。

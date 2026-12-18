@@ -137,16 +137,18 @@ fn manuscript_reader_uses_operation_identity_and_respects_nearer_handlers() {
 #[test]
 fn manuscript_offsets_exclude_the_marker_and_exactly_one_final_terminator() {
     for nl in ["\n", "\r\n"] {
-        let src = format!("my x=1{nl}... \t{nl}日本語{nl}ABC{nl}");
-        let parts = single_block(src.clone().into()).unwrap().unwrap();
-        let [Paragraph::Inline(leaves)] = &parts[..] else {
-            panic!()
-        };
-        let [Leaf::Text { value, span }] = &leaves[..] else {
-            panic!()
-        };
-        assert_eq!(value, &format!("日本語{nl}ABC"));
-        assert_eq!(&src[span.clone()], value);
+        for gap in ["", nl, &format!(" \t{nl}")] {
+            let src = format!("my x=1{nl}... \t{nl}{gap}日本語{nl}ABC{nl}");
+            let parts = single_block(src.clone().into()).unwrap().unwrap();
+            let [Paragraph::Inline(leaves)] = &parts[..] else {
+                panic!()
+            };
+            let [Leaf::Text { value, span }] = &leaves[..] else {
+                panic!()
+            };
+            assert_eq!(value, &format!("日本語{nl}ABC"));
+            assert_eq!(&src[span.clone()], value);
+        }
     }
 }
 

@@ -5,7 +5,9 @@ use std::mark::amsmath::*
 use std::mark::jlreq::*
 
 write_japanese(lines=34, running = "道のりと距離", manuscript::get())
+
 ...
+
 \title: 方眼紙で測る二つの距離
 \abstract: 道に沿って七歩進んだのに、出発点からは五歩しか離れていない。方眼紙に二つの道を描いて、この差がどこから生まれるかを調べる。
 

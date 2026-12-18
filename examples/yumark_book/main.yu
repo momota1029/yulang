@@ -14,6 +14,7 @@ case args::get():
     _ -> say:book:html {tag:0,}
 
 ...
+
 紙面を分ける
 \embed mod opening
 \embed closing

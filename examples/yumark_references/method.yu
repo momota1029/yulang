@@ -1,5 +1,7 @@
 emit manuscript::get()
+
 ...
+
 #:preparation 偶数の形
 \lemma:double {整数の二倍は偶数である。}
 

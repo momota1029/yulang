@@ -863,6 +863,35 @@ fn executable_command_path_precedes_the_single_colon_name() {
 }
 
 #[test]
+fn manuscript_owns_at_most_one_blank_line_after_its_marker() {
+    for nl in ["\n", "\r\n"] {
+        for (gap, body) in [
+            ("", "  題"),
+            ("\n", "  題"),
+            (" \t\n", "\n  題"),
+            ("\n", "...\n本文"),
+            ("\n", ""),
+        ] {
+            let source = format!("... \t\n{gap}{body}").replace('\n', nl);
+            let parsed = parse(&source);
+            assert_eq!(parsed.green().to_string(), source);
+            assert_recoveries("manuscript separator", &source, &parsed, &[]);
+            let root = SyntaxNode::new_root(parsed.green().clone());
+            let doc = root
+                .descendants()
+                .find(|n| n.kind() == SyntaxKind::YmDoc)
+                .unwrap();
+            let expected = body.replace('\n', nl);
+            assert_eq!(doc.text().to_string(), expected);
+            assert_eq!(
+                usize::from(doc.text_range().start()),
+                source.len() - expected.len()
+            );
+        }
+    }
+}
+
+#[test]
 fn manuscript_embed_keeps_the_same_route_as_use_and_owns_the_close() {
     use SyntaxKind::*;
     for route in ["mod child", "section_n", "author/title::section_n"] {

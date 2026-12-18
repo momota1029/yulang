@@ -8,7 +8,9 @@ my observation(d: _ -> [typography, label] _) = {
 }
 my location() = odd::get() + "は" + layout::page(odd.name).show + "ページにある。"
 write_article manuscript::get()
+
 ...
+
 \title: 奇数の平方
 
 \odd;を示す準備として、\method::preparation;の\method::double;を使う。

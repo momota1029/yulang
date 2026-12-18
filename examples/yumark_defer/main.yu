@@ -7,7 +7,9 @@ my folio() = layout::here().show + " / " + layout::pages().show
 my em() = layout::width("甲").show
 
 write_article manuscript::get()
+
 ...
+
 \title: 文字の幅と参照
 
 奇数の平方については、\defer(sample="補題",html="次の補題",cite_odd)を参照。

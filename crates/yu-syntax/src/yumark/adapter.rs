@@ -537,26 +537,29 @@ pub(crate) fn expression(mut i: crate::cursor::SyntaxIn, item: crate::lexical::i
     i.state.finish_node();
 }
 
-/// The file owns the opening line. The document owns all following bytes,
-/// including further lines of dots, closing braces and doc-comment markers.
+/// The opening line and at most one blank separator belong to the
+/// manuscript outside YmDoc. Keep every byte for source positions.
 pub(crate) fn manuscript(mut i: crate::cursor::SyntaxIn) {
     i.state.start_node(SyntaxKind::Manuscript.into());
     i.state.token(SyntaxKind::ManuscriptMarker.into(), "...");
-    let rest = i.remainder();
-    let after = rest.trim_start_matches([' ', '\t']);
-    let h = rest.len() - after.len();
-    if h != 0 {
-        i.state.token(SyntaxKind::Whitespace.into(), &rest[..h]);
+    for line in 0..2 {
+        let rest = i.remainder();
+        let after = rest.trim_start_matches([' ', '\t']);
+        let h = rest.len() - after.len();
+        let newline = match after.as_bytes() {
+            [b'\r', b'\n', ..] => 2,
+            [b'\r' | b'\n', ..] => 1,
+            [] if line == 0 => 0,
+            _ => break, // Keep indentation on the first nonblank line.
+        };
+        if h != 0 {
+            i.state.token(SyntaxKind::Whitespace.into(), &rest[..h]);
+        }
+        if newline != 0 {
+            i.state.token(SyntaxKind::Newline.into(), &after[..newline]);
+        }
+        i.advance_bytes(h + newline);
     }
-    let newline = if after.starts_with("\r\n") {
-        2
-    } else {
-        usize::from(!after.is_empty())
-    };
-    if newline != 0 {
-        i.state.token(SyntaxKind::Newline.into(), &after[..newline]);
-    }
-    i.advance_bytes(h + newline);
     let state = parse_document_direct(
         i.remainder(),
         Mode::Manuscript,
