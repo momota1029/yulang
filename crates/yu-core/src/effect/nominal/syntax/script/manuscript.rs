@@ -1,38 +1,51 @@
-//! One source tail per entry script. The root reader yields a handle;
+//! One source tail per file. The root reader yields a handle;
 //! only instantiating Render traverses the suspended block document.
+use super::super::prelude::Module;
 use super::*;
 
 pub(super) struct Reader {
     pub get: usize,
     pub role: Node,
-    pub doc: Node,
-    pub position: usize,
+    pub emit: Option<usize>,
+    sent: std::collections::HashSet<usize>,
     pub parameters: Option<document::Parameters>,
     // Only the parsed, hole-free literal is shared across draws. A session
     // already has this evidence in its private formula input slots.
     pub(super) literals: HashMap<Node, Arc<str>>,
-    drawing: bool,
+    drawing: Vec<usize>,
 }
 
 impl Driver<'_> {
-    pub(super) fn load_manuscript(&mut self, doc: Node) -> Check<()> {
-        let module = self
-            .lib
-            .parse(include_str!("../../../../../../../lib/std/yumark.yu").into())?;
+    pub(super) fn load_manuscript(&mut self, chapters: bool) -> Check<()> {
+        let module = self.lib.bundled(Module::Manuscript)?;
         let [act, role] = super::super::children(&module, [K::ActDeclaration, K::RoleDeclaration])?;
         let catalog = &mut self.effects.catalog;
         catalog.declare(&act, &self.types, self.lib.exports.acts.len(), None)?;
         catalog.publish_imports(&module, "std::yumark");
         let get = catalog
             .operation("manuscript", "get", &act)?
-            .ok_or_else(|| unsupported(&doc))?;
+            .ok_or_else(|| unsupported(&act))?;
+        let emit = if chapters {
+            let source = self.lib.bundled(Module::Chapters)?;
+            let family = one(&source, K::ActDeclaration)?;
+            catalog.declare(&family, &self.types, self.lib.exports.acts.len(), None)?;
+            catalog.publish_imports(&source, "std::yumark::chapters");
+            let op = catalog
+                .operation("chapter", "emit", &family)?
+                .ok_or_else(|| unsupported(&family))?;
+            self.globals
+                .insert("emit".into(), Data::Operation(op, "chapter".into(), family));
+            Some(op)
+        } else {
+            None
+        };
         self.effects.manuscript = Some(Reader {
             get,
             role,
-            doc,
-            position: 0,
+            emit,
+            sent: Default::default(),
             literals: HashMap::new(),
-            drawing: false,
+            drawing: Vec::new(),
             parameters: None,
         });
         Ok(())
@@ -56,7 +69,9 @@ impl Driver<'_> {
                 continue;
             }
             walk.skip_subtree();
-            let expr = one(&n, K::OperatorChain)?;
+            let Some(expr) = self.manuscript_expression(&n)? else {
+                continue;
+            };
             // For this entire expression the source graph would introduce
             // just the provided nominal head, with no holes or demands.
             if math
@@ -75,7 +90,7 @@ impl Driver<'_> {
     pub(super) fn literal_formula(&mut self, n: &Node, value: &str) -> Expr {
         let value: Arc<str> = value.into();
         if let Some(reader) = &mut self.effects.manuscript
-            && reader.drawing
+            && !reader.drawing.is_empty()
             && reader.parameters.is_none()
         {
             reader.literals.insert(n.clone(), value.clone());
@@ -83,22 +98,81 @@ impl Driver<'_> {
         Expr::Literal(Value::Text(value))
     }
 
-    pub(super) fn draw_manuscript(&mut self, env: &Env, format: Data, site: &Node) -> Check<Data> {
+    pub(super) fn send_chapter(&mut self, env: &Env, arg: Data, site: &Node) -> Check<Data> {
+        let Data::Manuscript(doc) = arg else {
+            return Err(mismatch(site));
+        };
+        if !self
+            .link
+            .zip(env.position)
+            .is_some_and(|(l, i)| l.chapter_send(i, site, doc))
+        {
+            return Err(unsupported(site));
+        }
+        if !self.effects.manuscript.as_mut().unwrap().sent.insert(doc) {
+            return Err(error(site, Cause::Duplicate("emit".into())));
+        }
+        Ok(Data::unit())
+    }
+
+    // Scoped and unscoped tails check the same references, including
+    // when there is no draw. Only ordinary leaves have a Yulang RHS.
+    pub(super) fn manuscript_expression(&self, site: &Node) -> Check<Option<Node>> {
+        if let Some(position) = self.link.and_then(|l| l.chapter(site)) {
+            self.require_chapter(position, site)?;
+            return Ok(None);
+        }
+        one(site, K::OperatorChain).map(Some)
+    }
+
+    fn require_chapter(&self, position: usize, site: &Node) -> Check<()> {
+        if self
+            .effects
+            .manuscript
+            .as_ref()
+            .is_some_and(|r| r.sent.contains(&position))
+        {
+            Ok(())
+        } else {
+            Err(error(site, Cause::Unknown("emit".into())))
+        }
+    }
+
+    pub(super) fn draw_chapter(
+        &mut self,
+        env: &Env,
+        format: Data,
+        position: usize,
+        site: &Node,
+    ) -> Check<Data> {
+        self.require_chapter(position, site)?;
+        self.draw_manuscript(env, format, position, site)
+    }
+
+    pub(super) fn draw_manuscript(
+        &mut self,
+        env: &Env,
+        format: Data,
+        position: usize,
+        site: &Node,
+    ) -> Check<Data> {
         let reader = self
             .effects
             .manuscript
             .as_mut()
             .ok_or_else(|| unsupported(site))?;
-        if reader.drawing {
+        if reader.drawing.contains(&position) {
             return Err(unsupported(site));
         }
-        let doc = reader.doc.clone();
-        let mut local = Env::at(Some(reader.position));
+        let doc = self.link.unwrap().document(position).clone();
+        let mut local = Env::at(Some(position));
         local.inherit(env);
         local.insert(super::super::yumark::FORMAT.into(), format);
-        reader.drawing = true;
-        let result = self.render_document(&mut local, &doc);
-        self.effects.manuscript.as_mut().unwrap().drawing = false;
+        reader.drawing.push(position);
+        let result = self
+            .render_document(&mut local, &doc)
+            .map_err(|e| self.locate(&doc, e));
+        self.effects.manuscript.as_mut().unwrap().drawing.pop();
         result
     }
 }

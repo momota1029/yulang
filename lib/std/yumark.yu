@@ -1,5 +1,5 @@
-// Entry scripts with a manuscript get this reader. The entry file supplies
-// Format. The compiler derives the matching Render instances from the tree.
+// Each file with a manuscript gets a reader. Format can be imported from
+// std::yumark::format or defined by the author. Render is derived per tree.
 act manuscript 'm:
     our get: () -> 'm
 

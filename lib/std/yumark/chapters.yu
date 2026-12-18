@@ -1,0 +1,3 @@
+// The enclosing embed handles the suspended value. Sending does not draw it.
+act chapter 'm:
+    our emit: 'm -> ()

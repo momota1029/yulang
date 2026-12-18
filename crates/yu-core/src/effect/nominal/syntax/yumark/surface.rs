@@ -45,6 +45,8 @@ pub(in super::super) fn embed(n: GreenNode) -> GreenNode {
     let mut args = None;
     for child in n.children() {
         match child {
+            // A chapter carries a module route instead of a value argument.
+            NodeOrToken::Node(tree) if tree.kind() == K::UseTree.into() => return n,
             NodeOrToken::Token(t) if t.kind() == K::Identifier.into() => {
                 parts.push(
                     GreenNode::new(K::IdentifierExpression.into(), [child.to_owned()]).into(),

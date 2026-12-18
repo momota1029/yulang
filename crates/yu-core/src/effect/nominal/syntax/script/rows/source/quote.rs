@@ -50,8 +50,16 @@ impl Source<'_, '_> {
                             // The source tail has no renderer until a particular
                             // format is selected. Check all its lexical reads.
                             for leaf in run.leaves {
-                                if let Leaf::Embedded(node) = leaf {
-                                    scope.expr(&one(&node, K::OperatorChain).ok()?, row)?;
+                                let Leaf::Embedded(node) = leaf else { continue };
+                                if let Some(expr) = scope
+                                    .d
+                                    .manuscript_expression(&node)
+                                    .map_err(|e| {
+                                        scope.schedule.invalid = Some(scope.d.locate(&node, e))
+                                    })
+                                    .ok()?
+                                {
+                                    scope.expr(&expr, row)?;
                                 }
                             }
                         } else {

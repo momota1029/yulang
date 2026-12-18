@@ -519,7 +519,7 @@ fn relocate_product(
         | Data::Parser(_)
         | Data::Handler(_, None)
         | Data::Never(_)
-        | Data::Manuscript
+        | Data::Manuscript(_)
         | Data::Label(_) => (),
     }
     Ok(())

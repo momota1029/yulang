@@ -1,0 +1,19 @@
+// yulang run examples/yumark_book/main.yu -- html
+// Pass paper instead for the byte-counted paragraphs consumed by typeset.
+use std::yumark::format::*
+use std::yumark::html::*
+use std::yumark::paper::*
+
+mod closing;
+
+my columns = "二段"
+my write (s:str) = { say (std::text::str::to_bytes s).len; say s }
+my book f = f.render (manuscript::get())
+case args::get():
+    ["paper"] -> { (book (paper {tag:0,})).paragraphs.map write; () }
+    _ -> say (book (html {tag:0,}))
+
+...
+紙面を分ける
+\embed mod opening
+\embed closing

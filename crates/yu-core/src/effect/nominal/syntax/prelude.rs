@@ -50,6 +50,9 @@ pub struct Prelude {
 struct Bundled {
     implicit_values: OnceLock<HashMap<String, String>>,
     direct_type_exports: Mutex<HashMap<&'static str, Option<Arc<HashSet<String>>>>>,
+    manuscript: OnceLock<rowan::GreenNode>,
+    chapters: OnceLock<rowan::GreenNode>,
+    headers: [OnceLock<rowan::GreenNode>; Headers::Math as usize + 1],
     args: OnceLock<rowan::GreenNode>,
     console: OnceLock<rowan::GreenNode>,
     schemes: super::script::LibrarySchemes,
@@ -78,7 +81,41 @@ struct Bundled {
     opt: OnceLock<rowan::GreenNode>,
 }
 
+// Declaration-only libraries enter the same role/instance pass as
+// authored headers. No value initializers run when a glob is opened.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Headers {
+    Format,
+    Html,
+    Paper,
+    Math,
+}
+
+impl Headers {
+    pub fn resolve(path: &str) -> Option<Self> {
+        Some(match path {
+            "std::yumark::format" => Self::Format,
+            "std::yumark::html" => Self::Html,
+            "std::yumark::paper" => Self::Paper,
+            "std::yumark::math" => Self::Math,
+            _ => return None,
+        })
+    }
+
+    fn source(self) -> &'static str {
+        match self {
+            Self::Format => include_str!("../../../../../../lib/std/yumark/format.yu"),
+            Self::Html => include_str!("../../../../../../lib/std/yumark/html.yu"),
+            Self::Paper => include_str!("../../../../../../lib/std/yumark/paper.yu"),
+            Self::Math => include_str!("../../../../../../lib/std/yumark/math.yu"),
+        }
+    }
+}
+
 pub(super) enum Module {
+    Headers(Headers),
+    Manuscript,
+    Chapters,
     Args,
     Console,
     Format,
@@ -444,6 +481,15 @@ impl Prelude {
 
     pub(super) fn bundled(&self, module: Module) -> Result<super::Node, Diagnostic> {
         let (cache, source) = match module {
+            Module::Manuscript => (
+                &self.modules.manuscript,
+                include_str!("../../../../../../lib/std/yumark.yu"),
+            ),
+            Module::Chapters => (
+                &self.modules.chapters,
+                include_str!("../../../../../../lib/std/yumark/chapters.yu"),
+            ),
+            Module::Headers(h) => (&self.modules.headers[h as usize], h.source()),
             Module::Args => (
                 &self.modules.args,
                 include_str!("../../../../../../lib/std/io/args.yu"),

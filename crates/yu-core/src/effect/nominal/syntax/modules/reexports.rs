@@ -99,6 +99,26 @@ impl Link {
         Ok(())
     }
 
+    fn open_headers(&mut self, lib: &Prelude, path: &str) -> Result<bool, Diagnostic> {
+        let start = self.preamble.declarations.len();
+        if !self.preamble.open(lib, path)? {
+            return Ok(false);
+        }
+        // Constructors also need a lexical key in the linked stream.
+        for item in &self.preamble.declarations[start..] {
+            if item.kind() == K::StructDeclaration {
+                let name = identifier(item)?;
+                let key = format!("{path}::{name}");
+                self.scopes[0]
+                    .imports
+                    .open(lib, name.clone(), key.clone())?;
+                self.structures
+                    .insert(key, StructureDeclaration::read(item, name));
+            }
+        }
+        Ok(true)
+    }
+
     // Bundled exports use fully qualified keys. A lexical import of a
     // parent's binding has a single source with the original private owner.
     fn source_scope(&mut self, names: impl IntoIterator<Item = (String, Origin)>) -> usize {
@@ -136,6 +156,18 @@ impl Link {
                 .names
                 .first()
                 .is_none_or(|name| self.lexical_module(site.owner, name).is_none());
+        if allow_library
+            && site.owner == 0
+            && wide.is_none()
+            && request.glob
+            && request
+                .end
+                .as_ref()
+                .is_some_and(|g| g.first_child().is_none())
+            && self.open_headers(lib, &request.names.join("::"))?
+        {
+            return Ok(None);
+        }
         let from = if allow_library && let Some((path, module)) = request.library() {
             if let Some(&id) = libraries.get(path) {
                 id
@@ -198,6 +230,22 @@ impl Link {
         } else {
             self.namespace(site.owner, &request.names, node)?
         };
+        if wide.is_none()
+            && !request.glob
+            && let Some(name) = &request.single
+            && let Some(&(child, true)) = self.scopes[from].children.get(name)
+            && self.scopes[child].manuscript.is_some()
+        {
+            let alias = imports::alias_name(name.clone(), request.end)?;
+            if let Some((other, _)) = self.scopes[site.owner]
+                .children
+                .insert(alias.clone(), (child, false))
+                && other != child
+            {
+                return Err(error(node, Cause::Duplicate(alias)));
+            }
+            return Ok(None);
+        }
         let selection = if request.glob {
             Selection::Glob(imports::exclusions(request.end.as_ref().unwrap())?)
         } else {

@@ -10,6 +10,7 @@ use std::{
     rc::Rc,
 };
 
+mod chapters;
 mod files;
 use files::Directories;
 mod imports;
@@ -21,6 +22,8 @@ use reexports::{Aliases, Origin, Pending};
 pub(super) struct Link {
     entry: Option<Node>,
     pub args: bool,
+    pub math: bool,
+    chapters: chapters::Chapters,
     pub libraries: std::collections::BTreeSet<&'static str>,
     items: Vec<Node>,
     // Single-file scripts can destructure multiple values at one position.
@@ -37,6 +40,7 @@ pub(super) struct Link {
     // Only paths that chose a linked module need to be recorded here.
     pub lexical_arm_exports: Rc<HashMap<Node, String>>,
     pub headers: Vec<Node>,
+    pub preamble: Preamble,
     sources: Vec<(Node, super::SourceFile)>,
     owners: Vec<usize>,
     scopes: Vec<Scope>,
@@ -46,9 +50,45 @@ pub(super) struct Link {
     test_reads: Option<Box<TestReads>>,
 }
 
+#[derive(Default)]
+pub(super) struct Preamble {
+    opened: Vec<super::prelude::Headers>,
+    pub declarations: Vec<Node>,
+}
+
+impl Preamble {
+    pub fn open(&mut self, lib: &Prelude, path: &str) -> Result<bool, Diagnostic> {
+        use super::prelude::{Headers, Module};
+        let Some(header) = Headers::resolve(path) else {
+            return Ok(false);
+        };
+        if !self.opened.contains(&header) {
+            self.declarations
+                .extend(lib.bundled(Module::Headers(header))?.children());
+            self.opened.push(header);
+        }
+        Ok(true)
+    }
+
+    pub fn math(&self) -> bool {
+        self.opened.contains(&super::prelude::Headers::Math)
+    }
+}
+
 struct StructureDeclaration {
     name: String,
     arity: Option<usize>,
+}
+
+impl StructureDeclaration {
+    fn read(item: &Node, name: String) -> Self {
+        let arity = (item.kind() == K::StructDeclaration).then(|| {
+            item.children()
+                .find(|n| n.kind() == K::DeclarationTypeParameterList)
+                .map_or(0, |list| tokens(&list).count())
+        });
+        Self { name, arity }
+    }
 }
 
 enum StructureAnnotation {
@@ -74,6 +114,7 @@ pub enum ModuleError {
 struct Scope {
     parent: Option<usize>,
     segment: Option<(String, bool)>,
+    manuscript: Option<usize>,
     external: bool,
     children: HashMap<String, (usize, bool)>,
     local: Rc<HashMap<String, Vec<usize>>>,
@@ -178,6 +219,7 @@ impl Link {
         root: &Node,
         path: Option<&Path>,
         test: bool,
+        embeds: &[rowan::TextSize],
     ) -> Result<Self, Diagnostic> {
         let mut link = Link {
             entry: Some(root.clone()),
@@ -196,23 +238,19 @@ impl Link {
             pending: &mut pending,
             active,
         };
-        loader.collect(None, root, folder.as_ref())?;
+        loader.collect(None, root, folder.as_ref(), embeds)?;
         // Module segments are installed by mount after each child is
         // collected. Qualify constructors only once the path is complete.
         for (i, item) in link.items.iter().enumerate() {
             if matches!(item.kind(), K::StructDeclaration | K::TypeDeclaration) {
                 let at = link.at(i);
                 let name = at.qualified_name(&identifier(item)?, false).unwrap();
-                let arity = (item.kind() == K::StructDeclaration).then(|| {
-                    item.children()
-                        .find(|n| n.kind() == K::DeclarationTypeParameterList)
-                        .map_or(0, |list| tokens(&list).count())
-                });
                 link.structures
-                    .insert(at.key(), StructureDeclaration { name, arity });
+                    .insert(at.key(), StructureDeclaration::read(item, name));
             }
         }
         link.resolve_imports(lib, pending)?;
+        link.resolve_chapters()?;
         for frame in &link.scopes {
             if frame.imports.has_named()
                 && let Some((id, name)) = frame
@@ -745,12 +783,14 @@ impl Loader<'_> {
         parent: Option<usize>,
         root: &Node,
         folder: Option<&Directories>,
+        embeds: &[rowan::TextSize],
     ) -> Result<usize, Diagnostic> {
         let id = self.link.scopes.len();
         self.link.scopes.push(Scope {
             parent,
             ..Default::default()
         });
+        self.collect_chapters(id, root, folder, embeds)?;
         for n in root.children() {
             let node = match n.kind() {
                 K::Statement => n.first_child().ok_or_else(|| unsupported(&n))?,
@@ -781,7 +821,7 @@ impl Loader<'_> {
                         .find(|n| n.kind() == K::IndentedStatementBlock)
                     {
                         let next = folder.map(|base| base.inline(name.as_deref().unwrap_or("")));
-                        self.collect(Some(id), &block, next.as_ref())?
+                        self.collect(Some(id), &block, next.as_ref(), &[])?
                     } else if let Some(name) = &name {
                         self.file(id, folder, name, &node)?
                     } else {
@@ -850,7 +890,10 @@ impl Loader<'_> {
                         return Err(error(&binder, Cause::Duplicate(name)));
                     }
                 }
-                K::Manuscript if parent.is_none() => {}
+                K::Manuscript => {
+                    self.link.chapters.children |= parent.is_some();
+                    self.link.scopes[id].manuscript = Some(self.link.items.len());
+                }
                 K::OperatorChain | K::PostfixIfExpression => {}
                 _ => return Err(unsupported(&node)),
             }
@@ -905,6 +948,7 @@ impl Loader<'_> {
         };
         let source = self.lib.surface(text).map_err(locate)?;
         self.link.args |= source.args;
+        self.link.math |= source.math;
         if source.net {
             self.link.libraries.insert("std::io::net");
         }
@@ -921,7 +965,7 @@ impl Loader<'_> {
         self.link.sources.push((root.clone(), original.clone()));
         let dirs = Directories::for_file(&file);
         let child = self
-            .collect(Some(id), &root, dirs.as_ref())
+            .collect(Some(id), &root, dirs.as_ref(), &source.embeds)
             .map_err(locate)?;
         self.active.remove(&path);
         Ok(child)

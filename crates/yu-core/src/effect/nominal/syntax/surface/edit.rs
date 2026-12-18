@@ -87,6 +87,9 @@ impl Surface {
         first: usize,
         mut try_token: impl FnMut(&SyntaxToken) -> Option<Update>,
     ) -> Option<Update> {
+        if !self.embeds.is_empty() {
+            return None;
+        }
         // A pure insertion can belong to either adjacent token. Probe a
         // nonempty byte range to use Rowan's binary child search. The
         // first different byte may be inside a UTF-8 scalar.
@@ -167,7 +170,7 @@ impl Surface {
                     || token.prev_token()?.kind() != K::YmBackslash
                     || !yu_syntax::is_yumark_identifier(text)
                     // Surface::project observes this spelling before projection.
-                    || matches!(before,"loop"|"my") || matches!(text,"loop"|"my")
+                    || matches!(before,"loop"|"my"|"embed") || matches!(text,"loop"|"my"|"embed")
                 {
                     return None;
                 }

@@ -822,3 +822,51 @@ fn public_deep_frame_matrix_is_iterative_and_linear() {
         DEPTH,
     );
 }
+
+#[test]
+fn manuscript_embed_keeps_the_same_route_as_use_and_owns_the_close() {
+    use SyntaxKind::*;
+    for route in ["mod child", "section_n", "author/title::section_n"] {
+        let source = format!("...\n\\embed({route});\n");
+        let parsed = parse(&source);
+        assert_eq!(parsed.green().to_string(), source);
+        assert_recoveries("embed", &source, &parsed, &[]);
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        let reference = root
+            .descendants()
+            .find(|n| n.kind() == YmInlineRef)
+            .unwrap();
+        let import = SyntaxNode::new_root(parse(&format!("use {route}")).green().clone());
+        let tree = import.descendants().find(|n| n.kind() == UseTree).unwrap();
+        assert_eq!(reference.first_child().unwrap().green(), tree.green());
+        assert_eq!(
+            reference
+                .children_with_tokens()
+                .map(|t| t.kind())
+                .collect::<Vec<_>>(),
+            [YmBackslash, Identifier, LParen, UseTree, RParen, Semicolon]
+        );
+        for (separator, terminator) in [(" ", ""), ("  ", ";"), ("\t", ""), (":", ""), (":", ";")] {
+            let source = format!("...\n  \\embed{separator}{route}{terminator}\r\n");
+            let short = parse(&source);
+            assert_eq!(short.green().to_string(), source);
+            assert!(short.structural_recoveries().into_iter().next().is_none());
+            let shortened = SyntaxNode::new_root(short.green().clone());
+            let route = shortened
+                .descendants()
+                .find(|n| n.kind() == UseTree)
+                .unwrap();
+            assert_eq!(route.green(), tree.green());
+        }
+    }
+    let broken = "...\n\\embed(mod child\n";
+    let parsed = parse(broken);
+    let facts = parsed
+        .structural_recoveries()
+        .into_iter()
+        .collect::<Vec<_>>();
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].path(), &[Root, Manuscript, YmDoc, YmInlineRef]);
+    assert_eq!(facts[0].kind(), StructuralRecoveryKind::Missing);
+    assert_eq!(facts[0].range().clone(), broken.len() - 1..broken.len() - 1);
+}

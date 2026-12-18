@@ -421,6 +421,17 @@ impl Driver<'_> {
                 Some(check) => self.supply(env, check, arg, site),
             };
         }
+        if self
+            .effects
+            .manuscript
+            .as_ref()
+            .is_some_and(|m| m.emit == Some(operation))
+            && !self.effects.active.iter().any(|id| {
+                self.effects.parents[id].contains(&parent) && env.visible.admits(*id, parent)
+            })
+        {
+            return self.send_chapter(env, arg, site);
+        }
         // ScriptEcho.compile. The only available inhabitant of a fresh
         // local answer type is the matching payload. Freeze that value
         // before dispatch. No arm can inspect it or supply a replacement.
@@ -450,7 +461,11 @@ impl Driver<'_> {
                 self.effects.parents[id].contains(&parent) && env.visible.admits(*id, parent)
             })
         {
-            return Ok(Data::Manuscript);
+            let position = self
+                .link
+                .and_then(|l| l.manuscript(env.position))
+                .ok_or_else(|| error(site, Cause::Unknown("manuscript".into())))?;
+            return Ok(Data::Manuscript(position));
         }
         let reply = match output {
             Ty::ProductReply(id) => self.product_reply(ReplyProduct::Structural(id), site)?,

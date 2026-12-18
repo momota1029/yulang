@@ -308,6 +308,7 @@ impl Prelude {
         };
         let super::surface::Surface {
             root,
+            embeds,
             handlers,
             flow,
             args,
@@ -319,10 +320,8 @@ impl Prelude {
             math,
             math_type,
         } = surface;
-        let mut link = root
-            .children()
-            .any(super::modules::needs_link)
-            .then(|| super::modules::Link::collect(self, &root, file, test))
+        let mut link = (!embeds.is_empty() || root.children().any(super::modules::needs_link))
+            .then(|| super::modules::Link::collect(self, &root, file, test, &embeds))
             .transpose()?;
         if tests.is_some()
             && let Some(link) = &mut link
@@ -434,12 +433,14 @@ impl Prelude {
         // The visible role and companion declarations belong to the entire
         // file. Runtime bindings still execute in their original order.
         let mut roles = Vec::new();
-        if let Some(doc) = tail {
-            d.load_manuscript(doc)?;
+        let chapters = link.as_ref().is_some_and(|l| l.has_chapters());
+        if tail.is_some() || chapters {
+            d.load_manuscript(chapters)?;
             if let Some(inputs) = document {
                 inputs.install(&mut d);
             }
         }
+        let mut preamble = super::modules::Preamble::default();
         let mut structures = Vec::new();
         let mut sums = Vec::new();
         let mut cast_headers = Vec::new();
@@ -486,6 +487,10 @@ impl Prelude {
                 }
                 K::UseDeclaration
                     if link.is_none()
+                        && let Ok(path) = super::declarations::glob(&item)
+                        && preamble.open(self, &path)? => {}
+                K::UseDeclaration
+                    if link.is_none()
                         && let Some(path) = d.bundled.imports.library(self, &item)? =>
                 {
                     d.load_library(path)?;
@@ -519,11 +524,14 @@ impl Prelude {
                 _ => statements.push(item),
             }
         }
-        if let Some(m) = &mut d.effects.manuscript {
-            m.position = statements
-                .iter()
-                .position(|n| *n == m.doc)
-                .ok_or_else(|| unsupported(&m.doc))?;
+        let preamble = link.as_ref().map_or(&preamble, |l| &l.preamble);
+        for item in &preamble.declarations {
+            match item.kind() {
+                K::RoleDeclaration => roles.push(item.clone()),
+                K::StructDeclaration => structures.push((item.clone(), None)),
+                K::ImplDeclaration => implementations.push(item.clone()),
+                _ => return Err(unsupported(item)),
+            }
         }
         let file_scope;
         let scope = if let Some(link) = &link {
@@ -553,6 +561,8 @@ impl Prelude {
         // Register nominal identities before resolving operation replies.
         // A companion's methods still wait for act and role declarations.
         if math
+            || preamble.math()
+            || link.as_ref().is_some_and(|l| l.math)
             || (math_type
                 && !structures
                     .iter()
@@ -680,7 +690,8 @@ impl Prelude {
             }
             d.define_group(&mut group)?;
             if item.kind() == K::Manuscript {
-                d.check_manuscript(item, position)?;
+                d.check_manuscript(item, position)
+                    .map_err(|e| d.locate(item, e))?;
                 continue;
             }
             if let Some(plan) = tests.as_deref_mut() {
@@ -857,7 +868,7 @@ type Fields = HashMap<String, Data>;
 
 #[derive(Clone)]
 enum Data {
-    Manuscript,
+    Manuscript(usize),
     // An abstract parameter has no inspectable representation in its body.
     Abstract(usize),
     Scalar(Base, Expr),

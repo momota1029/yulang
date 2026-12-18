@@ -1,0 +1,169 @@
+#![cfg(feature = "syntax")]
+//! Resolve a chapter once, then draw it at each request in the parent.
+use std::{fs, path::PathBuf};
+use yu_core::effect::nominal::syntax::{
+    Cause, Diagnostic, ModuleError, Prelude,
+    script::{Host, ManuscriptSession, Script},
+};
+
+const FORMAT: &str = "use std::yumark::format::*\nuse std::yumark::html::*\n";
+const DRAW: &str = "say ((html {tag:0,}).render (manuscript::get()))\n";
+const SEND: &str = "emit (manuscript::get())\n...\n";
+
+struct Book(PathBuf);
+
+impl Book {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("yumark-{name}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn write(&self, file: &str, src: &str) {
+        let path = self.0.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, src).unwrap();
+    }
+
+    fn compile(&self, src: &str) -> Result<Script, Diagnostic> {
+        Prelude::standard()
+            .unwrap()
+            .compile_at(src.into(), Some(&self.0.join("main.yu")), false)
+    }
+
+    fn error(&self, src: &str) -> Diagnostic {
+        self.compile(src).err().expect("expected chapter error")
+    }
+}
+
+impl Drop for Book {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn output(script: &Script, args: &[String]) -> String {
+    let mut out = Vec::new();
+    script
+        .run_with_args(&mut out, 512, Host::Native, args)
+        .unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn book_order_is_the_reading_order_and_each_format_keeps_every_paragraph() {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/yumark_book/main.yu");
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_at(
+            fs::read_to_string(&file).unwrap().into(),
+            Some(&file),
+            false,
+        )
+        .unwrap();
+    let paragraphs = [
+        "紙面を分ける",
+        "第一章　段を作る",
+        "一ページを二段に分ける。一段には六行が入る。",
+        "第二章　紙をめくる",
+        "二段を合わせて十二行になる。次の行は次のページへ送る。",
+    ];
+    let html = paragraphs.map(|p| format!("<p>{p}</p>")).concat() + "\n";
+    let paper = paragraphs.map(|p| format!("{}\n{p}\n", p.len())).concat();
+    assert_eq!(output(&script, &[]), html);
+    assert_eq!(output(&script, &["paper".into()]), paper);
+}
+
+#[test]
+fn chapter_routes_are_equivalent_to_importing_the_public_chapter() {
+    let book = Book::new("route");
+    book.write("author/title/section_n.yu", &format!("{SEND}a < b"));
+    let modules = "mod author:\n    pub mod title:\n        pub mod section_n;\n";
+    for (import, body) in [
+        ("", r"\embed author/title::section_n"),
+        ("", r"\embed(author/title::section_n)"),
+        ("", r"\embed:author/title::section_n"),
+        ("use author/title::section_n\n", r"\embed(section_n)"),
+        ("use author/title::section_n as last\n", r"\embed:last;"),
+    ] {
+        let src = format!("{FORMAT}{modules}{import}{DRAW}...\n{body}");
+        assert_eq!(
+            output(&book.compile(&src).unwrap(), &[]),
+            "<p>a &lt; b</p>\n"
+        );
+        let hidden = src.replace("pub mod section_n", "mod section_n");
+        assert_eq!(
+            book.error(&hidden).cause,
+            Cause::Unknown("section_n".into())
+        );
+    }
+}
+
+#[test]
+fn sending_is_lazy_and_nested_uses_run_again_at_each_draw() {
+    let book = Book::new("nested");
+    book.write("intro.yu", &format!("{SEND}一\n\\embed(mod leaf)"));
+    book.write(
+        "leaf.yu",
+        &format!("my word () = {{say \"leaf\"; \"X\"}}\n{SEND}二 \\word();"),
+    );
+    let body = "...\n\\my word = \"outer\";\n\\embed(mod intro)\n\\word;\n\\embed:intro";
+    let unused = book.compile(body).unwrap();
+    assert_eq!(output(&unused, &[]), "");
+    let src = format!("{FORMAT}say \"start\"\n{DRAW}{DRAW}{body}");
+    let script = book.compile(&src).unwrap();
+    let once = "leaf\nleaf\n<p>一</p><p>二 X</p><p>outer</p><p>一</p><p>二 X</p>\n";
+    assert_eq!(output(&script, &[]), format!("start\n{once}{once}"));
+}
+
+#[test]
+fn replacing_only_a_chapter_invalidates_the_parent_image_and_preserves_file_diagnostics() {
+    let book = Book::new("edits");
+    let src = format!("{FORMAT}use std::yumark::math::*\n{DRAW}...\n\\embed(mod chapter)");
+    let mut session = ManuscriptSession::new(&book.0.join("main.yu"), "html", "site");
+    for name in ["x", "y"] {
+        book.write("chapter.yu", &format!("{SEND}${name}$"));
+        let (edited, reused) = session.compile(src.as_str().into(), |_| {}).unwrap();
+        assert!(!reused);
+        let result = output(edited, &[]);
+        assert!(result.contains(&format!("<mi>{name}</mi>")));
+        assert_eq!(result, output(&book.compile(&src).unwrap(), &[]));
+    }
+    let invalid = format!("{SEND}\\unknown;");
+    book.write("chapter.yu", &invalid);
+    let diagnostic = book.error(&src);
+    assert_eq!(diagnostic.cause, Cause::Unknown("unknown".into()));
+    assert_eq!(
+        diagnostic.source.as_deref(),
+        Some(book.0.join("chapter.yu").as_path())
+    );
+    assert_eq!(&invalid[diagnostic.range], "unknown");
+}
+
+#[test]
+fn missing_send_and_cycles_are_diagnosed_without_running_the_book() {
+    let book = Book::new("failures");
+    let src = format!("{FORMAT}{DRAW}...\n\\embed(mod child)");
+    book.write("child.yu", "...\nunused");
+    assert_eq!(book.error(&src).cause, Cause::Unknown("emit".into()));
+    let scoped = "...\n\\my x = 1;\n\\embed(mod child)";
+    assert_eq!(book.error(scoped).cause, Cause::Unknown("emit".into()));
+    book.write("child.yu", &format!("{SEND}\\embed(mod child)"));
+    assert!(
+        matches!(book.error(&src).cause, Cause::ModuleLoad(e) if matches!(*e, ModuleError::Cycle(_)))
+    );
+}
+
+#[test]
+fn bare_routes_end_at_the_newline_and_keep_ordinary_identifiers() {
+    let book = Book::new("bare");
+    book.write("chapter1.yu", &format!("{SEND}First"));
+    let body = "  \\embed mod chapter1\r\n\\embed\tchapter1\r\n\\import:second;";
+    let src = format!("{FORMAT}my import s = s\n{DRAW}...\n{body}");
+    assert_eq!(
+        output(&book.compile(&src).unwrap(), &[]),
+        "<p>First</p><p>First</p><p>second</p>\n"
+    );
+    let missing = src.replace("mod chapter1", "mod ");
+    assert_eq!(book.error(&missing).cause, Cause::Syntax);
+}

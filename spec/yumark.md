@@ -125,6 +125,33 @@ say ((build (paper {tag:0,})).paragraphs)
 出典　2026-12-17 のユーザー決定（単独行の予約、取得と描画の分離、文書全体の
 `Render` の導出、出力の明示、最終改行）。[実装と証明の範囲](../notes/design/yumark-typesetting.md#ファイル末尾の原稿2026-12-17)を参照。
 
+## 複数の章とプリアンブル〔方針は確定、操作名は要確認〕
+
+親のプリアンブルで描画に使う標準モジュールを選ぶ。章ごとに形式や段落の辞書を
+書き直す必要はない。[二章の例](../examples/yumark_book/main.yu)では、第一章を
+その場で読み込み、第二章はあらかじめ `mod closing;` で読み込む。
+
+```text
+...
+紙面を分ける
+\embed mod opening
+\embed closing
+```
+
+[第一章](../examples/yumark_book/opening.yu)は `emit (manuscript::get())` で
+自分の末尾原稿を送る。親の `\embed` がその送出を受ける handler となり、
+本文中のその位置に章が入る。原稿を取得した時点では埋め込みを評価しない。
+描画するたびに、親の形式を使い、章の中の名前は章の環境で解決する。
+
+`\embed author/title::section_n` は `use author/title::section_n` を経て
+`\embed(section_n)` と書く形に対応する。行末で閉じる。括弧を付けた `\embed(author/title::section_n)` や
+`\embed:author/title::section_n`
+とも書ける。経路の解決は [§2.4 と §2.6](02-declarations.md) に従う。
+
+出典　2026-12-18 のユーザー決定（共通・HTML・数式・印刷用の分割、章の送出、
+親の handler、`use` と同じ経路、空白とコロンによる省略形）。
+[実装範囲](../notes/design/yumark-typesetting.md#子モジュールの原稿)を参照。
+
 ## 実行時に出力を選ぶ〔確定〕
 
 同じ原稿から HTML と印刷用の出力を選ぶときは、出力手順を通常の `case` で分ける。

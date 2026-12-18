@@ -53,7 +53,7 @@ impl Driver<'_> {
         call_end: &Node,
     ) -> Check<Data> {
         if method == "render"
-            && matches!(key, Data::Manuscript)
+            && let Data::Manuscript(position) = key
             && self
                 .attached
                 .renderer(method)
@@ -61,7 +61,7 @@ impl Driver<'_> {
                     !contract.projected_pair && contract.slots.len() == 1 && role.unary.is_none()
                 })
         {
-            return self.draw_manuscript(env, value, site);
+            return self.draw_manuscript(env, value, position, site);
         }
         key = self.fixed_input(site, key);
         let mut current = value;

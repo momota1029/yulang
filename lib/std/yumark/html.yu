@@ -1,0 +1,19 @@
+struct html {tag:int}
+impl Format html:
+    type inline = str
+    type block = str
+
+// Escape HTML text nodes, including ampersands in the original text.
+impl RenderInline html str:
+    type effects = []
+    our f.render_inline s = (((((s.split "&").join "&amp;").split "<").join "&lt;").split ">").join "&gt;"
+impl RenderBlock html str:
+    type effects = []
+    our f.render_block s = "<p>" + s + "</p>"
+impl RenderBlock html (blocks str):
+    type effects = []
+    our f.render_block xs = xs.items.join ""
+
+impl JoinInline html:
+    type effects = []
+    our f.join_inline a b = a + b

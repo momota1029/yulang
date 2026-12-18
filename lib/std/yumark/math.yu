@@ -1,0 +1,6 @@
+impl RenderInline html math:
+    type effects = []
+    our f.render_inline m = "<math xmlns='http://www.w3.org/1998/Math/MathML'>" + m.mathml + "</math>"
+impl RenderBlock html math:
+    type effects = []
+    our f.render_block m = "<math xmlns='http://www.w3.org/1998/Math/MathML' display='block'>" + m.mathml + "</math>"

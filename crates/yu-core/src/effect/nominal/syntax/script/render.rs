@@ -379,6 +379,14 @@ impl Driver<'_> {
             ),
             Drawing::Full(plan) => (plan.method, plan.leaves.len(), plan.paragraph),
         };
+        // A chapter is already a block in this format. Passing it
+        // through RenderBlock again would wrap or escape it a second time.
+        if let Drawing::Full(plan) = &drawing
+            && let [Leaf::Embedded(node)] = plan.leaves.as_slice()
+            && let Some(position) = self.link.and_then(|l| l.chapter(node))
+        {
+            return self.draw_chapter(env, format.value.clone(), position, node);
+        }
         self.attached
             .renderer(method)
             .ok_or_else(|| unsupported(n))?;

@@ -187,6 +187,7 @@ where
         byte_visits: 0,
         limited: false,
         stop_at_document_close: mode == Mode::BlockDocument,
+        manuscript: mode == Mode::Manuscript,
         executable: matches!(
             mode,
             Mode::QuotedInline | Mode::QuotedParagraphs | Mode::Manuscript | Mode::Math
@@ -245,6 +246,7 @@ struct Parser<'source, 'sink, 'operators, S> {
     at_line_start: bool,
     byte_visits: usize,
     stop_at_document_close: bool,
+    manuscript: bool,
     executable: bool,
     document_base_col: usize,
     operators: &'operators OperatorTable,
@@ -1925,35 +1927,65 @@ where
         self.sink.exit();
     }
 
+    // Like a manuscript definition this interrupts a paragraph at the
+    // start of a line. Use owns the route, Yumark keeps its delimiters.
+    fn chapter_line(&mut self, start: usize, name_end: usize, end: usize) {
+        self.sink.enter(SyntaxKind::YmInlineRef);
+        self.emit_horizontal_to(start);
+        self.emit_token(SyntaxKind::YmBackslash, start..start + 1);
+        self.emit_token(SyntaxKind::Identifier, start + 1..name_end);
+        if self.source.as_bytes()[name_end] == b'(' {
+            self.parse_parenthesized_use(end);
+        } else {
+            if self.source.as_bytes()[name_end] == b':' {
+                self.emit_token(SyntaxKind::Colon, name_end..name_end + 1);
+            } else {
+                self.emit_horizontal_to(self.horizontal_end(end));
+            }
+            if !self.parse_embedded_use_tree(STOP_SEMICOLON | STOP_LINE_BREAK, None, end) {
+                self.missing(RecoveryOwner::Use, RecoverySlot::Route, self.position);
+            }
+        }
+        if self.position < end && self.source.as_bytes()[self.position] == b';' {
+            self.emit_token(SyntaxKind::Semicolon, self.position..self.position + 1);
+        }
+        self.emit_horizontal_to(self.horizontal_end(end));
+        self.sink.exit();
+    }
+
+    fn parse_parenthesized_use(&mut self, limit: usize) {
+        self.frames.push(YumarkFrame::EmbeddedYulang {
+            owner: FrameOwner::Use,
+            outer_kind: super::frame::EmbeddedOuterKind::Parenthesis,
+            delimiter_floor: super::frame::DelimiterFloor(self.frames.len()),
+        });
+        self.emit_token(SyntaxKind::LParen, self.position..self.position + 1);
+        let parsed = self.parse_embedded_use_tree(
+            stops_for(TokenKind::RParen) | STOP_LINE_BREAK,
+            Some(')'),
+            limit,
+        );
+        if !parsed {
+            self.missing(RecoveryOwner::Use, RecoverySlot::Route, self.position);
+        }
+        if self.position < limit && self.source.as_bytes()[self.position] == b')' {
+            self.emit_token(SyntaxKind::RParen, self.position..self.position + 1);
+        } else {
+            self.missing(
+                RecoveryOwner::Use,
+                RecoverySlot::ClosingDelimiter,
+                self.position,
+            );
+        }
+        self.frames.pop();
+    }
+
     fn parse_use_tail(&mut self, line: PhysicalLine) {
         let gap = self.horizontal_end(line.content_end);
         let had_gap = gap > self.position;
         self.emit_horizontal_to(gap);
         if self.position < line.content_end && self.source.as_bytes()[self.position] == b'(' {
-            self.frames.push(YumarkFrame::EmbeddedYulang {
-                owner: FrameOwner::Use,
-                outer_kind: super::frame::EmbeddedOuterKind::Parenthesis,
-                delimiter_floor: super::frame::DelimiterFloor(self.frames.len()),
-            });
-            self.emit_token(SyntaxKind::LParen, self.position..self.position + 1);
-            let parsed = self.parse_embedded_use_tree(
-                stops_for(TokenKind::RParen) | STOP_LINE_BREAK,
-                Some(')'),
-                line.content_end,
-            );
-            if !parsed {
-                self.missing(RecoveryOwner::Use, RecoverySlot::Route, self.position);
-            }
-            if self.position < line.content_end && self.source.as_bytes()[self.position] == b')' {
-                self.emit_token(SyntaxKind::RParen, self.position..self.position + 1);
-            } else {
-                self.missing(
-                    RecoveryOwner::Use,
-                    RecoverySlot::ClosingDelimiter,
-                    self.position,
-                );
-            }
-            self.frames.pop();
+            self.parse_parenthesized_use(line.content_end);
         } else if had_gap {
             self.frames.push(YumarkFrame::EmbeddedYulang {
                 owner: FrameOwner::Use,
@@ -2536,6 +2568,15 @@ where
                     {
                         let end = physical_line(content, start).content_end;
                         self.line_command(start, colon, end, outer_close);
+                        continue;
+                    }
+                    if self.manuscript
+                        && outer_close.is_none()
+                        && &self.source[start + 1..colon] == "embed"
+                        && colon < limit
+                        && matches!(self.source.as_bytes()[colon], b' ' | b'\t' | b'(' | b':')
+                    {
+                        self.chapter_line(start, colon, physical_line(content, start).content_end);
                         continue;
                     }
                 }

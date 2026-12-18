@@ -10,6 +10,7 @@ pub(super) use edit::{Change, Update};
 #[derive(Clone)]
 pub(super) struct Surface {
     pub root: Node,
+    pub embeds: Vec<rowan::TextSize>,
     pub handlers: bool,
     pub flow: bool,
     pub args: bool,
@@ -27,6 +28,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
 }
 
 pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
+    let mut embeds = Vec::new();
     let mut handlers = false;
     let mut flow = false;
     let mut args = false;
@@ -49,6 +51,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
                 offset = end;
             }
             Some(NodeOrToken::Node(node)) => {
+                if node.kind() == K::UseTree.into() && frame.node.kind() == K::YmInlineRef.into() {
+                    embeds.push(rowan::TextSize::from(offset as u32));
+                }
                 math |= node.kind() == K::InlineMathExpression.into()
                     || node.kind() == K::BlockMathExpression.into();
                 handlers |= node.kind() == K::CatchArm.into();
@@ -134,6 +139,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
     };
     Surface {
         root,
+        embeds,
         handlers,
         flow,
         args,

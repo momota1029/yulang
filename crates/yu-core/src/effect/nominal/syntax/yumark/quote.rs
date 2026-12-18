@@ -144,13 +144,15 @@ fn scan(
                 walk.skip_subtree();
                 let display = n
                     .first_child()
-                    .and_then(|chain| chain.first_child())
-                    .is_some_and(|expr| {
-                        expr.kind() == K::BlockMathExpression
-                            || expr
-                                .first_token()
-                                .is_some_and(|t| t.kind() == K::YmHeadingMarker)
-                    });
+                    .is_some_and(|item| item.kind() == K::UseTree)
+                    || n.first_child()
+                        .and_then(|chain| chain.first_child())
+                        .is_some_and(|expr| {
+                            expr.kind() == K::BlockMathExpression
+                                || expr
+                                    .first_token()
+                                    .is_some_and(|t| t.kind() == K::YmHeadingMarker)
+                        });
                 if display {
                     if !block {
                         return Err(unsupported(&n));

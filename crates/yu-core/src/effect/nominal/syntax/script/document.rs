@@ -207,7 +207,7 @@ impl Key {
         let root = &surface.root;
         let doc = root.last_child().filter(|n| n.kind() == K::Manuscript)?;
         // A linked file can change without any change to the entry source.
-        if root.children().any(modules::needs_link) {
+        if !surface.embeds.is_empty() || root.children().any(modules::needs_link) {
             return None;
         }
         let mut key = Self {
