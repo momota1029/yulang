@@ -11,19 +11,31 @@ def check(binary, preview, work):
     root = BOOK.parents[1]
     subprocess.run(["node", root / "web/playground/scripts/check-preview-pdf.mjs",
                     preview, work], check=True, timeout=120)
-    for book in ["article", "sources"]:
-        main = BOOK.parent / ("yumark_" + book) / "main.yu"
+
+    def compare(name, main):
         reference = work / "native.pdf"
         subprocess.run([binary, "--flow", main, reference, *fonts()], check=True, timeout=60)
-        downloaded = (work / (book + ".pdf")).read_bytes()
-        assert downloaded.startswith(b"%PDF") and downloaded == reference.read_bytes(), book
+        downloaded = (work / (name + ".pdf")).read_bytes()
+        assert downloaded.startswith(b"%PDF") and downloaded == reference.read_bytes(), name
+        return downloaded
+
+    compare("article", BOOK / "main.yu")
+    sources = BOOK.parent / "yumark_sources"
+    original = compare("sources", sources / "main.yu")
+    # The saved draft and its restored copy could agree with each other
+    # even if both contained the wrong revision. Rebuild independently.
+    main = work / "main.yu"
+    main.write_text((sources / "main.yu").read_text())
+    data = (sources / "refs.bib").read_text()
+    (work / "refs.bib").write_text(data.replace("検証記録", "再検証記録", 1))
+    edited = compare("edited", main)
+    assert edited != original and edited == (work / "restored.pdf").read_bytes()
+
     # With no virtual.bib in the source set, these two works were
     # supplied entirely by a Yulang resource handler.
     from pypdf import PdfReader
     content = "".join(page.extract_text() for page in PdfReader(work / "handler.pdf").pages)
     assert "[1]規則[2]検算" in "".join(content.split()), content
-    edited = (work / "edited.pdf").read_bytes()
-    assert edited != downloaded and edited == (work / "restored.pdf").read_bytes()
     print("Native and browser PDFs match, including all pages, links and text")
 
 
