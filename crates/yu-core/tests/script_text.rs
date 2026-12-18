@@ -61,6 +61,16 @@ split "="
 }
 
 #[test]
+fn decimal_width_changes_neither_the_grammar_nor_the_range() {
+    let source = r#"for s in ["+9223372036854775807", "-9223372036854775808", "9223372036854775808", "-9223372036854775809", "+00000000000000000001", "0000000000000000000_", "00000000000000000000_"]:
+    say s.to_int"#;
+    assert_eq!(
+        run(source).1,
+        "just 9223372036854775807\njust -9223372036854775808\njust 9223372036854775808\njust -9223372036854775809\njust 1\nnil\nnil\n"
+    );
+}
+
+#[test]
 fn decimal_is_exact_and_rejects_non_digit_separators() {
     let source = r#"for s in ["", "-", "+", "+001", "-0", " 3", "３", "1_0", "12x", "-123456789012345678901234567890"]:
     say s.to_int"#;

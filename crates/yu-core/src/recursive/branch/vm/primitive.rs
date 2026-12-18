@@ -145,6 +145,18 @@ impl Call {
         let cells = cells.get_mut(..end)?;
         choices.before_writes(cells, self.result..end);
         let (inputs, outputs) = cells.split_at_mut_checked(self.result)?;
+        // i64 accepts the same ASCII digits and optional sign. A successful
+        // parse needs neither a hash nor a boxed pair. Fall through on overflow
+        // or malformed input for the full arbitrary-precision conversion.
+        if self.op == Op::Decimal
+            && let Value::Text(text) = &inputs.get(self.args[0])?.atom()?.value
+            && text.len() <= 20
+            && let Ok(n) = text.parse::<i64>()
+        {
+            outputs[0] = Slot::scalar(Value::Bit(true));
+            outputs[1] = Slot::scalar(Value::Num(n.into()));
+            return Some(Exit::Return(()));
+        }
         if let Some(memo) = memo {
             return memo.run(self, inputs, outputs);
         }
