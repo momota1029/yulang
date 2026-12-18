@@ -1,0 +1,49 @@
+my paths() = {
+    my $segments = [(200,8200,6200,200),(200,8200,6200,8200),(6200,8200,6200,200)]
+    for i in 0..<4:
+        my x = 200 + 2000*i
+        &segments = $segments + [(x,8000,x,8400)]
+    for j in 0..<5:
+        my y = 200 + 2000*j
+        &segments = $segments + [(6000,y,6400,y)]
+    sketch 6600 8600 55 $segments
+}
+my lengths() = grid [["East","North","Walk","Direct"],["3","4","7","5"],["6","8","14","10"],["5","0","5","5"]]
+
+my panel_with_title(kind, tag, title: _ -> [typography, label] _, body: _ -> [typography] _) = {
+    my (caption, key, text) = labelled title(paper {site:"",}) tag ""
+    my rows = numbered_caption kind key caption text: fragment body
+    paragraph rows: para {align:"center",indent:0,before:6}
+}
+my diagram = panel_with_title "figure" "Figure "
+my results = panel_with_title "table" "Table "
+
+emit manuscript::get()
+
+...
+
+#:measure Along the grid or across it
+Record the steps east and north separately.
+
+$$::legs
+a &= 3 \label:horizontal \
+b &= 4 \label:vertical
+$$
+
+Changing the order of the steps leaves their sum unchanged.
+
+$$:walk
+overset(3,a) + overset(4,b) = 7
+$$
+
+\diagram:routes[Seven steps and a straight line]{\paths()}
+
+The diagonal is the hypotenuse of a right triangle. By the Pythagorean theorem its length is
+
+$$:direct
+sqrt(3^2+4^2) = 5
+$$
+
+Doubling both legs multiplies the number under the square root by four. Its square root doubles, just like the walking distance.
+
+\results:values[Step counts and distances]{\lengths()}

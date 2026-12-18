@@ -1,0 +1,48 @@
+// Each paragraph has at least two lines. Reject a single line on any page.
+my paragraphs = [(0,3),(3,7),(7,13)]
+pub begins line = {
+    my $first = false
+    for part in paragraphs:
+        my (start,_) = part
+        if start == line: &first = true
+    $first
+}
+
+my allowed start end = {
+    my $ok = true
+    for part in paragraphs:
+        my (left,right) = part
+        my first = if start > left: start else: left
+        my last = if end < right: end else: right
+        if last - first == 1: &ok = false
+    $ok
+}
+
+pub struct placement {lines:list int,all:int,except_last:int}
+my square(n: int) = n * n
+my measure(lines: list int) = {
+    my first_two = square(6-lines[0]) + square(6-lines[1])
+    my total = first_two + square(6-lines[2])
+    placement {lines:lines,all:total,except_last:first_two}
+}
+
+my placements() = {
+    my $cases = []
+    for a in 1..<7:
+        for b in 1..<7:
+            my c = 13 - a - b
+            if c > 0 and c < 7 and allowed 0 a and allowed(a, a+b) and allowed(a+b, 13):
+                &cases = $cases + [[a,b,c]]
+    $cases.map measure
+}
+
+my best cases cost = {
+    my $winner = cases[0]
+    for p in cases:
+        if cost p < cost $winner: &winner = p
+    $winner
+}
+
+pub results = placements()
+pub including_last = best results: \p -> p.all
+pub excluding_last = best results: \p -> p.except_last

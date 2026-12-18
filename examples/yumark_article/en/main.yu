@@ -1,0 +1,19 @@
+use std::mark::format::*
+use std::mark::typeset::* without figure
+use std::mark::article::*
+use std::mark::jlreq::*
+
+write_japanese(leading=15, lines=46, running = "Typesetting Notes", manuscript::get())
+
+...
+
+\title: Where should a page end?
+\author: Mio Yuki
+\affiliation: Mathematical Notes
+\abstract: A paragraph should never leave a single line on a page. With just thirteen lines of text, we can see how this rule affects page breaks. The best layout depends on whether we count the empty space on the last page.
+\keywords: Keywords   Pagination, paragraph breaks, optimization
+
+\contents()
+\embed mod introduction
+\embed mod method
+\embed mod conclusion

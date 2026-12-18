@@ -1,0 +1,66 @@
+mod experiment;
+
+my center = para {align:"center",indent:0,before:6}
+my ink = rgb {red:22,green:54,blue:82}
+my claim(name, d: _ -> [typography] _) = together:color(named_statement "theorem" "Theorem " name d, ink)
+
+my caption_for family name tag title body = {
+    my p = paper {site:"",}
+    numbered_caption(family, name, tag, p.render_inline title, body)
+}
+
+my scores() = {
+    my $cells = [["Page 1","Page 2","Page 3","All pages","First two"]]
+    for p in experiment::results:
+        my n = p.lines
+        &cells = $cells + [[n[0].show,n[1].show,n[2].show,p.all.show,p.except_last.show]]
+    color paragraph(caption_for "table" "scores" "Table " "Line counts and costs" grid($cells), center) ink
+}
+
+my strip(p: experiment::placement, y) = {
+    my $lines = []
+    my $offset = 0
+    for i in 0..<3:
+        my x = 100 + 5700*i
+        my u = x + 4500
+        my v = y + 3500
+        &lines = $lines + [(x,y,u,y),(u,y,u,v),(u,v,x,v),(x,v,x,y)]
+        for j in 0..<p.lines[i]:
+            my h = y + 500 + 500*j
+            my indent = if experiment::begins($offset+j): 750 else: 0
+            &lines = $lines + [(x+500+indent,h,u-500,h)]
+        &offset = $offset + p.lines[i]
+    $lines
+}
+my diagram() = {
+    my upper = strip experiment::including_last 100
+    my lower = strip experiment::excluding_last 4500
+    my pages = sketch 16100 8100 65: upper + lower
+    color paragraph(caption_for "figure" "pages" "Figure " "Optimal breaks under the two rules" pages, center) ink
+}
+
+emit manuscript::get()
+
+...
+
+#:cost Measuring empty space
+Thirteen lines require at least three pages. Among layouts with three pages, we want to spread the empty space evenly. Write $n_i$ for the number of lines on page $i$. We use the following cost\note("All lines have the same height, with no extra space between paragraphs.").
+
+$$C=sum_(i=1)^3 (6-n_i)^2 \label("costall")$$
+
+\claim("minimum"){The minimum cost is nine. Only one layout attains it, with five, four and four lines on successive pages.}
+
+Proof. Five lines are empty in total. Set aside the paragraph rule for a moment. If two pages differ by at least two empty lines, moving one empty line from the less crowded page to the other reduces the cost. The best distribution of empty lines is therefore one, two and two, in some order.
+
+$$1^2+2^2+2^2=9$$
+
+A four-line first page would isolate one line of the second paragraph. A five-line first page works. The next page takes two lines from each of the remaining paragraphs and leaves four for the last page. □
+
+#:verify Checking all six layouts
+We try every line count from one to six for each of the first two pages. We keep a layout if the remaining lines fit on the last page and no paragraph has a one-line fragment. The six survivors appear in \ref:scores;. The minimum agrees with an independent check \bib("check").
+
+\scores()
+
+Each stroke in \ref:pages; represents a line. An indent marks the start of a paragraph. The top row counts all pages. The bottom row leaves the last page out of the cost.
+
+\diagram()

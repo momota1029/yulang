@@ -1,0 +1,19 @@
+my rules = entry "rules" "Yulang. Page breaks for fixed lines. Typesetting in Yumark (2026)."
+my check = entry "check" "Yulang. Optimal breaks for fixed lines. Verification notes (2026)."
+my books() = paragraph with_size(bibliography [check,rules], 9): para {align:"left",indent:0,before:3}
+
+emit manuscript::get()
+
+...
+
+#:last Leaving out the last page
+Consider the last row of \ref:scores;. Filling each page as far as possible gives five, six and two lines. The total cost is seventeen, of which sixteen comes from the last page alone. Omit that page and the cost falls to one.
+
+$$ (6-5)^2+(6-6)^2=1 $$
+
+The first page can hold at most five lines, so no layout can achieve zero. This layout is optimal.
+
+Compare the two rows in \ref:pages;. Two lines of the third paragraph moved up one page. The rule for splitting paragraphs stayed the same \bib("rules"). What changed was the value we placed on the space at the end.
+
+#:works References
+\books()

@@ -1,0 +1,28 @@
+use std::mark::format::*
+use std::mark::typeset::* without figure
+use std::mark::article::*
+use std::mark::amsmath::*
+use std::mark::jlreq::*
+
+write_japanese(lines=34, running = "Distance on a grid", manuscript::get())
+
+...
+
+\title: Two distances on a grid
+\abstract: After seven steps we are just five steps from our starting point. Drawing the two paths on a grid explains the difference.
+
+#:question How far can we go in seven steps?
+Imagine a square tiled with paving stones, each one pace across. From the southwest corner we walk three steps east and four north. To find the distance we walked, use equation \equation_ref(method::walk). For the distance from the starting point, use equation \equation_ref(method::direct).
+
+We can compare the paths in \method::routes; and try different step counts in \method::values;.
+
+\embed mod method
+
+#:finish When are the distances equal?
+Let $a,b$ be the two components of the walk. Subtract the square of the straight-line distance from the square of the walking distance.
+
+$$:gap
+(a+b)^2-(a^2+b^2) &= 2 a b
+$$
+
+Both step counts are nonnegative. Their product vanishes exactly when we walk in just one direction, as in the last row of \method::values;.

@@ -1,0 +1,10 @@
+emit manuscript::get()
+
+...
+
+#:rule A rule for splitting paragraphs
+Each page holds six lines. Our three paragraphs have three, four and six lines, in that order. When a paragraph crosses a page break, each part must have at least two lines \bib("rules").
+
+If we fill the first page, the second paragraph leaves a single line on the next page. A break after line five splits that paragraph evenly. Should we then fill the second page?
+
+If all pages count, the answer is no. As \ref:minimum; shows, we should leave two lines empty on the second page.
