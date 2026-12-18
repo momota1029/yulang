@@ -573,8 +573,13 @@ visits
 ...
 "#
     );
+    let paragraph = "段落".repeat(160);
+    let changed = format!("{paragraph}後");
     for (i, (body, arg)) in [
         ("前", "one"),
+        (&paragraph, "one"),
+        (&paragraph, "stop"),
+        (&changed, "two"),
         ("前", "one"),
         ("前", "two"),
         ("後", "stop"),

@@ -25,8 +25,8 @@ struct Entry {
 }
 
 impl Memo {
-    // Only complete pure tuples with bounded size. In particular a split
-    // returns at most one more piece than the number of input bytes.
+    // Bound both key bytes and result cardinality. A long paragraph
+    // with no line break has just one piece.
     pub(super) fn run(
         &mut self,
         call: &Call,
@@ -43,18 +43,17 @@ impl Memo {
             _ => return call.calculate(inputs, outputs),
         };
         let text = arg(0)?;
-        if text.len() + sep.map_or(0, |s| s.len()) > 4096
-            || (call.op == Op::Split && text.len() > 512)
-        {
+        if text.len() + sep.map_or(0, |s| s.len()) > 4096 {
             return call.calculate(inputs, outputs);
         }
-        if self.entries.is_empty() {
-            self.entries.resize_with(BUCKETS, || None);
-        }
         let key = (call.op, text, sep);
-        let i = self.hash.hash_one(key) as usize % self.entries.len();
-        let slot = &mut self.entries[i];
-        if let Some(e) = slot
+        let buckets = if self.entries.is_empty() {
+            BUCKETS
+        } else {
+            self.entries.len()
+        };
+        let i = self.hash.hash_one(key) as usize % buckets;
+        if let Some(Some(e)) = self.entries.get(i)
             && (e.op, &e.text, e.separator.as_ref()) == key
         {
             outputs.clone_from_slice(&e.result);
@@ -66,7 +65,14 @@ impl Memo {
         }
         let result = call.calculate(inputs, outputs)?;
         if matches!(result, Exit::Return(())) {
-            *slot = Some(Entry {
+            // Split produces a single leaf, so this does not flatten a tree.
+            if matches!(outputs, [Slot::List(xs)] if xs.slice().len() > 513) {
+                return Some(result);
+            }
+            if self.entries.is_empty() {
+                self.entries.resize_with(BUCKETS, || None);
+            }
+            self.entries[i] = Some(Entry {
                 op: call.op,
                 text: text.clone(),
                 separator: sep.cloned(),
@@ -115,6 +121,9 @@ mod tests {
                 }
             }
         };
+        check(Op::Split, &"段落".repeat(140), "\r\n");
+        check(Op::Split, &"段落".repeat(140), "\n");
+        check(Op::Split, &"段落\r\n".repeat(140), "\r\n");
         check(Op::Split, "前:後", ":");
         check(Op::Split, "前:後", "後");
         check(Op::Partition, "前:後", "後");
@@ -128,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn long_input_bypasses_storage() {
+    fn many_pieces_bypass_storage() {
         let mut memo = Memo::default();
         let split = Call {
             op: Op::Split,

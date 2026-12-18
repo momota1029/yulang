@@ -439,7 +439,7 @@ enum Node {
 }
 
 impl List {
-    fn one(value: Value) -> Self {
+    pub(super) fn one(value: Value) -> Self {
         Self(Some(Rc::new(Node::One(value))))
     }
 

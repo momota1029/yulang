@@ -331,9 +331,13 @@ impl Call {
             Op::Split => {
                 let s = text(0)?;
                 let sep = text(1)?;
-                let items = if sep.is_empty() {
-                    vec![Value::Text(s.clone())]
-                } else if (&**sep == "\n" || s.is_ascii()) && !s.contains('\r') {
+                // A grapheme match needs a byte match. A paragraph without
+                // the separator can keep its original immutable text.
+                if sep.is_empty() || !s.contains(&**sep) {
+                    put(0, Slot::List(List::one(Value::Text(s.clone()))))?;
+                    return Some(Exit::Return(()));
+                }
+                let items = if (&**sep == "\n" || s.is_ascii()) && !s.contains('\r') {
                     // CRLF forms one cluster. Keep it on the general path.
                     s.split(&**sep).map(|x| Value::Text(x.into())).collect()
                 } else {
@@ -356,6 +360,8 @@ impl Call {
                 let sep = text(1)?;
                 let at = if sep.is_empty() {
                     Some(0)
+                } else if !s.contains(&**sep) {
+                    None
                 } else {
                     matches_at_boundaries(s, sep).next()
                 };
