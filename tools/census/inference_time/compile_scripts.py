@@ -83,11 +83,16 @@ if __name__ == "__main__":
     parser.add_argument("--pairs", type=int, default=3)
     parser.add_argument("--rounds", type=int, default=1, help="input sets per process")
     parser.add_argument("--link", action="store_true", help="link TARGET_DIR into OUTPUT")
+    parser.add_argument("--native", action="store_true", help="link with the native CLI allocator")
     parser.add_argument("first", type=Path, help="baseline binary or Cargo target directory")
     parser.add_argument("second", type=Path, help="current binary or output binary")
     options = parser.parse_args()
+    if options.native and not options.link:
+        parser.error("--native requires --link")
     if options.link:
-        compile_probe(options.first, "compile_scripts.rs", options.second, ["yu_core"])
+        crates = ["yu_core", "mimalloc"] if options.native else ["yu_core"]
+        cfg = ["native_allocator"] if options.native else []
+        compile_probe(options.first, "compile_scripts.rs", options.second, crates, cfg=cfg)
     else:
         if min(options.pairs, options.rounds) < 1:
             parser.error("pairs and rounds must be positive")

@@ -1,4 +1,7 @@
 //! Time complete script compilation separately from input, execution and teardown.
+#[cfg(native_allocator)]
+#[path = "../../../crates/yu-core/native/allocator.rs"]
+mod allocator;
 use std::{env, fs, path::Path, sync::Arc, time::Instant};
 use yu_core::effect::nominal::syntax::{Prelude, script::ManuscriptSession};
 

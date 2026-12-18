@@ -4,10 +4,12 @@ import subprocess
 import sys
 
 
-def compile_probe(build, source, target, crates):
+def compile_probe(build, source, target, crates, *, cfg=()):
     release = build / "release"
     dirs = [release / "deps", *release.glob("build/*/*/out")]
     args = ["rustc", "--edition=2024", "-O"]
+    for name in cfg:
+        args.extend(["--cfg", name])
     for directory in dirs:
         args.extend(["-L", f"dependency={directory}"])
     for crate in crates:

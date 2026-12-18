@@ -1,0 +1,62 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax.rs b/crates/yu-core/src/effect/nominal/syntax.rs
+index 6fb2b11201..0371207cff 100644
+--- a/crates/yu-core/src/effect/nominal/syntax.rs
++++ b/crates/yu-core/src/effect/nominal/syntax.rs
+@@ -335,8 +335,18 @@ fn children<const N: usize>(node: &Node, kinds: [K; N]) -> Result<[Node; N], Dia
+ }
+
+ fn one(node: &Node, kind: K) -> Result<Node, Diagnostic> {
+-    let [child] = children(node, [kind])?;
+-    Ok(child)
++    only_child(node, kind).ok_or_else(|| unsupported(node))
++}
++
++// Inspect the immutable child list before allocating a cursor. A failed
++// shape test needs neither the child's ancestry nor any sibling cursors.
++fn only_child(node: &Node, kind: K) -> Option<Node> {
++    let green = node.green();
++    let mut nodes = green.children().filter_map(|item| item.into_node());
++    if nodes.next()?.kind() != kind.into() || nodes.next().is_some() {
++        return None;
++    }
++    node.first_child()
+ }
+
+ fn trivia(t: &SyntaxToken) -> bool {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/product.rs b/crates/yu-core/src/effect/nominal/syntax/script/product.rs
+index 32ead63d69..146b41f017 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/product.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/product.rs
+@@ -204,7 +204,7 @@ pub(super) fn argument_record(arg: &Node) -> Option<Node> {
+     if arg.kind() == K::BracedStatementBlockExpression {
+         return Some(arg.clone());
+     }
+-    let block = one(arg, K::BracedStatementBlockExpression).ok()?;
++    let block = super::super::only_child(arg, K::BracedStatementBlockExpression)?;
+     block
+         .children()
+         .all(|n| {
+diff --git a/crates/yu-core/tests/script_apply.rs b/crates/yu-core/tests/script_apply.rs
+index 474f60189e..17fc0e8865 100644
+--- a/crates/yu-core/tests/script_apply.rs
++++ b/crates/yu-core/tests/script_apply.rs
+@@ -73,6 +73,19 @@ f({{}},6)"
+     assert_eq!(run("my hello () = 7\nhello()").0, ["7"]);
+ }
+
++#[test]
++fn record_and_expression_arguments_keep_their_effect_order_on_repeated_calls() {
++    let src = r#"my add {x} y = x + y
++my note n = {say n; n}
++my pair n = add {x:note n,} (note (n+1))
++pair 2
++pair 4
++add( {x:note 6,}, note 7 )"#;
++    let (roots, out) = run(src);
++    assert_eq!(roots, ["5", "9", "13"]);
++    assert_eq!(out, "2\n3\n4\n5\n6\n7\n");
++}
++
+ #[test]
+ fn a_returned_function_can_perform_before_the_next_positional_argument() {
+     let src = r#"my h x={say x; \y -> y}

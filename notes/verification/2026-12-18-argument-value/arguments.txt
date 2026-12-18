@@ -1,0 +1,15 @@
+paper 70891
+all               18683   1541
+function              1      1
+other_parent      17189   1471
+unchanged         17188   1470
+wrapped_record     1494     70
+text 2182
+all                   8      8
+other_parent          7      7
+unchanged             7      7
+wrapped_record        1      1
+bindings 26720
+all                2000   2000
+other_parent       2000   2000
+unchanged          2000   2000

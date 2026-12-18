@@ -1,17 +1,17 @@
 """Alternate whole rounds of the uninstrumented compiler on Linux."""
+import argparse
 from contextlib import ExitStack
 import os
 from pathlib import Path
 from statistics import median
 import subprocess
-import sys
 import tempfile
 
 from compile_scripts import inputs, report
 from measure_phases import inputs as documents
 
 
-def compare(programs, typed=False):
+def compare(programs, typed=False, pairs=5):
     base = inputs()
     expected = None
     with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
@@ -31,12 +31,12 @@ def compare(programs, typed=False):
             trigger = work / f"gate{i}.yu"
             os.mkfifo(trigger)
             child = stack.enter_context(subprocess.Popen(
-                [program, "6", "notes/verification/yumark-math-script.yu", trigger, *files],
+                [program, str(pairs + 1), "notes/verification/yumark-math-script.yu", trigger, *files],
                 stdout=subprocess.PIPE, text=True,
             ))
             stack.callback(child.terminate)
             processes.append((trigger, child, child.stdout.readline()))
-        for trial in range(6):
+        for trial in range(pairs + 1):
             for i in (trial % 2, 1 - trial % 2):
                 trigger, child, prelude = processes[i]
                 trigger.write_text("()\n")
@@ -60,11 +60,17 @@ def compare(programs, typed=False):
 
 if __name__ == "__main__":
     rows = [[], []]
-    typed = sys.argv[1:2] == ["--typed"]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--typed", action="store_true")
+    parser.add_argument("--pairs", type=int, default=5)
+    parser.add_argument("programs", nargs=2)
+    options = parser.parse_args()
+    if options.pairs < 1:
+        parser.error("--pairs must be positive")
     keys = ["scripts", "text", "bindings"]
-    if typed:
+    if options.typed:
         keys.append("typed")
-    for trial, i, values in compare(sys.argv[2:] if typed else sys.argv[1:], typed):
+    for trial, i, values in compare(options.programs, options.typed, options.pairs):
         print(trial, i, *values, flush=True)
         rows[i].append(values)
     for key, a, b in zip([*keys, "paper", "edits"], *[zip(*group) for group in rows], strict=True):
