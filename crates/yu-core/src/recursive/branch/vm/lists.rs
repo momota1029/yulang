@@ -11,6 +11,8 @@ use num_bigint::BigInt;
 use std::{cell::OnceCell, fmt::Write, rc::Rc};
 
 mod equality;
+mod memo;
+pub(crate) use memo::Memo;
 mod walk;
 pub(super) use walk::Walks;
 
@@ -239,7 +241,12 @@ impl Instruction {
         }
     }
 
-    pub(super) fn execute(&self, cells: &[Slot], walks: &mut Walks) -> Option<Exit<Slot>> {
+    pub(super) fn execute(
+        &self,
+        cells: &[Slot],
+        walks: &mut Walks,
+        memo: Option<&mut Memo>,
+    ) -> Option<Exit<Slot>> {
         let values = |i: usize| Some(&cells.get(i)?.atom()?.value);
         let number = |i| match values(i)? {
             Value::Num(n) => Some(n),
@@ -269,7 +276,13 @@ impl Instruction {
                 // BigInt addition is exact. An arithmetic shift rounds down.
                 Slot::scalar(Value::Num((number(*lo)? + number(*hi)?) >> 1usize))
             }
-            Op::Pack(xs) if xs.len() == 1 => Slot::List(List::one(values(xs[0])?.clone())),
+            Op::Pack(xs) if xs.len() == 1 => {
+                let x = values(xs[0])?;
+                Slot::List(match memo {
+                    Some(m) => m.one(x),
+                    None => List::one(x.clone()),
+                })
+            }
             Op::Pack(xs) => Slot::List(List::leaf(
                 xs.iter()
                     .map(|i| values(*i).cloned())
@@ -285,7 +298,13 @@ impl Instruction {
                 }
                 Slot::List(List::leaf(out))
             }
-            Op::Append(a, b) => Slot::List(list(*a)?.append(list(*b)?)?),
+            Op::Append(a, b) => {
+                let (xs, ys) = (list(*a)?, list(*b)?);
+                Slot::List(match memo {
+                    Some(m) => m.append(xs, ys)?,
+                    None => xs.append(ys)?,
+                })
+            }
             Op::Select { test, yes, no } => {
                 let Value::Bit(flag) = values(*test)? else {
                     return None;
@@ -593,6 +612,10 @@ impl Drop for List {
         let Some(mut node) = self.0.take() else {
             return;
         };
+        // Shared roots, including memo hits, cannot release a subtree.
+        if Rc::strong_count(&node) > 1 {
+            return;
+        }
         let mut todo = smallvec::SmallVec::<[Rc<Node>; 4]>::new();
         loop {
             if let Ok(Node::Link {
@@ -637,7 +660,7 @@ mod tests {
                     cast: None,
                     op,
                 };
-                let Some(Exit::Return(result)) = inst.execute(&cells, &mut walks) else {
+                let Some(Exit::Return(result)) = inst.execute(&cells, &mut walks, None) else {
                     panic!("split failed")
                 };
                 result

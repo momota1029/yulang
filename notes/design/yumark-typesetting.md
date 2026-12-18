@@ -1530,6 +1530,17 @@ bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
   [PrimitiveMemo.replay](../../lean/Yulang/PrimitiveMemo.lean) は計算をキーの関数として
   与えた場合の状態遷移の一致と、更新後も表の全項目が正しいことを示す。
   Rust でのキーの選び方、文字列処理そのもの、VM の命令列との対応は照合試験の範囲である。
+- 同じ文書イメージで、[短いリストの構築](../../crates/yu-core/src/recursive/branch/vm/lists/memo.rs)
+  にも表を持つ。単要素では値の種類と内容を、連結では左右の不変な根の同一性を順序込みで照合する。
+  表に残す連結節自身が両方の根を所有し、照合中にアドレスが再利用されることはない。
+  型変換、書込み、継続のための退避は今回の命令に従う。対象と保持量の上限は
+  [測定記録](../verification/yumark-stages.md)を参照。
+- [通常のスクリプト VM](../../crates/yu-core/src/recursive/branch/vm/select.rs) は命令の検査後に、
+  同じ真偽値で選ぶ連続した非公開フィールドをまとめる。条件は最初の書込み先より前にあり、
+  この列では変わらない。選んだ側の値をその都度読み、順番に書く。列の途中から実行を再開するときは
+  その位置に残した元の命令を使う。公開する値、呼出し、要求、停止命令を列に含めない。
+  [ScriptBatches](../../lean/Yulang/ScriptBatches.lean) が条件を一度読む場合の等価性と、
+  リストの表から取り出す列の内容を扱う。Rust の命令列の識別と一括退避は照合試験の範囲である。
 - [LineCache](../../crates/yu-core/src/typeset/pdf/mixed/cache.rs) はページ配置前の
   字形と行分割を一世代保持する。本文書体のバイト列と順序、幅、縮尺、文字の枠、
   内容・書式・式の寸法・参照を含む段落の入力が一致し、かつ現在の残り予算内に

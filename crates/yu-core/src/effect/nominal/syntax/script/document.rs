@@ -448,6 +448,104 @@ fn rebinding_preserves_only_exact_text_answers_and_repeats_output() {
             String::from_utf8(bytes).unwrap(),
             format!("tick\n<p>{count}</p>\n")
         );
-        assert_eq!(script.memo.as_ref().unwrap().borrow().hits, hits);
+        assert_eq!(script.memo.as_ref().unwrap().borrow().primitives.hits, hits);
+    }
+}
+
+#[test]
+fn list_reuse_preserves_arguments_shots_output_and_abort_across_edits() {
+    let src = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/yumark_math.yu"
+    ));
+    let header = src
+        .split_once("say \"<!")
+        .unwrap()
+        .0
+        .replace("tag:int", "site:str");
+    let mut session = ManuscriptSession::new(Path::new("paper.yu"), "html", "site");
+    let prefix = format!(
+        r#"{header}
+act flip:
+    our coin: () -> bool
+my both (a:[flip] _) = catch a:
+    flip::coin(), k -> both (k true) + both (k false)
+    v -> [v]
+my page = (html {{site:"",}}).render (manuscript::get())
+my arg = args::get()[0]
+my visits = both {{
+    my (a,b,c,d) = if flip::coin(): (page,arg,"A","B") else: (arg,page,"C","D")
+    say a
+    ([a] + [b])[1] + c + d
+}}
+say visits
+if arg == "stop": builtin::abort page
+visits
+...
+"#
+    );
+    for (i, (body, arg)) in [
+        ("前", "one"),
+        ("前", "one"),
+        ("前", "two"),
+        ("後", "stop"),
+        ("後", "two"),
+        ("前", "one"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (script, reused) = session
+            .compile(format!("{prefix}{body}").into(), |_| {})
+            .unwrap();
+        assert_eq!(reused, i != 0);
+        let execute = || {
+            let mut out = Vec::new();
+            let result = script.run_with_args(&mut out, 256, Host::Native, &[arg.into()]);
+            (String::from_utf8(out).unwrap(), result)
+        };
+        let memo = script.memo.as_ref().unwrap();
+        // As in reentrant execution, use the exact same image with no memo.
+        let baseline = {
+            let _busy = memo.borrow_mut();
+            execute()
+        };
+        let (output, result) = execute();
+        assert_eq!(output, baseline.0);
+        let page = format!("<p>{body}</p>");
+        let paths = format!(r#"["{arg}AB", "{page}CD"]"#);
+        assert_eq!(output, format!("{page}\n{arg}\n[{arg}AB, {page}CD]\n"));
+        if arg == "stop" {
+            for r in [result, baseline.1] {
+                assert!(matches!(r, Err(RunError::Abort(msg)) if &*msg == page));
+            }
+        } else {
+            let roots = result.unwrap();
+            assert_eq!(roots, baseline.1.unwrap());
+            assert_eq!(roots.last(), Some(&paths));
+        }
+        assert!(script.steps.iter().any(|s| matches!(s, Step::Select(_))));
+    }
+}
+
+#[test]
+fn a_single_list_cell_survives_only_exact_arguments_and_the_same_image() {
+    let mut session = ManuscriptSession::new(Path::new("paper.yu"), "html", "site");
+    for (header, arg, reused, hits) in [
+        ("", "x", false, 0),
+        ("", "x", true, 1),
+        ("", "y", true, 1),
+        ("", "y", true, 2),
+        ("// changed\n", "y", false, 0),
+    ] {
+        let text = format!("{header}say [args::get()[0]]\n...\nbody");
+        let (script, hit) = session.compile(text.into(), |_| {}).unwrap();
+        assert_eq!(hit, reused);
+        let mut out = Vec::new();
+        script
+            .run_with_args(&mut out, 256, Host::Native, &[arg.into()])
+            .unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), format!("[{arg}]\n"));
+        assert_eq!(script.memo.as_ref().unwrap().borrow().lists.hits, hits);
     }
 }

@@ -151,6 +151,8 @@ impl Executable {
 #[cfg(feature = "syntax")]
 mod choices;
 #[cfg(feature = "syntax")]
+mod select;
+#[cfg(feature = "syntax")]
 mod word;
 #[cfg(feature = "syntax")]
 pub(crate) use word::WordPlan;
@@ -160,6 +162,13 @@ pub(crate) mod handlers;
 pub(crate) mod lists;
 #[cfg(feature = "syntax")]
 pub(crate) mod primitive;
+
+#[cfg(feature = "syntax")]
+#[derive(Default)]
+pub(crate) struct Memo {
+    pub(crate) primitives: primitive::Memo,
+    pub(crate) lists: lists::Memo,
+}
 
 #[cfg(feature = "syntax")]
 #[derive(Clone)]
@@ -173,6 +182,8 @@ pub(crate) enum Step {
         rule: std::sync::Arc<super::recognizer::Rule>,
     },
     Eval(usize),
+    // Prepared only after validating the original steps.
+    Select(Box<select::Selection>),
     // Produced only for adjacent private appends of a closed sibling.
     // No intermediate cell is a control target.
     EvalRange {
@@ -261,6 +272,7 @@ impl Program {
                     && mask(result) == Some(super::Union::atom(super::Base::Bool))
                     && (1..=rule.names.len()).all(|i| mask(result + i) == text)
             }
+            Step::Select(_) => false,
             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
             Step::EvalRange { start, end } => {
                 start < end
@@ -301,7 +313,7 @@ impl Program {
         &self,
         steps: &[Step],
         depth: usize,
-        mut memo: Option<&mut primitive::Memo>,
+        mut memo: Option<&mut Memo>,
         mut provider: impl FnMut(usize, handlers::RequestKind<'_>) -> Option<handlers::Response>,
         mut publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
@@ -348,14 +360,20 @@ impl Program {
                     }
                 }
                 Step::Primitive(ref call) => {
-                    if let Exit::Abort(msg) =
-                        call.execute(&mut machine.stack, &mut choices, memo.as_deref_mut())?
-                    {
+                    if let Exit::Abort(msg) = call.execute(
+                        &mut machine.stack,
+                        &mut choices,
+                        memo.as_deref_mut().map(|m| &mut m.primitives),
+                    )? {
                         return Some(Exit::Abort(msg));
                     }
                 }
                 Step::List(ref op) => {
-                    let slot = match op.execute(&machine.stack, &mut walks)? {
+                    let slot = match op.execute(
+                        &machine.stack,
+                        &mut walks,
+                        memo.as_deref_mut().map(|m| &mut m.lists),
+                    )? {
                         Exit::Return(slot) => slot,
                         Exit::Abort(msg) => return Some(Exit::Abort(msg)),
                     };
@@ -378,6 +396,9 @@ impl Program {
                                 Slot::scalar(Value::Text(s.into()));
                         }
                     }
+                }
+                Step::Select(ref run) => {
+                    pc += run.execute(&exe.0, &mut machine.stack, &mut choices)? - 1;
                 }
                 Step::Eval(_) | Step::EvalRange { .. } => {
                     let range = match *step {

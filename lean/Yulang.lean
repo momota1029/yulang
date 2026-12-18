@@ -205,6 +205,7 @@ import Yulang.MathRequests
 import Yulang.LocatedSpans
 import Yulang.ManuscriptEdits
 import Yulang.PrimitiveMemo
+import Yulang.ScriptBatches
 import Yulang.PackedCenterEdges
 import Yulang.ColumnLayout
 import Yulang.CitationOrder
