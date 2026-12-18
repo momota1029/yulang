@@ -40,6 +40,9 @@ check_binary() {
     exit 1
   fi
   "$bin" check "$main" >/dev/null
+  local lsp="$(dirname "$bin")/yulang-lsp"
+  if [[ "$bin" == *.exe ]]; then lsp="$lsp.exe"; fi
+  (cd "$repo_root" && "$python_bin" -B scripts/lsp-smoke.py "$lsp")
 }
 
 mkdir -p "$tmp/unpack"
@@ -82,11 +85,11 @@ YULANG_RELEASE_BASE_URL="http://127.0.0.1:$(cat "$port_file")" \
   "$repo_root/scripts/install.sh" --version smoke --prefix "$prefix" >"$tmp/install.log" 2>&1 \
   || { cat "$tmp/install.log" >&2; exit 1; }
 check_binary "$prefix/bin/yulang"
-env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.profile"; command -v yulang' >/dev/null \
+env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.profile"; command -v yulang && command -v yulang-lsp' >/dev/null \
   || { echo "release smoke: yulang is not on PATH after loading the profile" >&2; exit 1; }
 
 "$repo_root/scripts/uninstall.sh" --prefix "$prefix" >/dev/null
-[[ ! -e "$prefix/bin/yulang" ]] || { echo "release smoke: uninstall left the binary" >&2; exit 1; }
+[[ ! -e "$prefix/bin/yulang" && ! -e "$prefix/bin/yulang-lsp" ]] || { echo "release smoke: uninstall left the binary" >&2; exit 1; }
 if grep -qF "$prefix/bin" "$HOME/.profile" 2>/dev/null; then
   echo "release smoke: uninstall left the PATH entry" >&2; exit 1
 fi

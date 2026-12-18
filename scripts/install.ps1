@@ -159,10 +159,14 @@ try {
 
     $binDir = Join-Path $Prefix "bin"
     New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-    $installed = Join-Path $binDir "yulang.exe"
-    Copy-Item -Path (Join-Path $packageRoot.FullName "bin/yulang.exe") -Destination $installed -Force
-
-    Write-Output "Installed yulang to $installed"
+    foreach ($name in @("yulang.exe", "yulang-lsp.exe")) {
+        $source = Join-Path $packageRoot.FullName "bin/$name"
+        # Releases through preview.1 shipped only the CLI.
+        if ($name -eq "yulang-lsp.exe" -and -not (Test-Path -LiteralPath $source)) { continue }
+        $installed = Join-Path $binDir $name
+        Copy-Item -LiteralPath $source -Destination $installed -Force -ErrorAction Stop
+        Write-Output "Installed $name to $installed"
+    }
     Add-YulangUserPath $binDir
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

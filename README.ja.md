@@ -73,7 +73,12 @@ Windows では PowerShell で次を実行します。
 irm https://yulang.momota.pw/install.ps1 | iex
 ```
 
-`yulang` のバイナリが `~/.yulang/bin` に入り、`PATH` に追加されます。
+`yulang` が `~/.yulang/bin` に入り、このディレクトリが `PATH` に追加されます。
+0.2.0-preview.2 以降は [Zed](https://github.com/momota1029/yulang-zed) などで使える
+[言語サーバー `yulang-lsp`](apps/yulang-lsp/README.md) も同時に入ります。
+更新後にエディターを再起動してください。
+[VS Code](apps/vscode/README.md) では、拡張の実行環境に合う VSIX をリリースページから選びます。
+Yumark の組版プレビュー、書体、PDF の書き出し機能が含まれます。
 Linux（x86_64）、macOS（Intel と Apple Silicon）、Windows 向けのアーカイブは [releases](https://github.com/momota1029/yulang/releases) にあります。
 削除は `scripts/uninstall.sh`（または `uninstall.ps1`）で行います。
 

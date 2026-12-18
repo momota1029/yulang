@@ -1,6 +1,6 @@
 name: release
 
-# Pushing a tag v* builds yulang for four targets, checks each archive and
+# Pushing a tag v* builds the CLI, LSP and VSIX for four targets, checks each archive and
 # the installers, and publishes a GitHub release. Running it by hand only
 # builds and checks; nothing is published.
 on:
@@ -10,10 +10,32 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  fonts:
+    name: prepare preview fonts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Extract the three preview fonts from TeX Live
+        shell: bash
+        run: |
+          sudo apt-get update
+          cd "$RUNNER_TEMP"
+          mkdir fonts
+          apt-get download texlive-lang-japanese texlive-fonts-extra
+          dpkg-deb --fsys-tarfile texlive-lang-japanese_*.deb | tar -x -C fonts --transform='s,.*/,,' \
+            --wildcards '*/haranoaji/HaranoAjiMincho-Regular.otf' '*/haranoaji/HaranoAjiGothic-Medium.otf'
+          dpkg-deb --fsys-tarfile texlive-fonts-extra_*.deb | tar -x -C fonts --transform='s,.*/,,' \
+            --wildcards '*/stix2-otf/STIXTwoMath-Regular.otf'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: preview-fonts
+          path: ${{ runner.temp }}/fonts/*.otf
+          if-no-files-found: error
+
   build:
+    needs: fonts
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -22,18 +44,22 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            platform: linux-x64
             exe: ""
             archive: tar.gz
           - os: macos-26-intel
             target: x86_64-apple-darwin
+            platform: darwin-x64
             exe: ""
             archive: tar.gz
           - os: macos-26
             target: aarch64-apple-darwin
+            platform: darwin-arm64
             exe: ""
             archive: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            platform: win32-x64
             exe: ".exe"
             archive: zip
     steps:
@@ -46,9 +72,37 @@ jobs:
           rustup default stable
           rustup target add "${{ matrix.target }}"
 
-      - name: Build yulang
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/vscode/package-lock.json
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: preview-fonts
+          path: preview-fonts
+
+      - name: Build yulang and yulang-lsp
         shell: bash
-        run: cargo build --release --locked -p yu-core --features syntax --bin yulang --target "${{ matrix.target }}"
+        run: cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/syntax --bin yulang --bin yulang-lsp --target "${{ matrix.target }}"
+
+      - name: Build and test the extension for this platform
+        shell: bash
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+          YUMARK_FONTS: ${{ github.workspace }}/preview-fonts
+        run: |
+          npm ci --prefix apps/vscode
+          npm --prefix apps/vscode run package
+          mkdir -p dist
+          mv apps/vscode/yulang-${{ matrix.platform }}-*.vsix dist/
+          python -B scripts/vsix-smoke.py dist/*.vsix
+          npm --prefix apps/vscode test
 
       - name: Package release archive
         shell: bash
@@ -86,8 +140,11 @@ jobs:
             Set-Content -LiteralPath $main -Value 'say: 6 * 7' -Encoding utf8
             $out = & (Join-Path $prefix "bin/yulang.exe") run $main
             if ($out -ne "42") { throw "unexpected output: $out" }
+            python -B scripts/lsp-smoke.py (Join-Path $prefix "bin/yulang-lsp.exe")
+            if ($LASTEXITCODE -ne 0) { throw "installed language server failed" }
             ./scripts/uninstall.ps1 -Prefix $prefix -NoModifyPath
             if (Test-Path (Join-Path $prefix "bin/yulang.exe")) { throw "uninstall left yulang.exe" }
+            if (Test-Path (Join-Path $prefix "bin/yulang-lsp.exe")) { throw "uninstall left yulang-lsp.exe" }
             Write-Output "PowerShell install and uninstall ok"
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
@@ -97,11 +154,15 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: yulang-${{ matrix.target }}
-          path: dist/yulang-${{ matrix.target }}.${{ matrix.archive }}
+          path: |
+            dist/*.vsix
+            dist/yulang-${{ matrix.target }}.${{ matrix.archive }}
           if-no-files-found: error
 
   publish:
     name: publish GitHub release
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     needs: build
     if: startsWith(github.ref, 'refs/tags/')

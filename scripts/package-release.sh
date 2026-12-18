@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
 # Package one release archive for a target:
-#   yulang-<version>-<target>/bin/yulang[.exe], README.md, README.ja.md,
+#   yulang-<version>-<target>/bin/{yulang,yulang-lsp}[.exe], README.md, README.ja.md,
 #   LICENSE-APACHE, LICENSE-MIT
 # as dist/yulang-<target>.tar.gz (or .zip for Windows).
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--out <dir>]" >&2
+  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--lsp <path>] [--out <dir>]" >&2
 }
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="" target="" binary="" out_dir="$repo_root/dist"
+version="" target="" binary="" lsp="" out_dir="$repo_root/dist"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) version="${2:-}"; shift 2 ;;
     --target) target="${2:-}"; shift 2 ;;
     --binary) binary="${2:-}"; shift 2 ;;
+    --lsp) lsp="$2"; shift 2 ;;
     --out) out_dir="${2:-}"; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     *) echo "package-release: unknown argument: $1" >&2; usage; exit 1 ;;
@@ -33,10 +34,15 @@ if [[ "$target" == *windows* ]]; then
   archive="$out_dir/yulang-${target}.zip"
 fi
 
+lsp_name="yulang-lsp${bin_name#yulang}"
+lsp="${lsp:-$(dirname "$binary")/$lsp_name}"
+if [[ ! -f "$lsp" ]]; then echo "package-release: language server not found: $lsp" >&2; exit 1; fi
+
 rm -rf "$stage" "$archive"
 mkdir -p "$stage/bin"
 cp "$binary" "$stage/bin/$bin_name"
-[[ "$target" == *windows* ]] || chmod 755 "$stage/bin/$bin_name"
+cp "$lsp" "$stage/bin/$lsp_name"
+[[ "$target" == *windows* ]] || chmod 755 "$stage/bin/$bin_name" "$stage/bin/$lsp_name"
 for f in README.md README.ja.md LICENSE-APACHE LICENSE-MIT; do cp "$repo_root/$f" "$stage/$f"; done
 
 if [[ "$target" == *windows* ]]; then
