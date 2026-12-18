@@ -20,7 +20,9 @@ Wizer がインストールされていれば、標準ライブラリと見本�
 保存した下書きの読込み、実行、組版はブラウザで行う。
 `--no-precompile` で容量の小さい通常版を作れる。`--precompile` は Wizer を必須とする。
 どちらの HTML も通常の Playground の配布物には含めない。
-[比較と検査手順](../../notes/verification/2026-12-18-yumark-precompile.md)を参照。
+[初回表示](../../notes/verification/2026-12-18-yumark-precompile.md)と
+[編集時の差分実行と再描画](../../notes/verification/2026-12-18-yumark-edit.md)に
+比較と検査の手順を記載した。
 
 ## ビルドと検査
 
