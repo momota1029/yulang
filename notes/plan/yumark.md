@@ -5,6 +5,8 @@ Status: Draft
 作成日 2026-12-16。対象は Y3 の文書値、標準ライブラリと Rust の組版エンジン。
 決定した[文書値の仕様](../../spec/yumark.md)と、実装案と検査例を置く[組版の設計](../design/yumark-typesetting.md)を分ける。
 
+[論文の執筆から公開まで](2026-12-19-writing-tools.md)に、文献、実行速度、Playground の PDF、編集支援をまたぐ検査をまとめる。
+
 ## ライブプレビューの高速化を終える目安〔2026-12-19、提案〕
 
 二ページの[和文論文](../../examples/yumark_packages/main.yu)をオフラインで開き、本文と数式を
