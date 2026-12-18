@@ -1,8 +1,12 @@
 # Yulang 言語サーバー
 
-リポジトリ直下で `cargo build --locked -p yulang-lsp` を実行する。
-エディターの LSP クライアントに `target/debug/yulang-lsp` の絶対パスを指定し、
+リポジトリ直下で `cargo build --locked --release -p yulang-lsp` を実行する。
+エディターの LSP クライアントに `target/release/yulang-lsp` の絶対パスを指定し、
 `.yu` のファイルに割り当てる。引数は不要。標準入出力の JSON-RPC を使う。
+
+長い組版用の前置部を含む原稿には release 版を使う。
+[構文解析の上限](../../crates/yu-syntax/src/nesting.rs)は消費したスタックのバイト数に基づく。
+同じ入力でもデバッグ版では入れ子が深い箇所で `nesting too deep` が出る場合がある。
 
 - 開いたファイルの全文と差分を UTF-16 の位置で受け、版ごとに解析する。
   通常のコンパイルと共通の構文木、名前解決と型推論を使う。原稿を実行しない。
@@ -48,12 +52,14 @@
 
 ```sh
 cargo test --locked -p yulang-lsp
-cargo build --locked -p yulang-lsp
-python3 -B tools/census/yulang_lsp.py target/debug/yulang-lsp
+cargo build --locked --release -p yulang-lsp
+python3 -B tools/census/yulang_lsp.py "${CARGO_TARGET_DIR:-target}/release/yulang-lsp" --formulas
 ```
 
 最後の検査は実プロセスを起動し、和文・補助平面の文字・CRLF を含む文の部分編集、
 型エラーと回復、古い版の無視、子の修正、実原稿の式への移動、終了までを再現する。
+`--formulas` は別行の数式 100 個を含む原稿で、前置部の型表示と定義への移動、
+本文の編集と取り消しも検査する。
 
 ## Neovim 0.11 の例
 
@@ -64,7 +70,7 @@ Ctrl+N と Ctrl+Y で補完候補を選んで確定する。通常モードの K
 F12 で定義へ移動する。Shift+F12 で参照一覧を開く。
 
 ```lua
-local server = "/path/to/yulang/target/debug/yulang-lsp"
+local server = "/path/to/yulang/target/release/yulang-lsp"
 vim.api.nvim_create_autocmd({"BufRead", "BufNewFile"}, {
   pattern = {"*.yu", "refs.bib", "refs.toml"},
   callback = function(ev)
@@ -88,5 +94,5 @@ Neovim と Python の pynvim があれば、個人の設定やプラグインを
 検査は一時ディレクトリの複製で行う。
 
 ```sh
-python3 -B tools/census/yulang_nvim.py "${CARGO_TARGET_DIR:-target}/debug/yulang-lsp"
+python3 -B tools/census/yulang_nvim.py "${CARGO_TARGET_DIR:-target}/release/yulang-lsp"
 ```

@@ -1,8 +1,8 @@
 """Exercise the shipped stdio server, including incremental UTF-16 edits."""
+import argparse
 import json
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 
@@ -126,7 +126,36 @@ def bibliography(client, root, legend):
     client.close(main)
 
 
-def check(client, root):
+def formula_paper(client, root):
+    # The authoring comparison uses a long inline preamble. Use a release
+    # build, since the parser guards stack bytes, not the number of nodes.
+    uri = (root / "formulas.yu").as_uri()
+    template = Path("notes/verification/yumark-math-script.yu").read_text()
+    prefix = template.split("\n...\n", 1)[0] + "\n...\n"
+    row = "$$x^2+1$$\n\n"
+    source = prefix + row * 100
+    line = (prefix + row * 50).count("\n")
+    assert source.splitlines()[line][2] == "x"
+    lines = prefix.splitlines()
+    definition = next(i for i, text in enumerate(lines) if text.startswith("my matrix "))
+    param = lines[definition].index("cells:")
+    use = next(i for i, text in enumerate(lines) if "widths[j]-cells[k+1]" in text)
+    col = lines[use].index("cells[")
+    client.open(uri, source)
+    for version, replacement in enumerate((None, "y", "x"), 1):
+        if replacement:
+            client.change(uri, version, dict(range=span(line, 2, 3), text=replacement))
+        info = client.query(uri, "hover", use, col)
+        event = client.diagnostics[uri]
+        assert event["version"] == version and not event["diagnostics"], event["diagnostics"][:2]
+        assert info and info["contents"]["value"] == "cells: list int", info
+        assert info["range"] == span(use, col, col + 5)
+        target = client.query(uri, "definition", use, col)
+        assert target == dict(uri=uri, range=span(definition, param, param + 5)), target
+    client.close(uri)
+
+
+def check(client, root, formulas):
     caps = client.request("initialize", processId=None, rootUri=root.as_uri(),
                           capabilities={})["capabilities"]
     assert caps["positionEncoding"] == "utf-16" and caps["referencesProvider"]
@@ -275,17 +304,25 @@ def check(client, root):
     assert not client.diagnostics[article.as_uri()]["diagnostics"]
     client.close(article.as_uri())
     bibliography(client, root, legend)
+    if formulas:
+        formula_paper(client, root)
     assert client.request("shutdown") is None
     client.send("exit", {})
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("server", type=Path)
+    parser.add_argument("--formulas", action="store_true", help="check the 100-formula paper on a release build")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
-            [sys.argv[1]], stdout=subprocess.PIPE, stdin=subprocess.PIPE) as server:
+            [args.server.resolve(strict=True)], stdout=subprocess.PIPE, stdin=subprocess.PIPE) as server:
         try:
-            check(Client(server), Path(tmp))
+            check(Client(server), Path(tmp), args.formulas)
             assert server.wait(timeout=5) == 0
         finally:
             if server.poll() is None:
                 server.kill()
     print("stdio, UTF-16 edits, diagnostics, definitions, hover, completion, semantic tokens and bibliography references OK")
+    if args.formulas:
+        print("100 formulas, preamble hover, edit and undo OK")

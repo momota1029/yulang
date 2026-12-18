@@ -295,6 +295,22 @@ Playground と PDF の手順でも、資料の検索、保存と復元、ネイ�
 通常の参照検索では対応する版のトークンを走査する。実行時に選ばれる出典の決定、
 複数ディレクトリの一括検索、他の LSP クライアントの検証は範囲外である。
 
+### 長い前置部と本文の編集
+
+`c151014348` の release 版で [100 式の原稿](speed.md#レコードの同じ項目を伝えるときに頂点番号だけを積む)
+を開いた。デバッグ版で入れ子の上限に達した 579 行目では、`cells[k+1]` の `cells`
+に `cells: list int` が表示され、560 行目の仮引数の位置へ移動できた。本文の 51 番目の
+式で `x` を `y` に変え、再び `x` に戻した。三つの版で診断は空で、型の表示と定義位置が
+一致した。この型は原稿に書かれた注釈である。デバッグ版の再帰の上限は変更していない。
+同じ release 版で Neovim の操作も成功した。
+
+```sh
+cargo build --locked --release -p yulang-lsp
+server="${CARGO_TARGET_DIR:-target}/release/yulang-lsp"
+python3 -B tools/census/yulang_lsp.py "$server" --formulas
+python3 -B tools/census/yulang_nvim.py "$server"
+```
+
 ### 構文エラーが複数あるとき
 
 `845c675468` では、最初に構文エラーを検出したファイルについて、
