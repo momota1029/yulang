@@ -330,7 +330,34 @@ pub enum YulangLanguage {}
 impl Language for YulangLanguage {
     type Kind = SyntaxKind;
 
+    #[inline]
     fn kind_from_raw(raw: RowanSyntaxKind) -> Self::Kind {
+        // Every CST traversal decodes tags. Evaluate the sparse mapping
+        // once at build time, including its holes and unknown tags.
+        const LEN: usize = SyntaxKind::MathEscape as usize + 1;
+        const KINDS: [SyntaxKind; LEN] = {
+            let mut table = [SyntaxKind::Unknown; LEN];
+            let mut i = 0;
+            while i < LEN {
+                table[i] = YulangLanguage::decode(RowanSyntaxKind(i as u16));
+                i += 1;
+            }
+            table
+        };
+        KINDS
+            .get(raw.0 as usize)
+            .copied()
+            .unwrap_or_else(|| Self::decode(raw))
+    }
+
+    #[inline]
+    fn kind_to_raw(kind: Self::Kind) -> RowanSyntaxKind {
+        kind.into()
+    }
+}
+
+impl YulangLanguage {
+    const fn decode(raw: RowanSyntaxKind) -> SyntaxKind {
         match raw.0 {
             value if value == SyntaxKind::InlineMathExpression as u16 => {
                 SyntaxKind::InlineMathExpression
@@ -765,10 +792,6 @@ impl Language for YulangLanguage {
             _ => SyntaxKind::Unknown,
         }
     }
-
-    fn kind_to_raw(kind: Self::Kind) -> RowanSyntaxKind {
-        kind.into()
-    }
 }
 
 pub type SyntaxNode = rowan::SyntaxNode<YulangLanguage>;
@@ -777,6 +800,17 @@ pub type SyntaxToken = rowan::SyntaxToken<YulangLanguage>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_matches_sparse_decoder_for_every_rowan_tag() {
+        for tag in 0..=u16::MAX {
+            let raw = RowanSyntaxKind(tag);
+            assert_eq!(
+                YulangLanguage::kind_from_raw(raw),
+                YulangLanguage::decode(raw)
+            );
+        }
+    }
 
     #[test]
     fn yumark_syntax_kinds_round_trip_through_rowan() {
