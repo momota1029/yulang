@@ -3191,6 +3191,9 @@ Rust の [再帰呼び出し](../../crates/yu-core/src/effect/nominal/syntax/scr
 同じ `parallel` を用いる。照合の形だけで交換を拒否せず、引数ごとの
 捕捉元と許可は従来の転送経路で検査する。ソースの腕からその経路を
 得る Rust の処理を `parallel` が証明するわけではない。
+型が `bool` と分かっている仮引数を直接調べ、ガードのない `true` と
+`false` の二腕を持つ `case` でも、同じ交換を使う。既存の真偽値分岐の
+判定を使い、計算を含む照合対象をこの条件には含めない。
 
 [ScriptFreshCallback](../../lean/Fresh/ScriptFreshCallback.lean) の
 `Layout.replay` と `Layout.invoke` が扱うのは、この保存した環境を開く処理である。

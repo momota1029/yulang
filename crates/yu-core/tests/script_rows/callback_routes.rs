@@ -559,6 +559,28 @@ run(9, go(4, z, z))"#
 }
 
 #[test]
+fn a_boolean_case_preserves_recursive_callback_exchange() {
+    let pure = r#"our go(n: int, done: bool, f, g) = case done:
+    true -> f() * 10 + g()
+    false -> go(n - 1, n == 1, g, f)
+go(2, false, \() -> 1, \() -> 2)
+go(3, false, \() -> 1, \() -> 2)"#;
+    assert_eq!(roots(pure), ["12", "21"]);
+    let handled = format!(
+        r#"{NUMBERED}our go(n: int, done: bool, f: () -> [ask] _, g) = case done:
+    true -> f() * 10 + g()
+    false -> run(n, go(n - 1, n == 1, g, f))
+our z() = ask::get()
+run(9, go(0, true, z, z))
+run(9, go(1, false, z, z))
+run(9, go(2, false, z, z))
+run(9, go(3, false, z, z))
+run(9, go(4, false, z, z))"#
+    );
+    assert_eq!(roots(&handled), ["99", "91", "29", "93", "49"]);
+}
+
+#[test]
 fn recursion_from_inside_a_callback_restores_each_saved_argument() {
     let src = format!(
         r#"{NUMBERED}our a(n: int, h) = run(n, h (\() -> ask::get()))

@@ -544,7 +544,7 @@ impl Driver<'_> {
             return None;
         }
         if f.body.descendants().any(|n| match n.kind() {
-            K::CaseArm => !scalar_case_arm(&n, &scalars),
+            K::CaseArm => !scalar_case_arm(&n, &scalars) && !boolean_case_arm(&n, &scalars, local),
             K::BindingStatement | K::LambdaExpression | K::CatchArm => true,
             _ => false,
         }) {
@@ -805,17 +805,28 @@ pub(in super::super) fn unit_lambda(node: &Node) -> bool {
 
 // These arms do not add bindings, evaluate a guard, or move a handler
 // boundary. A closed recipe can read the same scalar formal as in an if.
+fn case_formal(arm: &Node) -> Option<(String, Node)> {
+    let case = arm.parent()?.parent()?;
+    if case.kind() != K::CaseExpression {
+        return None;
+    }
+    let [subject, block] = children(&case, [K::CaseScrutinee, K::CaseBlock]).ok()?;
+    let chain = one(&subject, K::OperatorChain).ok()?;
+    let id = one(&chain, K::IdentifierExpression).ok()?;
+    Some((identifier(&id).ok()?, block))
+}
+
+fn boolean_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>, local: &Env) -> bool {
+    let Some((name, block)) = case_formal(arm) else {
+        return false;
+    };
+    scalars.contains(&name)
+        && local.get(&name).and_then(Data::upper_tag) == Some(Base::Bool)
+        && super::super::control::boolean_arms(&block).is_some()
+}
+
 fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> bool {
     let Ok((pat, None, _)) = super::super::control::case_arm(arm) else {
-        return false;
-    };
-    let Some(case) = arm.parent().and_then(|block| block.parent()) else {
-        return false;
-    };
-    if case.kind() != K::CaseExpression {
-        return false;
-    }
-    let Ok([subject, _]) = children(&case, [K::CaseScrutinee, K::CaseBlock]) else {
         return false;
     };
     let mut atoms = pat.children();
@@ -827,11 +838,7 @@ fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> 
         },
         _ => false,
     };
-    simple
-        && one(&subject, K::OperatorChain)
-            .and_then(|chain| one(&chain, K::IdentifierExpression))
-            .and_then(|id| identifier(&id))
-            .is_ok_and(|name| scalars.contains(&name))
+    simple && case_formal(arm).is_some_and(|(name, _)| scalars.contains(&name))
 }
 
 // A complete positional self-application can use either call syntax.
