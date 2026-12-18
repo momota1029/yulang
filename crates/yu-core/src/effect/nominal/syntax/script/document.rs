@@ -121,10 +121,30 @@ impl ManuscriptSession {
         text: Arc<str>,
         literal: impl FnMut(&str),
     ) -> Result<(&Script, bool), Diagnostic> {
+        self.compile_from(text, None, literal)
+    }
+
+    /// Resolve all user modules against a single in-memory revision, with
+    /// the same path candidates as compile(). Never fall back to disk.
+    pub fn compile_with_sources(
+        &mut self,
+        text: Arc<str>,
+        sources: &HashMap<PathBuf, Arc<str>>,
+        literal: impl FnMut(&str),
+    ) -> Result<(&Script, bool), Diagnostic> {
+        self.compile_from(text, Some(sources), literal)
+    }
+
+    fn compile_from(
+        &mut self,
+        text: Arc<str>,
+        sources: Option<&modules::Sources>,
+        literal: impl FnMut(&str),
+    ) -> Result<(&Script, bool), Diagnostic> {
         let mut lib = Prelude::standard()?.clone();
         lib.render_site = Some(self.site);
         let surface = Prefix::parse(&mut self.prefix, &lib, text.clone())?;
-        let link = lib.link_script(&surface, Some(&self.file), false)?;
+        let link = lib.link_script(&surface, Some(&self.file), false, sources)?;
         render::math_literals(&surface.root, link.as_ref(), literal);
         let mut inputs = Inputs::default();
         let mut key = Key::extract(&surface, &text, link.as_ref(), &mut inputs);

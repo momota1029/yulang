@@ -14,6 +14,7 @@ mod bundled;
 mod chapters;
 use super::prelude::ScriptModule;
 mod files;
+pub(super) type Sources = HashMap<PathBuf, std::sync::Arc<str>>;
 use files::Directories;
 mod imports;
 mod reexports;
@@ -226,6 +227,7 @@ impl Link {
         path: Option<&Path>,
         test: bool,
         embeds: &[rowan::TextSize],
+        sources: Option<&Sources>,
     ) -> Result<Self, Diagnostic> {
         let mut link = Link {
             entry: Some(root.clone()),
@@ -234,7 +236,13 @@ impl Link {
         let mut pending = Vec::new();
         let mut active = HashSet::new();
         let folder = path.and_then(Directories::for_file);
-        if let Some(file) = path.and_then(|p| p.canonicalize().ok()) {
+        if let Some(file) = path.and_then(|p| {
+            if sources.is_some() {
+                Some(p.to_owned())
+            } else {
+                p.canonicalize().ok()
+            }
+        }) {
             active.insert(file);
         }
         let mut loader = Loader {
@@ -243,6 +251,7 @@ impl Link {
             link: &mut link,
             pending: &mut pending,
             active,
+            sources,
         };
         loader.collect(None, root, folder.as_ref(), embeds)?;
         // Module segments are installed by mount after each child is
@@ -796,6 +805,7 @@ struct Loader<'a> {
     link: &'a mut Link,
     pending: &'a mut Vec<Pending>,
     active: HashSet<PathBuf>,
+    sources: Option<&'a Sources>,
 }
 
 impl Loader<'_> {
@@ -953,13 +963,20 @@ impl Loader<'_> {
     ) -> Result<usize, Diagnostic> {
         let failure = |e| error(node, Cause::ModuleLoad(Box::new(e)));
         let dir = folder.ok_or_else(|| failure(ModuleError::NoDirectory(name.into())))?;
-        let file = dir.select(name).map_err(failure)?;
+        let file = dir.select(name, self.sources).map_err(failure)?;
         let io = |e: std::io::Error| failure(ModuleError::Io(file.clone(), e.kind()));
-        let path = file.canonicalize().map_err(io)?;
+        let path = if self.sources.is_some() {
+            file.clone()
+        } else {
+            file.canonicalize().map_err(io)?
+        };
         if !self.active.insert(path.clone()) {
             return Err(failure(ModuleError::Cycle(file)));
         }
-        let text: std::sync::Arc<str> = fs::read_to_string(&path).map_err(io)?.into();
+        let text = match self.sources {
+            Some(files) => files[&path].clone(),
+            None => fs::read_to_string(&path).map_err(io)?.into(),
+        };
         let original = super::SourceFile(std::sync::Arc::new((file.clone(), text.clone())));
         let locate = |mut d: Diagnostic| {
             if d.source.is_none() {

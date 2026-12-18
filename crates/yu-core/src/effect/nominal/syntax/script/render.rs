@@ -42,7 +42,7 @@ impl Prelude {
         let mut lib = self.clone();
         lib.render_site = Some((format, field));
         let surface = lib.surface(text)?;
-        let link = lib.link_script(&surface, Some(file), false)?;
+        let link = lib.link_script(&surface, Some(file), false, None)?;
         math_literals(&surface.root, link.as_ref(), &mut literal);
         lib.compile_linked(surface, &link, false, None, None, None)
     }

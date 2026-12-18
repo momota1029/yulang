@@ -283,3 +283,49 @@ fn each_chapter_selects_its_own_inline_dictionary_for_the_parent_format() {
         "<p>式　a &lt; b</p><p>値　3</p>\n"
     );
 }
+
+#[test]
+fn in_memory_chapters_use_the_same_search_and_never_read_a_missing_file_from_disk() {
+    use std::{collections::HashMap, sync::Arc};
+    let book = Book::new("memory");
+    let root = book.0.join("main.yu");
+    let child = book.0.join("chapter.yu");
+    let alt = book.0.join("main/chapter/mod.yu");
+    let src: Arc<str> = format!("{FORMAT}{DRAW}...\n\\embed mod chapter").into();
+    let mut files = HashMap::from([(root.clone(), src.clone())]);
+    let mut session = ManuscriptSession::new(&root, "html", "site");
+    let mut render = |files: &HashMap<PathBuf, Arc<str>>| {
+        session
+            .compile_with_sources(src.clone(), files, |_| {})
+            .map(|(s, reused)| (output(s, &[]), reused))
+    };
+    book.write("chapter.yu", &format!("{SEND}disk"));
+    assert!(
+        matches!(render(&files).unwrap_err().cause, Cause::ModuleLoad(e) if matches!(*e, ModuleError::Missing(..)))
+    );
+    for (word, reused) in [("甲", false), ("乙", true)] {
+        let text = format!("{SEND}{word}");
+        files.insert(child.clone(), text.clone().into());
+        book.write("chapter.yu", &text);
+        assert_eq!(
+            render(&files).unwrap(),
+            (output(&book.compile(&src).unwrap(), &[]), reused)
+        );
+    }
+    files.insert(alt.clone(), format!("{SEND}other").into());
+    assert!(
+        matches!(render(&files).unwrap_err().cause, Cause::ModuleLoad(e) if matches!(*e, ModuleError::Conflict(..)))
+    );
+    files.remove(&alt);
+    files.insert(child.clone(), format!("{SEND}\\embed mod main").into());
+    assert!(
+        matches!(render(&files).unwrap_err().cause, Cause::ModuleLoad(e) if matches!(*e, ModuleError::Cycle(_)))
+    );
+    files.insert(child.clone(), format!("{SEND}\\unknown;").into());
+    assert_eq!(
+        render(&files).unwrap_err().source.as_deref(),
+        Some(child.as_path())
+    );
+    files.insert(child, format!("{SEND}復帰").into());
+    assert!(render(&files).unwrap().0.contains("復帰"));
+}

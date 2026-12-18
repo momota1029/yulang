@@ -29,7 +29,11 @@ impl Directories {
 
     // FileSearch.select_exact. Check for ambiguity before opening
     // either file. Never retry after a read or parse error.
-    pub fn select(&self, name: &str) -> Result<PathBuf, ModuleError> {
+    pub fn select(
+        &self,
+        name: &str,
+        sources: Option<&super::Sources>,
+    ) -> Result<PathBuf, ModuleError> {
         let forms = |dir: &Path| {
             let base = dir.join(name);
             [base.with_extension("yu"), base.join("mod.yu")]
@@ -37,20 +41,27 @@ impl Directories {
         let mut found = None;
         for dir in std::iter::once(self.beside.as_path()).chain(self.below.as_deref()) {
             for path in forms(dir) {
-                match path.metadata() {
-                    Ok(meta) if meta.is_file() => {
-                        if let Some(first) = found {
-                            return Err(ModuleError::Conflict(first, path));
+                let exists = if let Some(files) = sources {
+                    files.contains_key(&path)
+                } else {
+                    match path.metadata() {
+                        Ok(meta) => meta.is_file(),
+                        Err(e)
+                            if matches!(
+                                e.kind(),
+                                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                            ) =>
+                        {
+                            false
                         }
-                        found = Some(path);
+                        Err(e) => return Err(ModuleError::Io(path, e.kind())),
                     }
-                    Ok(_) => (),
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                        ) => {}
-                    Err(e) => return Err(ModuleError::Io(path, e.kind())),
+                };
+                if exists {
+                    if let Some(first) = found {
+                        return Err(ModuleError::Conflict(first, path));
+                    }
+                    found = Some(path);
                 }
             }
         }

@@ -307,7 +307,7 @@ impl Prelude {
         tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
-        let mut link = self.link_script(&surface, file, test)?;
+        let mut link = self.link_script(&surface, file, test, None)?;
         if tests.is_some()
             && let Some(link) = &mut link
         {
@@ -321,11 +321,12 @@ impl Prelude {
         surface: &super::surface::Surface,
         file: Option<&std::path::Path>,
         test: bool,
+        sources: Option<&super::modules::Sources>,
     ) -> Check<Option<super::modules::Link>> {
         let root = &surface.root;
         let embeds = &surface.embeds;
         (!embeds.is_empty() || root.children().any(super::modules::needs_link))
-            .then(|| super::modules::Link::collect(self, root, file, test, embeds))
+            .then(|| super::modules::Link::collect(self, root, file, test, embeds, sources))
             .transpose()
     }
 
