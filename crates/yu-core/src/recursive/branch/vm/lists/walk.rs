@@ -8,7 +8,21 @@ use std::{
 };
 
 #[derive(Default)]
-pub(in super::super) struct Walks(HashMap<usize, Cursor>, HashMap<usize, Offsets>);
+pub(in super::super) struct Walks {
+    walks: HashMap<usize, Cursor>,
+    offsets: HashMap<usize, Offsets>,
+    seeks: Vec<Seek>,
+}
+
+// An entry never owns the root, payload or a handler snapshot. While
+// the weak reference lives its allocation address cannot be recycled.
+#[derive(Default)]
+struct Seek {
+    root: Weak<Node>,
+    index: usize,
+    leaf: Weak<Node>,
+    offset: usize,
+}
 
 #[derive(Default)]
 struct Offsets {
@@ -18,6 +32,32 @@ struct Offsets {
 }
 
 impl Walks {
+    pub(super) fn read(&mut self, xs: &List, i: usize) -> Option<Value> {
+        use crate::fatal::Indexed;
+        const SIZE: usize = 256;
+        let root = xs.0.as_ref()?;
+        if !matches!(root.as_ref(), Node::Link { len: 32.., .. }) {
+            return xs.get(i).cloned();
+        }
+        if self.seeks.is_empty() {
+            self.seeks.resize_with(SIZE, Seek::default);
+        }
+        let address = Rc::as_ptr(root);
+        let entry = &mut self.seeks[(i ^ (address.addr() >> 4)) % SIZE];
+        if entry.index == i && entry.root.as_ptr() == address {
+            // The live root still owns the path we followed.
+            return entry.leaf.upgrade()?.item(entry.offset).cloned();
+        }
+        let (leaf, offset) = xs.seek(i)?;
+        *entry = Seek {
+            root: Rc::downgrade(root),
+            index: i,
+            leaf: Rc::downgrade(leaf),
+            offset,
+        };
+        leaf.item(offset).cloned()
+    }
+
     // Length columns are immutable. On a jump or a resumed snapshot
     // with another identity, recompute the prefix from the start.
     pub(super) fn segment(
@@ -26,7 +66,7 @@ impl Walks {
         sizes: &List,
         pos: usize,
     ) -> Option<(usize, usize)> {
-        let cursor = self.1.entry(slot).or_default();
+        let cursor = self.offsets.entry(slot).or_default();
         let root = sizes.0.as_ref()?;
         if cursor.root.as_ptr() != Rc::as_ptr(root) || pos < cursor.next {
             *cursor = Offsets {
@@ -51,7 +91,7 @@ impl Walks {
     }
 
     pub(super) fn at(&mut self, slot: usize, xs: &List, i: usize) -> Option<Value> {
-        self.0.entry(slot).or_default().at(xs, i)
+        self.walks.entry(slot).or_default().at(xs, i)
     }
 }
 
@@ -76,6 +116,11 @@ impl Cursor {
         };
         loop {
             match node.as_ref() {
+                Node::One(v) => {
+                    self.next = i + 1;
+                    self.offset = 0;
+                    return Some(v.clone());
+                }
                 Node::Leaf(items) => {
                     let v = items.get(offset)?.clone();
                     self.next = i + 1;
@@ -106,6 +151,33 @@ impl Cursor {
 mod tests {
     use super::*;
     use crate::fatal::Indexed;
+
+    #[test]
+    fn sparse_reads_survive_collisions_switches_and_flattening_without_owning_a_root() {
+        let mut reads = Walks::default();
+        let start = List::one(Value::Bit(true));
+        let mut a = start.clone();
+        for _ in 0..12 {
+            a = a.append(&a).unwrap();
+        }
+        let b = List::one(Value::Bit(false)).append(&a).unwrap();
+        let weak = Rc::downgrade(b.0.as_ref().unwrap());
+        for i in [0, 0, 256, 0, 4095, 4096] {
+            assert_eq!(reads.read(&b, i).as_ref(), b.get(i));
+        }
+        assert!(matches!(b.0.as_deref(), Some(Node::Link {flat,..}) if flat.get().is_none()));
+        for i in [0, 1, 2030, 4095] {
+            for xs in [&a, &b, &b, &a] {
+                assert_eq!(reads.read(xs, i).as_ref(), xs.get(i));
+            }
+        }
+        let _ = b.slice();
+        for i in [0, 256, 256, 4096] {
+            assert_eq!(reads.read(&b, i).as_ref(), b.get(i));
+        }
+        drop(b);
+        assert!(weak.upgrade().is_none());
+    }
 
     #[test]
     fn variable_rows_keep_offsets_after_rewind_and_switch() {

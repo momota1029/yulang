@@ -23,6 +23,7 @@ impl List {
         std::iter::from_fn(move || {
             loop {
                 match next.take().or_else(|| pending.pop())? {
+                    Node::One(v) => return Some(std::slice::from_ref(v)),
                     Node::Leaf(items) => return Some(items.as_ref()),
                     Node::Link { left, right, .. } => {
                         pending.push(right.0.as_deref()?);

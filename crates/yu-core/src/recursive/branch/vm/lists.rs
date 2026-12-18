@@ -269,6 +269,7 @@ impl Instruction {
                 // BigInt addition is exact. An arithmetic shift rounds down.
                 Slot::scalar(Value::Num((number(*lo)? + number(*hi)?) >> 1usize))
             }
+            Op::Pack(xs) if xs.len() == 1 => Slot::List(List::one(values(xs[0])?.clone())),
             Op::Pack(xs) => Slot::List(List::leaf(
                 xs.iter()
                     .map(|i| values(*i).cloned())
@@ -292,10 +293,15 @@ impl Instruction {
                 Slot::List(list(if *flag { *yes } else { *no })?.clone())
             }
             Op::Read(xs, key) => {
-                return Some(
-                    fatal::checked_index(list(*xs)?, number(*key)?)
-                        .map(|v| Slot::scalar(v.clone())),
-                );
+                let xs = list(*xs)?;
+                let key = number(*key)?;
+                if let Ok(i) = usize::try_from(key)
+                    && i < xs.len()
+                {
+                    Slot::scalar(walks.read(xs, i)?)
+                } else {
+                    return Some(fatal::checked_index(xs, key).map(|v| Slot::scalar(v.clone())));
+                }
             }
             Op::Walk(xs, key) => {
                 let xs = list(*xs)?;
@@ -402,6 +408,8 @@ impl std::ops::Deref for Chunk {
 }
 
 enum Node {
+    // A singleton (in particular [x] + xs) needs only the node allocation.
+    One(Value),
     Leaf(Chunk),
     Link {
         len: usize,
@@ -412,7 +420,14 @@ enum Node {
 }
 
 impl List {
-    pub(super) fn leaf(items: Vec<Value>) -> Self {
+    fn one(value: Value) -> Self {
+        Self(Some(Rc::new(Node::One(value))))
+    }
+
+    pub(super) fn leaf(mut items: Vec<Value>) -> Self {
+        if items.len() == 1 {
+            return Self::one(items.pop().unwrap());
+        }
         Self((!items.is_empty()).then(|| {
             Rc::new(Node::Leaf(Chunk {
                 range: 0..items.len(),
@@ -424,6 +439,7 @@ impl List {
     fn len(&self) -> usize {
         match self.0.as_deref() {
             None => 0,
+            Some(Node::One(_)) => 1,
             Some(Node::Leaf(xs)) => xs.len(),
             Some(Node::Link { len, .. }) => *len,
         }
@@ -453,7 +469,8 @@ impl List {
             return None;
         }
         let mut out = Self::default();
-        let mut pending = vec![(self, front, end)];
+        let mut pending = smallvec::SmallVec::<[(&List, usize, usize); 4]>::new();
+        pending.push((self, front, end));
         while let Some((xs, start, end)) = pending.pop() {
             if start == end {
                 continue;
@@ -463,6 +480,7 @@ impl List {
                 continue;
             }
             match xs.0.as_deref()? {
+                Node::One(_) => unreachable!("nonempty proper subrange of one item"),
                 Node::Leaf(chunk) => {
                     let start = chunk.range.start + start;
                     let end = chunk.range.start + end;
@@ -507,6 +525,7 @@ impl List {
     pub(super) fn slice(&self) -> &[Value] {
         match self.0.as_deref() {
             None => &[],
+            Some(Node::One(v)) => std::slice::from_ref(v),
             Some(Node::Leaf(xs)) => xs,
             Some(Node::Link { len, flat, .. }) => flat.get_or_init(|| {
                 let mut out = Vec::with_capacity(*len);
@@ -527,32 +546,43 @@ impl fatal::Indexed for List {
         List::len(self)
     }
 
-    // ScriptList.Chunk.seek_exact. Skip an entire left subtree by
-    // subtracting its cached length. A flat cache is optional.
-    fn get(&self, mut i: usize) -> Option<&Value> {
-        let mut tree = self;
-        if i >= tree.len() {
-            return None;
+    fn get(&self, i: usize) -> Option<&Value> {
+        let (node, offset) = self.seek(i)?;
+        node.item(offset)
+    }
+}
+
+impl Node {
+    fn item(&self, i: usize) -> Option<&Value> {
+        match self {
+            Self::One(v) => (i == 0).then_some(v),
+            Self::Leaf(xs) => xs.get(i),
+            Self::Link { flat, .. } => flat.get()?.get(i),
         }
-        loop {
-            match tree.0.as_deref()? {
-                Node::Leaf(xs) => return xs.get(i),
-                Node::Link {
-                    left, right, flat, ..
-                } => {
-                    if let Some(xs) = flat.get() {
-                        return xs.get(i);
-                    }
-                    let n = left.len();
-                    if i < n {
-                        tree = left
-                    } else {
-                        i -= n;
-                        tree = right
-                    }
-                }
+    }
+}
+
+impl List {
+    // ScriptList.Chunk.seek_exact. Either stop at a leaf or at a node
+    // with a completed, immutable flat cache.
+    fn seek(&self, mut i: usize) -> Option<(&Rc<Node>, usize)> {
+        let mut node = self.0.as_ref()?;
+        while let Node::Link {
+            left, right, flat, ..
+        } = node.as_ref()
+        {
+            if flat.get().is_some() {
+                break;
             }
+            let n = left.len();
+            node = if i < n {
+                left.0.as_ref()?
+            } else {
+                i -= n;
+                right.0.as_ref()?
+            };
         }
+        Some((node, i))
     }
 }
 
@@ -563,7 +593,7 @@ impl Drop for List {
         let Some(mut node) = self.0.take() else {
             return;
         };
-        let mut todo = Vec::new();
+        let mut todo = smallvec::SmallVec::<[Rc<Node>; 4]>::new();
         loop {
             if let Ok(Node::Link {
                 mut left,
