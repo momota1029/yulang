@@ -434,3 +434,29 @@ $id(y)$",
         }
     }
 }
+
+#[test]
+fn editing_call_style_keeps_the_same_inferred_interface_and_output() {
+    let mut session = Incremental::default();
+    for (division, call) in [
+        ("builtin::int_div s.n i", "weighted s 2"),
+        ("builtin::int_div s.n: i", "weighted s: 2"),
+        ("builtin::int_div(s.n, i)", "weighted(s, 2)"),
+        ("builtin::int_div(s.n)(i)", "weighted s 2"),
+    ] {
+        let src = format!(
+            "struct scale {{n:int}}
+my weighted(s: scale, i: int) = {division}
+our below(s: scale, limit) = {{ my w = {call}; w < limit }}
+my factor = scale {{n:9,}}
+say: below factor 5
+say: below factor 4"
+        );
+        let (types, output) = compare(&mut session, &src);
+        assert_eq!(output, "true\nfalse\n");
+        assert_eq!(
+            types,
+            [("below".into(), Some("scale -> float -> bool".into()))]
+        );
+    }
+}
