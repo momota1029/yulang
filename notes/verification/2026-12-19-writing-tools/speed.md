@@ -750,3 +750,84 @@ MuPDF の ICC 非対応の警告は残る。
 [release 版の LSP](README.md#長い前置部と本文の編集)でも 100 式の編集・取り消し、
 Neovim での補完・定義移動・色分けを確認した。Wasm の再計時、ワークスペース全体のテスト、
 Lean のビルドと公理監査は今回行っていない。
+
+## 関数本体の特殊化で字句環境の名前表を共有する
+
+2026-12-19。比較元は `40df30b1c5`、核のモデルは `885286d7fe`、実装は `0eca81b13e`。
+
+[以前の内訳](../2026-12-18-compile-phases/README.md)で、100 式の原稿には
+`apply::finish` を経た関数本体が 132 個あり、合計 5,759 回処理された。
+この区間には本体の式の処理も含まれる。各回の入力、選んだ辞書、効果の宛先、発行する命令は
+異なり得る。同一の本体や呼出位置を理由に実行結果を再利用することはできない。
+
+### 共有の範囲と費用
+
+[名前解決](../../../spec/03-expressions.md)と
+[適用](../../../lean/Yulang/PartialEvaluation.lean)では、新しい束縛が以前の環境を
+書き換えないことが必要になる。
+[字句環境](../../../crates/yu-core/src/effect/nominal/syntax/script/flow.rs)を
+分岐、ブロック、ラムダ、継続のために複製する時点で、従来は表のキーと各値を複製していた。
+新しい版は `Rc<Fields>` を複製する。表の共有だけなら名前数によらず定数時間で済む。
+書き換え可能な参照が必要で、ほかに表を持つ環境があるときだけ `Rc::make_mut` が表を複製する。
+共有していない表はその場で編集できる。空の環境を新規作成するときも `Rc` の確保が一回増える。
+分岐後すぐに束縛を増やす処理や短い関数で、確保と参照カウントの負担が上回る可能性がある。
+
+- 既存の標準プレリュードの宣言表とモジュール単位の公開表を同じ方法で共有する。
+  新しい永続キャッシュはない。別のプレリュードは従来どおり独立に構築する。
+- 引数の束縛、再帰の引数の変換、ハンドラーの捕捉、辞書の設定、`with` の非公開名の復元も
+  書き換え可能な表を通す。値が指す実行時の参照、字句環境のほかの成分、型検査と実行の順序は
+  変更していない。失敗した分岐を捨てても、共有元の表には変更が残らない。
+- [LexicalFrames.equivalent](../../../lean/Yulang/LexicalFrames.lean) は、各フレームから読める
+  表が初めに一致し、更新先のセルをほかのフレームが読まないという条件の下で、
+  任意の有限回の複製と更新の後も、即座に複製するモデルと全フレームの表が一致することを示す。
+  名前の表を一つの値としたモデルであり、Rust の参照カウントや処理系全体との対応は未証明。
+  単独のターゲットをビルドし、この定理が公理に依存しないことを確認した。
+
+### 照合手順
+
+```sh
+tmp=$(mktemp -d)
+printf '%s\n' 'import Yulang.LexicalFrames' '#print axioms Yulang.LexicalFrames.equivalent' > "$tmp/FrameAudit.lean"
+(cd lean && LEAN_NUM_THREADS=2 lake build --wfail Yulang.LexicalFrames &&
+  lake env lean --trust=0 "$tmp/FrameAudit.lean")
+cargo test --locked -p yu-core --features syntax,pdf --lib -- 'syntax::script::' --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf \
+  --test script_handlers --test script_handler_state --test script_resumed_hygiene \
+  --test script_escape --test script_choice --test script_lazy --test script_poly --test script_tail \
+  --test script_stored_arrows --test script_operation_callbacks --test script_patterns \
+  --test script_partial_annotations --test script_imports --test script_reexports -- --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf \
+  --test script_modules --test script_order --test script_casts --test script_incremental \
+  --test script_surface --test script_text --test script_rows --test editor --test yumark_chapters \
+  --test script_shape_diagnostics --test script_errors --test script_apply -- --test-threads=2
+```
+
+単体 122 件、結合 195 件と 1,052 件が成功した。計測専用 12 件は対象外。
+分岐のどちらからも書き換えられる場合、別のコンパイルで標準の名前表を空にした場合、
+二つの分岐で同じ変数名を別の値に束縛して同じ部分適用を呼ぶ場合を追加した。
+`cargo fmt --check`、`cargo xtask check-graph`、`cargo check --workspace --locked`、
+`cargo check --locked -p yu-core --no-default-features` と
+`cargo check --locked -p yu-core --features syntax,pdf --lib --tests` は成功した。
+
+その後、`cargo test --locked -p yu-core --features syntax,pdf --test script_handlers -- two_resumes_shadow`
+で[同じ継続を二度呼び出す検査](../../../crates/yu-core/tests/script_handlers.rs)を一件追加した。
+標準出力は順に 30 と 70 で、両方の再開結果をまとめた値、元の変数、元の部分適用を並べた組は
+`(33073, 1, 3)` となる。変更前後の release 版 CLI でも同じ結果になった。
+
+[release 版の照合手順](#レコードの同じ項目を伝えるときに頂点番号だけを積む)の
+比較元を `40df30b1c5`、候補を `0eca81b13e` とした。
+`tools/census/authoring_outputs.py` で通常例 40 本の型・出力・実行後の値、四つの診断、
+別行式 100 個・別章・BibTeX・TOML の初回・編集・取り消しの PDF と原稿位置が一致した。
+`tools/census/yumark_sources.py` では自作の読み手と書式、HTML と PDF の更新と復元を確認した。
+MuPDF は ICC 非対応の警告を出した。
+
+[Playground と PDF](README.md#playground-と-pdf)の手順で、縦タブ、26 例、補完と定義への移動、
+オフラインでの差分更新、保存・復元と、ネイティブ版との PDF の一致を検査した。
+`cargo test --locked -p yulang-lsp` の 2 件と
+[リリース版の LSP](README.md#長い前置部と本文の編集)での数式の変更・取り消し、
+Neovim での補完・色分け・章や文献の定義への移動が成功した。
+ワークスペース全体のテストと Lean 全体の公理監査は行っていない。
+
+この変更については、[同一プロセスでの比較](#同一プロセスで型注釈と数値演算を比較する)と
+同じ方法で新旧両方のコンパイラをリンクできることまで確認した。
+累計 18 起動後の追加計時は行っていない。今回の変更を含む初回と編集時の所要時間は未確認。

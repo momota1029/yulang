@@ -38,6 +38,32 @@ fn playground_examples_use_the_script_entry() {
 }
 
 #[test]
+fn two_resumes_shadow_a_name_without_rebinding_the_captured_partial() {
+    let src = r"act ask:
+    our get: () -> int
+my both(thunk: [ask] int) = catch thunk:
+    ask::get(), k -> {
+        my first = k 3
+        my second = k 7
+        first * 1000 + second
+    }
+my outer x =
+    my add = \a b -> x + a + b
+    my plus = add 2
+    my result = both {
+        my branch = ask::get()
+        my x = branch * 10
+        say x
+        plus x
+    }
+    (result, x, plus 0)
+outer 1";
+    let (roots, output) = run(src);
+    assert_eq!(output, "30\n70\n");
+    assert_eq!(roots, ["(33073, 1, 3)"]);
+}
+
+#[test]
 fn a_plain_resume_returns_the_raw_value_and_consumes_the_delimiter() {
     assert_eq!(
         ask("catch (ask::get() + 1):\n    ask::get(), k -> k 1\n    x -> x + 100"),
