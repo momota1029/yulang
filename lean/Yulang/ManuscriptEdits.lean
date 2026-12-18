@@ -49,6 +49,22 @@ theorem rebind (old : List (Shape K)) (fresh : List (Piece K))
   | nil => rfl
   | cons x xs ih => cases x <;> simp [shape, inputs, bindSlots, ih]
 
+/-- Each file starts with a fixed key for the resolved path, imports and
+declarations. Keep the boundaries even when adjacent files share offsets.
+The linker supplies one ordered list of files, independently of how many
+times the drawing schedule references any of them. -/
+def filePieces (file : K × List (Piece K)) : List (Piece K) :=
+  .fixed file.1 :: file.2
+
+theorem rebind_files (old fresh : List (K × List (Piece K)))
+    (same : old.map (fun f => (f.1, f.2.map shape)) =
+      fresh.map (fun f => (f.1, f.2.map shape))) :
+    bindSlots ((old.flatMap filePieces).map shape)
+      ((fresh.flatMap filePieces).flatMap inputs) = some (fresh.flatMap filePieces) := by
+  apply rebind
+  have h := congrArg (List.flatMap (fun f : K × List (Shape K) => .fixed f.1 :: f.2)) same
+  simpa [List.map_flatMap, List.flatMap_map, Function.comp_def, filePieces, shape] using h
+
 /-- A result before pagination, with its exact charge against the shared
     piece limit. No absolute paragraph index is stored in L. -/
 structure Entry (prepare : P → Option (L × Nat)) where
