@@ -99,6 +99,21 @@ def check(client, root):
     client.change(uri, 3, dict(text="my bad = ("))
     client.query(uri, "hover")
     assert client.diagnostics[uri] == dict(uri=uri, version=4, diagnostics=[])
+    broken = prefix + "]\r\nmy ok = 3\r\nmy open = [(1"
+    extra = span(0, width, width+1)
+    end = len("my open = [(1")
+    missing = span(2, end, end)
+    client.change(uri, 5, dict(text=broken))
+    client.query(uri, "hover")
+    problems = client.diagnostics[uri]["diagnostics"]
+    assert [p["range"] for p in problems] == [extra, missing, missing], problems
+    assert [p["message"] for p in problems[1:]] == ["expected `)`", "expected `]`"]
+    client.change(uri, 6, dict(range=missing, text=")]"))
+    client.query(uri, "hover")
+    assert client.diagnostics[uri]["diagnostics"] == problems[:1]
+    client.change(uri, 7, dict(range=extra, text=""))
+    client.query(uri, "hover")
+    assert client.diagnostics[uri] == dict(uri=uri, version=7, diagnostics=[])
     client.close(uri)
 
     child = root / "child.yu"
@@ -106,6 +121,11 @@ def check(client, root):
     client.open(uri, "mod child;\nsay child::value")
     client.query(uri, "hover")
     assert client.diagnostics.get(child.as_uri(), {}).get("diagnostics"), client.diagnostics
+    child.write_text(broken)
+    client.send("textDocument/didSave", dict(textDocument=dict(uri=uri)))
+    client.query(uri, "hover")
+    assert client.diagnostics[child.as_uri()]["diagnostics"] == problems
+    assert client.diagnostics[uri]["diagnostics"] == []
     child.write_text("our value = 3")
     client.send("textDocument/didSave", dict(textDocument=dict(uri=uri)))
     resolved = client.query(uri, "definition", 1, 12)

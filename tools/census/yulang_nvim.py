@@ -71,6 +71,19 @@ def check(editor, binary, folder):
         return vim.api.nvim_get_current_line() == arg[1] and #vim.diagnostic.get(0) == 0
     """, prefix + "inc 2")
 
+    editor.input("G$A; ]<CR>my ok = 3<CR>)<Esc>")
+    wait("two unexpected closers", """
+        local issues = vim.diagnostic.get(0)
+        if #issues ~= 2 then return false end
+        table.sort(issues,function(a,b) return a.lnum < b.lnum end)
+        return issues[1].lnum == 1 and issues[1].col == arg[1]
+            and issues[2].lnum == 3 and issues[2].col == 0
+    """, col + len("inc 2; "))
+    editor.input("u")
+    wait("undo both syntax errors", """
+        return vim.api.nvim_buf_line_count(0) == 2 and #vim.diagnostic.get(0) == 0
+    """)
+
     editor.options["completeopt"] = "menuone,noselect"
     lua("vim.lsp.completion.enable(true, ..., 0)", client)
     editor.current.window.cursor = (2, col)

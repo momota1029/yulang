@@ -200,34 +200,30 @@ fn checked_file(
 
 fn validate(file: &yu_syntax::ParsedFile) -> Result<(), Diagnostic> {
     if let Some(r) = file.structural_recoveries().first() {
-        return Err(Diagnostic {
-            range: r.range().clone(),
-            cause: Cause::Syntax,
-            constructor: None,
-            shape: None,
-            origins: None,
-            source: None,
-        });
+        return Err(syntax_error(r.range().clone()));
     }
-    let issues = file.syntax_diagnostics().map_err(|_| Diagnostic {
-        range: 0..file.source().len(),
+    if let Some(issue) = syntax_issues(file)?.first() {
+        return Err(syntax_error(issue.primary().clone()));
+    }
+    Ok(())
+}
+
+fn syntax_issues(
+    file: &yu_syntax::ParsedFile,
+) -> Result<Vec<yu_syntax::SyntaxDiagnostic>, Diagnostic> {
+    file.syntax_diagnostics()
+        .map_err(|_| syntax_error(0..file.source().len()))
+}
+
+fn syntax_error(range: Range<usize>) -> Diagnostic {
+    Diagnostic {
+        range,
         cause: Cause::Syntax,
         constructor: None,
         shape: None,
         origins: None,
         source: None,
-    })?;
-    if let Some(issue) = issues.first() {
-        return Err(Diagnostic {
-            range: issue.primary().clone(),
-            cause: Cause::Syntax,
-            constructor: None,
-            shape: None,
-            origins: None,
-            source: None,
-        });
     }
-    Ok(())
 }
 
 fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnostic> {

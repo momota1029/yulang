@@ -14,6 +14,7 @@ use yu_syntax::{SyntaxToken, parse_file, scan_header};
 mod bindings;
 mod colors;
 mod completion;
+mod problems;
 mod resolve;
 
 #[derive(Default, Serialize)]
@@ -118,22 +119,7 @@ impl Prelude {
             )
         })();
         if let Err(error) = result {
-            let file = error
-                .source
-                .as_ref()
-                .and_then(|child| index.files.iter().position(|f| f.path == **child))
-                .unwrap_or(0);
-            let mut message = format!("{:?}", error.cause);
-            if let Some(origins) = error.origins {
-                message.push_str(&format!(
-                    " (expected {}, got {})",
-                    origins.expected.ty, origins.actual.ty
-                ));
-            }
-            index.files[file].problems.push(Problem {
-                range: error.range,
-                message,
-            });
+            index.report(error);
         }
         index.globals.clear();
         index
@@ -164,7 +150,15 @@ impl Analysis {
         let header = Arc::new(scan_header(text.clone()));
         let parsed = parse_file(text.clone(), header, lib.syntax.clone());
         let root = Node::new_root(parsed.green().clone());
-        let surface = syntax::validate(&parsed).map(|_| syntax::surface::project(&parsed));
+        let mut problems = Vec::new();
+        let surface = syntax::syntax_issues(&parsed).and_then(|issues| {
+            if let Some(first) = issues.first() {
+                let error = syntax::syntax_error(first.primary().clone());
+                problems = issues.iter().map(problems::describe).collect();
+                return Err(error);
+            }
+            Ok(syntax::surface::project(&parsed))
+        });
         let id = self.files.len();
         let start = self.symbols.len();
         bindings::collect(&mut self.symbols, id, &root, surface.as_ref().ok());
@@ -173,7 +167,7 @@ impl Analysis {
             path: path.into(),
             text,
             tokens,
-            problems: Vec::new(),
+            problems,
         });
         surface
     }

@@ -129,3 +129,36 @@ my unrelated = 4
     assert!(names("say \"c::", "\"").is_empty());
     assert!(names("// c::", "").is_empty());
 }
+
+#[test]
+fn syntax_problems_keep_source_order_and_distinct_missing_delimiters() {
+    let text = "say \"和🦋\"; ]\r\nmy ok = 3\r\nmy open = [[(1";
+    let a = analyze(text);
+    let f = &a.files[0];
+    let [extra, paren, inner, outer] = f.problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&f.problems).unwrap());
+    };
+    assert_eq!(&text[extra.range.clone()], "]");
+    assert_eq!(extra.message, "unexpected syntax");
+    for p in [paren, inner, outer] {
+        assert_eq!(p.range, text.len()..text.len());
+    }
+    assert_eq!(paren.message, "expected `)`");
+    assert_eq!(inner.message, "expected `]`");
+    assert_eq!(outer.message, inner.message);
+    assert!(a.symbols.iter().any(|s| s.name == "ok"));
+    let fixed = text.replacen(']', "", 1) + ")]]";
+    assert!(analyze(&fixed).files[0].problems.is_empty());
+}
+
+#[test]
+fn editor_reports_both_operator_conflicts_and_recovery() {
+    let text = "infix (<+>) 40 41 = left\ninfix (<+>) 42 43 = right\n]\n";
+    let a = analyze(text);
+    let [operator, extra] = a.files[0].problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+    };
+    assert_eq!(operator.range.start, text.find('\n').unwrap() + 1);
+    assert!(operator.message.contains("<+>"));
+    assert_eq!(&text[extra.range.clone()], "]");
+}

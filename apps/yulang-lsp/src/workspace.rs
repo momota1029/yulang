@@ -1,7 +1,4 @@
-use crate::{
-    features,
-    positions::{self, Lines},
-};
+use crate::{features, positions};
 use lsp_types::{DidChangeTextDocumentParams, DidOpenTextDocumentParams, Url};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc};
@@ -119,13 +116,14 @@ impl Workspace {
                     }
                     (target, None)
                 };
-                let lines = Lines::new(&file.text);
+                let ranges = positions::ranges(&file.text, file.problems.iter().map(|p| &p.range));
                 let problems = file
                     .problems
                     .iter()
-                    .map(|problem| {
+                    .zip(ranges)
+                    .map(|(problem, range)| {
                         json!({
-                            "range": lines.range(&problem.range),
+                            "range": range,
                             "severity": 1,
                             "source": "yulang",
                             "message": problem.message,
