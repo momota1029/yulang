@@ -1201,23 +1201,25 @@ pub struct reference_entry {key:str,text:str}
 pub entry key text = reference_entry {key:key,text:text}
 // A missing cell is LF. A present empty cell is still a field.
 // The codec in vm/primitive/references.rs flattens embedded line breaks.
-my reference_record(row: str) = {
-    my v = row.split "\t"
-    my names = if v[2] == "": [] else: v[2].split "\n"
-    my base = {key:v[0],kind:v[1],authors:names}
-    my with_title = if v[3] == "\n": base else: ({..base,title:v[3]})
-    my with_year = if v[4] == "\n": with_title else: ({..with_title,year:v[4]})
-    my with_journal = if v[5] == "\n": with_year else: ({..with_year,journal:v[5]})
-    my with_booktitle = if v[6] == "\n": with_journal else: ({..with_journal,booktitle:v[6]})
-    my with_volume = if v[7] == "\n": with_booktitle else: ({..with_booktitle,volume:v[7]})
-    my with_number = if v[8] == "\n": with_volume else: ({..with_volume,number:v[8]})
-    my with_pages = if v[9] == "\n": with_number else: ({..with_number,pages:v[9]})
-    my with_publisher = if v[10] == "\n": with_pages else: ({..with_pages,publisher:v[10]})
-    my with_doi = if v[11] == "\n": with_publisher else: ({..with_publisher,doi:v[11]})
-    my with_url = if v[12] == "\n": with_doi else: ({..with_doi,url:v[12]})
-    my with_edition = if v[13] == "\n": with_url else: ({..with_url,edition:v[13]})
-    if v[14] == "\n": with_edition else: ({..with_edition,note:v[14]})
-}
+my reference_record(row: str) = case row.split "\t":
+    [key,kind,names,title,year,journal,booktitle,volume,number,pages,publisher,doi,url,edition,note] -> {
+        my authors = if names == "": [] else: names.split "\n"
+        my base = {key,kind,authors}
+        // Each key is new, so no lookup for a previous value is needed.
+        my with_title = if title == "\n": base else: ({title,..base})
+        my with_year = if year == "\n": with_title else: ({year,..with_title})
+        my with_journal = if journal == "\n": with_year else: ({journal,..with_year})
+        my with_booktitle = if booktitle == "\n": with_journal else: ({booktitle,..with_journal})
+        my with_volume = if volume == "\n": with_booktitle else: ({volume,..with_booktitle})
+        my with_number = if number == "\n": with_volume else: ({number,..with_volume})
+        my with_pages = if pages == "\n": with_number else: ({pages,..with_number})
+        my with_publisher = if publisher == "\n": with_pages else: ({publisher,..with_pages})
+        my with_doi = if doi == "\n": with_publisher else: ({doi,..with_publisher})
+        my with_url = if url == "\n": with_doi else: ({url,..with_doi})
+        my with_edition = if edition == "\n": with_url else: ({edition,..with_url})
+        if note == "\n": with_edition else: ({note,..with_edition})
+    }
+    _ -> builtin::abort "invalid bibliography row"
 pub references format path = {
     my records = builtin::reference_rows path resource::read(path)
     records.map: \row -> {

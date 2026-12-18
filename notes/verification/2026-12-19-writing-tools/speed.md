@@ -135,7 +135,7 @@ HTML は 21,539,231 から 22,504,165 バイトに増えた。
 cargo test --locked -p yu-core --features syntax,pdf --lib 'graph::project::spreads::' -- --test-threads=2
 cargo test --locked -p yu-core --features syntax,pdf --test script_rows --test editor --test yumark_chapters -- --test-threads=2
 tmp=$(mktemp -d)
-sed -n '/^my reference_record(/,/^}/p' lib/std/yumark/typeset.yu | sed '1s/^my /our /' > "$tmp/record.yu"
+sed -n '/^my reference_record(/,/^pub references /{ /^pub references /!p; }' lib/std/yumark/typeset.yu | sed '1s/^my /our /' > "$tmp/record.yu"
 cargo run --locked -p yu-core --features syntax,pdf --bin yulang -- check --types-full "$tmp/record.yu"
 ```
 
@@ -214,3 +214,31 @@ git worktree remove "$tmp/base"
 別行式 100 個の 51 個目と方眼紙の論文の子章で式を変え、編集を取り消した。
 二つの原稿の各三状態で PDF のバイト列と原稿位置が一致し、編集で PDF が変わり、
 取り消すと最初と一致した。ここで比較したのは出力だけで、この変更の速度は未計測。
+
+## 書誌レコードの構築
+
+`ed1200b2aa` の [reference_record](../../../lib/std/yumark/typeset.yu) は、各列の有無を
+添字で調べ、存在する場合は同じ添字で値を再取得していた。さらに、最初の三項目から
+順に一度ずつ追加する列にも `{..base,title:v[3]}` のような既定値の指定を使っていた。
+[型の仕様 §4.3](../../../spec/04-types.md) では先に書いた項目が優先される。
+展開元にその名前があり得ると、[制約の生成](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/product.rs)
+は既定値の使用を決めるために追加の要求と検査を作る。
+
+[書誌の読み手](../../../crates/yu-core/src/recursive/branch/vm/primitive/references.rs)
+から受け取る一行は、キー、種類、著者、十二項目の順の十五列である。固定長のリストに
+パターン照合し、それぞれの名前を束縛してから `{title,..base}` のように追加する。
+核では既に評価した値の読み出しと一意な名前のレコード構築になる。同名の項目が
+存在しないことと各列の読み出しに効果がないことに依存する。一般の record の式を
+並べ替える規則は導入していない。途中の各レコードで項目を省く分岐はそのまま残る。
+書誌を使わない原稿でも標準ライブラリの宣言は初回の解析対象になる。時間差は未計測。
+
+[書誌の検査](../../../tools/census/yumark_sources.py)を変更前後で実行した。著者二人と
+全列に値を持つ項目、先頭・中間・末尾の列が空文字で他の列が欠けた項目について、
+自作書式が受け取った値を HTML で検査した。BibTeX のページ範囲の二つのハイフンは
+`biblatex` がダッシュに変換し、TOML の文字列ではそのまま残る。標準書式の表示は同じ。
+この関数単独の型表示は引き続き `…` で、射影の上限は変更していない。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
+python3 -B tools/census/yumark_sources.py "${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf"
+```

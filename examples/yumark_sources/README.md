@@ -28,6 +28,10 @@ my articles = references short "refs.bib"
 | `publisher`, `edition`, `note` | 出版者、版、注記 |
 | `doi`, `url` | DOI、URL |
 
+書式を自作するときは、入力形式による文字の違いに注意する。
+例えば BibTeX の `pages={11--16}` は `11–16`、TOML の `pages = "11--16"` は
+`11--16` になる。標準書式は `(pages.split "--").join "–"` で両者の表示をそろえる。
+
 ## 独自形式を読む
 
 例えば `refs.txt` に `check:検算|rules:規則` と書き、次の定義を使う。

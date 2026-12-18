@@ -55,6 +55,50 @@ my articles = references short "data.bib"'''
     long = render(original.replace("refs.bib", "data.bib"))
     assert "数理年報8(3)pp.11–16doi:10.1/abc" in long
     assert long == render(original.replace("refs.bib", "data.toml"))
+
+    # Check every column at the public formatter, including a present empty
+    # final field. A missing field must still select its own default.
+    (folder / "fields.bib").write_text(r'''@misc{rules, author={青山 and 佐藤},
+        title={T}, year=2026, journal={J}, booktitle={B}, volume=2, number=3,
+        pages={11--16}, publisher={P}, doi={10.1/abc}, url={https://example.org},
+        edition={E}, note={N}}
+@misc{check, title={}, pages={}, note={}}''')
+    (folder / "fields.toml").write_text('''[rules]
+authors = ["青山", "佐藤"]
+title = "T"
+year = 2026
+journal = "J"
+booktitle = "B"
+volume = 2
+number = 3
+pages = "11--16"
+publisher = "P"
+doi = "10.1/abc"
+url = "https://example.org"
+edition = "E"
+note = "N"
+[check]
+title = ""
+pages = ""
+note = ""
+''')
+    columns = r'''my fields {
+    key, kind, authors, title = "t", year = "y", journal = "j", booktitle = "b", volume = "v", number = "n",
+    pages = "p", publisher = "pub", doi = "doi", url = "url", edition = "e", note = "note"
+} = [key,kind,authors.join("・"),title,year,journal,booktitle,volume,number,
+     pages,publisher,doi,url,edition,note].join "|"
+my articles = references fields "fields.bib"'''
+    filled = custom.replace(style, columns)
+    # biblatex interprets the TeX en dash while TOML preserves the literal
+    # hyphens. This formatter exposes raw fields. The standard one above
+    # explicitly normalizes both page ranges.
+    for ext, pages in [("bib", "11–16"), ("toml", "11--16")]:
+        text = render(filled.replace("fields.bib", "fields." + ext))
+        assert text.endswith(
+            f"[1]rules|misc|青山・佐藤|T|2026|J|B|2|3|{pages}|P|10.1/abc|https://example.org|E|N"
+            "[2]check|misc|||y|j|b|v|n||pub|doi|url|e|"
+        ), text[-230:]
+
     (folder / "refs.txt").write_text("check:検算|rules:先に引用")
     # Exercise the published snippets in the original document. The
     # heading named works also declares a value with that spelling.
