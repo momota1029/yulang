@@ -4,6 +4,8 @@ Navigation aid. Each document is authoritative only for its own text and scope; 
 
 - [Yumark の文書値と組版の境界](yumark-typesetting.md) — Draft。[文書値の仕様](../../spec/yumark.md)、描画の辞書、文書の評価と Rust の組版、ページ参照、改ページの検算、証明の範囲を扱う。[論文を書くまでの開発計画](../plan/yumark.md) と [決定記録](../questions/yumark-document-expression.md) を参照。
 
+- [閉じた再帰関数の呼び出し深さ](2026-12-18-scalar-depth.md) — Authoritative。型注釈の有無とスカラー VM の選択に共通の深さの数え方を扱う。
+
 - [ネイティブ版のアロケータの選択](2026-12-18-native-allocator.md) — Authoritative。`yulang` と `math_pdf` の既定値、ライブラリ利用者と Wasm への適用範囲を扱う。
 
 - [型推論中に role の要求を入れる](2026-12-18-role-at-use.md) — Draft。閉じた受け手での辞書選択と、開いた受け手での同名の要求を扱う。
