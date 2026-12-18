@@ -269,3 +269,54 @@ fn repeated_edits_save_one_original_and_reset_on_each_shot() {
         assert!(choices.watch.undo.is_empty());
     }
 }
+
+#[test]
+fn register_transfers_use_the_live_source_and_keep_both_old_values_for_each_shot() {
+    // Every sequence of three transfers inside, outside or across the
+    // capture window. Include self-copies and overlapping chains.
+    for mut moves in 0..16usize.pow(3) {
+        let mut cells = [0, -1, 2, 3].map(slot);
+        let mut expected = [0, -1, 2, 3];
+        let mut choices = Choices::default();
+        let k = Locals::capture(&code(), &cells, &mut choices).unwrap();
+        let mut written = [false; 4];
+        for _ in 0..3 {
+            let (src, dst) = (moves % 4, moves / 4 % 4);
+            moves /= 16;
+            choices.transfer(&mut cells, src, dst).unwrap();
+            expected[dst] = expected[src];
+            written[dst] = true;
+            check(&cells, &expected);
+            assert_eq!(
+                choices.watch.undo.len(),
+                written[1] as usize + written[2] as usize
+            );
+        }
+        for _ in 0..2 {
+            k.restore(&mut cells, &mut choices);
+            expected[1..3].copy_from_slice(&[-1, 2]);
+            check(&cells, &expected);
+            choices.transfer(&mut cells, 3, 1).unwrap();
+        }
+    }
+}
+
+#[test]
+fn transfers_log_the_first_write_for_choice_and_frozen_continuation() {
+    let mut cells = [0, 1, 2, 3].map(slot);
+    let mut choices = Choices::default();
+    choices.offer(0..2, 1, 3, true, 4, Alternative::default());
+    choices.transfer(&mut cells, 3, 1).unwrap();
+    let saved = Locals::capture(&code(), &cells, &mut choices).unwrap();
+    choices.watch.freeze(&cells);
+    choices.transfer(&mut cells, 1, 2).unwrap();
+    choices.transfer(&mut cells, 0, 1).unwrap();
+    check(&cells, &[0, 0, 3, 3]);
+    choices.resolve(2, true, &mut cells);
+    check(&cells, &[0, 1, 2, 3]);
+    for _ in 0..2 {
+        saved.restore(&mut cells, &mut choices);
+        check(&cells, &[0, 3, 2, 3]);
+        choices.transfer(&mut cells, 0, 2).unwrap();
+    }
+}

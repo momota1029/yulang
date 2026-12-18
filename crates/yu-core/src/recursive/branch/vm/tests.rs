@@ -228,3 +228,40 @@ fn direct_numbers_match_the_owned_operators_including_aliases_and_failures() {
         }
     }
 }
+
+#[cfg(feature = "syntax")]
+#[test]
+fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
+    use num_bigint::BigInt;
+    let big = BigInt::from(1) << 513usize;
+    let tag = Key { owner: 3, tag: 1 };
+    let values = [
+        Slot::scalar(Value::Num(big.clone())),
+        Slot::scalar(Value::Num(-&big)),
+        Slot::scalar(Value::Num(0.into())),
+        Slot::scalar(Value::Num(7.into())),
+        Slot::Atom(Atom {
+            tag: Some(tag),
+            value: Value::Num((-9).into()),
+        }),
+        Slot::scalar(Value::Text("原稿".into())),
+        Slot::List(lists::List::one(Value::Num(big))),
+    ];
+    let mut choices = choices::Choices::default();
+    for old in &values {
+        for src in &values {
+            let mut cells = [old.clone(), src.clone()];
+            choices.transfer(&mut cells, 1, 0).unwrap();
+            for value in &cells {
+                match (value, src) {
+                    (Slot::Atom(a), Slot::Atom(b)) => {
+                        assert_eq!(a.tag, b.tag);
+                        assert_eq!(a.value, b.value);
+                    }
+                    (Slot::List(a), Slot::List(b)) => assert_eq!(a.slice(), b.slice()),
+                    _ => panic!("wrong slot variant"),
+                }
+            }
+        }
+    }
+}

@@ -52,6 +52,17 @@ impl Slot {
         }
     }
 
+    // Set and dense restores copy the entire slot. The scalar fast path
+    // is valid only when there is no nominal tag to carry across.
+    #[cfg(feature = "syntax")]
+    fn copy_slot(&mut self, src: &Self) {
+        if let Self::Atom(Atom { tag: None, value }) = src {
+            self.copy_scalar(value);
+        } else {
+            *self = src.clone();
+        }
+    }
+
     fn atom(&self) -> Option<&Atom> {
         match self {
             Self::Atom(v) => Some(v),
@@ -511,7 +522,7 @@ impl Program {
                     }
                 }
                 Step::Set { to, from } => {
-                    let x = machine.stack.get(from)?.clone();
+                    let x = machine.stack.get(from)?;
                     let destination = exe.0.bodies.get(first + to)?.entries
                         [super::Base::Bool as usize]
                         .as_ref()?;
@@ -520,7 +531,7 @@ impl Program {
                     {
                         return None;
                     }
-                    *choices.destination(&mut machine.stack, to)? = x;
+                    choices.transfer(&mut machine.stack, from, to)?;
                 }
                 Step::Unless { test, target } => {
                     let Value::Bit(b) = machine.stack.get(test)?.atom()?.value else {

@@ -163,6 +163,19 @@ impl Choices {
         Some(())
     }
 
+    // DeferredRegisters.transfer_exact. Recording the old value cannot
+    // change either live operand. Even a self-copy is a logged write.
+    #[inline]
+    pub(super) fn transfer(&mut self, cells: &mut [Slot], src: usize, dst: usize) -> Option<()> {
+        cells.get(src)?;
+        self.before_write(cells, dst)?;
+        if src != dst {
+            let [from, to] = cells.get_disjoint_mut([src, dst]).ok()?;
+            to.copy_slot(from);
+        }
+        Some(())
+    }
+
     /// A full range is overwritten without intervening requests. Inspect
     /// the old register file before changing even the first output.
     pub(super) fn before_writes(&mut self, cells: &[Slot], range: std::ops::Range<usize>) {
