@@ -415,10 +415,27 @@ $("toggle-files").onclick = () => {
     $("toggle-files").setAttribute("aria-expanded", String(!sidebar.hidden));
     revealFile();
 };
-new ResizeObserver(() => {
+// Browser/user styles can give form controls and preformatted text
+// different fonts. Match the actual caret metrics, including text spacing.
+// A user !important rule can still win. Prefer native text to a displaced
+// highlighted copy in that case.
+function alignText() {
+    const actual = getComputedStyle(source), copy = getComputedStyle(mirror);
+    const metrics = ["font-family", "font-size", "font-weight", "font-style", "font-stretch",
+        "font-variant", "font-feature-settings", "font-variation-settings", "font-kerning",
+        "line-height", "letter-spacing", "word-spacing", "tab-size", "text-rendering",
+        "text-indent", "text-transform", "text-align", "padding"];
+    const changes = metrics.filter(key => actual.getPropertyValue(key) !== copy.getPropertyValue(key))
+        .map(key => [key, actual.getPropertyValue(key)]);
+    for (const [key, value] of changes) mirror.style.setProperty(key, value, "important");
+    $("editor").classList.toggle("native-text",
+        changes.some(([key, value]) => copy.getPropertyValue(key) !== value));
     mirror.scrollTop = source.scrollTop;
     names.place();
-}).observe(source);
+}
+new ResizeObserver(alignText).observe(source);
+source.addEventListener("focus", alignText);
+document.fonts.addEventListener("loadingdone", alignText);
 new ResizeObserver(revealFile).observe(fileList);
 
 // Arrow keys move between file names. Enter opens the focused file,

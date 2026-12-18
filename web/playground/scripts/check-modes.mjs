@@ -47,6 +47,33 @@ try {
     assert.deepEqual(await typography(src), await typography(input));
     assert.equal(await color(preview.locator("#mirror .keyword")), keyword);
     const selected = preview.locator("nav [aria-pressed=true]");
+    async function checkSelectedTab() {
+        await selected.hover();
+        assert.ok(await selected.evaluate(e => {
+            const css = getComputedStyle(e);
+            return css.color !== css.backgroundColor;
+        }));
+    }
+    await checkSelectedTab();
+    // Reproduce a user font override on form controls only. Check the
+    // pointer hit in the textarea at the far end of a highlighted line.
+    const override = await src.evaluateHandle(e => {
+        const style = document.createElement("style");
+        style.textContent = "textarea { font-family: serif !important; letter-spacing: 2px !important; }";
+        document.head.append(style);
+        e.focus();
+        return style;
+    });
+    const point = await preview.locator("#mirror").evaluate(e => {
+        const token = Array.from(e.querySelectorAll("span")).find(t => t.textContent === "format");
+        const r = token.getBoundingClientRect(), box = e.getBoundingClientRect();
+        return {x: r.left - box.left + 1, y: (r.top + r.bottom)/2 - box.top};
+    });
+    await src.click({position:point});
+    assert.equal(await src.evaluate(e => e.selectionStart), (await src.inputValue()).indexOf("format"));
+    await override.evaluate(s => s.remove());
+    await src.blur();
+    await src.focus();
     await selected.press("ArrowDown");
     assert.equal(await selected.textContent(), "main.yu");
     await preview.locator("nav button:focus").press("Enter");
@@ -93,6 +120,7 @@ try {
     const canvas = preview.locator("#paper canvas").first();
     await canvas.evaluate(c => window.originalCanvas = c);
     await theme("dark");
+    await checkSelectedTab();
     assert.deepEqual(await typography(src), await typography(input));
     assert.ok(await canvas.evaluate(c => c === window.originalCanvas &&
         getComputedStyle(c).colorScheme === "light" &&

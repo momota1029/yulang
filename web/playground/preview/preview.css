@@ -135,7 +135,7 @@ nav button:before {
   background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 16'%3E%3Cpath fill='none' stroke='black' stroke-width='1.25' stroke-linejoin='round' d='M2 1h6l4 4v10H2zM8 1v4h4M4.5 8h5m-5 3H8'/%3E%3C/svg%3E");
 }
-nav button:hover { border-color: var(--accent); color: var(--accent); }
+nav button[aria-pressed=false]:hover { border-color: var(--accent); color: var(--accent); }
 nav [aria-pressed=true] { color: var(--accent-contrast); background: var(--accent); }
 nav [aria-pressed=true]:focus-visible { outline-color: var(--accent-contrast); outline-offset: -3px; }
 
@@ -149,7 +149,18 @@ nav [aria-pressed=true]:focus-visible { outline-color: var(--accent-contrast); o
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-break: normal;
+  font-kerning: none;
+  text-autospace: no-autospace;
 }
+#mirror span {
+  font: inherit !important;
+  font-kerning: inherit !important;
+  font-feature-settings: inherit !important;
+  letter-spacing: inherit !important;
+  word-spacing: inherit !important;
+}
+#editor.native-text #mirror { visibility: hidden; }
+#editor.native-text #source { color: var(--text); -webkit-text-fill-color: currentColor; }
 #mirror { pointer-events: none; scrollbar-color: transparent transparent; }
 #mirror::-webkit-scrollbar { visibility: hidden; }
 #names {
