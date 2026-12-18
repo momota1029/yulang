@@ -60,6 +60,30 @@ theorem layout_iff (xs : List (Slot α)) (ys : List (Printed α)) :
       simp [and_assoc, and_left_comm]
 
 
+/-- After a tentative pagination, an automatic reservation may grow.
+    A changed destination on the next pass cannot shrink the slot. -/
+def widen (s : Slot α) (page : Nat) : Slot α :=
+  { s with width := max s.width (measure s.position (first + page)) }
+
+theorem widen_progress (s : Slot α) (page : Nat)
+    (h : destination s.target = some page) :
+    (widen measure first s page).width ≥ s.width ∧
+    ((widen measure first s page).width > s.width ↔
+      fill destination measure first s = none) := by
+  simp [widen, fill, h, Option.bind]
+  omega
+
+theorem stable_fits (s : Slot α) (page : Nat)
+    (h : destination s.target = some page)
+    (stable : (widen measure first s page).width = s.width) :
+    ∃ p, fill destination measure first s = some p ∧ Valid destination measure first p := by
+  have fits : measure s.position (first + page) ≤ s.width := by
+    unfold widen at stable
+    simp at stable
+    omega
+  exact ⟨⟨s, first + page, _⟩, (fill_iff ..).mpr ⟨rfl, ⟨page, h, rfl⟩, rfl, fits⟩,
+    ⟨page, h, rfl⟩, rfl, fits⟩
+
 /-- The prefix implementation of the page height counts exactly the
 attachments on lines [i,j), even across a cut inside a paragraph. -/
 theorem attached_height (heights : List Nat) (i j : Nat) (h : i ≤ j) :

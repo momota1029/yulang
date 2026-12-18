@@ -103,9 +103,22 @@ pub(super) fn prepare<'a>(
     budget: &mut usize,
     rows: &mut Vec<Row>,
 ) -> Result<(Shaped, NonZeroU32), Error> {
+    reflow(p, index, shapers, geo, budget, rows, Vec::new())
+}
+
+pub(super) fn reflow<'a>(
+    p: &'a Paragraph,
+    index: usize,
+    shapers: &mut [Shaper<'_, 'a>],
+    geo: &Geometry<'_>,
+    budget: &mut usize,
+    rows: &mut Vec<Row>,
+    mut reserved: Vec<u64>,
+) -> Result<(Shaped, NonZeroU32), Error> {
     let base = f64::from(shapers[0].face.units_per_em());
     let mut grid = None;
-    let mut reserved = vec![0; p.slots.len()];
+    let initial = reserved.is_empty();
+    reserved.resize(p.slots.len(), 0);
     let mut dims = Vec::with_capacity(p.runs.len());
     for run in &p.runs {
         let size = run.size.unwrap_or(geo.settings.size);
@@ -123,8 +136,8 @@ pub(super) fn prepare<'a>(
             cell(size, ascent)
         } else {
             let face = &shapers.get(run.face).ok_or(Error::Font)?.face;
-            if let Content::Page(i) = run.content {
-                let (_, width) = shapers[run.face].label(&p.slots[i].sample)?;
+            if initial && let Content::Page(i) = run.content {
+                let (_, width) = shapers[run.face].label(&p.slots[i].slot.sample)?;
                 if width == 0 {
                     return Err(Error::Furniture("empty page slot".into()));
                 }

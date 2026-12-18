@@ -1060,6 +1060,7 @@ my division family name title = {
 }
 pub chapter name title = division "chapter" name title
 pub subsection name title = division "section" name title
+pub auto_outline () = rows {items:[plain (current()) "auto-outline" "8"],}
 pub outline (sample:str) = rows {items:[plain (current()) "outline" sample],}
 my panel kind data = rows {items:[plain (current()) kind data],}
 pub two_columns (gutter:int) (before:int) = panel "columns" (xy gutter before)
@@ -1452,6 +1453,7 @@ my write_part (part:span) = {
         "keep" -> say "keep"
         "whole" -> say "whole"
         "page-end" -> page_command "page-end" part
+        "auto-page-end" -> page_command "auto-page-end" part
         "page" ->
             if web: say ("named " + field part.target.name)
             else: page_command "page" part
@@ -1477,6 +1479,7 @@ my write_part (part:span) = {
 }
 // Gather final occurrences, not the expressions that built them.
 my write_outline (item:span) (sections:list span) (indexes:list int) = {
+    my kind = if item.kind == "auto-outline": "auto-page-end" else: "page-end"
     for i in indexes:
         my h = sections[i]
         write_para item.font.paragraph
@@ -1484,26 +1487,37 @@ my write_outline (item:span) (sections:list span) (indexes:list int) = {
         write_part (span {font:item.font,kind:"ref",content:"",target:h.target})
         if not web:
             write_part (plain item.font "text" "　")
-            write_part (span {font:item.font,kind:"page-end",content:item.content,target:h.target})
+            write_part (span {font:item.font,kind:kind,content:item.content,target:h.target})
 }
-my article (document:rows) format_block = {
+my article (document:rows) format_block (defaults:opt rows) = {
+    my $has_paper = false
     my $headings = []
     for i in 0..<(builtin::length document.items):
         my kind = document.items[i].kind
+        if kind == "paper": &has_paper = true
         if kind == "section" or kind == "division":
             if not (document.items[i].target.name == ""): &headings = $headings + [i]
     say "spacing body smaller"
+    // A class supplies a fallback for print. An explicit page_setup at
+    // any position in the document takes precedence, including old templates.
+    if not web and not $has_paper:
+        case defaults:
+            nil -> ()
+            just settings ->
+                for item in settings.items: write_part item
     for part in document.items:
         if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "grid": write_para (format_block part)
         if part.kind == "paragraph": say "paragraph"
         else if part.kind == "enter": say ("enter " + field part.content)
         else if part.kind == "leave": say "leave"
-        else if part.kind == "outline": write_outline part document.items $headings
+        else if part.kind == "outline" or part.kind == "auto-outline": write_outline part document.items $headings
         else: write_part part
 }
-pub output_as manuscript (base:style) format_block = {
+pub output_with_defaults manuscript (base:style) format_block defaults = {
     if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
     my doc = with_style ((paper {site:"",}).render manuscript) base
-    draw_boxes (compose_math (if flow or web: numbered (article doc format_block) 0 0 1 1 1 1 else: sheet doc)) 0
+    draw_boxes (compose_math (if flow or web: numbered (article doc format_block defaults) 0 0 1 1 1 1 else: sheet doc)) 0
 }
+pub output_as manuscript base format_block =
+    output_with_defaults manuscript base format_block nil
 pub output manuscript = output_as manuscript standard (\part -> part.font.paragraph)

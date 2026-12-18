@@ -272,6 +272,7 @@ impl Scene {
             } else if let Some(spec) = line
                 .strip_prefix("page ")
                 .or_else(|| line.strip_prefix("page-end "))
+                .or_else(|| line.strip_prefix("auto-page-end "))
             {
                 let (sample, name) = spec
                     .split_once('\t')
@@ -289,16 +290,17 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("page reference outside paragraph"))?;
                 p.set_ink(ink);
-                p.page_reference(
-                    PageSlot {
-                        target: target.paragraph,
-                        sample: sample.to_owned(),
-                        trailing: line.starts_with("page-end "),
-                        description: format!("{location}, label {name:?}"),
-                    },
-                    face,
-                    size,
-                );
+                let slot = PageSlot {
+                    target: target.paragraph,
+                    sample: sample.to_owned(),
+                    trailing: !line.starts_with("page "),
+                    description: format!("{location}, label {name:?}"),
+                };
+                if line.starts_with("auto-page-end ") {
+                    p.auto_page_reference(slot, face, size);
+                } else {
+                    p.page_reference(slot, face, size);
+                }
             } else if let Some((op, value)) = line.split_once(' ')
                 && matches!(op, "ref" | "citation" | "prefix-ref" | "auto-ref")
             {

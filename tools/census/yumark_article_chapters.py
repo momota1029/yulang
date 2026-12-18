@@ -245,6 +245,87 @@ def check(binary, folder):
             source.write_text(text)
 
 
+def check_contents(binary, folder):
+    source = folder / "contents.yu"
+    pdf, cold, html = (folder / name for name in ("contents.pdf", "cold.pdf", "contents.html"))
+    header = (BOOK / "main.yu").read_text().split("\n...\n")[0] + "\n...\n"
+    faces = fonts()
+
+    def fresh(text):
+        source.write_text(header + text)
+        raw = subprocess.check_output([binary, "--map", "--flow", source, cold, *faces], timeout=30)
+        return cold.read_bytes(), json.loads(raw)
+
+    def browser(text, command):
+        source.write_text(header + text)
+        subprocess.run([binary, "--html", source, html], check=True, timeout=30)
+        page = html.read_text()
+        data = source.read_bytes()
+        spans = re.findall(r" data-source='(\d+):(\d+)'", page)
+        assert [data[int(a):int(b)].decode() for a, b in spans] == [command, r"\h()"]
+        [target] = re.findall(r"<a href='#([^']+)'[^>]*>長い見出しの題名はここまで</a>", page)
+        assert f"<strong id='{target}'" in page
+        return re.sub(r" data-source='\d+:\d+'", "", page)
+
+    # The general-purpose writer does not opt in to the article layout.
+    source.write_text("use std::yumark::format::*\nuse std::yumark::typeset::*\n"
+                      "output (manuscript::get())\n...\n素の出力\n")
+    subprocess.run([binary, "--html", source, html], check=True, timeout=30)
+    assert "素の出力" in html.read_text()
+    subprocess.run([binary, "--flow", source, cold, *faces], check=True, timeout=30)
+    assert "素の出力" in "".join(PdfReader(cold).pages[0].extract_text().split())
+
+    # Page defaults belong to the class even when no outline is present.
+    body = "#:a 見出し\n\n本文。"
+    assert fresh(body)[0] == fresh("\\begin_body()\n\n" + body)[0]
+    assert fresh("\\contents()\n\n" + body)[0] == fresh("\\contents(())\n\n" + body)[0]
+    explicit = r'\contents(page_number_sample="888", ())'
+    assert fresh(explicit + "\n\n" + body)[0] == fresh('\\outline("888")\n\n' + body)[0]
+
+    # With one digit both rows fit. Widening for 99 wraps the outline,
+    # moving its target to 100 and forcing a second growth. Rewind afterwards.
+    # Pad the first folio so the command byte ranges stay constant across edits.
+    def book(first, command=r"\contents()"):
+        return r'''\my g = a4 {lines:3,} 16 1;
+\my setup_page () = page_setup {area:measure_grid g,first:FIRST,position:"none"} (stock g {});
+\setup_page()
+
+CONTENTS
+
+\my h () = paragraph (section "sec" "長い見出しの題名はここまで") (para {align:"left",indent:0,before:12});
+\h()
+'''.replace("FIRST", f"{first:2}").replace("CONTENTS", command)
+
+    with editor(binary, ["--map", "--flow", source, pdf, *faces]) as build:
+        for edit, (first, number) in enumerate([(1, 1), (99, 100), (98, 99), (1, 1)]):
+            text = book(first)
+            source.write_text(header + text)
+            result = build()
+            assert result["ok"], result.get("error")
+            if edit:
+                assert result["reused_paragraphs"] == 2, result["reused_paragraphs"]
+            assert (pdf.read_bytes(), result["map"]) == fresh(text)
+            pages = PdfReader(pdf).pages
+            assert len(pages) == number - first + 1
+            assert "".join(pages[0].extract_text().split()).startswith(f"長い見出しの題名はここまで{number}")
+            targets = [ref.get_object()["/Dest"][0].idnum for ref in pages[0]["/Annots"]]
+            assert targets == [pages[-1].indirect_reference.idnum] * 2
+            # Explicitly reserving exactly the final number gives the
+            # same painted page and hit areas, even in a proportional face.
+            if first != 1:
+                fixed = explicit.replace("888", str(number))
+                assert pdf.read_bytes() == fresh(book(first, fixed))[0]
+        previous = pdf.read_bytes()
+        narrow = book(99, explicit.replace("888", "99"))
+        source.write_text(header + narrow)
+        failure = build()
+        assert not failure["ok"] and all(word in failure["error"] for word in
+                                        ["source bytes", "sec", "page 100 requires", "reserved"])
+        assert pdf.read_bytes() == previous
+        assert browser(narrow, explicit.replace("888", "99")) == browser(book(99), r"\contents()")
+    print("Article defaults, unit calls, 99 to 100 reflow, cache reset and explicit widths OK")
+
+
 def compare(before, after, folder, both_reuse=False, pairs=3):
     method = folder / "method.yu"
     inputs = [text for _, text, _, _ in revisions(method)][:2]
@@ -289,4 +370,5 @@ if __name__ == "__main__":
         if opts.before or opts.reuse_before:
             compare(opts.before or opts.reuse_before, opts.binary, folder, bool(opts.reuse_before), opts.pairs)
         else:
+            check_contents(opts.binary, folder)
             check(opts.binary, folder)

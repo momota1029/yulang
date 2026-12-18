@@ -9,9 +9,8 @@ write_article (manuscript::get())
 \affiliation: 数理ノート編集室　｜　組版のための計算例
 \abstract: 概要　段落の先頭や末尾の一行だけが別のページに残るのを避けたい。本文が十三行の例を使い、同じページ数であっても、最後のページの余白を数えるかどうかで最良の配置が変わることを示す。
 \keywords: キーワード　和文組版、改ページ、段落分割
-\begin_body()
 
-\outline("88")
+\contents()
 \embed mod introduction
 \embed mod method
 \embed mod conclusion

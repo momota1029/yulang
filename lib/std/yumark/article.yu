@@ -49,6 +49,7 @@ pub affiliation (d:_ -> [typography] _) = center d 9 2
 my small (d:_ -> [typography] _) gap = paragraph (with_size (fragment d) 9) (para {align:"left",indent:0,before:gap})
 pub abstract (d:_ -> [typography] _) = small d 11
 pub keywords (d:_ -> [typography] _) = color (small d 4) teal
+// Existing documents may still mark the body explicitly.
 pub begin_body () = body_columns layout 16 (setup())
 pub heading level key title = {
     my ink = if level == 1: navy else: teal
@@ -56,4 +57,10 @@ pub heading level key title = {
     paragraph (color (with_body (with_size (subsection key title) size) 1) ink) (para {align:"left",indent:0,before:9})
 }
 pub note text = bottom_text note_size "＊" text
-pub write_article manuscript = output_as manuscript (body_style layout indent) article_block
+// An empty sample leaves the width to the print layout.
+pub contents {page_number_sample = ""} () =
+    if page_number_sample == "": auto_outline()
+    else: outline page_number_sample
+my base = body_style layout indent
+my page_defaults = just (with_style (setup()) base)
+pub write_article manuscript = output_with_defaults manuscript base article_block page_defaults

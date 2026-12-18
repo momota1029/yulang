@@ -2498,6 +2498,8 @@ run_cmd do
 #print axioms Yulang.PackedCenterEdges.equivalent
 #print axioms Yulang.PackedCenterEdges.complete
 #print axioms Yulang.PageSlots.layout_iff
+#print axioms Yulang.PageSlots.widen_progress
+#print axioms Yulang.PageSlots.stable_fits
 #print axioms Yulang.ColumnLayout.same_page
 #print axioms Yulang.ColumnLayout.width
 #print axioms Yulang.ColumnLayout.fit

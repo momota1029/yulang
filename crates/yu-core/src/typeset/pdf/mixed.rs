@@ -31,6 +31,7 @@ pub use cache::LineCache;
 mod equations;
 pub use equations::MathBreak;
 mod grid;
+mod outline;
 mod runs;
 use runs::{Content, Run, prepare};
 
@@ -68,7 +69,7 @@ pub struct Block {
     pub before: u32,
 }
 
-/// A page slot is immutable during pagination. Both the sample and
+/// A page slot gives a fixed or initial width. Both the sample and
 /// the resolved numeral use the surrounding text face and size.
 #[derive(Clone, PartialEq)]
 pub struct PageSlot {
@@ -79,11 +80,17 @@ pub struct PageSlot {
     pub description: String,
 }
 
+#[derive(Clone, PartialEq)]
+struct Reservation {
+    slot: PageSlot,
+    auto_face: Option<usize>,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
-    slots: Vec<PageSlot>,
+    slots: Vec<Reservation>,
     // Rows share one line box. Vertical displacements are above its final baseline.
     multline: Vec<(Object, u32)>,
     equation: Option<Box<equations::Equation>>,
@@ -165,6 +172,16 @@ impl Paragraph {
 
     /// Link a reserved page number to the first line of its target.
     pub fn page_reference(&mut self, slot: PageSlot, face: usize, size: Option<f32>) {
+        self.reserve_page(slot, face, size, false);
+    }
+
+    /// Start with the given sample and grow the reservation on overflow.
+    /// Page placement and line breaking may change before painting.
+    pub fn auto_page_reference(&mut self, slot: PageSlot, face: usize, size: Option<f32>) {
+        self.reserve_page(slot, face, size, true);
+    }
+
+    fn reserve_page(&mut self, slot: PageSlot, face: usize, size: Option<f32>, automatic: bool) {
         let start = self.text.len();
         self.runs.push(Run {
             start,
@@ -174,7 +191,10 @@ impl Paragraph {
         });
         self.text.push('\u{fffc}');
         self.references.push((start..self.text.len(), slot.target));
-        self.slots.push(slot);
+        self.slots.push(Reservation {
+            slot,
+            auto_face: automatic.then_some(face),
+        });
     }
 
     pub fn object(&mut self, object: Object) {
@@ -457,6 +477,7 @@ pub fn render_book_with_cache(
     let mut ranges = Vec::new();
     let mut shaped = Vec::new();
     let mut budget = max_pieces;
+    let mut automatic = Vec::new();
     let mut pass = cache.map(|c| c.begin(&data, paragraphs.len()));
     for (i, p) in paragraphs.iter().enumerate() {
         let (g, len) = if let Some(pass) = &mut pass {
@@ -464,6 +485,9 @@ pub fn render_book_with_cache(
         } else {
             prepare(p, i, &mut shapers, geometry(i), &mut budget, &mut rows)?
         };
+        if p.slots.iter().any(|r| r.auto_face.is_some()) {
+            automatic.push(outline::Entry::new(i));
+        }
         let start = rows.len() - len.get() as usize;
         if p.bottom_at.is_none() {
             if lengths.len() != i {
@@ -477,34 +501,77 @@ pub fn render_book_with_cache(
     (trace.phase)(BookPhase::Lines);
     let height = NonZeroU32::new((book.height() * 1000.).floor() as u32).ok_or(Error::Geometry)?;
     let leading = NonZeroU32::new((s.leading * 1000.).ceil() as u32).ok_or(Error::Geometry)?;
-    let layout = cuts::place(
-        paragraphs,
-        &shaped,
-        &ranges,
-        &mut rows,
-        &lengths,
-        cuts::Metrics {
-            height,
-            leading,
-            gap: (min_gap * 1000.).ceil() as u32,
-        },
-        book.columns,
-    )?;
-    (trace.phase)(BookPhase::Pages);
-    // Page cuts have settled. Record the top of each destination once,
-    // using the same baseline chain as the drawing pass.
+    let metrics = cuts::Metrics {
+        height,
+        leading,
+        gap: (min_gap * 1000.).ceil() as u32,
+    };
     let mut destinations = vec![None; paragraphs.len()];
-    let mut first = 0;
-    for (index, &count) in layout.iter().enumerate() {
-        for row in &rows[first..first + count as usize] {
-            let top = row.baseline - row.up;
-            destinations[row.paragraph].get_or_insert((
-                index,
-                Point::from_xy(left(index, row), s.margin_y + top as f32 / 1000.),
-            ));
+    let mut unplaced = Vec::new();
+    let layout = loop {
+        // Placement can reorder footnotes and change row heights. Keep only
+        // the unplaced rows for retries, never a second copy of the book.
+        if !automatic.is_empty() {
+            unplaced.clone_from(&rows);
         }
-        first += count as usize;
-    }
+        let layout = cuts::place(
+            paragraphs,
+            &shaped,
+            &ranges,
+            &mut rows,
+            &lengths,
+            metrics,
+            book.columns,
+        )?;
+        let mut first = 0;
+        for (index, &count) in layout.iter().enumerate() {
+            for row in &rows[first..first + count as usize] {
+                let top = row.baseline - row.up;
+                destinations[row.paragraph].get_or_insert((
+                    index,
+                    Point::from_xy(left(index, row), s.margin_y + top as f32 / 1000.),
+                ));
+            }
+            first += count as usize;
+        }
+        let mut changed = false;
+        for entry in &mut automatic {
+            let i = entry.index;
+            changed |= entry.widen(&paragraphs[i], &shaped[i], &shapers, book, &destinations)?;
+        }
+        if !changed {
+            break layout;
+        }
+        // Only widths change. Each paragraph has the same pieces and
+        // fonts as on the first pass, which already checked the book limit.
+        destinations.fill(None);
+        rows.clear();
+        let mut updates = automatic.iter_mut().filter(|e| e.changed()).peekable();
+        let mut remaining = max_pieces;
+        for (i, range) in ranges.iter_mut().enumerate() {
+            let start = rows.len();
+            if let Some(entry) = updates.next_if(|e| e.index == i) {
+                let (g, length) = runs::reflow(
+                    &paragraphs[i],
+                    i,
+                    &mut shapers,
+                    geometry(i),
+                    &mut remaining,
+                    &mut rows,
+                    entry.take_widths(),
+                )?;
+                entry.replace(&mut shaped[i], g, pass.is_some());
+                if i < lengths.len() {
+                    lengths[i] = length;
+                }
+            } else {
+                rows.extend_from_slice(&unplaced[range.clone()]);
+            }
+            *range = start..rows.len();
+        }
+    };
+    drop(unplaced);
+    (trace.phase)(BookPhase::Pages);
     let mut pdf = krilla::Document::new();
     let mut offset = 0;
     let mut titles = Titles::default();
@@ -550,7 +617,7 @@ pub fn render_book_with_cache(
             let end = row.glyphs.end;
             let shift = if end > row.glyphs.start
                 && let Content::Page(k) = p.runs[runs.owners[end - 1]].content
-                && p.slots[k].trailing
+                && p.slots[k].slot.trailing
             {
                 (geo.width.get() as f32 - (g.position(end) - start) as f32 - inset).max(0.)
             } else {
@@ -723,7 +790,7 @@ pub fn render_book_with_cache(
                         );
                     } else if let Content::Page(slot) = run.content {
                         let reserved = runs.reserved[slot];
-                        let slot = &p.slots[slot];
+                        let slot = &p.slots[slot].slot;
                         let (page, _) = destinations
                             .get(slot.target)
                             .copied()
@@ -785,6 +852,9 @@ pub fn render_book_with_cache(
     (trace.phase)(BookPhase::Drawing);
     let bytes = pdf.finish().map_err(Error::Pdf)?;
     if let Some(pass) = pass {
+        for entry in automatic {
+            entry.restore(&mut shaped);
+        }
         pass.finish(&data, shaped);
     }
     Ok(bytes)
