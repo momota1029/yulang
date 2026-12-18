@@ -216,6 +216,7 @@ import Yulang.JointLayout
 import Yulang.WeightedLayout
 import Yulang.MethodArguments
 import Yulang.ReceiverIndex
+import Yulang.RoleAtUse
 import Yulang.WithScope
 import Yulang.FileModules
 import Yulang.LexicalFiles
