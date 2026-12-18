@@ -152,6 +152,8 @@ impl Profile {
 }
 
 pub(super) struct Function {
+    // A private closed initializer has no input or output graph cells.
+    pub fixed: Option<Union>,
     pub range: Range<usize>,
     pub result: Place,
     pub calls: Vec<Call>,
@@ -251,6 +253,20 @@ impl System {
         let mut work = Vec::new();
         let mut ranks = Vec::new();
         for (id, members) in parts.members.iter().enumerate() {
+            // ClosedInitializers.masks. A fixed result may be imported by
+            // a later span, but has no outgoing calls or module links.
+            // Its dummy argument cannot influence the result.
+            if let [i] = members.as_slice()
+                && let Some(lower) = functions[*i].fixed
+            {
+                debug_assert!(functions[*i].calls.is_empty() && roles.is_none());
+                saved[*i] = Some(Profile::Scalar(Signature {
+                    lower,
+                    upper: Union::ALL,
+                    forwards: false,
+                }));
+                continue;
+            }
             for &i in members {
                 for &Call { target, arg, out } in &functions[i].calls {
                     if parts.index[target] == id {

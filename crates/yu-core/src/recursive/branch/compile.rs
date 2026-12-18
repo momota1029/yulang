@@ -56,14 +56,13 @@ pub(super) fn compile(
     let mut slots = Vec::new();
 
     for (i, function) in bodies.enumerate() {
-        let arg = graph.fresh(Union::NEVER);
         let body = if i >= public {
             match fixed.lower(i - public, function.body) {
                 Ok((lower, instructions)) => {
-                    let result = Place::scalar(graph.fresh(lower));
                     rows.push(infer::Function {
-                        range: arg..graph.len(),
-                        result,
+                        fixed: Some(lower),
+                        range: graph.len()..graph.len(),
+                        result: Place::scalar(graph.len()),
                         calls: Vec::new(),
                     });
                     if widen {
@@ -77,6 +76,7 @@ pub(super) fn compile(
         } else {
             function.body
         };
+        let arg = graph.fresh(Union::NEVER);
         slots.clear();
         slots.push(Place::scalar(arg));
         let mut frame = Frame {
@@ -121,6 +121,7 @@ pub(super) fn compile(
             frame.calls.extend(frame.constraints);
         }
         rows.push(infer::Function {
+            fixed: None,
             range: arg..frame.graph.len(),
             result,
             calls: frame.calls,

@@ -40,6 +40,7 @@ fn projection_matches_declarative_models() {
                     }
                     let inferred = graph.solve(
                         &[Function {
+                            fixed: None,
                             range: 0..3,
                             result: Place::scalar(2),
                             calls: vec![],
@@ -100,6 +101,7 @@ fn directed_transfers_join_inputs_without_equating_sources() {
             graph.fresh(Union::NEVER);
             graph.fresh(seed);
             Function {
+                fixed: None,
                 range: start..start + 2,
                 result: Place::scalar(start + 1),
                 calls: vec![],
@@ -134,6 +136,7 @@ fn named_inputs(g: &mut System, n: usize, width: usize) -> Vec<Function> {
                 g.fresh(Union::NEVER);
             }
             Function {
+                fixed: None,
                 range: input..g.len(),
                 result: Place {
                     first: input + 1,

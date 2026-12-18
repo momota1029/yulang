@@ -41,6 +41,7 @@ impl Spans {
                 })
                 .collect();
             rows.push(infer::Function {
+                fixed: None,
                 range: first..graph.len(),
                 result: Place::scalar(out),
                 calls,
