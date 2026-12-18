@@ -158,6 +158,23 @@ async function checkJumps(page, source, input, edited, original) {
     await input(original);
     await page.waitForFunction(() => builds === 6 && view.count === 2 && view.first === 0);
     assert.equal(await page.locator("canvas").count(), 2);
+
+    // A stopped worker cannot serve more pages. The restarted worker
+    // loads its own outlines and must not accept replies from its predecessor.
+    const before = await page.evaluate(() => JSON.stringify([view.pages, view.map]));
+    await page.evaluate(async () => {
+        const run = document.querySelector("#run");
+        document.body.setAttribute("data-reset", "");
+        run.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (run.textContent !== "停止") throw Error("expected a running worker");
+        run.click();
+    });
+    assert.equal(await page.locator("#error").innerText(), "組版を停止");
+    assert.equal(await page.evaluate(() => builds), 6);
+    await page.locator("#run").click();
+    await page.waitForFunction(() => builds === 7);
+    assert.equal(await page.evaluate(() => JSON.stringify([view.pages, view.map])), before);
 }
 
 try {
