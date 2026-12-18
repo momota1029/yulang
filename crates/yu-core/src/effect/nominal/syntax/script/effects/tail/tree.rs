@@ -197,7 +197,7 @@ impl Driver<'_> {
         }
         for (name, tree, list) in changes {
             let x = local
-                .names_mut()
+                .names
                 .get_mut(&name)
                 .ok_or_else(|| unsupported(site))?;
             let mut pack = Pack::new(&tree, None, site);

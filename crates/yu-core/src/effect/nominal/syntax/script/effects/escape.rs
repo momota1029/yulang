@@ -607,7 +607,7 @@ fn relocate_env(env: &mut Env, site: &Node, map: &mut impl FnMut(Source) -> usiz
     if let Some(peers) = &mut env.peers {
         relocate_fields(Rc::make_mut(peers), site, map)?;
     }
-    relocate_fields(env.names_mut(), site, map)
+    relocate_fields(&mut env.names, site, map)
 }
 
 fn relocate_fields(

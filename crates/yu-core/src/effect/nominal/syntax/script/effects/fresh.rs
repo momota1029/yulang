@@ -33,7 +33,7 @@ impl Driver<'_> {
         // table. Calls outside this handler cannot see its new lambdas.
         for group in plans.chunk_by(|a, b| a.name == b.name) {
             let name = &group[0].name;
-            let Some(value) = local.names_mut().get_mut(name) else {
+            let Some(value) = local.names.get_mut(name) else {
                 continue;
             };
             let Data::Callback(cb) = value else {

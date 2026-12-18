@@ -357,7 +357,7 @@ impl Tree {
                         node.direct = true;
                     }
                 }
-                for (name, value) in local.names.iter() {
+                for (name, value) in &local.names {
                     child(Field::Name(name.clone()), value)
                 }
             }
@@ -412,8 +412,8 @@ impl Tree {
         }
         for (path, branch) in &self.children {
             let dst = match (&mut *v, path) {
-                (Data::Partial(p), Field::Name(n)) => Rc::make_mut(p).local.names_mut().get_mut(n),
-                (Data::Lambda(env, ..), Field::Name(n)) => Rc::make_mut(env).names_mut().get_mut(n),
+                (Data::Partial(p), Field::Name(n)) => Rc::make_mut(p).local.names.get_mut(n),
+                (Data::Lambda(env, ..), Field::Name(n)) => Rc::make_mut(env).names.get_mut(n),
                 (Data::Record(_, xs), Field::Name(n)) => Rc::make_mut(xs).get_mut(n),
                 (xs @ (Data::Tuple(_) | Data::List(_)), Field::Index(i)) => {
                     xs.elements_mut().get_mut(*i)

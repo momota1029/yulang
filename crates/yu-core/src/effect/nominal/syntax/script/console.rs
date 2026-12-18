@@ -228,9 +228,7 @@ fn standard_prefix_is_reused_without_caller_state() {
     for name in ["say", "any", "each"] {
         assert!(Rc::ptr_eq(&def(&first, name), &def(&second, name)));
     }
-    assert!(Rc::ptr_eq(&first.globals.names, &second.globals.names));
-    second.globals.names_mut().clear();
-    assert!(!Rc::ptr_eq(&first.globals.names, &second.globals.names));
+    second.globals.names.clear();
     second.methods.clear();
     let third = p.script_driver(|_| false).unwrap();
     assert_eq!(first.globals.names.len(), third.globals.names.len());

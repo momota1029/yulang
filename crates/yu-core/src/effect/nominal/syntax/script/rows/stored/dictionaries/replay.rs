@@ -157,7 +157,7 @@ impl Report {
                 std::mem::discriminant(value)
             ),
         };
-        for (name, v) in local.names.iter() {
+        for (name, v) in &local.names {
             path.push(format!(".captured {name:?}"));
             self.locate(v, path);
             path.pop();

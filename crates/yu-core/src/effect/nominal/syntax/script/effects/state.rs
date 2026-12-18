@@ -365,10 +365,7 @@ impl Driver<'_> {
             // are overwritten, even on a tail transfer.
             let mut args = Vec::new();
             for (name, dest) in k.state.iter() {
-                let value = local
-                    .names_mut()
-                    .remove(name)
-                    .ok_or_else(|| mismatch(site))?;
+                let value = local.names.remove(name).ok_or_else(|| mismatch(site))?;
                 self.rebind(dest, value, &mut args, env, site)?;
             }
             let (reply, begin) = self.reply(env, k, call.argument, site)?;
@@ -412,10 +409,7 @@ impl Driver<'_> {
             .iter()
             .filter(|_| spec.queue.is_none())
         {
-            let v = local
-                .names_mut()
-                .get_mut(name)
-                .ok_or_else(|| unsupported(site))?;
+            let v = local.names.get_mut(name).ok_or_else(|| unsupported(site))?;
             let mut left = PRODUCT_LIMIT;
             self.stage_state(v, site, &mut left, 0)?;
         }
@@ -492,10 +486,7 @@ impl Driver<'_> {
         let names = &spec.parameters.names;
         let mut initial = Vec::new();
         for name in names {
-            let value = local
-                .names_mut()
-                .get_mut(name)
-                .ok_or_else(|| unsupported(site))?;
+            let value = local.names.get_mut(name).ok_or_else(|| unsupported(site))?;
             self.arm_slots(value, &mut initial, site)?;
         }
         if let Some(f) = spec.definition.as_ref()

@@ -61,7 +61,7 @@ impl Driver<'_> {
             return Err(mismatch(site));
         };
         for ((name, _), p) in initial.into_iter().zip(ports) {
-            let Some(Data::Callback(cb)) = local.names_mut().get_mut(name) else {
+            let Some(Data::Callback(cb)) = local.names.get_mut(name) else {
                 return Err(unsupported(site));
             };
             let slot = self.copy_closure(root, site)?;

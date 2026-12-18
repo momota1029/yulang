@@ -28,9 +28,7 @@ impl Family {
 
 #[derive(Clone, Default)]
 pub(super) struct Env {
-    // Branches, closures and suspended continuations start with the same
-    // bindings. Only an edit may detach a table (LexicalFrames.preserve).
-    pub(super) names: Rc<Fields>,
+    pub(super) names: HashMap<String, Data>,
     pub(super) representations: Option<Rc<rows::Representations>>,
     pub(super) role_slots: Option<Rc<HashMap<usize, Base>>>,
     pub(super) slot_stamp: Option<Rc<rows::Stamp>>,
@@ -59,11 +57,7 @@ impl Env {
         self.visible.enter(&caller.visible);
     }
     pub fn publish(&mut self, local: Self) {
-        if self.names.is_empty() {
-            self.names = local.names;
-        } else if !local.names.is_empty() {
-            self.names_mut().extend(Rc::unwrap_or_clone(local.names));
-        }
+        self.names.extend(local.names);
     }
     pub fn get(&self, name: &str) -> Option<&Data> {
         self.names
@@ -71,10 +65,7 @@ impl Env {
             .or_else(|| self.peers.as_ref()?.get(name))
     }
     pub fn insert(&mut self, name: String, x: Data) {
-        self.names_mut().insert(name, x);
-    }
-    pub(super) fn names_mut(&mut self) -> &mut Fields {
-        Rc::make_mut(&mut self.names)
+        self.names.insert(name, x);
     }
 }
 
@@ -514,23 +505,20 @@ impl Driver<'_> {
 }
 
 #[test]
-fn lexical_tables_detach_on_either_side_of_a_fork() {
+fn lexical_tables_isolate_writes_on_either_side_of_a_fork() {
     let mut outer = Env::default();
     outer.insert("x".into(), Data::Abstract(1));
     let mut branch = outer.clone();
     let saved = outer.clone();
-    assert!(Rc::ptr_eq(&branch.names, &saved.names));
     outer.insert("x".into(), Data::Abstract(2));
-    assert!(Rc::ptr_eq(&branch.names, &saved.names));
-    assert!(!Rc::ptr_eq(&branch.names, &outer.names));
-    *branch.names_mut().get_mut("x").unwrap() = Data::Abstract(3);
+    *branch.names.get_mut("x").unwrap() = Data::Abstract(3);
     assert!(matches!(saved.get("x"), Some(Data::Abstract(1))));
     assert!(matches!(outer.get("x"), Some(Data::Abstract(2))));
     assert!(matches!(branch.get("x"), Some(Data::Abstract(3))));
 
     let mut empty = Env::default();
     empty.publish(saved.clone());
-    assert!(Rc::ptr_eq(&empty.names, &saved.names));
+    assert!(matches!(empty.get("x"), Some(Data::Abstract(1))));
     empty.publish(branch);
     assert!(matches!(empty.get("x"), Some(Data::Abstract(3))));
     assert!(matches!(saved.get("x"), Some(Data::Abstract(1))));

@@ -125,7 +125,7 @@ impl Driver<'_> {
                             Step::Functions(group) => group.install(&mut local),
                         }
                     }
-                    plan.restore(&env.names, local.names_mut());
+                    plan.restore(&env.names, &mut local.names);
                     &mut local
                 } else {
                     env

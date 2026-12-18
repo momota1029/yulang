@@ -204,7 +204,7 @@ impl Driver<'_> {
         let mut schedule = Schedule::default();
         let mut dots = Vec::new();
         let mut params = HashMap::new();
-        for (name, v) in env.names.iter() {
+        for (name, v) in &env.names {
             let id = match v {
                 Data::Function(f) if let Some(s) = f.inferred.get() => s.instantiate(&mut g),
                 _ => g.constant(v).unwrap_or_else(|| g.port()),
