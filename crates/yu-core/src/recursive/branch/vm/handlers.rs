@@ -754,6 +754,12 @@ impl<'a> Runtime<'a> {
             Op::Procedure(h) => Some(h.after),
             Op::BeginReply { end } => self.begin_reply(*end, pc, steps, cells, choices),
             Op::Invoke(call) => call.execute(self, pc, steps, cells, choices),
+            Op::Perform(q) if !choices.has_pending() && self.uncaught_write(q, steps) => {
+                // Host writes have no reply slot. The payload is already
+                // evaluated. Keep the normal publisher and failure order.
+                publish(None, &cells.get(q.payload?)?.atom()?.value)?;
+                Some(pc)
+            }
             Op::Perform(q) => self.dispatch(
                 Request {
                     send: pc - 1,

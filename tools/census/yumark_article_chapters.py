@@ -245,7 +245,7 @@ def check(binary, folder):
             source.write_text(text)
 
 
-def compare(before, after, folder):
+def compare(before, after, folder, both_reuse=False, pairs=3):
     method = folder / "method.yu"
     inputs = [text for _, text, _, _ in revisions(method)][:2]
     outputs = [folder / name for name in ("before.pdf", "after.pdf")]
@@ -255,35 +255,38 @@ def compare(before, after, folder):
     with tempfile.TemporaryFile("w+") as left, tempfile.TemporaryFile("w+") as right:
         with editor(before, [*command, outputs[0], *faces], left) as baseline, \
                 editor(after, [*command, outputs[1], *faces], right) as candidate:
-            for i in range(4):
+            for i in range(pairs + 1):
                 method.write_text(inputs[i % 2])
                 results = [None, None]
                 for j in ([0, 1] if i % 2 == 0 else [1, 0]):
                     answer = (baseline, candidate)[j]()
-                    assert answer["ok"] and answer["reused"] == (j == 1 and i > 0)
+                    assert answer["ok"] and answer["reused"] == ((both_reuse or j == 1) and i > 0)
                     results[j] = answer["map"]
                 assert results[0] == results[1]
                 assert outputs[0].read_bytes() == outputs[1].read_bytes()
         for log in [left, right]:
             log.seek(0)
             rows = list(timings(log.read()))
-            assert len(rows) == 4
+            assert len(rows) == pairs + 1
             for stage in ["compile", "execute", "total"]:
                 values = [(sum(r.values()) if stage == "total" else r[stage]) / 1e6 for r in rows[1:]]
-                print(stage, values, "median", statistics.median(values))
+                print(stage, values, "median", statistics.median(values), "range", min(values), max(values))
     print("elapsed seconds", time.monotonic() - started)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--before", type=Path, help="measure against the version without rebinding")
+    baseline = parser.add_mutually_exclusive_group()
+    baseline.add_argument("--reuse-before", type=Path, help="compare two versions with rebinding")
+    parser.add_argument("--pairs", type=int, choices=[3, 5], default=3)
+    baseline.add_argument("--before", type=Path, help="measure against the version without rebinding")
     opts = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         for source in BOOK.glob("*.yu"):
             shutil.copyfile(source, folder / source.name)
-        if opts.before:
-            compare(opts.before, opts.binary, folder)
+        if opts.before or opts.reuse_before:
+            compare(opts.before or opts.reuse_before, opts.binary, folder, bool(opts.reuse_before), opts.pairs)
         else:
             check(opts.binary, folder)

@@ -128,3 +128,32 @@ fn an_imported_output_function_retains_its_effect() {
     script.run(&mut out, 64).unwrap();
     assert_eq!(out, b"hi");
 }
+
+#[test]
+fn linked_writes_across_a_resumption_still_observe_catches_and_io_errors() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let source = r#"mod printer:
+    pub line s = say s
+act ping:
+    our ask: () -> str
+my body () = {printer::line "before"; my text = ping::ask(); printer::line text; printer::line "after"}
+catch body(): ping::ask (), k -> {printer::line "during"; k "reply"; printer::line "returned"}
+catch printer::line "inside": out::write text, k -> {print ("caught " + text); k ()}
+printer::line "end""#;
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .unwrap();
+    let mut out = Vec::new();
+    script.run(&mut out, 128).unwrap();
+    assert_eq!(
+        out,
+        b"before\nduring\nreply\nafter\nreturned\ncaught inside\nend\n"
+    );
+    let mut limited = [0; 9];
+    assert!(matches!(
+        script.run(&mut limited.as_mut_slice(), 128),
+        Err(RunError::Io(e)) if e.kind() == std::io::ErrorKind::WriteZero
+    ));
+    assert_eq!(&limited, b"before\ndu");
+}

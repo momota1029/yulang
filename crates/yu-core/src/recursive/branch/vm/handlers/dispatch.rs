@@ -35,6 +35,28 @@ impl Projection for Ordinary {
     }
 }
 
+impl Runtime<'_> {
+    // DispatchKernel.seek_absent. Check every active owner, even hidden
+    // ones: crossing a caller may change visibility. A miss needs neither
+    // a cut nor the register copies that would immediately be undone.
+    pub(super) fn uncaught_write(&self, q: &Send, steps: &[Step]) -> bool {
+        if q.host != Some(HostOp::Write) || !q.installations.is_empty() {
+            return false;
+        }
+        // A requested dispatch trace includes the visited windows.
+        #[cfg(test)]
+        if observations::REPORT.with_borrow(Option::is_some) {
+            return false;
+        }
+        self.frames.frames().all(|frame| {
+            !matches!(frame.mode, Mode::Active(_))
+                || table(steps, frame.owner).is_some_and(|code| {
+                    code.clauses.iter().all(|arm| arm.operation != q.operation)
+                })
+        })
+    }
+}
+
 impl Request {
     pub(super) fn probe<'a>(
         &mut self,
