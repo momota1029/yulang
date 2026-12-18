@@ -870,3 +870,36 @@ fn qualified_str_concat_is_a_binary_string_function() {
     );
     assert!(compile("std::text::str::concat 1 \"a\"").is_err());
 }
+
+#[test]
+fn builtin_positions_can_share_a_call_tail_or_continue_into_the_next_one() {
+    let src = r#"say: builtin::str_partition("left right", " ")
+say: builtin::int_div(9, 3)
+say: builtin::int_div(9)(3)
+say: builtin::int_div 9: 3
+say: builtin::str_index_range_raw("abcdef", 1, 4)
+say: builtin::str_index_range_raw("abcdef")(1, 4)
+say: builtin::str_index_range_raw("abcdef", 1) 4
+say: builtin::str_index_range("abcdef", 1..<4).len"#;
+    assert_eq!(
+        run(src).1,
+        "(true, left, right)\n3\n3\n3\nbcd\nbcd\nbcd\n3\n"
+    );
+    for invalid in [
+        "builtin::int_div(9)",
+        "builtin::int_div(9, 3, 2)",
+        "builtin::int_div(x=9, 3)",
+        "builtin::int_div((), 3)",
+        "builtin::int_div()(3)",
+        r#"builtin::str_index_range("abcdef", 1..<4, 5)"#,
+    ] {
+        assert!(compile(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn builtin_positions_are_evaluated_left_to_right_once() {
+    let src = r#"my trace x = { say x; x }
+say: builtin::str_index_range_raw(trace "abcd", trace 1, trace 3)"#;
+    assert_eq!(run(src).1, "abcd\n1\n3\nbc\n");
+}

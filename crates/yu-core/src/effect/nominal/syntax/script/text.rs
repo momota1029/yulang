@@ -550,9 +550,31 @@ impl Driver<'_> {
         rest: &mut &[Node],
         site: &Node,
     ) -> Check<Data> {
+        // §3.3. A strict primitive consumes positional arguments in order.
+        // A single C tail can span several inputs, or just a prefix of them.
         let mut args = [0; 3];
+        let mut group = None;
         for (index, &ty) in op.signature().0.iter().enumerate() {
-            let value = self.argument(env, rest, site)?;
+            if group.is_none()
+                && let Some((call, tail)) = rest.split_first()
+                && call.kind() == K::CallTail
+            {
+                group = Some(call.children().peekable());
+                *rest = tail;
+            }
+            let value = if let Some(items) = &mut group {
+                let item = items.next();
+                if items.peek().is_none() {
+                    group = None;
+                }
+                match item {
+                    None => Data::unit(),
+                    Some(arg) if apply::named_parts(&arg).is_some() => return Err(mismatch(&arg)),
+                    Some(arg) => self.argument_value(env, arg)?,
+                }
+            } else {
+                self.argument(env, rest, site)?
+            };
             if op == Primitive::SliceRange && index == 1 {
                 let Data::Range(range) = value else {
                     return Err(mismatch(site));
@@ -570,6 +592,9 @@ impl Driver<'_> {
             }
             let expr = self.scalar_input(value, site).require(ty, site)?;
             *slot = self.slot(expr);
+        }
+        if group.is_some() {
+            return Err(error(site, Cause::Arity));
         }
         let value = self.primitive_call(op, args);
         if op == Primitive::Encode {
