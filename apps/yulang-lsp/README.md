@@ -45,6 +45,7 @@ vim.api.nvim_create_autocmd({"BufRead", "BufNewFile"}, {
     vim.bo[ev.buf].filetype = "yulang"
     local id = vim.lsp.start({name = "yulang-lsp", cmd = {server}, root_dir = vim.fn.getcwd()})
     if not id then return end
+    vim.bo[ev.buf].completeopt = "menuone,noselect"
     vim.lsp.completion.enable(true, id, ev.buf)
     local opts = {buffer = ev.buf}
     vim.keymap.set("i", "<C-Space>", vim.lsp.completion.get, opts)
