@@ -1,0 +1,236 @@
+// A local single-file build supplies blob URLs for these same assets.
+const asset = name => globalThis.yumarkFiles?.[name] ?? name;
+const { draw, remember } = await import(asset("./paper.js"));
+
+const $ = id => document.getElementById(id);
+const source = $("source"), mirror = $("mirror"), desk = $("desk"), state = $("state");
+const files = {}, tabs = new Map(), positions = new Map();
+let file, worker, timer, watchdog, busy = false, ready = false, composing = false;
+let frame, zoom, revision = 0, requested = 0, displayed = -1, started;
+const testing = new URLSearchParams(location.search).has("measure");
+
+function status(text, kind = "") {
+    state.textContent = text;
+    state.dataset.kind = kind;
+}
+
+function position() {
+    const lines = source.value.slice(0, source.selectionStart).split("\n");
+    $("position").textContent = lines.length + " 行　" + (lines.at(-1).length + 1) + " 列";
+}
+
+function highlight() {
+    const value = source.value;
+    const result = document.createDocumentFragment();
+    const tokens = /(?<comment>\/\/.*$)|(?<head>^#.*$|^\.\.\.$|\b(?:my|use|mod|emit|if|else|for)\b)|(?<command>\\[a-zA-Z_]+:?)|(?<math>\$\$?[^$\n]*\$\$?|"(?:[^"\\\n]|\\.)*")/gm;
+    let end = 0;
+    for (const match of value.matchAll(tokens)) {
+        const node = document.createElement("span");
+        node.className = Object.keys(match.groups).find(k => match.groups[k] !== undefined);
+        node.textContent = match[0];
+        result.append(value.slice(end, match.index), node);
+        end = match.index + match[0].length;
+    }
+    result.append(value.slice(end) + "\n");
+    mirror.replaceChildren(result);
+    mirror.scrollTop = source.scrollTop;
+    position();
+}
+
+function select(name) {
+    if (name === file) return;
+    if (file) positions.set(file, [source.selectionStart, source.selectionEnd, source.scrollTop]);
+    file = name;
+    for (const [key, tab] of tabs) tab.setAttribute("aria-pressed", String(key === file));
+    $("filename").textContent = name;
+    source.value = files[name];
+    const [a, b, top] = positions.get(name) || [0, 0, 0];
+    source.setSelectionRange(a, b);
+    source.scrollTop = top;
+    highlight();
+}
+
+function go(name, range) {
+    if (!tabs.has(name)) return;
+    select(name);
+    // Spans are offsets in the UTF-8 original, not textarea indices.
+    const bytes = new TextEncoder().encode(files[name]);
+    const index = byte => new TextDecoder().decode(bytes.subarray(0, byte)).length;
+    source.focus({preventScroll: true});
+    source.setSelectionRange(index(range.start), index(range.end));
+    const probe = document.createRange();
+    probe.selectNodeContents(mirror);
+    const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+    let offset = source.selectionStart, node;
+    while ((node = walker.nextNode())) {
+        if (offset <= node.length) {
+            probe.setStart(node, offset);
+            probe.collapse(true);
+            source.scrollTop += probe.getBoundingClientRect().top - source.getBoundingClientRect().top - source.clientHeight / 3;
+            break;
+        }
+        offset -= node.length;
+    }
+    position();
+}
+
+function paint() {
+    if (!frame) return;
+    const unit = frame.width * 96 / 72;
+    const width = zoom ? unit * zoom : Math.max(100, desk.clientWidth - 48);
+    $("zoom").textContent = Math.round(width / unit * 100) + "%";
+    draw($("paper"), frame, width);
+}
+
+$("paper").onclick = event => {
+    if (displayed !== revision || !(event.target instanceof HTMLCanvasElement)) return;
+    const canvas = event.target;
+    const r = canvas.getBoundingClientRect();
+    const x = (event.clientX - r.left) * frame.width / r.width;
+    const y = (event.clientY - r.top) * frame.height / r.height;
+    const hit = frame.map.entries.find(({placement: p}) =>
+        p.page === +canvas.dataset.page && p.left <= x && x < p.right && p.top <= y && y < p.bottom);
+    if (hit) go(hit.file || frame.map.file, hit.source);
+};
+
+function adjust(step) {
+    if (!frame) return;
+    zoom = Math.min(2.5, Math.max(.25, (zoom || parseFloat($("zoom").textContent) / 100) + step));
+    paint();
+}
+$("plus").onclick = () => adjust(.15);
+$("minus").onclick = () => adjust(-.15);
+$("fit").onclick = () => { zoom = undefined; paint(); };
+new ResizeObserver(paint).observe(desk);
+
+function fail(message, fatal) {
+    clearTimeout(watchdog);
+    busy = false;
+    if (fatal) {
+        worker?.terminate();
+        worker = null;
+        ready = false;
+    }
+    $("run").textContent = fatal ? "再起動" : "再組版";
+    $("error").textContent = message;
+    $("error").hidden = false;
+    $("empty").hidden = true;
+    status(frame ? "エラー · 前の紙面を表示中" : "組版エラー", "error");
+    $("time").textContent = "";
+    $("info").textContent = "原稿を修正して再組版";
+    if (fatal && requested !== revision && !composing) { requested = revision; schedule(); }
+}
+
+function send() {
+    clearTimeout(timer);
+    if (busy || composing) return;
+    if (!worker) { start(); return; }
+    if (!ready) return;
+    busy = true;
+    requested = revision;
+    status("組版中", "busy");
+    $("run").textContent = "停止";
+    worker.postMessage({revision, files, reset: testing && document.body.hasAttribute("data-reset")});
+    watchdog = setTimeout(() => fail("組版が 15 秒を超えたため停止", true), 15000);
+}
+
+function schedule() {
+    clearTimeout(timer);
+    // Collapse events from the same task (notably compositionend + input).
+    // While busy, the reply itself releases the newest pending revision.
+    if (!busy && !composing) timer = setTimeout(send, 0);
+}
+
+function start() {
+    ready = false;
+    status("準備中", "busy");
+    worker = new Worker(asset("./worker.js"));
+    worker.postMessage(globalThis.yumarkBlobs);
+    worker.onerror = e => fail(e.message || "Worker の起動に失敗", true);
+    worker.onmessage = ({data}) => {
+        if (data.ready) { ready = true; send(); return; }
+        clearTimeout(watchdog);
+        busy = false;
+        $("run").textContent = "再組版";
+        // Future frames from this worker may refer to an outline first
+        // supplied with a frame superseded during the build.
+        if (data.paths) remember(data.paths);
+        if (data.fatal) { fail(data.error, true); return; }
+        if (data.revision !== revision) {
+            clearTimeout(timer);
+            send();
+            return;
+        }
+        if (data.error) { fail(data.error, false); return; }
+        frame = data.frame;
+        displayed = data.revision;
+        $("empty").hidden = $("error").hidden = true;
+        $("count").textContent = "全 " + frame.pages.length + " 頁";
+        $("info").textContent = frame.reused ? "コードと " + frame.paragraphs + " 段落を再利用" :
+            frame.paragraphs ? frame.paragraphs + " 段落を再利用" : "紙面をクリックして原稿へ";
+        paint();
+        status("組版済み");
+        const id = displayed;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (id !== revision) return;
+            const elapsed = performance.now() - started;
+            $("time").textContent = "表示まで " + Math.round(elapsed) + " ms";
+            if (testing) dispatchEvent(new CustomEvent("painted", {detail: {frame, elapsed}}));
+        }));
+    };
+}
+
+function update() {
+    started = performance.now();
+    revision++;
+    status("編集中", "busy");
+    if (!composing) schedule();
+}
+source.oninput = () => {
+    files[file] = source.value;
+    update();
+    highlight();
+};
+source.oncompositionstart = () => { composing = true; };
+source.oncompositionend = () => { composing = false; schedule(); };
+source.onscroll = () => { mirror.scrollTop = source.scrollTop; };
+source.addEventListener("selectionchange", position);
+$("run").onclick = () => {
+    if (busy) {
+        clearTimeout(timer);
+        requested = revision;
+        fail("組版を停止", true);
+    } else {
+        update();
+    }
+};
+source.onkeydown = event => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        update();
+    }
+};
+
+try {
+    const list = {main: "親原稿", introduction: "序論", method: "方法", conclusion: "結論", experiment: "計算"};
+    await Promise.all(Object.entries(list).map(async ([id, title]) => {
+        const name = id + ".yu";
+        const tab = document.createElement("button");
+        tab.textContent = title;
+        tab.title = name;
+        tab.disabled = true;
+        tab.onclick = () => select(name);
+        tabs.set(name, tab);
+        document.querySelector("nav").append(tab);
+        const response = await fetch(asset(name));
+        if (!response.ok) throw Error(name + " を読み込めない");
+        files[name] = (await response.text()).replace(/\r\n?/g, "\n");
+    }));
+    for (const tab of tabs.values()) tab.disabled = false;
+    source.disabled = $("run").disabled = false;
+    select("main.yu");
+    started = performance.now();
+    start();
+} catch (e) {
+    fail(String(e), true);
+}

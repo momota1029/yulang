@@ -1,0 +1,165 @@
+//! Emit positioned glyph IDs, strokes and rules. Canvas receives the actual
+//! OpenType outlines, including math variants with no Unicode spelling.
+use super::{
+    measure::Table,
+    scene::{Mark, Scene},
+    texts::Texts,
+};
+use krilla::{Data, geom::Point, text::KrillaGlyph};
+use rustybuzz::ttf_parser::{Face, GlyphId, OutlineBuilder};
+use serde::Serialize;
+use std::fmt::Write;
+use yu_core::typeset::pdf::{
+    Error, Settings,
+    mixed::{BookTarget, Page},
+};
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Item {
+    Glyph(u32, f32, f32, f32, u32),
+    Stroke(i8, f32, f32, f32, f32, f32, u32),
+    Rule(i8, f32, f32, f32, f32, u32),
+}
+
+pub struct Sheets<'a> {
+    scene: &'a Scene,
+    table: &'a Table,
+    texts: &'a Texts,
+    pages: Vec<Vec<Item>>,
+    items: Vec<Item>,
+}
+
+impl<'a> Sheets<'a> {
+    pub fn new(scene: &'a Scene, table: &'a Table, texts: &'a Texts) -> Self {
+        Self {
+            scene,
+            table,
+            texts,
+            pages: vec![],
+            items: vec![],
+        }
+    }
+}
+
+impl BookTarget for Sheets<'_> {
+    type Output = Vec<Vec<Item>>;
+    fn page(
+        &mut self,
+        _: usize,
+        _: &Settings,
+        paint: impl FnOnce(&mut dyn Page) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        paint(self)?;
+        self.pages.push(std::mem::take(&mut self.items));
+        Ok(())
+    }
+    fn finish(self) -> Result<Self::Output, Error> {
+        Ok(self.pages)
+    }
+}
+
+fn color([r, g, b]: [u8; 3]) -> u32 {
+    u32::from_be_bytes([0, r, g, b])
+}
+fn key(face: usize, id: u32) -> u32 {
+    (face as u32) << 16 | id
+}
+
+fn glyphs(dst: &mut Vec<Item>, at: Point, run: &[KrillaGlyph], face: usize, size: f32, ink: u32) {
+    let mut pen = at.x;
+    for g in run {
+        dst.push(Item::Glyph(
+            key(face, g.glyph_id.to_u32()),
+            pen + g.x_offset * size,
+            at.y - g.y_offset * size,
+            size,
+            ink,
+        ));
+        pen += g.x_advance * size;
+    }
+}
+
+impl Page for Sheets<'_> {
+    fn text(
+        &mut self,
+        at: Point,
+        items: &[KrillaGlyph],
+        face: usize,
+        _: &str,
+        size: f32,
+        ink: [u8; 3],
+    ) {
+        glyphs(&mut self.items, at, items, face, size, color(ink));
+    }
+    fn rule(&mut self, x: f32, y: f32, w: f32, h: f32, ink: [u8; 3]) -> Result<(), Error> {
+        self.items.push(Item::Rule(-2, x, y, w, h, color(ink)));
+        Ok(())
+    }
+    fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: [u8; 3]) {
+        let s = size / 1000.;
+        let ink = color(ink);
+        self.scene.visit_box(id, |dx, dy, mark| {
+            let x = x + dx as f32 * s;
+            let y = y + dy as f32 * s;
+            match mark {
+                Mark::Text(i, n) => {
+                    let (face, _, run) = &self.texts.runs[i];
+                    glyphs(
+                        &mut self.items,
+                        Point::from_xy(x, y),
+                        &run.glyphs,
+                        *face,
+                        n as f32 * s,
+                        ink,
+                    );
+                }
+                Mark::Glyph(f, i, n) => self.items.push(Item::Glyph(
+                    key(2 + f, self.table.glyphs[i].id.into()),
+                    x,
+                    y,
+                    n as f32 * s,
+                    ink,
+                )),
+                Mark::Stroke(dx, dy, w) => self.items.push(Item::Stroke(
+                    -1,
+                    x,
+                    y,
+                    dx as f32 * s,
+                    dy as f32 * s,
+                    w as f32 * s,
+                    ink,
+                )),
+            }
+        })
+    }
+}
+
+// Paths are in font units. Return the em once per glyph so the browser
+// can scale a cached path at any zoom level without parsing the font.
+pub fn outline(fonts: &[Data], key: u32) -> Result<String, String> {
+    let bytes = fonts.get((key >> 16) as usize).ok_or("unknown face")?;
+    let face = Face::parse(bytes.as_ref(), 0).map_err(|e| e.to_string())?;
+    let mut path = Path(format!("{} ", face.units_per_em()));
+    face.outline_glyph(GlyphId(key as u16), &mut path);
+    Ok(path.0)
+}
+
+struct Path(String);
+impl OutlineBuilder for Path {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let _ = write!(self.0, "M{x} {y}");
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        let _ = write!(self.0, "L{x} {y}");
+    }
+    fn quad_to(&mut self, a: f32, b: f32, x: f32, y: f32) {
+        let _ = write!(self.0, "Q{a} {b} {x} {y}");
+    }
+    fn curve_to(&mut self, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) {
+        let _ = write!(self.0, "C{a} {b} {c} {d} {x} {y}");
+    }
+    fn close(&mut self) {
+        self.0.push('Z');
+    }
+}

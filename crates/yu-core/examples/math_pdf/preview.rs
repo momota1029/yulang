@@ -1,0 +1,172 @@
+//! In-memory Wasm entry for the local preview. The worker owns the fonts,
+//! one successful image and a single generation of paragraph measurements.
+#![cfg(target_arch = "wasm32")]
+mod bibliography;
+mod canvas;
+#[allow(dead_code)] // PDF font advance and fallback policy
+mod measure;
+mod origins;
+mod panels;
+#[allow(dead_code)] // standalone proof sheets
+mod scene;
+mod texts;
+
+use krilla::Data;
+use serde::Serialize;
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use wasm_bindgen::prelude::*;
+use yu_core::effect::nominal::syntax::script::{Host, ManuscriptSession};
+use yu_core::typeset::pdf::{
+    Settings,
+    mixed::{self, BookTrace, LineCache, book::Book},
+};
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = performance, js_name = now)]
+    fn now() -> f64;
+}
+
+#[wasm_bindgen]
+pub struct Preview {
+    compiler: ManuscriptSession,
+    lines: LineCache,
+    fonts: [Data; 3],
+    tables: [measure::Table; 1],
+    arguments: Vec<String>,
+}
+
+fn editor() -> ManuscriptSession {
+    ManuscriptSession::new(Path::new("main.yu"), "paper", "site")
+}
+
+#[derive(Serialize)]
+struct Frame<'a> {
+    width: f32,
+    height: f32,
+    pages: Vec<Vec<canvas::Item>>,
+    reused: bool,
+    paragraphs: usize,
+    compile: f64,
+    execute: f64,
+    layout: f64,
+    map: origins::Map<'a>,
+}
+
+#[wasm_bindgen]
+impl Preview {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        symbols: &str,
+        math: Vec<u8>,
+        regular: Vec<u8>,
+        bold: Vec<u8>,
+    ) -> Result<Preview, String> {
+        let table = measure::table(&math, symbols, true)?;
+        let mut arguments = vec!["--flow".into(), symbols.to_owned()];
+        arguments.extend(table.values().map(|n| n.to_string()));
+        Ok(Self {
+            compiler: editor(),
+            lines: LineCache::default(),
+            fonts: [regular.into(), bold.into(), math.into()],
+            tables: [table],
+            arguments,
+        })
+    }
+
+    /// Compare a full build with an incremental one using the same fonts.
+    pub fn reset(&mut self) {
+        self.compiler = editor();
+        self.lines = LineCache::default();
+    }
+
+    /// Only newly seen outlines cross the Wasm boundary.
+    pub fn outline(&self, key: u32) -> Result<String, String> {
+        canvas::outline(&self.fonts, key)
+    }
+
+    pub fn build(&mut self, json: &str) -> Result<String, String> {
+        let start = now();
+        let files: HashMap<PathBuf, Arc<str>> =
+            serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let entry = Path::new("main.yu");
+        let source = files.get(entry).ok_or("missing main.yu")?;
+        let mut literals = BTreeSet::new();
+        let (script, reused) = self
+            .compiler
+            .compile_with_sources(source.clone(), &files, |s| {
+                literals.insert(s.to_owned());
+            })
+            .map_err(|e| {
+                format!(
+                    "{}:{}..{}  {:?}",
+                    e.source.as_deref().unwrap_or(entry).display(),
+                    e.range.start,
+                    e.range.end,
+                    e.cause
+                )
+            })?;
+        let compiled = now();
+        let bodies = &self.fonts[..2];
+        let mut args = self.arguments.clone();
+        let texts = texts::Texts::prepare(bodies.iter().map(AsRef::as_ref), &mut args, literals);
+        let mut out = Vec::new();
+        script
+            .run_with_args(&mut out, 65_536, Host::Native, &args)
+            .map_err(|e| format!("run: {e:?}"))?;
+        let ran = now();
+        let commands = bibliography::resolve(String::from_utf8(out).map_err(|e| e.to_string())?)?;
+        let mut sites = origins::Origins::new(true, script.render_sources().to_vec());
+        let (mut scene, paragraphs) = scene::Scene::flow_observed(
+            &commands,
+            &self.tables,
+            1_000_000,
+            Some((source, &mut sites)),
+            &texts,
+        )?;
+        let mut book = scene.book.take().unwrap_or_else(|| {
+            Book::symmetric(Settings {
+                japanese: true,
+                ..Settings::default()
+            })
+        });
+        book.columns = scene.columns;
+        let mut entries = Vec::new();
+        let pages = mixed::layout_book(
+            &paragraphs,
+            bodies,
+            &book,
+            2.,
+            1_000_000,
+            canvas::Sheets::new(&scene, &self.tables[0], &texts),
+            BookTrace {
+                phase: &mut |_| {},
+                placements: Some(&mut |p| {
+                    let anchor = paragraphs[p.paragraph].bottom_at;
+                    sites.project(p, anchor, &mut entries)
+                }),
+            },
+            Some(&mut self.lines),
+        )
+        .map_err(|e| format!("layout: {e:?}"))?;
+        let frame = Frame {
+            width: book.settings.width,
+            height: book.settings.height,
+            pages,
+            reused,
+            paragraphs: self.lines.reused_paragraphs(),
+            compile: compiled - start,
+            execute: ran - compiled,
+            layout: now() - ran,
+            map: origins::Map {
+                file: "main.yu",
+                entries,
+            },
+        };
+        serde_json::to_string(&frame).map_err(|e| e.to_string())
+    }
+}

@@ -1,0 +1,65 @@
+@font-face{font-family:YuBody;src:url(HaranoAjiGothic-Medium.otf)}
+:root{color:#243939;background:#fff;--green:#08645a;--muted:#607071;--edge:#d8dfde;--bar:49px;font:14px/1.5 system-ui,"Yu Gothic",YuBody,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;display:flex;flex-direction:column;height:100dvh}
+header,.bar,footer,nav{display:flex;align-items:center;flex:none}
+header{padding:0 24px;gap:11px;height:66px;border-bottom:1px solid var(--edge)}
+header svg{width:33px;fill:var(--green)}
+header svg path{fill:white}
+h1{margin:0;letter-spacing:-.9px;font:600 27px Georgia,serif}
+.subtitle{margin-left:6px;padding:0 16px;border-left:1px solid var(--edge);font-size:13px}
+.grow{flex:1}
+#state{font-size:12px;margin-right:6px;color:var(--green)}
+#state:before{content:"";display:inline-block;vertical-align:1px;height:7px;width:7px;border-radius:50%;background:currentColor;margin-right:8px}
+#state[data-kind=busy]{color:#83622b}
+#state[data-kind=error],#error{color:#95351e}
+button{color:inherit;cursor:pointer;background:none;font:inherit;border:0;border-radius:6px;padding:6px 10px;white-space:nowrap}
+button:hover{background:#e7eeeb}
+button:focus-visible,#desk:focus-visible{outline:2px solid #409a93;outline-offset:-2px}
+button:disabled{cursor:wait;opacity:.5}
+#run{background:var(--green);color:white;padding:7px 17px;font-size:13px}
+#run:hover{background:#0b524b}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(385px,43%) minmax(0,1fr)}
+section{display:flex;flex-direction:column;min-height:0;min-width:0}
+#manuscript{border-right:1px solid var(--edge)}
+.bar,footer{padding:0 20px;height:var(--bar);gap:8px;white-space:nowrap;border-bottom:1px solid var(--edge)}
+strong{font-weight:600;margin-right:6px}
+#count,#filename,#position,footer{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+#filename{font:13px ui-monospace,monospace}
+footer{height:36px;border-bottom:none;border-top:1px solid var(--edge)}
+nav{padding:0 12px;gap:7px;overflow:auto;border-bottom:1px solid var(--edge);background:#fafbf9}
+nav button{height:41px;border-radius:0;color:var(--muted);font-size:13px;padding:0 12px}
+nav [aria-pressed=true]{color:var(--green);box-shadow:inset 0 -2px var(--green);font-weight:bold}
+#editor{position:relative;flex:1;min-height:0}
+#source,#mirror{position:absolute;inset:0;display:block;width:100%;height:100%;overflow-y:scroll;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;line-break:normal;padding:22px 25px 50px;margin:0;border:none;font:15px/1.9 ui-monospace,"Cascadia Mono",monospace,YuBody;tab-size:4;letter-spacing:0;font-variant-ligatures:none;resize:none}
+#mirror{pointer-events:none;color:#243539}
+#mirror::-webkit-scrollbar{visibility:hidden}
+#source{color:transparent;caret-color:#172e31;background:transparent;outline:none}
+#source::selection{background:rgba(35,143,135,.24)}
+#mirror .command{color:#066d68}
+#mirror .math{color:#984420}
+#mirror .head{color:#4651a5}
+#mirror .comment{color:#637b7b}
+#error{white-space:pre-wrap;overflow:auto;max-height:26%;overflow-wrap:anywhere;margin:0;padding:14px 18px;background:#fff4ec;border-top:1px solid #edd5c7}
+#proof .bar{gap:5px}
+#zoom,#fit{font-size:12px}
+#zoom{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+#plus,#minus{font-size:18px;line-height:20px;width:36px}
+#fit{margin-left:6px;border:1px solid var(--edge)}
+#desk{background:#e6eae8;overflow:auto;flex:1;min-height:0;position:relative}
+#paper{margin:0 auto;padding:24px;box-sizing:content-box;display:grid;gap:24px}
+canvas{display:block;background:white;box-shadow:0 2px 8px #1229251c,0 0 0 1px #1428210a;cursor:text}
+#empty{text-align:center;color:var(--muted)}
+@media(max-width:790px){
+  main{grid-template-columns:100%;grid-template-rows:43% 57%}
+  header,.bar,footer{padding:0 12px}
+  .subtitle,#manuscript footer,#position{display:none}
+  header{height:54px}
+  #manuscript{border-bottom:1px solid var(--edge);border-right:0}
+  #source,#mirror{padding:12px 15px;font-size:14px}
+  nav{gap:0;padding:0 6px}
+  nav button{height:35px;padding:0 10px}
+  :root{--bar:39px}
+  #fit{padding:5px}
+}
+@media(forced-colors:active){#mirror{display:none}#source{color:CanvasText}}

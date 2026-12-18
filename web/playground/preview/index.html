@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yumark · 組版プレビュー</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="preview.css">
+<header>
+  <svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9"/><path d="M7 8h6l5 9 5-9h4L19 21v5l-5 2v-7Z"/></svg>
+  <h1>Yumark</h1><span class="subtitle">組版プレビュー</span>
+  <span class="grow"></span><span id="state" role="status">準備中</span>
+  <button id="run" disabled title="再組版（Ctrl / ⌘ + Enter）">再組版</button>
+</header>
+<main>
+  <section id="manuscript" aria-label="原稿">
+    <div class="bar"><strong>原稿</strong><span id="filename"></span><span class="grow"></span>
+      <span id="position"></span></div>
+    <nav aria-label="ファイル"></nav>
+    <div id="editor">
+      <pre id="mirror" aria-hidden="true"></pre>
+      <textarea id="source" aria-label="原稿の編集" disabled spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    </div>
+    <pre id="error" role="alert" hidden></pre>
+    <footer>自動組版<span class="grow"></span>編集はこのタブ内のみ</footer>
+  </section>
+  <section id="proof" aria-label="組版結果">
+    <div class="bar"><strong>紙面</strong><span id="count"></span><span class="grow"></span>
+      <button id="minus" aria-label="縮小">−</button><output id="zoom"></output>
+      <button id="plus" aria-label="拡大">＋</button><button id="fit">幅に合わせる</button>
+    </div>
+    <div id="desk" tabindex="0" aria-label="ページ一覧"><div id="paper"></div><p id="empty">組版エンジンと書体を読み込み中…</p></div>
+    <footer><span id="info">Wasm</span><span class="grow"></span><span id="time"></span></footer>
+  </section>
+</main>
+<script type="module" src="preview.js"></script>
+</html>

@@ -1,0 +1,137 @@
+// Run against a local HTML file or loopback build. --measure opts into one warmup and three
+// paired samples in the same page. No server-side rendering is available.
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const url = new URL(process.argv[2] ?? "http://127.0.0.1:8765/");
+const local = url.protocol === "file:";
+if (!local) assert.equal(url.hostname, "127.0.0.1");
+url.searchParams.set("measure", "");
+const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
+try {
+    const page = await browser.newPage({viewport: {width: 1360, height: 940}, locale: "ja-JP"});
+    const errors = [], requests = [];
+    page.on("pageerror", e => errors.push(String(e)));
+    page.on("request", request => requests.push(request.url()));
+    page.setDefaultTimeout(15000);
+    await page.addInitScript(() => {
+        window.framesSeen = 0;
+        addEventListener("painted", e => {
+            window.shown = e.detail;
+            window.framesSeen++;
+        });
+    });
+    if (local) await page.context().setOffline(true);
+    await page.goto(url.href);
+    await page.waitForFunction(() => window.shown || !document.querySelector("#error").hidden);
+    assert.equal(await page.locator("#error").textContent(), "");
+    assert.equal(await page.locator("canvas").count(), 2);
+    assert.ok(requests.every(s => local ? /^(file|blob):/.test(s) : s.startsWith(url.origin + "/")));
+    const original = await page.evaluate(() => window.shown.frame);
+    assert.equal(original.map.entries.length, 1468);
+    if (process.env.YUMARK_MAP) {
+        assert.deepEqual(original.map, JSON.parse(await readFile(process.env.YUMARK_MAP, "utf8")));
+    }
+    // After initial loading, no edit needs a network connection.
+    await page.context().setOffline(true);
+    const source = page.locator("#source");
+    const tab = name => page.locator('nav button[title="' + name + '.yu"]');
+    const next = () => page.evaluate(() => window.framesSeen);
+    const wait = async n => {
+        await page.waitForFunction(last => window.framesSeen > last || !document.querySelector("#error").hidden, n);
+        assert.equal(await page.locator("#error").isVisible(), false, await page.locator("#error").textContent());
+    };
+    const edit = async (src, reset = false) => {
+        await page.evaluate(force => document.body.toggleAttribute("data-reset", force), reset);
+        const before = await next();
+        await source.fill(src);
+        await wait(before);
+        return page.evaluate(() => window.shown);
+    };
+    const hit = original.map.entries.find(e => e.file === "introduction.yu" && e.kind === "literal");
+    const first = page.locator("canvas").first();
+    const box = await first.boundingBox();
+    const p = hit.placement;
+    await first.click({position: {
+        x: (p.left + p.right) / 2 * box.width / original.width,
+        y: (p.top + p.bottom) / 2 * box.height / original.height,
+    }});
+    assert.equal(await page.locator("#filename").innerText(), "introduction.yu");
+    const selected = await source.evaluate(e => e.value.slice(e.selectionStart,e.selectionEnd));
+    const utf8 = Buffer.from(await source.inputValue());
+    assert.equal(selected, utf8.subarray(hit.source.start, hit.source.end).toString());
+    await tab("method").click();
+    const a = await source.inputValue(), b = a.replace("1^2+", "1^3+");
+    assert.notEqual(a, b);
+    const baseline = await first.evaluate(c => c.toDataURL());
+    const answer = await edit(b);
+    assert.equal(answer.frame.reused, true);
+    assert.equal(answer.frame.paragraphs, 37);
+    assert.notEqual(await first.evaluate(c => c.toDataURL()), baseline);
+    const fresh = await edit(b, true);
+    assert.equal(fresh.frame.reused, false);
+    assert.deepEqual(answer.frame.pages, fresh.frame.pages);
+    assert.deepEqual(answer.frame.map, fresh.frame.map);
+    const previous = await first.evaluate(c => c.toDataURL());
+    await source.fill(b + "\n\\unknown;");
+    await page.locator("#error").waitFor({state:"visible"});
+    assert.match(await page.locator("#error").innerText(), /method.yu.*unknown/);
+    assert.equal(await first.evaluate(c => c.toDataURL()), previous);
+    await source.fill(a);
+    await page.locator("#error").waitFor({state:"hidden"});
+    await page.waitForFunction(() => document.querySelector("#time").textContent.length > 0);
+    const added = a.replace("#:verify", "#:new 節の追加\n追加した本文。\n\n#:verify");
+    const changed = await edit(added);
+    assert.equal(changed.frame.reused, false);
+    const full = await edit(added, true);
+    assert.deepEqual(changed.frame.pages, full.frame.pages);
+    assert.deepEqual(changed.frame.map, full.frame.map);
+    await edit(a);
+    assert.equal(await first.evaluate(c => c.toDataURL()), baseline);
+    // Start a fresh compilation and change the manuscript while it
+    // is running. Only the final edit should reach the displayed frame.
+    const previousCount = await next();
+    await page.evaluate(async ([intermediate, latest]) => {
+        document.body.setAttribute("data-reset", "");
+        const input = document.querySelector("#source");
+        const replace = text => {
+            input.value = text;
+            input.dispatchEvent(new Event("input"));
+        };
+        replace(intermediate);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (document.querySelector("#run").textContent !== "停止") throw Error("expected a pending build");
+        document.body.removeAttribute("data-reset");
+        replace(latest);
+    }, [added, b]);
+    await wait(previousCount);
+    assert.deepEqual(await page.evaluate(() => window.shown.frame.pages), answer.frame.pages);
+    await edit(a);
+    // Zooming and going back to the fitted width use the current frame.
+    const count = await next();
+    await page.locator("#plus").click();
+    assert.ok((await first.boundingBox()).width > box.width);
+    await page.locator("#fit").click();
+    assert.equal((await first.boundingBox()).width, box.width);
+    assert.equal(await next(), count);
+    assert.deepEqual(errors, []);
+    console.log(browser.version(), "offline edits, maps, recovery, source jumps, superseded builds and zoom OK");
+    if (process.argv.includes("--measure")) {
+        const samples = {full: [], incremental: []};
+        for (let i = 0; i < 4; i++) {
+            for (const reset of i % 2 ? [false, true] : [true, false]) {
+                const {elapsed, frame} = await edit(b, reset);
+                assert.equal(frame.reused, !reset);
+                assert.deepEqual(frame.pages, answer.frame.pages);
+                assert.deepEqual(frame.map, answer.frame.map);
+                const {compile,execute,layout} = frame;
+                if (i) samples[reset ? "full" : "incremental"].push({compile,execute,layout,elapsed});
+                await edit(a);
+            }
+        }
+        console.log(JSON.stringify(samples));
+    }
+} finally {
+    await browser.close();
+}
