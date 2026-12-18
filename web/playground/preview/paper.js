@@ -23,20 +23,43 @@ function samePage(previous, frame, width, items) {
     return true;
 }
 
-export function draw(container, frame, width) {
-    container.style.width = width + "px";
-    while (container.children.length > frame.pages.length) container.lastChild.remove();
-    for (const [i, items] of frame.pages.entries()) {
-        let canvas = container.children[i];
+// Keep one page on either side. The worker uses exactly the same geometry
+// when a new layout changes the sheet size or shortens the document.
+const gap = 24;
+export function region(frame, viewport) {
+    const unit = frame.width * 96 / 72;
+    const width = viewport.zoom ? unit * viewport.zoom : Math.max(100, viewport.width - 2 * gap);
+    const height = width * frame.height / frame.width;
+    const stride = height + gap;
+    const total = frame.count * stride + gap;
+    const top = Math.max(0, Math.min(viewport.top, total - viewport.height));
+    const first = Math.max(0, Math.floor(top / stride) - 1);
+    const end = Math.min(frame.count, Math.ceil((top + viewport.height) / stride) + 1);
+    return {first, end, width, height, stride, total, percent: Math.round(width / unit * 100)};
+}
+
+export function draw(container, frame, {width, height, total}) {
+    container.style.width = width + 2 * gap + "px";
+    container.style.height = total + "px";
+    const existing = new Map();
+    for (const canvas of [...container.children]) {
+        const i = Number(canvas.dataset.page);
+        if (i < frame.first || i >= frame.first + frame.pages.length) canvas.remove();
+        else existing.set(i, canvas);
+    }
+    for (const [offset, items] of frame.pages.entries()) {
+        const i = frame.first + offset;
+        let canvas = existing.get(i);
         if (!canvas) {
             canvas = document.createElement("canvas");
             canvas.dataset.page = i;
             canvas.setAttribute("aria-label", (i + 1) + " 頁");
-            container.append(canvas);
+            container.insertBefore(canvas, container.children[offset] ?? null);
         }
+        canvas.style.top = gap + i * (height + gap) + "px";
+        canvas.style.left = gap + "px";
         if (samePage(painted.get(canvas), frame, width, items)) continue;
         canvas.style.width = width + "px";
-        const height = width * frame.height / frame.width;
         canvas.style.height = height + "px";
         const density = Math.min(Math.max(devicePixelRatio, 1.5), 4096 / Math.max(width, height));
         canvas.width = Math.max(1, Math.round(width * density));

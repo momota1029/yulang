@@ -32,9 +32,9 @@ struct Run {
 }
 
 #[derive(Serialize)]
-pub(super) struct Map<'a> {
+pub(super) struct Map<'a, Entries = Vec<Entry>> {
     pub file: &'a str,
-    pub entries: Vec<Entry>,
+    pub entries: Entries,
 }
 
 #[derive(Serialize)]

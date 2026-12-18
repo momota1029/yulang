@@ -9,33 +9,60 @@ async function font(name) {
     return new Uint8Array(await response.arrayBuffer());
 }
 
+function serve(session, region) {
+    // The previous book is still scrollable until the editor accepts a
+    // replacement. A newer edit may supersede even a successful build.
+    let current, pending;
+    self.onmessage = ({data}) => {
+        const {revision, files, reset, accept, viewport} = data;
+        if (accept !== undefined) {
+            if (pending?.revision === accept) {
+                current?.proof.free();
+                current = pending;
+                pending = undefined;
+            }
+            return;
+        }
+        const scroll = !files;
+        try {
+            if (scroll) {
+                if (current?.revision !== revision) return;
+            } else {
+                pending?.proof.free();
+                pending = undefined;
+                if (reset) session.reset();
+                const proof = session.build(JSON.stringify(files));
+                pending = {proof, revision, info: JSON.parse(proof.info())};
+            }
+            const {proof, info} = scroll ? current : pending;
+            const {first, end} = region(info, viewport);
+            const frame = {...info, ...JSON.parse(proof.view(first, end))};
+            const paths = new Map();
+            for (const page of frame.pages) {
+                for (const [key] of page) {
+                    if (key >= 0 && !known.has(key) && !paths.has(key)) paths.set(key, session.outline(key));
+                }
+            }
+            self.postMessage({revision, frame, paths, scroll});
+            for (const key of paths.keys()) known.add(key);
+        } catch (e) {
+            self.postMessage({revision, scroll, error: String(e), fatal: e instanceof Error});
+        }
+    };
+    self.postMessage({ready: true});
+}
+
 // A file:// worker needs object URLs in its own origin. A served build
 // loads the same resources relative to this script.
 self.onmessage = async ({data: blobs}) => {
-    for (const [name, blob] of Object.entries(blobs ?? {})) urls[name] = URL.createObjectURL(blob);
     try {
+        for (const [name, blob] of Object.entries(blobs ?? {})) urls[name] = URL.createObjectURL(blob);
         const {default: init, Preview} = await import(asset("./yumark_preview.js"));
-        const [, math, body, heading] = await Promise.all([
-            init({module_or_path: asset("yumark_preview_bg.wasm")}), font("STIXTwoMath-Regular"), font("HaranoAjiMincho-Regular"), font("HaranoAjiGothic-Medium"),
+        const [, math, body, heading, {region}] = await Promise.all([
+            init({module_or_path: asset("yumark_preview_bg.wasm")}), font("STIXTwoMath-Regular"),
+            font("HaranoAjiMincho-Regular"), font("HaranoAjiGothic-Medium"), import(asset("./paper.js")),
         ]);
-        const session = new Preview(symbols, math, body, heading);
-        self.onmessage = ({data: {revision, files, reset}}) => {
-            try {
-                if (reset) session.reset();
-                const frame = JSON.parse(session.build(JSON.stringify(files)));
-                const paths = new Map();
-                for (const page of frame.pages) {
-                    for (const [key] of page) {
-                        if (key >= 0 && !known.has(key) && !paths.has(key)) paths.set(key, session.outline(key));
-                    }
-                }
-                self.postMessage({revision, frame, paths});
-                for (const key of paths.keys()) known.add(key);
-            } catch (e) {
-                self.postMessage({revision, error: String(e), fatal: e instanceof Error});
-            }
-        };
-        self.postMessage({ready: true});
+        serve(new Preview(symbols, math, body, heading), region);
     } catch (e) {
         self.postMessage({error: String(e), fatal: true});
     }

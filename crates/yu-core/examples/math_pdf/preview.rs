@@ -45,16 +45,52 @@ fn editor() -> ManuscriptSession {
 }
 
 #[derive(Serialize)]
-struct Frame<'a> {
+struct Frame {
     width: f32,
     height: f32,
-    pages: Vec<Vec<canvas::Item>>,
+    count: usize,
     reused: bool,
     paragraphs: usize,
     compile: f64,
     execute: f64,
     layout: f64,
-    map: origins::Map<'a>,
+}
+
+/// Immutable result of a whole book layout. Only a requested page range
+/// crosses into JS. A failed or superseded edit can leave the old book open.
+#[wasm_bindgen]
+pub struct Proof {
+    frame: Frame,
+    pages: Vec<Vec<canvas::Item>>,
+    entries: Vec<origins::Entry>,
+    starts: Vec<usize>,
+}
+
+#[wasm_bindgen]
+impl Proof {
+    pub fn info(&self) -> Result<String, String> {
+        serde_json::to_string(&self.frame).map_err(|e| e.to_string())
+    }
+
+    pub fn view(&self, first: usize, end: usize) -> Result<String, String> {
+        #[derive(Serialize)]
+        struct View<'a> {
+            first: usize,
+            pages: &'a [Vec<canvas::Item>],
+            map: origins::Map<'a, &'a [origins::Entry]>,
+        }
+        let pages = self.pages.get(first..end).ok_or("invalid page range")?;
+        let entries = &self.entries[self.starts[first]..self.starts[end]];
+        serde_json::to_string(&View {
+            first,
+            pages,
+            map: origins::Map {
+                file: "main.yu",
+                entries,
+            },
+        })
+        .map_err(|e| e.to_string())
+    }
 }
 
 #[wasm_bindgen]
@@ -89,7 +125,7 @@ impl Preview {
         canvas::outline(&self.fonts, key)
     }
 
-    pub fn build(&mut self, json: &str) -> Result<String, String> {
+    pub fn build(&mut self, json: &str) -> Result<Proof, String> {
         let start = now();
         let files: HashMap<PathBuf, Arc<str>> =
             serde_json::from_str(json).map_err(|e| e.to_string())?;
@@ -136,6 +172,7 @@ impl Preview {
         });
         book.columns = scene.columns;
         let mut entries = Vec::new();
+        let mut starts = Vec::new();
         let pages = mixed::layout_book(
             &paragraphs,
             bodies,
@@ -146,6 +183,11 @@ impl Preview {
             BookTrace {
                 phase: &mut |_| {},
                 placements: Some(&mut |p| {
+                    // layout_book visits pages in order. Pages without
+                    // placements share their successor's start.
+                    if starts.len() <= p.page {
+                        starts.resize(p.page + 1, entries.len());
+                    }
                     let anchor = paragraphs[p.paragraph].bottom_at;
                     sites.project(p, anchor, &mut entries)
                 }),
@@ -153,20 +195,22 @@ impl Preview {
             Some(&mut self.lines),
         )
         .map_err(|e| format!("layout: {e:?}"))?;
+        starts.resize(pages.len() + 1, entries.len());
         let frame = Frame {
             width: book.settings.width,
             height: book.settings.height,
-            pages,
+            count: pages.len(),
             reused,
             paragraphs: self.lines.reused_paragraphs(),
             compile: compiled - start,
             execute: ran - compiled,
             layout: now() - ran,
-            map: origins::Map {
-                file: "main.yu",
-                entries,
-            },
         };
-        serde_json::to_string(&frame).map_err(|e| e.to_string())
+        Ok(Proof {
+            frame,
+            pages,
+            entries,
+            starts,
+        })
     }
 }

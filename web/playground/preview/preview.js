@@ -1,6 +1,6 @@
 // A local single-file build supplies blob URLs for these same assets.
 const asset = name => globalThis.yumarkFiles?.[name] ?? name;
-const { draw, remember } = await import(asset("./paper.js"));
+const { draw, remember, region } = await import(asset("./paper.js"));
 
 const $ = id => document.getElementById(id);
 const source = $("source"), mirror = $("mirror"), desk = $("desk"), state = $("state");
@@ -74,13 +74,44 @@ function go(name, range) {
     position();
 }
 
+function viewport() {
+    return {top: desk.scrollTop, width: desk.clientWidth, height: desk.clientHeight, zoom};
+}
+
+function matches(view, area) {
+    return view.first === area.first && view.first + view.pages.length === area.end;
+}
+
+// At most one scroll request in flight. Coalesce jumps and zoom changes
+// against the current viewport, independent of the compilation watchdog.
+let scrolling = false, stride, awaitingPaint = false;
+function requestView() {
+    if (!frame || !ready || scrolling || matches(frame, region(frame, viewport()))) return;
+    scrolling = true;
+    worker.postMessage({revision: displayed, viewport: viewport()});
+}
+
 function paint() {
     if (!frame) return;
-    const unit = frame.width * 96 / 72;
-    const width = zoom ? unit * zoom : Math.max(100, desk.clientWidth - 48);
-    $("zoom").textContent = Math.round(width / unit * 100) + "%";
-    draw($("paper"), frame, width);
+    const area = region(frame, viewport());
+    const anchor = stride && desk.scrollTop / stride;
+    $("zoom").textContent = area.percent + "%";
+    draw($("paper"), frame, area);
+    if (stride && stride !== area.stride) desk.scrollTop = anchor * area.stride;
+    stride = area.stride;
+    if (testing) dispatchEvent(new CustomEvent("view", {detail: frame}));
+    requestView();
+    if (!awaitingPaint || !matches(frame, region(frame, viewport()))) return;
+    awaitingPaint = false;
+    const id = displayed;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (id !== revision) return;
+        const elapsed = performance.now() - started;
+        $("time").textContent = "表示まで " + Math.round(elapsed) + " ms";
+        if (testing) dispatchEvent(new CustomEvent("painted", {detail: {frame, elapsed}}));
+    }));
 }
+desk.addEventListener("scroll", requestView);
 
 $("paper").onclick = event => {
     if (displayed !== revision || !(event.target instanceof HTMLCanvasElement)) return;
@@ -107,6 +138,7 @@ function fail(message, fatal) {
     clearTimeout(watchdog);
     busy = false;
     if (fatal) {
+        scrolling = false;
         worker?.terminate();
         worker = null;
         ready = false;
@@ -130,7 +162,7 @@ function send() {
     requested = revision;
     status("組版中", "busy");
     $("run").textContent = "停止";
-    worker.postMessage({revision, files, reset: testing && document.body.hasAttribute("data-reset")});
+    worker.postMessage({revision, files, viewport: viewport(), reset: testing && document.body.hasAttribute("data-reset")});
     watchdog = setTimeout(() => fail("組版が 15 秒を超えたため停止", true), 15000);
 }
 
@@ -146,16 +178,30 @@ function start() {
     status("準備中", "busy");
     worker = new Worker(asset("./worker.js"));
     worker.postMessage(globalThis.yumarkBlobs);
-    worker.onerror = e => fail(e.message || "Worker の起動に失敗", true);
+    const owner = worker;
+    worker.onerror = e => {
+        if (worker === owner) fail(e.message || "Worker の起動に失敗", true);
+    };
     worker.onmessage = ({data}) => {
+        if (worker !== owner) return;
         if (data.ready) { ready = true; send(); return; }
-        clearTimeout(watchdog);
-        busy = false;
-        $("run").textContent = "再組版";
         // Future frames from this worker may refer to an outline first
         // supplied with a frame superseded during the build.
         if (data.paths) remember(data.paths);
         if (data.fatal) { fail(data.error, true); return; }
+        if (data.scroll) {
+            if (data.revision !== displayed) return;
+            scrolling = false;
+            if (data.error) { fail(data.error, true); return; }
+            if (matches(data.frame, region(frame, viewport()))) {
+                frame = data.frame;
+                paint();
+            } else requestView();
+            return;
+        }
+        clearTimeout(watchdog);
+        busy = false;
+        $("run").textContent = "再組版";
         if (data.revision !== revision) {
             clearTimeout(timer);
             send();
@@ -164,19 +210,15 @@ function start() {
         if (data.error) { fail(data.error, false); return; }
         frame = data.frame;
         displayed = data.revision;
+        worker.postMessage({accept: displayed});
+        scrolling = false;
         $("empty").hidden = $("error").hidden = true;
-        $("count").textContent = "全 " + frame.pages.length + " 頁";
+        $("count").textContent = "全 " + frame.count + " 頁";
         $("info").textContent = frame.reused ? "コードと " + frame.paragraphs + " 段落を再利用" :
             frame.paragraphs ? frame.paragraphs + " 段落を再利用" : "紙面をクリックして原稿へ";
+        awaitingPaint = true;
         paint();
         status("組版済み");
-        const id = displayed;
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-            if (id !== revision) return;
-            const elapsed = performance.now() - started;
-            $("time").textContent = "表示まで " + Math.round(elapsed) + " ms";
-            if (testing) dispatchEvent(new CustomEvent("painted", {detail: {frame, elapsed}}));
-        }));
     };
 }
 

@@ -47,8 +47,8 @@ nav [aria-pressed=true]{color:var(--green);box-shadow:inset 0 -2px var(--green);
 #plus,#minus{font-size:18px;line-height:20px;width:36px}
 #fit{margin-left:6px;border:1px solid var(--edge)}
 #desk{background:#e6eae8;overflow:auto;flex:1;min-height:0;position:relative}
-#paper{margin:0 auto;padding:24px;box-sizing:content-box;display:grid;gap:24px}
-canvas{display:block;background:white;box-shadow:0 2px 8px #1229251c,0 0 0 1px #1428210a;cursor:text}
+#paper{margin:0 auto;position:relative;overflow-anchor:none}
+canvas{position:absolute;display:block;background:white;box-shadow:0 2px 8px #1229251c,0 0 0 1px #1428210a;cursor:text}
 #empty{text-align:center;color:var(--muted)}
 @media(max-width:790px){
   main{grid-template-columns:100%;grid-template-rows:43% 57%}
