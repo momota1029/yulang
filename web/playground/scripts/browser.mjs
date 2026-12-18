@@ -167,6 +167,11 @@ read (ref {run: \\f -> {f "wasm"; ()}})`);
         await editor.waitFor();
         assert.equal(await editor.locator(".issue").count(),0);
     }
+    await source.evaluate((e,i)=>e.setSelectionRange(i,i),nested.length+2);
+    await source.press("Control+Space");
+    await page.locator("#suggestions button").filter({hasText:"value"}).waitFor();
+    await source.press("Enter");
+    assert.equal(await source.inputValue(),nested+"value");
     await source.fill("my bad: int = true");
     await page.locator("#inspection.problem").filter({hasText:"expected int"}).waitFor();
     await page.locator("#inspection").click();

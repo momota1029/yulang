@@ -143,6 +143,8 @@ def check(client, root):
     start = target["range"]["start"]
     assert "walk" in method.read_text().splitlines()[start["line"]]
     line = before.count("\n")
+    items = client.query(main.as_uri(), "completion", line, pos+1)["items"]
+    assert items[0]["textEdit"] == dict(range=span(line, pos, pos+4), newText="walk"), items
     client.change(main.as_uri(), 2, dict(range=span(line, pos+1, pos+4), text=""))
     items = client.query(main.as_uri(), "completion", line, pos+1)["items"]
     assert [item["label"] for item in items] == ["walk"], items

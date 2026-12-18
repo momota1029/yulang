@@ -39,9 +39,22 @@ pub fn query(
             .rsplit(|c: char| !c.is_alphanumeric() && c != '_')
             .next()?;
         let start = offset - prefix.len();
+        // Complete the whole identifier at an interior cursor. Restrict
+        // the edit to the current single-line word, never the following
+        // punctuation, a string or a manuscript's prose.
+        let end = file
+            .token_at(offset)
+            .filter(|token| token.range.start == start && token.range.end > offset)
+            .filter(|token| !matches!(token.kind, "string" | "comment" | "number"))
+            .filter(|token| {
+                file.text[token.range.clone()]
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_')
+            })
+            .map_or(offset, |token| token.range.end);
+        let range = lines.range(&(start..end));
         if file.text[..start].ends_with("::") {
             let lib = yu_core::effect::nominal::syntax::Prelude::standard().ok()?;
-            let range = lines.range(&(start..offset));
             let items = lib
                 .editor_members(&file.path, &file.text, None, start)
                 .into_iter()
@@ -72,7 +85,8 @@ pub fn query(
                     "label" => 18,
                     _ => 6,
                 };
-                json!({"label":s.name,"kind":kind,"detail":s.ty.as_deref().unwrap_or(s.kind)})
+                json!({"label":s.name,"kind":kind,"detail":s.ty.as_deref().unwrap_or(s.kind),
+                       "textEdit":{"range":range,"newText":s.name}})
             })
             .collect::<Vec<_>>();
         return Some(json!({"isIncomplete":false,"items":items}));

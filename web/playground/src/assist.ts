@@ -86,7 +86,10 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
             row.textContent = b.name + (b.ty ? "  ·  " + b.ty : "");
             row.onmousedown = e => e.preventDefault();
             row.onclick = () => {
-                input.setRangeText(b.name,start,input.selectionEnd,"end");
+                const end = input.selectionEnd;
+                const suffix = input.value.slice(end).match(/^[\p{L}\p{M}\p{N}_]*/u)![0];
+                const stop = input.selectionStart === end ? end + suffix.length : end;
+                input.setRangeText(b.name,start,stop,"end");
                 input.focus();
                 input.dispatchEvent(new Event("input",{bubbles:true}));
             };
