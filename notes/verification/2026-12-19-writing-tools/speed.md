@@ -169,3 +169,48 @@ YULANG_GRAPH_REPORT="$tmp/Replay.lean" cargo test --locked -p yu-core --features
 三頂点の有向グラフ全通りと保留箇所の全組合せ、十万頂点の閉路、成分サイズ
 一・二・三を連ねたグラフ、実際のメソッド解決を含む。再生時には順序や安全性判定を
 故意に破った六件も拒否する。全ライブラリの公理監査はここでは行っていない。
+
+## 閉じた初期値と VM の単項命令
+
+`b47ef4d3fd` ではリテラルか先行する閉じた初期値を一つ読む文字列化、書式指定、
+型注釈について、入力の制約をその場で検査できるときに限り結果の型の範囲を記録する。
+数値の拡大命令と注釈で指定された型の範囲は通常の推論と同じに保つ。
+リンクの端点、未解決の読み出し、入れ子、不適合な入力は従来の推論を通る。
+閉じた初期値には呼び出しがないので、特殊化時の命令走査も省く。
+デバッグ時には通常の走査と照合する。外部から読み込む命令列の検証は従来どおり。
+
+[ClosedInitializers](../../../lean/Yulang/ClosedInitializers.lean) で単項の制約を加えた。
+入力の範囲が定義域に収まり結果の範囲が決まる場合に、中間の型変数を隠した制約と
+結果の下限を使う制約が同値であることを扱う。下の二定理は公理に依存しない。
+Rust からこの核への変換や VM の実装はこの定理の対象外。
+
+`b93eb16535` の VM は該当する三命令の列を直接処理する。文字列化と書式指定では
+スタックへのコピーを省き、変換前の多倍長整数も借用できる。数値の拡大には所有値が要る。
+命令列の長さの判定は定数時間で、文字への変換自体の計算量は変わらない。
+
+```sh
+tmp=$(mktemp -d)
+cat > "$tmp/ClosedAudit.lean" <<'EOF'
+import Yulang.ClosedInitializers
+#print axioms Yulang.ClosedInitializers.masks
+#print axioms Yulang.ClosedInitializers.replace
+EOF
+(cd lean && LEAN_NUM_THREADS=3 lake build --wfail Yulang.ClosedInitializers &&
+  lake env lean --trust=0 "$tmp/ClosedAudit.lean")
+cargo test --locked -p yu-core --features syntax,pdf --lib -- 'recursive::branch::vm::' 'recursive::branch::compile::' 'recursive::branch::infer::' 'syntax::script::document::' --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf --test recursive --test recursive_case --test union_program --test union_capture --test union_image --test union_numbers --test union_index --test script_order --test script_casts --test script_incremental --test script_surface --test script_text --test script_rows --test editor --test yumark_chapters -- --test-threads=2
+git worktree add --detach "$tmp/base" 398c2db2e3
+for version in base candidate; do
+  (if [ "$version" = base ]; then cd "$tmp/base" || exit 1; fi
+   CARGO_TARGET_DIR="$tmp/out-$version" cargo build --release --locked -p yu-core --features syntax,pdf --lib --bin yulang --example math_pdf) || exit 1
+done
+python3 -B tools/census/authoring_outputs.py "$tmp/out-base/release" "$tmp/out-candidate/release"
+git worktree remove "$tmp/base"
+```
+
+ライブラリの対象 71 件と結合テスト 1,019 件が成功し、計測用の 1 件は除外した。
+[出力の照合](../../../tools/census/authoring_outputs.py)には上記のネイティブ環境と
+組版用の書体を使う。通常例 40 本の型表示・出力・実行後の値が一致した。
+別行式 100 個の 51 個目と方眼紙の論文の子章で式を変え、編集を取り消した。
+二つの原稿の各三状態で PDF のバイト列と原稿位置が一致し、編集で PDF が変わり、
+取り消すと最初と一致した。ここで比較したのは出力だけで、この変更の速度は未計測。
