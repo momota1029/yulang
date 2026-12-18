@@ -7,8 +7,8 @@ mod spreads;
 
 #[derive(Default)]
 pub(super) struct Width {
-    before: HashMap<Id, Vec<Id>>,
-    after: HashMap<Id, Vec<Id>>,
+    before: PortMap<Vec<Id>>,
+    after: PortMap<Vec<Id>>,
     absent: Vec<(Id, Field)>,
 }
 
@@ -58,8 +58,9 @@ impl Width {
         self.after.entry(from).or_default().push(to);
         // Products.linked. Do not send effects from a sibling or from
         // a field hidden by a wider record to this requirement.
+        let supplied = &g.products[&from];
         for (key, &b) in &g.products[&to] {
-            if let Some(&a) = g.products[&from].get(key) {
+            if let Some(&a) = supplied.get(key) {
                 if a != b {
                     g.pending.push_back((a, b));
                     if g.field_writes.contains(&b) {

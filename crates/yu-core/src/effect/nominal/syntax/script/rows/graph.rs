@@ -17,6 +17,45 @@ pub(super) use positions::Position;
 
 pub(super) type Id = usize;
 
+// These keys are dense, compiler-assigned port numbers. Keep the
+// randomized hasher for field names and other source-controlled keys.
+pub(super) type PortMap<V> = rustc_hash::FxHashMap<Id, V>;
+
+// Deduplicate incoming value edges in first-occurrence order. Ports
+// created during shape expansion have no entry in the initial index.
+struct Incoming {
+    first: Vec<Id>,
+    extra: HashSet<(Id, Id)>,
+}
+
+impl Incoming {
+    fn new(ports: usize) -> Self {
+        Self {
+            first: vec![Id::MAX; ports],
+            extra: HashSet::new(),
+        }
+    }
+
+    fn insert(&mut self, s: Id, t: Id) -> bool {
+        match self.first.get_mut(t) {
+            Some(slot) if *slot == Id::MAX => {
+                *slot = s;
+                true
+            }
+            Some(&mut prev) if prev == s => false,
+            _ => self.extra.insert((s, t)),
+        }
+    }
+
+    fn edges(self) -> impl Iterator<Item = (Id, Id)> {
+        self.first
+            .into_iter()
+            .enumerate()
+            .filter_map(|(t, s)| (s != Id::MAX).then_some((s, t)))
+            .chain(self.extra)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Arrow {
     pub input: Id,
@@ -133,8 +172,8 @@ pub(super) struct Graph {
     family_graph: Option<Box<str>>,
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.
-    lists: HashMap<Id, Id>,
-    variants: HashMap<Id, (Head, Id)>,
+    lists: PortMap<Id>,
+    variants: PortMap<(Head, Id)>,
     // Receivers.construct_valid. A projected constructor whose entire
     // argument tuple consists of closed nominal types has no scalar,
     // list center, row or free parameter to instantiate.
@@ -163,12 +202,12 @@ pub(super) struct Graph {
     early_results: Vec<(Id, Id)>,
     pub operators: Vec<(Id, Id, Arithmetic)>,
     pub operator_sites: HashMap<Id, Vec<arithmetic::Site>>,
-    pub products: HashMap<Id, Product<Id>>,
+    pub products: PortMap<Product<Id>>,
     /// A writable projection also feeds its new value back into the selected slot.
     pub field_writes: HashSet<Id>,
     pub tuple_reads: Vec<Id>,
     pub positions: Vec<Position<Id>>,
-    product_inputs: HashMap<Id, Vec<Id>>,
+    product_inputs: PortMap<Vec<Id>>,
     pub provided: HashSet<Id>,
     pub spreads: std::collections::BTreeMap<Id, product::Spread<Id>>,
     open_records: HashSet<Id>,
@@ -945,6 +984,21 @@ impl Graph {
     }
 
     fn align_products(&mut self, width: &mut width::Width) -> Option<bool> {
+        // With no structural head or spread, unification can only
+        // equate unknown shapes. Preserve the directional value edges
+        // and run the ordinary width, operator and bound checks.
+        if !self.has_structured_bounds()
+            && self.spreads.is_empty()
+            && self.ports.iter().all(|p| p.arrow.is_none())
+        {
+            let mut incoming = Incoming::new(self.ports.len());
+            for (s, t) in self.pending.drain(..) {
+                if incoming.insert(s, t) {
+                    self.ports[t].before.push(s);
+                }
+            }
+            return Some(true);
+        }
         // First close the *shape* equations. Do not unfold a recursive
         // arrow, and never equate its two endpoints' effect rows.
         self.split_join_bounds();
@@ -977,19 +1031,13 @@ impl Graph {
         if !self.spreads.is_empty() {
             width.spreads(self, &shapes, &mut class)?;
         }
-        // Most targets have one source. Index that edge by the original
-        // port number. Hash only fan-in and newly materialized ports.
-        let mut first = vec![None; self.ports.len()];
-        let mut extra = HashSet::new();
+        let mut incoming = Incoming::new(self.ports.len());
         let mut centers = lists::Centers::default();
         let mut enum_sources = HashMap::<Id, Vec<Id>>::new();
         let mut reference_payloads = HashSet::new();
         while let Some((s, t)) = self.pending.pop_front() {
-            match first.get_mut(t) {
-                Some(slot @ None) => *slot = Some(s),
-                Some(Some(prev)) if *prev == s => continue,
-                _ if !extra.insert((s, t)) => continue,
-                _ => (),
+            if !incoming.insert(s, t) {
+                continue;
             }
             if let Some(skeleton) = shapes.arrow(class[s]) {
                 for v in [s, t] {
@@ -1072,12 +1120,7 @@ impl Graph {
         // unknown value still accepts any lower, including an arrow.
         for (i, p) in self.ports.iter().enumerate() {
             if (p.lower != Bound::default() || p.upper.is_some()) && !self.leaf(i) {
-                let edges = first
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(t, s)| s.map(|s| (s, t)))
-                    .chain(extra);
-                self.product_error = self.product_conflict(edges);
+                self.product_error = self.product_conflict(incoming.edges());
                 return self.product_error.as_ref().map(|_| false);
             }
         }
@@ -1270,5 +1313,40 @@ fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)
             add(i);
             todo.extend_from_slice(before(i));
         }
+    }
+}
+
+#[cfg(test)]
+mod alignment_tests {
+    use super::*;
+
+    #[test]
+    fn scalar_edges_preserve_first_occurrence_and_bound_conflicts() {
+        let mut graph = Graph::default();
+        let a = graph.literal(Bound::scalar(Base::Int));
+        let b = graph.literal(Bound::scalar(Base::Bool));
+        let t = graph.port();
+        for src in [b, a, b, a] {
+            graph.flow(src, t);
+        }
+        let mut conflict = graph.clone();
+        conflict.require(t, Bound::scalar(Base::Int));
+        assert_eq!(conflict.solve(), Some(false));
+        assert_eq!(graph.prepare_shapes(), Some(true));
+        assert_eq!(graph.ports[t].before, [b, a]);
+        assert!(graph.pending.is_empty());
+    }
+
+    #[test]
+    fn new_destinations_are_deduplicated_too() {
+        let mut incoming = Incoming::new(2);
+        let edges = [(0, 1), (1, 3), (2, 1), (0, 3)];
+        for (s, t) in edges {
+            assert!(incoming.insert(s, t));
+        }
+        for (s, t) in edges {
+            assert!(!incoming.insert(s, t));
+        }
+        assert_eq!(incoming.edges().collect::<HashSet<_>>(), edges.into());
     }
 }

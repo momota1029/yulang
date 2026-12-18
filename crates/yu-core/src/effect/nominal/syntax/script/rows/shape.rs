@@ -1,6 +1,6 @@
 //! Acyclic value skeletons. Unite only the shape of related ports.
 //! Their scalar bounds and effect variables remain directional.
-use super::graph::{Arrow, Id};
+use super::graph::{Arrow, Id, PortMap};
 use super::{Head, Product, TREE_LIMIT, product};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -26,9 +26,9 @@ pub(super) struct Classes {
 impl Classes {
     pub fn new(
         shapes: impl Iterator<Item = Option<Arrow>>,
-        products: &HashMap<Id, Product<Id>>,
-        lists: &HashMap<Id, Id>,
-        variants: &HashMap<Id, (Head, Id)>,
+        products: &PortMap<Product<Id>>,
+        lists: &PortMap<Id>,
+        variants: &PortMap<(Head, Id)>,
     ) -> Self {
         let mut shape: Vec<_> = shapes
             .map(|a| a.map_or(Shape::Unknown, Shape::Arrow))
@@ -277,9 +277,9 @@ mod tests {
         };
         let mut graph = Classes::new(
             [Some(arrow), None, None, None, None, None].into_iter(),
-            &[(3, [(Field::Index(0), 4)].into())].into(),
-            &[(2, 3)].into(),
-            &HashMap::new(),
+            &[(3, [(Field::Index(0), 4)].into())].into_iter().collect(),
+            &[(2, 3)].into_iter().collect(),
+            &PortMap::default(),
         );
         assert_eq!(
             graph.close([(5, 0), (1, 2)].into(), &BTreeMap::new()),
@@ -293,9 +293,9 @@ mod tests {
         for edges in [vec![], vec![(0, 1)], vec![(1, 0)]] {
             let mut graph = Classes::new(
                 [None, None, None].into_iter(),
-                &[(0, Product::new())].into(),
-                &[(0, 2)].into(),
-                &HashMap::new(),
+                &[(0, Product::new())].into_iter().collect(),
+                &[(0, 2)].into_iter().collect(),
+                &PortMap::default(),
             );
             assert_eq!(graph.close(edges.into(), &BTreeMap::new()), None);
         }
@@ -305,9 +305,9 @@ mod tests {
     fn even_an_empty_product_conflicts_with_a_list() {
         let mut graph = Classes::new(
             [None, None, None].into_iter(),
-            &[(0, Product::new())].into(),
-            &[(1, 2)].into(),
-            &HashMap::new(),
+            &[(0, Product::new())].into_iter().collect(),
+            &[(1, 2)].into_iter().collect(),
+            &PortMap::default(),
         );
         assert_eq!(graph.close([(1, 0)].into(), &BTreeMap::new()), None);
     }
