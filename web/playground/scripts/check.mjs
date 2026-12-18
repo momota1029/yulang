@@ -323,6 +323,30 @@ for (const expression of ["m::box {value:true}", "box {value:7}"]) {
     assert.ok(source.slice(error.start, error.end).includes(expression));
 }
 
+const widthSource = `mod geometry:
+    pub struct point { x: int, y: int }
+my stamp(i: int) = {say i; i}
+my p = geometry::point { y: stamp 1, extra: stamp 2, x: stamp 3 }
+(p.x, p.y)`;
+const widthFresh = run(widthSource);
+assert.equal(widthFresh.error, null);
+assert.deepEqual(widthFresh.roots, ["(3, 1)"]);
+assert.equal(widthFresh.stdout, "1\n2\n3\n");
+const widthAt = widthSource.indexOf("extra: stamp 2");
+const widthEnd = widthAt + "extra: stamp 2".length;
+const widthChange = "extra: stamp 4";
+const widthEdited = JSON.parse(playground.run_edit(widthAt, widthEnd, widthChange));
+const widthCold = JSON.parse(new Playground().run(widthSource.replace("extra: stamp 2", widthChange)));
+assert.equal(widthEdited.error, null);
+assert.deepEqual(widthEdited.types, widthCold.types);
+assert.deepEqual(widthEdited.roots, widthCold.roots);
+assert.equal(widthEdited.stdout, "1\n4\n3\n");
+assert.equal(widthEdited.stdout, widthCold.stdout);
+for (const input of ["{ x: 1, extra: true, another: 0 }", "{ x: true, y: 2, extra: 0 }"]) {
+    const bad = run(widthSource.replace("{ y: stamp 1, extra: stamp 2, x: stamp 3 }", input));
+    assert.equal(bad.error.message, "InconsistentTypes");
+}
+
 const escapedPattern = run(String.raw`our escaped s = case s:
     "a\nb" -> true
     _ -> false

@@ -636,13 +636,19 @@ impl Driver<'_> {
             return Err(arg.incompatible(site, &format!("record {{{}}}", keys.join(", "))));
         };
         let mut fields = Rc::unwrap_or_clone(fields);
-        if fields.len() != shape.ordered.len() {
+        let wider = fields.len() > shape.ordered.len() && shape.named_struct;
+        if !wider && fields.len() != shape.ordered.len() {
             return Err(mismatch(site));
         }
         for (label, ty) in &shape.ordered {
             let value = fields.remove(label).ok_or_else(|| mismatch(site))?;
             let value = self.checked_field(value, ty.as_ref(), site, &shape)?;
             fields.insert(label.clone(), value);
+        }
+        if wider {
+            // The argument has already been evaluated by the ordinary record
+            // path. Width applies to its value, not to its evaluation.
+            fields.retain(|label, _| shape.types.contains_key(label));
         }
         let fields = self.attached.construct_fields(&name, fields);
         Ok(Data::Record(Some(name), fields))

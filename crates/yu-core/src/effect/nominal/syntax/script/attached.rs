@@ -750,6 +750,7 @@ impl Catalog {
 pub(super) struct Shape {
     vars: HashMap<String, usize>,
     pub positional: bool,
+    pub named_struct: bool,
     tuple_struct: bool,
     pub ordered: Vec<(String, Option<Node>)>,
     pub types: HashMap<String, Node>,
@@ -845,6 +846,7 @@ impl Shape {
         }
         Ok(Self {
             positional,
+            named_struct: !positional && node.kind() == K::StructDeclaration,
             tuple_struct: positional && node.kind() == K::StructDeclaration,
             ordered,
             types,

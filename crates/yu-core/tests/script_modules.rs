@@ -1695,3 +1695,17 @@ fn imported_tuple_reference_keeps_its_closed_contents() {
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn imported_named_struct_constructor_projects_a_wider_record() {
+    let dir = std::env::temp_dir().join(format!("yu-nominal-width-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    fs::write(dir.join("geometry.yu"), "pub struct point { x:int, y:int }").unwrap();
+    let source = "mod geometry;\nmy r = {x:1,y:2,z:true}\n(geometry::point r).y";
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_at(source.into(), Some(&dir.join("main.yu")), false)
+        .unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["2"]);
+}

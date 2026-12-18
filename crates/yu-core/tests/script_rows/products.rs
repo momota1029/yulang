@@ -480,3 +480,90 @@ read (holder {val:inner {n:7}})";
     check(src, &[("read", "holder (inner) -> int")]);
     assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["7"]);
 }
+
+#[test]
+fn named_struct_constructor_evaluates_the_whole_record_before_projecting() {
+    let source = "struct point { x: int, y: int }
+our stamp(i: int) = {say i; i}
+our make() = point { y: stamp 1, extra: stamp 2, x: stamp 3 }
+make()";
+    let mut stdout = Vec::new();
+    assert_eq!(
+        compile(source).run(&mut stdout, 128).unwrap(),
+        ["point { x: 3, y: 1 }"]
+    );
+    assert_eq!(stdout, b"1\n2\n3\n");
+
+    let source = "struct point { x: int, y: int }
+my stamp(i: int) = {say i; i}
+my supply() = {x:stamp 4,y:stamp 5,extra:stamp 6}
+my r = {x:stamp 3, ..supply(), extra:stamp 7}
+(point r).x";
+    let mut stdout = Vec::new();
+    assert_eq!(compile(source).run(&mut stdout, 128).unwrap(), ["3"]);
+    assert_eq!(stdout, b"3\n4\n5\n6\n7\n");
+}
+
+#[test]
+fn named_struct_constructor_width_does_not_hide_invalid_required_fields() {
+    let before = "struct point { x: int, y: int }\nour make() = point ";
+    for record in [
+        "{ x: 1, extra: true, another: 0 }",
+        "{ x: true, y: 2, extra: 0 }",
+    ] {
+        let source = format!("{before}{record}\n7");
+        let error = Prelude::standard()
+            .unwrap()
+            .compile_script(source.clone().into())
+            .err()
+            .unwrap();
+        assert_eq!(error.cause, Cause::InconsistentTypes);
+        assert!(source[error.range].contains(record));
+    }
+    let source = format!("{before}{{ x: 1, y: 2, extra: true }}\nmake().extra");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(source.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn record_struct_width_does_not_change_enum_payloads() {
+    let before = "enum answer:\n    got { x:int }\n";
+    compile(&format!("{before}answer::got {{x:1}}"));
+    let source = format!("{before}answer::got {{x:1,z:2}}");
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn an_aborting_extra_struct_field_still_stops_evaluation() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let source = "struct point { x: int }
+point { x: {say 1; 1}, extra: builtin::abort \"extra ran\", later: {say 2; 2} }
+say 3";
+    let mut stdout = Vec::new();
+    assert!(matches!(
+        compile(source).run(&mut stdout, 128),
+        Err(RunError::Abort(msg)) if &*msg == "extra ran"
+    ));
+    assert_eq!(stdout, b"1\n");
+}
+
+#[test]
+fn a_generic_struct_infers_its_parameter_from_the_retained_field() {
+    let source = r#"struct box 'a { value:'a }
+my b = box { value:"hello", extra: true }
+b
+b.value"#;
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        [r#"box { value: "hello" }"#, r#""hello""#]
+    );
+}
