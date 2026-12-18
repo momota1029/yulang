@@ -86,7 +86,9 @@ my symbols = case args:
     [s,.._] -> s
     _ -> ""
 my data = if web or builtin::length args < 2: [] else: case args:
-    [_,..rest] -> if builtin::length rest < 34: builtin::abort "missing MATH table" else: rest.map number
+    [_,..rest] ->
+        if builtin::length rest < 34: builtin::abort "missing MATH table"
+        else: rest.fold [] (\values s -> values + [number s])
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
 struct metrics {slot:int,offset:int,body:int,roman:int}
