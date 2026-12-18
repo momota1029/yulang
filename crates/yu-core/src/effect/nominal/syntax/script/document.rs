@@ -2,7 +2,7 @@
 //! string inputs. Only the document plan can assign these positions. A new
 //! plan must agree on every call, binding and argument kind to reuse code.
 use super::super::{
-    modules,
+    binders, checked_file, modules, scan_header, surface,
     surface::Surface,
     yumark::{self, Leaf, Plan, RunPlan, math},
 };
@@ -16,6 +16,88 @@ pub struct ManuscriptSession {
     file: PathBuf,
     site: (&'static str, &'static str),
     cached: Option<Compiled>,
+    prefix: Option<Prefix>,
+}
+
+// The root parser gives a final manuscript all remaining bytes. Keep the
+// checked raw root (one revision) independently of the executable cache.
+// Reproject after splicing, so offsets, imported modules and flags always
+// reflect the new tree, even if the shape of the document has changed.
+struct Prefix {
+    file: yu_syntax::ParsedFile,
+    start: usize,
+    index: usize,
+}
+
+impl Prefix {
+    fn new(file: yu_syntax::ParsedFile) -> Option<Self> {
+        // An isolated tail sees only the prelude's operator table.
+        if !file.header().operators().is_empty() {
+            return None;
+        }
+        let root = Node::new_root(file.green().clone());
+        let doc = root.last_child_or_token()?.into_node()?;
+        if doc.kind() != K::Manuscript {
+            return None;
+        }
+        Some(Self {
+            file,
+            start: doc.text_range().start().into(),
+            index: doc.index(),
+        })
+    }
+
+    fn replace(
+        &self,
+        lib: &Prelude,
+        text: &str,
+        header: &yu_syntax::HeaderInfo,
+    ) -> Option<Surface> {
+        u32::try_from(text.len()).ok()?;
+        if header != self.file.header() {
+            return None;
+        }
+        let tail = text.strip_prefix(&self.file.source()[..self.start])?;
+        if !tail.starts_with("...") {
+            return None;
+        }
+        let tail: Arc<str> = tail.into();
+        let local = Arc::new(scan_header(tail.clone()));
+        if !local.operators().is_empty() {
+            return None;
+        }
+        // On any recovery, run the ordinary path for file-relative errors.
+        let file = checked_file(tail, local, lib.syntax.clone()).ok()?;
+        let mut children = file.green().children();
+        let doc = children.next()?.into_node()?;
+        if children.next().is_some() || doc.kind() != K::Manuscript.into() {
+            return None;
+        }
+        let root = self
+            .file
+            .green()
+            .replace_child(self.index, doc.to_owned().into());
+        Some(surface::project_root(&root, text))
+    }
+
+    fn parse(
+        cache: &mut Option<Self>,
+        lib: &Prelude,
+        text: Arc<str>,
+    ) -> Result<Surface, Diagnostic> {
+        let header = Arc::new(scan_header(text.clone()));
+        let surface =
+            if let Some(surface) = cache.as_ref().and_then(|p| p.replace(lib, &text, &header)) {
+                surface
+            } else {
+                let file = checked_file(text, header, lib.syntax.clone())?;
+                let surface = surface::project(&file);
+                *cache = Self::new(file);
+                surface
+            };
+        binders::exports(&surface.root)?;
+        Ok(surface)
+    }
 }
 
 struct Compiled {
@@ -30,6 +112,7 @@ impl ManuscriptSession {
             file: file.into(),
             site: (format, field),
             cached: None,
+            prefix: None,
         }
     }
 
@@ -40,7 +123,7 @@ impl ManuscriptSession {
     ) -> Result<(&Script, bool), Diagnostic> {
         let mut lib = Prelude::standard()?.clone();
         lib.render_site = Some(self.site);
-        let surface = lib.surface(text.clone())?;
+        let surface = Prefix::parse(&mut self.prefix, &lib, text.clone())?;
         render::math_literals(&surface.root, literal);
         let mut inputs = Inputs::default();
         let mut key = Key::extract(&surface, &text, &mut inputs);
@@ -102,6 +185,21 @@ enum Shape {
 }
 
 impl Key {
+    fn flags(surface: &Surface) -> [bool; 10] {
+        [
+            surface.handlers,
+            surface.flow,
+            surface.args,
+            surface.time,
+            surface.files,
+            surface.net,
+            surface.config,
+            surface.testing,
+            surface.math,
+            surface.math_type,
+        ]
+    }
+
     fn extract(surface: &Surface, source: &str, inputs: &mut Inputs) -> Option<Self> {
         let root = &surface.root;
         let doc = root.last_child().filter(|n| n.kind() == K::Manuscript)?;
@@ -113,18 +211,7 @@ impl Key {
             prefix: source
                 .get(..usize::from(doc.text_range().start()))?
                 .to_owned(),
-            flags: [
-                surface.handlers,
-                surface.flow,
-                surface.args,
-                surface.time,
-                surface.files,
-                surface.net,
-                surface.config,
-                surface.testing,
-                surface.math,
-                surface.math_type,
-            ],
+            flags: Self::flags(surface),
             steps: Vec::new(),
         };
         match yumark::plan(&doc).ok()? {
@@ -279,5 +366,46 @@ impl Driver<'_> {
             return Expr::Read(*slot);
         }
         Expr::Literal(Value::Text(marker(kind, range).into()))
+    }
+}
+
+#[test]
+fn reparsing_a_manuscript_preserves_the_full_surface() {
+    let lib = Prelude::standard().unwrap();
+    let mut cache = None;
+    let prefix = "my title = \"原稿\"\r\nmy price x = x + 1\r\n... \t\r\n";
+    let text: Arc<str> = format!("{prefix}ここに本文").into();
+    Prefix::parse(&mut cache, lib, text).unwrap();
+    let original = cache.as_ref().unwrap().file.green().clone();
+    for body in [
+        "",
+        "前$x^2$後\r\n\r\n$$y+1$$\r\n",
+        "##:name 見出し\n\\title; は \\price(3) 円\n...\n",
+        "\\my tmp = args::get();\n\\tmp;\n",
+        "変更した本文",
+    ] {
+        let text: Arc<str> = format!("{prefix}{body}").into();
+        let got = Prefix::parse(&mut cache, lib, text.clone()).unwrap();
+        let expected = lib.surface(text).unwrap();
+        assert_eq!(got.root.green(), expected.root.green());
+        assert_eq!(Key::flags(&got), Key::flags(&expected));
+        assert!(std::ptr::eq(
+            &*original,
+            &**cache.as_ref().unwrap().file.green()
+        ));
+    }
+    for change in [
+        format!("{prefix}未完の数式 $x"),
+        format!("{prefix}直った"),
+        "my title = 2\n...\n別の冒頭".into(),
+        "my title = 2\nmy rest = 3".into(),
+    ] {
+        let text: Arc<str> = change.into();
+        let got = Prefix::parse(&mut cache, lib, text.clone());
+        let expected = lib.surface(text);
+        assert_eq!(
+            got.map(|s| s.root.green().into_owned()),
+            expected.map(|s| s.root.green().into_owned())
+        );
     }
 }

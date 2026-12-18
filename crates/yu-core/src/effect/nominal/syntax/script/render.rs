@@ -46,17 +46,26 @@ impl Prelude {
 }
 
 pub(super) fn math_literals(root: &Node, mut literal: impl FnMut(&str)) {
-    for tok in root
-        .descendants_with_tokens()
-        .filter(|e| e.kind() == K::MathSymbol)
-        .filter_map(|e| e.into_token())
-    {
-        if let Some(s) = tok
-            .text()
-            .strip_prefix('"')
-            .and_then(|s| s.strip_suffix('"'))
-        {
-            literal(s);
+    // Only token spelling matters. No parent handles, offsets or other
+    // red nodes are needed, even for a deeply nested source.
+    let green = root.green();
+    let mut stack = vec![green.children()];
+    while let Some(children) = stack.last_mut() {
+        match children.next() {
+            None => {
+                stack.pop();
+            }
+            Some(rowan::NodeOrToken::Node(child)) => stack.push(child.children()),
+            Some(rowan::NodeOrToken::Token(tok)) => {
+                if tok.kind() == K::MathSymbol.into()
+                    && let Some(s) = tok
+                        .text()
+                        .strip_prefix('"')
+                        .and_then(|s| s.strip_suffix('"'))
+                {
+                    literal(s);
+                }
+            }
         }
     }
 }

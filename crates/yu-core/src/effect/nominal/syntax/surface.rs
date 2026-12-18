@@ -23,6 +23,10 @@ pub(super) struct Surface {
 }
 
 pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
+    project_root(file.green(), file.source())
+}
+
+pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
     let mut handlers = false;
     let mut flow = false;
     let mut args = false;
@@ -33,14 +37,14 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
     let mut testing = false;
     let mut math = false;
     let mut math_type = false;
-    let mut stack = vec![Frame::new(file.green())];
+    let mut stack = vec![Frame::new(root)];
     let mut offset = 0;
     let root = loop {
         let frame = stack.last_mut().unwrap();
         match frame.rest.next() {
             Some(NodeOrToken::Node(node)) if documentation(node) => {
                 let end = offset + usize::from(node.text_len());
-                let token = GreenToken::new(K::BlockComment.into(), &file.source()[offset..end]);
+                let token = GreenToken::new(K::BlockComment.into(), &source[offset..end]);
                 frame.replace(token.into());
                 offset = end;
             }
