@@ -38,6 +38,11 @@ try {
     };
     await savePDF("article");
     const sample = new URL("../../../examples/yumark_sources/",import.meta.url);
+    const article = await source.inputValue();
+    const tab = name => page.locator(`nav button[title="${name}"]`).click();
+    const output = name => readFile(join(process.argv[3], name + ".pdf"));
+    const guide = await readFile(new URL("README.md", sample), "utf8");
+    const snippets = [...guide.matchAll(/```yu\n([\s\S]*?)\n```/g)].map(match => match[1]);
     const text = await readFile(new URL("main.yu",sample),"utf8");
     await source.fill(text);
     assert.ok(await pdf.isDisabled());
@@ -51,17 +56,44 @@ try {
     await page.locator('nav button[title="refs.bib"]').waitFor();
     await savePDF("sources");
     const original = await source.inputValue();
+    const edited = original.replace("検証記録", "再検証記録");
+
+    // Move the paper's two work values to the attached catalogue. The
+    // custom formatter in the last chapter preserves the original PDF.
+    await tab("main.yu");
+    await source.fill(article);
+    await tab("conclusion.yu");
+    const chapter = await source.inputValue();
+    const books = snippets.find(code => code.includes("my books()"));
+    assert.ok(books && chapter.includes("emit manuscript::get()"));
+    await source.fill(books + "\n\n" + chapter.slice(chapter.indexOf("emit manuscript::get()")));
+    await savePDF("article-bib");
+    assert.ok((await output("article-bib")).equals(await output("article")));
+    const archive = page.waitForEvent("download");
+    await page.locator("#save").click();
+    await (await archive).saveAs(join(process.argv[3], "article.yumark.json"));
+
+    await tab("refs.bib");
+    await source.fill(edited);
+    await savePDF("article-edited");
+    assert.ok(!(await output("article-edited")).equals(await output("article")));
+    await source.fill(original);
+
+    await tab("main.yu");
+    await source.fill(text);
+    await ready();
+    await tab("refs.bib");
     await source.fill(original + original);
     await page.locator("#error").waitFor();
     assert.ok(await pdf.isDisabled());
-    await source.fill(original.replace("検証記録","再検証記録"));
+    await source.fill(edited);
     await savePDF("edited");
     await page.waitForFunction(() => document.getElementById("draft").textContent.includes("済み"));
     await page.reload();
     await ready();
-    assert.equal(await source.inputValue(),original.replace("検証記録","再検証記録"));
+    assert.equal(await source.inputValue(),edited);
     await savePDF("restored");
-    await page.locator('nav button[title="main.yu"]').click();
+    await tab("main.yu");
     await source.fill(text.replace("refs.bib","src.toml"));
     await page.locator("#error").waitFor();
     assert.match(await page.locator("#error").textContent(),/src\.toml/);
@@ -70,15 +102,12 @@ try {
     });
     await page.locator('nav button[title="src.toml"]').waitFor();
     await savePDF("toml");
-    const output = name => readFile(join(process.argv[3],name+".pdf"));
     assert.ok((await output("sources")).equals(await output("toml")));
 
     // A manuscript handler can supply the bibliography without any
     // corresponding attachment, even in an offline browser.
-    await page.locator('nav button[title="main.yu"]').click();
-    const guide = await readFile(new URL("README.md",sample),"utf8");
-    const handler = [...guide.matchAll(/```yu\n([\s\S]*?)\n```/g)]
-        .find(match => match[1].includes("virtual.bib"))[1];
+    await tab("main.yu");
+    const handler = snippets.find(code => code.includes("virtual.bib"));
     await source.fill(text.replace("write_article",handler+"\nwrite_article")
         .replace('"refs.bib"', "articles"));
     await savePDF("handler");

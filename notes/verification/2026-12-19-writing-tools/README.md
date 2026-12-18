@@ -89,6 +89,21 @@ Chromium で幅 1,260、390、320 px の画面を開いて目視し、内蔵ビ�
 同じ修正を別のディレクトリで行って新規に組んだ PDF とバイト単位で照合した。
 この二つと下書きを復元して出力した PDF が一致し、編集前のものとは異なった。
 
+さらに、[書誌を外に出す手順](../../../examples/yumark_sources/README.md#複数章の論文で和文の書式を保つ)
+のとおりに、改ページの論文で結論の章に書式関数を置き、親原稿に `refs.bib` を添付した。
+元の `work` 二件を使った二ページの PDF と、外部 BibTeX に移した PDF がバイト単位で一致した。
+上の比較ではブラウザから保存した原稿六ファイルをネイティブで組み直し、誌名の変更前と
+変更後の両方でブラウザ版と照合する。単一 HTML で保存ファイルを「開く」から読み直し、
+「結論」に戻ることと、再出力した PDF の一致も別途確認した。
+
+```sh
+folder=$(mktemp -d "$HOME/yumark-paper.XXXXXXXX")
+node web/playground/scripts/check-preview-pdf.mjs "$html" "$folder"
+cmp "$folder/article.pdf" "$folder/article-bib.pdf"
+```
+
+この手順では `$folder/article.yumark.json` に原稿一式が残る。
+
 ## 言語サーバーと色分け
 
 `35de818540` と `250e2e53c3` の解析を、stdio の [yulang-lsp](../../../apps/yulang-lsp/README.md)

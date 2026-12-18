@@ -1,4 +1,5 @@
 """Compare browser downloads with the corresponding native PDF bytes."""
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -19,7 +20,7 @@ def check(binary, preview, work):
         assert downloaded.startswith(b"%PDF") and downloaded == reference.read_bytes(), name
         return downloaded
 
-    compare("article", BOOK / "main.yu")
+    article = compare("article", BOOK / "main.yu")
     sources = BOOK.parent / "yumark_sources"
     original = compare("sources", sources / "main.yu")
     # The saved draft and its restored copy could agree with each other
@@ -27,9 +28,23 @@ def check(binary, preview, work):
     main = work / "main.yu"
     main.write_text((sources / "main.yu").read_text())
     data = (sources / "refs.bib").read_text()
-    (work / "refs.bib").write_text(data.replace("検証記録", "再検証記録", 1))
+    updated = data.replace("検証記録", "再検証記録", 1)
+    (work / "refs.bib").write_text(updated)
     edited = compare("edited", main)
     assert edited != original and edited == (work / "restored.pdf").read_bytes()
+
+    # Rebuild both revisions from the multi-chapter archive saved in Chromium.
+    archive = json.loads((work / "article.yumark.json").read_text())
+    files = archive["files"]
+    names = {path.name for path in BOOK.glob("*.yu")} | {"refs.bib"}
+    assert set(files) == names and files["refs.bib"] == data
+    folder = work / "book"
+    folder.mkdir()
+    for name in names:
+        (folder / name).write_text(files[name])
+    assert compare("article-bib", folder / "main.yu") == article
+    (folder / "refs.bib").write_text(updated)
+    assert compare("article-edited", folder / "main.yu") != article
 
     # With no virtual.bib in the source set, these two works were
     # supplied entirely by a Yulang resource handler.

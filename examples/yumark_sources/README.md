@@ -32,6 +32,31 @@ my articles = references short "refs.bib"
 例えば BibTeX の `pages={11--16}` は `11–16`、TOML の `pages = "11--16"` は
 `11--16` になる。標準書式は `(pages.split "--").join "–"` で両者の表示をそろえる。
 
+## 複数章の論文で和文の書式を保つ
+
+[改ページの論文](../yumark_article/main.yu)では、最初の章で「固定行の改ページ」を、
+次の章で「固定行の改ページと最適性」を引用し、最後の章で一件目を再度引用する。
+この論文の書誌を [refs.bib](refs.bib) に移しても、次の手順で元の句読点と版面を保てる。
+
+1. Playground の Yumark で改ページの論文を開く。編集中の原稿があれば先に「保存」する。
+2. 「＋ 資料」で `refs.bib` を追加する。ネイティブで組む場合は親の `main.yu` と同じ場所に置く。
+3. [結論](../yumark_article/conclusion.yu)の冒頭から `emit` の直前までを次の定義に置き換える。
+
+```yu
+my cite {authors, title = "無題", journal = "", year = ""} = {
+    my date = if year == "": "年不詳" else: year + "年"
+    (authors.join "・") + "「" + title + "」" + journal + "、" + date + "。"
+}
+my articles = references cite "refs.bib"
+my books() = paragraph with_size(bibliography articles, 9): para {align:"left",indent:0,before:3}
+```
+
+「PDF」で二ページ目の末尾を見る。一件目の表示は次のようになる。
+
+> [1] Yulang「固定行の改ページ」Yumark の文書値と描画、2026 年。
+
+「保存」で各章と書誌を一緒に保存できる。誌名を直すときは `refs.bib` のタブを開く。
+
 ## 独自形式を読む
 
 例えば `refs.txt` に `check:検算|rules:規則` と書き、次の定義を使う。
