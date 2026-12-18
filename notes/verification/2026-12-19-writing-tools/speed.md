@@ -1027,5 +1027,91 @@ MuPDF は ICC 非対応の警告を出した。
 保存した PDF はネイティブ出力とバイト単位で一致した。
 
 ワークスペース全体のテストと Lean 全体の公理監査は行っていない。
-この変更後の命令数の集計と速度の比較は未実施。計測回数は累計 19 起動のままである。
-実原稿の自己代入の頻度や、この変更による所要時間の短縮は未確認。
+
+### 自己代入の実測と区切り
+
+**この二つの原稿では自己代入を省く機会はなかった。** 初回、数式を一つ変更した後、
+取り消した後の合計で `Step::Set` は 149,256 回。その全てでコピー元と先の位置が異なった。
+値が同じでも異なるレジスタへの書き込みは必要である。現行の分岐は残すが、
+この変更を執筆時の高速化実績には数えない。
+
+[診断用の差分](vm-transfers.patch)を比較元 `6cad4ff46e` にだけ適用し、
+[実行回数](vm-transfers.txt)を 1 起動で集計した。各原稿について初回、変更、取り消しの順に
+`cells` と `copies` の 2 行が並ぶ。`copies` の先頭の項目が `self` なら同一位置、
+`set` なら異なる位置への代入を示す。末尾の真偽値はタグを含む原子値の一致である。
+`choice` は条件分岐を含む 6 命令の形に当たるスカラー評価を、リストの読み出しは
+`Read` の実行を数えた。回数から時間の割合は求められない。
+
+| 原稿 | 代入 | うち自己代入 | うちリストの代入 | 条件分岐を含む評価 | リストの読み出し |
+|---|---:|---:|---:|---:|---:|
+| 100 式の初回と取り消しの各回 | 43,219 | 0 | 29,727 | 104,212 | 89,712 |
+| 100 式を変更した回 | 43,219 | 0 | 29,727 | 104,214 | 89,716 |
+| 方眼紙の 3 回の各回 | 6,533 | 0 | 3,504 | 13,571 | 11,464 |
+
+時間の比較には集計処理を含まない `6cad4ff46e` と `da4a5a8bc1` を用いた。
+Core i7-12700、WSL2 Linux x86-64、Rust 1.100.1、release、mimalloc、論理 CPU 4。
+[同一プロセスでの手順](#同一プロセスで型注釈と数値演算を比較する)で各版を 1 回予熱し、
+先後をそろえて 12 組を測った。予熱を含め全回で制御語数、返り値、組版命令列と差分再利用の
+検査に成功した。組版と PDF 出力は含まない。ユーザーが承認した追加 2 起動の所要時間は
+集計が 1.000 秒、比較がリンク込みで 18.907 秒。合計 19.907 秒、累計 21 起動。
+
+[全標本](native-transfer-single-12.txt)から求めた中央値（最小–最大）。単位は ms。
+初回は各 12 回、編集時は変更と取り消しを合わせて各 24 回。短縮した回数は、
+組の中の位置と先頭直前の版との関係をそろえた比較による。
+
+| 入力と処理 | 比較元 | 候補 | 中央値の変化 | 短縮した回数 |
+|---|---:|---:|---:|---:|
+| 通常例 40 本のコンパイルの和 | 19.059 (15.637–29.396) | 19.216 (15.700–34.698) | +0.8% | 6/12 |
+| 100 式の初回コンパイル | 154.493 (127.284–200.926) | 151.397 (113.284–414.634) | -2.0% | 7/12 |
+| 100 式の編集時コンパイル | 1.855 (1.458–5.498) | 1.720 (1.448–5.532) | -7.3% | 15/24 |
+| 100 式の初回 VM | 25.850 (22.835–37.377) | 28.773 (21.967–34.436) | +11.3% | 6/12 |
+| 100 式の編集時 VM | 26.994 (22.513–49.759) | 26.417 (22.303–44.541) | -2.1% | 13/24 |
+| 方眼紙の初回コンパイル | 187.758 (140.248–284.130) | 180.398 (143.885–280.393) | -3.9% | 7/12 |
+| 方眼紙の編集時コンパイル | 0.396 (0.349–0.678) | 0.416 (0.364–1.428) | +5.0% | 6/24 |
+| 方眼紙の初回 VM | 6.211 (5.164–10.111) | 7.011 (5.042–8.722) | +12.9% | 4/12 |
+| 方眼紙の編集時 VM | 6.037 (4.755–10.404) | 5.962 (4.703–10.265) | -1.2% | 8/24 |
+
+100 式の初回 VM では候補が先頭の 6 回全てで短縮し、後半の 6 回全てで延びた。
+方眼紙の初回 VM も中央値が上がり、編集時には両原稿でわずかに下がった。
+この結果から一貫した改善は確認できず、初回の悪化も否定できない。再開するなら、自己代入の
+比較を繰り返すより、条件分岐の評価とリスト読み出しに要する時間の切り分けを優先する。
+
+集計を再現する場合は、上記の再現手順で一時作業ツリーの開始点を `6cad4ff46e` にする。
+比較とは別の空のビルド先を使う。以下はリポジトリのルートで実行する。
+
+```sh
+v=notes/verification/2026-12-19-writing-tools
+git -C "$tmp/compare" apply "$PWD/$v/vm-transfers.patch"
+compile_core cellscount
+PYTHONPATH=tools/census/inference_time:tools/census python3 -B - "$tmp" <<'PY'
+from pathlib import Path
+import subprocess, sys
+from compile_scripts import compile_probe, inputs
+from yumark_article_chapters import fonts
+
+work = Path(sys.argv[1])
+probe = work / "census"
+compile_probe(work / "build", "authoring.rs", probe, ["yu_core", "mimalloc", "rustybuzz"])
+symbols, math, regular, _, bold = fonts()
+with (work / "counts.txt").open("w") as counts:
+    subprocess.run([probe, work / "out", symbols, math, regular, bold, *inputs()],
+                   input="round\n", text=True, stderr=counts, timeout=45, check=True)
+PY
+git -C "$tmp/compare" apply -R "$PWD/$v/vm-transfers.patch"
+```
+
+時間比較は同じ `compile_core` を使い、集計を外した状態で次の 2 版をリンクする。
+最後の再集計だけなら保存した標本を引数にして実行できる。
+
+```sh
+compile_core cellsbase
+cp "$tmp/build/release/libyu_core.rlib" "$tmp/libyu_core-cellsbase.rlib"
+git diff 6cad4ff46e da4a5a8bc1 -- crates/yu-core/src > "$tmp/transfer.patch"
+git -C "$tmp/compare" apply "$tmp/transfer.patch"
+compile_core cellsfinal
+timeout 56 taskset -c 4 python3 -B tools/census/inference_time/authoring.py \
+  --single-process --balanced --pairs 12 "$tmp/libyu_core-cellsbase.rlib" "$tmp/build" > "$tmp/time.txt"
+python3 -B tools/census/inference_time/authoring_slots.py "$tmp/time.txt"
+git -C "$tmp/compare" apply -R "$tmp/transfer.patch"
+git worktree remove "$tmp/compare"
+```

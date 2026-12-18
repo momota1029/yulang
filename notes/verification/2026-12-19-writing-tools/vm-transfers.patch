@@ -1,0 +1,109 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 8421f22d6d..1da6f8bfc4 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -390,6 +390,22 @@ impl Program {
+         let mut choices = choices::Choices::default();
+         let mut handlers = handlers::Runtime::new(&mut provider);
+         let mut walks = lists::Walks::default();
++
++        let mut count = std::collections::BTreeMap::<String,usize>::new();
++        let mut copies = std::collections::BTreeMap::<(&str, &str, bool, bool),usize>::new();
++        let mut record = |src, x:&Slot, y:&Slot| {
++            let class=match x {
++                Slot::Atom(Atom{value: Value::Num(n),..}) if n.bits()==0=>"zero",
++                Slot::Atom(Atom{value: Value::Num(n),..}) if n.bits()>usize::BITS as u64=>"wide",
++                Slot::Atom(Atom{value: Value::Num(_),..})=>"num",
++                Slot::Atom(Atom{value: Value::Bit(_),..})=>"bool",
++                Slot::Atom(Atom{value: Value::Text(_),..})=>"str",
++                Slot::List(_)=>"list",_=>"other"
++            };
++            let oldnum=matches!(y,Slot::Atom(Atom{tag:None,value:Value::Num(n)}) if n.bits()>0);
++            let unchanged=matches!((x,y),(Slot::Atom(a),Slot::Atom(b)) if a.value==b.value && a.tag==b.tag);
++            *copies.entry((src,class,oldnum,unchanged)).or_default()+=1;
++        };
+         let (mut pc, steps) = session.start(steps, &mut machine.stack)?;
+         loop {
+             let Some(step) = steps.get(pc) else {
+@@ -397,6 +413,9 @@ impl Program {
+                     return None;
+                 }
+                 let Some(next) = handlers.resume_event(&mut machine.stack, &mut choices)? else {
++
++                    eprintln!("cells {slots} steps {} {count:?}",steps.len());
++                    eprintln!("copies {copies:?}");
+                     return Some(Exit::Return(Outcome::Value(
+                         session.result(steps, machine.stack)?,
+                     )));
+@@ -404,6 +423,35 @@ impl Program {
+                 pc = next;
+                 continue;
+             };
++
++            let what=match step {
++                Step::Eval(_) | Step::EvalRange{..}=>"scalar",
++                Step::Primitive(call)=>{*count.entry(format!("primitive-{:?}",call.op)).or_default()+=1; "primitive"},
++                Step::Select(_)=>"select",
++                Step::List(inst)=>match &inst.op {
++                    lists::Op::Pack(v) if v.is_empty()=>"empty",
++                    lists::Op::Pack(v) if v.len()==1=>"one",
++                    lists::Op::Pack(_)=>"pack", lists::Op::Alias(_)=>"alias",
++                    lists::Op::Append(_,_)=>"append",lists::Op::Length(_)=>"len",
++                    lists::Op::Select{..}=>"listSelect", lists::Op::Read(_,_)=>"read",
++                    lists::Op::Walk(_,_)=>"walk", _=>"otherList"
++                },
++                Step::Set{to,from}=>{
++                    record(if to==from {"self"} else {"set"},&machine.stack[*from],&machine.stack[*to]);
++                    if let (Some(Atom {value:Value::Text(a),..}), Some(Atom {value:Value::Text(b),..}))=
++                         (machine.stack[*to].atom(),machine.stack[*from].atom())
++                         && std::sync::Arc::ptr_eq(a,b) {
++                         *count.entry("setSameTextArc".into()).or_default()+=1;
++                    }
++                    "set"
++                },
++                Step::Handler(op)=>match **op {
++                    handlers::Op::Perform(_)=>"perform",handlers::Op::Invoke(_)=>"invoke",
++                    handlers::Op::Resume{..}=>"resume",_=>"handler"
++                },
++                _=>"control"
++            };
++            *count.entry(what.into()).or_default()+=1;
+             pc += 1;
+             match *step {
+                 Step::Defer(ref body) => {
+@@ -506,6 +554,22 @@ impl Program {
+                                 Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                             }
+                         };
++
++                        let what=match body.code.as_slice() {
++                            [I::Capture(_),I::Return]=>"readCell",
++                            [I::Push(_),I::Return]=>"literal",
++                            [_,I::JumpUnless(4),_,I::Jump(5),_,I::Return]=>"choice",
++                            [_,I::Display,I::Return]=>"display",
++                            [_,_,I::Op(op),I::Return]=>{
++                                *count.entry(format!("op-{op:?}")).or_default()+=1;
++                                if let Some(Value::Text(s))=x.atom().map(|a| &a.value){
++                                    *count.entry("appendBytes".into()).or_default()+=s.len();
++                                }
++                                "binary"
++                            },
++                            _=>"otherEval"
++                        };
++                        record(what,&x,&machine.stack[i]);
+                         publish(Some(i), &x.atom()?.value)?;
+                         *choices.destination(&mut machine.stack, i)? = x;
+                     }
+diff --git a/crates/yu-core/src/recursive/branch/vm/primitive.rs b/crates/yu-core/src/recursive/branch/vm/primitive.rs
+index dbfe2a2c00..bb6fd20913 100644
+--- a/crates/yu-core/src/recursive/branch/vm/primitive.rs
++++ b/crates/yu-core/src/recursive/branch/vm/primitive.rs
+@@ -37,7 +37,7 @@ pub(crate) struct Call {
+     pub result: usize,
+ }
+
+-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+ pub(crate) enum Op {
+     Length,
+     Slice,
