@@ -23,7 +23,9 @@ impl Workspace {
     pub fn query(&self, method: &str, params: &Value) -> Option<Value> {
         let uri = uri(params)?;
         let doc = self.open.get(&uri)?;
-        features::query(&doc.analysis, 0, method, params)
+        features::query(&doc.analysis, 0, method, params, |target, saved| {
+            self.open.get(target).is_none_or(|d| &*d.source == saved)
+        })
     }
 
     pub fn notify(&mut self, method: &str, params: &Value) -> Vec<Value> {
@@ -70,6 +72,20 @@ impl Workspace {
             _ => return Vec::new(),
         };
         let lib = Prelude::standard().expect("standard prelude");
+        if method == "textDocument/didSave" {
+            // Each analysis already lists transitive files in loader order.
+            // A saved child can move a definition or change what the parent
+            // accepts without changing the parent's own document version.
+            for (parent, doc) in &mut self.open {
+                if parent == &uri {
+                    continue;
+                }
+                let files = &doc.analysis.files;
+                if files.iter().skip(1).any(|file| file.path == path) {
+                    doc.analysis = lib.analyze(&files[0].path, doc.source.clone(), None);
+                }
+            }
+        }
         let analysis = lib.analyze(&path, source.clone(), None);
         self.open.insert(
             uri,
@@ -104,9 +120,18 @@ impl Workspace {
                     (target, None)
                 };
                 let lines = Lines::new(&file.text);
-                let problems = file.problems.iter().map(|problem|json!({
-                    "range":lines.range(&problem.range), "severity":1, "source":"yulang","message":problem.message
-                })).collect();
+                let problems = file
+                    .problems
+                    .iter()
+                    .map(|problem| {
+                        json!({
+                            "range": lines.range(&problem.range),
+                            "severity": 1,
+                            "source": "yulang",
+                            "message": problem.message,
+                        })
+                    })
+                    .collect();
                 let event = publish(&target, version, problems);
                 messages.insert(target, event);
             }

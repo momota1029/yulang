@@ -111,6 +111,17 @@ def check(client, root):
     resolved = client.query(uri, "definition", 1, 12)
     assert resolved["uri"] == child.as_uri(), resolved
     assert not client.diagnostics[child.as_uri()]["diagnostics"]
+    client.open(child.as_uri(), "our value = 3")
+    moved = "// 定義を一行移動\nour value = 3"
+    client.change(child.as_uri(), 2, dict(text=moved))
+    target = client.query(uri, "definition", 1, 12)
+    # Do not jump to an offset in a different version of the file.
+    assert target is None or target["range"] == span(1, 4, 9), target
+    child.write_text(moved)
+    client.send("textDocument/didSave", dict(textDocument=dict(uri=child.as_uri())))
+    target = client.query(uri, "definition", 1, 12)
+    assert target == dict(uri=child.as_uri(), range=span(1, 4, 9)), target
+    client.close(child.as_uri())
     client.close(uri)
 
     # Unsaved main buffer and an actual chapter, with a forward reference.

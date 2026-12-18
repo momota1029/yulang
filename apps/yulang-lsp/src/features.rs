@@ -19,7 +19,13 @@ pub const LEGEND: &[&str] = &[
     "label",
 ];
 
-pub fn query(snapshot: &Analysis, file_id: usize, method: &str, params: &Value) -> Option<Value> {
+pub fn query(
+    snapshot: &Analysis,
+    file_id: usize,
+    method: &str,
+    params: &Value,
+    current_target: impl Fn(&Url, &str) -> bool,
+) -> Option<Value> {
     let file = &snapshot.files[file_id];
     let lines = Lines::new(&file.text);
     if method == "textDocument/semanticTokens/full" {
@@ -71,6 +77,9 @@ pub fn query(snapshot: &Analysis, file_id: usize, method: &str, params: &Value) 
         "textDocument/definition" => {
             let target = &snapshot.files[s.file];
             let uri = Url::from_file_path(&target.path).ok()?;
+            if s.file != file_id && !current_target(&uri, &target.text) {
+                return None;
+            }
             Some(json!({"uri":uri,"range":Lines::new(&target.text).range(&s.range)}))
         }
         _ => None,
