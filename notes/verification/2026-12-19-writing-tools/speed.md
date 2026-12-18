@@ -242,3 +242,34 @@ git worktree remove "$tmp/base"
 cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
 python3 -B tools/census/yumark_sources.py "${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf"
 ```
+
+## 形の方程式の処理順
+
+`8429a3a058` は[形を合わせる処理](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs)
+の入力を参照で受け取る。以前は型グラフで未処理の辺を全て複製していた。
+合流と演算子の検査でも、条件を満たす辺を新しいキューに集めていた。
+この三箇所で元の辺を順に読み、二つの関数の引数や結果などから生じる方程式だけを
+キューに入れる。失敗後の診断と後続の値の伝播には元の辺を残す。
+リストの要素から新しく作った方程式はすでにキューにあるため、そのまま使う。
+
+[Lean の ShapeQueue.equivalent](../../../lean/Yulang/ShapeQueue.lean) は同一の併合操作を
+前提に、任意のステップ数での状態と残りのキュー、または失敗が一致することを扱う。
+一つのキューの内容は、常に元の辺の未読部分と生成した方程式の列を連結したものになる。
+この性質は Rust の併合操作自体や停止性を保証しない。
+併合回数と処理順は同じで、最初の辺の数に比例する作業用の複製が不要になる。
+生成する方程式のための領域は引き続き必要。時間とメモリの実測は行っていない。
+
+```sh
+tmp=$(mktemp -d)
+printf '%s\n' 'import Yulang.ShapeQueue' '#print axioms Yulang.ShapeQueue.equivalent' > "$tmp/QueueAudit.lean"
+(cd lean && LEAN_NUM_THREADS=3 lake build --wfail Yulang.ShapeQueue &&
+  lake env lean --trust=0 "$tmp/QueueAudit.lean")
+cargo test --locked -p yu-core --features syntax,pdf --lib 'syntax::script::rows::shape::' -- --test-threads=2
+```
+
+この定理に公理への依存はなかった。Rust の対象四件では初期の辺と子の方程式が逆向きに
+同じ二点を結ぶ場合の代表、元の辺と生成した辺のそれぞれでの衝突、閉路を検査した。
+「閉じた初期値と VM の単項命令」の結合テストは 1,021 件成功し、計測用一件を除外した。
+同じ節のリリース版の比較で基準を `b93eb16535` に置き換え、書誌の変更 `9aebc9240c`
+を含むこの版と照合した。通常例 40 本、数式 100 個と方眼紙の論文の各三状態で
+型表示・実行結果または PDF・原稿位置が一致した。追加の時間計測は行っていない。
