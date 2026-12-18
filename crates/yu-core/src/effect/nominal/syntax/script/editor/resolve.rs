@@ -73,12 +73,42 @@ impl Analysis {
 
     pub(in super::super) fn inferred(&mut self, driver: &Driver<'_>) {
         for (key, &i) in &self.globals {
-            if let Some(s) = driver
-                .linked_value(key)
-                .and_then(|v| driver.stored.original(key, v))
+            let Some(value) = driver.linked_value(key) else {
+                continue;
+            };
+            let Some(s) = driver
+                .stored
+                .original(key, value)
                 .and_then(|s| driver.stored.public(s.clone()))
-            {
-                self.symbols[i].ty = Some(s.to_string());
+            else {
+                continue;
+            };
+            self.symbols[i].ty = Some(s.to_string());
+            let Some(def) = value.row_definition() else {
+                continue;
+            };
+            let file = &self.files[self.symbols[i].file];
+            for (param, domain) in def.params.iter().zip(s.domains()) {
+                let super::super::bindings::Param::Pattern { node, .. } = param else {
+                    continue;
+                };
+                let Some(head) = node
+                    .first_child()
+                    .filter(|n| n.kind() == K::IdentifierPattern)
+                else {
+                    continue;
+                };
+                let Some(name) = tokens(&head).find(|t| t.kind() == K::Identifier) else {
+                    continue;
+                };
+                let offset = usize::from(name.text_range().start());
+                if let Some(token) = file.token_at(offset)
+                    && token.declaration
+                    && let Some(id) = token.symbol
+                    && self.symbols[id].kind == "parameter"
+                {
+                    self.symbols[id].ty.get_or_insert(domain);
+                }
             }
         }
     }

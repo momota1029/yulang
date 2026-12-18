@@ -23,6 +23,7 @@ fn private_type_and_shadowing() {
     assert_eq!(n.kind, "parameter");
     assert_eq!(n.ty.as_deref(), Some("int"));
     let x = symbol(text.rfind('x').unwrap());
+    assert_eq!(x.ty.as_deref(), Some("int"));
     assert_eq!(x.range.start, text.find("x = inc").unwrap());
     let inc = symbol(text.find("inc x").unwrap());
     assert_eq!(inc.range.start, text.find("inc(").unwrap());

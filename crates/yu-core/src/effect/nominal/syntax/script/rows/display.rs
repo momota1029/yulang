@@ -7,8 +7,8 @@ mod replies;
 #[cfg(test)]
 mod witness;
 
-impl fmt::Display for Scheme {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Scheme {
+    fn display_names(&self) -> Names {
         let mut names = Names {
             weak: self.stored.is_some(),
             weak_names: self.weak_names.clone(),
@@ -94,6 +94,27 @@ impl fmt::Display for Scheme {
                 }
             }
         }
+        names
+    }
+
+    /// The editor attaches a domain only to a simple argument, never to
+    /// one field of a destructuring pattern. Use the public variable names.
+    pub(in super::super) fn domains(&self) -> Vec<String> {
+        let mut names = self.display_names();
+        let mut ty = &self.ty;
+        let mut domains = Vec::new();
+        while let Ty::Arrow(input, row, result) = ty {
+            domains.push(names.ty(input));
+            names.row(row);
+            ty = result;
+        }
+        domains
+    }
+}
+
+impl fmt::Display for Scheme {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut names = self.display_names();
         f.write_str(&names.ty_with_record_view(&self.ty, self.value_record_presence.as_deref()))?;
         let mut projected = HashSet::new();
         for (i, demand) in self.elements.iter().enumerate() {
