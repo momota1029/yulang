@@ -92,6 +92,7 @@ struct RootOutput {
     children: Vec<rowan::NodeOrToken<rowan::GreenNode, rowan::GreenToken>>,
     depth: usize,
     max_depth: usize,
+    has_recovery: bool,
 }
 
 impl RootOutput {
@@ -101,10 +102,11 @@ impl RootOutput {
             children: Vec::new(),
             depth: 0,
             max_depth: 0,
+            has_recovery: false,
         }
     }
 
-    fn finish(mut self) -> (rowan::GreenNode, usize) {
+    fn finish(mut self) -> (rowan::GreenNode, usize, bool) {
         assert_eq!(self.depth, 0, "the root output finishes balanced");
         assert!(self.parents.is_empty(), "the root output has no open node");
         assert_eq!(self.children.len(), 1, "the root output has one root");
@@ -112,7 +114,7 @@ impl RootOutput {
             rowan::NodeOrToken::Node(node) => node,
             rowan::NodeOrToken::Token(_) => panic!("the root output is a node"),
         };
-        (root, self.max_depth)
+        (root, self.max_depth, self.has_recovery)
     }
 }
 
@@ -124,12 +126,20 @@ impl SyntaxOutput for RootOutput {
     }
 
     fn token(&mut self, kind: rowan::SyntaxKind, text: &str) {
+        self.has_recovery |= kind == crate::SyntaxKind::Error.into();
         self.children
             .push(rowan::GreenToken::new(kind, text).into());
     }
 
     fn finish_node(&mut self) {
         let (kind, first_child) = self.parents.pop().expect("an output node is open");
+        // Both ordinary and retroactively wrapped nodes close here. Only
+        // record the presence of recovery syntax, never its interpretation.
+        use crate::SyntaxKind as K;
+        self.has_recovery |= kind == K::Error.into()
+            || kind == K::Missing.into()
+            || kind == K::Invalid.into()
+            || kind == K::NestingTooDeep.into();
         let node = rowan::GreenNode::new(kind, self.children.drain(first_child..));
         self.children.push(node.into());
         self.depth = self.depth.checked_sub(1).expect("an output node is open");
@@ -405,7 +415,7 @@ pub(crate) fn parse_root(source: &str, operators: &OperatorTable) -> rowan::Gree
 pub(crate) fn parse_root_with_depth(
     source: &str,
     operators: &OperatorTable,
-) -> (rowan::GreenNode, usize) {
+) -> (rowan::GreenNode, usize, bool) {
     let _nesting = crate::nesting::Guard::enter();
     let mut remaining = source;
     let mut recover = Recover::new(operators);

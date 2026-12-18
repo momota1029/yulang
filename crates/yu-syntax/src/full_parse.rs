@@ -72,6 +72,7 @@ const ITERATIVE_GREEN_DROP_DEPTH: usize = 512;
 struct GreenLifetime {
     green: GreenNode,
     green_depth: usize,
+    has_recovery: bool,
 }
 
 impl std::fmt::Debug for GreenLifetime {
@@ -236,14 +237,14 @@ impl ParsedFile {
     }
 
     /// Collects final diagnostics from the retained CST and selected environment.
-    /// Nothing is stored by the parser: each call walks this snapshot in preorder.
+    /// Only recovery syntax or conflicting fixities need a preorder walk.
     pub fn syntax_diagnostics(&self) -> Result<Vec<SyntaxDiagnostic>, SyntaxDiagnosticError> {
         collect_syntax_diagnostics(self)
     }
 
     /// Projects recovery structure from the retained CST in interpreter order.
     ///
-    /// Each call performs one interpreter walk. Consumers needing the facts for
+    /// Each call performs at most one walk. Consumers needing the facts for
     /// a phase should retain this returned projection instead of walking the CST.
     pub fn structural_recoveries(&self) -> Vec<StructuralRecovery> {
         self.try_structural_recoveries()
@@ -254,6 +255,9 @@ impl ParsedFile {
     pub fn try_structural_recoveries(
         &self,
     ) -> Result<Vec<StructuralRecovery>, StructuralProjectionError> {
+        if !self.green_lifetime.has_recovery {
+            return Ok(Vec::new());
+        }
         let root = crate::SyntaxNode::new_root(self.green.clone());
         let occurrences = structural_diagnostic::try_collect(&root)
             .map_err(|error| match error {
@@ -341,6 +345,12 @@ fn collect_syntax_diagnostics(
         }
     }
 
+    // A well-formed tree can still contain a rejected operator header.
+    // Preserve all environment checks above and use the same ordered walk
+    // for any conflicts, including mixed construction and recovery errors.
+    if conflicts.is_empty() && !parsed.green_lifetime.has_recovery {
+        return Ok(Vec::new());
+    }
     let root = crate::SyntaxNode::new_root(parsed.green.clone());
     let diagnostics = RefCell::new(Vec::new());
     let conflicts = RefCell::new(conflicts);
@@ -413,7 +423,8 @@ pub fn parse_file(
     // authority or mutating the table while parsing.
     let operators = effective_full_parse_operators(syntax.operators(), header.operators())
         .expect("complete header operators and validated imports never have empty spellings");
-    let (green, green_depth) = crate::cursor::parse_root_with_depth(source.as_ref(), &operators);
+    let (green, green_depth, has_recovery) =
+        crate::cursor::parse_root_with_depth(source.as_ref(), &operators);
 
     ParsedFile {
         source,
@@ -424,6 +435,7 @@ pub fn parse_file(
         green_lifetime: Arc::new(GreenLifetime {
             green: green.clone(),
             green_depth,
+            has_recovery,
         }),
         green,
         parse_identity: Arc::new(()),
@@ -464,6 +476,50 @@ mod tests {
         fn send_sync<T: Send + Sync>() {}
         send_sync::<SourceNodeKey>();
         send_sync::<ParsedFile>();
+    }
+
+    #[test]
+    fn recovery_presence_matches_full_structural_walk() {
+        let mut clean = 0;
+        let mut broken = 0;
+        for text in [
+            "my x = 1",
+            "my x = ",
+            "f(1,",
+            "my x = [1,2]",
+            "if true: else: 2",
+            "my x = { ..a, ..b }",
+            "...\n本文 $x$",
+            "...\n本文 $x",
+            "my s = '[閉じ忘れ",
+            "my s = \"例\"",
+        ] {
+            let source: Arc<SourceText> = Arc::from(text);
+            let parsed = parse_file(
+                source.clone(),
+                Arc::new(crate::scan_header(source)),
+                Arc::new(SyntaxEnvironment::empty()),
+            );
+            let root = crate::SyntaxNode::new_root(parsed.green.clone());
+            let all = structural_diagnostic::try_collect(&root).unwrap();
+            assert_eq!(
+                parsed.green_lifetime.has_recovery,
+                !all.is_empty(),
+                "{text}"
+            );
+            assert_eq!(parsed.structural_recoveries().len(), all.len(), "{text}");
+            assert_eq!(
+                parsed.syntax_diagnostics().unwrap().len(),
+                all.len(),
+                "{text}"
+            );
+            if all.is_empty() {
+                clean += 1;
+            } else {
+                broken += 1;
+            }
+        }
+        assert!(clean > 1 && broken > 1);
     }
 
     #[test]
