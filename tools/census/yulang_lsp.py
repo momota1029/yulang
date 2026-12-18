@@ -357,7 +357,22 @@ def check(client, root, formulas):
     client.change(article.as_uri(), 5, dict(text=text))
     client.query(article.as_uri(), "hover")
     assert not client.diagnostics[article.as_uri()]["diagnostics"]
+    chapter = article.with_name("introduction.yu")
+    source = chapter.read_text()
+    uri = chapter.as_uri()
+    client.open(uri, source)
+    client.query(uri, "hover")
+    assert not client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
+    client.change(uri, 2, dict(text=source + "\n\\unknown_command()\n"))
+    client.query(uri, "hover")
+    assert "unknown_command" in str(client.diagnostics[uri]), client.diagnostics[uri]
+    client.change(uri, 3, dict(text=source + "\n追記\n"))
+    client.query(uri, "hover")
+    assert not client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
     client.close(article.as_uri())
+    client.query(uri, "hover")
+    assert "emit" in str(client.diagnostics[uri]), client.diagnostics[uri]
+    client.close(uri)
     bibliography(client, root, legend)
     if formulas:
         formula_paper(client, root)

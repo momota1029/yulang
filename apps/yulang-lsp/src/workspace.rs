@@ -3,7 +3,10 @@ mod references;
 use crate::{features, positions};
 use lsp_types::{DidChangeTextDocumentParams, DidOpenTextDocumentParams, Url};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 use yu_core::effect::nominal::syntax::{Prelude, script::editor::Analysis};
 
 #[derive(Default)]
@@ -126,10 +129,47 @@ impl Workspace {
         self.diagnostics(None)
     }
 
+    // An embedded chapter can rely on the parent's preamble (including
+    // emit). Recheck changed chapters in that context without substituting
+    // unsaved files into ordinary module or navigation queries.
+    fn manuscript_overlays(&self) -> BTreeMap<&Url, Analysis> {
+        let mut overlays = BTreeMap::new();
+        for (uri, doc) in &self.open {
+            if !doc.analysis.is_manuscript() {
+                continue;
+            }
+            let files = &doc.analysis.files;
+            let changes = files.iter().skip(1).filter_map(|file| {
+                let child = self.open.get(&Url::from_file_path(&file.path).ok()?)?;
+                (child.analysis.is_manuscript() && file.text != child.source)
+                    .then(|| (file.path.clone(), child.source.clone()))
+            });
+            let mut changes = changes.peekable();
+            if changes.peek().is_none() {
+                continue;
+            }
+            let mut sources: HashMap<_, _> = files
+                .iter()
+                .map(|file| (file.path.clone(), file.text.clone()))
+                .collect();
+            sources.extend(changes);
+            let analysis = Prelude::standard().expect("standard prelude").analyze(
+                &files[0].path,
+                doc.source.clone(),
+                Some(&sources),
+            );
+            overlays.insert(uri, analysis);
+        }
+        overlays
+    }
+
     fn diagnostics(&mut self, closed: Option<&Url>) -> Vec<Value> {
         let mut messages = BTreeMap::new();
+        let overlays = self.manuscript_overlays();
+        let mut chapters = BTreeMap::new();
         for (uri, doc) in &self.open {
-            for (id, file) in doc.analysis.files.iter().enumerate() {
+            let analysis = overlays.get(uri).unwrap_or(&doc.analysis);
+            for (id, file) in analysis.files.iter().enumerate() {
                 let (target, version) = if id == 0 {
                     (uri.clone(), Some(doc.version))
                 } else {
@@ -139,6 +179,18 @@ impl Workspace {
                     let Ok(target) = Url::from_file_path(&file.path) else {
                         continue;
                     };
+                    if analysis.is_manuscript()
+                        && let Some(child) = self.open.get(&target)
+                        && child.analysis.is_manuscript()
+                        && child.source == file.text
+                    {
+                        // Keep the standalone result if the parent is ambiguous.
+                        chapters
+                            .entry(target)
+                            .and_modify(|v| *v = None)
+                            .or_insert(Some(file));
+                        continue;
+                    }
                     if file.problems.is_empty()
                         || self.open.contains_key(&target)
                         || Some(&target) == closed
@@ -147,22 +199,14 @@ impl Workspace {
                     }
                     (target, None)
                 };
-                let ranges = positions::ranges(&file.text, file.problems.iter().map(|p| &p.range));
-                let problems = file
-                    .problems
-                    .iter()
-                    .zip(ranges)
-                    .map(|(problem, range)| {
-                        json!({
-                            "range": range,
-                            "severity": 1,
-                            "source": "yulang",
-                            "message": problem.message,
-                        })
-                    })
-                    .collect();
-                let event = publish(&target, version, problems);
+                let event = publish(&target, version, problems(file));
                 messages.insert(target, event);
+            }
+        }
+        for (uri, chapter) in chapters {
+            if let Some(file) = chapter {
+                let event = publish(&uri, Some(self.open[&uri].version), problems(file));
+                messages.insert(uri, event);
             }
         }
         let mut events = Vec::new();
@@ -181,6 +225,21 @@ impl Workspace {
     }
 }
 
+fn problems(file: &yu_core::effect::nominal::syntax::script::editor::File) -> Vec<Value> {
+    let ranges = positions::ranges(&file.text, file.problems.iter().map(|p| &p.range));
+    file.problems
+        .iter()
+        .zip(ranges)
+        .map(|(problem, range)| {
+            json!({
+                "range": range,
+                "severity": 1,
+                "source": "yulang",
+                "message": problem.message,
+            })
+        })
+        .collect()
+}
 fn uri(params: &Value) -> Option<Url> {
     Url::parse(params["textDocument"]["uri"].as_str()?).ok()
 }

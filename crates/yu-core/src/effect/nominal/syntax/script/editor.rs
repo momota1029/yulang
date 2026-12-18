@@ -27,6 +27,8 @@ pub struct Analysis {
     globals: HashMap<String, usize>,
     #[serde(skip)]
     disk_candidates: HashSet<PathBuf>,
+    #[serde(skip)]
+    manuscript: bool,
 }
 
 #[derive(Serialize)]
@@ -159,6 +161,11 @@ impl Analysis {
         self.disk_candidates.contains(path)
     }
 
+    #[doc(hidden)]
+    pub fn is_manuscript(&self) -> bool {
+        self.manuscript
+    }
+
     fn parse(
         &mut self,
         lib: &Prelude,
@@ -178,6 +185,9 @@ impl Analysis {
             syntax::surface::project(&parsed)
         });
         let id = self.files.len();
+        if id == 0 {
+            self.manuscript = root.last_child().is_some_and(|n| n.kind() == K::Manuscript);
+        }
         let start = self.symbols.len();
         bindings::collect(&mut self.symbols, id, &root, surface.as_ref().ok());
         let mut citations = Vec::new();
