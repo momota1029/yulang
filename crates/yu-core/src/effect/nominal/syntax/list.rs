@@ -16,15 +16,21 @@ mod file;
 
 pub(super) fn float(f: &Node) -> Result<f64, Diagnostic> {
     let tok = tokens(f).next().ok_or_else(|| unsupported(f))?;
-    let value = tok
-        .text()
-        .replace('_', "")
-        .parse::<f64>()
-        .map_err(|_| unsupported(f))?;
-    if !value.is_finite() {
-        return Err(error(f, Cause::FloatRange));
+    float_text(tok.text()).map_err(|cause| error(f, cause))
+}
+
+pub(super) fn float_text(text: &str) -> Result<f64, Cause> {
+    let value = if text.contains('_') {
+        text.replace('_', "").parse::<f64>()
+    } else {
+        text.parse::<f64>()
     }
-    Ok(value)
+    .map_err(|_| Cause::Unsupported(K::FloatLiteral))?;
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(Cause::FloatRange)
+    }
 }
 
 impl Prelude {

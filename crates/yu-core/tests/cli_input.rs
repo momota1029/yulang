@@ -125,6 +125,36 @@ fn check_stdin(flag: &str, source: &str) -> Output {
 }
 
 #[test]
+fn overflow_in_an_unused_float_literal_is_a_source_error() {
+    for source in [
+        "our dormant() = 1e309\n7",
+        "our called() = {my dormant() = 1e309; 7}\ncalled()",
+        "our ignore f = 7\nignore (\\() -> 1e309)",
+    ] {
+        let start = source.find("1e309").unwrap();
+        for out in [
+            cli(&["run", "-e", source]),
+            check_stdin("--types-full", source),
+        ] {
+            assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                stderr.contains(&format!(":{start}..{}: FloatRange", start + 5)),
+                "{stderr}"
+            );
+        }
+    }
+    let controls =
+        "(1.7976931348623158e308 == 1.7976931348623157e308, (1.0 / 0.0) > 1.7976931348623157e308)";
+    let out = cli(&["run", "--print-roots", "-e", controls]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"run roots [(true, true)]\n");
+    let text = cli(&["run", "-e", r#"say "1.0e309""#]);
+    assert!(text.status.success(), "{text:?}");
+    assert_eq!(text.stdout, b"1.0e309\n");
+}
+
+#[test]
 fn abbreviating_a_closed_type_preserves_the_reopened_scheme_and_argument_order() {
     let mut source = String::from(
         "struct start {v:int}\nstruct leaf {v:int}\nstruct group 'a 'b {left:'a,right:'b}\n\

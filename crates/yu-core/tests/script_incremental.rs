@@ -23,6 +23,29 @@ fn compare(session: &mut Incremental, s: &str) -> (Types, String) {
 }
 
 #[test]
+fn an_edit_cannot_reuse_a_scheme_with_an_overflowing_float_literal() {
+    use yu_core::effect::nominal::syntax::Cause;
+
+    let mut session = Incremental::default();
+    let source = "our dormant() = 1e308\n7";
+    let overflow = source.replace("1e308", "1e309");
+    compare(&mut session, source);
+    let err = session
+        .inspect_script(overflow.clone().into())
+        .err()
+        .unwrap();
+    let batch = Prelude::standard()
+        .unwrap()
+        .inspect_script(overflow.clone().into())
+        .err()
+        .unwrap();
+    assert_eq!(err, batch);
+    assert_eq!(err.cause, Cause::FloatRange);
+    assert_eq!(&overflow[err.range], "1e309");
+    compare(&mut session, source);
+}
+
+#[test]
 fn identical_interfaces_share_storage_across_names_and_edits() {
     let mut session = Incremental::default();
     let (initial, _) = session

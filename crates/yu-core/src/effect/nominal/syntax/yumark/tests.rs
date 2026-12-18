@@ -11,7 +11,7 @@ fn document(src: &str) -> Document {
         Arc::new(SyntaxEnvironment::empty()),
     )
     .unwrap();
-    let root = project(&parsed).root;
+    let root = project(&parsed).unwrap().root;
     assert_eq!(root.text().to_string(), src.as_ref());
     quotation(
         &root

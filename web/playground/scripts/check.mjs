@@ -20,6 +20,18 @@ for (const name of examples) {
 }
 console.log(`Ran ${examples.length} playground examples in Wasm.`);
 
+const finiteSource = "our dormant() = 1e308\n7";
+const floatStart = finiteSource.indexOf("1e308");
+assert.deepEqual(run(finiteSource).roots, ["7"]);
+const overflowEdit = JSON.parse(playground.run_edit(floatStart, floatStart + 5, "1e309"));
+const overflowFresh = run(finiteSource.replace("1e308", "1e309"));
+for (const {error} of [overflowEdit, overflowFresh]) {
+    assert.equal(error.message, "FloatRange");
+    assert.equal(error.start, floatStart);
+    assert.equal(error.end, floatStart + 5);
+}
+assert.deepEqual(run(finiteSource).roots, ["7"]);
+
 const blocks = read("../../../examples/yumark_blocks.yu").toString("utf8");
 const rendered = run(blocks);
 assert.equal(rendered.error, null);

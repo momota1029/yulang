@@ -3586,6 +3586,12 @@ cast のある場合の選択と内部の制約、保留した呼び出しの後
 
 ### §6 の推論・実行・実装の読み分け（2026-12-18）
 
+浮動小数リテラルの有限性は、関数を具体化する前のソース検査で確認する。
+その関数が使われなくても、有限の binary64 値に丸められない十進リテラルは
+`FloatRange` になる。これは [Binary64SourceDecimal](../../lean/Yulang/Binary64SourceDecimal.lean)
+が扱う変換の境界であり、演算で無限大が生じることを禁じない。
+Rust の十進変換と核の対応をこの検査が証明するわけではない。
+
 1. [Certified.Contract](../../lean/Yulang/Certified.lean) の `safety` が §6 の四条件に対応する。
    `failure` は制約を生成できなかった場合、`instances` と `typing` は各代入と結果の対を扱う。
    制約に解が一つもない場合でも、制約の生成自体は成功し得る。`behavior` は任意の応答列を扱う。

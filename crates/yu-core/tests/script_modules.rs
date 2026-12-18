@@ -1311,6 +1311,27 @@ fn direct_and_imported_files_use_the_same_candidates_and_binding_positions() {
 }
 
 #[test]
+fn an_unused_imported_float_literal_reports_its_original_token() {
+    let dir = std::env::temp_dir().join(format!("yu-mod-float-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let entry = dir.join("entry.yu");
+    let child = dir.join("piece.yu");
+    let source = "mod piece;\npiece::value";
+    let imported = "pub value = 7\nour dormant() = 1.0e309";
+    fs::write(&entry, source).unwrap();
+    fs::write(&child, imported).unwrap();
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_at(source.into(), Some(&entry), false)
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::FloatRange);
+    assert_eq!(error.source.as_deref(), Some(child.as_path()));
+    assert_eq!(&imported[error.range], "1.0e309");
+}
+
+#[test]
 fn a_directory_entry_never_looks_under_mod_and_cycles_use_file_identity() {
     let dir = std::env::temp_dir().join(format!("yu-mod-entry-{}", std::process::id()));
     fs::create_dir_all(dir.join("mod")).unwrap();

@@ -78,7 +78,7 @@ impl Prefix {
             .file
             .green()
             .replace_child(self.index, doc.to_owned().into());
-        Some(surface::project_root(&root, text))
+        surface::project_root(&root, text).ok()
     }
 
     fn parse(
@@ -92,7 +92,7 @@ impl Prefix {
                 surface
             } else {
                 let file = checked_file(text, header, lib.syntax.clone())?;
-                let surface = surface::project(&file);
+                let surface = surface::project(&file)?;
                 *cache = Self::new(file);
                 surface
             };

@@ -1,7 +1,7 @@
 //! §1.2. Project the checked, lossless CST once, before collecting names.
 //! Doc declarations are trivia for every semantic consumer. Keep their
 //! original bytes, including newlines, so all source offsets remain valid.
-use super::{K, Node};
+use super::{Diagnostic, K, Node};
 use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 
 mod edit;
@@ -48,11 +48,11 @@ impl Sites {
     }
 }
 
-pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
+pub(super) fn project(file: &yu_syntax::ParsedFile) -> Result<Surface, Diagnostic> {
     project_root(file.green(), file.source())
 }
 
-pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
+pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface, Diagnostic> {
     let mut sites = Sites::default();
     let mut handlers = false;
     let mut flow = false;
@@ -86,6 +86,18 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
             }
             Some(NodeOrToken::Token(t)) => {
                 let kind = frame.node.kind();
+                // A source literal must round to a finite value even in
+                // code whose body is never specialized or evaluated.
+                if kind == K::FloatLiteral.into() && t.kind() == K::Float.into() {
+                    super::list::float_text(t.text()).map_err(|cause| Diagnostic {
+                        range: offset..offset + usize::from(t.text_len()),
+                        cause,
+                        source: None,
+                        constructor: None,
+                        shape: None,
+                        origins: None,
+                    })?;
+                }
                 let equation =
                     kind == K::BlockMathExpression.into() && t.kind() == K::Identifier.into();
                 if (equation
@@ -175,7 +187,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
             }
         }
     };
-    Surface {
+    Ok(Surface {
         root,
         sites,
         handlers,
@@ -188,7 +200,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Surface {
         testing,
         math,
         math_type,
-    }
+    })
 }
 
 // Only the immediate manuscript declares names. Stop at the first

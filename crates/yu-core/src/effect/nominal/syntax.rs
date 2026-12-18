@@ -185,7 +185,7 @@ fn parse(
     env: Arc<SyntaxEnvironment>,
 ) -> Result<surface::Surface, Diagnostic> {
     let file = checked_file(text, header, env)?;
-    Ok(surface::project(&file))
+    surface::project(&file)
 }
 
 fn checked_file(
