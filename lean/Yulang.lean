@@ -215,6 +215,7 @@ import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
 import Yulang.ShapeProducts
 import Yulang.FieldStack
+import Yulang.LexicalFrames
 import Yulang.RunBeforeCheck
 import Yulang.PackedCenterEdges
 import Yulang.ColumnLayout

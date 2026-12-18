@@ -2505,6 +2505,7 @@ run_cmd do
 #print axioms Yulang.ShapeProducts.disjoint
 #print axioms Yulang.ShapeProducts.covered
 #print axioms Yulang.FieldStack.equivalent
+#print axioms Yulang.LexicalFrames.equivalent
 #print axioms Yulang.RunBeforeCheck.stays
 #print axioms Yulang.RunBeforeCheck.checked
 #print axioms Yulang.RunBeforeCheck.failure
