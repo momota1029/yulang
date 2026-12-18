@@ -609,7 +609,10 @@ my finish (f:metrics) (p:frame) = {
     if p.tag == "mrow": finish_row f p
     else if a.id < 0: builtin::abort ("empty " + p.tag)
     else if is_arrow p: wide_arrow f size p.mark a b
-    else if p.mark == "note" and is_annotation p:
+    else: finish_annotation f p size a b
+}
+my finish_annotation (f:metrics) (p:frame) size (a:box) (b:box) = {
+    if p.mark == "note" and is_annotation p:
         if b.id < 0 or p.c.id > (-1): builtin::abort "expected one annotation"
         annotated a b (scaled size 100) (p.tag == "mover")
     else if (p.mark == "⏞" or p.mark == "⏟") and is_annotation p:
@@ -820,8 +823,10 @@ my math_parts (f:metrics) level (m:math) wrap = {
                     my gap = atom_gap level prev.atom kind
                     &whole = prefix_box $whole $space prev
                     &space = gap
-                    &parts = $parts + break_info prev kind gap
-                    resume_row level prev p frames[2]
+                    my part = break_info prev kind gap
+                    &parts = $parts + part
+                    my root = frames[2]
+                    resume_row level prev p root
                 else: frames
                 my next = close_tag f pending $cells
                 if p.tag == "mtd":
