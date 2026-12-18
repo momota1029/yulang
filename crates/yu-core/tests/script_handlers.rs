@@ -64,6 +64,55 @@ outer 1";
 }
 
 #[test]
+fn a_lambda_checks_the_written_permission_for_a_direct_computation_input() {
+    // Both families have a get operation; the declaration identity matters.
+    let prefix = format!("{ASK}act report:\n    our get: () -> int\n");
+    for tail in ["7", "hidden 3"] {
+        for target in ["a", "(a)"] {
+            let source = format!(
+                "{prefix}my hidden = \\(a: [report] int) -> catch {target}: ask::get(), k -> k 7\n{tail}"
+            );
+            let error = compile(&source).err().unwrap_or_else(|| panic!("{source}"));
+            assert_eq!(error.cause, Cause::InvalidHandler, "{source}");
+            assert_eq!(source[error.range].trim(), "ask::get()", "{source}");
+        }
+    }
+
+    for row in ["ask", "_"] {
+        let source = format!(
+            "{prefix}my h = \\(a: [{row}] int) -> catch a: ask::get(), k -> k 7\nask::get() | h"
+        );
+        assert_eq!(run(&source).0, ["7"]);
+    }
+
+    let renamed = r#"mod front:
+    pub use std::control::nondet::branch as choose
+my h = \(a: [nondet] bool) -> catch a: front::choose(), k -> k true
+front::choose() | h"#;
+    assert_eq!(run(renamed).0, ["true"]);
+
+    let shadowed = format!(
+        r#"{prefix}my h = \(a: [report] int) -> {{
+    my a = 5
+    catch a: ask::get(), k -> k 7
+}}
+h 3"#
+    );
+    assert_eq!(run(&shadowed).0, ["5"]);
+}
+
+#[test]
+fn a_lambda_catch_on_a_callback_call_keeps_its_existing_capture_permission() {
+    let source = format!(
+        r#"{ASK}my inner = \f -> catch f(): ask::get(), k -> k 1
+my exposed = \(f: () -> [ask] int) -> catch f(): ask::get(), k -> k 1
+(catch inner (\() -> ask::get()): ask::get(), k -> k 2,
+ catch exposed (\() -> ask::get()): ask::get(), k -> k 2)"#
+    );
+    assert_eq!(run(&source).0, ["(2, 1)"]);
+}
+
+#[test]
 fn a_plain_resume_returns_the_raw_value_and_consumes_the_delimiter() {
     assert_eq!(
         ask("catch (ask::get() + 1):\n    ask::get(), k -> k 1\n    x -> x + 100"),

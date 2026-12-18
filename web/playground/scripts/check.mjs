@@ -702,6 +702,33 @@ const assignmentCalled = run(dormantAssignment.replace(/\n7$/, "\nput()"));
 assert.deepEqual(assignmentCalled.roots, ["9"]);
 assert.equal(assignmentCalled.stdout, "8\n");
 
+// A direct computation input of a dormant lambda still has its written permission.
+const lambdaHandlerSource = String.raw`// 編集 🦋
+act ask:
+    our get: () -> int
+act report:
+    our get: () -> int
+my hidden = \(a: [ask] int) -> catch a: ask::get(), k -> k 7
+7`;
+const lambdaHandlerGood = run(lambdaHandlerSource);
+assert.equal(lambdaHandlerGood.error, null);
+assert.deepEqual(lambdaHandlerGood.roots, ["7"]);
+const permissionStart = Buffer.byteLength(lambdaHandlerSource.slice(0, lambdaHandlerSource.indexOf("[ask]")));
+const wrongPermission = lambdaHandlerSource.replace("[ask]", "[report]");
+const lambdaHandlerEdited = edit(permissionStart, permissionStart + "[ask]".length, "[report]");
+const lambdaHandlerFresh = JSON.parse(new Playground().run(wrongPermission));
+assert.deepEqual(lambdaHandlerEdited.error, lambdaHandlerFresh.error);
+assert.equal(lambdaHandlerEdited.error.message, "InvalidHandler");
+assert.equal(
+    Buffer.from(wrongPermission).subarray(lambdaHandlerEdited.error.start, lambdaHandlerEdited.error.end)
+        .toString().trim(),
+    "ask::get()",
+);
+const lambdaHandlerRestored = edit(permissionStart, permissionStart + "[ask]".length, "[ask]");
+assert.equal(lambdaHandlerRestored.error, null);
+assert.deepEqual(lambdaHandlerRestored.types, lambdaHandlerGood.types);
+assert.deepEqual(lambdaHandlerRestored.roots, lambdaHandlerGood.roots);
+
 const referenceCenter = `type label = str
 pub read (r: std::prelude::ref 'e (label)) = r.get()
 {my $buffer = "start"; my r: std::prelude::ref _ ((label)) = &buffer; read r}`;

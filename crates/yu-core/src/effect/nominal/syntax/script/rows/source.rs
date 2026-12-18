@@ -1179,6 +1179,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             }
                         }
                     };
+                    if self.g.computations.contains_key(&input) {
+                        self.g.lambda_computation_inputs.insert(input);
+                    }
                     params.push((input, stage));
                 }
                 // Defaults run at their own arrow. The body starts only

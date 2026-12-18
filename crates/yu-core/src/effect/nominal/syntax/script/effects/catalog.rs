@@ -883,7 +883,15 @@ impl Catalog {
     }
 
     pub(in super::super) fn inline_handler(&self, block: &Node) -> Check<Option<rows::Handler>> {
-        Ok(self.row_arms(&self.arms(block, &Permission::Glob)?))
+        self.inline_handler_with_permission(block, &Permission::Glob)
+    }
+
+    pub(in super::super) fn inline_handler_with_permission(
+        &self,
+        block: &Node,
+        permission: &Permission,
+    ) -> Check<Option<rows::Handler>> {
+        Ok(self.row_arms(&self.arms(block, permission)?))
     }
 
     pub(in super::super) fn keys(&self, parent: u64) -> impl Iterator<Item = (u64, u64)> + '_ {

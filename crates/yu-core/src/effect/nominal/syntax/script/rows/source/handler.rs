@@ -519,10 +519,29 @@ impl<'lib> Source<'_, 'lib> {
         Some(())
     }
 
+    fn lambda_catch_permission(&self, target: &Node) -> Option<&Permission> {
+        let chain = crate::effect::nominal::syntax::expressions::strip(target).ok()?;
+        let name = one(&chain, K::IdentifierExpression).ok()?;
+        let input = self.params.get(plain_identifier(&name)?)?;
+        if !self.g.lambda_computation_inputs.contains(input) {
+            return None;
+        }
+        let row = self.g.computations.get(input)?;
+        Some(&self.g.grants.get(row)?.permission)
+    }
+
     pub(super) fn catch(&mut self, n: &Node, now: Id) -> Option<Id> {
         let [target, block] =
             super::super::super::super::children(n, [K::CatchScrutinee, K::CatchBlock]).ok()?;
-        let h = match self.d.effects.catalog.inline_handler(&block) {
+        let target = one(&target, K::OperatorChain).ok()?;
+        // A direct computation parameter is unlike a callback invocation.
+        // Its written permission restricts even arms that never get used.
+        let catalog = &self.d.effects.catalog;
+        let checked = match self.lambda_catch_permission(&target) {
+            Some(permission) => catalog.inline_handler_with_permission(&block, permission),
+            None => catalog.inline_handler(&block),
+        };
+        let h = match checked {
             Ok(h) => h?,
             Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
             Err(e) => {
@@ -531,7 +550,7 @@ impl<'lib> Source<'_, 'lib> {
             }
         };
         let action = self.g.row();
-        let value = self.expr(&one(&target, K::OperatorChain).ok()?, action)?;
+        let value = self.expr(&target, action)?;
         self.handle(h, action, value, now, Site::Inline)
     }
 

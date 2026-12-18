@@ -261,6 +261,9 @@ pub(super) struct Graph {
     pub grants: HashMap<Id, Grant>,
     // Formal value port -> row of the computation that produces it.
     pub computations: HashMap<Id, Id>,
+    // Checked while building the source graph: these ports have an
+    // explicit computation annotation on a lambda parameter.
+    pub lambda_computation_inputs: PortSet,
     // A common input sends the computation to each alternative.
     // Permissions and subtraction belong to the individual paths.
     alternatives: HashMap<Id, Vec<Id>>,
