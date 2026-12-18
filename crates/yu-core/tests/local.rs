@@ -166,7 +166,10 @@ fn missing_effects_invalid_bodies_and_free_names_cannot_be_hidden_by_elimination
             .replace("catch x:\n        get", "catch run:\n        get"),
         LIB.replace("k()", "k w"),
         LIB.replace("k v", "bad v"),
-        LIB.replace("set (f (get()))", "set (get())"),
+        LIB.replace("set:f get()", "set get()"),
+        LIB.replace("set:f get()", "set:f get(1)"),
+        LIB.replace("set:f get()", "set(f(get(), get()))"),
+        LIB.replace("set:f get()", "set:other get()"),
         LIB.replace("return a, _ -> a", "return a, k -> k a"),
         LIB.replace("return a, _ -> a", "return a, _ -> missing"),
     ] {
@@ -206,4 +209,56 @@ fn explicit_handler_and_binding_sugar_emit_the_same_entry() {
     assert_eq!(bare.image, compile("my $a = 7; $a").unwrap().image);
     assert!(compile("&a::missing 7 (\\&a -> $a)").is_err());
     assert!(compile("&a::run 7 (\\&a -> $missing)").is_err());
+}
+
+#[test]
+fn reference_wrappers_recognize_equivalent_single_argument_calls() {
+    for body in [
+        "set (f (get()))",
+        "set:f get()",
+        "set:f:get()",
+        "set(f get())",
+        "set f(get())",
+        "set(f(get(())))",
+        "set:f:get ()",
+    ] {
+        let source = LIB.replace("set:f get()", body);
+        let lib = Prelude::load(source.into()).unwrap_or_else(|e| panic!("{body}: {e:?}"));
+        let p = lib
+            .local(names(), 0)
+            .unwrap()
+            .compile(
+                "my $x = 7\n&x = 23\n&x.get()".into(),
+                Any,
+                Problem::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            p.image.link().unwrap().run(0, p.initial, 1),
+            Outcome::Ok(Num(23.into())),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn the_constructor_and_reader_preserve_the_callback_argument_in_other_call_styles() {
+    for (make, read) in [
+        (
+            r"ref({ run: \f -> set:f get() })",
+            r"r.run(\a -> sub::return(a))",
+        ),
+        (
+            r"ref: { run: \f -> set:f get() }",
+            r"r.run: \a -> sub::return:a",
+        ),
+    ] {
+        let source = LIB
+            .replace(r"ref { run: \f -> set:f get() }", make)
+            .replace(r"r.run \a -> sub::return a", read);
+        Prelude::load(source.into())
+            .unwrap()
+            .local(names(), 0)
+            .unwrap();
+    }
 }

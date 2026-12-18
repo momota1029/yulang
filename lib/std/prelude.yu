@@ -59,4 +59,4 @@ pub act var 'a:
         get(), k -> run v: k v
         set w, k -> run w: k()
         y -> y
-    pub var_ref() = ref { run: \f -> set (f (get())) }
+    pub var_ref() = ref { run: \f -> set:f get() }
