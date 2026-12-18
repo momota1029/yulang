@@ -62,13 +62,16 @@ release ビルド。書体、ページ範囲、計時点は[前回の手順](202
 下書きに設定し、最初の組版一回だけを測る。各試行は新しいブラウザコンテキストで行う。
 計測用の CPU 番号はこの環境での指定である。
 
+計測時の基準 `fd41b45e5b` に対応する公開履歴は `e61754dd7b`。
+再現手順は `b168ed40d3` 上に同じ変更を載せ直した後者を使う。
+
 ```sh
 npm ci --prefix web/playground
 export CHROMIUM="$(command -v chromium)"
 sh web/playground/scripts/build-preview.sh
 t=$(realpath "${CARGO_TARGET_DIR:-target}")
 base=$(mktemp -d "$HOME/yumark-base.XXXXXXXX")
-git worktree add --detach "$base/tree" fd41b45e5b
+git worktree add --detach "$base/tree" e61754dd7b
 (cd "$base/tree" && CARGO_TARGET_DIR="$base/target" sh web/playground/scripts/build-preview.sh)
 check=web/playground/scripts/check-long-preview.mjs
 new="$t/yumark-preview.html"

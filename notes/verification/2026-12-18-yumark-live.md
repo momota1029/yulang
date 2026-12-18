@@ -34,11 +34,14 @@ Linux x86-64、Core i7-12700、rustc 1.100.1、Chromium 159.0.8154.58。
 [検査スクリプト](../../web/playground/scripts/check-long-preview.mjs)に二つの HTML を渡す。
 基準版は別の worktree とビルド先で用意する。計測はオフラインで行う。
 
+計測時の基準 `d65ea42dbe` に対応する公開履歴は `4cb3cbb994`。
+再現手順は `b168ed40d3` 上に同じ変更を載せ直した後者を使う。
+
 ```sh
 npm ci --prefix web/playground
 export CHROMIUM="$(command -v chromium)"
 base=$(mktemp -d "$HOME/yumark-base.XXXXXXXX")
-git worktree add --detach "$base/tree" d65ea42dbe
+git worktree add --detach "$base/tree" 4cb3cbb994
 (cd "$base/tree" && CARGO_TARGET_DIR="$base/target" sh web/playground/scripts/build-preview.sh)
 time timeout 190 node web/playground/scripts/check-long-preview.mjs \
   "$t/yumark-preview.html" "$base/target/yumark-preview.html"

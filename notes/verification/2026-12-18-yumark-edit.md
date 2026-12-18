@@ -49,12 +49,15 @@ Chromium 159.0.8154.58。両版とも release、Wizer で事前コンパイル�
 同一ブラウザでネットワークを切り、940 × 780 で比較した。
 [書体とビルドの前提](../../web/playground/README.md)を参照。
 
+計測時の基準 `dd8cf37476` に対応する公開履歴は `0f974173f6`。
+再現手順は `b168ed40d3` 上に同じ変更を載せ直した後者を使う。
+
 ```sh
 export CHROMIUM="$(command -v chromium)"
 s=web/playground/scripts
 t=$(realpath -m "${CARGO_TARGET_DIR:-target}")
 base=$(mktemp -d "$HOME/yumark-base.XXXXXXXX")
-git worktree add --detach "$base/tree" dd8cf37476
+git worktree add --detach "$base/tree" 0f974173f6
 (cd "$base/tree" && npm ci --prefix web/playground &&
   CARGO_TARGET_DIR="$base/target" sh "$s/build-preview.sh" --precompile)
 npm ci --prefix web/playground
