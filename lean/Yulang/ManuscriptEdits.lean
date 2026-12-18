@@ -1,0 +1,118 @@
+/-! Rebinding a manuscript and reusing paragraph-local work.
+
+K includes the program prefix, render calls, scopes and expression syntax.
+Only site strings, text and closed formula payloads can vary. The second
+stage knows nothing about the script. It matches the actual inputs to line
+preparation, including the font data and geometry. Pagination is downstream.
+-/
+namespace Yulang.ManuscriptEdits
+
+variable {K P L R : Type}
+
+inductive Piece (K : Type) where
+  | fixed (code : K)
+  | text (site value : String)
+  | formula (kind : K) (site value : String)
+  | embed (code : K) (site : String)
+
+inductive Shape (K : Type) where
+  | fixed (code : K)
+  | text
+  | formula (kind : K)
+  | embed (code : K)
+deriving DecidableEq
+
+def shape : Piece K → Shape K
+  | .fixed k => .fixed k
+  | .text .. => .text
+  | .formula k .. => .formula k
+  | .embed k _ => .embed k
+
+def inputs : Piece K → List String
+  | .fixed _ => []
+  | .text s x | .formula _ s x => [s, x]
+  | .embed _ s => [s]
+
+def bindSlots : List (Shape K) → List String → Option (List (Piece K))
+  | [], [] => some []
+  | .fixed k :: rest, xs => List.cons (.fixed k) <$> bindSlots rest xs
+  | .text :: rest, s :: x :: xs => List.cons (.text s x) <$> bindSlots rest xs
+  | .formula k :: rest, s :: x :: xs => List.cons (.formula k s x) <$> bindSlots rest xs
+  | .embed k :: rest, s :: xs => List.cons (.embed k s) <$> bindSlots rest xs
+  | _, _ => none
+
+theorem rebind (old : List (Shape K)) (fresh : List (Piece K))
+    (matchKey : old = fresh.map shape) :
+    bindSlots old (fresh.flatMap inputs) = some fresh := by
+  subst old
+  induction fresh with
+  | nil => rfl
+  | cons x xs ih => cases x <;> simp [shape, inputs, bindSlots, ih]
+
+/-- A result before pagination, with its exact charge against the shared
+    piece limit. No absolute paragraph index is stored in L. -/
+structure Entry (prepare : P → Option (L × Nat)) where
+  key : P
+  lines : L
+  charge : Nat
+  valid : prepare key = some (lines, charge)
+
+variable (prepare : P → Option (L × Nat)) [DecidableEq P]
+
+def reuse (previous : Option (Entry prepare)) (key : P) (budget : Nat) : Option (L × Nat) :=
+  match previous with
+  | some e =>
+      if e.key = key ∧ e.charge ≤ budget then some (e.lines, e.charge)
+      else prepare key
+  | none => prepare key
+
+theorem reuse_eq (previous : Option (Entry prepare)) (key : P) (budget : Nat) :
+    reuse prepare previous key budget = prepare key := by
+  cases previous with
+  | none => rfl
+  | some e =>
+    simp only [reuse]
+    split
+    · next h => rw [← h.1, e.valid]
+    · rfl
+
+/-- A candidate can come from any prior index, including a shifted suffix.
+    Charge the current budget and attach the current index, even on a hit. -/
+def rows (get : Nat → P → Nat → Option (L × Nat)) (i budget : Nat) :
+    List P → Option (List (Nat × L) × Nat)
+  | [] => some ([], budget)
+  | p :: ps => do
+      let (ls, spent) ← get i p budget
+      guard (spent ≤ budget)
+      let (rest, left) ← rows get (i+1) (budget-spent) ps
+      return ((i, ls) :: rest, left)
+
+theorem rows_eq (previous : Nat → Option (Entry prepare)) :
+    rows (fun i => reuse prepare (previous i)) = rows (fun _ p _ => prepare p) := by
+  have h : (fun i => reuse prepare (previous i)) = (fun _ p _ => prepare p) :=
+    funext fun i => funext fun p => funext fun b => reuse_eq prepare (previous i) p b
+  rw [h]
+
+/-- Run with current external inputs even on a code hit. The observation
+    includes any trace, all page breaks, links, source map and paint. -/
+theorem rebuild_eq [DecidableEq K] {Trace : Type}
+    (old : List (Shape K)) (fresh : List (Piece K))
+    (run : List (Piece K) → Option (Trace × List P))
+    (previous : Nat → Option (Entry prepare)) (budget : Nat)
+    (finish : Trace → List (Nat × L) → Nat → R) :
+    (do
+      let program ← if old = fresh.map shape then bindSlots old (fresh.flatMap inputs)
+                    else some fresh
+      let (trace, ps) ← run program
+      let (ls, left) ← rows (fun i => reuse prepare (previous i)) 0 budget ps
+      return finish trace ls left) =
+    (do
+      let (trace, ps) ← run fresh
+      let (ls, left) ← rows (fun _ p _ => prepare p) 0 budget ps
+      return finish trace ls left : Option R) := by
+  rw [rows_eq prepare previous]
+  split
+  · next h => rw [rebind old fresh h] <;> rfl
+  · rfl
+
+end Yulang.ManuscriptEdits

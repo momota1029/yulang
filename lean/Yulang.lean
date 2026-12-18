@@ -203,6 +203,7 @@ import Yulang.PageSlots
 import Yulang.ArticleFrame
 import Yulang.MathRequests
 import Yulang.LocatedSpans
+import Yulang.ManuscriptEdits
 import Yulang.PackedCenterEdges
 import Yulang.ColumnLayout
 import Yulang.CitationOrder
