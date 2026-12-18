@@ -216,7 +216,8 @@ function start() {
         scrolling = false;
         $("empty").hidden = $("error").hidden = true;
         $("count").textContent = "全 " + frame.count + " 頁";
-        $("info").textContent = frame.reused ? "コードと " + frame.paragraphs + " 段落を再利用" :
+        $("info").textContent = frame.reused && !frame.paragraphs ? "コンパイル済みのコードを再利用" :
+            frame.reused ? "コードと " + frame.paragraphs + " 段落を再利用" :
             frame.paragraphs ? frame.paragraphs + " 段落を再利用" : "紙面をクリックして原稿へ";
         awaitingPaint = true;
         paint();

@@ -5,11 +5,29 @@ cd "$(dirname "$0")/../../.."
 target=${CARGO_TARGET_DIR:-target}
 dest="$target/yumark-preview"
 mkdir -p "$dest"
+features=syntax,pdf,yu-syntax/playground-stack
+wizer=web/playground/node_modules/.bin/wizer
+case "${1:-}" in
+    --no-precompile) wizer= ;;
+    --precompile) ;;
+    "") if [ ! -x "$wizer" ]; then
+        echo "Run npm ci --prefix web/playground to precompile the article. Building without it." >&2
+        wizer=
+    fi ;;
+    *) echo "Usage: $0 [--precompile|--no-precompile]" >&2; exit 2 ;;
+esac
+if [ -n "$wizer" ]; then features="$features,preview-cache"; fi
 cargo rustc --release --locked --target wasm32-unknown-unknown -p yu-core \
-    --features syntax,pdf,yu-syntax/playground-stack --example yumark_preview -- \
+    --features "$features" --example yumark_preview -- \
     -C link-arg=-z -C link-arg=stack-size=16777216
-wasm-bindgen --target web --remove-name-section --out-dir "$dest" \
-    "$target/wasm32-unknown-unknown/release/examples/yumark_preview.wasm"
+wasm="$target/wasm32-unknown-unknown/release/examples/yumark_preview.wasm"
+if [ -n "$wizer" ]; then
+    # No WASI or JS imports during initialization. Generate a new snapshot
+    # from this exact binary, before bindgen adds the JS object table.
+    "$wizer" -f wizer.initialize -o "$wasm.prepared.wasm" "$wasm"
+    wasm="$wasm.prepared.wasm"
+fi
+wasm-bindgen --target web --remove-name-section --out-dir "$dest" --out-name yumark_preview "$wasm"
 for face in STIXTwoMath-Regular HaranoAjiMincho-Regular HaranoAjiGothic-Medium; do
     path=$(kpsewhich "$face.otf") || { echo "Missing $face.otf" >&2; exit 1; }
     cp "$path" "$dest/$face.otf"

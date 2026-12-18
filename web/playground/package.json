@@ -10,6 +10,7 @@
     "test": "node scripts/check.mjs && node scripts/browser.mjs"
   },
   "devDependencies": {
+    "@bytecodealliance/wizer": "11.0.3",
     "playwright-core": "^1.66.0",
     "typescript": "^5.9.3",
     "vite": "^7.1.12"

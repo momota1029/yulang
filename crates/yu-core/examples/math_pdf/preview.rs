@@ -7,6 +7,8 @@ mod canvas;
 mod measure;
 mod origins;
 mod panels;
+#[cfg(feature = "preview-cache")]
+mod preview_cache;
 #[allow(dead_code)] // standalone proof sheets
 mod scene;
 mod texts;
@@ -42,6 +44,14 @@ pub struct Preview {
 
 fn editor() -> ManuscriptSession {
     ManuscriptSession::new(Path::new("main.yu"), "paper", "site")
+}
+
+fn initial_editor() -> ManuscriptSession {
+    #[cfg(feature = "preview-cache")]
+    if let Some(session) = preview_cache::take() {
+        return session;
+    }
+    editor()
 }
 
 #[derive(Serialize)]
@@ -107,7 +117,7 @@ impl Preview {
         let mut arguments = vec!["--flow".into(), symbols.to_owned()];
         arguments.extend(table.values().map(|n| n.to_string()));
         Ok(Self {
-            compiler: editor(),
+            compiler: initial_editor(),
             lines: LineCache::default(),
             fonts: [regular.into(), bold.into(), math.into()],
             tables: [table],

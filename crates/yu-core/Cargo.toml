@@ -7,6 +7,8 @@ publish = false
 [features]
 syntax = ["dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc"]
 pdf = ["dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script"]
+# Used only by the Wasm preview example during local packaging.
+preview-cache = []
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
 
 [dependencies]
