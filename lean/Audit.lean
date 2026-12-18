@@ -2474,6 +2474,9 @@ run_cmd do
 #print axioms Yulang.ArticleFrame.actual
 #print axioms Yulang.ArticleFrame.opening
 #print axioms Yulang.MathRequests.shared
+#print axioms Yulang.PackedCenterEdges.neighbors
+#print axioms Yulang.PackedCenterEdges.equivalent
+#print axioms Yulang.PackedCenterEdges.complete
 #print axioms Yulang.PageSlots.layout_iff
 #print axioms Yulang.ColumnLayout.same_page
 #print axioms Yulang.ColumnLayout.width

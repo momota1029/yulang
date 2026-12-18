@@ -280,7 +280,11 @@ impl Driver<'_> {
     }
 
     pub(super) fn fixed_list(&self, i: usize) -> Option<Base> {
-        match *self.list_writers.get(&i)? {
+        self.writer_target(*self.list_writers.get(&i)?)
+    }
+
+    pub(super) fn writer_target(&self, writer: Writer) -> Option<Base> {
+        match writer {
             Writer::Fixed(base) => Some(base),
             Writer::Build(pc) => {
                 let Step::List(writer) = &self.steps[pc] else {
