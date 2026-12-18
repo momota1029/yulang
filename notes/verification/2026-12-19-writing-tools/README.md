@@ -270,6 +270,49 @@ Yumark では地の文の my と use が予約語扱いされないことを確�
 標準ライブラリ全体の補完、他の GUI エディターとの接続は未検証。
 構文エラーからの回復時は型や定義が得られない場合がある。
 
+### 章を新しく保存したときの診断と定義
+
+`2380032f7f` では、解析できた子だけを保存時の再解析の対象としていた。
+見つからなかった章を作っても親の診断が残り、同名の候補が増えても古い定義へ移動できた。
+`eeb80d7603` では[モジュール探索](../../../crates/yu-core/src/effect/nominal/syntax/modules/files.rs)が
+ディスク上の有無を調べたパスを、間接参照分も含めて親の解析ごとに記録する。
+[仕様 2.3](../../../spec/02-declarations.md) の候補は一つの探索につき最大四つ。
+追加のファイル操作はない。パスを集合に保存する費用はその長さに依存する。
+`didSave` を受けると、開いている他の原稿ごとに集合を一度調べ、該当する原稿だけを
+編集中の本文と元の版番号のまま再解析する。メモリ内で閉じた原稿セットでは収集せず、
+解析の JSON にも含めない。外部での削除の監視や、未保存の子を使った親の再解析は行わない。
+
+- [stdio](../../../tools/census/yulang_lsp.py) で親と途中のモジュールを開いたまま
+  `part/late/mod.yu` を作って保存すると、両方の診断が消え、定義と使用箇所を取得できる。
+  同じ内容の `late.yu` を作って保存すると `Conflict` となり、古い定義と使用箇所は返さない。
+  余分なファイルの削除後、残った子を再保存すると復旧する。
+- [Neovim](../../../tools/census/yulang_nvim.py) で方眼紙の論文の `main.yu` だけを開き、
+  `Missing` を確認する。`method.yu` を新規に保存し、親バッファの変更番号を保ったまま
+  診断が消え、本文の `\method::walk` から子の式に移動できた。
+- [FileSearch.select_congr](../../../lean/Yulang/FileSearch.lean) は全候補についてファイルの有無が
+  一致すれば選択結果が同じになるという補題。ファイルの中身、入出力の失敗、Rust の実装や
+  LSP のイベント処理は証明の対象外。下の単独の公理検査では `propext` のみに依存した。
+
+```sh
+cargo test --locked -p yu-core --features syntax,pdf --test editor --test script_modules \
+  --test script_imports --test script_reexports --test yumark_chapters --test script_incremental -- --test-threads=2
+cargo test --locked -p yulang-lsp
+cargo build --locked --release -p yulang-lsp
+server="${CARGO_TARGET_DIR:-target}/release/yulang-lsp"
+python3 -B tools/census/yulang_lsp.py "$server" --formulas
+python3 -B tools/census/yulang_nvim.py "$server"
+(
+  cd lean
+  lake build --wfail Yulang.FileSearch
+  printf '%s\n' 'import Yulang.FileSearch' '#print axioms Yulang.FileSearch.select_congr' |
+    lake env lean --trust=0 --stdin
+)
+```
+
+六つの結合テストで 131 件と LSP の単体 2 件が成功し、計測用 1 件を除外した。
+リリース版で両クライアントの検査と別行式 100 個の編集・取り消しが成功した。
+[Playground と PDF](#playground-と-pdf) のビルドと `npm --prefix web/playground test` も成功した。
+
 ### LSP から引用と宣言を検索する
 
 `0671a12500` の標準 LSP で [本文と資料](../../../examples/yumark_sources/)を開くと、
