@@ -1814,6 +1814,30 @@ bin="${CARGO_TARGET_DIR:-target}/release/examples/math_pdf"
   ページ全体を描き直す。入力からの送信と原稿欄の色分けは同じタスク内の最後の入力にまとめる。
   ブラウザのメッセージと画素の一致は[照合試験](../verification/2026-12-18-yumark-edit.md)の範囲である。
 
+### 書体の寸法と VM の一時領域〔試作、2026-12-18〕
+
+二ページの見本でも、書体の数値列は本文の編集ごとに読み直す。
+[計測と再現手順](../verification/2026-12-18-yumark-allocations.md)に実行回数と時間を分けて記した。
+
+- [プレビュー](../../crates/yu-core/examples/math_pdf/preview.rs)では、数式中の文字列が
+  ない場合に限って固定引数を借りる。文字列があるときは今回のコピーに計測結果を挿入する。
+  ホストに到達した `args::get()` は毎回評価する。
+- [標準の組版](../../lib/std/yumark/typeset.yu)では、最小長を確認してから
+  `fold` で左から順に十進変換し、成功なら末尾へ追加し、最初の失敗で従来の
+  `invalid metric` を送る。各接頭辞の累積値はその部分を `map` した値に等しい。
+  [リストの走査](../../crates/yu-core/src/effect/nominal/syntax/script/lists.rs)では
+  入口で確定した長さから一度だけ 1 を引いて、非公開のレジスタに保持する。
+  空リストなら終端は −1 であり、初期添字 0 では本体に入らない。範囲式の評価順は変えない。
+- [十進変換](../../crates/yu-core/src/recursive/branch/vm/primitive.rs)は、符号を含め
+  20 バイト以下かつ `i64` への変換が成功した場合だけ、その整数と成功ビットを直接書く。
+  桁あふれや長い入力を含む残りは従来の任意精度の処理へ渡す。書込み前の退避は共通である。
+  [VM](../../crates/yu-core/src/recursive/branch/vm.rs)はレジスタ数と同数、最大 16 個の
+  一時値を置ける余裕を取る。必要なら拡張する。クロージャは捕捉する個数だけ先に確保する。
+- 核の対応箇所は [FoldTraversal](../../lean/Yulang/FoldTraversal.lean) の項目の順序と
+  [PrimitiveMemo.replay](../../lean/Yulang/PrimitiveMemo.lean) の純粋な結果と書込みの区別。
+  確保容量は核の観測に含まれない。Rust の十進変換、ループのコード生成、Yulang の
+  `map` と今回の `fold` の対応は試験で照合した範囲であり、新たな形式証明はない。
+
 ## 二段組みの論文と参照〔試作、2026-12-17〕
 
 [原稿](../verification/yumark-journal.yum)は冒頭を全幅で組み、`\two_columns(22,20)`
