@@ -6,7 +6,17 @@ pub(super) fn request(item: &Node) -> Option<ScriptModule> {
     if item.kind() != K::UseDeclaration || reexports::visibility(item).is_some() {
         return None;
     }
-    ScriptModule::resolve(&super::super::declarations::glob(item).ok()?)
+    imports::Request::parse(item).ok()?.program()
+}
+
+impl imports::Request {
+    // Exclusions filter the opened bindings, not the module dependency.
+    pub(super) fn program(&self) -> Option<ScriptModule> {
+        if !self.glob || self.names.first()?.as_str() != "std" {
+            return None;
+        }
+        ScriptModule::resolve(&self.names.join("::"))
+    }
 }
 
 impl Loader<'_> {
@@ -25,14 +35,16 @@ impl Loader<'_> {
                 return Ok(());
             }
         }
+        let mut explicit_mark = false;
         for module in requests {
+            explicit_mark |= module == ScriptModule::Mark;
             self.load_program(module)?;
         }
-        // Article loads Typeset transitively. Open the document prelude
-        // only in the entry scope, never inside its own dependencies.
-        if self.link.entry.as_ref() == Some(root)
+        // A package may itself use Mark. Only an explicit opening in
+        // the entry (possibly with exclusions) replaces its prelude.
+        if !explicit_mark
+            && self.link.entry.as_ref() == Some(root)
             && self.link.programs.contains_key(&ScriptModule::Typeset)
-            && !self.link.programs.contains_key(&ScriptModule::Mark)
         {
             let from = self.load_program(ScriptModule::Mark)?;
             self.link.install_glob(self.lib, 0, from, &HashSet::new())?;

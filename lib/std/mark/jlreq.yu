@@ -1,0 +1,31 @@
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::*
+
+// Draw a caption once, in its own label handler. Numbering follows the
+// final order of the assembled rows, including embedded chapters.
+my illustrated(family, prefix, title: _ -> [typography, label] _, body: _ -> [typography] _) = {
+    my (tag, name, text) = labelled title(paper {site:"",}) prefix ""
+    numbered_caption family name tag text: fragment body
+}
+my center = para {align:"center",indent:0,before:6}
+pub figure(title: _ -> [typography, label] _, body: _ -> [typography] _) =
+    paragraph(illustrated "figure" "図" title body, center)
+pub table(title: _ -> [typography, label] _, body: _ -> [typography] _) =
+    paragraph(illustrated "table" "表" title body, center)
+
+// One-column horizontal A4. Measure the grid in full-width characters
+// and lines, and take the first-line indent in characters.
+pub write_japanese(
+    {chars = 42, lines = 38, em = 10, leading = 17, indent = 1, running = "組版研究"},
+    manuscript
+) = {
+    my area = a4(em=em, lines=lines, leading=leading, chars, 1)
+    my base = body_style area: indent*em
+    my sheet = stock area {}
+    my pages() = page_setup(
+        area=measure_grid area, left=fixed_head running, right = "section",
+        position = "center", hide_head=true, sheet
+    )
+    output_with_defaults manuscript base article_block: just:with_style pages() base
+}

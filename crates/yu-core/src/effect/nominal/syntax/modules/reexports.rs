@@ -170,7 +170,8 @@ impl Link {
         }
         let from = if allow_library
             && self.scopes[site.owner].parent.is_none()
-            && let Some(module) = bundled::request(node)
+            && wide.is_none()
+            && let Some(module) = request.program()
             && let Some(&id) = self.programs.get(&module)
         {
             id

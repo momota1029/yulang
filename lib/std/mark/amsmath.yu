@@ -1,0 +1,12 @@
+use std::mark::typeset::*
+
+// Restrict the target to equations, including a parent or a single row.
+pub equation_ref(target: reference) = eqref target.name
+pub equation_text(target: reference, title) = eq_name title target.name
+
+// The note is the first source operand. Both operands are already math
+// values when they are assembled in MathML order, with the base first.
+pub overset(note: math, base: math) =
+    math {mathml:"<mover accent='false'><mrow>" + base.mathml + "</mrow><mrow>" + note.mathml + "</mrow></mover>",}
+pub underset(note: math, base: math) =
+    math {mathml:"<munder accentunder='false'><mrow>" + base.mathml + "</mrow><mrow>" + note.mathml + "</mrow></munder>",}

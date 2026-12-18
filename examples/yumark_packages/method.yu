@@ -1,0 +1,39 @@
+my paths() = {
+    my $segments = [(200,8200,6200,200),(200,8200,6200,8200),(6200,8200,6200,200)]
+    for i in 0..<4:
+        my x = 200 + 2000*i
+        &segments = $segments + [(x,8000,x,8400)]
+    for j in 0..<5:
+        my y = 200 + 2000*j
+        &segments = $segments + [(6000,y,6400,y)]
+    sketch 6600 8600 55 $segments
+}
+my lengths() = grid [["東","北","道のり","直線距離"],["3","4","7","5"],["6","8","14","10"],["5","0","5","5"]]
+
+emit manuscript::get()
+...
+#:measure 方眼に沿う道と斜めの道
+横と縦の歩数を分けて記録する。\horizontal;が東への移動、\vertical;が北への移動に当たる。
+
+$$::legs
+a &= 3 \label:horizontal \
+b &= 4 \label:vertical
+$$
+
+東と北へ進む順序を入れ替えても、足し合わせる歩数は変わらない。文字の上に歩数を書き添えると、次のようになる。
+
+$$:walk
+overset(3,a) + overset(4,b) = 7
+$$
+
+\figure:routes[方眼に沿う七歩と両端を結ぶ線分]{\paths()}
+
+斜めの線分は直角三角形の斜辺になる。三平方の定理を使うと、長さは次のとおりである。
+
+$$:direct
+sqrt(3^2+4^2) = 5
+$$
+
+式\equation_ref(direct)の三と四を二倍にすると、根号の中は四倍になる。平方根を取った値は二倍なので、\walk;で計算した道のりと同じ割合で伸びる。
+
+\table:values[移動方向ごとの歩数と二つの距離]{\lengths()}

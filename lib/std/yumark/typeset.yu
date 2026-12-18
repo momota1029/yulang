@@ -1149,10 +1149,18 @@ pub grid(cells: list (list str)) = {
     panel "grid" $out
 }
 pub together(body: rows) = rows {items:body.items + [plain current() "whole" "",plain current() "keep" ""],}
-my captioned(kind, family, name, tag, title, body: rows) = {
-    my s = current()
+my caption_parts(s: style, kind, family, name, tag, parts, body: rows) = {
     my head = span {font:s,kind:kind,content:tag,target:cite family name}
-    rows {items:body.items + [plain s "keep" "",plain s "paragraph" "",head,plain(s, "text", "　" + title),plain s "whole" ""],}
+    rows {items:body.items + [plain s "keep" "",plain s "paragraph" "",head] + parts + [plain s "whole" ""],}
+}
+my captioned kind family name tag title body = {
+    my s = current()
+    caption_parts s kind family name tag [plain(s, "text", "　" + title)] body
+}
+pub numbered_caption(family, name, tag, title: phrase, body: rows) = {
+    my s = current()
+    my parts = [plain s "text" "　"] + title.items
+    caption_parts s "numbered-caption" family name tag parts body
 }
 pub caption family name tag title body = captioned "caption" family name tag title body
 pub figure name title body = captioned "numbered-caption" "figure" name "図" title body

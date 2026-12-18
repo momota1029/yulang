@@ -101,3 +101,42 @@ fn mark_globs_respect_local_definitions_and_require_a_typesetting_preamble() {
         assert_eq!(output(&book.compile(&src).unwrap(), &[]), "補題\n手元\n");
     }
 }
+
+#[test]
+fn both_standard_paths_open_the_same_renderer_and_keep_the_mark_prelude() {
+    let out = commands(
+        r#"use std::mark::format::*
+use std::yumark::format::*
+use std::mark::typeset::*
+use std::yumark::typeset::*
+use std::mark::jlreq::*
+use std::mark::amsmath::*
+output manuscript::get()
+...
+\lemma:claim{証明に用いる。}
+
+$$:step
+underset(3,a) = b
+$$
+
+\equation_text(step)[式]
+"#,
+        "mark-alias",
+    );
+    assert!(out.contains("anchor lemma claim"));
+    assert!(out.contains("anchor equation step"));
+    assert!(out.contains("<munder accentunder='false'>"));
+    assert!(out.contains("prefix-ref 式\tequation step"));
+}
+
+#[test]
+fn a_transitive_mark_dependency_respects_an_explicit_exclusion() {
+    let book = Book::new("mark-without");
+    let src = r#"use std::mark::format::*
+use std::mark::typeset::* without figure
+use std::mark::jlreq::*
+use std::mark::* without lemma
+my hidden = lemma
+"#;
+    assert_eq!(book.error(src).cause, Cause::Unknown("lemma".into()));
+}

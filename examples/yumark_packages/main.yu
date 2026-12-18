@@ -1,0 +1,26 @@
+use std::mark::format::*
+use std::mark::typeset::* without figure
+use std::mark::article::*
+use std::mark::amsmath::*
+use std::mark::jlreq::*
+
+write_japanese(lines=34, running = "道のりと距離", manuscript::get())
+...
+\title: 方眼紙で測る二つの距離
+\abstract: 道に沿って七歩進んだのに、出発点からは五歩しか離れていない。方眼紙に二つの道を描いて、この差がどこから生まれるかを調べる。
+
+#:question 七歩でどこまで行けるか
+一辺が一歩の正方形を敷き詰めた広場を考える。南西の角から東へ三歩、北へ四歩進んだ。歩いた道のりを知りたいときは\method::walk;、出発点からの距離を知りたいときは\method::direct;を使う。
+
+二つの経路を\method::routes;に、歩数を変えた結果を\method::values;に示す。まずは方眼の線に沿う道だけを考えよう。
+
+\embed mod method
+
+#:finish 二つが一致する条件
+\method::legs;の二つの成分を $a,b$ と置く。道のりと直線距離をそれぞれ二乗して差を取る。
+
+$$:gap
+(a+b)^2-(a^2+b^2) &= 2 a b
+$$
+
+歩数はどちらも負にならないから、\gap;の右辺は零以上である。東か北のどちらか一方向にしか進まないとき、ちょうど零になる。\method::values;の最終行がその例である。

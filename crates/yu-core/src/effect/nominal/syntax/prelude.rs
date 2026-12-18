@@ -90,6 +90,8 @@ struct Bundled {
 pub(super) enum ScriptModule {
     Typeset,
     Mark,
+    Amsmath,
+    Jlreq,
     Article,
 }
 
@@ -102,9 +104,11 @@ pub(super) struct Library {
 impl ScriptModule {
     pub fn resolve(path: &str) -> Option<Self> {
         match path {
-            "std::yumark::typeset" => Some(Self::Typeset),
+            "std::mark::typeset" | "std::yumark::typeset" => Some(Self::Typeset),
             "std::mark" => Some(Self::Mark),
-            "std::yumark::article" => Some(Self::Article),
+            "std::mark::amsmath" => Some(Self::Amsmath),
+            "std::mark::jlreq" => Some(Self::Jlreq),
+            "std::mark::article" | "std::yumark::article" => Some(Self::Article),
             _ => None,
         }
     }
@@ -116,6 +120,8 @@ impl ScriptModule {
         }
         let source = match self {
             Self::Typeset => include_str!("../../../../../../lib/std/yumark/typeset.yu"),
+            Self::Amsmath => include_str!("../../../../../../lib/std/mark/amsmath.yu"),
+            Self::Jlreq => include_str!("../../../../../../lib/std/mark/jlreq.yu"),
             Self::Mark => include_str!("../../../../../../lib/std/mark.yu"),
             Self::Article => include_str!("../../../../../../lib/std/yumark/article.yu"),
         };
@@ -141,10 +147,10 @@ pub(super) enum Headers {
 impl Headers {
     pub fn resolve(path: &str) -> Option<Self> {
         Some(match path {
-            "std::yumark::format" => Self::Format,
-            "std::yumark::html" => Self::Html,
-            "std::yumark::paper" => Self::Paper,
-            "std::yumark::math" => Self::Math,
+            "std::mark::format" | "std::yumark::format" => Self::Format,
+            "std::mark::html" | "std::yumark::html" => Self::Html,
+            "std::mark::paper" | "std::yumark::paper" => Self::Paper,
+            "std::mark::math" | "std::yumark::math" => Self::Math,
             _ => return None,
         })
     }
