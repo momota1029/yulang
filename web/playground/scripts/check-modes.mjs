@@ -19,10 +19,19 @@ try {
     if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/code.png"});
     const mark = page.locator("#mark-tab"), code = page.locator("#code-tab");
     const input = page.locator("#source");
+    const color = node => node.first().evaluate(e => getComputedStyle(e).color);
+    const keyword = await color(page.locator("#editor-highlight .tok-keyword"));
     await input.fill('say "手元の入力"');
-    assert.ok((await mark.boundingBox()).y > (await code.boundingBox()).y);
+    assert.equal(await page.locator("h1 [role=tab]").count(), 2);
+    const left = await code.boundingBox(), right = await mark.boundingBox();
+    assert.equal(left.y, right.y);
+    assert.ok(right.x >= left.x + left.width);
+    const typography = node => node.evaluate(e => {
+        const css = getComputedStyle(e);
+        return [css.fontFamily, css.fontSize, css.lineHeight, css.tabSize, css.padding, css.caretColor];
+    });
     await code.focus();
-    await code.press("ArrowDown");
+    await code.press("ArrowRight");
     assert.ok(await mark.evaluate(e => e === document.activeElement));
     assert.ok(!requests.some(url => url.includes("/yumark/") || url.endsWith(".otf")));
     await mark.press("Enter");
@@ -31,8 +40,26 @@ try {
     assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3);
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
     if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/mark.png"});
-    await checkInspection(preview);
+    assert.ok(await preview.locator("header").isHidden());
+    assert.deepEqual(await preview.locator("nav button").allTextContents(),
+        ["main.yu", "introduction.yu", "method.yu", "conclusion.yu", "experiment.yu"]);
     const src = preview.locator("#source");
+    assert.deepEqual(await typography(src), await typography(input));
+    assert.equal(await color(preview.locator("#mirror .keyword")), keyword);
+    const selected = preview.locator("nav [aria-pressed=true]");
+    await selected.press("ArrowDown");
+    assert.equal(await selected.textContent(), "main.yu");
+    await preview.locator("nav button:focus").press("Enter");
+    assert.equal(await selected.textContent(), "introduction.yu");
+    assert.ok(await src.evaluate(e => e === document.activeElement));
+    await preview.locator('nav button[title="main.yu"]').click();
+    const width = (await src.boundingBox()).width;
+    await preview.locator("#toggle-files").click();
+    assert.ok(await preview.locator("nav").isHidden());
+    assert.ok((await src.boundingBox()).width > width);
+    await preview.locator("#toggle-files").click();
+    assert.equal((await src.boundingBox()).width, width);
+    await checkInspection(preview);
     const edited = (await src.inputValue()).replace("選択", "検討") + "\n\n地の文の my と use";
     await src.fill(edited);
     await preview.locator("#mirror .keyword").filter({hasText:"use"}).first().waitFor();
@@ -66,6 +93,7 @@ try {
     const canvas = preview.locator("#paper canvas").first();
     await canvas.evaluate(c => window.originalCanvas = c);
     await theme("dark");
+    assert.deepEqual(await typography(src), await typography(input));
     assert.ok(await canvas.evaluate(c => c === window.originalCanvas &&
         getComputedStyle(c).colorScheme === "light" &&
         c.getContext("2d").getImageData(0,0,1,1).data.every(x => x === 255)));
@@ -108,6 +136,10 @@ try {
     await lang("ja");
     await preview.locator('html[lang="ja"] #pdf:enabled').waitFor();
     await page.setViewportSize({width:320,height:845});
+    await preview.locator("#new-file").click();
+    const create = preview.locator("#create-file");
+    assert.ok(await create.evaluate(e => e.scrollWidth <= e.clientWidth));
+    await preview.locator("#file-name").press("Escape");
     await checkCommandFix(preview, true);
     await exportPDF();
     await page.setViewportSize({width:390,height:845});
@@ -128,7 +160,7 @@ try {
     await preview.locator('html[lang="en"] #pdf:enabled').waitFor();
     assert.equal(await src.inputValue(), enEdit);
     assert.deepEqual(errors,[]);
-    console.log("Vertical tabs, lazy resources, bilingual drafts, theme changes and PDF download OK");
+    console.log("Header tabs, shared editor typography, file list, lazy resources, bilingual drafts, theme changes and PDF download OK");
 } finally {
     await browser?.close();
     server.httpServer.close();

@@ -270,13 +270,14 @@ function setupModes(): void {
                 option.tabIndex = chosen ? 0 : -1;
                 requireElement<HTMLElement>("#" + option.getAttribute("aria-controls")).hidden = !chosen;
             }
+            document.title = isMark ? "Yumark Playground" : "Yulang Playground";
             // Keep both editors alive when switching. In particular the first
             // page visit must not fetch the typesetter, fonts or manuscript.
             if (isMark && !preview.hasAttribute("src")) preview.src = "./yumark/index.html";
             if (!isMark) syncEditorLayout();
         });
         tab.addEventListener("keydown", event => {
-            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+            if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
             event.preventDefault();
             const next = event.key === "Home" ? tabs[0] : event.key === "End"
                 ? tabs[tabs.length - 1] : tabs.find(item => item !== tab)!;

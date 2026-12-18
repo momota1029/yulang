@@ -32,13 +32,21 @@
   <body>
     <main class="app">
       <header class="site-intro" aria-labelledby="site-title">
-        <div class="site-copy i18n-block lang-ja">
-          <h1 id="site-title">Yulang</h1>
-          <p>Algebraic Effects を備えた関数型の核に、LL らしい軽い構文を。</p>
-        </div>
-        <div class="site-copy i18n-block lang-en" lang="en">
-          <h1>Yulang</h1>
-          <p>A functional core with algebraic effects, shaped by lightweight scripting syntax.</p>
+        <div class="site-copy">
+          <h1 id="site-title">
+            <span class="modes" role="tablist" aria-label="Playground" aria-orientation="horizontal">
+              <button type="button" id="code-tab" role="tab" aria-selected="true" aria-controls="code-pane">Yulang</button>
+              <button type="button" id="mark-tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="mark-pane">Yumark</button>
+            </span>
+          </h1>
+          <p class="code-intro">
+            <span class="lang-ja">Algebraic Effects を備えた関数型の核に、LL らしい軽い構文を。</span>
+            <span class="lang-en" lang="en">A functional core with algebraic effects, shaped by lightweight scripting syntax.</span>
+          </p>
+          <p class="mark-intro">
+            <span class="lang-ja">原稿を編集しながら組版を確認し、PDF に書き出せる。</span>
+            <span class="lang-en" lang="en">Edit your manuscript, preview the typeset pages and export a PDF.</span>
+          </p>
         </div>
         <div class="preferences">
           <div class="theme-switch" role="group" aria-label="Theme">
@@ -100,16 +108,6 @@
         </nav>
       </header>
       <div class="studio">
-        <div class="modes" role="tablist" aria-label="Playground" aria-orientation="vertical">
-          <button type="button" id="code-tab" role="tab" aria-selected="true" aria-controls="code-pane">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 3l-4 18"/></svg>
-            Yulang
-          </button>
-          <button type="button" id="mark-tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="mark-pane">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5ZM14 2v6h5M9 12h6m-6 4h4"/></svg>
-            Yumark
-          </button>
-        </div>
         <section class="workspace" id="code-pane" role="tabpanel" aria-labelledby="code-tab">
           <div class="editor-pane">
             <div class="pane-head">

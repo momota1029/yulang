@@ -24,7 +24,7 @@ const payload = Object.entries(assets).map(([name, type]) => {
     return [name, type, packed.toString("base64"), gzip];
 });
 
-async function openPreview(files, css, worker) {
+async function openPreview(files, worker) {
     const urls = globalThis.yumarkFiles = {};
     const blobs = globalThis.yumarkBlobs = {};
     await Promise.all(files.map(async ([name, type, b64, gzip]) => {
@@ -51,16 +51,14 @@ async function openPreview(files, css, worker) {
         blobs[name] = blob;
         urls[name] = URL.createObjectURL(blob);
     }));
-    const style = document.createElement("style");
-    style.textContent = css;
-    document.head.append(style);
     urls["./worker.js"] = URL.createObjectURL(new Blob([worker], {type:"text/javascript"}));
     await import(urls["preview.js"]);
 }
 
-const args = JSON.stringify([payload, read("preview.css"), read("worker.js")]).replaceAll("<", "\\u003c");
+const args = JSON.stringify([payload, read("worker.js")]).replaceAll("<", "\\u003c");
 const html = read("index.html")
-    .replace('<link rel="stylesheet" href="preview.css">', "")
+    .replace(/<link rel="stylesheet" href="(editor|preview)\.css">/g,
+        (_, name) => "<style>" + read(name + ".css") + "</style>")
     .replace('<script type="module" src="preview.js"></script>',
         () => "<script>(" + openPreview.toString() + ")(..." + args + `).catch(e => {
             document.getElementById("state").textContent = "起動エラー";

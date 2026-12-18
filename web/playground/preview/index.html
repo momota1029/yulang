@@ -9,6 +9,7 @@
   // Resolve the background before the single-file build unpacks its fonts.
   (() => {
     const host = window.frameElement?.id === "yumark" && window.frameElement.ownerDocument.documentElement;
+    document.documentElement.toggleAttribute("data-embedded", !!host);
     let theme = host?.dataset?.resolvedTheme;
     if (!theme) {
       try { theme = localStorage.getItem("yumark:theme"); } catch {}
@@ -18,10 +19,11 @@
     document.documentElement.style.colorScheme = theme;
   })();
 </script>
+<link rel="stylesheet" href="editor.css">
 <link rel="stylesheet" href="preview.css">
 <header>
-  <svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9"/><path d="M7 8h6l5 9 5-9h4L19 21v5l-5 2v-7Z"/></svg>
   <h1>Yumark</h1><span class="subtitle" data-en="Typesetting preview">組版プレビュー</span>
+  <span class="grow"></span>
   <div id="preferences" hidden>
     <select id="theme" aria-label="配色" data-en-label="Theme">
       <option value="system" data-en="Auto">自動</option>
@@ -32,21 +34,36 @@
       <option value="ja" lang="ja">日本語</option><option value="en" lang="en">English</option>
     </select>
   </div>
-  <span class="grow"></span><span id="state" role="status">準備中</span>
-  <button id="pdf" disabled>PDF</button>
-  <button id="run" disabled title="再組版（Ctrl / ⌘ + Enter）" data-en-title="Typeset again (Ctrl / ⌘ + Enter)">再組版</button>
 </header>
 <main>
   <section id="manuscript" aria-label="原稿" data-en-label="Manuscript">
-    <div class="bar"><strong data-en="Manuscript">原稿</strong><span id="filename"></span><span class="grow"></span>
-      <span id="position"></span></div>
-    <div class="editing">
-    <nav aria-label="ファイル" data-en-label="Files"></nav>
-    <div id="editor">
-      <pre id="mirror" aria-hidden="true"></pre>
-      <textarea id="source" aria-label="原稿の編集" data-en-label="Edit manuscript" aria-controls="names" title="定義へ移動（F12）　添付資料の同名キーを検索（Shift+F12）　名前を補完（Ctrl / ⌘ + Space）" data-en-title="Go to definition (F12) · Find key in attachments (Shift+F12) · Complete name (Ctrl / ⌘ + Space)" disabled spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
-      <div id="names" role="listbox" aria-label="補完候補" data-en-label="Suggestions" hidden></div>
+    <div class="bar">
+      <button id="toggle-files" aria-controls="files" aria-expanded="true" title="ファイル一覧の表示切替" data-en-title="Toggle file list" aria-label="ファイル一覧" data-en-label="File list">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14"/></svg>
+      </button>
+      <strong id="filename"></strong><span class="grow"></span>
+      <span id="state" role="status">準備中</span>
+      <button id="run" disabled title="再組版（Ctrl / ⌘ + Enter）" data-en-title="Typeset again (Ctrl / ⌘ + Enter)">再組版</button>
     </div>
+    <div class="editing">
+      <aside id="files">
+        <div class="file-actions">
+          <strong data-en="Files">ファイル</strong>
+          <button id="new-file" disabled title="新規ファイル" data-en-title="New file" aria-label="新規ファイル" data-en-label="New file" aria-haspopup="dialog">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>
+          </button>
+          <input id="attachment" type="file" accept=".yu,.bib,.toml,.txt,.csv,text/plain" hidden>
+          <button id="attach" disabled title="ファイルを取り込む" data-en-title="Import file" aria-label="ファイルを取り込む" data-en-label="Import file">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V2m-5 5 5-5 5 5M3 12v5h14v-5"/></svg>
+          </button>
+        </div>
+        <nav aria-label="ファイル" data-en-label="Files"></nav>
+      </aside>
+      <div id="editor">
+        <pre id="mirror" aria-hidden="true"></pre>
+        <textarea id="source" aria-label="原稿の編集" data-en-label="Edit manuscript" aria-controls="names" title="定義へ移動（F12）　添付資料の同名キーを検索（Shift+F12）　名前を補完（Ctrl / ⌘ + Space）" data-en-title="Go to definition (F12) · Find key in attachments (Shift+F12) · Complete name (Ctrl / ⌘ + Space)" disabled spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <div id="names" role="listbox" aria-label="補完候補" data-en-label="Suggestions" hidden></div>
+      </div>
     </div>
     <pre id="error" role="alert" hidden></pre>
     <footer>
@@ -57,20 +74,39 @@
       <button id="save" disabled title="原稿一式をファイルに保存（Ctrl / ⌘ + S）" data-en-title="Save all files (Ctrl / ⌘ + S)">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v5h14v-5"/></svg><span data-en="Save">保存</span>
       </button>
-      <input id="attachment" type="file" accept=".bib,.toml,.txt,.csv,text/plain" hidden>
-      <button id="attach" disabled title="文献やテキストファイルを原稿に追加" data-en-title="Attach a bibliography or text file" data-en="＋ Attach">＋ 資料</button>
-      <span class="grow"></span><span id="draft" role="status">下書きをブラウザに自動保存</span>
+      <span class="grow"></span><span id="position"></span>
+      <span id="draft" role="status">下書きをブラウザに自動保存</span>
     </footer>
   </section>
   <section id="proof" aria-label="組版結果" data-en-label="Typeset pages">
     <div class="bar"><strong data-en="Preview">紙面</strong><span id="count"></span><span class="grow"></span>
       <button id="minus" aria-label="縮小" data-en-label="Zoom out">−</button><output id="zoom"></output>
       <button id="plus" aria-label="拡大" data-en-label="Zoom in">＋</button><button id="fit" data-en="Fit width">幅に合わせる</button>
+      <button id="pdf" disabled>PDF</button>
     </div>
     <div id="desk" tabindex="0" aria-label="ページ一覧" data-en-label="Pages"><div id="paper"></div><p id="empty" data-en="Loading the typesetter and fonts…">組版エンジンと書体を読み込み中…</p></div>
     <footer><span id="info">Wasm</span><span class="grow"></span><span id="time"></span></footer>
   </section>
 </main>
+<dialog id="create-file" aria-labelledby="new-title">
+  <form>
+    <h2 id="new-title" data-en="New file">新規ファイル</h2>
+    <label for="file-name" data-en="File name">ファイル名</label>
+    <input id="file-name" placeholder="chapter1.yu" autofocus autocomplete="off" spellcheck="false" required aria-describedby="formats name-error">
+    <p id="formats" data-en=".yu (default), .bib, .toml, .txt, .csv">.yu（省略可）、.bib、.toml、.txt、.csv</p>
+    <p id="name-error" role="alert" hidden></p>
+    <div id="chapter-option">
+      <label><input type="checkbox" id="chapter"><span data-en="Start with a chapter template">章のひな形を入れる</span></label>
+      <p><span data-en="To include this chapter, add this line to main.yu">章を挿入するには main.yu に次の行を追加</span>
+        <code id="embed-line"></code>
+      </p>
+    </div>
+    <div class="actions">
+      <button type="button" id="cancel" data-en="Cancel">キャンセル</button>
+      <button type="submit" id="create" data-en="Create">作成</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="document" aria-labelledby="pdf-title">
   <div class="bar">
     <strong id="pdf-title">PDF</strong><span id="pdf-pages"></span><span class="grow"></span>

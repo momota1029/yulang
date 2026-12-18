@@ -39,7 +39,7 @@ my articles = references short "refs.bib"
 この論文の書誌を [refs.bib](refs.bib) に移しても、次の手順で元の句読点と版面を保てる。
 
 1. Playground の Yumark で改ページの論文を開く。編集中の原稿があれば先に「保存」する。
-2. 「＋ 資料」で `refs.bib` を追加する。ネイティブで組む場合は親の `main.yu` と同じ場所に置く。
+2. 「ファイルを取り込む」で `refs.bib` を追加する。ネイティブで組む場合は親の `main.yu` と同じ場所に置く。
 3. [結論](../yumark_article/conclusion.yu)の冒頭から `emit` の直前までを次の定義に置き換える。
 
 ```yu

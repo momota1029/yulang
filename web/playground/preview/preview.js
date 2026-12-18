@@ -51,7 +51,7 @@ function highlight(spans) {
     let end = 0;
     for (const [start, stop, kind] of spans ?? []) {
         const node = document.createElement("span");
-        node.className = kind;
+        node.className = kind + " tok-" + kind;
         node.textContent = value.slice(start, stop);
         result.append(value.slice(end, start), node);
         end = stop;
@@ -69,7 +69,8 @@ function select(name) {
     if (file) positions.set(file, [source.selectionStart, source.selectionEnd, source.scrollTop]);
     file = name;
     for (const [key, tab] of tabs) tab.setAttribute("aria-pressed", String(key === file));
-    $("filename").textContent = name;
+    $("filename").textContent = $("filename").title = name;
+    revealFile();
     source.value = files[name];
     const [a, b, top] = positions.get(name) || [0, 0, 0];
     source.setSelectionRange(a, b);
@@ -399,31 +400,78 @@ source.onkeydown = event => {
     }
 };
 
-function addTab(name, title) {
+const fileList = document.querySelector("#files nav");
+function revealFile() {
+    if (!file || $("files").hidden) return;
+    // Keep the selection visible without scrolling the outer Playground.
+    const tab = tabs.get(file).getBoundingClientRect();
+    const list = fileList.getBoundingClientRect();
+    fileList.scrollBy(Math.min(0, tab.left - list.left) + Math.max(0, tab.right - list.right),
+        Math.min(0, tab.top - list.top) + Math.max(0, tab.bottom - list.bottom));
+}
+$("toggle-files").onclick = () => {
+    const sidebar = $("files");
+    sidebar.hidden = !sidebar.hidden;
+    $("toggle-files").setAttribute("aria-expanded", String(!sidebar.hidden));
+    revealFile();
+};
+new ResizeObserver(() => {
+    mirror.scrollTop = source.scrollTop;
+    names.place();
+}).observe(source);
+new ResizeObserver(revealFile).observe(fileList);
+
+// Arrow keys move between file names. Enter opens the focused file,
+// matching the heading tabs without moving the caret on the way.
+fileList.onkeydown = event => {
+    const button = event.target;
+    const next = {
+        ArrowUp: button.previousElementSibling,
+        ArrowLeft: button.previousElementSibling,
+        ArrowDown: button.nextElementSibling,
+        ArrowRight: button.nextElementSibling,
+        Home: fileList.firstElementChild,
+        End: fileList.lastElementChild,
+    }[event.key];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+};
+
+function addTab(name) {
     const tab = document.createElement("button");
-    tab.textContent = title;
+    tab.textContent = name;
     tab.title = name;
-    tab.onclick = () => select(name);
+    tab.onclick = () => {
+        select(name);
+        source.focus({preventScroll: true});
+    };
     tabs.set(name, tab);
-    document.querySelector("nav").append(tab);
-    return tab;
+    fileList.append(tab);
+}
+
+function addFile(name, text, atEnd = false) {
+    if (!tabs.has(name)) addTab(name);
+    files[name] = text;
+    if (file === name) file = undefined;
+    positions.delete(name);
+    select(name);
+    if (atEnd) source.setSelectionRange(text.length, text.length);
+    source.focus({preventScroll: true});
+    update();
 }
 
 try {
-    const titles = {
-        "main.yu": ["親原稿", "Main"], "introduction.yu": ["序論", "Intro"],
-        "method.yu": ["方法", "Method"], "conclusion.yu": ["結論", "Conclusion"],
-        "experiment.yu": ["計算", "Calculation"],
-    };
+    const filenames = ["main.yu", "introduction.yu", "method.yu", "conclusion.yu", "experiment.yu"];
     const samples = {ja: {}, en: {}};
     await Promise.all(Object.entries(samples).flatMap(([lang, book]) =>
-        Object.keys(titles).map(async name => {
+        filenames.map(async name => {
             const response = await fetch(asset(lang === "ja" ? name : "en/" + name));
             if (!response.ok) throw Error(t(name + " を読み込めない", "Cannot load " + name));
             book[name] = (await response.text()).replace(/\r\n?/g, "\n");
         })
     ));
-    for (const name of Object.keys(titles)) addTab(name, "");
+    for (const name of filenames) addTab(name);
     source.disabled = $("run").disabled = false;
     const drafts = archive(files, () => file, (book, imported) => {
         for (const [name, tab] of tabs) {
@@ -432,13 +480,13 @@ try {
             tabs.delete(name);
             tab.remove();
         }
-        for (const name of Object.keys(book.files)) if (!tabs.has(name)) addTab(name, name);
+        for (const name of Object.keys(book.files)) if (!tabs.has(name)) addTab(name);
         Object.assign(files, book.files);
         if (imported) positions.clear();
         file = undefined;
         select(book.active);
         if (onEdit) update();
-    }, samples);
+    }, samples, addFile);
     const selections = {ja: new Map(), en: new Map()};
     display(language => {
         // Invalidate the entire previous proof, including late worker replies.
@@ -454,40 +502,9 @@ try {
         $("count").textContent = $("time").textContent = $("zoom").textContent = "";
         $("info").textContent = "Wasm";
         $("run").textContent = busy ? t("停止", "Stop") : t("再組版", "Typeset");
-        for (const [name, title] of Object.entries(titles)) tabs.get(name).textContent = t(...title);
         drafts.switchTo(language);
     });
     onEdit = drafts.edit;
-    $("attach").disabled = false;
-    $("attach").onclick = () => $("attachment").click();
-    $("attachment").onchange = async event => {
-        const input = event.target.files[0];
-        event.target.value = "";
-        if (!input) return;
-        const before = revision;
-        const name = input.name;
-        if (!/^[^/\\\x00-\x1f]+\.(?:bib|toml|txt|csv)$/i.test(name)) {
-            alert(t("資料には .bib、.toml、.txt、.csv を選んでください。", "Choose a .bib, .toml, .txt or .csv file."));
-            return;
-        }
-        let text;
-        try {
-            text = new TextDecoder("utf-8", {fatal:true}).decode(await input.arrayBuffer());
-        } catch {
-            alert(t("UTF-8 の資料を読み込めませんでした。", "Cannot read the attachment as UTF-8."));
-            return;
-        }
-        if (revision !== before) return;
-        if (tabs.has(name) && !confirm(t(name + " を置き換える？", "Replace " + name + "?"))) return;
-        if (!tabs.has(name)) addTab(name,name);
-        files[name] = text.replace(/\r\n?/g, "\n");
-        if (file === name) file = undefined;
-        positions.delete(name);
-        select(name);
-        tabs.get(name).scrollIntoView({block:"nearest"});
-        onEdit();
-        update();
-    };
     started = performance.now();
     start();
 } catch (e) {

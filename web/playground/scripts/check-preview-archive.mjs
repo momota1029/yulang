@@ -79,6 +79,56 @@ try {
     await open(initial);
     await page.getByText("組版済み", {exact: true}).waitFor();
     assert.deepEqual(await file(), initial);
+
+    // A chapter is a real source file. Editing one doesn't silently rewrite
+    // the parent, and a diagnostic in an included chapter jumps back to it.
+    const name = page.locator("#file-name");
+    await page.locator("#new-file").click();
+    for (const invalid of ["../outside.yu", "main", "main.yu", "test.pdf"]) {
+        await name.fill(invalid);
+        await name.press("Enter");
+        assert.ok(await page.locator("#name-error").isVisible());
+    }
+    await name.fill("chapter1");
+    await page.locator("#chapter").check();
+    const embed = await page.locator("#embed-line").textContent();
+    assert.equal(embed, "\\embed mod chapter1");
+    await name.press("Enter");
+    assert.equal(await page.locator("nav [aria-pressed=true]").textContent(), "chapter1.yu");
+    const template = "emit manuscript::get()\n\n...\n\n";
+    assert.equal(await source.inputValue(), template);
+    assert.ok(await source.evaluate(e => document.activeElement === e && e.selectionStart === e.value.length));
+    await source.fill(template + "\\unknown()");
+    await tab("main");
+    assert.equal(await source.inputValue(), initial.files["main.yu"]);
+    await source.fill(initial.files["main.yu"] + "\n" + embed + "\n");
+    await page.locator("#error button").filter({hasText:"chapter1.yu"}).click();
+    assert.equal(await page.locator("#filename").textContent(), "chapter1.yu");
+    await source.fill(template + "追補の章。");
+    await page.locator("#pdf:enabled").waitFor();
+
+    const upload = async (filename, body) => {
+        const chooser = page.waitForEvent("filechooser");
+        await page.locator("#attach").click();
+        await (await chooser).setFiles({name: filename, mimeType:"text/plain", buffer:Buffer.from(body)});
+    };
+    await upload("notes.yu", "my x = 1\r\n");
+    await page.locator('nav button[title="notes.yu"]').waitFor();
+    await wait("下書き保存済み");
+    const extra = await file();
+    assert.equal(extra.active, "notes.yu");
+    assert.equal(extra.files["chapter1.yu"], template + "追補の章。");
+    assert.equal(extra.files["notes.yu"], "my x = 1\n");
+    await page.reload();
+    await wait("下書きを復元");
+    assert.deepEqual(await file(), extra);
+    await open(initial);
+    await page.locator('nav button[title="chapter1.yu"]').waitFor({state:"detached"});
+    await open(extra);
+    await page.locator('nav button[title="chapter1.yu"]').waitFor();
+    assert.deepEqual(await file(), extra);
+    await page.locator("#pdf:enabled").waitFor();
+
     await open(saved);
     await page.locator("#error").waitFor({state: "visible"});
     assert.deepEqual(await file(), saved);
@@ -109,7 +159,7 @@ try {
     assert.equal(await source.inputValue(), en);
     await wait("Draft not saved · Save to file");
     assert.deepEqual(errors, []);
-    console.log(browser.version(), "offline draft, download, reload, import, invalid archives, cancellation and quota error OK");
+    console.log(browser.version(), "offline chapters, file import, draft, download, reload, import, invalid archives, cancellation and quota error OK");
 } finally {
     await browser?.close();
     await rm(downloadsPath, {recursive: true, force: true});

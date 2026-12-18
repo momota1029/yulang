@@ -1,0 +1,223 @@
+:root {
+  --editor-padding: 14px;
+  --editor-font:
+    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace, YuBody;
+  --page-bg: #f6f5f2;
+  --surface-bg: #ffffff;
+  --muted-surface-bg: #efede8;
+  --hover-surface-bg: #e6eef1;
+  --text: #1a1c1e;
+  --muted-text: #5a6064;
+  --subtle-text: #767b80;
+  --link-text: #2a4e58;
+  --accent: #205c6d;
+  --accent-hover: #174856;
+  --accent-contrast: #ffffff;
+  --error-text: #993f33;
+  --border: #d9d6cf;
+  --soft-border: #e6e3dc;
+  --control-border: #c4bfb6;
+  --selection-bg: rgba(32, 92, 109, 0.18);
+  --spinner-track: rgba(255, 255, 255, 0.5);
+  --spinner-head: #ffffff;
+  --loading-text: #767b80;
+  --code-text: #1a3540;
+  --code-bg: #ecebe5;
+  --scrollbar-thumb: rgba(26, 28, 30, 0.18);
+  --scrollbar-thumb-hover: rgba(26, 28, 30, 0.34);
+  --tok-comment: #8a8e8e;
+  --tok-function: #2e7d5f;
+  --tok-type: #205c6d;
+  --tok-type-parameter: #6b5fb4;
+  --tok-namespace: #6f6960;
+  --tok-parameter: #5d4b8f;
+  --tok-keyword: #993053;
+  --tok-string: #7a5489;
+  --tok-number: #4f61b6;
+  --tok-operator: #993053;
+  --tok-delimiter: #8b8579;
+  --tok-colon: #993053;
+  --tok-property: #205c6d;
+  --tok-pattern: #5d4b8f;
+
+  color: var(--text);
+  color-scheme: light;
+  background: var(--page-bg);
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  font-synthesis: none;
+  line-height: 1.5;
+  text-rendering: optimizeLegibility;
+}
+
+:root[data-resolved-theme="dark"] {
+  --page-bg: #121319;
+  --surface-bg: #181a21;
+  --muted-surface-bg: #1f2129;
+  --hover-surface-bg: #232838;
+  --text: #e8e9ec;
+  --muted-text: #a6a8b0;
+  --subtle-text: #bfc1c8;
+  --link-text: #87c5d4;
+  --accent: #4f9eb2;
+  --accent-hover: #6ab5c8;
+  --accent-contrast: #0c1c20;
+  --error-text: #e88a7d;
+  --border: #2b2d36;
+  --soft-border: #23252d;
+  --control-border: #3d404a;
+  --selection-bg: rgba(106, 181, 200, 0.24);
+  --spinner-track: rgba(12, 28, 32, 0.35);
+  --spinner-head: #0c1c20;
+  --loading-text: #a6a8b0;
+  --code-text: #e9ece8;
+  --code-bg: #1d1f27;
+  --scrollbar-thumb: rgba(232, 233, 236, 0.18);
+  --scrollbar-thumb-hover: rgba(232, 233, 236, 0.34);
+  --tok-comment: #6e7076;
+  --tok-function: #88c5a3;
+  --tok-type: #6ab5c8;
+  --tok-type-parameter: #b294c8;
+  --tok-namespace: #c8c9d0;
+  --tok-parameter: #d8a878;
+  --tok-keyword: #d18b9e;
+  --tok-string: #d4c585;
+  --tok-number: #b294c8;
+  --tok-operator: #d18b9e;
+  --tok-colon: #d18b9e;
+  --tok-property: #6ab5c8;
+  --tok-pattern: #d8a878;
+  --tok-delimiter: #6e7076;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-color: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+#editor-highlight,
+#mirror,
+#source {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: var(--editor-padding);
+  border: 0;
+  color: var(--text);
+  background: transparent;
+  font-family: var(--editor-font);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 21px;
+  letter-spacing: 0;
+  tab-size: 2;
+  font-variant-ligatures: none;
+  font-feature-settings:
+    "liga" 0,
+    "calt" 0;
+  resize: none;
+  outline: none;
+  -webkit-font-smoothing: auto;
+  text-rendering: geometricPrecision;
+}
+
+#source {
+  position: absolute;
+  appearance: none;
+  color: transparent;
+  caret-color: var(--text);
+  -webkit-text-fill-color: transparent;
+}
+
+#source::selection {
+  color: transparent;
+  background: var(--selection-bg);
+}
+
+.tok-comment {
+  color: var(--tok-comment);
+}
+
+.tok-function {
+  color: var(--tok-function);
+}
+
+.tok-type {
+  color: var(--tok-type);
+}
+
+.tok-type-parameter {
+  color: var(--tok-type-parameter);
+}
+
+.tok-namespace {
+  color: var(--tok-namespace);
+}
+
+.tok-parameter {
+  color: var(--tok-parameter);
+}
+
+.tok-keyword {
+  color: var(--tok-keyword);
+}
+
+.tok-string {
+  color: var(--tok-string);
+}
+
+.tok-number {
+  color: var(--tok-number);
+}
+
+.tok-operator {
+  color: var(--tok-operator);
+}
+
+.tok-delimiter {
+  color: var(--tok-delimiter);
+}
+
+.tok-colon {
+  color: var(--tok-colon);
+}
+
+.tok-property {
+  color: var(--tok-property);
+}
+
+.tok-pattern {
+  color: var(--tok-pattern);
+}
+
+.tok-label { color: var(--tok-pattern); }
+.tok-regexp { color: var(--tok-type); }
