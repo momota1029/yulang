@@ -462,3 +462,34 @@ impl Graph {
         })
     }
 }
+
+impl Graph {
+    // Receivers.construct_valid. An upper bound or the first lower bound
+    // of a join is insufficient. A provided nullary constructor has no
+    // input slots that a later constraint could specialize.
+    pub(in super::super) fn closed_instance<'a>(
+        &self,
+        source: Id,
+        role: &'a attached::Signature,
+    ) -> Option<&'a attached::UnaryInstance> {
+        if !self.closed_nominals.contains(&source) || self.probing || self.has_assumptions() {
+            return None;
+        }
+        let (head, _) = self.variants.get(&source)?;
+        let layout = head.layout.as_ref()?;
+        if layout.arity != 0
+            || !layout
+                .dictionary(role.id, attached::InputKey::Unary)
+                .ok()?
+                .needs
+                .is_empty()
+        {
+            return None;
+        }
+        role.unary_instance(&attached::ReceiverKey::Nominal(
+            layout.id,
+            head.name.clone(),
+        ))
+        .ok()
+    }
+}

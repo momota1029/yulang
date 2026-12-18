@@ -2,6 +2,7 @@
 //! per catch. Guards, bodies and bare resumptions bypass this edge.
 use super::super::super::super::branch::decision::pattern::{self, Atom, Pattern};
 use super::*;
+mod roles;
 
 #[derive(Clone, Copy)]
 pub(super) enum Site {
@@ -67,6 +68,32 @@ pub(super) struct Dot {
     pub result: Id,
 }
 
+fn method_input(g: &mut Graph, method: graph::Arrow, arg: &effects::MethodArgument) -> Option<()> {
+    let demand = products::method_argument(g, arg, false)?;
+    // Returning a selected method preserves its own capture
+    // boundary. Forwarding an outer parameter must not acquire it.
+    if let Some(grant) = arg.grant() {
+        let cb = g.callable(method.input);
+        g.grants.insert(cb.latent, grant.clone());
+    }
+    g.flow(method.input, demand);
+    Some(())
+}
+
+fn method_rows(g: &mut Graph, contract: &attached::Contract, latent: Id) -> Vec<(usize, Id)> {
+    for op in &contract.fixed {
+        g.emit(op.clone(), latent);
+    }
+    let mut rows = Vec::with_capacity(contract.slots.len());
+    for &slot in &contract.slots {
+        let row = g.row();
+        g.dictionary_row(row);
+        g.include(row, latent);
+        rows.push((slot, row));
+    }
+    rows
+}
+
 impl Dot {
     fn apply_method(&self, g: &mut Graph, method: Id) {
         let output = g.call(method, self.value, None, self.now);
@@ -116,14 +143,7 @@ impl Dot {
                 (last.output, last.latent)
             } else if let Some(arg) = &contract.ordinary {
                 let method = g.callable(self.result);
-                let demand = products::method_argument(g, arg, false)?;
-                // Returning a selected method preserves its own capture
-                // boundary. Forwarding an outer parameter must not acquire it.
-                if let Some(grant) = arg.grant() {
-                    let cb = g.callable(method.input);
-                    g.grants.insert(cb.latent, grant.clone());
-                }
-                g.flow(method.input, demand);
+                method_input(g, method, arg)?;
                 (method.output, method.latent)
             } else {
                 (self.result, self.now)
@@ -150,19 +170,9 @@ impl Dot {
         };
         // A dot captures the receiver. Brackets also supply the key,
         // so they run the same contract in the current computation.
-        let mut rows = Vec::new();
-        let declaration = signature.map(|(role, contract)| {
-            for op in &contract.fixed {
-                g.emit(op.clone(), latent);
-            }
-            for &slot in &contract.slots {
-                let row = g.row();
-                g.dictionary_row(row);
-                g.include(row, latent);
-                rows.push((slot, row));
-            }
-            role.clone()
-        });
+        let rows =
+            signature.map_or_else(Vec::new, |(_, contract)| method_rows(g, contract, latent));
+        let declaration = signature.map(|(role, _)| role.clone());
         let wrapper = signature.and_then(|(_, c)| c.wrapper.as_ref());
         let consumed = wrapper.filter(|cmd| cmd.arity > 1).map(|_| g.port());
         let key = if let Some(cmd) = wrapper {
@@ -867,6 +877,17 @@ pub(super) fn resolve(
         if dots.is_empty() && g.pending_infix.is_empty() && positions.is_empty() {
             break;
         }
+        if positions.is_empty()
+            && g.pending_infix.is_empty()
+            && let Some(signature) = roles::uniform(d, g, &dots, schedule)
+        {
+            for dot in &dots {
+                dot.select_keyed(g, Some(signature), &d.attached)?;
+            }
+            break;
+        }
+        #[cfg(test)]
+        roles::tests::probe(&dots);
         let mut solved = g.probe();
         for dot in &dots {
             if matches!(dot.key, Field::Index(_)) {

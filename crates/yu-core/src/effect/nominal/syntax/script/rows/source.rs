@@ -1773,7 +1773,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 } else {
                     Field::Name(identifier(&field).ok()?)
                 };
-                self.project(&field, key, action, value, out)
+                self.read_field(&field, key, action, value, out)?
             };
             let args = std::iter::from_fn(|| parts.next_if(|n| !dot(n)));
             value = self.arguments(result, args, out)?;

@@ -1,0 +1,104 @@
+use super::*;
+use std::cell::Cell;
+
+thread_local! {
+    pub(super) static CLOSED: Cell<usize> = const { Cell::new(0) };
+    pub(super) static OPEN: Cell<usize> = const { Cell::new(0) };
+    static WATCH: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
+
+// Scope the check to the tested name. The prelude can also run probes.
+pub(in super::super) fn probe(dots: &[Dot]) {
+    if let Some(watched) = WATCH.get() {
+        assert!(
+            !dots
+                .iter()
+                .any(|d| matches!(&d.key, Field::Name(n) if n == watched)),
+            "unexpected probe for {watched}"
+        );
+    }
+}
+
+#[test]
+fn constructor_checks_the_argument_and_keeps_the_row_latent() {
+    let lib = Prelude::standard().unwrap();
+    let src = "act ask:
+    our get: int -> int
+role Inspect 'a:
+    type value
+    type eff
+    our a.inspect: int -> [eff] value
+struct box {v:int}
+impl Inspect box:
+    type value=int
+    type eff=[ask]
+    our b.inspect n = ask::get (n+b.v)
+our later () = (box {v:5}).inspect
+catch later() 6: ask::get n,k -> k n";
+    CLOSED.take();
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert!(CLOSED.take() > 0);
+    assert_eq!(types[0].1.as_deref(), Some("() -> int -> [ask] int"));
+    assert_eq!(script.run(&mut Vec::new(), 20).unwrap(), ["11"]);
+    let prefix = src.split("our later").next().unwrap();
+    let bad = format!("{prefix}our bad () = (box {{v:5}}).inspect false");
+    let diagnostic = lib.inspect_script(bad.into()).err().unwrap();
+    assert_eq!(diagnostic.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn open_calls_generalize_the_same_requirement_without_a_probe() {
+    let lib = Prelude::standard().unwrap();
+    let src = "role Read 'a 'k:
+    type item
+    our a.read: 'k -> item
+our helper d k =
+    my x = d.read k
+    d.read k";
+    OPEN.take();
+    WATCH.set(Some("read"));
+    let (_, types) = lib.inspect_script(src.into()).unwrap();
+    assert!(OPEN.take() >= 2);
+    WATCH.set(None);
+    assert_eq!(
+        types[0].1.as_deref(),
+        Some("'a -> 'b -> 'c where 'a: Read('b, item = 'c)")
+    );
+}
+
+#[test]
+fn declared_field_keeps_priority() {
+    let lib = Prelude::standard().unwrap();
+    let src = "role Decode 'a:
+    our a.decode: int
+struct tag {decode:str}
+impl Decode tag:
+    our t.decode = 1
+(tag {decode:\"field\"}).decode";
+    CLOSED.take();
+    OPEN.take();
+    let (script, _) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!((CLOSED.take(), OPEN.take()), (0, 0));
+    assert_eq!(script.run(&mut Vec::new(), 20).unwrap(), ["\"field\""]);
+}
+
+#[test]
+fn associated_output_supplies_the_next_receiver() {
+    let lib = Prelude::standard().unwrap();
+    let src = "role Unpack 'a:
+    type item
+    our a.unpack: item
+struct outer {n:int}
+struct inner {v:int}
+impl Unpack outer:
+    type item=inner
+    our o.unpack = inner {v:o.n}
+impl Unpack inner:
+    type item=int
+    our i.unpack = i.v
+(outer {n:7}).unpack.unpack";
+    CLOSED.take();
+    let (script, _) = lib.inspect_script(src.into()).unwrap();
+    assert!(CLOSED.take() >= 2);
+    assert_eq!(script.run(&mut Vec::new(), 20).unwrap(), ["7"]);
+}

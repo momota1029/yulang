@@ -235,7 +235,7 @@ impl Graph {
         ok
     }
 
-    pub(super) fn offer(&mut self, id: Id, source: &Row) {
+    pub(in super::super) fn offer(&mut self, id: Id, source: &Row) {
         let ops = match source {
             Row::Fixed(ops) => ops,
             Row::Child(j, k) => match self.assumed.limits.get(&(*j, *k)) {
