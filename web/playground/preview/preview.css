@@ -56,6 +56,8 @@ nav [aria-pressed=true]{color:var(--green);background:#dfefea;box-shadow:inset 3
 #mirror .parameter{color:#7a3d8e}
 #mirror .comment{color:#637b7b}
 #error{white-space:pre-wrap;overflow:auto;max-height:26%;overflow-wrap:anywhere;margin:0;padding:14px 18px;background:#fff4ec;border-top:1px solid #edd5c7}
+#error button{max-width:100%;padding:3px 5px;white-space:normal;text-align:left;text-decoration:underline;text-underline-offset:3px}
+#error button:hover{background:#f9e0ce}
 #proof .bar{gap:5px}
 #zoom,#fit{font-size:12px}
 #zoom{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}

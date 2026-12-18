@@ -50,6 +50,7 @@ try {
     await page.locator("#error").waitFor();
     assert.match(await page.locator("#error").textContent(),/refs\.bib/);
     assert.ok(await pdf.isDisabled());
+    assert.equal(await page.locator("#error button").count(), 0);
     await page.locator("#attachment").setInputFiles({
         name: "refs.bib", mimeType: "text/plain", buffer: await readFile(new URL("refs.bib",sample)),
     });

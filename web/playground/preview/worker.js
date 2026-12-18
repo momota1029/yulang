@@ -84,7 +84,10 @@ function serve(session, region, heading) {
             self.postMessage({revision, frame, paths, scroll, base: patch ? current.revision : undefined});
             for (const key of paths.keys()) known.add(key);
         } catch (e) {
-            self.postMessage({revision, scroll, error: String(e), fatal: e instanceof Error});
+            if (Array.isArray(e)) {
+                const [error, file, start, end, line] = e;
+                self.postMessage({revision, error, site: {file, start, end, line}});
+            } else self.postMessage({revision, scroll, error: String(e), fatal: e instanceof Error});
         }
     };
     self.postMessage({ready: true, heading}, [heading.buffer]);

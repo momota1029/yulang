@@ -190,7 +190,7 @@ pdf.onclick = () => {
     worker.postMessage({revision, pdf: true});
 };
 
-function fail(message, fatal) {
+function fail(message, fatal, site) {
     invalidatePDF();
     clearTimeout(watchdog);
     busy = false;
@@ -201,8 +201,19 @@ function fail(message, fatal) {
         ready = false;
     }
     $("run").textContent = fatal ? "再起動" : "再組版";
-    $("error").textContent = message;
-    $("error").hidden = false;
+    const error = $("error");
+    error.textContent = message;
+    if (site && tabs.has(site.file)) {
+        const target = document.createElement("button");
+        const id = revision;
+        target.type = "button";
+        target.textContent = site.file + " の " + site.line + " 行目へ";
+        target.onclick = () => {
+            if (revision === id && !error.hidden) go(site.file, site);
+        };
+        error.prepend(target, "  ");
+    }
+    error.hidden = false;
     $("empty").hidden = true;
     status(frame ? "エラー · 前の紙面を表示中" : "組版エラー", "error");
     $("time").textContent = "";
@@ -310,7 +321,7 @@ function start() {
             return;
         }
         requestColors();
-        if (data.error) { fail(data.error, false); return; }
+        if (data.error) { fail(data.error, false, data.site); return; }
         if (data.base !== undefined && data.base !== displayed) {
             fail("差分の基準と表示中の原稿が一致しない", true);
             return;

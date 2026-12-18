@@ -19,6 +19,24 @@ export async function checkInspection(preview) {
         await input.press("Enter");
         assert.equal(await input.inputValue(), edited.replace(partial, "\\" + name + "("));
     };
+    const diagnostic = async (file, other, document) => {
+        const text = document + "\n\n\\proof{和文🦋\\unknown()}";
+        await input.fill(text);
+        const jump = preview.locator("#error button");
+        await jump.waitFor();
+        assert.equal(await jump.textContent(), file + ".yu の " + text.split("\n").length + " 行目へ");
+        assert.match(await preview.locator("#error").textContent(), /「unknown」という名前が見つかりません/);
+        assert.ok(await preview.locator("#pdf").isDisabled());
+        await tab(other);
+        await jump.click();
+        assert.equal(await input.inputValue(), text);
+        const start = text.lastIndexOf("unknown");
+        assert.deepEqual(await input.evaluate(e=>[e.selectionStart,e.selectionEnd]), [start,start+7]);
+        assert.ok(await input.evaluate(e=>e === document.activeElement));
+        await input.fill(document);
+        await preview.locator("#pdf:enabled").waitFor();
+        assert.ok(await jump.isHidden());
+    };
     // The scratch parse can complete an open call. It must never insert
     // its temporary closer or re-enable PDF export for this revision.
     const main = await input.inputValue();
@@ -27,12 +45,14 @@ export async function checkInspection(preview) {
     assert.ok(await preview.locator("#pdf").isDisabled());
     await input.fill(main);
     await preview.locator("#pdf:enabled").waitFor();
+    await diagnostic("main", "method", main);
     await tab("experiment");
     const original = await input.inputValue();
     const shifted = "// 編集 🦋\n" + original;
     await input.fill(shifted);
     await tab("method");
     const source = await input.inputValue();
+    await diagnostic("method", "main", source);
     // The child's proof command is brought into scope by the parent's
     // typesetting prelude. It is not declared in either editor buffer.
     await command(source, "\\proof(", "\\proo(", "proof");

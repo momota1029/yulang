@@ -23,7 +23,10 @@ use std::{
     sync::Arc,
 };
 use wasm_bindgen::prelude::*;
-use yu_core::effect::nominal::syntax::script::{Host, ManuscriptSession};
+use yu_core::effect::nominal::syntax::{
+    Cause,
+    script::{Host, ManuscriptSession},
+};
 use yu_core::typeset::pdf::{
     Settings,
     mixed::{self, BookTrace, LineCache, book::Book},
@@ -271,7 +274,7 @@ impl Preview {
         canvas::outline(&self.fonts, key)
     }
 
-    pub fn build(&mut self, json: &str) -> Result<Proof, String> {
+    pub fn build(&mut self, json: &str) -> Result<Proof, JsValue> {
         let start = now();
         let files: HashMap<PathBuf, Arc<str>> =
             serde_json::from_str(json).map_err(|e| e.to_string())?;
@@ -284,13 +287,37 @@ impl Preview {
                 literals.insert(s.to_owned());
             })
             .map_err(|e| {
-                format!(
-                    "{}:{}..{}  {:?}",
-                    e.source.as_deref().unwrap_or(entry).display(),
-                    e.range.start,
-                    e.range.end,
-                    e.cause
-                )
+                let path = e.source.as_deref().unwrap_or(entry);
+                let Some(file) = files.get(path).filter(|s| s.get(e.range.clone()).is_some())
+                else {
+                    return JsValue::from_str(&format!(
+                        "{}:{}..{}  {:?}",
+                        path.display(),
+                        e.range.start,
+                        e.range.end,
+                        e.cause
+                    ));
+                };
+                // Keep the byte range intact for the same navigation as a
+                // page click. Only errors in this revision carry a location.
+                let line = file[..e.range.start]
+                    .bytes()
+                    .filter(|&b| b == b'\n')
+                    .count()
+                    + 1;
+                let message = match e.cause {
+                    Cause::Unknown(name) => format!("「{name}」という名前が見つかりません"),
+                    Cause::Duplicate(name) => format!("「{name}」が重複しています"),
+                    Cause::Ambiguous(name) => format!("「{name}」の候補が複数あります"),
+                    cause => format!("{cause:?}"),
+                };
+                JsValue::from(vec![
+                    JsValue::from_str(&message),
+                    JsValue::from_str(&path.to_string_lossy()),
+                    (e.range.start as u32).into(),
+                    (e.range.end as u32).into(),
+                    (line as u32).into(),
+                ])
             })?;
         let compiled = now();
         let bodies = &self.fonts[..2];
