@@ -6,7 +6,7 @@ use super::{
     QuarterEm, Row, Shaper, spacing, typeset,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Content {
     Text,
     Object(Object),
@@ -14,7 +14,7 @@ pub(super) enum Content {
     Grid,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Run {
     pub start: usize,
     pub face: usize,

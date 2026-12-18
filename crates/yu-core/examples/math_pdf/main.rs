@@ -1,13 +1,14 @@
-//! Run a Yulang layout program once, then paint its immutable boxes.
+//! Execute the Yulang program on every build, then paint its immutable boxes.
 //! Usage: math_pdf --html SOURCE.yu OUTPUT.html
 //!        math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
-//!        math_pdf [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
+//!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
 mod bibliography;
 mod html;
 mod measure;
 mod origins;
 mod panels;
 mod scene;
+mod session;
 mod texts;
 mod timing;
 use texts::Texts;
@@ -147,27 +148,37 @@ fn layout(
     texts: &mut Texts,
     mapping: bool,
     timing: &mut Timing,
+    session: Option<&mut session::Editor>,
 ) -> Result<String, String> {
     let lib = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
     timing.end("prelude");
     let mut strings = std::collections::BTreeSet::new();
-    let script = if mapping && texts.bodies.is_empty() {
-        lib.compile_with_render_sites(text.into(), source, "paper", "site")
-    } else if mapping {
-        lib.compile_with_math_literals(text.into(), source, "paper", "site", |s| {
-            strings.insert(s.to_owned());
-        })
-    } else {
-        lib.compile_at(text.into(), Some(source), false)
-    }
-    .map_err(|e| {
+    let diagnostic = |e: yu_core::effect::nominal::syntax::Diagnostic| {
         format!(
             "{}:{:?}: {:?}",
-            e.source.as_deref().unwrap_or(Path::new(source)).display(),
+            e.source.as_deref().unwrap_or(source).display(),
             e.range,
             e.cause
         )
-    })?;
+    };
+    let single;
+    let script = if let Some(editor) = session {
+        editor
+            .compile(text.into(), &mut strings)
+            .map_err(diagnostic)?
+    } else {
+        single = if mapping && texts.bodies.is_empty() {
+            lib.compile_with_render_sites(text.into(), source, "paper", "site")
+        } else if mapping {
+            lib.compile_with_math_literals(text.into(), source, "paper", "site", |s| {
+                strings.insert(s.to_owned());
+            })
+        } else {
+            lib.compile_at(text.into(), Some(source), false)
+        }
+        .map_err(diagnostic)?;
+        &single
+    };
     timing.end("compile");
     texts.prepare(args, strings)?;
     let mut commands = Vec::new();
@@ -188,6 +199,7 @@ fn flow_pdf(
     source: &str,
     entries: Option<&mut Vec<origins::Entry>>,
     timing: &mut Timing,
+    lines: Option<&mut mixed::LineCache>,
 ) -> Result<(Scene, Vec<u8>), String> {
     let mut sites = origins::Origins::new(entries.is_some());
     let (mut scene, paragraphs) = Scene::flow_observed(
@@ -219,7 +231,7 @@ fn flow_pdf(
     };
     let mut invalid = false;
     timing.end("scene");
-    let bytes = mixed::render_book_traced(
+    let bytes = mixed::render_book_with_cache(
         &paragraphs,
         bodies,
         &book,
@@ -242,6 +254,7 @@ fn flow_pdf(
             placements: record.as_mut().map(|f| f as &mut dyn FnMut(_)),
             phase: &mut |stage| timing.book(stage),
         },
+        lines,
     )
     .map_err(|e| match e {
         PdfError::InsideCluster {
@@ -285,10 +298,21 @@ fn run() -> Result<(), String> {
             &mut Texts::default(),
             true,
             &mut Timing::default(),
+            None,
         )?;
         let page = html::render(&commands, &input)?;
         return fs::write(output, page).map_err(|e| e.to_string());
     }
+    if args.first().is_some_and(|arg| arg == "--session") {
+        return session::run(&args[1..]);
+    }
+    build(&args, None)
+}
+
+fn build(
+    args: &[std::ffi::OsString],
+    mut session: Option<&mut session::Editor>,
+) -> Result<(), String> {
     let timed = args.first().is_some_and(|arg| arg == "--timings");
     let args = &args[usize::from(timed)..];
     let mapping = args.first().is_some_and(|arg| arg == "--map");
@@ -303,7 +327,7 @@ fn run() -> Result<(), String> {
     let extended = flow || args.first().is_some_and(|arg| arg == "--layout");
     let [source, output, symbols, paths @ ..] = &args[usize::from(extended)..] else {
         return Err(
-            "usage: math_pdf --html SOURCE.yu OUTPUT.html\n       math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]\n       math_pdf [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...".into(),
+            "usage: math_pdf --html SOURCE.yu OUTPUT.html\n       math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]\n       math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...".into(),
         );
     };
     let symbols = symbols.to_str().ok_or("expected UTF-8 symbols")?;
@@ -366,6 +390,7 @@ fn run() -> Result<(), String> {
         &mut texts,
         flow,
         &mut timing,
+        session.as_deref_mut(),
     )?;
     timing.end("cleanup");
     let mut map = origins::Map {
@@ -385,6 +410,7 @@ fn run() -> Result<(), String> {
             &text,
             mapping.then_some(&mut map.entries),
             &mut timing,
+            session.as_deref_mut().map(|s| &mut s.lines),
         )?
     } else {
         let scene = Scene::parse(&commands, &tables, 1_000_000)?;
@@ -392,7 +418,9 @@ fn run() -> Result<(), String> {
         (scene, pdf)
     };
     fs::write(output, pdf).map_err(|e| e.to_string())?;
-    if mapping {
+    if let Some(editor) = session {
+        editor.done(mapping.then_some(map))?;
+    } else if mapping {
         serde_json::to_writer(std::io::stdout().lock(), &map).map_err(|e| e.to_string())?;
     }
     timing.report();

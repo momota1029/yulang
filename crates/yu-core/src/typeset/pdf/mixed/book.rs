@@ -11,7 +11,7 @@ pub struct Columns {
 
 /// Exact measure in points, before subtracting rounded page margins.
 /// Ascent is the fraction of a text em above the baseline, in thousandths.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct TextFrame {
     pub width: u32,
     pub height: u32,
@@ -52,6 +52,7 @@ pub enum Folio {
     Outside,
 }
 
+#[derive(Clone, PartialEq)]
 pub enum Heading {
     Chapter(String),
     Section(String),

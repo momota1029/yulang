@@ -4,7 +4,7 @@ use super::{Error, Object, Paragraph};
 use std::cmp::Reverse;
 
 /// Space before the next operator in thousandths of an em, dropped at a cut.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum MathBreak {
     Relation(u32),
     Binary(u32),
@@ -18,6 +18,7 @@ impl MathBreak {
     }
 }
 
+#[derive(Clone, PartialEq)]
 pub(super) struct Equation {
     parts: Vec<(MathBreak, Object)>,
     gap: u32,

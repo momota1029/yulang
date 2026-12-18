@@ -16,7 +16,7 @@ use krilla::{
 use std::{num::NonZeroU32, ops::Range};
 
 /// An immutable object in thousandths of the surrounding em.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Object {
     pub id: usize,
     pub width: u32,
@@ -25,7 +25,9 @@ pub struct Object {
 }
 
 pub mod book;
+mod cache;
 use book::{Book, Heading, Titles};
+pub use cache::LineCache;
 mod equations;
 pub use equations::MathBreak;
 mod grid;
@@ -33,7 +35,7 @@ mod runs;
 use runs::{Content, Run, prepare};
 
 /// Select the em for quarter spacing when the two sides have different sizes.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub enum QuarterEm {
     #[default]
     Body,
@@ -42,7 +44,7 @@ pub enum QuarterEm {
 }
 
 /// Spacing policy for a single paragraph, supplied by the layout program.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub struct Spacing {
     pub quarter: QuarterEm,
     pub separate_sizes: bool,
@@ -59,7 +61,7 @@ pub enum Alignment {
 
 /// Horizontal inset of the first line and extra vertical space before
 /// the paragraph (both in points). No extra space crosses a page break.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub struct Block {
     pub align: Alignment,
     pub indent: u32,
@@ -68,6 +70,7 @@ pub struct Block {
 
 /// A page slot is immutable during pagination. Both the sample and
 /// the resolved numeral use the surrounding text face and size.
+#[derive(Clone, PartialEq)]
 pub struct PageSlot {
     pub target: usize,
     pub sample: String,
@@ -76,7 +79,7 @@ pub struct PageSlot {
     pub description: String,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
@@ -373,8 +376,25 @@ pub fn render_book_traced(
     book: &Book,
     min_gap: f32,
     max_pieces: usize,
+    paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
+    trace: BookTrace<'_, '_>,
+) -> Result<Vec<u8>, Error> {
+    render_book_with_cache(
+        paragraphs, bodies, book, min_gap, max_pieces, paint, trace, None,
+    )
+}
+
+/// A caller may keep prepared paragraphs across edits. Pagination, resolved
+/// references, placement callbacks and painting run on every call.
+pub fn render_book_with_cache(
+    paragraphs: &[Paragraph],
+    bodies: Vec<Vec<u8>>,
+    book: &Book,
+    min_gap: f32,
+    max_pieces: usize,
     mut paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
     trace: BookTrace<'_, '_>,
+    cache: Option<&mut LineCache>,
 ) -> Result<Vec<u8>, Error> {
     let mut observe = trace.placements;
     book.validate()?;
@@ -437,8 +457,13 @@ pub fn render_book_traced(
     let mut ranges = Vec::new();
     let mut shaped = Vec::new();
     let mut budget = max_pieces;
+    let mut pass = cache.map(|c| c.begin(&data, paragraphs.len()));
     for (i, p) in paragraphs.iter().enumerate() {
-        let (g, len) = prepare(p, i, &mut shapers, geometry(i), &mut budget, &mut rows)?;
+        let (g, len) = if let Some(pass) = &mut pass {
+            pass.lines(p, i, &mut shapers, geometry(i), &mut budget, &mut rows)?
+        } else {
+            prepare(p, i, &mut shapers, geometry(i), &mut budget, &mut rows)?
+        };
         let start = rows.len() - len.get() as usize;
         if p.bottom_at.is_none() {
             if lengths.len() != i {
@@ -758,7 +783,11 @@ pub fn render_book_traced(
         page.finish();
     }
     (trace.phase)(BookPhase::Drawing);
-    pdf.finish().map_err(Error::Pdf)
+    let bytes = pdf.finish().map_err(Error::Pdf)?;
+    if let Some(pass) = pass {
+        pass.finish(&data, shaped);
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]
