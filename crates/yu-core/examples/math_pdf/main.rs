@@ -2,6 +2,8 @@
 //! Usage: math_pdf --html SOURCE.yu OUTPUT.html
 //!        math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
 //!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
+#[path = "../../native/allocator.rs"]
+mod allocator;
 mod bibliography;
 mod html;
 mod measure;

@@ -1,4 +1,6 @@
 //! Execute a checked Yulang source file with the standard prelude.
+#[path = "../../native/allocator.rs"]
+mod allocator;
 use std::{
     env, fs,
     io::{self, IsTerminal},
