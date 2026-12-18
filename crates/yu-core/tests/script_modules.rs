@@ -1353,6 +1353,27 @@ fn dormant_reference_in_a_linked_module_reports_the_missing_binding() {
 }
 
 #[test]
+fn dormant_assignment_in_a_linked_module_reports_the_original_target() {
+    let dir = std::env::temp_dir().join(format!("yu-mod-assignment-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let entry = dir.join("entry.yu");
+    let child = dir.join("piece.yu");
+    let source = "mod piece;\npiece::value";
+    let imported = "pub value = 7\nmy target = 1\nour dormant() = &target = 2";
+    fs::write(&entry, source).unwrap();
+    fs::write(&child, imported).unwrap();
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_at(source.into(), Some(&entry), false)
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::Unknown("$target".into()));
+    assert_eq!(error.source.as_deref(), Some(child.as_path()));
+    assert_eq!(&imported[error.range], "&target");
+}
+
+#[test]
 fn a_directory_entry_never_looks_under_mod_and_cycles_use_file_identity() {
     let dir = std::env::temp_dir().join(format!("yu-mod-entry-{}", std::process::id()));
     fs::create_dir_all(dir.join("mod")).unwrap();

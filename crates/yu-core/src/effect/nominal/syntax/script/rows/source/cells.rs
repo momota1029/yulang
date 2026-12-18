@@ -142,21 +142,7 @@ impl Source<'_, '_> {
         if !key.starts_with('$') {
             return None;
         }
-        let Some(&reference) = self.params.get(key) else {
-            // Local scopes and reference parameters already use the same
-            // $name key. A known captured global can still require the
-            // executable path; only diagnose an actually missing binding.
-            match self.d.global_at(self.position, key, head) {
-                Ok(Some(_)) => (),
-                Ok(None) => {
-                    let missing = self.d.locate(head, error(head, Cause::Unknown(key.into())));
-                    self.schedule.missing.get_or_insert(missing);
-                }
-                Err(e) if matches!(e.cause, Cause::BeforeInitialization(_)) => (),
-                Err(e) => self.schedule.invalid = Some(self.d.locate(head, e)),
-            }
-            return None;
-        };
+        let reference = self.reference_binding_at(key, head)?;
         if alias.is_some() {
             Some(reference)
         } else {
@@ -164,12 +150,30 @@ impl Source<'_, '_> {
         }
     }
 
+    fn reference_binding_at(&mut self, key: &str, site: &Node) -> Option<Id> {
+        if let Some(&reference) = self.params.get(key) {
+            return Some(reference);
+        }
+        // A registered global capture can still require the executable
+        // path. Diagnose only genuinely missing reference bindings.
+        match self.d.global_at(self.position, key, site) {
+            Ok(Some(_)) => (),
+            Ok(None) => {
+                let missing = self.d.locate(site, error(site, Cause::Unknown(key.into())));
+                self.schedule.missing.get_or_insert(missing);
+            }
+            Err(e) if matches!(e.cause, Cause::BeforeInitialization(_)) => (),
+            Err(e) => self.schedule.invalid = Some(self.d.locate(site, e)),
+        }
+        None
+    }
+
     pub(super) fn reference_assignment(&mut self, nodes: &[Node], now: Id) -> Option<Id> {
         let [head, indices @ .., tail] = nodes else {
             return None;
         };
         let key = references::key(head)?;
-        let reference = *self.params.get(&key)?;
+        let reference = self.reference_binding_at(&key, head)?;
         if !indices.is_empty() && indices.iter().all(|t| t.kind() == K::FieldTail) {
             let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
             let mut current = self.g.access(reference, now);

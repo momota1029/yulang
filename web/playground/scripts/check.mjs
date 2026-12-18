@@ -660,6 +660,29 @@ assert.equal(dormantRestored.error, null);
 assert.deepEqual(dormantRestored.types, dormantValid.types);
 assert.deepEqual(dormantRestored.roots, dormantValid.roots);
 
+// An unused assignment checks its target, but does not evaluate its value.
+const dormantAssignment = "// 編集 🦋\nour put() = {my $x = 7; &x = {say 8; 9}; $x}\n7";
+const assignmentGood = run(dormantAssignment);
+assert.equal(assignmentGood.error, null);
+assert.deepEqual(assignmentGood.roots, ["7"]);
+assert.equal(assignmentGood.stdout, "");
+const targetStart = Buffer.byteLength(dormantAssignment.slice(0, dormantAssignment.indexOf("&x")));
+const assignmentBad = dormantAssignment.replace("&x", "&missing");
+const assignmentEdit = edit(targetStart, targetStart + "&x".length, "&missing");
+const assignmentFresh = JSON.parse(new Playground().run(assignmentBad));
+assert.deepEqual(assignmentEdit.error, assignmentFresh.error);
+assert.equal(assignmentEdit.error.message, 'Unknown("$missing")');
+assert.equal(assignmentEdit.error.start, targetStart);
+assert.equal(assignmentEdit.error.end, targetStart + "&missing".length);
+assert.equal(assignmentEdit.stdout, "");
+const assignmentRestored = edit(targetStart, targetStart + "&x".length, "&x");
+assert.equal(assignmentRestored.error, null);
+assert.deepEqual(assignmentRestored.types, assignmentGood.types);
+assert.deepEqual(assignmentRestored.roots, assignmentGood.roots);
+const assignmentCalled = run(dormantAssignment.replace(/\n7$/, "\nput()"));
+assert.deepEqual(assignmentCalled.roots, ["9"]);
+assert.equal(assignmentCalled.stdout, "8\n");
+
 const referenceCenter = `type label = str
 pub read (r: std::prelude::ref 'e (label)) = r.get()
 {my $buffer = "start"; my r: std::prelude::ref _ ((label)) = &buffer; read r}`;

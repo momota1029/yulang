@@ -196,6 +196,39 @@ fn dormant_functions_check_reference_names_without_specializing() {
 }
 
 #[test]
+fn dormant_assignments_check_the_reference_before_the_rhs_or_index() {
+    for source in [
+        "our dormant() = &missing = {say 55; 1}\n7",
+        "our dormant(): () = &missing = 1\n7",
+        "our outer() = {my dormant() = &missing = 1; 7}\n7",
+        "our dormant() = &missing[unknown_index] = 1\n7",
+        "our dormant() = &missing.x = unknown_value\n7",
+        "my missing = 1\nour dormant() = &missing = 2\n7",
+    ] {
+        let error = compile(source).err().unwrap_or_else(|| panic!("{source}"));
+        assert_eq!(error.cause, Cause::Unknown("$missing".into()), "{source}");
+        assert_eq!(&source[error.range], "&missing", "{source}");
+    }
+}
+
+#[test]
+fn reference_assignments_preserve_initialization_and_run_the_rhs_once() {
+    let source = "our put() = &x = {say 8; 9}\nmy $x = 1\nput()\n$x";
+    assert_eq!(run(source), (vec!["()".into(), "9".into()], "8\n".into()));
+
+    let early = "our put() = &x = {say 8; 9}\nput()\nmy $x = 1";
+    let error = compile(early).err().unwrap();
+    assert_eq!(error.cause, Cause::BeforeInitialization("$x".into()));
+    assert_eq!(&early[error.range], "&x");
+
+    let parameter = "our put(&r) = &r = {$r.say; $r + 1}\nmy $x = 1\nput &x\n$x";
+    assert_eq!(
+        run(parameter),
+        (vec!["()".into(), "2".into()], "1\n".into())
+    );
+}
+
+#[test]
 fn dormant_reference_reads_keep_capture_and_shadowing_rules() {
     for (source, expected) in [
         ("my $x = 1\nmy x = 20\nour f() = $x\nf()", "1"),
