@@ -137,6 +137,14 @@ impl ManuscriptSession {
         self.compile_from(text, Some(sources), literal)
     }
 
+    /// Keep the checked program and its input key, leaving the interactive
+    /// parser to open the actual project on the first request.
+    #[cfg(feature = "preview-cache")]
+    pub fn discard_syntax_cache(&mut self) {
+        self.prefix = None;
+        self.parsed = Default::default();
+    }
+
     fn compile_from(
         &mut self,
         text: Arc<str>,

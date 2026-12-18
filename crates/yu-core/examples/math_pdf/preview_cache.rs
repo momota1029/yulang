@@ -41,6 +41,7 @@ pub extern "C" fn prepare_article() {
     session
         .compile_with_sources(files[Path::new("main.yu")].clone(), &files, |_| {})
         .expect("bundled article must compile");
+    session.discard_syntax_cache();
     drop(files);
     STARTER.set(Some(session));
     PREPARING.store(false, Ordering::Relaxed);
