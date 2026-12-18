@@ -9,7 +9,7 @@ async function font(name) {
     return new Uint8Array(await response.arrayBuffer());
 }
 
-function serve(session, region) {
+function serve(session, region, heading) {
     // The previous book is still scrollable until the editor accepts a
     // replacement. A newer edit may supersede even a successful build.
     let current, pending;
@@ -20,6 +20,16 @@ function serve(session, region) {
                 current?.proof.free();
                 current = pending;
                 pending = undefined;
+            }
+            return;
+        }
+        if (data.pdf) {
+            try {
+                if (revision !== current?.revision) throw "紙面の更新後にもう一度試してください。";
+                const pdf = current.proof.pdf();
+                self.postMessage({revision, pdf}, [pdf.buffer]);
+            } catch (e) {
+                self.postMessage({revision, exportError: String(e), fatal: e instanceof WebAssembly.RuntimeError});
             }
             return;
         }
@@ -55,7 +65,7 @@ function serve(session, region) {
             self.postMessage({revision, scroll, error: String(e), fatal: e instanceof Error});
         }
     };
-    self.postMessage({ready: true});
+    self.postMessage({ready: true, heading}, [heading.buffer]);
 }
 
 // A file:// worker needs object URLs in its own origin. A served build
@@ -70,7 +80,7 @@ self.onmessage = async ({data: blobs}) => {
             init({module_or_path: asset("yumark_preview_bg.wasm")}), font("STIXTwoMath-Regular"),
             font("HaranoAjiMincho-Regular"), font("HaranoAjiGothic-Medium"), import(asset("./paper.js")),
         ]);
-        serve(new Preview(symbols, math, body, heading), region);
+        serve(new Preview(symbols, math, body, heading), region, heading);
     } catch (e) {
         self.postMessage({error: String(e), fatal: true});
     }

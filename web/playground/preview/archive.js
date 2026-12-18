@@ -4,12 +4,13 @@ const key = "yumark:draft:1:" + location.pathname;
 
 function decode(text, names) {
     const {format, version, files, active} = JSON.parse(text);
-    if (format !== "yumark" || version !== 1 || !names.includes(active) ||
-        Object.keys(files).length !== names.length ||
-        !names.every(name => Object.hasOwn(files, name) && typeof files[name] === "string")) {
+    if (format !== "yumark" || version !== 1 || typeof active !== "string" ||
+        !Object.hasOwn(files, active) || !names.every(name => Object.hasOwn(files, name)) ||
+        !Object.keys(files).every(name => typeof files[name] === "string" &&
+            (names.includes(name) || /^[^/\\\x00-\x1f]+\.(?:bib|toml|txt|csv)$/i.test(name)))) {
         throw Error("invalid manuscript");
     }
-    for (const name of names) files[name] = files[name].replace(/\r\n?/g, "\n");
+    for (const name of Object.keys(files)) files[name] = files[name].replace(/\r\n?/g, "\n");
     return {files, active};
 }
 

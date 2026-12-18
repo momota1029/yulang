@@ -9,16 +9,19 @@
   <svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9"/><path d="M7 8h6l5 9 5-9h4L19 21v5l-5 2v-7Z"/></svg>
   <h1>Yumark</h1><span class="subtitle">組版プレビュー</span>
   <span class="grow"></span><span id="state" role="status">準備中</span>
+  <button id="pdf" disabled>PDF</button>
   <button id="run" disabled title="再組版（Ctrl / ⌘ + Enter）">再組版</button>
 </header>
 <main>
   <section id="manuscript" aria-label="原稿">
     <div class="bar"><strong>原稿</strong><span id="filename"></span><span class="grow"></span>
       <span id="position"></span></div>
+    <div class="editing">
     <nav aria-label="ファイル"></nav>
     <div id="editor">
       <pre id="mirror" aria-hidden="true"></pre>
       <textarea id="source" aria-label="原稿の編集" disabled spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    </div>
     </div>
     <pre id="error" role="alert" hidden></pre>
     <footer>
@@ -29,6 +32,8 @@
       <button id="save" disabled title="原稿一式をファイルに保存（Ctrl / ⌘ + S）">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v5h14v-5"/></svg>保存
       </button>
+      <input id="attachment" type="file" accept=".bib,.toml,.txt,.csv,text/plain" hidden>
+      <button id="attach" disabled title="文献やテキストファイルを原稿に追加">＋ 資料</button>
       <span class="grow"></span><span id="draft" role="status">下書きをブラウザに自動保存</span>
     </footer>
   </section>
@@ -41,5 +46,14 @@
     <footer><span id="info">Wasm</span><span class="grow"></span><span id="time"></span></footer>
   </section>
 </main>
+<dialog id="document" aria-labelledby="pdf-title">
+  <div class="bar">
+    <strong id="pdf-title">PDF</strong><span id="pdf-pages"></span><span class="grow"></span>
+    <a id="download" download="manuscript.pdf">PDF を保存</a>
+    <button id="close" autofocus>閉じる</button>
+  </div>
+  <iframe id="viewer" title="生成した PDF"></iframe>
+  <p id="no-viewer" hidden>このブラウザでは PDF を保存して開いてください。</p>
+</dialog>
 <script type="module" src="preview.js"></script>
 </html>
