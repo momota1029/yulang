@@ -1,4 +1,4 @@
-"""Compare initial compilation and three edits in six independent PDF sessions."""
+"""Compare compilation and edits in six independent PDF sessions."""
 import argparse
 import json
 from pathlib import Path
@@ -7,10 +7,20 @@ import subprocess
 import tempfile
 import time
 
-from yumark_session import samples, timings
+from yumark_session import Edit, samples, timings
 
 
-def session(binary, root, math, body, expected):
+def distinct_edits(initial):
+    """Replace all 100 formulas, then change only formula 51 three times."""
+    header, marker, _ = initial.partition("\n...\n")
+    assert marker
+    formulas = [f"x^2+{i}" for i in range(100)]
+    for expr in ("x^2+50", "y^2+50", "x^3+50", "y^3+50"):
+        formulas[50] = expr
+        yield Edit(header + marker + "".join(f"$${f}$$\n\n" for f in formulas), True)
+
+
+def session(binary, root, math, body, expected, edits):
     source, output = root / "paper.yu", root / "paper.pdf"
     command = [binary, "--session", "--timings", "--map", "--flow", source, output,
                "𝑥𝑦+−=0123456789√()", math, body]
@@ -18,7 +28,7 @@ def session(binary, root, math, body, expected):
     with tempfile.TemporaryFile("w+t") as log, subprocess.Popen(
         command, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
     ) as process:
-        for index, edit in enumerate(samples()):
+        for index, edit in enumerate(edits):
             source.write_text(edit.text, encoding="utf-8")
             output.unlink(missing_ok=True)
             start = time.monotonic_ns()
@@ -42,21 +52,27 @@ def session(binary, root, math, body, expected):
 
 
 def compare(opts, root):
+    edits = list(samples())
+    phases = {"initial": slice(0, 1), "edits": slice(1, len(edits))}
+    if opts.distinct:
+        switch = len(edits)
+        edits.extend(distinct_edits(edits[0].text))
+        phases.update(switch=slice(switch, switch + 1), distinct=slice(switch + 1, None))
     expected = {}
     versions = {"baseline": opts.baseline, "current": opts.current}
     measurements = {name: [] for name in versions}
     start = time.monotonic()
     for i in range(3):
         for name in (reversed(versions) if i % 2 else versions):
-            rows = session(versions[name], root, opts.math, opts.body, expected)
+            rows = session(versions[name], root, opts.math, opts.body, expected, edits)
             measurements[name].append(rows)
+    sizes = ", ".join(map(str, sorted({len(edit.text.encode()) for edit in edits})))
     print(f"6 sessions in {time.monotonic()-start:.2f}s, 100 formulas, "
-          f"{(root / 'paper.yu').stat().st_size} input bytes, identical PDFs and maps")
+          f"{sizes} input bytes, identical PDFs and maps")
     for name, groups in measurements.items():
         for stage in ("compile", "execute", "wall"):
-            first = [rows[0][stage] for rows in groups]
-            edits = [statistics.median(row[stage] for row in rows[1:]) for rows in groups]
-            for phase, values in (("initial", first), ("edits", edits)):
+            for phase, window in phases.items():
+                values = [statistics.median(row[stage] for row in rows[window]) for rows in groups]
                 ms = [x / 1e6 for x in values]
                 print(f"{name:8} {phase:7} {stage:7} median {statistics.median(ms):8.3f} ms "
                       + " ".join(f"{x:8.3f}" for x in ms))
@@ -66,5 +82,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("baseline", "current", "math", "body"):
         parser.add_argument(arg)
+    parser.add_argument("--distinct", action="store_true",
+                        help="also switch to 100 different formulas and edit one in the same session")
     with tempfile.TemporaryDirectory() as directory:
         compare(parser.parse_args(), Path(directory))

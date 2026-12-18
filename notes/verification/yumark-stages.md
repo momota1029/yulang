@@ -471,3 +471,134 @@ timeout 150 taskset -c 4 python3 -B tools/census/yumark_compile.py \
   `lake build --wfail`、`lake env lean --trust=0 Audit.lean` と Lean CI の実行例 24 件が通過。
   定理は完全なキーから結果が決まる命令の再利用を扱う。Rust の各命令がその仮定を満たすこと、
   リストの弱参照、スカラー命令の直接評価との対応は Rust 側の照合範囲である。
+
+## 同じ条件で選ぶフィールドと短いリストの再利用（2026-12-18）
+
+### 区間と入力の調査
+
+`f973cc8cde` の VM に一時的に計数を加えた。100 個の別行式が同じ原稿の初回は
+外側の命令が 1,046,233 回、各式を `x^2+0` から `x^2+99` にした原稿では
+1,057,196 回。前者で handler の操作、パターン照合、未分類の操作などを境に
+分けると、候補は 34,518 区間で、そのうち 26,737 区間は 7 命令以下だった。
+逆に 575 命令で 573 か所へ書く区間もある。区間の全出力を保持する方式は見送った。
+
+最初の原稿で `Pack` は 33,778 回、うち単要素が 29,674 回。
+`Append` は 31,037 回、うち両側が空でなく合計 8 要素以下が 24,243 回。
+引数の値をデバッグ表示してハッシュ化すると、同じ実行で既出の入力はそれぞれ
+28,941 回と 23,271 回。第 51 式を変更した次の実行では、前の実行でも現れた入力が
+29,672 回と 24,224 回だった。全式が異なる原稿の初回でも、同一実行で既出の入力が
+28,833 回と 23,144 回あった。衝突、表の追い出し、節の同一性、値の大きさを考慮しない
+見積もりで、実装のヒット数を測った値ではない。
+
+### 対象と上限
+
+- [選択命令の準備](../../crates/yu-core/src/recursive/branch/vm/select.rs)は、通常の VM で検査済みの
+  命令列を線形に調べる。再配置のあるイメージと `WordPlan` は対象外。同じ条件から連続する
+  4 個以上の非公開スカラーまたは型変換のないリストを選ぶとき、先頭の一命令に両側の読み先を置く。
+  書込み先に条件は含まれない。継続と選択点の退避を済ませ、現在の条件で選んだ側だけを
+  元の順に読み書きする。列内の先行する出力も読める。整数を整数で上書きする場合は
+  既存の格納領域を使える。処理量はフィールド数に比例し、値のコピー費用も残る。
+- 文書の [リストの表](../../crates/yu-core/src/recursive/branch/vm/lists/memo.rs) は最大 512 件。
+  単要素は真偽値、符号付き 64 ビットに収まる整数、64 バイト以下の文字列を完全照合する。
+  連結は左右の根の同一性を順に検査し、不一致なら通常の連結を実行する。
+  表に残す連結は合計 8 要素以下で、単要素の節だけを葉とし、真偽値、絶対値が 64 ビット以内の整数、
+  64 バイト以下の文字列からなる。小さな部分列が巨大な格納元を残さないよう、
+  配列の範囲を共有する葉は除く。保持の検査も 1 件あたり最大 15 節。
+  実行失敗後も完成した節は使え、イメージの変更で表を捨てる。出力時の再入では表を共有しない。
+  共有された根を解放するときは最後の所有者だけが子の解放を処理する。
+- [ScriptBatches](../../lean/Yulang/ScriptBatches.lean) の `select_exact` は条件が書込みで変わらない場合に、
+  同じ書込み操作を使う二通りの選択を比較する。`node_exact` と `cons_exact` は新規構築が
+  指定の列を表すという仮定の下で、衝突や置換を含む表から得た節の列と更新後の表の正しさを示す。
+  Rust のポインタ管理、命令列の識別、範囲の一括退避と逐次退避の対応は試験で照合した。
+  利用者の関数、要求、継続、公開値、呼出し予算の処理は今回も実行する。
+
+### 比較
+
+旧版 `f973cc8cde` と新版 `b795aafa23` を Linux x86-64、Core i7-12700、
+rustc 1.100.1、STIX Two Math、原ノ味明朝、CPU 4 で比較した。
+診断用の計数を除いた同じ release 設定のバイナリを使った。
+[計測器](../../tools/census/yumark_compile.py)に `--distinct` を追加し、
+同じセッションで反復の少ない入力への切替えも検査した。
+
+```sh
+# 各版の作業ツリーでビルドし、旧版の実行ファイルのパスを old_bin に設定する。
+cargo build --release --locked -p yu-core --features syntax,pdf --example math_pdf
+bin="$CARGO_TARGET_DIR/release/examples/math_pdf"
+math=$(kpsewhich STIXTwoMath-Regular.otf)
+body=$(kpsewhich HaranoAjiMincho-Regular.otf)
+gothic=$(kpsewhich HaranoAjiGothic-Medium.otf)
+timeout 150 taskset -c 4 python3 -B tools/census/yumark_compile.py \
+  "$old_bin" "$bin" "$math" "$body" --distinct
+```
+
+最初の 4 版は前節と同じ 70,891 バイトの原稿。次に 100 式を `x^2+0` から
+`x^2+99` の列に差し替えた後、第 51 式を `y^2+50`、`x^3+50`、`y^3+50` と
+変更した。後半の 4 版は各 70,981 バイト。切替えは後半の編集 3 回と分けて集計した。
+同じプロセスでコードと表を引き継ぐため、後半は異なる原稿の初回起動を測っていない。
+
+診断と予熱を兼ねた 2 起動は合計 3.27 秒で集計外。比較は旧新、新旧、旧新の
+3 組 6 起動で 3.35 秒。合わせて 8 起動、約 6.62 秒。各セッションで追加の予熱は行わない。
+1 式の編集は各プロセス内の 3 回の中央値を 1 標本とした。表は 3 標本の中央値（最小〜最大）を
+ms で示す。応答までは `build` の送信から JSON の受信まで。全 8 版で新旧すべての
+セッションが同じ PDF と位置対応を返し、隣接する版の PDF は異なった。
+
+| 対象 | 工程 | 旧版 | 新版 | 中央値の変化 |
+| --- | --- | ---: | ---: | ---: |
+| 初回 | コンパイル | 188.561（180.172〜189.182） | 194.219（189.176〜198.187） | +3.0% |
+| 初回 | 実行 | 39.858（34.301〜42.274） | 30.809（27.383〜31.320） | -22.7% |
+| 初回 | 応答まで | 236.034（220.971〜238.176） | 232.223（227.957〜232.759） | -1.6% |
+| 第 51 式を編集 | コンパイル | 2.026（1.985〜2.284） | 2.061（1.790〜2.101） | +1.7% |
+| 第 51 式を編集 | 実行 | 39.362（37.102〜39.436） | 30.082（29.994〜34.050） | -23.6% |
+| 第 51 式を編集 | 応答まで | 45.938（44.420〜46.367） | 37.530（35.591〜41.301） | -18.3% |
+| 別の 100 式へ切替え | コンパイル | 1.950（1.800〜2.072） | 1.965（1.859〜2.032） | +0.8% |
+| 別の 100 式へ切替え | 実行 | 41.986（40.101〜52.774） | 37.858（37.183〜38.031） | -9.8% |
+| 別の 100 式へ切替え | 応答まで | 48.111（45.897〜59.062） | 44.306（43.255〜44.360） | -7.9% |
+| 異なる 100 式で第 51 式を編集 | コンパイル | 1.911（1.757〜2.071） | 1.875（1.869〜1.950） | -1.9% |
+| 異なる 100 式で第 51 式を編集 | 実行 | 42.394（40.878〜43.715） | 36.008（34.760〜36.679） | -15.1% |
+| 異なる 100 式で第 51 式を編集 | 応答まで | 48.536（46.883〜49.556） | 41.795（40.487〜43.549） | -13.9% |
+
+1 式の編集では、両方の原稿で 3 組とも実行と応答までの時間が短くなった。
+初回コンパイルの中央値は 3.0% 増え、初回応答の範囲は重なった。
+今回の比較から初回応答の改善は判断できない。異なる式の間でも小さな値は繰り返す。
+すべての照合が外れる場合の時間、各変更の寄与、ピークメモリ、一般のプログラムの速度は未測定。
+
+### 照合範囲
+
+- `cargo test --locked -p yu-core --features syntax,pdf --lib recursive::branch::vm` は
+  35 件が通過。選択をまとめる前の命令との比較、途中へのジャンプ、公開順、未選択の枝、
+  選択点の退避、表を 1 枠にした衝突、保持量の境界を含む。
+  `--lib script::document` は 4 件、`--test script_incremental` は 12 件が通過。
+  同じイメージを表の使用ありとなしで実行し、外部引数だけの変更、継続の二度の再開、
+  停止後の修正、取り消しを比較した。新設試験の初稿では、文字列のリストの
+  `say` 出力に引用符を付けていた。[既存の表示試験](../../crates/yu-core/tests/script_methods.rs)
+  に従い、引用符なしの出力と引用符付きの公開値を別々に照合した。
+- 次のライブラリと統合試験 40 組で計 1,503 件が通過し、計測用の 12 件は既定どおり対象外。
+  `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --locked --workspace`、
+  `cargo check --locked -p yu-core --no-default-features` が通過。
+
+```bash
+suites=(script_incremental scripts script_lists script_list_ports script_list_view script_layout
+ script_casts script_handlers script_handler_state script_choice script_tail script_msplit
+ script_weak script_rows script_poly script_text script_docs script_errors script_order
+ script_packets script_methods script_escape script_echo script_queue script_fair script_resumed_hygiene
+ script_lazy script_apply script_surface script_ambient script_patterns script_rule script_blocks
+ union_numbers union_index union_image union_returns list_builder list_program typeset)
+tests=()
+for t in "${suites[@]}"; do
+    test -f "crates/yu-core/tests/$t.rs"
+    tests+=(--test "$t")
+done
+CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked -j4 -p yu-core --features syntax,pdf \
+  --lib "${tests[@]}" -- --test-threads=3
+```
+
+- `python3 -B tools/census/yumark_session.py "$bin" "$math" "$body" "$gothic"` で
+  各版を単発と比較した。書体差替え、失敗後の編集、外部モジュールの変更も含む。
+  組版の検査は `tools/census/yumark_*.py` の `article --jlreq`、`links`、`spread`、
+  `pages`、`bibliography`、`mixed_pdf`、`fonts`、`ink`、`math_pdf`、`journal`、
+  `annotations`、`equations`、`ams` が通過。`article` の LuaLaTeX が最初の環境では
+  終了コード 1 になり、権限を得て再実行した。一段・二段の論文見本で PDF、位置対応の JSON、
+  HTML が旧版とバイト単位で一致した。
+- `lean/` で `lake build --wfail` と `lake env lean --trust=0 Audit.lean` が通過。
+  最終版の `ScriptBatches` の 3 定理はいずれも公理依存なし。
+  [Lean CI](../../.github/workflows/lean.yml) の実行例 24 件も通過した。
