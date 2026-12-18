@@ -10,6 +10,7 @@ use crate::{
 use num_bigint::BigInt;
 use std::{cell::OnceCell, fmt::Write, rc::Rc};
 
+mod column;
 mod equality;
 mod memo;
 pub(crate) use memo::Memo;
@@ -139,6 +140,8 @@ pub(crate) enum Op {
     },
     Range(usize, usize),
     Append(usize, usize),
+    Concat(Vec<usize>),
+    Lengths(Vec<usize>),
     Select {
         test: usize,
         yes: usize,
@@ -230,6 +233,8 @@ impl Instruction {
             Op::Range(a, b) => fits(int) && input(*a, int) && input(*b, int),
             Op::Pack(xs) => xs.iter().all(|&i| feeds(i, false)),
             Op::Append(a, b) => feeds(*a, true) && feeds(*b, true),
+            Op::Concat(ids) => ids.iter().all(|&i| feeds(i, true)),
+            Op::Lengths(ids) => fits(int) && ids.iter().copied().all(sequence),
             Op::Select { test, yes, no } => {
                 input(*test, Union::atom(Base::Bool)) && feeds(*yes, true) && feeds(*no, true)
             }
@@ -317,6 +322,7 @@ impl Instruction {
                     None => xs.append(ys)?,
                 })
             }
+            Op::Concat(ids) => Slot::List(column::concat(self.to, ids, list, memo)?),
             Op::Select { test, yes, no } => {
                 let Value::Bit(flag) = values(*test)? else {
                     return None;
@@ -365,6 +371,11 @@ impl Instruction {
             }
             Op::EqualInts(a, b) => Slot::scalar(Value::Bit(list(*a)?.equal_ints(list(*b)?))),
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
+            Op::Lengths(ids) => Slot::List(List::leaf(
+                ids.iter()
+                    .map(|&i| Some(Value::Num(BigInt::from(list(i)?.len()))))
+                    .collect::<Option<_>>()?,
+            )),
             Op::ShowRows(columns, shape, debug) => {
                 let mut fields = columns
                     .iter()

@@ -9,6 +9,7 @@ pub(super) const MAX_ITEMS: usize = 8;
 
 #[derive(Default)]
 pub(crate) struct Memo {
+    pub(crate) columns: super::column::Columns,
     hash: RandomState,
     entries: Vec<List>,
     #[cfg(test)]

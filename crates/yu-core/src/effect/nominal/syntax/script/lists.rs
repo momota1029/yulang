@@ -129,17 +129,20 @@ impl Driver<'_> {
                 self.fixed_list(id)
                     .or_else(|| self.list_tags.get(&id).copied())
             };
+            let merge = |x, y| match (x, y) {
+                (Some(a), Some(b)) if a != b => None,
+                (a, b) => a.or(b),
+            };
             let inherited = match &op {
                 ListOp::Alias(i)
                 | ListOp::Half { source: i, .. }
                 | ListOp::Trim { source: i, .. }
                 | ListOp::Replace { source: i, .. } => tag(*i),
                 ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {
-                    match (tag(*a), tag(*b)) {
-                        (Some(x), Some(y)) if x != y => None,
-                        (x, y) => x.or(y),
-                    }
+                    merge(tag(*a), tag(*b))
                 }
+                ListOp::Concat(ids) => ids.iter().copied().map(tag).fold(None, merge),
+                ListOp::Lengths(_) => Some(Base::Int),
                 _ => None,
             };
             if let Some(tag) = inherited {

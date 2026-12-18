@@ -115,7 +115,7 @@ impl Driver<'_> {
                 };
                 // An alias from [..xs] is itself a builder. Only a
                 // linked copy can rely on the type of its source.
-                if matches!(writer.op, ListOp::Select { .. })
+                if matches!(writer.op, ListOp::Select { .. } | ListOp::Concat(_))
                     || matches!(writer.op, ListOp::Alias(src) if linked(src))
                     || matches!(writer.op, ListOp::Append(a, b)
                         if linked(a) || linked(b))

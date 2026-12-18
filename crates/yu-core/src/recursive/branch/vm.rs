@@ -320,6 +320,9 @@ impl Program {
         mut provider: impl FnMut(usize, handlers::RequestKind<'_>) -> Option<handlers::Response>,
         mut publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
+        if let Some(cache) = memo.as_deref_mut() {
+            cache.lists.columns.reused = 0;
+        }
         if depth == 0 {
             return Some(Exit::Return(Outcome::Timeout));
         }

@@ -102,4 +102,29 @@ theorem cons_exact (fresh : ∀ k, items (make k) = contents items k)
   exact ⟨both.trans (congrArg (fun ys => ys ++ items tail) head), final⟩
 
 end Lists
+
+section Columns
+
+variable {A : Type} [DecidableEq A]
+
+/-- The lengths are packed separately. Only the concatenation is shared,
+    so the boundaries of the previous rows need not be the current ones. -/
+def column (old : Option (List A)) (rows : List (List A)) : List A :=
+  match old with
+  | some xs => if xs = rows.flatten then xs else rows.flatten
+  | none => rows.flatten
+
+theorem column_exact (old : Option (List A)) (rows : List (List A)) (acc : List A) :
+    acc ++ column old rows = rows.foldl (· ++ ·) acc := by
+  have h : column old rows = rows.flatten := by
+    cases old with
+    | none => rfl
+    | some xs => simp [column]
+  rw [h]
+  clear h
+  induction rows generalizing acc with
+  | nil => simp
+  | cons x xs ih => simp [← ih]
+
+end Columns
 end Yulang.ScriptBatches

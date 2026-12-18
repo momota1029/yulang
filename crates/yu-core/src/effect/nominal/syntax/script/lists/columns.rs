@@ -209,30 +209,42 @@ impl Driver<'_> {
                 slots.push(self.pack(column, site)?);
                 continue;
             }
-            let mut lengths = Vec::with_capacity(column.len());
-            let mut parts: Vec<usize> = Vec::new();
-            for value in &column {
-                let fields: &[usize] = match value {
-                    Data::Sequence(i) => std::slice::from_ref(i),
-                    Data::Columns(xs) => xs,
-                    _ => return Err(mismatch(site)),
-                };
-                lengths.push(Data::Scalar(Base::Int, self.list_length(fields[0])));
-                if parts.is_empty() {
-                    parts.extend_from_slice(fields);
-                } else {
-                    for (dst, &src) in parts.iter_mut().zip(fields) {
-                        *dst = self.append_list(*dst, src);
-                    }
-                }
+            // All rows have already run. Their intermediate prefixes are
+            // private and have no readers outside this concatenation.
+            let rows = column
+                .iter()
+                .map(|value| match value {
+                    Data::Sequence(i) => Ok(std::slice::from_ref(i)),
+                    Data::Columns(xs) => Ok(xs.slots.as_ref()),
+                    _ => Err(mismatch(site)),
+                })
+                .collect::<Check<Vec<_>>>()?;
+            let lengths = rows.iter().map(|row| row[0]).collect();
+            slots.push(self.emit_list(
+                ListOp::Lengths(lengths),
+                Expr::Literal(Value::Num(0.into())),
+            ));
+            for i in 0..rows[0].len() {
+                slots.push(match rows.as_slice() {
+                    [a] => a[i],
+                    [a, b] => self.append_list(a[i], b[i]),
+                    _ => self.concat_column(rows.iter().map(|r| r[i]).collect()),
+                });
             }
-            slots.push(self.pack(lengths, site)?);
-            slots.extend(parts);
         }
         Ok(Some(Columns {
             shape: tree,
             slots: slots.into(),
         }))
+    }
+
+    fn concat_column(&mut self, sources: Vec<usize>) -> usize {
+        // Contract only internal append nodes. The remaining element
+        // centers still belong to one connected component (§6.5).
+        let to = self.cells.len();
+        self.list_links.extend(sources.iter().map(|&i| (to, i)));
+        let ty = center(&sources);
+        self.emit_list(ListOp::Concat(sources), ty)
     }
 
     pub(in super::super) fn demand_columns(

@@ -682,6 +682,37 @@ fn a_single_list_cell_survives_only_exact_arguments_and_the_same_image() {
 }
 
 #[test]
+fn reusing_a_flat_column_preserves_this_runs_row_boundaries_and_effects() {
+    let mut session = ManuscriptSession::new(Path::new("paper.yu"), "html", "site");
+    let src: Arc<str> = r#"my x = args::get()[0]
+my split = x == "left"
+my a = if split: [1,2] else: [1]
+my b = if split: [3] else: [2,3]
+my rows = [a, b, [4]]
+say x
+rows[0]
+rows[1]
+rows[2]
+...
+本文"#
+        .into();
+    for (arg, expected, hits) in [
+        ("left", ["[1, 2]", "[3]", "[4]"], 0),
+        ("right", ["[1]", "[2, 3]", "[4]"], 1),
+        ("left", ["[1, 2]", "[3]", "[4]"], 1),
+    ] {
+        let (script, _) = session.compile(src.clone(), |_| {}).unwrap();
+        let mut out = Vec::new();
+        let roots = script
+            .run_with_args(&mut out, 256, Host::Native, &[arg.into()])
+            .unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), format!("{arg}\n"));
+        assert_eq!(&roots[roots.len() - 3..], expected);
+        assert_eq!(script.reused_columns(), hits);
+    }
+}
+
+#[test]
 fn packed_and_extracted_rows_use_the_current_arguments_across_revisions() {
     let mut session = ManuscriptSession::new(Path::new("paper.yu"), "html", "site");
     let prefix = r#"my x = args::get()[0]

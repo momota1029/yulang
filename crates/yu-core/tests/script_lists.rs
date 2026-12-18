@@ -375,6 +375,20 @@ f()"#;
 }
 
 #[test]
+fn concatenated_columns_retain_empty_rows_and_check_each_leaf() {
+    let src = r#"my rows: list (list (int, str)) = [[(1,"a")], [], [(2,"b"), (3,"c")], []]
+rows[0]
+rows[1]
+rows[2]
+rows[3]"#;
+    assert_eq!(
+        run(src).0,
+        [r#"[(1, "a")]"#, "[]", r#"[(2, "b"), (3, "c")]"#, "[]"]
+    );
+    assert!(compile(&src.replace("(3,\"c\")", "(3,42)")).is_err());
+}
+
+#[test]
 fn list_annotations_keep_tuple_commas_and_nested_lists() {
     let source = r#"my pair (xs: list ((int, str))) = xs
 my singleton (xs: list (int,)) = xs

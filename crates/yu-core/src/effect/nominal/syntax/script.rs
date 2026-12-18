@@ -162,6 +162,14 @@ impl Script {
         self.steps.len()
     }
 
+    /// Packed list columns reused by the last execution of this session image.
+    pub fn reused_columns(&self) -> usize {
+        self.memo
+            .as_ref()
+            .and_then(|m| m.try_borrow().ok())
+            .map_or(0, |m| m.lists.columns.reused)
+    }
+
     /// Run the complete checked image. No I/O occurs while specializing.
     pub fn run(&self, out: &mut impl io::Write, depth: usize) -> Result<Vec<String>, RunError> {
         self.run_with_host(out, depth, Host::Native)
@@ -1029,8 +1037,9 @@ struct Driver<'a> {
     stored: rows::Store,
     effects: effects::Effects,
     layouts: layout::Layouts,
-    list_writers: HashMap<usize, lists::Writer>,
-    list_tags: HashMap<usize, Base>,
+    // Compiler-assigned register numbers, never source identifiers.
+    list_writers: rustc_hash::FxHashMap<usize, lists::Writer>,
+    list_tags: rustc_hash::FxHashMap<usize, Base>,
     list_links: Vec<(usize, usize)>,
     junction: Option<junction::Family>,
     loops: Option<flow::Family>,
