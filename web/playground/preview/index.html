@@ -21,7 +21,16 @@
       <textarea id="source" aria-label="原稿の編集" disabled spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     </div>
     <pre id="error" role="alert" hidden></pre>
-    <footer>自動組版<span class="grow"></span>編集はこのタブ内のみ</footer>
+    <footer>
+      <input id="picker" type="file" accept=".json,application/json" hidden>
+      <button id="open" disabled title="原稿ファイルを開く">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 16V4h6l2 2h7v3M2 16l3-7h14l-3 7Z"/></svg>開く
+      </button>
+      <button id="save" disabled title="原稿一式をファイルに保存（Ctrl / ⌘ + S）">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v5h14v-5"/></svg>保存
+      </button>
+      <span class="grow"></span><span id="draft" role="status">下書きをブラウザに自動保存</span>
+    </footer>
   </section>
   <section id="proof" aria-label="組版結果">
     <div class="bar"><strong>紙面</strong><span id="count"></span><span class="grow"></span>

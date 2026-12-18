@@ -1,11 +1,13 @@
 // A local single-file build supplies blob URLs for these same assets.
 const asset = name => globalThis.yumarkFiles?.[name] ?? name;
-const { draw, remember, region } = await import(asset("./paper.js"));
+const [{ draw, remember, region }, { archive }] = await Promise.all([
+    import(asset("./paper.js")), import(asset("./archive.js")),
+]);
 
 const $ = id => document.getElementById(id);
 const source = $("source"), mirror = $("mirror"), desk = $("desk"), state = $("state");
 const files = {}, tabs = new Map(), positions = new Map();
-let file, worker, timer, watchdog, busy = false, ready = false, composing = false;
+let file, worker, timer, watchdog, onEdit, busy = false, ready = false, composing = false;
 let frame, zoom, revision = 0, requested = 0, displayed = -1, started;
 const testing = new URLSearchParams(location.search).has("measure");
 
@@ -230,6 +232,7 @@ function update() {
 }
 source.oninput = () => {
     files[file] = source.value;
+    onEdit();
     update();
     highlight();
 };
@@ -270,7 +273,14 @@ try {
     }));
     for (const tab of tabs.values()) tab.disabled = false;
     source.disabled = $("run").disabled = false;
-    select("main.yu");
+    onEdit = archive(files, () => file, book => {
+        Object.assign(files, book.files);
+        positions.clear();
+        file = undefined;
+        select(book.active);
+        if (onEdit) update();
+    });
+    if (!file) select("main.yu");
     started = performance.now();
     start();
 } catch (e) {
