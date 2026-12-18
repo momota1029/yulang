@@ -436,7 +436,15 @@ impl Driver<'_> {
                 v = self.restrict_binding(v, &body, env);
                 self.stored.bind(node, &v, &self.weak);
                 if let Some(t) = result {
-                    v = self.expect(v, &t, &body)?;
+                    // Only local initializer elaboration installs this
+                    // check for a reference with two holes.
+                    if self.reference_checks.contains(&t) && self.open_reference_annotation(&t) {
+                        if !v.is_reference() && !matches!(v, Data::Never(_)) {
+                            return Err(mismatch(&body));
+                        }
+                    } else {
+                        v = self.expect(v, &t, &body)?;
+                    }
                 }
                 if alias {
                     if !v.is_reference() {

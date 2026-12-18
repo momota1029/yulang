@@ -92,11 +92,35 @@ impl Driver<'_> {
             .map(|(_, base)| base)
     }
 
+    pub(super) fn open_reference_annotation(&self, ty: &Node) -> bool {
+        self.reference_annotation_arguments(ty, false)
+            .is_some_and(|(row, value)| {
+                open_argument(&row) == Some(None) && open_argument(&value) == Some(None)
+            })
+    }
+
     fn reference_annotation_payload(
         &self,
         ty: &Node,
         after_result_row: bool,
     ) -> Option<(Option<String>, Base)> {
+        let (row, value) = self.reference_annotation_arguments(ty, after_result_row)?;
+        let key = open_argument(&row)?;
+        if value.first_child().is_some() || !tokens(&value).map(|t| t.kind()).eq([K::Identifier]) {
+            return None;
+        }
+        let center = self
+            .types_at(&value)
+            .aliases
+            .primitive(&identifier(&value).ok()?)?;
+        Some((key, center))
+    }
+
+    fn reference_annotation_arguments(
+        &self,
+        ty: &Node,
+        after_result_row: bool,
+    ) -> Option<(Node, Node)> {
         let name = identifier(ty).ok()?;
         let mut parts = ty.children().peekable();
         if after_result_row {
@@ -123,16 +147,9 @@ impl Driver<'_> {
         if row.kind() != K::TypeApplyArgument || value.kind() != K::TypeApplyArgument {
             return None;
         }
-        let key = open_argument(&one(&row, K::TypeExpression).ok()?)?;
+        let row = one(&row, K::TypeExpression).ok()?;
         let value = lists::ungroup_element(one(&value, K::TypeExpression).ok()?).ok()?;
-        if value.first_child().is_some() || !tokens(&value).map(|t| t.kind()).eq([K::Identifier]) {
-            return None;
-        }
-        let center = self
-            .types_at(&value)
-            .aliases
-            .primitive(&identifier(&value).ok()?)?;
-        Some((key, center))
+        Some((row, value))
     }
 }
 

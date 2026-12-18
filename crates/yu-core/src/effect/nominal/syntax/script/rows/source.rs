@@ -430,7 +430,7 @@ fn solve_component(
                 {
                     products::annotate(d, g, result, record, false)?;
                 } else if let Some(base) = d.reference_result_annotation(ty) {
-                    annotate_reference_value(g, result, ty, base);
+                    annotate_reference_value(g, result, ty, Some(base));
                 } else {
                     annotate_value(d, g, result, ty, false)?;
                 }
@@ -698,7 +698,7 @@ fn annotate_structure(
     g.annotate_variant(id, head, tuple);
 }
 
-fn annotate_reference_value(g: &mut Graph, id: Id, ty: &Node, base: Base) {
+fn annotate_reference_value(g: &mut Graph, id: Id, ty: &Node, base: Option<Base>) {
     g.annotate_reference(id, base);
     g.reference_checks.push(ty.clone());
 }
@@ -735,7 +735,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         g.annotate(id, bound);
         g.demand_site(d, id, bound, ty, OriginKind::TypeAnnotation);
     } else if let Some((_, base)) = d.reference_annotation(ty) {
-        annotate_reference_value(g, id, ty, base);
+        annotate_reference_value(g, id, ty, Some(base));
     } else if let Some(group) = d
         .types_at(ty)
         .aliases
@@ -933,7 +933,7 @@ fn annotate_parameter(
         };
         g.bind_list(id, center, true);
     } else if let Some((row, base)) = d.reference_annotation(ty) {
-        let latent = g.annotate_reference(id, base);
+        let latent = g.annotate_reference(id, Some(base));
         if let Some(row) = row {
             let shared = *variables.entry(format!("row:{row}")).or_insert(latent);
             if shared != latent {
@@ -1403,7 +1403,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if annotation(&ty).is_some() || tokens(&head).count() != 1 {
                 return None;
             }
-            let declared = self.ascribe(id, &ty)?;
+            let declared = if self.d.open_reference_annotation(&ty) {
+                let declared = self.g.port();
+                annotate_reference_value(self.g, declared, &ty, None);
+                self.check_ascription(id, declared, &ty)
+            } else {
+                self.ascribe(id, &ty)?
+            };
             let name = identifier(&head).ok()?;
             if matches!(name.as_str(), "true" | "false") {
                 return None;
@@ -1533,10 +1539,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn ascribe(&mut self, value: Id, ty: &Node) -> Option<Id> {
         let declared = self.g.port();
         annotate_value(self.d, self.g, declared, ty, false)?;
+        Some(self.check_ascription(value, declared, ty))
+    }
+
+    fn check_ascription(&mut self, value: Id, declared: Id, ty: &Node) -> Id {
         self.g.note_strict_binding_view(declared, ty);
         let checked = self.g.expected(value, declared);
         self.g.flow(checked, declared);
-        Some(declared)
+        declared
     }
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {

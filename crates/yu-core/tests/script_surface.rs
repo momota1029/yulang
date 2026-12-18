@@ -344,3 +344,27 @@ report 5
 report 8"#);
     assert_eq!(output, "input 5 gives 11\ninput 8 gives 14\n");
 }
+
+#[test]
+fn reference_annotation_holes_preserve_the_reference_contents() {
+    for ty in ["ref _ _", "std::prelude::ref _ _"] {
+        let src = format!(r#"{{my $buffer = ("start",); my r: {ty} = &buffer; r.get()}}"#);
+        assert_eq!(run(&src).0, ["(\"start\",)"]);
+        let update = |value| {
+            format!(r#"{{my $cell = 7; my r: {ty} = &cell; r.update(\v -> {value}); $cell}}"#)
+        };
+        assert_eq!(run(&update("8")).0, ["8"]);
+        assert_eq!(
+            compile(&update("true")).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+        let src = format!("{{my r: {ty} = 7; r}}");
+        assert_eq!(compile(&src).err().unwrap().cause, Cause::InconsistentTypes);
+    }
+
+    let src = r#"{my $cell = 7; my r: absent::ref _ _ = &cell; r.get()}"#;
+    assert_eq!(
+        compile(src).err().unwrap().cause,
+        Cause::Unknown("absent".into())
+    );
+}

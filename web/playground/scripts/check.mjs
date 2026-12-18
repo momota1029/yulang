@@ -656,6 +656,28 @@ for (const ty of ["absent::ref _ str", "(absent::ref _ str)"]) {
     assert.ok(Buffer.from(source).subarray(error.start, error.end).toString().includes("absent::ref"));
 }
 
+const openLocalRef = `{my $buffer = ("start",); my r: REF _ _ = &buffer; r.get()}`;
+for (const head of ["ref", "std::control::var::ref", "std::prelude::ref"]) {
+    const tuple = run(openLocalRef.replace("REF", head));
+    assert.equal(tuple.error, null);
+    assert.deepEqual(tuple.roots, ['("start",)']);
+    const custom = run(`act ask:
+    our get: () -> str
+pub observe() = {my r: ${head} _ _ = ref {run: \\f -> {f (ask::get()); ()}}; r.get()}
+catch observe(): ask::get(), k -> k "start"`);
+    assert.equal(custom.error, null);
+    assert.deepEqual(custom.types, [["observe", "() -> [ask] str"]]);
+    assert.deepEqual(custom.roots, ['"start"']);
+    for (const source of [
+        `{my r: ${head} _ _ = 0; r}`,
+        `pub get(c: bool) = {my $cell = 7; my r: ${head} _ _ = if c: &cell else: 0; r.get()}
+get(true)`,
+    ]) {
+        assert.equal(run(source).error?.message, "InconsistentTypes");
+    }
+}
+assert.equal(run(openLocalRef.replace("REF", "absent::ref")).error?.message, 'Unknown("absent")');
+
 // The function in a fresh cell is a value, not a reusable let template.
 const callbackCell = `my loud() = {say "loud"; 1}
 my silent() = 2

@@ -39,6 +39,44 @@ def program(form, head, row, scalar, payload):
             .replace("TYPE", scalar).replace("VALUE", value))
 
 
+def open_locals(cli):
+    local = '{my $buffer = ("start",); my r: HEAD _ _ = &buffer; r.get()}'
+    custom = r"""act ask:
+    our get: () -> str
+pub observe() = {my r: HEAD _ _ = ref {run: \f -> {f (ask::get()); ()}}; r.get()}
+catch observe(): ask::get(), k -> k "start" """.rstrip()
+    mixed = """pub get(c: bool) = {
+    my $cell = 7
+    my r: HEAD _ _ = if c: &cell else: 0
+    r.get()
+}
+get(true)"""
+    for head in PATHS:
+        for form, types, root in (
+            (local, "", '("start",)'),
+            (custom, "observe: () -> [ask] str\n", '"start"'),
+        ):
+            src = form.replace("HEAD", head)
+            checked, ran = (call(cli, mode, src) for mode in ("type", "run"))
+            assert (checked.returncode, checked.stdout, checked.stderr) == (0, types, ""), checked
+            assert (ran.returncode, ran.stdout, ran.stderr) == (
+                0, f"run roots [{root}]\n", "",
+            ), ran
+        plain = "{my r: HEAD _ _ = 0; r}"
+        for mode in ("type", "run"):
+            r = call(cli, mode, mixed.replace("HEAD", head))
+            assert r.returncode == 1 and not r.stdout and "InconsistentTypes" in r.stderr, r
+            r = call(cli, mode, plain.replace("HEAD", head))
+            assert r.returncode == 1 and not r.stdout, r
+            detail = "type shape `int` is not compatible with required shape `ref`"
+            assert detail in r.stderr, r
+            kind = "InconsistentTypes" if mode == "type" else "compile error [yulang.lowering]"
+            assert kind in r.stderr, r
+    for mode in ("type", "run"):
+        r = call(cli, mode, local.replace("HEAD", "absent::ref"))
+        assert r.returncode == 1 and 'Unknown("absent")' in r.stderr, r
+
+
 def main():
     cli = str(Path(sys.argv[1]).resolve(strict=True))
     passed = rejected = 0
@@ -62,6 +100,7 @@ def main():
                     assert all(r.returncode == 1 and "InconsistentTypes" in r.stderr
                                for r in (typed, ran)), (source, typed, ran)
                     rejected += 1
+    open_locals(cli)
     print(f"{passed} typed and ran with matching values; {rejected} rejected in both modes")
 
 
