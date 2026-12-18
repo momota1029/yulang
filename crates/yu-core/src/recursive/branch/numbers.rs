@@ -62,10 +62,10 @@ impl Value {
         }
     }
 
-    fn real(self) -> Option<f64> {
+    fn real(&self) -> Option<f64> {
         match self {
-            Self::Float(bits) => Some(f64::from_bits(bits)),
-            Self::Num(n) => Some(Rational::integer_float(&n)),
+            Self::Float(bits) => Some(f64::from_bits(*bits)),
+            Self::Num(n) => Some(Rational::integer_float(n)),
             Self::Rat(q) => Some(q.to_f64()),
             _ => None,
         }
@@ -179,12 +179,20 @@ fn may_widen_input(input: &Input<Box<super::action::Closed>>) -> bool {
 impl Op {
     #[cfg(feature = "syntax")]
     pub(super) fn borrowed(self, left: &Value, right: &Value) -> Option<Exit<Value>> {
-        match self {
-            Self::Add | Self::Sub | Self::Mul | Self::Div | Self::Real(_) | Self::Rational(_) => {
-                self.apply(left.clone(), right.clone())
+        // A direct initializer reads immutable register or literal values.
+        // Only division and exact rationals need owned numerators here.
+        use Value::Num;
+        let value = match (self, left, right) {
+            (Self::Add, Num(x), Num(y)) => Num(x + y),
+            (Self::Sub, Num(x), Num(y)) => Num(x - y),
+            (Self::Mul, Num(x), Num(y)) => Num(x * y),
+            (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),
+            (Self::Div | Self::Rational(_), _, _) => {
+                return self.apply(left.clone(), right.clone());
             }
-            _ => Some(Exit::Return(self.compare_or_append(left, right)?)),
-        }
+            _ => self.compare_or_append(left, right)?,
+        };
+        Some(Exit::Return(value))
     }
 
     pub(super) fn apply(self, left: Value, right: Value) -> Option<Exit<Value>> {

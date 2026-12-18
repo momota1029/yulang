@@ -2,6 +2,13 @@
 //! only the leaves. Record patterns evaluate missing defaults left to right.
 use super::*;
 
+enum NameSource<'a> {
+    // The early path has not yet checked transparent record aliases.
+    Bare(&'a Node),
+    Named(&'a Node),
+    StandardStr,
+}
+
 // In a type field the lexer includes the optional marker in the
 // identifier. Term names ending in '?' are otherwise left untouched.
 pub(super) fn field_name(field: &Node) -> Check<(String, bool)> {
@@ -898,16 +905,11 @@ impl Driver<'_> {
                 Data::Scalar(..) | Data::Inferred(..) | Data::Record(Some(_), _)
             )
         {
-            let aliases = &self.types_at(ty).aliases;
-            if let Some(group) = aliases.record(ty, false) {
-                return self.annotated_record(arg, &group, site);
-            }
-            let target = self.named_target(ty, aliases)?;
-            return self.expect_named_type(arg, target, site);
+            return self.expect_named(arg, NameSource::Bare(ty), site);
         }
         if self.standard_str_annotation(ty) {
             let arg = self.scalar_input(arg, site);
-            return self.expect_named_type(arg, "str".into(), site);
+            return self.expect_named(arg, NameSource::StandardStr, site);
         }
         if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
             let mut parts = ty.children();
@@ -983,7 +985,7 @@ impl Driver<'_> {
         if ty.children().next().is_some() {
             return Err(unsupported(ty));
         }
-        self.expect_named(arg, ty, site)
+        self.expect_named(arg, NameSource::Named(ty), site)
     }
 
     fn expect_reference(&self, arg: Data, ty: &Node, base: Base, site: &Node) -> Check<Data> {
@@ -1052,7 +1054,8 @@ impl Driver<'_> {
                 }
                 attached::Upper::Scalar(base) => {
                     if !matches!(v,Data::Scalar(b,_) if b==base) {
-                        let converted = self.expect_named(v.clone(), ty, site)?;
+                        let converted =
+                            self.expect_named(v.clone(), NameSource::Named(ty), site)?;
                         Rc::make_mut(&mut fields).insert(field.clone(), converted);
                     }
                 }
@@ -1097,29 +1100,31 @@ impl Driver<'_> {
             };
         }
         let arg = self.scalar_input(arg, site);
-        self.expect_named(arg, ty, site)
+        self.expect_named(arg, NameSource::Named(ty), site)
     }
 
-    fn expect_named(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
-        let target = self.named_target(ty, &self.types_at(ty).aliases)?;
-        self.expect_named_type(arg, target, site)
-    }
-
-    fn named_target(&self, ty: &Node, aliases: &super::super::aliases::Aliases) -> Check<String> {
+    fn expect_named(&mut self, arg: Data, source: NameSource<'_>, site: &Node) -> Check<Data> {
+        // Keep canonical and bundled names borrowed until a user-defined
+        // cast actually needs to reenter the driver.
         let owned;
-        let name = if let Some(name) = plain_identifier(ty) {
-            name
-        } else {
-            owned = identifier(ty)?;
-            &owned
+        let to = match source {
+            NameSource::StandardStr => "str",
+            NameSource::Bare(ty) | NameSource::Named(ty) => {
+                let aliases = &self.types_at(ty).aliases;
+                if matches!(source, NameSource::Bare(_))
+                    && let Some(group) = aliases.record(ty, false)
+                {
+                    return self.annotated_record(arg, &group, site);
+                }
+                let name = if let Some(name) = plain_identifier(ty) {
+                    name
+                } else {
+                    owned = identifier(ty)?;
+                    &owned
+                };
+                self.bundled.annotation(aliases.canonical(name), ty)
+            }
         };
-        Ok(self
-            .bundled
-            .annotation(aliases.canonical(name), ty)
-            .to_owned())
-    }
-
-    fn expect_named_type(&mut self, arg: Data, to: String, site: &Node) -> Check<Data> {
         if to == "range" && matches!(arg, Data::Range(_)) {
             return Ok(arg);
         }
@@ -1130,27 +1135,29 @@ impl Driver<'_> {
                 Err(mismatch(site))
             };
         }
-        if let (Some(t), Data::Inferred(..)) = (Base::from_name(&to), &arg) {
-            return Ok(self.store(t, arg.require(t, site)?));
-        }
-        if let (Some(t), Data::Scalar(b, e)) = (Base::from_name(&to), &arg)
-            && b.below(t)
-        {
-            if *b == t {
-                return Ok(arg);
+        if let Some(t) = Base::from_name(to) {
+            match arg {
+                Data::Inferred(..) => return Ok(self.store(t, arg.require(t, site)?)),
+                Data::Scalar(b, e) if b.below(t) => {
+                    if b == t {
+                        return Ok(Data::Scalar(b, e));
+                    }
+                    return Ok(self.store(t, Expr::Ascribe(Union::atom(t), Box::new(e))));
+                }
+                _ => {}
             }
-            return Ok(self.store(t, Expr::Ascribe(Union::atom(t), Box::new(e.clone()))));
         }
-        if matches!(arg,Data::Record(Some(ref name),_) if name==&to) {
+        if matches!(&arg,Data::Record(Some(name),_) if name==to) {
             return Ok(arg);
         }
-        let from = arg.nominal().ok_or_else(|| arg.incompatible(site, &to))?;
+        let from = arg.nominal().ok_or_else(|| arg.incompatible(site, to))?;
         let (param, body) = self
             .casts
-            .get(&to)
+            .get(to)
             .and_then(|rules| rules.get(from))
             .cloned()
             .ok_or_else(|| mismatch(site))?;
+        let to = to.to_owned();
         let mut local = Env::default();
         local.insert(param, arg);
         let value = self.call_body(&mut local, &body)?;

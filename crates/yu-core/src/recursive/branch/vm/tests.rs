@@ -182,3 +182,49 @@ fn direct_cells_agree_with_the_stack_machine() {
         }
     }
 }
+
+#[cfg(feature = "syntax")]
+#[test]
+fn direct_numbers_match_the_owned_operators_including_aliases_and_failures() {
+    use super::super::{Arithmetic, Rational};
+    use num_bigint::BigInt;
+    let huge = BigInt::from(1) << 1200usize;
+    let values = [
+        Value::Num(0.into()),
+        Value::Num(1.into()),
+        Value::Num((-17).into()),
+        Value::Num(-&huge),
+        Value::Num(huge.clone()),
+        Value::Num(&huge + 1),
+        Value::Rat(Rational::new(1.into(), 3.into()).unwrap()),
+        Value::float(-0.0),
+        Value::float(f64::INFINITY),
+        Value::float(f64::NAN),
+        Value::Bit(false),
+        Value::Text("12".into()),
+    ];
+    for op in [
+        Op::Add,
+        Op::Sub,
+        Op::Mul,
+        Op::Div,
+        Op::Real(Arithmetic::Add),
+        Op::Real(Arithmetic::Sub),
+        Op::Real(Arithmetic::Mul),
+        Op::Real(Arithmetic::Div),
+        Op::Real(Arithmetic::Less),
+        Op::Real(Arithmetic::Greater),
+        Op::Real(Arithmetic::Eq),
+        Op::Rational(Arithmetic::Div),
+    ] {
+        for x in &values {
+            for y in &values {
+                assert_eq!(
+                    op.borrowed(x, y),
+                    op.apply(x.clone(), y.clone()),
+                    "{x:?} {op:?} {y:?}"
+                );
+            }
+        }
+    }
+}
