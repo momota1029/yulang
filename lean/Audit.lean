@@ -1665,6 +1665,7 @@ run_cmd do
 #print axioms Yulang.DeferredRegisters.replay
 #print axioms Yulang.DeferredRegisters.materialize_exact
 #print axioms Yulang.DeferredRegisters.step_exact
+#print axioms Yulang.DeferredRegisters.transfer_exact
 #print axioms Yulang.DeferredRegisters.multishot
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons

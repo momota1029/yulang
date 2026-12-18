@@ -162,6 +162,36 @@ theorem run_exact {w : Span} {original : Cells α} (s : State α)
     obtain ⟨next, eager⟩ := step_exact ok e
     simp only [run, eager, ← ih _ next]
 
+/-- A register transfer still logs the old destination on a self-copy.
+    Otherwise the new contents are read from the unchanged register file.
+    Integer buffer ownership is not observable in this model. -/
+def transfer (w : Span) (s : State α) (src dst : Nat) : State α :=
+  ⟨if src = dst then s.live else fun i => if i = dst then s.live src else s.live i,
+    record w s dst⟩
+
+/-- Logging before reading the source and reusing the destination has
+    the same live values and write trace as first copying the source
+    into a temporary, even across later shots with pending choices. -/
+theorem transfer_exact {w : Span} {original : Cells α} (s : State α)
+    (ok : Valid w original s) (src dst : Nat) (events : List (Event α)) :
+    run w (transfer w s src dst) events =
+      run w ⟨s.live, .dense (Snapshot.take w original)⟩ (.write dst (s.live src) :: events) := by
+  rw [← run_exact s ok, run]
+  have eq : transfer w s src dst = (step w s (.write dst (s.live src))).1 := by
+    unfold transfer
+    by_cases alias : src = dst
+    · subst src
+      simp only [step, ite_true]
+      congr 1
+      funext i
+      split
+      · subst i
+        rfl
+      · rfl
+    · simp only [alias, ite_false, step]
+  rw [eq]
+  rfl
+
 theorem multishot (w : Span) (original : Cells α) (events : List (Event α)) :
     run w ⟨original, .sparse []⟩ events =
       run w ⟨original, .dense (Snapshot.take w original)⟩ events :=
