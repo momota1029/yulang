@@ -28,7 +28,7 @@ def check(binary, math, mincho, gothic, directory):
         if error:
             assert result.returncode and error in result.stderr, result.stderr
             assert previous == output.read_bytes()
-            return
+            return result.stderr
         assert not result.returncode, result.stderr
         return json.loads(result.stdout)["entries"] if print_copy else page.read_text()
 
@@ -123,7 +123,9 @@ $$x \label("second-eq")$$""")
     assert styled.count("〈1〉") == 2 and "A &amp; B 2025" in styled and "青山" not in styled
     assert styled.count("定理1") == 2
     render(custom.replace("short [b]", "short [b,b]"), error=r'duplicate bibliography key \"x\" at entry 1 at source')
-    render(r'欠落\bib("missing")。', print_copy=True, error=r'unknown bibliography key \"missing\" at source')
+    message = render(r'欠落\bib("missing")。', print_copy=True, error=r'unknown bibliography key \"missing\" at source')
+    start = source.read_bytes().index(b"missing")
+    assert f"{source}:{start}..{start + len(b'missing')}:" in message, message
     # A key in one namespace never supplies a missing target in the other.
     render(custom.replace(r'\theorem(ref="x"){本文。}', ""), error=r'unknown label \"x\"')
     render(r'\theorem(ref="x"){本文。}' + "\n\n" + r'文献\bib("x")。',

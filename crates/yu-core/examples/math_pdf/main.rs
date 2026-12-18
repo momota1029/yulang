@@ -116,7 +116,17 @@ fn layout<'a>(
         })
         .map_err(|e| format!("run: {e:?}"))?;
     timing.end("execute");
-    let output = bibliography::resolve(String::from_utf8(commands).map_err(|e| e.to_string())?);
+    let output = bibliography::resolve(
+        String::from_utf8(commands).map_err(|e| e.to_string())?,
+        &mut (),
+    )
+    .map_err(|error| {
+        if let Some((path, _, range)) = error.location(source, text, script.render_sources()) {
+            format!("{}:{range:?}: {}", path.display(), error.message)
+        } else {
+            error.message
+        }
+    });
     timing.end("references");
     Ok(Layout {
         boxes,

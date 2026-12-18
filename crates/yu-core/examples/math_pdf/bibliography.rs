@@ -1,8 +1,68 @@
 //! Resolve references before building the paragraph index. A template
 //! contributes the mark for each ordinal and the text for each work.
 //! Reorder text, never rerun an embedding or move its style commands.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(super) mod index;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::ops::Range;
+use std::path::Path;
+use yu_core::effect::nominal::syntax::SourceFile;
+
+// The print order only needs first mentions. An editor also needs every
+// repeated citation and every work, even one omitted from the printed list.
+pub(super) trait Observe {
+    fn citation(&mut self, _key: &str, _site: Option<&str>) {}
+    fn work(&mut self, _key: &str, _text: &str, _site: Option<&str>) {}
+}
+
+impl Observe for () {}
+
+#[derive(Debug)]
+pub(super) struct Error {
+    pub message: String,
+    pub missing: Option<String>,
+    site: Option<String>,
+}
+
+impl Error {
+    fn at(site: Option<&str>, message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            missing: None,
+            site: site.map(str::to_owned),
+        }
+    }
+
+    pub fn location<'a>(
+        &self,
+        entry: &'a Path,
+        source: &'a str,
+        files: &'a [SourceFile],
+    ) -> Option<(&'a Path, &'a str, Range<usize>)> {
+        let (_, span, child) = super::origins::site(self.site.as_deref()?, source, files).ok()?;
+        let (path, text) = child.map_or((entry, source), |file| (&**file, file.text()));
+        let range = self
+            .missing
+            .as_deref()
+            .and_then(|key| literal(text, &span, key))
+            .unwrap_or(span);
+        Some((path, text, range))
+    }
+}
+
+// A site may denote arbitrary user code. Narrow only an exact, unescaped
+// literal argument carrying the value observed by this rendering.
+pub(super) fn literal(text: &str, span: &Range<usize>, key: &str) -> Option<Range<usize>> {
+    let expr = text.get(span.clone())?;
+    let (head, value) = expr.strip_suffix("\")")?.rsplit_once("(\"")?;
+    if !head.starts_with('\\') || value != key || key.contains(['"', '\\', '%']) {
+        return None;
+    }
+    let start = span.start + head.len() + 2;
+    Some(start..start + key.len())
+}
 
 struct Work<'a> {
     text: &'a str,
@@ -10,7 +70,7 @@ struct Work<'a> {
     site: Option<&'a str>,
 }
 
-fn item(line: &str) -> Result<(&str, &str, &str), String> {
+fn item(line: &str) -> Result<(&str, &str, &str), &'static str> {
     let mut fields = line.splitn(3, '\t');
     match (fields.next(), fields.next(), fields.next()) {
         (Some(key), Some(mark), Some(text))
@@ -18,11 +78,11 @@ fn item(line: &str) -> Result<(&str, &str, &str), String> {
         {
             Ok((key, mark, text))
         }
-        _ => Err("expected a work key, citation mark and formatted entry".into()),
+        _ => Err("expected a work key, citation mark and formatted entry"),
     }
 }
 
-pub(super) fn resolve(commands: String) -> Result<String, String> {
+pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<String, Error> {
     if !commands
         .lines()
         .any(|s| s == "catalogue" || s.starts_with("work ") || s.starts_with("citation "))
@@ -43,34 +103,47 @@ pub(super) fn resolve(commands: String) -> Result<String, String> {
             // Ordinals start at one in each list. Never transfer a work
             // to an unrelated list or silently print two different [1]s.
             if catalogue {
-                return Err("multiple bibliography lists are not supported".into());
+                return Err(Error::at(
+                    sites.last().copied(),
+                    "multiple bibliography lists are not supported",
+                ));
             }
             catalogue = true;
         } else if let Some(spec) = command.strip_prefix("work ") {
-            let (key, _, text) = item(spec)?;
-            let index = works.len() + 1;
             let site = sites.last().copied();
+            let (key, _, text) = item(spec).map_err(|msg| Error::at(site, msg))?;
+            let index = works.len() + 1;
             if let Some(prev) = works.insert(key, Work { text, index, site }) {
                 let location = |n: usize, site: Option<&str>| match site {
                     Some(s) => format!("entry {n} at source {s}"),
                     None => format!("entry {n}"),
                 };
-                return Err(format!(
-                    "duplicate bibliography key {key:?} at {} and {}",
-                    location(prev.index, prev.site),
-                    location(index, site)
+                return Err(Error::at(
+                    site,
+                    format!(
+                        "duplicate bibliography key {key:?} at {} and {}",
+                        location(prev.index, prev.site),
+                        location(index, site)
+                    ),
                 ));
             }
-        } else if let Some(key) = command.strip_prefix("citation ")
-            && seen.insert(key)
-        {
-            order.push((key, line + 1, sites.last().copied()));
+            observer.work(key, text, site);
+        } else if let Some(key) = command.strip_prefix("citation ") {
+            let site = sites.last().copied();
+            observer.citation(key, site);
+            if seen.insert(key) {
+                order.push((key, line + 1, site));
+            }
         }
     }
     for &(key, line, site) in &order {
         if !works.contains_key(key) {
             let at = site.map_or_else(|| format!("command {line}"), |s| format!("source {s}"));
-            return Err(format!("unknown bibliography key {key:?} at {at}"));
+            return Err(Error {
+                message: format!("unknown bibliography key {key:?} at {at}"),
+                missing: Some(key.to_owned()),
+                site: site.map(str::to_owned),
+            });
         }
     }
 
@@ -79,7 +152,7 @@ pub(super) fn resolve(commands: String) -> Result<String, String> {
     for command in commands.lines() {
         if let Some(spec) = command.strip_prefix("work ") {
             if let Some((key, _, _)) = targets.next() {
-                let (_, mark, _) = item(spec)?;
+                let (_, mark, _) = item(spec).map_err(|msg| Error::at(None, msg))?;
                 writeln!(
                     out,
                     "paragraph\nwork-anchor {key}\nheading {mark}\ntext  {}",
@@ -125,8 +198,47 @@ mod tests {
                     writeln!(input, "citation {key}").unwrap();
                 }
                 expected.push_str(&input[input.find("citation ").unwrap_or(input.len())..]);
-                assert_eq!(resolve(input).unwrap(), expected);
+                assert_eq!(resolve(input, &mut ()).unwrap(), expected);
             }
+        }
+    }
+
+    #[test]
+    fn missing_work_points_to_the_first_key_or_its_enclosing_expression() {
+        let path = Path::new("main.yu");
+        for (expression, target) in [
+            (r#"\bib("論文-1")"#, "論文-1"),
+            (r"\bib(key)", r"\bib(key)"),
+        ] {
+            let source = format!("題📚{expression}");
+            let start = "題📚".len();
+            let commands = format!(
+                "enter embed:0:{}\nenter embed:{start}:{}\ncitation 論文-1\nleave\nleave\ncitation 論文-1\n",
+                source.len(),
+                source.len()
+            );
+            let err = resolve(commands, &mut ()).unwrap_err();
+            let (_, text, range) = err.location(path, &source, &[]).unwrap();
+            assert_eq!(&text[range], target);
+        }
+        for site in ["embed:0:4:9", "embed:1:2", "embed:0:10000"] {
+            let commands = format!("enter {site}\ncitation x\nleave\n");
+            let err = resolve(commands, &mut ()).unwrap_err();
+            assert!(err.location(path, "日本語", &[]).is_none());
+        }
+    }
+
+    #[test]
+    fn duplicated_lists_and_keys_point_at_the_second_registration() {
+        for line in ["catalogue", "work x\t[2]\tB"] {
+            let commands = format!(
+                "enter embed:0:1\ncatalogue\nwork x\t[1]\tA\nleave\nenter embed:2:3\n{line}\nleave\n"
+            );
+            let err = resolve(commands, &mut ()).unwrap_err();
+            assert_eq!(
+                err.location(Path::new("main.yu"), "a b", &[]).unwrap().2,
+                2..3
+            );
         }
     }
 
@@ -134,8 +246,9 @@ mod tests {
     fn unrelated_lists_cannot_exchange_entries() {
         let commands = "catalogue\nwork a\t[1]\tA\ncatalogue\nwork b\t[1]\tB\ncitation b\n";
         assert!(
-            resolve(commands.into())
+            resolve(commands.into(), &mut ())
                 .unwrap_err()
+                .message
                 .contains("multiple bibliography")
         );
     }

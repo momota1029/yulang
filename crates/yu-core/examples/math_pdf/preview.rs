@@ -41,6 +41,7 @@ extern "C" {
 #[wasm_bindgen]
 pub struct Preview {
     compiler: ManuscriptSession,
+    citations: bibliography::index::Index,
     lines: LineCache,
     fonts: [Data; 3],
     tables: Rc<[measure::Table; 1]>,
@@ -269,6 +270,7 @@ impl Preview {
         arguments.extend(table.values().map(|n| n.to_string()));
         Ok(Self {
             compiler: initial_editor(),
+            citations: Default::default(),
             lines: LineCache::default(),
             fonts: [regular.into(), bold.into(), math.into()],
             tables: Rc::new([table]),
@@ -279,6 +281,7 @@ impl Preview {
     /// Compare a full build with an incremental one using the same fonts.
     pub fn reset(&mut self) {
         self.compiler = editor();
+        self.citations = Default::default();
         self.lines = LineCache::default();
     }
 
@@ -287,7 +290,12 @@ impl Preview {
         canvas::outline(&self.fonts, key)
     }
 
+    pub fn citation(&self, file: &str, cursor: usize, complete: bool) -> Option<String> {
+        self.citations.query(Path::new(file), cursor, complete)
+    }
+
     pub fn build(&mut self, json: &str) -> Result<Proof, JsValue> {
+        self.citations = Default::default();
         let start = now();
         let files: HashMap<PathBuf, Arc<str>> =
             serde_json::from_str(json).map_err(|e| e.to_string())?;
@@ -359,7 +367,25 @@ impl Preview {
                 _ => JsValue::from_str(&format!("run: {e:?}")),
             })?;
         let ran = now();
-        let commands = bibliography::resolve(String::from_utf8(out).map_err(|e| e.to_string())?)?;
+        let commands = self
+            .citations
+            .resolve(
+                String::from_utf8(out).map_err(|e| e.to_string())?,
+                source,
+                script.render_sources(),
+            )
+            .map_err(|error| {
+                let Some((path, text, range)) =
+                    error.location(entry, source, script.render_sources())
+                else {
+                    return JsValue::from_str(&error.message);
+                };
+                let message = match error.missing {
+                    Some(key) => format!("参考文献に「{key}」が見つかりません"),
+                    None => error.message,
+                };
+                diagnostic(&message, path, text, range)
+            })?;
         let mut sites = origins::Origins::new(true, script.render_sources().to_vec());
         let (mut scene, paragraphs, labels) = scene::Scene::flow_observed(
             &commands,
