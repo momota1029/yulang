@@ -1,52 +1,8 @@
 // The same two paragraphs become HTML text or a finite sequence for a
 // layout engine. Each paragraph in this example contributes one string.
-role Format 'f:
-    type inline
-    type block
-
-role RenderInline 'f 'x:
-    where 'f: Format(inline = 'i)
-    type effects
-    our f.render_inline: 'x -> [effects] 'i
-
-role RenderBlock 'f 'x:
-    where 'f: Format(block = 'b)
-    type effects
-    our f.render_block: 'x -> [effects] 'b
-
-struct blocks 'b {items:list 'b}
-
-struct html {tag:int}
-impl Format html:
-    type inline = str
-    type block = str
-
-// Escape HTML text nodes, including ampersands in the original text.
-my escape (s: str) = (((((s.split "&").join "&amp;").split "<").join "&lt;").split ">").join "&gt;"
-impl RenderInline html str:
-    type effects = []
-    our f.render_inline s = escape s
-impl RenderBlock html str:
-    type effects = []
-    our f.render_block s = "<p>" + s + "</p>"
-impl RenderBlock html (blocks str):
-    type effects = []
-    our f.render_block xs = xs.items.join ""
-
-struct paper {tag:int}
-struct flow_box {paragraphs:list str}
-impl Format paper:
-    type inline = str
-    type block = flow_box
-impl RenderInline paper str:
-    type effects = []
-    our f.render_inline s = s
-impl RenderBlock paper str:
-    type effects = []
-    our f.render_block s = flow_box {paragraphs:[s],}
-impl RenderBlock paper (blocks flow_box):
-    type effects = []
-    our f.render_block xs = flow_box {paragraphs:xs.items.map (\p -> p.paragraphs[0]),}
+use std::yumark::format::*
+use std::yumark::html::*
+use std::yumark::paper::*
 
 // The two calls use the same suspended manuscript with different formats.
 our build f = f.render (manuscript::get())

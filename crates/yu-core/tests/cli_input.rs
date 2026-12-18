@@ -254,6 +254,7 @@ fn script_arguments_reach_a_library_without_an_entry_reference() {
 #[test]
 fn script_arguments_do_not_hide_a_missing_renderer_in_the_other_arm() {
     let src = include_str!("../../../examples/yumark_cli.yu")
+        .replace("use std::yumark::paper::*", include_str!("../../../lib/std/yumark/paper.yu"))
         .replace("impl RenderBlock paper str:\n    type effects = []\n    our f.render_block s = flow_box {paragraphs:[s],}\n", "");
     let out = cli(&["run", "-e", &src, "--", "--format", "html"]);
     assert!(!out.status.success());

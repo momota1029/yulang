@@ -306,15 +306,10 @@ mod manuscript_edits {
     #[test]
     fn update_moves_sites_and_reexecutes_actions_on_each_render() {
         let mut editor = session();
-        let header = SOURCE
-            .split_once("say \"<!")
-            .unwrap()
-            .0
-            .replace("tag:int", "site:str")
-            .replace(
-                "escape s\nimpl RenderBlock",
-                "f.site + escape s\nimpl RenderBlock",
-            );
+        let header = include_str!("fixtures/yumark_sites.yu").replace(
+            "escape s\nimpl RenderBlock",
+            "f.site + escape s\nimpl RenderBlock",
+        );
         let base = format!(
             r#"{header}
 my word () = {{ say "tick"; "!" }}

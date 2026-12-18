@@ -31,7 +31,14 @@ fn manuscript_build_keeps_the_reader_and_dictionary_key_correlated() {
 
 #[test]
 fn manuscript_can_be_drawn_from_a_library_without_capturing_its_scope() {
+    // Keep the escape helper in the entry scope so the homonym in
+    // commands exercises lexical lookup from the authored impl.
     let src = BOOK
+        .replace("use std::yumark::format::*", "")
+        .replace(
+            "use std::yumark::html::*",
+            &include_str!("../fixtures/yumark_sites.yu").replace("site:str", "tag:int"),
+        )
         .replace(
             "our build f",
             "mod commands:\n    my escape s = \"wrong\"\n    our build f",

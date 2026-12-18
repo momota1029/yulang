@@ -184,15 +184,10 @@ thread_local! {
 
 #[test]
 fn only_whole_constant_formulas_discharge_the_lexical_check() {
-    let template = include_str!(concat!(
+    let header = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../examples/yumark_math.yu"
+        "/tests/fixtures/yumark_sites.yu"
     ));
-    let header = template
-        .split_once("say \"<!")
-        .unwrap()
-        .0
-        .replace("tag:int", "site:str");
     let source = format!(
         r#"{header}my ping s = {{ say s; '$z$ }}
 my draw () = (html {{site:"",}}).render (manuscript::get())

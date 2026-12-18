@@ -427,19 +427,14 @@ fn reparsing_a_manuscript_preserves_the_full_surface() {
 }
 #[test]
 fn rebinding_preserves_only_exact_text_answers_and_repeats_output() {
-    let src = include_str!(concat!(
+    let prefix = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../examples/yumark_math.yu"
-    ));
-    let prefix = src
-        .split_once("say \"<!")
-        .unwrap()
-        .0
-        .replace("tag:int", "site:str")
-        .replace(
-            "f.render_inline s = escape s",
-            "f.render_inline s = s.len.show",
-        );
+        "/tests/fixtures/yumark_sites.yu"
+    ))
+    .replace(
+        "f.render_inline s = escape s",
+        "f.render_inline s = s.len.show",
+    );
     let mut session = ManuscriptSession::new(Path::new("paper.yu"), "html", "site");
     for (i, (body, count, hits)) in [
         ("e\u{301}", 1, 0),
@@ -467,15 +462,10 @@ fn rebinding_preserves_only_exact_text_answers_and_repeats_output() {
 
 #[test]
 fn list_reuse_preserves_arguments_shots_output_and_abort_across_edits() {
-    let src = include_str!(concat!(
+    let header = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../examples/yumark_math.yu"
+        "/tests/fixtures/yumark_sites.yu"
     ));
-    let header = src
-        .split_once("say \"<!")
-        .unwrap()
-        .0
-        .replace("tag:int", "site:str");
     let mut session = ManuscriptSession::new(Path::new("paper.yu"), "html", "site");
     let prefix = format!(
         r#"{header}
