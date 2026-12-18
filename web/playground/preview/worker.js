@@ -56,7 +56,9 @@ function serve(session, region) {
 // loads the same resources relative to this script.
 self.onmessage = async ({data: blobs}) => {
     try {
-        for (const [name, blob] of Object.entries(blobs ?? {})) urls[name] = URL.createObjectURL(blob);
+        for (const [name, data] of Object.entries(blobs ?? {})) {
+            urls[name] = data instanceof WebAssembly.Module ? data : URL.createObjectURL(data);
+        }
         const {default: init, Preview} = await import(asset("./yumark_preview.js"));
         const [, math, body, heading, {region}] = await Promise.all([
             init({module_or_path: asset("yumark_preview_bg.wasm")}), font("STIXTwoMath-Regular"),

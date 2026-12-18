@@ -37,6 +37,13 @@ async function openPreview(files, css, worker) {
         let blob = new Blob([bytes], {type});
         if (gzip) {
             const stream = blob.stream().pipeThrough(new DecompressionStream("gzip"));
+            // Compile in parallel with font decompression. A fresh worker
+            // can instantiate the same immutable module after a stop.
+            if (type === "application/wasm" && WebAssembly.compileStreaming) {
+                blobs[name] = await WebAssembly.compileStreaming(
+                    new Response(stream, {headers: {"Content-Type": type}}));
+                return;
+            }
             const decoded = await new Response(stream).blob();
             blob = decoded.slice(0, decoded.size, type);
         }
