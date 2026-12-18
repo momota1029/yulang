@@ -263,9 +263,9 @@ tests/contracts/phase2-parser/v0/cases/leading-use-realm/main.yu	f4cb3958e353aaa
 web/playground/diagnostics/yulang2-parameter-provenance.yu	3229bc3e2def6df8	3411b9ca7e64426e
 web/playground/diagnostics/yulang2-tuple-arity.yu	5ea06d96799b7de7	ea83b4d26470219e
 web/playground/diagnostics/yulang2-type-mismatch.yu	e0d3b461340b3e35	d5448bdea1c74b0b
-web/playground/examples/polymorphic-escaping-closure.yu	7f7ca1a10f1b89b1	ba639cd52daf417f
-web/playground/examples/repeated-choice.yu	b9cc527c7d4861ef	d842df2fe02d853b
-web/playground/examples/yulang2-boolean-argument.yu	fe69f8498fc3166b	98ac210a9e401349
+web/playground/examples/polymorphic-escaping-closure.yu	90f6ac3593982a9f	c78855f80eece6b2
+web/playground/examples/repeated-choice.yu	282cc92e35207e37	c80a988950e2ace1
+web/playground/examples/yulang2-boolean-argument.yu	60c4589b1b6f33c2	a82a70303f01abe0
 web/playground/examples/yulang2-button.yu	96af5f3fb710dde6	6366c82f3ec0bf35
 web/playground/examples/yulang2-effects.yu	17aa5e97890c3ead	98b4be29ebdac479
 web/playground/examples/yulang2-identity-island.yu	5cca9ca1dafa8793	6f734c77f13711a5
