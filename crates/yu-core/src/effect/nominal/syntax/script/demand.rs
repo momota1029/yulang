@@ -1,0 +1,235 @@
+//! §2.1. Keep a whole connected set of declarations together. The
+//! partition is only an optimization. Both halves use the ordinary
+//! compiler, on the original nodes and at their original source offsets.
+use super::*;
+use crate::effect::nominal::syntax::{binders, modules};
+use std::{collections::HashSet, path::Path};
+
+#[derive(Debug)]
+pub enum ScriptError {
+    /// The VM has not run.
+    Compile(Diagnostic),
+    Runtime(RunError),
+    /// The VM returned successfully before this diagnostic.
+    AfterRun(Diagnostic),
+    Both(RunError, Diagnostic),
+}
+
+impl Prelude {
+    /// Execute once, then validate independent private declarations.
+    /// A compile error may therefore follow externally visible effects.
+    /// Use compile_at first when the entire script must pass before I/O.
+    pub fn run_at(
+        &self,
+        text: Arc<str>,
+        file: Option<&Path>,
+        out: &mut impl io::Write,
+        depth: usize,
+        host: Host,
+        args: &[String],
+    ) -> Result<Vec<String>, ScriptError> {
+        let surface = self.surface(text).map_err(ScriptError::Compile)?;
+        let split = Partition::read(&surface.root);
+        let compile = |items: Option<&[Node]>| {
+            self.compile_reporting(
+                surface.clone(),
+                file,
+                false,
+                None,
+                None,
+                items.map(Reuse::Items),
+            )
+        };
+        let script =
+            compile(split.as_ref().map(|p| p.now.as_slice())).map_err(ScriptError::Compile)?;
+        let result = script.run_with_args(out, depth, host, args);
+        drop(script);
+        // No fallback past the execution boundary, including on abort.
+        let check = split.and_then(|p| compile(Some(&p.later)).err());
+        match (result, check) {
+            (Ok(values), None) => Ok(values),
+            (Ok(_), Some(e)) => Err(ScriptError::AfterRun(e)),
+            (Err(e), None) => Err(ScriptError::Runtime(e)),
+            (Err(e), Some(d)) => Err(ScriptError::Both(e, d)),
+        }
+    }
+}
+
+struct Partition {
+    now: Vec<Node>,
+    later: Vec<Node>,
+}
+
+impl Partition {
+    fn read(root: &Node) -> Option<Self> {
+        let mut names = HashMap::new();
+        let mut items = Vec::new();
+        let mut strict = Vec::new();
+        for item in root.children() {
+            let i = items.len();
+            match item.kind() {
+                K::BindingStatement if modules::function(&item) && !exports::public(&item) => {
+                    let header = item.first_child()?;
+                    if tokens(&header).next()?.kind() != K::MyKw {
+                        return None;
+                    }
+                    let binder = header.first_child()?.first_child()?;
+                    let name = plain_identifier(&binder)?;
+                    if binder.kind() != K::IdentifierPattern
+                        || names.insert(name.to_owned(), i).is_some()
+                    {
+                        return None;
+                    }
+                }
+                K::BindingStatement
+                | K::OperatorChain
+                | K::ForStatement
+                | K::PostfixIfExpression => strict.push(i),
+                // Keep linked modules, roles, operator declarations and
+                // manuscript rendering in their original shared scope.
+                _ => return None,
+            }
+            items.push(item);
+        }
+        if names.is_empty() || strict.is_empty() {
+            return None;
+        }
+        let mut graph = Demand::new(items.len());
+        let mut params = HashSet::new();
+        // Look at the roots first. Most scripts use all of their helpers,
+        // so stop as soon as there is nothing left to defer.
+        for &i in &strict {
+            graph.require(i);
+        }
+        for i in strict {
+            graph.scan(i, &items[i], &names, &params)?;
+            if graph.work.len() == items.len() {
+                return None;
+            }
+        }
+        for &i in names.values() {
+            let item = &items[i];
+            params.clear();
+            if !graph.required[i] {
+                for part in item.first_child()?.first_child()?.children().skip(1) {
+                    if matches!(
+                        part.kind(),
+                        K::PatternCallTail | K::PatternMlApplicationTail
+                    ) {
+                        for arg in part.children() {
+                            binders::extend(&arg, &mut params).ok()?;
+                        }
+                    }
+                }
+            }
+            graph.scan(i, item, &names, &params)?;
+        }
+        graph.close();
+        if graph.required.iter().all(|x| *x) {
+            return None;
+        }
+        let mut now = Vec::new();
+        let mut later = Vec::new();
+        for (item, needed) in items.into_iter().zip(graph.required) {
+            if needed {
+                now.push(item);
+            } else {
+                later.push(item);
+            }
+        }
+        Some(Self { now, later })
+    }
+}
+
+struct Demand {
+    edges: Vec<Vec<usize>>,
+    required: Vec<bool>,
+    work: Vec<usize>,
+}
+
+impl Demand {
+    fn new(n: usize) -> Self {
+        Self {
+            edges: vec![Vec::new(); n],
+            required: vec![false; n],
+            work: Vec::new(),
+        }
+    }
+
+    fn require(&mut self, i: usize) {
+        if !std::mem::replace(&mut self.required[i], true) {
+            self.work.push(i);
+        }
+    }
+
+    // Include *all* occurrences of candidate names, even pattern binders,
+    // labels and shadowing declarations. A false edge can only move work
+    // earlier. An unresolved global or computed capture keeps its reader
+    // in the original scope. Avoid creating red nodes for token visits.
+    fn scan(
+        &mut self,
+        i: usize,
+        item: &Node,
+        names: &HashMap<String, usize>,
+        params: &HashSet<String>,
+    ) -> Option<()> {
+        let green = item.green();
+        let mut stack = smallvec::SmallVec::<[(_, _); 12]>::new();
+        stack.push((green.kind(), green.children()));
+        while let Some((kind, rest)) = stack.last_mut() {
+            match rest.next() {
+                None => {
+                    stack.pop();
+                }
+                Some(rowan::NodeOrToken::Node(n)) => {
+                    if n.kind() == K::InlineDocumentExpression.into()
+                        || n.kind() == K::BlockDocumentExpression.into()
+                        || n.kind() == K::RuleExpression.into()
+                        || n.kind() == K::RuleLiteral.into()
+                    {
+                        return None;
+                    }
+                    stack.push((n.kind(), n.children()));
+                }
+                Some(rowan::NodeOrToken::Token(t)) => {
+                    if t.kind() == K::SigilIdentifier.into() {
+                        self.require(i);
+                    }
+                    if t.kind() != K::Identifier.into() && t.kind() != K::Operator.into() {
+                        continue;
+                    }
+                    if let Some(&j) = names.get(t.text()) {
+                        if self.required[i] {
+                            self.require(j);
+                        } else if self.required[j] {
+                            self.require(i);
+                        } else if i != j {
+                            self.edges[i].push(j);
+                            self.edges[j].push(i);
+                        }
+                    } else if (*kind == K::IdentifierExpression.into()
+                        || *kind == K::PrefixOperatorUse.into()
+                        || *kind == K::NullfixOperatorUse.into())
+                        && t.kind() == K::Identifier.into()
+                        && !self.required[i]
+                        && !matches!(t.text(), "true" | "false")
+                        && !params.contains(t.text())
+                    {
+                        self.require(i);
+                    }
+                }
+            }
+        }
+        Some(())
+    }
+
+    fn close(&mut self) {
+        while let Some(i) = self.work.pop() {
+            for &j in &self.edges[i] {
+                if !std::mem::replace(&mut self.required[j], true) {
+                    self.work.push(j);
+                }
+            }
+        }
+    }
+}

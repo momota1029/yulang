@@ -450,3 +450,108 @@ fn unused_calls_need_an_arrow_even_without_record_or_list_constraints() {
     assert_eq!(run("our apply f = f 1\napply (\\x -> x)").0, ["1"]);
     assert!(compile("our mixed x = if x: 1 else: (\\y -> y)").is_ok());
 }
+
+fn run_cli(source: &str) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["run", "--print-roots", "-e", source])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn run_reports_an_independent_type_error_after_emitting_output_once() {
+    for source in [
+        "say 41\nmy bad(x:int):int = x + false\n42",
+        "my bad(x:int):int = x + false\nsay 41\n42",
+        "my f x = g x\nsay: f 40\nmy g x = x+1\nmy bad x = 1 2",
+    ] {
+        let error = compile(source).err().unwrap();
+        let result = run_cli(source);
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"41\n");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        let location = format!("<eval>.yu:{:?}: {:?}", error.range, error.cause);
+        assert!(stderr.contains(&location), "{stderr}");
+    }
+}
+
+#[test]
+fn run_keeps_both_an_abort_and_the_remaining_type_error() {
+    let invalid = "my bad(x:int):int = x + false";
+    let source = format!("say 41\nbuiltin::abort \"stopped\"\n{invalid}");
+    let result = run_cli(&source);
+    assert!(!result.status.success());
+    assert_eq!(result.stdout, b"41\n");
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.starts_with("stopped\n"), "{stderr}");
+    assert!(stderr.contains("InconsistentTypes"), "{stderr}");
+    assert!(stderr.contains("3 | my bad"), "{stderr}");
+
+    let result = run_cli("say 41\nbuiltin::abort \"stopped\"\nmy unused x = x+1");
+    assert!(!result.status.success());
+    assert_eq!(result.stdout, b"41\n");
+    assert_eq!(result.stderr, b"stopped\n");
+}
+
+#[test]
+fn roots_dependencies_and_initializers_are_checked_before_running() {
+    for source in [
+        "say 41\nbad 1\nmy bad(x:int):int = x + false",
+        "say 41\nmy a x = bad x\nmy bad(x:int):int = x + false\na 1",
+        "say 41\nmy a x = bad x\nmy bad(x:int):int = x + false\nmy y = a 1",
+        "say 41\nmy x = 1 2\nmy other x = x",
+        "say 41\nmy x = 1+2\nmy bad(y:int):int = x + false",
+        "say 41\npub bad(x:int):int = x + false",
+        "say 41\nmy bad(x:int):int = x + false\nmy bad x = x",
+    ] {
+        assert!(compile(source).is_err(), "{source}");
+        let result = run_cli(source);
+        assert!(!result.status.success(), "{source}");
+        assert!(result.stdout.is_empty(), "{source}");
+        assert!(!result.stderr.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn running_does_not_repeat_earlier_roots_or_evaluate_unused_bodies() {
+    let source = "my spare n = if n == 0: 0 else: spare (n - 1)
+my first x = second x
+my second x = x+1
+say: first 41
+my a = say 43
+first 43";
+    let result = run_cli(source);
+    assert!(result.status.success(), "{:?}", result.stderr);
+    assert_eq!(result.stdout, b"42\n43\nrun roots [(), 44]\n");
+}
+
+#[test]
+fn run_api_distinguishes_a_preflight_error_from_an_error_after_io() {
+    use yu_core::effect::nominal::syntax::script::{Host, ScriptError};
+    let lib = Prelude::standard().unwrap();
+    let mut out = Vec::new();
+    let src = "say 41\nmy bad(x:int):int = x + false";
+    let run = |source: &str, host, out: &mut Vec<u8>| {
+        lib.run_at(source.into(), None, out, 100, host, &[])
+    };
+    assert!(matches!(
+        run(&format!("{src}\nbad 0"), Host::Native, &mut out),
+        Err(ScriptError::Compile(_))
+    ));
+    assert!(out.is_empty());
+    assert!(matches!(
+        run(src, Host::Unsupported, &mut out),
+        Err(ScriptError::Both(RunError::Abort(msg), _)) if msg.contains("std::io::console::out")
+    ));
+    let mut full: &mut [u8] = &mut [];
+    assert!(matches!(
+        lib.run_at(src.into(), None, &mut full, 100, Host::Native, &[]),
+        Err(ScriptError::Both(RunError::Io(e), _)) if e.kind() == std::io::ErrorKind::WriteZero
+    ));
+    assert!(out.is_empty());
+    assert!(matches!(
+        run(src, Host::Native, &mut out),
+        Err(ScriptError::AfterRun(_))
+    ));
+    assert_eq!(out, b"41\n");
+}

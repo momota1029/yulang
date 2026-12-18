@@ -115,14 +115,14 @@ impl Prelude {
     pub(in super::super) fn recursive_library(
         &self,
         root: &Node,
+        items: impl Iterator<Item = Node>,
         types: &super::super::declarations::Scope,
         cache: Option<(&Objects, &mut Objects)>,
     ) -> Result<Library, Diagnostic> {
         let mut seen = HashSet::new();
         let mut shadowed = HashSet::new();
         let mut candidates = Vec::new();
-        for (index, item) in root
-            .children()
+        for (index, item) in items
             .filter(|n| n.kind() == K::BindingStatement)
             .enumerate()
         {

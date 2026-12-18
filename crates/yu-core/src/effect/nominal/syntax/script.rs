@@ -24,6 +24,8 @@ mod bindings;
 mod centers;
 mod console;
 mod control;
+mod demand;
+pub use demand::ScriptError;
 mod effects;
 mod host;
 use effects::Tag;
@@ -65,6 +67,7 @@ mod word_tests;
 enum Reuse<'a, 'b> {
     Components(&'a mut rows::Revision<'b>),
     Document(&'a mut document::Inputs),
+    Items(&'a [Node]),
 }
 
 pub struct Script {
@@ -290,10 +293,11 @@ impl Prelude {
         mut tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
-        let (revision, document) = match reuse {
-            Some(Reuse::Components(revision)) => (Some(revision), None),
-            Some(Reuse::Document(inputs)) => (None, Some(inputs)),
-            None => (None, None),
+        let (revision, document, items) = match reuse {
+            Some(Reuse::Components(revision)) => (Some(revision), None, None),
+            Some(Reuse::Document(inputs)) => (None, Some(inputs), None),
+            Some(Reuse::Items(items)) => (None, None, Some(items)),
+            None => (None, None, None),
         };
         let super::surface::Surface {
             root,
@@ -358,9 +362,21 @@ impl Prelude {
                 && !time
                 && !test
         });
+        // Demand partitions contain only ordinary file-scope statements.
+        // Feed exactly the same view to the recursive and script compilers.
+        let stream = || {
+            items.into_iter().flatten().cloned().chain(
+                items
+                    .is_none()
+                    .then(|| super::modules::Link::stream(link.as_ref(), &root))
+                    .into_iter()
+                    .flatten(),
+            )
+        };
         if link.is_none() {
             d.library = self.recursive_library(
                 &root,
+                stream(),
                 &d.types,
                 revision.as_deref_mut().and_then(|r| r.objects()),
             )?;
@@ -424,7 +440,7 @@ impl Prelude {
         let mut statements = Vec::new();
         let headers = link.iter().flat_map(|l| l.headers.iter().cloned());
         let mut fixed_prefix = self.standard_entry && link.is_none() && !test && !testing && !flow;
-        for item in headers.chain(super::modules::Link::stream(link.as_ref(), &root)) {
+        for item in headers.chain(stream()) {
             if matches!(
                 item.kind(),
                 K::TypeDeclaration
@@ -575,7 +591,7 @@ impl Prelude {
         }
         d.effects.catalog.resolve_return_rows()?;
         if handlers || link.is_some() {
-            d.check_arms(super::modules::Link::stream(link.as_ref(), &root));
+            d.check_arms(stream());
         }
         d.effects.catalog.link_errors()?;
         d.infer_host_wrappers(fixed_prefix)?;

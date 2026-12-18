@@ -7,7 +7,7 @@ use std::{
 };
 use yu_core::effect::nominal::syntax::{
     Cause, Prelude,
-    script::{Host, RunError},
+    script::{Host, RunError, ScriptError},
 };
 
 fn type_origins(
@@ -265,15 +265,14 @@ fn run() -> Result<ExitCode, String> {
             .map_err(diagnostic)?;
         return Ok(test(suite));
     }
-    let (script, report) = if types {
-        prelude.inspect_at(text.clone(), file)
-    } else {
-        prelude
-            .compile_at(text.clone(), file, false)
-            .map(|s| (s, Vec::new()))
-    }
-    .map_err(diagnostic)?;
     if mode.as_deref() == Some("check") {
+        if !types {
+            prelude
+                .compile_at(text.clone(), file, false)
+                .map_err(diagnostic)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        let (_, report) = prelude.inspect_at(text.clone(), file).map_err(diagnostic)?;
         let mut abbreviated = false;
         for (name, ty) in report {
             let ty = ty.as_deref().unwrap_or("…");
@@ -289,14 +288,22 @@ fn run() -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let result = script
-        .run_with_args(
+    let result = prelude
+        .run_at(
+            text.clone(),
+            file,
             &mut io::stdout().lock(),
             depth.unwrap_or(65_536),
             host.unwrap_or_default(),
             &script_args,
         )
-        .map_err(runtime_error)?;
+        .map_err(|e| match e {
+            ScriptError::Runtime(e) => runtime_error(e),
+            ScriptError::Compile(e) | ScriptError::AfterRun(e) => diagnostic(e),
+            ScriptError::Both(run, check) => {
+                format!("{}\n{}", runtime_error(run), diagnostic(check))
+            }
+        })?;
     if print {
         println!("run roots [{}]", result.join(", "));
     }
