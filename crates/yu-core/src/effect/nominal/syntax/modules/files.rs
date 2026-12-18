@@ -79,6 +79,10 @@ impl Directories {
 pub(in super::super) struct ParsedFiles(Vec<(SourceFile, Surface)>);
 
 impl ParsedFiles {
+    pub(in super::super) fn surfaces(&self) -> impl Iterator<Item = &Surface> {
+        self.0.iter().map(|(_, surface)| surface)
+    }
+
     pub(super) fn truncate(&mut self, count: usize) {
         self.0.truncate(count);
     }

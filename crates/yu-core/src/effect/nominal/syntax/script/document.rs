@@ -8,6 +8,8 @@ use super::super::{
 };
 use super::*;
 use std::path::{Path, PathBuf};
+mod project;
+use project::Project;
 
 /// One entry file, one standard prelude and one instrumented rendering format.
 /// A successful build returns the checked program and whether code was
@@ -18,6 +20,7 @@ pub struct ManuscriptSession {
     cached: Option<Compiled>,
     prefix: Option<Prefix>,
     parsed: modules::ParsedFiles,
+    project: Option<Project>,
 }
 
 // The root parser gives a final manuscript all remaining bytes. Keep the
@@ -115,6 +118,7 @@ impl ManuscriptSession {
             cached: None,
             prefix: None,
             parsed: Default::default(),
+            project: None,
         }
     }
 
@@ -141,6 +145,7 @@ impl ManuscriptSession {
     /// parser to open the actual project on the first request.
     #[cfg(feature = "preview-cache")]
     pub fn discard_syntax_cache(&mut self) {
+        self.project = None;
         self.prefix = None;
         self.parsed = Default::default();
     }
@@ -149,11 +154,28 @@ impl ManuscriptSession {
         &mut self,
         text: Arc<str>,
         sources: Option<&modules::Sources>,
-        literal: impl FnMut(&str),
+        mut literal: impl FnMut(&str),
     ) -> Result<(&Script, bool), Diagnostic> {
         let mut lib = Prelude::standard()?.clone();
         lib.render_site = Some(self.site);
         let surface = Prefix::parse(&mut self.prefix, &lib, text.clone())?;
+        if let (Some(project), Some(old), Some(files)) = (&self.project, &mut self.cached, sources)
+            && project
+                .rebind(
+                    old,
+                    &lib,
+                    files,
+                    &surface,
+                    &text,
+                    &mut self.parsed,
+                    &mut literal,
+                )
+                .is_some()
+        {
+            return Ok((&self.cached.as_ref().unwrap().script, true));
+        }
+        // The parser cache can now describe a partially linked revision.
+        self.project = None;
         let link = lib.link_script(
             &surface,
             Some(&self.file),
@@ -164,6 +186,11 @@ impl ManuscriptSession {
         render::math_literals(&surface.root, link.as_ref(), literal);
         let mut inputs = Inputs::default();
         let mut key = Key::extract(&surface, &text, link.as_ref(), &mut inputs);
+        let project = if link.is_some() && key.is_some() {
+            sources.and_then(|files| Project::remember(files, &surface, &self.parsed))
+        } else {
+            None
+        };
         let reused = key.is_some()
             && self.cached.as_mut().is_some_and(|old| {
                 old.key == key
@@ -210,6 +237,7 @@ impl ManuscriptSession {
                 first: inputs.first,
             });
         }
+        self.project = project;
         Ok((&self.cached.as_ref().unwrap().script, reused))
     }
 }

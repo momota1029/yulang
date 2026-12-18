@@ -61,7 +61,7 @@ pub(super) fn math_literals(
     }
 }
 
-fn file_literals(root: &Node, literal: &mut impl FnMut(&str)) {
+pub(super) fn file_literals(root: &Node, literal: &mut impl FnMut(&str)) {
     // Only token spelling matters. No parent handles, offsets or other
     // red nodes are needed, even for a deeply nested source.
     let green = root.green();
