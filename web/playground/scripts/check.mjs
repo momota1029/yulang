@@ -32,6 +32,25 @@ for (const {error} of [overflowEdit, overflowFresh]) {
 }
 assert.deepEqual(run(finiteSource).roots, ["7"]);
 
+const scalarSource = String.raw`// 編集 🦋
+our dormant() = "\u{D7FF}"
+7`;
+const scalarValid = run(scalarSource);
+assert.equal(scalarValid.error, null);
+const scalarLiteral = String.raw`"\u{D7FF}"`;
+const scalarAt = Buffer.byteLength(scalarSource.slice(0, scalarSource.indexOf(scalarLiteral)));
+const scalarInvalid = String.raw`"\u{110000}"`;
+const scalarEdited = JSON.parse(playground.run_edit(scalarAt, scalarAt + scalarLiteral.length, scalarInvalid));
+const scalarFresh = JSON.parse(new Playground().run(scalarSource.replace(scalarLiteral, scalarInvalid)));
+assert.deepEqual(scalarEdited.error, scalarFresh.error);
+assert.equal(scalarEdited.error.message, "Unsupported(StringLiteral)");
+assert.equal(scalarEdited.error.start, scalarAt);
+assert.equal(scalarEdited.error.end, scalarAt + scalarInvalid.length);
+const scalarRestored = JSON.parse(playground.run_edit(scalarAt, scalarAt + scalarLiteral.length, scalarLiteral));
+assert.equal(scalarRestored.error, null);
+assert.deepEqual(scalarRestored.types, scalarValid.types);
+assert.deepEqual(scalarRestored.roots, scalarValid.roots);
+
 const blocks = read("../../../examples/yumark_blocks.yu").toString("utf8");
 const rendered = run(blocks);
 assert.equal(rendered.error, null);

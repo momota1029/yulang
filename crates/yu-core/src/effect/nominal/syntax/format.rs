@@ -10,8 +10,6 @@ pub(super) fn parts(n: &Node) -> Result<Vec<Chunk>, Node> {
 
 /// Decode the same literal escapes in expressions and static tokens.
 pub(super) fn escape(node: &Node) -> Option<char> {
-    use yu_syntax::SyntaxKind as K;
-
     match node.to_string().as_str() {
         "\\0" => return Some('\0'),
         "\\n" => return Some('\n'),
@@ -21,17 +19,21 @@ pub(super) fn escape(node: &Node) -> Option<char> {
         "\\\\" => return Some('\\'),
         _ => {}
     }
+    unicode_escape(&node.green())
+}
 
+pub(super) fn unicode_escape(node: &rowan::GreenNodeData) -> Option<char> {
+    use yu_syntax::SyntaxKind as K;
     // Only a complete Unicode escape in the lossless tree is valid.
-    let mut parts = node.children_with_tokens();
+    let mut parts = node.children();
     let lead = parts.next()?.into_token()?;
     let start = parts.next()?.into_token()?;
     let hex = parts.next()?.into_token()?;
     let end = parts.next()?.into_token()?;
-    if lead.kind() != K::StringEscapeLead
-        || start.kind() != K::StringEscapeUnicodeStart
-        || hex.kind() != K::StringEscapeUnicodeHex
-        || end.kind() != K::StringEscapeUnicodeEnd
+    if lead.kind() != K::StringEscapeLead.into()
+        || start.kind() != K::StringEscapeUnicodeStart.into()
+        || hex.kind() != K::StringEscapeUnicodeHex.into()
+        || end.kind() != K::StringEscapeUnicodeEnd.into()
         || parts.next().is_some()
     {
         return None;

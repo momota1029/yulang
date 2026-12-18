@@ -125,6 +125,55 @@ fn check_stdin(flag: &str, source: &str) -> Output {
 }
 
 #[test]
+fn invalid_unicode_scalars_fail_even_in_unused_strings() {
+    for (source, literal) in [
+        (
+            r#"our latent() = "\u{D800}"
+7"#,
+            r#""\u{D800}""#,
+        ),
+        (
+            r#"our outer() = {my latent() = "\u{110000}"; 7}
+outer()"#,
+            r#""\u{110000}""#,
+        ),
+        (
+            r#"our ignore f = 7
+ignore (\() -> "\u{FFFFFFFFF}")"#,
+            // The ordinary lambda literal node owns its leading space.
+            r#" "\u{FFFFFFFFF}""#,
+        ),
+    ] {
+        let start = source.find(literal).unwrap();
+        for out in [
+            cli(&["run", "-e", source]),
+            check_stdin("--types-full", source),
+        ] {
+            assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                stderr.contains(&format!(
+                    ":{start}..{}: Unsupported(StringLiteral)",
+                    start + literal.len()
+                )),
+                "{stderr}"
+            );
+        }
+    }
+    let valid = cli(&[
+        "run",
+        "-e",
+        r#"say "\u{D7FF}\u{E000}\u{10FFFF}"
+say "\\u{D800}""#,
+    ]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(
+        String::from_utf8(valid.stdout).unwrap(),
+        "\u{D7FF}\u{E000}\u{10FFFF}\n\\u{D800}\n"
+    );
+}
+
+#[test]
 fn overflow_in_an_unused_float_literal_is_a_source_error() {
     for source in [
         "our dormant() = 1e309\n7",

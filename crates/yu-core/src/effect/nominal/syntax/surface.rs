@@ -1,7 +1,7 @@
 //! §1.2. Project the checked, lossless CST once, before collecting names.
 //! Doc declarations are trivia for every semantic consumer. Keep their
 //! original bytes, including newlines, so all source offsets remain valid.
-use super::{Diagnostic, K, Node};
+use super::{Cause, Diagnostic, K, Node};
 use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 
 mod edit;
@@ -64,7 +64,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
     let mut testing = false;
     let mut math = false;
     let mut math_type = false;
-    let mut stack = vec![Frame::new(root)];
+    let mut stack = vec![Frame::new(root, 0)];
     let mut offset = 0;
     let root = loop {
         let frame = stack.last_mut().unwrap();
@@ -76,13 +76,33 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 offset = end;
             }
             Some(NodeOrToken::Node(node)) => {
+                if node.kind() == K::StringEscape.into()
+                    && frame.node.kind() == K::StringLiteral.into()
+                    && node
+                        .children()
+                        .any(|part| part.kind() == K::StringEscapeUnicodeStart.into())
+                    && frame.node.children().any(|part| {
+                        part.into_token()
+                            .is_some_and(|t| t.kind() == K::StringStart.into() && t.text() == "\"")
+                    })
+                    && super::format::unicode_escape(node).is_none()
+                {
+                    return Err(Diagnostic {
+                        range: frame.start..frame.start + usize::from(frame.node.text_len()),
+                        cause: Cause::Unsupported(K::StringLiteral),
+                        source: None,
+                        constructor: None,
+                        shape: None,
+                        origins: None,
+                    });
+                }
                 if node.kind() == K::UseTree.into() && frame.node.kind() == K::YmInlineRef.into() {
                     sites.embeds.push(rowan::TextSize::from(offset as u32));
                 }
                 math |= node.kind() == K::InlineMathExpression.into()
                     || node.kind() == K::BlockMathExpression.into();
                 handlers |= node.kind() == K::CatchArm.into();
-                stack.push(Frame::new(node));
+                stack.push(Frame::new(node, offset));
             }
             Some(NodeOrToken::Token(t)) => {
                 let kind = frame.node.kind();
@@ -291,14 +311,16 @@ struct Frame<'a> {
     node: &'a GreenNodeData,
     rest: Children<'a>,
     edits: Vec<(usize, Element)>,
+    start: usize,
 }
 
 impl<'a> Frame<'a> {
-    fn new(node: &'a GreenNodeData) -> Self {
+    fn new(node: &'a GreenNodeData, start: usize) -> Self {
         Self {
             node,
             rest: node.children(),
             edits: Vec::new(),
+            start,
         }
     }
 
