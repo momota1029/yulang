@@ -29,6 +29,7 @@ mod inherited;
 mod receivers;
 mod render;
 pub(super) use receivers::UnaryTable;
+pub(super) use render::TextMember;
 mod premises;
 mod projections;
 pub(super) use premises::Dependency;
@@ -122,6 +123,7 @@ pub(super) enum Calls {
     Delegate(Rc<application::Delegate>),
     Combine(Rc<application::Combine>),
     Leaf,
+    Text(Rc<TextMember>),
     MayReenter,
 }
 
@@ -560,6 +562,7 @@ impl Catalog {
         self.methods.contains_key(method)
     }
 
+    #[cfg(test)]
     fn select(
         &self,
         owner: &str,

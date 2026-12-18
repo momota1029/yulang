@@ -6,6 +6,8 @@ use super::*;
 mod cells;
 pub(super) use cells::Cells;
 mod fragment;
+mod members;
+use members::Format;
 mod path;
 use fragment::Fragment;
 use path::Visit;
@@ -141,27 +143,22 @@ impl Cache {
     fn start(
         &mut self,
         d: &Driver<'_>,
-        format: &Data,
+        format: &Format,
         site: &Node,
         count: usize,
-        prechecked: bool,
     ) -> Option<Cursor<'_>> {
-        let Data::Record(Some(owner), _) = format else {
-            return None;
-        };
-        // The path preflight checks this before choosing to skip the scan.
-        if !prechecked {
-            d.attached.closed_leaf(d.lib, owner, site)?;
-        }
+        let owner = format.owner()?;
+        format.text(d, "render_inline")?;
         let size = count * 2 - 1;
-        let previous =
-            self.old.runs.get(self.next.len()).filter(|run| {
-                run.owner == *owner && run.depth == d.depth && run.code.len() == size
-            });
+        let previous = self
+            .old
+            .runs
+            .get(self.next.len())
+            .filter(|run| run.owner == owner && run.depth == d.depth && run.code.len() == size);
         let run = self.next.len();
         self.next.push(Run {
             start: site.text_range().start(),
-            owner: owner.clone(),
+            owner: owner.to_owned(),
             depth: d.depth,
             code: Vec::with_capacity(size),
             ends: Vec::with_capacity(size),
@@ -174,7 +171,7 @@ impl Cache {
             individual: self.old.individual,
             previous,
             current: self.next.last_mut()?,
-            joins: d.attached.closed_join(d.lib, owner).is_some(),
+            joins: format.join(d).is_some(),
             reused: &mut self.reused,
         })
     }
@@ -250,12 +247,13 @@ impl Driver<'_> {
             .get(yumark::FORMAT)
             .cloned()
             .ok_or_else(|| unsupported(n))?;
+        let format = Format::new(format);
         let path = self
             .render_code
             .as_ref()
             .and_then(|c| c.path(self, &format, n));
         if let Some(path) = path {
-            return self.draw_run(env, n, format, Drawing::Splice(path));
+            return self.draw_run(env, n, &format, Drawing::Splice(path));
         }
         match yumark::plan(n)? {
             yumark::Plan::Scoped(steps) => {
@@ -273,7 +271,7 @@ impl Driver<'_> {
                         yumark::Step::Draw(p) => items.push(self.draw_run(
                             &mut local,
                             n,
-                            format.clone(),
+                            &format,
                             Drawing::Full(p.into()),
                         )?),
                     }
@@ -281,9 +279,9 @@ impl Driver<'_> {
                 if items.len() == 1 {
                     return Ok(items.pop().unwrap());
                 }
-                self.pack_blocks(env, n, format, items)
+                self.pack_blocks(env, n, format.value, items)
             }
-            yumark::Plan::Single(plan) => self.draw_run(env, n, format, Drawing::Full(plan)),
+            yumark::Plan::Single(plan) => self.draw_run(env, n, &format, Drawing::Full(plan)),
             yumark::Plan::Blocks(ps) => self.draw_blocks(env, n, format, ps),
         }
     }
@@ -292,14 +290,14 @@ impl Driver<'_> {
         &mut self,
         env: &mut Env,
         n: &Node,
-        format: Data,
+        format: Format,
         ps: Vec<yumark::Paragraph>,
     ) -> Check<Data> {
         let mut items = Vec::with_capacity(ps.len());
         for p in ps {
-            items.push(self.draw_run(env, n, format.clone(), Drawing::Full(p.into()))?);
+            items.push(self.draw_run(env, n, &format, Drawing::Full(p.into()))?);
         }
-        self.pack_blocks(env, n, format, items)
+        self.pack_blocks(env, n, format.value, items)
     }
 
     fn pack_blocks(
@@ -366,7 +364,13 @@ impl Driver<'_> {
         Ok(name)
     }
 
-    fn draw_run(&mut self, env: &mut Env, n: &Node, format: Data, drawing: Drawing) -> Check<Data> {
+    fn draw_run(
+        &mut self,
+        env: &mut Env,
+        n: &Node,
+        format: &Format,
+        drawing: Drawing,
+    ) -> Check<Data> {
         let (method, count, paragraph) = match &drawing {
             Drawing::Splice(p) => (
                 "render_inline",
@@ -387,13 +391,7 @@ impl Driver<'_> {
             if method != "render_inline" || count < 2 {
                 return None;
             }
-            c.start(
-                self,
-                &format,
-                n,
-                count,
-                matches!(drawing, Drawing::Splice(_)),
-            )
+            c.start(self, format, n, count)
         });
         let mut visit = |event: Visit<'_>| {
             let step = match event {
@@ -453,9 +451,9 @@ impl Driver<'_> {
             }
             let value = match args {
                 Inputs::One(leaf, key) => {
-                    let mut receiver = format.clone();
+                    let mut receiver = None;
                     if let Some((owner, slot)) = self.lib.render_site
-                        && let Data::Record(Some(id), fields) = &mut receiver
+                        && let Data::Record(Some(id), fields) = &format.value
                         && id == owner
                         && fields.contains_key(slot)
                     {
@@ -470,14 +468,27 @@ impl Driver<'_> {
                             return Err(mismatch(site));
                         }
                         let marker = self.document_site(n, leaf);
-                        Rc::make_mut(fields)
-                            .insert(slot.to_owned(), Data::Scalar(Base::Str, marker));
+                        let mut fields = fields.as_ref().clone();
+                        fields.insert(slot.to_owned(), Data::Scalar(Base::Str, marker));
+                        receiver = Some(Data::Record(Some(id.clone()), Rc::new(fields)));
                     }
-                    self.call_dictionary(env, receiver, method, key, site, n)?
+                    if let Data::Scalar(Base::Str, expr) = &key
+                        && let Some(member) = format.text(self, method)
+                    {
+                        member.apply(self, expr, None)?
+                    } else {
+                        let receiver = receiver.unwrap_or_else(|| format.value.clone());
+                        self.call_dictionary(env, receiver, method, key, site, n)?
+                    }
+                }
+                Inputs::Pair(Data::Scalar(Base::Str, ref l), Data::Scalar(Base::Str, ref r))
+                    if let Some(member) = format.join(self) =>
+                {
+                    member.apply(self, l, Some(r))?
                 }
                 Inputs::Pair(left, right) => self.call_unary(
                     apply::CallScope::direct(env),
-                    format.clone(),
+                    format.value.clone(),
                     "join_inline",
                     attached::UnaryArgs::Pair(left, right),
                     n,
@@ -515,7 +526,12 @@ impl Driver<'_> {
             self.attached
                 .renderer("render_block")
                 .ok_or_else(|| unsupported(n))?;
-            self.call_dictionary(env, format, "render_block", drawn, n, n)
+            if let Data::Scalar(Base::Str, expr) = &drawn
+                && let Some(member) = format.text(self, "render_block")
+            {
+                return member.apply(self, expr, None);
+            }
+            self.call_dictionary(env, format.value.clone(), "render_block", drawn, n, n)
         } else {
             Ok(drawn)
         }

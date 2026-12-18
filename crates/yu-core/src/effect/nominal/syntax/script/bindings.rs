@@ -615,11 +615,19 @@ impl Driver<'_> {
     }
 
     pub(super) fn call_body(&mut self, local: &mut Env, body: &Node) -> Check<Data> {
+        self.with_call(body, |d| d.expr(local, body))
+    }
+
+    pub(super) fn with_call(
+        &mut self,
+        body: &Node,
+        run: impl FnOnce(&mut Self) -> Check<Data>,
+    ) -> Check<Data> {
         if self.depth >= 64 {
             return Err(unsupported(body));
         }
         self.depth += 1;
-        let result = self.expr(local, body);
+        let result = run(self);
         self.depth -= 1;
         result
     }

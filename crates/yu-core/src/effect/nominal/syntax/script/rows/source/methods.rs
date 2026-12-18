@@ -12,6 +12,9 @@ impl Driver<'_> {
         if let Some(calls) = body.checked.get() {
             return Ok(calls.clone());
         }
+        if let Some(code) = self.attached.direct_text(self.lib, body) {
+            return Ok(attached::Calls::Text(code));
+        }
         let (g, _, now, out) = self.method_graph(body, None)?;
         let expr = &body.expr;
         let nominal = |id| {

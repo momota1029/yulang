@@ -32,19 +32,17 @@ impl Cache {
         self.edit = Some(Edit { site, index, leaf });
     }
 
-    pub(super) fn path(&self, d: &Driver<'_>, format: &Data, n: &Node) -> Option<Path> {
+    pub(super) fn path(&self, d: &Driver<'_>, format: &Format, n: &Node) -> Option<Path> {
         let edit = self.edit.as_ref()?;
         if edit.site != *n {
             return None;
         }
         let old = self.old.runs.get(self.next.len())?;
-        let Data::Record(Some(owner), _) = format else {
-            return None;
-        };
-        if old.start != n.text_range().start() || old.owner != *owner || old.depth != d.depth {
+        let owner = format.owner()?;
+        if old.start != n.text_range().start() || old.owner != owner || old.depth != d.depth {
             return None;
         }
-        d.attached.closed_leaf(d.lib, owner, n)?;
+        format.text(d, "render_inline")?;
         let count = old.code.len().div_ceil(2);
         let (mut first, mut len, mut k) = (0, count, edit.index);
         if k >= count {

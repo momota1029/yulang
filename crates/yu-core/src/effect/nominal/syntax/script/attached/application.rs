@@ -139,6 +139,12 @@ impl Driver<'_> {
                         delegate = Some(plan.left.clone());
                         continue;
                     }
+                    Calls::Text(code) => {
+                        let Data::Scalar(Base::Str, expr) = &key else {
+                            return Err(mismatch(site));
+                        };
+                        break code.apply(self, expr, None)?;
+                    }
                     Calls::Leaf => false,
                     Calls::MayReenter => true,
                 };
@@ -240,7 +246,15 @@ impl Driver<'_> {
                 .answer(&value, signature.id, InputKey::Unary, method, site)?
                 .height
         };
-        let reenter = matches!(self.check_method_body(&body)?, Calls::MayReenter);
+        let calls = self.check_method_body(&body)?;
+        if let (
+            Calls::Text(code),
+            UnaryArgs::Pair(Data::Scalar(Base::Str, left), Data::Scalar(Base::Str, right)),
+        ) = (&calls, &args)
+        {
+            return code.apply(self, left, Some(right));
+        }
+        let reenter = matches!(calls, Calls::MayReenter);
         let mut local = Env::default();
         local.inherit(env);
         local.insert(body.receiver.clone(), value.represented());
