@@ -1,6 +1,6 @@
 //! A single unbreakable display. Shape each cell once, then compute shared
 //! column starts in font units. The object's baseline is the first row.
-use super::{Error, Font, KrillaGlyph, Point, Shaper, Surface};
+use super::{Error, KrillaGlyph, Page, Point, Shaper};
 
 pub(super) struct Grid {
     cells: Vec<(String, Vec<KrillaGlyph>)>,
@@ -55,7 +55,7 @@ impl Grid {
         })
     }
 
-    pub fn paint(&self, surface: &mut Surface<'_>, font: &Font, x: f32, y: f32, size: f32) {
+    pub fn paint(&self, page: &mut dyn Page, face: usize, ink: [u8; 3], x: f32, y: f32, size: f32) {
         let n = self.starts.len();
         for (i, (text, items)) in self.cells.iter().enumerate() {
             if items.is_empty() {
@@ -63,14 +63,7 @@ impl Grid {
             }
             let left = x + self.starts[i % n] as f32 * self.scale;
             let top = y + (i / n) as f32 * self.step as f32 * self.scale;
-            surface.draw_glyphs(
-                Point::from_xy(left, top),
-                items,
-                font.clone(),
-                text,
-                size,
-                false,
-            );
+            page.text(Point::from_xy(left, top), items, face, text, size, ink);
         }
     }
 }

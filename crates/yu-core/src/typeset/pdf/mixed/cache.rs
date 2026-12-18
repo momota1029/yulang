@@ -26,7 +26,7 @@ impl LineCache {
                 .fonts
                 .iter()
                 .zip(fonts)
-                .all(|(a, b)| a.as_ref() == b.as_ref());
+                .all(|(a, b)| std::ptr::eq(a.as_ref(), b.as_ref()) || a.as_ref() == b.as_ref());
         if !same {
             self.entries.clear();
         }

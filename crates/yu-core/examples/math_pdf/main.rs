@@ -37,6 +37,7 @@ const SCALE: f32 = SIZE / 1000.;
 
 struct Painter<'a> {
     texts: &'a Texts,
+    bodies: &'a [Font],
     fonts: &'a [Font],
     tables: &'a [Table],
 }
@@ -60,7 +61,7 @@ impl Painter<'_> {
         }
         match mark {
             Mark::Text(id, size) => {
-                let Some((font, text, run)) = self.texts.runs.get(id) else {
+                let Some((face, text, run)) = self.texts.runs.get(id) else {
                     return false;
                 };
                 surface.set_stroke(None);
@@ -68,7 +69,7 @@ impl Painter<'_> {
                 surface.draw_glyphs(
                     Point::from_xy(x, y),
                     &run.glyphs,
-                    font.clone(),
+                    self.bodies[*face].clone(),
                     text,
                     size as f32 * scale,
                     false,
@@ -128,6 +129,7 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
         fonts,
         tables,
         texts: &Texts::default(),
+        bodies: &[],
     };
     let mut invalid = false;
     scene.visit(|x, y, mark| {
@@ -146,13 +148,14 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
 struct Layout {
     commands: String,
     files: Vec<yu_core::effect::nominal::syntax::SourceFile>,
+    texts: Texts,
 }
 
 fn layout(
     source: &Path,
     text: &str,
     args: &mut Vec<String>,
-    texts: &mut Texts,
+    bodies: &[Vec<u8>],
     mapping: bool,
     timing: &mut Timing,
     session: Option<&mut session::Editor>,
@@ -174,7 +177,7 @@ fn layout(
             .compile(text.into(), &mut strings)
             .map_err(diagnostic)?
     } else {
-        single = if mapping && texts.bodies.is_empty() {
+        single = if mapping && bodies.is_empty() {
             lib.compile_with_render_sites(text.into(), source, "paper", "site")
         } else if mapping {
             lib.compile_with_math_literals(text.into(), source, "paper", "site", |s| {
@@ -187,7 +190,7 @@ fn layout(
         &single
     };
     timing.end("compile");
-    texts.prepare(args, strings)?;
+    let texts = Texts::prepare(bodies.iter().map(Vec::as_slice), args, strings);
     let mut commands = Vec::new();
     script
         .run_with_args(&mut commands, 65_536, Host::Native, args)
@@ -197,6 +200,7 @@ fn layout(
     timing.end("references");
     Ok(Layout {
         commands: output?,
+        texts,
         files: script.render_sources().to_vec(),
     })
 }
@@ -205,12 +209,13 @@ fn flow_pdf(
     layout: Layout,
     fonts: &[Font],
     tables: &[Table],
-    mut texts: Texts,
+    bodies: Vec<Vec<u8>>,
     source: &str,
     entries: Option<&mut Vec<origins::Entry>>,
     timing: &mut Timing,
     lines: Option<&mut mixed::LineCache>,
 ) -> Result<(Scene, Vec<u8>), String> {
+    let texts = layout.texts;
     let mut sites = origins::Origins::new(entries.is_some(), layout.files);
     let (mut scene, paragraphs) = Scene::flow_observed(
         &layout.commands,
@@ -233,11 +238,19 @@ fn flow_pdf(
         })
     });
     book.columns = scene.columns;
-    let bodies = std::mem::take(&mut texts.bodies);
+    let text_fonts = if texts.runs.is_empty() {
+        Vec::new()
+    } else {
+        bodies
+            .iter()
+            .map(|data| Font::new(data.clone().into(), 0).ok_or("invalid body font"))
+            .collect::<Result<Vec<_>, _>>()?
+    };
     let painter = Painter {
         fonts,
         tables,
         texts: &texts,
+        bodies: &text_fonts,
     };
     let mut invalid = false;
     timing.end("scene");
@@ -315,7 +328,7 @@ fn build(
             Path::new(source),
             &input,
             &mut vec!["--html".into()],
-            &mut Texts::default(),
+            &[],
             true,
             &mut Timing::default(),
             session.as_deref_mut(),
@@ -391,17 +404,15 @@ fn build(
         args.insert(0, "--flow".to_owned());
     }
     timing.end("input");
-    let mut texts = Texts::default();
-    for body in bodies {
-        texts
-            .bodies
-            .push(fs::read(body).map_err(|e| format!("{body:?}: {e}"))?);
-    }
+    let bodies = bodies
+        .into_iter()
+        .map(|body| fs::read(body).map_err(|e| format!("{body:?}: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
     let rendered = layout(
         Path::new(source),
         &text,
         &mut args,
-        &mut texts,
+        &bodies,
         flow,
         &mut timing,
         session.as_deref_mut(),
@@ -420,7 +431,7 @@ fn build(
             rendered,
             &fonts,
             &tables,
-            texts,
+            bodies,
             &text,
             mapping.then_some(&mut map.entries),
             &mut timing,

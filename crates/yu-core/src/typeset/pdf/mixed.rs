@@ -31,6 +31,8 @@ pub use cache::LineCache;
 mod equations;
 pub use equations::MathBreak;
 mod grid;
+pub(super) mod output;
+pub use output::{BookTarget, Page};
 mod outline;
 mod runs;
 use runs::{Content, Run, prepare};
@@ -412,10 +414,39 @@ pub fn render_book_with_cache(
     book: &Book,
     min_gap: f32,
     max_pieces: usize,
-    mut paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
+    paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
     trace: BookTrace<'_, '_>,
     cache: Option<&mut LineCache>,
 ) -> Result<Vec<u8>, Error> {
+    let data: Vec<Data> = bodies.into_iter().map(Data::from).collect();
+    layout_book(
+        paragraphs,
+        &data,
+        book,
+        min_gap,
+        max_pieces,
+        output::Pdf {
+            pdf: krilla::Document::new(),
+            fonts: Vec::new(),
+            object: paint,
+        },
+        trace,
+        cache,
+    )
+}
+
+/// Run the same shaping, pagination and placement for any drawing target.
+/// Borrow immutable font data so a preview can retain faces across edits.
+pub fn layout_book<T: BookTarget>(
+    paragraphs: &[Paragraph],
+    data: &[Data],
+    book: &Book,
+    min_gap: f32,
+    max_pieces: usize,
+    mut target: T,
+    trace: BookTrace<'_, '_>,
+    cache: Option<&mut LineCache>,
+) -> Result<T::Output, Error> {
     let mut observe = trace.placements;
     book.validate()?;
     let s = &book.settings;
@@ -425,12 +456,10 @@ pub fn render_book_with_cache(
     if !s.japanese || s.joint || s.manuscript.is_some() || !min_gap.is_finite() || min_gap < 0. {
         return Err(Error::Geometry);
     }
-    let data: Vec<Data> = bodies.into_iter().map(Data::from).collect();
-    let fonts = data
-        .iter()
-        .map(|d| Font::new(d.clone(), 0).ok_or(Error::Font))
-        .collect::<Result<Vec<_>, _>>()?;
-    let font = fonts.first().ok_or(Error::Font)?;
+    target.prepare(data)?;
+    if data.is_empty() {
+        return Err(Error::Font);
+    }
     let mut shapers = data
         .iter()
         .map(|d| Shaper::new(d.as_ref()))
@@ -478,7 +507,7 @@ pub fn render_book_with_cache(
     let mut shaped = Vec::new();
     let mut budget = max_pieces;
     let mut automatic = Vec::new();
-    let mut pass = cache.map(|c| c.begin(&data, paragraphs.len()));
+    let mut pass = cache.map(|c| c.begin(data, paragraphs.len()));
     for (i, p) in paragraphs.iter().enumerate() {
         let (g, len) = if let Some(pass) = &mut pass {
             pass.lines(p, i, &mut shapers, geometry(i), &mut budget, &mut rows)?
@@ -572,7 +601,7 @@ pub fn render_book_with_cache(
     };
     drop(unplaced);
     (trace.phase)(BookPhase::Pages);
-    let mut pdf = krilla::Document::new();
+    let em = shapers[0].face.units_per_em() as f32;
     let mut offset = 0;
     let mut titles = Titles::default();
     // Attached notes have shifted row indices. Use the final destination
@@ -583,281 +612,258 @@ pub fn render_book_with_cache(
         .filter_map(|(p, dest)| Some((dest.as_ref()?.0, p.heading.as_ref()?)))
         .peekable();
     for (index, count) in layout.into_iter().enumerate() {
-        let mut page =
-            pdf.start_page_with(PageSettings::from_wh(s.width, s.height).ok_or(Error::Geometry)?);
-        let mut annotations = Vec::<Annotation>::new();
-        let mut surface = page.surface();
-        let origin = book.left(index);
-        let shown = titles.advance(std::iter::from_fn(|| {
-            headings
-                .next_if(|(page, _)| *page == index)
-                .map(|(_, mark)| mark)
-        }));
-        if let Some(text) = shown.pick(book.head(index)) {
-            draw::Margin {
-                left: origin,
-                width: book.width() as f32,
-                space: s.margin_y,
-                align: 0.,
-                folio: false,
+        target.page(index, s, |canvas| {
+            let origin = book.left(index);
+            let shown = titles.advance(std::iter::from_fn(|| {
+                headings
+                    .next_if(|(page, _)| *page == index)
+                    .map(|(_, mark)| mark)
+            }));
+            if let Some(text) = shown.pick(book.head(index)) {
+                draw::Margin {
+                    left: origin,
+                    width: book.width() as f32,
+                    space: s.margin_y,
+                    align: 0.,
+                    folio: false,
+                }
+                .paint(canvas, em, &geo, text, &shapers[0].label(text)?)?;
             }
-            .paint(&mut surface, font, &geo, text, &shapers[0].label(text)?)?;
-        }
-        for (line, row) in rows[offset..offset + count as usize].iter().enumerate() {
-            let runs = &shaped[row.paragraph];
-            let g = &runs.glyphs;
-            let p = &paragraphs[row.paragraph];
-            let y = s.margin_y + row.baseline as f32 / 1000.;
-            let geo = geometry(row.paragraph);
-            let origin = left(index, row);
-            let start = g.position(row.glyphs.start);
-            let inset = row.inset;
-            // An outline has a separate right-hand page field. Slide
-            // only its reserved box; the heading stays at its own inset.
-            let end = row.glyphs.end;
-            let shift = if end > row.glyphs.start
-                && let Content::Page(k) = p.runs[runs.owners[end - 1]].content
-                && p.slots[k].slot.trailing
-            {
-                (geo.width.get() as f32 - (g.position(end) - start) as f32 - inset).max(0.)
-            } else {
-                0.
-            };
-            let x = |i| {
-                let extra = if i + 1 >= end { shift } else { 0. };
-                origin + ((g.position(i) - start) as f32 + inset + extra) * geo.scale
-            };
-            // Source mapping and paint use exactly the same row origins.
-            let lines = runs.wrapped.as_ref().map_or(&p.multline, |w| &w.rows);
-            let derivation = || {
-                let size = p.runs[0].size.unwrap_or(s.size);
-                let width = geo.width.get() as f32 * geo.scale;
-                let reserve = runs
-                    .label
-                    .as_ref()
-                    .map_or(0., |(_, w)| *w as f32 * geo.scale + s.size);
-                lines.iter().enumerate().map(move |(i, (part, above))| {
-                    let slack = width - part.width as f32 * size / 1000.;
-                    let dx = if i == 0 {
-                        inset * geo.scale
-                    } else if i + 1 == lines.len() {
-                        slack - reserve
-                    } else {
-                        (slack + inset * geo.scale) / 2.
-                    };
-                    (part, origin + dx, y - *above as f32 * size / 1000., size)
-                })
-            };
-            if let Some(report) = observe.as_deref_mut() {
-                if !lines.is_empty() {
-                    for (part, left, baseline, size) in derivation() {
+            for (line, row) in rows[offset..offset + count as usize].iter().enumerate() {
+                let runs = &shaped[row.paragraph];
+                let g = &runs.glyphs;
+                let p = &paragraphs[row.paragraph];
+                let y = s.margin_y + row.baseline as f32 / 1000.;
+                let geo = geometry(row.paragraph);
+                let origin = left(index, row);
+                let start = g.position(row.glyphs.start);
+                let inset = row.inset;
+                // An outline has a separate right-hand page field. Slide
+                // only its reserved box; the heading stays at its own inset.
+                let end = row.glyphs.end;
+                let shift = if end > row.glyphs.start
+                    && let Content::Page(k) = p.runs[runs.owners[end - 1]].content
+                    && p.slots[k].slot.trailing
+                {
+                    (geo.width.get() as f32 - (g.position(end) - start) as f32 - inset).max(0.)
+                } else {
+                    0.
+                };
+                let x = |i| {
+                    let extra = if i + 1 >= end { shift } else { 0. };
+                    origin + ((g.position(i) - start) as f32 + inset + extra) * geo.scale
+                };
+                // Source mapping and paint use exactly the same row origins.
+                let lines = runs.wrapped.as_ref().map_or(&p.multline, |w| &w.rows);
+                let derivation = || {
+                    let size = p.runs[0].size.unwrap_or(s.size);
+                    let width = geo.width.get() as f32 * geo.scale;
+                    let reserve = runs
+                        .label
+                        .as_ref()
+                        .map_or(0., |(_, w)| *w as f32 * geo.scale + s.size);
+                    lines.iter().enumerate().map(move |(i, (part, above))| {
+                        let slack = width - part.width as f32 * size / 1000.;
+                        let dx = if i == 0 {
+                            inset * geo.scale
+                        } else if i + 1 == lines.len() {
+                            slack - reserve
+                        } else {
+                            (slack + inset * geo.scale) / 2.
+                        };
+                        (part, origin + dx, y - *above as f32 * size / 1000., size)
+                    })
+                };
+                if let Some(report) = observe.as_deref_mut() {
+                    if !lines.is_empty() {
+                        for (part, left, baseline, size) in derivation() {
+                            report(super::Placement {
+                                paragraph: row.paragraph,
+                                bytes: 0..p.byte_len(),
+                                page: index,
+                                row: line,
+                                left,
+                                right: left + part.width as f32 * size / 1000.,
+                                top: baseline - part.up as f32 * size / 1000.,
+                                bottom: baseline + part.down as f32 * size / 1000.,
+                            });
+                        }
+                    }
+                    let mut cluster = |bytes, left, right| {
                         report(super::Placement {
                             paragraph: row.paragraph,
-                            bytes: 0..p.byte_len(),
+                            bytes,
                             page: index,
                             row: line,
                             left,
-                            right: left + part.width as f32 * size / 1000.,
-                            top: baseline - part.up as f32 * size / 1000.,
-                            bottom: baseline + part.down as f32 * size / 1000.,
-                        });
+                            right,
+                            top: y - row.up as f32 / 1000.,
+                            bottom: y + row.down as f32 / 1000.,
+                        })
+                    };
+                    let mut i = row.glyphs.start;
+                    while lines.is_empty() && i < row.glyphs.end {
+                        let bytes = &g.items[i].text_range;
+                        let mut end = i + 1;
+                        while end < row.glyphs.end && g.items[end].text_range == *bytes {
+                            end += 1;
+                        }
+                        if g.position(end) > g.position(i) {
+                            cluster(bytes.clone(), x(i), x(end));
+                        }
+                        i = end;
+                    }
+                    if let Some((_, width)) = &runs.label {
+                        let left = origin + (geo.width.get() as u64 - width) as f32 * geo.scale;
+                        cluster(
+                            0..p.byte_len(),
+                            left,
+                            origin + geo.width.get() as f32 * geo.scale,
+                        );
                     }
                 }
-                let mut cluster = |bytes, left, right| {
-                    report(super::Placement {
-                        paragraph: row.paragraph,
-                        bytes,
-                        page: index,
-                        row: line,
+                let skip = runs
+                    .links
+                    .partition_point(|(range, _)| range.end <= row.glyphs.start);
+                for (range, target) in &runs.links[skip..] {
+                    if range.start >= row.glyphs.end {
+                        break;
+                    }
+                    let left = x(range.start.max(row.glyphs.start));
+                    let right = x(range.end.min(row.glyphs.end));
+                    let rect = Rect::from_xywh(
                         left,
-                        right,
-                        top: y - row.up as f32 / 1000.,
-                        bottom: y + row.down as f32 / 1000.,
-                    })
-                };
-                let mut i = row.glyphs.start;
-                while lines.is_empty() && i < row.glyphs.end {
-                    let bytes = &g.items[i].text_range;
-                    let mut end = i + 1;
-                    while end < row.glyphs.end && g.items[end].text_range == *bytes {
-                        end += 1;
-                    }
-                    if g.position(end) > g.position(i) {
-                        cluster(bytes.clone(), x(i), x(end));
-                    }
-                    i = end;
-                }
-                if let Some((_, width)) = &runs.label {
-                    let left = origin + (geo.width.get() as u64 - width) as f32 * geo.scale;
-                    cluster(
-                        0..p.byte_len(),
-                        left,
-                        origin + geo.width.get() as f32 * geo.scale,
-                    );
-                }
-            }
-            let skip = runs
-                .links
-                .partition_point(|(range, _)| range.end <= row.glyphs.start);
-            for (range, target) in &runs.links[skip..] {
-                if range.start >= row.glyphs.end {
-                    break;
-                }
-                let left = x(range.start.max(row.glyphs.start));
-                let right = x(range.end.min(row.glyphs.end));
-                let rect = Rect::from_xywh(
-                    left,
-                    y - row.up as f32 / 1000.,
-                    right - left,
-                    (row.up + row.down) as f32 / 1000.,
-                )
-                .ok_or(Error::Geometry)?;
-                let (page, point) = destinations
-                    .get(*target)
-                    .copied()
-                    .flatten()
+                        y - row.up as f32 / 1000.,
+                        right - left,
+                        (row.up + row.down) as f32 / 1000.,
+                    )
                     .ok_or(Error::Geometry)?;
-                let dest = Destination::Xyz(XyzDestination::new(page, point));
-                annotations.push(LinkAnnotation::new(rect, Target::Destination(dest)).into());
-            }
-            if let (Some(label), Some((items, width))) = (&p.end_label, &runs.label) {
-                surface.set_stroke(None);
-                surface.set_fill(Some(Fill::default()));
-                let left = origin + (geo.width.get() as u64 - width) as f32 * geo.scale;
-                surface.draw_glyphs(
-                    Point::from_xy(left, y),
-                    items,
-                    font.clone(),
-                    label,
-                    s.size,
-                    false,
-                );
-            }
-            let mut a = row.glyphs.start;
-            let mut stop = runs.colors.partition_point(|&(i, _)| i < a);
-            while a < row.glyphs.end {
-                while runs.colors.get(stop).is_some_and(|&(i, _)| i <= a) {
-                    stop += 1;
+                    let (page, point) = destinations
+                        .get(*target)
+                        .copied()
+                        .flatten()
+                        .ok_or(Error::Geometry)?;
+                    canvas.link(rect, page, point);
                 }
-                let color = runs.colors[..stop].last().map_or([0; 3], |&(_, c)| c);
-                let k = runs.owners[a];
-                let run = p.runs[k];
-                let size = run.size.unwrap_or(s.size);
-                if let Content::Object(obj) = run.content {
-                    if lines.is_empty() {
-                        paint(&mut surface, obj.id, x(a), y, size, color);
-                    } else {
-                        for (i, (part, left, baseline, size)) in derivation().enumerate() {
-                            if let Some(w) = &runs.wrapped {
-                                for &(id, offset) in &w.offsets[i] {
-                                    paint(
-                                        &mut surface,
-                                        id,
-                                        left + offset as f32 * size / 1000.,
-                                        baseline,
-                                        size,
-                                        color,
-                                    );
+                if let (Some(label), Some((items, width))) = (&p.end_label, &runs.label) {
+                    let left = origin + (geo.width.get() as u64 - width) as f32 * geo.scale;
+                    canvas.text(Point::from_xy(left, y), items, 0, label, s.size, [0; 3]);
+                }
+                let mut a = row.glyphs.start;
+                let mut stop = runs.colors.partition_point(|&(i, _)| i < a);
+                while a < row.glyphs.end {
+                    while runs.colors.get(stop).is_some_and(|&(i, _)| i <= a) {
+                        stop += 1;
+                    }
+                    let color = runs.colors[..stop].last().map_or([0; 3], |&(_, c)| c);
+                    let k = runs.owners[a];
+                    let run = p.runs[k];
+                    let size = run.size.unwrap_or(s.size);
+                    if let Content::Object(obj) = run.content {
+                        if lines.is_empty() {
+                            canvas.object(obj.id, x(a), y, size, color);
+                        } else {
+                            for (i, (part, left, baseline, size)) in derivation().enumerate() {
+                                if let Some(w) = &runs.wrapped {
+                                    for &(id, offset) in &w.offsets[i] {
+                                        canvas.object(
+                                            id,
+                                            left + offset as f32 * size / 1000.,
+                                            baseline,
+                                            size,
+                                            color,
+                                        );
+                                    }
+                                } else {
+                                    canvas.object(part.id, left, baseline, size, color);
                                 }
-                            } else {
-                                paint(&mut surface, part.id, left, baseline, size, color);
                             }
                         }
-                    }
-                    a += 1;
-                } else {
-                    let mut b = a + 1;
-                    let end = runs
-                        .colors
-                        .get(stop)
-                        .map_or(row.glyphs.end, |&(i, _)| i.min(row.glyphs.end));
-                    while b < end && runs.owners[b] == k {
-                        b += 1;
-                    }
-                    surface.set_stroke(None);
-                    if color == [0; 3] {
-                        surface.set_fill(Some(Fill::default()));
+                        a += 1;
                     } else {
-                        draw::color(&mut surface, color);
-                    }
-                    if let Content::Grid = run.content {
-                        runs.grid.as_ref().ok_or(Error::Geometry)?.paint(
-                            &mut surface,
-                            &fonts[run.face],
-                            x(a),
-                            y,
-                            size,
-                        );
-                    } else if let Content::Page(slot) = run.content {
-                        let reserved = runs.reserved[slot];
-                        let slot = &p.slots[slot].slot;
-                        let (page, _) = destinations
-                            .get(slot.target)
-                            .copied()
-                            .flatten()
-                            .ok_or(Error::Geometry)?;
-                        let number = book.number(page).to_string();
-                        let face = &shapers[run.face];
-                        let (items, used) = face.label(&number)?;
-                        let scale = size / face.face.units_per_em() as f32;
-                        if used > reserved {
-                            return Err(Error::Furniture(format!(
-                                "{}: page {number} requires {:.3} pt, reserved {:.3} pt",
-                                slot.description,
-                                used as f32 * scale,
-                                reserved as f32 * scale
-                            )));
+                        let mut b = a + 1;
+                        let end = runs
+                            .colors
+                            .get(stop)
+                            .map_or(row.glyphs.end, |&(i, _)| i.min(row.glyphs.end));
+                        while b < end && runs.owners[b] == k {
+                            b += 1;
                         }
-                        let left = x(a) + (reserved - used) as f32 * scale;
-                        surface.draw_glyphs(
-                            Point::from_xy(left, y),
-                            &items,
-                            fonts[run.face].clone(),
-                            &number,
-                            size,
-                            false,
-                        );
-                    } else {
-                        surface.draw_glyphs(
-                            Point::from_xy(x(a), y),
-                            &g.items[a..b],
-                            fonts[run.face].clone(),
-                            &p.text,
-                            size,
-                            false,
-                        );
+                        if let Content::Grid = run.content {
+                            runs.grid.as_ref().ok_or(Error::Geometry)?.paint(
+                                canvas,
+                                run.face,
+                                color,
+                                x(a),
+                                y,
+                                size,
+                            );
+                        } else if let Content::Page(slot) = run.content {
+                            let reserved = runs.reserved[slot];
+                            let slot = &p.slots[slot].slot;
+                            let (page, _) = destinations
+                                .get(slot.target)
+                                .copied()
+                                .flatten()
+                                .ok_or(Error::Geometry)?;
+                            let number = book.number(page).to_string();
+                            let face = &shapers[run.face];
+                            let (items, used) = face.label(&number)?;
+                            let scale = size / face.face.units_per_em() as f32;
+                            if used > reserved {
+                                return Err(Error::Furniture(format!(
+                                    "{}: page {number} requires {:.3} pt, reserved {:.3} pt",
+                                    slot.description,
+                                    used as f32 * scale,
+                                    reserved as f32 * scale
+                                )));
+                            }
+                            let left = x(a) + (reserved - used) as f32 * scale;
+                            canvas.text(
+                                Point::from_xy(left, y),
+                                &items,
+                                run.face,
+                                &number,
+                                size,
+                                color,
+                            );
+                        } else {
+                            canvas.text(
+                                Point::from_xy(x(a), y),
+                                &g.items[a..b],
+                                run.face,
+                                &p.text,
+                                size,
+                                color,
+                            );
+                        }
+                        a = b;
                     }
-                    a = b;
                 }
             }
-        }
-        offset += count as usize;
-        if let Some((folio, align)) = book.folio(index) {
-            surface.set_stroke(None);
-            draw::Margin {
-                left: origin,
-                width: book.width() as f32,
-                space: book.bottom,
-                align,
-                folio: true,
+            offset += count as usize;
+            if let Some((folio, align)) = book.folio(index) {
+                draw::Margin {
+                    left: origin,
+                    width: book.width() as f32,
+                    space: book.bottom,
+                    align,
+                    folio: true,
+                }
+                .paint(canvas, em, &geo, &folio, &shapers[0].label(&folio)?)?;
             }
-            .paint(&mut surface, font, &geo, &folio, &shapers[0].label(&folio)?)?;
-        }
-        surface.finish();
-        for a in annotations {
-            page.add_annotation(a);
-        }
-        page.finish();
+            Ok(())
+        })?;
     }
     (trace.phase)(BookPhase::Drawing);
-    let bytes = pdf.finish().map_err(Error::Pdf)?;
+    let result = target.finish()?;
     if let Some(pass) = pass {
         for entry in automatic {
             entry.restore(&mut shaped);
         }
-        pass.finish(&data, shaped);
+        pass.finish(data, shaped);
     }
-    Ok(bytes)
+    Ok(result)
 }
 
 #[cfg(test)]

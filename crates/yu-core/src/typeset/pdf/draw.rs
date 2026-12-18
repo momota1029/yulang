@@ -167,7 +167,7 @@ pub(super) fn color(surface: &mut Surface<'_>, [r, g, b]: [u8; 3]) {
     }));
 }
 
-fn rule(
+pub(super) fn rule(
     surface: &mut Surface<'_>,
     x: f32,
     y: f32,
@@ -200,7 +200,18 @@ pub(super) fn margin_label(
         align: if folio { 1. } else { 0. },
         folio,
     }
-    .paint(surface, font, geo, text, glyphs)
+    .paint(
+        &mut super::mixed::output::PdfPage {
+            surface,
+            fonts: std::slice::from_ref(font),
+            annotations: &mut vec![],
+            object: &mut |_, _, _, _, _, _| unreachable!(),
+        },
+        font.units_per_em(),
+        geo,
+        text,
+        glyphs,
+    )
 }
 
 pub(super) struct Margin {
@@ -214,8 +225,8 @@ pub(super) struct Margin {
 impl Margin {
     pub fn paint(
         self,
-        surface: &mut Surface<'_>,
-        font: &Font,
+        page: &mut dyn super::mixed::Page,
+        em: f32,
         geo: &Geometry<'_>,
         text: &str,
         (items, advance): &(Vec<KrillaGlyph>, u64),
@@ -236,7 +247,7 @@ impl Margin {
         } else {
             (s.size * 1.05, space * 0.55)
         };
-        let len = *advance as f32 * size / font.units_per_em();
+        let len = *advance as f32 * size / em;
         if len > width {
             return Err(Error::Furniture("label too wide".into()));
         }
@@ -245,14 +256,13 @@ impl Margin {
         } else {
             left + align * (width - len)
         };
-        color(surface, ACCENT);
         if !items.is_empty() {
-            surface.draw_glyphs(Point::from_xy(x, y), items, font.clone(), text, size, false);
+            page.text(Point::from_xy(x, y), items, 0, text, size, ACCENT);
         }
         if !folio {
             let top = y + s.size * 0.85;
-            rule(surface, left, top, width, 0.45, [161, 187, 186])?;
-            rule(surface, left, top - 0.55, width * 0.09, 1.55, ACCENT)?;
+            page.rule(left, top, width, 0.45, [161, 187, 186])?;
+            page.rule(left, top - 0.55, width * 0.09, 1.55, ACCENT)?;
         }
         Ok(())
     }
