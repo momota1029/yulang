@@ -37,13 +37,13 @@ Linux x86-64、Core i7-12700、rustc 1.100.1、Chromium 159.0.8154.58。
 ```sh
 npm ci --prefix web/playground
 export CHROMIUM="$(command -v chromium)"
-base=$(mktemp -d)
+base=$(mktemp -d "$HOME/yumark-base.XXXXXXXX")
 git worktree add --detach "$base/tree" d65ea42dbe
 (cd "$base/tree" && CARGO_TARGET_DIR="$base/target" sh web/playground/scripts/build-preview.sh)
 time timeout 190 node web/playground/scripts/check-long-preview.mjs \
   "$t/yumark-preview.html" "$base/target/yumark-preview.html"
 git worktree remove "$base/tree"
-cargo clean --target-dir "$base/target"
+gio trash "$base"
 ```
 
 ブラウザ一つの中で毎回新しいコンテキストを使う。画面は 940 × 780。
