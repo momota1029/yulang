@@ -1,0 +1,125 @@
+// One named effect, one text format. The operations are real Yulang.
+// The inline marker is data, so it can cross a paragraph boundary.
+use std::yumark::format::*
+
+act label 'a:
+    our named: () -> 'a
+// Fix one payload type for this label, across both handlers.
+act odd:
+    our post: str -> ()
+    our get: () -> str
+
+my at (a:[label _] _) (t:str) = catch a:
+    label::named(),k -> at (k t) t
+    v -> v
+
+struct fmt {tag:int}
+struct span {kind:str, text:str}
+struct line {parts:list (span)}
+my part kind text = span {kind:kind,text:text}
+our odd = part "get" ""
+impl Format fmt:
+    type inline = line
+    type block = line
+impl RenderInline fmt str:
+    type effects = []
+    our f.render_inline s = line {parts:[part "text" s],}
+impl RenderInline fmt span:
+    type effects = []
+    our f.render_inline s = line {parts:[s],}
+my join (a:line) (b:line) = line {parts:a.parts + b.parts,}
+impl JoinInline fmt:
+    type effects = []
+    our f.join_inline a b = join a b
+impl RenderBlock fmt line:
+    type effects = []
+    our f.render_block s = s
+impl RenderBlock fmt (blocks line):
+    type effects = []
+    our f.render_block xs = {
+        my $all = line {parts:[],}
+        for part in xs.items:
+            &all = join $all part
+        $all
+    }
+
+my f = fmt {tag:0,}
+
+// Interpret the name-specific operations at the edge of this small format.
+// A post is an element of the result. A discarded fragment posts nothing.
+my record (a:[odd] ()) (posted:str) = catch a:
+    odd::post text,k -> if posted == "": record (k ()) text
+        else: builtin::abort "two posts on one heading"
+    odd::get(),k -> builtin::abort "get before collection"
+    v -> posted
+// The lemma supplies label::named. Only this adapter knows the label name.
+my mark_odd () = record (odd::post(label::named())) ""
+
+my read (a:[odd] _) (posted:str) = catch a:
+    odd::get(),k -> if posted == "": builtin::abort "missing odd"
+        else: read (k posted) posted
+    odd::post text,k -> builtin::abort "post after collection"
+    v -> v
+
+my heading posted title = {
+    my extra = if posted == "": [] else: [part "post" posted]
+    line {parts:[part "heading" title] + extra,}
+}
+my lemma (mark:[label _] str) (d:_ -> [_] _) = {
+    my title = "補題"
+    my head = heading (at mark title) title
+    join head (d f)
+}
+
+// Only this traversal sees actual occurrences. The empty string is
+// reserved for absence in this example, whose only caption is nonempty.
+my index (doc:line) first = {
+    my $number = first - 1
+    my $posted = ""
+    my $ordinal = 0
+    my $count = 0
+    my $body = line {parts:[],}
+    for p in doc.parts:
+        if p.kind == "heading":
+            &number = $number + 1
+            &body = join $body (f.render_inline (p.text + $number.show))
+        else if p.kind == "post":
+            &posted = p.text
+            &ordinal = $number
+            &count = $count + 1
+        else: &body = join $body (f.render_inline p)
+    ($count,$posted,$ordinal,$body)
+}
+my finish (doc:line) number = {
+    my $out = ""
+    for p in doc.parts:
+        my text = if p.kind == "get": odd::get() + number.show else: p.text
+        &out = $out + text
+    $out
+}
+my render (doc:line) first = {
+    my (count,posted,number,body) = index doc first
+    if count > 1: builtin::abort "duplicate odd"
+    read (finish body number) posted
+}
+
+// Execute the manuscript once. Resolve the same plan with two starting ordinals.
+my doc = f.render (manuscript::get())
+my a = render doc 2
+my b = render doc 7
+say a
+say b
+mod test:
+    my before_and_after = assert (a == "前から補題2。補題2本文。後ろから補題2。")
+    my independent = assert (b == "前から補題7。補題7本文。後ろから補題7。")
+    my copies = {
+        my (twice,_,_,_) = index (join doc doc) 1
+        my (dropped,_,_,_) = index (f.render_inline "他の本文") 1
+        assert (twice == 2 and dropped == 0)
+    }
+...
+前から\odd;。
+
+\lemma(mark_odd()){本文。}
+
+後ろから\odd;。

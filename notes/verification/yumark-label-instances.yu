@@ -1,0 +1,18 @@
+// Independent handlers instantiate the same family separately.
+act odd 'a:
+    our post: 'a -> ()
+    our get: () -> 'a
+
+my capture (a:[odd _] ()) = catch a:
+    odd::post x,k -> { k (); x + "!" }
+    v -> "none"
+my supply (a:[odd _] _) = catch a:
+    odd::get(),k -> k 100
+    v -> v
+
+my sent = capture (odd::post "補題")
+my seen = supply (odd::get() + 7)
+say sent
+say seen
+mod test:
+    my different = assert (sent == "補題!" and seen == 107)
