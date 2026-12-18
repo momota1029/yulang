@@ -1,12 +1,26 @@
 // Run offline against the single-file build. A second path selects a
-// paired comparison with the earlier, all-pages build.
+// paired comparison with an earlier build.
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const [candidate, baseline] = process.argv.slice(2);
-const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
+const [candidate, baseline, ...options] = process.argv.slice(2);
+const pairs = options.includes("--five") ? 5 : 3;
+const check = options.includes("--check");
+const draft = options.includes("--draft");
+if (draft) assert.ok(baseline && !check, "--draft needs a timing comparison");
 const line = "段落の行数を数え、ページの余白を比べる。段落の前後には少なくとも二行を残す。";
+const paragraph = "\n\n" + line.repeat(6);
+const files = {};
+if (draft) {
+    for (const id of ["main", "method", "introduction", "conclusion", "experiment"]) {
+        const name = id + ".yu";
+        files[name] = readFileSync(new URL("../../../examples/yumark_article/" + name, import.meta.url),
+            "utf8").replace(/\r\n?/g, "\n");
+    }
+}
+const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
 
 async function run(path) {
     const page = await browser.newPage({viewport: {width: 940, height: 780}});
@@ -15,12 +29,18 @@ async function run(path) {
         const errors = [];
         page.on("pageerror", e => errors.push(String(e)));
         await page.context().setOffline(true);
+        if (draft) await page.addInitScript(({files, paragraph}) => {
+            files["introduction.yu"] += paragraph.repeat(600);
+            localStorage.setItem("yumark:draft:1:" + location.pathname, JSON.stringify({
+                format: "yumark", version: 1, active: "main.yu", files,
+            }));
+        }, {files, paragraph});
         await page.addInitScript(() => {
             window.builds = 0;
             addEventListener("view", e => { window.view = e.detail; });
             addEventListener("painted", ({detail: {frame, elapsed}}) => {
                 const {compile, execute, layout, paragraphs, reused} = frame;
-                window.last = {compile, execute, layout, paragraphs, reused, elapsed,
+                window.last = {compile, execute, layout, paragraphs, reused, elapsed, columns: frame.columns,
                     navigation: performance.now(), count: frame.count ?? frame.pages.length,
                     sent: frame.pages.length, entries: frame.map.entries.length};
                 window.builds++;
@@ -33,6 +53,12 @@ async function run(path) {
             return page.evaluate(() => window.last);
         }
         const cold = await result(0);
+        if (draft) {
+            assert.equal(cold.count, 97);
+            assert.equal(cold.reused, false);
+            assert.deepEqual(errors, []);
+            return cold;
+        }
         const source = page.locator("#source");
         const tab = name => page.locator('nav button[title="' + name + '.yu"]').click();
         const input = (text, reset = false) => source.evaluate((el, [text, reset]) => {
@@ -42,7 +68,7 @@ async function run(path) {
         }, [text, reset]);
         await tab("introduction");
         const original = await source.inputValue();
-        const long = original + ("\n\n" + line.repeat(6)).repeat(600);
+        const long = original + paragraph.repeat(600);
         await input(long);
         const expanded = await result(1);
         await tab("method");
@@ -54,14 +80,18 @@ async function run(path) {
         assert.equal(edit.count, 97);
         assert.ok(edit.reused && edit.paragraphs > 600);
         assert.deepEqual(errors, []);
-        if (baseline) return {cold: cold.navigation, expanded: expanded.elapsed, edit};
+        if (baseline && !check) return {cold: cold.navigation, initialCompile: cold.compile,
+            expanded: expanded.elapsed, expandedCompile: expanded.compile, edit};
+        if (path === candidate) assert.ok(edit.columns > 0, "no packed columns reused");
         assert.ok(edit.sent <= 4 && edit.entries < 6000);
-        const count = await compareBook(page, input, edited, result);
+        const {count, digests} = await compareBook(page, input, edited, result);
         assert.equal(count, 138268);
+        if (path === baseline) return digests;
         await checkJumps(page, source, input, edited, original);
         assert.deepEqual(errors, []);
-        console.log(browser.version(), Buffer.byteLength(long), "bytes, 97 pages,", count,
+        console.log(browser.version(), Buffer.byteLength(long), "bytes, 97 pages,", edit.columns, "columns reused,", count,
             "entries, incremental and fresh views, scroll, errors, jumps and shrink OK");
+        return digests;
     } finally {
         await page.context().close();
     }
@@ -105,7 +135,7 @@ async function compareBook(page, input, edited, result) {
     assert.equal(fresh.reused, false);
     assert.equal(fresh.count, 97);
     assert.deepEqual(await collect(), incremental);
-    return incremental.count;
+    return incremental;
 }
 
 async function checkJumps(page, source, input, edited, original) {
@@ -178,10 +208,13 @@ async function checkJumps(page, source, input, edited, original) {
 }
 
 try {
-    if (!baseline) await run(candidate);
+    if (check) {
+        assert.deepEqual(await run(candidate), await run(baseline));
+        console.log("Every page matches the previous build");
+    } else if (!baseline) await run(candidate);
     else {
         const samples = [];
-        for (let i = 0; i < 4; ++i) {
+        for (let i = 0; i <= pairs; ++i) {
             const pair = {};
             for (const key of i % 2 ? ["after", "before"] : ["before", "after"]) {
                 pair[key] = await run(key === "before" ? baseline : candidate);
