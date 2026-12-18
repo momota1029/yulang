@@ -122,6 +122,10 @@ impl Driver<'_> {
         id
     }
 
+    pub(super) fn text_input(&mut self, texts: Rc<[Arc<str>]>) -> usize {
+        self.emit_list(ListOp::Texts(texts), product::text(""))
+    }
+
     fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
         let to = self.list_slot(ty);
         if self.attached.list_keys || !self.attached.list_eq.is_empty() {

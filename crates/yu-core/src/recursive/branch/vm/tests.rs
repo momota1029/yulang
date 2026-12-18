@@ -265,3 +265,55 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
         }
     }
 }
+
+#[cfg(feature = "syntax")]
+#[test]
+fn switch_checks_the_index_type_the_table_and_the_selected_case() {
+    use super::super::Binding;
+    let program = Program::closed(
+        vec![Function {
+            bindings: vec![
+                Expr::Literal(Value::Num(1.into())),
+                Expr::Literal(Value::Bit(true)),
+            ],
+            body: Expr::Literal(Value::Bit(false)),
+        }],
+        &[Binding::Value(0), Binding::Value(1)],
+        Default::default(),
+        None,
+    )
+    .unwrap();
+    let steps = |index, entries: &[usize]| {
+        [
+            Step::Eval(0),
+            Step::Switch {
+                index,
+                targets: entries.into(),
+            },
+            Step::Eval(1),
+        ]
+    };
+    let check = |s: &mut [Step]| program.check_steps(s, |_| handlers::Kind::Scalar);
+    assert!(!check(&mut steps(1, &[3])));
+    assert!(!check(&mut steps(0, &[])));
+    assert!(!check(&mut steps(0, &[4, 2])));
+    let run = |mut code: [Step; 3]| {
+        assert!(check(&mut code));
+        let mut seen = Vec::new();
+        let result = program.run_script(
+            &code,
+            32,
+            None,
+            None,
+            |_, _| None,
+            |i, _| {
+                seen.push(i);
+                Some(())
+            },
+        );
+        (result, seen)
+    };
+    assert!(run(steps(0, &[2])).0.is_none());
+    assert_eq!(run(steps(0, &[3, 2])).1, [Some(0), Some(1)]);
+    assert_eq!(run(steps(0, &[2, 3])).1, [Some(0)]);
+}

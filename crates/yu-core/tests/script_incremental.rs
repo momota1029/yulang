@@ -457,7 +457,12 @@ say ((html {{site:"",}}).render (manuscript::get()))
             ("B $x/y$.\n\n$$sqrt(x)$$", true),
             ("C $x$.\n\n$$cases(x & x>0, 0 & \"other\")$$", true),
             ("$x$\n\n$$x+1$$", false),
-            ("$x$\n\n$$x+1$$\n\n別の段落", false),
+            // Extra plain paragraphs are inputs between the same two
+            // computations. Adding another formula still changes the code.
+            ("$x$\n\n$$x+1$$\n\n別の段落", true),
+            ("前\n\n$x$\n\n間\n\n$$x+1$$", true),
+            ("$x$\n\n$$x+1$$", true),
+            ("$x$\n\n$$x+1$$\n\n$$y$$", false),
             (
                 r"\my id x = x;
 $id(x)$",

@@ -155,6 +155,16 @@ try {
     await source.fill(a);
     await page.locator("#error").waitFor({state:"hidden"});
     await page.waitForFunction(() => document.querySelector("#time").textContent.length > 0);
+    // An ordinary paragraph adds no new dictionary requirement. A
+    // heading at the same position changes declarations and must relink.
+    const prose = a.replace("#:verify", "追加した本文。\n\n#:verify");
+    const appended = await edit(prose);
+    assert.equal(appended.frame.reused, true);
+    assert.notDeepEqual(appended.frame.pages, original.pages);
+    const restored = await edit(a);
+    assert.equal(restored.frame.reused, true);
+    assert.deepEqual(restored.frame.pages, original.pages);
+    assert.deepEqual(restored.frame.map, original.map);
     const added = a.replace("#:verify", "#:new 節の追加\n追加した本文。\n\n#:verify");
     const changed = await edit(added);
     assert.equal(changed.frame.reused, false);

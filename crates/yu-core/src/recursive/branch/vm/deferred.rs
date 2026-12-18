@@ -213,6 +213,10 @@ impl Program {
                     local(*to)
                 }
                 Step::Jump(target) => inside(*target),
+                Step::Switch { index, targets } => {
+                    read(*index);
+                    targets.iter().copied().all(inside)
+                }
                 Step::Unless { test, target } => {
                     read(*test);
                     inside(*target)

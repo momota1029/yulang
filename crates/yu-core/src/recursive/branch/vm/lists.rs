@@ -124,6 +124,8 @@ impl RowShape {
 #[derive(Clone)]
 pub(crate) enum Op {
     Pack(Vec<usize>),
+    // A checked, variable-length column of private string inputs.
+    Texts(Rc<[std::sync::Arc<str>]>),
     Alias(usize),
     Trim {
         source: usize,
@@ -231,6 +233,7 @@ impl Instruction {
                 feeds(*xs, true)
             }
             Op::Range(a, b) => fits(int) && input(*a, int) && input(*b, int),
+            Op::Texts(_) => fits(Union::atom(Base::Str)),
             Op::Pack(xs) => xs.iter().all(|&i| feeds(i, false)),
             Op::Append(a, b) => feeds(*a, true) && feeds(*b, true),
             Op::Concat(ids) => ids.iter().all(|&i| feeds(i, true)),
@@ -319,6 +322,7 @@ impl Instruction {
                 // BigInt addition is exact. An arithmetic shift rounds down.
                 Slot::scalar(Value::Num((number(*lo)? + number(*hi)?) >> 1usize))
             }
+            Op::Texts(xs) => Slot::List(List::leaf(xs.iter().cloned().map(Value::Text).collect())),
             Op::Pack(xs) if xs.len() == 1 => {
                 let x = values(xs[0])?;
                 Slot::List(match memo {

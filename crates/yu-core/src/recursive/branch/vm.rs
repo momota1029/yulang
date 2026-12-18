@@ -222,6 +222,11 @@ pub(crate) enum Step {
         target: usize,
     },
     Jump(usize),
+    // Dense, zero-based case labels. As with Jump, entries are absolute PCs.
+    Switch {
+        index: usize,
+        targets: Box<[usize]>,
+    },
     Offer {
         answer: usize,
         stop: bool,
@@ -319,6 +324,12 @@ impl Program {
             }
             Step::Unless { test, target } => target <= steps.len() && bit(test),
             Step::Jump(to) => to <= steps.len(),
+            Step::Switch { index, ref targets } => {
+                kind(index) == handlers::Kind::Scalar
+                    && mask(index) == Some(super::Union::atom(super::Base::Int))
+                    && !targets.is_empty()
+                    && targets.iter().all(|&dst| dst <= steps.len())
+            }
             Step::Offer { answer, end, .. } => {
                 matches!(steps.get(end), Some(Step::Resolve { start,first,value })
                     if *start <= pc && pc < end && *first <= answer && answer < *value)
@@ -533,6 +544,15 @@ impl Program {
                     }
                 }
                 Step::Jump(to) => {
+                    handlers.jump(to, steps)?;
+                    choices.jump(to);
+                    pc = to;
+                }
+                Step::Switch { index, ref targets } => {
+                    let Value::Num(i) = &machine.stack.get(index)?.atom()?.value else {
+                        return None;
+                    };
+                    let to = *targets.get(usize::try_from(i).ok()?)?;
                     handlers.jump(to, steps)?;
                     choices.jump(to);
                     pc = to;

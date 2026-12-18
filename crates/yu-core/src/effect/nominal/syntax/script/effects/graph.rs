@@ -215,6 +215,12 @@ impl Graph {
                     g.edge(pc, *dst);
                     continue;
                 }
+                Step::Switch { targets, .. } => {
+                    for &dst in targets {
+                        g.edge(pc, dst);
+                    }
+                    continue;
+                }
                 Step::Unless { target, .. } => g.edge(pc, *target),
                 // A junction retries strictly after the offer.
                 Step::Offer { end, .. } if *end < steps.len() => {

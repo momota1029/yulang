@@ -448,3 +448,106 @@ fn in_memory_chapters_use_the_same_search_and_never_read_a_missing_file_from_dis
     files.insert(child, format!("{SEND}復帰").into());
     assert!(render(&files).unwrap().0.contains("復帰"));
 }
+
+#[test]
+fn plain_paragraphs_move_across_chapter_calls_and_keep_their_render_sites() {
+    let book = Book::new("prose");
+    let entry = book.0.join("main.yu");
+    let child = book.0.join("one.yu");
+    let mut files = std::collections::HashMap::new();
+    let header =
+        include_str!("fixtures/yumark_sites.yu").replace("= escape s", "= f.site + escape s");
+    let mut session = ManuscriptSession::new(&entry, "html", "site");
+    let mut check = |before: &str, between: &str, after: &str, body: &str, hit: bool| {
+        let src = format!(
+            "{header}\nsay ((html {{site:\"\",}}).render (manuscript::get()))\n\n...\n\n{before}\\embed mod one\n{between}\\embed one\n{after}"
+        );
+        let chapter = format!("my echo s = {{ say s; s }}\n{SEND}{body}");
+        files.insert(child.clone(), chapter.clone().into());
+        book.write("one.yu", &chapter);
+        let (edited, reused) = session
+            .compile_with_sources(src.as_str().into(), &files, |_| {})
+            .unwrap();
+        assert_eq!(reused, hit, "{src}");
+        let cold = Prelude::standard()
+            .unwrap()
+            .compile_with_render_sites(src.as_str().into(), &entry, "html", "site")
+            .unwrap();
+        assert_eq!(edited.render_sources(), cold.render_sources());
+        let actual = output(edited, &[]);
+        assert_eq!(actual, output(&cold, &[]));
+        assert_eq!(actual.matches("tick\n").count(), 2);
+    };
+    let fixed = "甲\\echo(\"tick\")。\n\n乙";
+    check("", "", "", fixed, false);
+    check(
+        "前\n\n",
+        "中一\n\n中二\n\n",
+        "最後",
+        "🐈\n\n甲\\echo(\"tick\")。",
+        true,
+    );
+    check("", "", "", fixed, true);
+    // A single block does not invoke the blocks dictionary.
+    check("", "", "", "甲\\echo(\"tick\")。", false);
+}
+
+#[test]
+fn article_accepts_new_paragraphs_without_rechecking_the_preamble() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let book = Book::new("prose-article");
+            let entry = book.0.join("main.yu");
+            let mut session = ManuscriptSession::new(&entry, "paper", "site");
+            let prefix = "use std::mark::format::*\nuse std::mark::typeset::*\n\
+                use std::mark::article::*\nwrite_article manuscript::get()\n\n...\n\n";
+            let original = "#:first はじめに\n#:next 次へ";
+            let edited = "#:first はじめに\nテスト\n\n次。\n\n#:next 次へ\n最後。";
+            for (i, body) in [original, edited, original].into_iter().enumerate() {
+                let src = format!("{prefix}{body}");
+                let (script, reused) = session.compile(src.as_str().into(), |_| {}).unwrap();
+                assert_eq!(reused, i != 0);
+                let cold = Prelude::standard()
+                    .unwrap()
+                    .compile_with_render_sites(src.as_str().into(), &entry, "paper", "site")
+                    .unwrap();
+                let args = &["--html".into()];
+                assert_eq!(output(script, args), output(&cold, args));
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn a_format_without_text_can_still_draw_only_blocks() {
+    let book = Book::new("blocks-only");
+    let entry = book.0.join("main.yu");
+    let mut session = ManuscriptSession::new(&entry, "html", "site");
+    let src = r#"use std::yumark::format::*
+struct html {tag:int}
+impl Format html:
+    type inline = str
+    type block = str
+impl RenderBlock html str:
+    type effects = []
+    our f.render_block s = s
+impl RenderBlock html (blocks str):
+    type effects = []
+    our f.render_block xs = xs.items.join "|"
+my word = "A"
+say ((html {tag:0,}).render (manuscript::get()))
+
+...
+
+\word;
+
+\word;"#;
+    let (script, _) = session.compile(src.into(), |_| {}).unwrap();
+    assert_eq!(output(script, &[]), "A|A\n");
+    let text = format!("{src}\n\n本文");
+    let error = session.compile(text.as_str().into(), |_| {}).err().unwrap();
+    assert_eq!(error, book.error(&text));
+}

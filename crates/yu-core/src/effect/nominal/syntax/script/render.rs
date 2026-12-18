@@ -9,6 +9,7 @@ mod fragment;
 mod members;
 use members::Format;
 mod path;
+mod prose;
 use fragment::Fragment;
 use path::Visit;
 
@@ -318,8 +319,11 @@ impl Driver<'_> {
         env: &mut Env,
         n: &Node,
         format: Format,
-        ps: Vec<yumark::Paragraph>,
+        mut ps: Vec<yumark::Paragraph>,
     ) -> Check<Data> {
+        if let Some(gaps) = self.paragraph_inputs(n, &mut ps) {
+            return self.draw_segments(env, n, format, ps, &gaps);
+        }
         let mut items = Vec::with_capacity(ps.len());
         for p in ps {
             items.push(self.draw_run(env, n, &format, Drawing::Full(p.into()))?);
@@ -327,15 +331,14 @@ impl Driver<'_> {
         self.pack_blocks(env, n, format.value, items)
     }
 
-    fn pack_blocks(
-        &mut self,
-        env: &Env,
-        n: &Node,
-        format: Data,
-        mut items: Vec<Data>,
-    ) -> Check<Data> {
-        let name = self.block_collection(env.position, n)?.to_string();
-        let Data::Record(Some(owner), _) = &format else {
+    fn pack_blocks(&mut self, env: &Env, n: &Node, format: Data, items: Vec<Data>) -> Check<Data> {
+        let name = self.block_collection(env.position, n)?.to_owned();
+        let seq = self.block_list(n, &format, items)?;
+        self.render_blocks(env, n, format, name, seq)
+    }
+
+    fn block_list(&mut self, n: &Node, format: &Data, mut items: Vec<Data>) -> Check<Data> {
+        let Data::Record(Some(owner), _) = format else {
             return Err(mismatch(n));
         };
         let (role, _) = self
@@ -365,6 +368,17 @@ impl Driver<'_> {
                 Data::Sequence(self.pin_list(list, base, n)?)
             }
         };
+        Ok(seq)
+    }
+
+    fn render_blocks(
+        &mut self,
+        env: &Env,
+        n: &Node,
+        format: Data,
+        name: String,
+        seq: Data,
+    ) -> Check<Data> {
         let fields = Fields::from([("items".into(), seq)]);
         let key = self.construct(name, Data::Record(None, Rc::new(fields)), n)?;
         self.call_dictionary(env, format, "render_block", key, n, n)
@@ -486,28 +500,9 @@ impl Driver<'_> {
             }
             let value = match args {
                 Inputs::One(leaf, key) => {
-                    let mut receiver = None;
-                    if let Some((owner, slot)) = self.lib.render_site
-                        && let Data::Record(Some(id), fields) = &format.value
-                        && id == owner
-                        && fields.contains_key(slot)
-                    {
-                        if !matches!(fields.get(slot), Some(Data::Scalar(Base::Str, _))) {
-                            return Err(mismatch(site));
-                        }
-                        let marker = self.document_site(n, leaf);
-                        let mut fields = fields.as_ref().clone();
-                        fields.insert(slot.to_owned(), Data::Scalar(Base::Str, marker));
-                        receiver = Some(Data::Record(Some(id.clone()), Rc::new(fields)));
-                    }
-                    if let Data::Scalar(Base::Str, expr) = &key
-                        && let Some(member) = format.text(self, method)
-                    {
-                        member.apply(self, expr, None)?
-                    } else {
-                        let receiver = receiver.unwrap_or_else(|| format.value.clone());
-                        self.call_dictionary(env, receiver, method, key, site, n)?
-                    }
+                    self.draw_leaf(env, n, format, method, key, site, |d| {
+                        d.document_site(n, leaf)
+                    })?
                 }
                 Inputs::Pair(Data::Scalar(Base::Str, ref l), Data::Scalar(Base::Str, ref r))
                     if let Some(member) = format.join(self) =>
@@ -551,18 +546,56 @@ impl Driver<'_> {
         self.render_code = cache;
         let drawn = result?.ok_or_else(|| unsupported(n))?.value;
         if paragraph {
-            self.attached
-                .renderer("render_block")
-                .ok_or_else(|| unsupported(n))?;
-            if let Data::Scalar(Base::Str, expr) = &drawn
-                && let Some(member) = format.text(self, "render_block")
-            {
-                return member.apply(self, expr, None);
-            }
-            self.call_dictionary(env, format.value.clone(), "render_block", drawn, n, n)
+            self.draw_paragraph(env, n, format, drawn)
         } else {
             Ok(drawn)
         }
+    }
+
+    fn draw_leaf(
+        &mut self,
+        env: &Env,
+        n: &Node,
+        format: &Format,
+        method: &str,
+        key: Data,
+        site: &Node,
+        marker: impl FnOnce(&Self) -> Expr,
+    ) -> Check<Data> {
+        let mut receiver = None;
+        if let Some((owner, slot)) = self.lib.render_site
+            && let Data::Record(Some(id), fields) = &format.value
+            && id == owner
+            && fields.contains_key(slot)
+        {
+            if !matches!(fields.get(slot), Some(Data::Scalar(Base::Str, _))) {
+                return Err(mismatch(site));
+            }
+            let marker = marker(self);
+            let mut fields = fields.as_ref().clone();
+            fields.insert(slot.to_owned(), Data::Scalar(Base::Str, marker));
+            receiver = Some(Data::Record(Some(id.clone()), Rc::new(fields)));
+        }
+        if let Data::Scalar(Base::Str, expr) = &key
+            && let Some(member) = format.text(self, method)
+        {
+            member.apply(self, expr, None)
+        } else {
+            let receiver = receiver.unwrap_or_else(|| format.value.clone());
+            self.call_dictionary(env, receiver, method, key, site, n)
+        }
+    }
+
+    fn draw_paragraph(&mut self, env: &Env, n: &Node, format: &Format, drawn: Data) -> Check<Data> {
+        self.attached
+            .renderer("render_block")
+            .ok_or_else(|| unsupported(n))?;
+        if let Data::Scalar(Base::Str, expr) = &drawn
+            && let Some(member) = format.text(self, "render_block")
+        {
+            return member.apply(self, expr, None);
+        }
+        self.call_dictionary(env, format.value.clone(), "render_block", drawn, n, n)
     }
 }
 

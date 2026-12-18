@@ -1,6 +1,6 @@
 //! Incremental entry for one manuscript. The compiled prefix takes private
-//! string inputs. Only the document plan can assign these positions. A new
-//! plan must agree on every call, binding and argument kind to reuse code.
+//! string and paragraph inputs. Only the document plan can assign these
+//! positions. All fixed calls, bindings and argument kinds must agree.
 use super::super::{
     binders, checked_file, modules, scan_header, surface,
     surface::Surface,
@@ -9,6 +9,7 @@ use super::super::{
 use super::*;
 use std::path::{Path, PathBuf};
 mod project;
+mod prose;
 use project::Project;
 
 /// One entry file, one standard prelude and one instrumented rendering format.
@@ -108,6 +109,7 @@ struct Compiled {
     script: Script,
     key: Option<Key>,
     first: usize,
+    prose_pc: usize,
 }
 
 impl ManuscriptSession {
@@ -192,11 +194,10 @@ impl ManuscriptSession {
             None
         };
         let reused = key.is_some()
-            && self.cached.as_mut().is_some_and(|old| {
-                old.key == key
-                    && old.script.words.is_none()
-                    && old.script.code.rebind_text(old.first, &inputs.values)
-            });
+            && self
+                .cached
+                .as_mut()
+                .is_some_and(|old| old.key == key && old.rebind(&inputs));
         if reused {
             if let Some(link) = &link {
                 let script = &mut self.cached.as_mut().unwrap().script;
@@ -251,6 +252,7 @@ impl ManuscriptSession {
                 script,
                 key,
                 first: inputs.first,
+                prose_pc: inputs.prose_pc,
             });
         }
         self.project = project;
@@ -285,6 +287,9 @@ enum Shape {
     Define(usize, rowan::GreenNode),
     Run(&'static str, bool, usize),
     Text,
+    // Multi-block only. Every fixed run adds one more text gap. A
+    // single block bypasses the collection dictionary and cannot match.
+    Prose,
     Formula(K),
     Expression(Option<usize>, rowan::GreenNode),
     Quote(rowan::GreenNode),
@@ -337,7 +342,7 @@ impl Key {
         };
         // Slots are addressed by their origin on a miss and by order on
         // a hit. If any origins alias, use the ordinary compiler instead.
-        (inputs.params.0.len() == inputs.values.len()).then_some(Self {
+        (inputs.params.scalars.len() == inputs.values.len()).then_some(Self {
             entry,
             flags: Self::flags(surface),
             dependencies,
@@ -366,7 +371,11 @@ impl FilePlan {
     fn document(&mut self, doc: &Node, file: usize, plan: Plan, inputs: &mut Inputs) {
         match plan {
             Plan::Single(run) => self.run(doc, file, run, inputs),
-            Plan::Blocks(ps) => {
+            Plan::Blocks(mut ps) => {
+                if doc.kind() == K::Manuscript && ps.len() >= 2 {
+                    self.steps.push(Shape::Prose);
+                    inputs.prose.collect(doc, file, &mut ps);
+                }
                 for p in ps {
                     self.run(doc, file, p.into(), inputs);
                 }
@@ -498,14 +507,19 @@ pub(super) struct Inputs {
     params: Parameters,
     values: Vec<Arc<str>>,
     first: usize,
+    prose_pc: usize,
+    prose: prose::Columns,
 }
 
 #[derive(Default)]
-pub(super) struct Parameters(HashMap<Place, usize>);
+pub(super) struct Parameters {
+    scalars: HashMap<Place, usize>,
+    paragraphs: HashMap<Node, Rc<[lists::Columns]>>,
+}
 
 impl Inputs {
     fn add(&mut self, key: Place, value: String) {
-        self.params.0.insert(key, self.values.len());
+        self.params.scalars.insert(key, self.values.len());
         self.values.push(value.into());
     }
 
@@ -514,9 +528,11 @@ impl Inputs {
         for value in &self.values {
             d.push(Expr::Literal(Value::Text(value.clone())), Event::Private);
         }
-        for slot in self.params.0.values_mut() {
+        for slot in self.params.scalars.values_mut() {
             *slot += self.first + 1;
         }
+        self.prose_pc = d.steps.len();
+        self.prose.install(d, &mut self.params);
         d.effects.manuscript.as_mut().unwrap().parameters = Some(std::mem::take(&mut self.params));
     }
 }
@@ -536,7 +552,7 @@ impl Driver<'_> {
                 .map(|s| Expr::Literal(Value::Text(s)));
         };
         params
-            .0
+            .scalars
             .get(&Place::Formula(expr.clone()))
             .copied()
             .map(Expr::Read)
@@ -544,7 +560,7 @@ impl Driver<'_> {
 
     pub(super) fn document_text(&self, n: &Node, start: usize, value: &str) -> Expr {
         if let Some(params) = self.parameters()
-            && let Some(slot) = params.0.get(&Place::Text(n.clone(), start))
+            && let Some(slot) = params.scalars.get(&Place::Text(n.clone(), start))
         {
             return Expr::Read(*slot);
         }
@@ -555,7 +571,7 @@ impl Driver<'_> {
         let (kind, range) = site(leaf);
         if let Some(slot) = self
             .parameters()
-            .and_then(|p| p.0.get(&Place::Site(n.clone(), range.start)))
+            .and_then(|p| p.scalars.get(&Place::Site(n.clone(), range.start)))
         {
             return Expr::Read(*slot);
         }

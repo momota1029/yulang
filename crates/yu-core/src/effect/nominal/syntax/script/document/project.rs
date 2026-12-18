@@ -98,10 +98,7 @@ impl Project {
             }
             files.push(file);
         }
-        if inputs.params.0.len() != inputs.values.len()
-            || old.script.words.is_some()
-            || !old.script.code.rebind_text(old.first, &inputs.values)
-        {
+        if inputs.params.scalars.len() != inputs.values.len() || !old.rebind(&inputs) {
             return None;
         }
         old.script.render_sources = files;
