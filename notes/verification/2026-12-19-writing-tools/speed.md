@@ -514,3 +514,77 @@ done
 100 式でも順番によって差の符号が変わる。初回の増加全てが文献処理で生じたとは言えない。
 VM は方眼紙の初回に短縮の傾向があるが、編集時は後半に差が逆転する。
 通常例、100 式、VM 全体の一貫した短縮は確認できなかった。
+
+## レコードの同じ項目を伝えるときに頂点番号だけを積む
+
+書誌の読み取りでは、標準定義 `reference_record` の省略可能な項目が増えるたびに
+既存の項目を引き継ぐ。これを含むレコードの推論で、`0b0b022787` では
+[形の照合](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs)と
+[項目の有無の検査](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width.rs)が
+次に調べる頂点ごとに同じ項目名を複製していた。
+
+- 各開始点から伝える名前は一定で、形の照合ではその項目の型を表す頂点も一定である。
+  次の開始点に移る前に、直前に追加した頂点から順に調べ切る。項目ごとに必要な
+  頂点や、同じ項目の型を合わせる方程式の順序は変わらない。
+- 引き継ぎ先の表に項目を追加するときは引き続き名前を複製する。探索用に積むたびの
+  複製は不要になり、名前の長さにかかわらず頂点番号一つを積む。
+  欠落の訪問済み集合も開始点にある項目名を借用する。組の添字には元々文字列の確保はない。
+- 調べる辺の数は同じである。形の照合には伝播先がある場合に番号の作業領域が一つ増える。
+  幅の検査はレコードの有無を調べた後の領域を再利用する。欠落の開始点のうち、
+  先に処理し終えた項目名もその検査が完了するまで保持する。最大メモリの増減は未確認。
+- 核の幅と既定値の規則を変更しない。[FieldStack.equivalent](../../../lean/Yulang/FieldStack.lean)
+  では、後続が同じラベルを受け取る任意の訪問関数について、任意の有限ステップまでの
+  状態と残りの仕事の列、または失敗が一致する。ラベルは項目名、または項目名と型の
+  頂点の組とする。訪問関数の正しさや Rust のメモリ操作、推論全体の健全性はこの補題の範囲外。
+
+```sh
+tmp=$(mktemp -d)
+printf '%s\n' 'import Yulang.FieldStack' '#print axioms Yulang.FieldStack.equivalent' > "$tmp/StackAudit.lean"
+(cd lean && LEAN_NUM_THREADS=2 lake build --wfail Yulang.FieldStack &&
+  lake env lean --trust=0 "$tmp/StackAudit.lean")
+cargo test --locked -p yu-core --features syntax,pdf --lib -- \
+  'syntax::script::rows::shape::' 'graph::project::spreads::' 'rows::product::ports::' --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf --lib -- \
+  check_weak_displays_mixed_polarities check_sparse_interface --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf \
+  --test script_modules --test script_order --test script_casts --test script_incremental \
+  --test script_surface --test script_text --test script_rows --test editor --test yumark_chapters \
+  --test script_shape_diagnostics --test script_errors --test script_apply -- --test-threads=2
+```
+
+単独の Lean ターゲットをビルドし、`FieldStack.equivalent` が公理に依存しないことを
+確認した。Rust では 3 項目を分岐と循環のあるレコード間で伝え、途中で一つだけ上書きする
+検査を加えた。上のライブラリ検査は計 12 件、結合テストは 1,051 件が成功し、
+計測専用の一件は対象外。計測はこの変更前までで累計 16 起動に達した。
+この変更自体の速度は未計測である。
+
+出力比較では、デバッグ版の変更前後とも 100 式の前置部の 579 行目で
+`25726..25727: Syntax` になった。デバッグ版 LSP で同じ原稿を開くと、
+同じ位置に `nesting too deep` が出た。[構文解析の上限](../../../crates/yu-syntax/src/nesting.rs)
+はスタックの使用バイト数を使う。上限と原稿を保って、元の比較手順と同じ release 版で
+照合する。以下は出力の比較だけを行う。
+
+```sh
+tmp=$(mktemp -d)
+git worktree add --detach "$tmp/base" 0b0b022787
+for version in base candidate; do
+  (if [ "$version" = base ]; then cd "$tmp/base" || exit 1; fi
+   CARGO_TARGET_DIR="$tmp/out-$version" cargo build --locked --release \
+     -p yu-core --features syntax,pdf --bin yulang --example math_pdf) || exit 1
+done
+python3 -B tools/census/authoring_outputs.py "$tmp/out-base/release" "$tmp/out-candidate/release"
+python3 -B tools/census/yumark_sources.py "$tmp/out-candidate/release/examples/math_pdf"
+git worktree remove "$tmp/base"
+```
+
+release 版の変更前後で通常例 40 本の型表示、出力、実行後の値と、レコードと組の
+四つの診断が一致した。100 式の 51 番目、方眼紙の別章、BibTeX と TOML の誌名の
+四つの編集で、初回・編集後・取り消し後の PDF と原稿位置がそれぞれ一致した。
+書誌の標準書式、自作の読み手と書式、PDF と HTML の更新とエラー後の復元も成功した。
+MuPDF は ICC 非対応の警告を出した。色管理は検査していない。
+
+変更後の `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --workspace --locked`、
+`cargo check --locked -p yu-core --no-default-features`、
+`cargo check --locked -p yu-core --features syntax,pdf --lib --tests` が成功した。
+[ブラウザでの操作](README.md#playground-と-pdf)とネイティブ版との出力一致を再確認した。
+ワークスペース全体のテストと Lean 全体の公理監査は行っていない。

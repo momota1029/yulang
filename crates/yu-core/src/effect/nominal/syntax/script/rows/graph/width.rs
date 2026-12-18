@@ -93,27 +93,33 @@ impl Width {
             }
         }
         // A pattern {} still requires a record, even without any keys.
-        let mut records: Vec<_> = g.required.keys().copied().collect();
-        while let Some(id) = records.pop() {
+        let mut ports: Vec<_> = g.required.keys().copied().collect();
+        while let Some(id) = ports.pop() {
             for &p in self.before.get(&id).into_iter().flatten() {
                 if let std::collections::hash_map::Entry::Vacant(slot) = g.required.entry(p) {
                     slot.insert(HashSet::new());
-                    records.push(p);
+                    ports.push(p);
                 }
             }
         }
-        let mut demands: Vec<_> = g
+        // FieldStack.equivalent. Each edge keeps its key. Drain its
+        // descendants before the next seed, using the now empty port
+        // stack. This is the same LIFO order as pushing (port, key).
+        let demands: Vec<_> = g
             .required
             .iter()
             .flat_map(|(&id, keys)| keys.iter().map(move |k| (id, k.clone())))
             .collect();
-        while let Some((id, k)) = demands.pop() {
-            if g.shadows(id, &k) {
-                continue;
-            }
-            for &p in self.before.get(&id).into_iter().flatten() {
-                if g.required.entry(p).or_default().insert(k.clone()) {
-                    demands.push((p, k.clone()));
+        for (start, k) in demands.into_iter().rev() {
+            ports.push(start);
+            while let Some(id) = ports.pop() {
+                if g.shadows(id, &k) {
+                    continue;
+                }
+                for &p in self.before.get(&id).into_iter().flatten() {
+                    if g.required.entry(p).or_default().insert(k.clone()) {
+                        ports.push(p);
+                    }
                 }
             }
         }
@@ -130,13 +136,16 @@ impl Width {
                     }
                 }
             }
-            while let Some((id, key)) = checks.pop() {
-                for &p in self.before.get(&id).into_iter().flatten() {
-                    if (!g.provided.contains(&p) || g.inherits(p, &key))
-                        && !g.requires(p, &key)
-                        && g.optional.entry(p).or_default().insert(key.clone())
-                    {
-                        checks.push((p, key.clone()));
+            for (start, key) in checks.into_iter().rev() {
+                ports.push(start);
+                while let Some(id) = ports.pop() {
+                    for &p in self.before.get(&id).into_iter().flatten() {
+                        if (!g.provided.contains(&p) || g.inherits(p, &key))
+                            && !g.requires(p, &key)
+                            && g.optional.entry(p).or_default().insert(key.clone())
+                        {
+                            ports.push(p);
+                        }
                     }
                 }
             }
@@ -174,33 +183,39 @@ impl Width {
                 forwarded.extend(keys.iter().map(|key| (id, key.clone())));
             }
         }
-        while let Some((id, k)) = forwarded.pop() {
-            for &p in self.after.get(&id).into_iter().flatten() {
-                if !g.requires(p, &k)
-                    && g.products[&p].contains_key(&k)
-                    && g.optional.entry(p).or_default().insert(k.clone())
-                {
-                    forwarded.push((p, k.clone()));
+        for (start, k) in forwarded.into_iter().rev() {
+            ports.push(start);
+            while let Some(id) = ports.pop() {
+                for &p in self.after.get(&id).into_iter().flatten() {
+                    if !g.requires(p, &k)
+                        && g.products[&p].contains_key(&k)
+                        && g.optional.entry(p).or_default().insert(k.clone())
+                    {
+                        ports.push(p);
+                    }
                 }
             }
         }
         let mut seen = HashSet::new();
-        while let Some((id, k)) = self.absent.pop() {
-            if !seen.insert((id, k.clone())) {
-                continue;
-            }
-            if g.requires(id, &k) {
-                return false;
-            }
-            if !g.is_optional(id, &k)
-                && let Some(fields) = g.products.get_mut(&id)
-                && fields.contains_key(&k)
-            {
-                fields.edit().remove(&k);
-            }
-            for &p in self.after.get(&id).into_iter().flatten() {
-                if g.products[&p].contains_key(&k) {
-                    self.absent.push((p, k.clone()));
+        for (start, k) in self.absent.iter().rev() {
+            ports.push(*start);
+            while let Some(id) = ports.pop() {
+                if !seen.insert((id, k)) {
+                    continue;
+                }
+                if g.requires(id, k) {
+                    return false;
+                }
+                if !g.is_optional(id, k)
+                    && let Some(fields) = g.products.get_mut(&id)
+                    && fields.contains_key(k)
+                {
+                    fields.edit().remove(k);
+                }
+                for &p in self.after.get(&id).into_iter().flatten() {
+                    if g.products[&p].contains_key(k) {
+                        ports.push(p);
+                    }
                 }
             }
         }

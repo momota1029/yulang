@@ -214,6 +214,7 @@ import Yulang.ScriptBatches
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
 import Yulang.ShapeProducts
+import Yulang.FieldStack
 import Yulang.RunBeforeCheck
 import Yulang.PackedCenterEdges
 import Yulang.ColumnLayout

@@ -171,22 +171,30 @@ impl Classes {
                 todo.push((a, field.clone(), child));
             }
         }
-        while let Some((a, key, i)) = todo.pop() {
-            for &(b, fixed) in &links[&a] {
-                if fixed.contains(&key) {
-                    continue;
-                }
-                let slot = self.product_index(b)?;
-                let fields = &mut self.products[slot];
-                if let Some(&j) = fields.get(&key) {
-                    if self.parent[i] != self.parent[j] {
-                        work.push_back((i, j));
+        // FieldStack.equivalent. A new field keeps its name and child.
+        // Only the receiving class varies along this depth-first walk.
+        let mut ports = Vec::new();
+        for (start, key, i) in todo.into_iter().rev() {
+            let mut a = start;
+            loop {
+                for &(b, fixed) in &links[&a] {
+                    if fixed.contains(&key) {
+                        continue;
                     }
-                } else {
-                    *left = left.checked_sub(1)?;
-                    fields.edit().insert(key.clone(), i);
-                    todo.push((b, key.clone(), i));
+                    let slot = self.product_index(b)?;
+                    let fields = &mut self.products[slot];
+                    if let Some(&j) = fields.get(&key) {
+                        if self.parent[i] != self.parent[j] {
+                            work.push_back((i, j));
+                        }
+                    } else {
+                        *left = left.checked_sub(1)?;
+                        fields.edit().insert(key.clone(), i);
+                        ports.push(b);
+                    }
                 }
+                let Some(next) = ports.pop() else { break };
+                a = next;
             }
         }
         Some(())
@@ -330,6 +338,55 @@ mod tests {
                     assert!(std::ptr::eq(merged, &*inputs[&0]));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn relayed_keys_keep_their_payloads_across_branches_cycles_and_shadowing() {
+        let key = |name: &str| Field::Name(name.into());
+        let x = key("x");
+        let y = key("y");
+        let z = key("z");
+        // The two branches meet at 1. Only the edge 0--1 shadows x.
+        // The cycle 1--2--3--1 must carry y and z independently.
+        let tables = [
+            (0, [(x.clone(), 5), (y.clone(), 6)].into()),
+            (1, product::FieldPorts::default()),
+            (2, product::FieldPorts::default()),
+            (3, product::FieldPorts::default()),
+            (4, [(x.clone(), 7), (y.clone(), 8), (z.clone(), 9)].into()),
+        ]
+        .into_iter()
+        .collect();
+        let mut graph = Classes::new(
+            [None; 10].into_iter(),
+            &tables,
+            &PortMap::default(),
+            &PortMap::default(),
+        );
+        let mut spreads: BTreeMap<_, _> = [1, 2, 3, 1, 1]
+            .into_iter()
+            .enumerate()
+            .map(|(i, tail)| {
+                (
+                    i,
+                    product::Spread {
+                        tail,
+                        fixed: Default::default(),
+                    },
+                )
+            })
+            .collect();
+        spreads.get_mut(&0).unwrap().fixed.insert(x.clone());
+        graph.close(VecDeque::new(), &spreads).unwrap();
+        assert_ne!(graph.representative(5), graph.representative(7));
+        assert_eq!(graph.representative(6), graph.representative(8));
+        for i in 0..5 {
+            let table = graph.product(i).unwrap();
+            assert_eq!(table.len(), 3);
+            assert_eq!(table[&x], if i == 0 { 5 } else { 7 });
+            assert_eq!(graph.representative(table[&y]), graph.representative(6));
+            assert_eq!(table[&z], 9);
         }
     }
 
