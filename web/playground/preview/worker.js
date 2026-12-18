@@ -12,7 +12,7 @@ async function font(name) {
 function serve(session, region, heading) {
     // The previous book is still scrollable until the editor accepts a
     // replacement. A newer edit may supersede even a successful build.
-    let current, pending;
+    let current, pending, indexed;
     self.onmessage = ({data}) => {
         const {revision, files, reset, accept, viewport} = data;
         if (accept !== undefined) {
@@ -24,9 +24,12 @@ function serve(session, region, heading) {
             return;
         }
         if (data.query) {
-            const {id, file, offset, complete, sources} = data.query;
+            const {id, file, offset, cursor, complete, sources} = data.query;
             try {
-                const answer = JSON.parse(session.inspect(JSON.stringify(sources), file, offset, complete));
+                // A failed layout can still have a complete bibliography.
+                // Never take keys from a previous revision of the PDF.
+                const citation = indexed === revision ? session.citation(file, cursor, complete) : undefined;
+                const answer = JSON.parse(citation ?? session.inspect(JSON.stringify(sources), file, offset, complete));
                 self.postMessage({revision, query:id, file, answer});
             } catch (error) {
                 if (error instanceof WebAssembly.RuntimeError)
@@ -66,6 +69,7 @@ function serve(session, region, heading) {
                 pending?.proof.free();
                 pending = undefined;
                 if (reset) session.reset();
+                indexed = revision;
                 const proof = session.build(JSON.stringify(files));
                 pending = {proof, revision, info: JSON.parse(proof.info())};
             }

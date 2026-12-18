@@ -54,6 +54,39 @@ export async function checkInspection(preview) {
     await tab("method");
     const source = await input.inputValue();
     await diagnostic("method", "main", source);
+    // This bibliography is emitted by a command in the last chapter.
+    // A missing key must still offer works, including the now uncited one.
+    const typo = "ch-📚";
+    const bad = source.replace('bib("check")', 'bib("' + typo + '")');
+    await input.fill(bad);
+    const jump = preview.locator("#error button");
+    await jump.waitFor();
+    assert.match(await preview.locator("#error").textContent(), /参考文献に「ch-📚」/);
+    await tab("main");
+    await jump.click();
+    assert.equal(await input.inputValue(), bad);
+    const startKey = bad.indexOf(typo);
+    const selection = () => input.evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd));
+    assert.equal(await selection(), typo);
+    await input.press("Control+Space");
+    await list.waitFor();
+    const rows = list.locator(".citation");
+    assert.deepEqual(await rows.evaluateAll(items => items.map(i => i.value)), ["check","rules"]);
+    assert.match(await rows.first().locator("small").textContent(), /固定行の改ページと最適性/);
+    assert.ok(await preview.locator("#pdf").isDisabled());
+    await input.press("Escape");
+    await at(startKey+2);
+    await input.press("Control+Space");
+    await list.waitFor();
+    assert.equal(await rows.count(), 1);
+    await input.press("Enter");
+    assert.equal(await input.inputValue(), source);
+    await preview.locator("#pdf:enabled").waitFor();
+    await at(startKey+1);
+    await input.press("F12");
+    await preview.locator("#filename").filter({hasText:"conclusion.yu"}).waitFor();
+    assert.equal(await selection(), "\\books()");
+    await tab("method");
     // The child's proof command is brought into scope by the parent's
     // typesetting prelude. It is not declared in either editor buffer.
     await command(source, "\\proof(", "\\proo(", "proof");

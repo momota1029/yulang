@@ -44,7 +44,14 @@ def check(binary, preview, work):
         (folder / name).write_text(files[name])
     assert compare("article-bib", folder / "main.yu") == article
     (folder / "refs.bib").write_text(updated)
-    assert compare("article-edited", folder / "main.yu") != article
+    revised = compare("article-edited", folder / "main.yu")
+    assert revised != article
+    # Rename the entry and its literal reference together. The visible
+    # text, first-mention order and links must survive the repair.
+    (folder / "refs.bib").write_text(updated.replace("misc{check,", "misc{check-new:2026,"))
+    method = files["method.yu"].replace('bib("check")', 'bib("check-new:2026")')
+    (folder / "method.yu").write_text(method)
+    assert compare("article-renamed", folder / "main.yu") == revised
 
     # With no virtual.bib in the source set, these two works were
     # supplied entirely by a Yulang resource handler.

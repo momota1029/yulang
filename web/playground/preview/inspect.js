@@ -38,10 +38,10 @@ export function inspection(source, list, request, go, textRect) {
     }
     function accept(name) {
         if (!current()) return hide();
-        const {start, end} = active;
+        const {start, end, keyEnd} = active;
         hide();
         const suffix = source.value.slice(end).match(/^[\p{L}\p{M}\p{N}_]*/u)[0];
-        const stop = source.selectionStart === end ? end + suffix.length : end;
+        const stop = keyEnd ?? (source.selectionStart === end ? end + suffix.length : end);
         source.setRangeText(name, start, stop, "end");
         source.focus({preventScroll:true});
         source.dispatchEvent(new Event("input", {bubbles:true}));
@@ -53,13 +53,36 @@ export function inspection(source, list, request, go, textRect) {
             if (answer) go(...answer);
             return;
         }
-        for (const name of answer ?? []) {
+        if (Array.isArray(answer?.keys)) {
+            // These candidates already match the entire prefix up to the
+            // cursor. Replace the complete key, including punctuation.
+            const start = active.at - answer.before;
+            const end = active.at + answer.after;
+            if (active.end > end || start < 0 || end > source.value.length) return hide();
+            active.start = start;
+            active.keyEnd = end;
+            active.prefix = "";
+            answer = answer.keys;
+        }
+        for (const item of answer ?? []) {
+            const [name, summary] = Array.isArray(item) ? item : [item];
             if (!name.startsWith(active.prefix)) continue;
             const row = document.createElement("button");
             row.id = "name-" + list.childElementCount;
             row.tabIndex = -1;
             row.setAttribute("role","option");
-            row.textContent = name;
+            row.value = name;
+            if (summary) {
+                const key = document.createElement("span");
+                key.textContent = name;
+                const detail = document.createElement("small");
+                detail.textContent = summary;
+                row.className = "citation";
+                row.title = name + "　" + summary;
+                row.append(key, detail);
+            } else {
+                row.textContent = name;
+            }
             row.onmousedown = e => e.preventDefault();
             row.onclick = () => accept(name);
             list.append(row);
@@ -81,15 +104,17 @@ export function inspection(source, list, request, go, textRect) {
             const left = source.value.slice(0,at);
             const prefix = complete ? left.match(/[\p{L}\p{M}\p{N}_]*$/u)[0] : "";
             const start = at - prefix.length;
-            const offset = new TextEncoder().encode(left.slice(0,start)).length;
+            const encoder = new TextEncoder();
+            const offset = encoder.encode(left.slice(0,start)).length;
+            const cursor = prefix ? offset + encoder.encode(prefix).length : offset;
             const id = ++serial;
-            if (request({offset, complete, id})) {
+            if (request({offset, cursor, complete, id})) {
                 e.preventDefault();
                 active = {id, complete, start, at, end, prefix};
             }
         } else if (!list.hidden && ["ArrowDown","ArrowUp","Tab","Enter"].includes(e.key)) {
             e.preventDefault();
-            if (e.key === "Tab" || e.key === "Enter") accept(list.children[selected].textContent);
+            if (e.key === "Tab" || e.key === "Enter") accept(list.children[selected].value);
             else choose(selected + (e.key === "ArrowDown" ? 1 : -1));
         } else if (active) {
             if (e.key === "Escape") e.preventDefault();

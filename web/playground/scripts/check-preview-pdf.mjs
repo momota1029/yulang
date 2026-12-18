@@ -95,7 +95,33 @@ try {
     await source.fill(edited);
     await savePDF("article-edited");
     assert.ok(!(await output("article-edited")).equals(await output("article")));
+    // Editing only the attached source changes both the key set and the
+    // summaries, even while the previous PDF is still on screen.
+    const replacement = "check-new:2026";
+    await source.fill(edited.replace("misc{check,", "misc{" + replacement + ","));
+    const missing = page.locator("#error button");
+    await missing.waitFor();
+    await missing.click();
+    const selected = () => source.evaluate(s => s.value.slice(s.selectionStart, s.selectionEnd));
+    assert.equal(await selected(), "check");
+    assert.equal(await page.locator("#filename").textContent(), "method.yu");
+    await source.press("ArrowRight");
+    await source.press("Control+Space");
+    const choices = page.locator("#names .citation");
+    await choices.first().waitFor();
+    assert.deepEqual(await choices.evaluateAll(rows => rows.map(row => row.value)), [replacement]);
+    assert.match(await choices.first().locator("small").textContent(), /再検証記録、2026年/);
+    await choices.first().click();
+    await savePDF("article-renamed");
+    assert.ok((await output("article-renamed")).equals(await output("article-edited")));
+    await source.press("F12");
+    await page.locator("#filename").filter({hasText:"conclusion.yu"}).waitFor();
+    assert.equal(await selected(), "\\books()");
+    await tab("method.yu");
+    await source.fill((await source.inputValue()).replace(replacement, "check"));
+    await tab("refs.bib");
     await source.fill(original);
+    await ready();
 
     await tab("main.yu");
     await source.fill(text);
