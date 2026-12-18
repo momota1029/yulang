@@ -9,6 +9,8 @@ use std::sync::Arc;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 mod memo;
+#[cfg(feature = "syntax")]
+mod references;
 pub(crate) use memo::Memo;
 
 #[derive(Clone)]
@@ -40,6 +42,8 @@ pub(crate) enum Op {
     Partition,
     Decimal,
     Decimals,
+    #[cfg(feature = "syntax")]
+    ReferenceRows,
     Encode,
     DecodeLossy,
     IntDiv,
@@ -80,6 +84,10 @@ impl Op {
     }
 
     pub fn list_result(self) -> bool {
+        #[cfg(feature = "syntax")]
+        if self == Self::ReferenceRows {
+            return true;
+        }
         matches!(
             self,
             Self::Split | Self::Lines | Self::Encode | Self::Decimals
@@ -99,6 +107,8 @@ impl Op {
             Self::Trim | Self::TrimStart | Self::TrimEnd => (&[Str], &[Str]),
             Self::WordPrefix | Self::Repeat => (&[Str, Int], &[Str]),
             Self::LineExtent => (&[Str], &[Int, Int]),
+            #[cfg(feature = "syntax")]
+            Self::ReferenceRows => (&[Str, Str], &[Str]),
             Self::Split | Self::Join => (&[Str, Str], &[Str]),
             Self::Partition => (&[Str, Str], &[Bool, Str, Str]),
             Self::IntDiv | Self::IntMod => (&[Int, Int], &[Int]),
@@ -373,6 +383,15 @@ impl Call {
                     out.push_str(item);
                 }
                 Value::Text(out.into())
+            }
+            #[cfg(feature = "syntax")]
+            Op::ReferenceRows => {
+                let items = match references::rows(text(0)?, text(1)?) {
+                    Ok(rows) => rows.into_iter().map(|s| Value::Text(s.into())).collect(),
+                    Err(e) => return Some(Exit::Abort(e.into())),
+                };
+                put(0, Slot::List(List::leaf(items)))?;
+                return Some(Exit::Return(()));
             }
             Op::Split => {
                 let s = text(0)?;

@@ -544,6 +544,9 @@ impl Driver<'_> {
     }
 
     pub(super) fn resolve_primitive(&self, name: &str, site: &Node) -> Option<Primitive> {
+        if name == "reference_rows" && self.link?.in_bundled_program(site) {
+            return Some(Primitive::ReferenceRows);
+        }
         if name == "str_decimals" && self.link?.in_bundled_program(site) {
             return Some(Primitive::Decimals);
         }

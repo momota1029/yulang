@@ -1,0 +1,20 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+
+write_article manuscript::get()
+...
+\title: 改ページの費用を比べる
+
+#:condition 条件
+一ページに六行を置けるとする。三行、四行、六行の段落を順に置き、ページをまたぐ段落の断片を二行以上とする\bib("rules")。
+
+#:result 全ページの余白
+各ページで空いた行数を二乗し、その和を最小にしたい\bib("check")。五行、四行、四行に分けるときの費用は次のようになる。
+
+$$ (6-5)^2 + (6-4)^2 + (6-4)^2 = 9 $$
+
+一ページ目に第二段落の先頭二行、二ページ目に残り二行と第三段落の先頭二行を置けば、冒頭の条件\bib("rules")を満たす。
+
+#:works 参考文献
+\bibliography("refs.bib")

@@ -1,0 +1,13 @@
+[check]
+kind = "misc"
+authors = ["Yulang"]
+title = "固定行の改ページと最適性"
+journal = "検証記録"
+year = 2026
+
+[rules]
+kind = "misc"
+authors = ["Yulang"]
+title = "固定行の改ページ"
+journal = "Yumark の文書値と描画"
+year = 2026
