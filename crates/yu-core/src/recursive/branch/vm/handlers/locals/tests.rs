@@ -167,8 +167,20 @@ fn a_primitive_overlapping_only_at_its_second_output_preserves_the_range() {
 
 #[test]
 fn cached_multi_output_still_snapshots_the_live_range() {
+    // Force the arbitrary-precision path while retaining the same value.
+    let memo = decimal_snapshots("000000000000000000042");
+    assert_eq!(memo.hits, 1);
+}
+
+#[test]
+fn short_decimal_bypasses_the_cache_but_still_snapshots_the_live_range() {
+    let memo = decimal_snapshots("42");
+    assert_eq!(memo.hits, 0);
+}
+
+fn decimal_snapshots(text: &str) -> primitive::Memo {
     let mut cells = [
-        Slot::scalar(Value::Text("42".into())),
+        Slot::scalar(Value::Text(text.into())),
         slot(1),
         slot(2),
         slot(3),
@@ -191,7 +203,7 @@ fn cached_multi_output_still_snapshots_the_live_range() {
         k.restore(&mut cells, &mut choices);
         check(&cells[2..], &[original, 3]);
     }
-    assert_eq!(memo.hits, 1);
+    memo
 }
 
 #[test]
