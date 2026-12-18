@@ -4,20 +4,22 @@ set -eu
 cd "$(dirname "$0")/../../.."
 target=${CARGO_TARGET_DIR:-target}
 dest="$target/yumark-preview"
-mkdir -p "$dest"
+example=article
 features=syntax,pdf,yu-syntax/playground-stack
 wizer=web/playground/node_modules/.bin/wizer
 case "${1:-}" in
     --no-precompile) wizer= ;;
     --precompile) ;;
+    --packages) example=packages; dest="$target/yumark-packages" ;;
     "") if [ ! -x "$wizer" ]; then
         echo "Run npm ci --prefix web/playground to precompile the article. Building without it." >&2
         wizer=
     fi ;;
-    *) echo "Usage: $0 [--precompile|--no-precompile]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--precompile|--no-precompile|--packages]" >&2; exit 2 ;;
 esac
 if [ -n "$wizer" ]; then features="$features,preview-cache"; fi
-cargo rustc --release --locked --target wasm32-unknown-unknown -p yu-core \
+mkdir -p "$dest"
+YUMARK_PREVIEW_EXAMPLE="$example" cargo rustc --release --locked --target wasm32-unknown-unknown -p yu-core \
     --features "$features" --example yumark_preview -- \
     -C link-arg=-z -C link-arg=stack-size=16777216
 wasm="$target/wasm32-unknown-unknown/release/examples/yumark_preview.wasm"
@@ -32,7 +34,11 @@ for face in STIXTwoMath-Regular HaranoAjiMincho-Regular HaranoAjiGothic-Medium; 
     path=$(kpsewhich "$face.otf") || { echo "Missing $face.otf" >&2; exit 1; }
     cp "$path" "$dest/$face.otf"
 done
-cp examples/yumark_article/*.yu web/playground/preview/* "$dest/"
+# Preserve the same five editor slots and archive format in both demos.
+if [ "$example" = packages ]; then
+    for slot in introduction conclusion experiment; do : > "$dest/$slot.yu"; done
+fi
+cp examples/yumark_"$example"/*.yu web/playground/preview/* "$dest/"
 node web/playground/scripts/pack-preview.mjs "$dest"
 printf "Open %s.html\n" "$dest"
 printf 'python3 -m http.server 8765 --bind 127.0.0.1 --directory "%s"\n' "$dest"

@@ -19,24 +19,30 @@ thread_local! {
 pub extern "C" fn prepare_article() {
     PREPARING.store(true, Ordering::Relaxed);
     macro_rules! file {
-        ($name:literal) => {
+        ($book:literal, $name:literal) => {
             (
                 PathBuf::from($name),
                 Arc::<str>::from(
-                    include_str!(concat!("../../../../examples/yumark_article/", $name))
+                    include_str!(concat!("../../../../examples/", $book, "/", $name))
                         .replace("\r\n", "\n")
                         .replace('\r', "\n"),
                 ),
             )
         };
     }
-    let files = HashMap::from([
-        file!("main.yu"),
-        file!("introduction.yu"),
-        file!("method.yu"),
-        file!("conclusion.yu"),
-        file!("experiment.yu"),
-    ]);
+    let files = match option_env!("YUMARK_PREVIEW_EXAMPLE") {
+        Some("packages") => HashMap::from([
+            file!("yumark_packages", "main.yu"),
+            file!("yumark_packages", "method.yu"),
+        ]),
+        _ => HashMap::from([
+            file!("yumark_article", "main.yu"),
+            file!("yumark_article", "introduction.yu"),
+            file!("yumark_article", "method.yu"),
+            file!("yumark_article", "conclusion.yu"),
+            file!("yumark_article", "experiment.yu"),
+        ]),
+    };
     let mut session = editor();
     session
         .compile_with_sources(files[Path::new("main.yu")].clone(), &files, |_| {})
