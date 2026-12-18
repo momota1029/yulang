@@ -9,6 +9,7 @@
 - [`bug-fixing.md`](bug-fixing.md) — root-cause diagnosis and repair placement.
 - [`performance.md`](performance.md) — hot paths and measurement budgets.
 - [`testing.md`](testing.md) — focused verification, expected-output protection, heavy-suite safety.
+- [`notes/style/yulang.md`](../notes/style/yulang.md) — Yulang source style for function definitions, application, and composition.
 - [`documentation.md`](documentation.md) — public documentation and style-guide routing.
 - [`codex-quirks.md`](codex-quirks.md) — observed agent failure patterns and countermeasures.
 - [`codex-delegation.md`](codex-delegation.md) — dispatching Codex workers asynchronously: parameters, collecting, waking on completion.
