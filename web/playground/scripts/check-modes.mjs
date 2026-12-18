@@ -38,23 +38,33 @@ try {
     await preview.locator("#mirror .keyword").filter({hasText:"use"}).first().waitFor();
     assert.equal(await preview.locator("#mirror").textContent(), edited + "\n");
     assert.equal(await preview.locator("#mirror .keyword").filter({hasText:"my"}).count(), 0);
-    await preview.locator("#pdf:enabled").click();
-    await preview.locator("#document[open]").waitFor();
-    const transfer = page.waitForEvent("download");
-    await preview.locator("#download").click();
-    assert.equal((await transfer).suggestedFilename(), "manuscript.pdf");
-    await preview.locator("#close").click();
+    async function exportPDF() {
+        await preview.locator("#pdf:enabled").click();
+        const dialog = preview.locator("#document[open]");
+        await dialog.waitFor();
+        assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth));
+        const link = dialog.locator("#download");
+        const transfer = page.waitForEvent("download");
+        await link.click();
+        assert.equal((await transfer).suggestedFilename(), "manuscript.pdf");
+        await dialog.locator("#close").click();
+        await dialog.waitFor({state:"hidden"});
+    }
+    await exportPDF();
     await code.click();
     assert.equal(await input.inputValue(),'say "手元の入力"');
     await mark.click();
     assert.equal(await src.inputValue(),edited);
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
+    await page.setViewportSize({width:320,height:845});
+    await exportPDF();
     await page.setViewportSize({width:390,height:845});
     for (const mode of [mark,code]) {
         await mode.click();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         if (mode === mark) {
             assert.ok(await preview.locator("html").evaluate(e => e.scrollWidth <= e.clientWidth));
+            await exportPDF();
         }
         if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/"+await mode.getAttribute("id")+".png"});
     }

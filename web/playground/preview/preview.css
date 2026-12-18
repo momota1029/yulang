@@ -86,6 +86,11 @@ canvas{position:absolute;display:block;background:white;box-shadow:0 2px 8px #12
 }
 @media(forced-colors:active){#mirror{display:none}#source{color:CanvasText}}
 @media(max-width:360px){
+  #document{max-width:100%;width:100%;border-radius:6px}
+  #document .bar{padding:4px 6px;gap:3px;height:auto;flex-wrap:wrap}
+  #pdf-title{margin:0}
+  #pdf-pages{font-size:12px}
+  #download,#close{padding:6px}
   #proof .bar{gap:2px;padding:0 8px}
   #proof .bar strong{display:none}
   #plus,#minus{width:27px;padding:2px}
