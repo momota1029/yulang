@@ -6,10 +6,15 @@ import type { Response } from "./response";
 const worker = self as DedicatedWorkerGlobalScope;
 const ready = init({ module_or_path: wasmUrl }).then(() => new Playground());
 
-worker.onmessage = async ({ data }: MessageEvent<{source:string; revision?:number}>) => {
+worker.onmessage = async ({ data }: MessageEvent<{source:string; revision?:number; memberStart?:number}>) => {
     try {
         const session = await ready;
         if (data.revision !== undefined) {
+            if (data.memberStart !== undefined) {
+                const names = JSON.parse(session.members(data.source, data.memberStart));
+                worker.postMessage({revision:data.revision, memberStart:data.memberStart, names});
+                return;
+            }
             const analysis = JSON.parse(session.analyze(data.source));
             worker.postMessage({revision:data.revision, analysis});
             return;

@@ -825,16 +825,19 @@ impl At<'_> {
 
     fn path_origin(self, head: &Node, tails: &[Node]) -> Result<Origin, Diagnostic> {
         let (last, rest) = tails.split_last().ok_or_else(|| unsupported(head))?;
+        let scope = self.path_namespace(head, rest)?;
+        let name = identifier(last)?;
+        self.link
+            .export_origin(scope, self.link.owners[self.position], &name, last)
+    }
+
+    fn path_namespace(self, head: &Node, rest: &[Node]) -> Result<usize, Diagnostic> {
         let mut path = vec![identifier(head)?];
         for n in rest {
             path.push(identifier(n)?);
         }
-        let i = self
-            .link
-            .namespace(self.link.owners[self.position], &path, head)?;
-        let name = identifier(last)?;
         self.link
-            .export_origin(i, self.link.owners[self.position], &name, last)
+            .namespace(self.link.owners[self.position], &path, head)
     }
 }
 

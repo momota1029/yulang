@@ -51,6 +51,14 @@ impl Playground {
         serde_json::to_string(&result).unwrap()
     }
 
+    /// Complete an inline module without opening host files or running the program.
+    pub fn members(&self, source: &str, start: usize) -> String {
+        let lib = yu_core::effect::nominal::syntax::Prelude::standard().expect("standard prelude");
+        let result =
+            lib.editor_members("main.yu".as_ref(), source, Some(&Default::default()), start);
+        serde_json::to_string(&result).unwrap()
+    }
+
     pub fn run(&mut self, source: &str) -> String {
         if let Some(image) = &self.last
             && let Some(answer) = &image.success

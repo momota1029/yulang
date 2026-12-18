@@ -85,9 +85,11 @@ cargo test --locked -p yu-core --features syntax,pdf --test editor -- --test-thr
 cargo test --locked -p yulang-lsp
 cargo build --locked -p yulang-lsp
 python3 -B tools/census/yulang_lsp.py "${CARGO_TARGET_DIR:-target}/debug/yulang-lsp"
+python3 -B tools/census/yulang_nvim.py "${CARGO_TARGET_DIR:-target}/debug/yulang-lsp"
+cargo test --locked -p yu-core --features syntax,pdf --test script_reexports --test script_modules -- --test-threads=2
 ```
 
-解析 3 件、UTF-16 変換 1 件と実プロセスの検査が成功。日本語と 🦋 を含む CRLF の
+解析 4 件、UTF-16 変換 1 件と実プロセスの検査が成功。日本語と 🦋 を含む CRLF の
 入力で部分編集、診断と回復、定義への移動、型表示、補完、意味に応じた色分け、
 版の逆転と終了を検査した。`examples/yumark_packages/main.yu` の前方参照から
 `method.yu` の式へ移動できた。子の修正による診断の解除と、開いた子の定義を
@@ -95,10 +97,22 @@ python3 -B tools/census/yulang_lsp.py "${CARGO_TARGET_DIR:-target}/debug/yulang-
 Chromium でもエディターへの入力、F12、Ctrl+Space、診断からの回復を検査し、
 Yumark では地の文の my と use が予約語扱いされないことを確認した。
 
+[Neovim の操作](../../../tools/census/yulang_nvim.py)は Neovim 0.11.6 と pynvim で確認した。
+設定とプラグインを外して実プロセスをヘッドレスで開き、型エラーの編集と undo、
+補完メニューの確定、ホバー、意味による色分け、日本語と補助平面文字を含む CRLF の
+保存を検査した。実原稿では `\method::walk;` を `\method::w;` に短縮して補完し、
+和文を含む行全体が一致すること、同じ位置から子の式へ移動できることを確認した。
+
+修飾名の補完要求を受けたときだけ、末尾に仮の識別子を挿入した原稿をリンクする。
+候補は仕様 2.2–4 の値の可視性を判定する通常の名前解決から得る。
+仮の木で型推論や実行は行わず、診断や定義位置には元の版を使う。核の項は変わらない。
+再公開の検査 10 件とモジュールの検査 52 件が成功し、Chromium のコード欄でも
+空の末尾と入力途中の末尾から補完できた。
+
 現在は保存済みの子を親の解析に使う。編集中で内容が異なる子への移動を抑止し、
 子を保存した時点で読み込み元を再解析する。未保存の子を親に反映した一括解析、
-複数の診断の同時収集、標準ライブラリを含む補完、実際のデスクトップエディターとの
-接続は未検証。構文エラーからの回復時は型や定義が得られない場合がある。
+複数の診断の同時収集、標準ライブラリを含む補完、他の GUI エディターとの接続は
+未検証。構文エラーからの回復時は型や定義が得られない場合がある。
 
 ## 実行系と共通の検査
 

@@ -155,6 +155,18 @@ read (ref {run: \\f -> {f "wasm"; ()}})`);
     await page.locator("#suggestions button").filter({hasText:"increment"}).waitFor();
     await source.press("Enter");
     assert.equal(await source.inputValue(),snippet.split("say")[0]+"increment");
+    const nested = "// 和文 🦋\nmod child:\n    my hidden = 0\n    our value = 2\nmy unrelated = 3\nsay child::";
+    for (const partial of ["", "va"]) {
+        await source.fill(nested+partial);
+        await source.press("Control+Space");
+        const names = page.locator("#suggestions button");
+        await names.first().waitFor();
+        assert.deepEqual(await names.allTextContents(),["value"]);
+        await source.press("Tab");
+        assert.equal(await source.inputValue(),nested+"value");
+        await editor.waitFor();
+        assert.equal(await editor.locator(".issue").count(),0);
+    }
     await source.fill("my bad: int = true");
     await page.locator("#inspection.problem").filter({hasText:"expected int"}).waitFor();
     await page.locator("#inspection").click();

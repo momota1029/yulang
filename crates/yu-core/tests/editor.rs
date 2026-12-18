@@ -51,6 +51,17 @@ fn manuscript_and_chapter_references_use_source_bytes() {
             let method = include_str!("../../../examples/yumark_packages/method.yu");
             let lib = Prelude::standard().unwrap();
             let sources = HashMap::from([("method.yu".into(), method.into())]);
+            let start = parent.find("walk;").unwrap();
+            for fragment in ["", "w", "walk"] {
+                let text = parent.replacen("walk;", &format!("{fragment};"), 1);
+                let members =
+                    lib.editor_members(Path::new("main.yu"), &text, Some(&sources), start);
+                assert!(
+                    members.iter().any(|n| n == "walk"),
+                    "{fragment:?}: {members:?}"
+                );
+                assert!(!members.iter().any(|n| n == "gap"));
+            }
             let a = lib.analyze(Path::new("main.yu"), parent.into(), Some(&sources));
             let f = &a.files[0];
             assert!(
@@ -72,4 +83,39 @@ fn manuscript_and_chapter_references_use_source_bytes() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn qualified_completion_reuses_the_readers_scope_and_public_aliases() {
+    let source = r#"mod a:
+    pub value = 3
+    my hidden = 1
+    pub conflict = 1
+mod b:
+    pub conflict = 2
+mod c:
+    our use a::value as answer
+    use a::value as secret
+    pub use a::*
+    pub use b::*
+    pub mod inner:
+        our nested = true
+my unrelated = 4
+"#;
+    let lib = Prelude::standard().unwrap();
+    let names = |prefix: &str, suffix: &str| {
+        let left = format!("{source}{prefix}");
+        lib.editor_members(
+            Path::new("main.yu"),
+            &format!("{left}{suffix}"),
+            Some(&HashMap::new()),
+            left.len(),
+        )
+    };
+    assert_eq!(names("say c::", ""), ["answer", "value"]);
+    assert_eq!(names("say c::", "a"), ["answer", "value"]);
+    assert_eq!(names("say c::inner::", "n"), ["nested"]);
+    assert!(names("say unknown::", "").is_empty());
+    assert!(names("say \"c::", "\"").is_empty());
+    assert!(names("// c::", "").is_empty());
 }

@@ -23,11 +23,12 @@ function coordinates(text:string, result:Analysis) {
 }
 
 export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:()=>void,
-    request:(revision:number)=>void) {
+    request:(revision:number, memberStart?:number)=>void) {
     const status = document.querySelector<HTMLButtonElement>("#inspection")!;
     const list = document.querySelector<HTMLElement>("#suggestions")!;
     let revision = 0, timer = 0, current:Analysis|undefined;
     let pending: string|undefined;
+    let memberRequest:{start:number;offset:number;end:number}|undefined;
     let selected = 0;
     function binding() {
         const pos = input.selectionStart;
@@ -54,24 +55,38 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
     }
     function hide() {
         pending = undefined;
+        memberRequest = undefined;
         list.hidden = true;
         list.replaceChildren();
     }
     function complete() {
         hide();
-        if (!current) { pending = "complete"; return; }
         const offset = input.selectionStart;
         const prefix = input.value.slice(0,offset).match(/[\p{L}\p{M}\p{N}_]*$/u)![0];
+        const start = offset-prefix.length;
+        if (input.value.slice(Math.max(0,start-2),start) === "::") {
+            memberRequest = {start, offset, end:input.selectionEnd};
+            request(revision,new TextEncoder().encode(input.value.slice(0,start)).length);
+            return;
+        }
+        if (!current) { pending = "complete"; return; }
         const seen = new Set<string>();
+        const matches: Binding[] = [];
         for (const b of current.symbols.slice().sort((a,b)=>b.scope.start-a.scope.start)) {
             if (b.scope.start > offset || b.scope.end < offset || !b.name.startsWith(prefix) || seen.has(b.name)) continue;
             seen.add(b.name);
+            matches.push(b);
+        }
+        show(start,matches);
+    }
+    function show(start:number, matches:{name:string; ty?:string|null}[]) {
+        for (const b of matches) {
             const row = document.createElement("button");
             row.type = "button";
             row.textContent = b.name + (b.ty ? "  ·  " + b.ty : "");
             row.onmousedown = e => e.preventDefault();
             row.onclick = () => {
-                input.setRangeText(b.name,offset-prefix.length,input.selectionEnd,"end");
+                input.setRangeText(b.name,start,input.selectionEnd,"end");
                 input.focus();
                 input.dispatchEvent(new Event("input",{bubbles:true}));
             };
@@ -141,6 +156,15 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
             target.replaceChildren(fragment);
             target.dataset.analyzed = String(revision);
             return true;
+        },
+        members(id:number, byteStart:number, names:string[]) {
+            if (id !== revision || !memberRequest) return;
+            const {start,offset,end} = memberRequest;
+            if (input.selectionStart !== offset || input.selectionEnd !== end ||
+                new TextEncoder().encode(input.value.slice(0,start)).length !== byteStart) return;
+            memberRequest = undefined;
+            const prefix = input.value.slice(start,offset);
+            show(start,names.filter(name=>name.startsWith(prefix)).map(name=>({name})));
         },
         receive(id:number, result:Analysis) {
             if (revision !== id) return;

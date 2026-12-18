@@ -139,9 +139,9 @@ let worker: Worker | undefined;
 let isRunning = false;
 let latestRun: { output: Response; source: string } | undefined;
 
-const assist = assistance(sourceInput, editorHighlightContent, syncEditorLayout, revision => {
+const assist = assistance(sourceInput, editorHighlightContent, syncEditorLayout, (revision,memberStart) => {
     try {
-        getWorker().postMessage({revision, source:sourceInput.value});
+        getWorker().postMessage({revision, memberStart, source:sourceInput.value});
     } catch { /* Lexical highlighting remains available offline. */ }
 });
 
@@ -201,9 +201,11 @@ function getWorker(): Worker {
         worker = undefined;
         if (isRunning) finish(sourceInput.value,{failed:message});
     }
-    active.onmessage = ({data}: MessageEvent<Response | {revision:number; analysis:Analysis}>) => {
+    active.onmessage = ({data}: MessageEvent<Response | {revision:number; analysis:Analysis}
+        | {revision:number; memberStart:number; names:string[]}>) => {
         if (active !== worker) return;
-        if ("revision" in data) assist.receive(data.revision,data.analysis);
+        if ("memberStart" in data) assist.members(data.revision,data.memberStart,data.names);
+        else if ("revision" in data) assist.receive(data.revision,data.analysis);
         else if (data.failed) failed(data.failed);
         else finish(sourceInput.value,data);
     };

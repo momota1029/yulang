@@ -122,6 +122,13 @@ def check(client, root):
     target = client.query(uri, "definition", 1, 12)
     assert target == dict(uri=child.as_uri(), range=span(1, 4, 9)), target
     client.close(child.as_uri())
+    for version, fragment in enumerate(("", "va"), 2):
+        client.change(uri, version, dict(text="mod child;\n" + prefix + "child::" + fragment))
+        pos = width + len("child::")
+        result = client.query(uri, "completion", 1, pos+len(fragment))
+        assert result["items"] == [dict(label="value", textEdit=dict(
+            range=span(1, pos, pos+len(fragment)), newText="value"))], result
+        assert client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
     client.close(uri)
 
     # Unsaved main buffer and an actual chapter, with a forward reference.
@@ -135,6 +142,11 @@ def check(client, root):
     assert target["uri"] == method.as_uri(), target
     start = target["range"]["start"]
     assert "walk" in method.read_text().splitlines()[start["line"]]
+    line = before.count("\n")
+    client.change(main.as_uri(), 2, dict(range=span(line, pos+1, pos+4), text=""))
+    items = client.query(main.as_uri(), "completion", line, pos+1)["items"]
+    assert [item["label"] for item in items] == ["walk"], items
+    assert items[0]["textEdit"]["range"] == span(line, pos, pos+1)
     client.close(main.as_uri())
     assert client.request("shutdown") is None
     client.send("exit", {})

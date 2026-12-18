@@ -13,6 +13,8 @@
   未保存の子の中で移動先の位置を保証できないときはジャンプを保留する。
   `hover` は推論した型や明示された型を表示し、型を取得できないときは名前の種類を表示する。
 - `completion` は現在のファイルでその位置から見える宣言の前方一致。
+  `child::` や `\method::w` の位置では、そのモジュールの公開する値と参照名から選ぶ。
+  再公開の別名を含め、非公開の名前や複数の宣言を指す曖昧な名前は候補から除く。
   `semanticTokens/full` は宣言、引数、関数、型、名前空間、ラベルなどを区別する。
 
 現在の単体解析は file URI ごとに一つの原稿を入口とし、依存先はディスクから読む。
@@ -27,3 +29,34 @@ python3 -B tools/census/yulang_lsp.py target/debug/yulang-lsp
 
 最後の検査は実プロセスを起動し、和文・補助平面の文字・CRLF を含む文の部分編集、
 型エラーと回復、古い版の無視、子の修正、実原稿の式への移動、終了までを再現する。
+
+## Neovim 0.11 の例
+
+`server` はビルドした実行ファイルの絶対パスに書き換える。次の設定では
+`.yu` を開くとサーバーに接続する。挿入モードで Ctrl+Space を押し、
+Ctrl+N と Ctrl+Y で補完候補を選んで確定する。通常モードの K で型を表示し、
+F12 で定義へ移動する。
+
+```lua
+local server = "/path/to/yulang/target/debug/yulang-lsp"
+vim.api.nvim_create_autocmd({"BufRead", "BufNewFile"}, {
+  pattern = "*.yu",
+  callback = function(ev)
+    vim.bo[ev.buf].filetype = "yulang"
+    local id = vim.lsp.start({name = "yulang-lsp", cmd = {server}, root_dir = vim.fn.getcwd()})
+    if not id then return end
+    vim.lsp.completion.enable(true, id, ev.buf)
+    local opts = {buffer = ev.buf}
+    vim.keymap.set("i", "<C-Space>", vim.lsp.completion.get, opts)
+    vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
+    vim.keymap.set("n", "<F12>", vim.lsp.buf.definition, opts)
+  end,
+})
+```
+
+Neovim と Python の pynvim があれば、個人の設定やプラグインを読み込まずに再現できる。
+検査は一時ディレクトリの複製で行う。
+
+```sh
+python3 -B tools/census/yulang_nvim.py "${CARGO_TARGET_DIR:-target}/debug/yulang-lsp"
+```

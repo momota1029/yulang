@@ -13,6 +13,7 @@ use yu_syntax::{SyntaxToken, parse_file, scan_header};
 
 mod bindings;
 mod colors;
+mod completion;
 mod resolve;
 
 #[derive(Default, Serialize)]

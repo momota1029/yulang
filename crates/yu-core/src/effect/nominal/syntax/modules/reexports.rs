@@ -4,6 +4,29 @@
 use super::*;
 use std::collections::VecDeque;
 
+impl At<'_> {
+    /// Complete a qualified value in exactly the reader's namespace.
+    /// Repeated re-exports of one origin count once. Ambiguity is local
+    /// to each name and does not suppress the rest of the candidates.
+    pub fn members(self, head: &Node, rest: &[Node]) -> Vec<String> {
+        let Ok(scope) = self.path_namespace(head, rest) else {
+            return Vec::new();
+        };
+        let reader = self.link.owners[self.position];
+        let frame = &self.link.scopes[scope];
+        let mut names: Vec<_> = frame
+            .exported
+            .keys()
+            .chain(frame.aliases.0.keys())
+            .filter(|name| self.link.origins(scope, name, reader).take(2).count() == 1)
+            .cloned()
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Pending {
     pub owner: usize,

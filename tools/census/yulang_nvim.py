@@ -1,0 +1,129 @@
+"""Exercise the stdio server in a disposable Neovim 0.11+ editing session."""
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+import pynvim
+
+
+def check(editor, binary, folder):
+    lua = editor.exec_lua
+
+    def wait(label, condition, *args):
+        if not lua(
+            "local arg = {...}; return vim.wait(10000, function() "
+            + condition + " end, 20)", *args
+        ):
+            raise AssertionError((
+                label, editor.current.window.cursor, editor.current.line,
+                lua("return vim.diagnostic.get(0)"), editor.command_output("messages"),
+            ))
+
+    def edit(path):
+        lua("vim.cmd.edit(vim.fn.fnameescape(...))", str(path))
+        editor.current.buffer.options["filetype"] = "yulang"
+        client = lua("""
+            local server, root = ...
+            return vim.lsp.start({
+                name = 'yulang-lsp', cmd = {server}, root_dir = root,
+                flags = {debounce_text_changes = 30},
+            })
+        """, str(binary), str(folder))
+        wait("initialize", """
+            local c = vim.lsp.get_client_by_id(arg[1])
+            return c and c.initialized and vim.lsp.buf_is_attached(0, c.id)
+        """, client)
+        return client
+
+    prefix = 'say "和文 🦋"; '
+    col = len(prefix.encode())
+    source = 'my inc(n: int) = n + 1\r\n' + prefix + 'inc 2\r\n'
+    file = folder / "試作 🦋.yu"
+    file.write_bytes(source.encode())
+    client = edit(file)
+    wait("semantic tokens", """
+        local ts = vim.lsp.semantic_tokens.get_at_pos(0, 1, arg[1]) or {}
+        return ts[1] and ts[1].type == "function" and ts[1].start_col == arg[1]
+    """, col)
+    assert editor.current.buffer.options["fileformat"] == "dos"
+    assert not lua("return vim.diagnostic.get(0)")
+    editor.current.window.cursor = (2, col + 1)
+    lua("vim.lsp.buf.hover()")
+    wait("hover", """
+        for _,win in ipairs(vim.api.nvim_list_wins()) do
+            if vim.api.nvim_win_get_config(win).relative ~= '' then
+                local buf = vim.api.nvim_win_get_buf(win)
+                local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+                if table.concat(lines, " "):find("inc: int", 1, true) then return true end
+            end
+        end
+    """)
+    lua("vim.lsp.buf.definition()")
+    wait("local definition", "return vim.deep_equal(vim.api.nvim_win_get_cursor(0), {1, 3})")
+    editor.input("G$ciwtrue<Esc>")
+    wait("bad argument", """
+        local d = vim.diagnostic.get(0)
+        return d[1] and d[1].lnum == 1 and d[1].severity == vim.diagnostic.severity.ERROR
+    """)
+    editor.input("u")
+    wait("undo", """
+        return vim.api.nvim_get_current_line() == arg[1] and #vim.diagnostic.get(0) == 0
+    """, prefix + "inc 2")
+
+    editor.options["completeopt"] = "menuone,noselect"
+    lua("vim.lsp.completion.enable(true, ..., 0)", client)
+    editor.current.window.cursor = (2, col)
+    editor.input("Cin")
+    wait("insert", "return vim.fn.mode() == 'i' and vim.api.nvim_get_current_line():sub(-2) == 'in'")
+    lua("vim.lsp.completion.get()")
+    wait("completion", """
+        local items = vim.fn.complete_info().items
+        return items[1] and items[1].word == 'inc' and vim.fn.pumvisible() == 1
+    """)
+    editor.input("<C-n><C-y> 2<Esc>")
+    wait("accept", """
+        return vim.fn.mode() == 'n' and vim.api.nvim_get_current_line() == arg[1]
+            and #vim.diagnostic.get(0) == 0
+    """, prefix + "inc 2")
+    editor.command("write")
+    assert file.read_bytes() == source.encode()
+
+    for name in ("main.yu", "method.yu"):
+        shutil.copyfile(Path("examples/yumark_packages") / name, folder / name)
+    assert edit(folder / "main.yu") == client
+    assert editor.funcs.search("walk;") > 0
+    original = editor.current.line
+    lua("vim.lsp.completion.enable(true, ..., 0)", client)
+    editor.input("ciww")
+    wait("partial reference", """
+        return vim.fn.mode() == 'i' and vim.api.nvim_get_current_line() == arg[1]
+    """, original.replace("walk;", "w;"))
+    lua("vim.lsp.completion.get()")
+    wait("chapter completion", """
+        local items = vim.fn.complete_info().items
+        return #items == 1 and items[1].word == 'walk' and vim.fn.pumvisible() == 1
+    """)
+    editor.input("<C-n><C-y><Esc>")
+    wait("restored reference", """
+        return vim.fn.mode() == 'n' and vim.api.nvim_get_current_line() == arg[1]
+            and #vim.diagnostic.get(0) == 0
+    """, original)
+    lua("vim.lsp.buf.definition()")
+    wait("chapter definition", """
+        return vim.fn.expand('%:t') == 'method.yu' and vim.fn.expand('<cword>') == 'walk'
+    """)
+    lua("vim.lsp.stop_client(...)", client)
+    wait("shutdown", "return vim.lsp.get_client_by_id(arg[1]) == nil", client)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        nvim = pynvim.attach("child", argv=[
+            "nvim", "--headless", "--embed", "--noplugin", "-u", "NONE", "-i", "NONE", "-n",
+        ])
+        try:
+            check(nvim, Path(sys.argv[1]).resolve(strict=True), Path(tmp))
+        finally:
+            nvim.close()
+    print("Neovim edits, undo, completion menu, hover, highlighting and chapter jump OK")

@@ -38,6 +38,18 @@ pub fn query(
         let prefix = file.text[..offset]
             .rsplit(|c: char| !c.is_alphanumeric() && c != '_')
             .next()?;
+        let start = offset - prefix.len();
+        if file.text[..start].ends_with("::") {
+            let lib = yu_core::effect::nominal::syntax::Prelude::standard().ok()?;
+            let range = lines.range(&(start..offset));
+            let items = lib
+                .editor_members(&file.path, &file.text, None, start)
+                .into_iter()
+                .filter(|name| name.starts_with(prefix))
+                .map(|name| json!({"label":name, "textEdit":{"range":range, "newText":name}}))
+                .collect::<Vec<_>>();
+            return Some(json!({"isIncomplete":false, "items":items}));
+        }
         for symbol in &snapshot.symbols {
             if symbol.file == file_id
                 && symbol.scope.start <= offset
