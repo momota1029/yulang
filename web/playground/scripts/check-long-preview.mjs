@@ -85,7 +85,8 @@ async function run(path) {
         if (path === candidate) assert.ok(edit.columns > 0, "no packed columns reused");
         assert.ok(edit.sent <= 4 && edit.entries < 6000);
         const {count, digests} = await compareBook(page, input, edited, result);
-        assert.equal(count, 138268);
+        // The proof now wraps 163 inner placements in the method chapter.
+        assert.equal(count, 138268 + 163);
         if (path === baseline) return digests;
         await checkJumps(page, source, input, edited, original);
         assert.deepEqual(errors, []);

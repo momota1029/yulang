@@ -139,6 +139,7 @@ def check_links(html, pdf, mapping, section, same_cost):
     for s in (theorem, table, figure, "[1]", "[2]"):
         assert body.count(s) == refs.count(s) + 1, s
     for text in (body, "".join(re.sub(r"<[^>]*>", "", html).split())):
+        assert text.count("証明") == text.count("□") == 1
         assert text.index("証明") < text.index("□") < text.index("一頁目")
         assert text.index("[1]Yulang「固定行の改ページ」") < text.index("[2]Yulang「固定行の改ページと最適性」")
     assert body.count(label) == 2 and "第1節" in body, body
@@ -188,10 +189,10 @@ def check_links(html, pdf, mapping, section, same_cost):
     [intro] = positions("#:rule ")
     [formula] = by_site["method.yu", r'$$C=sum_(i=1)^3 (6-n_i)^2 \label("costall")$$'].values()
     [claim] = positions(r'\claim("minimum")')
-    [proof] = positions(r"\proof()")
-    [qed] = positions(r"\qed()")
+    [proof, calculation, qed] = positions(r"\proof(", "}")
     [mark, footnote] = positions(r"\note(")
-    assert claim["page"] == proof["page"] == qed["page"]
+    assert claim["page"] == proof["page"] == calculation["page"] == qed["page"]
+    assert proof["paragraph"] < calculation["paragraph"] < qed["paragraph"]
     assert mark["page"] == footnote["page"]
     assert sum(matches(d, destination(formula)) for d in destinations) == 2
     assert destinations[-2] == destinations[0]  # Conclusion and outline both link to section one.
@@ -243,6 +244,31 @@ def check(binary, folder):
                 assert not answer["ok"] and key in answer["error"], answer.get("error")
                 assert data == path.read_bytes()
             source.write_text(text)
+
+
+def check_statements(binary, folder):
+    original = (BOOK.parent / "yumark_theorem" / "main.yu").read_text()
+    source, html = folder / "statements.yu", folder / "statements.html"
+    source.write_text(original)
+    with editor(binary, ["--html", source, html]) as build:
+        assert build()["ok"]
+        page = html.read_text()
+        headings = re.findall(r"<strong id='(p\d+)'[^>]*>([^<]*)</strong>", page)
+        assert [text for _, text in headings] == ["定義1", "補題2", "定理3"]
+        links = re.findall(r"<a href='#(p\d+)'[^>]*>([^<]*)</a>", page)
+        assert links == [headings[i] for i in (2, 1, 0, 1)]
+        assert page.count("証明　") == page.count("　□") == 2
+        for old, new, message in [
+            ('theorem_ref("square")', 'lemma_ref("square")',
+             'label "square" belongs to theorem, expected lemma'),
+            ('ref="parity"', 'ref="odd"', 'duplicate label "odd"'),
+            ('definition_ref("parity")', 'definition_ref("missing")', 'unknown label "missing"'),
+        ]:
+            source.write_text(original.replace(old, new))
+            result = build()
+            assert not result["ok"] and message in result["error"], result
+            assert html.read_text() == page
+    print("Shared statement numbers, typed references, proof marks and label errors OK")
 
 
 def check_contents(binary, folder):
@@ -373,5 +399,6 @@ if __name__ == "__main__":
         if opts.before or opts.reuse_before:
             compare(opts.before or opts.reuse_before, opts.binary, folder, bool(opts.reuse_before), opts.pairs)
         else:
+            check_statements(opts.binary, folder)
             check_contents(opts.binary, folder)
             check(opts.binary, folder)

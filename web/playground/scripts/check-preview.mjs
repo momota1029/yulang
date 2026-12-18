@@ -46,7 +46,8 @@ try {
     assert.equal(await page.locator("canvas").count(), 2);
     assert.ok(requests.every(s => local ? /^(file|blob):/.test(s) : s.startsWith(url.origin + "/")));
     const original = await page.evaluate(() => window.shown.frame);
-    assert.equal(original.map.entries.length, 1468);
+    // The enclosing proof also covers the 163 placements inside its braces.
+    assert.equal(original.map.entries.length, 1468 + 163);
     if (process.env.YUMARK_MAP) {
         assert.deepEqual(original.map, JSON.parse(await readFile(process.env.YUMARK_MAP, "utf8")));
     }
@@ -81,6 +82,21 @@ try {
     await tab("method").click();
     const a = await source.inputValue(), b = a.replace("1^2+", "1^3+");
     assert.notEqual(a, b);
+    // Where the proof and its literal overlap, a click selects the literal.
+    const bytes = Buffer.from(a);
+    const start = bytes.indexOf("空きは合計");
+    assert.ok(start > 0);
+    const text = original.map.entries.find(e => e.file === "method.yu" &&
+        e.kind === "literal" && e.source.start === start);
+    const cell = text.placement;
+    assert.ok(original.map.entries.some(e => e.file === "method.yu" && e.kind === "embedding" &&
+        e.placement.paragraph === cell.paragraph && e.placement.bytes.start === cell.bytes.start &&
+        bytes.subarray(e.source.start, e.source.end).toString().startsWith("\\proof(")));
+    await first.click({position: {
+        x: (cell.left + cell.right) / 2 * box.width / original.width,
+        y: (cell.top + cell.bottom) / 2 * box.height / original.height,
+    }});
+    assert.equal(await source.evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd)), "空");
     const baseline = await first.evaluate(c => c.toDataURL());
     const sent = await page.evaluate(() => window.submitted);
     const answer = await edit(b);
