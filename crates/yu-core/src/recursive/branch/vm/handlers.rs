@@ -642,9 +642,7 @@ impl Snapshot {
     fn restore(&self, cells: &mut [Slot], choices: &mut Choices) {
         let span = self.first..self.first + self.data.len();
         choices.before_writes(cells, span.clone());
-        for (to, from) in cells[span].iter_mut().zip(self.data.iter()) {
-            to.copy_slot(from);
-        }
+        cells[span].clone_from_slice(&self.data);
     }
 }
 

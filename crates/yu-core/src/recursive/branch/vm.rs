@@ -52,17 +52,6 @@ impl Slot {
         }
     }
 
-    // Set and dense restores copy the entire slot. The scalar fast path
-    // is valid only when there is no nominal tag to carry across.
-    #[cfg(feature = "syntax")]
-    fn copy_slot(&mut self, src: &Self) {
-        if let Self::Atom(Atom { tag: None, value }) = src {
-            self.copy_scalar(value);
-        } else {
-            *self = src.clone();
-        }
-    }
-
     fn atom(&self) -> Option<&Atom> {
         match self {
             Self::Atom(v) => Some(v),

@@ -167,11 +167,10 @@ impl Choices {
     // change either live operand. Even a self-copy is a logged write.
     #[inline]
     pub(super) fn transfer(&mut self, cells: &mut [Slot], src: usize, dst: usize) -> Option<()> {
-        cells.get(src)?;
+        let value = cells.get(src)?;
         self.before_write(cells, dst)?;
         if src != dst {
-            let [from, to] = cells.get_disjoint_mut([src, dst]).ok()?;
-            to.copy_slot(from);
+            cells[dst] = value.clone();
         }
         Some(())
     }
