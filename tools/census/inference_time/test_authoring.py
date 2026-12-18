@@ -4,13 +4,30 @@ from contextlib import redirect_stdout
 from io import StringIO
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
 
-from authoring import pair_order, summarize
+from authoring import collect, pair_order, summarize
 from authoring_slots import matches
 
 
 class AuthoringPairs(unittest.TestCase):
+    def test_shared_process_orders_versions_and_checks_each_output(self):
+        def run(outputs):
+            echo = SimpleNamespace(stdin=StringIO(), stdout=StringIO("[0]\n[1]\n[2]\n[3]\n"))
+            output = Mock()
+            output.read_bytes.side_effect = outputs
+            versions = [(echo, output, cmd) for cmd in ("previous\n", "round\n")]
+            with redirect_stdout(StringIO()):
+                groups = collect(versions, [0, 1])
+            self.assertEqual(echo.stdin.getvalue(), "previous\nround\nround\nprevious\n")
+            self.assertEqual(groups, [[[3]], [[2]]])
+
+        run([b"same"] * 4)
+        with self.assertRaises(AssertionError):
+            run([b"same"] * 3 + [b"changed"])
+
     def test_balance_includes_the_last_warmup_process(self):
         for count in (4, 12):
             order = pair_order(count, balanced=True)

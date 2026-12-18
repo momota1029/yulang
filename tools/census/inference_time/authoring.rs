@@ -1,4 +1,7 @@
 //! A fresh compiler per manuscript and byte-for-byte output outside the timers.
+#[cfg(paired)]
+extern crate previous;
+extern crate yu_core;
 #[path = "../../../crates/yu-core/native/allocator.rs"]
 mod allocator;
 #[allow(dead_code)]
@@ -14,10 +17,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
     time::Instant,
-};
-use yu_core::effect::nominal::syntax::{
-    Prelude,
-    script::{Host, ManuscriptSession},
 };
 type Files = HashMap<PathBuf, Arc<str>>;
 
@@ -40,7 +39,9 @@ fn main() {
     let table = measure::table(&math, &symbols, true).unwrap();
     let mut metrics = vec!["--flow".to_owned(), symbols];
     metrics.extend(table.values().map(|n| n.to_string()));
-    let lib = Prelude::standard().unwrap();
+    let current = yu_core::effect::nominal::syntax::Prelude::standard().unwrap();
+    #[cfg(paired)]
+    let baseline = previous::effect::nominal::syntax::Prelude::standard().unwrap();
     let template = fs::read_to_string("notes/verification/yumark-math-script.yu").unwrap();
     let (header, _) = template.split_once("\n...\n").unwrap();
     let row = "$$x^2+1$$\n\n";
@@ -66,51 +67,68 @@ fn main() {
             ),
         ])
     });
-    println!("ready");
-    for _ in io::stdin().lines() {
-        let mut check = Vec::new();
-        let mut total = 0;
-        for (file, text) in &scripts {
-            let start = Instant::now();
-            let script = lib
-                .compile_at(text.clone(), Some(Path::new(file)), false)
-                .unwrap();
-            total += start.elapsed().as_nanos();
-            writeln!(check, "{file} {}", script.control_words()).unwrap();
-        }
-        let mut times = vec![total];
-        for cases in [&formulas, &book] {
-            let root = Path::new("main.yu");
-            let mut session = ManuscriptSession::new(root, "paper", "site");
-            let mut initial = Vec::new();
-            for (i, files) in cases.iter().enumerate() {
-                let mut literals = BTreeSet::new();
+    // Generate the same loop for both core versions. Fonts, input strings
+    // and the allocator are shared. Every round gets fresh sessions.
+    macro_rules! round {
+        ($core:ident, $lib:ident) => {{
+            use $core::effect::nominal::syntax::script::{Host, ManuscriptSession};
+            let mut check = Vec::new();
+            let mut total = 0;
+            for (file, text) in &scripts {
                 let start = Instant::now();
-                let (script, reused) = session
-                    .compile_with_sources(files[root].clone(), files, |s| {
-                        literals.insert(s.to_owned());
-                    })
+                let script = $lib
+                    .compile_at(text.clone(), Some(Path::new(file)), false)
                     .unwrap();
-                times.push(start.elapsed().as_nanos());
-                assert_eq!(reused, i != 0);
-                let mut args = metrics.clone();
-                let _texts =
-                    texts::Texts::prepare(bodies.iter().map(Vec::as_slice), &mut args, literals);
-                let mut stream = Vec::new();
-                let start = Instant::now();
-                let roots = script
-                    .run_with_args(&mut stream, 65536, Host::Native, &args)
-                    .unwrap();
-                times.push(start.elapsed().as_nanos());
-                if i == 0 {
-                    initial = stream.clone()
-                } else {
-                    assert_eq!(initial == stream, i == 2);
-                }
-                writeln!(check, "{:?} {}", roots, stream.len()).unwrap();
-                check.extend_from_slice(&stream);
+                total += start.elapsed().as_nanos();
+                writeln!(check, "{file} {}", script.control_words()).unwrap();
             }
-        }
+            let mut times = vec![total];
+            for cases in [&formulas, &book] {
+                let root = Path::new("main.yu");
+                let mut session = ManuscriptSession::new(root, "paper", "site");
+                let mut initial = Vec::new();
+                for (i, files) in cases.iter().enumerate() {
+                    let mut literals = BTreeSet::new();
+                    let start = Instant::now();
+                    let (script, reused) = session
+                        .compile_with_sources(files[root].clone(), files, |s| {
+                            literals.insert(s.to_owned());
+                        })
+                        .unwrap();
+                    times.push(start.elapsed().as_nanos());
+                    assert_eq!(reused, i != 0);
+                    let mut args = metrics.clone();
+                    let _texts = texts::Texts::prepare(
+                        bodies.iter().map(Vec::as_slice),
+                        &mut args,
+                        literals,
+                    );
+                    let mut stream = Vec::new();
+                    let start = Instant::now();
+                    let roots = script
+                        .run_with_args(&mut stream, 65536, Host::Native, &args)
+                        .unwrap();
+                    times.push(start.elapsed().as_nanos());
+                    if i == 0 {
+                        initial = stream.clone()
+                    } else {
+                        assert_eq!(initial == stream, i == 2);
+                    }
+                    writeln!(check, "{:?} {}", roots, stream.len()).unwrap();
+                    check.extend_from_slice(&stream);
+                }
+            }
+            (times, check)
+        }};
+    }
+    println!("ready");
+    for line in io::stdin().lines() {
+        let (times, check) = match line.unwrap().as_str() {
+            #[cfg(paired)]
+            "previous" => round!(previous, baseline),
+            "round" => round!(yu_core, current),
+            _ => panic!("unknown version"),
+        };
         fs::write(&output, &check).unwrap();
         println!("{times:?}");
         io::stdout().flush().unwrap();
