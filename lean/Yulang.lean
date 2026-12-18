@@ -214,6 +214,7 @@ import Yulang.ClosedInitializers
 import Yulang.RunBeforeCheck
 import Yulang.PackedCenterEdges
 import Yulang.ColumnLayout
+import Yulang.DeferredLayout
 import Yulang.CitationOrder
 import Yulang.JointLayout
 import Yulang.WeightedLayout

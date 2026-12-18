@@ -67,15 +67,16 @@ impl Scene {
         limit: usize,
     ) -> Result<(Self, Vec<Paragraph>), String> {
         Self::flow_observed(commands, tables, limit, None, &Texts::default())
+            .map(|(scene, paragraphs, _)| (scene, paragraphs))
     }
 
-    pub fn flow_observed(
-        commands: &str,
+    pub fn flow_observed<'a>(
+        commands: &'a str,
         tables: &[Table],
         limit: usize,
         mut mapping: Option<(&str, &mut Origins)>,
         texts: &Texts,
-    ) -> Result<(Self, Vec<Paragraph>), String> {
+    ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
         let mut scene = Self::default();
         let labels = references::Index::read(commands)?;
         let mut tag = None;
@@ -269,6 +270,21 @@ impl Scene {
                 p.set_ink(ink);
                 p.reference(mark, face, Some(pt as f32), labels.paragraphs + notes.len());
                 notes.push(note);
+            } else if let Some(spec) = line.strip_prefix("defer ") {
+                let (id, sample) = spec
+                    .split_once(' ')
+                    .ok_or_else(|| fail("expected deferred id and sample"))?;
+                let id = id.parse().map_err(|_| fail("invalid deferred id"))?;
+                let location = mapping.as_ref().and_then(|(_, o)| o.current()).map_or_else(
+                    || format!("command {}", i + 1),
+                    |r| format!("source bytes {r:?}"),
+                );
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("defer outside paragraph"))?;
+                p.set_ink(ink);
+                p.deferred_text(id, sample, location, face, size);
             } else if let Some(spec) = line
                 .strip_prefix("page ")
                 .or_else(|| line.strip_prefix("page-end "))
@@ -475,7 +491,7 @@ impl Scene {
             origins.finish()?;
         }
         paragraphs.extend(notes);
-        Ok((scene, paragraphs))
+        Ok((scene, paragraphs, labels))
     }
 
     fn charge(&mut self, id: usize, limit: usize) -> Result<(), &'static str> {

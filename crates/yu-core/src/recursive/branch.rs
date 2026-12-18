@@ -37,6 +37,8 @@ pub use mask::Nominal;
 pub use numbers::{Arithmetic, Rational};
 pub use vm::Outcome;
 #[cfg(feature = "syntax")]
+pub(crate) use vm::deferred;
+#[cfg(feature = "syntax")]
 pub(crate) use vm::{CallPlan, Memo, Step, WordPlan, handlers, lists, primitive};
 
 /// The syntax reader assigns slots in declaration order. A scalar or

@@ -28,7 +28,10 @@ use krilla::{
 use measure::Table;
 use scene::{Mark, Scene};
 use std::{env, fs, path::Path};
-use yu_core::effect::nominal::syntax::{Prelude, script::Host};
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{DeferredBoxes, Host, Script},
+};
 use yu_core::typeset::pdf::{Error as PdfError, Settings, mixed};
 
 // The proof sheet uses a single size. All positions are in thousandths of an em.
@@ -145,21 +148,24 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
     pdf.finish().map_err(|e| format!("PDF: {e:?}"))
 }
 
-struct Layout {
+struct Layout<'a> {
+    boxes: DeferredBoxes<'a>,
+    lines: Option<&'a mut mixed::LineCache>,
     commands: String,
     files: Vec<yu_core::effect::nominal::syntax::SourceFile>,
     texts: Texts,
 }
 
-fn layout(
+fn layout<'a>(
     source: &Path,
     text: &str,
     args: &mut Vec<String>,
     bodies: &[Vec<u8>],
     mapping: bool,
     timing: &mut Timing,
-    session: Option<&mut session::Editor>,
-) -> Result<Layout, String> {
+    session: Option<&'a mut session::Editor>,
+    single: &'a mut Option<Script>,
+) -> Result<Layout<'a>, String> {
     let lib = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
     timing.end("prelude");
     let mut strings = std::collections::BTreeSet::new();
@@ -171,13 +177,13 @@ fn layout(
             e.cause
         )
     };
-    let single;
-    let script = if let Some(editor) = session {
-        editor
+    let (script, lines) = if let Some(editor) = session {
+        let (script, lines) = editor
             .compile(text.into(), &mut strings)
-            .map_err(diagnostic)?
+            .map_err(diagnostic)?;
+        (script, Some(lines))
     } else {
-        single = if mapping && bodies.is_empty() {
+        let compiled = if mapping && bodies.is_empty() {
             lib.compile_with_render_sites(text.into(), source, "paper", "site")
         } else if mapping {
             lib.compile_with_math_literals(text.into(), source, "paper", "site", |s| {
@@ -187,18 +193,20 @@ fn layout(
             lib.compile_at(text.into(), Some(source), false)
         }
         .map_err(diagnostic)?;
-        &single
+        (&*single.insert(compiled), None)
     };
     timing.end("compile");
     let texts = Texts::prepare(bodies.iter().map(Vec::as_slice), args, strings);
     let mut commands = Vec::new();
-    script
-        .run_with_args(&mut commands, 65_536, Host::Native, args)
+    let (_, boxes) = script
+        .run_with_boxes(&mut commands, 65_536, Host::Native, args)
         .map_err(|e| format!("run: {e:?}"))?;
     timing.end("execute");
     let output = bibliography::resolve(String::from_utf8(commands).map_err(|e| e.to_string())?);
     timing.end("references");
     Ok(Layout {
+        boxes,
+        lines,
         commands: output?,
         texts,
         files: script.render_sources().to_vec(),
@@ -213,11 +221,10 @@ fn flow_pdf(
     source: &str,
     entries: Option<&mut Vec<origins::Entry>>,
     timing: &mut Timing,
-    lines: Option<&mut mixed::LineCache>,
 ) -> Result<(Scene, Vec<u8>), String> {
     let texts = layout.texts;
     let mut sites = origins::Origins::new(entries.is_some(), layout.files);
-    let (mut scene, paragraphs) = Scene::flow_observed(
+    let (mut scene, paragraphs, labels) = Scene::flow_observed(
         &layout.commands,
         tables,
         1_000_000,
@@ -254,7 +261,7 @@ fn flow_pdf(
     };
     let mut invalid = false;
     timing.end("scene");
-    let bytes = mixed::render_book_with_cache(
+    let bytes = mixed::render_book_deferred(
         &paragraphs,
         bodies,
         &book,
@@ -277,9 +284,11 @@ fn flow_pdf(
             placements: record.as_mut().map(|f| f as &mut dyn FnMut(_)),
             phase: &mut |stage| timing.book(stage),
         },
-        lines,
+        layout.lines,
+        Some(labels.deferred(&layout.boxes)),
     )
     .map_err(|e| match e {
+        PdfError::Deferred(msg) => msg,
         PdfError::InsideCluster {
             paragraph, byte, ..
         } => format!(
@@ -320,6 +329,7 @@ fn build(
     args: &[std::ffi::OsString],
     mut session: Option<&mut session::Editor>,
 ) -> Result<(), String> {
+    let mut single = None;
     if let [mode, source, output] = args
         && mode == "--html"
     {
@@ -332,6 +342,7 @@ fn build(
             true,
             &mut Timing::default(),
             session.as_deref_mut(),
+            &mut single,
         )?;
         let page = html::render(&rendered, &input, Path::new(source))?;
         fs::write(output, page).map_err(|e| e.to_string())?;
@@ -416,6 +427,7 @@ fn build(
         flow,
         &mut timing,
         session.as_deref_mut(),
+        &mut single,
     )?;
     timing.end("cleanup");
     let mut map = origins::Map {
@@ -435,7 +447,6 @@ fn build(
             &text,
             mapping.then_some(&mut map.entries),
             &mut timing,
-            session.as_deref_mut().map(|s| &mut s.lines),
         )?
     } else {
         let scene = Scene::parse(&rendered.commands, &tables, 1_000_000)?;

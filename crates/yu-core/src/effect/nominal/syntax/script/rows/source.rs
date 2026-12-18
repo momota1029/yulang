@@ -2136,6 +2136,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let callee = self.g.arrow(input, out, row);
                 return self.arguments(callee, parts, now);
             }
+            if owner == "builtin" && name == "defer_text" {
+                let unit = self.g.literal(Bound::UNIT);
+                let text = self.g.literal(Bound::scalar(Base::Str));
+                let effects = self.g.row();
+                let build = self.g.arrow(unit, text, effects);
+                let id = self.g.literal(Bound::scalar(Base::Int));
+                let row = self.g.row();
+                let callee = self.g.arrow(build, id, row);
+                return self.arguments(callee, parts, now);
+            }
             if owner == "builtin" && name == "length" {
                 let center = self.g.port();
                 let input = self.g.list(center, false);

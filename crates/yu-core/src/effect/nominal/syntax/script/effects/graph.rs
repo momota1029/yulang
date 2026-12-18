@@ -207,6 +207,10 @@ impl Graph {
         let mut entries = HashMap::new();
         for (pc, step) in steps.iter().enumerate().skip(owner + 1) {
             match step {
+                Step::Defer(body) => {
+                    g.edge(pc, body.end);
+                    continue;
+                }
                 Step::Jump(dst) => {
                     g.edge(pc, *dst);
                     continue;

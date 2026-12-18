@@ -56,6 +56,7 @@ const PRODUCT_DEPTH: usize = 128;
 
 #[derive(Default)]
 pub(super) struct Effects {
+    pub(super) in_box: bool,
     pub(super) manuscript: Option<manuscript::Reader>,
     #[cfg(test)]
     pub(super) packets: Vec<attached::table::Packet>,
@@ -397,6 +398,15 @@ impl Driver<'_> {
         arg: Data,
         site: &Node,
     ) -> Check<Data> {
+        if self.effects.in_box {
+            if let Some(&query) = self.effects.catalog.layout.get(&operation) {
+                return self.layout_query(query, arg, site);
+            }
+            return Err(error(
+                site,
+                Cause::Unhandled(self.effects.catalog.ops[operation].mark.clone()),
+            ));
+        }
         if let Some((index, action)) = self.junction_target(env, operation) {
             return self.junction_operation(index, action, arg, site);
         }

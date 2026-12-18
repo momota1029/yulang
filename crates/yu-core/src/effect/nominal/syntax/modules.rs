@@ -167,6 +167,10 @@ pub(super) struct FileNames {
 }
 
 impl Link {
+    pub(super) fn uses_typeset(&self) -> bool {
+        self.programs.contains_key(&ScriptModule::Typeset)
+    }
+
     // §2.1. Imports are already resolved by the script loader. Reuse
     // module lookup for local forward references and lexical shadowing.
     pub fn file_scope(

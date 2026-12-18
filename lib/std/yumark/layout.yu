@@ -1,0 +1,7 @@
+// Supplied by the compositor only while evaluating a deferred text box.
+pub host act layout:
+    pub reference: str -> str
+    pub page: str -> int
+    pub here: () -> int
+    pub pages: () -> int
+    pub width: str -> int

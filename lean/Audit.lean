@@ -2508,6 +2508,8 @@ run_cmd do
 #print axioms Yulang.ColumnLayout.width
 #print axioms Yulang.ColumnLayout.fit
 #print axioms Yulang.ColumnLayout.paired_scripts
+#print axioms Yulang.DeferredLayout.replay
+#print axioms Yulang.DeferredLayout.oscillation
 #print axioms Yulang.PageSlots.spread
 #print axioms Yulang.PageSlots.heads_append
 #print axioms Yulang.PageSlots.attached_height

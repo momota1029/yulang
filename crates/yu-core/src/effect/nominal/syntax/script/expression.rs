@@ -646,6 +646,9 @@ impl Driver<'_> {
         {
             let xs = self.argument(env, &mut rest, site)?;
             Data::ListView(Rc::new(self.view_input(xs, site)?))
+        } else if name == "builtin" && path == "defer_text" {
+            let build = self.argument(env, &mut rest, site)?;
+            self.defer_text(env, build, site)?
         } else if name == "builtin" && path == "length" {
             let xs = self.argument(env, &mut rest, site)?;
             let slot = match self.list_input(xs) {

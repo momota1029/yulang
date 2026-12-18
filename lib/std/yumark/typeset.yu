@@ -1004,6 +1004,15 @@ pub tag s = directive "tag" s
 pub notag = directive "notag" "1"
 pub intertext s = directive "intertext" s
 pub ref name = phrase {items:[plain (current()) "auto-ref" name],}
+pub defer {sample = "8",html=sample} (build:() -> [layout] str) = {
+    my s = current()
+    if web:
+        phrase {items:[plain s "text" html],}
+    else:
+        my id = builtin::defer_text build
+        my token = cite "" id.show
+        phrase {items:[span {font:s,kind:"defer",content:sample,target:token}],}
+}
 pub eqref name = cite "equation" name
 // Command arguments are suspended inline documents. This format
 // deliberately has no dictionary for math or other rich elements.
@@ -1437,6 +1446,7 @@ my write_part (part:span) = {
             write_para font.paragraph
         "work" -> say ("work " + field part.content)
         "auto-ref" -> say ("auto-ref " + field part.content)
+        "defer" -> say ("defer " + part.target.name + " " + field part.content)
         "prefix-ref" -> say ("prefix-ref " + page_text part.content + "\t" + key part.target)
         "ref" -> say ("ref " + key part.target)
         "bottom" -> say ("bottom " + field part.content)

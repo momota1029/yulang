@@ -52,12 +52,12 @@ impl Editor {
         &mut self,
         text: Arc<str>,
         strings: &mut BTreeSet<String>,
-    ) -> Result<&Script, Diagnostic> {
+    ) -> Result<(&Script, &mut yu_core::typeset::pdf::mixed::LineCache), Diagnostic> {
         let (script, reused) = self.compiler.compile(text, |s| {
             strings.insert(s.to_owned());
         })?;
         self.reused = reused;
-        Ok(script)
+        Ok((script, &mut self.lines))
     }
 
     pub fn done(&self, map: Option<origins::Map<'_>>) -> Result<(), String> {

@@ -1,0 +1,21 @@
+use std::yumark::format::*
+use std::yumark::typeset::*
+use std::yumark::article::*
+
+my cite_odd () = layout::reference "odd" + "（" + (layout::page "odd").show + "ページ）"
+my folio () = (layout::here()).show + " / " + (layout::pages()).show
+my em () = (layout::width "甲").show
+
+write_article (manuscript::get())
+...
+\title: 文字の幅と参照
+
+奇数の平方については、\defer(sample="補題",html="次の補題",cite_odd)を参照。
+
+\lemma(ref="odd"){奇数の平方は奇数である。}
+
+\proof{奇数を $2 k + 1$ と書くと、平方は $4 k (k + 1) + 1$ となる。}
+
+\defer(html="本文の字幅",\() -> "本文の「甲」の幅は " + em() + "（千分の一ポイント単位）")
+
+\defer(sample="8 / 8",html="",folio)

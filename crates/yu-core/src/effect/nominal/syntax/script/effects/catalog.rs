@@ -19,6 +19,7 @@ pub(in super::super) struct Catalog {
     // declaration with the same spelling is an ordinary effect.
     pub(in super::super) writer: Option<usize>,
     clock: Option<usize>,
+    pub(super) layout: HashMap<usize, crate::typeset::deferred::Query>,
     pub(super) hosts: HashMap<usize, HostOp>,
     pub(super) instances: HashMap<u64, Vec<Node>>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
@@ -231,6 +232,25 @@ impl Catalog {
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
         let ops = &self.by_parent[&parent];
+        if qualified == "std::yumark::layout" {
+            use crate::typeset::deferred::Query::*;
+            let text = Ty::Scalar(Base::Str);
+            let number = Ty::Scalar(Base::Int);
+            for (name, query, arg, result) in [
+                ("reference", Reference, text, text),
+                ("page", Page, text, number),
+                ("here", Here, Ty::Unit, number),
+                ("pages", Pages, Ty::Unit, number),
+                ("width", Width, text, number),
+            ] {
+                let &id = ops.get(name).ok_or_else(|| unsupported(node))?;
+                if (self.ops[id].input, self.ops[id].output) != (arg, result) {
+                    return Err(unsupported(node));
+                }
+                self.layout.insert(id, query);
+            }
+            return Ok(());
+        }
         if matches!(
             qualified.as_str(),
             "std::io::net::net" | "std::io::net::server"

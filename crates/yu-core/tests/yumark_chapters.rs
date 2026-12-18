@@ -6,6 +6,8 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, ManuscriptSession, RunError, Script},
 };
 
+#[path = "yumark_chapters/deferred.rs"]
+mod deferred;
 #[path = "yumark_chapters/mark.rs"]
 mod mark;
 

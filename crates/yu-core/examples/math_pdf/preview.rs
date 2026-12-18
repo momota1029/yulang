@@ -221,13 +221,13 @@ impl Preview {
             texts::Texts::prepare(bodies.iter().map(AsRef::as_ref), args.to_mut(), literals)
         };
         let mut out = Vec::new();
-        script
-            .run_with_args(&mut out, 65_536, Host::Native, &args)
+        let (_, boxes) = script
+            .run_with_boxes(&mut out, 65_536, Host::Native, &args)
             .map_err(|e| format!("run: {e:?}"))?;
         let ran = now();
         let commands = bibliography::resolve(String::from_utf8(out).map_err(|e| e.to_string())?)?;
         let mut sites = origins::Origins::new(true, script.render_sources().to_vec());
-        let (mut scene, paragraphs) = scene::Scene::flow_observed(
+        let (mut scene, paragraphs, labels) = scene::Scene::flow_observed(
             &commands,
             &self.tables,
             1_000_000,
@@ -243,7 +243,7 @@ impl Preview {
         book.columns = scene.columns;
         let mut entries = Vec::new();
         let mut starts = Vec::new();
-        let pages = mixed::layout_book(
+        let pages = mixed::layout_book_deferred(
             &paragraphs,
             bodies,
             &book,
@@ -263,8 +263,12 @@ impl Preview {
                 }),
             },
             Some(&mut self.lines),
+            Some(labels.deferred(&boxes)),
         )
-        .map_err(|e| format!("layout: {e:?}"))?;
+        .map_err(|e| match e {
+            yu_core::typeset::pdf::Error::Deferred(msg) => msg,
+            _ => format!("layout: {e:?}"),
+        })?;
         starts.resize(pages.len() + 1, entries.len());
         let frame = Frame {
             width: book.settings.width,

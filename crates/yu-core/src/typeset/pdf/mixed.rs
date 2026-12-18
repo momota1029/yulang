@@ -33,7 +33,9 @@ pub use equations::MathBreak;
 mod grid;
 pub(super) mod output;
 pub use output::{BookTarget, Page};
+mod deferred;
 mod outline;
+pub use deferred::{Deferred, Labels};
 mod runs;
 use runs::{Content, Run, prepare};
 
@@ -84,8 +86,27 @@ pub struct PageSlot {
 
 #[derive(Clone, PartialEq)]
 struct Reservation {
-    slot: PageSlot,
-    auto_face: Option<usize>,
+    sample: String,
+    description: String,
+    run: usize,
+    kind: ReservationKind,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ReservationKind {
+    Page {
+        target: usize,
+        trailing: bool,
+        automatic: bool,
+    },
+    Deferred(usize),
+}
+
+#[derive(Default, Clone, Copy, Debug, Eq, PartialEq, Hash)]
+struct Extent {
+    width: u64,
+    up: u64,
+    down: u64,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -184,6 +205,41 @@ impl Paragraph {
     }
 
     fn reserve_page(&mut self, slot: PageSlot, face: usize, size: Option<f32>, automatic: bool) {
+        let kind = ReservationKind::Page {
+            target: slot.target,
+            trailing: slot.trailing,
+            automatic,
+        };
+        self.reserve(slot.sample, slot.description, face, size, kind);
+    }
+
+    /// One indivisible inline text box. The computation may be reused at
+    /// several positions, each with its own font, dependencies and result.
+    pub fn deferred_text(
+        &mut self,
+        id: usize,
+        sample: &str,
+        description: String,
+        face: usize,
+        size: Option<f32>,
+    ) {
+        self.reserve(
+            sample.to_owned(),
+            description,
+            face,
+            size,
+            ReservationKind::Deferred(id),
+        );
+    }
+
+    fn reserve(
+        &mut self,
+        sample: String,
+        description: String,
+        face: usize,
+        size: Option<f32>,
+        kind: ReservationKind,
+    ) {
         let start = self.text.len();
         self.runs.push(Run {
             start,
@@ -192,10 +248,14 @@ impl Paragraph {
             content: Content::Page(self.slots.len()),
         });
         self.text.push('\u{fffc}');
-        self.references.push((start..self.text.len(), slot.target));
+        if let ReservationKind::Page { target, .. } = kind {
+            self.references.push((start..self.text.len(), target));
+        }
         self.slots.push(Reservation {
-            slot,
-            auto_face: automatic.then_some(face),
+            sample,
+            description,
+            run: self.runs.len() - 1,
+            kind,
         });
     }
 
@@ -418,8 +478,24 @@ pub fn render_book_with_cache(
     trace: BookTrace<'_, '_>,
     cache: Option<&mut LineCache>,
 ) -> Result<Vec<u8>, Error> {
+    render_book_deferred(
+        paragraphs, bodies, book, min_gap, max_pieces, paint, trace, cache, None,
+    )
+}
+
+pub fn render_book_deferred(
+    paragraphs: &[Paragraph],
+    bodies: Vec<Vec<u8>>,
+    book: &Book,
+    min_gap: f32,
+    max_pieces: usize,
+    paint: impl FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
+    trace: BookTrace<'_, '_>,
+    cache: Option<&mut LineCache>,
+    deferred: Option<Deferred<'_>>,
+) -> Result<Vec<u8>, Error> {
     let data: Vec<Data> = bodies.into_iter().map(Data::from).collect();
-    layout_book(
+    layout_book_deferred(
         paragraphs,
         &data,
         book,
@@ -432,6 +508,7 @@ pub fn render_book_with_cache(
         },
         trace,
         cache,
+        deferred,
     )
 }
 
@@ -443,9 +520,25 @@ pub fn layout_book<T: BookTarget>(
     book: &Book,
     min_gap: f32,
     max_pieces: usize,
+    target: T,
+    trace: BookTrace<'_, '_>,
+    cache: Option<&mut LineCache>,
+) -> Result<T::Output, Error> {
+    layout_book_deferred(
+        paragraphs, data, book, min_gap, max_pieces, target, trace, cache, None,
+    )
+}
+
+pub fn layout_book_deferred<T: BookTarget>(
+    paragraphs: &[Paragraph],
+    data: &[Data],
+    book: &Book,
+    min_gap: f32,
+    max_pieces: usize,
     mut target: T,
     trace: BookTrace<'_, '_>,
     cache: Option<&mut LineCache>,
+    deferred: Option<Deferred<'_>>,
 ) -> Result<T::Output, Error> {
     let mut observe = trace.placements;
     book.validate()?;
@@ -514,7 +607,15 @@ pub fn layout_book<T: BookTarget>(
         } else {
             prepare(p, i, &mut shapers, geometry(i), &mut budget, &mut rows)?
         };
-        if p.slots.iter().any(|r| r.auto_face.is_some()) {
+        if p.slots.iter().any(|r| {
+            !matches!(
+                r.kind,
+                ReservationKind::Page {
+                    automatic: false,
+                    ..
+                }
+            )
+        }) {
             automatic.push(outline::Entry::new(i));
         }
         let start = rows.len() - len.get() as usize;
@@ -536,6 +637,7 @@ pub fn layout_book<T: BookTarget>(
         gap: (min_gap * 1000.).ceil() as u32,
     };
     let mut destinations = vec![None; paragraphs.len()];
+    let mut boxes = deferred::Boxes::default();
     let mut unplaced = Vec::new();
     let layout = loop {
         // Placement can reorder footnotes and change row heights. Keep only
@@ -555,6 +657,12 @@ pub fn layout_book<T: BookTarget>(
         let mut first = 0;
         for (index, &count) in layout.iter().enumerate() {
             for row in &rows[first..first + count as usize] {
+                boxes.locate(
+                    index,
+                    row,
+                    &paragraphs[row.paragraph],
+                    &shaped[row.paragraph],
+                );
                 let top = row.baseline - row.up;
                 destinations[row.paragraph].get_or_insert((
                     index,
@@ -568,10 +676,25 @@ pub fn layout_book<T: BookTarget>(
             let i = entry.index;
             changed |= entry.widen(&paragraphs[i], &shaped[i], &shapers, book, &destinations)?;
         }
+        if !boxes.is_empty() {
+            let context = deferred::Context {
+                provider: deferred
+                    .as_ref()
+                    .ok_or_else(|| Error::Deferred("missing deferred evaluator".into()))?,
+                book,
+                destinations: &destinations,
+                pages: layout.len(),
+            };
+            changed |=
+                boxes.resolve(&context, &mut automatic, paragraphs, &shaped, &mut shapers)?;
+            if changed {
+                boxes.check_cycle(&automatic, &shaped)?;
+            }
+        }
         if !changed {
             break layout;
         }
-        // Only widths change. Each paragraph has the same pieces and
+        // Only dimensions change. Each paragraph has the same pieces and
         // fonts as on the first pass, which already checked the book limit.
         destinations.fill(None);
         rows.clear();
@@ -643,8 +766,10 @@ pub fn layout_book<T: BookTarget>(
                 let end = row.glyphs.end;
                 let shift = if end > row.glyphs.start
                     && let Content::Page(k) = p.runs[runs.owners[end - 1]].content
-                    && p.slots[k].slot.trailing
-                {
+                    && matches!(
+                        p.slots[k].kind,
+                        ReservationKind::Page { trailing: true, .. }
+                    ) {
                     (geo.width.get() as f32 - (g.position(end) - start) as f32 - inset).max(0.)
                 } else {
                     0.
@@ -799,21 +924,32 @@ pub fn layout_book<T: BookTarget>(
                                 size,
                             );
                         } else if let Content::Page(slot) = run.content {
-                            let reserved = runs.reserved[slot];
-                            let slot = &p.slots[slot].slot;
-                            let (page, _) = destinations
-                                .get(slot.target)
-                                .copied()
-                                .flatten()
-                                .ok_or(Error::Geometry)?;
-                            let number = book.number(page).to_string();
+                            let reserved = runs.reserved[slot].width;
+                            let reservation = &p.slots[slot];
+                            let number = match reservation.kind {
+                                ReservationKind::Page { target, .. } => {
+                                    let (page, _) = destinations
+                                        .get(target)
+                                        .copied()
+                                        .flatten()
+                                        .ok_or(Error::Geometry)?;
+                                    book.number(page).to_string()
+                                }
+                                ReservationKind::Deferred(_) => {
+                                    boxes.text(row.paragraph, slot)?.to_owned()
+                                }
+                            };
+                            if number.is_empty() {
+                                a = b;
+                                continue;
+                            }
                             let face = &shapers[run.face];
                             let (items, used) = face.label(&number)?;
                             let scale = size / face.face.units_per_em() as f32;
                             if used > reserved {
                                 return Err(Error::Furniture(format!(
                                     "{}: page {number} requires {:.3} pt, reserved {:.3} pt",
-                                    slot.description,
+                                    reservation.description,
                                     used as f32 * scale,
                                     reserved as f32 * scale
                                 )));

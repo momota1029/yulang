@@ -23,6 +23,16 @@ fn key(pair: &str) -> Result<(&str, &str), String> {
 }
 
 impl<'a> Index<'a> {
+    pub fn deferred<'b>(
+        &'b self,
+        evaluator: &'b dyn yu_core::typeset::deferred::Evaluate,
+    ) -> yu_core::typeset::pdf::mixed::Deferred<'b> {
+        yu_core::typeset::pdf::mixed::Deferred {
+            evaluator,
+            labels: self,
+        }
+    }
+
     pub fn read(commands: &'a str) -> Result<Self, String> {
         let mut entries = BTreeMap::new();
         let mut works = BTreeMap::new();
@@ -152,6 +162,13 @@ impl<'a> Index<'a> {
             ));
         }
         Ok(target)
+    }
+}
+
+impl yu_core::typeset::pdf::mixed::Labels for Index<'_> {
+    fn lookup_label(&self, name: &str) -> Result<(&str, usize), String> {
+        let label = self.named(name)?;
+        Ok((label.description, label.paragraph))
     }
 }
 

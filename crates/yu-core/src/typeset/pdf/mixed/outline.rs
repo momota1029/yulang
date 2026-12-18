@@ -1,11 +1,10 @@
-//! Only automatic page slots participate in reflow. Each retry strictly
-//! increases at least one width to the measured advance of a possible
-//! page number. A finite document has only finitely many such advances.
-use super::{Book, Error, Paragraph, Point, Shaper, runs::Shaped};
+//! Automatic page slots only grow. Deferred text can grow or shrink.
+//! Both kinds share the same page snapshot and paragraph reflow.
+use super::{Book, Error, Extent, Paragraph, Point, ReservationKind, Shaper, runs::Shaped};
 
 pub(super) struct Entry {
     pub index: usize,
-    widths: Option<Vec<u64>>,
+    widths: Option<Vec<Extent>>,
     original: Option<Box<Shaped>>,
 }
 
@@ -27,18 +26,24 @@ impl Entry {
         destinations: &[Option<(usize, Point)>],
     ) -> Result<bool, Error> {
         for (i, reservation) in p.slots.iter().enumerate() {
-            let Some(face) = reservation.auto_face else {
+            let ReservationKind::Page {
+                target,
+                automatic: true,
+                ..
+            } = reservation.kind
+            else {
                 continue;
             };
+            let face = p.runs[reservation.run].face;
             let (page, _) = destinations
-                .get(reservation.slot.target)
+                .get(target)
                 .copied()
                 .flatten()
                 .ok_or(Error::Geometry)?;
             let number = book.number(page).to_string();
             let (_, used) = shapers[face].label(&number)?;
-            if used > shaped.reserved[i] {
-                self.widths.get_or_insert_with(|| shaped.reserved.clone())[i] = used;
+            if used > shaped.reserved[i].width {
+                self.widths.get_or_insert_with(|| shaped.reserved.clone())[i].width = used;
             }
         }
         Ok(self.changed())
@@ -48,7 +53,11 @@ impl Entry {
         self.widths.is_some()
     }
 
-    pub fn take_widths(&mut self) -> Vec<u64> {
+    pub fn resize(&mut self, shaped: &Shaped, i: usize, extent: Extent) {
+        self.widths.get_or_insert_with(|| shaped.reserved.clone())[i] = extent;
+    }
+
+    pub fn take_widths(&mut self) -> Vec<Extent> {
         self.widths.take().unwrap()
     }
 

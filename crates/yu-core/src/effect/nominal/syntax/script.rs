@@ -24,7 +24,9 @@ mod bindings;
 mod centers;
 mod console;
 mod control;
+mod deferred;
 mod demand;
+pub use deferred::DeferredBoxes;
 pub use demand::ScriptError;
 mod effects;
 mod host;
@@ -195,6 +197,19 @@ impl Script {
         host: Host,
         args: &[String],
     ) -> Result<Vec<String>, RunError> {
+        self.run_with_boxes(out, depth, host, args)
+            .map(|(roots, _)| roots)
+    }
+
+    /// Bind deferred computations to this exact checked image and run.
+    pub fn run_with_boxes(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        host: Host,
+        args: &[String],
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        let mut boxes = DeferredBoxes::new(self, depth);
         let mut roots = Vec::new();
         let mut failure = None;
         let mut terminal_failure = None;
@@ -234,11 +249,12 @@ impl Script {
             // A writer can re-enter the same script. Run the inner call
             // without sharing a mutable execution cache.
             let mut memo = self.memo.as_ref().and_then(|m| m.try_borrow_mut().ok());
-            self.code.run_script(
+            self.code.run_session(
                 steps,
                 depth,
                 self.word_calls.as_deref(),
                 memo.as_deref_mut(),
+                crate::recursive::branch::deferred::Session::Collect(&mut boxes.captures),
                 |pc, request| match host.serve(
                     request,
                     self.host_sites.get(&pc),
@@ -261,7 +277,7 @@ impl Script {
         match result {
             Some(Exit::Return(Outcome::Value(_))) => {
                 files.flush()?;
-                Ok(roots)
+                Ok((roots, boxes))
             }
             Some(Exit::Return(Outcome::Timeout)) => Err(RunError::Timeout),
             Some(Exit::Abort(msg)) => Err(RunError::Abort(msg)),
@@ -451,6 +467,16 @@ impl Prelude {
                 &d.types,
                 self.exports.acts.len(),
                 "std::io",
+                &d.attached,
+            )?;
+        }
+        if link.as_ref().is_some_and(|l| l.uses_typeset()) {
+            let module = self.bundled(super::prelude::Module::Layout)?;
+            d.effects.catalog.host_act(
+                &one(&module, K::ActDeclaration)?,
+                &d.types,
+                self.exports.acts.len(),
+                "std::yumark",
                 &d.attached,
             )?;
         }
@@ -844,8 +870,8 @@ impl Prelude {
         let shared = if d.library.functions.is_empty()
             && links.equal.is_empty() && links.flow.is_empty()
             && d.cells.has_spans()
-            // Resume preparation inspects absolute operands, not just types.
-            && !d.steps.iter().any(|step| matches!(step, Step::Handler(_)))
+            // Resumption and capture preparation inspect absolute operands.
+            && !d.steps.iter().any(|step| matches!(step, Step::Handler(_) | Step::Defer(_)))
         {
             revision
                 .as_deref_mut()

@@ -85,6 +85,7 @@ pub enum Error {
         byte: usize,
     },
     Furniture(String),
+    Deferred(String),
     Pdf(krilla::error::KrillaError),
 }
 

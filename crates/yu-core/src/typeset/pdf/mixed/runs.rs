@@ -26,7 +26,7 @@ pub(super) struct Shaped {
     pub wrapped: Option<Box<super::equations::Wrapped>>,
     pub glyphs: Glyphs,
     pub grid: Option<super::grid::Grid>,
-    pub reserved: Vec<u64>,
+    pub reserved: Vec<super::Extent>,
     pub owners: Vec<usize>,
     pub links: Vec<(std::ops::Range<usize>, usize)>,
     pub label: Option<(Vec<KrillaGlyph>, u64)>,
@@ -54,7 +54,7 @@ impl Shaped {
                         / f64::from(shaper.face.units_per_em())
                 }
                 Content::Page(slot) => {
-                    self.reserved[slot] as f64 * em / f64::from(shaper.face.units_per_em())
+                    self.reserved[slot].width as f64 * em / f64::from(shaper.face.units_per_em())
                 }
                 Content::Text => unreachable!(),
             }
@@ -113,12 +113,12 @@ pub(super) fn reflow<'a>(
     geo: &Geometry<'_>,
     budget: &mut usize,
     rows: &mut Vec<Row>,
-    mut reserved: Vec<u64>,
+    mut reserved: Vec<super::Extent>,
 ) -> Result<(Shaped, NonZeroU32), Error> {
     let base = f64::from(shapers[0].face.units_per_em());
     let mut grid = None;
     let initial = reserved.is_empty();
-    reserved.resize(p.slots.len(), 0);
+    reserved.resize(p.slots.len(), super::Extent::default());
     let mut dims = Vec::with_capacity(p.runs.len());
     for run in &p.runs {
         let size = run.size.unwrap_or(geo.settings.size);
@@ -131,17 +131,25 @@ pub(super) fn reflow<'a>(
                 f64::from(obj.up) * f64::from(size),
                 f64::from(obj.down) * f64::from(size),
             )
+        } else if let Content::Page(i) = run.content
+            && matches!(p.slots[i].kind, super::ReservationKind::Deferred(_))
+        {
+            if initial {
+                let shaper = shapers.get_mut(run.face).ok_or(Error::Font)?;
+                reserved[i] = super::deferred::measure(shaper, size, &p.slots[i].sample)?;
+            }
+            (reserved[i].up as f64, reserved[i].down as f64)
         } else if let (Some(ascent), Content::Text) = (geo.frame.map(|f| f.ascent), run.content) {
             shapers.get(run.face).ok_or(Error::Font)?;
             cell(size, ascent)
         } else {
             let face = &shapers.get(run.face).ok_or(Error::Font)?.face;
             if initial && let Content::Page(i) = run.content {
-                let (_, width) = shapers[run.face].label(&p.slots[i].slot.sample)?;
+                let (_, width) = shapers[run.face].label(&p.slots[i].sample)?;
                 if width == 0 {
                     return Err(Error::Furniture("empty page slot".into()));
                 }
-                reserved[i] = width;
+                reserved[i].width = width;
             }
             let mut extra = 0;
             if let Content::Grid = run.content {

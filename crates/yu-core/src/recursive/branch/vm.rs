@@ -153,6 +153,8 @@ impl Executable {
 #[cfg(feature = "syntax")]
 mod choices;
 #[cfg(feature = "syntax")]
+pub(crate) mod deferred;
+#[cfg(feature = "syntax")]
 mod select;
 #[cfg(feature = "syntax")]
 mod word;
@@ -175,6 +177,12 @@ pub(crate) struct Memo {
 #[cfg(feature = "syntax")]
 #[derive(Clone)]
 pub(crate) enum Step {
+    Defer(Box<deferred::Body>),
+    Query {
+        query: crate::typeset::deferred::Query,
+        input: Option<usize>,
+        out: usize,
+    },
     Handler(Box<handlers::Op>),
     List(Box<lists::Instruction>),
     Primitive(Box<primitive::Call>),
@@ -250,6 +258,8 @@ impl Program {
                 && mask(i).is_some_and(|m| m.subset(super::Union::atom(super::Base::Bool)))
         };
         (0..steps.len()).all(|pc| match steps[pc] {
+            Step::Defer(_) => self.prepare_deferred(steps, pc, &mask, &kind),
+            Step::Query { query, input, out } => deferred::valid(query, input, out, &mask),
             Step::Handler(ref op) => {
                 if self.relocation.is_some() || !op.valid(pc, steps, &mask, &kind) {
                     return false;
@@ -311,12 +321,34 @@ impl Program {
 
     /// Execute checked control including handlers, choices and list operations.
     /// Iterations reuse slots and never consume call depth.
+    #[cfg(test)]
     pub(crate) fn run_script(
         &self,
         steps: &[Step],
         depth: usize,
         calls: Option<&CallPlan>,
+        memo: Option<&mut Memo>,
+        provider: impl FnMut(usize, handlers::RequestKind<'_>) -> Option<handlers::Response>,
+        publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
+    ) -> Option<Exit<Outcome>> {
+        self.run_session(
+            steps,
+            depth,
+            calls,
+            memo,
+            deferred::Session::Collect(&mut Vec::new()),
+            provider,
+            publish,
+        )
+    }
+
+    pub(crate) fn run_session(
+        &self,
+        steps: &[Step],
+        depth: usize,
+        calls: Option<&CallPlan>,
         mut memo: Option<&mut Memo>,
+        mut session: deferred::Session<'_, '_>,
         mut provider: impl FnMut(usize, handlers::RequestKind<'_>) -> Option<handlers::Response>,
         mut publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
@@ -339,27 +371,36 @@ impl Program {
             .map_or(exe.0.initializers, |map| map.pages.len() - first);
         // Scalar evaluation pushes temporaries above the register file.
         // Leave a little headroom so the first push needn't double it.
-        machine.stack.reserve(slots + slots.min(16));
-        machine
-            .stack
-            .resize_with(slots, || Slot::scalar(Value::Bit(false)));
+        machine.stack = session.registers(slots);
         let mut choices = choices::Choices::default();
         let mut handlers = handlers::Runtime::new(&mut provider);
         let mut walks = lists::Walks::default();
-        let mut pc = 0;
+        let (mut pc, steps) = session.start(steps, &mut machine.stack)?;
         loop {
             let Some(step) = steps.get(pc) else {
                 if pc != steps.len() || !handlers.empty() {
                     return None;
                 }
                 let Some(next) = handlers.resume_event(&mut machine.stack, &mut choices)? else {
-                    return Some(Exit::Return(Outcome::Value(Value::Bit(false))));
+                    return Some(Exit::Return(Outcome::Value(
+                        session.result(steps, machine.stack)?,
+                    )));
                 };
                 pc = next;
                 continue;
             };
             pc += 1;
             match *step {
+                Step::Defer(ref body) => {
+                    let id = session.capture(pc, body, &machine.stack)?;
+                    *choices.destination(&mut machine.stack, body.id)? =
+                        Slot::scalar(Value::Num(id.into()));
+                    pc = body.end;
+                }
+                Step::Query { query, input, out } => {
+                    let value = session.ask(query, input, &machine.stack)?;
+                    *choices.destination(&mut machine.stack, out)? = Slot::scalar(value);
+                }
                 Step::Handler(ref op) => {
                     pc = handlers.execute(
                         op,
