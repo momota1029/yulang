@@ -41,10 +41,18 @@ impl Prelude {
     ) -> Result<Script, Diagnostic> {
         let mut lib = self.clone();
         lib.render_site = Some((format, field));
-        let surface = lib.surface(text)?;
+        let surface = lib.surface(text.clone())?;
         let link = lib.link_script(&surface, Some(file), false, None, None)?;
         math_literals(&surface.root, link.as_ref(), &mut literal);
-        lib.compile_linked(surface, &link, false, None, None, None)
+        lib.compile_linked(
+            surface,
+            &link,
+            Entry::new(Some(file), Some(&text)),
+            false,
+            None,
+            None,
+            None,
+        )
     }
 }
 
@@ -257,6 +265,11 @@ impl Cursor<'_> {
 
 impl Driver<'_> {
     pub(super) fn render_document(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
+        self.render_contents(env, n)
+            .map_err(|e| self.document_origin(n, e))
+    }
+
+    fn render_contents(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         let format = env
             .get(yumark::FORMAT)
             .cloned()

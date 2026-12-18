@@ -235,3 +235,36 @@ fn completing_past_an_open_call_keeps_the_document_and_diagnostics() {
             .is_empty()
     );
 }
+
+#[test]
+fn nested_document_errors_keep_the_written_name_through_library_calls() {
+    std::thread::Builder::new().stack_size(32 * 1024 * 1024).spawn(|| {
+        let header = "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::article::*\nwrite_article manuscript::get()\n...\n";
+        let nested = "和文🦋\\proof{本文\\unbound()}";
+        let lib = Prelude::standard().unwrap();
+        let main = Path::new("main.yu");
+        let text = format!("{header}{nested}");
+        let problem = lib.compile_at(text.clone().into(), Some(main), false).err().unwrap();
+        assert!(problem.source.is_none());
+        assert_eq!(&text[problem.range.clone()], "unbound");
+        assert!(problem.excerpt(&text).unwrap().contains("unbound"));
+
+        use yu_core::effect::nominal::syntax::script::{EditError, Incremental};
+        let mut session = Incremental::default();
+        let good = format!("{header}本文\n\n\\contents()");
+        session.inspect_script(good.clone().into()).unwrap();
+        let offset = good.find("contents").unwrap();
+        let Err(EditError::Compile(problem)) = session.inspect_edit(offset..offset + 8, "unbound") else { panic!() };
+        assert!(problem.source.is_none());
+        assert_eq!(problem.range, offset..offset + 7);
+        assert!(session.matches_source(&good));
+
+        let child = format!("emit manuscript::get()\n...\n{nested}");
+        let text = format!("{header}\\embed mod chapter");
+        let files = HashMap::from([("chapter.yu".into(), child.clone().into())]);
+        let result = lib.analyze(main, text.into(), Some(&files));
+        assert!(result.files[0].problems.is_empty());
+        let [diagnostic] = result.files[1].problems.as_slice() else { panic!() };
+        assert_eq!(&child[diagnostic.range.clone()], "unbound");
+    }).unwrap().join().unwrap();
+}

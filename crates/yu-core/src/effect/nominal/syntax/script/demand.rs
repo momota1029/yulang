@@ -28,12 +28,12 @@ impl Prelude {
         host: Host,
         args: &[String],
     ) -> Result<Vec<String>, ScriptError> {
-        let surface = self.surface(text).map_err(ScriptError::Compile)?;
+        let surface = self.surface(text.clone()).map_err(ScriptError::Compile)?;
         let split = Partition::read(&surface.root);
         let compile = |items: Option<&[Node]>| {
             self.compile_reporting(
                 surface.clone(),
-                file,
+                Entry::new(file, Some(&text)),
                 false,
                 None,
                 None,

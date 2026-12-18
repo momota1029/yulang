@@ -207,14 +207,30 @@ impl ManuscriptSession {
             }
         } else {
             let track = key.is_some().then_some(Reuse::Document(&mut inputs));
-            let result = lib.compile_linked(surface.clone(), &link, false, None, None, track);
+            let result = lib.compile_linked(
+                surface.clone(),
+                &link,
+                Entry::new(Some(&self.file), Some(&text)),
+                false,
+                None,
+                None,
+                track,
+            );
             let mut script = match result {
                 Ok(image) => image,
                 // Some specialized expressions demand a literal. Keep the
                 // ordinary compiler authoritative, including for diagnostics.
                 Err(_) if key.is_some() => {
                     key = None;
-                    lib.compile_linked(surface, &link, false, None, None, None)?
+                    lib.compile_linked(
+                        surface,
+                        &link,
+                        Entry::new(Some(&self.file), Some(&text)),
+                        false,
+                        None,
+                        None,
+                        None,
+                    )?
                 }
                 Err(e) => return Err(e),
             };

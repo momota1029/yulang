@@ -20,8 +20,14 @@ impl Prelude {
     /// as its root instead of executing the whole linked stream.
     pub fn compile_tests_at(&self, text: Arc<str>, file: Option<&Path>) -> Check<TestSuite> {
         let mut plan = Plan::default();
-        let script =
-            self.compile_reporting(self.surface(text)?, file, true, None, Some(&mut plan), None)?;
+        let script = self.compile_reporting(
+            self.surface(text.clone())?,
+            Entry::new(file, Some(&text)),
+            true,
+            None,
+            Some(&mut plan),
+            None,
+        )?;
         Ok(TestSuite { script, plan })
     }
 }

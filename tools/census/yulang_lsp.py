@@ -188,6 +188,16 @@ def check(client, root):
     client.change(article.as_uri(), 3, dict(range=span(line, 10, 10), text=")"))
     client.query(article.as_uri(), "hover")
     assert not client.diagnostics[article.as_uri()]["diagnostics"]
+    prefix = "和文🦋\\proof{本文\\"
+    value = prefix + "unknown()}"
+    col = len(prefix.encode("utf-16-le")) // 2
+    client.change(article.as_uri(), 4, dict(range=span(line, 0, 11), text=value))
+    client.query(article.as_uri(), "hover")
+    problems = client.diagnostics[article.as_uri()]["diagnostics"]
+    assert len(problems) == 1 and problems[0]["range"] == span(line, col, col + 7), problems
+    client.change(article.as_uri(), 5, dict(text=text))
+    client.query(article.as_uri(), "hover")
+    assert not client.diagnostics[article.as_uri()]["diagnostics"]
     client.close(article.as_uri())
     assert client.request("shutdown") is None
     client.send("exit", {})

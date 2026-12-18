@@ -108,10 +108,11 @@ impl Prelude {
     ) -> Analysis {
         let mut index = Analysis::default();
         let result = (|| {
-            let (surface, link) = self.editor_link(&mut index, path, text, sources)?;
+            let (surface, link) = self.editor_link(&mut index, path, text.clone(), sources)?;
             self.compile_linked(
                 surface,
                 &link,
+                super::Entry::new(Some(path), Some(&text)),
                 false,
                 Some(Inspection::Editor(&mut index)),
                 None,

@@ -145,11 +145,11 @@ impl Incremental {
         };
         revision.stats.reused_syntax = revision.change.is_some();
         if reuse_front {
-            revision.next.surface = Some((text, surface.clone()));
+            revision.next.surface = Some((text.clone(), surface.clone()));
         }
         let result = lib.compile_reporting(
             surface,
-            None,
+            super::super::Entry::new(None, text.as_ref()),
             false,
             Some(&mut types),
             None,

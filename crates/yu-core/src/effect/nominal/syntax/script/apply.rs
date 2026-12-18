@@ -595,9 +595,9 @@ impl Driver<'_> {
             self.function_body(f, &mut local, bound_at, site)
         }
         .map_err(|mut diagnostic| {
-            // Imported definitions live in a different source buffer. Keep
-            // their cause, but report the offending use in this source.
-            if f.body.ancestors().last() != site.ancestors().last() {
+            // Only an error relative to the imported body moves to the call.
+            // A callback may already have located it in a user document.
+            if diagnostic.source.is_none() && f.body.ancestors().last() != site.ancestors().last() {
                 diagnostic.range = site.text_range().into();
             }
             diagnostic

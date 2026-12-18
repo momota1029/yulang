@@ -52,7 +52,9 @@ pub(super) use bindings::parameter_pattern;
 pub(super) use product::record_literal;
 mod document;
 mod manuscript;
+mod origin;
 pub use document::ManuscriptSession;
+use origin::Entry;
 mod references;
 mod registers;
 mod render;
@@ -330,7 +332,14 @@ impl Prelude {
         file: Option<&std::path::Path>,
         test: bool,
     ) -> Result<Script, Diagnostic> {
-        self.compile_reporting(self.surface(text)?, file, test, None, None, None)
+        self.compile_reporting(
+            self.surface(text.clone())?,
+            Entry::new(file, Some(&text)),
+            test,
+            None,
+            None,
+            None,
+        )
     }
 
     /// Render available public types from the same compilation as the image.
@@ -345,8 +354,8 @@ impl Prelude {
     ) -> Result<(Script, Types), Diagnostic> {
         let mut report = Vec::new();
         let script = self.compile_reporting(
-            self.surface(text)?,
-            file,
+            self.surface(text.clone())?,
+            Entry::new(file, Some(&text)),
             false,
             Some(&mut report),
             None,
@@ -358,13 +367,13 @@ impl Prelude {
     fn compile_reporting(
         &self,
         surface: super::surface::Surface,
-        file: Option<&std::path::Path>,
+        entry: Entry<'_>,
         test: bool,
         report: Option<&mut Types>,
         tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
-        let mut link = self.link_script(&surface, file, test, None, None)?;
+        let mut link = self.link_script(&surface, entry.path, test, None, None)?;
         if tests.is_some()
             && let Some(link) = &mut link
         {
@@ -373,6 +382,7 @@ impl Prelude {
         self.compile_linked(
             surface,
             &link,
+            entry,
             test,
             report.map(Inspection::Public),
             tests,
@@ -400,6 +410,21 @@ impl Prelude {
         &self,
         surface: super::surface::Surface,
         link: &Option<super::modules::Link>,
+        entry: Entry<'_>,
+        test: bool,
+        report: Option<Inspection<'_>>,
+        tests: Option<&mut test_runner::Plan>,
+        reuse: Option<Reuse<'_, '_>>,
+    ) -> Result<Script, Diagnostic> {
+        self.compile_body(surface, link, &entry, test, report, tests, reuse)
+            .map_err(|e| entry.publish(e))
+    }
+
+    fn compile_body(
+        &self,
+        surface: super::surface::Surface,
+        link: &Option<super::modules::Link>,
+        entry: &Entry<'_>,
         test: bool,
         mut report: Option<Inspection<'_>>,
         mut tests: Option<&mut test_runner::Plan>,
@@ -494,6 +519,7 @@ impl Prelude {
             d.effects.catalog.lexical_arm_exports = link.lexical_arm_exports.clone();
         }
         d.link = link.as_ref();
+        d.entry = Some(entry);
         if (self.standard_flow || imports("std::control::flow")) && (link.is_some() || flow) {
             d.load_flow()?;
         }
@@ -1095,6 +1121,7 @@ struct Driver<'a> {
     library: super::branch::recursion::Library,
     types: super::declarations::Scope,
     link: Option<&'a super::modules::Link>,
+    entry: Option<&'a Entry<'a>>,
     cells: render::Cells,
     render_code: Option<render::Cache>,
     publish: Vec<Event>,
