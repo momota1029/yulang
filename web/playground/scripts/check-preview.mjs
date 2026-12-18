@@ -145,7 +145,18 @@ try {
     const full = await edit(added, true);
     assert.deepEqual(changed.frame.pages, full.frame.pages);
     assert.deepEqual(changed.frame.map, full.frame.map);
-    await edit(a);
+    // A formula literal temporarily adds shaped text to the font arguments.
+    // Returning to a plain formula must see the original table again.
+    const literal = a.replace("1^2+2^2+2^2=9", '"合計" = 9');
+    assert.notEqual(literal, a);
+    const shaped = await edit(literal);
+    assert.notDeepEqual(shaped.frame.pages, original.pages);
+    const shapedFull = await edit(literal, true);
+    assert.deepEqual(shaped.frame.pages, shapedFull.frame.pages);
+    assert.deepEqual(shaped.frame.map, shapedFull.frame.map);
+    const plain = await edit(a);
+    assert.deepEqual(plain.frame.pages, original.pages);
+    assert.deepEqual(plain.frame.map, original.map);
     assert.equal(await first.evaluate(c => c.toDataURL()), baseline);
     // Start a fresh compilation and change the manuscript while it
     // is running. Only the final edit should reach the displayed frame.
