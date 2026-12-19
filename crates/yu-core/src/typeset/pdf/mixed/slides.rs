@@ -337,7 +337,8 @@ impl Area<'_> {
         pieces: &[typeset::Piece],
         inset: impl Fn(usize) -> u32,
         mut height: impl FnMut(usize, usize, bool) -> Result<(u64, u64), Error>,
-        minimum: impl Fn(usize, usize) -> u64,
+        // Minimum width including any conditional mark, and the mark alone.
+        minimum: impl Fn(usize, usize) -> (u64, u64),
     ) -> Result<(typeset::Paragraph, Vec<Band>), Error> {
         let mut cursor = *self.cursor;
         let mut lines = vec![];
@@ -355,17 +356,23 @@ impl Area<'_> {
                 down = down.max(b);
                 from = part.end;
                 let baseline = self.advance(cursor, up, i == 0);
-                let need = minimum(i, j + 1) + u64::from(inset(lines.len()));
+                let (width, mark) = minimum(i, j + 1);
+                let need = width + u64::from(inset(lines.len()));
                 // Once the line has started, do not displace earlier words
                 // below the obstacle to make room for one more word.
-                let Some(band) = self.band(baseline, up, down, need) else {
+                let fit = |need| {
+                    self.band(baseline, up, down, need).filter(|band| {
+                        best.is_none_or(|(_, prior, _, _)| band.baseline - up <= prior)
+                    })
+                };
+                let Some(band) = fit(need) else {
+                    // A hyphen can be wider than the remaining letters.
+                    // Try extending without it, but never accept this break.
+                    if mark != 0 && !part.hard && fit(need - mark).is_some() {
+                        continue;
+                    }
                     break;
                 };
-                if let Some((_, prior, _, _)) = best
-                    && band.baseline - up > prior
-                {
-                    break;
-                }
                 best = Some((j + 1, band.baseline - up, band, down));
                 if part.hard {
                     break;
@@ -435,6 +442,56 @@ mod tests {
             width,
             height: 180,
             wrap: true,
+        }
+    }
+
+    #[test]
+    fn discretionary_mark_may_be_wider_than_the_remaining_letters() {
+        let pieces = [0..30, 30..250, 250..255]
+            .into_iter()
+            .enumerate()
+            .map(|(i, columns)| typeset::Piece {
+                end: i + 1,
+                visible: i + 1,
+                start_column: columns.start,
+                end_column: columns.end,
+                hard: i == 2,
+                last: i == 2,
+                heading: false,
+                tracks_start: 0,
+                tracks_end: 0,
+            })
+            .collect::<Vec<_>>();
+        // At the second candidate, 250 + 16 does not fit beside the
+        // obstacle. The full 255 units fit in the available 256 units.
+        // Try both a displaced candidate and one with no band at all.
+        for height in [180, 341] {
+            inspect(
+                &[Panel {
+                    y: 32,
+                    height,
+                    ..rect(32, 400)
+                }],
+                |a| {
+                    let (paragraph, bands) = a
+                        .wrap(
+                            &pieces,
+                            |_| 0,
+                            |_, _, _| Ok((16000, 2000)),
+                            |i, j| {
+                                let mark = if j == 2 { 16 } else { 0 };
+                                (
+                                    pieces[j - 1].end_column - pieces[i].start_column + mark,
+                                    mark,
+                                )
+                            },
+                        )
+                        .unwrap();
+                    assert_eq!(paragraph.lines.len(), 1);
+                    assert_eq!(paragraph.lines[0].columns, 255);
+                    assert_eq!((bands[0].units, bands[0].baseline), (256, 48000));
+                },
+            );
         }
     }
 

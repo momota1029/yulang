@@ -54,6 +54,7 @@ impl EnglishLines {
         let mut fail = None;
         for i in (0..n).rev() {
             let room = u64::from(available(i));
+            let mut fits = false;
             for j in i + 1..=n {
                 let last = &pieces[j - 1];
                 let (natural, shrink, stretch) = self.size(pieces, i, j);
@@ -61,16 +62,10 @@ impl EnglishLines {
                 let min = natural - shrink;
                 // The hyphen is present only at this break. It can be
                 // wider than the next fragment, so exclude it when pruning.
-                if min - dash.map_or(0, |d| u64::from(d.width)) > room {
-                    if j == i + 1 {
-                        fail = Some(typeset::Error::TooWide {
-                            paragraph,
-                            source: start(i)..last.visible,
-                            columns: min as usize,
-                        });
-                    }
+                if min - self.dash_width(j) > room {
                     break;
                 }
+                fits |= min <= room;
                 if min <= room
                     && let Some(tail) = best[j][usize::from(dash.is_some())]
                 {
@@ -98,15 +93,21 @@ impl EnglishLines {
                     break;
                 }
             }
+            // A suffix can be impossible solely because of later pieces.
+            // Diagnose a start only when none of its own breaks fits.
+            if !fits {
+                fail = Some(i);
+            }
         }
         let Some(first) = best[0][0] else {
-            return Err(fail
-                .unwrap_or_else(|| typeset::Error::TooWide {
-                    paragraph,
-                    source: 0..pieces[0].visible,
-                    columns: self.minimum(pieces, 0, 1) as usize,
-                })
-                .into());
+            let i = fail.ok_or(Error::Geometry)?;
+            let (columns, _) = self.minimum(pieces, i, i + 1);
+            return Err(typeset::Error::TooWide {
+                paragraph,
+                source: start(i)..pieces[i].visible,
+                columns: columns.try_into().map_err(|_| Error::Overflow)?,
+            }
+            .into());
         };
         let mut lines = Vec::with_capacity(first.lines);
         let mut i = 0;

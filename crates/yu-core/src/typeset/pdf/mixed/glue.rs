@@ -282,7 +282,9 @@ fn align(
         while spaces.next_if(|s| s.glyph < a).is_some() {}
         let here = spaces.clone();
         while let Some(s) = spaces.next_if(|s| s.glyph < b) {
-            if !s.word && (a == 0 || s.glyph != a) {
+            // A leading hard break can advance the source without adding
+            // a glyph. Match the byte-based rule used by both optimizers.
+            if !s.word && (line.source.start == 0 || s.byte != line.source.start) {
                 let width = u64::from(s.glue.width);
                 widths[s.glyph - a] = width;
                 natural += width;

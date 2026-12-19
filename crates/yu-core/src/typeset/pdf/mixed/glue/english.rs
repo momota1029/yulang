@@ -123,12 +123,14 @@ impl EnglishLines {
             }
             let mut before = sum;
             let mut keep = false;
-            // An author-supplied glue at a fresh line loses its natural width.
+            // Leading glue loses its natural width and cannot shrink, but
+            // it can still stretch (for example before a right-aligned mark).
             if let Some(s) = spaces
                 .peek()
                 .filter(|s| !s.word && start > 0 && s.byte == start)
             {
                 before.add(s);
+                before.stretch = sum.stretch;
                 keep = s.glue.keep;
             }
             while let Some(s) = spaces.next_if(|s| s.byte < part.visible) {
@@ -203,11 +205,18 @@ impl EnglishLines {
         })
     }
 
-    // When a rectangle changes each line's measure, use the same minimum
-    // advances as the paragraph optimizer, including the optional mark.
-    pub(in super::super) fn minimum(&self, pieces: &[Piece], i: usize, j: usize) -> u64 {
+    // The part that disappears when a candidate is extended is not a
+    // lower bound on later candidates, even in a variable-width frame.
+    pub(in super::super) fn minimum(&self, pieces: &[Piece], i: usize, j: usize) -> (u64, u64) {
         let (natural, shrink, _) = self.size(pieces, i, j);
-        natural - shrink
+        (natural - shrink, self.dash_width(j))
+    }
+
+    fn dash_width(&self, j: usize) -> u64 {
+        self.ends[j - 1]
+            .dash
+            .as_ref()
+            .map_or(0, |d| u64::from(d.width))
     }
 
     fn size(&self, pieces: &[Piece], i: usize, j: usize) -> (u64, u64, u64) {
@@ -215,7 +224,7 @@ impl EnglishLines {
         let last = &self.ends[j - 1];
         let b = last.after;
         let advance = pieces[j - 1].end_column - pieces[i].start_column;
-        let dash = last.dash.as_ref().map_or(0, |d| u64::from(d.width));
+        let dash = self.dash_width(j);
         (
             advance + (b.added - a.added) + dash,
             b.shrink - a.shrink,
@@ -293,5 +302,137 @@ fn word_spaces(g: &Glyphs, text: &str, slots: &mut Vec<Slot>) {
     }
     if explicit > 0 {
         slots.sort_unstable_by_key(|s| s.byte);
+    }
+}
+
+#[cfg(test)]
+mod boundaries {
+    use super::*;
+    use std::ops::Range;
+
+    fn part(end: usize, columns: Range<u64>, hard: bool) -> Piece {
+        Piece {
+            end,
+            visible: end,
+            start_column: columns.start,
+            end_column: columns.end,
+            hard,
+            last: false,
+            heading: false,
+            tracks_start: 0,
+            tracks_end: 0,
+        }
+    }
+
+    fn glyph(id: u32, range: Range<usize>) -> KrillaGlyph {
+        KrillaGlyph::new(GlyphId::new(id), 0., 0., 0., 0., range, None)
+    }
+
+    #[test]
+    fn discretionary_width_error_names_the_fragment_that_cannot_fit() {
+        let mut pieces = [
+            part(2, 0..2, false),
+            part(4, 2..11, false),
+            part(5, 11..12, false),
+            part(6, 12..27, true),
+        ];
+        let ends = (0..4)
+            .map(|i| End {
+                dash: (i == 1).then(|| Dash {
+                    glyph: Arc::new(glyph(1, 0..0)),
+                    width: 3,
+                }),
+                before: Size::default(),
+                after: Size::default(),
+                keep: false,
+            })
+            .collect();
+        let plan = EnglishLines {
+            ends,
+            justify: true,
+            em: 10,
+        };
+        let failure = |pieces: &[Piece]| {
+            let Err(Error::Layout(typeset::Error::TooWide {
+                paragraph: 7,
+                source,
+                columns,
+            })) = plan.wrap(pieces, 7, |_| 10)
+            else {
+                panic!("missing overwide source")
+            };
+            (source, columns)
+        };
+        // The 9-unit fragment plus a hyphen is too wide but continuing
+        // with the 1-unit suffix succeeds. Only the last word is too wide.
+        assert_eq!(failure(&pieces), (5..6, 15));
+        // Now the same word fits neither with the mark nor as a whole.
+        pieces[2].end_column = 14;
+        pieces[3].start_column = 14;
+        assert_eq!(failure(&pieces), (2..4, 12));
+    }
+
+    #[test]
+    fn discretionary_lines_keep_leading_stretch_after_a_glyphless_break() {
+        let mut p = Paragraph::default();
+        p.text("\n");
+        let flex = |limit| Flex {
+            order: 0,
+            weight: 1,
+            limit: Some(limit),
+        };
+        p.glue(
+            Glue {
+                width: 100,
+                stretch: flex(9),
+                shrink: flex(3),
+                keep: false,
+            },
+            None,
+        );
+        p.text("x");
+        let mut g = Glyphs {
+            items: vec![glyph(0, 1..4), glyph(1, 4..5)],
+            ends: vec![0, 10],
+            gaps: vec![spacing::Gap::Fixed; 2],
+            ..Glyphs::default()
+        };
+        let mut pieces = vec![
+            Piece {
+                visible: 0,
+                ..part(1, 0..0, true)
+            },
+            part(5, 0..10, true),
+        ];
+        let em = |_| 1000.;
+        let mut slots = super::super::slots(&p, &g, em, &mut pieces).unwrap();
+        let plan = EnglishLines::new(
+            &p,
+            &g,
+            &[],
+            &[],
+            em,
+            1000.,
+            &mut pieces,
+            &mut slots,
+            &mut 10,
+        )
+        .unwrap();
+        assert_eq!(plan.size(&pieces, 1, 2), (10, 0, 9));
+        let layout = plan
+            .layout(
+                &p,
+                0,
+                &mut g,
+                em,
+                &pieces,
+                |_| 15,
+                &slots,
+                None,
+                &mut vec![],
+            )
+            .unwrap();
+        assert_eq!(layout.lines[1].columns, 15);
+        assert_eq!(g.ends, [5, 15]);
     }
 }

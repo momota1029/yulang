@@ -398,11 +398,13 @@ pub(super) fn reflow<'a>(
             },
             |i, j| {
                 if let Some(plan) = &english {
-                    return reserve + plan.minimum(&pieces, i, j);
+                    let (width, mark) = plan.minimum(&pieces, i, j);
+                    return (reserve + width, mark);
                 }
                 let start = if i == 0 { 0 } else { pieces[i - 1].end };
-                reserve + pieces[j - 1].end_column - pieces[i].start_column
-                    + super::glue::minimum(&slots, start, pieces[j - 1].end)
+                let width = pieces[j - 1].end_column - pieces[i].start_column
+                    + super::glue::minimum(&slots, start, pieces[j - 1].end);
+                (reserve + width, 0)
             },
         )?;
         (Some(para), bands)
