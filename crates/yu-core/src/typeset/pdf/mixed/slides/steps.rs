@@ -1,0 +1,197 @@
+//! Check page expansion against a target that records all visible operations.
+use super::super::{
+    Book, BookTarget, BookTrace, Deferred, Error, KrillaGlyph, Labels, Object, Page, PageSlot,
+    Panel, Paragraph, Point, Rect, Settings, Slide, layout_book_deferred, slide_pages,
+};
+use crate::typeset::deferred::{Answer, Ask, Evaluate, Query};
+
+fn paragraph((page, step): (usize, usize)) -> Paragraph {
+    Paragraph {
+        slide: Some(Box::new(Slide {
+            page,
+            step,
+            panel: None,
+            title: false,
+        })),
+        ..Paragraph::default()
+    }
+}
+
+#[test]
+fn steps_are_contiguous_and_reset_at_each_slide() {
+    let deck = [(0, 0), (0, 0), (0, 1), (0, 2), (1, 0), (2, 0), (2, 1)].map(paragraph);
+    assert_eq!(slide_pages(&deck), [0..3, 3..4, 4..6]);
+    assert!(slide_pages(&[Paragraph::default()]).is_empty());
+    for steps in [
+        [(0, 0), (0, 2), (1, 0)],
+        [(0, 0), (0, 1), (0, 0)],
+        [(0, 0), (1, 1), (2, 0)],
+        [(0, 0), (1, 0), (usize::MAX, 0)],
+    ] {
+        let deck = steps.map(paragraph);
+        assert!(slide_pages(&deck).is_empty());
+        let book = Book::symmetric(Settings {
+            width: 720.,
+            ..Settings::default()
+        });
+        assert!(
+            matches!(super::Flow::new(&deck, &book, 2.), Err(Error::Furniture(message)) if message.contains("order"))
+        );
+    }
+}
+
+#[test]
+#[ignore = "set YUMARK_FONTS to the directory containing HaranoAjiMincho-Regular.otf"]
+fn each_step_replays_the_same_layout_with_physical_links_and_logical_numbers() {
+    let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+    let data = [std::fs::read(dir.join("HaranoAjiMincho-Regular.otf"))
+        .unwrap()
+        .into()];
+    let mut book = Book::symmetric(Settings {
+        width: 720.,
+        height: 405.,
+        margin_x: 32.,
+        margin_y: 32.,
+        leading: 25.,
+        size: 18.,
+        japanese: true,
+        folios: true,
+        ..Settings::default()
+    });
+    // Use the slide class's fixed ascender and leave two lines for the folio.
+    book.bottom = 50.;
+    book.frame = Some(super::super::book::TextFrame {
+        width: 656,
+        height: 323,
+        ascent: 880,
+        trim_open: true,
+    });
+    let mut deck = [(0, 0), (0, 1), (1, 0), (1, 1)].map(paragraph);
+    deck[0].reference("図", 0, None, 3);
+    assert_eq!(deck[0].plain_text(), "図");
+    deck[1].slide.as_mut().unwrap().panel = Some(Panel {
+        id: 0,
+        x: 32,
+        y: 32,
+        width: 200,
+        height: 100,
+        wrap: true,
+    });
+    deck[1].object(Object {
+        id: 7,
+        width: 1000,
+        up: 1000,
+        down: 0,
+    });
+    deck[2].deferred_text(0, "8", "step".into(), 0, None);
+    deck[3].page_reference(
+        PageSlot {
+            target: 1,
+            sample: "8".into(),
+            trailing: false,
+            description: "panel".into(),
+        },
+        0,
+        None,
+    );
+    let mut positions = vec![];
+    let pages = layout_book_deferred(
+        &deck,
+        &data,
+        &book,
+        2.,
+        100,
+        Output::default(),
+        BookTrace {
+            placements: Some(&mut |p| positions.push((p.page, p.paragraph, p.left, p.top))),
+            phase: &mut |_| {},
+        },
+        None,
+        Some(Deferred {
+            evaluator: &Numbers,
+            labels: &Numbers,
+        }),
+    )
+    .unwrap();
+    assert_eq!(pages.len(), 4);
+    assert_eq!(pages[0].text, "図1");
+    assert_eq!(pages[1].text, "図1");
+    assert_eq!(pages[2].text, "後2");
+    assert_eq!(pages[3].text, "後12");
+    assert_eq!(pages[0].links, [3]);
+    assert_eq!(pages[1].links, [3]);
+    assert!(pages[2].links.is_empty());
+    assert_eq!(pages[3].links, [1]);
+    assert!(pages[0].objects.is_empty());
+    assert_eq!(pages[1].objects, [7]);
+    assert_eq!(
+        positions
+            .iter()
+            .map(|&(page, p, _, _)| (page, p))
+            .collect::<Vec<_>>(),
+        [(0, 0), (1, 0), (1, 1), (2, 2), (3, 2), (3, 3)]
+    );
+    // The placed object already excludes 200 pt while it is still hidden.
+    assert_eq!(positions[0].2, 232.);
+    assert_eq!(
+        (positions[0].2, positions[0].3),
+        (positions[1].2, positions[1].3)
+    );
+}
+
+struct Numbers;
+impl Labels for Numbers {
+    fn lookup_label(&self, _: &str) -> Result<(&str, usize), String> {
+        Ok(("panel", 1))
+    }
+}
+impl Evaluate for Numbers {
+    fn evaluate(&self, _: usize, ask: &mut Ask<'_>) -> Result<String, String> {
+        assert_eq!(ask(Query::Here, "")?, Answer::Number(2));
+        assert_eq!(ask(Query::Pages, "")?, Answer::Number(2));
+        assert_eq!(ask(Query::Page, "panel")?, Answer::Number(1));
+        Ok("後".into())
+    }
+}
+
+#[derive(Default)]
+struct Output(Vec<Sheet>);
+impl BookTarget for Output {
+    type Output = Vec<Sheet>;
+    fn page(
+        &mut self,
+        index: usize,
+        _: &Settings,
+        paint: impl FnOnce(&mut dyn Page) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        assert_eq!(index, self.0.len());
+        let mut sheet = Sheet::default();
+        paint(&mut sheet)?;
+        self.0.push(sheet);
+        Ok(())
+    }
+    fn finish(self) -> Result<Self::Output, Error> {
+        Ok(self.0)
+    }
+}
+
+#[derive(Default)]
+struct Sheet {
+    text: String,
+    objects: Vec<usize>,
+    links: Vec<usize>,
+}
+impl Page for Sheet {
+    fn text(&mut self, _: Point, _: &[KrillaGlyph], _: usize, text: &str, _: f32, _: [u8; 3]) {
+        self.text.push_str(text);
+    }
+    fn object(&mut self, id: usize, _: f32, _: f32, _: f32, _: [u8; 3]) {
+        self.objects.push(id);
+    }
+    fn link(&mut self, _: Rect, page: usize, _: Point) {
+        self.links.push(page);
+    }
+    fn rule(&mut self, _: f32, _: f32, _: f32, _: f32, _: [u8; 3]) -> Result<(), Error> {
+        Ok(())
+    }
+}

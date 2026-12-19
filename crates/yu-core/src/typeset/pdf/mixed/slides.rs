@@ -398,6 +398,9 @@ impl Area<'_> {
 }
 
 #[cfg(test)]
+mod steps;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
