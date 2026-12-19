@@ -1533,6 +1533,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
     my items = lines.map: \row ->
         if row.aside == "": measure_row f row.plain else: (empty,[])
     my (columns,width) = equation_columns items
+    my between_rows = para {align:spacing.align,indent:0,before:spacing.between}
     my $stack = empty
     for i in 0..<(builtin::length items):
         if not (lines[i].aside == ""): say: "intertext " + lines[i].aside
@@ -1545,7 +1546,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
                 &stack = if prev.id < 0: line else: stack_boxes spacing.gap prev line
             else:
                 if i > 0 and spacing.height > 0:
-                    write_para: para {align:spacing.align,indent:0,before:spacing.between}
+                    write_para between_rows
                 row_number lines[i] parent i
                 put_display line
     if grouped:
