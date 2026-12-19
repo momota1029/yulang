@@ -62,23 +62,25 @@ pub fn project_with(
     }
     let (mut removed, mut inserted) = difference(old, &source, head)?;
     let spelling = reveal.is_some();
+    let mut display = false;
     // A fast typist can edit before the first expanded frame arrives.
     // Replace that entire box with its source in this case.
     if let Some(range) = &reveal {
-        source.get(range.clone())?;
+        let new = source.get(range.clone())?;
         if range.start > inserted.start || range.end < inserted.end {
             return None;
         }
-        if !page
-            .sites
-            .iter()
-            .any(|s| s.kind == Kind::Spelling && s.range.start == range.start)
+        let former = range.start..old.len().checked_sub(source.len() - range.end)?;
+        // The map has no glyph for a hard line break. Rebuild all the
+        // lines of a display from source, including the two delimiters.
+        display = old.get(former.clone())?.starts_with("$$") || new.starts_with("$$");
+        if display
+            || !page
+                .sites
+                .iter()
+                .any(|s| s.kind == Kind::Spelling && s.range.start == range.start)
         {
-            removed = range.start
-                ..old
-                    .len()
-                    .checked_sub(source.len().checked_sub(range.end)?)?;
-            old.get(removed.clone())?;
+            removed = former;
             inserted = range.clone();
         }
     }
@@ -176,7 +178,7 @@ pub fn project_with(
     let mut row = Row {
         panels: &panels,
         bottom,
-        x: first.left,
+        x: if display { left } else { first.left },
         y: top,
         left,
         right,
@@ -227,6 +229,9 @@ pub fn project_with(
             break;
         }
         row.copy(s, rebase(&s.range)?)?;
+    }
+    if display {
+        row.center_display()?;
     }
     let shift = if panels.is_empty() {
         (row.index as f32 - last.row as f32) * leading
@@ -370,6 +375,34 @@ struct Row<'a> {
 }
 
 impl Row<'_> {
+    // All graphemes of one display row form a single text operation.
+    // Move the caret stops with the ink, using the actual column opening.
+    fn center_display(&mut self) -> Option<()> {
+        let mut lines = self.sites.chunk_by_mut(|a, b| a.row == b.row);
+        for op in &mut self.ops {
+            let Op::Text { rect, .. } = op else {
+                return None;
+            };
+            let line = lines.next()?;
+            let (left, right, _) = self.panels.band(Rect {
+                left: self.left,
+                right: self.right,
+                ..*rect
+            });
+            let dx = (left + right - rect.left - rect.right) * 0.5;
+            if rect.left + dx < left - 0.0001 {
+                return None;
+            }
+            rect.left += dx;
+            rect.right += dx;
+            for site in line {
+                site.left += dx;
+                site.right += dx;
+            }
+        }
+        lines.next().is_none().then_some(())
+    }
+
     fn next(&mut self) -> Option<()> {
         self.index = self.index.checked_add(1)?;
         self.y += self.leading;

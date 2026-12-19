@@ -331,3 +331,40 @@ fn caret_must_be_a_byte_boundary_even_within_a_shared_multibyte_prefix() {
     assert!(project(&page, "界x".into(), 1, None).is_none());
     assert!(project(&page, "界x".into(), 4, None).is_some());
 }
+
+#[test]
+fn edited_display_preserves_hard_breaks_and_centers_each_row_with_its_caret_stops() {
+    let mut sheet = sheet(true);
+    sheet.area.panels.clear();
+    let old = "$$:a\nx\n$$";
+    let new = "$$:a\nx+2\n$$";
+    sheet.sites.truncate(1);
+    sheet.sites[0].range = 0..5;
+    let closed = Page {
+        source: "$$x$$",
+        ..sheet.page()
+    };
+    sheet.sites = project(&closed, old.into(), 4, Some(0..old.len()))
+        .unwrap()
+        .sites;
+    let page = Page {
+        source: old,
+        ..sheet.page()
+    };
+    let preview = project(&page, new.into(), 8, Some(0..new.len())).unwrap();
+    let mut rows = preview.sites.chunk_by(|a, b| a.row == b.row);
+    let mut text = vec![];
+    for op in &preview.ops {
+        let Op::Text { rect, text: raw } = op else {
+            continue;
+        };
+        text.push(raw.as_str());
+        let row = rows.next().unwrap();
+        assert!((rect.left + rect.right - 1.).abs() < 1e-6);
+        assert_eq!(row.first().unwrap().left, rect.left);
+        assert_eq!(row.last().unwrap().right, rect.right);
+    }
+    assert_eq!(text, ["$$:a", "x+2", "$$"]);
+    assert!(rows.next().is_none());
+    assert_eq!(preview.shift, 0.);
+}
