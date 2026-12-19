@@ -537,6 +537,22 @@ Yulang の式で `$x` は引き続き可変参照からの読み出しである�
 [OpenType MATH の MathKernInfo](https://learn.microsoft.com/en-us/typography/opentype/spec/math#mathkerninfo-table)、
 [見本と検算](../notes/design/yumark-typesetting.md#伸縮する記号と行列の組版)を参照。
 
+### 分数と二項係数〔確定〕
+
+`use std::mark::amsmath::*` で次の五つを使える。引数は二つとも数式である。
+
+| 組み方 | 分数 | 丸括弧で囲む二項係数 |
+| --- | --- | --- |
+| 周囲の数式に従う | 既存の `frac(a,b)` | `binom(n,k)` |
+| 別行用の大きさにする | `dfrac(a,b)` | `dbinom(n,k)` |
+| 行内用の大きさにする | `tfrac(a,b)` | `tbinom(n,k)` |
+
+大きさを指定しても、式の前後で改行するかどうかは変わらない。
+同じパッケージの `write_article` で英語の論文の版面を選べる。
+
+出典　2026-12-19 のユーザー決定（五つの数式関数、既存の分数を含む寸法の比較、英語の論文の描画）。
+[同じ書体での検算](../notes/verification/yumark-amsmath.md)を参照。
+
 ## 数式のラベルと採番〔確定〕
 
 `\label("first")` は名前を持つ描画要素を作る。値を作っただけでは登録も採番も起きない。

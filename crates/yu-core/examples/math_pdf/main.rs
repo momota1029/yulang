@@ -5,6 +5,8 @@
 #[path = "../../native/allocator.rs"]
 mod allocator;
 mod bibliography;
+#[cfg(test)]
+mod comparison;
 mod html;
 mod measure;
 mod origins;

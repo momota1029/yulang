@@ -84,6 +84,18 @@ theorem exponent_clearance (shiftUp bottomMin dropMax baseUp exponentDown : Int)
   refine ⟨?_, ?_, ?_, ?_⟩
   all_goals omega
 
+/-- In a stack without a rule, split only the missing clearance.
+The second baseline receives any indivisible extra unit. -/
+theorem stack_clearance (rise drop upperDepth lowerHeight gap : Nat) :
+    let extra := upperDepth + lowerHeight + gap - (rise + drop)
+    let above := rise + extra / 2
+    let below := drop + extra - extra / 2
+    upperDepth + lowerHeight + gap ≤ above + below ∧
+    rise ≤ above ∧ drop ≤ below ∧
+    above + below = max (rise + drop) (upperDepth + lowerHeight + gap) := by
+  dsimp
+  omega
+
 /-- Align the top of a radical glyph with the upper edge of the bar.
 The selected glyph must cover the radicand including its depth. -/
 theorem radical_clearance (up down gap rule glyphUp glyphDown : Int)

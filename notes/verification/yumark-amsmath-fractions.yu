@@ -1,0 +1,36 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::amsmath::*
+
+my base = change standard {size:10,}
+output_as manuscript::get() base: \part -> part.font.paragraph
+
+...
+
+$$dfrac(1,2)$$
+
+$$tfrac(1,2)$$
+
+$$dbinom(1,2)$$
+
+$$tbinom(1,2)$$
+
+$$binom(n,k)$$
+
+$$tbinom(n,k)$$
+
+$$dfrac(1,binom(4,2))$$
+
+$$dfrac(x,y)$$
+
+$$tfrac(x,y)$$
+
+$$dfrac(1+2,3)$$
+
+$$frac(1,2)$$
+
+本文 $frac(1,2)$
+
+本文 $binom(n,k)$
+
+本文 $dfrac(1,2)$

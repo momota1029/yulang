@@ -86,6 +86,45 @@ fn append_corners(
     Ok(offset(directory)?)
 }
 
+// OpenType math fonts can provide distinct optical sizes for script
+// and scriptscript. Keep the original slot when the font has no alternate.
+fn script_glyph(face: &Face<'_>, id: GlyphId, level: u16) -> Option<GlyphId> {
+    use rustybuzz::ttf_parser::{
+        Tag,
+        gsub::{SingleSubstitution, SubstitutionSubtable},
+    };
+    let gsub = face.tables().gsub?;
+    let feature = gsub.features.find(Tag::from_bytes(b"ssty"))?;
+    for index in feature.lookup_indices {
+        let lookup = gsub.lookups.get(index)?;
+        for sub in lookup.subtables.into_iter::<SubstitutionSubtable>() {
+            match sub {
+                SubstitutionSubtable::Alternate(a) => {
+                    if let Some(i) = a.coverage.get(id) {
+                        let choices = a.alternate_sets.get(i)?.alternates;
+                        return choices.get(level).or_else(|| choices.get(0));
+                    }
+                }
+                SubstitutionSubtable::Single(SingleSubstitution::Format1 { coverage, delta })
+                    if coverage.get(id).is_some() =>
+                {
+                    return Some(GlyphId(id.0.wrapping_add_signed(delta)));
+                }
+                SubstitutionSubtable::Single(SingleSubstitution::Format2 {
+                    coverage,
+                    substitutes,
+                }) => {
+                    if let Some(i) = coverage.get(id) {
+                        return substitutes.get(i);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
 pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> {
     let face = Face::parse(data, 0).map_err(|e| e.to_string())?;
     let constants = face
@@ -326,6 +365,39 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
                 -1
             });
         }
+        // A separate directory keeps the vertical construction indices
+        // stable. Append alternate glyphs before computing their anchors.
+        let mut stack_data = Vec::with_capacity(6 + count * 2);
+        stack_data.extend(
+            [
+                constants.stack_top_display_style_shift_up(),
+                constants.stack_bottom_display_style_shift_down(),
+                constants.stack_display_style_gap_min(),
+                constants.stack_top_shift_up(),
+                constants.stack_bottom_shift_down(),
+                constants.stack_gap_min(),
+            ]
+            .map(|m| scale(m.value.into())),
+        );
+        for i in 0..count {
+            let g = glyphs[i];
+            let mut prev = None;
+            for level in 0..2 {
+                let alt = script_glyph(&face, GlyphId(g.id), level)
+                    .filter(|id| id.0 != 0 && id.0 != g.id)
+                    .and_then(|id| read(id, g.symbol));
+                let slot = match alt {
+                    Some(alt) if prev == Some(alt.id) => glyphs.len() - 1,
+                    Some(alt) => {
+                        prev = Some(alt.id);
+                        glyphs.push(alt);
+                        glyphs.len() - 1
+                    }
+                    None => i,
+                };
+                stack_data.push(i32::try_from(slot).map_err(|_| "large MATH table")?);
+            }
+        }
         let anchors = info.and_then(|i| i.top_accent_attachments);
         let extended = info.and_then(|i| i.extended_shapes);
         for g in &glyphs {
@@ -340,6 +412,10 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
                 extended.is_some_and(|coverage| coverage.contains(id)),
             ));
         }
+        // Each glyph's attachment and extended-shape flag must immediately
+        // follow the ten decoration entries, including in older manuscripts.
+        let stacks = i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
+        extra.extend(stack_data);
         let corners = append_corners(
             &glyphs,
             info.and_then(|i| i.kern_infos),
@@ -348,7 +424,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             fraction.len(),
         )?;
         // Keep the original corner directory pointer immediately before metrics.
-        extra.extend([horizontal, decoration, corners]);
+        extra.extend([stacks, horizontal, decoration, corners]);
         let metrics = fraction.len() + extra.len();
         extra[18 - fraction.len()] = i32::try_from(metrics).map_err(|_| "large MATH table")?;
         extra[19 - fraction.len()] =

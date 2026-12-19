@@ -1,4 +1,17 @@
 use std::mark::typeset::*
+use std::mark::article::* without write_article
+
+// Use the shared article commands with a text measure in ems and an
+// English running head. The first page starts directly with the title.
+pub write_article manuscript =
+    my area = a4(leading=15, lines=46, trim_open=false, 42, 1)
+    my base = body_style area area.em
+    my sheet = stock area {}
+    my pages() = page_setup(
+        area=measure_grid area, left=fixed_head "Typesetting Notes", right="section",
+        position="center", hide_head=true, sheet
+    )
+    output_with_defaults manuscript base article_block: just:with_style pages() base
 
 // Restrict the target to equations, including a parent or a single row.
 pub equation_ref(target: reference) = eqref target.name
@@ -10,3 +23,18 @@ pub overset(note: math, base: math) =
     math {mathml:"<mover accent='false'><mrow>" + base.mathml + "</mrow><mrow>" + note.mathml + "</mrow></mover>",}
 pub underset(note: math, base: math) =
     math {mathml:"<munder accentunder='false'><mrow>" + base.mathml + "</mrow><mrow>" + note.mathml + "</mrow></munder>",}
+
+// A forced style resets the script depth. Plain binom inherits it.
+my fraction(style: str, choose: bool, a: math, b: math) =
+    my rule = if choose: " linethickness='0'" else: ""
+    my body = "<mfrac" + rule + "><mrow>" + a.mathml + "</mrow><mrow>" + b.mathml + "</mrow></mfrac>"
+    my inner = if choose: "<mo>(</mo>" + body + "<mo>)</mo>" else: body
+    math {mathml:"<mrow" + style + ">" + inner + "</mrow>",}
+
+my display = " displaystyle='true' scriptlevel='0'"
+my compact = " displaystyle='false' scriptlevel='0'"
+pub dfrac a b = fraction display false a b
+pub tfrac a b = fraction compact false a b
+pub binom a b = fraction "" true a b
+pub dbinom a b = fraction display true a b
+pub tbinom a b = fraction compact true a b

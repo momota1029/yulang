@@ -169,16 +169,21 @@ my math_italic(s: str) = {
         std::text::str::index_range_raw "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧" left.len: left.len+1
     else: s
 }
-my token(f: metrics, size, tag: str, s: str) = {
+my em_at(f: metrics, level: int) =
+    if level < 2: 1000 else: data[f.offset + (if level == 2: 6 else: 7)]
+my stack_info(f: metrics) = data[f.offset+data[f.offset+18]-4]
+my token(f: metrics, level, tag: str, s: str) =
+    my size = em_at f level
     my text = if tag == "mi" and s.len == 1: math_italic s else: s
     my $out = empty
     for i in 0..<text.len:
         my ch = std::text::str::index_range_raw text i: i+1
-        my next = glyph f size: find_slot ch
+        my base = find_slot ch
+        my slot = if level < 2: base else: data[f.offset+stack_info(f)+6+2*base+level-2]
+        my next = glyph f size slot
         my old = $out
         &out = if i == 0: next else: beside old 0 next
     $out
-}
 
 my minimum(a: int, b: int) = if a < b: a else: b
 // MATH correction heights are signed and measured up from each glyph's
@@ -439,25 +444,36 @@ my radical(f: metrics, size, display, a: box) = {
     my id = pair parts 0 0 bar root.width: half weight - top
     box {id:id,width:root.width+length,up:top+metric f size 14,down:y+root.down,slot:(-1)}
 }
-my frac(f: metrics, size, display, a: box, b: box) = {
+// The two empty delimiters reserve 0.12 em each at the reference
+// size. The rule itself spans just the wider child.
+my frac(f: metrics, size, display, a: box, b: box) =
     my base = if display: 2 else: 20
     my axis = metric f size 0
     my weight = metric f size 1
-    my w = maximum a.width b.width + scaled size 200
+    my pad = scaled size 120
+    my w = maximum a.width b.width
     my above = maximum(metric f size base, axis + half weight + metric(f, size, base+2) + a.down)
     my below = maximum metric(f, size, base+1): b.up + metric(f, size, base+3) + half weight - axis
-    my parts = pair(a.id, half(w-a.width), 0-above, b.id, half(w-b.width), below)
+    my parts = pair(a.id, pad+half(w-a.width), 0-above, b.id, pad+half(w-b.width), below)
     my bar = stroke w 0 weight
-    my id = pair parts 0 0 bar 0: 0-axis
+    my id = pair parts 0 0 bar pad: 0-axis
+    box {id:id,width:w+2*pad,up:above+a.up,down:below+b.down,slot:(-1)}
+
+my stack_box(f: metrics, size, display, a: box, b: box) =
+    my base = stack_info f + (if display: 0 else: 3)
+    my rise = metric f size base
+    my drop = metric f size: base+1
+    my extra = maximum 0: a.down + b.up + metric(f, size, base+2) - rise - drop
+    my above = rise + half extra
+    my below = drop + extra - half extra
+    my w = maximum a.width b.width
+    my id = pair(a.id, half(w-a.width), 0-above, b.id, half(w-b.width), below)
     box {id:id,width:w,up:above+a.up,down:below+b.down,slot:(-1)}
-}
 
 // Style 0 is display, 1 is text, 2 and 3 are the two script sizes.
 // Denominators, radicands and subscripts carry cramped style.
 struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,mark:str,cols:int,rows:int}
 my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",mark:"",cols:0,rows:0}
-my em_at(f: metrics, level: int) =
-    if level < 2: 1000 else: data[f.offset + (if level == 2: 6 else: 7)]
 my is_arrow(p: frame) = is_annotation p and (p.mark == "→" or p.mark == "←")
 my has_note(p: frame) = p.mark == "note" or is_arrow p
 my next_level(p: frame) = {
@@ -645,6 +661,7 @@ my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
             "mn" -> a
             "mo" -> a
             _ -> builtin::abort: "missing child in " + p.tag
+    else if p.tag == "mfrac" and p.mark == "stack": stack_box(f, size, p.level == 0, a, b)
     else if p.tag == "mfrac": frac(f, size, p.level == 0, a, b)
     else:
         if p.tag == "msubsup" and p.c.id < 0: builtin::abort "missing superscript"
@@ -672,7 +689,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             if level == 0: variant f size i large else: i
         else if tag == "mi" and text.len == 1: find_slot:math_italic text
         else: -1
-        my leaf = if op: recenter(metric f size 0, glyph f size slot) else: token f size tag text
+        my leaf = if op: recenter(metric f size 0, glyph f size slot) else: token f level tag text
         frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}
     else:
         if text.len > 0: builtin::abort: "unexpected text in " + tag
@@ -691,21 +708,32 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             _ -> builtin::abort: "unsupported MathML element " + tag
 }
 my tally(p: frame, cols, rows) = frame {tag:p.tag,level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:cols,rows:rows}
-my add_child(f: metrics, parent: frame, p: frame) = {
-    my fence = parent.tag == "mrow" and p.tag == "mo"
-    my opening = p.atom == "open" or p.mark == "|" or p.mark == "‖"
-    if fence and parent.a.id < 0 and parent.mark == "" and opening:
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
-    else if fence and parent.a.id > (-1) and matches parent.mark p.mark:
-        my body = enclose(f, em_at f parent.level, parent.mark, parent.a, p.mark)
-        push(start parent.tag parent.level parent.tight, body, "close")
+my add_script_or_atom(f: metrics, parent: frame, p: frame) =
     // The front end preserves upper-first evaluation by nesting msup.
-    else if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
+    if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
         my kind = if is_arrow p: "rel" else if p.tag == "mo" or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom else: "ord"
         push(parent, finish f p, kind)
-}
+my add_child(f: metrics, parent: frame, p: frame) =
+    my fence = parent.tag == "mrow" and p.tag == "mo"
+    my opening = p.atom == "open" or p.mark == "|" or p.mark == "‖"
+    if fence and parent.a.id < 0 and parent.mark == "" and opening:
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
+    else if parent.mark == "(" and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:finish f p,b:empty,c:empty,atom:"ord",mark:"binom",cols:0,rows:0}
+    else if fence and parent.mark == "binom" and p.mark == ")":
+        my size = em_at f parent.level
+        my axis = metric f size 0
+        my need = scaled(size, if parent.level == 0: 2400 else: 1010)
+        my left = recenter(axis, stretch f size find_slot("(") need)
+        my right = recenter(axis, stretch f size find_slot(")") need)
+        my body = beside(beside left 0 parent.a, 0, right)
+        push(start parent.tag parent.level parent.tight, body, "ord")
+    else if fence and parent.a.id > (-1) and matches parent.mark p.mark:
+        my body = enclose(f, em_at f parent.level, parent.mark, parent.a, p.mark)
+        push(start parent.tag parent.level parent.tight, body, "close")
+    else: add_script_or_atom f parent p
 my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int) = {
     if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
@@ -749,6 +777,9 @@ my pop_cells(xs: list int, count) = {
 my open_element(f: metrics, frames: list frame, p: frame, word: str) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
+            "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
+            "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
+            "mfrac linethickness='0'" -> "mfrac"
             "mtable columnalign='left'" -> "mtable"
             "mover" -> "msup"
             "munder" -> "msub"
@@ -765,14 +796,19 @@ my open_element(f: metrics, frames: list frame, p: frame, word: str) = case word
         if tag == "mtd" and not (p.tag == "mtr"): builtin::abort "unexpected matrix cell"
         if tag == "mtr" and not (p.tag == "mtable"): builtin::abort "unexpected matrix row"
         my value = if tag == "mo": operator_glyph text else: text
-        my level = next_level p
+        my level = case raw:
+            "mrow displaystyle='true' scriptlevel='0'" -> 0
+            "mrow displaystyle='false' scriptlevel='0'" -> 1
+            _ -> next_level p
         my prefix = raw == "mo form='prefix' movablelimits='true'" or raw == "mo form='prefix' movablelimits='false'"
         my q = if prefix:
             my b = text_box(f.roman, em_at f level, text)
             my atom = if raw == "mo form='prefix' movablelimits='true'": "limits" else: "op"
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
         else: open_tag f level cramped(p) tag value
-        if raw == "mtable columnalign='left'":
+        if raw == "mfrac linethickness='0'":
+            [frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}] + frames
+        else if raw == "mtable columnalign='left'":
             [frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"cases",cols:0,rows:0}] + frames
         else if raw == "mover accent='false'" or raw == "munder accentunder='false'":
             [frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"note",cols:0,rows:0}] + frames

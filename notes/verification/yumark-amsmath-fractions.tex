@@ -1,0 +1,20 @@
+\documentclass[10pt]{article}
+\usepackage{amsmath,unicode-math}
+\setmathfont{STIXTwoMath-Regular.otf}
+\newcommand{\measure}[2]{\setbox0=\hbox{$#2$}\typeout{YU #1 \the\wd0,\the\ht0,\the\dp0}}
+\begin{document}
+\measure{df}{\dfrac{1}{2}}
+\measure{tf}{\tfrac{1}{2}}
+\measure{db}{\dbinom{1}{2}}
+\measure{tb}{\tbinom{1}{2}}
+\measure{dn}{\displaystyle\binom nk}
+\measure{tn}{\tbinom nk}
+\measure{nested}{\dfrac{1}{\binom{4}{2}}}
+\measure{dfx}{\dfrac{x}{y}}
+\measure{tfx}{\tfrac{x}{y}}
+\measure{plus}{\dfrac{1+2}{3}}
+\measure{ds}{\displaystyle \frac{1}{2}}
+\measure{inline}{\frac{1}{2}}
+\measure{inline-nk}{\binom nk}
+\measure{forced}{\dfrac{1}{2}}
+\end{document}

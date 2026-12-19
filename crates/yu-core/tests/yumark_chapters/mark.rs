@@ -316,3 +316,15 @@ output manuscript::get()
     assert!(out.contains("glue 250 500 2 3 100 4 5\n"));
     assert!(out.contains("glue 0 * 1 1 0 0 1\n"));
 }
+
+#[test]
+fn amsmath_fraction_styles_and_parentheses_survive_html() {
+    let src = include_str!("../../../../notes/verification/yumark-amsmath-fractions.yu");
+    let out = commands(src, "amsmath-fractions");
+    assert_eq!(out.matches("<mfrac linethickness='0'>").count(), 6);
+    assert_eq!(out.matches("<mo>(</mo>").count(), 6);
+    assert_eq!(out.matches("<mo>)</mo>").count(), 6);
+    assert!(out.contains("<mrow displaystyle='true' scriptlevel='0'><mfrac>"));
+    assert!(out.contains("<mrow displaystyle='false' scriptlevel='0'><mfrac>"));
+    assert_eq!(out.lines().filter(|s| s.starts_with("inline ")).count(), 3);
+}
