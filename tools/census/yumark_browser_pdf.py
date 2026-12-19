@@ -50,7 +50,8 @@ def check(binary, preview, work):
     # Rename the entry and its literal reference together. The visible
     # text, first-mention order and links must survive the repair.
     (folder / "refs.bib").write_text(updated.replace("misc{check,", "misc{check-new:2026,"))
-    method = files["method.yu"].replace('bib("check")', 'bib("check-new:2026")')
+    assert r'\bib:check;' in files["method.yu"]
+    method = files["method.yu"].replace(r'\bib:check;', r'\bib("check-new:2026")')
     (folder / "method.yu").write_text(method)
     assert compare("article-renamed", folder / "main.yu") == revised
 

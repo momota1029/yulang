@@ -113,9 +113,21 @@ try {
     const selected = () => source.evaluate(s => s.value.slice(s.selectionStart, s.selectionEnd));
     assert.equal(await selected(), "check");
     assert.equal(await page.locator("#filename").textContent(), "method.yu");
+    // A hyphen and a colon require a quoted key. Check that the short
+    // form only offers identifiers, then switch to quotes for this rename.
+    const choices = page.locator("#names .citation");
+    await source.press("Control+Space");
+    await choices.first().waitFor();
+    assert.deepEqual(await choices.evaluateAll(rows => rows.map(row => row.value)), ["rules"]);
+    await source.press("Escape");
+    const method = await source.inputValue();
+    assert.ok(method.includes("\\bib:check;"));
+    await source.fill(method.replace("\\bib:check;", '\\bib("check")'));
+    await missing.waitFor();
+    await missing.click();
+    assert.equal(await selected(), "check");
     await source.press("ArrowRight");
     await source.press("Control+Space");
-    const choices = page.locator("#names .citation");
     await choices.first().waitFor();
     assert.deepEqual(await choices.evaluateAll(rows => rows.map(row => row.value)), [replacement]);
     assert.match(await choices.first().locator("small").textContent(), /再検証記録、2026年/);
@@ -136,7 +148,7 @@ try {
     await page.locator("#filename").filter({hasText:"conclusion.yu"}).waitFor();
     assert.equal(await selected(), "\\books()");
     await tab("method.yu");
-    await source.fill((await source.inputValue()).replace(replacement, "check"));
+    await source.fill(method);
     await tab("refs.bib");
     await source.fill(original);
     await ready();
