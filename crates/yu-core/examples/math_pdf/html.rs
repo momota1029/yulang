@@ -13,7 +13,8 @@ const HEADER: &str = r#"<!doctype html>
 <style>
 body{margin:3rem auto;padding:0 1rem;max-width:36em;line-height:1.95;color:#182737;font-family:serif}
 p:has(>.fill){display:flow-root}
-p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .7em}
+p,h1,h2,h3,h4,h5,h6{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .7em}
+h1,h2,h3,h4,h5,h6{font-size:inherit;break-after:avoid;break-inside:avoid}
 table,svg{margin:1em auto}td{padding:0 1em}svg{display:block;max-width:100%}
 a{color:#006b68;text-underline-offset:.22em}
 a:hover,:target{background:#fff0b6}
@@ -64,12 +65,20 @@ pub(super) fn render(
     source: &str,
     entry: &std::path::Path,
 ) -> Result<String, String> {
-    let commands = layout.commands.as_str();
+    render_commands(&layout.commands, source, entry, &layout.files)
+}
+
+fn render_commands(
+    commands: &str,
+    source: &str,
+    entry: &std::path::Path,
+    files: &[yu_core::effect::nominal::syntax::SourceFile],
+) -> Result<String, String> {
     let labels = Index::read(commands)?;
     let mut out = HEADER.to_string();
     let mut formulas = Formulas::default();
     let mut boundary = spacing::Boundary::default();
-    let mut open = false;
+    let mut open = None;
     let mut fill = false;
     let mut aligned = false;
     let mut ink = [0u8; 3];
@@ -85,16 +94,15 @@ pub(super) fn render(
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
         let starts_block = matches!(
             op,
-            "paragraph" | "display" | "align" | "sketch" | "drawing" | "grid"
+            "paragraph" | "section-level" | "display" | "align" | "sketch" | "drawing" | "grid"
         );
         let breaks_inline = starts_block || matches!(op, "newline" | "glue");
         if fill && breaks_inline {
             out.push_str("</span>");
             fill = false;
         }
-        if open && starts_block {
-            out.push_str("</p>\n");
-            open = false;
+        if starts_block && let Some(tag) = open.take() {
+            writeln!(out, "</{tag}>").unwrap();
         }
         if breaks_inline || op == "bottom" {
             boundary = spacing::Boundary::default();
@@ -115,7 +123,7 @@ pub(super) fn render(
         match op {
             "enter" => {
                 let (_, span, file) =
-                    super::origins::site(value, source, &layout.files).map_err(|_| fail())?;
+                    super::origins::site(value, source, files).map_err(|_| fail())?;
                 let mut attrs = format!(" data-source='{}:{}'", span.start, span.end);
                 if let Some(file) = file {
                     // Published pages must not contain the local build directory.
@@ -154,7 +162,7 @@ pub(super) fn render(
                 }
                 out.push_str("</svg>");
             }
-            "bottom" if open => {
+            "bottom" if open.is_some() => {
                 let (pt, marker, text) =
                     super::scene::references::bottom(value).map_err(|_| fail())?;
                 let n = notes.len();
@@ -199,9 +207,20 @@ pub(super) fn render(
                     dim()?
                 );
             }
-            "paragraph" => {
-                write!(out, "<p style='{block}'>").unwrap();
-                open = true;
+            "paragraph" | "section-level" => {
+                // Only a section owns a heading element. Other headings
+                // (theorems, captions) are inline within their paragraphs.
+                let tag = if op == "section-level" {
+                    let depth = value.parse::<usize>().map_err(|_| fail())?;
+                    if depth == 0 || !matches!(lines.next(), Some((_, "paragraph"))) {
+                        return Err(fail());
+                    }
+                    ["h1", "h2", "h3", "h4", "h5", "h6"][depth.min(6) - 1]
+                } else {
+                    "p"
+                };
+                write!(out, "<{tag} style='{block}'>").unwrap();
+                open = Some(tag);
             }
             "ref-text" => {}
             "work-anchor" => marker = format!(" id='p{}'", labels.work(value)?.command),
@@ -210,7 +229,7 @@ pub(super) fn render(
                 marker = format!(" id='p{}'", labels.lookup(value)?.command)
             }
             "tag" => tag = escape(value),
-            "heading" | "text" if open => {
+            "heading" | "text" if open.is_some() => {
                 boundary.text(&mut out, value, size);
                 let el = if op == "heading" { "strong" } else { "span" };
                 write!(
@@ -221,7 +240,7 @@ pub(super) fn render(
                 .unwrap();
                 marker.clear();
             }
-            "glue" if open => {
+            "glue" if open.is_some() => {
                 // The browser owns line wrapping. Preserve natural widths
                 // and float a trailing group when explicitly asked to fill.
                 let glue = super::scene::glue(value).ok_or_else(fail)?;
@@ -241,8 +260,8 @@ pub(super) fn render(
                     .unwrap();
                 }
             }
-            "newline" if open => out.push_str("<br>"),
-            "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" if open => {
+            "newline" if open.is_some() => out.push_str("<br>"),
+            "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" if open.is_some() => {
                 let (text, target) = labels.link(op, value)?;
                 boundary.text(&mut out, &text, size);
                 write!(
@@ -253,7 +272,7 @@ pub(super) fn render(
                 )
                 .unwrap();
             }
-            "inline" if open => {
+            "inline" if open.is_some() => {
                 boundary.formula(&mut out);
                 formulas.insert(&mut out, value, false, format!("{site} style='{style}'"))?;
             }
@@ -348,8 +367,8 @@ pub(super) fn render(
     if fill {
         out.push_str("</span>");
     }
-    if open {
-        out.push_str("</p>\n");
+    if let Some(tag) = open {
+        writeln!(out, "</{tag}>").unwrap();
     }
     if aligned || !sites.is_empty() {
         return Err("unclosed HTML scope".into());
@@ -656,3 +675,6 @@ fn alignment_tracks_are_shared_and_validate_every_cell() {
             .is_err()
     );
 }
+
+#[cfg(test)]
+mod tests;
