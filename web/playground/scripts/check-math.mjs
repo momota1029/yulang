@@ -107,6 +107,44 @@ try {
     assert.ok(nodes.some(n=>n.role.value==="MathMLFraction" && !n.ignored));
     assert.ok(nodes.some(n=>n.role.value==="MathMLSquareRoot" && !n.ignored));
 
+    // A quarter of the Japanese text size on each touching edge. The
+    // space goes away on wrapping even if it was included in the fit test.
+    save("edges.yu", String.raw`use std::mark::format::*
+use std::mark::typeset::*
+
+output manuscript::get()
+
+...
+
+和$x$文
+
+式$x$。
+
+「$x$」
+
+和 $x$ 文
+
+A$x$B
+`);
+    for (const fallback of [false, true]) {
+        run(["--html", "edges.yu", "edges.html"], fallback ? {env:{...process.env, YUMARK_FONTS:join(cwd,"absent")}} : {});
+        await page.setContent(read("edges.html"));
+        const edges = await page.locator("p").evaluateAll(ps => {
+            const rect = el => el.getBoundingClientRect();
+            const p = ps[0], [left, before, formula, after, right] = p.children;
+            const size = parseFloat(getComputedStyle(left).fontSize);
+            const gaps = [(rect(formula).left - rect(left).right)/size, (rect(right).left - rect(formula).right)/size];
+            const counts = ps.map(el=>el.querySelectorAll("[data-math-gap]").length);
+            p.style.width = Math.ceil(Math.max(rect(formula).width,rect(left).width))+1+"px";
+            return {counts, gaps, wrapped:rect(left).top < rect(formula).top && rect(formula).top < rect(right).top,
+                widths:[rect(before).width,rect(after).width]};
+        });
+        assert.deepEqual(edges.counts, [2,1,0,0,0]);
+        assert.ok(edges.gaps.every(n=>Math.abs(n-.25)<.005), JSON.stringify(edges));
+        assert.ok(edges.wrapped, JSON.stringify(edges));
+        assert.deepEqual(edges.widths,[0,0]);
+    }
+
     const rows = formulas.map(({tex,name}, i) => {
         const formula = katex.renderToString(tex,{output:"html"});
         const img = Buffer.from(read(`page-${i+1}.svg`)).toString("base64");

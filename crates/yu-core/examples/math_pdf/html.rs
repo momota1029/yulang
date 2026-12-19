@@ -1,5 +1,6 @@
 //! Emit the HTML structure and validate the MathML before laying out
 //! the collected cells. The author's manuscript executes just once.
+mod spacing;
 mod svg;
 use super::scene::references::Index;
 use std::fmt::Write;
@@ -16,6 +17,11 @@ table,svg{margin:1em auto}td{padding:0 1em}svg{display:block;max-width:100%}
 a{color:#006b68;text-underline-offset:.22em}
 a:hover,:target{background:#fff0b6}
 math{font-family:'Latin Modern Math',math}
+p math[display=inline]{margin-inline:0}
+/* A collapsible, zero-font space inherits the measured word spacing.
+   The browser discards it at either edge of a wrapped line. */
+[data-math-gap]{word-spacing:.25em;line-height:0}
+[data-math-gap]::before{content:' ';white-space:normal;font-size:0;word-spacing:inherit}
 [data-formula]{display:inline-block;position:relative;line-height:0;white-space:nowrap}
 [data-formula]>svg{display:inline;margin:0;overflow:visible;max-width:none}
 [data-formula]>math{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -61,6 +67,7 @@ pub(super) fn render(
     let labels = Index::read(commands)?;
     let mut out = HEADER.to_string();
     let mut formulas = Formulas::default();
+    let mut boundary = spacing::Boundary::default();
     let mut open = false;
     let mut fill = false;
     let mut aligned = false;
@@ -88,6 +95,12 @@ pub(super) fn render(
         if open && matches!(op, "paragraph" | "display" | "align" | "sketch" | "grid") {
             out.push_str("</p>\n");
             open = false;
+        }
+        if matches!(
+            op,
+            "paragraph" | "newline" | "glue" | "bottom" | "display" | "grid" | "sketch" | "align"
+        ) {
+            boundary = spacing::Boundary::default();
         }
         let style = format!(
             "color:rgb({} {} {});font-size:{size}pt",
@@ -196,6 +209,7 @@ pub(super) fn render(
             }
             "tag" => tag = escape(value),
             "heading" | "text" if open => {
+                boundary.text(&mut out, value, size);
                 let el = if op == "heading" { "strong" } else { "span" };
                 write!(
                     out,
@@ -228,6 +242,7 @@ pub(super) fn render(
             "newline" if open => out.push_str("<br>"),
             "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" if open => {
                 let (text, target) = labels.link(op, value)?;
+                boundary.text(&mut out, &text, size);
                 write!(
                     out,
                     "<a href='#p{}'{site} style='font-size:{size}pt'>{}</a>",
@@ -237,6 +252,7 @@ pub(super) fn render(
                 .unwrap();
             }
             "inline" if open => {
+                boundary.formula(&mut out);
                 formulas.insert(&mut out, value, false, format!("{site} style='{style}'"))?;
             }
             "align" if !aligned => {

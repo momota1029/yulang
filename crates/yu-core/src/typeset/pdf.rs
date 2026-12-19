@@ -11,6 +11,7 @@ pub mod mixed;
 mod shape;
 pub use shape::FormulaText;
 mod spacing;
+pub use spacing::is_letter as is_japanese_letter;
 
 /// Dimensions in PDF points. Margins are symmetric on each axis.
 #[derive(Debug, Clone, Deserialize)]

@@ -109,7 +109,8 @@ enum Class {
     Other,
 }
 
-fn is_letter(c: char) -> bool {
+/// A Han or kana letter that takes a quarter em next to inline math or Latin text.
+pub fn is_letter(c: char) -> bool {
     matches!(
         c.script(),
         Script::Han | Script::Hiragana | Script::Katakana

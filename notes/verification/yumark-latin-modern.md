@@ -80,3 +80,13 @@ Yumark は分割前の箱を記録した SVG の viewBox、LuaLaTeX は同じ書
 - [Asana Math の参照検査](../../tools/census/yumark_references.py)は
   `𝑥` の幅を 0.499 em に固定している。指定の Asana Math と IPAex で照合した。
   Latin Modern Math の `𝑥` は 0.572 em なのでこの固定値は流用できない。
+
+## 和文と行内数式の境界（2026-12-19）
+
+[和文組版の規則](../../spec/yumark.md)に合わせ、HTML でも PDF と同じ文字判定で、
+接する和文側の 1/4 em を確保する。スタイルや原稿位置の切り替えは境界を消費しない。
+上記の `check-math.mjs` で SVG と代替の MathML の両方について、直前直後の幅、
+句読点・括弧・明示空白・英字の除外、折り返した行端で幅が 0 になることを調べる。
+
+Chromium でブログ原稿をサイトのスタイルに合わせて表示した。本文 20 px の16か所は
+同じ行なら 5 px、折り返した箇所は 0 px だった。別のブラウザでは未検査。
