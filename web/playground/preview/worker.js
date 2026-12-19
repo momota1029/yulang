@@ -11,10 +11,64 @@ async function font(name) {
     return new Uint8Array(await response.arrayBuffer());
 }
 
+// Typeset a temporary inline string with the surrounding paragraph.
+// Encode every scalar, including quotes, interpolation and delimiters.
+// Neither the draft store nor the session serving PDFs sees this copy.
+function spellingView(files, {file, start, end}) {
+    const original = files[file];
+    const before = original.slice(0, start), raw = original.slice(start, end);
+    const literal = Array.from(raw, c => "\\u{" + c.codePointAt(0).toString(16) + "}").join("");
+    const call = '\\std::text::str::repeat("' + literal + '", 1);';
+    const bytes = new TextEncoder();
+    const offset = bytes.encode(before).length;
+    const length = bytes.encode(raw).length;
+    return {
+        json: JSON.stringify({...files, [file]: before + call + original.slice(end)}),
+        range: {file, offset, length, generated: call.length},
+    };
+}
+
+// Project the replacement's shaped clusters back to their original byte
+// positions. Other ranges, including enclosing calls, can straddle the splice.
+function restoreRanges(map, {file, offset, length, generated}) {
+    const limit = offset + generated;
+    const original = n => n < limit ? n : n + length - generated;
+    let paragraph, origin;
+    for (const entry of map.entries) {
+        if ((entry.file || map.file) !== file) continue;
+        const {source, placement: p} = entry;
+        if (entry.kind === "embedding" && source.start === offset && source.end === limit) {
+            if (p.paragraph !== paragraph || p.bytes.start >= origin + length) {
+                paragraph = p.paragraph;
+                origin = p.bytes.start;
+            }
+            entry.kind = "spelling";
+            source.start = offset + p.bytes.start - origin;
+            source.end = offset + p.bytes.end - origin;
+        } else {
+            source.start = original(source.start);
+            source.end = original(source.end);
+        }
+    }
+}
+
+function release(result) {
+    result?.proof?.free();
+    result?.display?.free();
+}
+
+function diagnostic(error) {
+    if (Array.isArray(error)) {
+        const [message, file, start, end, line] = error;
+        return {error: message, site: {file, start, end, line}};
+    }
+    return {error: String(error), fatal: error instanceof Error};
+}
+
 function serve(session, region, heading) {
     // The previous book is still scrollable until the editor accepts a
     // replacement. A newer edit may supersede even a successful build.
-    let current, pending, indexed;
+    let current, pending, indexed, editing;
     // Only inspect attachments on demand. Reuse a tab's syntax for manual
     // searches in the same revision, including a failed typesetting.
     const scanned = new Map();
@@ -64,7 +118,7 @@ function serve(session, region, heading) {
         const {revision, files, reset, accept, viewport} = data;
         if (accept !== undefined) {
             if (pending?.revision === accept) {
-                current?.proof.free();
+                release(current);
                 current = pending;
                 pending = undefined;
             }
@@ -104,7 +158,7 @@ function serve(session, region, heading) {
         }
         if (data.pdf) {
             try {
-                if (revision !== current?.revision) throw t("紙面の更新後にもう一度試してください。", "Try again after the preview updates.");
+                if (revision !== current?.revision || !current.proof) throw t("紙面の更新後にもう一度試してください。", "Try again after the preview updates.");
                 const pdf = current.proof.pdf();
                 self.postMessage({revision, pdf}, [pdf.buffer]);
             } catch (e) {
@@ -120,34 +174,64 @@ function serve(session, region, heading) {
                 // change. Only an explicit accept establishes a base.
                 current.range = undefined;
             } else {
-                pending?.proof.free();
+                release(pending);
                 pending = undefined;
                 if (reset) session.reset();
                 english = data.english;
                 if (revision !== scanRevision) scanned.clear();
-                indexed = revision;
-                const proof = session.build(JSON.stringify(files), english);
-                pending = {proof, revision, info: JSON.parse(proof.info())};
+                // Only the canonical proof may own the PDF. A broken
+                // expression can still be edited in the second session.
+                pending = {revision};
+                indexed = undefined;
+                try {
+                    pending.proof = session.build(JSON.stringify(files), english);
+                    indexed = revision;
+                } catch (error) {
+                    if (!data.spelling || error instanceof Error) throw error;
+                    pending.problem = diagnostic(error);
+                }
+                if (data.spelling) {
+                    const {json, range} = spellingView(files, data.spelling);
+                    editing ??= session.editing_session();
+                    try {
+                        pending.display = editing.build(json, english);
+                        pending.spelling = range;
+                    } catch (error) {
+                        if (error instanceof Error) throw error;
+                        // A block or a command with side effects may not be
+                        // replaceable by inline text. Keep the true paper.
+                        if (!pending.proof) {
+                            self.postMessage({revision, ...pending.problem});
+                            return;
+                        }
+                    }
+                } else if (editing) {
+                    editing.free();
+                    editing = undefined;
+                }
+                pending.info = JSON.parse((pending.display || pending.proof).info());
+                if (pending.display && pending.proof) pending.info.pdfCount = JSON.parse(pending.proof.info()).count;
             }
-            const {proof, info} = scroll ? current : pending;
+            const result = scroll ? current : pending;
+            const {info, spelling} = result;
+            const proof = result.display || result.proof;
             const {first, end} = region(info, viewport);
-            const patch = !scroll && !reset && !data.full && current?.range?.first === first && current.range.end === end;
+            const patch = !scroll && !reset && !data.full && !spelling && !current?.display &&
+                current?.range?.first === first && current.range.end === end;
             if (!scroll) pending.range = {first, end};
             const view = patch ? proof.patch(current.proof, first, end) : proof.view(first, end);
             const frame = {...info, ...JSON.parse(view)};
+            if (spelling) restoreRanges(frame.map, spelling);
             const paths = new Map();
             for (const page of frame.pages) {
                 for (const [key] of patch ? page.items : page) {
                     if (key >= 0 && !known.has(key) && !paths.has(key)) paths.set(key, session.outline(key));
                 }
             }
-            self.postMessage({revision, frame, paths, scroll, base: patch ? current.revision : undefined});
+            self.postMessage({revision, frame, paths, scroll, problem: result.problem, base: patch ? current.revision : undefined});
             for (const key of paths.keys()) known.add(key);
         } catch (e) {
-            if (Array.isArray(e)) {
-                const [error, file, start, end, line] = e;
-                self.postMessage({revision, error, site: {file, start, end, line}});
-            } else self.postMessage({revision, scroll, error: String(e), fatal: e instanceof Error});
+            self.postMessage({revision, scroll, ...diagnostic(e)});
         }
     };
     self.postMessage({ready: true, heading}, [heading.buffer]);

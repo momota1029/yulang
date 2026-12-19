@@ -1,0 +1,175 @@
+// The textarea remains the only editing surface with an undo stack. This
+// layer projects its UTF-16 selection onto the proof's UTF-8 source map.
+export function paperEditor({source, desk, button, layer, current, active, go, update}) {
+    let enabled = false, spelling, composing, follow = false;
+    const encoder = new TextEncoder(), decoder = new TextDecoder();
+    const offset = index => encoder.encode(source.value.slice(0, index)).length;
+    const owns = (map, entry) => (entry.file || map.file) === active();
+    const caret = () => source.selectionDirection === "backward" ? source.selectionStart : source.selectionEnd;
+
+    // Only an inline call can give way to a string. Leave standalone blocks,
+    // headings and multiline commands at their original navigation targets.
+    function atCursor(frame) {
+        if (spelling && source.selectionStart >= spelling.start && source.selectionEnd <= spelling.end) return spelling;
+        if (source.selectionStart !== source.selectionEnd) return;
+        const at = offset(caret());
+        const {map} = frame;
+        const entry = map.entries.find(e => e.kind === "embedding" && owns(map, e) &&
+            e.source.start < at && at < e.source.end);
+        if (!entry) return;
+        const {start, end} = entry.source;
+        const bytes = encoder.encode(source.value);
+        const text = decoder.decode(bytes.subarray(start, end));
+        if (text.includes("\n") || text.startsWith("$$") || !/^(?:\\|\$|\[)/.test(text)) return;
+        // An outer embedding can also have the same placement. Require
+        // neighbouring ink outside this call in the same paragraph.
+        if (!map.entries.some(e => e.placement.paragraph === entry.placement.paragraph &&
+            owns(map, e) && (e.source.end <= start || e.source.start >= end))) return;
+        const first = decoder.decode(bytes.subarray(0, start)).length;
+        return {file: active(), start: first, end: first + text.length};
+    }
+
+    function paint() {
+        if (!enabled || composing) return;
+        const frame = current();
+        if (!frame) return;
+        const {map} = frame;
+        const a = offset(source.selectionStart), b = offset(source.selectionEnd);
+        const point = source.selectionDirection === "backward" ? a : b;
+        const fragment = document.createDocumentFragment();
+        const area = desk.getBoundingClientRect();
+        const canvases = new Map();
+        for (const canvas of desk.querySelectorAll("canvas")) {
+            const rect = canvas.getBoundingClientRect();
+            canvases.set(+canvas.dataset.page, {x: rect.left - area.left + desk.scrollLeft,
+                y: rect.top - area.top + desk.scrollTop, sx: rect.width / frame.width, sy: rect.height / frame.height});
+        }
+        const bands = [];
+        let cursor, rightEdge;
+        for (const e of map.entries) {
+            if (!owns(map, e) || e.kind === "embedding") continue;
+            const {start, end} = e.source, p = e.placement;
+            if (start <= point && point < end) cursor ??= p;
+            if (end === point) rightEdge = p;
+            const selected = a < b && a < end && start < b;
+            if (!selected && e.kind !== "spelling") continue;
+            const last = bands.at(-1);
+            if (last && last.page === p.page && last.row === p.row && last.paragraph === p.paragraph &&
+                last.selected === selected && p.left <= last.right + .1) {
+                last.right = Math.max(last.right, p.right);
+                last.bottom = Math.max(last.bottom, p.bottom);
+                last.top = Math.min(last.top, p.top);
+            } else bands.push({...p, selected});
+        }
+        function mark(p, name, left = p.left) {
+            const {x, y, sx, sy} = canvases.get(p.page);
+            const node = document.createElement("span");
+            node.className = name;
+            node.style.left = x + left * sx + "px";
+            node.style.top = y + p.top * sy + "px";
+            node.style.height = Math.max(2, (p.bottom - p.top) * sy) + "px";
+            if (p.selected !== undefined) node.style.width = (p.right - p.left) * sx + "px";
+            fragment.append(node);
+            return node;
+        }
+        for (const band of bands) mark(band, band.selected ? "paper-range" : "paper-inline");
+        let focus;
+        if (cursor) focus = mark(cursor, "paper-caret");
+        else if (rightEdge) focus = mark(rightEdge, "paper-caret", rightEdge.right);
+        layer.replaceChildren(fragment);
+        if (focus && follow) {
+            const rect = focus.getBoundingClientRect();
+            if (rect.top < area.top || rect.bottom > area.bottom) desk.scrollTop += rect.top - area.top - area.height / 3;
+            if (rect.left < area.left || rect.right > area.right) desk.scrollLeft += rect.left - area.left - area.width / 3;
+            follow = false;
+        }
+    }
+
+    function locate() {
+        if (!enabled || composing) return;
+        follow = true;
+        const frame = current();
+        if (!frame) return;
+        const next = atCursor(frame);
+        if (next?.start !== spelling?.start || next?.end !== spelling?.end) {
+            spelling = next;
+            update();
+        } else paint();
+    }
+
+    function reset() {
+        const rebuild = Boolean(spelling);
+        spelling = composing = undefined;
+        layer.replaceChildren();
+        if (rebuild) update();
+    }
+
+    function toggle(on) {
+        enabled = on;
+        button.setAttribute("aria-pressed", String(on));
+        source.focus({preventScroll: true});
+        if (on) locate();
+        else reset();
+    }
+    button.onclick = () => toggle(!enabled);
+    source.addEventListener("selectionchange", locate);
+    source.addEventListener("keydown", e => {
+        if (enabled && e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !composing) {
+            e.preventDefault();
+            toggle(false);
+        }
+    });
+    source.addEventListener("compositionstart", () => {
+        if (!enabled) return;
+        composing = true;
+    });
+    source.addEventListener("compositionupdate", e => {
+        // Replacing a text node during composition splits Chromium's
+        // native undo transaction. Let CSS display this attribute instead.
+        const marker = layer.querySelector(".paper-caret");
+        if (composing && marker) marker.dataset.ime = e.data;
+    });
+    source.addEventListener("compositionend", () => { composing = false; });
+
+    return {
+        paint, reset,
+        spelling: () => spelling,
+        input(previous) {
+            if (!enabled) return;
+            follow = true;
+            if (!spelling) return;
+            const {start, end} = spelling;
+            const value = source.value;
+            const stop = end + value.length - previous.length;
+            // Keep the interval editable even while its delimiters are
+            // unbalanced, but never consume an edit in the surrounding text.
+            if (stop <= start || value.slice(start, stop).includes("\n") ||
+                !value.startsWith(previous.slice(0, start)) || !value.endsWith(previous.slice(end))) {
+                spelling = undefined;
+            } else spelling.end = stop;
+        },
+        click(frame, hit, x, extend) {
+            if (!enabled) return false;
+            const name = hit.file || frame.map.file;
+            const {start, end} = hit.source;
+            const p = hit.placement;
+            // A cluster, including a ligature, has two pointer boundaries.
+            const byte = x < (p.left + p.right) / 2 ? start : end;
+            const anchor = extend && name === active() ? offset(
+                source.selectionDirection === "backward" ? source.selectionEnd : source.selectionStart) : undefined;
+            if (hit.kind === "embedding") {
+                go(name, hit.source);
+                const at = source.selectionStart + 1;
+                source.setSelectionRange(at, at);
+                if (!atCursor(frame)) go(name, hit.source);
+            } else if (anchor !== undefined) {
+                go(name, {start: Math.min(anchor, byte), end: Math.max(anchor, byte)});
+                if (anchor > byte) source.setSelectionRange(source.selectionStart, source.selectionEnd, "backward");
+            } else {
+                go(name, {start: byte, end: byte});
+            }
+            locate();
+            return true;
+        },
+    };
+}

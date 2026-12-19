@@ -186,6 +186,36 @@ nav [aria-pressed=true]:focus-visible { outline-color: var(--accent-contrast); o
 #error button { max-width: 100%; padding: 3px 5px; white-space: normal; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
 
 #proof .bar { gap: 5px; }
+#paper-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  color: var(--link-text);
+  font-size: 13px;
+  border: 1px solid var(--control-border);
+}
+#paper-edit[aria-pressed=true] { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+#paper-selection { position: absolute; top: 0; left: 0; pointer-events: none; color-scheme: light; }
+#paper-selection span { position: absolute; }
+.paper-inline { background: #207eab18; border-bottom: 1px solid #1579a8; }
+.paper-range { background: #238ce846; }
+.paper-caret { width: 2px; background: #005b98; }
+.paper-caret[data-ime]::after { content: attr(data-ime); }
+.paper-caret[data-ime] {
+  width: max-content;
+  padding: 0 2px;
+  background: white;
+  color: black;
+  border-bottom: 2px solid #005b98;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .paper-caret:not([data-ime]) { animation: caret-blink 1.1s steps(2, jump-none) infinite; }
+  @keyframes caret-blink { 75% { opacity: .3; } }
+}
+@media (min-width: 901px) and (max-width: 1080px), (max-width: 500px) {
+  #paper-edit span { display: none; }
+}
 #zoom, #fit { font-size: 12px; }
 #zoom { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 #plus, #minus { font-size: 18px; line-height: 20px; width: 32px; font-weight: 400; }

@@ -159,6 +159,24 @@ impl Proof {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+impl Preview {
+    /// Isolate the transient editing view from the compiled paper, its
+    /// citations and line cache. Only immutable font data is shared.
+    pub fn editing_session(&self) -> Preview {
+        Self {
+            entry: self.entry.clone(),
+            compiler: super::editor(),
+            citations: Default::default(),
+            lines: LineCache::default(),
+            fonts: self.fonts.clone(),
+            tables: self.tables.clone(),
+            arguments: self.arguments.clone(),
+        }
+    }
+}
+
 impl Preview {
     pub fn open(
         entry: &str,
