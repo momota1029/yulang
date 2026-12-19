@@ -144,6 +144,12 @@ def check(binary, folder):
 
         initial = render(original)
         printed(pdf, original, initial, False)
+        # The manuscript can supply its own column start and keep the
+        # class's default paper. Only one start should reach the renderer.
+        explicit = original.replace("use std::mark::format::*",
+                                    "use std::mark::format::*\nuse std::mark::typeset::*")
+        explicit = explicit.replace("#:survey", "\\two_columns(20, 17)\n\n#:survey")
+        printed(pdf, explicit, render(explicit), False)
         # The fifth ordinate belongs to two trapezoids. Lowering it by
         # one metre removes four square metres from each of them.
         render(original.replace("[3, 5, 6, 4, 7, 3]", "[3, 5, 6, 4, 6, 3]"))
