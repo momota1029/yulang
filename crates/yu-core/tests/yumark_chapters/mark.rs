@@ -497,3 +497,39 @@ $$x=3 \label("c")$$
         ]
     );
 }
+
+#[test]
+fn list_metadata_precedes_the_paragraph_and_resets_between_runs() {
+    let src = r#"use std::mark::format::*
+use std::mark::article::*
+write_article manuscript::get()
+
+...
+
+9. start
+   - $x$
+   - next
+1. last
+
+1. again
+after"#;
+    let out = commands(src, "list-article");
+    let parts: Vec<_> = out
+        .lines()
+        .filter(|line| line.starts_with("item ") || *line == "list-end")
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            "item 0 9",
+            "item 1 -",
+            "item 1 -",
+            "item 0 10",
+            "list-end",
+            "item 0 1",
+            "list-end"
+        ]
+    );
+    assert!(out.contains("item 1 -\nparagraph\n"));
+    assert!(out.contains("inline ") && !out.contains("display "));
+}

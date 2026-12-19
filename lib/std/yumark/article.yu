@@ -60,6 +60,15 @@ pub heading level key title = {
     my size = if level == 1: subhead else: layout.em
     paragraph color(with_body with_size(article_heading level key title, size) 1, ink): para {align:"left",indent:0,before:9}
 }
+// The argument is an inline document even when the item contains
+// just one formula. The marker is outside its line-breaking measure.
+pub list_item(info: {depth:int, kind:str, number:int, first:bool}, body: _ -> [typography] phrase) =
+    my value: phrase = body:paper {site:"",}
+    my kind = if info.first: "list-start" else: "list-item"
+    my mark = if info.kind == "-": "-" else: info.number.show
+    my data = (info.depth - 1).show + " " + mark
+    my head = span {font:current(),kind:kind,content:data,target:cite "" ""}
+    rows {items:[head] + value.items,}
 pub note text = bottom_text note_size "＊" text
 // An empty sample leaves the width to the print layout.
 pub contents {page_number_sample = ""} () =

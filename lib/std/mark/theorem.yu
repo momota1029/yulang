@@ -33,7 +33,7 @@ pub proof({ink = current().ink, heading_font = current().fonts}, d: _ -> [typogr
     // carry inline text, so give the mark a paragraph of its own there.
     my $inline = true
     for part in body.items:
-        if part.kind == "paragraph": &inline = true
+        if part.kind == "paragraph" or is_list_item part.kind: &inline = true
         if part.kind == "display" or part.kind == "grid" or part.kind == "sketch" or part.kind == "drawing": &inline = false
     my gap = if $inline: "1000 * 1 1 0 0 1 keep" else: "0 * 1 1 0 0 1"
     my space = span {font:current(),kind:"glue",content:gap,target:cite "" ""}

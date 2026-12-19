@@ -975,8 +975,9 @@ pub struct phrase {items:list span}
 pub struct rows {items:list span}
 pub paragraph(a: [typography] _, p: para): rows = with_style a: change current() {paragraph:p,}
 my inlines(f: paper, items) = phrase {items:located f.site items,}
+our is_list_item kind = kind == "list-start" or kind == "list-item"
 my paragraphs(f: paper, items) = case items:
-    [p,..rest] -> if p.kind == "paragraph": rows {items:[p] + located f.site rest,}
+    [p,..rest] -> if p.kind == "paragraph" or is_list_item p.kind: rows {items:[p] + located f.site rest,}
         else: rows {items:located f.site items,}
     _ -> rows {items:items,}
 impl Format paper:
@@ -1830,9 +1831,15 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
     my print_article = leading > 0 and not web
     my body_em = if print_article: em else: 0
     my $after = 0
+    my $listing = false
     for i in 0..<(builtin::length document.items):
         my part = document.items[i]
-        if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "drawing" or part.kind == "grid":
+        my item = is_list_item part.kind
+        my block = part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "drawing" or part.kind == "grid"
+        if $listing and (block or part.kind == "list-start" or part.kind == "outline" or part.kind == "auto-outline" or part.kind == "work" or part.kind == "columns"):
+            print_job::line "list-end"
+            &listing = false
+        if block or item:
             my first = if part.kind == "paragraph": first_item document.items i else: part
             my (before, closing) = if print_article: article_gaps first.kind part.font.size else: (0, 0)
             my p: para = format_block part
@@ -1840,7 +1847,10 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             &after = closing
             if web and (first.kind == "section" or first.kind == "division"):
                 print_job::line: "section-level " + first.target.level.show
-        if part.kind == "paragraph": print_job::line "paragraph"
+        if item:
+            print_job::line: "item " + field part.content
+            &listing = true
+        if part.kind == "paragraph" or item: print_job::line "paragraph"
         else if part.kind == "enter": print_job::line: "enter " + field part.content
         else if part.kind == "leave": print_job::line "leave"
         else if part.kind == "outline" or part.kind == "auto-outline":
@@ -1851,6 +1861,8 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             &after = 0
             write_part leading body_em part
         else: write_part leading body_em part
+    if $listing: print_job::line "list-end"
+    else: ()
 }
 our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) = {
     print_job::start path
