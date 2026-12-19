@@ -571,6 +571,10 @@ impl Catalog {
         (layout.id == id).then_some((name, layout))
     }
 
+    pub fn method_names(&self) -> impl Iterator<Item = &str> {
+        self.methods.keys().map(String::as_str)
+    }
+
     pub fn has(&self, method: &str) -> bool {
         self.methods.contains_key(method)
     }

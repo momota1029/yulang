@@ -121,6 +121,7 @@ pub(super) struct InfixCall {
 
 #[derive(Clone, Default)]
 pub(super) struct Graph {
+    pub(super) selections: Option<Arc<source::Selection>>,
     casts: Option<Box<casts::Boundaries>>,
     evidence: Option<Rc<Evidence>>,
     pub list_eq: Vec<Base>,

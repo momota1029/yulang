@@ -63,6 +63,10 @@ impl Methods {
 }
 
 impl Catalog {
+    pub(in super::super) fn method_names(&self) -> impl Iterator<Item = &str> {
+        self.methods.names.keys().map(String::as_str)
+    }
+
     pub(in super::super) fn has_method(&self, name: &str) -> bool {
         self.methods.names.contains_key(name)
     }

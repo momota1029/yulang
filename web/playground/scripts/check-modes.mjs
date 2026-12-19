@@ -87,6 +87,19 @@ try {
     assert.ok((await src.boundingBox()).width > width);
     await preview.locator("#toggle-files").click();
     assert.equal((await src.boundingBox()).width, width);
+    // Inspect a partial member inside a real command in the parent document.
+    const before = await src.inputValue();
+    const partial = before + '\n\n和🦋\\bib("check".tr';
+    await src.fill(partial + ")");
+    await src.evaluate((e,at) => e.setSelectionRange(at,at), partial.length);
+    await src.press("Control+Space");
+    const trim = preview.locator('#names button[value="trim"]');
+    await trim.waitFor();
+    assert.equal(await trim.locator("small").textContent(), "str");
+    await src.press("Enter");
+    assert.equal(await src.inputValue(), partial + "im)");
+    await src.fill(before);
+    await preview.locator("#pdf:enabled").waitFor();
     await checkInspection(preview);
     const edited = (await src.inputValue()).replace("選択", "検討") + "\n\n地の文の my と use";
     await src.fill(edited);

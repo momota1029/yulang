@@ -43,7 +43,7 @@ fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
                         "positionEncoding":"utf-16",
                         "textDocumentSync":{"openClose":true,"change":2,"save":true},
                         "hoverProvider":true, "definitionProvider":true, "referencesProvider":true,
-                        "completionProvider":{"resolveProvider":false,"triggerCharacters":[":","\\"]},
+                        "completionProvider":{"resolveProvider":false,"triggerCharacters":[".",":","\\"]},
                         "semanticTokensProvider":{
                             "legend":{"tokenTypes":features::LEGEND,"tokenModifiers":["declaration"]},
                             "full":true,"range":false

@@ -91,6 +91,7 @@ impl Analysis {
         let mut index = Self::default();
         let mut file = File {
             path: path.to_owned(),
+            selections: HashMap::new(),
             text,
             tokens: Vec::new(),
             problems: Vec::new(),

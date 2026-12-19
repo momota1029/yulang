@@ -169,16 +169,30 @@ impl Driver<'_> {
         let reader = self
             .effects
             .manuscript
-            .as_mut()
+            .as_ref()
             .ok_or_else(|| unsupported(site))?;
         if reader.drawing.contains(&position) {
             return Err(unsupported(site));
         }
         let doc = self.link.unwrap().document(position).clone();
+        // Drawing a document can force the unfinished expression before
+        // its lexical check. Solve the editor hole first in the private
+        // completion revision, with the original chapter's imports.
+        if self
+            .selections
+            .is_some_and(|query| query.targets_manuscript(&doc))
+        {
+            self.check_manuscript(&doc, Some(position))?;
+        }
         let mut local = Env::at(Some(position));
         local.inherit(env);
         local.insert(super::super::yumark::FORMAT.into(), format);
-        reader.drawing.push(position);
+        self.effects
+            .manuscript
+            .as_mut()
+            .unwrap()
+            .drawing
+            .push(position);
         let result = self
             .render_document(&mut local, &doc)
             .map_err(|e| self.locate(&doc, e));

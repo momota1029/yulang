@@ -1,5 +1,5 @@
 import { examples, type Category, type CategoryFilter } from "./examples";
-import { assistance, type Analysis } from "./assist";
+import { assistance, type Analysis, type Member } from "./assist";
 import { highlight } from "./highlight";
 import { renderDiagnosticSourceFrame, renderRelatedDiagnostics } from "./diagnostic";
 import type { Response } from "./response";
@@ -202,7 +202,7 @@ function getWorker(): Worker {
         if (isRunning) finish(sourceInput.value,{failed:message});
     }
     active.onmessage = ({data}: MessageEvent<Response | {revision:number; analysis:Analysis}
-        | {revision:number; memberStart:number; names:string[]}>) => {
+        | {revision:number; memberStart:number; names:(string|Member)[]}>) => {
         if (active !== worker) return;
         if ("memberStart" in data) assist.members(data.revision,data.memberStart,data.names);
         else if ("revision" in data) assist.receive(data.revision,data.analysis);

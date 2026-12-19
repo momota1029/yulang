@@ -58,6 +58,27 @@ pub fn query(
                 .collect()
         });
         let entry = &snapshot.files[0].path;
+        if before.ends_with('.') {
+            let items = lib
+                .editor_methods(
+                    entry,
+                    &file.path,
+                    &file.text,
+                    sources.as_ref(),
+                    start,
+                    prefix,
+                )
+                .into_iter()
+                .map(|member| {
+                    let kind = if member.field { 5 } else { 2 };
+                    json!({
+                        "label": member.name, "kind": kind, "detail": member.ty,
+                        "textEdit": {"range":range, "newText":member.name}
+                    })
+                })
+                .collect::<Vec<_>>();
+            return Some(json!({"isIncomplete":false,"items":items}));
+        }
         if before.ends_with("::") || before.ends_with('\\') || before.ends_with("]:") {
             let candidates = if before.ends_with("::") {
                 lib.editor_members(&file.path, &file.text, sources.as_ref(), start)
@@ -83,6 +104,14 @@ pub fn query(
                 }
             }
         }
+        let (imports, fitting) = lib.editor_arguments(
+            entry,
+            &file.path,
+            &file.text,
+            sources.as_ref(),
+            start,
+            prefix,
+        );
         let mut items = visible
             .values()
             .map(|s| {
@@ -97,17 +126,33 @@ pub fn query(
                        "textEdit":{"range":range,"newText":s.name}})
             })
             .collect::<Vec<_>>();
-        if !prefix.is_empty() {
-            items.extend(
-                lib.editor_values(entry, &file.path, &file.text, sources.as_ref(), start)
-                    .into_iter()
-                    .filter(|name| name.starts_with(prefix) && !visible.contains_key(name))
-                    .map(|name| json!({"label":name, "textEdit":{"range":range, "newText":name}})),
-            );
+        items.extend(
+            imports
+                .into_iter()
+                .filter(|name| name.starts_with(prefix) && !visible.contains_key(name))
+                .map(|name| json!({"label":name, "textEdit":{"range":range,"newText":name}})),
+        );
+        if !fitting.is_empty() {
+            for item in &mut items {
+                let name = item["label"].as_str()?;
+                if let Some(ty) = fitting.get(name) {
+                    item["sortText"] = json!(format!("0{name}"));
+                    item["detail"] = json!(ty);
+                }
+            }
+            items.sort_by_key(|item| item.get("sortText").is_none());
         }
         return Some(json!({"isIncomplete":false,"items":items}));
     }
     let token = file.token_at(offset)?;
+    if method == "textDocument/hover"
+        && let Some(ty) = file.selections.get(&token.range.start)
+    {
+        let value = format!("{}: {}", &file.text[token.range.clone()], ty);
+        return Some(
+            json!({"range":lines.range(&token.range),"contents":{"kind":"plaintext","value":value}}),
+        );
+    }
     if method == "textDocument/hover"
         && let Some(value) = snapshot.standard_hover(file_id, token.range.start)
     {

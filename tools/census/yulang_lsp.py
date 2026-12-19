@@ -238,10 +238,55 @@ def standard_library(client, root):
     client.close(uri)
 
 
+def selections(client, root):
+    uri = (root / "dot.yu").as_uri()
+    source = 'say "和🦋".'
+    start = len(source.encode("utf-16-le")) // 2
+    client.open(uri, source)
+
+    def items(line, col):
+        return client.query(uri, "completion", line, col)["items"]
+
+    all_names = {item["label"] for item in items(0, start)}
+    assert {"trim", "split", "repeat"} <= all_names and "map" not in all_names, all_names
+    client.change(uri, 2, dict(range=span(0, start, start), text="tr"))
+    matches = items(0, start+2)
+    assert all(item["label"].startswith("tr") for item in matches), matches
+    trim = next(item for item in matches if item["label"] == "trim")
+    assert trim["kind"] == 2 and trim["detail"] == "str", trim
+    assert trim["textEdit"] == dict(newText="trim", range=span(0, start, start+2))
+    client.change(uri, 3, dict(range=trim["textEdit"]["range"], text=trim["label"]))
+    info = client.query(uri, "hover", 0, start+1)
+    assert info["contents"]["value"] == "trim: str\nReceiver: str", info
+    assert info["range"] == span(0, start, start+4), info
+    assert not client.diagnostics[uri]["diagnostics"]
+    assert items(0, start+2)[0]["textEdit"]["range"] == span(0, start, start+4)
+
+    client.change(uri, 4, dict(text="my xs = [1,2]; xs.first"))
+    assert "first: opt int\nReceiver: list int" == client.query(uri, "hover", 0, 19)["contents"]["value"]
+    client.change(uri, 5, dict(text="my f(p: {value: int}) = p.va"))
+    fields = items(0, len("my f(p: {value: int}) = p.va"))
+    assert [(x["label"], x["kind"], x["detail"]) for x in fields] == [("value", 5, "int")], fields
+
+    # A trailing argument can extend the incomplete declaration's scope.
+    # Retain the other names and avoid preferring a value without type evidence.
+    for v, call in enumerate(["f(", "f ", "f: "], 6):
+        line = "my g(a: str, z: int) = " + call
+        client.change(uri, v, dict(text="my f(n: int) = n\n" + line))
+        result = items(1, len(line))
+        assert result[0]["label"] == "z" and result[0]["detail"] == "int", result
+        assert result[0]["sortText"].startswith("0"), result
+        assert any(i["label"] == "a" and "sortText" not in i for i in result), result
+    client.change(uri, 9, dict(text="my f x = x\nmy a = 1\nf("))
+    assert not any("sortText" in i for i in items(2, 2))
+    client.close(uri)
+
+
 def check(client, root, formulas):
     caps = client.request("initialize", processId=None, rootUri=root.as_uri(),
                           capabilities={})["capabilities"]
     assert caps["positionEncoding"] == "utf-16" and caps["referencesProvider"]
+    assert "." in caps["completionProvider"]["triggerCharacters"]
     legend = caps["semanticTokensProvider"]["legend"]["tokenTypes"]
     client.send("initialized", {})
     uri = (root / "試作 🦋.yu").as_uri()
@@ -340,6 +385,7 @@ def check(client, root, formulas):
 
     saved_modules(client, root)
     standard_library(client, root)
+    selections(client, root)
 
     # Unsaved main buffer and an actual chapter, with a forward reference.
     main = Path("examples/yumark_packages/main.yu").resolve()

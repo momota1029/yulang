@@ -155,6 +155,14 @@ read (ref {run: \\f -> {f "wasm"; ()}})`);
     await page.locator("#suggestions button").filter({hasText:"increment"}).waitFor();
     await source.press("Enter");
     assert.equal(await source.inputValue(),snippet.split("say")[0]+"increment");
+    const words = 'say "和🦋".';
+    await source.fill(words+"trim");
+    await page.locator("#inspection").filter({hasText:"trim: str"}).waitFor();
+    await source.fill(words+"repe");
+    await source.press("Control+Space");
+    await page.locator("#suggestions button").filter({hasText:"repeat  ·  int -> str"}).waitFor();
+    await source.press("Enter");
+    assert.equal(await source.inputValue(),words+"repeat");
     const nested = "// 和文 🦋\nmod child:\n    my hidden = 0\n    our value = 2\nmy unrelated = 3\nsay child::";
     for (const partial of ["", "va"]) {
         await source.fill(nested+partial);

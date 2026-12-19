@@ -18,7 +18,9 @@ mod errors;
 mod flow;
 mod handler;
 mod local;
+mod members;
 mod methods;
+pub(super) use members::Selection;
 mod packets;
 mod products;
 mod quote;
@@ -1804,7 +1806,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 } else {
                     Field::Name(identifier(&field).ok()?)
                 };
-                self.read_field(&field, key, action, value, out)?
+                if let Some(query) = self.d.selections {
+                    self.observe_field(query, &field, key, action, value, out)?
+                } else {
+                    self.read_field(&field, key, action, value, out)?
+                }
             };
             let args = std::iter::from_fn(|| parts.next_if(|n| !dot(n)));
             value = self.arguments(result, args, out)?;
@@ -2004,6 +2010,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn apply(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
         let mut parts = nodes.into_iter().peekable();
         let head = parts.next()?;
+        if let Some(editor::Members::Argument { site, choices, .. }) = self.d.selections
+            && site == &head
+            && parts.len() == 0
+        {
+            return Some(self.argument_hole(choices));
+        }
         if head.kind() == K::NullfixOperatorUse {
             let name = identifier(&head).ok()?;
             if self.params.contains_key(&name)

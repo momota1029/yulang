@@ -1,6 +1,13 @@
 //! Name completion is an explicit query, independent of the checked
 //! revision. In particular a trailing `::` may have no valid syntax tree.
 use super::*;
+use std::cell::RefCell;
+
+enum Lookup<'a> {
+    Command,
+    Values,
+    Argument(&'a str, &'a mut HashMap<String, String>),
+}
 
 impl Prelude {
     /// Complete a qualified value or a document command in the entry file.
@@ -86,7 +93,7 @@ impl Prelude {
         {
             return Vec::new();
         }
-        self.visible(entry, path, text, sources, start, true)
+        self.visible(entry, path, text, sources, start, Lookup::Command)
     }
 
     /// Ordinary identifiers may also use the implicit standard prelude.
@@ -99,7 +106,31 @@ impl Prelude {
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
         start: usize,
     ) -> Vec<String> {
-        self.visible(entry, path, text, sources, start, false)
+        self.visible(entry, path, text, sources, start, Lookup::Values)
+    }
+
+    /// Rank only named candidates from the current scope. Failure to
+    /// identify an argument type must not hide any ordinary completions.
+    #[doc(hidden)]
+    pub fn editor_arguments(
+        &self,
+        entry: &Path,
+        path: &Path,
+        text: &str,
+        sources: Option<&HashMap<PathBuf, Arc<str>>>,
+        start: usize,
+        prefix: &str,
+    ) -> (Vec<String>, HashMap<String, String>) {
+        let mut fitting = HashMap::new();
+        let names = self.visible(
+            entry,
+            path,
+            text,
+            sources,
+            start,
+            Lookup::Argument(prefix, &mut fitting),
+        );
+        (names, fitting)
     }
 
     fn visible(
@@ -109,8 +140,9 @@ impl Prelude {
         text: &str,
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
         start: usize,
-        command: bool,
+        lookup: Lookup<'_>,
     ) -> Vec<String> {
+        let command = matches!(lookup, Lookup::Command);
         let Some(before) = text.get(..start) else {
             return Vec::new();
         };
@@ -144,22 +176,9 @@ impl Prelude {
         if syntax::binders::exports(&active.root).is_err() {
             return Vec::new();
         }
-        let linked = if entry == path {
-            self.link_script(&active, Some(entry), false, sources, None)
-        } else {
-            let Some(main) = sources.and_then(|set| set.get(entry)) else {
-                return Vec::new();
-            };
-            let Ok(root) = self.surface(main.clone()) else {
-                return Vec::new();
-            };
-            let mut chapter = Chapter {
-                path: path.into(),
-                surface: active.clone(),
-            };
-            self.link_script(&root, Some(entry), false, sources, Some(&mut chapter))
+        let Some((root, link)) = self.link_completion(entry, path, &active, sources) else {
+            return Vec::new();
         };
-        let Ok(link) = linked else { return Vec::new() };
         let mut names = std::collections::BTreeSet::new();
         let mut imports = syntax::modules::Imports::default();
         let implicit = if command {
@@ -217,11 +236,152 @@ impl Prelude {
                 names.insert(s.name.as_str());
             }
         }
+        if let Lookup::Argument(prefix, out) = lookup {
+            let Some(site) = active
+                .root
+                .token_at_offset(name.text_range().start())
+                .right_biased()
+                .and_then(|t| t.parent())
+            else {
+                return Vec::new();
+            };
+            // The temporary argument may extend a function's scope into
+            // trailing whitespace. Derive local candidates in this copy.
+            if site.kind() == K::IdentifierExpression
+                && site.ancestors().any(|parent| {
+                    matches!(
+                        parent.kind(),
+                        K::CallTail | K::MlArgument | K::ColonApplicationTail
+                    )
+                })
+            {
+                let choices = symbols
+                    .iter()
+                    .filter(|s| {
+                        s.scope.contains(&start)
+                            && matches!(s.kind, "function" | "variable" | "parameter")
+                    })
+                    .map(|s| s.name.as_str())
+                    .filter(|name| name.starts_with(prefix) && names.contains(name))
+                    .collect::<std::collections::BTreeSet<_>>();
+                if !choices.is_empty() {
+                    let query = Members::Argument {
+                        site,
+                        choices: choices.iter().map(|s| s.to_string()).collect(),
+                        fitting: RefCell::default(),
+                    };
+                    self.check_completion(entry, root, &link, &query);
+                    if let Members::Argument { fitting, .. } = query {
+                        *out = fitting.into_inner();
+                    }
+                }
+                if prefix.is_empty() {
+                    names = choices;
+                }
+            } else if prefix.is_empty() {
+                return Vec::new();
+            }
+        }
         names
             .into_iter()
             .filter(|n| yu_syntax::is_yumark_identifier(n))
             .map(str::to_owned)
             .collect()
+    }
+
+    fn link_completion(
+        &self,
+        entry: &Path,
+        path: &Path,
+        active: &syntax::surface::Surface,
+        sources: Option<&HashMap<PathBuf, Arc<str>>>,
+    ) -> Option<(syntax::surface::Surface, Option<Link>)> {
+        if entry == path {
+            let link = self
+                .link_script(active, Some(entry), false, sources, None)
+                .ok()?;
+            Some((active.clone(), link))
+        } else {
+            let root = self.surface(sources?.get(entry)?.clone()).ok()?;
+            let mut chapter = Chapter {
+                path: path.into(),
+                surface: active.clone(),
+            };
+            let link = self
+                .link_script(&root, Some(entry), false, sources, Some(&mut chapter))
+                .ok()?;
+            Some((root, link))
+        }
+    }
+
+    /// Check one incomplete selection in isolation. Only the member at
+    /// this exact CST site is a hole, even if a user named a method
+    /// "candidate". No speculative diagnostics or offsets escape.
+    #[doc(hidden)]
+    pub fn editor_methods(
+        &self,
+        entry: &Path,
+        path: &Path,
+        text: &str,
+        sources: Option<&HashMap<PathBuf, Arc<str>>>,
+        start: usize,
+        prefix: &str,
+    ) -> Vec<Member> {
+        let Some(before) = text.get(..start).filter(|s| s.ends_with('.')) else {
+            return Vec::new();
+        };
+        let Some(parsed) = scratch(self, before, &text[start..]) else {
+            return Vec::new();
+        };
+        let Ok(active) = syntax::surface::project(&parsed) else {
+            return Vec::new();
+        };
+        let Some(field) = active
+            .root
+            .token_at_offset(rowan::TextSize::try_from(start).unwrap())
+            .right_biased()
+            .filter(|t| t.kind() == K::Identifier && usize::from(t.text_range().start()) == start)
+            .and_then(|t| t.parent())
+            .filter(|n| n.kind() == K::FieldTail)
+        else {
+            return Vec::new();
+        };
+        if syntax::binders::exports(&active.root).is_err() {
+            return Vec::new();
+        }
+        let Some((root, link)) = self.link_completion(entry, path, &active, sources) else {
+            return Vec::new();
+        };
+        let query = Members::Complete {
+            field,
+            prefix: prefix.to_owned(),
+            matches: RefCell::default(),
+        };
+        self.check_completion(entry, root, &link, &query);
+        let Members::Complete { matches, .. } = query else {
+            unreachable!()
+        };
+        matches.into_inner()
+    }
+
+    fn check_completion(
+        &self,
+        entry: &Path,
+        root: syntax::surface::Surface,
+        link: &Option<Link>,
+        query: &Members,
+    ) {
+        // A later statement may still be invalid. A completed projection
+        // has already been recorded when the selected component solved.
+        let _ = self.compile_linked(
+            root,
+            link,
+            super::super::Entry::new(Some(entry), None),
+            false,
+            Some(Inspection::Completion(query)),
+            None,
+            None,
+        );
     }
 }
 

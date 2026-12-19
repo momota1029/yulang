@@ -51,9 +51,16 @@ impl Playground {
         serde_json::to_string(&result).unwrap()
     }
 
-    /// Complete a module member or document command without opening host files or running the program.
+    /// Complete a module member, typed selection, or document command
+    /// without opening host files or running the program.
     pub fn members(&self, source: &str, start: usize) -> String {
         let lib = yu_core::effect::nominal::syntax::Prelude::standard().expect("standard prelude");
+        if source.get(..start).is_some_and(|s| s.ends_with('.')) {
+            let main = std::path::Path::new("main.yu");
+            let methods =
+                lib.editor_methods(main, main, source, Some(&Default::default()), start, "");
+            return serde_json::to_string(&methods).unwrap();
+        }
         let result =
             lib.editor_members("main.yu".as_ref(), source, Some(&Default::default()), start);
         serde_json::to_string(&result).unwrap()

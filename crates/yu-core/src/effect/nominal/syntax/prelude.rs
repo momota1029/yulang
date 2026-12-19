@@ -573,6 +573,14 @@ impl Prelude {
         Ok(())
     }
 
+    pub(super) fn fold_defaults(&self) -> impl Iterator<Item = &str> {
+        self.modules
+            .fold_contract
+            .get()
+            .into_iter()
+            .flat_map(|m| m.keys().map(String::as_str))
+    }
+
     pub(super) fn fold_default(&self, name: &str) -> Option<&str> {
         self.modules
             .fold_contract

@@ -1,0 +1,307 @@
+//! Expose the solved ports at the dot, before any later application.
+//! Completion removes the selected edge only in the private editor check.
+//! Each candidate is then checked with the ordinary dot resolver against
+//! a fresh instance of the receiver. No candidate can constrain another.
+use super::*;
+use editor::{Member, Members};
+use std::collections::BTreeSet;
+
+#[derive(Clone)]
+pub(in super::super) enum Selection {
+    Hover(Vec<((usize, usize), Id, Id)>),
+    Argument {
+        input: Id,
+        position: Option<usize>,
+        locals: Vec<Option<Id>>,
+    },
+    Complete {
+        receiver: Id,
+        action: Id,
+    },
+}
+
+impl Source<'_, '_> {
+    pub(super) fn argument_hole(&mut self, choices: &[String]) -> Id {
+        let input = self.g.port();
+        let locals = choices
+            .iter()
+            .map(|name| self.params.get(name).copied())
+            .collect();
+        self.g.selections = Some(Arc::new(Selection::Argument {
+            input,
+            position: self.position,
+            locals,
+        }));
+        input
+    }
+
+    pub(super) fn observe_field(
+        &mut self,
+        query: &Members,
+        field: &Node,
+        key: Field,
+        action: Id,
+        value: Id,
+        now: Id,
+    ) -> Option<Id> {
+        if let Members::Complete { field: target, .. } = query
+            && target == field
+        {
+            self.g.selections = Some(Arc::new(Selection::Complete {
+                receiver: value,
+                action,
+            }));
+            return Some(self.g.port());
+        }
+        let result = self.read_field(field, key, action, value, now)?;
+        if let Some(link) = self.d.link
+            && let Some(site) = query.location(link, field)
+        {
+            let selections = self
+                .g
+                .selections
+                .get_or_insert_with(|| Arc::new(Selection::Hover(Vec::new())));
+            if let Selection::Hover(sites) = Arc::make_mut(selections) {
+                sites.push((site, value, result));
+            }
+        }
+        Some(result)
+    }
+}
+
+pub(super) fn observe(d: &Driver<'_>, g: &Graph, selection: &Selection) {
+    match (d.selections, selection) {
+        (Some(Members::Inspect { types, .. }), Selection::Hover(sites)) => {
+            let ports = sites
+                .iter()
+                .flat_map(|&(_, receiver, result)| [receiver, result])
+                .collect::<Vec<_>>();
+            let Some(selected) = g.selection_types(&ports) else {
+                return;
+            };
+            let mut types = types.borrow_mut();
+            for (&(site, _, _), pair) in sites.iter().zip(selected.chunks_exact(2)) {
+                types.insert(site, display::selected(&pair[0], &pair[1]));
+            }
+        }
+        (
+            Some(Members::Complete {
+                field,
+                prefix,
+                matches,
+            }),
+            &Selection::Complete { receiver, action },
+        ) => {
+            if let Some(shape) = g.selection_types(&[receiver]) {
+                *matches.borrow_mut() = complete(d, g, field, receiver, action, prefix, &shape[0]);
+            }
+        }
+        (
+            Some(Members::Argument {
+                site,
+                choices,
+                fitting,
+            }),
+            Selection::Argument {
+                input,
+                position,
+                locals,
+            },
+        ) => {
+            let Some(demand) = g.argument_demand(*input) else {
+                return;
+            };
+            let ids = locals.iter().flatten().copied().collect::<Vec<_>>();
+            let Some(types) = g.selection_types(&ids) else {
+                return;
+            };
+            let mut types = types.iter();
+            let mut fitting = fitting.borrow_mut();
+            for (name, id) in choices.iter().zip(locals) {
+                let local = id.and_then(|_| types.next());
+                if let Some(detail) = fits(d, &demand, *position, site, name, local) {
+                    fitting.insert(name.clone(), detail);
+                }
+            }
+        }
+        _ => (),
+    }
+}
+
+fn fits(
+    d: &Driver<'_>,
+    demand: &Ty,
+    position: Option<usize>,
+    site: &Node,
+    name: &str,
+    local: Option<&Ty>,
+) -> Option<String> {
+    let mut g = Graph::with_casts(d);
+    let value = if let Some(ty) = local {
+        Instance::default().open(&mut g, ty, true)
+    } else {
+        let (value, key) = d.global_entry(position, name, site).ok()??;
+        if let Some(scheme) = d.stored.original(key.as_deref().unwrap_or(name), value) {
+            scheme.instantiate(&mut g)
+        } else {
+            g.constant(value)?
+        }
+    };
+    if g.unconstrained(value) {
+        return None;
+    }
+    let target = Instance::default().open(&mut g, demand, false);
+    g.flow(value, target);
+    if !g.solve()? || g.selection_error.is_some() {
+        return None;
+    }
+    Some(g.generalize(value)?.to_string())
+}
+
+fn complete(
+    d: &Driver<'_>,
+    g: &Graph,
+    site: &Node,
+    receiver: Id,
+    action: Id,
+    prefix: &str,
+    shape: &Ty,
+) -> Vec<Member> {
+    if g.unconstrained(receiver) {
+        return Vec::new();
+    }
+    let mut names = BTreeSet::new();
+    let mut fields = BTreeSet::new();
+    if let Some(product) = g.products.get(&receiver) {
+        for key in product.keys() {
+            if let Field::Name(name) = key
+                && !g.optional.get(&receiver).is_some_and(|ks| ks.contains(key))
+            {
+                fields.insert(name.as_str());
+            }
+        }
+    }
+    let owner = g.declared_owner(receiver);
+    if let Some(name) = owner
+        && d.bundled.visible(name, site)
+        && let Some(shape) = d.shapes.get(name)
+        && !shape.positional
+    {
+        fields.extend(shape.types.keys().map(String::as_str));
+    }
+    names.extend(fields.iter().copied());
+    if let Some(methods) = d
+        .lib
+        .interfaces()
+        .get()
+        .and_then(|all| g.companion(receiver, all))
+    {
+        names.extend(methods.methods.keys().map(String::as_str));
+    }
+    for ((ty, name), method) in &d.methods {
+        if (ty.is_empty() || Some(ty.as_str()) == owner) && method.visible_at(site) {
+            names.insert(name.as_str());
+        }
+    }
+    names.extend(d.attached.method_names());
+    names.extend(
+        d.lib
+            .fold_defaults()
+            .filter(|n| d.fold_default(n).is_some()),
+    );
+    names.extend(d.effects.catalog.method_names());
+    if d.attached.fold_method("fold") {
+        names.insert("fold");
+    }
+    if d.attached.index_method("index") {
+        names.insert("index");
+    }
+    names.extend(
+        ["add", "sub", "mul", "div", "eq"]
+            .into_iter()
+            .filter(|n| d.attached.arithmetic(n).is_some()),
+    );
+    names.insert("show");
+    if d.lib.standard_entry {
+        names.insert("debug");
+    }
+    if g.is_reference(receiver) {
+        names.extend(["get", "run", "update"]);
+    }
+    if g.error_owner(receiver).is_some() {
+        names.insert("throw");
+    }
+    names
+        .into_iter()
+        .filter(|name| name.starts_with(prefix) && yu_syntax::is_yumark_identifier(name))
+        .filter_map(|name| {
+            let ty = check(d, site, shape, g.visible(action), name)?;
+            Some(Member {
+                name: name.into(),
+                ty,
+                field: fields.contains(name),
+            })
+        })
+        .collect()
+}
+
+// The method body may return a narrower type than the public role.
+// Resolve its signature on the implementation receiver just as at a use.
+pub(super) fn implementation(d: &Driver<'_>, g: &Graph, body: &Node, receiver: Id) {
+    if let Some(query @ Members::Inspect { types, .. }) = d.selections
+        && let Some(link) = d.link
+        && let Some(pattern) = Members::member_pattern(body)
+        && let Some(site) = query.location(link, &pattern)
+        && let Ok(name) = identifier(&pattern)
+        && let Some(ty) = g.selection_types(&[receiver])
+        && let Some(detail) = check(d, &pattern, &ty[0], &[], &name)
+    {
+        types.borrow_mut().insert(site, detail);
+    }
+}
+
+fn check(
+    d: &Driver<'_>,
+    site: &Node,
+    shape: &Ty,
+    operations: &[Operation],
+    name: &str,
+) -> Option<String> {
+    let mut g = Graph::with_casts(d);
+    let value = Instance::default().open(&mut g, shape, true);
+    g.instantiated(value);
+    let action = g.row();
+    for op in operations {
+        g.emit(op.clone(), action);
+    }
+    let result = g.port();
+    let dot = handler::Dot {
+        node: site.clone(),
+        key: Field::Name(name.into()),
+        index: None,
+        in_arm: false,
+        owner: 0,
+        site: (0, site.text_range().start().into()),
+        action,
+        value,
+        now: g.row(),
+        result,
+    };
+    let mut schedule = Schedule::default();
+    let ok = handler::resolve(d, &HashMap::new(), &mut g, vec![dot], &mut schedule)?;
+    if !ok || schedule.invalid.is_some() || g.selection_error.is_some() {
+        return None;
+    }
+    // Display may remain a residual on an open function. It has no
+    // fallback on closures or on user structs without their own method.
+    if g.displays.iter().any(|&(id, mode)| {
+        mode == Formatting::Display && (g.is_arrow(id) || g.declared_owner(id).is_some())
+    }) {
+        return None;
+    }
+    if site.kind() == K::PatternFieldTail {
+        let pair = g.selection_types(&[value, result])?;
+        return Some(display::selected(&pair[0], &pair[1]));
+    }
+    Some(g.generalize(result)?.to_string())
+}

@@ -1378,6 +1378,9 @@ pub(super) fn resolve(
         return Some(false);
     }
     g.positions = positions;
+    if let Some(selections) = g.selections.take() {
+        members::observe(d, g, &selections);
+    }
     // A concrete list supplies its own implementation. An open
     // requirement needs a visible role to name in the scheme (§6.3).
     if g.elements

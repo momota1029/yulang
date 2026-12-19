@@ -1,10 +1,11 @@
 // Offsets in the shared analysis are UTF-8 bytes. Convert each revision
 // once before touching DOM selections or slicing JavaScript strings.
 type Span = {start:number; end:number};
-type Token = {kind:string; range:Span; symbol:number|null; declaration:boolean};
+type Token = {kind:string; range:Span; symbol:number|null; declaration:boolean; selected?:string};
+export type Member = {name:string; ty:string};
 type Binding = {name:string; ty:string|null; kind:string; scope:Span; range:Span};
 type Problem = {range:Span; message:string};
-export type Analysis = {files:{tokens:Token[]; problems:Problem[]}[]; symbols:Binding[]};
+export type Analysis = {files:{tokens:Token[]; problems:Problem[]; selections?:Record<number,string>}[]; symbols:Binding[]};
 
 function coordinates(text:string, result:Analysis) {
     const table = new Uint32Array(text.length * 3 + 1);
@@ -16,8 +17,11 @@ function coordinates(text:string, result:Analysis) {
         table[bytes] = units;
     }
     const convert = (s:Span) => { s.start = table[s.start]; s.end = table[s.end]; };
-    const {tokens, problems} = result.files[0];
-    for (const t of tokens) convert(t.range);
+    const {tokens, problems, selections} = result.files[0];
+    for (const t of tokens) {
+        t.selected = selections?.[t.range.start];
+        convert(t.range);
+    }
     for (const p of problems) convert(p.range);
     for (const s of result.symbols) { convert(s.range); convert(s.scope); }
 }
@@ -77,9 +81,13 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
     function update() {
         const problems = current?.files[0].problems ?? [];
         const i = Math.max(0,problem), p = problems[i];
-        const b = p ? undefined : binding();
+        const pos = input.selectionStart;
+        const member = current?.files[0].tokens.find(t => t.selected && t.range.start <= pos && pos <= t.range.end);
+        const b = p || member ? undefined : binding();
         const count = problems.length > 1 ? (i+1)+"/"+problems.length+" · " : "";
-        status.textContent = p ? count+p.message : b ? b.name + (b.ty ? ": " + b.ty : " · " + b.kind) : "";
+        status.textContent = p ? count+p.message :
+            member ? input.value.slice(member.range.start,member.range.end) + ": " + member.selected :
+            b ? b.name + (b.ty ? ": " + b.ty : " · " + b.kind) : "";
         status.title = status.textContent;
         status.classList.toggle("problem", !!p);
         status.disabled = !p && !b;
@@ -107,7 +115,7 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
         const prefix = input.value.slice(0,offset).match(/[\p{L}\p{M}\p{N}_]*$/u)![0];
         const start = offset-prefix.length;
         const before = input.value.slice(Math.max(0,start-2),start);
-        if (before === "::" || before.endsWith("\\") || before === "]:") {
+        if (before.endsWith(".") || before === "::" || before.endsWith("\\") || before === "]:") {
             memberRequest = {start, offset, end:input.selectionEnd};
             request(revision,new TextEncoder().encode(input.value.slice(0,start)).length);
             return;
@@ -194,14 +202,15 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
             target.dataset.analyzed = String(revision);
             return true;
         },
-        members(id:number, byteStart:number, names:string[]) {
+        members(id:number, byteStart:number, names:(string|Member)[]) {
             if (id !== revision || !memberRequest) return;
             const {start,offset,end} = memberRequest;
             if (input.selectionStart !== offset || input.selectionEnd !== end ||
                 new TextEncoder().encode(input.value.slice(0,start)).length !== byteStart) return;
             memberRequest = undefined;
             const prefix = input.value.slice(start,offset);
-            show(start,names.filter(name=>name.startsWith(prefix)).map(name=>({name})));
+            show(start,names.map(item=>typeof item === "string" ? {name:item} : item)
+                .filter(item=>item.name.startsWith(prefix)));
         },
         receive(id:number, result:Analysis) {
             if (revision !== id) return;

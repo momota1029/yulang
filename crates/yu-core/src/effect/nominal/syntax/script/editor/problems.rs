@@ -10,6 +10,11 @@ impl Analysis {
             .as_ref()
             .and_then(|child| self.files.iter().position(|f| f.path == **child))
             .unwrap_or(0);
+        // An unfinished name can be provisionally read as a new
+        // structural field. Do not offer its rejected type as a hover.
+        self.files[file]
+            .selections
+            .retain(|offset, _| !error.range.contains(offset));
         let problems = &mut self.files[file].problems;
         // A parse failure already populated the file. Its first diagnostic
         // also travels through the linker to stop lowering this revision.

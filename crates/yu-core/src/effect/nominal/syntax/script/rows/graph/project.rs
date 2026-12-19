@@ -160,6 +160,28 @@ impl Graph {
         TREE_LIMIT.saturating_add(self.closed_nominals.len().saturating_mul(2))
     }
 
+    // One projection for the observed part of a solved component.
+    // Retain the function parameters feeding these occurrences, but do
+    // not publish unrelated obligations as part of a member's type.
+    pub(in super::super) fn selection_types(&self, ports: &[Id]) -> Option<Vec<Ty>> {
+        let mut env = Boundary::default();
+        let mut left = self.projection_budget();
+        for &root in self.members.iter().chain(ports) {
+            env.scan(self, root, true, &mut left, 0)?;
+        }
+        env.correlate(self);
+        Some(ports.iter().map(|&id| env.read(self, id, true)).collect())
+    }
+
+    pub(in super::super) fn argument_demand(&self, port: Id) -> Option<Ty> {
+        let mut env = Boundary::default();
+        let mut left = self.projection_budget();
+        env.scan(self, port, false, &mut left, 0)?;
+        env.correlate(self);
+        let demand = env.read(self, port, false);
+        (!matches!(demand, Ty::Input(_, None | Some(Bound::NEVER)))).then_some(demand)
+    }
+
     pub fn generalize(&self, root: Id) -> Option<Scheme> {
         self.generalize_shared(root, None)
     }

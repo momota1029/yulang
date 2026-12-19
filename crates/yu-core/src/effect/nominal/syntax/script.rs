@@ -74,7 +74,8 @@ mod word_tests;
 
 enum Inspection<'a> {
     Public(&'a mut Types),
-    Editor(&'a mut editor::Analysis),
+    Editor(&'a mut editor::Analysis, &'a editor::Members),
+    Completion(&'a editor::Members),
 }
 
 enum Reuse<'a, 'b> {
@@ -777,9 +778,13 @@ impl Prelude {
             )?;
             &file_scope
         };
-        if let Some(Inspection::Editor(index)) = &mut report {
+        if let Some(Inspection::Editor(index, _)) = &mut report {
             index.resolve(scope, &statements, Some((self, &d.bundled.imports)));
         }
+        d.selections = match &report {
+            Some(Inspection::Editor(_, query) | Inspection::Completion(query)) => Some(*query),
+            _ => None,
+        };
         d.link = Some(scope);
         let typeset = scope.uses_typeset();
         if typeset || !anchors.is_empty() {
@@ -1042,7 +1047,9 @@ impl Prelude {
             .collect();
         d.stored.finish(&root, &public, &d.attached)?;
         let report = match report {
-            Some(Inspection::Editor(index)) => {
+            Some(Inspection::Completion(_)) => None,
+            Some(Inspection::Editor(index, members)) => {
+                members.declarations(&d);
                 index.inferred(&d);
                 None
             }
@@ -1215,6 +1222,7 @@ struct Driver<'a> {
     library: super::branch::recursion::Library,
     types: super::declarations::Scope,
     link: Option<&'a super::modules::Link>,
+    selections: Option<&'a editor::Members>,
     entry: Option<&'a Entry<'a>>,
     cells: render::Cells,
     render_code: Option<render::Cache>,

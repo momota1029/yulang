@@ -42,7 +42,9 @@ pub(super) fn tokens(
                 citations.push((out.len(), key));
             }
             let usage = match parent.kind() {
-                K::FieldTail | K::StructField | K::TypeRecordField => "property",
+                K::FieldTail | K::PatternFieldTail | K::StructField | K::TypeRecordField => {
+                    "property"
+                }
                 K::PathTail => "variable",
                 K::TypeExpression | K::TypePathTail | K::BracketRow => "type",
                 K::UsePath => "namespace",

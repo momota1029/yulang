@@ -74,6 +74,18 @@ impl Preview {
         if complete
             && text
                 .get(..offset)
+                .is_some_and(|prefix| prefix.ends_with('.'))
+        {
+            let names = lib
+                .editor_methods(entry, path, text, Some(&sources), offset, "")
+                .into_iter()
+                .map(|member| (member.name, member.ty))
+                .collect::<Vec<_>>();
+            return serde_json::to_string(&names).map_err(|e| e.to_string());
+        }
+        if complete
+            && text
+                .get(..offset)
                 .is_some_and(|prefix| prefix.ends_with('\\') || prefix.ends_with("]:"))
         {
             let names = lib.editor_commands(entry, path, text, Some(&sources), offset);

@@ -7,6 +7,14 @@ mod replies;
 #[cfg(test)]
 mod witness;
 
+pub(super) fn selected(receiver: &Ty, result: &Ty) -> String {
+    let mut names = Names::default();
+    names.observe(receiver);
+    names.observe(result);
+    let receiver = names.ty(receiver);
+    format!("{}\nReceiver: {receiver}", names.ty(result))
+}
+
 impl Scheme {
     fn display_names(&self) -> Names {
         let mut names = Names {

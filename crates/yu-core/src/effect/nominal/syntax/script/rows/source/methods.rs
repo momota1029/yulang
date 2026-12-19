@@ -233,6 +233,9 @@ impl Driver<'_> {
             Some(false) => return Err(mismatch(expr)),
             Some(true) => (),
         }
+        if helpers.is_none() && self.selections.is_some() {
+            members::implementation(self, &g, expr, receiver);
+        }
         Ok((g, parameters, now, out))
     }
 }

@@ -16,6 +16,9 @@ pub mod attachment;
 mod bindings;
 mod colors;
 mod completion;
+mod members;
+pub use members::Member;
+pub(super) use members::Members;
 mod problems;
 mod resolve;
 mod standard;
@@ -41,6 +44,9 @@ pub struct File {
     pub text: Arc<str>,
     pub tokens: Vec<Token>,
     pub problems: Vec<Problem>,
+    /// Selected type at the identifier following a dot, keyed by UTF-8 offset.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub selections: HashMap<usize, String>,
     // Token of the command head plus the byte range inside its quotes.
     #[serde(skip)]
     citations: Vec<(usize, Range<usize>)>,
@@ -121,15 +127,18 @@ impl Prelude {
         let mut index = Analysis::default();
         let result = (|| {
             let (surface, link) = self.editor_link(&mut index, path, text.clone(), sources)?;
-            self.compile_linked(
+            let members = Members::inspect(&surface.root);
+            let compiled = self.compile_linked(
                 surface,
                 &link,
                 super::Entry::new(Some(path), Some(&text)),
                 false,
-                Some(Inspection::Editor(&mut index)),
+                Some(Inspection::Editor(&mut index, &members)),
                 None,
                 None,
-            )
+            );
+            members.publish(&mut index);
+            compiled
         })();
         if let Err(error) = result {
             index.report(error);
@@ -201,6 +210,7 @@ impl Analysis {
             tokens,
             problems,
             citations,
+            selections: HashMap::new(),
         });
         surface
     }
