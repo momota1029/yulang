@@ -1,0 +1,49 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::amsmath::*
+
+my large(d: _ -> [typography] _) = with_size(fragment d, 20)
+my base = change standard {size:10,}
+output_as manuscript::get() base: \part -> part.font.paragraph
+
+...
+
+$$(x)$$
+
+$$(1)$$
+
+$$(x^2)$$
+
+$$(x_1)$$
+
+$$(x_1^2)$$
+
+$$(1/2)$$
+
+$$(x/y)$$
+
+$$(tfrac(1,2))$$
+
+$$(dfrac(1,dfrac(1,2)))$$
+
+$$((1/2))$$
+
+$$lr([1/2])$$
+
+$$abs(1/2)$$
+
+$$(dfrac(dfrac(1,2),dfrac(3,4)))$$
+
+本文 $(x)$
+
+本文 $(1/2)$
+
+本文 $(x/y)$
+
+\large{
+$$(dfrac(dfrac(1,2),dfrac(3,4)))$$
+}
+
+\large{
+$$(dfrac(1,dfrac(1,2)))$$
+}

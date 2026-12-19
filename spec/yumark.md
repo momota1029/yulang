@@ -602,6 +602,18 @@ Yulang の式で `$x` は引き続き可変参照からの読み出しである�
 [OpenType MATH の MathKernInfo](https://learn.microsoft.com/en-us/typography/opentype/spec/math#mathkerninfo-table)、
 [見本と検算](../notes/design/yumark-typesetting.md#伸縮する記号と行列の組版)を参照。
 
+### 括弧の大きさと位置〔確定〕
+
+`(1/2)`、`lr([1/2])`、`abs(1/2)` など、中身に合わせて伸縮する記号は、
+LaTeX の `\left` と `\right` で囲む場合に合わせて大きさを選び、数式軸を中心に置く。
+中身が記号より上や下に出ても、式全体の寸法には両方を含める。
+原稿では従来の書き方を使う。分数の分子・分母や添字をまとめるだけの括弧と、
+二項係数の専用の大きさの選択は従来どおりとする。
+
+出典　2026-12-19 のユーザー決定（LaTeX の `\left` 相当の括弧）。
+[選択条件と整数寸法](../notes/design/yumark-typesetting.md#伸縮する記号と行列の組版)、
+[LuaLaTeX との比較](../notes/verification/yumark-amsmath.md#数式軸を中心に置く括弧)を参照。
+
 ### 分数と二項係数〔確定〕
 
 `use std::mark::amsmath::*` で次の五つを使える。引数は二つとも数式である。

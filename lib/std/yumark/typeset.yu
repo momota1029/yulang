@@ -117,7 +117,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
             else: values
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
-struct metrics {slot:int,offset:int,body:int,roman:int}
+struct metrics {slot:int,offset:int,body:int,roman:int,pt:int}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -127,11 +127,11 @@ my offsets(i: int) = {
         [i] + offsets end
 }
 my starts = offsets 0
-my math_face(slot: int, body: int, roman: int) = {
+my math_face(slot: int, body: int, roman: int, pt: int) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt}
 }
-my face slot = math_face slot 0 0
+my face slot = math_face slot 0 0 standard.size
 my maximum(a: int, b: int) = if a > b: a else: b
 my half(n: int) = std::int::div n 2
 my scaled(size: int, n: int) = std::int::div(size*n+500, 1000)
@@ -456,13 +456,14 @@ my radical(f: metrics, size, display, a: box) = {
     my id = pair parts 0 0 bar root.width: half weight - top
     box {id:id,width:root.width+length,up:top+metric f size 14,down:y+root.down,slot:(-1)}
 }
-// The two empty delimiters reserve 0.12 em each at the reference
-// size. The rule itself spans just the wider child.
+// Each empty delimiter reserves 1.2 pt, independently of the style.
+// The rule itself spans just the wider child.
 my frac(f: metrics, size, display, a: box, b: box) =
     my base = if display: 2 else: 20
     my axis = metric f size 0
     my weight = metric f size 1
-    my pad = scaled size 120
+    my pt = maximum 1 f.pt
+    my pad = std::int::div(1200+half(pt), pt)
     my w = maximum a.width b.width
     my above = maximum(metric f size base, axis + half weight + metric(f, size, base+2) + a.down)
     my below = maximum metric(f, size, base+1): b.up + metric(f, size, base+3) + half weight - axis
@@ -584,22 +585,23 @@ my attach(f: metrics, p: frame, sub: box, sup: box) = {
 
 my matches(l: str, r: str) =
     (l == "(" and r == ")") or (l == "[" and r == "]") or (l == "{" and r == "}") or ((l == "|" or l == "‖") and l == r)
-// Let the center move at most 0.1 em away from the axis when a
-// prepared size covers the whole nucleus. Never clip the taller side.
-my fence_box(f: metrics, size, symbol, need, axis, a: box) = {
-    my b = stretch f size find_slot(symbol) need
-    my mid = half: b.up-b.down
-    my dy = minimum(b.up-a.up, maximum(a.down-b.down, mid-axis))
-    vertical dy b
-}
-my enclose(f: metrics, size, l, a: box, r) = {
-    my axis = metric f size 0
+// As for TeX's paired delimiters, use the farther edge from the math
+// axis. Both the proportional allowance and the physical 5 pt allowance
+// limit the shortfall. A short fence never reduces the nucleus bounds.
+my fence_need(f: metrics, axis, a: box) =
     my radius = maximum(a.up-axis, a.down+axis)
-    my need = maximum(a.up+a.down, 2 * (radius - scaled size 100))
-    my left = fence_box f size l need axis a
-    my right = fence_box f size r need axis a
+    my proportional = std::int::div(901*radius, 500)
+    my shortfall = std::int::div(5000, maximum 1 f.pt)
+    maximum(proportional, 2*radius - shortfall)
+my fence_box(f: metrics, size, symbol, need, axis) =
+    recenter(axis, stretch f size find_slot(symbol) need)
+my enclose(f: metrics, size, l, a: box, r) =
+    my axis = metric f size 0
+    my need = fence_need f axis a
+    my left = fence_box f size l need axis
+    my right = fence_box f size r need axis
     beside(beside left 0 a, 0, right)
-}
+
 // Cells are pushed in reading order. An inner matrix consumes its own
 // suffix before becoming one cell of the outer matrix.
 my matrix(f: metrics, level, cells: list int, cols, rows, flush_left) = {
@@ -766,7 +768,8 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int) = {
         my body = matrix f p.level cells p.cols p.rows: p.mark == "cases"
         if p.mark == "cases" and parent.tag == "mrow" and parent.mark == "{" and parent.a.id < 0:
             my size = em_at f p.level
-            my left = fence_box(f, size, "{", body.up+body.down, metric f size 0, body)
+            my axis = metric f size 0
+            my left = fence_box(f, size, "{", fence_need(f, axis, body), axis)
             push(start parent.tag parent.level parent.tight, beside left 0 body, "ord")
         else: push parent body "ord"
     else: add_child f parent p
@@ -923,15 +926,15 @@ my math_parts(f: metrics, level, m: math, wrap, height) = {
 // Only the code is shared. Each request runs under the current drawing
 // handler and allocates its own nodes, including for identical formulas.
 act math_job:
-    our shape: (int,int,int,int,int,str,bool,int) -> (int,int,int,int,int,str)
+    our shape: (int,int,int,int,int,int,str,bool,int) -> (int,int,int,int,int,str)
 my compose_math(a: [math_job] _) = catch a:
-    math_job::shape (slot,offset,body,roman,level,source,wrap,height), k ->
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman}
+    math_job::shape (slot,offset,body,roman,pt,level,source,wrap,height), k ->
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt}
         my (b,parts) = math_parts(f, level, math {mathml:source,}, wrap, height)
         compose_math:k (b.id,b.width,b.up,b.down,b.slot,parts)
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
-    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,level,source,wrap,height)
+    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height)
     (box {id:id,width:w,up:u,down:d,slot:slot},parts)
 }
 my typeset_math(f: metrics, level, m: math) = {
@@ -1575,7 +1578,7 @@ my write_multline(f: metrics, lines: list equation_row, spacing: math_spacing) =
         &line = $line + " " + dimensions(strut spacing.height b)
     $line
 }
-my write_display(slot: int, body: int, roman: int, source: str, spacing: math_spacing) = {
+my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing) = {
     my suffix = " columnspacing='0em' columnalign='right left'><mtr>"
     my (table,before,raw) = builtin::str_partition source suffix
     // A centered gather cell is an independent one-cell row in both backends.
@@ -1588,7 +1591,7 @@ my write_display(slot: int, body: int, roman: int, source: str, spacing: math_sp
         my (labelled,_,_) = builtin::str_partition rest "<label>"
         if labelled: builtin::abort "row label inside a grouped equation"
         my lines = read_rows rest true
-        my command = if web: "display multline " + field rest else: write_multline(math_face slot body roman, lines, spacing)
+        my command = if web: "display multline " + field rest else: write_multline(math_face slot body roman pt, lines, spacing)
         write_tag field(name) "" 0 ""
         print_job::line command
     else if table and has_group and prefix == "":
@@ -1600,7 +1603,7 @@ my write_display(slot: int, body: int, roman: int, source: str, spacing: math_sp
             write_tag(field group_name, "", 0, "")
             print_job::line: "display split " + field rest
         else:
-            my f = math_face slot body roman
+            my f = math_face slot body roman pt
             my (explicit,_,_) = builtin::str_partition raw rhs
             my (single,head,_) = builtin::str_partition raw lhs
             if builtin::length lines == 1 and single and head == "" and not explicit:
@@ -1622,13 +1625,13 @@ my write_display(slot: int, body: int, roman: int, source: str, spacing: math_sp
                     html_line "display " content
                 else: html_line "intertext " row.aside
             print_job::line "endalign"
-        else: write_table(math_face slot body roman, lines, false, "", parent, spacing)
+        else: write_table(math_face slot body roman pt, lines, false, "", parent, spacing)
     else:
         my row = equation_info source false
         if not (row.aside == ""): builtin::abort "intertext must be between equation rows"
         // Box construction emits drawing commands. The tag must be
         // immediately followed by its display in the finished stream.
-        my command = if web: "display " + field row.plain else: single_display(math_face slot body roman, row.plain, false, spacing)
+        my command = if web: "display " + field row.plain else: single_display(math_face slot body roman pt, row.plain, false, spacing)
         row_number row "" 0
         print_job::line command
 }
@@ -1639,7 +1642,7 @@ my sheet(document: rows) = {
         if not (p.kind == "display"): builtin::abort "use --flow for text"
         my a = $out
         my source = p.content
-        my b = layout_at(face 0, math {mathml:source,})
+        my b = layout_at(math_face 0 0 0 p.font.size, math {mathml:source,})
         &out = if a.id < 0: b else: stack_boxes 1100 a b
     my b = $out
     if b.width > 11654 or b.up+b.down > 16535: builtin::abort "math exceeds the proof sheet"
@@ -1663,7 +1666,7 @@ my key(t: citation) = {
     field: t.family + " " + t.name
 }
 my write_inline(font: style, body: int, source: str) = {
-    my b = typeset_math(math_face font.formula body font.fonts.regular, 1, math {mathml:source,})
+    my b = typeset_math(math_face font.formula body font.fonts.regular font.size, 1, math {mathml:source,})
     print_job::line: "inline " + at b.id b.width b.up + " " + b.down.show
 }
 my page_command(kind, part: span) = {
@@ -1742,7 +1745,7 @@ my write_part(leading: int, body_em: int, part: span) = {
             my n = numbering::statement part.target.family
             if not (part.target.name == ""): print_job::line: "anchor " + key part.target
             print_job::line: "heading " + field part.content + n
-        "display" -> write_display(font.formula, slot, font.fonts.regular, part.content, display_spacing leading font)
+        "display" -> write_display(font.formula, slot, font.fonts.regular, size, part.content, display_spacing leading font)
         "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content
         _ -> builtin::abort "unknown span"
 }

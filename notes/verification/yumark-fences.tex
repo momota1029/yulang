@@ -1,0 +1,30 @@
+\documentclass[10pt]{article}
+\usepackage{amsmath,unicode-math}
+\ifdefined\stix
+  \setmathfont{STIXTwoMath-Regular.otf}
+\else
+  \setmathfont{latinmodern-math.otf}
+\fi
+\newcommand{\measure}[2]{\setbox0=\hbox{$#2$}\typeout{YU #1 \the\wd0,\the\ht0,\the\dp0}}
+\newcommand{\paired}[2]{\measure{#1}{\displaystyle\left(#2\right)}}
+\begin{document}
+\paired{x}{x}
+\paired{one}{1}
+\paired{sup}{x^2}
+\paired{sub}{x_1}
+\paired{both}{x_1^2}
+\paired{frac}{\frac12}
+\paired{xy}{\frac xy}
+\paired{small}{\tfrac12}
+\paired{deep}{\dfrac{1}{\dfrac12}}
+\paired{nested}{\left(\frac12\right)}
+\measure{square}{\displaystyle\left[\frac12\right]}
+\measure{bars}{\displaystyle\left|\frac12\right|}
+\paired{tall}{\dfrac{\dfrac12}{\dfrac34}}
+\measure{inline-x}{\left(x\right)}
+\measure{inline-frac}{\left(\frac12\right)}
+\measure{inline-xy}{\left(\frac xy\right)}
+\fontsize{20}{24}\selectfont
+\paired{large}{\dfrac{\dfrac12}{\dfrac34}}
+\paired{large-deep}{\dfrac{1}{\dfrac12}}
+\end{document}

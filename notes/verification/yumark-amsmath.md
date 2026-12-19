@@ -43,7 +43,7 @@ Yulang の標準ライブラリで組んだ箱の同じ三量を、各 1/1000 em
 ## 配置と回帰の境界
 
 - [typeset](../../lib/std/yumark/typeset.yu) では、分数線を上下の広い方の幅に合わせ、
-  左右の空きを各 120/1000 em とした。二項係数は書体の上下の移動量と最小間隔を使う。
+  左右の空きを各 1.2 pt とした。10 pt では各 120/1000 em に相当する。二項係数は書体の上下の移動量と最小間隔を使う。
   括弧を選ぶ高さの目安は別行 2400、行内 1010（1/1000 em）。他の組み合わせでの検算は残る。
 - [書体データ](../../crates/yu-core/examples/math_pdf/measure.rs)から添字用字形も取得する。
   分数以外の添字にも及ぶ。アクセントと伸長字形の既存の表を連続させたまま、
@@ -62,3 +62,38 @@ python3 -B tools/census/yumark_mixed_pdf.py "$bin" \
 [Lean の `stack_clearance`](../../lean/Yulang/BoxPlacement.lean) は不足量を二分して足すと
 上下の箱に必要な間隔が取れることを自然数で扱う。字形の選択、書体データの読み取りや
 Rust と Yulang の処理全体、他の組版系との一致を証明するものではない。
+
+## 数式軸を中心に置く括弧
+
+2026-12-19。[18 式の原稿](yumark-fences.yu)と
+[対応する `\left` と `\right` の原稿](yumark-fences.tex)を Latin Modern Math と STIX Two Math で組んだ。
+最初の 16 式が 10 pt、最後の 2 式が 20 pt。小さい文字で組む行内の分数、
+上下の添字、二重の括弧、角括弧、絶対値、組み立てが必要な高さの分数を含む。
+
+| 書体と式 | Yumark 幅 / 高さ / 深さ（pt） | LuaLaTeX 幅 / 高さ / 深さ（pt） |
+| --- | --- | --- |
+| Latin Modern、行内 `(1/2)` | 15.54 / 8.59 / 3.47 | 15.543 / 8.588 / 3.47 |
+| Latin Modern、別行 `(x^2)` | 18.70 / 8.28 / 2.97 | 18.703 / 8.278 / 2.97 |
+| STIX、別行 `(1/2)` | 16.35 / 12.79 / 6.95 | 16.34999 / 12.79 / 6.95 |
+| STIX、別行 `abs(1/2)` | 12.69 / 12.79 / 6.61 | 12.68999 / 12.79 / 6.61752 |
+| Latin Modern、20 pt `(dfrac(1,dfrac(1,2)))` | 49.80 / 45.88 / 38.38 | 49.79999 / 45.88 / 38.38 |
+| STIX、同じ 20 pt の式 | 34.06 / 44.72 / 36.90 | 34.05997 / 44.72002 / 36.90001 |
+
+10 pt の両書体の最大絶対差は変更前の 2.97999 pt から 0.00752 pt に縮まった。
+20 pt では入れ子の分数の幅に 4.8 pt の差が残ったため、
+分数線の両側に置く空の区切り記号の幅も
+[LaTeX の 1.2 pt](https://github.com/latex3/latex2e/blob/main/base/ltplain.dtx#L880-L881)
+に合わせた。最後の 2 式は 5 pt の許容幅が効く大きさで、最大差は 0.00003 pt。
+36 組の箱、108 個の値をそれぞれ許容差 0.02 pt で検査する。印刷後の画素や文字間の空きは比較に含めない。
+
+```sh
+work=$(mktemp -d)
+lualatex --output-directory="$work" --no-shell-escape --halt-on-error --interaction=nonstopmode \
+  --jobname=lm notes/verification/yumark-fences.tex
+lualatex --output-directory="$work" --no-shell-escape --halt-on-error --interaction=nonstopmode \
+  --jobname=stix '\def\stix{1}\input{notes/verification/yumark-fences.tex}'
+STIX_MATH="$(kpsewhich STIXTwoMath-Regular.otf)" \
+  LM_MATH="$(kpsewhich latinmodern-math.otf)" FENCE_LOGS="$work" \
+  cargo test --locked -p yu-core --features pdf,syntax --example math_pdf \
+  compare_left_right_boxes -- --ignored --nocapture
+```

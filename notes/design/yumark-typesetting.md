@@ -2262,7 +2262,24 @@ echo "$out"
 根号の余りの配分と上下限の空きは整数の不等式として検査する。
 フォントの読取、MathML からの変換、Rust の描画との対応はこの証明に含まない。
 
-[標準テンプレート](../verification/yumark-math-script.yu)の `roots` を編集する。
+2026-12-19 の[括弧の指定](../../spec/yumark.md#括弧の大きさと位置確定)により、
+[現行の標準ライブラリ](../../lib/std/yumark/typeset.yu)の左右一組の記号と
+`cases` の左の記号には、次の選択条件を使う。
+
+- 中身の高さを `up`、深さを `down`、数式軸の高さを `axis` とする。
+  遠い端までの距離は `r = max(up - axis, down + axis)` となる。
+- 外側の文字の大きさが `p` pt なら、1/1000 em 単位で
+  `max(floor(901*r/500), 2*r - floor(5000/p))` 以上の高さを求める。
+  通常の字形、書体の異形、部品による構成の順に試し、記号の中心を軸に置く。
+  適用する係数と物理寸法は [LaTeX の既定値](https://github.com/latex3/latex2e/blob/main/base/ltplain.dtx#L846-L881)、
+  二つの条件は [LuaTeX の実装](https://github.com/TeX-Live/texlive-source/blob/trunk/texk/web2c/luatexdir/tex/mlist.c#L449-L463)を参照。
+  整数化する単位と演算順序が LuaTeX と異なるため、字形が切り替わる境界では差が生じ得る。
+- 記号が中身より短くても移動を加えず、上下それぞれで中身と記号の大きい方を使う。
+  `BoxPlacement.fence_need`、`fence_center`、`fence_bounds` は順に整数の選択条件、
+  中心と軸の差が半単位以内であること、中身の寸法を失わない最小の上下端を扱う。
+  この三つの命題は字形や描画先の一致には及ばない。
+
+以下は[初期テンプレート](../verification/yumark-math-script.yu)での検算である。`roots` を編集する。
 `gap` と `right` は非負の 1/1000 em 単位、`share` は 0〜1000 の千分率である。
 例えば既定の `{gap:0, share:500, right:50}` を `{gap:30, share:600, right:80}` に替えると、
 上の隙間を 0.03 em 増やし、字形選択後に余った高さの 6 割を上に回し、右に 0.08 em 延ばす。
