@@ -7,6 +7,37 @@ from VSIX…**. A local Windows window uses the Windows package. A window connec
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, STIX Two Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## Moving from the 0.2.0 or 0.3.0 VSIX
+
+Starting with 0.3.1 the extension ID is `momota1029.yulang-yumark` and the
+VS Code language ID is `yulang-yumark`. Files keep the `.yu` extension.
+[MaxXing's YuLang](https://marketplace.visualstudio.com/items?itemName=MaxXing.yulang)
+uses `yulang` for a different language with the same file extension.
+
+1. In the extension host that opens your project, uninstall the old
+   `momota1029.yulang` and reload the window. The new ID installs separately,
+   and both versions register the same preview commands.
+2. Install the `yulang-yumark-<platform>-<version>.vsix` package. Open a `.yu`
+   file and check that the status bar shows **Yulang and Yumark**.
+3. In settings for this project, move the editor options you used for
+   Yulang from `[yulang]` to `[yulang-yumark]`. Update any `files.associations`
+   or `editorLangId` conditions you added for this language. Keep settings
+   intended for MaxXing's extension under `yulang`.
+
+If both languages are installed, set the association in the project's
+`.vscode/settings.json`. Merge these keys into your existing settings.
+The tab size below is an example.
+
+```json
+{
+  "files.associations": { "*.yu": "yulang-yumark" },
+  "[yulang-yumark]": { "editor.tabSize": 4 }
+}
+```
+
+To roll back across the rename, uninstall `momota1029.yulang-yumark`,
+reload, install the old VSIX and restore your previous settings.
+
 ## Live typesetting
 
 1. Open the parent file, for example

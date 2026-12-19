@@ -25,8 +25,9 @@ export function activate(context) {
     command("yumark.export", () => current?.exportPdf());
     context.subscriptions.push({dispose: () => current?.dispose()});
 
-    client = new LanguageClient("yulang", "Yulang", {command:executable(dir,"yulang-lsp")}, {
-        documentSelector:[{language:"yulang",scheme:"file"}, {scheme:"file",pattern:"**/*.bib"}],
+    const language = context.extension.packageJSON.contributes.languages[0].id;
+    client = new LanguageClient(language, "Yulang", {command:executable(dir,"yulang-lsp")}, {
+        documentSelector:[{language,scheme:"file"}, {scheme:"file",pattern:"**/*.bib"}],
     });
     client.start().catch(e => vscode.window.showErrorMessage("Yulang LSP: " + e.message));
 }

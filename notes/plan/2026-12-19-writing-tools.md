@@ -97,24 +97,25 @@ GitHub Releases にも VSIX を残し、GitHub Actions から同じ成果物を
 本体のみの自動取得は、同梱版との互換性、検証、障害時の復元を別途決めてから扱う。
 公開や自動更新の有効化は今回の作業に含めない。
 
-### Marketplace の名前と既存 VSIX からの移行〔2026-12-19、未決〕
+### Marketplace の名前と既存 VSIX からの移行〔2026-12-19、ユーザー決定〕
 
 [MaxXing の YuLang](https://marketplace.visualstudio.com/items?itemName=MaxXing.yulang)
 は[別の言語](https://github.com/MaxXSoft/YuLang)用の拡張。
 [配布版 0.0.3](https://MaxXing.gallerycdn.vsassets.io/extensions/maxxing/yulang/0.0.3/1615524218039/Microsoft.VisualStudio.Code.Manifest)
-と[こちらの 0.3.0](../../apps/vscode/package.json)には三か所の重複がある。
+と[こちらの 0.3.0](https://github.com/momota1029/yulang/blob/v0.2.0-preview.3/apps/vscode/package.json)には三か所の重複があった。
 [VS Code のマニフェスト仕様](https://code.visualstudio.com/api/references/extension-manifest#fields)
 では `name` と `displayName` はそれぞれ Marketplace 全体で一意にする。
 発行者付き ID だけを検索すると別の発行者が使う名前を見落とす。
 
-| 重なる箇所 | 公開前に検討する案 |
+| 従来の重複 | [VSIX 0.3.1](../../apps/vscode/package.json) からの扱い |
 | --- | --- |
-| `name = yulang` | `yulang-yumark` を候補とし、表示名 `Yulang and Yumark` を維持する。公開直前に再確認する |
-| 言語 ID `yulang` | 独立した ID を用意し、メニューの `editorLangId`、[言語クライアント](../../apps/vscode/src/extension.mjs)の `documentSelector`、利用者の言語別設定を一緒に点検する |
-| 拡張子 `.yu` | 原稿の拡張子は保つ。両拡張の同居時に言語モードを切り替え、ワークスペースの `files.associations` で選べるかを確かめる |
+| `name = yulang` | `yulang-yumark` に変更。表示名は `Yulang and Yumark` を維持し、公開直前に再確認する |
+| 言語 ID `yulang` | `yulang-yumark` に変更。メニュー、意味に応じた色分け、[言語クライアント](../../apps/vscode/src/extension.mjs)の `documentSelector` も合わせる |
+| 拡張子 `.yu` | 原稿の拡張子を維持し、両言語を使う場合はワークスペースの `files.associations` で選ぶ |
 
-`name` を変えると `momota1029.yulang` と異なる拡張 ID になる。
-旧 VSIX を入れた環境で新旧が同時に起動しない手順、設定の引き継ぎと旧版に戻す手順を実機で検査する。
-この段階では既存の VSIX と公開済みのタグを維持する。Zed の
+新しい拡張 ID は `momota1029.yulang-yumark`。既存の VSIX を入れた利用者向けに、
+[移行と切り戻し](../../apps/vscode/README.md#moving-from-the-020-or-030-vsix)と
+[検査手順](../verification/2026-12-19-yumark-editors.md#vs-code-031-の拡張-id-と言語-id)を残した。
+公開済みの VSIX とタグは維持した。Zed の
 [登録先](https://github.com/zed-industries/extensions/blob/main/.gitmodules)は
 [momota1029/yulang-zed](https://github.com/momota1029/yulang-zed)。

@@ -1,8 +1,8 @@
 {
-  "name": "yulang",
+  "name": "yulang-yumark",
   "displayName": "Yulang and Yumark",
   "description": "Edit Yulang and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "momota1029",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/momota1029/yulang", "directory": "apps/vscode" },
@@ -12,21 +12,21 @@
   "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": { "supported": false } },
   "main": "./dist/extension.cjs",
   "contributes": {
-    "languages": [{ "id": "yulang", "aliases": ["Yulang", "Yumark"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
+    "languages": [{ "id": "yulang-yumark", "aliases": ["Yulang and Yumark", "Yulang", "Yumark"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
     "commands": [
       { "command": "yumark.preview", "title": "Yumark: Open Live Preview", "icon": "$(open-preview)" },
       { "command": "yumark.reveal", "title": "Yumark: Show Cursor in Preview" },
       { "command": "yumark.export", "title": "Yumark: Export PDF" }
     ],
     "menus": {
-      "editor/title": [{ "command": "yumark.preview", "when": "resourceLangId == yulang", "group": "navigation" }],
+      "editor/title": [{ "command": "yumark.preview", "when": "resourceLangId == yulang-yumark", "group": "navigation" }],
       "commandPalette": [
-        { "command": "yumark.preview", "when": "editorLangId == yulang" },
-        { "command": "yumark.reveal", "when": "editorLangId == yulang && yumark.open" },
+        { "command": "yumark.preview", "when": "editorLangId == yulang-yumark" },
+        { "command": "yumark.reveal", "when": "editorLangId == yulang-yumark && yumark.open" },
         { "command": "yumark.export", "when": "yumark.open" }
       ]
     },
-    "configurationDefaults": { "[yulang]": { "editor.semanticHighlighting.enabled": true } }
+    "configurationDefaults": { "[yulang-yumark]": { "editor.semanticHighlighting.enabled": true } }
   },
   "scripts": {
     "build": "node build.mjs",

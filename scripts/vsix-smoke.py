@@ -1,7 +1,9 @@
-"""Check that the VSIX contains the tested binaries, fonts and webview."""
+"""Check the VSIX identity, language, binaries, fonts and webview."""
 import hashlib
+import json
 from pathlib import Path
 import sys
+import xml.etree.ElementTree as ET
 import zipfile
 
 
@@ -19,6 +21,23 @@ required = binaries | {"extension.cjs", "panel.js", "panel.css", "fonts/HaranoAj
                        "fonts/STIXTwoMath-OFL.txt", "fonts/STIXTwoMath-Regular.otf",
                        "fonts/HaranoAjiMincho-Regular.otf", "fonts/HaranoAjiGothic-Medium.otf"}
 with zipfile.ZipFile(bundle) as archive:
+    package = json.loads(archive.read("extension/package.json"))
+    identity = ET.fromstring(archive.read("extension.vsixmanifest")).find(".//{*}Identity")
+    if identity is None:
+        sys.exit("VSIX identity missing")
+    name = "yulang-yumark"
+    if package["name"] != name or package["publisher"] != "momota1029":
+        sys.exit("unexpected VS Code extension ID")
+    for field, key in [("Id", "name"), ("Publisher", "publisher"), ("Version", "version")]:
+        if identity.get(field) != package[key]:
+            sys.exit(f"VSIX {field} differs from package.json")
+    if bundle.name != f"{name}-{identity.get('TargetPlatform')}-{package['version']}.vsix":
+        sys.exit("VSIX filename differs from its manifest")
+    contributions = package["contributes"]
+    if not any(lang["id"] == name and ".yu" in lang["extensions"] for lang in contributions["languages"]):
+        sys.exit("missing Yulang and Yumark language registration for .yu")
+    if f"[{name}]" not in contributions["configurationDefaults"]:
+        sys.exit("missing language-specific defaults")
     for name in sorted(required):
         info = archive.getinfo("extension/dist/" + name)
         if name in binaries and not exe and not (info.external_attr >> 16) & 0o111:

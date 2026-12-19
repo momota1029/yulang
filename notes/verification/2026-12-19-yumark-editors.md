@@ -48,6 +48,42 @@ python3 -B tools/census/yulang_lsp.py target/release/yulang-lsp --formulas
   `yulang-lsp` が引数なしで起動した。未定義名の行に赤線が付き、行を削除すると診断が消えた。
   Zed 側の範囲は言語機能と色分けまで。
 
+## VS Code 0.3.1 の拡張 ID と言語 ID
+
+[公開名の重複と決定](../plan/2026-12-19-writing-tools.md)を受け、`name` と VS Code の
+言語 ID を `yulang-yumark` に変更した。エディタの登録と配布物の変更で、言語処理の核、
+`.yu`、`yulang-lsp`、`yumark.preview` などのコマンド名は維持した。
+[設定の移行例](../../apps/vscode/README.md#moving-from-the-020-or-030-vsix)は VSIX にも含める。
+
+次の手順は Linux x64 での検査例。上のビルド後、[preview.3 の VSIX](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.3)
+を `old` の位置に置く。普段の拡張に触れないよう、検査ごとに空のディレクトリを使う。
+
+```sh
+profile=$(mktemp -d)
+check_editor() {
+  code --user-data-dir "$profile/data" --extensions-dir "$profile/extensions" "$@"
+}
+old=./yulang-linux-x64-0.3.0.vsix
+new=apps/vscode/yulang-yumark-linux-x64-0.3.1.vsix
+python3 -B scripts/vsix-smoke.py "$new"
+check_editor --install-extension "$old"
+check_editor --uninstall-extension momota1029.yulang
+check_editor --install-extension "$new"
+check_editor --list-extensions --show-versions
+check_editor examples/yumark_paths
+```
+
+- Linux x64 の VS Code 1.151.0 で旧版から新版、旧版への切り戻し、もう一度新版という順に検査した。
+  拡張一覧と実行中の拡張で `momota1029.yulang-yumark@0.3.1` を確認した。
+  `vsix-smoke.py` は VSIX と `package.json` の照合を行い、旧 ID の配布物を拒否する。
+- 自動判定と `files.associations` の指定の双方で `.yu` が新 ID で開いた。
+  `[yulang-yumark]` の `editor.tabSize` を 3 にして文書の設定を照合した。
+  もう一つの拡張の言語登録だけをテスト用に再現した場合も、`my id x = x` に対する呼び出しの
+  ホバーが `yulang` への切り替えで消え、新 ID に戻すと再び現れた。別作者の拡張本体は使用していない。
+- 格子路の原稿で二ページを描画し、PDF を保存した。未保存の `census.yu` の編集、未定義名の診断と
+  取り消し、Alt とクリックによる章への移動、`refs.bib` の年の変更がプレビューに反映された。
+  初回の PDF は同じ原稿をネイティブの `math_pdf` で組んだものとバイト単位で一致した。
+
 ## Playground と単体 HTML
 
 ```sh

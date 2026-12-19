@@ -100,7 +100,7 @@ jobs:
           npm ci --prefix apps/vscode
           npm --prefix apps/vscode run package
           mkdir -p dist
-          mv apps/vscode/yulang-${{ matrix.platform }}-*.vsix dist/
+          mv apps/vscode/yulang-yumark-${{ matrix.platform }}-*.vsix dist/
           python -B scripts/vsix-smoke.py dist/*.vsix
           npm --prefix apps/vscode test
 
