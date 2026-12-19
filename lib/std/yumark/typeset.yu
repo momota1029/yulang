@@ -1866,7 +1866,6 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             print_job::line: "item " + field part.content
             &listing = true
         if part.kind == "paragraph" or item: print_job::line "paragraph"
-        else if part.kind == "statement-end": ()
         else if part.kind == "enter": print_job::line: "enter " + field part.content
         else if part.kind == "leave": print_job::line "leave"
         else if part.kind == "outline" or part.kind == "auto-outline":
@@ -1876,7 +1875,7 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             write_para: opening part.font.paragraph $after
             &after = 0
             write_part leading body_em part
-        else: write_part leading body_em part
+        else if not (part.kind == "statement-end"): write_part leading body_em part
     if $listing: print_job::line "list-end"
     else: ()
 }
