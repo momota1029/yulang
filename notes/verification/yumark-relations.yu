@@ -1,0 +1,12 @@
+use std::mark::format::*
+use std::mark::typeset::*
+
+output_as manuscript::get() standard: \part -> part.font.paragraph
+
+...
+
+比較 $x != y$, $x <= y$, $x >= y$, $x < y$, $x > y$, $x = y$
+
+字形 $x ≠ y$, $x ≤ y$, $x ≥ y$
+
+関係 $x in y$, $x -> y$, $x => y$

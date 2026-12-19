@@ -1,7 +1,7 @@
 const urls = {};
 const asset = name => urls[name] ?? name;
 
-const symbols = "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧+−=0123456789√()×,⋅≤≥→∑∫C[]{}|‖";
+const symbols = "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧+−=0123456789√()×,⋅<>≠≤≥∈→⇒∑∫C[]{}|‖";
 const known = new Set();
 let english = false;
 const t = (ja, en) => english ? en : ja;

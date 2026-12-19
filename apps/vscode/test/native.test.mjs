@@ -108,7 +108,7 @@ test("paired equations and bibliography edits reach the exported paper", async t
     assert.deepEqual(await render(4, {"main.yu":files["main.yu"], "refs.bib":files["refs.bib"]}), original);
 });
 
-test("the preview selects drawing labels and measures scalable fences", async t => {
+test("the preview selects drawing labels and measures scalable fences and relations", async t => {
     const {request, dispose} = startEngine(dist, "main.yu", assert.fail);
     t.after(dispose);
     const render = async (revision, path) => {
@@ -121,6 +121,8 @@ test("the preview selects drawing labels and measures scalable fences", async t 
     assert.match(gallery.selection[0].map(run => run.at(-1)).join(""), /負なら反転/);
     const fences = await render(2, "notes/verification/yumark-fences.yu");
     assert.match(fences.selection.flat().map(run => run.at(-1)).join(""), /本文/);
-    const pdf = await request({op:"pdf", revision:2});
+    const relations = await render(3, "notes/verification/yumark-relations.yu");
+    assert.match(relations.selection.flat().map(run => run.at(-1)).join(""), /比較/);
+    const pdf = await request({op:"pdf", revision:3});
     assert.equal(pdf.subarray(0,5).toString(), "%PDF-");
 });

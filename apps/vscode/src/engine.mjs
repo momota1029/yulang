@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 export const executable = (dir, name) => join(dir, name + (process.platform === "win32" ? ".exe" : ""));
 // Math font probes used by the bundled article and the Playground.
-const symbols = "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧+−=0123456789√()×,⋅≤≥→∑∫C[]{}|‖";
+const symbols = "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧+−=0123456789√()×,⋅<>≠≤≥∈→⇒∑∫C[]{}|‖";
 
 // Ordered request/reply stream. Only the export reply switches to binary,
 // for exactly the byte count advertised by its JSON header.
