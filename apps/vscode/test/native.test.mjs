@@ -107,3 +107,20 @@ test("paired equations and bibliography edits reach the exported paper", async t
     assert.notDeepEqual(await render(3, {"refs.bib":bib}), second);
     assert.deepEqual(await render(4, {"main.yu":files["main.yu"], "refs.bib":files["refs.bib"]}), original);
 });
+
+test("the preview selects drawing labels and measures scalable fences", async t => {
+    const {request, dispose} = startEngine(dist, "main.yu", assert.fail);
+    t.after(dispose);
+    const render = async (revision, path) => {
+        const text = normalize(readFileSync(new URL("../../../" + path, import.meta.url), "utf8"));
+        const result = await request({op:"build", revision, changes:{"main.yu":text}, english:false});
+        assert.ok(!result.error, JSON.stringify(result.error));
+        return request({op:"view", revision, first:0, end:JSON.parse(result.info).count});
+    };
+    const gallery = await render(1, "examples/yumark_graphics/main.yu");
+    assert.match(gallery.selection[0].map(run => run.at(-1)).join(""), /負なら反転/);
+    const fences = await render(2, "notes/verification/yumark-fences.yu");
+    assert.match(fences.selection.flat().map(run => run.at(-1)).join(""), /本文/);
+    const pdf = await request({op:"pdf", revision:2});
+    assert.equal(pdf.subarray(0,5).toString(), "%PDF-");
+});

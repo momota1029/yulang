@@ -220,6 +220,10 @@ try {
     assert.ok(flowers !== await paint(3));
     assert.ok(flowers === await paint(4));
     await exportPDF();
+    const fences = readFileSync(new URL("../../../notes/verification/yumark-fences.yu", import.meta.url), "utf8");
+    await src.fill(fences);
+    await preview.locator("#pdf:enabled").waitFor();
+    await exportPDF();
     assert.deepEqual(errors,[]);
     console.log("Header tabs, shared editor typography, file list, lazy resources, bilingual drafts, theme changes, drawings and PDF download OK");
 } finally {
