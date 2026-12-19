@@ -2,7 +2,7 @@
 
 2026-12-19。[設計](../../design/2026-12-19-yumark-tex.md#書き出した-tex-が直されて返ってきた場合)の実験。
 `write_latex` が渡した TeX を共著者が直した場面を想定し、その差分を Yumark の原稿に写す。
-本体には取り込んでいない。パッチの基準は `040c559c44`。
+本体には取り込んでいない。パッチの基準は `a87e813c05`。
 
 ## 再現
 
@@ -11,7 +11,7 @@ Python 3.10 以降を使う。TeX の処理系は不要。
 ```sh
 root=$PWD
 work=$(mktemp -d)
-git clone "$root" "$work/yulang" && cd "$work/yulang" && git checkout 040c559c44
+git clone "$root" "$work/yulang" && cd "$work/yulang" && git checkout a87e813c05
 export CARGO_TARGET_DIR="$work/target"
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
 cp "$work/target/release/yulang" "$work/unpatched"
