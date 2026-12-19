@@ -7,6 +7,13 @@ Status: Draft
 
 [論文の執筆から公開まで](2026-12-19-writing-tools.md)に、文献、実行速度、Playground の PDF、編集支援をまたぐ検査をまとめる。
 
+## プログラムで図を作り、型を調べながら組む〔2026-12-19〕
+
+[一つの波から花を描く](../../examples/yumark_graphics/README.md)と
+[表・定理・複数の文献を使う原稿](../../examples/yumark_packages/README.md)を用意した。
+編集操作、出力形式ごとの検査、数式の比較、残る制約は
+[作図と編集の検証記録](../verification/2026-12-19-yumark-graphics.md)にまとめた。
+
 ## 数学論文を一編組んで比較する〔2026-12-19〕
 
 ユーザー決定。次の区切りは、Yumark の記法で一編の論文を書き、同じ内容を LaTeX で
