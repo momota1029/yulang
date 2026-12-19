@@ -591,6 +591,71 @@ run(9, go(4, false, z, z))"#
 }
 
 #[test]
+fn a_computed_boolean_case_evaluates_the_subject_before_rotating_callbacks() {
+    let go = r#"our go(n: int, f, g) = case n == 0:
+    true -> f() * 10 + g()
+    false -> go(n - 1, g, f)"#;
+    let calls = r#"go(2, \() -> 1, \() -> 2)
+go(3, \() -> 1, \() -> 2)"#;
+    for test in ["n == 0", "((0)) == (n)"] {
+        assert_eq!(
+            roots(&format!("{}\n{calls}", go.replace("n == 0", test))),
+            ["12", "21"]
+        );
+    }
+
+    // The ordinary case uses its caller's handler once per activation.
+    let effect = r#"act tick:
+    our stop: int -> bool
+our clock(action: [tick] _)=catch action:
+    tick::stop(n), k -> {say n; clock(k (n == 0))}
+    v -> v"#;
+    let mut stdout = Vec::new();
+    let src = format!(
+        "{effect}\n{}\n{}",
+        go.replace("n == 0", "tick::stop(n)"),
+        calls
+            .lines()
+            .map(|call| format!("clock({call})"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    assert_eq!(compile(&src).run(&mut stdout, 256).unwrap(), ["12", "21"]);
+    assert_eq!(stdout, b"2\n1\n0\n3\n2\n1\n0\n");
+
+    for (subject, junction) in [("n", false), ("any [false, true]", true)] {
+        let source = format!("{}\n{calls}", go.replace("n == 0", subject));
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(source.into())
+            .err()
+            .unwrap();
+        if junction {
+            // Unlike if, case must not introduce a junction handler.
+            assert!(matches!(err.cause, Cause::Unhandled(_)));
+        } else {
+            assert_eq!(err.cause, Cause::InconsistentTypes);
+        }
+    }
+}
+
+#[test]
+fn a_computed_case_preserves_each_arguments_signed_permission() {
+    let src = format!(
+        r#"{NUMBERED}our go(n: int, f: () -> [ask] _, g) = case n == 0:
+    true -> f() * 10 + g()
+    false -> run(n, go(n - 1, g, f))
+our z() = ask::get()
+run(9, go(0, z, z))
+run(9, go(1, z, z))
+run(9, go(2, z, z))
+run(9, go(3, z, z))
+run(9, go(4, z, z))"#
+    );
+    assert_eq!(roots(&src), ["99", "91", "29", "93", "49"]);
+}
+
+#[test]
 fn recursion_from_inside_a_callback_restores_each_saved_argument() {
     let src = format!(
         r#"{NUMBERED}our a(n: int, h) = run(n, h (\() -> ask::get()))
