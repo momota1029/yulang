@@ -18,14 +18,20 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let usage = "usage: yumark-app desk | serve FILE | show FILE | click FILE BUTTON...";
+    let usage = "usage: yumark-app desk | desk-v3 | serve FILE | show FILE | click FILE BUTTON...";
     let mut args = env::args_os().skip(1);
     let command = args.next().ok_or(usage)?;
-    if command == "desk" {
+    if command == "desk" || command == "desk-v3" {
         if args.len() != 0 {
             return Err(usage.to_owned());
         }
-        return desk::serve(io::stdin().lock(), io::stdout().lock()).map_err(|e| e.to_string());
+        let (input, output) = (io::stdin().lock(), io::stdout().lock());
+        return if command == "desk-v3" {
+            desk::serve_v3(input, output)
+        } else {
+            desk::serve(input, output)
+        }
+        .map_err(|e| e.to_string());
     }
     let entry = args.next().ok_or(usage)?;
     let mut app = FileApp::open(entry)?;

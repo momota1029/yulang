@@ -1,5 +1,8 @@
 //! One tab owns one process. Its source and events never touch a file.
-use crate::{App, Program, screen::Node};
+use crate::{
+    App, Frame, Program,
+    screen::{self, Node},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::{self, BufRead, Read, Write};
@@ -7,6 +10,10 @@ use std::io::{self, BufRead, Read, Write};
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
+    Resume {
+        source: String,
+        state: Vec<String>,
+    },
     Reload {
         source: String,
     },
@@ -41,6 +48,15 @@ struct Snapshot<'a> {
     revision: u64,
     screen: &'a [Node],
     tools: Tools<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<&'a [String]>,
+}
+
+#[derive(Serialize)]
+struct Failure<'a> {
+    error: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<&'a [String]>,
 }
 
 const MAX_REPLY: usize = 8 << 20;
@@ -63,11 +79,12 @@ impl Write for Reply {
     }
 }
 
-fn encode(revision: u64, screen: &[Node], program: &Program) -> Result<Vec<u8>, String> {
+fn encode(revision: u64, frame: &Frame, program: &Program, v3: bool) -> Result<Vec<u8>, String> {
     json_line(&Snapshot {
         revision,
-        screen,
+        screen: &frame.screen,
         tools: Tools(program),
+        state: v3.then_some(&frame.state),
     })
 }
 
@@ -78,20 +95,32 @@ fn json_line(value: &impl Serialize) -> Result<Vec<u8>, String> {
     Ok(reply.0)
 }
 
-fn apply(tab: &mut Option<App>, request: Request) -> Result<Vec<u8>, String> {
+fn apply(tab: &mut Option<App>, request: Request, v3: bool) -> Result<Vec<u8>, String> {
+    if let Request::Resume { state, .. } = &request {
+        if !v3 {
+            return Err("resume requires desk-v3".into());
+        }
+        if state.len() > screen::MAX_ITEMS
+            || state.iter().map(String::len).sum::<usize>() > screen::MAX_BYTES
+        {
+            return Err("saved state exceeds app limits".into());
+        }
+    }
     let Some(app) = tab else {
-        let source = match request {
-            Request::Reload { source } => source,
+        let (source, state) = match request {
+            Request::Resume { source, state } => (source, state),
+            Request::Reload { source } => (source, Vec::new()),
             Request::Click { .. } => return Err("reload a source before clicking".into()),
             Request::Edit { .. } => return Err("reload a source before editing".into()),
             Request::Call { .. } => return Err("reload a source before calling a tool".into()),
         };
-        let app = App::new(&source)?;
-        let reply = encode(app.revision(), app.screen(), &app.program)?;
+        let app = App::start(&source, &state)?;
+        let reply = encode(app.revision(), &app.frame, &app.program, v3)?;
         *tab = Some(app);
         return Ok(reply);
     };
     let next = match request {
+        Request::Resume { source, state } => app.prepare_resume(&source, &state)?,
         Request::Reload { source } => app.prepare_reload(&source)?,
         Request::Click { revision, id } => app.prepare_click(revision, &id)?,
         Request::Edit {
@@ -112,8 +141,9 @@ fn apply(tab: &mut Option<App>, request: Request) -> Result<Vec<u8>, String> {
     };
     let reply = encode(
         next.revision,
-        &next.frame.screen,
+        &next.frame,
         next.program.as_ref().unwrap_or(&app.program),
+        v3,
     )?;
     app.commit(next);
     Ok(reply)
@@ -124,7 +154,17 @@ fn apply(tab: &mut Option<App>, request: Request) -> Result<Vec<u8>, String> {
 const MAX_LINE: usize = 4 << 20;
 const MAX_ERROR: usize = 8192;
 
-pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
+pub fn serve(input: impl BufRead, output: impl Write) -> io::Result<()> {
+    run(input, output, false)
+}
+
+/// Local v3 clients exchange the app's opaque list of state strings with
+/// their server. Revisions belong only to this process.
+pub fn serve_v3(input: impl BufRead, output: impl Write) -> io::Result<()> {
+    run(input, output, true)
+}
+
+fn run(mut input: impl BufRead, mut output: impl Write, v3: bool) -> io::Result<()> {
     let mut tab = None;
     let mut line = Vec::new();
     loop {
@@ -150,12 +190,20 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> 
         } else {
             serde_json::from_slice(&line).map_err(|e| format!("invalid desk request: {e}"))
         };
-        match request.and_then(|request| apply(&mut tab, request)) {
+        match request.and_then(|request| apply(&mut tab, request, v3)) {
             Ok(reply) => output.write_all(&reply)?,
             Err(mut error) => {
                 error.truncate(error.floor_char_boundary(MAX_ERROR));
-                serde_json::to_writer(&mut output, &serde_json::json!({ "error": error }))?;
-                output.write_all(b"\n")?;
+                let state = v3.then(|| {
+                    tab.as_ref()
+                        .map_or(&[][..], |app| app.frame.state.as_slice())
+                });
+                let reply = json_line(&Failure {
+                    error: &error,
+                    state,
+                })
+                .map_err(io::Error::other)?;
+                output.write_all(&reply)?;
             }
         }
         output.flush()?;

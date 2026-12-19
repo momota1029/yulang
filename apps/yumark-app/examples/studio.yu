@@ -1,0 +1,59 @@
+-- ノートのメモを編集する。
+struct note derives mcp::Input:
+    -- 改行を含むメモの全文。
+    text: str
+
+-- 校正待ちの件数を 1 件ずつ増減する。
+struct adjustment derives mcp::Input:
+    -- 追加は 1、校正を終えたら -1。
+    delta: int
+
+act notes:
+    our edit: str -> ()
+    our adjust: int -> ()
+
+my edit_memo(input: note) = notes::edit input.text
+my adjust_checks(input: adjustment) =
+    if input.delta == 1 or input.delta == (-1): notes::adjust input.delta
+    else: builtin::abort "校正待ちの件数は 1 件ずつ変更してください"
+
+my tools() =
+    mcp::tool "edit_memo" edit_memo
+    mcp::tool "adjust_checks" adjust_checks
+
+my notebook(request: [_] _, memo: str, count: int) = catch request:
+    notes::edit text, k -> notebook(k(), text, count)
+    notes::adjust delta, k ->
+        if count + delta < 0: builtin::abort "校正待ちの項目はありません"
+        else: notebook(k(), memo, count + delta)
+    _ -> {memo:memo, count:count}
+
+my previous = case mcp::state():
+    [] -> {memo:"", count:0}
+    [memo, n] ->
+        my count = mcp::integer n
+        if count < 0: builtin::abort "校正待ちの件数が不正です"
+        else: ({memo:memo, count:count})
+    _ -> builtin::abort "ノートの保存形式が異なります"
+
+my model = notebook(tools(), previous.memo, previous.count)
+
+show_app [model.memo, model.count.show]: \f -> f.render manuscript::get()
+
+...
+
+\workspace{\editor("manuscript", "")}
+
+\inbox("notes")[ノート]{
+# メモ
+\editor("memo", model.memo, "edit_memo")
+
+# 校正待ち
+\editor("count", model.count.show + " 件")
+
+\row("actions"){
+\button("add", "adjust_checks", adjustment {delta:1,})[1 件追加]
+
+\button("remove", "adjust_checks", adjustment {delta: (-1),})[1 件減らす]
+}
+}

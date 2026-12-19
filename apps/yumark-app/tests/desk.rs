@@ -5,6 +5,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 const BOOK: &str = include_str!("../examples/book.yu");
+const STUDIO: &str = include_str!("../examples/studio.yu");
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[test]
@@ -117,8 +118,12 @@ struct Tab {
 
 impl Tab {
     fn open() -> Self {
+        Self::start("desk")
+    }
+
+    fn start(mode: &str) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_yumark-app"))
-            .arg("desk")
+            .arg(mode)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -248,6 +253,104 @@ fn oversized_replies_never_publish_a_new_program_or_frame() {
         6,
         "第1章\n第2章\n第3章",
         "章を追加",
+    );
+    tab.close();
+}
+
+#[test]
+fn desk_v3_restores_confirmed_notes_without_replaying_actions() {
+    let start = json!({"op":"resume", "source":STUDIO, "state":[]});
+    let mut legacy = Tab::open();
+    legacy.reject(start.clone());
+    legacy.close();
+
+    let mut tab = Tab::start("desk-v3");
+    let initial = tab.exchange(&start);
+    assert_eq!(initial["revision"], 1, "{initial}");
+    assert_eq!(initial["state"], json!(["", "0"]));
+    assert_eq!(
+        initial["screen"][0],
+        json!({
+            "kind":"workspace", "children":[{"kind":"editor","id":"manuscript","value":""}]
+        })
+    );
+    let notes = &initial["screen"][1];
+    assert_eq!(notes["id"], "notes");
+    assert_eq!(notes["title"], "ノート");
+    assert_eq!(
+        notes["children"][1],
+        json!({
+            "kind":"editor","id":"memo","value":"","action":"edit_memo"
+        })
+    );
+    let memo = "句読点を統一\n\"はじめに\" を再読";
+    let edited = tab.exchange(&json!({"op":"edit","revision":1,"id":"memo","value":memo}));
+    assert_eq!(edited["state"], json!([memo, "0"]));
+    let saved = tab.exchange(&json!({"op":"click","revision":2,"id":"add"}));
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(saved["state"], json!([memo, "1"]));
+    assert_eq!(saved["screen"][1]["children"][1]["value"], memo);
+    assert_eq!(saved["screen"][1]["children"][3]["value"], "1 件");
+    let checkpoint = json!({"op":"resume","source":STUDIO,"state":saved["state"]});
+    let more = tab.exchange(&json!({
+        "op":"call","revision":3,"name":"adjust_checks","arguments":{"delta":1}
+    }));
+    assert_eq!(more["state"], json!([memo, "2"]));
+    // A server conflict can discard an unconfirmed local edit.
+    let mut expected = saved;
+    expected["revision"] = json!(5);
+    assert_eq!(tab.exchange(&checkpoint), expected);
+    tab.close();
+
+    let mut other = Tab::start("desk-v3");
+    expected["revision"] = json!(1);
+    assert_eq!(other.exchange(&checkpoint), expected);
+    let done = other.exchange(&json!({"op":"click","revision":1,"id":"remove"}));
+    assert_eq!(done, edited);
+    other.close();
+}
+
+#[test]
+fn desk_v3_rejects_bad_checkpoints_without_losing_the_active_definition() {
+    let mut tab = Tab::start("desk-v3");
+    let bad = json!({"op":"resume","source":STUDIO,"state":["memo","-1"]});
+    let not_started = tab.exchange(&bad);
+    assert!(not_started["error"].is_string());
+    assert_eq!(not_started["state"], json!([]));
+
+    let initial = tab.exchange(&json!({"op":"reload","source":STUDIO}));
+    assert_eq!(initial["state"], json!(["", "0"]));
+    let state = json!(["校正中", "1"]);
+    let updated = STUDIO.replace("[1 件追加]", "[追加]");
+    let current = tab.exchange(&json!({"op":"resume","source":updated,"state":state}));
+    assert_eq!(current["revision"], 2, "{current}");
+    assert_eq!(current["state"], state);
+    assert_eq!(
+        current["screen"][1]["children"][4]["children"][0]["title"],
+        "追加"
+    );
+
+    for request in [
+        bad,
+        json!({"op":"resume","source":STUDIO,"state":vec!["";4097]}),
+        json!({"op":"resume","source":STUDIO,"state":["old",1]}),
+        json!({"op":"resume","source":STUDIO.replace("show_app [model.memo, model.count.show]", "show_app []"),"state":state}),
+        json!({"op":"resume","source":"my invalid = (","state":state}),
+        json!({"op":"edit","revision":2,"id":"manuscript","value":"native only"}),
+        json!({"op":"click","revision":1,"id":"add"}),
+        json!({"op":"call","revision":2,"name":"adjust_checks","arguments":{"delta":0}}),
+    ] {
+        let reply = tab.exchange(&request);
+        assert_eq!(reply.as_object().unwrap().len(), 2, "{reply}");
+        assert!(reply["error"].is_string(), "{reply}");
+        assert_eq!(reply["state"], state);
+    }
+    let next = tab.exchange(&json!({"op":"click","revision":2,"id":"add"}));
+    assert_eq!(next["state"], json!(["校正中", "2"]));
+    assert_eq!(next["revision"], 3);
+    assert_eq!(
+        next["screen"][1]["children"][4]["children"][0]["title"],
+        "追加"
     );
     tab.close();
 }

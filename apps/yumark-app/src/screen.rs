@@ -68,10 +68,10 @@ pub fn walk(nodes: &[Node]) -> impl Iterator<Item = &Node> {
     })
 }
 
-const MAX_BYTES: usize = 1 << 20;
+pub(crate) const MAX_BYTES: usize = 1 << 20;
 const MAX_NODES: usize = 4096;
 const MAX_DEPTH: usize = 32;
-const MAX_ITEMS: usize = 4096;
+pub(crate) const MAX_ITEMS: usize = 4096;
 
 /// The state and screen commit together. A malformed suffix invalidates both.
 pub(crate) fn decode(bytes: &[u8]) -> Result<(Vec<String>, Vec<Node>), String> {

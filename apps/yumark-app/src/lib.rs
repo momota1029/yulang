@@ -31,6 +31,7 @@ pub struct Change {
 }
 
 struct Program {
+    source: Box<str>,
     script: Script,
     tools: Vec<Declaration>,
 }
@@ -49,9 +50,13 @@ struct Pending {
 
 impl App {
     pub fn new(source: &str) -> Result<Self, String> {
+        Self::start(source, &[])
+    }
+
+    fn start(source: &str, state: &[String]) -> Result<Self, String> {
         let mut compiler = Incremental::default();
         let program = Program::compile(&mut compiler, source)?;
-        let frame = program.run("", Vec::new(), &[])?;
+        let frame = program.resume(state)?;
         Ok(Self {
             compiler,
             program,
@@ -135,6 +140,18 @@ impl App {
         self.pending(next, Some(program))
     }
 
+    fn prepare_resume(&mut self, source: &str, state: &[String]) -> Result<Pending, String> {
+        // Switching back to a server checkpoint is a new local revision.
+        // Only a different app definition needs the incremental compiler.
+        let program = if self.program.source.as_ref() == source {
+            None
+        } else {
+            Some(Program::compile(&mut self.compiler, source)?)
+        };
+        let next = program.as_ref().unwrap_or(&self.program).resume(state)?;
+        self.pending(next, program)
+    }
+
     fn pending(&self, frame: Frame, program: Option<Program>) -> Result<Pending, String> {
         Ok(Pending {
             revision: self.revision.checked_add(1).ok_or("revision overflow")?,
@@ -172,9 +189,20 @@ impl Program {
             .inspect_script(Arc::from(src.text.as_str()))
             .map_err(|e| src.diagnostic(original, e))?;
         Ok(Self {
+            source: original.into(),
             script,
             tools: src.tools,
         })
+    }
+
+    fn resume(&self, state: &[String]) -> Result<Frame, String> {
+        // The empty action runs the registry, never a prior callback.
+        // Only the initial empty input may be populated by the definition.
+        let frame = self.run("", Vec::new(), state)?;
+        if !state.is_empty() && frame.state != state {
+            return Err("resume would overwrite the saved state".into());
+        }
+        Ok(frame)
     }
 
     fn schemas(&self) -> impl ExactSizeIterator<Item = Value> {
