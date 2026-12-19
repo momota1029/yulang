@@ -26,6 +26,7 @@ pub struct Object {
 
 pub mod book;
 mod cache;
+pub use super::words::Hyphenation;
 use book::{Book, Heading, Titles};
 pub use cache::LineCache;
 mod equations;
@@ -114,8 +115,16 @@ struct Extent {
     down: u64,
 }
 
+/// Paragraph-local English typesetting. Word spacing is independent
+/// of the optional dictionary that supplies break opportunities.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct English {
+    pub hyphenation: Option<Hyphenation>,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
+    pub english: Option<std::sync::Arc<English>>,
     text: String,
     item: Option<Box<list::Item>>,
     runs: Vec<Run>,
