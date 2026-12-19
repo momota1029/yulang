@@ -39,14 +39,6 @@ impl Hyphenation {
                 }
                 word.push_str(part);
             }
-            if points
-                .iter()
-                .any(|&i| usize::from(i) < LEFT || usize::from(i) + RIGHT > word.len())
-            {
-                return Err(format!(
-                    "hyphenation exception {token:?} must leave two letters before and three after each break"
-                ));
-            }
             word.make_ascii_lowercase();
             if entries.insert(word, points).is_some() {
                 return Err(format!("duplicate hyphenation exception {token:?}"));
@@ -74,32 +66,38 @@ impl Hyphenation {
             let word = token.trim_end_matches([
                 ')', ']', '"', '\'', '’', '”', '」', '』', '）', '.', ',', ':', ';', '?', '!',
             ]);
-            if !(LEFT + RIGHT..=MAX_WORD).contains(&word.len()) {
+            if !(2..=MAX_WORD).contains(&word.len()) {
                 continue;
             }
             // Every interior boundary of an ASCII letter run is also a
-            // grapheme boundary. Avoid mixed-case names, acronyms and
-            // words containing digits, combining marks or punctuation.
-            let bytes = word.as_bytes();
-            if !bytes[0].is_ascii_alphabetic() || !bytes[1..].iter().all(u8::is_ascii_lowercase) {
+            // grapheme boundary. Reject digits, marks and punctuation even
+            // when an override happens to match a substring of this token.
+            if !word.bytes().all(|b| b.is_ascii_alphabetic()) {
                 continue;
             }
-            let mut buffer = [0; MAX_WORD];
-            let key = if bytes[0].is_ascii_uppercase() {
-                let lower = &mut buffer[..bytes.len()];
-                lower.copy_from_slice(bytes);
-                lower[0].make_ascii_lowercase();
+            let mut buffer;
+            let key = if word.bytes().any(|b| b.is_ascii_uppercase()) {
+                buffer = [0; MAX_WORD];
+                let lower = &mut buffer[..word.len()];
+                lower.copy_from_slice(word.as_bytes());
+                lower.make_ascii_lowercase();
                 std::str::from_utf8(lower).unwrap()
             } else {
                 word
             };
-            if let Some(points) = self
-                .exceptions
-                .as_ref()
-                .and_then(|entries| entries.get(key))
-                .map(Vec::as_slice)
-                .or_else(|| standard_exception(key))
+            // An author's exact exception can include a mixed-case name
+            // or explicitly allow a shorter fragment than the patterns.
+            let points = if let Some(points) = self.exceptions.as_ref().and_then(|map| map.get(key))
             {
+                Some(points.as_slice())
+            } else if word.len() < LEFT + RIGHT
+                || !word.as_bytes()[1..].iter().all(u8::is_ascii_lowercase)
+            {
+                continue;
+            } else {
+                standard_exception(key)
+            };
+            if let Some(points) = points {
                 for &point in points {
                     emit(offset + usize::from(point));
                 }
@@ -156,3 +154,80 @@ fn standard_exception(word: &str) -> Option<&'static [u8]> {
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use unicode_segmentation::UnicodeSegmentation;
+
+    fn marked(h: &Hyphenation, input: &str) -> String {
+        let mut start = 0;
+        let mut output = String::new();
+        h.points(input, |at| {
+            assert!(at > start && at < input.len());
+            assert!(input.grapheme_indices(true).any(|(i, _)| i == at));
+            output.push_str(&input[start..at]);
+            output.push('-');
+            start = at;
+        });
+        output.push_str(&input[start..]);
+        output
+    }
+
+    #[test]
+    fn automatic_words_and_the_separate_tex_exceptions() {
+        let h = Hyphenation::new("en-US", "").unwrap();
+        assert_eq!(
+            marked(&h, "🌊 「Extensive」, (hyphenation).\u{fffc}extensive!"),
+            "🌊 「Ex-ten-sive」, (hy-phen-ation).\u{fffc}ex-ten-sive!"
+        );
+        let exceptions = "as-so-ciate as-so-ciates dec-li-na-tion oblig-a-tory phil-an-thropic
+present presents project projects reci-procity re-cog-ni-zance ref-or-ma-tion ret-ri-bu-tion ta-ble";
+        assert_eq!(marked(&h, &exceptions.replace('-', "")), exceptions);
+    }
+
+    #[test]
+    fn exceptions_replace_all_other_candidates() {
+        let h = Hyphenation::new("en", "Exten-sive hyphenation PRO-JECT").unwrap();
+        assert_eq!(
+            marked(&h.clone(), "extensive Hyphenation Project"),
+            "exten-sive Hyphenation Pro-ject"
+        );
+        assert_ne!(h, Hyphenation::default());
+        let mixed = Hyphenation::new("en-US", "Yu-mark Co-op Te-X").unwrap();
+        assert_eq!(
+            marked(&mixed, "YuMark COOP TeX YuMark2 https://YuMark"),
+            "Yu-Mark CO-OP Te-X YuMark2 https://YuMark"
+        );
+        assert!(Hyphenation::new("en-GB", "").is_err());
+        for bad in [
+            "-",
+            "-break",
+            "break-",
+            "br--eak",
+            "a1",
+            "a_b",
+            "ta-ble Table",
+            "café",
+        ] {
+            assert!(Hyphenation::new("en", bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn skip_non_prose_and_long_tokens_without_splitting_them() {
+        let h = Hyphenation::default();
+        let tokens = r"https://example.org/extensive?word=hyphenation example.com extensive@example.net
+obj.extensive extensive::example example_extensive extensive1 example42extensive
+exampleExtensive EXTENSIVE \extensive $extensive$ x=extensive 123-extensive
+exténsive [name](https://example.com/extensive) #extensive";
+        assert_eq!(marked(&h, tokens), tokens);
+        assert_eq!(marked(&h, "extensive\u{301}"), "extensive\u{301}");
+        let long = "extensive".repeat(500);
+        assert_eq!(marked(&h, &long), long);
+        assert!(Hyphenation::new("en", &long).is_err());
+        // This token exceeds hypher's inline storage.
+        let normal = "pneumonoultramicroscopicsilicovolcanoconiosis";
+        assert_eq!(marked(&h, normal).replace('-', ""), normal);
+    }
+}
