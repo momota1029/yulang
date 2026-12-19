@@ -1,14 +1,34 @@
 # dots への現在の指示（監督役・持ち主が書く）
 
-更新: 2026-12-17 07:29 JST。dots は編集しない。変わったら、更新時刻と指示の ID が変わる。
+更新: 2026-12-19 15:56 JST。dots は編集しない。変わったら、更新時刻と指示の ID が変わる。
 
-- 指示の ID: V2-6
+- 指示の ID: V2-7
 - 状態: ACTIVE（`STOP` と書き換えたら、dots は次のサイクルで止まる）
 - 手順: [常設の指示 v2](dots-standing-orders.md)。2026-11 の M1 用の指示（I-1〜I-116）は git の履歴にあり、無効。
 
 ## 現在の指示
 
 常設の指示 v2 のとおり、2 時間ごとのサイクルで進める。判定は常設の指示の観点に従う。
+
+## 未公開の5件の引き継ぎ
+
+持ち主の指定（2026-12-19）で、[退避先](https://github.com/momota1029/yulang/tree/work/dots-recovery) に
+候補 `1e1ce6dd4a` までの5件を載せ直した。対象は入れ子の catch、標準の参照の修飾名と名前付き
+import、再帰コールバックの括弧と真偽値 case。旧形式の証明末尾に依存した検査は
+`ae9e575fb2` で直した。値の宣言元を求める競合では role と impl の両方を扱う
+`Link::header_owner` を残した。対象テストと `tools/census/yumark_article_chapters.py` は通過した。
+
+次の担当回で、未反映なら最新の `origin/main` の専用 worktree にこの5件を順に載せ、
+常設手順の独立検査と全検証から再開する。元の候補と二重に適用しない。
+次の範囲は退避時点のもので、取り込み済みの変更があれば除く。
+
+```sh
+git fetch origin work/dots-recovery
+git log --reverse --oneline 5eb249666e..87791b5305
+git cherry origin/main 87791b5305 5eb249666e
+```
+
+公開条件と通常の退避先は常設手順のまま。5件の反映後はこの引き継ぎを終了し、以下の優先項目に戻る。
 
 ## 優先項目
 
