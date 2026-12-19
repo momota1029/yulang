@@ -113,6 +113,15 @@ impl Page for Slide<'_> {
         size: f32,
         ink: Ink,
     ) {
+        if text.is_empty()
+            && let [mark] = items
+        {
+            // Separate shape, so the generated mark never changes the word.
+            let mut mark = mark.clone();
+            mark.text_range = 0..1;
+            self.text(at, &[mark], face, "-", size, ink);
+            return;
+        }
         if self.error.is_none() {
             self.error = self
                 .shapes

@@ -67,9 +67,12 @@ impl Glue {
 }
 
 mod distribute;
+pub(super) mod english;
 use distribute::{Claim, distribute};
 
 pub(super) struct Slot {
+    // Word spaces already have a natural advance in the shaped text.
+    word: bool,
     byte: usize,
     glyph: usize,
     glue: Glue,
@@ -101,6 +104,7 @@ pub(super) fn slots(
         if let Content::Glue(k) = run.content {
             let glyph = g.boundary(run.start).ok_or(Error::Geometry)?;
             slots.push(Slot {
+                word: false,
                 byte: run.start,
                 glyph,
                 glue: p.glues[k].scaled(em(glyph))?,
@@ -259,25 +263,41 @@ fn align(
     let mut widths = Vec::new();
     let mut claims = Vec::new();
     let mut a = 0;
-    let mut offset = 0;
+    let mut pos = 0u64;
+    let mut prev = 0u64;
     for (i, line) in para.lines.iter_mut().enumerate() {
         let b = g.boundary(line.visible_end).ok_or(Error::Geometry)?;
         let end = g.boundary(line.source.end).ok_or(Error::Geometry)?;
         let room = u64::from(available(i));
         let mut natural = u64::from(line.columns);
         widths.clear();
-        widths.resize(b - a, 0);
+        let mut pen = prev;
+        for &end in &g.ends[a..b] {
+            widths.push(end - pen);
+            pen = end;
+        }
         claims.clear();
+        // A trailing word space belongs to the source, but has no ink on
+        // either line. Skip it before indexing the new line.
+        while spaces.next_if(|s| s.glyph < a).is_some() {}
         let here = spaces.clone();
         while let Some(s) = spaces.next_if(|s| s.glyph < b) {
-            if a == 0 || s.glyph != a {
+            if !s.word && (a == 0 || s.glyph != a) {
                 let width = u64::from(s.glue.width);
                 widths[s.glyph - a] = width;
                 natural += width;
             }
         }
         let shrink = natural > room;
+        let regular = justify
+            && line.source.end < text.len()
+            && text[line.visible_end..line.source.end]
+                .chars()
+                .all(|c| c == ' ');
         for s in here.take_while(|s| s.glyph < b) {
+            if s.word && !shrink && !regular {
+                continue;
+            }
             let at = s.glyph - a;
             if shrink && widths[at] == 0 {
                 continue;
@@ -291,13 +311,7 @@ fn align(
                 claims.push(Claim { at, flex });
             }
         }
-        if !shrink
-            && justify
-            && line.source.end < text.len()
-            && text[line.visible_end..line.source.end]
-                .chars()
-                .all(|c| c == ' ')
-        {
+        if !shrink && regular {
             for j in a + 1..b {
                 if let Gap::Stretch(limit) = g.gaps[j] {
                     claims.push(Claim {
@@ -317,15 +331,14 @@ fn align(
         }
         line.columns = (room - residual) as u32;
         for j in a..end {
-            if j < b {
-                let extra = widths[j - a];
-                if extra > 0 && g.items[j].glyph_id != super::GlyphId::new(0) {
-                    let original = g.ends[j] - (g.position(j) - offset);
-                    g.items[j].x_advance = (original + extra) as f32 / em(j) as f32;
-                }
-                offset += extra;
+            let original = g.ends[j] - prev;
+            prev = g.ends[j];
+            let width = widths.get(j - a).copied().unwrap_or(original);
+            if width != original && g.items[j].glyph_id != super::GlyphId::new(0) {
+                g.items[j].x_advance = width as f32 / em(j) as f32;
             }
-            g.ends[j] = g.ends[j].checked_add(offset).ok_or(Error::Overflow)?;
+            pos = pos.checked_add(width).ok_or(Error::Overflow)?;
+            g.ends[j] = pos;
         }
         a = end;
     }

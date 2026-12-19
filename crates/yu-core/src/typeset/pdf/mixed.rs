@@ -1101,6 +1101,21 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 color,
                             );
                         }
+                        // The discretionary mark has no manuscript bytes.
+                        // Paint it with the preceding run's style but never
+                        // report it as a selectable glyph or source range.
+                        if b == row.glyphs.end
+                            && let Ok(i) = runs.hyphens.binary_search_by_key(&b, |h| h.0)
+                        {
+                            canvas.text(
+                                Point::from_xy(x(b), y),
+                                std::slice::from_ref(runs.hyphens[i].1.as_ref()),
+                                run.face,
+                                "",
+                                size,
+                                color,
+                            );
+                        }
                         a = b;
                     }
                 }

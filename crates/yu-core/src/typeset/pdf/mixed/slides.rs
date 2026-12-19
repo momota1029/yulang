@@ -354,9 +354,8 @@ impl Area<'_> {
                 up = up.max(a);
                 down = down.max(b);
                 from = part.end;
-                let used = part.end_column - pieces[i].start_column;
                 let baseline = self.advance(cursor, up, i == 0);
-                let need = used + minimum(i, j + 1) + u64::from(inset(lines.len()));
+                let need = minimum(i, j + 1) + u64::from(inset(lines.len()));
                 // Once the line has started, do not displace earlier words
                 // below the obstacle to make room for one more word.
                 let Some(band) = self.band(baseline, up, down, need) else {

@@ -60,6 +60,7 @@ fn ends(widths: &[u64], keep: bool, shrink: u32) -> Vec<usize> {
         })
         .collect();
     let slot = Slot {
+        word: false,
         byte: widths.len() - 1,
         glyph: widths.len() - 1,
         glue: Glue {

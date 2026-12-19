@@ -17,6 +17,8 @@ pub trait BookTarget {
 }
 
 pub trait Page {
+    /// Empty source with a nonempty glyph run is an outline-only
+    /// discretionary mark. It has no selectable text.
     fn text(
         &mut self,
         at: Point,
@@ -101,8 +103,14 @@ impl Page for PdfPage<'_, '_> {
         } else {
             draw::color(self.surface, ink);
         }
-        self.surface
-            .draw_glyphs(at, items, self.fonts[face].clone(), text, size, false);
+        self.surface.draw_glyphs(
+            at,
+            items,
+            self.fonts[face].clone(),
+            text,
+            size,
+            text.is_empty(),
+        );
     }
     fn rule(&mut self, x: f32, y: f32, width: f32, height: f32, ink: [u8; 3]) -> Result<(), Error> {
         draw::rule(self.surface, x, y, width, height, ink)

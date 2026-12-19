@@ -24,6 +24,7 @@ pub(super) struct Run {
 }
 
 pub(super) struct Shaped {
+    pub hyphens: Vec<(usize, std::sync::Arc<KrillaGlyph>)>,
     pub wrapped: Option<Box<super::equations::Wrapped>>,
     pub glyphs: Glyphs,
     pub grid: Option<super::grid::Grid>,
@@ -196,6 +197,7 @@ pub(super) fn reflow<'a>(
         ));
     }
     let mut shaped = Shaped {
+        hyphens: vec![],
         wrapped: None,
         grid,
         reserved,
@@ -249,7 +251,11 @@ pub(super) fn reflow<'a>(
     let mut pieces = typeset::measure(
         &p.text,
         index,
-        text_width,
+        if p.english.is_some() {
+            u32::MAX
+        } else {
+            text_width
+        },
         *budget,
         &mut |i, start, text| {
             let first = shaped.glyphs.items.len();
@@ -315,7 +321,9 @@ pub(super) fn reflow<'a>(
             .push((boundary(range.start)?..boundary(range.end)?, *target));
     }
     let first = first_room;
-    if let Some(piece) = pieces.first() {
+    if p.english.is_none()
+        && let Some(piece) = pieces.first()
+    {
         let used = piece.end_column - piece.start_column;
         if used > u64::from(first) {
             return Err(typeset::Error::TooWide {
@@ -326,6 +334,27 @@ pub(super) fn reflow<'a>(
             .into());
         }
     }
+    let em = |i: usize| dims[shaped.owners[i]].0;
+    let mut slots = if p.glues.is_empty() {
+        vec![]
+    } else {
+        super::glue::slots(p, g, em, &mut pieces)?
+    };
+    let english = if p.english.is_some() {
+        Some(super::glue::english::EnglishLines::new(
+            p,
+            g,
+            &shaped.owners,
+            shapers,
+            em,
+            base,
+            &mut pieces,
+            &mut slots,
+            budget,
+        )?)
+    } else {
+        None
+    };
     let mut height = |g: &Glyphs, a: usize, b: usize, first: bool| {
         let (mut up, mut down) = match geo.frame.map(|f| f.ascent) {
             Some(ascent) => {
@@ -356,12 +385,6 @@ pub(super) fn reflow<'a>(
         }
         (up, down)
     };
-    let em = |i: usize| dims[shaped.owners[i]].0;
-    let slots = if p.glues.is_empty() {
-        vec![]
-    } else {
-        super::glue::slots(p, g, em, &mut pieces)?
-    };
     let inset = |i| full - text_width + if i == 0 { indent } else { 0 };
     let (planned, bands) = if let Some(area) = area.as_ref().filter(|a| a.variable()) {
         let reserve = shaped.label.as_ref().map_or(0, |(_, w)| *w + base as u64);
@@ -374,8 +397,12 @@ pub(super) fn reflow<'a>(
                 Ok(height(g, lo, hi, first))
             },
             |i, j| {
+                if let Some(plan) = &english {
+                    return reserve + plan.minimum(&pieces, i, j);
+                }
                 let start = if i == 0 { 0 } else { pieces[i - 1].end };
-                reserve + super::glue::minimum(&slots, start, pieces[j - 1].end)
+                reserve + pieces[j - 1].end_column - pieces[i].start_column
+                    + super::glue::minimum(&slots, start, pieces[j - 1].end)
             },
         )?;
         (Some(para), bands)
@@ -383,7 +410,19 @@ pub(super) fn reflow<'a>(
         (None, Vec::new())
     };
     let available = |i: usize| bands.get(i).map_or(full, |b| b.units) - inset(i);
-    let para = if slots.is_empty() {
+    let para = if let Some(plan) = english {
+        plan.layout(
+            p,
+            index,
+            g,
+            em,
+            &pieces,
+            available,
+            &slots,
+            planned,
+            &mut shaped.hyphens,
+        )?
+    } else if slots.is_empty() {
         let para = match planned {
             Some(para) => para,
             None => typeset::wrap(&pieces, text_width, first)?,

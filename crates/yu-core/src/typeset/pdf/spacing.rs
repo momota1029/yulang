@@ -43,7 +43,7 @@ pub(super) fn measure(
     result
 }
 
-fn is_opening(g: &Glyphs, text: &str, i: usize) -> bool {
+pub(super) fn is_opening(g: &Glyphs, text: &str, i: usize) -> bool {
     g.trim_open
         && g.items[i].x_advance == 1.
         && text[g.items[i].text_range.clone()]
