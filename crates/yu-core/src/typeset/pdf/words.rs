@@ -52,6 +52,48 @@ impl Hyphenation {
     /// Emit candidate byte boundaries in increasing order. The caller
     /// chooses line breaks and checks shaped glyph cluster boundaries.
     pub fn points(&self, text: &str, mut emit: impl FnMut(usize)) {
+        self.tokens(text, |offset, word, key, override_points| {
+            // An author's exact exception can include a mixed-case name
+            // or explicitly allow a shorter fragment than the patterns.
+            let points = if override_points.is_some() {
+                override_points
+            } else if word.len() < LEFT + RIGHT
+                || !word.as_bytes()[1..].iter().all(u8::is_ascii_lowercase)
+            {
+                return;
+            } else {
+                standard_exception(key)
+            };
+            if let Some(points) = points {
+                for &point in points {
+                    emit(offset + usize::from(point));
+                }
+                return;
+            }
+            let mut at = 0;
+            for part in hypher::hyphenate(key, hypher::Lang::English) {
+                at += part.len();
+                if at < word.len() {
+                    emit(offset + at);
+                }
+            }
+        });
+    }
+
+    /// Match author exceptions for backends with their own line breaking.
+    /// Offsets in a match are relative to the beginning of the word.
+    pub fn overrides(&self, text: &str, mut emit: impl FnMut(std::ops::Range<usize>, &[u8])) {
+        if self.exceptions.is_none() {
+            return;
+        }
+        self.tokens(text, |offset, word, _, points| {
+            if let Some(points) = points {
+                emit(offset..offset + word.len(), points);
+            }
+        });
+    }
+
+    fn tokens(&self, text: &str, mut emit: impl FnMut(usize, &str, &str, Option<&[u8]>)) {
         // Keep a whole token intact for classification. Splitting into
         // letter runs first would hyphenate parts of URLs and identifiers.
         let separator = |c: char| {
@@ -85,31 +127,12 @@ impl Hyphenation {
             } else {
                 word
             };
-            // An author's exact exception can include a mixed-case name
-            // or explicitly allow a shorter fragment than the patterns.
-            let points = if let Some(points) = self.exceptions.as_ref().and_then(|map| map.get(key))
-            {
-                Some(points.as_slice())
-            } else if word.len() < LEFT + RIGHT
-                || !word.as_bytes()[1..].iter().all(u8::is_ascii_lowercase)
-            {
-                continue;
-            } else {
-                standard_exception(key)
-            };
-            if let Some(points) = points {
-                for &point in points {
-                    emit(offset + usize::from(point));
-                }
-                continue;
-            }
-            let mut at = 0;
-            for part in hypher::hyphenate(key, hypher::Lang::English) {
-                at += part.len();
-                if at < word.len() {
-                    emit(offset + at);
-                }
-            }
+            let points = self
+                .exceptions
+                .as_ref()
+                .and_then(|map| map.get(key))
+                .map(Vec::as_slice);
+            emit(offset, word, key, points);
         }
     }
 }
