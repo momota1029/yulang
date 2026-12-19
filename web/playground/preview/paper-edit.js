@@ -7,8 +7,13 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
     const owns = (map, entry) => (entry.file || map.file) === active();
     const caret = () => source.selectionDirection === "backward" ? source.selectionStart : source.selectionEnd;
 
-    // Only an inline call can give way to a string. Leave standalone blocks,
-    // headings and multiline commands at their original navigation targets.
+    // Replacing a declaration or citation could move the numbering of
+    // later items in the editing view. Let those sites open in source.
+    function numbered(text) {
+        return text.startsWith("$$:") ||
+            /\\(?:[\p{ID_Continue}]+::)*(?:label|tag|bib|bibliography|bibliography_with|note)(?!\p{ID_Continue})/u.test(text);
+    }
+
     function atCursor(frame) {
         if (spelling && source.selectionStart >= spelling.start && source.selectionEnd <= spelling.end) return spelling;
         if (source.selectionStart !== source.selectionEnd) return;
@@ -20,13 +25,17 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         const {start, end} = entry.source;
         const bytes = encoder.encode(source.value);
         const text = decoder.decode(bytes.subarray(start, end));
-        if (text.includes("\n") || text.startsWith("$$") || !/^(?:\\|\$|\[)/.test(text)) return;
-        // An outer embedding can also have the same placement. Require
-        // neighbouring ink outside this call in the same paragraph.
-        if (!map.entries.some(e => e.placement.paragraph === entry.placement.paragraph &&
-            owns(map, e) && (e.source.end <= start || e.source.start >= end))) return;
+        if (numbered(text) || !/^(?:\\|\$|\[)/.test(text)) return;
+        const display = text.startsWith("$$");
+        if (!display && text.includes("\n")) return;
+        const block = display || !map.entries.some(e => e.placement.paragraph === entry.placement.paragraph &&
+            owns(map, e) && (e.source.end <= start || e.source.start >= end));
+        // Do not guess the effects of a standalone function, chapter
+        // import or statement. Support plain title lines and mathematics.
+        if (block && !text.startsWith("$") &&
+            !/^\\(?:title|author|affiliation|abstract|keywords):[ \t]+[^$\\]+$/.test(text)) return;
         const first = decoder.decode(bytes.subarray(0, start)).length;
-        return {file: active(), start: first, end: first + text.length};
+        return {file: active(), start: first, end: first + text.length, block, display};
     }
 
     function paint() {
@@ -143,7 +152,8 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
             const stop = end + value.length - previous.length;
             // Keep the interval editable even while its delimiters are
             // unbalanced, but never consume an edit in the surrounding text.
-            if (stop <= start || value.slice(start, stop).includes("\n") ||
+            const raw = value.slice(start, stop);
+            if (stop <= start || numbered(raw) || (!spelling.display && raw.includes("\n")) ||
                 !value.startsWith(previous.slice(0, start)) || !value.endsWith(previous.slice(end))) {
                 spelling = undefined;
             } else spelling.end = stop;
