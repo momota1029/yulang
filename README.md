@@ -132,6 +132,20 @@ When unset, the CLI looks in `share/yulang/fonts` under the same installation
 prefix as `bin/yulang`, then asks `kpsewhich` for any missing files.
 See the [verification steps](notes/verification/yumark-latin-modern.md) (in Japanese).
 
+For two columns and full-width figures or tables, see the
+[journal example](examples/yumark_journal/README.md).
+To produce editable LaTeX, select the writer in the
+[LaTeX example](examples/yumark_latex/main.yu) and run the same CLI.
+
+```sh
+yulang examples/yumark_latex/main.yu -o paper.tex
+pdflatex -no-shell-escape paper.tex
+pdflatex -no-shell-escape paper.tex
+```
+
+The first line of the generated file identifies the engine. The Japanese
+example uses XeLaTeX. See [supported elements and limits](examples/yumark_latex/README.md).
+
 To build the website (playground and guide), see
 [`web/docs/README.md`](web/docs/README.md).
 

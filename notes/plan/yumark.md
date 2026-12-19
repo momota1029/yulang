@@ -23,6 +23,17 @@ Status: Draft
 
 出典　2026-12-19 のユーザー決定（実原稿の範囲、段抜き、紙面上での展開）。
 
+## 原稿から LaTeX を書き出す〔2026-12-19〕
+
+原稿が書き手を選ぶ。[LaTeX の例](../../examples/yumark_latex/README.md)を
+pdfLaTeX で、[二段組みの和文例](../../examples/yumark_journal/README.md)の
+書き手を替えたものを XeLaTeX で検査する。図表、数式、前方参照、文献を再編集できる
+ソースで渡す。既存の TeX 原稿を読み取る逆方向の変換は引き続き設計段階である。
+
+[二段組み、紙面編集、LaTeX の検査手順](../verification/2026-12-19-yumark-journal.md)を参照。
+
+出典　2026-12-19 のユーザー決定（LaTeX の書き手と arXiv 向けの利用）。
+
 ## プログラムで図を作り、型を調べながら組む〔2026-12-19〕
 
 [一つの波から花を描く](../../examples/yumark_graphics/README.md)と
