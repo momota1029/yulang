@@ -314,25 +314,30 @@ out 42
 同じ参照が二度あれば手順も二度現れる。原稿の取得時にはこの木をたどらない。
 ファイル探索、名前解決、送出から木への変換はこの核の前提である。
 
-[標準モジュール](../../lib/std/yumark/)は、入口の単純な glob で選ぶ。
-[二章の例](../../examples/yumark_book/main.yu)は印刷用と HTML を切り替える。
+[基本の宣言](../../lib/std/yumark/)と[文書用のモジュール](../../lib/std/mark/)は、
+親原稿の `use` で選ぶ。[二章の例](../../examples/yumark_book/main.yu)は印刷用と HTML を切り替える。
+`format` から `article` までの六つは従来の `std::yumark` からも同じ宣言を開ける。
 
 | 入口の宣言 | 役割 |
 |---|---|
-| `use std::yumark::format::*` | `Format`、`RenderInline`、`JoinInline`、`RenderBlock`、`blocks` |
-| `use std::yumark::html::*` | HTML の文字列、行内テキストのエスケープ、段落、段落列 |
-| `use std::yumark::math::*` | `html` 用の行内・独立数式の MathML。`html` は著者が定義することもできる |
-| `use std::yumark::paper::*` | `typeset` が読む文字列の段落列。段落を含む章を結合するときは各章の全段落を順に保持する |
-| `use std::yumark::typeset::*` | `math_pdf` 用の数式の箱、書体、段落、採番、参照、目次と出力 |
-| `use std::yumark::article::*` | 和文の A4 版面、表題、要旨、見出し、脚注、目次、`write_article` |
+| `use std::mark::format::*` | `Format`、`RenderInline`、`JoinInline`、`RenderBlock`、`blocks` |
+| `use std::mark::html::*` | HTML の文字列、行内テキストのエスケープ、段落、段落列 |
+| `use std::mark::math::*` | `html` 用の行内・独立数式の MathML。`html` は著者が定義することもできる |
+| `use std::mark::paper::*` | `typeset` が読む文字列の段落列。段落を含む章を結合するときは各章の全段落を順に保持する |
+| `use std::mark::typeset::*` | `math_pdf` 用の数式の箱、書体、段落、採番、参照、目次と出力 |
+| `use std::mark::article::*` | 和文の A4 版面、表題、要旨、見出し、脚注、目次、`write_article` |
+| `use std::mark::theorem::*` | 定理、補題、定義、命題、系とその参照、証明 |
+| `use std::mark::table::*` | 題付きの表、行や列から表を作る関数 |
+| `use std::mark::bibliography::*` | 書誌の読み込みと書式、文献の引用と一覧 |
 
 各モジュールの宣言は Yulang で記述し、著者の宣言と同じ手順で辞書を作る。
 読み込んだ宣言の構文木は prelude ごとに共有する。入口の `std` がローカルの
-モジュールなら通常の名前解決に従う。個別名の指定や再公開、子の内部で独立に
-形式を開くことは今回の対象外である。文字列の段落列を使う `paper` と、書体と位置を保持する
+モジュールなら通常の名前解決に従う。子の内部で独立に形式を開くことは今回の対象外である。
+文字列の段落列を使う `paper` と、書体と位置を保持する
 `typeset` では、同じ名前の描画先に与える辞書が異なる。どちらかを選ぶ。
 [三章の和文論文](../../examples/yumark_article/main.yu)は `format`、`typeset`、
-`article` を使う。数式の HTML も組版用の列から生成する。
+`article` に加えて `theorem`、`table`、`bibliography` を開く。
+数式の HTML も組版用の列から生成する。
 
 [実行を伴う標準モジュール](../../crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs)は
 独立した字句環境で宣言を集める。`article` から開く `typeset` と入口から開く
@@ -1409,9 +1414,13 @@ typeset を含むプログラムに読み込む。既存の宣言と同じく操
 
 ### 定理と証明の標準モジュール
 
-2026-12-18 のユーザー決定により、`std::yumark::typeset::*` または
-`std::yumark::article::*` を使う原稿の入口で [std::mark](../../lib/std/mark.yu) を開く。
-同名のローカル宣言を優先する。`use std::mark::*` を重ねても同じ定義を参照する。
+確定（2026-12-19 のユーザー決定）。定理や証明を使う親原稿は
+[theorem](../../lib/std/mark/theorem.yu) を `use std::mark::theorem::*` で開く。
+2026-12-18 に採用した `typeset` または `article` に伴う `std::mark` の自動取り込みは廃止した。
+[std::mark](../../lib/std/mark.yu) には、自作の環境で `label` の操作を扱う `labelled` を残す。
+[観察と補題の例](../../examples/yumark_references/main.yu)は二つの入口を併用する。
+
+同名のローカル宣言は一括取り込みより優先する。
 核では [Frame.answer と nearest](../../lean/Fresh/ModuleScope.lean) の
 `opened` に通常の一括取り込みと同じ候補を置く。どの標準モジュールを読み込むかは
 Rust のリンク処理が決める。新しい核の項や組み込みの証明命令は加えない。
@@ -1421,9 +1430,11 @@ Rust のリンク処理が決める。新しい核の項や組み込みの証明
 | `\definition(ref="parity"){本文}` | `\definition_ref("parity")` | 定義1 |
 | `\lemma(ref="odd"){本文}` | `\lemma_ref("odd")` | 補題2 |
 | `\theorem(ref="square"){本文}` | `\theorem_ref("square")` | 定理3 |
+| `\proposition(ref="step"){本文}` | `\proposition_ref("step")` | 命題4 |
+| `\corollary(ref="sum"){本文}` | `\corollary_ref("sum")` | 系5 |
 
 [定理と式の参照](../../spec/yumark.md#定理と式の参照確定印刷用テンプレート)に従い、
-`ref` を省いても番号を付ける。三種類は章・節内で定理の番号列を共有し、式は別に数える。
+`ref` を省いても番号を付ける。標準の五種類は章・節内で定理の番号列を共有し、式は別に数える。
 参照の種類は分け、同一名の重複、種類違い、未定義を診断する。組版側の
 `statement` と `cite` を公開し、見出しと参照の組を Yulang で定義する。
 
@@ -1433,6 +1444,27 @@ Rust のリンク処理が決める。新しい核の項や組み込みの証明
 [複数章の見本](../../examples/yumark_article/method.yu)は `ink` で両端の色、
 `heading_font` で見出しの書体を指定し、間の本文と式の書式を保つ。
 [作例と照合手順](../verification/2026-12-18-yumark-mark.md)を参照。
+
+### 表と文献の標準モジュール
+
+入口の分割は[確定](../../spec/yumark.md#定理表文献の標準モジュール確定組版用の原稿)
+（2026-12-19 のユーザー決定）。以下は[奇数の和の例](../../examples/yumark_packages/notes/main.yu)で
+使える実装の範囲である。
+
+- [table](../../lib/std/mark/table.yu) の `\table:totals[題]{本文}` は、題を描き始めるときに
+  `totals` の登録を受け取る。表題のない表も `table_rows 見出し 変換 データ` で作れる。
+  各データを一行ずつ文字列のリストに変換し、見出しを先頭に置いて `grid` へ渡す。
+  `table_columns` は列の長さを検査してから行へ並べ直す。空の列や長さの違う列は診断する。
+- [bibliography](../../lib/std/mark/bibliography.yu) の `read_many 書式 パス列` は、
+  `references` で各ファイルを読み、結果を引数の順に連結する。`english_reference` の代わりに
+  自作の書式関数を渡せる。`cite_many` は各キーの `bib` を区切り文字でつなぐ。
+  個々の参照が残るので、本文での初出順に番号が付き、各番号から対応する文献へ移動できる。
+
+`table` の `grid` と `tabular`、`bibliography` の `bib`、`references`、`bibliography` などは
+`typeset` の宣言を再公開する。両方の経路から開いても同じ宣言を指す。核では既存の関数適用、
+リストの操作と effect の捕捉を使う。ファイルの読み出しと書誌の解析は核の外にある。
+[移行手順](../../examples/yumark_packages/README.md)と
+[文献の順序・重複・編集後の回復の検査](../../tools/census/yumark_packages.py)を参照。
 
 ### 著者が定義する環境と PDF の相互参照
 

@@ -64,31 +64,45 @@ LaTeX の環境名を一つずつコマンドに追加することは到達条�
 
 ### パッケージを選ぶ
 
+確定（2026-12-19 のユーザー決定）。定理・証明、表、文献は使うものを
+[親原稿](../../spec/yumark.md#定理表文献の標準モジュール確定組版用の原稿)で開く。
+[方眼紙の例](../../examples/yumark_packages/main.yu)では、子の章で表を使うため `table` を選ぶ。
+
 ```text
 use std::mark::format::*
 use std::mark::typeset::* without figure
+use std::mark::table::*
 use std::mark::article::*
 use std::mark::amsmath::*
 use std::mark::jlreq::*
 
 write_japanese(lines=34, running = "道のりと距離", manuscript::get())
+
 ...
 ```
 
 `format`、`html`、`paper`、`math`、`typeset`、`article` には従来の `std::yumark`
-からも同じ宣言を開ける。`std::mark::*` は従来どおり定理、補題、定義、証明の入口である。
+からも同じ宣言を開ける。定理と証明を使う原稿では `use std::mark::theorem::*` を明示する。
 `typeset` の `figure name title body` と `tabular name title body` は従来のまま使える。
 上の例では `without figure` で図の関数を一つに絞る。
 
-| モジュール | 使い方 | 初版の範囲 |
+| `std::mark` のモジュール | 使い方 | 役割 |
 |---|---|---|
 | `amsmath` | `\equation_ref(step)`、`\equation_text(step)[式]` | 参照値を受け取り、式番号だけ、または前に語を添えて出す。式以外を指すと解決時に診断する |
 | `amsmath` | `overset(3,a)`、`underset(3,a)` | 数式の第2引数の上または下に第1引数を置く |
-| `jlreq` | `\figure:routes[題]{本文}`、`\table:values[題]{本文}` | 図と表は別々に採番する。題と本文を中央に置く |
+| `theorem` | `\lemma:odd{本文}`、`\proof{本文}` | 定理・補題・定義・命題・系で番号を共有する。証明には見出しと末尾の印を付ける |
+| `table` | `\table:values[題]{本文}`、`table_rows`、`table_columns` | 行または列から表を作る。題付きの表には図と別に番号を付ける |
+| `bibliography` | `\bib("rules")`、`\bibliography("refs.bib")`、`read_many`、`cite_many` | 書誌を読み込み、本文の初出順に引用番号を付ける |
+| `jlreq` | `\figure:routes[題]{本文}` | 図に番号を付け、題と本文を中央に置く |
 | `jlreq` | `write_japanese` | 横書き A4 一段。字数 `chars`、行数 `lines`、文字サイズ `em`、行送り `leading`、字下げの字数 `indent`、柱 `running` を指定できる |
 
-両モジュールは Yumark 向けに Yulang で書いた小さな部品である。LaTeX の同名パッケージとの
+`amsmath`、`jlreq` は Yumark 向けに Yulang で書いた部品である。LaTeX の同名パッケージとの
 互換性や和文組版要件全体への適合は検証の対象外とする。
+
+[移行表](../../examples/yumark_packages/README.md)と[奇数の和の原稿](../../examples/yumark_packages/notes/main.yu)に、
+定理・表・文献を併用する例をまとめた。[回帰検査](../../tools/census/yumark_packages.py)では、
+表1、命題1、系2へのリンクと、BibTeX と TOML にまたがる引用の順を確かめる。
+同じキーを両方に登録した場合の診断と、取り消した後の HTML も照合する。
 
 ## 定理と証明のライブラリ〔2026-12-18〕
 
@@ -101,7 +115,8 @@ Wasm で紙面と原稿位置、編集後の一括実行との一致を確認す
 
 [組版の設計](../design/yumark-typesetting.md#定理と証明の標準モジュール)・
 [検証記録](../verification/2026-12-18-yumark-mark.md)。
-`typeset` または `article` を使う入口で [std::mark](../../lib/std/mark.yu) を開く。
+当初は `typeset` または `article` を選ぶと `std::mark` を自動で開いた。
+2026-12-19 に[定理と証明の明示的な取り込み](#パッケージを選ぶ)に変更した。
 [一ページの作例](../../examples/yumark_theorem/main.yu)では定義・補題・定理を順に置き、
 前方参照と二つの証明を使う。複数章の見本も証明の見出しと末尾の印を自動で付ける形に移した。
 

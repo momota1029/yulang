@@ -173,6 +173,25 @@ say ((build (paper {tag:0,})).paragraphs)
 親の handler、`use` と同じ経路、空白とコロンによる省略形）。
 [実装範囲](../notes/design/yumark-typesetting.md#子モジュールの原稿)を参照。
 
+### 定理・表・文献の標準モジュール〔確定、組版用の原稿〕
+
+親原稿のプリアンブルで、本文や章に必要な宣言を選ぶ。
+
+| 入口の例 | 使えるコマンドの例 |
+| --- | --- |
+| `use std::mark::theorem::*` | `\theorem:odd{本文}`、`\lemma{本文}`、`\proof{本文}` |
+| `use std::mark::table::*` | `\table:values[題]{本文}` |
+| `use std::mark::bibliography::*` | `\bib("rules")`、`\bibliography("refs.bib")` |
+
+`typeset` や `article` を開いても、定理や証明の名前は暗黙には入らない。
+従来 `use std::mark::*` で定理を使っていた原稿でも `theorem` を明示する。
+題の付いた表は `jlreq` から `table` に移す。本文での参照値の宣言と採番の規則は変わらない。
+
+出典　2026-12-19 のユーザー決定（`std::mark` 配下の文書モジュールの分割、
+定理・証明の明示的な取り込み、既存原稿の移行）。
+[移行表](../examples/yumark_packages/README.md)と
+[三つのモジュールを使う原稿](../examples/yumark_packages/notes/main.yu)を参照。
+
 ### 章の値を使う〔確定、実行用の文書〕
 
 本文の `\chapter1::odd` は、Yulang の式 `chapter1::odd` の値をその位置で描く。
@@ -716,7 +735,9 @@ $$
 
 ### 定理と式の参照〔確定、印刷用テンプレート〕
 
-定理環境は Yulang の関数で定義する。標準の書き方は次の通りである。
+定理環境は Yulang の関数で定義する。次の例では、親原稿で
+[定理のモジュール](#定理表文献の標準モジュール確定組版用の原稿)と
+`std::mark::typeset::*` を開いておく。
 
 ```text
 \theorem(ref="pyth"){直角三角形では次の式が成り立つ。
