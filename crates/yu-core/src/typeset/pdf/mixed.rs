@@ -133,6 +133,9 @@ pub struct Paragraph {
     /// Forbid page breaks inside this paragraph or immediately after it.
     pub keep_whole: bool,
     pub keep_next: bool,
+    /// Use the whole text frame in a two-column body. Group consecutive
+    /// paragraphs with keep_next when a caption belongs to the same panel.
+    pub full_width: bool,
     /// Place this paragraph below the body, on the page containing
     /// the indicated (body paragraph, byte). Supply attachments last.
     pub bottom_at: Option<(usize, usize)>,
@@ -592,6 +595,7 @@ pub fn layout_book_deferred<T: BookTarget>(
         let parent = paragraphs[i].bottom_at.map_or(i, |(anchor, _)| anchor);
         if let (Some(c), Some(n)) = (book.columns, &narrow)
             && parent >= c.start
+            && !paragraphs.get(parent).is_some_and(|p| p.full_width)
         {
             n
         } else {

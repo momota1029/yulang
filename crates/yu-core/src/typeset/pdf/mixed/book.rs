@@ -1,5 +1,6 @@
 //! Page policy for the mixed renderer. The line breaker uses full
-//! width before the column marker and one column afterwards. Only painting and destinations use the parity.
+//! width before the column marker and for spanning panels, and one column
+//! otherwise. Only painting and destinations use the parity.
 use super::{Error, Settings};
 
 #[derive(Clone, Copy)]

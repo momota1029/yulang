@@ -1,4 +1,4 @@
-//! Two-column page cuts with one optional full-width prefix. The suffix
+//! Two-column page cuts. In the common case with no spanning panels the suffix
 //! table depends on the regular column height only. Only the opening
 //! spread has shorter columns, so it needs no extra dimension in the DP.
 use super::{
@@ -7,6 +7,9 @@ use super::{
     pagination, typeset,
 };
 use std::cmp::Reverse;
+
+mod spanning;
+pub(super) use spanning::plan as plan_spanning;
 
 pub(super) struct Region {
     pub end: usize,
@@ -22,7 +25,29 @@ struct Lines<'a> {
     bound: usize,
 }
 
-impl Lines<'_> {
+impl<'a> Lines<'a> {
+    fn measure(rows: &'a mut [Row], metrics: Metrics) -> Result<Self, Error> {
+        let Metrics {
+            height,
+            leading,
+            gap,
+        } = metrics;
+        chain(rows, height, leading, gap)?;
+        let mut total = 0u64;
+        let n = rows.len();
+        let mut inside = vec![false; n + 1];
+        for i in 0..n {
+            total = total.checked_add(rows[i].extra).ok_or(Error::Overflow)?;
+            rows[i].extra = total;
+            inside[i] = i > 0 && rows[i - 1].paragraph == rows[i].paragraph;
+        }
+        Ok(Self {
+            rows,
+            inside,
+            bound: (height.get() / leading).saturating_add(1) as usize,
+        })
+    }
+
     fn used(&self, i: usize, j: usize) -> u64 {
         let a = &self.rows[i];
         let b = &self.rows[j - 1];
@@ -53,26 +78,9 @@ pub(super) fn plan(
     front: usize,
     space: u64,
 ) -> Result<Vec<Region>, Error> {
-    let Metrics {
-        height,
-        leading,
-        gap,
-    } = metrics;
-    let full = u64::from(height.get());
-    chain(rows, height, leading, gap)?;
-    let mut total = 0u64;
-    let n = rows.len();
-    let mut inside = vec![false; n + 1];
-    for i in 0..n {
-        total = total.checked_add(rows[i].extra).ok_or(Error::Overflow)?;
-        rows[i].extra = total;
-        inside[i] = i > 0 && rows[i - 1].paragraph == rows[i].paragraph;
-    }
-    let lines = Lines {
-        rows,
-        inside,
-        bound: (height.get() / leading).saturating_add(1) as usize,
-    };
+    let full = u64::from(metrics.height.get());
+    let lines = Lines::measure(rows, metrics)?;
+    let n = lines.rows.len();
     let mut regions = Vec::new();
     let mut top = 0;
     let mut bottom = full;
@@ -89,8 +97,8 @@ pub(super) fn plan(
             right: false,
             new_page: true,
         });
-        bottom -= prefix(rows, front);
-        top = lines.used(0, front) - prefix(rows, front) + space;
+        bottom -= prefix(lines.rows, front);
+        top = lines.used(0, front) - prefix(lines.rows, front) + space;
     }
 
     // Every two regular columns fit on one page. For each suffix store

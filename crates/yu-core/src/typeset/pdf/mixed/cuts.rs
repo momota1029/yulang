@@ -62,7 +62,15 @@ pub(super) fn place(
     }
     let regions = if let Some(c) = columns {
         let front = ranges.get(c.start).map_or(n, |r| r.start);
-        super::columns::plan(&mut rows[..n], metrics, front, u64::from(c.before) * 1000)?
+        let space = u64::from(c.before) * 1000;
+        if paragraphs
+            .get(c.start..body)
+            .is_some_and(|ps| ps.iter().any(|p| p.full_width))
+        {
+            super::columns::plan_spanning(&mut rows[..n], metrics, front, space, paragraphs)?
+        } else {
+            super::columns::plan(&mut rows[..n], metrics, front, space)?
+        }
     } else {
         let layout = pages(&mut rows[..n], lengths, height, leading, gap)?;
         let mut end = 0;
