@@ -1,0 +1,43 @@
+use std::mark::typeset::*
+use std::mark::*
+
+// The family distinguishes reference targets. The numbering handler counts
+// statements of every family together in the order they reach the page.
+pub named_statement(family, title, ref, d: _ -> [typography, label] _) =
+    my (caption, name, body) = labelled d(paper {site:"",}) title ref
+    statement family caption name body
+
+pub theorem({ref = ""}, d: _ -> [typography, label] _) = named_statement "theorem" "定理" ref d
+pub lemma({ref = ""}, d: _ -> [typography, label] _) = named_statement "lemma" "補題" ref d
+pub definition({ref = ""}, d: _ -> [typography, label] _) = named_statement "definition" "定義" ref d
+
+pub proposition({ref = ""}, d: _ -> [typography, label] _) = named_statement "proposition" "命題" ref d
+pub corollary({ref = ""}, d: _ -> [typography, label] _) = named_statement "corollary" "系" ref d
+
+pub proposition_ref name = cite "proposition" name
+pub corollary_ref name = cite "corollary" name
+pub theorem_ref name = cite "theorem" name
+pub lemma_ref name = cite "lemma" name
+pub definition_ref name = cite "definition" name
+
+// Render the body once, outside the styles of both marks.
+pub proof({ink = current().ink, heading_font = current().fonts}, d: _ -> [typography] _) =
+    my body = fragment d
+    my p = paper {site:"",}
+    my start = color(with_family(p.render_inline "証明　", heading_font), ink)
+    my marked = case body.items:
+        [first,..rest] -> if first.kind == "paragraph": [first] + start.items + rest
+            else: (p.render_block start).items + body.items
+        _ -> (p.render_block start).items
+    // Source ranges can close after the last display. A display cannot
+    // carry inline text, so give the mark a paragraph of its own there.
+    my $inline = true
+    for part in body.items:
+        if part.kind == "paragraph": &inline = true
+        if part.kind == "display" or part.kind == "grid" or part.kind == "sketch" or part.kind == "drawing": &inline = false
+    my gap = if $inline: "1000 * 1 1 0 0 1 keep" else: "0 * 1 1 0 0 1"
+    my space = span {font:current(),kind:"glue",content:gap,target:cite "" ""}
+    my mark = color(p.render_inline "□", ink)
+    my end = phrase {items:[space] + mark.items,}
+    my tail = if $inline: end.items else: (p.render_block end).items
+    rows {items:marked + tail,}

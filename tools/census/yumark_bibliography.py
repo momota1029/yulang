@@ -12,7 +12,17 @@ from pypdf import PdfReader
 
 def check(binary, math, mincho, gothic, directory):
     examples = Path(__file__).resolve().parents[2] / "notes/verification"
-    header = "use std::mark::format::*\nuse std::mark::typeset::*\noutput manuscript::get()\n...\n"
+    header = """use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::theorem::*
+use std::mark::table::*
+use std::mark::bibliography::*
+
+output manuscript::get()
+
+...
+
+"""
     sample = (examples / "yumark-bibliography.yum").read_text()
     source = directory / "article.yu"
     page = directory / "article.html"

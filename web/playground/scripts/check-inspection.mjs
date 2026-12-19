@@ -94,8 +94,7 @@ export async function checkInspection(preview) {
     await preview.locator("#filename").filter({hasText:"conclusion.yu"}).waitFor();
     assert.equal(await selection(), "\\books()");
     await tab("method");
-    // The child's proof command is brought into scope by the parent's
-    // typesetting prelude. It is not declared in either editor buffer.
+    // The parent imports the theorem module for all chapters.
     await command(source, "\\proof(", "\\proo(", "proof");
     assert.equal(await input.inputValue(), source);
     const start = source.indexOf("experiment::results") + "experiment::".length;

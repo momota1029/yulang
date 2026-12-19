@@ -91,6 +91,9 @@ struct Bundled {
 pub(super) enum ScriptModule {
     Typeset,
     Mark,
+    Table,
+    Theorem,
+    Bibliography,
     Amsmath,
     Jlreq,
     Article,
@@ -107,6 +110,9 @@ impl ScriptModule {
         ("std::mark::typeset", Self::Typeset),
         ("std::yumark::typeset", Self::Typeset),
         ("std::mark", Self::Mark),
+        ("std::mark::table", Self::Table),
+        ("std::mark::theorem", Self::Theorem),
+        ("std::mark::bibliography", Self::Bibliography),
         ("std::mark::amsmath", Self::Amsmath),
         ("std::mark::jlreq", Self::Jlreq),
         ("std::mark::article", Self::Article),
@@ -124,6 +130,9 @@ impl ScriptModule {
         }
         let source = match self {
             Self::Typeset => include_str!("../../../../../../lib/std/yumark/typeset.yu"),
+            Self::Table => include_str!("../../../../../../lib/std/mark/table.yu"),
+            Self::Theorem => include_str!("../../../../../../lib/std/mark/theorem.yu"),
+            Self::Bibliography => include_str!("../../../../../../lib/std/mark/bibliography.yu"),
             Self::Amsmath => include_str!("../../../../../../lib/std/mark/amsmath.yu"),
             Self::Jlreq => include_str!("../../../../../../lib/std/mark/jlreq.yu"),
             Self::Mark => include_str!("../../../../../../lib/std/mark.yu"),

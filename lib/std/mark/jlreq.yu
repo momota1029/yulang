@@ -2,17 +2,8 @@ use std::mark::typeset::*
 use std::mark::article::*
 use std::mark::*
 
-// Draw a caption once, in its own label handler. Numbering follows the
-// final order of the assembled rows, including embedded chapters.
-my illustrated(family, prefix, title: _ -> [typography, label] _, body: _ -> [typography] _) = {
-    my (tag, name, text) = labelled title(paper {site:"",}) prefix ""
-    numbered_caption family name tag text: fragment body
-}
-my center = para {align:"center",indent:0,before:6}
 pub figure(title: _ -> [typography, label] _, body: _ -> [typography] _) =
-    paragraph(illustrated "figure" "図" title body, center)
-pub table(title: _ -> [typography, label] _, body: _ -> [typography] _) =
-    paragraph(illustrated "table" "表" title body, center)
+    illustrated "figure" "図" title body
 
 // One-column horizontal A4. Measure the grid in full-width characters
 // and lines, and take the first-line indent in characters.

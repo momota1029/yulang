@@ -1,0 +1,49 @@
+use std::mark::typeset::{*, bib, bibliography, references, bibliography_with, work, entry}
+
+pub use bib
+pub use bibliography
+pub use references
+pub use bibliography_with
+pub use work
+pub use entry
+
+// Preserve each citation as a reference so every mark is linked to its
+// own work and the compositor can still assign numbers on first use.
+pub cite_many(keys: list str) = case keys:
+    [] -> (paper {site:"",}).render_inline ""
+    [first,..rest] ->
+        my p = paper {site:"",}
+        my comma = p.render_inline ", "
+        my $line = bib first
+        for key in rest:
+            &line = p.join_inline($line, p.join_inline comma bib(key))
+        $line
+
+pub read_many(format, paths: list str) = case paths:
+    [] -> []
+    [first,..rest] ->
+        my $books = references format first
+        for path in rest:
+            &books = $books + references format path
+        $books
+
+my part prefix value suffix = if value == "": "" else: prefix + value + suffix
+
+my clause before after =
+    if before == "": after
+    else if after == "": before
+    else if before.ends_with "." or before.ends_with "?" or before.ends_with "!": before + " " + after
+    else: before + ". " + after
+
+pub english_reference {
+    key, authors, title = "", year = "", journal = "", booktitle = "", volume = "",
+    number = "", pages = "", publisher = "", doi = "", url = "", edition = "", note = ""
+} =
+    my venue = journal + part " " booktitle "" + part " " publisher ""
+    my locator = if doi == "": url else: "doi:" + doi
+    my range = (pages.split "--").join "–"
+    my credit = authors.join(", ") + part " (" year ")"
+    my issue = venue + part " " volume "" + part "(" number ")" + part " pp. " range "" + part " " edition ""
+    my description = clause(clause credit.trim title, issue.trim)
+    my text = clause(clause description note, locator)
+    if text == "": key else: text

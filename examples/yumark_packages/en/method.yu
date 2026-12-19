@@ -8,7 +8,12 @@ my paths() = {
         &segments = $segments + [(6000,y,6400,y)]
     sketch 6600 8600 55 $segments
 }
-my lengths() = grid [["East","North","Walk","Direct"],["3","4","7","5"],["6","8","14","10"],["5","0","5","5"]]
+my lengths() = table_columns [
+    ["East", "3", "6", "5"],
+    ["North", "4", "8", "0"],
+    ["Walk", "7", "14", "5"],
+    ["Direct", "5", "10", "5"]
+]
 
 my panel_with_title(kind, tag, title: _ -> [typography, label] _, body: _ -> [typography] _) = {
     my (caption, key, text) = labelled title(paper {site:"",}) tag ""

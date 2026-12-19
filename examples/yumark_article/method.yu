@@ -4,13 +4,12 @@ my center = para {align:"center",indent:0,before:6}
 my ink = rgb {red:22,green:54,blue:82}
 my claim(name, d: _ -> [typography] _) = together:color(theorem {ref:name,} d, ink)
 
-my scores() = {
-    my $cells = [["一頁目","二頁目","三頁目","全ページ","末尾を除く"]]
-    for p in experiment::results:
-        my n = p.lines
-        &cells = $cells + [[n[0].show,n[1].show,n[2].show,p.all.show,p.except_last.show]]
-    color paragraph(tabular "scores" "各ページの行数と余白の二乗和" grid($cells), center) ink
-}
+my cells(p: experiment::placement) =
+    my n = p.lines
+    [n[0].show, n[1].show, n[2].show, p.all.show, p.except_last.show]
+my scores() =
+    my headings = ["一頁目","二頁目","三頁目","全ページ","末尾を除く"]
+    color paragraph(tabular "scores" "各ページの行数と余白の二乗和" table_rows(headings, cells, experiment::results), center) ink
 
 my strip(p: experiment::placement, y) = {
     my $lines = []

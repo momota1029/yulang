@@ -23,6 +23,7 @@ try {
         "use std::mark::format::*",
         "use std::mark::typeset::*",
         "use std::mark::article::*",
+        "use std::mark::theorem::*",
         "use std::mark::amsmath::{*, write_article}",
         "", "write_article manuscript::get()", "", "...", "",
         "左\\hfill()右", "",

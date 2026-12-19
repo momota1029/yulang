@@ -1,6 +1,7 @@
-use std::yumark::format::*
-use std::yumark::typeset::*
-use std::yumark::article::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::theorem::*
+use std::mark::article::*
 
 my cite_odd() = layout::reference "odd" + "（" + layout::page("odd").show + "ページ）"
 my folio() = layout::here().show + " / " + layout::pages().show

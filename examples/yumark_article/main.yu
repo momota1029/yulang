@@ -1,6 +1,9 @@
-use std::yumark::format::*
-use std::yumark::typeset::*
-use std::yumark::article::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::table::*
+use std::mark::theorem::*
+use std::mark::bibliography::*
+use std::mark::article::*
 
 write_article manuscript::get()
 

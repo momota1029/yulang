@@ -1,7 +1,7 @@
 // Feed stdout to the typeset example in --pdf mode. The associated
 // yumark_paper.json file specifies the page and the linked text range.
-use std::yumark::format::*
-use std::yumark::paper::*
+use std::mark::format::*
+use std::mark::paper::*
 
 my square(n: int) = n * n
 my cost a b c = square(6 - a) + square(6 - b) + square(6 - c)

@@ -152,7 +152,10 @@ def block_spacing(binary, work):
     header = """use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::article::*
-use std::mark::jlreq::{*, table, figure}
+use std::mark::jlreq::{*, figure}
+use std::mark::theorem::*
+use std::mark::table::*
+use std::mark::bibliography::*
 
 """
     source.write_text(header + r"""my data() = grid [["甲"],["乙"]]

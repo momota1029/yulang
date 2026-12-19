@@ -9,13 +9,12 @@ my caption_for family name tag title body = {
     numbered_caption(family, name, tag, p.render_inline title, body)
 }
 
-my scores() = {
-    my $cells = [["Page 1","Page 2","Page 3","All pages","First two"]]
-    for p in experiment::results:
-        my n = p.lines
-        &cells = $cells + [[n[0].show,n[1].show,n[2].show,p.all.show,p.except_last.show]]
-    color paragraph(caption_for "table" "scores" "Table " "Line counts and costs" grid($cells), center) ink
-}
+my cells(p: experiment::placement) =
+    my n = p.lines
+    [n[0].show, n[1].show, n[2].show, p.all.show, p.except_last.show]
+my scores() =
+    my headings = ["Page 1","Page 2","Page 3","All pages","First two"]
+    color paragraph(caption_for "table" "scores" "Table " "Line counts and costs" table_rows(headings, cells, experiment::results), center) ink
 
 my strip(p: experiment::placement, y) = {
     my $lines = []

@@ -64,19 +64,8 @@ impl Loader<'_> {
                 return Ok(());
             }
         }
-        let mut explicit_mark = false;
         for module in requests {
-            explicit_mark |= module == ScriptModule::Mark;
             self.load_program(module)?;
-        }
-        // A package may itself use Mark. Only an explicit opening in
-        // the entry (possibly with exclusions) replaces its prelude.
-        if !explicit_mark
-            && self.link.entry.as_ref() == Some(root)
-            && self.link.programs.contains_key(&ScriptModule::Typeset)
-        {
-            let from = self.load_program(ScriptModule::Mark)?;
-            self.link.install_glob(self.lib, 0, from, &HashSet::new())?;
         }
         Ok(())
     }

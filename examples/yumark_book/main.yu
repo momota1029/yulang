@@ -1,8 +1,8 @@
 // yulang run examples/yumark_book/main.yu -- html
 // Pass paper instead for the byte-counted paragraphs consumed by typeset.
-use std::yumark::format::*
-use std::yumark::html::*
-use std::yumark::paper::*
+use std::mark::format::*
+use std::mark::html::*
+use std::mark::paper::*
 
 mod closing;
 

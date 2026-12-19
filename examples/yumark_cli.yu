@@ -1,8 +1,8 @@
 // Run with -- --format html for HTML, or -- --format paper for the
 // byte-counted input of the typeset example. Both paths are checked.
-use std::yumark::format::*
-use std::yumark::html::*
-use std::yumark::paper::*
+use std::mark::format::*
+use std::mark::html::*
+use std::mark::paper::*
 
 our build f = f.render manuscript::get()
 my emit(s: str) = {say std::text::str::to_bytes(s).len; say s}

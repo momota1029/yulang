@@ -1,8 +1,8 @@
 // The same two paragraphs become HTML text or a finite sequence for a
 // layout engine. Each paragraph in this example contributes one string.
-use std::yumark::format::*
-use std::yumark::html::*
-use std::yumark::paper::*
+use std::mark::format::*
+use std::mark::html::*
+use std::mark::paper::*
 
 // The two calls use the same suspended manuscript with different formats.
 our build f = f.render manuscript::get()

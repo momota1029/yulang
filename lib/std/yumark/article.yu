@@ -1,4 +1,4 @@
-use std::yumark::typeset::*
+use std::mark::typeset::*
 
 // A horizontal text frame. Stock and margins are PDF points.
 // em and leading are whole points, ascent is in thousandths of an em.

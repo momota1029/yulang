@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "packages.rs"]
+mod packages;
+
 fn commands(src: &'static str, name: &'static str) -> String {
     std::thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
@@ -22,7 +25,7 @@ say: builtin::length empty().items"#;
 }
 
 #[test]
-fn article_opens_mark_and_preserves_reference_families_and_proof_order() {
+fn theorem_preserves_reference_families_and_proof_order() {
     let src = include_str!("../../../../examples/yumark_theorem/main.yu");
     let out = commands(src, "mark-article");
     let events: Vec<_> = out
@@ -59,9 +62,10 @@ fn article_opens_mark_and_preserves_reference_families_and_proof_order() {
 }
 
 #[test]
-fn typeset_opens_mark_and_resets_the_shared_counter_at_chapters_and_sections() {
+fn theorem_resets_the_shared_counter_at_chapters_and_sections() {
     let src = r#"use std::yumark::format::*
 use std::yumark::typeset::*
+use std::mark::theorem::*
 output (manuscript::get())
 ...
 \theorem{冒頭。}
@@ -101,13 +105,13 @@ output (manuscript::get())
 }
 
 #[test]
-fn mark_globs_respect_local_definitions_and_require_a_typesetting_preamble() {
+fn theorem_globs_respect_local_definitions() {
     let book = Book::new("mark-scope");
     assert_eq!(
         book.error("say (lemma_ref \"x\")").cause,
         Cause::Unknown("lemma_ref".into())
     );
-    for imports in ["", "use std::mark::*\nuse std::mark::*\n"] {
+    for imports in ["", "use std::mark::theorem::*\nuse std::mark::theorem::*\n"] {
         let src = format!(
             "use std::yumark::format::*\nuse std::yumark::typeset::*\n{imports}my lemma_ref s = s\nmy proof () = \"手元\"\nsay (lemma_ref \"補題\")\nsay (proof())"
         );
@@ -116,7 +120,7 @@ fn mark_globs_respect_local_definitions_and_require_a_typesetting_preamble() {
 }
 
 #[test]
-fn both_standard_paths_open_the_same_renderer_and_keep_the_mark_prelude() {
+fn both_standard_paths_open_the_same_renderer_with_explicit_theorems() {
     let out = commands(
         r#"use std::mark::format::*
 use std::yumark::format::*
@@ -124,6 +128,7 @@ use std::mark::typeset::*
 use std::yumark::typeset::*
 use std::mark::jlreq::*
 use std::mark::amsmath::*
+use std::mark::theorem::*
 output manuscript::get()
 ...
 \lemma:claim{証明に用いる。}
@@ -143,12 +148,29 @@ $$
 }
 
 #[test]
-fn a_transitive_mark_dependency_respects_an_explicit_exclusion() {
+fn other_document_packages_do_not_open_statement_commands() {
+    let book = Book::new("explicit-theorem");
+    let header = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::amsmath::*
+use std::mark::table::*
+use std::mark::bibliography::*
+"#;
+    for command in ["theorem", "proof"] {
+        let src = format!("{header}my hidden = {command}");
+        assert_eq!(book.error(&src).cause, Cause::Unknown(command.into()));
+    }
+}
+
+#[test]
+fn theorem_respects_an_explicit_exclusion() {
     let book = Book::new("mark-without");
     let src = r#"use std::mark::format::*
 use std::mark::typeset::* without figure
 use std::mark::jlreq::*
-use std::mark::* without lemma
+use std::mark::theorem::* without lemma
 my hidden = lemma
 "#;
     assert_eq!(book.error(src).cause, Cause::Unknown("lemma".into()));

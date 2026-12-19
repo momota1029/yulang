@@ -1,6 +1,8 @@
-use std::yumark::format::*
-use std::yumark::typeset::*
-use std::yumark::article::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::theorem::*
+use std::mark::article::*
 
 my observation(d: _ -> [typography, label] _) = {
     my (title, key, body) = labelled d(paper {site:"",}) "観察" ""

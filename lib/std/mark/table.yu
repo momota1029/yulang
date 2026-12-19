@@ -1,0 +1,25 @@
+use std::mark::typeset::{*, grid, tabular}
+use std::mark::*
+
+pub table(title: _ -> [typography, label] _, body: _ -> [typography] _) =
+    illustrated "table" "表" title body
+
+// Share the grid and low-level caption constructors with typeset.
+pub use grid
+pub use tabular
+
+pub table_rows headers format data =
+    if builtin::length headers == 0: builtin::abort "empty table header"
+    grid: [headers] + std::data::list::map data format
+
+// A column includes its heading. Check the dimensions before indexing
+// so a short column and a long column receive the same diagnostic.
+pub table_columns(columns: list (list str)) =
+    if builtin::length columns == 0: builtin::abort "empty table"
+    my count = builtin::length columns[0]
+    if count == 0: builtin::abort "empty table column"
+    for cells in columns:
+        if not (builtin::length cells == count): builtin::abort "ragged table columns"
+    grid: nondet::list:
+        my i = each 0..<count
+        columns.map: \column -> column[i]
