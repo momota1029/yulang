@@ -65,6 +65,49 @@ def span(line, start, end):
     return dict(start=dict(line=line, character=start), end=dict(line=line, character=end))
 
 
+def heading_navigation(client, root):
+    uri = (root / "見出し.yu").as_uri()
+    source = "\r\n".join([
+        "use std::mark::typeset::*", "use std::mark::article::*",
+        "write_article manuscript::get()", "", "...", "",
+        "#:intro 序🦋", r"See \intro;.", "  ###:子 小見出し", "Text",
+        "### Skip", "Text", "## Next", "Text", "# Last", "Text",
+    ])
+
+    def outline():
+        return client.request("textDocument/documentSymbol", textDocument=dict(uri=uri))
+
+    client.open(uri, source)
+    original = outline()
+    assert not client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
+    first, last = original
+    assert first["name"] == "序🦋" and first["detail"] == "#:intro"
+    assert first["selectionRange"] == span(6, 8, 11)
+    assert first["range"] == dict(start=dict(line=6, character=0), end=dict(line=14, character=0))
+    assert last["range"]["end"] == dict(line=15, character=4)
+    sub = first["children"]
+    assert [s["name"] for s in sub] == ["小見出し", "Skip", "Next"], original
+    assert sub[0]["detail"] == "###:子" and sub[0]["selectionRange"] == span(8, 8, 12)
+    assert sub[0]["range"]["start"] == dict(line=8, character=2)
+    assert [s["range"]["end"] for s in sub] == [dict(line=n, character=0) for n in (10, 12, 14)]
+
+    # Promote a sibling and replace a surrogate pair, then undo both edits.
+    client.change(uri, 2, dict(range=span(10, 0, 2), text=""),
+                  dict(range=span(6, 9, 11), text="章"))
+    first, promoted, last = outline()
+    assert first["name"] == "序章" and first["selectionRange"] == span(6, 8, 10)
+    assert first["range"]["end"] == dict(line=10, character=0)
+    assert promoted["name"] == "Skip" and promoted["children"][0]["name"] == "Next"
+    client.change(uri, 3, dict(range=span(6, 9, 10), text="🦋"),
+                  dict(range=span(10, 0, 0), text="##"))
+    assert outline() == original
+    target = dict(uri=uri, range=span(6, 2, 7))
+    assert client.query(uri, "definition", 7, 6) == target
+    assert target in client.references(uri, 7, 6)
+    assert "intro: label" in client.query(uri, "hover", 7, 6)["contents"]["value"]
+    client.close(uri)
+
+
 def bibliography(client, root, legend):
     # Only virtual buffers. The script's path and its requested resource
     # do not exist on disk. No evaluation is needed for navigation.
@@ -301,11 +344,14 @@ def selections(client, root):
 
 def check(client, root, formulas):
     caps = client.request("initialize", processId=None, rootUri=root.as_uri(),
-                          capabilities={})["capabilities"]
+                          capabilities={"textDocument": {"documentSymbol": {
+                              "hierarchicalDocumentSymbolSupport": True}}})["capabilities"]
     assert caps["positionEncoding"] == "utf-16" and caps["referencesProvider"]
+    assert caps["documentSymbolProvider"]
     assert "." in caps["completionProvider"]["triggerCharacters"]
     legend = caps["semanticTokensProvider"]["legend"]["tokenTypes"]
     client.send("initialized", {})
+    heading_navigation(client, root)
     uri = (root / "試作 🦋.yu").as_uri()
     prefix = 'say "和文 🦋"; '
     width = len(prefix.encode("utf-16-le")) // 2
@@ -494,6 +540,6 @@ if __name__ == "__main__":
         finally:
             if server.poll() is None:
                 server.kill()
-    print("stdio, UTF-16 edits, diagnostics, definitions, hover, completion, semantic tokens and bibliography references OK")
+    print("stdio, UTF-16 edits, outline, diagnostics, definitions, hover, completion, semantic tokens and bibliography references OK")
     if args.formulas:
         print("100 formulas, preamble hover, edit and undo OK")

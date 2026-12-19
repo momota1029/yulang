@@ -6,7 +6,7 @@ pub(super) fn tokens(
     symbols: &[Symbol],
     text: &str,
     citations: &mut Vec<(usize, Range<usize>)>,
-) -> Vec<Token> {
+) -> (Vec<Token>, Vec<Heading>) {
     let mut declarations = HashMap::new();
     let mut by_name = HashMap::<&str, Vec<usize>>::new();
     for (id, s) in symbols.iter().enumerate() {
@@ -14,6 +14,7 @@ pub(super) fn tokens(
         by_name.entry(&s.name).or_default().push(id);
     }
     let mut out = Vec::new();
+    let mut headings = Vec::new();
     for t in root
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
@@ -89,6 +90,25 @@ pub(super) fn tokens(
             }
             symbol.map_or(usage, |id| symbols[id].kind)
         } else if let Some(kind) = color(t.kind()) {
+            // The parser emits the same marker in doc comments, which
+            // were classified above. Keep the original quotation boundary.
+            if t.kind() == K::YmHeadingMarker
+                && parent.kind() == K::YmHeading
+                && let Some(doc) = parent.parent().filter(|p| p.kind() == K::YmDoc)
+            {
+                let part = |key| {
+                    super::tokens(&parent)
+                        .find(|t| t.kind() == key)
+                        .map(|t| span(t.text_range()))
+                };
+                headings.push(Heading {
+                    start: parent.text_range().start().into(),
+                    marker: range.clone(),
+                    key: part(K::Identifier),
+                    title: part(K::YmText),
+                    document: span(doc.text_range()),
+                });
+            }
             kind
         } else {
             continue;
@@ -100,7 +120,7 @@ pub(super) fn tokens(
             symbol: symbol.map(|i| first + i),
         });
     }
-    out
+    (out, headings)
 }
 
 fn literal_citation(text: &str, site: Range<usize>) -> Option<Range<usize>> {

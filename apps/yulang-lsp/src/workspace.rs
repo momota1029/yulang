@@ -11,6 +11,7 @@ use yu_core::effect::nominal::syntax::{Prelude, script::editor::Analysis};
 
 #[derive(Default)]
 pub struct Workspace {
+    pub hierarchical_symbols: bool,
     open: BTreeMap<Url, Document>,
     published: BTreeMap<Url, Value>,
     // Keep the exact snapshots used for chapter diagnostics until an edit.
@@ -30,6 +31,14 @@ impl Workspace {
         let doc = self.open.get(&uri)?;
         let file = &doc.analysis.files[0];
         let lines = positions::Lines::new(&file.text);
+        if method == "textDocument/documentSymbol" {
+            return Some(crate::headings::outline(
+                file,
+                &lines,
+                &uri,
+                self.hierarchical_symbols,
+            ));
+        }
         if method == "textDocument/semanticTokens/full" {
             return Some(features::semantic_tokens(file, &lines));
         }

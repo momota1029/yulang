@@ -1,6 +1,7 @@
 //! One stdio connection. Process requests and notifications in stream
 //! order so a query always observes the last accepted document version.
 mod features;
+mod headings;
 mod positions;
 mod workspace;
 
@@ -38,11 +39,16 @@ fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
             let result = match method {
                 "initialize" if !initialized => {
                     initialized = true;
+                    workspace.hierarchical_symbols = params["capabilities"]["textDocument"]
+                        ["documentSymbol"]["hierarchicalDocumentSymbolSupport"]
+                        .as_bool()
+                        .unwrap_or(false);
                     json!({"serverInfo":{"name":"yulang-lsp","version":env!("CARGO_PKG_VERSION")},
                     "capabilities":{
                         "positionEncoding":"utf-16",
                         "textDocumentSync":{"openClose":true,"change":2,"save":true},
                         "hoverProvider":true, "definitionProvider":true, "referencesProvider":true,
+                        "documentSymbolProvider":true,
                         "completionProvider":{"resolveProvider":false,"triggerCharacters":[".",":","\\"]},
                         "semanticTokensProvider":{
                             "legend":{"tokenTypes":features::LEGEND,"tokenModifiers":["declaration"]},
@@ -65,6 +71,7 @@ fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
                 "textDocument/hover"
                 | "textDocument/definition"
                 | "textDocument/references"
+                | "textDocument/documentSymbol"
                 | "textDocument/completion"
                 | "textDocument/semanticTokens/full" => {
                     workspace.query(method, params).unwrap_or(Value::Null)

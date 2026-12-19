@@ -94,6 +94,7 @@ impl Analysis {
             selections: HashMap::new(),
             text,
             tokens: Vec::new(),
+            headings: Vec::new(),
             problems: Vec::new(),
             citations: Vec::new(),
         };

@@ -43,6 +43,10 @@ pub struct File {
     #[serde(skip)]
     pub text: Arc<str>,
     pub tokens: Vec<Token>,
+    /// Executable headings in source order, before projection to calls.
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub headings: Vec<Heading>,
     pub problems: Vec<Problem>,
     /// Selected type at the identifier following a dot, keyed by UTF-8 offset.
     #[serde(skip_serializing_if = "HashMap::is_empty")]
@@ -50,6 +54,15 @@ pub struct File {
     // Token of the command head plus the byte range inside its quotes.
     #[serde(skip)]
     citations: Vec<(usize, Range<usize>)>,
+}
+
+#[doc(hidden)]
+pub struct Heading {
+    pub start: usize,
+    pub marker: Range<usize>,
+    pub key: Option<Range<usize>>,
+    pub title: Option<Range<usize>>,
+    pub document: Range<usize>,
 }
 
 #[derive(Serialize)]
@@ -203,11 +216,13 @@ impl Analysis {
         let start = self.symbols.len();
         bindings::collect(&mut self.symbols, id, &root, surface.as_ref().ok());
         let mut citations = Vec::new();
-        let tokens = colors::tokens(&root, start, &self.symbols[start..], &text, &mut citations);
+        let (tokens, headings) =
+            colors::tokens(&root, start, &self.symbols[start..], &text, &mut citations);
         self.files.push(File {
             path: path.into(),
             text,
             tokens,
+            headings,
             problems,
             citations,
             selections: HashMap::new(),
