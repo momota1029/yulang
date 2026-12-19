@@ -1,4 +1,5 @@
 //! Shared readers for the two backends. Dimensions are in 1/1000 em.
+pub mod drawing;
 pub(super) struct Sketch {
     pub w: i32,
     pub h: i32,

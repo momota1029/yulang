@@ -1,5 +1,6 @@
 //! Emit the HTML structure and validate the MathML before laying out
 //! the collected cells. The author's manuscript executes just once.
+mod drawing;
 mod spacing;
 mod svg;
 use super::scene::references::Index;
@@ -83,23 +84,20 @@ pub(super) fn render(
     while let Some((line, cmd)) = lines.next() {
         let (op, value) = cmd.split_once(' ').unwrap_or((cmd, ""));
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
-        if fill
-            && matches!(
-                op,
-                "paragraph" | "display" | "align" | "sketch" | "grid" | "newline" | "glue"
-            )
-        {
+        let starts_block = matches!(
+            op,
+            "paragraph" | "display" | "align" | "sketch" | "drawing" | "grid"
+        );
+        let breaks_inline = starts_block || matches!(op, "newline" | "glue");
+        if fill && breaks_inline {
             out.push_str("</span>");
             fill = false;
         }
-        if open && matches!(op, "paragraph" | "display" | "align" | "sketch" | "grid") {
+        if open && starts_block {
             out.push_str("</p>\n");
             open = false;
         }
-        if matches!(
-            op,
-            "paragraph" | "newline" | "glue" | "bottom" | "display" | "grid" | "sketch" | "align"
-        ) {
+        if breaks_inline || op == "bottom" {
             boundary = spacing::Boundary::default();
         }
         let style = format!(
@@ -143,6 +141,10 @@ pub(super) fn render(
                     out.push_str("</tr>");
                 }
                 out.push_str("</table>");
+            }
+            "drawing" => {
+                drawing::write(&mut out, value, &site, &style, font)
+                    .map_err(|message| format!("{}: {message}", fail()))?;
             }
             "sketch" => {
                 let graph = super::panels::Sketch::read(value).map_err(|_| fail())?;

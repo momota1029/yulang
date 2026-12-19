@@ -31,6 +31,7 @@ pub(super) fn flow_pdf(
         1_000_000,
         Some((source, &mut sites)),
         texts,
+        &bodies,
     )?;
     let mut record = entries.map(|entries| {
         let paragraphs = &paragraphs;
@@ -46,7 +47,7 @@ pub(super) fn flow_pdf(
         })
     });
     book.columns = scene.columns;
-    let text_fonts = if texts.runs.is_empty() {
+    let text_fonts = if texts.runs.is_empty() && !scene.has_drawing_text {
         Vec::new()
     } else {
         bodies

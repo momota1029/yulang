@@ -1,14 +1,21 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
 mod paper;
 pub(super) mod references;
-use super::{measure::Table, origins::Origins, texts::Texts};
+use super::{
+    measure::Table,
+    origins::Origins,
+    panels::drawing::{Drawing, Part, Path, PlacedLabel},
+    texts::Texts,
+};
 use yu_core::typeset::pdf::mixed::{
     Alignment, Block, Flex, Glue, MathBreak, Object, PageSlot, Paragraph, QuarterEm, Spacing,
     book::{Book, Columns, Heading},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Mark {
+#[derive(Clone, Copy)]
+pub enum Mark<'a> {
+    Path(&'a Path),
+    Label(&'a PlacedLabel),
     Glyph(usize, usize, u16),
     Stroke(i32, i32, i32),
     Text(usize, u16),
@@ -23,7 +30,8 @@ struct Placement {
 
 enum Item {
     Sketch(super::panels::Sketch),
-    Leaf(Mark),
+    Drawing(Box<Drawing<PlacedLabel>>),
+    Leaf(Mark<'static>),
     Shift(Placement),
     Pair(Placement, Placement),
 }
@@ -38,6 +46,7 @@ pub struct Scene {
     nodes: Vec<Node>,
     roots: Vec<Placement>,
     pub leaves: usize,
+    pub has_drawing_text: bool,
     pub book: Option<Book>,
     pub columns: Option<Columns>,
 }
@@ -97,8 +106,15 @@ impl Scene {
         tables: &[Table],
         limit: usize,
     ) -> Result<(Self, Vec<Paragraph>), String> {
-        Self::flow_observed(commands, tables, limit, None, &Texts::default())
-            .map(|(scene, paragraphs, _)| (scene, paragraphs))
+        Self::flow_observed(
+            commands,
+            tables,
+            limit,
+            None,
+            &Texts::default(),
+            &[] as &[&[u8]],
+        )
+        .map(|(scene, paragraphs, _)| (scene, paragraphs))
     }
 
     pub fn flow_observed<'a>(
@@ -107,8 +123,9 @@ impl Scene {
         limit: usize,
         mapping: Option<(&str, &mut Origins)>,
         texts: &Texts,
+        bodies: &[impl AsRef<[u8]>],
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
-        Self::flow_with_objects(commands, tables, limit, mapping, texts, |_| {})
+        Self::flow_with_objects(commands, tables, limit, mapping, texts, bodies, |_| {})
     }
 
     // HTML collects the intact boxes before paragraph wrapping. Keep the
@@ -119,6 +136,7 @@ impl Scene {
         limit: usize,
         mut mapping: Option<(&str, &mut Origins)>,
         texts: &Texts,
+        bodies: &[impl AsRef<[u8]>],
         mut observe: impl FnMut(Object),
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
         let mut scene = Self::default();
@@ -265,23 +283,37 @@ impl Scene {
                 // Already indexed, including forward references.
             } else if let Some(label) = line.strip_prefix("tag ") {
                 tag = Some(label.to_owned());
-            } else if line.starts_with("sketch ") || line.starts_with("grid ") {
-                let mut p = if let Some(spec) = line.strip_prefix("sketch ") {
-                    let graph = super::panels::Sketch::read(spec).map_err(fail)?;
+            } else if let Some((kind @ ("drawing" | "sketch" | "grid"), spec)) =
+                line.split_once(' ')
+            {
+                let mut p = if kind == "grid" {
+                    Paragraph::grid(super::panels::grid(spec).map_err(fail)?, face, size)
+                } else {
+                    let (w, h, leaves, item) = if kind == "drawing" {
+                        let drawing = Drawing::read(spec, limit - scene.leaves, |label, bounds| {
+                            scene.has_drawing_text = true;
+                            label.shape(bounds, face, bodies)
+                        })
+                        .map_err(|message| fail(&message))?;
+                        (
+                            drawing.w,
+                            drawing.h,
+                            drawing.cost,
+                            Item::Drawing(Box::new(drawing)),
+                        )
+                    } else {
+                        let graph = super::panels::Sketch::read(spec).map_err(fail)?;
+                        (graph.w, graph.h, graph.lines.len(), Item::Sketch(graph))
+                    };
                     let object = Object {
                         id: scene.nodes.len(),
-                        width: graph.w as u32,
-                        up: graph.h as u32,
+                        width: w as u32,
+                        up: h as u32,
                         down: 0,
                     };
-                    scene.nodes.push(Node {
-                        leaves: graph.lines.len(),
-                        item: Item::Sketch(graph),
-                    });
+                    scene.nodes.push(Node { leaves, item });
                     scene.charge(object.id, limit).map_err(fail)?;
                     Paragraph::styled_display(object, size)
-                } else {
-                    Paragraph::grid(super::panels::grid(&line[5..]).map_err(fail)?, face, size)
                 };
                 p.block = block;
                 if auto {
@@ -674,6 +706,18 @@ impl Scene {
         while let Some((id, x, y)) = stack.pop() {
             match self.nodes[id].item {
                 Item::Leaf(mark) => draw(x, y, mark),
+                Item::Drawing(ref figure) => {
+                    let top = y - i64::from(figure.h);
+                    for part in &figure.parts {
+                        match part {
+                            Part::Path(path) => draw(x, top, Mark::Path(path)),
+                            Part::Label(label) => {
+                                let [left, baseline] = label.baseline;
+                                draw(x + left, top + baseline, Mark::Label(label));
+                            }
+                        }
+                    }
+                }
                 Item::Sketch(ref figure) => {
                     for &[a, b, u, v] in &figure.lines {
                         draw(
@@ -697,6 +741,24 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn drawing_uses_one_box_and_paragraph_but_charges_every_segment() {
+        let input = "drawing 500 400\tP 5 0 0 0 -1 -1 -1 0 0 M 5 5 L 10 200 L 20 90\nparagraph\nanchor figure f\nheading 1\ntext caption";
+        let (scene, blocks) = Scene::flow(input, &[], 2).unwrap();
+        assert_eq!((blocks.len(), scene.node_count(), scene.leaves), (2, 1, 2));
+        let index = references::Index::read(input).unwrap();
+        assert_eq!(index.lookup("figure f").unwrap().paragraph, 1);
+        let mut marks = vec![];
+        scene.visit_box(0, |x, y, mark| {
+            assert!(matches!(mark, Mark::Path(_)));
+            marks.push((x, y));
+        });
+        assert_eq!(marks, [(0, -400)]);
+        assert!(
+            matches!(Scene::flow(input, &[], 1), Err(msg) if msg.ends_with("too many visible marks"))
+        );
+    }
+
     #[test]
     fn explanation_keeps_the_next_display_and_counts_towards_reference_targets() {
         let src = "stroke 1 0 1\ndisplay 0 1 1 1\nintertext note\nanchor equation end\ntag (A)\ndisplay 0 1 1 1";

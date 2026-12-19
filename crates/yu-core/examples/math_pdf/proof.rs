@@ -293,6 +293,7 @@ impl Preview {
             1_000_000,
             Some((source, &mut sites)),
             &texts,
+            bodies,
         )?;
         let mut book = scene.book.take().unwrap_or_else(|| {
             Book::symmetric(Settings {

@@ -50,6 +50,7 @@ impl<'a> Index<'a> {
                 || command.starts_with("display ")
                 || command.starts_with("intertext ")
                 || command.starts_with("sketch ")
+                || command.starts_with("drawing ")
                 || command.starts_with("grid ")
             {
                 count += 1;

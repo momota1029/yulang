@@ -25,7 +25,13 @@ pub enum Item {
     Glyph(u32, f32, f32, f32, u32),
     Stroke(i8, f32, f32, f32, f32, f32, u32),
     Rule(i8, f32, f32, f32, f32, u32),
+    Path(Box<Vector>),
 }
+
+// Keep the large, uncommon path record out of every glyph's allocation.
+// The fourth operand is the conversion from local drawing units to points.
+#[derive(PartialEq, Serialize)]
+pub struct Vector(i8, f32, f32, f32, String, i32, i32, i32, Option<u32>, u32);
 
 pub struct Sheets<'a> {
     scene: &'a Scene,
@@ -117,6 +123,29 @@ impl Page for Sheets<'_> {
             let x = x + dx as f32 * s;
             let y = y + dy as f32 * s;
             match mark {
+                Mark::Path(path) => {
+                    let [dash, gap] = path.dash.unwrap_or_default();
+                    self.items.push(Item::Path(Box::new(Vector(
+                        -3,
+                        x,
+                        y,
+                        s,
+                        path.to_string(),
+                        path.width,
+                        dash,
+                        gap,
+                        path.fill.map(color),
+                        color(path.ink),
+                    ))));
+                }
+                Mark::Label(label) => glyphs(
+                    &mut self.items,
+                    Point::from_xy(x, y),
+                    &label.run.glyphs,
+                    label.face,
+                    label.size as f32 * s,
+                    color(label.color),
+                ),
                 Mark::Text(i, n) => {
                     let (face, _, run) = &self.texts.runs[i];
                     glyphs(

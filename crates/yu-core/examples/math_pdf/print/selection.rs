@@ -80,7 +80,14 @@ impl Edition {
                                     g.symbol.encode_utf8(&mut [0; 4]),
                                 );
                             }
-                            Mark::Stroke(..) => {}
+                            Mark::Label(label) => layer.text(
+                                x,
+                                y,
+                                label.size as f32 * scale,
+                                &label.run.glyphs,
+                                &label.text,
+                            ),
+                            Mark::Stroke(..) | Mark::Path(_) => {}
                         }
                     });
                 }

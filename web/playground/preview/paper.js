@@ -49,6 +49,10 @@ export function region(frame, viewport) {
     return {first, end, width, height, stride, total, percent: Math.round(width / unit * 100)};
 }
 
+function paint(ink) {
+    return "#" + ink.toString(16).padStart(6, "0");
+}
+
 export function draw(container, frame, {width, height, total}) {
     container.style.width = width + 2 * gap + "px";
     container.style.height = total + "px";
@@ -101,8 +105,27 @@ export function draw(container, frame, {width, height, total}) {
                 if ((y + radius) * sy < top - 2 || (y - radius) * sy > bottom + 2) continue;
             }
             const ink = item.at(-1);
+            if (key === -3) {
+                const [, , , , commands, width, dash, gap, fill] = item;
+                const path = new Path2D(commands);
+                ctx.save();
+                ctx.setTransform(sx * size, 0, 0, sy * size, sx * x, sy * y);
+                if (fill !== null) {
+                    ctx.fillStyle = paint(fill);
+                    ctx.fill(path);
+                }
+                if (width) {
+                    ctx.strokeStyle = paint(ink);
+                    ctx.lineWidth = width;
+                    ctx.lineJoin = "round";
+                    if (dash) ctx.setLineDash([dash, gap]);
+                    ctx.stroke(path);
+                }
+                ctx.restore();
+                continue;
+            }
             if (ink !== last) {
-                ctx.fillStyle = ctx.strokeStyle = "#" + ink.toString(16).padStart(6, "0");
+                ctx.fillStyle = ctx.strokeStyle = paint(ink);
                 last = ink;
             }
             if (key >= 0) {
