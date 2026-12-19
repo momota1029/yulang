@@ -15,6 +15,7 @@ pub(in super::super) enum Members {
     Inspect {
         root: Node,
         types: RefCell<HashMap<(usize, usize), String>>,
+        locals: RefCell<HashMap<(usize, usize), String>>,
     },
     Argument {
         site: Node,
@@ -33,6 +34,7 @@ impl Members {
         Self::Inspect {
             root: root.clone(),
             types: RefCell::default(),
+            locals: RefCell::default(),
         }
     }
 
@@ -45,10 +47,13 @@ impl Members {
         }
     }
 
+    pub(in super::super) fn binding_pattern(body: &Node) -> Option<Node> {
+        let header = body.parent()?.prev_sibling()?;
+        (header.kind() == K::BindingHeader).then(|| header.first_child())?
+    }
+
     pub(in super::super) fn member_pattern(body: &Node) -> Option<Node> {
-        body.parent()?
-            .prev_sibling()?
-            .first_child()?
+        Self::binding_pattern(body)?
             .children()
             .find(|n| n.kind() == K::PatternFieldTail)
     }
@@ -74,7 +79,16 @@ impl Members {
     }
 
     pub(super) fn publish(self, analysis: &mut Analysis) {
-        if let Self::Inspect { types, .. } = self {
+        if let Self::Inspect { types, locals, .. } = self {
+            for ((file, start), ty) in locals.into_inner() {
+                if let Some(token) = analysis.files[file].token_at(start)
+                    && token.declaration
+                    && let Some(id) = token.symbol
+                    && analysis.symbols[id].local
+                {
+                    analysis.symbols[id].ty.get_or_insert(ty);
+                }
+            }
             for ((file, start), ty) in types.into_inner() {
                 analysis.files[file].selections.insert(start, ty);
             }
@@ -91,7 +105,8 @@ impl Members {
             link.source_of(field)??;
             link.source_id(field)
         };
-        let token = tokens(field).find(|t| t.kind() == K::Identifier)?;
+        let token =
+            tokens(field).find(|t| matches!(t.kind(), K::Identifier | K::SigilIdentifier))?;
         Some((id, usize::from(token.text_range().start())))
     }
 }

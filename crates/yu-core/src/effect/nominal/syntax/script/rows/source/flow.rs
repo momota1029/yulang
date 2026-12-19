@@ -98,6 +98,7 @@ impl Source<'_, '_> {
         let mut scope = self.params.clone();
         let mut defaults = Vec::new();
         products::bind(self.g, &mut scope, &pattern, item, inside, &mut defaults)?;
+        members::binding(self.d, self.g, &pattern, &scope);
         let mut nested = self.scoped(&scope);
         nested.defaults(&defaults)?;
         nested.expr(&body, inside)?;

@@ -1,4 +1,4 @@
-//! Expose the solved ports at the dot, before any later application.
+//! Expose solved ports at lexical declarations and dot selections.
 //! Completion removes the selected edge only in the private editor check.
 //! Each candidate is then checked with the ordinary dot resolver against
 //! a fresh instance of the receiver. No candidate can constrain another.
@@ -6,9 +6,25 @@ use super::*;
 use editor::{Member, Members};
 use std::collections::BTreeSet;
 
+#[derive(Clone, Default)]
+pub(in super::super) struct Hovers {
+    fields: Vec<((usize, usize), Id, Id)>,
+    bindings: Vec<((usize, usize), Id)>,
+}
+
+fn hovers(g: &mut Graph) -> Option<&mut Hovers> {
+    let selections = g
+        .selections
+        .get_or_insert_with(|| Arc::new(Selection::Hover(Hovers::default())));
+    match Arc::make_mut(selections) {
+        Selection::Hover(hover) => Some(hover),
+        _ => None,
+    }
+}
+
 #[derive(Clone)]
 pub(in super::super) enum Selection {
-    Hover(Vec<((usize, usize), Id, Id)>),
+    Hover(Hovers),
     Argument {
         input: Id,
         position: Option<usize>,
@@ -25,7 +41,9 @@ impl Driver<'_> {
     // A fresh graph keeps its unknown result out of the compiler's plans.
     pub(super) fn probe_members(&self, root: &Node, position: Option<usize>) {
         let needed = match self.selections {
-            Some(Members::Inspect { .. }) => root.descendants().any(|n| n.kind() == K::FieldTail),
+            Some(Members::Inspect { .. }) => root
+                .descendants()
+                .any(|n| matches!(n.kind(), K::FieldTail | K::IdentifierPattern)),
             Some(Members::Complete { field: site, .. } | Members::Argument { site, .. }) => {
                 site.ancestors().any(|n| n == *root)
             }
@@ -38,6 +56,33 @@ impl Driver<'_> {
             src.schedule.members_only = true;
             src.expr(root, now)
         });
+    }
+}
+
+// Only the declaration owns the port. A later use may refer to a
+// capture in another graph, or instantiate a local function at a new type.
+pub(super) fn local(d: &Driver<'_>, g: &mut Graph, head: &Node, id: Id) {
+    if let (Some(query @ Members::Inspect { .. }), Some(link)) = (d.selections, d.link)
+        && let Some(site) = query.location(link, head)
+        && let Some(hover) = hovers(g)
+    {
+        hover.bindings.push((site, id));
+    }
+}
+
+pub(super) fn binding(d: &Driver<'_>, g: &mut Graph, pattern: &Node, env: &HashMap<String, Id>) {
+    if !matches!(d.selections, Some(Members::Inspect { .. })) {
+        return;
+    }
+    for head in pattern
+        .descendants()
+        .filter(|n| n.kind() == K::IdentifierPattern)
+    {
+        if let Some(name) = tokens(&head).find(|t| t.kind() == K::Identifier)
+            && let Some(&id) = env.get(name.text())
+        {
+            local(d, g, &head, id);
+        }
     }
 }
 
@@ -77,14 +122,9 @@ impl Source<'_, '_> {
         let result = self.read_field(field, key, action, value, now)?;
         if let Some(link) = self.d.link
             && let Some(site) = query.location(link, field)
+            && let Some(hover) = hovers(self.g)
         {
-            let selections = self
-                .g
-                .selections
-                .get_or_insert_with(|| Arc::new(Selection::Hover(Vec::new())));
-            if let Selection::Hover(sites) = Arc::make_mut(selections) {
-                sites.push((site, value, result));
-            }
+            hover.fields.push((site, value, result));
         }
         Some(result)
     }
@@ -92,7 +132,26 @@ impl Source<'_, '_> {
 
 pub(super) fn observe(d: &Driver<'_>, g: &Graph, selection: &Selection) {
     match (d.selections, selection) {
-        (Some(Members::Inspect { types, .. }), Selection::Hover(sites)) => {
+        (Some(Members::Inspect { types, locals, .. }), Selection::Hover(hover)) => {
+            let ids = hover.bindings.iter().map(|&(_, id)| id).collect::<Vec<_>>();
+            if !ids.is_empty()
+                && let Some(values) = g.selection_types(&ids)
+            {
+                let mut locals = locals.borrow_mut();
+                for (&(site, id), value) in hover.bindings.iter().zip(&values) {
+                    // A capture-free function uses a placeholder port until
+                    // it is called. Its scheme already has the full type.
+                    let ty = match g.locals.get(&id) {
+                        Some(local) if local.arguments.is_empty() => local.scheme.to_string(),
+                        _ => display::local(value),
+                    };
+                    locals.insert(site, ty);
+                }
+            }
+            let sites = &hover.fields;
+            if sites.is_empty() {
+                return;
+            }
             let ports = sites
                 .iter()
                 .flat_map(|&(_, receiver, result)| [receiver, result])

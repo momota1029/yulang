@@ -111,6 +111,7 @@ impl Source<'_, '_> {
             self.g.reference_centers.push((head.clone(), center));
             center
         };
+        members::local(self.d, self.g, head, center);
         // Catalog parents count up from zero. Local handlers use the
         // opposite end of the space, keyed by the binder, not its name.
         let parent = {

@@ -70,6 +70,64 @@ fn private_type_and_shadowing() {
 }
 
 #[test]
+fn local_hovers_follow_the_declaring_pattern_through_shadowing() {
+    let text = r#"my f n =
+    my (x, y) = (2, "name")
+    my c = (x, y)
+    my v =
+        my c = "inside"
+        c
+    (c, v, n)
+for i in 0..<3:
+    my j = i + 2
+    say j
+"#;
+    let a = analyze(text);
+    let f = &a.files[0];
+    assert!(
+        f.problems.is_empty(),
+        "{}",
+        serde_json::to_string(&f.problems).unwrap()
+    );
+    for (decl, use_site, ty) in [
+        ("x, y) =", "x, y)\n", "int"),
+        ("y) =", "y)\n", "str"),
+        ("c = (x", "c, v", "(int, str)"),
+        ("c = \"inside", "c\n", "str"),
+        ("v =", "v, n", "str"),
+        ("i in", "i +", "int"),
+        ("j =", "j\n", "int"),
+    ] {
+        let symbol = |s| f.token_at(text.find(s).unwrap()).unwrap().symbol.unwrap();
+        let id = symbol(decl);
+        assert_eq!(id, symbol(use_site), "{decl}");
+        assert_eq!(a.symbols[id].ty.as_deref(), Some(ty), "{decl}");
+    }
+}
+
+#[test]
+fn local_hovers_show_the_original_scheme_and_the_contents_of_a_cell() {
+    let text = r#"my run() =
+    my same x = x
+    my $n = 12
+    (same $n, same true)
+"#;
+    let a = analyze(text);
+    let f = &a.files[0];
+    assert!(
+        f.problems.is_empty(),
+        "{}",
+        serde_json::to_string(&f.problems).unwrap()
+    );
+    for (name, ty) in [("same", "'a -> 'a"), ("$n", "int")] {
+        for (offset, _) in text.match_indices(name) {
+            let id = f.token_at(offset).unwrap().symbol.unwrap();
+            assert_eq!(a.symbols[id].ty.as_deref(), Some(ty), "{name}");
+        }
+    }
+}
+
+#[test]
 fn incomplete_edit_keeps_lexical_bindings_and_reports_errors() {
     let a = analyze("my inc n = n\nmy missing = (");
     assert!(!a.files[0].problems.is_empty());

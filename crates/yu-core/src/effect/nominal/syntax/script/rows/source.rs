@@ -1476,6 +1476,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         let mut defaults = Vec::new();
         self.destructure(env, &pattern, id, *now, &mut defaults, None)?;
+        members::binding(self.d, self.g, &pattern, env);
         self.defaults(&defaults)?;
         Some(())
     }

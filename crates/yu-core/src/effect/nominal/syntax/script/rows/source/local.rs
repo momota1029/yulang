@@ -177,6 +177,12 @@ impl Source<'_, '_> {
                 let port = template.capture_port(self.g);
                 self.g.locals.insert(port, Rc::new(template));
                 env.insert(name.clone(), port);
+                if self.d.selections.is_some()
+                    && let Some(head) = editor::Members::binding_pattern(&f.body)
+                        .and_then(|pattern| pattern.first_child())
+                {
+                    members::local(self.d, self.g, &head, port);
+                }
             }
         }
         Some(())

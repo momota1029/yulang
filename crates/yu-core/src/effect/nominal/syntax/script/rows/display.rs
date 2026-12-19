@@ -7,6 +7,12 @@ mod replies;
 #[cfg(test)]
 mod witness;
 
+pub(super) fn local(value: &Ty) -> String {
+    let mut names = Names::default();
+    names.observe(value);
+    names.ty(value)
+}
+
 pub(super) fn selected(receiver: &Ty, result: &Ty) -> String {
     let mut names = Names::default();
     names.observe(receiver);

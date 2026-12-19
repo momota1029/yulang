@@ -65,6 +65,40 @@ def span(line, start, end):
     return dict(start=dict(line=line, character=start), end=dict(line=line, character=end))
 
 
+def local_hovers(client, root):
+    uri = (root / "局所.yu").as_uri()
+    line = "        each [(c+x, c, c, c-y)]"
+    client.open(uri, f"""my threads n =
+    my c = 10200
+    my lines = nondet::list:
+        my x = std::int::div(10000 * each 1..<n, n)
+        my y = 10000 - x
+{line}
+    lines
+""")
+
+    def expect(row, col, expected):
+        info = client.query(uri, "hover", row, col)
+        assert not client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
+        assert info["contents"]["value"] == expected, info
+
+    expect(1, 7, "c: int")
+    expect(2, 7, "lines: list (int, int, int, int)")
+    expect(3, 11, "x: int")
+    expect(4, 11, "y: int")
+    for col in [line.index("c+"), line.index("c,"), line.rindex("c,"), line.index("c-")]:
+        expect(5, col, "c: int")
+        assert client.query(uri, "definition", 5, col) == dict(uri=uri, range=span(1, 7, 8))
+    items = client.query(uri, "completion", 5, line.index("c+") + 1)["items"]
+    assert next(item for item in items if item["label"] == "c")["detail"] == "int", items
+    client.change(uri, 2, dict(text="my f() =\n    my c = 10200\n    c"))
+    expect(2, 4, "c: int")
+    client.change(uri, 3, dict(range=span(1, 11, 16), text='"hello"'))
+    expect(1, 7, "c: str")
+    expect(2, 4, "c: str")
+    client.close(uri)
+
+
 def heading_navigation(client, root):
     uri = (root / "見出し.yu").as_uri()
     source = "\r\n".join([
@@ -352,6 +386,7 @@ def check(client, root, formulas):
     legend = caps["semanticTokensProvider"]["legend"]["tokenTypes"]
     client.send("initialized", {})
     heading_navigation(client, root)
+    local_hovers(client, root)
     uri = (root / "試作 🦋.yu").as_uri()
     prefix = 'say "和文 🦋"; '
     width = len(prefix.encode("utf-16-le")) // 2
