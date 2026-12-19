@@ -9,6 +9,7 @@ pub(super) struct Shaper<'font, 'text> {
     pub face: Face<'font>,
     bounds: HashMap<u16, Option<rustybuzz::ttf_parser::Rect>>,
     cache: HashMap<&'text str, Vec<(KrillaGlyph, u32)>>,
+    pub(super) words: Option<&'font mut WordShapes>,
 }
 
 #[derive(Default)]
@@ -37,6 +38,7 @@ impl<'font, 'text> Shaper<'font, 'text> {
             face,
             cache: HashMap::new(),
             bounds: HashMap::new(),
+            words: None,
         })
     }
 
@@ -77,23 +79,84 @@ impl<'font, 'text> Shaper<'font, 'text> {
         if text.is_empty() {
             return Ok(0);
         }
+        // Keep the original piece intact. The shaper may apply kerning
+        // or ligatures across bytes within it. Scaling remains per run.
+        if let Some(words) = &mut self.words
+            && text.len() <= 64
+            && text.is_ascii()
+            && text.bytes().any(|b| b.is_ascii_alphabetic())
+        {
+            if let Some(run) = words.get(text) {
+                return target.append(run, offset);
+            }
+            let run = shape(&self.face, paragraph, offset, text)?;
+            let width = target.append(&run, offset)?;
+            words.insert(text, run);
+            return Ok(width);
+        }
         let run = match self.cache.entry(text) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => {
                 e.insert(shape(&self.face, paragraph, offset, text)?)
             }
         };
-        let before = target.ends.last().copied().unwrap_or(0);
+        target.append(run, offset)
+    }
+}
+
+impl Glyphs {
+    fn append(&mut self, run: &[(KrillaGlyph, u32)], offset: usize) -> Result<usize, Error> {
+        let before = self.ends.last().copied().unwrap_or(0);
         let mut pos = before;
         for (glyph, advance) in run {
             let mut item = glyph.clone();
             item.text_range.start += offset;
             item.text_range.end += offset;
             pos = pos.checked_add(*advance as u64).ok_or(Error::Overflow)?;
-            target.items.push(item);
-            target.ends.push(pos);
+            self.items.push(item);
+            self.ends.push(pos);
         }
         usize::try_from(pos - before).map_err(|_| Error::Overflow)
+    }
+}
+
+// The borrowed map above still handles one-shot layouts, ideographs and
+// large pieces. For short words retain two bounded batches per font. A
+// rotation evicts old keys in bulk without touching the other batch.
+type Batch = HashMap<Box<str>, Vec<(KrillaGlyph, u32)>>;
+const MAX_WORDS: usize = 1024;
+const MAX_GLYPHS: usize = 8192;
+
+#[derive(Default)]
+pub(super) struct WordShapes {
+    current: Batch,
+    previous: Batch,
+    glyphs: usize,
+    #[cfg(test)]
+    pub hits: usize,
+}
+
+impl WordShapes {
+    fn get(&mut self, text: &str) -> Option<&[(KrillaGlyph, u32)]> {
+        let run = self.current.get(text).or_else(|| self.previous.get(text))?;
+        #[cfg(test)]
+        {
+            self.hits += 1;
+        }
+        Some(run)
+    }
+
+    fn insert(&mut self, text: &str, run: Vec<(KrillaGlyph, u32)>) {
+        if run.len() > MAX_GLYPHS {
+            return;
+        }
+        if self.current.len() == MAX_WORDS || self.glyphs + run.len() > MAX_GLYPHS {
+            std::mem::swap(&mut self.previous, &mut self.current);
+            self.current.clear();
+            self.glyphs = 0;
+        }
+        self.glyphs += run.len();
+        self.current.insert(text.into(), run);
     }
 }
 
@@ -198,4 +261,22 @@ impl FormulaText {
             down: em(down as u64),
         })
     }
+}
+
+#[test]
+fn word_shapes_evict_in_bounded_batches() {
+    let mut words = WordShapes::default();
+    let glyph = KrillaGlyph::new(GlyphId::new(4), 1., 0., 0., 0., 0..1, None);
+    for i in 0..=MAX_WORDS * 2 {
+        words.insert(&format!("word{i}"), vec![(glyph.clone(), 20)]);
+    }
+    assert!(words.get("word0").is_none());
+    assert!(words.get(&format!("word{MAX_WORDS}")).is_some());
+    assert_eq!(words.current.len(), 1);
+    assert_eq!(words.previous.len(), MAX_WORDS);
+    words.insert("long", vec![(glyph.clone(), 20); MAX_GLYPHS]);
+    words.insert("x", vec![(glyph, 20)]);
+    assert_eq!(words.current.len(), 1);
+    assert_eq!(words.previous.len(), 1);
+    assert_eq!(words.get("long").unwrap().len(), MAX_GLYPHS);
 }

@@ -1,6 +1,7 @@
-//! Reuse only the result of runs::prepare, before pagination adjusts any
-//! baselines, swaps columns or attaches notes. Every row is paragraph-local.
+//! Retain font-local word shapes and prepared paragraphs before pagination
+//! adjusts baselines, swaps columns or attaches notes. Each row is local.
 //! Match at both ends so one insertion does not discard the entire suffix.
+use super::super::shape::WordShapes;
 use super::{
     Data, Error, Geometry, NonZeroU32, Paragraph, Row, Shaper, book::TextFrame, prepare,
     runs::Shaped,
@@ -11,6 +12,7 @@ use super::{
 #[derive(Default)]
 pub struct LineCache {
     fonts: Vec<Data>,
+    words: Vec<WordShapes>,
     entries: Vec<Option<(Local, Shaped)>>,
     reused: usize,
 }
@@ -20,22 +22,47 @@ impl LineCache {
         self.reused
     }
 
-    pub(super) fn begin(&mut self, fonts: &[Data], count: usize) -> Pass<'_> {
-        let same = self.fonts.len() == fonts.len()
+    pub(super) fn begin<'a>(
+        &'a mut self,
+        fonts: &[Data],
+        shapers: &mut [Shaper<'a, '_>],
+        count: Option<usize>,
+    ) -> Option<Pass<'a>> {
+        let same_storage = self.fonts.len() == fonts.len()
             && self
                 .fonts
                 .iter()
                 .zip(fonts)
-                .all(|(a, b)| std::ptr::eq(a.as_ref(), b.as_ref()) || a.as_ref() == b.as_ref());
-        if !same {
-            self.entries.clear();
+                .all(|(a, b)| std::ptr::eq(a.as_ref(), b.as_ref()));
+        if !same_storage {
+            if self.fonts.len() != fonts.len()
+                || self
+                    .fonts
+                    .iter()
+                    .zip(fonts)
+                    .any(|(a, b)| a.as_ref() != b.as_ref())
+            {
+                self.entries.clear();
+                self.words.clear();
+                self.words.resize_with(fonts.len(), WordShapes::default);
+            }
+            self.fonts = fonts.to_vec();
         }
         self.reused = 0;
-        Pass {
-            old: self,
+        // Word keys are exact input slices of the same face. Even a
+        // failed layout may safely leave successfully shaped words here.
+        for (shaper, words) in shapers.iter_mut().zip(&mut self.words) {
+            shaper.words = Some(words);
+        }
+        // Slide obstacles can change lines across paragraphs. Reuse
+        // their words, never their prepared rows.
+        let count = count?;
+        Some(Pass {
+            old: &mut self.entries,
+            reused: &mut self.reused,
             next: Vec::with_capacity(count),
             count,
-        }
+        })
     }
 }
 
@@ -59,7 +86,8 @@ struct Measure {
 }
 
 pub(super) struct Pass<'a> {
-    old: &'a mut LineCache,
+    old: &'a mut Vec<Option<(Local, Shaped)>>,
+    reused: &'a mut usize,
     next: Vec<Local>,
     count: usize,
 }
@@ -84,7 +112,7 @@ impl Pass<'_> {
             descent: geo.descent,
             frame: geo.frame,
         };
-        let old = &mut self.old.entries;
+        let old = self.old.as_mut_slice();
         let suffix = old
             .len()
             .checked_sub(self.count - index)
@@ -109,7 +137,7 @@ impl Pass<'_> {
             }));
             let len = local.length;
             self.next.push(local);
-            self.old.reused += 1;
+            *self.reused += 1;
             return Ok((shaped, len));
         }
         let start = rows.len();
@@ -127,8 +155,50 @@ impl Pass<'_> {
 
     // Move the glyph buffers back into the cache only on success. On
     // failure consumed entries become misses, never partially updated hits.
-    pub(super) fn finish(self, fonts: &[Data], shaped: Vec<Shaped>) {
-        self.old.fonts = fonts.to_vec();
-        self.old.entries = self.next.into_iter().zip(shaped).map(Some).collect();
+    pub(super) fn finish(self, shaped: Vec<Shaped>) {
+        *self.old = self.next.into_iter().zip(shaped).map(Some).collect();
     }
+}
+
+#[test]
+#[ignore = "set YUMARK_FONTS to the directory with the regular and bold HaranoAji fonts"]
+fn word_shapes_follow_font_contents_and_new_offsets_without_reusing_slide_rows() {
+    use super::Glyphs;
+    let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+    let read = |name| -> Data { std::fs::read(dir.join(name)).unwrap().into() };
+    let regular = read("HaranoAjiMincho-Regular.otf");
+    let same = read("HaranoAjiMincho-Regular.otf");
+    let other = read("HaranoAjiGothic-Medium.otf");
+    let mut cache = LineCache::default();
+    let mut check = |font: Data, offset, lines, hits| {
+        let fonts = [font];
+        let mut shapers = [Shaper::new(fonts[0].as_ref()).unwrap()];
+        let pass = cache.begin(&fonts, &mut shapers, lines);
+        assert_eq!(pass.is_some(), lines.is_some());
+        let mut warm = Glyphs::default();
+        let mut cold = Glyphs::default();
+        let mut fresh = Shaper::new(fonts[0].as_ref()).unwrap();
+        let text = String::from("office");
+        let width = shapers[0].append(&mut warm, 2, offset, &text).unwrap();
+        assert_eq!(width, fresh.append(&mut cold, 2, offset, &text).unwrap());
+        assert_eq!(warm.ends, cold.ends);
+        assert_eq!(warm.items.len(), cold.items.len());
+        for (g, expected) in warm.items.iter().zip(&cold.items) {
+            assert_eq!(g.glyph_id, expected.glyph_id);
+            assert_eq!(g.text_range, expected.text_range);
+            assert_eq!(g.x_advance, expected.x_advance);
+            assert_eq!(g.x_offset, expected.x_offset);
+            assert_eq!(g.y_offset, expected.y_offset);
+        }
+        assert_eq!(warm.items[0].text_range.start, offset);
+        assert_eq!(shapers[0].words.as_ref().unwrap().hits, hits);
+        if let Some(pass) = pass {
+            pass.finish(Vec::new());
+        }
+    };
+    check(regular.clone(), 0, Some(0), 0);
+    check(regular, "編集後".len(), None, 1);
+    check(same, 2, None, 2);
+    check(other.clone(), 5, None, 0);
+    check(other, 12, Some(0), 1);
 }

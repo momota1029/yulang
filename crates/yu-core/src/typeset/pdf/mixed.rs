@@ -643,9 +643,13 @@ pub fn layout_book_deferred<T: BookTarget>(
     let marker = |i: usize| markers.get(i).and_then(Option::as_deref);
     let mut automatic = Vec::new();
     let mut slides = slides::Flow::new(paragraphs, book, min_gap)?;
-    let mut pass = cache
-        .filter(|_| slides.is_none())
-        .map(|c| c.begin(data, paragraphs.len()));
+    let mut pass = cache.and_then(|c| {
+        c.begin(
+            data,
+            &mut shapers,
+            slides.is_none().then_some(paragraphs.len()),
+        )
+    });
     for (i, p) in paragraphs.iter().enumerate() {
         let (g, len) = if let Some(flow) = &mut slides {
             runs::reflow(
@@ -1143,7 +1147,7 @@ pub fn layout_book_deferred<T: BookTarget>(
         for entry in automatic {
             entry.restore(&mut shaped);
         }
-        pass.finish(data, shaped);
+        pass.finish(shaped);
     }
     Ok(result)
 }
