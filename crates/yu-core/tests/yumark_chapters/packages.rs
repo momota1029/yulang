@@ -107,3 +107,69 @@ write_article manuscript::get()
         }
     });
 }
+
+#[test]
+fn language_scopes_the_manuscript_and_nested_paragraphs_in_render_order() {
+    let src = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::amsmath::{*, write_article}
+
+write_article: language("en", exceptions=["Yu-Mark", "Yulang"], \p -> p.render manuscript::get())
+
+...
+
+One.
+
+\language("en-US", exceptions=["ex-am-ple"]){Two.
+
+Three.}
+
+Four."#;
+    let out = commands(src, "english-language");
+    let lines = out
+        .lines()
+        .filter(|line| line.starts_with("language-") || line.starts_with("text "))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lines,
+        [
+            "language-start en",
+            "language-start en\tYu-Mark\tYulang",
+            "text One.",
+            "language-start en-US\tex-am-ple",
+            "text Two.",
+            "text Three.",
+            "language-end",
+            "text Four.",
+            "language-end",
+            "language-end",
+        ]
+    );
+}
+
+#[test]
+fn language_rejects_empty_or_tab_delimited_entries_before_serialization() {
+    with_book("english-fields", |book| {
+        for entry in ["", "abc\\tdef"] {
+            let src = format!(
+                r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+
+write_article manuscript::get()
+
+...
+
+\language("en", exceptions=["{entry}"]){{Word.}}"#
+            );
+            let script = book.compile(&src).unwrap();
+            let result =
+                script.run_with_args(&mut Vec::new(), 512, Host::Native, &["--html".into()]);
+            assert!(
+                matches!(&result, Err(RunError::Abort(s)) if s.contains("hyphenation exception")),
+                "{entry:?}: {result:?}"
+            );
+        }
+    });
+}
