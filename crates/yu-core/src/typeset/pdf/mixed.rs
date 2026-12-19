@@ -42,6 +42,7 @@ mod outline;
 pub use deferred::{Deferred, Labels};
 mod runs;
 mod slides;
+mod spelling;
 use runs::{Content, Run, prepare};
 pub use slides::{Panel, Slide, slide_pages};
 
