@@ -448,6 +448,38 @@ say ((html {{site:"",}}).render (manuscript::get()))
     }
 
     #[test]
+    fn only_sibling_document_arguments_keep_their_absolute_offsets() {
+        let mut editor = session();
+        let header =
+            include_str!("fixtures/yumark_sites.yu").replace("= escape s", "= f.site + escape s");
+        let base = format!(
+            r#"{header}
+my frame tag d = {{ say tag; d(html {{site:"",}}) }}
+my pair a b = a(html {{site:"",}}) + b(html {{site:"",}})
+say ((html {{site:"",}}).render (manuscript::get()))
+
+...
+
+"#
+        );
+        let nested = r#"\frame("out"){A\frame("in")[内側]B}"#;
+        let pair = r"\pair[題]{本文}";
+        let changed = nested.replace("内側", "🌊編集");
+        let other = nested.replace("\"in\"", "\"alt\"");
+        for (prefix, call, reuse) in [
+            ("序", nested, false),
+            ("改訂版の序", nested, true),
+            ("序", &changed, true),
+            ("序", &other, false),
+            ("序", pair, false),
+            ("改訂版の序", pair, false),
+        ] {
+            let output = compare(&mut editor, &format!("{base}{prefix}\n\n{call}"), reuse);
+            assert!(output.contains("text:"));
+        }
+    }
+
+    #[test]
     fn formula_values_change_but_structure_and_embedded_code_invalidate() {
         let mut editor = session();
         let (prefix, _) = SOURCE.split_once("\n...\n").unwrap();

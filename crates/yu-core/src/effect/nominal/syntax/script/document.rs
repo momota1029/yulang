@@ -411,12 +411,7 @@ impl FilePlan {
                         self.steps.push(Shape::Formula(expr.kind()));
                         inputs.add(Place::Formula(expr), value);
                     } else {
-                        let mut quotes = n.descendants().filter(|child| {
-                            matches!(
-                                child.kind(),
-                                K::InlineDocumentExpression | K::BlockDocumentExpression
-                            )
-                        });
+                        let mut quotes = outer_quotes(&n);
                         let first = quotes.next();
                         if let Some(quote) = &first
                             && quotes.next().is_none()
@@ -440,9 +435,30 @@ impl FilePlan {
     }
 }
 
+// The contents of each document argument have their own plan. Its
+// embedded calls will be checked when descending into that plan. Counting
+// a nested argument again here needlessly pins the caller to its byte offset.
+fn outer_quotes(n: &Node) -> impl Iterator<Item = Node> {
+    let mut walk = n.preorder();
+    std::iter::from_fn(move || {
+        while let Some(event) = walk.next() {
+            if let rowan::WalkEvent::Enter(node) = event
+                && matches!(
+                    node.kind(),
+                    K::InlineDocumentExpression | K::BlockDocumentExpression
+                )
+            {
+                walk.skip_subtree();
+                return Some(node);
+            }
+        }
+        None
+    })
+}
+
 // Keep the entire application, including the quote kind and every other
 // argument. Only the document contents are compared by their drawing plan.
-// With multiple quotes in one call, retain the exact expression instead.
+// With multiple sibling quotes in one call, retain the exact expression instead.
 fn quoted_argument(n: &Node, quote: &Node) -> Option<(rowan::GreenNode, Plan)> {
     let mut child = one(quote, K::YmDoc).ok()?;
     let mut key = rowan::GreenNode::new(K::YmDoc.into(), std::iter::empty());
