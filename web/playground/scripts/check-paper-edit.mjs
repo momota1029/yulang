@@ -97,13 +97,50 @@ try {
 
     // Chromium dispatches real composition events and maintains its own undo stack.
     const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Input.imeSetComposition", {text: "入力", selectionStart: 2, selectionEnd: 2});
-    assert.equal(await caret.getAttribute("data-ime"), "入力");
-    assert.ok(await pdf.isDisabled());
+    // Read the synchronous fallback before the worker can replace it.
+    await source.evaluate(el => el.addEventListener("compositionupdate", () => {
+        const marker = document.querySelector(".paper-caret");
+        const style = getComputedStyle(marker);
+        const scale = document.querySelector("canvas").getBoundingClientRect().height / view.height;
+        window.immediate = {text: marker.dataset.ime, font: style.fontFamily, size: parseFloat(style.fontSize),
+            expected: view.pages[0][0][3] * scale, baseline: parseFloat(style.getPropertyValue("--baseline"))};
+    }, {once: true}));
+    const preedit = async text => {
+        const n = await page.evaluate(() => paints);
+        await cdp.send("Input.imeSetComposition", {text, selectionStart: text.length, selectionEnd: text.length});
+        await page.waitForFunction(n => paints > n, n);
+        assert.ok(await pdf.isDisabled());
+        assert.ok(await error.isHidden());
+        assert.equal(await caret.getAttribute("data-ime"), null, "the canvas already contains the syllables");
+    };
+    const proof = () => page.evaluate(() => [view.pages, view.map]);
+    const before = await proof();
+    await preedit("にゅうりょく");
+    const immediate = await page.evaluate(() => window.immediate);
+    assert.equal(immediate.text, "にゅうりょく");
+    assert.equal(immediate.font, "YuMincho");
+    assert.ok(Math.abs(immediate.size - immediate.expected) < .02 && immediate.baseline > 0);
+    const long = "入力中の折り返しを確かめる。".repeat(4);
+    await preedit(long);
+    assert.ok(await page.locator(".paper-composing").count() >= 2, "underline across rows");
+    assert.ok((await point("後ろ")).row > row);
+    await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+    assert.equal(await page.evaluate(() =>
+        JSON.parse(localStorage.getItem("yumark:draft:1:" + location.pathname)).files["main.yu"]), text);
+    await typeset(() => cdp.send("Input.imeSetComposition", {text: "", selectionStart: 0, selectionEnd: 0}));
+    assert.deepEqual(await proof(), before, "cancel returns all glyphs and mappings");
+    assert.equal(await source.inputValue(), text);
+    await preedit("にゅうりょく");
+    await preedit("入力");
+    const provisional = await proof();
+    assert.equal(await page.locator(".paper-composing").count(), 1);
     await typeset(() => cdp.send("Input.insertText", {text: "入力"}));
+    assert.deepEqual(await proof(), provisional);
+    assert.equal(await page.locator(".paper-composing").count(), 0);
     assert.equal(await source.inputValue(), text.replace("最初", "最入力初"));
     await typeset(() => page.keyboard.press("Control+z"));
     assert.equal(await source.inputValue(), text);
+    assert.deepEqual(await proof(), before);
 
     await typeset(() => click(math));
     assert.equal(await expanded(), math);
@@ -144,7 +181,10 @@ try {
     await typeset(() => click(command));
     assert.equal(await expanded(), command);
     await click("こんにちは");
-    await typeset(() => page.keyboard.insertText("皆さん、"));
+    await preedit("みなさん");
+    assert.equal(await expanded(), command.replace("こんにちは", "みなさんこんにちは"));
+    await preedit("皆さん、");
+    await typeset(() => cdp.send("Input.insertText", {text: "皆さん、"}));
     assert.equal(await expanded(), command.replace("こんにちは", "皆さん、こんにちは"));
     assert.equal(await source.inputValue(), changed.replace("こんにちは", "皆さん、こんにちは"));
     await typeset(() => page.keyboard.press("Control+z"));

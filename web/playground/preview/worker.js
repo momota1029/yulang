@@ -73,7 +73,7 @@ function diagnostic(error) {
     return {error: String(error), fatal: error instanceof Error};
 }
 
-function serve(session, region, heading) {
+function serve(session, region, body, heading) {
     // The previous book is still scrollable until the editor accepts a
     // replacement. A newer edit may supersede even a successful build.
     let current, pending, indexed, editing;
@@ -192,12 +192,16 @@ function serve(session, region, heading) {
                 pending = {revision};
                 // build clears the previous index and may fill this one
                 // before reporting an unknown citation. Keep it queryable.
-                indexed = revision;
-                try {
-                    pending.proof = session.build(JSON.stringify(files), english);
-                } catch (error) {
-                    if (!data.spelling || error instanceof Error) throw error;
-                    pending.problem = diagnostic(error);
+                // An open command is literal text while composing. Its
+                // unfinished spelling need not be evaluated for export.
+                indexed = data.preedit ? undefined : revision;
+                if (!data.preedit || !data.spelling) {
+                    try {
+                        pending.proof = session.build(JSON.stringify(files), english);
+                    } catch (error) {
+                        if (!data.spelling || error instanceof Error) throw error;
+                        pending.problem = diagnostic(error);
+                    }
                 }
                 if (data.spelling) {
                     const {json, range} = spellingView(files, data.spelling);
@@ -210,7 +214,7 @@ function serve(session, region, heading) {
                         // A block or a command with side effects may not be
                         // replaceable by inline text. Keep the true paper.
                         if (!pending.proof) {
-                            self.postMessage({revision, ...pending.problem});
+                            self.postMessage({revision, ...(pending.problem ?? diagnostic(error))});
                             return;
                         }
                     }
@@ -243,7 +247,7 @@ function serve(session, region, heading) {
             self.postMessage({revision, scroll, ...diagnostic(e)});
         }
     };
-    self.postMessage({ready: true, heading}, [heading.buffer]);
+    self.postMessage({ready: true, body, heading}, [body.buffer, heading.buffer]);
 }
 
 // A file:// worker needs object URLs in its own origin. A served build
@@ -259,7 +263,7 @@ self.onmessage = async ({data: {blobs, lang}}) => {
             init({module_or_path: asset("yumark_preview_bg.wasm")}), font("latinmodern-math"),
             font("HaranoAjiMincho-Regular"), font("HaranoAjiGothic-Medium"), import(asset("./paper.js")),
         ]);
-        serve(new Preview(symbols, math, body, heading), region, heading);
+        serve(new Preview(symbols, math, body, heading), region, body, heading);
     } catch (e) {
         self.postMessage({error: String(e), fatal: true});
     }

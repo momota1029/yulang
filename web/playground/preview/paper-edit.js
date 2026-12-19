@@ -40,13 +40,36 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         return {file: active(), start: first, end: first + text.length, block, display};
     }
 
+    // A row can contain a tall equation or several font sizes. Use the
+    // text run beside the insertion point, not the height of the row.
+    let compositionStyle;
+    function matchStyle(frame, p, sy) {
+        let nearest, best = Infinity;
+        for (const item of frame.pages[p.page - frame.first]) {
+            const [key, x, baseline] = item;
+            // Canvas face indices 0 and 1 are regular and heading text.
+            if (key < 0 || (key >>> 16) > 1 || baseline < p.top || baseline > p.bottom) continue;
+            const distance = Math.abs(x - p.left);
+            if (distance >= best) continue;
+            best = distance;
+            nearest = item;
+            if (best < .001) break;
+        }
+        if (!nearest) return;
+        const [key, , baseline, size, ink] = nearest;
+        return {font: (key >>> 16) === 1 ? "YuBody" : "YuMincho",
+            size: size * sy, baseline: (baseline - p.top) * sy,
+            ink: "#" + ink.toString(16).padStart(6, "0")};
+    }
+
     function paint() {
-        if (!enabled || composing) return;
+        if (!enabled) return;
         const frame = current();
         if (!frame) return;
         const {map} = frame;
         const a = offset(source.selectionStart), b = offset(source.selectionEnd);
         const point = source.selectionDirection === "backward" ? a : b;
+        const range = composing?.text && [offset(composing.start), offset(composing.start + composing.text.length)];
         const fragment = document.createDocumentFragment();
         const area = desk.getBoundingClientRect();
         const canvases = new Map();
@@ -62,7 +85,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
             const {start, end} = e.source, p = e.placement;
             if (start <= point && point < end) cursor ??= p;
             if (end === point) rightEdge = p;
-            const selected = a < b && a < end && start < b;
+            const selected = range ? range[0] < end && start < range[1] : a < b && a < end && start < b;
             if (!selected && e.kind !== "spelling") continue;
             const last = bands.at(-1);
             if (last && last.page === p.page && last.row === p.row && last.paragraph === p.paragraph &&
@@ -83,10 +106,14 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
             fragment.append(node);
             return node;
         }
-        for (const band of bands) mark(band, band.selected ? "paper-range" : "paper-inline");
+        for (const band of bands) {
+            mark(band, !band.selected ? "paper-inline" : range ? "paper-composing" : "paper-range");
+        }
         let focus;
         if (cursor) focus = mark(cursor, "paper-caret");
         else if (rightEdge) focus = mark(rightEdge, "paper-caret", rightEdge.right);
+        const where = cursor ?? rightEdge;
+        compositionStyle = where && (() => matchStyle(frame, where, canvases.get(where.page).sy));
         layer.replaceChildren(fragment);
         if (focus && follow) {
             const rect = focus.getBoundingClientRect();
@@ -110,7 +137,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
 
     function reset() {
         const rebuild = Boolean(spelling);
-        spelling = composing = undefined;
+        spelling = composing = compositionStyle = undefined;
         layer.replaceChildren();
         if (rebuild) update();
     }
@@ -131,20 +158,33 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         }
     });
     source.addEventListener("compositionstart", () => {
-        if (!enabled) return;
-        composing = true;
+        if (!enabled || !compositionStyle || !current()) return;
+        composing = {start: source.selectionStart, text: ""};
+        const marker = layer.querySelector(".paper-caret");
+        const style = compositionStyle?.();
+        if (marker && style) {
+            marker.style.fontFamily = style.font;
+            marker.style.fontSize = style.size + "px";
+            marker.style.color = style.ink;
+            marker.style.setProperty("--baseline", style.baseline + "px");
+        }
     });
     source.addEventListener("compositionupdate", e => {
         // Replacing a text node during composition splits Chromium's
         // native undo transaction. Let CSS display this attribute instead.
+        if (!composing) return;
+        composing.text = e.data;
         const marker = layer.querySelector(".paper-caret");
-        if (composing && marker) marker.dataset.ime = e.data;
+        // Until the first shaped frame arrives, give immediate feedback
+        // in the surrounding typeface. Later frames already contain ink.
+        if (marker?.style.fontFamily) marker.dataset.ime = e.data;
     });
     source.addEventListener("compositionend", () => { composing = false; });
 
     return {
         paint, reset,
         spelling: () => spelling,
+        preediting: () => Boolean(composing),
         input(previous) {
             if (!enabled) return;
             follow = true;

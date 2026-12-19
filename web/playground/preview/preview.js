@@ -253,12 +253,16 @@ function fail(message, fatal, site) {
 
 function send() {
     clearTimeout(timer);
-    if (busy || composing) return;
+    if (busy || composing && !editing.preediting()) return;
     if (!worker) { start(); return; }
     if (!ready) return;
     busy = true;
     requested = revision;
-    worker.postMessage({revision, files, viewport: viewport(), full: !frame, spelling: editing.spelling(),
+    // The draft and downloads only ever see committed input. Give a
+    // temporary copy of this file to the compositor during paper edits.
+    const book = composing ? {...files, [file]: source.value} : files;
+    worker.postMessage({revision, files: book, preedit: Boolean(composing), viewport: viewport(),
+        full: !frame, spelling: editing.spelling(),
         english: document.documentElement.lang === "en", reset: testing && document.body.hasAttribute("data-reset")});
     status(t("組版中", "Typesetting"), "busy");
     $("run").textContent = t("停止", "Stop");
@@ -269,7 +273,7 @@ function schedule() {
     clearTimeout(timer);
     // Collapse events from the same task (notably compositionend + input).
     // While busy, the reply itself releases the newest pending revision.
-    if (!busy && !composing) timer = setTimeout(send, 0);
+    if (!busy && (!composing || editing.preediting())) timer = setTimeout(send, 0);
 }
 
 function splice(previous, {start, end, items}) {
@@ -319,11 +323,12 @@ function start() {
             return;
         }
         if (data.ready) {
-            // The worker already loaded this font for headings. Share those
-            // bytes with the editor on systems without Japanese fonts.
+            // Reuse the compositor's exact fonts for IME composition.
+            // YuBody also supplies the source editor's Japanese fallback.
             if (!fallbackFont) {
                 fallbackFont = new FontFace("YuBody", data.heading);
                 document.fonts.add(fallbackFont);
+                document.fonts.add(new FontFace("YuMincho", data.body));
             }
             ready = true;
             send();
@@ -351,6 +356,10 @@ function start() {
             send();
             return;
         }
+        if (composing && data.error) {
+            status(t("変換中", "Composing"));
+            return;
+        }
         requestColors();
         if (data.error) { fail(data.error, false, data.site); return; }
         if (data.base !== undefined && data.base !== displayed) {
@@ -360,7 +369,7 @@ function start() {
         frame = data.base === undefined ? data.frame : applyPatch(frame, data.frame);
         displayed = data.revision;
         worker.postMessage({accept: displayed});
-        pdf.disabled = false;
+        pdf.disabled = Boolean(composing);
         scrolling = false;
         $("empty").hidden = $("error").hidden = true;
         slides.sync(frame.slides);
@@ -372,7 +381,8 @@ function start() {
             n ? t(n + " 段落を再利用", "Reused " + reused) : t("紙面をクリックして原稿へ", "Click the page to find its source");
         awaitingPaint = true;
         paint();
-        if (data.problem) {
+        if (composing) status(t("変換中", "Composing"));
+        else if (data.problem) {
             fail(data.problem.error, false, data.problem.site);
             status(t("原稿にエラー", "Manuscript error"), "error");
         } else status(t("組版済み", "Ready"));
@@ -386,21 +396,38 @@ function update() {
     started = performance.now();
     revision++;
     status(t("編集中", "Editing"), "busy");
-    if (!composing) schedule();
+    schedule();
 }
 let highlightTimer;
 source.oninput = () => {
-    editing.input(files[file]);
-    files[file] = source.value;
-    onEdit();
+    editing.input(composing ? composing.previous : files[file]);
+    if (composing) composing.previous = source.value;
+    else {
+        files[file] = source.value;
+        onEdit();
+    }
     update();
     // A multiline paste may fire many input events in one task. Rebuild
     // the mirror once, after dispatching the latest revision to the worker.
     clearTimeout(highlightTimer);
     highlightTimer = setTimeout(highlight, 0);
 };
-source.addEventListener("compositionstart", () => { composing = true; });
-source.addEventListener("compositionend", () => { composing = false; schedule(); });
+source.addEventListener("compositionstart", () => {
+    composing = {previous: source.value};
+    invalidatePDF();
+});
+source.addEventListener("compositionend", () => {
+    if (!composing) return;
+    // End may precede or follow the last input. Also invalidate in-flight
+    // preedits on cancellation, even if the committed text did not change.
+    if (source.value !== composing.previous) editing.input(composing.previous);
+    composing = false;
+    if (files[file] !== source.value) {
+        files[file] = source.value;
+        onEdit();
+    }
+    update();
+});
 source.onscroll = () => {
     mirror.scrollTop = source.scrollTop;
     names.place();
