@@ -1494,9 +1494,18 @@ fn tuple_with_alias(node: &Node) -> Option<(Node, Vec<String>)> {
 // a local alias or a similarly named value in a nested lexical frame.
 fn written_display_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
     let declaration = g.written_structure_inputs.get(&dot.value)?;
-    let receiver = dot.node.prev_sibling()?;
-    if receiver.kind() != K::IdentifierExpression || receiver.prev_sibling().is_some() {
+    let mut receiver = dot.node.prev_sibling()?;
+    if receiver.prev_sibling().is_some() {
         return None;
+    }
+    loop {
+        match receiver.kind() {
+            K::IdentifierExpression => break,
+            K::ParenthesizedExpression if !syntax::comma(&receiver) => {}
+            K::OperatorChain => {}
+            _ => return None,
+        }
+        receiver = single(&receiver).ok()?;
     }
     let body = dot.node.parent()?.parent()?;
     if body.kind() != K::BindingBody || body.parent().as_ref() != Some(declaration) {

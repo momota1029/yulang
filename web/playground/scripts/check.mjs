@@ -128,6 +128,8 @@ for (const [recordDisplaySource, member] of [
     ['struct item {n:int}\npub f() = (item {n:1,}).n\n7', '.show'],
     ['struct item {n:int}\npub f(x:item) = x.n\n7', '.show'],
     ['struct item {n:int}\npub f(x:item) = x.n\n7', '.say'],
+    ['struct item {n:int}\npub f(x:item) = (x).n\n7', '.show'],
+    ['struct item {n:int}\npub f(x:item) = ((x)).n\n7', '.say'],
 ]) {
     const recordDisplayBefore = run(recordDisplaySource);
     assert.equal(recordDisplayBefore.error, null);

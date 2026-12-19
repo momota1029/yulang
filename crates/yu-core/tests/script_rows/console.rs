@@ -154,6 +154,38 @@ fn unused_display_of_a_direct_written_structure_formal_is_rejected() {
 }
 
 #[test]
+fn grouping_a_structure_formal_preserves_its_display_check() {
+    let p = Prelude::standard().unwrap();
+    for receiver in ["(x)", "((x))"] {
+        for member in [".show", ".say"] {
+            let header = format!("struct item {{n:int}}\npub f(x:item) = {receiver}{member}");
+            for root in ["7", "f(item {n:1,})"] {
+                let source = format!("{header}\n{root}");
+                let err = p
+                    .inspect_script(source.as_str().into())
+                    .err()
+                    .expect(&source);
+                assert_eq!(
+                    err.cause,
+                    Cause::Unsupported(yu_syntax::SyntaxKind::FieldTail)
+                );
+                assert_eq!(err.range, header.len() - member.len()..header.len());
+            }
+        }
+    }
+    // These receivers are containers, not grouped formals.
+    for receiver in ["[x]", "(x,)"] {
+        let source = format!("struct item {{n:int}}\npub f(x:item) = {receiver}.show\n7");
+        outputs(&source, &["7"], "");
+    }
+    outputs(
+        "struct item {show:int}\npub f(x:item)=(x).show\nf(item {show:1,})",
+        &["1"],
+        "",
+    );
+}
+
+#[test]
 fn a_written_formal_only_checks_the_standard_say_fallback() {
     outputs(
         "struct item {say:int}\npub f(x:item)=x.say\nf(item {say:5,})",
