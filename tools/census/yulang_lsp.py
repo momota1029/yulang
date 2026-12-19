@@ -208,6 +208,36 @@ def formula_paper(client, root):
     client.close(uri)
 
 
+def standard_library(client, root):
+    uri = (root / "standard.yu").as_uri()
+    client.open(uri, "say: std::int::div(9,3)")
+    hover = client.query(uri, "hover", 0, 16)
+    assert hover["range"] == span(0, 15, 18), hover
+    assert "std::int\npub div x y\nint -> int -> int" in hover["contents"]["value"], hover
+    assert "Display" in client.query(uri, "hover", 0, 1)["contents"]["value"]
+    assert client.query(uri, "definition", 0, 16) is None
+    assert client.query(uri, "completion", 0, 17)["items"] == [
+        dict(label="div", textEdit=dict(range=span(0, 15, 18), newText="div"))]
+
+    def complete(version, source):
+        client.change(uri, version, dict(text=source))
+        lines = source.splitlines()
+        result = client.query(uri, "completion", len(lines)-1, len(lines[-1]))
+        return [item["label"] for item in result["items"]]
+
+    assert "div" in complete(2, "say: std::int::")
+    assert {"amsmath", "jlreq", "article"} <= set(complete(3, "use std::mark::"))
+    assert complete(4, "use std::int::div as quotient\nsay: quo") == ["quotient"]
+    complete(5, "use std::int::div as quotient\nsay: quotient 4 2")
+    assert "pub div x y" in client.query(uri, "hover", 1, 7)["contents"]["value"]
+    assert complete(6, "use std::int::* without div\nsay: di") == []
+    assert complete(7, 'say "std::int::di"') == []
+    assert not client.query(uri, "completion", 0, 17)["items"]
+    complete(8, "my say x = x\nmy result = say 2")
+    assert client.query(uri, "hover", 1, 13)["contents"]["value"].startswith("say: ")
+    client.close(uri)
+
+
 def check(client, root, formulas):
     caps = client.request("initialize", processId=None, rootUri=root.as_uri(),
                           capabilities={})["capabilities"]
@@ -309,6 +339,7 @@ def check(client, root, formulas):
     client.close(uri)
 
     saved_modules(client, root)
+    standard_library(client, root)
 
     # Unsaved main buffer and an actual chapter, with a forward reference.
     main = Path("examples/yumark_packages/main.yu").resolve()
@@ -357,6 +388,9 @@ def check(client, root, formulas):
     client.change(article.as_uri(), 5, dict(text=text))
     client.query(article.as_uri(), "hover")
     assert not client.diagnostics[article.as_uri()]["diagnostics"]
+    hover = client.query(article.as_uri(), "hover", line, 3)
+    assert "std::mark::article" in hover["contents"]["value"]
+    assert "page_number_sample" in hover["contents"]["value"]
     chapter = article.with_name("introduction.yu")
     source = chapter.read_text()
     uri = chapter.as_uri()
@@ -366,8 +400,12 @@ def check(client, root, formulas):
     client.change(uri, 2, dict(text=source + "\n\\unknown_command()\n"))
     client.query(uri, "hover")
     assert "unknown_command" in str(client.diagnostics[uri]), client.diagnostics[uri]
-    client.change(uri, 3, dict(text=source + "\n追記\n"))
-    client.query(uri, "hover")
+    draft = source + "\n追記。\\bib(\"rules\")\n"
+    client.change(uri, 3, dict(text=draft))
+    last = len(draft.splitlines()) - 1
+    info = client.query(uri, "hover", last, 5)
+    assert "std::mark::typeset" in info["contents"]["value"], info
+    assert "bib" in [item["label"] for item in client.query(uri, "completion", last, 6)["items"]]
     assert not client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
     client.close(article.as_uri())
     client.query(uri, "hover")

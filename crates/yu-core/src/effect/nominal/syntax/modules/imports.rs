@@ -57,6 +57,13 @@ impl Imports {
         }
     }
 
+    pub(in super::super) fn spellings(&self) -> impl Iterator<Item = &str> {
+        self.explicit
+            .keys()
+            .chain(self.opened.keys())
+            .map(String::as_str)
+    }
+
     pub(in super::super) fn has_named(&self) -> bool {
         !self.explicit.is_empty()
     }
@@ -178,7 +185,9 @@ impl Request {
 
 // Imported values have the same identity through an implicit and an
 // explicit glob. Compute that identity once per prelude, on first use.
-fn implicit_values(lib: &Prelude) -> Result<&HashMap<String, String>, Diagnostic> {
+pub(in super::super) fn implicit_values(
+    lib: &Prelude,
+) -> Result<&HashMap<String, String>, Diagnostic> {
     let cache = lib.implicit_values();
     if let Some(values) = cache.get() {
         return Ok(values);
@@ -199,7 +208,7 @@ fn implicit_values(lib: &Prelude) -> Result<&HashMap<String, String>, Diagnostic
     Ok(cache.get_or_init(|| values))
 }
 
-pub(super) fn library_keys(
+pub(in super::super) fn library_keys(
     lib: &Prelude,
     path: &str,
     module: Module,

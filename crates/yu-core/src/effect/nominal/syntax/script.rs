@@ -778,7 +778,7 @@ impl Prelude {
             &file_scope
         };
         if let Some(Inspection::Editor(index)) = &mut report {
-            index.resolve(scope, &statements);
+            index.resolve(scope, &statements, Some((self, &d.bundled.imports)));
         }
         d.link = Some(scope);
         let typeset = scope.uses_typeset();

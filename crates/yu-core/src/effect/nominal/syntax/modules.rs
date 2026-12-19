@@ -50,7 +50,7 @@ impl ChildParser for ParsedFiles {
 
 mod imports;
 mod reexports;
-pub(super) use imports::{Imports, operation_exports};
+pub(super) use imports::{Imports, implicit_values, library_keys, operation_exports};
 use reexports::{Aliases, Origin, Pending};
 
 #[derive(Default)]

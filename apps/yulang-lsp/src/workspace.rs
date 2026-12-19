@@ -13,6 +13,8 @@ use yu_core::effect::nominal::syntax::{Prelude, script::editor::Analysis};
 pub struct Workspace {
     open: BTreeMap<Url, Document>,
     published: BTreeMap<Url, Value>,
+    // Keep the exact snapshots used for chapter diagnostics until an edit.
+    overlays: BTreeMap<Url, Analysis>,
 }
 
 struct Document {
@@ -45,9 +47,36 @@ impl Workspace {
         if method == "textDocument/references" {
             return self.references(doc, offset, declarations);
         }
-        features::query(&doc.analysis, 0, method, offset, &lines, |target, saved| {
+        let (analysis, id) = if matches!(method, "textDocument/hover" | "textDocument/completion")
+            && doc.analysis.is_manuscript()
+        {
+            self.chapter(doc).unwrap_or((&doc.analysis, 0))
+        } else {
+            (&doc.analysis, 0)
+        };
+        features::query(analysis, id, method, offset, &lines, |target, saved| {
             self.current(target, saved)
         })
+    }
+
+    // Use parent imports only when exactly one open manuscript includes
+    // this revision. A second possible parent makes the context ambiguous.
+    fn chapter(&self, doc: &Document) -> Option<(&Analysis, usize)> {
+        let active = &doc.analysis.files[0];
+        let mut parents = self.open.iter().filter_map(|(uri, parent)| {
+            let book = self.overlays.get(uri).unwrap_or(&parent.analysis);
+            if !book.is_manuscript() {
+                return None;
+            }
+            book.files
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find(|(_, f)| f.path == active.path && f.text == active.text)
+                .map(|(id, _)| (book, id))
+        });
+        let first = parents.next()?;
+        parents.next().is_none().then_some(first)
     }
 
     fn current(&self, target: &Url, saved: &str) -> bool {
@@ -132,7 +161,7 @@ impl Workspace {
     // An embedded chapter can rely on the parent's preamble (including
     // emit). Recheck changed chapters in that context without substituting
     // unsaved files into ordinary module or navigation queries.
-    fn manuscript_overlays(&self) -> BTreeMap<&Url, Analysis> {
+    fn manuscript_overlays(&self) -> BTreeMap<Url, Analysis> {
         let mut overlays = BTreeMap::new();
         for (uri, doc) in &self.open {
             if !doc.analysis.is_manuscript() {
@@ -158,17 +187,17 @@ impl Workspace {
                 doc.source.clone(),
                 Some(&sources),
             );
-            overlays.insert(uri, analysis);
+            overlays.insert(uri.clone(), analysis);
         }
         overlays
     }
 
     fn diagnostics(&mut self, closed: Option<&Url>) -> Vec<Value> {
         let mut messages = BTreeMap::new();
-        let overlays = self.manuscript_overlays();
+        self.overlays = self.manuscript_overlays();
         let mut chapters = BTreeMap::new();
         for (uri, doc) in &self.open {
-            let analysis = overlays.get(uri).unwrap_or(&doc.analysis);
+            let analysis = self.overlays.get(uri).unwrap_or(&doc.analysis);
             for (id, file) in analysis.files.iter().enumerate() {
                 let (target, version) = if id == 0 {
                     (uri.clone(), Some(doc.version))

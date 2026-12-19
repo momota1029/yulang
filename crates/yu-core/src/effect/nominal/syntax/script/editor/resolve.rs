@@ -1,7 +1,12 @@
 use super::*;
 
 impl Analysis {
-    pub(in super::super) fn resolve(&mut self, scope: &Link, statements: &[Node]) {
+    pub(in super::super) fn resolve(
+        &mut self,
+        scope: &Link,
+        statements: &[Node],
+        library: Option<(&Prelude, &syntax::modules::Imports)>,
+    ) {
         let file = |n: &Node| {
             if scope.flat {
                 Some(0)
@@ -10,7 +15,14 @@ impl Analysis {
             }
         };
         for (i, item) in statements.iter().enumerate() {
-            let Some(id) = file(item) else { continue };
+            let Some(id) = file(item) else {
+                if library.is_some()
+                    && let Some(program) = scope.at(i).program()
+                {
+                    self.standard.declare(scope.at(i).key(), program, item);
+                }
+                continue;
+            };
             let range = match item.kind() {
                 K::BindingStatement => match item.first_child() {
                     Some(head) => span(head.text_range()),
@@ -59,19 +71,37 @@ impl Analysis {
                     continue;
                 }
                 let key = if tails.is_empty() {
-                    at.lookup(name.text(), &head).ok().flatten()
+                    let Ok(found) = at.lookup(name.text(), &head) else {
+                        continue;
+                    };
+                    found
                 } else {
                     at.path(&head, &tails).ok()
                 };
                 if let Some(&s) = key.as_ref().and_then(|key| self.globals.get(key)) {
                     token.symbol = Some(s);
                     token.kind = self.symbols[s].kind;
+                } else if token.symbol.is_none()
+                    && let Some((lib, imports)) = library
+                    && file.text.get(token.range.clone()) == Some(name.text())
+                {
+                    let key = key.or_else(|| {
+                        if tails.is_empty() {
+                            standard::unqualified(lib, imports, name.text(), &head)
+                        } else {
+                            standard::qualified(at, &head, &tails)
+                        }
+                    });
+                    if let Some(key) = key {
+                        self.standard.record(lib, id, start, key);
+                    }
                 }
             }
         }
     }
 
     pub(in super::super) fn inferred(&mut self, driver: &Driver<'_>) {
+        self.standard.inferred(driver);
         for (key, &i) in &self.globals {
             let Some(value) = driver.linked_value(key) else {
                 continue;

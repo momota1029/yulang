@@ -19,6 +19,16 @@ impl imports::Request {
     }
 }
 
+impl At<'_> {
+    pub(in super::super) fn program(self) -> Option<ScriptModule> {
+        let owner = self.link.owners[self.position];
+        self.link
+            .programs
+            .iter()
+            .find_map(|(&module, &id)| (owner == id).then_some(module))
+    }
+}
+
 impl Link {
     pub(in super::super) fn in_typeset(&self, site: &Node) -> bool {
         self.programs.get(&ScriptModule::Typeset).is_some_and(|id| {

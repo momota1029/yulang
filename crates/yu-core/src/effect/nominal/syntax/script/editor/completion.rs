@@ -20,6 +20,10 @@ impl Prelude {
         let Some(parsed) = scratch(self, before, &text[start..]) else {
             return Vec::new();
         };
+        let raw = Node::new_root(parsed.green().clone());
+        if let Some(names) = standard::members(self, &raw, start) {
+            return names;
+        }
         let Ok(surface) = syntax::surface::project(&parsed) else {
             return Vec::new();
         };
@@ -76,10 +80,38 @@ impl Prelude {
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
         start: usize,
     ) -> Vec<String> {
-        let Some(before) = text
+        if !text
             .get(..start)
-            .filter(|s| s.ends_with('\\') || s.ends_with("]:"))
-        else {
+            .is_some_and(|s| s.ends_with('\\') || s.ends_with("]:"))
+        {
+            return Vec::new();
+        }
+        self.visible(entry, path, text, sources, start, true)
+    }
+
+    /// Ordinary identifiers may also use the implicit standard prelude.
+    #[doc(hidden)]
+    pub fn editor_values(
+        &self,
+        entry: &Path,
+        path: &Path,
+        text: &str,
+        sources: Option<&HashMap<PathBuf, Arc<str>>>,
+        start: usize,
+    ) -> Vec<String> {
+        self.visible(entry, path, text, sources, start, false)
+    }
+
+    fn visible(
+        &self,
+        entry: &Path,
+        path: &Path,
+        text: &str,
+        sources: Option<&HashMap<PathBuf, Arc<str>>>,
+        start: usize,
+        command: bool,
+    ) -> Vec<String> {
+        let Some(before) = text.get(..start) else {
             return Vec::new();
         };
         let Some(parsed) = scratch(self, before, &text[start..]) else {
@@ -93,12 +125,15 @@ impl Prelude {
         else {
             return Vec::new();
         };
-        if !name
-            .parent()
-            .is_some_and(|n| matches!(n.kind(), K::YmInlineRef | K::YmInlineApplyHead))
-            || name
-                .parent_ancestors()
-                .any(|n| n.kind() == K::DocCommentDeclaration)
+        if !name.parent().is_some_and(|n| {
+            if command {
+                matches!(n.kind(), K::YmInlineRef | K::YmInlineApplyHead)
+            } else {
+                n.kind() == K::IdentifierExpression
+            }
+        }) || name
+            .parent_ancestors()
+            .any(|n| n.kind() == K::DocCommentDeclaration)
         {
             return Vec::new();
         }
@@ -126,6 +161,12 @@ impl Prelude {
         };
         let Ok(link) = linked else { return Vec::new() };
         let mut names = std::collections::BTreeSet::new();
+        let mut imports = syntax::modules::Imports::default();
+        let implicit = if command {
+            None
+        } else {
+            syntax::modules::implicit_values(self).ok()
+        };
         if let Some(l) = &link {
             let Some((i, item)) =
                 Link::stream(Some(l), &active.root)
@@ -138,8 +179,36 @@ impl Prelude {
                 return Vec::new();
             };
             names.extend(l.at(i).visible_values(&item));
+            if let Some(implicit) = implicit {
+                names.extend(
+                    implicit
+                        .keys()
+                        .filter(|n| matches!(l.at(i).lookup(n, &item), Ok(None)))
+                        .map(String::as_str),
+                );
+            }
         } else if entry != path {
             return Vec::new();
+        } else if !command {
+            for item in active
+                .root
+                .children()
+                .filter(|n| n.kind() == K::UseDeclaration)
+            {
+                if imports.library(self, &item).is_err() {
+                    return Vec::new();
+                }
+            }
+            names.extend(
+                imports
+                    .spellings()
+                    .chain(
+                        implicit
+                            .into_iter()
+                            .flat_map(|m| m.keys().map(String::as_str)),
+                    )
+                    .filter(|name| imports.lookup(name, &active.root).is_ok()),
+            );
         }
         let mut symbols = Vec::new();
         bindings::collect(&mut symbols, 0, &raw, Some(&active));

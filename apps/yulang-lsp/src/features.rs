@@ -49,10 +49,22 @@ pub fn query(
             .map_or(offset, |token| token.range.end);
         let range = lines.range(&(start..end));
         let before = &file.text[..start];
+        let lib = yu_core::effect::nominal::syntax::Prelude::standard().ok()?;
+        let sources = (file_id != 0).then(|| {
+            snapshot
+                .files
+                .iter()
+                .map(|file| (file.path.clone(), file.text.clone()))
+                .collect()
+        });
+        let entry = &snapshot.files[0].path;
         if before.ends_with("::") || before.ends_with('\\') || before.ends_with("]:") {
-            let lib = yu_core::effect::nominal::syntax::Prelude::standard().ok()?;
-            let items = lib
-                .editor_members(&file.path, &file.text, None, start)
+            let candidates = if before.ends_with("::") {
+                lib.editor_members(&file.path, &file.text, sources.as_ref(), start)
+            } else {
+                lib.editor_commands(entry, &file.path, &file.text, sources.as_ref(), start)
+            };
+            let items = candidates
                 .into_iter()
                 .filter(|name| name.starts_with(prefix))
                 .map(|name| json!({"label":name, "textEdit":{"range":range, "newText":name}}))
@@ -71,7 +83,7 @@ pub fn query(
                 }
             }
         }
-        let items = visible
+        let mut items = visible
             .values()
             .map(|s| {
                 let kind = match s.kind {
@@ -85,9 +97,24 @@ pub fn query(
                        "textEdit":{"range":range,"newText":s.name}})
             })
             .collect::<Vec<_>>();
+        if !prefix.is_empty() {
+            items.extend(
+                lib.editor_values(entry, &file.path, &file.text, sources.as_ref(), start)
+                    .into_iter()
+                    .filter(|name| name.starts_with(prefix) && !visible.contains_key(name))
+                    .map(|name| json!({"label":name, "textEdit":{"range":range, "newText":name}})),
+            );
+        }
         return Some(json!({"isIncomplete":false,"items":items}));
     }
     let token = file.token_at(offset)?;
+    if method == "textDocument/hover"
+        && let Some(value) = snapshot.standard_hover(file_id, token.range.start)
+    {
+        return Some(
+            json!({"range":lines.range(&token.range),"contents":{"kind":"plaintext","value":value}}),
+        );
+    }
     let s = &snapshot.symbols[token.symbol?];
     match method {
         "textDocument/hover" => {

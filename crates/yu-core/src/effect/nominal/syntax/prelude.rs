@@ -103,17 +103,20 @@ pub(super) struct Library {
 }
 
 impl ScriptModule {
+    pub(super) const MODULES: &'static [(&'static str, Self)] = &[
+        ("std::mark::typeset", Self::Typeset),
+        ("std::yumark::typeset", Self::Typeset),
+        ("std::mark", Self::Mark),
+        ("std::mark::amsmath", Self::Amsmath),
+        ("std::mark::jlreq", Self::Jlreq),
+        ("std::mark::article", Self::Article),
+        ("std::yumark::article", Self::Article),
+    ];
     pub fn resolve(path: &str) -> Option<Self> {
-        match path {
-            "std::mark::typeset" | "std::yumark::typeset" => Some(Self::Typeset),
-            "std::mark" => Some(Self::Mark),
-            "std::mark::amsmath" => Some(Self::Amsmath),
-            "std::mark::jlreq" => Some(Self::Jlreq),
-            "std::mark::article" | "std::yumark::article" => Some(Self::Article),
-            _ => None,
-        }
+        Self::MODULES
+            .iter()
+            .find_map(|&(name, module)| (name == path).then_some(module))
     }
-
     pub fn load(self, lib: &Prelude) -> Result<&Library, Diagnostic> {
         let cache = &lib.modules.scripts[self as usize];
         if let Some(program) = cache.get() {
@@ -146,16 +149,21 @@ pub(super) enum Headers {
 }
 
 impl Headers {
+    pub(super) const MODULES: &'static [(&'static str, Self)] = &[
+        ("std::mark::format", Self::Format),
+        ("std::yumark::format", Self::Format),
+        ("std::mark::html", Self::Html),
+        ("std::yumark::html", Self::Html),
+        ("std::mark::paper", Self::Paper),
+        ("std::yumark::paper", Self::Paper),
+        ("std::mark::math", Self::Math),
+        ("std::yumark::math", Self::Math),
+    ];
     pub fn resolve(path: &str) -> Option<Self> {
-        Some(match path {
-            "std::mark::format" | "std::yumark::format" => Self::Format,
-            "std::mark::html" | "std::yumark::html" => Self::Html,
-            "std::mark::paper" | "std::yumark::paper" => Self::Paper,
-            "std::mark::math" | "std::yumark::math" => Self::Math,
-            _ => return None,
-        })
+        Self::MODULES
+            .iter()
+            .find_map(|&(name, module)| (name == path).then_some(module))
     }
-
     fn source(self) -> &'static str {
         match self {
             Self::Format => include_str!("../../../../../../lib/std/yumark/format.yu"),
@@ -196,26 +204,39 @@ pub(super) enum Module {
     Opt,
 }
 
-impl Module {
-    pub(super) fn values(path: &str) -> Option<(&'static str, Self)> {
-        match path {
-            "std::control::junction" => Some(("std::control::junction", Self::Junction)),
-            "std::control::nondet" => Some(("std::control::nondet", Self::Nondet)),
-            "std::io::file" => Some(("std::io::file", Self::File)),
-            "std::io::net" => Some(("std::io::net", Self::Net)),
-            "std::time" => Some(("std::time", Self::Time)),
-            "std::int" => Some(("std::int", Self::Int)),
-            "std::data::range" => Some(("std::data::range", Self::Range)),
-            "std::data::list" => Some(("std::data::list", Self::List)),
-            "std::data::opt" => Some(("std::data::opt", Self::Opt)),
-            "std::data::result" => Some(("std::data::result", Self::Result)),
-            "std::text::str" => Some(("std::text::str", Self::Strings)),
-            "std::text::bytes" => Some(("std::text::bytes", Self::Bytes)),
-            "std::text::path" => Some(("std::text::path", Self::Path)),
-            "std::text::config" => Some(("std::text::config", Self::Config)),
-            "std::io" | "std::io::console" => Some(("std::io::console", Self::Console)),
-            _ => None,
+// Keep the editor's namespace candidates and the compiler's direct
+// string match on the same list of executable value modules.
+macro_rules! value_modules {
+    ($($path:literal => $module:ident),+ $(,)?) => {
+        pub(super) const VALUE_PATHS: &'static [&'static str] = &[$($path),+];
+
+        pub(super) fn values(path: &str) -> Option<(&'static str, Self)> {
+            match path {
+                $($path => Some(($path, Self::$module)),)+
+                "std::io" => Some(("std::io::console", Self::Console)),
+                _ => None,
+            }
         }
+    };
+}
+
+impl Module {
+    value_modules! {
+        "std::control::junction" => Junction,
+        "std::control::nondet" => Nondet,
+        "std::io::file" => File,
+        "std::io::net" => Net,
+        "std::time" => Time,
+        "std::int" => Int,
+        "std::data::range" => Range,
+        "std::data::list" => List,
+        "std::data::opt" => Opt,
+        "std::data::result" => Result,
+        "std::text::str" => Strings,
+        "std::text::bytes" => Bytes,
+        "std::text::path" => Path,
+        "std::text::config" => Config,
+        "std::io::console" => Console,
     }
 }
 

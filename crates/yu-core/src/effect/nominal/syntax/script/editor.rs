@@ -18,6 +18,7 @@ mod colors;
 mod completion;
 mod problems;
 mod resolve;
+mod standard;
 
 #[derive(Default, Serialize)]
 pub struct Analysis {
@@ -25,6 +26,8 @@ pub struct Analysis {
     pub symbols: Vec<Symbol>,
     #[serde(skip)]
     globals: HashMap<String, usize>,
+    #[serde(skip)]
+    standard: standard::Index,
     #[serde(skip)]
     disk_candidates: HashSet<PathBuf>,
     #[serde(skip)]
@@ -88,7 +91,7 @@ impl Prelude {
                 self.editor_link(&mut index, path, text.clone(), Some(sources))
         {
             let statements: Vec<_> = Link::stream(Some(&link), &surface.root).collect();
-            index.resolve(&link, &statements);
+            index.resolve(&link, &statements, None);
             index.globals.clear();
         }
         index
