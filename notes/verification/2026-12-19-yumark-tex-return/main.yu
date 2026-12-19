@@ -1,0 +1,38 @@
+use std::control::nondet::*
+use std::text::str::*
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::amsmath::*
+use std::mark::latex::*
+
+my opening(): [nondet] str = each ["言語を作っていたら、", "気がついたら、", "なぜか、"]
+my ending(): [nondet] str = {
+    my s = each ["できた", "生えた"]
+    guard: s == "生えた"
+    s
+}
+my unit() = "円"
+
+nondet::once: write_latex manuscript::get()
+
+...
+
+\title: 片道切符を往復にする
+
+#:start はじめに
+\opening()組版が\ending()。費用は元の50%で、A&B社の見積もりも同じだった。
+
+斜辺の長さは $sqrt(3^2+4^2)$ となる。直角をはさむ辺は
+この順に並べる。式 \equation_ref(total) を使う。
+
+材料は120\unit()、糸は80\unit()、針は \$3 だった。\note("税を含む。")
+
+- 板を切る。
+- 糸をかける。
+
+$$:total
+s = x_1^2 + x_2^2
+$$
+
+#:end おわりに
+以上の結果をまとめた。

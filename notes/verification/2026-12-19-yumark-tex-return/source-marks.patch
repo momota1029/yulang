@@ -1,0 +1,113 @@
+diff --git a/crates/yu-core/examples/math_pdf/latex.rs b/crates/yu-core/examples/math_pdf/latex.rs
+index e3edaa2838..fc7c75aa5e 100644
+--- a/crates/yu-core/examples/math_pdf/latex.rs
++++ b/crates/yu-core/examples/math_pdf/latex.rs
+@@ -31,10 +31,24 @@ struct Span<'a> {
+     level: usize,
+     name: &'a str,
+     text: String,
++    site: Option<(bool, usize, usize)>,
++}
++impl Span<'_> {
++    // Prototype: bracket the output with the source range it came from.
++    fn mark(&self, out: &str) -> String {
++        match self.site {
++            Some((lit, a, b)) => format!(
++                "\u{E000}{}{a}:{b}\u{E001}{out}\u{E002}",
++                if lit { 'L' } else { 'E' }
++            ),
++            None => out.into(),
++        }
++    }
+ }
+ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
+     let mut lines = input.lines().peekable();
+     let mut result = vec![];
++    let mut stack: Vec<Option<(bool, usize, usize)>> = vec![];
+     while let Some(line) = lines.next() {
+         let mut fields = line.splitn(3, ' ');
+         let kind = fields.next().unwrap();
+@@ -53,13 +67,31 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
+             text.push('\n');
+             text.push_str(&more[1..]);
+         }
++        if kind == "enter" {
++            let f: Vec<_> = text.split(':').collect();
++            stack.push(match f[..] {
++                [k, a, b] => Some((k == "text", a.parse().unwrap(), b.parse().unwrap())),
++                _ => None,
++            });
++        }
++        if kind == "leave" {
++            stack.pop();
++        }
+         if !matches!(kind, "keep" | "enter" | "leave" | "paper" | "columns") {
++            // A literal scope produces one text span. Leave any later one
++            // unmarked, because its offset inside the literal is unknown.
++            let site = stack.last_mut().and_then(|top| match top {
++                Some((true, ..)) if kind == "text" => top.take(),
++                Some((_, a, b)) => Some((false, *a, *b)),
++                None => None,
++            });
+             result.push(Span {
+                 kind,
+                 level,
+                 family,
+                 name,
+                 text,
++                site,
+             });
+         }
+     }
+@@ -189,6 +221,9 @@ impl Index {
+ }
+ 
+ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
++    Ok(inline_(s, index)?.map(|x| s.mark(&x)))
++}
++fn inline_(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
+     let data = &s.text;
+     Ok(Some(match s.kind {
+         "text" => escape(data)?,
+@@ -296,7 +331,7 @@ impl Paper {
+                         5 => "subparagraph",
+                         n => return Err(format!("unsupported section depth {n}")),
+                     };
+-                    writeln!(body, "\\{cmd}{{{}}}{label}", escape(data)?).unwrap();
++                    writeln!(body, "\\{cmd}{{{}}}{label}", part.mark(&escape(data)?)).unwrap();
+                 }
+                 "heading" => {
+                     let label = index.label(part.name, part.family, data)?;
+@@ -366,7 +401,9 @@ impl Paper {
+                         writeln!(body, "\n\\begin{{center}}\n{panel}\n\\end{{center}}").unwrap()
+                     }
+                 }
+-                "display" => writeln!(body, "\n{}", display::render(data, index)?).unwrap(),
++                "display" => {
++                    writeln!(body, "\n{}", part.mark(&display::render(data, index)?)).unwrap()
++                }
+                 "catalogue" if !*catalogue => {
+                     *catalogue = true;
+                     body.push_str("\n\\YumarkBibliography{}\n");
+diff --git a/lib/std/yumark/typeset.yu b/lib/std/yumark/typeset.yu
+index a99cda5d60..4103e1c05c 100644
+--- a/lib/std/yumark/typeset.yu
++++ b/lib/std/yumark/typeset.yu
+@@ -1909,12 +1909,11 @@ my latex_source_as manuscript base =
+     print_job::line "latex"
+     my doc = with_style((paper {site:"",}).render manuscript, base)
+     for part in doc.items:
+-        if not (part.kind == "enter" or part.kind == "leave"):
+-            my t = part.target
+-            print_job::line: field part.kind + " " + t.level.show + " " + field t.family
+-            print_job::line: field t.name
+-            my text = (part.content.split "\r\n").join "\n"
+-            print_job::line: "|" + (text.split "\n").join "\n|"
++        my t = part.target
++        print_job::line: field part.kind + " " + t.level.show + " " + field t.family
++        print_job::line: field t.name
++        my text = (part.content.split "\r\n").join "\n"
++        print_job::line: "|" + (text.split "\n").join "\n|"
+ 
+ our latex_source manuscript = latex_source_as manuscript standard
+ our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
