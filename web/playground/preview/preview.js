@@ -8,11 +8,11 @@ const [{ draw, remember, region }, { archive }, { inspection }, { display, text:
 const moduleName = "yumark_editor_wasm_bg.wasm";
 const module = globalThis.yumarkBlobs?.[moduleName];
 await editor.default({module_or_path: module instanceof WebAssembly.Module ? module : asset(moduleName)});
-const {surface, project} = paperSurface(editor.Surface);
 
 const $ = id => document.getElementById(id);
 const source = $("source"), mirror = $("mirror"), desk = $("desk"), state = $("state");
 const files = Object.create(null), tabs = new Map();
+const {surface, project} = paperSurface(editor.Surface, files);
 let positions;
 let file, worker, timer, watchdog, onEdit, busy = false, ready = false, composing = false;
 let frame, zoom, revision = 0, requested = 0, displayed = -1, started;

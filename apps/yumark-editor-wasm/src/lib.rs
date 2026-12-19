@@ -1,6 +1,6 @@
 //! In-process browser adapter. The compositor stays in a separate worker.
 use serde::{Deserialize, Serialize};
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
 use wasm_bindgen::prelude::*;
 use yumark_editor::{Area, Kind, Op, Page, Site, motion, project_with};
 
@@ -60,13 +60,21 @@ struct Edit {
     area: Area,
     head: usize,
     reveal: Option<Range<usize>>,
+    neighbors: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
-struct Patch {
+struct Origin<'a> {
+    file: &'a str,
+    #[serde(flatten)]
+    site: Site,
+}
+
+#[derive(Serialize)]
+struct Patch<'a> {
     removed: Range<usize>,
     inserted: Range<usize>,
-    sites: Vec<Site>,
+    sites: Vec<Origin<'a>>,
     ops: Vec<Op>,
 }
 
@@ -154,17 +162,50 @@ impl Surface {
     }
 
     /// Input offsets are UTF-8 throughout. No proposed text is retained here.
-    pub fn project(&self, old: &str, value: String, edit: &str, ruler: &Ruler) -> Option<String> {
+    pub fn project(
+        &self,
+        mut old: String,
+        mut value: String,
+        edit: &str,
+        ruler: &Ruler,
+    ) -> Option<String> {
         let edit: Edit = serde_json::from_str(edit).ok()?;
-        let sites: Vec<_> = self
-            .entries
-            .iter()
-            .filter(|(_, p, _)| *p == edit.page)
-            .filter(|(path, _, _)| path.as_deref().unwrap_or(&self.file) == edit.file)
-            .map(|(_, _, site)| site.clone())
-            .collect();
+        if !value.is_char_boundary(edit.head)
+            || edit.reveal.as_ref().is_some_and(|r| r.end > value.len())
+        {
+            return None;
+        }
+        // Give every visible chapter a disjoint byte interval. Only the
+        // first buffer changes. A separator keeps its end caret distinct
+        // from byte zero in a different file. Never send this scratch text
+        // to the compiler or use it as a document.
+        let mut before = BTreeMap::from([(edit.file.as_str(), 0..old.len())]);
+        let mut after = vec![(edit.file.as_str(), 0..value.len())];
+        for (path, text) in &edit.neighbors {
+            old.push('\0');
+            value.push('\0');
+            let (a, b) = (old.len(), value.len());
+            old.push_str(text);
+            value.push_str(text);
+            before.insert(path, a..old.len());
+            after.push((path, b..value.len()));
+        }
+        let mut sites = vec![];
+        for (path, p, site) in &self.entries {
+            if *p != edit.page {
+                continue;
+            }
+            let span = before.get(path.as_deref().unwrap_or(&self.file))?;
+            if site.range.end > span.len() {
+                return None;
+            }
+            sites.push(Site {
+                range: span.start + site.range.start..span.start + site.range.end,
+                ..site.clone()
+            });
+        }
         let page = Page {
-            source: old,
+            source: &old,
             sites: &sites,
             area: &edit.area,
             index: edit.page,
@@ -175,10 +216,20 @@ impl Surface {
         let projection = project_with(&page, value, edit.head, edit.reveal, |g| {
             Some(ruler.advance(g))
         })?;
+        let mut sites = Vec::with_capacity(projection.sites.len());
+        for mut site in projection.sites {
+            let i = after.partition_point(|(_, bytes)| bytes.end <= site.range.start);
+            let (file, span) = after.get(i)?;
+            if site.range.start < span.start || site.range.end > span.end {
+                return None;
+            }
+            site.range = site.range.start - span.start..site.range.end - span.start;
+            sites.push(Origin { file, site });
+        }
         serde_json::to_string(&Patch {
             removed: projection.removed,
             inserted: projection.inserted,
-            sites: projection.sites,
+            sites,
             ops: projection.ops,
         })
         .ok()

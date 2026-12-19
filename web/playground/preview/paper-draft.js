@@ -4,7 +4,7 @@ const encoder = new TextEncoder();
 const bytes = (value, index) => encoder.encode(value.slice(0, index)).length;
 let ruler;
 
-export function paperSurface(Surface) {
+export function paperSurface(Surface, files) {
     let accepted, draft;
     function surface(frame) {
         const slot = frame.projection ? draft : accepted;
@@ -27,7 +27,12 @@ export function paperSurface(Surface) {
         const reveal = spelling && {start: bytes(value, spelling.start), end: bytes(value, spelling.end)};
         ruler ??= document.createElement("canvas").getContext("2d");
         ruler.font = "100px " + style.font;
-        const edit = {area, file, page, last: slide ? slide.end - 1 : page, head: bytes(value, head), reveal};
+        const neighbors = Object.create(null);
+        for (const e of map.entries) {
+            const name = e.file || map.file;
+            if (e.placement.page === page && name !== file) neighbors[name] = files[name];
+        }
+        const edit = {area, file, neighbors, page, last: slide ? slide.end - 1 : page, head: bytes(value, head), reveal};
         const output = surface(base).project(old, value, JSON.stringify(edit), {
             advance: g => ruler.measureText(g).width * style.size / (100 * area.em),
         });
@@ -39,16 +44,13 @@ export function paperSurface(Surface) {
         for (const e of map.entries) {
             const own = (e.file || map.file) === file;
             if (e.placement.page === page) {
-                // A single-file draft cannot safely move other chapters'
-                // origins on the same sheet. Let the compositor handle it.
-                if (!own) return;
                 if (replaced) continue;
                 replaced = true;
                 for (const s of sites) {
                     const placement = {page, row: s.row, paragraph: s.paragraph,
                         left: s.left * width, right: s.right * width,
                         top: s.top * height, bottom: s.bottom * height};
-                    entries.push({file, kind: s.kind, source: s.range, placement});
+                    entries.push({file: s.file, kind: s.kind, source: s.range, placement});
                 }
             } else if (!own || e.source.end <= removed.start) {
                 entries.push(e);
