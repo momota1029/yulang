@@ -14,6 +14,7 @@ xelatex -no-shell-escape -halt-on-error talk.tex
 xelatex -no-shell-escape -halt-on-error talk.tex
 ```
 
+段落や図を順に見せる場合は[段階表示の作例](../yumark_steps/README.md)を参照。
 最小の例は次のようになる。
 
 ```yu

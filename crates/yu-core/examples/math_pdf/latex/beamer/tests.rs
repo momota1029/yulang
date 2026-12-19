@@ -98,3 +98,48 @@ fn invalid_slides_fail_without_silently_dropping_content() {
         );
     }
 }
+
+#[test]
+fn pauses_share_one_frame_and_reserve_future_panels() {
+    let tex = convert(&[
+        ("slide-start", ""),
+        ("paragraph", ""),
+        ("text", "Steps"),
+        ("slide-title-end", ""),
+        ("text", "One"),
+        ("slide-pause", ""),
+        ("place-start", "420 100 200 100 true"),
+        ("text", "Two"),
+        ("place-end", ""),
+        ("slide-pause", ""),
+        ("text", "Three"),
+        ("slide-end", ""),
+    ])
+    .unwrap();
+    assert_eq!(tex.matches(r"\begin{frame}").count(), 1);
+    assert!(tex.contains("\\only<2->{%\n\\begin{textblock*}"));
+    assert!(tex.contains("\\only<3->{%\n\\yuParagraph{Three}"));
+    assert!(tex.find("\\yuWindow{76}").unwrap() < tex.find("\\yuParagraph{One}").unwrap());
+    for body in [
+        vec![
+            ("place-start", "10 10 80 80 true"),
+            ("text", "One"),
+            ("slide-pause", ""),
+            ("text", "Two"),
+            ("place-end", ""),
+        ],
+        vec![("slide-pause", ""), ("text", "One")],
+        vec![("text", "One"), ("slide-pause", "")],
+        vec![
+            ("text", "One"),
+            ("slide-pause", ""),
+            ("slide-pause", ""),
+            ("text", "Two"),
+        ],
+    ] {
+        let mut parts = vec![("slide-start", ""), ("slide-title-end", "")];
+        parts.extend(body);
+        parts.push(("slide-end", ""));
+        assert!(convert(&parts).unwrap_err().contains("pause"));
+    }
+}

@@ -1,5 +1,6 @@
 //! Read-only operations available during inline layout. Page and Here
-//! return logical numbers. Pages counts physical sheets of the document.
+//! return logical numbers. Pages counts the slides in a presentation,
+//! independent of its reveal steps, or the sheets of a regular document.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Query {
     Reference,

@@ -1823,6 +1823,7 @@ my boundary kind = case kind:
     "slide-start" -> true
     "slide-title-end" -> true
     "slide-end" -> true
+    "slide-pause" -> true
     "place-start" -> true
     "place-end" -> true
     _ -> false

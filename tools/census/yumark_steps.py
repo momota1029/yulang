@@ -140,6 +140,7 @@ def cli(binary, folder):
     printed(folder / "pdflatex" / "main.pdf", numbers=False)
     for source in bad_sources():
         export(".pdf", source, invalid=True)
+        export(".tex", source.replace(" " + FOLIO, ""), invalid=True)
 
 
 def native(send):

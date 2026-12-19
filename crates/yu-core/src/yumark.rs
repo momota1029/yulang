@@ -6,7 +6,7 @@
 mod renderer;
 use crate::effect::nominal::syntax::script::ManuscriptSession;
 pub use renderer::{
-    Entry, Frame, Item, PanelSource, PlacedArea, Problem, Reveal, TextArea, Vector,
+    Entry, Frame, Item, PanelSource, PlacedArea, Problem, Reveal, SlideInfo, TextArea, Vector,
 };
 use renderer::{Preview, Proof};
 use std::{
@@ -207,7 +207,8 @@ impl Session {
         {
             return Err(Problem::Message("placed rectangle outside the page".into()));
         }
-        let (proof, deferred) = self.preview.place(panel, x, y)?;
+        let id = item.id;
+        let (proof, deferred) = self.preview.place(id, x, y)?;
         Ok(Draft { proof, deferred })
     }
 

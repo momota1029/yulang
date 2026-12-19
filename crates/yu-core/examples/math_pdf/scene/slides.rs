@@ -6,6 +6,8 @@ use yu_core::typeset::pdf::mixed::{Panel, Slide};
 #[derive(Default)]
 pub(super) struct Slides {
     page: usize,
+    step: usize,
+    step_start: usize,
     open: bool,
     title: bool,
     at: usize,
@@ -23,11 +25,25 @@ impl Slides {
         match line {
             "slide-start" if !self.open && self.at == paragraphs.len() => {
                 self.open = true;
+                self.step = 0;
                 self.title = true;
             }
             "slide-title-end" if self.open && self.title => {
                 self.flush(paragraphs);
                 self.title = false;
+                self.step_start = paragraphs.len();
+            }
+            "slide-pause" => {
+                if !self.open
+                    || self.title
+                    || self.panel.is_some()
+                    || self.step_start == paragraphs.len()
+                {
+                    return Err("pause requires content between slide steps");
+                }
+                self.flush(paragraphs);
+                self.step += 1;
+                self.step_start = paragraphs.len();
             }
             "slide-end" if self.open && !self.title && self.panel.is_none() => {
                 self.flush(paragraphs);
@@ -37,6 +53,9 @@ impl Slides {
                     .is_none_or(|s| s.page != self.page)
                 {
                     return Err("empty slide");
+                }
+                if self.step != 0 && self.step_start == paragraphs.len() {
+                    return Err("pause requires content between slide steps");
                 }
                 self.open = false;
                 self.page += 1;
@@ -89,6 +108,7 @@ impl Slides {
         for p in &mut paragraphs[self.at..] {
             p.slide = Some(Box::new(Slide {
                 page: self.page,
+                step: self.step,
                 title: self.title,
                 panel: self.panel,
             }));

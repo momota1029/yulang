@@ -77,6 +77,9 @@ pub struct Frame {
     pub width: f32,
     pub height: f32,
     pub count: usize,
+    /// Logical slides index the half-open ranges of rendered steps.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slides: Vec<SlideInfo>,
     pub reused: bool,
     pub paragraphs: usize,
     pub columns: usize,
@@ -85,6 +88,40 @@ pub struct Frame {
     pub layout: f64,
     #[cfg(not(target_arch = "wasm32"))]
     pub area: TextArea,
+}
+
+#[derive(Serialize)]
+pub struct SlideInfo {
+    pub title: String,
+    pub first: usize,
+    pub end: usize,
+}
+
+fn slide_index(paragraphs: &[mixed::Paragraph]) -> Vec<SlideInfo> {
+    let mut slides: Vec<_> = mixed::slide_pages(paragraphs)
+        .into_iter()
+        .map(|range| SlideInfo {
+            title: String::new(),
+            first: range.start,
+            end: range.end,
+        })
+        .collect();
+    if !slides.is_empty() {
+        for p in paragraphs {
+            if let Some(s) = p.slide.as_deref().filter(|s| s.title) {
+                let title = &mut slides[s.page].title;
+                // Preserve the rendered order of runs, never surface the
+                // object replacement character as a broken glyph in the UI.
+                for word in p.plain_text().split_whitespace() {
+                    if !title.is_empty() {
+                        title.push(' ')
+                    }
+                    title.extend(word.chars().map(|c| if c == '\u{fffc}' { '…' } else { c }));
+                }
+            }
+        }
+    }
+    slides
 }
 
 /// Body geometry in points for temporary, editor-side line breaking.
@@ -107,6 +144,9 @@ pub struct TextArea {
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Serialize)]
 pub struct PlacedArea {
+    // The same object can occur on several successive physical pages.
+    #[serde(skip)]
+    pub(crate) id: usize,
     pub page: usize,
     pub first: usize,
     pub end: usize,
@@ -124,7 +164,8 @@ pub struct PlacedArea {
 #[cfg(not(target_arch = "wasm32"))]
 fn fixed_areas(
     paragraphs: &[mixed::Paragraph],
-    mut sources: Vec<Option<origins::PanelSource>>,
+    sources: Vec<Option<origins::PanelSource>>,
+    slides: &[SlideInfo],
 ) -> Vec<PlacedArea> {
     let mut result = vec![];
     let mut at = 0;
@@ -134,17 +175,21 @@ fn fixed_areas(
         if let Some(slide) = run[0].slide.as_deref()
             && let Some(panel) = slide.panel
         {
-            result.push(PlacedArea {
-                page: slide.page,
-                first,
-                end: at,
-                x: panel.x,
-                y: panel.y,
-                width: panel.width,
-                height: panel.height,
-                wrap: panel.wrap,
-                source: sources.get_mut(panel.id).and_then(Option::take),
-            });
+            let range = &slides[slide.page];
+            for page in range.first + slide.step..range.end {
+                result.push(PlacedArea {
+                    id: panel.id,
+                    page,
+                    first,
+                    end: at,
+                    x: panel.x,
+                    y: panel.y,
+                    width: panel.width,
+                    height: panel.height,
+                    wrap: panel.wrap,
+                    source: sources.get(panel.id).cloned().flatten(),
+                });
+            }
         }
     }
     result
@@ -658,6 +703,7 @@ impl Layout<'_> {
             _ => format!("layout: {e:?}"),
         })?;
         starts.resize(pages.len() + 1, entries.len());
+        let slides = slide_index(&paragraphs);
         let frame = Frame {
             width: book.settings.width,
             height: book.settings.height,
@@ -681,13 +727,14 @@ impl Layout<'_> {
                 em: book.settings.size,
                 columns_at: book.columns.map(|c| c.start),
                 gutter: book.columns.map_or(0., |c| c.gutter),
-                panels: fixed_areas(&paragraphs, sources),
+                panels: fixed_areas(&paragraphs, sources, &slides),
                 wide: paragraphs
                     .iter()
                     .enumerate()
                     .filter_map(|(i, p)| p.full_width.then_some(i))
                     .collect(),
             },
+            slides,
         };
         Ok(Proof {
             entry: entry.to_owned(),

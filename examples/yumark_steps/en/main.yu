@@ -1,0 +1,35 @@
+use std::mark::format::*
+use std::mark::slides::*
+use std::mark::drawing::*
+
+my shadow() = drawing 11200 8000:
+    my top = pt 1600 2250
+    my foot = pt 1600 6400
+    my tip = pt 9900 6400
+    paint pen(width=90, ink 0 102 112):polyline [top, foot, tip]
+    paint pen(width=70, dash=240, gap=145, ink 165 68 34):polyline [top, tip]
+    text_at(offset foot 0 760, "A")
+    text_at(offset top 0 (-420), "B")
+    text_at(offset tip 0 760, "C")
+
+write_presentation manuscript::get()
+
+...
+
+\slide[How tall is the tree?]{
+A one-metre stick casts a two-metre shadow. At the same time a tree casts a shadow that is 14 metres long. How tall is the tree?
+
+\pause()
+
+\place(x=424, y=92, width=236, height=172){\shadow()}
+
+The stick and the tree form similar right triangles with their shadows. In each triangle the height is half the length of the shadow.
+
+\pause()
+
+The tree is $14 / 2 = 7$ metres tall.
+}
+
+\slide[What if the sun moves?]{
+Suppose we measure the stick's shadow in the morning and the tree's shadow in the evening. Can we still use the same calculation?
+}

@@ -1,0 +1,35 @@
+use std::mark::format::*
+use std::mark::slides::*
+use std::mark::drawing::*
+
+my shadow() = drawing 11200 8000:
+    my top = pt 1600 2250
+    my foot = pt 1600 6400
+    my tip = pt 9900 6400
+    paint pen(width=90, ink 0 102 112):polyline [top, foot, tip]
+    paint pen(width=70, dash=240, gap=145, ink 165 68 34):polyline [top, tip]
+    text_at(offset foot 0 760, "A")
+    text_at(offset top 0 (-420), "B")
+    text_at(offset tip 0 760, "C")
+
+write_presentation manuscript::get()
+
+...
+
+\slide[影を使って木の高さを測る]{
+同じ時刻に、校庭に立てた棒と木の影を測った。棒の高さは 1 m、影の長さは 2 m。木の影は 14 m だった。木の高さは何 m だろう。
+
+\pause()
+
+\place(x=424, y=92, width=236, height=172){\shadow()}
+
+地面にできる直角三角形を見てみよう。高さと影の長さの比は、棒でも木でも同じになる。
+
+\pause()
+
+木の高さは $14 / 2 = 7$ m と分かる。
+}
+
+\slide[測る時刻が違うとき]{
+午前中に棒の影を測り、夕方に木の影を測ったら、同じ計算は使えるだろうか。
+}

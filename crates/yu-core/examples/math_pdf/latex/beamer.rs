@@ -42,16 +42,74 @@ fn split<'a, 's>(
     Ok((&spans[..i], &spans[i + 1..]))
 }
 
-fn render_frame(paper: &mut Paper, mut spans: &[Span]) -> Result<(), String> {
+fn render_frame(paper: &mut Paper, spans: &[Span]) -> Result<(), String> {
     let mut positions = Vec::new();
     let mut flow = String::new();
     let mut layers = String::new();
+    // Exclusions always describe the completed frame. Only append new
+    // flow paragraphs and independent text blocks on successive overlays.
+    let mut placed = false;
+    let mut steps = spans.iter().enumerate().filter_map(|(i, s)| {
+        match s.kind {
+            "place-start" => placed = true,
+            "place-end" => placed = false,
+            "slide-pause" => return Some((i, placed)),
+            _ => {}
+        }
+        None
+    });
+    let mut start = 0;
+    for i in 0.. {
+        let (end, inside) = steps.next().unwrap_or((spans.len(), false));
+        if inside {
+            return Err("pause requires content between slide steps".into());
+        }
+        let stage = &spans[start..end];
+        let mut text = String::new();
+        let mut objects = String::new();
+        render_step(paper, stage, &mut positions, &mut text, &mut objects)?;
+        if text.is_empty() && objects.is_empty() && stage.len() != spans.len() {
+            return Err("pause requires content between slide steps".into());
+        }
+        append_step(&mut flow, i, &text);
+        append_step(&mut layers, i, &objects);
+        if end == spans.len() {
+            break;
+        }
+        start = end + 1;
+    }
+    paper
+        .body
+        .push_str("\\begin{textblock*}{656bp}(32bp,32bp)\n");
+    exclusion::windows(&positions, &mut paper.body);
+    paper.body.push_str("\\yuStart\n");
+    paper.body.push_str(&flow);
+    paper.body.push_str("\\yuFinish\n\\end{textblock*}\n");
+    paper.body.push_str(&layers);
+    Ok(())
+}
+
+fn append_step(out: &mut String, step: usize, part: &str) {
+    if step == 0 {
+        out.push_str(part);
+    } else if !part.is_empty() {
+        writeln!(out, "\\only<{}->{{%\n{part}}}%", step + 1).unwrap();
+    }
+}
+
+fn render_step(
+    paper: &mut Paper,
+    mut spans: &[Span],
+    positions: &mut Vec<Rect>,
+    flow: &mut String,
+    layers: &mut String,
+) -> Result<(), String> {
     while !spans.is_empty() {
         let i = spans
             .iter()
             .position(|s| s.kind == "place-start")
             .unwrap_or(spans.len());
-        paragraphs(paper, &spans[..i], &mut flow)?;
+        paragraphs(paper, &spans[..i], flow)?;
         let Some((start, rest)) = spans[i..].split_first() else {
             break;
         };
@@ -81,14 +139,6 @@ fn render_frame(paper: &mut Paper, mut spans: &[Span]) -> Result<(), String> {
         positions.push(rect);
         spans = rest;
     }
-    paper
-        .body
-        .push_str("\\begin{textblock*}{656bp}(32bp,32bp)\n");
-    exclusion::windows(&positions, &mut paper.body);
-    paper.body.push_str("\\yuStart\n");
-    paper.body.push_str(&flow);
-    paper.body.push_str("\\yuFinish\n\\end{textblock*}\n");
-    paper.body.push_str(&layers);
     Ok(())
 }
 
