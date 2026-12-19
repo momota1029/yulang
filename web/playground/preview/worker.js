@@ -14,33 +14,41 @@ async function font(name) {
 // Typeset a temporary inline string with the surrounding paragraph.
 // Encode every scalar, including quotes, interpolation and delimiters.
 // Neither the draft store nor the session serving PDFs sees this copy.
-function spellingView(files, {file, start, end}) {
+function spellingView(files, {file, start, end, block}) {
     const original = files[file];
     const before = original.slice(0, start), raw = original.slice(start, end);
     const literal = Array.from(raw, c => "\\u{" + c.codePointAt(0).toString(16) + "}").join("");
     const call = '\\std::text::str::repeat("' + literal + '", 1);';
+    // A lone embedding requests RenderBlock. Pair the string with an
+    // empty inline so this remains an ordinary text paragraph. A display
+    // can touch prose on both sides without blank lines in the source.
+    const lead = block ? "\n\n" : "";
+    const tail = block ? '\\std::text::str::repeat("", 1);\n\n' : "";
+    const replacement = lead + call + tail;
     const bytes = new TextEncoder();
     const offset = bytes.encode(before).length;
     const length = bytes.encode(raw).length;
     return {
-        json: JSON.stringify({...files, [file]: before + call + original.slice(end)}),
-        range: {file, offset, length, generated: call.length},
+        json: JSON.stringify({...files, [file]: before + replacement + original.slice(end)}),
+        range: {file, offset, length, generated: replacement.length, lead: lead.length, call: call.length},
     };
 }
 
 // Project the replacement's shaped clusters back to their original byte
 // positions. Other ranges, including enclosing calls, can straddle the splice.
-function restoreRanges(map, {file, offset, length, generated}) {
+function restoreRanges(map, {file, offset, length, generated, lead, call}) {
     const limit = offset + generated;
     const original = n => n < limit ? n : n + length - generated;
     let paragraph, origin;
     for (const entry of map.entries) {
         if ((entry.file || map.file) !== file) continue;
         const {source, placement: p} = entry;
-        if (entry.kind === "embedding" && source.start === offset && source.end === limit) {
+        if (entry.kind === "embedding" && source.start === offset + lead && source.end === offset + lead + call) {
             if (p.paragraph !== paragraph || p.bytes.start >= origin + length) {
                 paragraph = p.paragraph;
-                origin = p.bytes.start;
+                // A block owns its whole paragraph, even if the viewport
+                // starts on the next page of a very long displayed formula.
+                origin = lead ? 0 : p.bytes.start;
             }
             entry.kind = "spelling";
             source.start = offset + p.bytes.start - origin;

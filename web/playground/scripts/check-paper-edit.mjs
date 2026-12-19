@@ -153,6 +153,49 @@ try {
     assert.equal(await expanded(), "");
     assert.equal((await selection())[0], changed.indexOf("と書いた"));
     await toggle.click();
+
+    // Displays form paragraphs of their own, even with no surrounding spaces.
+    const block = "$$x^2+1$$", single = "$u+2$";
+    const many = ["$$", "a &= b \\", "x &= y", "$$"].join("\n");
+    const title = "\\title: 題名", numbered = "$$:step\nc=d\n$$";
+    const tagged = '$$z=1 \\label("costall")$$';
+    const citation = '\\bib("check")';
+    const displays = [
+        "use std::mark::format::*", "use std::mark::jlreq::*", "use std::mark::typeset::*",
+        "use std::mark::article::*", "use std::mark::bibliography::*", "",
+        'my books = [entry "check" "確認"]', "write_japanese(manuscript::get())", "", "...", "",
+        [title, "前文" + block + "後文", many, single, numbered, tagged, "参考" + citation + "。",
+            "\\bibliography(books)"].join("\n\n"),
+    ].join("\n");
+    await typeset(() => source.fill(displays));
+    const canonical = await exportPDF();
+    await toggle.click();
+    await typeset(() => click(block));
+    assert.equal(await expanded(), block);
+    assert.ok((await point("前文")).row < (await point(block)).row);
+    assert.ok((await point(block)).row < (await point("後文")).row);
+    assert.deepEqual(await exportPDF(), canonical);
+    await typeset(() => click(many));
+    assert.equal(await expanded(), many.replaceAll("\n", ""));
+    assert.ok((await point("a &= b")).row < (await point("x &= y")).row);
+    await click("x &= y");
+    await typeset(() => page.keyboard.insertText("2+"));
+    assert.equal(await source.inputValue(), displays.replace("x &= y", "2+x &= y"));
+    await typeset(() => page.keyboard.press("Control+z"));
+    assert.equal(await source.inputValue(), displays);
+    await typeset(() => click(single));
+    assert.equal(await expanded(), single);
+    await typeset(() => click(title));
+    assert.equal(await expanded(), title);
+    assert.deepEqual(await exportPDF(), canonical);
+    await typeset(() => click(numbered));
+    for (const token of [numbered, tagged, citation]) {
+        if (token !== numbered) await click(token);
+        const start = displays.indexOf(token);
+        assert.deepEqual(await selection(), [start, start + token.length]);
+        assert.equal(await expanded(), "");
+    }
+    await toggle.click();
     await typeset(() => page.locator("#language").selectOption("en"));
     assert.equal(await toggle.getAttribute("aria-label"), "Edit on page");
     assert.equal(await toggle.getAttribute("aria-pressed"), "false");
