@@ -30,7 +30,10 @@ struct Placement {
 
 enum Item {
     Sketch(super::panels::Sketch),
-    Drawing(Box<Drawing<PlacedLabel>>),
+    Drawing {
+        up: u32,
+        parts: Box<[Part<PlacedLabel>]>,
+    },
     Leaf(Mark<'static>),
     Shift(Placement),
     Pair(Placement, Placement),
@@ -295,20 +298,34 @@ impl Scene {
                             label.shape(bounds, face, bodies)
                         })
                         .map_err(|message| fail(&message))?;
+                        // Only the display object has integer extents. Keep
+                        // the paths and labels at their exact positions.
+                        // Anchor the ink to the top left, leaving less than
+                        // one unit of slack on the right and bottom.
+                        let w = drawing.w.ceil() as u32;
+                        let h = drawing.h.ceil() as u32;
                         (
-                            drawing.w,
-                            drawing.h,
+                            w,
+                            h,
                             drawing.cost,
-                            Item::Drawing(Box::new(drawing)),
+                            Item::Drawing {
+                                up: h,
+                                parts: drawing.parts.into_boxed_slice(),
+                            },
                         )
                     } else {
                         let graph = super::panels::Sketch::read(spec).map_err(fail)?;
-                        (graph.w, graph.h, graph.lines.len(), Item::Sketch(graph))
+                        (
+                            graph.w as u32,
+                            graph.h as u32,
+                            graph.lines.len(),
+                            Item::Sketch(graph),
+                        )
                     };
                     let object = Object {
                         id: scene.nodes.len(),
-                        width: w as u32,
-                        up: h as u32,
+                        width: w,
+                        up: h,
                         down: 0,
                     };
                     scene.nodes.push(Node { leaves, item });
@@ -693,22 +710,44 @@ impl Scene {
     }
 
     // No recursion, and no duplicated arrays of marks for intermediate boxes.
-    pub fn visit(&self, mut draw: impl FnMut(i64, i64, Mark)) {
+    pub fn visit(&self, mut draw: impl FnMut(f64, f64, Mark)) {
         for root in &self.roots {
             self.visit_box(root.id, |x, y, m| {
-                draw(x + i64::from(root.x), y + i64::from(root.y), m)
+                draw(x + f64::from(root.x), y + f64::from(root.y), m)
             });
         }
     }
 
-    pub fn visit_box(&self, id: usize, mut draw: impl FnMut(i64, i64, Mark)) {
+    // Print, preview and selection use the same point coordinates. Round
+    // fractional drawing offsets once at the destination surface. Keep
+    // the existing point arithmetic for integer glyph and rule boxes.
+    pub fn visit_placed(
+        &self,
+        id: usize,
+        origin: [f32; 2],
+        scale: f32,
+        mut draw: impl FnMut(f32, f32, Mark),
+    ) {
+        self.visit_box(id, |dx, dy, mark| {
+            let point = |start: f32, offset: f64| match mark {
+                Mark::Label(_) | Mark::Path(_) => {
+                    (f64::from(start) + offset * f64::from(scale)) as f32
+                }
+                _ => start + offset as f32 * scale,
+            };
+            draw(point(origin[0], dx), point(origin[1], dy), mark)
+        });
+    }
+
+    pub fn visit_box(&self, id: usize, mut draw: impl FnMut(f64, f64, Mark)) {
         let mut stack = vec![(id, 0i64, 0i64)];
         while let Some((id, x, y)) = stack.pop() {
             match self.nodes[id].item {
-                Item::Leaf(mark) => draw(x, y, mark),
-                Item::Drawing(ref figure) => {
-                    let top = y - i64::from(figure.h);
-                    for part in &figure.parts {
+                Item::Leaf(mark) => draw(x as f64, y as f64, mark),
+                Item::Drawing { up, ref parts } => {
+                    let x = x as f64;
+                    let top = (y - i64::from(up)) as f64;
+                    for part in parts {
                         match part {
                             Part::Path(path) => draw(x, top, Mark::Path(path)),
                             Part::Label(label) => {
@@ -721,8 +760,8 @@ impl Scene {
                 Item::Sketch(ref figure) => {
                     for &[a, b, u, v] in &figure.lines {
                         draw(
-                            x + i64::from(a),
-                            y + i64::from(b - figure.h),
+                            (x + i64::from(a)) as f64,
+                            (y + i64::from(b - figure.h)) as f64,
                             Mark::Stroke(u - a, v - b, figure.stroke),
                         );
                     }
@@ -753,10 +792,22 @@ mod tests {
             assert!(matches!(mark, Mark::Path(_)));
             marks.push((x, y));
         });
-        assert_eq!(marks, [(0, -400)]);
+        assert_eq!(marks, [(0., -400.)]);
         assert!(
             matches!(Scene::flow(input, &[], 1), Err(msg) if msg.ends_with("too many visible marks"))
         );
+    }
+
+    #[test]
+    fn drawing_rounds_only_the_display_extent_and_keeps_the_top_left_origin() {
+        let input = "drawing 500.25 400.125\tP 0.25 0 0 0 -1 -1 -1 0 0 M 5 5 L 500.125 400";
+        let (scene, _) = Scene::flow(input, &[], 1).unwrap();
+        let mut paths = Vec::new();
+        scene.visit_box(0, |x, y, mark| {
+            let Mark::Path(path) = mark else { panic!() };
+            paths.push((x, y, path.to_string()));
+        });
+        assert_eq!(paths, [(0., -401., "M5 5L500.125 400".into())]);
     }
 
     #[test]
@@ -826,7 +877,7 @@ mod tests {
         .unwrap();
         let mut at = vec![];
         s.visit(|x, y, _| at.push((x, y)));
-        assert_eq!(at, [(111, 108), (113, 114), (121, 118), (123, 124)]);
+        assert_eq!(at, [(111., 108.), (113., 114.), (121., 118.), (123., 124.)]);
         assert_eq!((s.node_count(), s.leaves), (3, 4));
     }
     #[test]
@@ -836,7 +887,7 @@ mod tests {
         let s = Scene::parse(input, &[], 2).unwrap();
         let mut at = vec![];
         s.visit(|x, y, _| at.push((x, y)));
-        assert_eq!(at, [(-1, 5), (0, 7)]);
+        assert_eq!(at, [(-1., 5.), (0., 7.)]);
     }
 
     #[test]

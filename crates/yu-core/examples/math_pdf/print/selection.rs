@@ -61,10 +61,8 @@ impl Edition {
                 ),
                 Draw::Object(id, x, y, size, _) => {
                     let scale = size / 1000.;
-                    self.scene.visit_box(*id, |dx, dy, mark| {
-                        let x = x + dx as f32 * scale;
-                        let y = y + dy as f32 * scale;
-                        match mark {
+                    self.scene
+                        .visit_placed(*id, [*x, *y], scale, |x, y, mark| match mark {
                             Mark::Text(i, n) => {
                                 let (_, text, run) = &self.texts.runs[i];
                                 layer.text(x, y, n as f32 * scale, &run.glyphs, text);
@@ -83,13 +81,12 @@ impl Edition {
                             Mark::Label(label) => layer.text(
                                 x,
                                 y,
-                                label.size as f32 * scale,
+                                (label.size * f64::from(scale)) as f32,
                                 &label.run.glyphs,
                                 &label.text,
                             ),
                             Mark::Stroke(..) | Mark::Path(_) => {}
-                        }
-                    });
+                        });
                 }
                 Draw::Rule(..) | Draw::Link(..) => {}
             }

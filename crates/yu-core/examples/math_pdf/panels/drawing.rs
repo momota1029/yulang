@@ -6,8 +6,8 @@ mod path;
 pub use path::{Path, Segment};
 
 pub struct Drawing<L> {
-    pub w: i32,
-    pub h: i32,
+    pub w: f64,
+    pub h: f64,
     pub parts: Vec<Part<L>>,
     pub cost: usize,
 }
@@ -27,8 +27,8 @@ pub enum Align {
 }
 
 pub struct Label<'a> {
-    pub at: [i32; 2],
-    pub size: i32,
+    pub at: [f64; 2],
+    pub size: f64,
     pub color: Ink,
     pub align: Align,
     pub text: &'a str,
@@ -40,7 +40,7 @@ impl<L> Drawing<L> {
     pub fn read<'a>(
         spec: &'a str,
         limit: usize,
-        mut prepare: impl FnMut(Label<'a>, [i32; 2]) -> Result<(L, usize), String>,
+        mut prepare: impl FnMut(Label<'a>, [f64; 2]) -> Result<(L, usize), String>,
     ) -> Result<Self, String> {
         let mut records = spec.split('\t');
         let mut dims = Fields(records.next().unwrap_or(""));
@@ -83,9 +83,9 @@ impl<L> Drawing<L> {
 }
 
 impl<'a> Label<'a> {
-    fn read(mut f: Fields<'a>, [w, h]: [i32; 2]) -> Result<Self, &'static str> {
+    fn read(mut f: Fields<'a>, [w, h]: [f64; 2]) -> Result<Self, &'static str> {
         let [x, y] = f.point()?;
-        if !(0..=w).contains(&x) || !(0..=h).contains(&y) {
+        if !(0.0..=w).contains(&x) || !(0.0..=h).contains(&y) {
             return Err("label anchor outside drawing");
         }
         let size = f.positive()?;
@@ -130,20 +130,21 @@ impl<'a> Fields<'a> {
         Ok([channel()?, channel()?, channel()?])
     }
 
-    fn point(&mut self) -> Result<[i32; 2], &'static str> {
+    fn point(&mut self) -> Result<[f64; 2], &'static str> {
         Ok([self.number(false)?, self.number(false)?])
     }
 
-    fn positive(&mut self) -> Result<i32, &'static str> {
+    fn positive(&mut self) -> Result<f64, &'static str> {
         let size = self.number(true)?;
-        (size > 0)
+        (size > 0.)
             .then_some(size)
             .ok_or("expected positive drawing dimension")
     }
 
-    // Evaluate fractional transforms in Yulang. Quantize only their final
-    // results here, once, to the same thousandth-em grid as math objects.
-    fn number(&mut self, length: bool) -> Result<i32, &'static str> {
+    // The unit is a thousandth of an em, not a coordinate lattice.
+    // Keep finite fractions through layout, checking the same numeric
+    // range as integral drawings before converting the display extent.
+    fn number(&mut self, length: bool) -> Result<f64, &'static str> {
         let raw = self
             .word()?
             .parse::<f64>()
@@ -151,11 +152,25 @@ impl<'a> Fields<'a> {
         if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&raw) {
             return Err("drawing number out of range");
         }
-        let rounded = raw.round() as i32;
-        if length && (raw < 0. || (raw > 0. && rounded == 0)) {
+        if length && raw < 0. {
             return Err("invalid drawing length");
         }
-        Ok(rounded)
+        Ok(raw)
+    }
+}
+
+// Exponential notation keeps tiny transform residuals compact in both SVG
+// attributes and the Path2D command stream. Integers keep their short form.
+pub struct SvgNumber(pub f64);
+
+impl std::fmt::Display for SvgNumber {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self(n) = *self;
+        if n != 0. && n.abs() < 1e-4 {
+            write!(out, "{n:e}")
+        } else {
+            write!(out, "{n}")
+        }
     }
 }
 

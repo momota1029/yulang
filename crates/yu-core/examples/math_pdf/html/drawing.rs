@@ -1,6 +1,6 @@
 //! SVG text keeps the document's body family and remains selectable.
 //! Paths only contain geometry from the common checked drawing reader.
-use super::super::panels::drawing::{Align, Drawing, Part};
+use super::super::panels::drawing::{Align, Drawing, Part, SvgNumber};
 use std::fmt::Write;
 
 pub(super) fn write(
@@ -14,11 +14,11 @@ pub(super) fn write(
         let cost = label.text.chars().count();
         Ok((label, cost))
     })?;
-    let w = drawing.w;
-    let h = drawing.h;
+    let w = SvgNumber(drawing.w);
+    let h = SvgNumber(drawing.h);
     write!(out,
         "<svg{site} style='{style};font-family:{font};width:{}em' viewBox='0 0 {w} {h}' stroke-linejoin='round'>",
-        f64::from(w) / 1000.
+        SvgNumber(drawing.w / 1000.)
     ).unwrap();
     let ink = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
     for part in drawing.parts {
@@ -26,29 +26,30 @@ pub(super) fn write(
             Part::Path(path) => {
                 let fill = path.fill.map_or_else(|| "none".into(), ink);
                 write!(out, "<path d='{path}' fill='{fill}'").unwrap();
-                if path.width != 0 {
+                if path.width != 0. {
                     write!(
                         out,
                         " stroke='{}' stroke-width='{}'",
                         ink(path.ink),
-                        path.width
+                        SvgNumber(path.width)
                     )
                     .unwrap();
-                    if let Some([dash, gap]) = path.dash {
+                    if let Some(pattern) = path.dash {
+                        let [dash, gap] = pattern.map(SvgNumber);
                         write!(out, " stroke-dasharray='{dash} {gap}'").unwrap();
                     }
                 }
                 out.push_str("/>");
             }
             Part::Label(label) => {
-                let [x, y] = label.at;
+                let [x, y] = label.at.map(SvgNumber);
                 let anchor = match label.align {
                     Align::Start => "start",
                     Align::Center => "middle",
                     Align::End => "end",
                 };
                 write!(out, "<text x='{x}' y='{y}' fill='{}' font-size='{}' text-anchor='{anchor}' dominant-baseline='central' style='white-space:pre'>{}</text>",
-                    ink(label.color), label.size, super::escape(label.text)).unwrap();
+                    ink(label.color), SvgNumber(label.size), super::escape(label.text)).unwrap();
             }
         }
     }
@@ -77,4 +78,19 @@ fn drawing_emits_checked_geometry_and_escapes_label_content() {
     assert!(out.contains("d='M60 60C150 75 100 200 9000 800Z' fill='#247d32' stroke='#0114ff' stroke-width='40' stroke-dasharray='120 90'"));
     assert!(out.contains("font-size='1100' text-anchor='middle'"));
     assert!(out.ends_with("図 &lt;a&gt; &amp; 説明</text></svg>"));
+}
+
+#[test]
+fn drawing_svg_keeps_fractional_viewbox_stroke_curve_and_text() {
+    let spec = concat!(
+        "12000.25 8000.75\tP 0.125 1 20 255 -1 -1 -1 0.5 0.25 ",
+        "M 60.25 60.125 C 150.5 75 100 200.75 9000 800.01",
+        "\tT 6000.1 4000.25 1100.125 14 114 100 center 図"
+    );
+    let mut out = String::new();
+    write(&mut out, spec, "", "font-size:10pt", "serif").unwrap();
+    assert!(out.contains("width:12.00025em' viewBox='0 0 12000.25 8000.75'"));
+    assert!(out.contains("d='M60.25 60.125C150.5 75 100 200.75 9000 800.01'"));
+    assert!(out.contains("stroke-width='0.125' stroke-dasharray='0.5 0.25'"));
+    assert!(out.contains("<text x='6000.1' y='4000.25' fill='#0e7264' font-size='1100.125'"));
 }

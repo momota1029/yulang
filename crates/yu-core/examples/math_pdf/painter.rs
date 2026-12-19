@@ -32,7 +32,7 @@ impl Painter<'_> {
         let mut draw_text = |face: usize,
                              source: &str,
                              run: &yu_core::typeset::pdf::FormulaText,
-                             size: i32,
+                             size: f64,
                              color| {
             surface.set_stroke(None);
             surface.set_fill(Some(fill(color)));
@@ -41,7 +41,7 @@ impl Painter<'_> {
                 &run.glyphs,
                 self.bodies[face].clone(),
                 source,
-                size as f32 * scale,
+                (size * f64::from(scale)) as f32,
                 false,
             );
         };
@@ -54,7 +54,7 @@ impl Painter<'_> {
                 let Some((face, text, run)) = self.texts.runs.get(id) else {
                     return false;
                 };
-                draw_text(*face, text, run, i32::from(size), ink);
+                draw_text(*face, text, run, f64::from(size), ink);
             }
             Mark::Glyph(f, i, size) => {
                 let g = self.tables[f].glyphs[i];
@@ -111,19 +111,25 @@ fn fill(ink: [u8; 3]) -> Fill {
 }
 
 fn paint_path(surface: &mut Surface<'_>, x: f32, y: f32, scale: f32, path: &Path) -> bool {
+    let scale = f64::from(scale);
     surface.set_fill(path.fill.map(fill));
-    surface.set_stroke((path.width != 0).then(|| Stroke {
+    surface.set_stroke((path.width != 0.).then(|| Stroke {
         paint: fill(path.ink).paint,
-        width: path.width as f32 * scale,
+        width: (path.width * scale) as f32,
         line_join: LineJoin::Round,
         dash: path.dash.map(|[d, g]| StrokeDash {
-            array: vec![d as f32 * scale, g as f32 * scale],
+            array: vec![(d * scale) as f32, (g * scale) as f32],
             offset: 0.,
         }),
         ..Stroke::default()
     }));
 
-    let point = |[a, b]: [i32; 2]| (x + a as f32 * scale, y + b as f32 * scale);
+    let point = |[a, b]: [f64; 2]| {
+        (
+            (f64::from(x) + a * scale) as f32,
+            (f64::from(y) + b * scale) as f32,
+        )
+    };
     let mut builder = PathBuilder::new();
     for &step in &path.segments {
         match step {

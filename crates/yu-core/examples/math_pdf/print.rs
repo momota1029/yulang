@@ -155,15 +155,8 @@ impl Edition {
         let mut invalid = false;
         let target = mixed::pdf_target(|surface, id, x, y, size, ink| {
             let scale = size / 1000.;
-            self.scene.visit_box(id, |dx, dy, mark| {
-                invalid |= !painter.draw(
-                    surface,
-                    x + dx as f32 * scale,
-                    y + dy as f32 * scale,
-                    scale,
-                    mark,
-                    ink,
-                );
+            self.scene.visit_placed(id, [x, y], scale, |x, y, mark| {
+                invalid |= !painter.draw(surface, x, y, scale, mark, ink);
             });
         });
         let bytes = self

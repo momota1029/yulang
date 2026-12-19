@@ -10,26 +10,27 @@ fn read(spec: &str, limit: usize) -> Result<Drawing<Label<'_>>, String> {
 const OUTLINE: &str = "100 80\tP 2 0 97 112 -1 -1 -1 0 0 ";
 
 #[test]
-fn drawing_keeps_record_order_subpaths_and_fractional_rounding() {
+fn drawing_keeps_record_order_subpaths_and_fractional_geometry() {
     let spec = concat!(
-        "100.6 80.0\tP 0 0 0 0 220 240 230 0 0 M 0 10 L 40 0 L 90 80 Z",
+        "100.6 80.125\tP 0 0 0 0 220 240 230 0 0 M 0 10 L 40 0 L 90 80 Z",
         "\tT 5.7 40 12.2 0 0 0 start   図 1  ",
-        "\tP 1.6 0 97 112 -1 -1 -1 4.6 2 M 1 2 L 8.5 5 M 9 8 L 100 79"
+        "\tP 1.6 0 97 112 -1 -1 -1 4.6 2.35 M 1 2 L 8.5 5 M 9 8 L 99.75 79"
     );
     let d = read(spec, 12).unwrap();
-    assert_eq!([d.w, d.h], [101, 80]);
+    assert_eq!([d.w, d.h], [100.6, 80.125]);
     let [Part::Path(a), Part::Label(label), Part::Path(b)] = d.parts.as_slice() else {
         panic!("unexpected paint order")
     };
     assert_eq!(a.fill, Some([220, 240, 230]));
-    assert_eq!(a.width, 0);
-    assert_eq!(label.at, [6, 40]);
-    assert_eq!(label.size, 12);
+    assert_eq!(a.width, 0.);
+    assert_eq!(label.at, [5.7, 40.]);
+    assert_eq!(label.size, 12.2);
     assert!(matches!(label.align, Align::Start));
     assert_eq!(label.text, "  図 1  ");
-    assert_eq!(b.width, 2);
-    assert_eq!(b.dash, Some([5, 2]));
-    assert_eq!(b.to_string(), "M1 2L9 5M9 8L100 79");
+    assert_eq!(b.width, 1.6);
+    assert_eq!(b.dash, Some([4.6, 2.35]));
+    assert_eq!(b.to_string(), "M1 2L8.5 5M9 8L99.75 79");
+    assert!(read(&spec.replace("99.75", "99.81"), 12).is_err());
     assert_eq!(d.cost, 12);
     assert!(read(spec, 11).is_err());
 }
@@ -67,7 +68,8 @@ fn drawing_rejects_malformed_paths_numbers_and_labels() {
         assert!(read(&format!("{OUTLINE}{tail}"), 50).is_err(), "{tail}");
     }
     for header in [
-        "0.1 0 0 0 5 5 5 0 0",
+        "inf 0 0 0 5 5 5 0 0",
+        "0.1 0 0 0 5 5 5 -0.1 1",
         "-0.1 0 0 0 5 5 5 0 0",
         "0 0 0 0 -1 -1 -1 0 0",
         "2 256 0 0 -1 -1 -1 0 0",
@@ -81,13 +83,36 @@ fn drawing_rejects_malformed_paths_numbers_and_labels() {
     }
     for spec in [
         "10 20",
+        "1e9999 10\tT 1 1 1 1 2 3 end bad",
+        "-0.001 10\tT 1 1 1 1 2 3 end bad",
         "10 20\t",
         "10 20\tT 2 3 5 3 4 5 invalid hi",
         "10 20\tT 22 3 5 3 4 5 end hi",
         "10 20\tT 1 3 5 3 4 5 end ",
         "10 20\tT 1 3 0 3 4 5 end hi",
+        "10 20\tT 1 3 NaN 3 4 5 end hi",
+        "10 20\tT 10.001 3 1 3 4 5 end hi",
         "10 20\tT 1 3 3 3 4 5 start hi\n",
     ] {
         assert!(read(spec, 50).is_err(), "{spec}");
     }
+}
+
+#[test]
+fn drawing_hairlines_and_tiny_transform_residuals_have_compact_geometry() {
+    let edge = "1.2 1.2\tP 0.2 0 0 0 -1 -1 -1 0 0 M 0.1 0.1 L 1.1 1.1";
+    assert!(read(edge, 1).is_ok());
+    let spec = "1 1\tP 0.1 0 0 0 -1 -1 -1 0.25 0.15 M 0.05 0.05 L 0.95 0.95";
+    let d = read(spec, 1).unwrap();
+    let Part::Path(path) = &d.parts[0] else {
+        panic!()
+    };
+    assert_eq!(path.width, 0.1);
+    assert_eq!(path.dash, Some([0.25, 0.15]));
+    assert!(read(&spec.replace("0.05", "0.049"), 1).is_err());
+    let d = read("1 1\tP 0 0 0 0 50 50 50 0 0 M 1e-220 0 L 0 1 L 1 0 Z", 3).unwrap();
+    let Part::Path(path) = &d.parts[0] else {
+        panic!()
+    };
+    assert_eq!(path.to_string(), "M1e-220 0L0 1L1 0Z");
 }
