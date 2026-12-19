@@ -182,10 +182,11 @@ function serve(session, region, heading) {
                 // Only the canonical proof may own the PDF. A broken
                 // expression can still be edited in the second session.
                 pending = {revision};
-                indexed = undefined;
+                // build clears the previous index and may fill this one
+                // before reporting an unknown citation. Keep it queryable.
+                indexed = revision;
                 try {
                     pending.proof = session.build(JSON.stringify(files), english);
-                    indexed = revision;
                 } catch (error) {
                     if (!data.spelling || error instanceof Error) throw error;
                     pending.problem = diagnostic(error);
