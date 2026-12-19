@@ -252,4 +252,23 @@ fn spanning_geometry_notes_and_position_cache_follow_the_panel() {
         Err(Error::Layout(typeset::Error::TooWide { paragraph: 3, .. }))
     ));
     assert_eq!(render(true).unwrap().0, p);
+
+    // Column starts count body paragraphs only. An index in the appended
+    // notes can still be within the full paragraph slice.
+    paragraphs.push(paragraphs[7].clone());
+    book.columns.as_mut().unwrap().start = 8;
+    let invalid = layout_book(
+        &paragraphs,
+        &data,
+        &book,
+        0.,
+        100,
+        pdf_target(|_, _, _, _, _, _| {}),
+        BookTrace {
+            placements: None,
+            phase: &mut |_| {},
+        },
+        None,
+    );
+    assert!(matches!(invalid, Err(Error::Geometry)));
 }
