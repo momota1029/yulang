@@ -1,0 +1,81 @@
+use std::mark::drawing::*
+
+// A node is a value. Connections use its boundary, not its label text or
+// the order in which other nodes were placed. A pin has no boundary.
+pub struct vertex {center:point, rx:float, ry:float, round:bool}
+pub pin p = vertex {center:p, rx:0, ry:0, round:true}
+
+my dark = ink 27 57 81
+my outline = pen(width=55, fill=just:ink 242 248 251, dark)
+pub round_node({radius=975.0, border=outline, color=dark, size=950.0}, p: point, title: str) =
+    paint border: circle p radius
+    if not (title == ""): text_at(size=size, ink=color, p, title)
+    vertex {center:p, rx:radius, ry:radius, round:true}
+pub node x y title = round_node(pt(x,y), title)
+pub box_node({border=outline, color=dark, size=950.0}, p: point, width: float, height: float, title: str) =
+    if not (width > 0 and height > 0): builtin::abort "node dimensions must be positive"
+    my x = width/2
+    my y = height/2
+    paint border: rect(offset(p,-x,-y), offset p x y)
+    if not (title == ""): text_at(size=size, ink=color, p, title)
+    vertex {center:p, rx:x, ry:y, round:false}
+
+my magnitude(x: float) = if x < 0: -x else: x
+my longer(x: float, y: float) = if x > y: x else: y
+// Normalize first so the Newton iteration starts in [1, 2].
+my norm(dx: float, dy: float) =
+    my n = longer(magnitude dx, magnitude dy)
+    if n == 0: builtin::abort "coincident diagram points"
+    my x = dx/n
+    my y = dy/n
+    my q = x*x+y*y
+    my $r = 1.0
+    for i in 0..<5: &r = ($r+q/$r)/2
+    n * $r
+my direction(a: point, b: point) =
+    my x = b.x-a.x
+    my y = b.y-a.y
+    my n = norm x y
+    pt(x/n, y/n)
+my along(p: point, u: point, t: float) = offset(p, t*u.x, t*u.y)
+my normal(u: point) = pt(u.y, -u.x)
+my boundary(v: vertex, u: point) =
+    my distance = if v.round: v.rx
+        else: 1/longer(magnitude(u.x)/v.rx, magnitude(u.y)/v.ry)
+    along v.center u distance
+pub anchor v degrees = boundary v: polar 1 degrees
+pub north v = anchor(v,-90)
+pub south v = anchor v 90
+pub west v = anchor v 180
+pub east v = anchor v 0
+
+// The optional bend is the signed distance of the quadratic control
+// point from the chord. Elevating its degree gives one cubic segment.
+pub connect(
+    {color=dark, width=55.0, head=410.0, bend=0.0, dash=0.0, gap=0.0, lift=650.0, size=820.0},
+    a: vertex, b: vertex, title: str
+) =
+    my u = direction a.center b.center
+    my n = normal u
+    my middle = between a.center b.center 0.5
+    my control = along middle n bend
+    my start = boundary a: direction a.center control
+    my tip = boundary b: direction b.center control
+    my end = direction control tip
+    my length = (tip.x-start.x)*u.x + (tip.y-start.y)*u.y
+    if head < 0 or not (length > head): builtin::abort "insufficient space for diagram connection"
+    my stop = along(tip, end, -head*0.75)
+    my tool = pen(width=width, dash=dash, gap=gap, color)
+    if bend == 0: paint tool: line start stop
+    else:
+        paint tool: quadratic start control stop
+    if head > 0:
+        my base = along(tip, end, -head)
+        my side = normal end
+        my spread = head*0.43
+        fill color: polygon [tip, along base side spread, along(base,side,-spread)]
+    if not (title == ""):
+        my center = between(between(start,tip,0.5), control, 0.5)
+        text_at(size=size, ink=color, along center n lift, title)
+pub arrow a b title = connect(a, b, title)
+pub vector p q = arrow pin(p) pin(q) ""

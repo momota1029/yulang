@@ -96,6 +96,9 @@ pub(super) enum ScriptModule {
     Bibliography,
     Amsmath,
     Jlreq,
+    Drawing,
+    Diagram,
+    Plot,
     Article,
 }
 
@@ -115,6 +118,9 @@ impl ScriptModule {
         ("std::mark::bibliography", Self::Bibliography),
         ("std::mark::amsmath", Self::Amsmath),
         ("std::mark::jlreq", Self::Jlreq),
+        ("std::mark::drawing", Self::Drawing),
+        ("std::mark::diagram", Self::Diagram),
+        ("std::mark::plot", Self::Plot),
         ("std::mark::article", Self::Article),
         ("std::yumark::article", Self::Article),
     ];
@@ -136,6 +142,9 @@ impl ScriptModule {
             Self::Amsmath => include_str!("../../../../../../lib/std/mark/amsmath.yu"),
             Self::Jlreq => include_str!("../../../../../../lib/std/mark/jlreq.yu"),
             Self::Mark => include_str!("../../../../../../lib/std/mark.yu"),
+            Self::Drawing => include_str!("../../../../../../lib/std/mark/drawing.yu"),
+            Self::Diagram => include_str!("../../../../../../lib/std/mark/diagram.yu"),
+            Self::Plot => include_str!("../../../../../../lib/std/mark/plot.yu"),
             Self::Article => include_str!("../../../../../../lib/std/yumark/article.yu"),
         };
         let surface = lib.surface(source.into())?;

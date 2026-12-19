@@ -1,0 +1,185 @@
+use std::mark::typeset::*
+
+// Geometry is measured in thousandths of an em, with y increasing downwards.
+// Points retain fractions through composition and rendering. Only the
+// enclosing display box reserves whole units in the paragraph layout.
+pub struct point {x:float, y:float}
+pub struct picture {width:float, height:float, contents:str}
+pub struct step {command:str, points:list point}
+pub struct shape {steps:list step}
+pub struct affine {a:float, b:float, c:float, d:float, x:float, y:float}
+pub struct brush {stroke:str}
+
+pub pt(x: float, y: float) = point {x:x, y:y}
+pub offset(p: point, dx: float, dy: float) = pt(p.x+dx, p.y+dy)
+pub between(a: point, b: point, t: float) = pt(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t)
+
+act canvas:
+    our put: str -> ()
+    our view: () -> (float, float, float, float, float, float, str)
+
+my collect(body: [canvas] _, view) = catch body:
+    canvas::put item, k -> [item] + collect(k(), view)
+    canvas::view(), k -> collect(k view, view)
+    _ -> []
+
+pub drawing(width: float, height: float, body: [canvas] _) =
+    my view = (1.0,0.0,0.0,1.0,0.0,0.0,"60 0 0 0 -1 -1 -1 0 0")
+    my items = collect body view
+    if builtin::length items == 0: builtin::abort "empty drawing"
+    picture {width:width, height:height, contents:items.join "\t"}
+
+my instruction(op, points: list point) = step {command:op, points:points}
+pub move_to p = instruction "M" [p]
+pub line_to p = instruction "L" [p]
+pub curve_to u v end = instruction "C" [u,v,end]
+pub close_path = instruction "Z" []
+pub path steps = shape {steps:steps,}
+pub line a b = path [move_to a, line_to b]
+pub bezier a b c d = path [move_to a, curve_to b c d]
+pub quadratic a handle b =
+    my x = between(a,handle,2/3)
+    my y = between(b,handle,2/3)
+    bezier a x y b
+pub polyline(points: list point) = case points:
+    [first, second, ..rest] -> path: [move_to first, line_to second] + rest.map(line_to)
+    _ -> builtin::abort "polyline needs at least two points"
+pub polygon(points: list point) =
+    if builtin::length points < 3: builtin::abort "polygon needs at least three points"
+    path: polyline(points).steps + [close_path]
+pub rect(a: point, b: point) = polygon [a, pt(b.x, a.y), b, pt(a.x, b.y)]
+
+// Four tangent cubics, with handle length 4/3 tan(π/8) times the radius.
+pub ellipse(p: point, rx: float, ry: float) =
+    if not (rx > 0 and ry > 0): builtin::abort "ellipse radii must be positive"
+    my u = 0.5522847498307936 * rx
+    my v = 0.5522847498307936 * ry
+    my at x y = offset p x y
+    path [
+        move_to:at rx 0,
+        curve_to(at(rx, v), at(u, ry), at(0, ry)),
+        curve_to(at(-u, ry), at(-rx, v), at(-rx, 0)),
+        curve_to(at(-rx, -v), at(-u, -ry), at(0, -ry)),
+        curve_to(at(u, -ry), at(rx, -v), at(rx, 0)),
+        close_path
+    ]
+pub circle p radius = ellipse p radius radius
+
+// The linear part is stored by columns. compose outer inner applies
+// inner first. Scopes change points, never stroke widths or type size.
+pub matrix(a:float,b:float,c:float,d:float,x:float,y:float) = affine {a:a,b:b,c:c,d:d,x:x,y:y}
+pub translate x y = matrix 1 0 0 1 x y
+pub scale x y = matrix x 0 0 y 0 0
+pub transform(m: affine, p: point) = pt(m.a*p.x+m.c*p.y+m.x, m.b*p.x+m.d*p.y+m.y)
+pub compose(m: affine, n: affine) =
+    my origin = transform m: pt n.x n.y
+    matrix(m.a*n.a+m.c*n.b, m.b*n.a+m.d*n.b, m.a*n.c+m.c*n.d, m.b*n.c+m.d*n.d, origin.x, origin.y)
+
+// Reduce the degree argument before evaluating on [-π/2, π/2].
+// Handle quarter turns exactly, including axis reflections.
+my turn(x: float) =
+    if x > 360:
+        my half = turn(x/2)
+        if half > 180: 2*half-360 else: 2*half
+    else: x
+my sine(x: float) =
+    if x == 90: 1.0
+    else:
+        my v = x * 0.017453292519943295
+        my z = v*v
+        my $factor = 1.0
+        for d in [342,272,210,156,110,72,42,20,6]:
+            &factor = 1 - z * $factor / d
+        v * $factor
+my positive_turn(angle: float) =
+    if not (angle-angle == 0): builtin::abort "non-finite angle"
+    my a = turn: if angle < 0: -angle else: angle
+    if angle < 0: 360-a else: a
+pub sin_deg(angle: float) =
+    my a = positive_turn angle
+    my x = if a > 180: a-180 else: a
+    my v = sine: if x > 90: 180-x else: x
+    if a > 180: -v else: v
+pub cos_deg(angle: float) = sin_deg(positive_turn(angle)+90)
+pub rotate angle =
+    my c = cos_deg angle
+    my s = sin_deg angle
+    matrix(c, s, -s, c, 0, 0)
+pub around(p: point, m: affine) = compose(translate p.x p.y, compose m:translate(-p.x, -p.y))
+pub polar(radius: float, degrees: float) = pt(radius*cos_deg(degrees), radius*sin_deg(degrees))
+
+// The signed sweep determines the direction. With at most a quarter
+// turn per cubic, no segment needs a tangent at a half turn.
+my arc_segment(p: point, radius, angle, sweep) =
+    my a = polar radius angle
+    my b = polar(radius, angle+sweep)
+    my k = 4 * sin_deg(sweep/4) / (3 * cos_deg(sweep/4))
+    my u = offset(p, a.x-k*a.y, a.y+k*a.x)
+    my v = offset(p, b.x+k*b.y, b.y-k*b.x)
+    curve_to u v: offset p b.x b.y
+pub arc(p: point, radius: float, start: float, sweep: float) =
+    if not (radius > 0): builtin::abort "arc radius must be positive"
+    my turn = if sweep < 0: -sweep else: sweep
+    if not (turn > 0) or turn > 360: builtin::abort "arc sweep must be nonzero and at most one turn"
+    my n = if turn > 270: 4 else if turn > 180: 3 else if turn > 90: 2 else: 1
+    my angle = positive_turn start
+    my a = polar radius angle
+    my delta = sweep/n
+    my curves = nondet::list:
+        my i = each 0..<n
+        arc_segment(p, radius, angle+i*delta, delta)
+    path: [move_to: offset p a.x a.y] + curves
+
+pub ink(red: int, green: int, blue: int) = rgb {red:red, green:green, blue:blue}
+my channels(c: rgb) = c.red.show + " " + c.green.show + " " + c.blue.show
+my decimal(n: float) = n.show
+pub pen({width=60.0, fill=nil, dash=0.0, gap=0.0}, color: rgb) =
+    my wash = case fill:
+        nil -> "-1 -1 -1"
+        just c -> channels c
+    my values = [decimal width, channels color, wash, decimal dash, decimal gap]
+    brush {stroke:values.join " ",}
+pub solid color = pen(width=0, fill=just color, color)
+
+my active() =
+    my (a,b,c,d,x,y,style) = canvas::view()
+    (matrix a b c d x y, style)
+my layer(m: affine, style, body: [canvas] _) =
+    my items = collect(body, (m.a,m.b,m.c,m.d,m.x,m.y,style))
+    if builtin::length items > 0: canvas::put:items.join "\t"
+pub scope(t: affine, body: [canvas] _) =
+    my (m, style) = active()
+    layer compose(m,t) style body
+pub with_pen(tool: brush, body: [canvas] _) =
+    my (m, _) = active()
+    layer m tool.stroke body
+
+my position m p =
+    my v = transform m p
+    v.x.show + " " + v.y.show
+my command(m: affine, s: step) =
+    if s.command == "Z": "Z"
+    else: s.command + " " + s.points.map(position m).join(" ")
+my trace(m, style, item: shape) =
+    canvas::put: "P " + style + " " + item.steps.map(command m).join(" ")
+pub paint(tool: brush, item: shape) =
+    my (m, _) = active()
+    trace m tool.stroke item
+pub draw item =
+    my (m, style) = active()
+    trace m style item
+pub fill color item = paint solid(color) item
+pub text_at({size=1000.0, ink=ink(0,0,0), align = "center"}, p: point, text: str) =
+    my (tab,_,_) = builtin::str_partition text "\t"
+    if tab: builtin::abort "tab in drawing label"
+    if not (align == "start" or align == "center" or align == "end"): builtin::abort "invalid drawing label alignment"
+    my (m, _) = active()
+    canvas::put: "T " + position m p + " " + decimal size + " " + channels ink + " " + align + " " + text
+
+// A saved picture needs no running handler. Its body font and source site
+// belong to the placement, just like the surrounding manuscript.
+impl RenderBlock paper picture:
+    type effects = [typography]
+    our f.render_block pic =
+        my command = pic.width.show + " " + pic.height.show + "\t" + pic.contents
+        f.render_block:drawing_panel command

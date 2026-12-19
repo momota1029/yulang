@@ -1,0 +1,56 @@
+use std::mark::drawing::*
+
+// Data has a mathematical y axis. Only this map inverts y, so tick labels
+// and arrowheads can be placed in the page's normal coordinate system.
+pub struct plane {low:point, high:point, frame:affine}
+pub plot_area(top_left: point, bottom_right: point, low: point, high: point) =
+    if not (high.x > low.x and high.y > low.y): builtin::abort "plot needs increasing data bounds"
+    if not (bottom_right.x > top_left.x and bottom_right.y > top_left.y):
+        builtin::abort "plot needs a positive frame"
+    my sx = (bottom_right.x-top_left.x)/(high.x-low.x)
+    my sy = (top_left.y-bottom_right.y)/(high.y-low.y)
+    my frame = matrix(sx,0,0,sy,top_left.x-low.x*sx,bottom_right.y-low.y*sy)
+    plane {low:low, high:high, frame:frame}
+pub project(g: plane, p: point) = transform g.frame p
+pub at_data(g, x, y) = project g: pt x y
+
+my zero(a: float, b: float) = if a > 0: a else: (if b < 0: b else: 0.0)
+my x_axis(g: plane) = zero g.low.y g.high.y
+my y_axis(g: plane) = zero g.low.x g.high.x
+my axis_ink = ink 43 65 78
+my grid_pen = pen(width=25, ink 211 225 227)
+my axes_pen = pen(width=50, axis_ink)
+pub axes_with(tool: brush, g: plane) =
+    my x = y_axis g
+    my y = x_axis g
+    paint tool: line(at_data(g,g.low.x,y), at_data g g.high.x y)
+    paint tool: line(at_data(g,x,g.low.y), at_data g x g.high.y)
+pub axes g = axes_with axes_pen g
+pub grid_lines({tool=grid_pen}, g: plane, xs: list float, ys: list float) =
+    for x in xs:
+        paint tool: line(at_data(g,x,g.low.y), at_data g x g.high.y)
+    for y in ys:
+        paint tool: line(at_data(g,g.low.x,y), at_data g g.high.x y)
+pub x_tick({color=axis_ink, size=750.0}, g, x, caption: str) =
+    my p = at_data g x: x_axis g
+    paint pen(width=45, color): line(offset(p,0,-130), offset p 0 130)
+    if not (caption == ""): text_at(ink=color, size=size, offset(p,0,size*0.8+130), caption)
+pub y_tick({color=axis_ink, size=750.0}, g, y, caption: str) =
+    my p = at_data(g, y_axis g, y)
+    paint pen(width=45, color): line(offset(p,-130,0), offset p 130 0)
+    if not (caption == ""): text_at(align = "end", ink=color, size=size, offset(p,-340,0), caption)
+
+pub series(g, points: list point) = polyline: points.map(project g)
+pub scatter({radius=100.0, color=axis_ink}, g, points: list point) =
+    for p in points: fill color: circle(project g p, radius)
+
+// n is the number of intervals. Evaluate both endpoints exactly once.
+// Different curves may share the same domain without sharing a pen.
+pub samples(n: int, lo: float, hi: float, f: float -> point) =
+    if n < 1: builtin::abort "plot needs a positive sample count"
+    nondet::list:
+        my i = each 0..n
+        my t = if i == n: hi else: lo+(hi-lo)*i/n
+        f t
+pub graph(g: plane, n: int, f: float -> float) =
+    series g: samples n g.low.x g.high.x: \x -> pt x f(x)

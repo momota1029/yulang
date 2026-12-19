@@ -1,0 +1,15 @@
+use std::mark::format::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+use std::mark::diagram::*
+write_japanese(manuscript::get())
+
+...
+
+\drawing(24000, 12000, {
+    my a = node 4000 3000 "A"
+    my b = node 20000 9000 "B"
+    arrow a b "f"
+    draw:circle(pt(1000/3, 400.5), 120)
+    paint pen(width=1/4, ink 9 18 29): arc(pt(13000,7200),3000,-180,215)
+})

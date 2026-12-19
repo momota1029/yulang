@@ -1,0 +1,78 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+use std::mark::diagram::*
+use std::mark::plot::*
+
+// Change the frequency to 3 or 5. All three plots share the same wave.
+my frequency = 4
+my ocean = ink 0 105 116
+my rust = ink 198 79 36
+my slate = ink 42 63 91
+my faint = ink 183 206 210
+my guide = pen(width=32, dash=140, gap=130, faint)
+my wave(t: float) = cos_deg(frequency*t)
+
+my rose(radius: float, phase: float) =
+    my sample t = polar(radius*wave(t), t+phase)
+    polyline: samples 144 0 360 sample
+
+my dial x angle =
+    my leaf = rose 5240 angle
+    scope translate(x,6000):
+        paint guide: circle(pt(0,0), 5300)
+        with_pen pen(width=26, faint):
+            draw:line(pt(-5500,0), pt(5500,0))
+            draw:line(pt(0,-5500), pt(0,5500))
+        paint pen(width=65, fill=just:ink 220 243 239, ocean) leaf
+        fill rust: circle(pt(0,0), 145)
+
+my dials = drawing 39000 13900:
+    for i in 0..<3:
+        my x = 6500+13000*i
+        dial(x, i*15)
+        text_at(ink=slate, size=870, pt(x,12900), (i*15).show + " 度")
+
+my frame = plot_area(pt(2350,980), pt(35350,8680), pt(0,-1), pt(360,1))
+my chart = drawing 38000 9700:
+    grid_lines(frame, [90.0,180.0,270.0,360.0], [-1.0,1.0])
+    axes frame
+    for t in [90,180,270,360]: x_tick(frame, t, t.show)
+    text_at(ink=slate, size=750, pt(1760,5500), "0")
+    y_tick(frame, -1, "−1")
+    y_tick(frame, 1, "1")
+    paint pen(width=85, ocean):graph frame 144 wave
+    my marks = samples 8 0 360: \t -> pt t wave(t)
+    scatter(radius=135, color=rust, frame, marks)
+    text_at(ink=slate, size=780, pt(37300,4830), "度")
+
+my pipeline = drawing 37000 8000:
+    my angle = node 2050 3950 "角"
+    my distance = box_node(pt(10750,3950), 4800,2300,"半径")
+    my xy = box_node(pt(23250,3950), 5000,2300,"座標")
+    my path_end = node 34750 3950 "図"
+    arrow angle distance "余弦"
+    connect(bend=4400, color=ocean, lift=660, angle,xy,"向き")
+    arrow distance xy "極座標"
+    arrow xy path_end "点を結ぶ"
+    text_at(size=810, ink=rust, offset(south distance,0,1200), "負なら反転")
+
+write_japanese(running = "花を描く関数", lines=39, manuscript::get())
+
+...
+
+\title: 一つの波から花を描く
+\abstract: 同じ波を、横に進みながら描いたらどうなるか。向きを変えながら描いたらどうなるか。二枚の図に同じ関数を渡して確かめよう。
+
+\figure:flowers[向きだけを変えた三つの図形]{\dials;}
+
+#:radius 波の高さを半径にする
+\flowers;の細い円は、半径の絶対値が最大になる位置を示す。中心から伸びる針を時計回りに回し、その長さを\oscillation;の波の高さに合わせてみよう。負の値を取るときは針の反対側に点を打つ。
+
+\figure:oscillation[角度と半径の関係。点は四十五度ごとの値]{\chart;}
+
+#:program 二つの使い道
+横軸を角度に取るときは、波の高さをそのまま縦軸に置けばよい。花を描くときには、\steps;のように角度を二度使う。半径を決めるために一度、点を置く向きを決めるためにもう一度だ。
+
+\figure:steps[角度から花を描くまで]{\pipeline;}

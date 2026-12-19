@@ -1209,6 +1209,8 @@ pub sketch(width, height, pen, segments: list (int, int, int, int)) = {
         &out = $out + " " + xy x y + " " + xy u v
     panel "sketch" $out
 }
+// A panel, like a sketch, claims one box ID in the print stream.
+our drawing_panel data = panel "drawing" data
 pub grid(cells: list (list str)) = {
     if builtin::length cells == 0: builtin::abort "empty table"
     my n = builtin::length cells[0]
@@ -1670,6 +1672,13 @@ my page_command(kind, part: span) = {
     print_job::line: kind + " " + field part.content + "\t" + field part.target.name
 }
 my print_command(line: str) = if web: () else: print_job::line line
+my write_panel kind content =
+    my command = kind + " " + field content
+    if web: print_job::line command
+    else:
+        my id = drawing::store command
+        ()
+
 my write_part(leading: int, body_em: int, part: span) = {
     my font = part.font
     my c = font.ink
@@ -1701,11 +1710,8 @@ my write_part(leading: int, body_em: int, part: span) = {
         "ref" -> print_job::line: "ref " + key part.target
         "bottom" -> print_job::line: "bottom " + field part.content
         "grid" -> print_job::line: "grid " + field part.content
-        "sketch" ->
-            if web: print_job::line: "sketch " + field part.content
-            else:
-                my id = drawing::store: "sketch " + field part.content
-                ()
+        "sketch" -> write_panel part.kind part.content
+        "drawing" -> write_panel part.kind part.content
         "numbered-caption" ->
             my n = numbering::step part.target.family
             print_job::line: "anchor " + key part.target
@@ -1774,7 +1780,7 @@ my article_gaps(items: list span, i: int) =
     my kind = if part.kind == "paragraph": first_kind(items, i+1) else: part.kind
     if kind == "division" or kind == "section": (em, scaled em 500)
     else if kind == "heading": (scaled em 400, 0)
-    else if kind == "grid" or kind == "sketch": (scaled em 700, scaled em 600)
+    else if kind == "grid" or kind == "sketch" or kind == "drawing": (scaled em 700, scaled em 600)
     else if kind == "caption" or kind == "numbered-caption": (scaled em 600, scaled em 900)
     else if kind == "display": (scaled em 900, scaled em 700)
     else: (0, 0)
@@ -1802,7 +1808,7 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
     my $after = 0
     for i in 0..<(builtin::length document.items):
         my part = document.items[i]
-        if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "grid":
+        if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "drawing" or part.kind == "grid":
             my (before, closing) = if print_article: article_gaps document.items i else: (0, 0)
             my p: para = format_block part
             write_para: opening p: maximum $after before
