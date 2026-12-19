@@ -247,13 +247,13 @@ impl WorkspaceGraph {
 
 fn crate_rank(crate_name: &str) -> Option<u8> {
     match crate_name {
-        "chasa-recover" => Some(0),
+        "chasa-recover" | "yumark-editor" => Some(0),
         "yu-syntax" => Some(1),
         "yu-hir" => Some(2),
         "yu-core" => Some(4),
         "yu-backend-vm" | "yu-backend-native" => Some(5),
         "yu-compiler" => Some(6),
-        "yu-playground" | "yulang" | "yulang-lsp" | "yulang-wasm" => Some(7),
+        "yumark-editor-wasm" | "yu-playground" | "yulang" | "yulang-lsp" | "yulang-wasm" => Some(7),
         _ => None,
     }
 }

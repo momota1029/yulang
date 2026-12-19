@@ -41,13 +41,17 @@ def editor(binary, folder):
     fonts = Path(os.environ["YUMARK_FONTS"]).resolve()
     with subprocess.Popen([binary, "main.yu", fonts, ""], cwd=folder, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE) as process:
-        def send(op, revision, **args):
-            request = {"op": op, "revision": revision, **args}
+        def send(op, revision=None, **args):
+            request = {"op": op, **args}
+            if revision is not None:
+                request["revision"] = revision
             process.stdin.write(json.dumps(request).encode() + b"\n")
             process.stdin.flush()
             line = process.stdout.readline()
             assert line.endswith(b"\n"), (op, revision, line)
             reply = json.loads(line)
+            if "request_id" in args:
+                assert reply["revision"] == revision and reply["request_id"] == args["request_id"], reply
             if "bytes" in reply:
                 assert op == "pdf"
                 data = process.stdout.read(reply["bytes"])
@@ -212,10 +216,62 @@ write_article manuscript::get()
     assert send("draft", 10, page=0, text=edit) == {"error": "outdated preview"}
 
 
+def check_protocol(send):
+    hello = send("hello")
+    assert hello["version"] == 1
+    assert {"latex", "draft", "reveal", "place", "request_id"} <= set(hello["features"])
+
+    source = r"""use std::mark::format::*
+use std::mark::slides::*
+
+write_presentation manuscript::get()
+
+...
+
+\slide[Title]{
+\place(x=420, y=90, width=240, height=180){Panel}
+
+本文 $x+1$ after.
+}
+"""
+    start = source.encode().index(b"$x+1$")
+    reveal = {"file": "main.yu", "start": start, "end": start + 5}
+    built = send("build", 1, changes={"main.yu": source}, english=True, reveal=reveal, request_id=1)
+    assert built["features"] == hello["features"]
+    before = send("pdf", 1, request_id=2)
+    initial = send("view", 1, first=0, end=1, request_id=3)
+    assert not initial["patch"] and initial["paths"]
+    assert send("hello") == hello
+    # Only a newer draft on this base supersedes the last successful one.
+    draft = send("draft", 1, text="$bad(", page=0, request_id=5)
+    assert draft["paths"] and not draft["patch"]
+    for older in [4, 5]:
+        late = send("draft", 1, text="$x$", page=0, request_id=older)
+        assert late["error"] == "outdated draft request", late
+    assert send("draft", 2, text="$x$", page=0, request_id=99)["error"] == "outdated preview"
+    assert "error" not in send("draft", 1, text="$y$", page=0, request_id=6)
+    assert send("pdf", 1, request_id=7) == before
+    assert "error" in send("draft", 1, page=0, request_id=8)  # Missing text, identifiable header.
+    assert send("view", 1, first=0, end=1)["view"] == initial["view"]
+
+    # A build starts a new ID sequence. Only the accepted page can seed patches.
+    page = send("build", 2, changes={}, english=True, request_id=1)
+    assert json.loads(page["info"])["area"]["panels"][0]["x"] == 420
+    assert send("draft", 1, text="$x$", page=0, request_id=5)["error"] == "outdated preview"
+    moved = send("place", 2, panel=0, x=380, y=90, request_id=2)
+    assert json.loads(moved["info"])["area"]["panels"][0]["x"] == 380
+    assert not moved["patch"] and moved["paths"]
+    assert send("place", 2, panel=0, x=400, y=90, request_id=1)["error"] == "outdated draft request"
+    assert send("view", 2, first=0, end=1, base=1, request_id=3)["patch"]
+    assert send("pdf", 2, request_id=4) == before
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         with editor(Path(sys.argv[1]).resolve(), tmp) as send:
             check(send)
             check_draft(send)
+        with editor(Path(sys.argv[1]).resolve(), tmp) as send:
+            check_protocol(send)
         assert not any(Path(tmp).iterdir())
     print("Unsaved manuscript, formula spelling, canonical PDF and TeX, recovery and deferred drafts OK")

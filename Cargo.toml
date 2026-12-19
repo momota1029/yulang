@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "apps/yu-playground",
     "apps/yulang-lsp",
+    "apps/yumark-editor-wasm",
+    "crates/yumark-editor",
     "crates/chasa-recover",
     "crates/yu-core",
     "crates/yu-syntax",

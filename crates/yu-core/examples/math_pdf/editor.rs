@@ -1,56 +1,20 @@
-//! Private line protocol between the workspace extension and the typesetter.
+//! Standard input/output transport for native Yumark editors.
 #[path = "../../native/allocator.rs"]
 mod allocator;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     env, fs,
     io::{self, BufRead, Write},
     path::PathBuf,
-    sync::Arc,
 };
 use yu_core::yumark::{Draft, Fonts, Item, Problem, Reveal, Session};
+use yumark_editor::protocol::{FEATURES, Header, Hello, Request, Tagged};
 
-#[derive(Deserialize)]
-#[serde(tag = "op", rename_all = "lowercase")]
-enum Request {
-    Build {
-        revision: u64,
-        changes: HashMap<PathBuf, Option<Arc<str>>>,
-        english: bool,
-        reveal: Option<Reveal>,
-    },
-    View {
-        revision: u64,
-        first: usize,
-        end: usize,
-        base: Option<u64>,
-        #[serde(default)]
-        reset: bool,
-    },
-    Locate {
-        revision: u64,
-        file: PathBuf,
-        offset: usize,
-    },
-    Draft {
-        revision: u64,
-        text: String,
-        page: usize,
-    },
-    Place {
-        revision: u64,
-        panel: usize,
-        x: u32,
-        y: u32,
-    },
-    Latex {
-        revision: u64,
-    },
-    Pdf {
-        revision: u64,
-    },
+#[derive(Default)]
+struct Connection {
+    known: HashSet<u32>,
+    last_draft: Option<Header>,
 }
 
 fn main() -> Result<(), String> {
@@ -75,15 +39,12 @@ fn serve() -> Result<(), String> {
     };
     let symbols = args.next().ok_or("missing math symbols")?;
     let mut session = Session::new(&name, fonts, &symbols).map_err(|e| e.to_string())?;
-    let mut known = HashSet::new();
+    let mut connection = Connection::default();
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
-        let request = serde_json::from_str(&line).map_err(|e| Problem::Message(e.to_string()));
         let mut bytes = Vec::new();
-        let response = request
-            .and_then(|req| answer(&mut session, req, &mut known, &mut bytes))
-            .unwrap_or_else(|error| json!({"error":error}));
+        let response = connection.reply(&mut session, &line, &mut bytes);
         // Only an explicit export has a binary payload after the JSON line.
         writeln!(out, "{response}")
             .and_then(|_| out.write_all(&bytes))
@@ -93,6 +54,51 @@ fn serve() -> Result<(), String> {
     Ok(())
 }
 
+impl Connection {
+    fn reply(&mut self, session: &mut Session, line: &str, bytes: &mut Vec<u8>) -> Value {
+        let (header, result) = match serde_json::from_str::<Tagged>(line) {
+            Ok(tagged) => {
+                let header = tagged.header();
+                let transient = match tagged.request {
+                    Request::Draft { .. } | Request::Place { .. } => header,
+                    // Even a failed new build invalidates the previous draft base.
+                    Request::Build { revision, .. } => {
+                        self.last_draft = self.last_draft.filter(|h| h.revision >= revision);
+                        None
+                    }
+                    _ => None,
+                };
+                let result = match (transient, self.last_draft) {
+                    (Some(new), Some(last))
+                        if new.revision == last.revision && new.request_id <= last.request_id =>
+                    {
+                        Err(Problem::Message("outdated draft request".into()))
+                    }
+                    _ => answer(session, tagged.request, &mut self.known, bytes),
+                };
+                // A rejected future revision cannot block the current one.
+                if result.is_ok()
+                    && let Some(id) = transient
+                {
+                    self.last_draft = Some(id);
+                }
+                (header, result)
+            }
+            // A valid header can still identify a malformed payload.
+            Err(e) => (
+                serde_json::from_str::<Header>(line).ok(),
+                Err(Problem::Message(e.to_string())),
+            ),
+        };
+        let mut reply = result.unwrap_or_else(|error| json!({"error":error}));
+        if let Some(header) = header {
+            reply["revision"] = header.revision.into();
+            reply["request_id"] = header.request_id.into();
+        }
+        reply
+    }
+}
+
 fn answer(
     session: &mut Session,
     req: Request,
@@ -100,15 +106,24 @@ fn answer(
     bytes: &mut Vec<u8>,
 ) -> Result<Value, Problem> {
     match req {
+        Request::Hello => Ok(json!(Hello::current())),
         Request::Build {
             revision,
             changes,
             english,
             reveal,
         } => {
+            let changes = changes
+                .into_iter()
+                .map(|(path, text)| (PathBuf::from(path), text));
+            let reveal = reveal.map(|target| Reveal {
+                file: target.file.into(),
+                start: target.start,
+                end: target.end,
+            });
             let frame = session.build(revision, changes, english, reveal.as_ref())?;
             let info = serde_json::to_string(frame).map_err(|e| e.to_string())?;
-            Ok(json!({"info":info,"features":["latex","reveal","draft","place"]}))
+            Ok(json!({"info":info,"features":FEATURES}))
         }
         Request::View {
             revision,
@@ -126,7 +141,7 @@ fn answer(
             revision,
             file,
             offset,
-        } => Ok(json!({"hit":session.locate(revision, &file, offset)?})),
+        } => Ok(json!({"hit":session.locate(revision, file.as_ref(), offset)?})),
         Request::Draft {
             revision,
             text,
@@ -170,4 +185,51 @@ fn draft_reply(session: &Session, draft: &Draft, page: usize) -> Result<Value, P
         json!({"info":serde_json::to_string(draft.frame()).map_err(|e| e.to_string())?,
                 "view":draft.view(index)?, "patch":false, "paths":paths, "deferred":draft.deferred}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use yumark_editor::protocol::{Feature, VERSION};
+
+    #[test]
+    fn negotiation_ignores_new_features_but_checks_the_version() {
+        assert_eq!(json!(Request::Hello), json!({"op": "hello"}));
+        let mut hello: Hello = serde_json::from_value(json!({
+            "version": VERSION, "features": ["new_feature", "draft", "request_id"]
+        }))
+        .unwrap();
+        assert!(hello.supports(Feature::Draft));
+        assert!(hello.supports(Feature::RequestId));
+        assert!(!hello.supports(Feature::Unknown));
+        assert!(!hello.supports(Feature::Place));
+        hello.version += 1;
+        assert!(!hello.supports(Feature::Draft));
+    }
+
+    #[test]
+    fn desktop_request_and_reply_ids_round_trip_as_u64() {
+        let tagged = Request::Draft {
+            revision: 3,
+            text: "$".into(),
+            page: 0,
+        }
+        .with_id(u64::MAX);
+        let line = serde_json::to_string(&tagged).unwrap();
+        let decoded: Tagged = serde_json::from_str(&line).unwrap();
+        let header = decoded.header().unwrap();
+        assert_eq!(
+            header,
+            Header {
+                revision: 3,
+                request_id: u64::MAX
+            }
+        );
+        assert!(matches!(decoded.request, Request::Draft { page: 0, .. }));
+        let reply: Header = serde_json::from_value(json!({
+            "revision": 3, "request_id": u64::MAX, "error": "outdated preview"
+        }))
+        .unwrap();
+        assert_eq!(header, reply);
+    }
 }

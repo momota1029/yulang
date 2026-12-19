@@ -20,14 +20,7 @@ pub(super) struct Origins {
 
 /// UTF-8 ranges in the entry manuscript. Coordinates are editable only as
 /// a pair. A computed position can still navigate to its command.
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Clone, Serialize, Debug)]
-#[allow(dead_code)] // Native editor only. math_pdf shares this parser.
-pub struct PanelSource {
-    pub command: Range<usize>,
-    pub x: Option<Range<usize>>,
-    pub y: Option<Range<usize>>,
-}
+pub use yumark_editor::PanelSource;
 
 #[derive(Clone)]
 struct Site {

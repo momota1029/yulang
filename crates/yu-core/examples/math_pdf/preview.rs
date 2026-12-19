@@ -47,6 +47,11 @@ fn initial_editor() -> ManuscriptSession {
 }
 
 #[wasm_bindgen]
+pub fn editor_version() -> u32 {
+    yumark_editor::protocol::VERSION
+}
+
+#[wasm_bindgen]
 impl Preview {
     /// F12 and Ctrl+Space use an isolated index of the open sources.
     /// No read from disk and no change to the compiled manuscript.

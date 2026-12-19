@@ -125,45 +125,26 @@ fn slide_index(paragraphs: &[mixed::Paragraph]) -> Vec<SlideInfo> {
     slides
 }
 
-/// Body geometry in points for temporary, editor-side line breaking.
-/// Page and paragraph indices are zero based.
-#[derive(Serialize)]
-pub struct TextArea {
-    pub left: [f32; 2],
-    pub width: f32,
-    pub bottom: f32,
-    pub leading: f32,
-    pub em: f32,
-    pub columns_at: Option<usize>,
-    pub gutter: f32,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub wide: Vec<usize>,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub panels: Vec<PlacedArea>,
-}
+pub type TextArea = yumark_editor::Area<PlacedArea>;
 
-/// One fixed slide object. Paragraphs in first..end belong to this object.
-#[cfg(not(target_arch = "wasm32"))]
+/// The renderer also knows which object is repeated across slide steps.
+/// Only the shared page geometry and editable ranges cross the wire.
 #[derive(Serialize)]
 pub struct PlacedArea {
-    // The same object can occur on several successive physical pages.
+    #[cfg(not(target_arch = "wasm32"))]
     #[serde(skip)]
     pub(crate) id: usize,
-    pub page: usize,
-    pub first: usize,
-    pub end: usize,
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-    pub wrap: bool,
-    /// UTF-8 byte ranges in the main manuscript. Only a canonical build
-    /// can authorize direct manipulation of an unambiguous command.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<origins::PanelSource>,
+    #[serde(flatten)]
+    panel: yumark_editor::Panel,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+impl std::ops::Deref for PlacedArea {
+    type Target = yumark_editor::Panel;
+    fn deref(&self) -> &Self::Target {
+        &self.panel
+    }
+}
+
 fn fixed_areas(
     paragraphs: &[mixed::Paragraph],
     sources: Vec<Option<origins::PanelSource>>,
@@ -180,16 +161,19 @@ fn fixed_areas(
             let range = &slides[slide.page];
             for page in range.first + slide.step..range.end {
                 result.push(PlacedArea {
+                    #[cfg(not(target_arch = "wasm32"))]
                     id: panel.id,
-                    page,
-                    first,
-                    end: at,
-                    x: panel.x,
-                    y: panel.y,
-                    width: panel.width,
-                    height: panel.height,
-                    wrap: panel.wrap,
-                    source: sources.get(panel.id).cloned().flatten(),
+                    panel: yumark_editor::Panel {
+                        page,
+                        first,
+                        end: at,
+                        x: panel.x,
+                        y: panel.y,
+                        width: panel.width,
+                        height: panel.height,
+                        wrap: panel.wrap,
+                        source: sources.get(panel.id).cloned().flatten(),
+                    },
                 });
             }
         }
@@ -721,6 +705,8 @@ impl Layout<'_> {
         starts.resize(pages.len() + 1, entries.len());
         let slides = slide_index(&paragraphs);
         let (left, width, bottom) = book.preview_area();
+        #[cfg(target_arch = "wasm32")]
+        let sources = Vec::new();
         let frame = Frame {
             width: book.settings.width,
             height: book.settings.height,
@@ -743,9 +729,7 @@ impl Layout<'_> {
                 em: book.settings.size,
                 columns_at: book.columns.map(|c| c.start),
                 gutter: book.columns.map_or(0., |c| c.gutter),
-                #[cfg(not(target_arch = "wasm32"))]
                 panels: fixed_areas(&paragraphs, sources, &slides),
-                #[cfg(not(target_arch = "wasm32"))]
                 wide: paragraphs
                     .iter()
                     .enumerate()

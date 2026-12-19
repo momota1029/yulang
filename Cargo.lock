@@ -1615,6 +1615,7 @@ dependencies = [
  "unicode-width",
  "wasm-bindgen",
  "yu-syntax",
+ "yumark-editor",
  "zip",
 ]
 
@@ -1646,6 +1647,24 @@ dependencies = [
  "lsp-types",
  "serde_json",
  "yu-core",
+]
+
+[[package]]
+name = "yumark-editor"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "yumark-editor-wasm"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "yumark-editor",
 ]
 
 [[package]]
