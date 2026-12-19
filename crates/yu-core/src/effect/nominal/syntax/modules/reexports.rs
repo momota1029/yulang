@@ -193,6 +193,19 @@ impl Link {
             && let Some(&id) = self.programs.get(&module)
         {
             id
+        } else if allow_library
+            && let Some(path) = request.reference_names(node)
+            && lib.reference_export(&path, "ref")
+        {
+            self.imported_reference = true;
+            self.source_scope([(
+                "ref".into(),
+                Origin {
+                    key: super::super::prelude::REFERENCE_KEY.into(),
+                    position: None,
+                    private: None,
+                },
+            )])
         } else if allow_library && let Some((path, module)) = request.library() {
             if let Some(&id) = libraries.get(path) {
                 id
@@ -542,6 +555,7 @@ impl Link {
                 if let Some(alias) = visible.next()
                     && visible.next().is_none()
                     && !self.structures.contains_key(&alias.origin.key)
+                    && alias.origin.key != super::super::prelude::REFERENCE_KEY
                     && let Some(label) = self.qualified_name(owner, name, true)
                 {
                     if alias.wide && self.external_path(owner) {

@@ -813,6 +813,29 @@ for (const constructor of ["std::prelude::ref", "std::control::var::ref"]) {
 }
 assert.ok(run(referenceConstructor.replace("REFERENCE", "absent::ref")).error);
 
+const namedReferenceSource = 'use std::prelude::{ref as rtype}\n'
+    + referenceConstructor.replace("ref _ str", "rtype _ str").replace("REFERENCE", "rtype");
+const namedReferenceCold = run(namedReferenceSource);
+assert.equal(namedReferenceCold.error, null);
+assert.deepEqual(namedReferenceCold.types, unqualifiedConstructor.types);
+assert.deepEqual(namedReferenceCold.roots, unqualifiedConstructor.roots);
+const namedReferenceLiteral = '"made"';
+const namedReferenceAt = Buffer.byteLength(
+    namedReferenceSource.slice(0, namedReferenceSource.indexOf(namedReferenceLiteral)),
+);
+const namedReferenceEnd = namedReferenceAt + Buffer.byteLength(namedReferenceLiteral);
+const namedReferenceRejected = edit(namedReferenceAt, namedReferenceEnd, "7");
+const namedReferenceFresh = JSON.parse(
+    new Playground().run(namedReferenceSource.replace(namedReferenceLiteral, "7")),
+);
+assert.equal(namedReferenceRejected.error.message, "InconsistentTypes");
+assert.deepEqual(namedReferenceRejected.error, namedReferenceFresh.error);
+// The rejected edit did not replace the original literal.
+const namedReferenceRestored = edit(namedReferenceAt, namedReferenceEnd, namedReferenceLiteral);
+assert.equal(namedReferenceRestored.error, null);
+assert.deepEqual(namedReferenceRestored.types, namedReferenceCold.types);
+assert.deepEqual(namedReferenceRestored.roots, namedReferenceCold.roots);
+
 const closedTupleReference = '{my $cell = (7,"s"); my r: std::prelude::ref _ (int,str) = &cell; my a = r; a.update(\\v -> (v.0+1,"t")); (r.get(),$cell)}';
 const closedTupleResult = run(closedTupleReference);
 assert.equal(closedTupleResult.error, null);

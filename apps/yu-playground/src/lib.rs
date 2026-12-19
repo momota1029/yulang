@@ -399,6 +399,21 @@ mod tests {
     }
 
     #[test]
+    fn a_named_reference_import_is_checked_after_an_edit() {
+        let mut playground = Playground::new();
+        let source = r#"use std::prelude::{ref as rtype}
+pub read(r: rtype 'e int) = r.get()
+read (rtype {run: \f -> {f 7; ()}})"#;
+        let good = playground.evaluate(source);
+        assert!(good.error.is_none());
+        assert_eq!(good.roots, ["7"]);
+        let start = source.find("f 7").unwrap() + 2;
+        let bad: serde_json::Value =
+            serde_json::from_str(&playground.run_edit(start, start + 1, r#""wrong""#)).unwrap();
+        assert_eq!(bad["error"]["message"], "InconsistentTypes");
+    }
+
+    #[test]
     fn types_are_projections_of_the_checked_image() {
         let mut p = Playground::new();
         let src = include_str!("../../../examples/playground/types.yu");
