@@ -812,11 +812,11 @@ pub(super) fn operator(
     right: Id,
     op: Infix,
     site: u32,
+    node: Option<Node>,
 ) -> Option<Id> {
-    if matches!(op, Infix::Less | Infix::Greater)
-        || (op == Infix::Eq && d.attached.arithmetic("eq").is_none())
-    {
-        Some(g.comparison(left, right))
+    let order = matches!(op, Infix::Less | Infix::Greater);
+    if order || (op == Infix::Eq && d.attached.arithmetic("eq").is_none()) {
+        Some(g.comparison(left, right, node.filter(|_| order)))
     } else {
         g.arithmetic(left, right, op, site)
     }
@@ -922,6 +922,7 @@ pub(super) fn resolve(
             g.product_error = solved.product_error;
             g.failed_bound = solved.failed_bound;
             g.selection_error = solved.selection_error;
+            g.order_error = solved.order_error;
             return Some(false);
         }
         let mut pending = Vec::new();
@@ -1289,7 +1290,15 @@ pub(super) fn resolve(
             // No other selection can expose another receiver. Generate
             // the same requirements as for the unambiguous operator.
             for call in std::mem::take(&mut g.pending_infix) {
-                let output = operator(d, g, call.left, call.right, call.op, call.site)?;
+                let output = operator(
+                    d,
+                    g,
+                    call.left,
+                    call.right,
+                    call.op,
+                    call.site,
+                    Some(call.node),
+                )?;
                 g.flow(output, call.result);
                 projected = true;
             }

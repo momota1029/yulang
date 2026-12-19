@@ -642,19 +642,12 @@ impl Driver<'_> {
         let mut rest = *tail;
         let first_tail = &rest[0];
         let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
-        let header_reference = if env.position.is_none()
-            && let Some(link) = self.link
-        {
-            link.header_reference_path(first, name.clone(), rest[..n].iter().cloned())
-        } else {
-            None
-        };
         let (name, leaf) = linked::member(name, rest[0].clone(), rest[1..n].iter().cloned())?;
         let path = identifier(&leaf)?;
         rest = &rest[n..];
         self.load_library(&name)?;
         // A lexical module was already handled by the caller.
-        let value = if header_reference.unwrap_or_else(|| self.lib.reference_export(&name, &path)) {
+        let value = if self.lib.reference_export(&name, &path) {
             self.construct_reference(env, &mut rest, site)?
         } else if let Some(key) = self.library_structure(&name, &path, site) {
             let arg = self.argument(env, &mut rest, site)?;
@@ -811,23 +804,22 @@ impl Driver<'_> {
             && let Some(head) = application_name(first)?
         {
             let name = head.as_ref();
-            if rest[0].kind() == K::PathTail
-                && let Some(at) = self.module_path(env.position, name, first)
-            {
+            if rest[0].kind() == K::PathTail {
                 let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
-                let key = at.path(first, &rest[..n])?;
-                rest = &rest[n..];
-                if key == super::super::prelude::REFERENCE_KEY {
-                    self.construct_reference(env, &mut rest, site)?
-                } else if let Some(owner) = at.link.structure(&key) {
-                    self.construct_shape(env, owner.to_owned(), &mut rest, site)?
+                if let Some(key) = self.linked_path_key(env.position, name, first, &rest[..n])? {
+                    rest = &rest[n..];
+                    if key == super::super::prelude::REFERENCE_KEY {
+                        self.construct_reference(env, &mut rest, site)?
+                    } else if let Some(owner) = self.link.and_then(|link| link.structure(&key)) {
+                        self.construct_shape(env, owner.to_owned(), &mut rest, site)?
+                    } else {
+                        self.linked_value(&key).cloned().ok_or_else(|| {
+                            error(first, Cause::BeforeInitialization(head.into_owned()))
+                        })?
+                    }
                 } else {
-                    self.linked_value(&key).cloned().ok_or_else(|| {
-                        error(first, Cause::BeforeInitialization(head.into_owned()))
-                    })?
+                    self.qualified_head(env, first, head.into_owned(), &mut rest, site)?
                 }
-            } else if rest[0].kind() == K::PathTail {
-                self.qualified_head(env, first, head.into_owned(), &mut rest, site)?
             } else if matches!(head, std::borrow::Cow::Borrowed(_))
                 && !matches!(name, "true" | "false")
                 && env.marker.as_ref().is_none_or(|(site, _)| site != first)

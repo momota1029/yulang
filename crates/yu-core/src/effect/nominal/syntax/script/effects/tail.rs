@@ -410,7 +410,12 @@ impl Driver<'_> {
         }
         let arg = strip(&args[slot]).ok()?;
         let mut nested = f.body.descendants().filter(|n| match n.kind() {
-            K::CaseArm => !scalar_case_arm(n, &scalars),
+            K::CaseArm => {
+                !scalar_case_arm(n, &scalars)
+                    && !enclosing_case(n).is_some_and(|case| {
+                        super::super::control::boolean_arm_bodies(&case.block).is_some()
+                    })
+            }
             K::BindingStatement | K::CatchArm | K::LambdaExpression => true,
             _ => false,
         });
@@ -889,24 +894,36 @@ fn fresh_call_position(site: &Node, body: &Node) -> bool {
     let Some(chain) = site.parent() else {
         return false;
     };
-    chain.kind() == K::OperatorChain
-        && site
+    if chain.kind() != K::OperatorChain
+        || site
             .next_sibling()
-            .is_none_or(|next| next.kind() == K::InfixOperatorUse)
-        && chain.ancestors().take_while(|n| n != body).all(|n| {
-            matches!(
-                n.kind(),
-                K::OperatorChain
-                    | K::CallTail
-                    | K::MlArgument
-                    | K::Statement
-                    | K::IndentedStatementBlock
-                    | K::BracedStatementBlockExpression
-                    | K::IfArm
-                    | K::ElseArm
-                    | K::IfExpression
-            )
-        })
+            .is_some_and(|next| next.kind() != K::InfixOperatorUse)
+    {
+        return false;
+    }
+    let mut child = site.clone();
+    for parent in chain.ancestors().take_while(|n| n != body) {
+        match parent.kind() {
+            // The arm shape and absence of binders are checked by the
+            // wrapper planner. Follow only its body, never the subject
+            // or a guard, even when an intervening call installs a handler.
+            K::CaseArm if parent.last_child().as_ref() == Some(&child) => {}
+            K::CaseBlock if child.kind() == K::CaseArm => {}
+            K::CaseExpression if child.kind() == K::CaseBlock => {}
+            K::OperatorChain
+            | K::CallTail
+            | K::MlArgument
+            | K::Statement
+            | K::IndentedStatementBlock
+            | K::BracedStatementBlockExpression
+            | K::IfArm
+            | K::ElseArm
+            | K::IfExpression => {}
+            _ => return false,
+        }
+        child = parent;
+    }
+    true
 }
 
 // Only the final complete application, never an infix operand or a guard.
@@ -995,5 +1012,29 @@ fn a_boolean_route_plan_requires_an_ordinary_binding_free_pair() {
         let root = prelude.parse(source.into()).unwrap();
         let arm = root.descendants().find(|n| n.kind() == K::CaseArm).unwrap();
         assert_eq!(boolean_case_arm(&arm), allowed, "{source}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_wrapped_recursive_call_must_be_inside_the_case_result() {
+    let prelude = Prelude::standard().unwrap();
+    for (source, allowed) in [
+        ("case test: true -> 0, false -> run(go(1))", true),
+        ("case run(go(1)): true -> 0, false -> 1", false),
+        ("case n: 0 if run(go(1)) -> 0, _ -> 1", false),
+    ] {
+        let root = prelude.parse(source.into()).unwrap();
+        let case = root
+            .descendants()
+            .find(|n| n.kind() == K::CaseExpression)
+            .unwrap();
+        let call = case
+            .descendants()
+            .find(|n| n.kind() == K::IdentifierExpression && identifier(n).as_deref() == Ok("go"))
+            .unwrap()
+            .next_sibling()
+            .unwrap();
+        assert_eq!(fresh_call_position(&call, &case), allowed, "{source}");
     }
 }

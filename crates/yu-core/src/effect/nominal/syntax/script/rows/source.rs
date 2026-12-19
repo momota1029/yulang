@@ -537,6 +537,15 @@ fn solve_component(
         return Some(Err(d.locate(site, issue.diagnostic(site))));
     }
     if !valid {
+        if let Some(site) = &g.order_error {
+            let mut err = mismatch(site);
+            if super::super::super::yumark::command_site(site).is_none()
+                && let Some(span) = super::super::super::origin_range(site)
+            {
+                err.range = span;
+            }
+            return Some(Err(d.locate(site, err)));
+        }
         let site = &fs[0].body;
         // A written signature is checked by the source solver, even when
         // the group also qualifies for a scalar entry. Only wholly inferred
@@ -1744,6 +1753,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             && f.visible_at(right.first_node())
                     })
                     .then(|| right.first_node().clone());
+                let order_site = (node.is_none() && matches!(op, Infix::Less | Infix::Greater))
+                    .then(|| right.first_node().clone());
                 let a = self.ordered(now, |s, row| s.comparison_operand(*left, op, row))?;
                 let b = self.ordered(now, |s, row| s.comparison_operand(*right, op, row))?;
                 if let Some(node) = node {
@@ -1760,7 +1771,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     });
                     Some(result)
                 } else {
-                    handler::operator(self.d, self.g, a, b, op, site)
+                    handler::operator(self.d, self.g, a, b, op, site, order_site)
                 }
             }
             _ => None,
@@ -2027,7 +2038,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn apply(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
-        let mut parts = nodes.into_iter().peekable();
+        let mut parts = nodes.into_iter();
         let head = parts.next()?;
         if let Some(editor::Members::Argument { site, choices, .. }) = self.d.selections
             && site == &head
@@ -2035,6 +2046,42 @@ impl<'a, 'lib> Source<'a, 'lib> {
         {
             return Some(self.argument_hole(choices));
         }
+        if head.kind() == K::IdentifierExpression
+            && tokens(&head).count() == 1
+            && parts
+                .as_slice()
+                .first()
+                .is_some_and(|p| p.kind() == K::PathTail)
+        {
+            let name = identifier(&head).ok()?;
+            let n = parts
+                .as_slice()
+                .iter()
+                .take_while(|p| p.kind() == K::PathTail)
+                .count();
+            if let Some(key) = self
+                .d
+                .linked_path_key(self.position, &name, &head, &parts.as_slice()[..n])
+                .map_err(|e| {
+                    self.schedule.invalid = Some(self.d.locate(&head, e));
+                })
+                .ok()?
+            {
+                let parts = parts.skip(n);
+                if key == super::super::super::prelude::REFERENCE_KEY {
+                    return self.reference_call(parts, now);
+                }
+                if let Some(owner) = self.d.link.and_then(|link| link.structure(&key)) {
+                    return self.linked_shape_call(owner, parts, &head, now);
+                }
+                if let Some(s) = self.d.stored.values.get(&key) {
+                    let f = s.instantiate_at(self.g, Some(&head));
+                    return self.arguments(f, parts, now);
+                }
+                return self.global_call(self.d.linked_value(&key)?, &head, parts, now);
+            }
+        }
+        let mut parts = parts.peekable();
         if head.kind() == K::NullfixOperatorUse {
             let name = identifier(&head).ok()?;
             if self.params.contains_key(&name)
@@ -2060,29 +2107,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.arguments(value, parts, now);
             }
             let name = identifier(&head).ok()?;
-            if parts.peek().is_some_and(|p| p.kind() == K::PathTail) {
-                if let Some(at) = self.d.module_path(self.position, &name, &head) {
-                    let path: Vec<_> =
-                        std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail)).collect();
-                    let key = at
-                        .path(&head, &path)
-                        .map_err(|e| {
-                            self.schedule.invalid = Some(self.d.locate(&head, e));
-                        })
-                        .ok()?;
-                    if key == super::super::super::prelude::REFERENCE_KEY {
-                        return self.reference_call(parts, now);
-                    }
-                    if let Some(owner) = at.link.structure(&key) {
-                        return self.linked_shape_call(owner, parts, &head, now);
-                    }
-                    if let Some(s) = self.d.stored.values.get(&key) {
-                        let f = s.instantiate_at(self.g, Some(&head));
-                        return self.arguments(f, parts, now);
-                    }
-                    return self.global_call(self.d.linked_value(&key)?, &head, parts, now);
-                }
-            } else if !self.params.contains_key(&name)
+            if !parts.peek().is_some_and(|p| p.kind() == K::PathTail)
+                && !self.params.contains_key(&name)
                 && !matches!(name.as_str(), "true" | "false")
                 && self.marker.as_ref().is_none_or(|(m, _)| m != &head)
             {
@@ -2172,23 +2198,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             let root = identifier(&head).ok()?;
             let tails = std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail));
-            let header_reference;
-            let (owner, path) = if self.position.is_none()
-                && let Some(link) = self.d.link
-            {
-                let rest: Vec<_> = tails.collect();
-                header_reference = link.header_reference_path(
-                    &head,
-                    root.clone(),
-                    std::iter::once(path.clone()).chain(rest.iter().cloned()),
-                );
-                linked::member(root, path, rest.into_iter()).ok()?
-            } else {
-                header_reference = None;
-                linked::member(root, path, tails).ok()?
-            };
+            let (owner, path) = linked::member(root, path, tails).ok()?;
             let name = identifier(&path).ok()?;
-            if header_reference.unwrap_or_else(|| self.d.lib.reference_export(&owner, &name)) {
+            if self.d.lib.reference_export(&owner, &name) {
                 return self.reference_call(parts, now);
             }
             if owner == "builtin" && name == "abort" {

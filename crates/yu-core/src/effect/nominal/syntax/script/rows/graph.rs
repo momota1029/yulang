@@ -167,7 +167,8 @@ pub(super) struct Graph {
     pub(super) local_rows: Vec<(Vec<Id>, Id, Id)>,
     pub(super) pure_rows: Vec<Id>,
     probing: bool,
-    comparisons: Vec<(Id, Id)>,
+    comparisons: Vec<(Id, Id, Option<Node>)>,
+    pub order_error: Option<Node>,
     #[cfg(test)]
     pub(super) local_report: Option<Box<str>>,
     #[cfg(test)]

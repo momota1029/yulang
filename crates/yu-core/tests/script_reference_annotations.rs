@@ -735,3 +735,50 @@ true.score"#;
         }
     }
 }
+
+#[test]
+fn entry_impl_reference_paths_respect_lexical_std() {
+    let lib = Prelude::standard().unwrap();
+    let method = "role Measure 'a:\n    our a.score: int\nimpl bool: Measure:\n    our b.score = ";
+    for (path, scope) in [
+        ("std::prelude::ref", "mod std:\n    pub mod prelude:\n"),
+        (
+            "std::control::var::ref",
+            "mod std:\n    pub mod control:\n        pub mod var:\n",
+        ),
+    ] {
+        let indent = if path.contains("control") {
+            "            "
+        } else {
+            "        "
+        };
+        let standard = format!("{{my $s = 7; my r: {path} _ int = &s; r.get()}}");
+        let literal = format!(r#"{{my r = {path} {{run: \f -> {{f 7; ()}}}}; r.get()}}"#);
+        for body in [&standard, &literal] {
+            let control = format!("{method}{body}\ntrue.score");
+            let (script, _) = lib.inspect_script(control.into()).unwrap();
+            assert_eq!(script.run(&mut vec![], 100).unwrap(), ["7"]);
+            for last in ["true.score", "42"] {
+                let missing = format!("{scope}{indent}pub marker = 1\n{method}{body}\n{last}");
+                let inspected = lib.inspect_script(missing.clone().into()).err().unwrap();
+                let compiled = lib.compile_script(missing.clone().into()).err().unwrap();
+                assert_eq!(compiled, inspected, "{missing}");
+                assert_eq!(compiled.cause, Cause::Unknown("ref".into()), "{missing}");
+                assert_eq!(missing[compiled.range].trim_start_matches("::"), "ref");
+            }
+        }
+        for leaf in ["pub marker = 1", "pub ref = 8", "my ref = 8"] {
+            let unused = format!("{scope}{indent}{leaf}\n{method}{standard}\n42");
+            let inspected = lib.inspect_script(unused.clone().into()).err().unwrap();
+            let compiled = lib.compile_script(unused.clone().into()).err().unwrap();
+            assert_eq!(compiled, inspected, "{unused}");
+            assert_eq!(compiled.cause, Cause::Unknown("ref".into()), "{unused}");
+            assert_eq!(unused[compiled.range].trim_start_matches("::"), "ref");
+        }
+        let local = format!(
+            "{scope}{indent}pub struct ref {{ own: int }}\n{method}{{my r: {path} = {path} {{own: 7}}; r.own}}\ntrue.score"
+        );
+        let (script, _) = lib.inspect_script(local.into()).unwrap();
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), ["7"]);
+    }
+}

@@ -383,7 +383,7 @@ impl Link {
                 }
             }
         }
-        if link.imported_reference {
+        if link.imported_reference || link.lexical_module(0, "std").is_some() {
             // Entry impls have no initializer slot, but their annotations
             // still belong to the lexical module where the impl is defined.
             for header in link
@@ -403,18 +403,13 @@ impl Link {
                     if ty.kind() != K::TypeExpression {
                         continue;
                     }
-                    let origin = link
-                        .header_reference_type(&ty)
-                        .map_err(|e| link.locate(&ty, e))?;
-                    if origin.is_some()
-                        && identifier(&ty).as_deref() == Ok("std")
-                        && ty.children().any(|n| n.kind() == K::TypePathTail)
-                    {
+                    let (annotation, shadows_std) =
+                        link.header_type(&ty).map_err(|e| link.locate(&ty, e))?;
+                    if shadows_std {
                         link.shadowed_std_types.insert(ty.clone());
                     }
-                    if origin == Some(true) {
-                        link.annotations
-                            .insert(ty, StructureAnnotation::StandardReference);
+                    if let Some(annotation) = annotation {
+                        link.annotations.insert(ty, annotation);
                     }
                 }
             }
@@ -490,6 +485,10 @@ impl Link {
         if !site.ancestors().any(|n| n.kind() == K::ImplDeclaration) {
             return None;
         }
+        self.declaring_source_scope(site)
+    }
+
+    fn declaring_source_scope(&self, site: &Node) -> Option<usize> {
         let root = site.ancestors().last()?;
         if self.entry.as_ref() == Some(&root) {
             Some(0)
@@ -498,57 +497,74 @@ impl Link {
         }
     }
 
-    // Ordinary linked applications resolve this through At::path. An
-    // entry impl shares that namespace but has no initializer position.
-    pub fn header_reference_path(
+    // A positionless impl still belongs to its declaring namespace.
+    // General header linking is separate; select only the two standard
+    // reference spellings and namespaces carrying a standard re-export.
+    fn header_path_origin(
         &self,
         site: &Node,
-        root: String,
-        tails: impl Iterator<Item = Node>,
-    ) -> Option<bool> {
-        if !self.imported_reference || root == "builtin" {
-            return None;
+        root: &str,
+        tails: &[Node],
+    ) -> Result<Option<Origin>, Diagnostic> {
+        if root == "builtin" || (root != "std" && !self.imported_reference) {
+            return Ok(None);
         }
-        let scope = self.impl_scope(site)?;
-        self.lexical_module(scope, &root)?;
-        let mut path = vec![root];
-        let mut tails = tails.peekable();
-        while let Some(node) = tails.next() {
-            let name = identifier(&node).ok()?;
-            if tails.peek().is_none() {
-                let origin = self
-                    .namespace(scope, &path, site)
-                    .ok()
-                    .and_then(|from| self.export_origin(from, scope, &name, &node).ok());
-                if origin.is_some_and(|o| o.key == super::prelude::REFERENCE_KEY) {
-                    return Some(true);
-                }
-                // Otherwise leave resolution and diagnostics to the owning
-                // namespace. Only a shadowed standard spelling needs to
-                // suppress the implicit reference fallback.
-                return (name == "ref" && Prelude::reference_module(&path.join("::")))
-                    .then_some(false);
-            }
-            path.push(name);
+        let Some(scope) = self.impl_scope(site) else {
+            return Ok(None);
+        };
+        if self.lexical_module(scope, root).is_none() {
+            return Ok(None);
         }
-        None
+        let Some((leaf, parents)) = tails.split_last() else {
+            return Ok(None);
+        };
+        let name = identifier(leaf)?;
+        let mut path = vec![root.to_owned()];
+        for part in parents {
+            path.push(identifier(part)?);
+        }
+        let result = self
+            .namespace(scope, &path, site)
+            .and_then(|from| self.export_origin(from, scope, &name, leaf));
+        if name == "ref" && Prelude::reference_module(&path.join("::")) {
+            // A missing, private or ambiguous lexical member must not
+            // fall through to the compiler's bundled namespace.
+            return result.map(Some);
+        }
+        Ok(result
+            .ok()
+            .filter(|origin| origin.key == super::prelude::REFERENCE_KEY))
     }
 
-    fn header_reference_type(&self, ty: &Node) -> Result<Option<bool>, Diagnostic> {
+    pub fn header_reference_key(
+        &self,
+        site: &Node,
+        root: &str,
+        tails: &[Node],
+    ) -> Result<Option<String>, Diagnostic> {
+        Ok(self.header_path_origin(site, root, tails)?.map(|o| o.key))
+    }
+
+    fn header_type(&self, ty: &Node) -> Result<(Option<StructureAnnotation>, bool), Diagnostic> {
         let Ok(root) = identifier(ty) else {
-            return Ok(None);
+            return Ok((None, false));
         };
         let mut parts = ty.children().peekable();
         parts.next_if(|n| n.kind() == K::BracketRow);
-        if parts.peek().is_some_and(|n| n.kind() == K::TypePathTail) {
-            Ok(self.header_reference_path(
-                ty,
-                root,
-                parts.take_while(|n| n.kind() == K::TypePathTail),
-            ))
-        } else {
-            Ok(Some(self.imports_reference(None, &root, ty)?))
+        if !parts.peek().is_some_and(|n| n.kind() == K::TypePathTail) {
+            return Ok((
+                self.imports_reference(None, &root, ty)?
+                    .then_some(StructureAnnotation::StandardReference),
+                false,
+            ));
         }
+        let path: Vec<_> =
+            std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::TypePathTail)).collect();
+        let Some(origin) = self.header_path_origin(ty, &root, &path)? else {
+            return Ok((None, false));
+        };
+        self.check_type_origin(&origin, path.last())?;
+        self.type_for_key(ty, parts, &origin.key, root == "std")
     }
 
     pub fn reference_annotation(&self, ty: &Node) -> bool {
@@ -595,21 +611,36 @@ impl Link {
             let path: Vec<_> =
                 std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::TypePathTail)).collect();
             let origin = at.path_origin(ty, &path)?;
-            if !in_row
-                && origin
-                    .position
-                    .is_some_and(|i| self.items[i].kind() == K::BindingStatement)
-                && let Some(leaf) = path.last()
-            {
-                return Err(error(leaf, Cause::Unknown(identifier(leaf)?)));
+            if !in_row {
+                self.check_type_origin(&origin, path.last())?;
             }
             at.resolved(origin.key)
         };
-        let shadows_std = qualified && name == "std";
+        self.type_for_key(ty, parts, &key, qualified && name == "std")
+    }
+
+    fn check_type_origin(&self, origin: &Origin, leaf: Option<&Node>) -> Result<(), Diagnostic> {
+        if origin
+            .position
+            .is_some_and(|i| self.items[i].kind() == K::BindingStatement)
+            && let Some(leaf) = leaf
+        {
+            return Err(error(leaf, Cause::Unknown(identifier(leaf)?)));
+        }
+        Ok(())
+    }
+
+    fn type_for_key(
+        &self,
+        ty: &Node,
+        mut parts: std::iter::Peekable<impl Iterator<Item = Node>>,
+        key: &str,
+        shadows_std: bool,
+    ) -> Result<(Option<StructureAnnotation>, bool), Diagnostic> {
         if key == super::prelude::REFERENCE_KEY {
             return Ok((Some(StructureAnnotation::StandardReference), shadows_std));
         }
-        let Some(decl) = self.structures.get(&key) else {
+        let Some(decl) = self.structures.get(key) else {
             return Ok((None, shadows_std));
         };
         if parts.peek().is_none() {
@@ -835,6 +866,13 @@ impl Link {
             }
             owner = frame.parent?;
         }
+    }
+
+    pub(super) fn shadows_bundled_std(&self, position: Option<usize>, site: &Node) -> bool {
+        let owner = position
+            .and_then(|i| self.owners.get(i).copied())
+            .or_else(|| self.declaring_source_scope(site));
+        owner.is_some_and(|owner| self.lexical_module(owner, "std").is_some())
     }
 
     // Startup imports scanned from the entry file use its module scope.

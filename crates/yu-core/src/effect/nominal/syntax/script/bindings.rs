@@ -12,6 +12,38 @@ pub(super) fn free_references(node: &Node) -> Vec<yu_syntax::SyntaxToken> {
     reads.references
 }
 
+impl Driver<'_> {
+    // Dependency collection visits bodies and defaults without folding
+    // branches or requiring that their expressions lower to the graph.
+    fn check_closed_module_references(
+        &self,
+        position: Option<usize>,
+        references: &[yu_syntax::SyntaxToken],
+    ) -> Check<()> {
+        for token in references.iter().filter(|token| token.text() == "std") {
+            let Some(head) = token.parent() else { continue };
+            if head.kind() != K::IdentifierExpression
+                || self
+                    .link
+                    .is_some_and(|link| link.shadows_bundled_std(position, &head))
+            {
+                continue;
+            }
+            let mut path = head
+                .siblings(rowan::Direction::Next)
+                .skip(1)
+                .take_while(|tail| tail.kind() == K::PathTail);
+            let Some(first) = path.next() else { continue };
+            let (owner, leaf) = super::linked::member("std".into(), first, path)?;
+            let name = identifier(&leaf)?;
+            if self.lib.direct_module_export(&owner, &name) == Some(false) {
+                return Err(self.locate(&head, error(&leaf, Cause::Unknown(name))));
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) mod values;
 
 pub(super) struct Receiver {
@@ -600,6 +632,7 @@ impl Driver<'_> {
             }
             let entry = self.library.compiled_symbol(&name, &body);
             reads.scan(&body, &name, &|key| bound.contains(key));
+            self.check_closed_module_references(position, &reads.references)?;
             // Qualified functions need their actual dictionary at specialization.
             // Erasing a fully annotated argument would erase the receiver too.
             let clauses: Vec<_> = body

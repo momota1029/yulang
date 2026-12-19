@@ -536,3 +536,46 @@ fn recursive_comparison_can_receive_its_string_operands_after_lowering() {
 increasing "b" "a" 3"#;
     assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["true"]);
 }
+
+#[test]
+fn impossible_ordering_is_rejected_even_in_an_uncalled_body() {
+    for (expression, operand) in [
+        ("true < false", "false"),
+        ("1 > true", "true"),
+        ("{my x = true; 1 < x}", "x"),
+    ] {
+        for entry in ["7", "bad()"] {
+            // An unrelated nominal implementation may defer operator selection.
+            let prefix = "struct point {x:int} with:\n    pub p.lt b = b\n";
+            let source = format!("{prefix}pub bad() = {expression}\n{entry}");
+            let err = Prelude::standard()
+                .unwrap()
+                .compile_script(source.clone().into())
+                .err()
+                .unwrap_or_else(|| panic!("{source}"));
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
+            assert_eq!(&source[err.range], operand, "{source}");
+        }
+    }
+    let mixed = "pub bad() = 1 < \"text\"\n7";
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(mixed.into())
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::InconsistentTypes);
+    assert_eq!(&mixed[error.range], "1 < \"text\"");
+    let good = r#"pub before(x) = x < 2
+pub text(x) = x > "a"
+struct point {x:int} with:
+    pub p.lt b = b
+pub custom() = (point {x:1}) < true
+before(1)
+text("b")
+true == false
+custom()"#;
+    assert_eq!(
+        compile(good).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "true", "false", "true"]
+    );
+}

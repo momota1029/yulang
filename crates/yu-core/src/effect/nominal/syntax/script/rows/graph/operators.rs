@@ -42,6 +42,15 @@ pub(super) fn ordered(mut roles: Vec<Requirement>) -> Option<Vec<Requirement>> {
     Some(roles)
 }
 
+// A lower bound outside both primitive domains cannot be widened to
+// either one. The empty lower bound is still compatible with both.
+fn incompatible_order(lower: Bound) -> bool {
+    !lower.range
+        && !lower.unit
+        && lower.meet(Bound::scalar(Base::Float)) != lower
+        && lower.meet(Bound::scalar(Base::Str)) != lower
+}
+
 impl Graph {
     // §6.2. Use the premises inferred from the implementation body.
     // Both operands share the same nominal head and parameter ports.
@@ -82,10 +91,10 @@ impl Graph {
 
     // A literal can select the comparison domain immediately. A Fold
     // item (e.g. any xs) can supply the same evidence after shape closure.
-    pub(in super::super) fn comparison(&mut self, a: Id, b: Id) -> Id {
+    pub(in super::super) fn comparison(&mut self, a: Id, b: Id, order_site: Option<Node>) -> Id {
         let lower = self.ports[a].lower.join(self.ports[b].lower);
         if self.comparison_bound(a, b, lower).is_none() {
-            self.comparisons.push((a, b));
+            self.comparisons.push((a, b, order_site));
         }
         self.literal(Bound::scalar(Base::Bool))
     }
@@ -255,12 +264,23 @@ impl Graph {
         for (port, before) in self.ports.iter_mut().zip(edges) {
             port.before = before;
         }
-        for (a, b) in std::mem::take(&mut self.comparisons) {
+        for (a, b, order_site) in std::mem::take(&mut self.comparisons) {
             if !self.leaf(a) || !self.leaf(b) {
                 return None;
             }
             let lower = bounds[scc.index[a]].join(bounds[scc.index[b]]);
-            self.comparison_bound(a, b, lower)?;
+            if self.comparison_bound(a, b, lower).is_some() {
+                continue;
+            }
+            if let Some(site) = order_site
+                && !structured[scc.index[a]]
+                && !structured[scc.index[b]]
+                && incompatible_order(lower)
+            {
+                self.order_error = Some(site);
+                return Some(false);
+            }
+            return None;
         }
         if !self.product_bounds.is_empty() || live.iter().any(|x| *x) {
             self.propagate_upper_bounds();

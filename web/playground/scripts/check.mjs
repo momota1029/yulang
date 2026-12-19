@@ -92,6 +92,22 @@ assert.equal(edit(5, 8, "真ん中").stdout, "真ん中\n");
 assert.ok(edit(5, 14, "%{unknown}").error);
 assert.equal(edit(5, 14, "後").stdout, "後\n");
 assert.equal(run('say "後"').replayed, true);
+// Type-check unused ordering expressions after edit as well as from scratch.
+const orderOriginal = 'pub dormant() = 1 < 2\n7';
+const orderBefore = run(orderOriginal);
+assert.equal(orderBefore.error, null);
+assert.deepEqual(orderBefore.roots, ["7"]);
+const operandAt = orderOriginal.indexOf("2");
+const booleanOrder = edit(operandAt, operandAt + 1, "true");
+const orderFresh = JSON.parse(new Playground().run(orderOriginal.replace("2", "true")));
+assert.equal(booleanOrder.error.message, "InconsistentTypes");
+assert.deepEqual(booleanOrder.error, orderFresh.error);
+assert.equal(booleanOrder.error.start, operandAt);
+assert.equal(booleanOrder.error.end, operandAt + "true".length);
+const orderRecovered = edit(operandAt, operandAt + 1, "3");
+assert.equal(orderRecovered.error, null);
+assert.deepEqual(orderRecovered.roots, orderBefore.roots);
+assert.deepEqual(orderRecovered.types, orderBefore.types);
 const open = "our apply f x = f x\nour twice f x = f (f x)\nour compose f g x = f (g x)";
 const schemes = [
     ["apply", "('a -> ['e] 'b) -> 'a -> ['e] 'b"],
@@ -835,6 +851,58 @@ const namedReferenceRestored = edit(namedReferenceAt, namedReferenceEnd, namedRe
 assert.equal(namedReferenceRestored.error, null);
 assert.deepEqual(namedReferenceRestored.types, namedReferenceCold.types);
 assert.deepEqual(namedReferenceRestored.roots, namedReferenceCold.roots);
+
+const referenceImplBody = `role Measure 'a:
+    our a.score: int
+impl bool: Measure:
+    our b.score = {my $s = 7; my r: std::prelude::ref _ int = &s; r.get()}
+true.score`;
+const referenceImplGood = run(referenceImplBody);
+assert.equal(referenceImplGood.error, null);
+assert.deepEqual(referenceImplGood.roots, ["7"]);
+const shadowedReferenceModule = "mod std:\n    pub mod prelude:\n        pub marker = 1\n";
+const shadowedReferenceEdit = edit(0, 0, shadowedReferenceModule);
+const shadowedReferenceSource = shadowedReferenceModule + referenceImplBody;
+const shadowedReferenceFresh = JSON.parse(new Playground().run(shadowedReferenceSource));
+assert.deepEqual(shadowedReferenceEdit.error, shadowedReferenceFresh.error);
+assert.match(shadowedReferenceEdit.error.message, /Unknown\("ref"\)/);
+assert.equal(shadowedReferenceSource.slice(
+    shadowedReferenceEdit.error.start, shadowedReferenceEdit.error.end,
+).replace(/^::/, ""), "ref");
+const referenceImplRestored = edit(0, 0, "");
+assert.equal(referenceImplRestored.error, null);
+assert.deepEqual(referenceImplRestored.types, referenceImplGood.types);
+assert.deepEqual(referenceImplRestored.roots, referenceImplGood.roots);
+const localReferenceImpl = shadowedReferenceModule.replace("pub marker = 1", "pub struct ref { own: int }")
+    + referenceImplBody.replace(
+        "my $s = 7; my r: std::prelude::ref _ int = &s; r.get()",
+        "my r: std::prelude::ref = std::prelude::ref {own: 7}; r.own",
+    );
+const localReference = run(localReferenceImpl);
+assert.equal(localReference.error, null);
+assert.deepEqual(localReference.roots, ["7"]);
+
+const standardMemberBody = "pub f() = std::data::list::map [1,2] (\\x -> x + 1)";
+for (const suffix of ["", "\n[7]", "\nf()"]) {
+    const valid = standardMemberBody + suffix;
+    const knownStandardMember = run(valid);
+    assert.equal(knownStandardMember.error, null);
+    const memberAt = valid.indexOf("::map") + 2;
+    const unknownStandardMember = edit(memberAt, memberAt + 3, "not_exported");
+    const invalid = valid.replace("::map", "::not_exported");
+    const unknownStandardFresh = JSON.parse(new Playground().run(invalid));
+    assert.deepEqual(unknownStandardMember.error, unknownStandardFresh.error);
+    assert.match(unknownStandardMember.error.message, /Unknown\("not_exported"\)/);
+    assert.equal(invalid.slice(unknownStandardMember.error.start,
+        unknownStandardMember.error.end).replace(/^::/, ""), "not_exported");
+    const restoredStandardMember = run(valid);
+    assert.equal(restoredStandardMember.error, null);
+    assert.deepEqual(restoredStandardMember.types, knownStandardMember.types);
+    assert.deepEqual(restoredStandardMember.roots, knownStandardMember.roots);
+}
+const localStandardPath = run("mod std:\n    pub mod data:\n        pub mod list:\n            pub not_exported() = 7\npub f() = std::data::list::not_exported()\nf()");
+assert.equal(localStandardPath.error, null);
+assert.deepEqual(localStandardPath.roots, ["7"]);
 
 const closedTupleReference = '{my $cell = (7,"s"); my r: std::prelude::ref _ (int,str) = &cell; my a = r; a.update(\\v -> (v.0+1,"t")); (r.get(),$cell)}';
 const closedTupleResult = run(closedTupleReference);
@@ -1689,6 +1757,26 @@ our run(n: int, action: [ask] _) = catch action:
     ask::get(), k -> run(n, k n)
     v -> v
 `;
+// Each recursive handler captures the closure made in that arm, not the
+// outermost or innermost handler repeated at each digit.
+const armWrapper = callbackOuter + String.raw`our go(n: int, f) = case n == 0:
+    true -> f()
+    false ->
+        my g() = f()*10 + ask::get()
+        run(n, go(n-1, g))
+run(9, go(3, \() -> ask::get()))`;
+const wrappedArm = run(armWrapper);
+assert.equal(wrappedArm.error, null);
+assert.deepEqual(wrappedArm.roots, ["9321"]);
+const stepsAt = Buffer.byteLength(armWrapper.slice(0, armWrapper.lastIndexOf("go(3") + 3));
+const fewerSteps = edit(stepsAt, stepsAt + 1, "2");
+const fewerFresh = JSON.parse(new Playground().run(armWrapper.replace("go(3", "go(2")));
+assert.equal(fewerSteps.error, null);
+assert.equal(fewerFresh.error, null);
+assert.deepEqual(fewerSteps.roots, ["921"]);
+assert.deepEqual(fewerSteps.roots, fewerFresh.roots);
+assert.deepEqual(fewerSteps.types, fewerFresh.types);
+
 for (const [body, output] of [
     [String.raw`our go(n: int, f: () -> int, g: () -> int): (int, int) =
     if n == 0: (f(), g()) else: go(n-1, g, f)

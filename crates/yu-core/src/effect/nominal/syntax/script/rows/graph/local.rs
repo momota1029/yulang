@@ -115,7 +115,7 @@ impl Graph {
         for &(i, _) in &self.displays {
             sinks[i] = true;
         }
-        for &(a, b) in &self.comparisons {
+        for &(a, b, _) in &self.comparisons {
             sinks[a] = true;
             sinks[b] = true;
         }

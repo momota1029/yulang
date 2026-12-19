@@ -72,6 +72,22 @@ impl Driver<'_> {
         Some(at)
     }
 
+    pub(super) fn linked_path_key(
+        &self,
+        position: Option<usize>,
+        name: &str,
+        head: &Node,
+        tails: &[Node],
+    ) -> Check<Option<String>> {
+        if let Some(at) = self.module_path(position, name, head) {
+            return at.path(head, tails).map(Some);
+        }
+        match self.link {
+            Some(link) if position.is_none() => link.header_reference_key(head, name, tails),
+            _ => Ok(None),
+        }
+    }
+
     // Optional inference can leave a known type form untranslated;
     // it cannot make a missing lexical name valid in a signature.
     pub(super) fn check_signature_namespace(

@@ -500,6 +500,62 @@ run(9, go(3, \() -> ask::get()))"#
 }
 
 #[test]
+fn case_arms_capture_the_previous_callback_before_installing_the_next_handler() {
+    let go = r#"our go(n: int, f) = case n == 0:
+    true -> f()
+    false ->
+        my g() = f() * 10 + ask::get()
+        run(n, go(n - 1, g))"#;
+    let invocations = r#"run(9, go(3, \() -> ask::get()))
+run(8, go(4, \() -> ask::get()))"#;
+    let integer = go
+        .replace("case n == 0:", "case n:")
+        .replace("true ->", "0 ->")
+        .replace("false ->", "_ ->");
+    let anonymous = go.replace(
+        "false ->\n        my g() = f() * 10 + ask::get()\n        run(n, go(n - 1, g))",
+        r"false -> run(n, go(n - 1, \() -> f() * 10 + ask::get()))",
+    );
+    for definition in [go, &integer, &anonymous] {
+        assert_eq!(
+            roots(&format!("{NUMBERED}{definition}\n{invocations}")),
+            ["9321", "84321"]
+        );
+    }
+    let no_install = go.replace("run(n, go(n - 1, g))", "go(n - 1, g)");
+    assert_eq!(
+        roots(&format!("{NUMBERED}{no_install}\n{invocations}")),
+        ["9999", "88888"]
+    );
+    // Without the outer handler, the callback's own operation stays unhandled.
+    let unhandled = format!(
+        r"{NUMBERED}{go}
+go(3, \() -> ask::get())"
+    );
+    assert!(matches!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(unhandled.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Unhandled(_)
+    ));
+    // A computed subject runs in its caller exactly once per activation.
+    let tick = r#"act tick:
+    our stop: int -> bool
+our clock(action: [tick] _) = catch action:
+    tick::stop(n), k -> {say n; clock(k (n == 0))}
+    v -> v"#;
+    let go = go.replace("case n == 0:", "case tick::stop(n):");
+    let call = r"run(9, go(3, \() -> ask::get()))";
+    let mut stdout = Vec::new();
+    let script = compile(&format!("{NUMBERED}{tick}\n{go}\nclock({call})"));
+    assert_eq!(script.run(&mut stdout, 256).unwrap(), ["9321"]);
+    assert_eq!(stdout, b"3\n2\n1\n0\n");
+}
+
+#[test]
 fn a_rotated_callback_remembers_the_first_denial_across_repeated_handler_addresses() {
     let src = format!(
         r#"{NUMBERED}our go(n: int, f: () -> [ask] _, g) =

@@ -49,7 +49,7 @@ pub struct Prelude {
 #[derive(Default)]
 struct Bundled {
     implicit_values: OnceLock<HashMap<String, String>>,
-    direct_type_exports: Mutex<HashMap<&'static str, Option<Arc<HashSet<String>>>>>,
+    direct_exports: Mutex<HashMap<&'static str, Option<Arc<DirectExports>>>>,
     scripts: [OnceLock<Library>; ScriptModule::Article as usize + 1],
     manuscript: OnceLock<rowan::GreenNode>,
     references: OnceLock<rowan::GreenNode>,
@@ -260,6 +260,12 @@ impl Module {
     }
 }
 
+#[derive(Default)]
+struct DirectExports {
+    types: HashSet<String>,
+    names: HashSet<String>,
+}
+
 impl Prelude {
     pub(super) fn implicit_values(&self) -> &OnceLock<HashMap<String, String>> {
         &self.modules.implicit_values
@@ -324,66 +330,66 @@ impl Prelude {
             .then(|| matches!(name, "var" | "ref") && self.exports.declared_type(name))
     }
 
-    // In a closed bundled module, a value binding cannot stand for a
-    // type. Defer when re-exports or child modules make the list incomplete.
-    pub(super) fn direct_module_type_export(&self, path: &str, name: &str) -> Option<bool> {
+    // Only these leaf files have no extra host or prelude exports.
+    // Defer if the source contains any declaration we cannot classify.
+    fn direct_exports(&self, path: &str) -> Option<Arc<DirectExports>> {
         if !self.standard_entry {
             return None;
         }
         let (key, module) = Module::values(path)?;
-        // Only leaf files with no extra host/prelude exports are closed.
-        // The parser below still checks the source for re-exports.
         if !matches!(module, Module::Time | Module::Bytes | Module::List) || key != path {
             return None;
         }
-        let cached = self
-            .modules
-            .direct_type_exports
+        let cached = self.modules.direct_exports.lock().ok()?.get(key).cloned();
+        if let Some(exports) = cached {
+            return exports;
+        }
+        let exports = self.bundled(module).ok().and_then(|root| {
+            let mut exports = DirectExports::default();
+            for item in root.children() {
+                if matches!(item.kind(), K::ModDeclaration | K::UseDeclaration) {
+                    return None;
+                }
+                if item.kind() == K::BindingStatement {
+                    if super::script::exports::public(&item) {
+                        let pattern = super::one(&item.first_child()?, K::Pattern).ok()?;
+                        exports.names.extend(super::binders::names(&pattern).ok()?);
+                    }
+                    continue;
+                }
+                if !tokens(&item).any(|t| t.kind() == K::PubKw) {
+                    continue;
+                }
+                match item.kind() {
+                    K::ActDeclaration
+                    | K::EnumDeclaration
+                    | K::ErrorDeclaration
+                    | K::RoleDeclaration
+                    | K::StructDeclaration
+                    | K::TypeDeclaration => {
+                        let name = super::identifier(&item).ok()?;
+                        exports.names.insert(name.clone());
+                        exports.types.insert(name);
+                    }
+                    _ => return None,
+                }
+            }
+            Some(Arc::new(exports))
+        });
+        self.modules
+            .direct_exports
             .lock()
             .ok()?
-            .get(key)
-            .cloned();
-        let exports = match cached {
-            Some(exports) => exports,
-            None => {
-                let exports = self.bundled(module).ok().and_then(|root| {
-                    let mut names = HashSet::new();
-                    for item in root.children() {
-                        if item.kind() == K::ModDeclaration {
-                            return None;
-                        }
-                        let header = if item.kind() == K::BindingStatement {
-                            item.first_child()?
-                        } else {
-                            item.clone()
-                        };
-                        if !tokens(&header).any(|t| t.kind() == K::PubKw) {
-                            continue;
-                        }
-                        match item.kind() {
-                            K::BindingStatement => {}
-                            K::ActDeclaration
-                            | K::EnumDeclaration
-                            | K::ErrorDeclaration
-                            | K::RoleDeclaration
-                            | K::StructDeclaration
-                            | K::TypeDeclaration => {
-                                names.insert(super::identifier(&item).ok()?);
-                            }
-                            _ => return None,
-                        }
-                    }
-                    Some(Arc::new(names))
-                });
-                self.modules
-                    .direct_type_exports
-                    .lock()
-                    .ok()?
-                    .insert(key, exports.clone());
-                exports
-            }
-        };
-        Some(exports?.contains(name))
+            .insert(key, exports.clone());
+        exports
+    }
+
+    pub(super) fn direct_module_type_export(&self, path: &str, name: &str) -> Option<bool> {
+        Some(self.direct_exports(path)?.types.contains(name))
+    }
+
+    pub(super) fn direct_module_export(&self, path: &str, name: &str) -> Option<bool> {
+        Some(self.direct_exports(path)?.names.contains(name))
     }
 
     // §2.4. Opening the same exports twice keeps their original keys.

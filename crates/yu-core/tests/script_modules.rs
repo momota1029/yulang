@@ -1430,6 +1430,37 @@ fn dormant_reference_in_a_linked_module_reports_the_missing_binding() {
 }
 
 #[test]
+fn a_closed_standard_member_is_checked_in_the_original_child_file() {
+    let dir = std::env::temp_dir().join(format!("yu-mod-closed-export-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let entry = dir.join("entry.yu");
+    let child = dir.join("piece.yu");
+    let source = "mod piece;\n7";
+    let imported = "pub dormant() = std::data::list::not_exported()";
+    fs::write(&entry, source).unwrap();
+    fs::write(&child, imported).unwrap();
+    let prelude = Prelude::standard().unwrap();
+    let error = prelude
+        .compile_at(source.into(), Some(&entry), false)
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::Unknown("not_exported".into()));
+    assert_eq!(error.source.as_deref(), Some(child.as_path()));
+    assert_eq!(&imported[error.range], "::not_exported");
+
+    let shadow =
+        "mod std:\n    pub mod data:\n        pub mod list:\n            pub not_exported() = 8\n";
+    fs::write(&child, format!("{shadow}{imported}")).unwrap();
+    let use_child = "mod piece;\npiece::dormant()";
+    fs::write(&entry, use_child).unwrap();
+    let script = prelude
+        .compile_at(use_child.into(), Some(&entry), false)
+        .unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["8"]);
+}
+
+#[test]
 fn dormant_assignment_in_a_linked_module_reports_the_original_target() {
     let dir = std::env::temp_dir().join(format!("yu-mod-assignment-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();

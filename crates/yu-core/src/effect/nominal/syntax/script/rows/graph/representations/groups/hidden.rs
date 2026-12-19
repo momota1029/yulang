@@ -231,7 +231,7 @@ impl Graph {
             block(a);
             block(b);
         }
-        for &(a, b) in &self.comparisons {
+        for &(a, b, _) in &self.comparisons {
             block(a);
             block(b);
         }

@@ -322,3 +322,43 @@ start",
         assert_eq!(error.cause, cause);
     }
 }
+
+#[test]
+fn absent_closed_standard_members_are_rejected_in_unused_bodies() {
+    let prelude = Prelude::standard().unwrap();
+    for path in ["std::data::list", "std::text::bytes", "std::time"] {
+        for body in [
+            format!("{path}::not_exported()"),
+            format!("if true: 1 else: {path}::not_exported()"),
+        ] {
+            for end in ["", "\n7", "\nbad()"] {
+                let source = format!("pub bad() = {body}{end}");
+                let err = prelude.inspect_script(source.clone().into()).err().unwrap();
+                assert_eq!(err.cause, Cause::Unknown("not_exported".into()));
+                assert_eq!(&source[err.range.clone()], "::not_exported");
+                assert_eq!(prelude.compile_script(source.into()).err().unwrap(), err);
+            }
+        }
+    }
+    let default = "pub bad {v = std::data::list::not_exported()} = v\n7";
+    let error = prelude.compile_script(default.into()).err().unwrap();
+    assert_eq!(error.cause, Cause::Unknown("not_exported".into()));
+    assert_eq!(&default[error.range], "::not_exported");
+    for (source, result) in [
+        (
+            "pub f() = std::data::list::map [1,2] (\\x -> x + 1)\nf()",
+            "[2, 3]",
+        ),
+        (
+            "pub f() = (std::time::duration { nanos: 7 }).nanos\nf()",
+            "7",
+        ),
+        (
+            "mod std:\n    pub mod data:\n        pub mod list:\n            pub not_exported() = 7\npub f() = std::data::list::not_exported()\nf()",
+            "7",
+        ),
+    ] {
+        let compiled = prelude.compile_script(source.into()).unwrap();
+        assert_eq!(compiled.run(&mut Vec::new(), 100).unwrap(), [result]);
+    }
+}

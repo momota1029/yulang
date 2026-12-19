@@ -419,9 +419,23 @@ impl Driver<'_> {
 }
 
 pub(super) fn boolean_arms(block: &Node) -> Option<[Node; 2]> {
+    let arms = boolean_arm_bodies(block)?;
+    arms.iter()
+        .all(|body| body.kind() == K::OperatorChain)
+        .then_some(arms)
+}
+
+// Recognize the patterns independently of how a body is written. The
+// expression fast path above keeps its existing lowering contract.
+pub(super) fn boolean_arm_bodies(block: &Node) -> Option<[Node; 2]> {
     let mut bits = [None, None];
     for arm in block.children().filter(|n| n.kind() != K::CaseArmSeparator) {
-        let [pat, body] = super::super::children(&arm, [K::Pattern, K::OperatorChain]).ok()?;
+        let (pat, None, body) = case_arm(&arm).ok()? else {
+            return None;
+        };
+        if !matches!(body.kind(), K::OperatorChain | K::IndentedStatementBlock) {
+            return None;
+        }
         let bit = match identifier(&one(&pat, K::IdentifierPattern).ok()?)
             .ok()?
             .as_str()

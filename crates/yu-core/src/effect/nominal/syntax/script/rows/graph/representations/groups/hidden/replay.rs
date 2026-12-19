@@ -95,7 +95,7 @@ fn interface(g: &Graph) -> (Vec<Id>, Edges) {
     for &(a, b, _) in &g.operators {
         visible.extend([a, b]);
     }
-    for &(a, b) in &g.comparisons {
+    for &(a, b, _) in &g.comparisons {
         visible.extend([a, b]);
     }
     visible.extend(g.direct_demands.iter().map(|&(i, _)| i));
