@@ -91,6 +91,11 @@ my number(s: str) =
     my (valid, n) = builtin::str_decimal s
     if valid: n else: builtin::abort "invalid metric"
 my options = print_job::options()
+// Only a host job supplies a destination. Plain program arguments
+// may also reach options, but cannot select an editor export.
+my editor_latex = case options:
+    ["--latex"] -> not (output_path() == "")
+    _ -> false
 my web = case options:
     ["--html"] -> true
     _ -> false
@@ -1880,25 +1885,13 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
     if $listing: print_job::line "list-end"
     else: ()
 }
-our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) = {
-    print_job::start path
-    if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
-    my doc = with_style((paper {site:"",}).render manuscript, base)
-    draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
-}
-pub output_with_defaults manuscript base format_block defaults =
-    article_output output_path() manuscript base format_block defaults 0
-pub output_as manuscript base format_block =
-    output_with_defaults manuscript base format_block nil
-pub output manuscript = output_as manuscript standard: \part -> part.font.paragraph
-
 // Emit semantic spans before the print pass replaces formulae with boxes,
 // looks up glyphs or allocates page numbers. The host selects the .tex
 // destination. A physical newline cannot introduce a new record.
-our latex_source manuscript =
+my latex_source_as manuscript base =
     print_job::start ""
     print_job::line "latex"
-    my doc = with_style((paper {site:"",}).render manuscript, standard)
+    my doc = with_style((paper {site:"",}).render manuscript, base)
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
             my t = part.target
@@ -1906,3 +1899,17 @@ our latex_source manuscript =
             print_job::line: field t.name
             my text = (part.content.split "\r\n").join "\n"
             print_job::line: "|" + (text.split "\n").join "\n|"
+
+our latex_source manuscript = latex_source_as manuscript standard
+our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
+    if editor_latex: latex_source_as manuscript base
+    else:
+        print_job::start path
+        if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
+        my doc = with_style((paper {site:"",}).render manuscript, base)
+        draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
+pub output_with_defaults manuscript base format_block defaults =
+    article_output output_path() manuscript base format_block defaults 0
+pub output_as manuscript base format_block =
+    output_with_defaults manuscript base format_block nil
+pub output manuscript = output_as manuscript standard: \part -> part.font.paragraph
