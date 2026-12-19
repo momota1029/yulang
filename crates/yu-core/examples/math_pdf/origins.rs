@@ -22,6 +22,7 @@ pub(super) struct Origins {
 /// a pair. A computed position can still navigate to its command.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Serialize, Debug)]
+#[allow(dead_code)] // Native editor only. math_pdf shares this parser.
 pub struct PanelSource {
     pub command: Range<usize>,
     pub x: Option<Range<usize>>,

@@ -70,6 +70,7 @@ impl Driver<'_> {
         if identifier(&head).ok()? != "place"
             || link.at(def.position?).program() != Some(ScriptModule::Slides)
             || !matches!(link.source_of(&command), Some(None))
+            || !command.ancestors().any(|node| node.kind() == K::Manuscript)
         {
             return None;
         }
