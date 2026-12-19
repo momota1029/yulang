@@ -1,0 +1,328 @@
+//! Outer display environments own numbering. Nested MathML tables are
+//! matrices and stay inside the corresponding cell.
+use super::{Index, escape, math};
+use roxmltree::{Document, Node};
+
+pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
+    let doc = Document::parse(xml).map_err(|e| format!("invalid display MathML: {e}"))?;
+    let root = doc.root_element();
+    if !root.has_tag_name("mtable") {
+        let mut row = Row::default();
+        let content = row.fragment(xml, root)?;
+        row.cells.push(math::formula(&content)?);
+        row.check(false, false)?;
+        if row.aside.is_some() {
+            return Err("intertext must be between equation rows".into());
+        }
+        let body = format!("{}{}", row.cells[0], row.tag(index)?);
+        return Ok(environment("equation", row.numbered(), &body));
+    }
+    let split = root.attribute("data-split");
+    let long = root.attribute("data-multline");
+    let parent = root.attribute("data-branches");
+    if [split, long, parent].into_iter().flatten().count() > 1 {
+        return Err("conflicting equation groups".into());
+    }
+    for a in root.attributes() {
+        if !matches!(
+            a.name(),
+            "columnalign" | "columnspacing" | "data-split" | "data-multline" | "data-branches"
+        ) {
+            return Err(format!("unsupported equation group attribute {}", a.name()));
+        }
+    }
+    let mut rows = Vec::new();
+    let mut after_text = true;
+    for tr in elements(root)? {
+        if !tr.has_tag_name("mtr") {
+            return Err("expected equation row".into());
+        }
+        let mut row = Row::default();
+        for td in elements(tr)? {
+            if !td.has_tag_name("mtd") {
+                return Err("expected equation cell".into());
+            }
+            let mut content = String::new();
+            for n in elements(td)? {
+                content.push_str(&row.fragment(xml, n)?);
+            }
+            row.cells.push(math::formula(&content)?);
+        }
+        row.check(split.is_some() || long.is_some(), parent.is_some())?;
+        if row.aside.is_some() && after_text {
+            return Err("intertext must be between equation rows".into());
+        }
+        after_text = row.aside.is_some();
+        rows.push(row);
+    }
+    if rows.is_empty() || after_text {
+        return Err("expected equation row".into());
+    }
+    let aligned = rows.iter().any(|r| r.cells.len() > 1);
+    if let Some(name) = split.or(long) {
+        let label = index.label(name, "equation", "")?;
+        let mut body = rows
+            .iter()
+            .map(Row::line)
+            .collect::<Vec<_>>()
+            .join(" \\\\\n");
+        if long.is_some() {
+            if rows.len() < 2 || aligned {
+                return Err("multline requires at least two single-cell rows".into());
+            }
+            return Ok(environment(
+                "multline",
+                !name.is_empty(),
+                &format!("{body}{label}"),
+            ));
+        }
+        if rows.len() > 1 || aligned {
+            body = environment(if aligned { "aligned" } else { "gathered" }, true, &body);
+        }
+        return Ok(environment(
+            "equation",
+            !name.is_empty(),
+            &format!("{body}{label}"),
+        ));
+    }
+
+    let numbered = parent.is_some() || rows.iter().any(Row::numbered);
+    let mut body = String::new();
+    for (i, row) in rows.iter().enumerate() {
+        if let Some(text) = &row.aside {
+            body.push_str(&format!("\\intertext{{{}}}\n", escape(text)?));
+            continue;
+        }
+        body.push_str(&row.line());
+        body.push_str(&row.tag(index)?);
+        if numbered && parent.is_none() && !row.numbered() {
+            body.push_str("\\notag")
+        }
+        if i + 1 < rows.len() {
+            body.push_str(" \\\\\n")
+        }
+    }
+    let group = environment(if aligned { "align" } else { "gather" }, numbered, &body);
+    if let Some(name) = parent {
+        let label = index.label(name, "equation", "")?;
+        // LaTeX's \alph stops at z. Yumark continues with aa, ab, etc.
+        let alphabet = if rows.len() > 26 {
+            // Hyperref maintains its own suffix in link destinations.
+            r"\ExplSyntaxOn
+\renewcommand{\theequation}{\theparentequation\int_to_alph:n{\value{equation}}}
+\ifdefined\theHparentequation
+  \def\theHequation{\theHparentequation\int_to_alph:n{\value{equation}}}
+\fi
+\ExplSyntaxOff
+"
+        } else {
+            ""
+        };
+        Ok(environment(
+            "subequations",
+            true,
+            &format!("{label}\n{alphabet}{group}"),
+        ))
+    } else {
+        Ok(group)
+    }
+}
+
+fn elements<'a, 'i>(n: Node<'a, 'i>) -> Result<Vec<Node<'a, 'i>>, String> {
+    if n.children()
+        .any(|x| !x.is_element() && !(x.is_text() && x.text().unwrap_or("").trim().is_empty()))
+    {
+        return Err("unexpected text outside equation cells".into());
+    }
+    Ok(n.children().filter(Node::is_element).collect())
+}
+
+fn environment(name: &str, numbered: bool, body: &str) -> String {
+    let star = if numbered { "" } else { "*" };
+    format!("\\begin{{{name}{star}}}\n{body}\n\\end{{{name}{star}}}")
+}
+
+#[derive(Default)]
+struct Row {
+    cells: Vec<String>,
+    label: Option<String>,
+    custom: Option<String>,
+    hidden: Option<String>,
+    aside: Option<String>,
+}
+
+impl Row {
+    fn fragment(&mut self, xml: &str, n: Node<'_, '_>) -> Result<String, String> {
+        let range = n.range();
+        let mut plain = String::new();
+        let mut at = range.start;
+        for child in n.descendants().filter(Node::is_element) {
+            let name = child.tag_name().name();
+            let slot = match name {
+                "label" => &mut self.label,
+                "tag" => &mut self.custom,
+                "notag" => &mut self.hidden,
+                "intertext" => &mut self.aside,
+                _ => continue,
+            };
+            let value = child.text().unwrap_or("");
+            if slot.is_some()
+                || value.is_empty()
+                || child.children().any(|x| !x.is_text())
+                || child.attributes().len() != 0
+            {
+                return Err(format!("invalid or repeated equation {name}"));
+            }
+            *slot = Some(value.into());
+            plain.push_str(&xml[at..child.range().start]);
+            at = child.range().end;
+        }
+        plain.push_str(&xml[at..range.end]);
+        Ok(plain)
+    }
+
+    fn numbered(&self) -> bool {
+        self.label.is_some() || self.custom.is_some()
+    }
+
+    fn check(&self, grouped: bool, branch: bool) -> Result<(), String> {
+        if grouped && self.label.is_some() {
+            return Err("row label inside a grouped equation".into());
+        }
+        if (grouped || branch)
+            && (self.custom.is_some() || self.hidden.is_some() || self.aside.is_some())
+        {
+            return Err("row directive inside a numbered group".into());
+        }
+        if self.hidden.is_some() && self.numbered() {
+            return Err("notag conflicts with tag or label".into());
+        }
+        let empty = self.cells.iter().all(|s| s.trim().is_empty());
+        if self.aside.is_some() {
+            if !empty || self.cells.len() != 1 || self.hidden.is_some() || self.numbered() {
+                return Err("intertext must occupy its own row".into());
+            }
+        } else if empty {
+            return Err("empty equation row".into());
+        }
+        Ok(())
+    }
+
+    fn line(&self) -> String {
+        let line = self.cells.join(" & ");
+        // A raw '[' after a row break starts a TeX spacing argument.
+        if line.starts_with('[') {
+            format!("{{}}{line}")
+        } else {
+            line
+        }
+    }
+
+    fn tag(&self, index: &mut Index) -> Result<String, String> {
+        let mut out = String::new();
+        if let Some(tag) = &self.custom {
+            out.push_str(&format!("\\tag{{{}}}", escape(tag)?));
+        }
+        if let Some(name) = &self.label {
+            out.push_str(&index.label(name, "equation", "")?);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Index, render};
+
+    fn table(attr: &str, lines: &[&[&str]]) -> String {
+        let mut xml = format!("<mtable {attr} columnspacing='0em' columnalign='right left'>");
+        for line in lines {
+            xml.push_str("<mtr>");
+            for c in *line {
+                xml.push_str(&format!("<mtd><mrow>{c}</mrow></mtd>"));
+            }
+            xml.push_str("</mtr>");
+        }
+        format!("{xml}</mtable>")
+    }
+
+    #[test]
+    fn plain_and_grouped_equations_only_number_named_displays() {
+        let mut index = Index::default();
+        let a = "<mi>a</mi>";
+        let b = "<mo>=</mo><mi>b</mi>";
+        assert_eq!(
+            render("<mrow><mi>x</mi></mrow>", &mut index).unwrap(),
+            "\\begin{equation*}\nx\n\\end{equation*}"
+        );
+        let split = table("data-split='step'", &[&[a, b, a, b], &["", b]]);
+        let tex = render(&split, &mut index).unwrap();
+        assert!(tex.contains("\\begin{equation}\n\\begin{aligned}\na & = b & a & = b"));
+        assert!(tex.contains(r"\end{aligned}\label{step}"));
+        assert!(render(&split, &mut index).is_err());
+        let long = table("data-multline='run'", &[&[a], &[b]]);
+        assert!(
+            render(&long, &mut index)
+                .unwrap()
+                .contains("\\label{run}\n\\end{multline}")
+        );
+        let anon = table("data-split=''", &[&[a], &[a]]);
+        assert!(
+            render(&anon, &mut index)
+                .unwrap()
+                .contains("\\begin{equation*}\n\\begin{gathered}")
+        );
+    }
+
+    #[test]
+    fn directives_attach_to_the_whole_row_not_a_nested_matrix() {
+        let row = "<mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr></mtable>";
+        let xml = table(
+            "",
+            &[
+                &[row, "<mo>=</mo><mn>1</mn><label>one</label>"],
+                &["<intertext>A &amp; B</intertext>"],
+                &["<mi>x</mi>", "<mo>=</mo><mn>2</mn><notag>1</notag>"],
+                &[
+                    "<mi>y</mi><tag>K</tag>",
+                    "<mo>=</mo><mn>3</mn><label>last</label>",
+                ],
+            ],
+        );
+        let tex = render(&xml, &mut Index::default()).unwrap();
+        assert!(tex.contains(r"\end{matrix} & = 1\label{one}"));
+        assert!(tex.contains(r"\intertext{A \& B}"));
+        assert!(tex.contains(r"x & = 2\notag"));
+        assert!(tex.contains(r"y & = 3\tag{K}\label{last}"));
+    }
+
+    #[test]
+    fn branches_label_the_parent_and_number_even_unnamed_children() {
+        let xml = table(
+            "data-branches='group'",
+            &[&["<mi>x</mi><label>one</label>"], &["<mi>y</mi>"]],
+        );
+        let tex = render(&xml, &mut Index::default()).unwrap();
+        assert!(
+            tex.contains("\\begin{subequations}\n\\label{group}\n\\begin{gather}\nx\\label{one}")
+        );
+        assert!(!tex.contains("\\notag"));
+        let many = table("data-branches=''", &vec![&["<mi>a</mi>"][..]; 27]);
+        let tex = render(&many, &mut Index::default()).unwrap();
+        assert!(tex.contains(r"\int_to_alph:n"));
+        assert!(tex.contains(r"\theHparentequation"));
+    }
+
+    #[test]
+    fn invalid_directives_never_drop_a_label_silently() {
+        for xml in [
+            table("data-split='all'", &[&["<mi>x</mi><label>part</label>"]]),
+            table("data-branches=''", &[&["<mi>x</mi><tag>K</tag>"]]),
+            table("", &[&["<intertext>first</intertext>"], &["<mi>x</mi>"]]),
+            "<mrow><mi>a</mi><label>a</label><notag>1</notag></mrow>".into(),
+            "<mrow><mi>a</mi><label>a</label><label>b</label></mrow>".into(),
+        ] {
+            assert!(render(&xml, &mut Index::default()).is_err(), "{xml}");
+        }
+    }
+}
