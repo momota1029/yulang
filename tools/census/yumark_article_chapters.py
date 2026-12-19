@@ -126,7 +126,7 @@ def check_links(html, pdf, mapping, section, same_cost):
                                         + titles[section+1:] + ["[1]", "[2]"]), targets
     anchors = {s: key for key, s in targets}
     assert len(set(anchors.values())) == len(targets)
-    [eq] = re.findall(r"<span data-formula='' id='(p\d+)'[^>]*data-file='method.yu'", html)
+    [eq] = re.findall(r"<div class='equations derivation' id='(p\d+)'[^>]*data-file='method.yu'", html)
     anchors[label] = eq
     anchors["第1節"] = anchors[titles[0]]
     refs = titles + ["[1]", label, theorem, label, table, "[2]", figure, table, figure, "第1節", "[1]"]
@@ -153,12 +153,16 @@ def check_links(html, pdf, mapping, section, same_cost):
         if e["kind"] == "embedding":
             pos = e["placement"]
             by_site.setdefault((path.name, raw), {}).setdefault(pos["paragraph"], pos)
-    for cmd in (r"\ref:costall;", r"\ref:minimum;", r'\bib("rules")'):
+    for cmd in (r"\ref:costall;", r"\ref:minimum;", r"\bib:rules"):
         assert ("introduction.yu", cmd) in by_site
-    for cmd in (r"\ref:rule;", r"\ref:scores;", r"\ref:pages;", r'\bib("rules")'):
+    for cmd in (r"\ref:rule;", r"\ref:scores;", r"\ref:pages;", r"\bib:rules;"):
         assert ("conclusion.yu", cmd) in by_site
-    [grid, table_caption] = by_site["method.yu", r"\scores()"].values()
-    [drawing, figure_caption] = by_site["method.yu", r"\diagram()"].values()
+    for cmd in (r"\costall;", r"\scores;", r"\bib:check;", r"\pages;"):
+        assert ("method.yu", cmd) in by_site
+    table_cmd = r"\table:scores[各ページの行数と余白の二乗和]{\score_rows()}"
+    figure_cmd = r"\figure:pages[余白の数え方による最適配置の違い]{\diagram()}"
+    [grid, table_caption] = by_site["method.yu", table_cmd].values()
+    [drawing, figure_caption] = by_site["method.yu", figure_cmd].values()
     [rules, check] = by_site["conclusion.yu", r"\books()"].values()
     assert grid["page"] == table_caption["page"] and drawing["page"] == figure_caption["page"]
     check_experiment(html, pdf, glyphs, grid, drawing, same_cost)
@@ -187,8 +191,8 @@ def check_links(html, pdf, mapping, section, same_cost):
         assert body.count(titles[i].replace("　", "")) == 2
         assert titles[i].replace("　", "") + str(pos["page"] + 1) in body
     [intro] = positions("#:rule ")
-    [formula] = by_site["method.yu", r'$$C=sum_(i=1)^3 (6-n_i)^2 \label("costall")$$'].values()
-    [claim] = positions(r'\claim("minimum")')
+    [formula] = by_site["method.yu", "$$:costall\nC=sum_(i=1)^3 (6-n_i)^2\n$$"].values()
+    [claim] = positions(r"\claim:minimum{")
     [proof, calculation, qed] = positions(r"\proof(", "}")
     [mark, footnote] = positions(r"\note(")
     assert claim["page"] == proof["page"] == calculation["page"] == qed["page"]
@@ -235,10 +239,15 @@ def check(binary, folder):
             check_links(html.read_text(), pdf, result["map"], section, name == "experiment")
             previous = pdf.read_bytes(), html.read_bytes()
             print(name, "reused code", hit, "reused paragraphs", result["reused_paragraphs"])
-        for filename, key in [("method.yu", "costall"), ("conclusion.yu", "rules")]:
+        for filename, old, new, key in [
+            ("method.yu", "$$:costall", "$$:missing", "costall"),
+            ("introduction.yu", r"\ref:costall;", r"\ref:missing;", "missing"),
+            ("conclusion.yu", '"rules"', '"missing"', "rules"),
+        ]:
             source = folder / filename
             text = source.read_text()
-            source.write_text(text.replace(f'"{key}"', '"missing"', 1))
+            assert old in text
+            source.write_text(text.replace(old, new, 1))
             for build, path, data in zip([paper, page], [pdf, html], previous, strict=True):
                 answer = build()
                 assert not answer["ok"] and key in answer["error"], answer.get("error")
