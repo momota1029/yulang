@@ -43,34 +43,56 @@ impl From<String> for Problem {
     }
 }
 
-fn diagnostic(message: &str, path: &Path, file: &str, range: std::ops::Range<usize>) -> Problem {
+pub(super) fn diagnostic(
+    message: &str,
+    path: &Path,
+    file: &str,
+    range: std::ops::Range<usize>,
+) -> Problem {
     let line = file[..range.start].bytes().filter(|&b| b == b'\n').count() + 1;
     Problem::Located(message.into(), path.into(), range.start, range.end, line)
 }
 
 #[derive(Serialize)]
-struct Frame {
-    width: f32,
-    height: f32,
-    count: usize,
-    reused: bool,
-    paragraphs: usize,
-    columns: usize,
-    compile: f64,
-    execute: f64,
-    layout: f64,
+pub struct Frame {
+    pub width: f32,
+    pub height: f32,
+    pub count: usize,
+    pub reused: bool,
+    pub paragraphs: usize,
+    pub columns: usize,
+    pub compile: f64,
+    pub execute: f64,
+    pub layout: f64,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub area: TextArea,
+}
+
+/// Body geometry in points for temporary, editor-side line breaking.
+/// Page and paragraph indices are zero based.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Serialize)]
+pub struct TextArea {
+    pub left: [f32; 2],
+    pub width: f32,
+    pub bottom: f32,
+    pub leading: f32,
+    pub em: f32,
+    pub columns_at: Option<usize>,
+    pub gutter: f32,
+    pub wide: Vec<usize>,
 }
 
 /// Immutable result of a whole book layout. Only a requested page range
 /// crosses into JS. A failed or superseded edit can leave the old book open.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Proof {
-    entry: String,
-    frame: Frame,
-    pages: Vec<Vec<canvas::Item>>,
-    entries: Vec<origins::Entry>,
-    starts: Vec<usize>,
-    edition: print::Edition,
+    pub(crate) entry: String,
+    pub(crate) frame: Frame,
+    pub(crate) pages: Vec<Vec<canvas::Item>>,
+    pub(crate) entries: Vec<origins::Entry>,
+    pub(crate) starts: Vec<usize>,
+    pub(crate) edition: print::Edition,
 }
 
 // One splice per visible page and a separate one for the source map.
@@ -104,6 +126,7 @@ impl Proof {
         self.edition.pdf()
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub fn info(&self) -> Result<String, String> {
         serde_json::to_string(&self.frame).map_err(|e| e.to_string())
     }
@@ -159,15 +182,14 @@ impl Proof {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl Preview {
     /// Isolate the transient editing view from the compiled paper, its
     /// citations and line cache. Only immutable font data is shared.
     pub fn editing_session(&self) -> Preview {
         Self {
             entry: self.entry.clone(),
-            compiler: super::editor(),
+            compiler: ManuscriptSession::new(Path::new(&self.entry), "paper", "site"),
             citations: Default::default(),
             lines: LineCache::default(),
             fonts: self.fonts.clone(),
@@ -270,14 +292,14 @@ impl Preview {
                 &args,
                 |name| {
                     files
-                        .get(Path::new(name))
+                        .get(&entry.with_file_name(name))
                         .cloned()
                         .ok_or_else(|| format!("missing manuscript resource {name:?}"))
                 },
                 |name, input, range| {
                     // A manuscript handler can answer a request for an existing
                     // attachment with its own text, even an identical string.
-                    if let Some((path, file)) = files.get_key_value(Path::new(name))
+                    if let Some((path, file)) = files.get_key_value(&entry.with_file_name(name))
                         && Arc::ptr_eq(input, file)
                     {
                         location = Some((path, file, range));
@@ -367,6 +389,21 @@ impl Preview {
             compile: compiled - start,
             execute: ran - compiled,
             layout: now() - ran,
+            #[cfg(not(target_arch = "wasm32"))]
+            area: TextArea {
+                left: [book.left(0), book.left(1)],
+                width: book.width() as f32,
+                bottom: book.settings.margin_y + book.height(),
+                leading: book.settings.leading,
+                em: book.settings.size,
+                columns_at: book.columns.map(|c| c.start),
+                gutter: book.columns.map_or(0., |c| c.gutter),
+                wide: paragraphs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| p.full_width.then_some(i))
+                    .collect(),
+            },
         };
         Ok(Proof {
             entry: self.entry.clone(),

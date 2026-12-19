@@ -121,7 +121,7 @@ impl Scene {
         .map(|(scene, paragraphs, _)| (scene, paragraphs))
     }
 
-    pub fn flow_observed<'a>(
+    pub(super) fn flow_observed<'a>(
         commands: &'a str,
         tables: &[Table],
         limit: usize,

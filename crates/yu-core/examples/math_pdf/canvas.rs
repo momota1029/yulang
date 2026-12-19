@@ -31,7 +31,19 @@ pub enum Item {
 // Keep the large, uncommon path record out of every glyph's allocation.
 // The fourth operand is the conversion from local drawing units to points.
 #[derive(PartialEq, Serialize)]
-pub struct Vector(i8, f32, f32, f32, String, f64, f64, f64, Option<u32>, u32);
+/// Tag, origin, scale, SVG path, stroke width, dash, gap, fill and stroke.
+pub struct Vector(
+    pub i8,
+    pub f32,
+    pub f32,
+    pub f32,
+    pub String,
+    pub f64,
+    pub f64,
+    pub f64,
+    pub Option<u32>,
+    pub u32,
+);
 
 pub struct Sheets<'a> {
     scene: &'a Scene,

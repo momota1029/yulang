@@ -9,3 +9,9 @@ pub mod mono;
 pub mod pagination;
 pub mod recursive;
 pub mod typeset;
+
+// The renderer sources also build in the standalone CLI and Wasm adapters.
+#[cfg(all(feature = "syntax", feature = "pdf", not(target_arch = "wasm32")))]
+extern crate self as yu_core;
+#[cfg(all(feature = "syntax", feature = "pdf", not(target_arch = "wasm32")))]
+pub mod yumark;
