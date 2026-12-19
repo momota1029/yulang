@@ -107,6 +107,8 @@ pub struct Script {
     frozen_revision: std::cell::OnceCell<Arc<()>>,
     host_sites: HashMap<usize, host::Location>,
     render_sources: Vec<super::SourceFile>,
+    #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+    panel_calls: Vec<document::panels::Call>,
 }
 
 #[derive(Default)]
@@ -154,6 +156,8 @@ impl Script {
             external_values: Default::default(),
             host_sites: HashMap::new(),
             render_sources: Vec::new(),
+            #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+            panel_calls: Vec::new(),
             #[cfg(test)]
             method_reports: Vec::new(),
             #[cfg(test)]
@@ -1115,6 +1119,10 @@ impl Prelude {
         script.schemes = exports::finish(public, &d.stored, report);
         script.external_values = external;
         script.host_sites = d.effects.host_sites;
+        #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+        if let Some(reader) = d.effects.manuscript {
+            script.panel_calls = reader.panel_calls;
+        }
         if self.render_site.is_some()
             && let Some(link) = link
         {

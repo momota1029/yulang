@@ -14,7 +14,12 @@ pub(super) struct Slides {
 }
 
 impl Slides {
-    pub fn mark(&mut self, line: &str, paragraphs: &mut [Paragraph]) -> Result<bool, &'static str> {
+    pub fn mark(
+        &mut self,
+        line: &str,
+        paragraphs: &mut [Paragraph],
+        placed: impl FnOnce(Panel),
+    ) -> Result<bool, &'static str> {
         match line {
             "slide-start" if !self.open && self.at == paragraphs.len() => {
                 self.open = true;
@@ -72,6 +77,7 @@ impl Slides {
                 if values.next().is_some() {
                     return Err("unexpected place field");
                 }
+                placed(panel);
                 self.id += 1;
                 self.panel = Some(panel);
             }

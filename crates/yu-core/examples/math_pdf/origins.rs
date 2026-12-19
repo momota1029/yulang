@@ -1,5 +1,8 @@
 //! Resolve explicit source scopes against the final advance rectangles.
 //! Neither the text nor the ordinal of a paragraph identifies its origin.
+#[cfg(not(target_arch = "wasm32"))]
+mod panels;
+
 use serde::Serialize;
 use std::{ops::Range, path::Path};
 use yu_core::effect::nominal::syntax::SourceFile;
@@ -11,6 +14,18 @@ pub(super) struct Origins {
     files: Vec<SourceFile>,
     stack: Vec<Site>,
     runs: Vec<Run>,
+    #[cfg(not(target_arch = "wasm32"))]
+    panels: Vec<Option<(Range<usize>, u32, u32)>>,
+}
+
+/// UTF-8 ranges in the entry manuscript. Coordinates are editable only as
+/// a pair. A computed position can still navigate to its command.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Serialize, Debug)]
+pub struct PanelSource {
+    pub command: Range<usize>,
+    pub x: Option<Range<usize>>,
+    pub y: Option<Range<usize>>,
 }
 
 #[derive(Clone)]
@@ -147,6 +162,23 @@ impl Origins {
             consumed: 0,
         });
         Ok(())
+    }
+
+    // Capture the enclosing site before any nested drawing or text sites
+    // enter the stack. The ordinary hit map deliberately includes both.
+    pub(super) fn panel(&mut self, panel: yu_core::typeset::pdf::mixed::Panel) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.collect {
+            debug_assert_eq!(panel.id, self.panels.len());
+            self.panels.push(
+                self.stack
+                    .last()
+                    .filter(|s| !s.literal && s.file.is_none())
+                    .map(|s| (s.span.clone(), panel.x, panel.y)),
+            );
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = panel;
     }
 
     pub fn current(&self) -> Option<Range<usize>> {
