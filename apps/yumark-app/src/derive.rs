@@ -53,23 +53,37 @@ impl Source {
         original: &str,
         err: yu_core::effect::nominal::syntax::Diagnostic,
     ) -> String {
-        let pos = err.range.start;
-        let location = self
-            .spans
-            .iter()
-            .find(|(r, _)| r.contains(&pos))
-            .map(|(r, start)| {
-                let before = &original[..start + (pos - r.start)];
-                let line = 1 + before.bytes().filter(|&b| b == b'\n').count();
-                let col = 1 + before.rsplit('\n').next().unwrap().chars().count();
-                format!("{line}:{col}")
-            })
-            .unwrap_or_else(|| "generated Yulang".to_owned());
-        format!(
-            "{location}: {:?} near {:?}",
-            err.cause,
-            err.excerpt(&self.text).unwrap_or_default()
-        )
+        let reason = if let Some(origins) = err.origins.as_deref() {
+            format!(
+                "expected {}, got {}",
+                origins.expected.ty, origins.actual.ty
+            )
+        } else if let Some(shape) = err.shape.as_deref() {
+            shape.to_string()
+        } else {
+            format!("{:?}", err.cause)
+        };
+        if let Some(file) = err.source {
+            return format!("{} · {reason}", file.display());
+        }
+        let map = |range: &Range<usize>| {
+            self.spans
+                .iter()
+                .find(|(r, _)| r.contains(&range.start))
+                .map(|(r, start)| {
+                    start + (range.start - r.start)..start + (range.end.min(r.end) - r.start)
+                })
+        };
+        let position = err
+            .origins
+            .as_ref()
+            .filter(|o| o.actual.source.is_none())
+            .and_then(|o| map(&o.actual.range))
+            .or_else(|| map(&err.range));
+        match position {
+            Some(pos) => declaration::at(original, pos, &reason),
+            None => format!("generated Yulang · {reason}"),
+        }
     }
 }
 

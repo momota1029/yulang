@@ -341,6 +341,31 @@ fn standard_syntax() -> Result<Arc<yu_syntax::SyntaxEnvironment>, String> {
     Ok(Arc::new(environment))
 }
 
+// Report positions only in the text the author can actually edit. Nodes
+// can own the whitespace before the first token on the following line.
+pub(super) fn at(source: &str, range: Range<usize>, reason: &str) -> String {
+    let Some(tail) = source.get(range.start..) else {
+        return reason.to_owned();
+    };
+    let before = &source[..source.len() - tail.trim_start().len()];
+    let line = 1 + before.bytes().filter(|&b| b == b'\n').count();
+    let prefix = before.rsplit('\n').next().unwrap();
+    let column = 1 + prefix.chars().count();
+    let start = before.len() - prefix.len();
+    let lines = source
+        .get(start..range.end)
+        .unwrap_or("")
+        .lines()
+        .count()
+        .clamp(1, 3);
+    let snippet = source[start..]
+        .lines()
+        .take(lines)
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("{line}:{column} · {reason}\n{}", snippet.trim())
+}
+
 fn parse(source: &str) -> Result<Node, String> {
     use std::sync::LazyLock;
     use yu_syntax::{SyntaxEnvironment, parse_file, scan_header};
@@ -353,7 +378,7 @@ fn parse(source: &str) -> Result<Node, String> {
         .syntax_diagnostics()
         .map_err(|e| format!("invalid syntax: {e:?}"))?;
     if let Some(error) = diagnostics.first() {
-        return Err(format!("syntax error at byte {}", error.primary().start));
+        return Err(at(source, error.primary().clone(), "syntax error"));
     }
     Ok(Node::new_root(parsed.green().clone()))
 }

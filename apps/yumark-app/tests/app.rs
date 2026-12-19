@@ -168,3 +168,28 @@ fn generated_callbacks_preserve_names_and_check_registry_execution() {
         assert_eq!(text(app, "outline"), "第1章");
     });
 }
+
+#[test]
+fn live_diagnostics_point_into_the_draft_before_derive_expansion() {
+    session(|app| {
+        let source = BOOK.replace("outline::append ch.title", "outline::append ch.unknown");
+        let line = source
+            .lines()
+            .position(|s| s.contains("ch.unknown"))
+            .unwrap()
+            + 1;
+        let error = app.reload(&source).unwrap_err();
+        assert!(error.starts_with(&format!("{line}:")), "{error}");
+        assert!(
+            error.contains("\nelse: outline::append ch.unknown"),
+            "{error}"
+        );
+        assert!(!error.contains("--> line"), "{error}");
+        let error = app.reload("my broken = (").unwrap_err();
+        assert!(
+            error.starts_with("1:") && error.contains("syntax error"),
+            "{error}"
+        );
+        assert_eq!(app.revision(), 1);
+    });
+}

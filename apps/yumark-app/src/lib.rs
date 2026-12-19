@@ -138,7 +138,12 @@ impl Program {
         let mut out = Output(Vec::new());
         self.script
             .run_with_args(&mut out, 512, Host::Preview, &input)
-            .map_err(|e| format!("Yulang execution: {e:?}"))?;
+            .map_err(|e| match e {
+                yu_core::effect::nominal::syntax::script::RunError::Abort(message) => {
+                    format!("Yulang execution: {message}")
+                }
+                other => format!("Yulang execution: {other:?}"),
+            })?;
         // On load, check that the registry actually ran once. On dispatch,
         // the selected callback alone must have acknowledged the event.
         let mut bytes = out.0.as_slice();
