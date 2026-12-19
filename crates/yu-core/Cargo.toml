@@ -6,12 +6,13 @@ publish = false
 
 [features]
 syntax = ["dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc"]
-pdf = ["dep:serde_json", "dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script"]
+pdf = ["dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script"]
 # Used only by the Wasm preview example during local packaging.
 preview-cache = []
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
 
 [dependencies]
+roxmltree = { version = "0.21", optional = true }
 serde_json = { version = "1", optional = true }
 biblatex = { version = "0.12", optional = true }
 toml = { version = "1.2", default-features = false, features = ["std", "parse", "preserve_order", "serde"], optional = true }

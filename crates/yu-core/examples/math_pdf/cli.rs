@@ -11,6 +11,7 @@ use yu_core::effect::nominal::syntax::{SourceFile, script::DeferredBoxes};
 mod bibliography;
 mod flow;
 mod fonts;
+mod latex;
 mod measure;
 #[allow(dead_code)]
 mod origins;
@@ -54,59 +55,87 @@ impl Renderer {
             texts,
         })
     }
+}
 
-    pub fn render(
-        self,
-        source: &Path,
-        text: &str,
-        files: &[SourceFile],
-        boxes: DeferredBoxes<'_>,
-        documents: Vec<(String, String)>,
-    ) -> Result<(), String> {
-        let mut layout = flow::Layout {
-            boxes,
-            lines: None,
-            commands: String::new(),
-            files: files.to_vec(),
-            texts: self.texts,
+pub(super) fn publish(
+    renderer: Result<Renderer, String>,
+    source: &Path,
+    text: &str,
+    files: &[SourceFile],
+    boxes: DeferredBoxes<'_>,
+    documents: Vec<(String, String)>,
+    output: Option<&str>,
+) -> Result<(), String> {
+    let mut remaining = documents
+        .iter()
+        .filter(|(_, c)| !c.starts_with("latex\n"))
+        .count();
+    let mut pdf = renderer.map(|r| {
+        (
+            r.font,
+            r.table,
+            r.bodies,
+            flow::Layout {
+                boxes,
+                lines: None,
+                commands: String::new(),
+                files: files.to_vec(),
+                texts: r.texts,
+            },
+        )
+    });
+    let tex = output.map_or_else(|| source.with_extension("tex"), Into::into);
+    for (path, commands) in documents {
+        let markup = commands.strip_prefix("latex\n");
+        let target = if markup.is_some() {
+            tex.as_path()
+        } else {
+            Path::new(&path)
         };
-        let mut bodies = self.bodies;
-        let mut documents = documents.into_iter().peekable();
-        while let Some((path, commands)) = documents.next() {
-            let target = Path::new(&path);
-            if let Ok(existing) = target.canonicalize()
-                && std::iter::once(source)
-                    .chain(files.iter().map(|f| &**f))
-                    .any(|input| input.canonicalize().is_ok_and(|p| p == existing))
-            {
-                return Err(format!("refusing to overwrite source file {path}"));
-            }
+        if let Ok(existing) = target.canonicalize()
+            && std::iter::once(source)
+                .chain(files.iter().map(|f| &**f))
+                .any(|input| input.canonicalize().is_ok_and(|p| p == existing))
+        {
+            return Err(format!(
+                "refusing to overwrite source file {}",
+                target.display()
+            ));
+        }
+        let bytes = if let Some(source) = markup {
+            latex::export(source)
+                .map_err(|e| format!("LaTeX: {e}"))?
+                .into_bytes()
+        } else {
+            let (font, table, bodies, layout) = pdf.as_mut().map_err(|e| e.clone())?;
             layout.commands = flow::resolve(commands, source, text, files)?;
-            let data = if documents.peek().is_some() {
-                bodies.clone()
+            remaining -= 1;
+            let data = if remaining == 0 {
+                std::mem::take(bodies)
             } else {
-                std::mem::take(&mut bodies)
+                bodies.clone()
             };
-            let (_, pdf) = flow::flow_pdf(
-                &mut layout,
-                std::slice::from_ref(&self.font),
-                std::slice::from_ref(&self.table),
+            flow::flow_pdf(
+                layout,
+                std::slice::from_ref(font),
+                std::slice::from_ref(table),
                 data,
                 text,
                 None,
                 &mut timing::Timing::default(),
-            )?;
-            save(target, &pdf).map_err(|e| format!("{path}: {e}"))?;
-        }
-        Ok(())
+            )?
+            .1
+        };
+        save(target, &bytes).map_err(|e| format!("{}: {e}", target.display()))?;
     }
+    Ok(())
 }
 
 // A failed write must not truncate a prior proof or a hard-linked input.
 fn save(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let parent = path
         .parent()
-        .ok_or_else(|| io::Error::other("invalid PDF destination"))?;
+        .ok_or_else(|| io::Error::other("invalid output destination"))?;
     let temporary = parent.join(format!(".yulang-{}.tmp", std::process::id()));
     let mut file = fs::File::create_new(&temporary)?;
     let written = file.write_all(bytes);

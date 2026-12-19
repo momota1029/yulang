@@ -12,6 +12,8 @@ mod flow;
 use flow::{Layout, flow_pdf};
 mod fonts;
 mod html;
+#[cfg(test)]
+mod latex;
 mod measure;
 mod origins;
 mod outline;

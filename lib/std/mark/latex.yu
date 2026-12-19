@@ -1,0 +1,8 @@
+use std::mark::typeset::*
+use std::mark::article::*
+
+// The CLI writes editable source. Existing HTML and proof hosts keep their
+// own display surface, so the same manuscript remains editable there.
+pub write_latex manuscript =
+    if output_path() == "": write_article manuscript
+    else: latex_source manuscript
