@@ -10,6 +10,8 @@ Navigation aid. Each document is authoritative only for its own text and scope; 
 
 - [amsmath の組版比較と TeX 原稿の移行](2026-12-19-yumark-tex.md) — Draft。式の外寸から複数行の配置と採番へ進む検査手順、参照と原文を保つ変換の設計。
 
+- [共著者の TeX 修正を編集中の Yumark に戻す](2026-12-19-yumark-returned-latex.md) — Draft。書き出し時の控え、原稿との対応表、手元での変更と競合しない修正の選択。
+
 - [Yumark の伸縮する空きと証明末尾の配置](2026-12-19-yumark-glue.md) — Draft。伸縮の優先度・重み・上限、和文の字間、証明完了記号を収める改行候補を扱う。
 
 - [閉じた再帰関数の呼び出し深さ](2026-12-18-scalar-depth.md) — Authoritative。型注釈の有無とスカラー VM の選択に共通の深さの数え方を扱う。
