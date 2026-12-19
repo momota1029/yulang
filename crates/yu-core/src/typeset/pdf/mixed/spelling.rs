@@ -111,3 +111,136 @@ impl Paragraph {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Alignment, Flex, Glue, Heading, MathBreak, Object, PageSlot, Slide};
+    use super::Paragraph;
+
+    fn object(width: u32) -> Object {
+        Object {
+            id: 7,
+            width,
+            up: 700,
+            down: 150,
+        }
+    }
+
+    #[test]
+    fn displays_become_plain_text_without_changing_page_policy() {
+        let size = Some(11.);
+        let split = Paragraph::breakable_display(
+            object(500),
+            object(200),
+            vec![(MathBreak::Relation(50), object(250))],
+            25,
+            size,
+        )
+        .unwrap();
+        let rows = Paragraph::multline(vec![object(200), object(500)], 25, size).unwrap();
+        for mut p in [split, rows, Paragraph::styled_display(object(100), size)] {
+            p.end_label = Some("(1)".to_owned());
+            p.keep_next = true;
+            p.keep_whole = true;
+            p.full_width = true;
+            p.slide = Some(Box::new(Slide {
+                page: 1,
+                step: 2,
+                panel: None,
+                title: false,
+            }));
+            p.set_initial_ink([1, 2, 3]);
+            let align = p.block.align;
+            assert!(p.show_spelling(0..p.byte_len(), "$$:first\nx=y\n$$"));
+            assert_eq!(p.plain_text(), "$$:first\nx=y\n$$");
+            assert!(p.keep_next && p.keep_whole && p.full_width && p.block.align == align);
+            assert_eq!(p.slide.unwrap().step, 2);
+            assert!(p.end_label.is_none() && p.multline.is_empty() && p.equation.is_none());
+            assert_eq!(p.runs[0].size, size);
+            assert_eq!(p.colors, [(0, [1, 2, 3])]);
+        }
+        let mut grid = Paragraph::grid(vec![vec!["label".into()]], 1, size);
+        grid.block.align = Alignment::Center;
+        assert!(grid.show_spelling(0..grid.byte_len(), ""));
+        assert!(grid.cells.is_empty() && grid.block.align == Alignment::Center);
+        assert_eq!(grid.plain_text(), " ");
+    }
+
+    #[test]
+    fn citations_keep_surrounding_styles_links_and_inline_objects() {
+        let build = |raw| {
+            let mut p = Paragraph::default();
+            p.reference("参照", 1, None, 5);
+            p.set_ink([9, 8, 7]);
+            p.styled_text("から", 1, None);
+            if raw {
+                p.styled_text(r"\bib:key", 1, None);
+            } else {
+                p.reference("[3]", 1, None, 7);
+            }
+            p.set_ink([4, 5, 6]);
+            p.object(object(100));
+            p.reference("後", 2, Some(14.), 8);
+            p
+        };
+        let mut p = build(false);
+        let start = p.plain_text().find('[').unwrap();
+        assert!(p.show_spelling(start..start + 3, r"\bib:key"));
+        assert!(p == build(true));
+    }
+
+    #[test]
+    fn reservations_and_glue_still_address_their_own_runs_after_a_replacement() {
+        let flex = Flex {
+            limit: Some(0),
+            weight: 1,
+            order: 0,
+        };
+        let glue = Glue {
+            width: 200,
+            stretch: flex,
+            shrink: flex,
+            keep: false,
+        };
+        let build = |raw| {
+            let mut p = Paragraph::default();
+            p.text("A");
+            if raw {
+                p.text("raw");
+            } else {
+                p.glue(glue, None);
+                p.deferred_text(0, "8", "first".into(), 0, None);
+            }
+            p.glue(glue, None);
+            p.deferred_text(1, "8", "second".into(), 1, Some(9.));
+            p.page_reference(
+                PageSlot {
+                    description: "page".into(),
+                    sample: "88".into(),
+                    target: 3,
+                    trailing: false,
+                },
+                1,
+                None,
+            );
+            p
+        };
+        let mut p = build(false);
+        assert!(p.show_spelling(1..7, "raw"));
+        assert!(p == build(true));
+    }
+
+    #[test]
+    fn partial_links_and_invalid_utf8_boundaries_leave_the_original_intact() {
+        let mut p = Paragraph::default();
+        p.heading = Some(Heading::Section("Title".into()));
+        p.reference("題名", 1, Some(12.), 3);
+        let original = p.clone();
+        for bytes in [0..3, 1..6, 0..7] {
+            assert!(!p.show_spelling(bytes, "bad"));
+            assert!(p == original);
+        }
+        assert!(p.show_spelling(0..6, "#:section 題名"));
+        assert!(p.heading == original.heading && p.references.is_empty());
+    }
+}
