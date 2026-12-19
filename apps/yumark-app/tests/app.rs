@@ -89,7 +89,7 @@ fn edits_replace_behavior_and_view_together_and_leave_the_state_alone() {
             BOOK.replace("outline::append ch.title", "outline::append 1"),
             BOOK.replace("editor(\"status\"", "editor(\"outline\""),
             BOOK.replace("next_chapter)[", "removal {count:1, confirm:true})["),
-            BOOK.replace("show_app model.items", "show_app []"),
+            BOOK.replace("show_app state", "show_app []"),
         ] {
             assert_ne!(bad, BOOK);
             app.reload(&bad).unwrap_err();
@@ -119,7 +119,8 @@ fn a_button_can_use_integer_and_boolean_fields_but_only_registered_tools() {
             "struct chapter {title:str} derives mcp::Input\nstruct private_input {x:int} derives mcp::Input",
         ).replace("[章を追加]", "[章を追加]\n\n\\button(\"undo\", \"undo_chapter\", removal {count:count, confirm:true})[取り消し]");
         app.reload(&source).unwrap();
-        assert_eq!(app.tools().len(), 3);
+        assert_eq!(app.tools().len(), 4);
+        assert!(app.tools().iter().any(|t| t["name"] == "edit_manuscript"));
         assert!(app.tools().iter().any(|t| t["name"] == "edit_outline"));
         assert!(call(app, "private_input", json!({"x":42})).is_err());
         app.click(app.revision(), "add").unwrap();
@@ -223,6 +224,34 @@ fn editing_by_id_and_calling_by_name_run_the_same_tool() {
 }
 
 #[test]
+fn manuscript_and_chapter_edits_survive_each_other_and_reload() {
+    session(|app| {
+        let manuscript = "序章\n\n川べりの梟 🦉\n%{literal} 0:;YU1\n";
+        assert_eq!(text(app, "manuscript"), "");
+        app.edit(app.revision(), "manuscript", manuscript).unwrap();
+        assert_eq!(text(app, "status"), "原稿を編集");
+        assert_eq!(text(app, "outline"), "");
+
+        app.edit(app.revision(), "outline", "序章\n本文").unwrap();
+        app.click(app.revision(), "add").unwrap();
+        assert_eq!(text(app, "manuscript"), manuscript);
+        assert_eq!(text(app, "chapters-list"), "序章\n本文\n第3章");
+        call(app, "undo_chapter", json!({"confirm":true,"count":3})).unwrap();
+        app.reload(&BOOK.replace("[章を追加]", "[追加]")).unwrap();
+        assert_eq!(text(app, "manuscript"), manuscript);
+        assert_eq!(text(app, "outline"), "序章\n本文");
+        assert_eq!(text(app, "add"), "追加");
+
+        call(app, "edit_manuscript", json!({"text":""})).unwrap();
+        assert_eq!(text(app, "manuscript"), "");
+        assert_eq!(text(app, "chapters-list"), "序章\n本文");
+        app.reload(BOOK).unwrap();
+        assert_eq!(text(app, "manuscript"), "");
+        assert_eq!(text(app, "outline"), "序章\n本文");
+    });
+}
+
+#[test]
 fn editors_bind_only_to_registered_actions_with_one_string_field() {
     session(|app| {
         let bind =
@@ -239,7 +268,7 @@ fn editors_bind_only_to_registered_actions_with_one_string_field() {
                 .unwrap_err()
                 .contains("one str field")
         );
-        let number = BOOK.replace("text: str", "text: int").replace(
+        let number = BOOK.replacen("text: str", "text: int", 1).replace(
             "outline::replace req.text",
             "outline::replace req.text.show",
         );

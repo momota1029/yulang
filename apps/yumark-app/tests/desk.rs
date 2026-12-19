@@ -22,9 +22,7 @@ fn a_tab_keeps_its_latest_good_source_and_state_across_requests() {
     tab.reject(json!({"op":"click", "revision":2, "id":"outline"}));
     tab.reject(json!({"op":"click", "revision":2, "id":"add","source":BOOK}));
     tab.reject(json!({"op":"reload", "source":"my invalid = ("}));
-    tab.reject(
-        json!({"op":"reload", "source":BOOK.replace("show_app model.items", "show_app []")}),
-    );
+    tab.reject(json!({"op":"reload", "source":BOOK.replace("show_app state", "show_app []")}));
     check(&tab.exchange(&click(2)), 3, "第1章\n第2章", "章を追加");
 
     let edited = BOOK.replace("章を追加]", "さらに追加]");
@@ -56,14 +54,16 @@ fn check(reply: &Value, revision: u64, outline: &str, title: &str) {
     assert_eq!(reply["revision"], revision, "{reply}");
     assert_eq!(reply.as_object().unwrap().len(), 3);
     let tools = reply["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 3);
-    let edit = tools.iter().find(|t| t["name"] == "edit_outline").unwrap();
-    assert_eq!(edit["inputSchema"]["required"], json!(["text"]));
-    assert_eq!(edit["inputSchema"]["properties"]["text"]["type"], "string");
-    assert_eq!(
-        find(&reply["screen"], "outline").unwrap()["action"],
-        "edit_outline"
-    );
+    assert_eq!(tools.len(), 4);
+    for (id, name) in [
+        ("outline", "edit_outline"),
+        ("manuscript", "edit_manuscript"),
+    ] {
+        let edit = tools.iter().find(|t| t["name"] == name).unwrap();
+        assert_eq!(edit["inputSchema"]["required"], json!(["text"]));
+        assert_eq!(edit["inputSchema"]["properties"]["text"]["type"], "string");
+        assert_eq!(find(&reply["screen"], id).unwrap()["action"], name);
+    }
     assert!(
         find(&reply["screen"], "status")
             .unwrap()
@@ -72,18 +72,21 @@ fn check(reply: &Value, revision: u64, outline: &str, title: &str) {
     );
     let roots = reply["screen"].as_array().unwrap();
     assert_eq!(roots.len(), 3);
-    assert_eq!(roots[0]["kind"], "workspace");
-    assert!(roots[0].get("id").is_none());
     assert_eq!(
-        find(&roots[0]["children"], "outline").unwrap()["value"],
-        outline
+        roots[0],
+        json!({
+            "kind":"workspace",
+            "children":[
+                {"kind":"text","text":"原稿"},
+                {"kind":"editor","id":"manuscript","value":"","action":"edit_manuscript"}
+            ]
+        })
     );
     assert_eq!(roots[1]["kind"], "inbox");
     assert_eq!(roots[1]["id"], "tasks");
     assert_eq!(roots[1]["title"], "作業");
-    assert!(find(&roots[0]["children"], "actions").is_none());
     let tasks = roots[1]["children"].as_array().unwrap();
-    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks.len(), 4);
     assert_eq!(tasks[0]["kind"], "row");
     assert_eq!(tasks[0]["id"], "actions");
     let add = find(&tasks[0]["children"], "add").unwrap();
@@ -92,6 +95,10 @@ fn check(reply: &Value, revision: u64, outline: &str, title: &str) {
     assert_eq!(add["title"], title);
     assert_eq!(tasks[1]["kind"], "editor");
     assert_eq!(tasks[1]["id"], "status");
+    assert_eq!(tasks[2], json!({"kind":"text","text":"目次"}));
+    assert_eq!(tasks[3]["kind"], "editor");
+    assert_eq!(tasks[3]["id"], "outline");
+    assert_eq!(tasks[3]["value"], outline);
     assert_eq!(
         roots[2],
         json!({
@@ -231,7 +238,7 @@ fn oversized_replies_never_publish_a_new_program_or_frame() {
     let almost_full = json!({"op":"reload", "source":source(254 * 1024)});
     let accepted = tab.exchange(&almost_full);
     assert_eq!(accepted["revision"], 4, "{:?}", accepted.get("error"));
-    assert_eq!(accepted["tools"].as_array().unwrap().len(), 34);
+    assert_eq!(accepted["tools"].as_array().unwrap().len(), 35);
     let edit = json!({"op":"edit","revision":4,"id":"outline","value":"\"".repeat(48 * 1024)});
     overflow(tab.exchange(&edit));
     // A small event can still use the same revision and the previous list.

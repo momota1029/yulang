@@ -1,8 +1,8 @@
 # Yumark アプリを動かす
 
-[本の目次](examples/book.yu)は、ボタンと MCP クライアントから同じ操作を呼び出す。
-画面は Yumark で書き、操作と親の handler は Yulang で書く。
-画面は Rust ライブラリと CLI で検査できる。fuzukue の試作版は同じ木を GPUI で表示する。
+[本の見本](examples/book.yu)では、中央で原稿を書き、右側の Inbox で章を追加したり目次を編集したりできる。
+画面は Yumark で書き、操作と親の handler は Yulang で書く。登録した操作は MCP クライアントからも呼び出せる。
+Rust ライブラリと CLI で画面の木を検査できる。fuzukue の試作版は同じ木を GPUI で表示する。
 両者の役割は[アプリの設計メモ](../../notes/design/2026-12-19-yumark-app.md)を参照。
 
 ## 試す
@@ -17,12 +17,12 @@ cargo run --locked -p yumark-app -- serve "$book"
 ```
 
 `show` は初期画面、`click` は指定したボタンを順に押した後の画面を JSON で表示する。
-2 回押すと版は 3 になる。中央の目次と［章一覧］には「第1章」「第2章」の 2 行が並び、
+2 回押すと版は 3 になる。［作業］の目次と［章一覧］には「第1章」「第2章」の 2 行が並び、
 ［作業］には「追加　第2章」と表示される。
 次に押すボタンには「第3章」が入っている。
 
 `serve` は標準入力を待つ。手動で試す場合は次の 5 行を送る。
-同じプロセスに接続している間、目次はメモリ上に残る。標準入力を閉じると終了する。
+同じプロセスに接続している間、原稿と目次はメモリ上に残る。標準入力を閉じると終了する。
 
 ```jsonl
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"author","version":"1"},"capabilities":{}}}
@@ -33,7 +33,7 @@ cargo run --locked -p yumark-app -- serve "$book"
 ```
 
 `tools/call` の成功時は `content[0].text` に版と画面全体を JSON 文字列で返す。
-章を追加した後に、原稿のボタン名や `add_chapter` の本体を書き換え、次の操作で確かめられる。
+章を追加した後に、アプリのソースでボタン名や `add_chapter` の本体を書き換え、次の操作で確かめられる。
 `tools/list` と `tools/call` の直前にファイルを読み直す。操作一覧や説明が変わると
 `notifications/tools/list_changed` が応答に先立って届く。
 読み込みに失敗すると標準エラー出力に診断を出し、その要求も直前の正常な版で処理する。
@@ -44,12 +44,13 @@ cargo run --locked -p yumark-app -- serve "$book"
 
 ## 中央の作業領域と右側のタブを定義する
 
-[見本の末尾原稿](examples/book.yu)では、同じ目次を中央で編集し、右側のタブで参照できる。
+[見本の末尾原稿](examples/book.yu)では、原稿と目次に別々の編集操作を割り当てる。
+章の追加や取り消し、目次の編集で原稿の本文は変わらない。
 
 ```yu
 \workspace{
-# 目次
-\editor("outline", toc, "edit_outline")
+# 原稿
+\editor("manuscript", model.body, "edit_manuscript")
 }
 
 \inbox("tasks")[作業]{
@@ -58,6 +59,9 @@ cargo run --locked -p yumark-app -- serve "$book"
 }
 
 \editor("status", model.note)
+
+# 目次
+\editor("outline", toc, "edit_outline")
 }
 
 \inbox("chapters")[章一覧]{
@@ -79,19 +83,20 @@ cargo run --locked -p yumark-app -- serve "$book"
 ## ネイティブエディタから接続する
 
 fuzukue の環境変数 `FUZUKUE_YUMARK_APP` に `yumark-app` の実行ファイルの絶対パスを指定する。
-見本の `book.yu` を開き、［アプリ］を選ぶ。左の［＋］から空の作業領域を開くと、
-同じアプリが新しいタブで初期状態から起動する。fuzukue は作業領域ごとに
-`yumark-app desk` をファイル引数なしで起動する。
+左下の［本］から見本を開く。ソースから試す場合は `book.yu` を開いて［アプリ］を選ぶ。
+左の［＋］から空の作業領域を開くと、同じアプリが新しいタブで初期状態から起動する。
+fuzukue は作業領域ごとに `yumark-app desk` をファイル引数なしで起動する。
 
-［章を追加］を押し、別の作業領域に切り替えてみる。目次と通知は作業領域ごとに独立している。
-［ソース］を選んで `[章を追加]` を `[新規章]` に変える。
-追加済みの章を保ったままボタンの表示が変わる。
-中央の目次に「序章」と「本文」を 2 行で入力すると、［作業］に「目次を編集」と出る。
-［章一覧］を選ぶと編集後の 2 行を読める。
+中央の原稿に本文を書き、右の［作業］で［章を追加］を押す。
+同じタブの目次に「序章」と「本文」を 2 行で入力すると、「目次を編集」と出る。
+［章一覧］を選ぶと編集後の 2 行を読める。原稿と目次は作業領域ごとに独立している。
+`book.yu` の［ソース］で `[章を追加]` を `[新規章]` に変えると、
+本文と目次を保ったままボタンの表示が変わる。
 
-`\editor("outline", toc, "edit_outline")` は登録済みの操作を指定した入力欄である。
+`\editor("manuscript", model.body, "edit_manuscript")` と
+`\editor("outline", toc, "edit_outline")` はそれぞれ登録済みの操作を指定した入力欄である。
 操作の入力型は `str` のフィールドを一つだけ持つ構造体にする。欄の全文がその項目に入る。
-見本では空文字列で目次を空にし、改行を章の区切りとする。
+原稿は改行を含む本文をそのまま受け取る。目次では改行を章の区切りとし、空文字列で全章を消す。
 追加時に章題に含めた改行も、目次を編集した時点で章の区切りになる。
 `\editor("status", model.note)` は参照用である。
 3 引数の表記はアプリの展開処理が直接の Yumark コマンドを認識して実装する。
@@ -111,7 +116,8 @@ fuzukue の環境変数 `FUZUKUE_YUMARK_APP` に `yumark-app` の実行ファイ
 {"op":"reload","source":"…編集中のソース全文…"}
 {"op":"click","revision":1,"id":"add"}
 {"op":"edit","revision":2,"id":"outline","value":"序章\n本文"}
-{"op":"call","revision":3,"name":"add_chapter","arguments":{"title":"付録"}}
+{"op":"edit","revision":3,"id":"manuscript","value":"川沿いの道を歩く。\n\n橋の下で鳥が鳴いた。"}
+{"op":"call","revision":4,"name":"add_chapter","arguments":{"title":"付録"}}
 ```
 
 最初の `reload` でアプリを作り、以降は同じ VM の状態を保って再読込する。
@@ -157,7 +163,8 @@ my tools() = mcp::tool "add_chapter" add_chapter
 - 親の handler の内側で `tools()` を一度呼ぶ。見本の `book` は
   `outline::append` を受けて章を追加し、`activity::notice` をさらに上の `collect_notices` へ送る。
   `mcp::state()` で直前の文字列リストを受け取り、`show_app` に次の状態と文書を渡す。
-  見本が保存するのは章題の列で、通知はその操作の画面にだけ表示する。
+  見本ではリストの先頭に原稿の全文を置き、続けて章題を一つずつ入れる。
+  通知はその操作の画面にだけ表示する。原稿も目次もファイルには書き出さない。
 
 ## ホストから使う
 
