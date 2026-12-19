@@ -168,6 +168,13 @@ impl Preview {
         regular: Vec<u8>,
         bold: Vec<u8>,
     ) -> Result<Self, String> {
+        // An empty probe list requests the same repertoire as the native
+        // renderer. Explicit probes still work for custom font tests.
+        let symbols = if symbols.is_empty() {
+            measure::SYMBOLS
+        } else {
+            symbols
+        };
         let table = measure::table(&math, symbols, true)?;
         let mut arguments = vec!["--flow".into(), symbols.to_owned()];
         arguments.extend(table.values().map(|n| n.to_string()));
