@@ -70,6 +70,7 @@ pub(super) struct Link {
     // do not execute initializers.
     structures: HashMap<String, StructureDeclaration>,
     annotations: HashMap<Node, StructureAnnotation>,
+    imported_reference: bool,
     // Keep this lexical choice at the annotation, not at the site that
     // later specializes a function carrying the annotation.
     shadowed_std_types: HashSet<Node>,
@@ -130,6 +131,7 @@ impl StructureDeclaration {
 }
 
 enum StructureAnnotation {
+    StandardReference,
     Bare(String),
     Applied(String),
 }
@@ -181,6 +183,8 @@ pub(super) fn needs_link(node: Node) -> bool {
     node.kind() == K::ModDeclaration
         || file_import(&node).is_some()
         || bundled::request(&node).is_some()
+        || (node.kind() == K::UseDeclaration
+            && imports::Request::parse(&node).is_ok_and(|r| r.reference_names(&node).is_some()))
         || (node.kind() == K::UseDeclaration
             && reexports::visibility(&node).is_some()
             && imports::Request::parse(&node)
@@ -334,7 +338,9 @@ impl Link {
         // Open row inference may defer a type it cannot represent. Resolve
         // names first so a private or ambiguous annotation cannot disappear
         // on that path, even in an unused declaration.
-        if !link.structures.is_empty() || link.scopes.iter().any(|scope| !scope.children.is_empty())
+        if link.imported_reference
+            || !link.structures.is_empty()
+            || link.scopes.iter().any(|scope| !scope.children.is_empty())
         {
             for (i, item) in link.items.iter().enumerate() {
                 let mut walk = item.preorder();
@@ -373,6 +379,42 @@ impl Link {
                     }
                     if let Some(owner) = annotation {
                         link.annotations.insert(ty, owner);
+                    }
+                }
+            }
+        }
+        if link.imported_reference {
+            // Entry impls have no initializer slot, but their annotations
+            // still belong to the lexical module where the impl is defined.
+            for header in link
+                .headers
+                .iter()
+                .filter(|header| header.kind() == K::ImplDeclaration)
+            {
+                let mut walk = header.preorder();
+                while let Some(event) = walk.next() {
+                    let rowan::WalkEvent::Enter(ty) = event else {
+                        continue;
+                    };
+                    if ty.kind() == K::BracketRow {
+                        walk.skip_subtree();
+                        continue;
+                    }
+                    if ty.kind() != K::TypeExpression {
+                        continue;
+                    }
+                    let origin = link
+                        .header_reference_type(&ty)
+                        .map_err(|e| link.locate(&ty, e))?;
+                    if origin.is_some()
+                        && identifier(&ty).as_deref() == Ok("std")
+                        && ty.children().any(|n| n.kind() == K::TypePathTail)
+                    {
+                        link.shadowed_std_types.insert(ty.clone());
+                    }
+                    if origin == Some(true) {
+                        link.annotations
+                            .insert(ty, StructureAnnotation::StandardReference);
                     }
                 }
             }
@@ -420,15 +462,100 @@ impl Link {
     pub fn structure_annotation(&self, ty: &Node) -> Option<&str> {
         match self.annotations.get(ty)? {
             StructureAnnotation::Bare(owner) => Some(owner),
-            StructureAnnotation::Applied(_) => None,
+            StructureAnnotation::Applied(_) | StructureAnnotation::StandardReference => None,
         }
     }
 
     pub fn applied_structure_annotation(&self, ty: &Node) -> Option<&str> {
         match self.annotations.get(ty)? {
             StructureAnnotation::Applied(owner) => Some(owner),
-            StructureAnnotation::Bare(_) => None,
+            StructureAnnotation::Bare(_) | StructureAnnotation::StandardReference => None,
         }
+    }
+
+    pub fn imports_reference(
+        &self,
+        position: Option<usize>,
+        name: &str,
+        site: &Node,
+    ) -> Result<bool, Diagnostic> {
+        if !self.imported_reference {
+            return Ok(false);
+        }
+        Ok(self.value_key(position, name, site, false)?.as_deref()
+            == Some(super::prelude::REFERENCE_KEY))
+    }
+
+    fn impl_scope(&self, site: &Node) -> Option<usize> {
+        if !site.ancestors().any(|n| n.kind() == K::ImplDeclaration) {
+            return None;
+        }
+        let root = site.ancestors().last()?;
+        if self.entry.as_ref() == Some(&root) {
+            Some(0)
+        } else {
+            self.program_roots.get(&root).copied()
+        }
+    }
+
+    // Ordinary linked applications resolve this through At::path. An
+    // entry impl shares that namespace but has no initializer position.
+    pub fn header_reference_path(
+        &self,
+        site: &Node,
+        root: String,
+        tails: impl Iterator<Item = Node>,
+    ) -> Option<bool> {
+        if !self.imported_reference || root == "builtin" {
+            return None;
+        }
+        let scope = self.impl_scope(site)?;
+        self.lexical_module(scope, &root)?;
+        let mut path = vec![root];
+        let mut tails = tails.peekable();
+        while let Some(node) = tails.next() {
+            let name = identifier(&node).ok()?;
+            if tails.peek().is_none() {
+                let origin = self
+                    .namespace(scope, &path, site)
+                    .ok()
+                    .and_then(|from| self.export_origin(from, scope, &name, &node).ok());
+                if origin.is_some_and(|o| o.key == super::prelude::REFERENCE_KEY) {
+                    return Some(true);
+                }
+                // Otherwise leave resolution and diagnostics to the owning
+                // namespace. Only a shadowed standard spelling needs to
+                // suppress the implicit reference fallback.
+                return (name == "ref" && Prelude::reference_module(&path.join("::")))
+                    .then_some(false);
+            }
+            path.push(name);
+        }
+        None
+    }
+
+    fn header_reference_type(&self, ty: &Node) -> Result<Option<bool>, Diagnostic> {
+        let Ok(root) = identifier(ty) else {
+            return Ok(None);
+        };
+        let mut parts = ty.children().peekable();
+        parts.next_if(|n| n.kind() == K::BracketRow);
+        if parts.peek().is_some_and(|n| n.kind() == K::TypePathTail) {
+            Ok(self.header_reference_path(
+                ty,
+                root,
+                parts.take_while(|n| n.kind() == K::TypePathTail),
+            ))
+        } else {
+            Ok(Some(self.imports_reference(None, &root, ty)?))
+        }
+    }
+
+    pub fn reference_annotation(&self, ty: &Node) -> bool {
+        matches!(
+            self.annotations.get(ty),
+            Some(StructureAnnotation::StandardReference)
+        )
     }
 
     pub fn shadows_standard_type(&self, ty: &Node) -> bool {
@@ -444,7 +571,7 @@ impl Link {
         let mut parts = ty.children().peekable();
         parts.next_if(|n| n.kind() == K::BracketRow);
         let qualified = parts.peek().is_some_and(|n| n.kind() == K::TypePathTail);
-        if !qualified && self.structures.is_empty() {
+        if !qualified && self.structures.is_empty() && !self.imported_reference {
             return Ok((None, false));
         }
         let Ok(name) = identifier(ty) else {
@@ -479,6 +606,9 @@ impl Link {
             at.resolved(origin.key)
         };
         let shadows_std = qualified && name == "std";
+        if key == super::prelude::REFERENCE_KEY {
+            return Ok((Some(StructureAnnotation::StandardReference), shadows_std));
+        }
         let Some(decl) = self.structures.get(&key) else {
             return Ok((None, shadows_std));
         };

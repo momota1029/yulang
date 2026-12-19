@@ -174,6 +174,8 @@ impl Headers {
     }
 }
 
+pub(super) const REFERENCE_KEY: &str = "std::prelude::ref";
+
 pub(super) enum Module {
     Headers(Headers),
     Manuscript,
@@ -284,11 +286,15 @@ impl Prelude {
         Ok(module)
     }
 
+    pub(super) fn reference_module(path: &str) -> bool {
+        matches!(path, "std::prelude" | "std::control::var")
+    }
+
     // §8.5. These qualified names export the very same declaration from
     // the installed prelude. A custom prelude does not export either alias.
     pub(super) fn reference_export(&self, path: &str, name: &str) -> bool {
         self.standard_entry
-            && matches!(path, "std::prelude" | "std::control::var")
+            && Self::reference_module(path)
             && name == "ref"
             && self.exports.structures.contains_key(name)
     }

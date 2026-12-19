@@ -2039,6 +2039,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             self.schedule.invalid = Some(self.d.locate(&head, e));
                         })
                         .ok()?;
+                    if key == super::super::super::prelude::REFERENCE_KEY {
+                        return self.reference_call(parts, now);
+                    }
                     if let Some(owner) = at.link.structure(&key) {
                         return self.linked_shape_call(owner, parts, &head, now);
                     }
@@ -2052,6 +2055,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 && !matches!(name.as_str(), "true" | "false")
                 && self.marker.as_ref().is_none_or(|(m, _)| m != &head)
             {
+                if let Some(link) = self.d.link
+                    && link.imports_reference(self.position, &name, &head).ok()?
+                {
+                    return self.reference_call(parts, now);
+                }
                 if let Some(link) = self.d.link
                     && let Some(owner) = link.local_structure(self.position, &name, &head).ok()?
                 {
@@ -2131,14 +2139,25 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if head.kind() != K::IdentifierExpression {
                 return None;
             }
-            let (owner, path) = linked::member(
-                identifier(&head).ok()?,
-                path,
-                std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail)),
-            )
-            .ok()?;
+            let root = identifier(&head).ok()?;
+            let tails = std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail));
+            let header_reference;
+            let (owner, path) = if self.position.is_none()
+                && let Some(link) = self.d.link
+            {
+                let rest: Vec<_> = tails.collect();
+                header_reference = link.header_reference_path(
+                    &head,
+                    root.clone(),
+                    std::iter::once(path.clone()).chain(rest.iter().cloned()),
+                );
+                linked::member(root, path, rest.into_iter()).ok()?
+            } else {
+                header_reference = None;
+                linked::member(root, path, tails).ok()?
+            };
             let name = identifier(&path).ok()?;
-            if self.d.lib.reference_export(&owner, &name) {
+            if header_reference.unwrap_or_else(|| self.d.lib.reference_export(&owner, &name)) {
                 return self.reference_call(parts, now);
             }
             if owner == "builtin" && name == "abort" {

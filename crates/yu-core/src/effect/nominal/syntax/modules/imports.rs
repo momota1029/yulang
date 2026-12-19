@@ -178,6 +178,26 @@ impl Request {
         })
     }
 
+    // The executable-module loader must not initialize the prelude again.
+    // This catalogue entry handles named references; leave glob loading to
+    // the existing path until the full bundled export surface is available.
+    pub fn reference_names(&self, site: &Node) -> Option<String> {
+        if self.glob.is_some() {
+            return None;
+        }
+        let path = self.names.join("::");
+        if !Prelude::reference_module(&path) {
+            return None;
+        }
+        let mut only_references = true;
+        named_imports(site, self.single.clone(), self.end.clone(), |name, _| {
+            only_references &= name == "ref";
+            Ok(())
+        })
+        .ok()?;
+        only_references.then_some(path)
+    }
+
     pub fn library(&self) -> Option<(&'static str, Module)> {
         Module::values(&self.names.join("::"))
     }

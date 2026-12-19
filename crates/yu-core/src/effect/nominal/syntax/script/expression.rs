@@ -641,12 +641,19 @@ impl Driver<'_> {
         let mut rest = *tail;
         let first_tail = &rest[0];
         let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
+        let header_reference = if env.position.is_none()
+            && let Some(link) = self.link
+        {
+            link.header_reference_path(first, name.clone(), rest[..n].iter().cloned())
+        } else {
+            None
+        };
         let (name, leaf) = linked::member(name, rest[0].clone(), rest[1..n].iter().cloned())?;
         let path = identifier(&leaf)?;
         rest = &rest[n..];
         self.load_library(&name)?;
         // A lexical module was already handled by the caller.
-        let value = if self.lib.reference_export(&name, &path) {
+        let value = if header_reference.unwrap_or_else(|| self.lib.reference_export(&name, &path)) {
             self.construct_reference(env, &mut rest, site)?
         } else if let Some(key) = self.library_structure(&name, &path, site) {
             let arg = self.argument(env, &mut rest, site)?;
@@ -809,7 +816,9 @@ impl Driver<'_> {
                 let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
                 let key = at.path(first, &rest[..n])?;
                 rest = &rest[n..];
-                if let Some(owner) = at.link.structure(&key) {
+                if key == super::super::prelude::REFERENCE_KEY {
+                    self.construct_reference(env, &mut rest, site)?
+                } else if let Some(owner) = at.link.structure(&key) {
                     self.construct_shape(env, owner.to_owned(), &mut rest, site)?
                 } else {
                     self.linked_value(&key).cloned().ok_or_else(|| {
@@ -824,6 +833,11 @@ impl Driver<'_> {
                 && let Some(value) = env.local_at(name, first)
             {
                 self.force_argument(env, value)?
+            } else if env.get(name).is_none()
+                && let Some(link) = self.link
+                && link.imports_reference(env.position, name, first)?
+            {
+                self.construct_reference(env, &mut rest, site)?
             } else if env.get(name).is_none()
                 && let Some(link) = self.link
                 && let Some(owner) = link.local_structure(env.position, name, first)?

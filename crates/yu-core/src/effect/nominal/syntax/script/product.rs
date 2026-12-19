@@ -163,16 +163,17 @@ impl Driver<'_> {
             }
             parts.next_if(|part| part.kind() == K::BracketRow)?;
         }
+        let imported = self.link.is_some_and(|link| link.reference_annotation(ty));
         if let Some(first) = parts.next_if(|part| part.kind() == K::TypePathTail) {
-            if self.link.is_some_and(|link| link.shadows_standard_type(ty)) {
-                return None;
-            }
             let tails = std::iter::from_fn(|| parts.next_if(|part| part.kind() == K::TypePathTail));
             let (module, last) = linked::member(name, first, tails).ok()?;
-            if !self.lib.reference_export(&module, &identifier(&last).ok()?) {
+            if !imported
+                && (self.link.is_some_and(|link| link.shadows_standard_type(ty))
+                    || !self.lib.reference_export(&module, &identifier(&last).ok()?))
+            {
                 return None;
             }
-        } else if name != "ref" {
+        } else if !imported && name != "ref" {
             return None;
         }
         let (Some(row), Some(value), None) = (parts.next(), parts.next(), parts.next()) else {

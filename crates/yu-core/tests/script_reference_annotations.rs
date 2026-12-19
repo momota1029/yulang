@@ -580,3 +580,158 @@ f (std::data::opt::opt {value:17})"#;
     let compiled = lib.compile_script(shadow.into()).unwrap();
     assert_eq!(compiled.run(&mut vec![], 100).unwrap(), ["17"]);
 }
+
+#[test]
+fn named_imports_keep_the_standard_reference_constructor_and_annotation() {
+    let lib = Prelude::standard().unwrap();
+    for (imports, name) in [
+        ("use std::prelude::ref", "ref"),
+        ("use std::prelude::ref as rtype", "rtype"),
+        ("use std::control::var::{ref as rtype}", "rtype"),
+        (
+            "use std::prelude::ref as rtype\nuse std::control::var::ref as rtype",
+            "rtype",
+        ),
+        (
+            "mod front:\n    pub use std::prelude::ref as rtype",
+            "front::rtype",
+        ),
+        (
+            "mod front:\n    pub use std::prelude::ref as rtype\nuse front::rtype as again",
+            "again",
+        ),
+    ] {
+        let source = format!(
+            "{imports}\npub read(r: {name} 'e int) = r.get()\nread ({name} {{run: \\f -> {{f 7; ()}}}})"
+        );
+        let (script, types) = lib
+            .inspect_script(source.clone().into())
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), ["7"], "{source}");
+        // A re-exported type constructor does not create an initialized
+        // value or a spurious entry in the public function type report.
+        assert_eq!(
+            types,
+            [("read".into(), Some("ref 'e int -> ['e] int".into()))],
+            "{source}"
+        );
+        let bad = source.replace("f 7", "f \"wrong\"");
+        assert_eq!(
+            lib.inspect_script(bad.clone().into())
+                .err()
+                .map(|e| e.cause),
+            Some(Cause::InconsistentTypes),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn named_reference_import_does_not_capture_lexical_declarations() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"mod std:
+    pub mod prelude:
+        pub struct ref { own: int }
+use std::prelude::ref as local
+my x: local = local {own: 7}
+x.own"#;
+    assert_eq!(
+        lib.compile_script(source.into())
+            .unwrap()
+            .run(&mut vec![], 100)
+            .unwrap(),
+        ["7"]
+    );
+    let source = r#"use std::prelude::ref as rtype
+pub apply(rtype: int -> int) = rtype 6
+apply (\x -> x + 1)"#;
+    assert_eq!(
+        lib.compile_script(source.into())
+            .unwrap()
+            .run(&mut vec![], 100)
+            .unwrap(),
+        ["7"]
+    );
+}
+
+#[test]
+fn entry_impls_use_the_lexical_reference_alias() {
+    let lib = Prelude::standard().unwrap();
+    for (imports, reference) in [
+        ("use std::prelude::ref as rtype", "rtype"),
+        (
+            "mod front:\n    pub use std::control::var::ref as rtype",
+            "front::rtype",
+        ),
+    ] {
+        let source = format!(
+            r#"{imports}
+role Measure 'a:
+    our a.score: int
+impl bool: Measure:
+    our b.score = {{
+        my r: {reference} _ int = {reference} {{run: \f -> {{f 7; ()}}}}
+        r.get()
+    }}
+true.score"#
+        );
+        let script = lib
+            .compile_script(source.clone().into())
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), ["7"]);
+        let bad = source.replace("f 7", "f \"wrong\"");
+        assert_eq!(
+            lib.compile_script(bad.clone().into())
+                .err()
+                .map(|e| e.cause),
+            Some(Cause::InconsistentTypes),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn imported_reference_constructor_retains_the_actual_operation_row() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"use std::control::var::{ref as rtype}
+pub act ask:
+    pub get: () -> int
+pub make (): rtype _ int = rtype {run: \f -> {f (ask::get()); ()}}
+pub read (r: rtype 'e int) = r.get()
+my handle (a:[ask] _) = catch a: ask::get(), k -> k 7
+handle (read (make()))"#;
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("() -> ref '[ask] int"));
+    assert_eq!(types[1].1.as_deref(), Some("ref 'e int -> ['e] int"));
+    assert_eq!(script.run(&mut vec![], 100).unwrap(), ["7"]);
+}
+
+#[test]
+fn reference_imports_leave_impl_primitive_and_effect_paths_alone() {
+    let lib = Prelude::standard().unwrap();
+    const PRIMITIVE: &str = r#"mod builtin:
+    pub marker = 1
+role Measure 'a:
+    our a.score: int
+impl bool: Measure:
+    our b.score = if b: 7 else: builtin::abort "not measured"
+true.score"#;
+    const EFFECT: &str = r#"role Measure 'a:
+    type effects
+    our a.score: [effects] int
+impl bool: Measure:
+    type effects = [std::io::console::out]
+    our b.score = {say "seen"; 7}
+true.score"#;
+    for (source, expected_output) in [(PRIMITIVE, ""), (EFFECT, "seen\n")] {
+        for import in ["", "use std::prelude::ref as rtype\n"] {
+            let text = format!("{import}{source}");
+            let script = lib
+                .compile_script(text.clone().into())
+                .unwrap_or_else(|e| panic!("{text}: {e:?}"));
+            let mut out = Vec::new();
+            assert_eq!(script.run(&mut out, 100).unwrap(), ["7"]);
+            assert_eq!(out, expected_output.as_bytes());
+        }
+    }
+}
