@@ -251,6 +251,66 @@ handle (read (make()))
 }
 
 #[test]
+fn qualified_reference_constructors_share_the_standard_type_and_run_field() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"pub act ask:
+    pub get: () -> int
+pub make (): ref _ int = REFERENCE {run: \f -> {f (ask::get()); ()}}
+pub read (r: ref 'e int) = r.get()
+my handle (a:[ask] _) = catch a: ask::get(), k -> k 7
+handle (read (make()))
+"#;
+    for constructor in ["ref", "std::prelude::ref", "std::control::var::ref"] {
+        let good = source.replace("REFERENCE", constructor);
+        let (script, types) = lib.inspect_script(good.clone().into()).unwrap();
+        assert_eq!(types[0].1.as_deref(), Some("() -> ref '[ask] int"));
+        assert_eq!(types[1].1.as_deref(), Some("ref 'e int -> ['e] int"));
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), ["7"]);
+
+        let bad = good.replace("f (ask::get())", "f \"wrong\"");
+        let error = lib.inspect_script(bad.into()).err().unwrap();
+        assert_eq!(
+            error.cause,
+            Cause::InconsistentTypes,
+            "{constructor}: {error:?}"
+        );
+    }
+    let grouped = r#"my r: ref _ int = REFERENCE({run: \f -> {f 7; ()}})
+r.get()
+"#;
+    for constructor in ["ref", "std::prelude::ref", "std::control::var::ref"] {
+        let good = grouped.replace("REFERENCE", constructor);
+        assert_eq!(
+            lib.compile_script(good.clone().into())
+                .unwrap()
+                .run(&mut vec![], 100)
+                .unwrap(),
+            ["7"]
+        );
+        let extra = good.replace("}})", "}}, 8)");
+        let error = lib.compile_script(extra.into()).err().unwrap();
+        assert_eq!(
+            error.cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::CallTail)
+        );
+    }
+    let absent = source.replace("REFERENCE", "absent::ref");
+    assert!(lib.inspect_script(absent.into()).is_err());
+    let foreign = r#"mod external:
+    pub struct ref { own: int }
+my r = external::ref {own: 2}
+r.own
+"#;
+    assert_eq!(
+        lib.compile_script(foreign.into())
+            .unwrap()
+            .run(&mut vec![], 100)
+            .unwrap(),
+        ["2"]
+    );
+}
+
+#[test]
 fn only_the_resolved_standard_path_can_mean_a_builtin_reference() {
     let lib = Prelude::standard().unwrap();
     let module = r#"mod std:

@@ -789,6 +789,30 @@ assert.deepEqual(canonicalReference.roots, ['"start"']);
 assert.equal(run(referenceCenter.replace('"start"', "7")).error.message, "InconsistentTypes");
 assert.ok(run(referenceCenter.replaceAll("std::prelude::ref", "absent::ref")).error);
 
+const referenceConstructor = `pub make (): ref _ str = REFERENCE {run: \\f -> {f "made"; ()}}
+make().get()`;
+const unqualifiedConstructor = run(referenceConstructor.replace("REFERENCE", "ref"));
+assert.equal(unqualifiedConstructor.error, null);
+assert.deepEqual(unqualifiedConstructor.roots, ['"made"']);
+for (const constructor of ["std::prelude::ref", "std::control::var::ref"]) {
+    const source = referenceConstructor.replace("REFERENCE", constructor);
+    const qualifiedConstructor = run(source);
+    assert.equal(qualifiedConstructor.error, null);
+    assert.deepEqual(qualifiedConstructor.types, unqualifiedConstructor.types);
+    assert.deepEqual(qualifiedConstructor.roots, unqualifiedConstructor.roots);
+    const invalid = source.replace('"made"', "7");
+    const start = Buffer.byteLength(source.slice(0, source.indexOf('"made"')));
+    const changed = edit(start, start + '"made"'.length, "7");
+    assert.deepEqual(changed.error, JSON.parse(new Playground().run(invalid)).error);
+    assert.equal(changed.error.message, "InconsistentTypes");
+    // Rejected edits leave the last successful source intact.
+    const restored = edit(start, start + '"made"'.length, '"made"');
+    assert.equal(restored.error, null);
+    assert.deepEqual(restored.types, unqualifiedConstructor.types);
+    assert.deepEqual(restored.roots, unqualifiedConstructor.roots);
+}
+assert.ok(run(referenceConstructor.replace("REFERENCE", "absent::ref")).error);
+
 const closedTupleReference = '{my $cell = (7,"s"); my r: std::prelude::ref _ (int,str) = &cell; my a = r; a.update(\\v -> (v.0+1,"t")); (r.get(),$cell)}';
 const closedTupleResult = run(closedTupleReference);
 assert.equal(closedTupleResult.error, null);
