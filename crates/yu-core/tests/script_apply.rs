@@ -320,3 +320,31 @@ fn fold_step_can_bind_a_unit_accumulator_before_the_element() {
 }"#;
     assert_eq!(run(src).0, ["2080"]);
 }
+
+#[test]
+fn a_colon_after_arguments_keeps_the_enclosing_argument_a_statement_block() {
+    // Like \drawing(..., { ... }) in a manuscript. All the outer
+    // statements end in a colon application, but "scope pen(1)" is
+    // not a record field. Preserve handler boundaries and draw order.
+    let src = r#"act canvas:
+    our put: str -> ()
+
+my collect(body: [canvas] ()) = catch body:
+    canvas::put item, k -> [item] + collect(k())
+    () -> []
+my drawing(width: int, height: int, body: [canvas] ()) = collect body
+my draw item = canvas::put item
+my scope(tag: str, body: [canvas] ()) =
+    my items = collect body
+    draw(tag + items.join(","))
+my pen n = n.show
+my line n = "L" + n.show
+drawing(24, 12, {
+    scope pen(1):
+        scope pen(2):
+            draw:line 3
+            draw:line 4
+    draw:line 5
+})"#;
+    assert_eq!(run(src).0, [r#"["12L3,L4", "L5"]"#]);
+}

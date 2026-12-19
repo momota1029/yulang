@@ -213,15 +213,17 @@ pub(super) fn argument_record(arg: &Node) -> Option<Node> {
         return Some(arg.clone());
     }
     let block = one(arg, K::BracedStatementBlockExpression).ok()?;
-    block
-        .children()
-        .all(|n| {
-            n.kind() == K::BlockStatementSeparator
-                || n.first_child()
-                    .and_then(|c| c.last_child())
-                    .is_some_and(|c| c.kind() == K::ColonApplicationTail)
+    // A colon can also end a call like `scope scale(2,3): ...`. Only
+    // recognize the field shorthand when every head matches record_field.
+    let fields = super::super::acts::statements(&block).all(|stmt| {
+        one(&stmt, K::OperatorChain).is_ok_and(|chain| {
+            chain
+                .children()
+                .map(|n| n.kind())
+                .eq([K::IdentifierExpression, K::ColonApplicationTail])
         })
-        .then_some(block)
+    });
+    fields.then_some(block)
 }
 
 // A missing key denotes a spread. Both passes must evaluate a hidden
