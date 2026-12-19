@@ -1,17 +1,18 @@
-//! Typeset the spelling of a single embedding in an isolated editor.
-//! Both sides of the native protocol use UTF-8 byte offsets.
+//! Typeset the spelling of one embedding. All offsets here are UTF-8 bytes.
+#[cfg(not(target_arch = "wasm32"))]
 mod draft;
+#[cfg(any(target_arch = "wasm32", test))]
+mod projection;
 
-use super::{
-    origins::Entry,
-    proof::{Preview, Proof},
-};
+#[cfg(not(target_arch = "wasm32"))]
+use super::proof::Preview;
+use super::{origins::Entry, proof::Proof};
+#[cfg(not(target_arch = "wasm32"))]
+use std::{collections::HashMap, sync::Arc};
 use std::{
-    collections::HashMap,
     fmt::Write,
     ops::Range,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 use yu_core::effect::nominal::syntax::SourceFile;
 
@@ -22,6 +23,7 @@ pub struct Reveal {
     pub end: usize,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct DraftMapping {
     target: Reveal,
     source: String,
@@ -29,6 +31,7 @@ pub(crate) struct DraftMapping {
 }
 
 impl Reveal {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn compose(
         &self,
         canonical: &Proof,
@@ -40,16 +43,7 @@ impl Reveal {
         let target = self.start..self.end;
         let raw = original.get(target.clone())?;
         let root = Path::new(&canonical.entry);
-        let entry = canonical
-            .entries
-            .iter()
-            .find(|e| e.kind == "embedding" && e.source == target && self.owns(root, e))?;
-        let block = raw.starts_with("$$")
-            || !canonical.entries.iter().any(|e| {
-                e.placement.paragraph == entry.placement.paragraph
-                    && self.owns(root, e)
-                    && (e.source.end <= self.start || e.source.start >= self.end)
-            });
+        let (entry, block) = self.embedding(canonical, raw)?;
         // Only extend block eligibility to an actual placed panel. A user
         // command with the same spelling elsewhere keeps the ordinary rules.
         if block
@@ -59,9 +53,6 @@ impl Reveal {
                     && (area.first..area.end).contains(&entry.placement.paragraph)
             })
         {
-            return None;
-        }
-        if !eligible(raw, block) {
             return None;
         }
         let (source, replacement) = replace(original, target, block);
@@ -79,6 +70,20 @@ impl Reveal {
             &mut view.entries,
         )?;
         Some(view)
+    }
+
+    fn embedding<'a>(&self, canonical: &'a Proof, raw: &str) -> Option<(&'a Entry, bool)> {
+        let root = Path::new(&canonical.entry);
+        let entry = canonical.entries.iter().find(|e| {
+            e.kind == "embedding" && e.source == (self.start..self.end) && self.owns(root, e)
+        })?;
+        let block = raw.starts_with("$$")
+            || !canonical.entries.iter().any(|e| {
+                e.placement.paragraph == entry.placement.paragraph
+                    && self.owns(root, e)
+                    && (e.source.end <= self.start || e.source.start >= self.end)
+            });
+        eligible(raw, block).then_some((entry, block))
     }
 
     fn owns(&self, root: &Path, entry: &Entry) -> bool {
@@ -208,11 +213,25 @@ fn numbered(mut command: &str) -> bool {
     }
 }
 
+// Match write_text in std::mark. A stray carriage return is also a
+// newline here, so the draft cannot smuggle a command across records.
+fn records(text: &str) -> String {
+    let mut out = String::new();
+    for (i, line) in text.replace("\r\n", "\n").split(['\r', '\n']).enumerate() {
+        if i != 0 {
+            out.push_str("newline\n");
+        }
+        writeln!(out, "text {line}").unwrap();
+    }
+    out
+}
+
 struct Replacement {
     call: Range<usize>,
     end: usize,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn replace(original: &str, target: Range<usize>, block: bool) -> (String, Replacement) {
     let mut text = original[..target.start].to_owned();
     if block {
@@ -245,7 +264,7 @@ fn replace(original: &str, target: Range<usize>, block: bool) -> (String, Replac
     (text, Replacement { call, end })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use yu_core::typeset::pdf::Placement;

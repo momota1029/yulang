@@ -13,6 +13,7 @@ mod preview_cache;
 mod print;
 #[allow(dead_code)] // standalone proof sheets
 mod scene;
+mod spelling;
 mod texts;
 
 mod proof;

@@ -84,6 +84,17 @@ impl Book {
         }
     }
 
+    /// Left edges by page parity, body width and lower edge, in points.
+    /// The Wasm preview is compiled as a separate adapter crate.
+    #[doc(hidden)]
+    pub fn preview_area(&self) -> ([f32; 2], f32, f32) {
+        (
+            [self.left(0), self.left(1)],
+            self.width() as f32,
+            self.settings.margin_y + self.height(),
+        )
+    }
+
     pub(crate) fn width(&self) -> f64 {
         self.frame.map_or_else(
             || {

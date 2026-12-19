@@ -1,7 +1,6 @@
 //! Reuse one expansion while its spelling changes. The temporary program
 //! stays frozen. Only its literal text records enter the next layout.
-use super::{DraftMapping, Path, Proof, Reveal, eligible, replace};
-use std::fmt::Write;
+use super::{DraftMapping, Path, Proof, Reveal, eligible, records, replace};
 
 impl Reveal {
     pub(crate) fn rewrite(
@@ -74,19 +73,6 @@ impl Reveal {
             },
         ))
     }
-}
-
-// Match write_text in std::mark. A stray carriage return is also a
-// newline here, so the draft cannot smuggle a command across records.
-fn records(text: &str) -> String {
-    let mut out = String::new();
-    for (i, line) in text.replace("\r\n", "\n").split(['\r', '\n']).enumerate() {
-        if i != 0 {
-            out.push_str("newline\n");
-        }
-        writeln!(out, "text {line}").unwrap();
-    }
-    out
 }
 
 impl DraftMapping {

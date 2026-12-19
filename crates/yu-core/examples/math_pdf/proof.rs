@@ -1,4 +1,7 @@
 //! One in-memory typesetting session for the native editor and Wasm.
+#[cfg(any(target_arch = "wasm32", test))]
+mod reveal;
+
 use super::{bibliography, canvas, measure, now, origins, print, scene, texts};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::effect::nominal::syntax::script::FrozenBoxes;
@@ -32,8 +35,7 @@ pub struct Preview {
     fonts: [Data; 3],
     tables: Rc<[measure::Table; 1]>,
     arguments: Vec<String>,
-    #[cfg(not(target_arch = "wasm32"))]
-    retain: bool,
+    editing: bool,
     #[cfg(not(target_arch = "wasm32"))]
     saved: Option<Saved>,
 }
@@ -86,7 +88,6 @@ pub struct Frame {
     pub compile: f64,
     pub execute: f64,
     pub layout: f64,
-    #[cfg(not(target_arch = "wasm32"))]
     pub area: TextArea,
 }
 
@@ -126,7 +127,6 @@ fn slide_index(paragraphs: &[mixed::Paragraph]) -> Vec<SlideInfo> {
 
 /// Body geometry in points for temporary, editor-side line breaking.
 /// Page and paragraph indices are zero based.
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Serialize)]
 pub struct TextArea {
     pub left: [f32; 2],
@@ -136,7 +136,9 @@ pub struct TextArea {
     pub em: f32,
     pub columns_at: Option<usize>,
     pub gutter: f32,
+    #[cfg(not(target_arch = "wasm32"))]
     pub wide: Vec<usize>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub panels: Vec<PlacedArea>,
 }
 
@@ -205,6 +207,8 @@ pub struct Proof {
     pub(crate) entries: Vec<origins::Entry>,
     pub(crate) starts: Vec<usize>,
     pub(crate) edition: print::Edition,
+    #[cfg(any(target_arch = "wasm32", test))]
+    captured: Option<reveal::Captured>,
 }
 
 // One splice per visible page and a separate one for the source map.
@@ -235,6 +239,10 @@ fn changes<'a, T>(old: &[T], new: &'a [T], same: impl Fn(&T, &T) -> bool) -> Spl
 impl Proof {
     /// Export this immutable revision, including offscreen pages.
     pub fn pdf(&self) -> Result<Vec<u8>, String> {
+        #[cfg(target_arch = "wasm32")]
+        if self.captured.is_none() {
+            return Err("transient spelling has no PDF".into());
+        }
         self.edition.pdf()
     }
 
@@ -307,8 +315,7 @@ impl Preview {
             fonts: self.fonts.clone(),
             tables: self.tables.clone(),
             arguments: self.arguments.clone(),
-            #[cfg(not(target_arch = "wasm32"))]
-            retain: true,
+            editing: true,
             #[cfg(not(target_arch = "wasm32"))]
             saved: None,
         }
@@ -342,8 +349,7 @@ impl Preview {
             fonts: [regular.into(), bold.into(), math.into()],
             tables: Rc::new([table]),
             arguments,
-            #[cfg(not(target_arch = "wasm32"))]
-            retain: false,
+            editing: false,
             #[cfg(not(target_arch = "wasm32"))]
             saved: None,
         })
@@ -475,7 +481,7 @@ impl Preview {
             compile: compiled - start,
             execute: ran - compiled,
             #[cfg(not(target_arch = "wasm32"))]
-            panels: if self.retain {
+            panels: if self.editing {
                 PanelPass::Transient
             } else {
                 PanelPass::Resolve(script)
@@ -483,7 +489,7 @@ impl Preview {
             ran,
         })?;
         #[cfg(not(target_arch = "wasm32"))]
-        if self.retain
+        if self.editing
             || proof.frame.area.panels.iter().any(|p| {
                 p.source
                     .as_ref()
@@ -497,7 +503,17 @@ impl Preview {
                 boxes: boxes.freeze(),
                 texts,
             });
+            return Ok(proof);
         }
+        #[cfg(any(target_arch = "wasm32", test))]
+        let proof = Proof {
+            captured: (!self.editing).then(|| reveal::Captured {
+                commands,
+                source: source.clone(),
+                files: script.render_sources().to_vec(),
+            }),
+            ..proof
+        };
         Ok(proof)
     }
 }
@@ -704,6 +720,7 @@ impl Layout<'_> {
         })?;
         starts.resize(pages.len() + 1, entries.len());
         let slides = slide_index(&paragraphs);
+        let (left, width, bottom) = book.preview_area();
         let frame = Frame {
             width: book.settings.width,
             height: book.settings.height,
@@ -718,16 +735,17 @@ impl Layout<'_> {
             compile,
             execute,
             layout: now() - ran,
-            #[cfg(not(target_arch = "wasm32"))]
             area: TextArea {
-                left: [book.left(0), book.left(1)],
-                width: book.width() as f32,
-                bottom: book.settings.margin_y + book.height(),
+                left,
+                width,
+                bottom,
                 leading: book.settings.leading,
                 em: book.settings.size,
                 columns_at: book.columns.map(|c| c.start),
                 gutter: book.columns.map_or(0., |c| c.gutter),
+                #[cfg(not(target_arch = "wasm32"))]
                 panels: fixed_areas(&paragraphs, sources, &slides),
+                #[cfg(not(target_arch = "wasm32"))]
                 wide: paragraphs
                     .iter()
                     .enumerate()
@@ -737,6 +755,8 @@ impl Layout<'_> {
             slides,
         };
         Ok(Proof {
+            #[cfg(any(target_arch = "wasm32", test))]
+            captured: None,
             entry: entry.to_owned(),
             frame,
             edition: print::Edition {
