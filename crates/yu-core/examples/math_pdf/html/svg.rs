@@ -1,0 +1,281 @@
+//! Draw the immutable math boxes used by the PDF painter. No PDF conversion,
+//! browser font dependency or second execution of the author's program.
+use super::super::{
+    fonts,
+    measure::{self, Table},
+    outline::Path,
+    scene::{Mark, Scene},
+    texts::Texts,
+};
+use rustybuzz::ttf_parser::{Face, GlyphId};
+use std::{
+    collections::{BTreeSet, HashSet},
+    fmt::Write,
+    fs,
+};
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{Host, Script},
+};
+
+pub(super) struct Formula<'a> {
+    pub content: &'a str,
+    pub display: bool,
+    pub face: usize,
+}
+
+impl Formula<'_> {
+    fn literals(&self) -> impl Iterator<Item = String> {
+        self.content.split('<').filter_map(|part| {
+            let (tag, text) = part.split_once('>')?;
+            (tag == "mtext" || tag.starts_with("mo form=")).then(|| {
+                text.replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .replace("&amp;", "&")
+            })
+        })
+    }
+}
+
+struct Renderer {
+    math: Vec<u8>,
+    bodies: Vec<Result<Vec<u8>, String>>,
+    table: Table,
+    texts: Texts,
+    args: Vec<String>,
+}
+
+impl Renderer {
+    fn new(cells: &[Formula<'_>]) -> Result<Self, String> {
+        let mut literals = BTreeSet::new();
+        let mut symbols: BTreeSet<_> = fonts::SYMBOLS.chars().collect();
+        for cell in cells {
+            literals.extend(cell.literals());
+            for word in cell.content.split('<') {
+                if let Some(("mi" | "mn" | "mo", value)) = word.split_once('>') {
+                    symbols.extend(value.chars());
+                }
+            }
+        }
+        let read = |name| fs::read(fonts::locate(name)?).map_err(|e| format!("{name}: {e}"));
+        let math = read(fonts::MATH)?;
+        let face = Face::parse(&math, 0).map_err(|e| e.to_string())?;
+        let symbols: String = symbols
+            .into_iter()
+            .filter(|&c| {
+                face.glyph_index(c)
+                    .filter(|id| id.0 != 0)
+                    .and_then(|id| face.glyph_bounding_box(id))
+                    .is_some()
+            })
+            .collect();
+        let table = measure::table(&math, &symbols, true)?;
+        let mut args = vec!["--flow".into(), symbols];
+        args.extend(table.values().map(|n| n.to_string()));
+        let bodies = if literals.is_empty() {
+            Vec::new()
+        } else {
+            fonts::BODY.into_iter().map(read).collect()
+        };
+        // Keep the slot numbers even when only one body font is available.
+        // Report a missing file only when that face is used by a literal.
+        let files = bodies
+            .iter()
+            .map(|font| font.as_deref().unwrap_or_default());
+        let texts = Texts::prepare(files, &mut args, literals);
+        Ok(Self {
+            math,
+            bodies,
+            table,
+            texts,
+            args,
+        })
+    }
+
+    fn compose(&self, start: usize, cells: &[Formula<'_>]) -> Result<Vec<String>, String> {
+        // Share the checked standard program between edits. Only a fixed
+        // in-memory resource can be read, even for untrusted formula text.
+        thread_local! {
+            static CELLS: Result<Script, String> = Prelude::standard()
+                .map_err(|e| format!("math prelude: {e:?}"))
+                .and_then(|lib| lib.compile_script(include_str!("cells.yu").into())
+                    .map_err(|e| format!("math renderer: {e:?}")));
+        }
+        let mut input = String::new();
+        for cell in cells {
+            if cell.literals().next().is_some() {
+                let font = self
+                    .bodies
+                    .get(cell.face)
+                    .ok_or_else(|| format!("unknown body font {}", cell.face))?;
+                font.as_ref().map_err(Clone::clone)?;
+            }
+            if !input.is_empty() {
+                input.push('\n');
+            }
+            if !cell.display {
+                input.push_str("paragraph:0:\n");
+            }
+            let kind = if cell.display { "display" } else { "inline" };
+            write!(input, "{kind}:{}:{}", cell.face, cell.content).unwrap();
+        }
+        let mut commands = Vec::new();
+        CELLS.with(|checked| {
+            let script = checked.as_ref().map_err(Clone::clone)?;
+            script
+                .run_with_resources(&mut commands, 65_536, Host::Preview, &self.args, |key| {
+                    if key == "cells" {
+                        Ok(input.as_str().into())
+                    } else {
+                        Err(format!("unexpected resource {key}"))
+                    }
+                })
+                .map_err(|e| format!("{e:?}"))?;
+            Ok::<_, String>(())
+        })?;
+        let mut objects = Vec::with_capacity(cells.len());
+        let (scene, _, _) = Scene::flow_with_objects(
+            std::str::from_utf8(&commands).map_err(|e| e.to_string())?,
+            std::slice::from_ref(&self.table),
+            1_000_000,
+            None,
+            &self.texts,
+            |object| objects.push(object),
+        )?;
+        if objects.len() != cells.len() {
+            return Err("wrong number of SVG formulas".into());
+        }
+        let mut faces = vec![Face::parse(&self.math, 0).ok()];
+        faces.extend(
+            self.bodies
+                .iter()
+                .map(|font| Face::parse(font.as_ref().ok()?, 0).ok()),
+        );
+        let mut out = Vec::with_capacity(cells.len());
+        for object in objects {
+            let mut image = Image {
+                index: start + out.len(),
+                ..Image::default()
+            };
+            scene.visit_box(object.id, |x, y, mark| {
+                let (x, y) = (x as f32, y as f32);
+                match mark {
+                    Mark::Glyph(_, slot, size) => {
+                        image.glyph(&faces, 0, self.table.glyphs[slot].id, size, x, y);
+                    }
+                    Mark::Text(i, size) => {
+                        let (face, _, run) = &self.texts.runs[i];
+                        let mut pen = x;
+                        for g in &run.glyphs {
+                            let id = g.glyph_id.to_u32() as u16;
+                            let gx = pen + g.x_offset * f32::from(size);
+                            let gy = y - g.y_offset * f32::from(size);
+                            image.glyph(&faces, face + 1, id, size, gx, gy);
+                            pen += g.x_advance * f32::from(size);
+                        }
+                    }
+                    Mark::Stroke(dx, dy, w) => {
+                        write!(image.marks, "<path stroke='currentColor' stroke-width='{w}' d='M{x} {y}l{dx} {dy}'/>").unwrap();
+                    }
+                }
+            });
+            out.push(image.finish(object.width, object.up, object.down)?);
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Default)]
+struct Image {
+    index: usize,
+    used: HashSet<(usize, u16)>,
+    defs: String,
+    marks: String,
+    missing: Option<u16>,
+}
+impl Image {
+    fn glyph(
+        &mut self,
+        faces: &[Option<Face<'_>>],
+        slot: usize,
+        id: u16,
+        size: u16,
+        x: f32,
+        y: f32,
+    ) {
+        let face = faces[slot].as_ref().expect("measured font");
+        let key = format!("yu-{}-{slot}-{id}", self.index);
+        if self.used.insert((slot, id)) {
+            let mut path = Path(String::new());
+            let glyph = GlyphId(id);
+            if face.outline_glyph(glyph, &mut path).is_none() {
+                // Spaces in shaped text can have an advance but no ink.
+                if slot == 0 || face.glyph_bounding_box(glyph).is_some() {
+                    self.missing = Some(id);
+                }
+                self.used.remove(&(slot, id));
+                return;
+            }
+            write!(self.defs, "<path id='{key}' d='{}'/>", path.0).unwrap();
+        }
+        let scale = f32::from(size) / f32::from(face.units_per_em());
+        write!(
+            self.marks,
+            "<use href='#{key}' transform='translate({x} {y}) scale({scale} -{scale})'/>"
+        )
+        .unwrap();
+    }
+
+    fn finish(self, width: u32, up: u32, down: u32) -> Result<String, String> {
+        if let Some(id) = self.missing {
+            return Err(format!("missing outline for glyph {id}"));
+        }
+        let height = up.checked_add(down).ok_or("SVG height overflow")?;
+        if height == 0 || width == 0 {
+            return Err("empty SVG formula".into());
+        }
+        let em = |n| f64::from(n) / 1000.;
+        Ok(format!(
+            "<svg aria-hidden='true' focusable='false' xmlns='http://www.w3.org/2000/svg' viewBox='0 -{up} {width} {height}' style='width:{}em;height:{}em;vertical-align:-{}em' fill='currentColor'><defs>{}</defs>{}</svg>",
+            em(width),
+            em(height),
+            em(down),
+            self.defs,
+            self.marks
+        ))
+    }
+}
+
+// Retry the fixed, effect-free layout of the cells in smaller groups on
+// failure. A missing symbol must not change the rest of the page.
+pub fn images(cells: &[Formula<'_>]) -> Vec<Option<String>> {
+    fn batch(renderer: &Renderer, cells: &[Formula<'_>], result: &mut Vec<Option<String>>) {
+        match renderer.compose(result.len(), cells) {
+            Ok(images) => result.extend(images.into_iter().map(Some)),
+            Err(e) if cells.len() == 1 => {
+                eprintln!(
+                    "math_pdf: formula {} displayed as MathML: {e}",
+                    result.len() + 1
+                );
+                result.push(None);
+            }
+            Err(_) => {
+                let (left, right) = cells.split_at(cells.len() / 2);
+                batch(renderer, left, result);
+                batch(renderer, right, result);
+            }
+        }
+    }
+    if cells.is_empty() {
+        return vec![];
+    }
+    let mut result = Vec::with_capacity(cells.len());
+    match Renderer::new(cells) {
+        Ok(renderer) => batch(&renderer, cells, &mut result),
+        Err(e) => {
+            eprintln!("math_pdf: displaying formulas as MathML: {e}");
+            result.resize(cells.len(), None);
+        }
+    }
+    result
+}

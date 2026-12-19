@@ -53,7 +53,8 @@ def check(binary, math, mincho, gothic, directory):
     assert page.count("<mtable") == 7
     group = page.split("<div class='multline'", 1)[1]
     assert group.count("<math ") == 3 and group.count("class='tag'") == 1
-    assert "</math><span class='tag'>(1)</span>" in group
+    assert group.count("<span data-formula") == 3
+    assert "</math></span><span class='tag'>(1)</span>" in group
 
     # Only the last line shares width with the tag. A 28-em row fits
     # the measure but not the measure less the tag and its clearance.

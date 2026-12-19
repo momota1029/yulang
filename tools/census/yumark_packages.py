@@ -81,10 +81,14 @@ def check(binary, folder):
         rich = source.replace("方眼に沿う七歩と両端を結ぶ線分", r"\walk;の $a$ と $b$")
         child.write_text(rich)
         assert build()["ok"]
-        caption = html.read_text().split("</svg>")[1].split("</p>")[0]
+        # Only the figure has a stroke on the outer SVG. Both the prose
+        # before it and the caption can now contain formula SVGs.
+        [caption] = re.findall(r"<svg [^>]*stroke='currentColor'[^>]*>.*?</svg>(.*?)</p>",
+                               html.read_text(), re.S)
         start = rich.encode().index(b"[\\walk;") + 1
         assert f"data-source='{start}:{start + 6}' data-file='method.yu'" in caption
         assert "式(2.2)</a>" in caption and caption.count("<math ") == 2
+        assert caption.count("<span data-formula") == 2
     print("Equation groups and rows, captions, links, source positions and recovery OK")
 
 

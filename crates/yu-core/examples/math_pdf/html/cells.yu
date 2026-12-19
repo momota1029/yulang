@@ -1,0 +1,19 @@
+// Only the compositor invokes this fixed program. Its input is data,
+// never source code. No part of the manuscript runs here.
+use std::mark::format::*
+use std::mark::typeset::*
+
+my make_cell(s: str) =
+    my (ok, kind, rest) = builtin::str_partition s ":"
+    my (found, face, content) = builtin::str_partition rest ":"
+    if not ok or not found: builtin::abort "missing formula kind or face"
+    my font = change standard {fonts:single(if face == "1": 1 else: 0),}
+    span {font:font, kind:kind, content:content, target:cite "" ""}
+
+my cells = (resource::read "cells").split("\n").map make_cell
+my sheet = rows {items:cells,}
+output manuscript::get()
+
+...
+
+\sheet

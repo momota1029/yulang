@@ -78,7 +78,7 @@ def check_experiment(html, pdf, glyphs, table, figure, same_cost):
 
 
 def check_diagram(html, pdf, figure, same_cost):
-    [svg] = re.findall(r"<svg .*?</svg>", html, re.S)
+    [svg] = re.findall(r"<svg [^>]*stroke='currentColor'[^>]*>.*?</svg>", html, re.S)
     lines = [tuple(int(line.get(k)) for k in ("x1", "y1", "x2", "y2"))
              for line in ET.fromstring(svg).findall("line")]
     # Each paper has a left and right edge. Count only strokes inside the frame.
@@ -126,7 +126,7 @@ def check_links(html, pdf, mapping, section, same_cost):
                                         + titles[section+1:] + ["[1]", "[2]"]), targets
     anchors = {s: key for key, s in targets}
     assert len(set(anchors.values())) == len(targets)
-    [eq] = re.findall(r"<math display='block' id='(p\d+)'[^>]*data-file='method.yu'", html)
+    [eq] = re.findall(r"<span data-formula='' id='(p\d+)'[^>]*data-file='method.yu'", html)
     anchors[label] = eq
     anchors["第1節"] = anchors[titles[0]]
     refs = titles + ["[1]", label, theorem, label, table, "[2]", figure, table, figure, "第1節", "[1]"]

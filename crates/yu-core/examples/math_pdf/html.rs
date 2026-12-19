@@ -1,5 +1,6 @@
-//! HTML projection of the same numbered, styled stream. No font tables,
-//! line breaking or second execution of the manuscript.
+//! Emit the HTML structure and validate the MathML before laying out
+//! the collected cells. The author's manuscript executes just once.
+mod svg;
 use super::scene::references::Index;
 use std::fmt::Write;
 
@@ -14,15 +15,19 @@ p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .7em}
 table,svg{margin:1em auto}td{padding:0 1em}svg{display:block;max-width:100%}
 a{color:#006b68;text-underline-offset:.22em}
 a:hover,:target{background:#fff0b6}
-math{font-family:'Asana Math',math}
+math{font-family:'Latin Modern Math',math}
+[data-formula]{display:inline-block;position:relative;line-height:0;white-space:nowrap}
+[data-formula]>svg{display:inline;margin:0;overflow:visible;max-width:none}
+[data-formula]>math{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[data-formula].rhs{padding-inline-start:.278em}
 /* Prefer a face with horizontal assemblies for long notes. */
 math:has(mo.brace,mo[stretchy=true]:first-child){font-family:'STIX Two Math','Asana Math',math}
 mo[form=prefix]{font-family:var(--body,serif);font-style:normal;white-space:pre}
 mtext{font-family:var(--body,serif);white-space:pre}
 mtable[columnalign=left]>mtr>mtd{text-align:left}
 .multline{margin:.8em 0;overflow-x:auto;overflow-y:hidden;padding-block:.45em;break-inside:avoid}
-.multline>math{width:max-content;margin:.4em auto}
-.multline>math:first-child{margin-left:0}
+.multline>:is(math,[data-formula]){display:block;width:max-content;margin:.4em auto}
+.multline>:is(math,[data-formula]):first-child{margin-left:0}
 .multline>div{display:flex;justify-content:safe flex-end;align-items:baseline}
 .multline .tag:empty{margin:0}
 /* Some math fonts have no horizontal assembly for the bar. Keep the
@@ -35,13 +40,13 @@ mtable[columnalign=left]>mtr>mtd{text-align:left}
 .equations{display:grid;align-items:baseline;grid-template-columns:1fr repeat(var(--pairs,1),max-content max-content) 1fr;row-gap:.8em;overflow-x:auto;overflow-y:hidden;padding-block:.45em;margin:.8em 0}
 .equations.derivation{align-items:center}
 .equations .intertext{grid-column:1/-1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;break-after:avoid}
-.equations math{grid-column:2/-2;justify-self:center}
+.equations :is(math,[data-formula]){grid-column:2/-2;justify-self:center}
 .equations .lhs{grid-column:2;justify-self:end}
 .equations .rhs{grid-column:3;justify-self:start}
 .steps{display:grid;grid-column:2/4;grid-template-columns:repeat(var(--pairs,1),max-content max-content);align-items:baseline;row-gap:.4em}
 .steps .lhs{grid-column:1}
 .steps .rhs{grid-column:2}
-.steps math:not([class]){grid-column:1/-1;justify-self:center}
+.steps :is(math,[data-formula]):not([class]){grid-column:1/-1;justify-self:center}
 .tag{grid-column:-2;justify-self:end;margin-left:1em}
 </style>
 <body>
@@ -55,6 +60,7 @@ pub(super) fn render(
     let commands = layout.commands.as_str();
     let labels = Index::read(commands)?;
     let mut out = HEADER.to_string();
+    let mut formulas = Formulas::default();
     let mut open = false;
     let mut fill = false;
     let mut aligned = false;
@@ -155,6 +161,7 @@ pub(super) fn render(
             }
             "style" => {
                 let (id, pt) = value.split_once(' ').ok_or_else(fail)?;
+                formulas.face = id.parse().map_err(|_| fail())?;
                 font = if id == "1" { "sans-serif" } else { "serif" };
                 size = pt.parse::<u32>().map_err(|_| fail())?;
             }
@@ -230,8 +237,7 @@ pub(super) fn render(
                 .unwrap();
             }
             "inline" if open => {
-                validate(value)?;
-                write!(out, "<math{site} style='{style}'>{value}</math>").unwrap();
+                formulas.insert(&mut out, value, false, format!("{site} style='{style}'"))?;
             }
             "align" if !aligned => {
                 aligned = true;
@@ -266,7 +272,7 @@ pub(super) fn render(
                     if rows.peek().is_none() {
                         out.push_str("<div>");
                     }
-                    alignment_row(&mut out, row, 1, "", &site, &style)?;
+                    formulas.alignment_row(&mut out, row, 1, "", &site, &style)?;
                 }
                 writeln!(out, "<span class='tag'>{tag}</span></div></div>").unwrap();
                 tag.clear();
@@ -289,7 +295,7 @@ pub(super) fn render(
                 )
                 .unwrap();
                 for row in rows {
-                    alignment_row(&mut out, row, 1, "", &site, &style)?;
+                    formulas.alignment_row(&mut out, row, 1, "", &site, &style)?;
                 }
                 writeln!(out, "</div><span class='tag'>{tag}</span></div>").unwrap();
                 tag.clear();
@@ -300,7 +306,7 @@ pub(super) fn render(
                     out.push_str("<div class='equations'>");
                 }
                 if aligned {
-                    alignment_row(
+                    formulas.alignment_row(
                         &mut out,
                         value.strip_prefix(LEFT_CELL).ok_or_else(fail)?,
                         2,
@@ -309,7 +315,7 @@ pub(super) fn render(
                         &style,
                     )?;
                 } else {
-                    math_cell(&mut out, value, &marker, &site, "", &style)?;
+                    formulas.math_cell(&mut out, value, &marker, &site, "", &style)?;
                 }
                 write!(out, "<span class='tag'{site}>{tag}</span>").unwrap();
                 tag.clear();
@@ -338,7 +344,7 @@ pub(super) fn render(
         out.push_str("</aside>");
     }
     out.push_str("</body></html>\n");
-    Ok(out)
+    Ok(formulas.finish(out, svg::images))
 }
 
 fn escape(text: &str) -> String {
@@ -363,51 +369,117 @@ fn pair_style<'a>(rows: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-fn alignment_row(
-    out: &mut String,
-    row: &str,
-    start: usize,
-    marker: &str,
-    site: &str,
-    style: &str,
-) -> Result<(), String> {
-    let mut pairs = row.split(LEFT_CELL);
-    let (left, right) = cells(pairs.next().unwrap())?;
-    if right.is_none() && !row.contains(LEFT_CELL) {
-        return math_cell(out, left, marker, site, "", style);
-    }
-    math_cell(out, left, marker, site, " class='lhs'", style)?;
-    if let Some(right) = right {
-        math_cell(out, right, "", site, " class='rhs'", style)?;
-    }
-    for (index, pair) in pairs.enumerate() {
-        let (left, right) = cells(pair)?;
-        let col = start + (index + 1) * 2;
-        let lhs = format!("{style};grid-column:{col};margin-left:2em");
-        math_cell(out, left, "", site, " class='lhs'", &lhs)?;
-        if let Some(right) = right {
-            let rhs = format!("{style};grid-column:{}", col + 1);
-            math_cell(out, right, "", site, " class='rhs'", &rhs)?;
-        }
-    }
-    Ok(())
+#[derive(Default)]
+struct Formulas<'a> {
+    face: usize,
+    cells: Vec<svg::Formula<'a>>,
+    positions: Vec<(usize, String)>,
 }
+impl<'a> Formulas<'a> {
+    fn insert(
+        &mut self,
+        out: &mut String,
+        content: &'a str,
+        display: bool,
+        attrs: String,
+    ) -> Result<(), String> {
+        validate(content)?;
+        if content.is_empty() || content == "<mrow></mrow>" {
+            let mode = if display { "block" } else { "inline" };
+            write!(out, "<math display='{mode}'{attrs}>{content}</math>").unwrap();
+        } else {
+            self.positions.push((out.len(), attrs));
+            self.cells.push(svg::Formula {
+                content,
+                display,
+                face: self.face,
+            });
+        }
+        Ok(())
+    }
 
-fn math_cell(
-    out: &mut String,
-    content: &str,
-    marker: &str,
-    site: &str,
-    class: &str,
-    style: &str,
-) -> Result<(), String> {
-    validate(content)?;
-    write!(
-        out,
-        "<math display='block'{marker}{site}{class} style='{style}'>{content}</math>"
-    )
-    .unwrap();
-    Ok(())
+    fn finish(
+        self,
+        page: String,
+        render: impl FnOnce(&[svg::Formula<'_>]) -> Vec<Option<String>>,
+    ) -> String {
+        if self.cells.is_empty() {
+            return page;
+        }
+        let mut out = String::with_capacity(page.len());
+        let mut from = 0;
+        let images = render(&self.cells);
+        for (((pos, attrs), cell), image) in self.positions.into_iter().zip(self.cells).zip(images)
+        {
+            out.push_str(&page[from..pos]);
+            from = pos;
+            let display = if cell.display {
+                " display='block'"
+            } else {
+                " display='inline'"
+            };
+            let content = cell.content;
+            if let Some(image) = image {
+                write!(
+                    out,
+                    "<span data-formula=''{attrs}>{image}<math{display}>{content}</math></span>"
+                )
+                .unwrap();
+            } else {
+                write!(out, "<math{display}{attrs}>{content}</math>").unwrap();
+            }
+        }
+        out.push_str(&page[from..]);
+        out
+    }
+
+    fn alignment_row(
+        &mut self,
+        out: &mut String,
+        row: &'a str,
+        start: usize,
+        marker: &str,
+        site: &str,
+        style: &str,
+    ) -> Result<(), String> {
+        let mut pairs = row.split(LEFT_CELL);
+        let (left, right) = cells(pairs.next().unwrap())?;
+        if right.is_none() && !row.contains(LEFT_CELL) {
+            return self.math_cell(out, left, marker, site, "", style);
+        }
+        self.math_cell(out, left, marker, site, " class='lhs'", style)?;
+        if let Some(right) = right {
+            self.math_cell(out, right, "", site, " class='rhs'", style)?;
+        }
+        for (index, pair) in pairs.enumerate() {
+            let (left, right) = cells(pair)?;
+            let col = start + (index + 1) * 2;
+            let lhs = format!("{style};grid-column:{col};margin-left:2em");
+            self.math_cell(out, left, "", site, " class='lhs'", &lhs)?;
+            if let Some(right) = right {
+                let rhs = format!("{style};grid-column:{}", col + 1);
+                self.math_cell(out, right, "", site, " class='rhs'", &rhs)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn math_cell(
+        &mut self,
+        out: &mut String,
+        content: &'a str,
+        marker: &str,
+        site: &str,
+        class: &str,
+        style: &str,
+    ) -> Result<(), String> {
+        self.insert(
+            out,
+            content,
+            true,
+            format!("{marker}{site}{class} style='{style}'"),
+        )
+    }
 }
 
 fn cells(row: &str) -> Result<(&str, Option<&str>), String> {
@@ -533,12 +605,25 @@ fn alignment_tracks_are_shared_and_validate_every_cell() {
         " style='--pairs:3'"
     );
     let mut html = String::new();
-    alignment_row(&mut html, &row, 2, " id='p1'", "", "").unwrap();
+    let mut formulas = Formulas::default();
+    formulas
+        .alignment_row(&mut html, &row, 2, " id='p1'", "", "")
+        .unwrap();
+    let mut html = formulas.finish(html, |cells| {
+        assert_eq!(cells.len(), 5);
+        vec![Some("<svg/>".to_string()), None, None, None, None]
+    });
+    assert!(html.starts_with("<span data-formula='' id='p1' class='lhs' style=''><svg/><math display='block'><mi>a</mi></math></span>"));
+    assert!(html.contains("<math display='block' class='rhs' style=''><mn>1</mn></math>"));
     assert_eq!(html.matches("id='p1'").count(), 1);
     assert_eq!(html.matches("class='lhs'").count(), 3);
     assert_eq!(html.matches("class='rhs'").count(), 2);
     assert!(html.contains("grid-column:6;margin-left:2em"));
     assert!(html.contains(matrix));
     let bad = row.replace(matrix, "<script></script>");
-    assert!(alignment_row(&mut html, &bad, 1, "", "", "").is_err());
+    assert!(
+        Formulas::default()
+            .alignment_row(&mut html, &bad, 1, "", "", "")
+            .is_err()
+    );
 }

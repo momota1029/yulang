@@ -105,8 +105,21 @@ impl Scene {
         commands: &'a str,
         tables: &[Table],
         limit: usize,
+        mapping: Option<(&str, &mut Origins)>,
+        texts: &Texts,
+    ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
+        Self::flow_with_objects(commands, tables, limit, mapping, texts, |_| {})
+    }
+
+    // HTML collects the intact boxes before paragraph wrapping. Keep the
+    // validation of command operands, alternatives and budgets in one place.
+    pub(super) fn flow_with_objects<'a>(
+        commands: &'a str,
+        tables: &[Table],
+        limit: usize,
         mut mapping: Option<(&str, &mut Origins)>,
         texts: &Texts,
+        mut observe: impl FnMut(Object),
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
         let mut scene = Self::default();
         let labels = references::Index::read(commands)?;
@@ -432,6 +445,7 @@ impl Scene {
                 if scene.leaves - before != intact {
                     return Err(fail("inconsistent display marks"));
                 }
+                observe(whole);
                 let mut p = Paragraph::breakable_display(whole, first, rest, gap, size)
                     .map_err(|_| fail("invalid breakable display"))?;
                 p.block = block;
@@ -491,6 +505,7 @@ impl Scene {
                     return Err(fail("invalid object dimensions"));
                 }
                 scene.charge(obj.id, limit).map_err(fail)?;
+                observe(obj);
                 if display {
                     let mut p = Paragraph::default();
                     p.block = block;
