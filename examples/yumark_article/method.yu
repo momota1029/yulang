@@ -2,14 +2,14 @@ mod experiment;
 
 my center = para {align:"center",indent:0,before:6}
 my ink = rgb {red:22,green:54,blue:82}
-my claim(name, d: _ -> [typography] _) = together:color(theorem {ref:name,} d, ink)
+my claim(d: _ -> [typography, label] _) = together:color(theorem(d), ink)
 
 my cells(p: experiment::placement) =
     my n = p.lines
     [n[0].show, n[1].show, n[2].show, p.all.show, p.except_last.show]
-my scores() =
+my score_rows() =
     my headings = ["一頁目","二頁目","三頁目","全ページ","末尾を除く"]
-    color paragraph(tabular "scores" "各ページの行数と余白の二乗和" table_rows(headings, cells, experiment::results), center) ink
+    table_rows(headings, cells, experiment::results)
 
 my strip(p: experiment::placement, y) = {
     my $lines = []
@@ -29,9 +29,15 @@ my strip(p: experiment::placement, y) = {
 my diagram() = {
     my upper = strip experiment::including_last 100
     my lower = strip experiment::excluding_last 4500
-    my pages = sketch 16100 8100 65: upper + lower
-    color paragraph(figure "pages" "余白の数え方による最適配置の違い" pages, center) ink
+    color(sketch 16100 8100 65: upper + lower, standard.ink)
 }
+
+my panel(family, tag, title: _ -> [typography, label] _, body: _ -> [typography] _) =
+    my (caption, key, text) = color(labelled title(paper {site:"",}) tag "", ink)
+    color paragraph(numbered_caption(family, key, caption, text, fragment body), center) ink
+
+my table = panel "table" "表"
+my figure = panel "figure" "図"
 
 emit manuscript::get()
 
@@ -40,9 +46,11 @@ emit manuscript::get()
 #:cost 余白を数える
 十三行は二ページに収まらない。まずページ数を三に抑え、その上で余白をできるだけ均等にしたい。第$i$ページに入る行数を$n_i$とし、三ページの費用を次の式で定める\note("ここでは全行が同じ高さとし、段落間は空けない。")。
 
-$$C=sum_(i=1)^3 (6-n_i)^2 \label("costall")$$
+$$:costall
+C=sum_(i=1)^3 (6-n_i)^2
+$$
 
-\claim("minimum"){\ref:costall;の最小値は九である。これを達成する配置は、順に五行、四行、四行を置くものに限る。}
+\claim:minimum{\costall;の最小値は九である。これを達成する配置は、順に五行、四行、四行を置くものに限る。}
 
 \proof(ink=ink,heading_font=single 1){空きは合計五行である。段落の条件をいったん外す。二ページの空きの差が二行以上なら、多い方から少ない方へ空きを一行分移すと、二乗和は減る。したがって最小のとき、空きは順序を除けば一行、二行、二行となる。
 
@@ -51,10 +59,10 @@ $$1^2+2^2+2^2=9$$
 第一ページが四行では第二段落の一行目が孤立する。五行なら、次の四行を第二段落と第三段落から二行ずつ取り、最後に四行を残せる。}
 
 #:verify 六通りの配置を比べる
-最初の二ページの行数をそれぞれ一から六まで動かし、残りが一行以上六行以下になる場合を調べた。どの段落も一行だけの断片を持たない配置を\ref:scores;に示す。全ページを数えたときの最小値は、固定行の検算結果\bib("check")とも一致する。
+最初の二ページの行数をそれぞれ一から六まで動かし、残りが一行以上六行以下になる場合を調べた。どの段落も一行だけの断片を持たない配置を\scores;に示す。全ページを数えたときの最小値は、固定行の検算結果\bib:check;とも一致する。
 
-\scores()
+\table:scores[各ページの行数と余白の二乗和]{\score_rows()}
 
-\ref:pages;では横線一本が一行を表し、段落の先頭を字下げした。上段は全ページを数えた場合、下段は最終ページを除いた場合の最適配置である。
+\pages;では横線一本が一行を表し、段落の先頭を字下げした。上段は全ページを数えた場合、下段は最終ページを除いた場合の最適配置である。
 
-\diagram()
+\figure:pages[余白の数え方による最適配置の違い]{\diagram()}

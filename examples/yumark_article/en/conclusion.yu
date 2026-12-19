@@ -13,7 +13,7 @@ $$ (6-5)^2+(6-6)^2=1 $$
 
 The first page can hold at most five lines, so no layout can achieve zero. This layout is optimal.
 
-Compare the two rows in \ref:pages;. Two lines of the third paragraph moved up one page. The rule for splitting paragraphs stayed the same \bib("rules"). What changed was the value we placed on the space at the end.
+Compare the two rows in \ref:pages;. Two lines of the third paragraph moved up one page. The rule for splitting paragraphs stayed the same \bib:rules. What changed was the value we placed on the space at the end.
 
 #:works References
 \books()
