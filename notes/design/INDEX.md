@@ -6,6 +6,10 @@ Navigation aid. Each document is authoritative only for its own text and scope; 
 
 - [グループ内の glob と明示名](2026-12-19-use-group-glob.md) — Authoritative。`use m::{*, x, y as z}` の構文、ヘッダー、名前解決。
 
+- [Yumark の紙面編集を複数の画面で共有する](2026-12-19-yumark-editor.md) — Draft。文字の位置、仮の折り返し、確定版の扱い、画面と組版処理の分担を扱う。
+
+- [Yumark エディタの通信手順](2026-12-19-yumark-editor-protocol.md) — Draft。ネイティブの接続、版と機能の確認、一時表示と操作番号を扱う。
+
 - [Yumark の文書値と組版の境界](yumark-typesetting.md) — Draft。[文書値の仕様](../../spec/yumark.md)、描画の辞書、文書の評価と Rust の組版、ページ参照、改ページの検算、証明の範囲を扱う。[論文を書くまでの開発計画](../plan/yumark.md) と [決定記録](../questions/yumark-document-expression.md) を参照。
 
 - [amsmath の組版比較と TeX 原稿の移行](2026-12-19-yumark-tex.md) — Draft。式の外寸から複数行の配置と採番へ進む検査手順、参照と原文を保つ変換の設計。
