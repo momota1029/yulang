@@ -82,3 +82,17 @@ Status: Draft
 応答は実行のたびに取得する。通常の `std::io::file` の探索先と、
 遅延ボックスの中で許す操作の集合は変えない。ホストによるファイル取得の正しさは
 Lean の対象外。検査は `cargo test --locked -p yu-core --features syntax,pdf --test yumark_chapters resource_reads`。
+
+## VS Code 拡張の公開を判断する目安〔2026-12-19、提案〕
+
+数学論文の親と章を開き、未保存の式の編集、診断からの復帰、紙面と原稿の相互移動、
+文献の変更、PDF 保存を一続きに試す。4 環境での VSIX の動作に加え、
+既存の版からの更新と旧版への切り戻しを検査し、公開する版と発行者を決める。
+
+現状の VSIX は言語サーバー、組版エンジン、書体を同梱する。
+[手動で入れた VSIX は既定で自動更新が無効になる](https://code.visualstudio.com/docs/configure/extensions/extension-marketplace#_install-from-a-vsix)。
+GitHub Releases にも VSIX を残し、GitHub Actions から同じ成果物を
+[対象環境ごとに Marketplace へ配布する](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#_platformspecific-extensions)
+案を優先する。最初はプレリリースとし、拡張の版番号は公開ごとに進める。更新は VS Code に任せる。
+本体のみの自動取得は、同梱版との互換性、検証、障害時の復元を別途決めてから扱う。
+公開や自動更新の有効化は今回の作業に含めない。
