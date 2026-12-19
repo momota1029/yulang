@@ -42,7 +42,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
 
     // A row can contain a tall equation or several font sizes. Use the
     // text run beside the insertion point, not the height of the row.
-    let compositionStyle;
+    let compositionStyle, insertion;
     function matchStyle(frame, p, sy) {
         let nearest, best = Infinity;
         for (const item of frame.pages[p.page - frame.first]) {
@@ -118,6 +118,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         if (cursor) focus = mark(cursor, "paper-caret");
         else if (rightEdge) focus = mark(rightEdge, "paper-caret", rightEdge.right);
         const where = cursor ?? rightEdge;
+        insertion = where && {page: where.page, style: () => matchStyle(frame, where, 1)};
         compositionStyle = where && (() => matchStyle(frame, where, canvases.get(where.page).sy));
         layer.replaceChildren(fragment);
         if (focus && follow) {
@@ -143,7 +144,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
     function reset() {
         motion.reset();
         const rebuild = Boolean(spelling);
-        spelling = composing = compositionStyle = undefined;
+        spelling = composing = compositionStyle = insertion = undefined;
         layer.replaceChildren();
         if (rebuild) update();
     }
@@ -173,7 +174,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         if (!frame) return;
         const file = active(), point = offset(caret());
         const visible = frame.slides?.length ? desk.querySelector("canvas:not([hidden])") : null;
-        const next = motion.move(frame.map, visible ? +visible.dataset.page : undefined, file, point, e.key);
+        const next = motion.move(frame, visible ? +visible.dataset.page : undefined, file, point, e.key);
         if (next === undefined) return; // e.g. the preamble in the source editor
         e.preventDefault();
         if (!next || (e.shiftKey && next.file !== file)) return;
@@ -225,6 +226,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         paint, reset,
         enabled: () => enabled,
         spelling: () => spelling,
+        cursor: () => insertion,
         preediting: () => Boolean(composing),
         input(previous) {
             if (!enabled) return;

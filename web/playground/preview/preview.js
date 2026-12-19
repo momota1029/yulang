@@ -1,9 +1,14 @@
 // A local single-file build supplies blob URLs for these same assets.
 const asset = name => globalThis.yumarkFiles?.[name] ?? name;
-const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }, { paperEditor }, { navigation }, { paperMotion }, { project }] = await Promise.all([
+const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }, { paperEditor }, { navigation }, { paperMotion }, { paperSurface }, editor] = await Promise.all([
     import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")), import(asset("./display.js")),
-    import(asset("./paper-edit.js")), import(asset("./slides.js")), import(asset("./paper-motion.js")), import(asset("./paper-draft.js")),
+    import(asset("./paper-edit.js")), import(asset("./slides.js")), import(asset("./paper-motion.js")), import(asset("./paper-draft.js")), import(asset("./yumark_editor_wasm.js")),
 ]);
+
+const moduleName = "yumark_editor_wasm_bg.wasm";
+const module = globalThis.yumarkBlobs?.[moduleName];
+await editor.default({module_or_path: module instanceof WebAssembly.Module ? module : asset(moduleName)});
+const {surface, project} = paperSurface(editor.Surface);
 
 const $ = id => document.getElementById(id);
 const source = $("source"), mirror = $("mirror"), desk = $("desk"), state = $("state");
@@ -28,7 +33,7 @@ let provisional, settle = 0;
 const current = () => provisional ?? (displayed === revision ? frame : undefined);
 const editing = paperEditor({
     source, desk, button: $("paper-edit"), layer: $("paper-selection"), active: () => file,
-    current, go, update, motion: paperMotion(),
+    current, go, update, motion: paperMotion(surface),
 });
 
 function status(text, kind = "") {
@@ -175,8 +180,7 @@ $("paper").onclick = event => {
     const r = canvas.getBoundingClientRect();
     const x = (event.clientX - r.left) * frame.width / r.width;
     const y = (event.clientY - r.top) * frame.height / r.height;
-    const hit = frame.map.entries.find(({placement: p}) =>
-        p.page === +canvas.dataset.page && p.left <= x && x < p.right && p.top <= y && y < p.bottom);
+    const hit = frame.map.entries[surface(frame).hit(+canvas.dataset.page, x, y)];
     if (hit && !editing.click(frame, hit, x, event.shiftKey)) go(hit.file || frame.map.file, hit.source);
 };
 
@@ -335,6 +339,10 @@ function start() {
             return;
         }
         if (data.ready) {
+            if (data.editorVersion !== editor.editor_version()) {
+                fail(t("紙面編集と組版の版が異なるため、画面を再読み込みしてね", "Editor version mismatch. Reload the page."), true);
+                return;
+            }
             // Reuse the compositor's exact fonts for IME composition.
             // YuBody also supplies the source editor's Japanese fallback.
             if (!fallbackFont) {
@@ -421,7 +429,8 @@ source.oninput = () => {
     editing.input(previous);
     // Reflect this keystroke on paper before copying it to the manuscript
     // set or requesting highlighting, persistence or a full build.
-    const local = book && editing.enabled() && project(book, file, previous, source.value, source.selectionEnd);
+    const local = book && editing.enabled() && project(book, file, previous,
+        source.value, source.selectionEnd, editing.spelling(), editing.cursor());
     update(local || undefined);
     if (composing) composing.previous = source.value;
     else {

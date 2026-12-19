@@ -32,6 +32,11 @@ if [ -n "$wizer" ]; then
     wasm="$wasm.prepared.wasm"
 fi
 wasm-bindgen --target web --remove-name-section --out-dir "$dest" --out-name yumark_preview "$wasm"
+# The local paper editor contains no typesetter, VM or fonts.
+cargo build --release --locked --target wasm32-unknown-unknown -p yumark-editor-wasm
+wasm-bindgen --target web --remove-name-section --out-dir "$dest" \
+    "$target/wasm32-unknown-unknown/release/yumark_editor_wasm.wasm"
+cp crates/yumark-editor/LICENSE-MIT "$dest/yumark-editor-LICENSE.txt"
 # Vite copies the entire staging directory, including previous builds.
 rm -f "$dest/STIXTwoMath-Regular.otf" "$dest/STIXTwoMath-OFL.txt"
 for face in latinmodern-math HaranoAjiMincho-Regular HaranoAjiGothic-Medium; do

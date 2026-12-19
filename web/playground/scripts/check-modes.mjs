@@ -41,6 +41,7 @@ try {
     assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3);
     assert.ok(requests.some(url => url.endsWith("/latinmodern-math.otf")));
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
+    assert.equal(requests.filter(url => url.endsWith("yumark_editor_wasm_bg.wasm")).length,1);
     if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/mark.png"});
     assert.ok(await preview.locator("header").isHidden());
     assert.deepEqual(await preview.locator("nav button").allTextContents(),
@@ -125,6 +126,7 @@ try {
     await mark.click();
     assert.equal(await src.inputValue(),edited);
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
+    assert.equal(requests.filter(url => url.endsWith("yumark_editor_wasm_bg.wasm")).length,1);
     // Theme changes must keep the canvas, PDF and current draft. Language
     // changes have independent sources and must never reuse the other PDF.
     const lang = value => page.locator('[data-language-choice="' + value + '"]').click();
@@ -177,6 +179,7 @@ try {
     assert.equal(await src.inputValue(), enEdit);
     assert.equal(await preview.locator("#filename").textContent(), "method.yu");
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length, 1);
+    assert.equal(requests.filter(url => url.endsWith("yumark_editor_wasm_bg.wasm")).length, 1);
     assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3);
     await lang("ja");
     await preview.locator('html[lang="ja"] #pdf:enabled').waitFor();

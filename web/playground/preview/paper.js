@@ -85,8 +85,17 @@ export function draw(container, frame, {width, height, total, active}) {
         canvas.style.left = gap + "px";
         const density = Math.min(Math.max(devicePixelRatio, 1.5), 4096 / Math.max(width, height));
         const pixels = Math.max(1, Math.round(height * density));
-        const band = changedBand(painted.get(canvas), frame, width, items, pixels);
-        if (!band) continue;
+        const previous = painted.get(canvas);
+        const band = changedBand(previous, frame, width, items, pixels);
+        if (previous?.original) {
+            // Always restore before applying a worker patch or another edit.
+            canvas.getContext("2d").drawImage(previous.original, 0, 0);
+            if (band || frame.projection?.page !== i) previous.original = undefined;
+        }
+        if (!band) {
+            if (frame.projection?.page === i) project(canvas, frame);
+            continue;
+        }
         const [top, bottom] = band;
         const partial = top > 0 || bottom < pixels;
         canvas.style.width = width + "px";
@@ -115,16 +124,6 @@ export function draw(container, frame, {width, height, total, active}) {
                 if ((y + radius) * sy < top - 2 || (y - radius) * sy > bottom + 2) continue;
             }
             const ink = item.at(-1);
-            if (key === -4) {
-                const [, , , , family, text] = item;
-                ctx.save();
-                ctx.setTransform(sx, 0, 0, sy, sx * x, sy * y);
-                ctx.font = size + "px " + family;
-                ctx.fillStyle = paint(ink);
-                ctx.fillText(text, 0, 0);
-                ctx.restore();
-                continue;
-            }
             if (key === -3) {
                 const [, , , , commands, width, dash, gap, fill] = item;
                 const path = new Path2D(commands);
@@ -167,5 +166,43 @@ export function draw(container, frame, {width, height, total, active}) {
         }
         ctx.restore();
         painted.set(canvas, {width, ratio: devicePixelRatio, w: frame.width, h: frame.height, items});
+        if (frame.projection?.page === i) project(canvas, frame);
     }
+}
+
+// Every copy reads from the same accepted texture. A second keystroke or
+// composition cancellation must not accumulate raster rounding or old ink.
+function project(canvas, frame) {
+    const cache = painted.get(canvas), {width, height} = canvas;
+    if (!cache.original) {
+        const saved = cache.original = document.createElement("canvas");
+        saved.width = width;
+        saved.height = height;
+        saved.getContext("2d", {alpha: false}).drawImage(canvas, 0, 0);
+    }
+    const {style, ops} = frame.projection;
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    for (const {Copy, Clear, Text} of ops) {
+        if (Text) {
+            ctx.save();
+            ctx.scale(width / frame.width, height / frame.height);
+            ctx.fillStyle = style.ink;
+            ctx.font = style.size + "px " + style.font;
+            ctx.fillText(Text.text, Text.rect.left * frame.width, Text.rect.top * frame.height + style.baseline);
+            ctx.restore();
+            continue;
+        }
+        const from = Clear ?? Copy.from;
+        const x = Math.round(from.left * width), y = Math.round(from.top * height);
+        const w = Math.round(from.right * width) - x, h = Math.round(from.bottom * height) - y;
+        if (w <= 0 || h <= 0) continue;
+        if (Clear) {
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(x, y, w, h);
+        } else {
+            ctx.drawImage(cache.original, x, y, w, h, Math.round(Copy.left * width), Math.round(Copy.top * height), w, h);
+        }
+    }
+    ctx.restore();
 }
