@@ -35,12 +35,4 @@ pub fn locate(name: &str) -> Result<PathBuf, String> {
     ))
 }
 
-// A formula may also need glyphs absent from its spelling (italic
-// identifiers, fences, the radical, and the base characters of accents).
-pub const SYMBOLS: &str = concat!(
-    "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧",
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-    "+−=√()[]{}|‖.,;:!?/×÷⋅±∓∗∘≤≥<>≠≈∼≡∈∉⊂⊃⊆⊇∩∪∅∀∃∧∨¬",
-    "→←↔⇒⇐⇔∑∫∏∞∂∇⋯…⋮⋱⏞⏟ℕℤℚℝℂ",
-    "αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΥΦΨΩ"
-);
+pub use super::measure::SYMBOLS;

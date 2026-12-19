@@ -1,5 +1,20 @@
 use rustybuzz::ttf_parser::{Face, GlyphId};
 
+// A formula may also need glyphs absent from its spelling (italic
+// identifiers, fences, the radical, and the base characters of accents).
+pub const SYMBOLS: &str = concat!(
+    "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧",
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+    "+−=√()[]{}|‖.,;:!?/×÷⋅±∓∗∘≤≥<>≠≈∼≡∈∉⊂⊃⊆⊇∩∪∅∀∃∧∨¬",
+    "→←↔⇒⇐⇔∑∫∏∞∂∇⋯…⋮⋱⏞⏟ℕℤℚℝℂ",
+    "αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΥΦΨΩ",
+    "ϵϑϕϖϱςℓ≔≕⟨⟩⟶⟵⟺≺≻⪯⪰≼≽∣∥∬⋃⋂□⌊⌋⌈⌉′″∝≃≅⊥⊕⊗⊤∖°†‡",
+    "𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵",
+    "𝔸𝔹𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄𝕆ℙ𝕊𝕋𝕌𝕍𝕎𝕏𝕐",
+    "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹",
+    "–—"
+);
+
 // All inputs fit an i16 coordinate or u16 advance. Round half away from zero.
 fn thousandths(units: i32, em: i32) -> i32 {
     (units * 1000 + units.signum() * (em / 2)) / em
