@@ -46,8 +46,10 @@ try {
     assert.equal(await page.locator("canvas").count(), 2);
     assert.ok(requests.every(s => local ? /^(file|blob):/.test(s) : s.startsWith(url.origin + "/")));
     const original = await page.evaluate(() => window.shown.frame);
-    // The enclosing proof also covers the 163 placements inside its braces.
-    assert.equal(original.map.entries.length, 1468 + 163);
+    // The number of placements stays the same. The named panels add
+    // origins for each caption character and one nested body call each.
+    assert.equal(new Set(original.map.entries.map(e => JSON.stringify(e.placement))).size, 1272);
+    assert.equal(original.map.entries.length, 1631 + 14 + 16 + 2);
     if (process.env.YUMARK_MAP) {
         assert.deepEqual(original.map, JSON.parse(await readFile(process.env.YUMARK_MAP, "utf8")));
     }
@@ -82,8 +84,23 @@ try {
     await tab("method").click();
     const a = await source.inputValue(), b = a.replace("1^2+", "1^3+");
     assert.notEqual(a, b);
-    // Where the proof and its literal overlap, a click selects the literal.
     const bytes = Buffer.from(a);
+    const sites = original.map.entries.filter(e => e.file === "method.yu");
+    const spelling = e => bytes.subarray(e.source.start, e.source.end).toString();
+    for (const [command, body, characters, placements] of [
+        ["\\table:scores", "\\score_rows()", 14, 20],
+        ["\\figure:pages", "\\diagram()", 16, 22],
+    ]) {
+        const outer = sites.filter(e => e.kind === "embedding" && spelling(e).startsWith(command + "["));
+        assert.equal(outer.length, placements);
+        const {start, end} = outer[0].source;
+        const inside = sites.filter(e => start < e.source.start && e.source.end < end);
+        const title = inside.filter(e => e.kind === "literal").map(spelling);
+        assert.equal(title.length, characters);
+        assert.deepEqual(inside.filter(e => e.kind === "embedding").map(spelling), [body]);
+        assert.equal(spelling(outer[0]), command + "[" + title.join("") + "]{" + body + "}");
+    }
+    // Where the proof and its literal overlap, a click selects the literal.
     const start = bytes.indexOf("空きは合計");
     assert.ok(start > 0);
     const text = original.map.entries.find(e => e.file === "method.yu" &&
