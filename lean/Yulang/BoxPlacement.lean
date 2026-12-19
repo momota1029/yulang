@@ -287,6 +287,60 @@ theorem fence_position (up down glyphUp glyphDown target : Int)
   · intro z _ _
     omega
 
+/-- A candidate must meet the rounded proportional threshold and fall
+at most five points short of the axis-centered diameter. Distances are
+in thousandths of an em at the point size clamped to at least one. -/
+theorem fence_need (up down axis pt : Int) (box : 0 ≤ up + down) :
+    let r := max (up - axis) (down + axis)
+    let shortfall := 5000 / max 1 pt
+    let need := max ((901 * r) / 500) (2 * r - shortfall)
+    0 ≤ need ∧ need ≤ 2 * r ∧
+      ∀ height, need ≤ height ↔
+        901 * r < 500 * (height + 1) ∧ 2 * r ≤ height + shortfall := by
+  have : 0 ≤ (5000 : Int) / max 1 pt := Int.ediv_nonneg (by decide) (by omega)
+  dsimp
+  refine ⟨?_, ?_, ?_⟩
+  · omega
+  · omega
+  · intro height
+    omega
+
+/-- Positive offsets point down. The half difference truncates toward
+zero, including when the glyph extends further below the baseline. -/
+def fenceShift (glyphUp glyphDown axis : Int) : Int :=
+  (glyphUp - glyphDown).tdiv 2 - axis
+
+/-- Translating a delimiter preserves its height and puts its midpoint
+within half a unit of the axis. No coverage of the nucleus is required. -/
+theorem fence_center (glyphUp glyphDown axis : Int) :
+    let y := fenceShift glyphUp glyphDown axis
+    let top := y - glyphUp
+    let bottom := y + glyphDown
+    bottom - top = glyphUp + glyphDown ∧
+      -1 ≤ top + bottom + 2 * axis ∧ top + bottom + 2 * axis ≤ 1 := by
+  have := Int.tmod_add_tdiv_mul (glyphUp - glyphDown) 2
+  have := Int.tmod_two_eq (glyphUp - glyphDown)
+  dsimp only [fenceShift]
+  omega
+
+/-- Even if either glyph is short, the two horizontal joins keep both
+nucleus bounds. The resulting extents are the least enclosing all three. -/
+theorem fence_bounds (up down leftUp leftDown rightUp rightDown axis : Int) :
+    let l := fenceShift leftUp leftDown axis
+    let r := fenceShift rightUp rightDown axis
+    let rise := max (max (leftUp - l) up) (rightUp - r)
+    let depth := max (max (leftDown + l) down) (rightDown + r)
+    up ≤ rise ∧ down ≤ depth ∧
+      ∀ a b, rise ≤ a ∧ depth ≤ b ↔
+        (leftUp - l ≤ a ∧ leftDown + l ≤ b) ∧ (up ≤ a ∧ down ≤ b) ∧
+        (rightUp - r ≤ a ∧ rightDown + r ≤ b) := by
+  dsimp only
+  refine ⟨?_, ?_, ?_⟩
+  · omega
+  · omega
+  · intro a b
+    omega
+
 /-- After factor parsing, comments have no payload. A factor may
 contain several suspended calls. Selecting the first outer relation as
 a column boundary preserves their order for any state transition,
