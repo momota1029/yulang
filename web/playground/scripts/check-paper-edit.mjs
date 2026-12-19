@@ -32,6 +32,11 @@ try {
     page.setDefaultTimeout(20000);
     await page.addInitScript(() => {
         window.paints = 0;
+        window.projections = 0;
+        addEventListener("projected", e => {
+            window.localPage = e.detail;
+            ++window.projections;
+        });
         addEventListener("painted", e => {
             window.view = e.detail.frame;
             ++window.paints;
@@ -49,12 +54,13 @@ try {
         return view.map.entries.filter(e => e.kind === "spelling").map(e =>
             new TextDecoder().decode(data.slice(e.source.start, e.source.end))).join("");
     });
-    async function typeset(act, invalid = false) {
+    async function typeset(act, draft = false) {
         const n = await page.evaluate(() => paints);
         await act();
         await page.waitForFunction(n => paints > n, n);
-        assert.equal(await error.isVisible(), invalid, await error.textContent());
-        assert.equal(await pdf.isEnabled(), !invalid);
+        assert.ok(await error.isHidden(), await error.textContent());
+        assert.equal(await page.evaluate(() => Boolean(view.draft)), draft);
+        assert.equal(await pdf.isEnabled(), !draft);
     }
     async function point(token, side = .3) {
         const body = await source.inputValue();
@@ -95,6 +101,36 @@ try {
     assert.deepEqual(await selection(), [start + 1, start + 1]);
     assert.ok(await caret.isVisible());
 
+    // The original paragraph has no source newline before "も". Move
+    // on the shaped rows, retaining the desired x across shorter lines.
+    const press = key => page.keyboard.press(key);
+    const position = async (at) => assert.deepEqual(await selection(), [at, at]);
+    const painted = await page.evaluate(() => paints);
+    await press("ArrowDown");
+    await position(text.indexOf("も長い文章が続く") + 2);
+    await press("ArrowDown");
+    await position(text.indexOf("挨拶") + 1);
+    await press("ArrowUp");
+    await press("ArrowUp");
+    await position(start + 1);
+    await click("ろにも");
+    const edge = text.indexOf("ろにも");
+    await press("ArrowDown");
+    await position(text.indexOf("。") + 1);
+    await press("ArrowUp");
+    await position(edge);
+    await press("ArrowRight");
+    await press("ArrowRight");
+    await position(edge + 2);
+    await press("ArrowRight");
+    await position(edge + 3);
+    await press("ArrowLeft");
+    await position(edge + 2);
+    await press("ArrowLeft");
+    await position(edge + 1);
+    assert.equal(await page.evaluate(() => paints), painted);
+    await click("最初", .75);
+
     // Chromium dispatches real composition events and maintains its own undo stack.
     const cdp = await page.context().newCDPSession(page);
     // Read the synchronous fallback before the worker can replace it.
@@ -121,7 +157,14 @@ try {
     assert.equal(immediate.font, "YuMincho");
     assert.ok(Math.abs(immediate.size - immediate.expected) < .02 && immediate.baseline > 0);
     const long = "入力中の折り返しを確かめる。".repeat(4);
+    const projections = await page.evaluate(() => window.projections);
     await preedit(long);
+    const shifted = await page.evaluate(() => {
+        const y = frame => frame.map.entries.at(-1).placement.top;
+        return [window.projections, y(window.localPage), y(view)];
+    });
+    assert.ok(shifted[0] > projections, "local placement precedes the Wasm response");
+    assert.ok(shifted[1] > before[1].entries.at(-1).placement.top, "the following paragraph moves immediately");
     assert.ok(await page.locator(".paper-composing").count() >= 2, "underline across rows");
     assert.ok((await point("後ろ")).row > row);
     await page.evaluate(() => dispatchEvent(new Event("pagehide")));
@@ -142,6 +185,14 @@ try {
     assert.equal(await source.inputValue(), text);
     assert.deepEqual(await proof(), before);
 
+    await click(" " + math, .75);
+    await typeset(() => press("ArrowRight"));
+    assert.equal(await expanded(), math);
+    assert.equal(await page.evaluate(() => view.canonicalReused), true);
+    assert.deepEqual(await page.evaluate(() => [view.revealed, view.compile, view.execute]), [true, 0, 0]);
+    await typeset(() => click("最初"));
+    assert.equal(await expanded(), "");
+    assert.equal(await page.evaluate(() => view.canonicalReused), true);
     await typeset(() => click(math));
     assert.equal(await expanded(), math);
     assert.ok((await point("後ろ")).row > row, "the following prose should wrap");
@@ -156,7 +207,7 @@ try {
     await click("3^2");
     await page.keyboard.press("Shift+ArrowRight");
     await page.locator(".paper-range").waitFor();
-    await typeset(() => page.keyboard.type("8"));
+    await typeset(() => page.keyboard.type("8"), true);
     const changed = text.replace("3^2", "8^2");
     assert.equal(await source.inputValue(), changed);
     assert.equal(await expanded(), math.replace("3^2", "8^2"));
@@ -167,24 +218,26 @@ try {
     await page.keyboard.press("Control+s");
     const saved = JSON.parse(await readFile(await (await saving).path(), "utf8"));
     assert.equal(saved.files["main.yu"], changed);
-    const updated = await exportPDF();
-    assert.notDeepEqual(updated, original);
+    assert.ok(await pdf.isDisabled(), "an edited command is still literal");
     await source.focus();
     await typeset(() => page.keyboard.press("Escape"));
     assert.equal(await toggle.getAttribute("aria-pressed"), "false");
     assert.equal(await expanded(), "");
     assert.equal((await point("後ろ")).row, row);
-    assert.deepEqual(await exportPDF(), updated);
+    const updated = await exportPDF();
+    assert.notDeepEqual(updated, original);
 
     await click("挨拶");
     await toggle.click();
     await typeset(() => click(command));
     assert.equal(await expanded(), command);
+    assert.deepEqual(await page.evaluate(() => [view.revealed, view.compile, view.execute]), [true, 0, 0]);
     await click("こんにちは");
     await preedit("みなさん");
     assert.equal(await expanded(), command.replace("こんにちは", "みなさんこんにちは"));
     await preedit("皆さん、");
-    await typeset(() => cdp.send("Input.insertText", {text: "皆さん、"}));
+    await typeset(() => cdp.send("Input.insertText", {text: "皆さん、"}), true);
+    assert.notEqual(await page.evaluate(() => view.canonicalReused), true);
     assert.equal(await expanded(), command.replace("こんにちは", "皆さん、こんにちは"));
     assert.equal(await source.inputValue(), changed.replace("こんにちは", "皆さん、こんにちは"));
     await typeset(() => page.keyboard.press("Control+z"));
@@ -219,7 +272,7 @@ try {
     assert.equal(await expanded(), many.replaceAll("\n", ""));
     assert.ok((await point("a &= b")).row < (await point("x &= y")).row);
     await click("x &= y");
-    await typeset(() => page.keyboard.insertText("2+"));
+    await typeset(() => page.keyboard.insertText("2+"), true);
     assert.equal(await source.inputValue(), displays.replace("x &= y", "2+x &= y"));
     await typeset(() => page.keyboard.press("Control+z"));
     assert.equal(await source.inputValue(), displays);

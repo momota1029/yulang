@@ -1,6 +1,6 @@
 // The textarea remains the only editing surface with an undo stack. This
 // layer projects its UTF-16 selection onto the proof's UTF-8 source map.
-export function paperEditor({source, desk, button, layer, current, active, go, update}) {
+export function paperEditor({source, desk, button, layer, current, active, go, update, motion}) {
     let enabled = false, spelling, composing, follow = false;
     const encoder = new TextEncoder(), decoder = new TextDecoder();
     const offset = index => encoder.encode(source.value.slice(0, index)).length;
@@ -79,12 +79,16 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
                 y: rect.top - area.top + desk.scrollTop, sx: rect.width / frame.width, sy: rect.height / frame.height});
         }
         const bands = [];
-        let cursor, rightEdge;
+        let cursor, rightEdge, pinned;
+        const file = active();
         for (const e of map.entries) {
-            if (!canvases.has(e.placement.page) || !owns(map, e) || e.kind === "embedding") continue;
+            if (!canvases.has(e.placement.page) || !owns(map, e)) continue;
             const {start, end} = e.source, p = e.placement;
-            if (start <= point && point < end) cursor ??= p;
+            if (start === point && motion.matches(file, point, p, p.left)) pinned = p;
+            if (end === point && motion.matches(file, point, p, p.right)) pinned = {...p, left:p.right};
+            if (start === point || (start < point && point < end && e.kind !== "embedding")) cursor ??= p;
             if (end === point) rightEdge = p;
+            if (e.kind === "embedding") continue;
             const selected = range ? range[0] < end && start < range[1] : a < b && a < end && start < b;
             if (!selected && e.kind !== "spelling") continue;
             const last = bands.at(-1);
@@ -110,6 +114,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
             mark(band, !band.selected ? "paper-inline" : range ? "paper-composing" : "paper-range");
         }
         let focus;
+        cursor = pinned ?? cursor;
         if (cursor) focus = mark(cursor, "paper-caret");
         else if (rightEdge) focus = mark(rightEdge, "paper-caret", rightEdge.right);
         const where = cursor ?? rightEdge;
@@ -136,6 +141,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
     }
 
     function reset() {
+        motion.reset();
         const rebuild = Boolean(spelling);
         spelling = composing = compositionStyle = undefined;
         layer.replaceChildren();
@@ -151,11 +157,45 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
     }
     button.onclick = () => toggle(!enabled);
     source.addEventListener("selectionchange", locate);
+    source.addEventListener("pointerdown", motion.reset);
     source.addEventListener("keydown", e => {
-        if (enabled && e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !composing) {
+        if (!enabled || e.defaultPrevented || e.isComposing || composing) return;
+        if (e.key === "Escape") {
             e.preventDefault();
             toggle(false);
+            return;
         }
+        if (!e.key.startsWith("Arrow") || e.altKey || e.ctrlKey || e.metaKey) {
+            motion.reset();
+            return;
+        }
+        const frame = current();
+        if (!frame) return;
+        const file = active(), point = offset(caret());
+        const visible = frame.slides?.length ? desk.querySelector("canvas:not([hidden])") : null;
+        const next = motion.move(frame.map, visible ? +visible.dataset.page : undefined, file, point, e.key);
+        if (next === undefined) return; // e.g. the preamble in the source editor
+        e.preventDefault();
+        if (!next || (e.shiftKey && next.file !== file)) return;
+        if (!e.shiftKey && source.selectionStart !== source.selectionEnd &&
+            (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+            const at = e.key === "ArrowLeft" ? source.selectionStart : source.selectionEnd;
+            motion.reset();
+            source.setSelectionRange(at, at);
+        } else if (next.through && !e.shiftKey) {
+            // Enter an editable command from the approached side. Opaque
+            // commands are a single paper cell, even with a long spelling.
+            go(next.file, next.through.source);
+            const at = e.key === "ArrowRight" ? source.selectionStart + 1 : source.selectionEnd - 1;
+            source.setSelectionRange(at, at);
+            if (!atCursor(frame)) go(next.file, {start: next.byte, end: next.byte});
+        } else {
+            const anchor = e.shiftKey ? offset(source.selectionDirection === "backward" ?
+                source.selectionEnd : source.selectionStart) : next.byte;
+            go(next.file, {start: Math.min(anchor, next.byte), end: Math.max(anchor, next.byte)});
+            if (anchor > next.byte) source.setSelectionRange(source.selectionStart, source.selectionEnd, "backward");
+        }
+        locate();
     });
     source.addEventListener("compositionstart", () => {
         if (!enabled || !compositionStyle || !current()) return;
@@ -183,10 +223,12 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
 
     return {
         paint, reset,
+        enabled: () => enabled,
         spelling: () => spelling,
         preediting: () => Boolean(composing),
         input(previous) {
             if (!enabled) return;
+            motion.reset();
             follow = true;
             if (!spelling) return;
             const {start, end} = spelling;
@@ -195,7 +237,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
             // Keep the interval editable even while its delimiters are
             // unbalanced, but never consume an edit in the surrounding text.
             const raw = value.slice(start, stop);
-            if (stop <= start || numbered(raw) || (!spelling.display && raw.includes("\n")) ||
+            if (stop <= start || (!spelling.display && raw.includes("\n")) ||
                 !value.startsWith(previous.slice(0, start)) || !value.endsWith(previous.slice(end))) {
                 spelling = undefined;
             } else spelling.end = stop;
@@ -207,6 +249,8 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
             const p = hit.placement;
             // A cluster, including a ligature, has two pointer boundaries.
             const byte = x < (p.left + p.right) / 2 ? start : end;
+            motion.reset();
+            motion.remember(name, byte, p, byte === start ? p.left : p.right);
             const anchor = extend && name === active() ? offset(
                 source.selectionDirection === "backward" ? source.selectionEnd : source.selectionStart) : undefined;
             if (hit.kind === "embedding") {

@@ -1,8 +1,8 @@
 // A local single-file build supplies blob URLs for these same assets.
 const asset = name => globalThis.yumarkFiles?.[name] ?? name;
-const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }, { paperEditor }, { navigation }] = await Promise.all([
+const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }, { paperEditor }, { navigation }, { paperMotion }, { project }] = await Promise.all([
     import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")), import(asset("./display.js")),
-    import(asset("./paper-edit.js")), import(asset("./slides.js")),
+    import(asset("./paper-edit.js")), import(asset("./slides.js")), import(asset("./paper-motion.js")), import(asset("./paper-draft.js")),
 ]);
 
 const $ = id => document.getElementById(id);
@@ -23,9 +23,12 @@ const names = inspection(source, $("names"), query => {
     return true;
 }, go, textRect, t);
 
+// Keep the worker's accepted frame intact as a base for future patches.
+let provisional, settle = 0;
+const current = () => provisional ?? (displayed === revision ? frame : undefined);
 const editing = paperEditor({
     source, desk, button: $("paper-edit"), layer: $("paper-selection"), active: () => file,
-    current: () => displayed === revision ? frame : undefined, go, update,
+    current, go, update, motion: paperMotion(),
 });
 
 function status(text, kind = "") {
@@ -143,10 +146,14 @@ function paint() {
     }
     const anchor = stride && desk.scrollTop / stride;
     $("zoom").textContent = area.percent + "%";
-    draw($("paper"), frame, area);
+    draw($("paper"), provisional ?? frame, area);
     if (area.active === undefined && stride && stride !== area.stride) desk.scrollTop = anchor * area.stride;
     stride = area.stride;
     editing.paint();
+    if (provisional) {
+        if (testing) dispatchEvent(new CustomEvent("projected", {detail: provisional}));
+        return;
+    }
     if (testing) dispatchEvent(new CustomEvent("view", {detail: frame}));
     requestView();
     if (!awaitingPaint || !matches(frame, region(frame, viewport()))) return;
@@ -162,7 +169,8 @@ function paint() {
 desk.addEventListener("scroll", requestView);
 
 $("paper").onclick = event => {
-    if (displayed !== revision || !(event.target instanceof HTMLCanvasElement)) return;
+    const frame = current();
+    if (!frame || !(event.target instanceof HTMLCanvasElement)) return;
     const canvas = event.target;
     const r = canvas.getBoundingClientRect();
     const x = (event.clientX - r.left) * frame.width / r.width;
@@ -221,6 +229,10 @@ pdf.onclick = () => {
 };
 
 function fail(message, fatal, site) {
+    if (provisional) {
+        provisional = undefined;
+        paint();
+    }
     invalidatePDF();
     clearTimeout(watchdog);
     busy = false;
@@ -273,7 +285,7 @@ function schedule() {
     clearTimeout(timer);
     // Collapse events from the same task (notably compositionend + input).
     // While busy, the reply itself releases the newest pending revision.
-    if (!busy && (!composing || editing.preediting())) timer = setTimeout(send, 0);
+    if (!busy && (!composing || editing.preediting())) timer = setTimeout(send, Math.max(0, settle - performance.now()));
 }
 
 function splice(previous, {start, end, items}) {
@@ -352,8 +364,7 @@ function start() {
         busy = false;
         $("run").textContent = t("再組版", "Typeset");
         if (data.revision !== revision) {
-            clearTimeout(timer);
-            send();
+            schedule();
             return;
         }
         if (composing && data.error) {
@@ -366,47 +377,57 @@ function start() {
             fail(t("差分の基準と表示中の原稿が一致しない", "The preview and the edited version are out of sync."), true);
             return;
         }
+        provisional = undefined;
         frame = data.base === undefined ? data.frame : applyPatch(frame, data.frame);
         displayed = data.revision;
         worker.postMessage({accept: displayed});
-        pdf.disabled = Boolean(composing);
+        pdf.disabled = Boolean(composing || frame.draft);
         scrolling = false;
         $("empty").hidden = $("error").hidden = true;
         slides.sync(frame.slides);
         $("count").textContent = frame.slides?.length ? "" : pages(frame.count);
         const n = frame.paragraphs;
         const reused = n + (n === 1 ? " paragraph" : " paragraphs");
-        $("info").textContent = frame.reused && !n ? t("コンパイル済みのコードを再利用", "Reused compiled code") :
+        $("info").textContent = frame.draft ? t("コマンドを離れると実行", "Leave the command to run it") :
+            frame.revealed ? t("原稿の表記で再配置", "Reflowed with source spelling") :
+            frame.canonicalReused && !editing.spelling() ? t("紙面を再利用", "Restored page") :
+            frame.reused && !n ? t("コンパイル済みのコードを再利用", "Reused compiled code") :
             frame.reused ? t("コードと " + n + " 段落を再利用", "Reused code and " + reused) :
             n ? t(n + " 段落を再利用", "Reused " + reused) : t("紙面をクリックして原稿へ", "Click the page to find its source");
         awaitingPaint = true;
         paint();
         if (composing) status(t("変換中", "Composing"));
-        else if (data.problem) {
-            fail(data.problem.error, false, data.problem.site);
-            status(t("原稿にエラー", "Manuscript error"), "error");
-        } else status(t("組版済み", "Ready"));
+        else if (frame.draft) status(t("コマンド編集中", "Editing command"));
+        else status(t("組版済み", "Ready"));
     };
 }
 
-function update() {
+function update(local) {
+    provisional = local;
+    settle = local ? performance.now() + 65 : 0;
     names.hide();
     $("error").hidden = true;
     invalidatePDF();
     started = performance.now();
     revision++;
+    if (local) paint();
     status(t("編集中", "Editing"), "busy");
     schedule();
 }
 let highlightTimer;
 source.oninput = () => {
-    editing.input(composing ? composing.previous : files[file]);
+    const previous = composing ? composing.previous : files[file];
+    const book = current();
+    editing.input(previous);
+    // Reflect this keystroke on paper before copying it to the manuscript
+    // set or requesting highlighting, persistence or a full build.
+    const local = book && editing.enabled() && project(book, file, previous, source.value, source.selectionEnd);
+    update(local || undefined);
     if (composing) composing.previous = source.value;
     else {
         files[file] = source.value;
         onEdit();
     }
-    update();
     // A multiline paste may fire many input events in one task. Rebuild
     // the mirror once, after dispatching the latest revision to the worker.
     clearTimeout(highlightTimer);
@@ -560,7 +581,7 @@ try {
         if (file) positions.set(file, [source.selectionStart, source.selectionEnd, source.scrollTop]);
         positions = selections[language];
         slides.sync();
-        frame = stride = undefined;
+        frame = provisional = stride = undefined;
         displayed = -1;
         awaitingPaint = scrolling = composing = false;
         $("paper").replaceChildren();

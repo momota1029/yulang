@@ -115,6 +115,16 @@ export function draw(container, frame, {width, height, total, active}) {
                 if ((y + radius) * sy < top - 2 || (y - radius) * sy > bottom + 2) continue;
             }
             const ink = item.at(-1);
+            if (key === -4) {
+                const [, , , , family, text] = item;
+                ctx.save();
+                ctx.setTransform(sx, 0, 0, sy, sx * x, sy * y);
+                ctx.font = size + "px " + family;
+                ctx.fillStyle = paint(ink);
+                ctx.fillText(text, 0, 0);
+                ctx.restore();
+                continue;
+            }
             if (key === -3) {
                 const [, , , , commands, width, dash, gap, fill] = item;
                 const path = new Path2D(commands);
