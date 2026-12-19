@@ -50,6 +50,17 @@ impl Reveal {
                     && self.owns(root, e)
                     && (e.source.end <= self.start || e.source.start >= self.end)
             });
+        // Only extend block eligibility to an actual placed panel. A user
+        // command with the same spelling elsewhere keeps the ordinary rules.
+        if block
+            && placement(raw)
+            && !canonical.frame.area.panels.iter().any(|area| {
+                area.page == entry.placement.page
+                    && (area.first..area.end).contains(&entry.placement.paragraph)
+            })
+        {
+            return None;
+        }
         if !eligible(raw, block) {
             return None;
         }
@@ -145,18 +156,24 @@ impl Reveal {
     }
 }
 
+fn placement(raw: &str) -> bool {
+    raw.starts_with(r"\place(") && raw.strip_suffix(';').unwrap_or(raw).ends_with('}')
+}
+
 fn eligible(raw: &str, block: bool) -> bool {
+    let panel = block && placement(raw);
     if !raw.starts_with(['\\', '$', '['])
         || raw.len() < 2
         || raw.starts_with("$$:")
-        || (!raw.starts_with("$$") && raw.contains(['\n', '\r']))
+        || (!panel && !raw.starts_with("$$") && raw.contains(['\n', '\r']))
+        || (panel && raw.contains("$$:"))
         || raw.split('\\').skip(1).any(numbered)
     {
         return false;
     }
     // A standalone command can have effects on subsequent sections.
     // Match the browser's narrow exception for plain front matter.
-    if block && !raw.starts_with('$') {
+    if block && !panel && !raw.starts_with('$') {
         let Some((name, text)) = raw.split_once(':') else {
             return false;
         };
@@ -199,7 +216,17 @@ struct Replacement {
 fn replace(original: &str, target: Range<usize>, block: bool) -> (String, Replacement) {
     let mut text = original[..target.start].to_owned();
     if block {
-        text.push_str("\n\n");
+        // Blank lines inside a slide consume pairs of line breaks. An
+        // unmatched break would give the synthetic paragraph a leading
+        // byte, shifting every mapped cluster and its later drafts.
+        let odd = placement(&original[target.clone()])
+            && text
+                .rsplit('\n')
+                .take_while(|s| s.trim_matches([' ', '\t', '\r']).is_empty())
+                .count()
+                % 2
+                == 1;
+        text.push_str(if odd { "\n" } else { "\n\n" });
     }
     let start = text.len();
     text.push_str("\\std::text::str::repeat(\"");
@@ -278,6 +305,33 @@ mod tests {
             assert!(eligible(raw, true), "{raw}");
         }
         assert!(!eligible("\\f(a,\nb)", false));
+    }
+
+    #[test]
+    fn placed_block_spelling_keeps_the_zero_based_paragraph_origin() {
+        let raw = r"\place(x=400+20, y=10*9, width=240, height=180){\curve()}";
+        assert!(eligible(raw, true));
+        assert!(eligible(&raw.replace('{', "{\n  "), true));
+        for command in [
+            r"\placebo(a){x}",
+            r"\place(a){\note(x)}",
+            r"\place(a){$$:n x $$}",
+        ] {
+            assert!(!eligible(command, true));
+        }
+        for (prefix, pad) in [
+            ("", 2),
+            ("\n", 1),
+            ("\r\n  ", 1),
+            ("\n\n", 2),
+            ("\n  \n\n\t", 1),
+        ] {
+            let before = format!("\\slide[図]{{{prefix}");
+            let source = format!("{before}{raw}\n}}");
+            let at = before.len();
+            let (_, replacement) = replace(&source, at..at + raw.len(), true);
+            assert_eq!(replacement.call.start, at + pad, "{prefix:?}");
+        }
     }
 
     #[test]
