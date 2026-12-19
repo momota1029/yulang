@@ -92,6 +92,42 @@ def check(binary, folder):
     print("Equation groups and rows, captions, links, source positions and recovery OK")
 
 
+def check_notes(binary, folder):
+    # The notes import no low-level renderer. The second file supplies the
+    # first citation, whose target recurs after a table and two statements.
+    root = folder / "notes"
+    shutil.copytree(BOOK.parent / "yumark_packages" / "notes", root)
+    main, html, pdf = root / "main.yu", root / "notes.html", root / "notes.pdf"
+    subprocess.run([binary, "--flow", main, pdf, *fonts()], check=True, timeout=45)
+    [page] = PdfReader(pdf).pages
+    links = [tuple(a.get_object()["/Dest"]) for a in page["/Annots"]]
+    assert len(links) == 6 and links[0] == links[-1] and len(set(links)) == 5
+    printed = "".join(page.extract_text().split())
+    assert printed.count("□") == 2
+    assert (printed.index("[1]Yulang(2026).Sumsofthefirstfiveoddnumbers.")
+            < printed.index("[2]Yulang(2026).Differencesofsquares."))
+
+    with editor(binary, ["--html", main, html]) as build:
+        answer = build()
+        assert answer["ok"], answer
+        original = html.read_text()
+        links = re.findall(r"<a href='#(.*?)' [^>]*>(.*?)</a>", original)
+        assert [text for _, text in links] == ["[1]", "[2]", "表1", "命題1", "系2", "[1]"]
+        assert links[0] == links[-1] and len({target for target, _ in links}) == 5
+        assert all(original.count(f" id='{target}'") == 1 for target, _ in links)
+
+        data = root / "data.toml"
+        initial = data.read_text()
+        data.write_text(initial + '\n[difference]\ntitle = "Already in algebra.bib"\n')
+        error = build()
+        assert not error["ok"] and 'duplicate bibliography key "difference"' in error["error"], error
+        assert html.read_text() == original
+        data.write_text(initial)
+        assert build()["ok"] and html.read_text() == original
+    print("Mixed bibliography links, duplicate-key recovery, table, proposition and corollary OK")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         check(Path(sys.argv[1]), Path(temp))
+        check_notes(Path(sys.argv[1]), Path(temp))
