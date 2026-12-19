@@ -219,3 +219,33 @@ fn an_enclosing_command_does_not_add_stops_to_a_literal() {
         Some(Boundary)
     );
 }
+
+#[test]
+fn an_inner_edge_wins_over_an_outer_command_in_either_display_order() {
+    // A proof can generate a heading before its text or a mark after it.
+    // Neither owns the caret at an inner formula or body character.
+    for prefix in [false, true] {
+        let mut sites = vec![
+            site(20..33, Embedding, 0, 0.2, 0.4),
+            site(34..37, Literal, 0, 0.4, 0.5),
+        ];
+        if prefix {
+            sites.insert(0, site(0..60, Embedding, 0, 0., 0.2));
+        } else {
+            sites.push(site(0..60, Embedding, 0, 0.5, 0.7));
+        }
+        let nav = navigation(&sites);
+        let formula = usize::from(prefix);
+        for (i, through) in [(formula, true), (formula + 1, false)] {
+            let range = &sites[i].range;
+            assert_eq!(
+                nav.step("main", range.start, "ArrowRight", None, None),
+                moved(i, true, through, None)
+            );
+            assert_eq!(
+                nav.step("main", range.end, "ArrowLeft", None, None),
+                moved(i, false, through, None)
+            );
+        }
+    }
+}

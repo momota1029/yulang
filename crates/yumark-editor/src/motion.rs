@@ -162,6 +162,7 @@ impl Navigation {
     ) -> Option<(usize, usize, bool)> {
         let mut first = None;
         let mut edge = None;
+        let mut interior = None;
         for (r, row) in self.rows.iter().enumerate() {
             for (i, cell) in row.iter().enumerate() {
                 if cell.file != file || byte < cell.range.start || byte > cell.range.end {
@@ -169,6 +170,13 @@ impl Navigation {
                 }
                 let right = byte == cell.range.end;
                 let here = (r, i, right);
+                // A generated heading or caption can cover the entire
+                // body in source. Prefer either exact edge of an inner
+                // cell, even when the outer command appears first.
+                if !right && byte != cell.range.start {
+                    interior.get_or_insert(here);
+                    continue;
+                }
                 if pin == Some((cell.index(right), right)) {
                     return Some(here);
                 }
@@ -182,7 +190,7 @@ impl Navigation {
                 }
             }
         }
-        first.or(edge)
+        first.or(edge).or(interior)
     }
 }
 
