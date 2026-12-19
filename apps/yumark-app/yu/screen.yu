@@ -1,0 +1,49 @@
+use std::mark::format::*
+
+// A fragment holds zero or more complete subtrees in preorder. Only the
+// owner of a text field writes its UTF-8 byte count, after inline joins.
+pub struct screen {tag:int}
+pub struct screen_fragment {packet:str}
+my screen_target = screen {tag:0,}
+my screen_field(s: str) = std::text::str::to_bytes(s).len.show + ":" + s
+my screen_args(args: list str) =
+    (builtin::length args).show + ":" + (args.map screen_field).join ""
+
+impl Format screen:
+    type inline = str
+    type block = screen_fragment
+
+impl RenderInline screen str:
+    type effects = []
+    our f.render_inline s = s
+
+impl JoinInline screen:
+    type effects = []
+    our f.join_inline a b = a + b
+
+impl RenderBlock screen str:
+    type effects = []
+    our f.render_block s = screen_fragment {packet:"T" + screen_field s,}
+
+impl RenderBlock screen screen_fragment:
+    type effects = []
+    our f.render_block v = v
+
+impl RenderBlock screen (blocks screen_fragment):
+    type effects = []
+    our f.render_block xs =
+        screen_fragment {packet:(xs.items.map: \v -> v.packet).join "",}
+
+pub heading(level: int, id: str, title: str) = screen_target.render_block title
+pub editor id value = screen_fragment {packet:"E" + screen_field id + screen_field value,}
+pub button id action args title =
+    my event = screen_field id + screen_field action + screen_args args
+    screen_fragment {packet:"B" + event + screen_field(title screen_target),}
+
+my screen_container(tag, id, children: screen_fragment) =
+    screen_fragment {packet:tag + screen_field id + children.packet + ";",}
+pub row id body = screen_container "R" id: body screen_target
+pub column id body = screen_container "C" id: body screen_target
+
+my screen_packet(v: screen_fragment) = v.packet
+pub render_screen body = screen_packet: screen_target.render_block: body screen_target
