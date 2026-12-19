@@ -1814,10 +1814,12 @@ my article_gaps kind em =
 // Gather final occurrences, including reused fragments and embedded chapters.
 my article(document: rows, format_block, defaults: opt rows, leading: int, em: int) = {
     my $has_paper = false
+    my $has_columns = false
     my $headings = []
     for i in 0..<(builtin::length document.items):
         my kind = document.items[i].kind
         if kind == "paper": &has_paper = true
+        if kind == "columns": &has_columns = true
         if kind == "section" or kind == "division":
             if not (document.items[i].target.name == ""): &headings = $headings + [i]
     print_job::line "spacing body smaller"
@@ -1831,6 +1833,7 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
                 for item in settings.items:
                     if item.kind == "columns": &columns = item.content
                     else: write_part leading 0 item
+    if $has_columns: &columns = ""
     // The next block owns the larger of the two adjoining spaces.
     // Pagination discards it at a column or page start.
     my print_article = leading > 0 and not web
