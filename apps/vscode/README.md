@@ -2,10 +2,24 @@
 
 Open a trusted folder with a `.yu` file. The bundled `yulang-lsp` provides
 diagnostics, semantic highlighting, hover, completion, definitions and references.
-Download the VSIX matching the **extension host** from the [GitHub releases](https://github.com/momota1029/yulang/releases). Use **Extensions → … → Install
-from VSIX…**. A local Windows window uses the Windows package. A window connected
+Install the [Marketplace pre-release](https://marketplace.visualstudio.com/items?itemName=momota1029.yulang-yumark)
+on your **extension host**. A local Windows window uses the Windows package. A window connected
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
+
+## New in 0.3.3
+
+Try the [drawing example](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/main.yu).
+Open the live preview and change `my frequency = 4` to `3`. The same function
+draws the petals and plots the wave. Hover over `show` in `(i*15).show` to
+see the result and receiver types, or delete `show` and request completion
+after the dot.
+
+**Updating an existing manuscript** — Import the modules your paper uses.
+Theorems and proofs now need `use std::mark::theorem::*`. Tables move to
+`use std::mark::table::*` and citations to `use std::mark::bibliography::*`.
+If you imported `table` explicitly from `jlreq`, remove that name from the
+import. See the [migration examples](https://github.com/momota1029/yulang/tree/main/examples/yumark_packages).
 
 ## Moving from the 0.2.0 or 0.3.0 VSIX
 
@@ -17,7 +31,7 @@ uses `yulang` for a different language with the same file extension.
 1. In the extension host that opens your project, uninstall the old
    `momota1029.yulang` and reload the window. The new ID installs separately,
    and both versions register the same preview commands.
-2. Install the `yulang-yumark-<platform>-<version>.vsix` package. Open a `.yu`
+2. Install the pre-release of `momota1029.yulang-yumark`. Open a `.yu`
    file and check that the status bar shows **Yulang and Yumark**.
 3. In settings for this project, move the editor options you used for
    Yulang from `[yulang]` to `[yulang-yumark]`. Update any `files.associations`
