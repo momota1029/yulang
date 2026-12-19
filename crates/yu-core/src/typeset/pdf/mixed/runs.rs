@@ -102,10 +102,11 @@ pub(super) fn prepare<'a>(
     index: usize,
     shapers: &mut [Shaper<'_, 'a>],
     geo: &Geometry<'_>,
+    marker: Option<&super::list::Marker<'_>>,
     budget: &mut usize,
     rows: &mut Vec<Row>,
 ) -> Result<(Shaped, NonZeroU32), Error> {
-    reflow(p, index, shapers, geo, budget, rows, Vec::new())
+    reflow(p, index, shapers, geo, marker, budget, rows, Vec::new())
 }
 
 pub(super) fn reflow<'a>(
@@ -113,6 +114,7 @@ pub(super) fn reflow<'a>(
     index: usize,
     shapers: &mut [Shaper<'_, 'a>],
     geo: &Geometry<'_>,
+    marker: Option<&super::list::Marker<'_>>,
     budget: &mut usize,
     rows: &mut Vec<Row>,
     mut reserved: Vec<super::Extent>,
@@ -199,13 +201,20 @@ pub(super) fn reflow<'a>(
         owners: vec![],
         colors: Vec::with_capacity(p.colors.len()),
     };
-    let width = geo.width.get();
+    let text_width = geo
+        .width
+        .get()
+        .checked_sub(marker.map_or(0, |m| m.inset))
+        .filter(|w| *w > 0)
+        .ok_or_else(|| {
+            Error::Furniture(format!("paragraph {}: no room for list text", index + 1))
+        })?;
     let indent = if geo.frame.is_some() {
         (p.block.indent as f64 * base / f64::from(geo.settings.size)).ceil() as u32
     } else {
         (p.block.indent as f64 / f64::from(geo.scale)).ceil() as u32
     };
-    let first_room = width.checked_sub(indent).ok_or(Error::Geometry)?;
+    let first_room = text_width.checked_sub(indent).ok_or(Error::Geometry)?;
     if let Some(eq) = &p.equation {
         *budget = budget
             .checked_sub(eq.len() - 1)
@@ -227,7 +236,7 @@ pub(super) fn reflow<'a>(
     let pieces = typeset::measure(
         &p.text,
         index,
-        geo.width.get(),
+        text_width,
         *budget,
         &mut |i, start, text| {
             let first = shaped.glyphs.items.len();
@@ -304,10 +313,10 @@ pub(super) fn reflow<'a>(
             .into());
         }
     }
-    let available = |i| if i == 0 { first } else { width };
+    let available = |i| if i == 0 { first } else { text_width };
     let em = |i: usize| dims[shaped.owners[i]].0;
     let para = if p.glues.is_empty() {
-        let para = typeset::wrap(&pieces, width, first)?;
+        let para = typeset::wrap(&pieces, text_width, first)?;
         spacing::align(
             g,
             &p.text,
@@ -322,7 +331,7 @@ pub(super) fn reflow<'a>(
     for (line_no, line) in para.lines.iter().enumerate() {
         let room = available(line_no);
         let slack = (room - line.columns) as f32;
-        let inset = (width - room) as f32
+        let inset = (geo.width.get() - room) as f32
             + if shaped.wrapped.is_some() {
                 0.
             } else if let Some((last, _)) = p.multline.last() {
@@ -366,6 +375,15 @@ pub(super) fn reflow<'a>(
                 (geo.descent * 1000.).ceil() as u64,
             ),
         };
+        if line_no == 0
+            && let Some(mark) = marker
+        {
+            for glyph in &mark.glyphs {
+                let (u, d) = shapers[0].ink(glyph, geo.settings.size);
+                up = up.max(u);
+                down = down.max(d);
+            }
+        }
         for (&owner, glyph) in shaped.owners[a..b].iter().zip(&g.items[a..b]) {
             up = up.max(dims[owner].1);
             down = down.max(dims[owner].2);

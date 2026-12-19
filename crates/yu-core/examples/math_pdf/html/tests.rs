@@ -19,3 +19,43 @@ fn section_levels_keep_anchors_and_do_not_promote_captions_or_theorems() {
     assert!(html("section-level 0\nparagraph").is_err());
     assert!(html("section-level 2\ntext misplaced").is_err());
 }
+
+#[test]
+fn list_tree_preserves_nested_mixed_groups_restarts_and_links() {
+    let out = html(concat!(
+        "section-level 1\nparagraph\nanchor section one\nheading Hello\n",
+        "item 0 9\nparagraph\ntext Parent\n",
+        "item 1 -\nparagraph\nref section one\n",
+        "item 1 42\nparagraph\ntext Sub\n",
+        "item 0 10\nparagraph\ntext Peer\nlist-end\n",
+        "item 0 1\nparagraph\ntext Restart\nlist-end\n",
+        "paragraph\ntext Tail\nitem 0 -\nparagraph\ntext Last"
+    ))
+    .unwrap();
+    assert!(out.contains("<ol start='9'><li data-marker='9.'><p style=''>"));
+    assert!(out.contains("</p>\n<ul><li data-marker='◦'><p style=''><a href='#p3'"));
+    assert!(out.contains("</li></ul>\n<ol start='42'><li data-marker='42.'>"));
+    assert!(out.contains("</li></ol>\n</li>\n<li data-marker='10.'>"));
+    assert!(out.contains("</li></ol>\n<ol start='1'><li data-marker='1.'>"));
+    assert!(out.contains("</li></ol>\n<p style=''>"));
+    assert!(out.contains(">Last</span></p>\n</li></ul>"));
+}
+
+#[test]
+fn list_rejects_malformed_markers_and_unattached_items() {
+    for input in [
+        "item 1 -\nparagraph",
+        "item 0 -\nparagraph\ntext x\nitem 2 1\nparagraph",
+        "item 0 1.\nparagraph",
+        "item 0 1'\nparagraph",
+        "item 0 -\ntext misplaced",
+        "item 0 -",
+        "list-end",
+    ] {
+        assert!(html(input).is_err(), "{input}");
+        assert!(
+            super::super::scene::Scene::flow(input, &[], 8).is_err(),
+            "{input}"
+        );
+    }
+}

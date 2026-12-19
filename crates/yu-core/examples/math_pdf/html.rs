@@ -1,6 +1,7 @@
 //! Emit the HTML structure and validate the MathML before laying out
 //! the collected cells. The author's manuscript executes just once.
 mod drawing;
+mod list;
 mod spacing;
 mod svg;
 use super::scene::references::Index;
@@ -15,6 +16,11 @@ body{margin:3rem auto;padding:0 1rem;max-width:36em;line-height:1.95;color:#1827
 p:has(>.fill){display:flow-root}
 p,h1,h2,h3,h4,h5,h6{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .7em}
 h1,h2,h3,h4,h5,h6{font-size:inherit;break-after:avoid;break-inside:avoid}
+ul,ol{margin:0 0 .7em;padding:0;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:.5em}
+li{grid-column:1/-1;display:grid;grid-template-columns:subgrid}
+li::before{content:attr(data-marker);text-align:end;min-width:1em}
+li>p{grid-column:2;margin:0;text-indent:0!important}
+li>:is(ul,ol){grid-column:2;margin:0}
 table,svg{margin:1em auto}td{padding:0 1em}svg{display:block;max-width:100%}
 a{color:#006b68;text-underline-offset:.22em}
 a:hover,:target{background:#fff0b6}
@@ -79,6 +85,7 @@ fn render_commands(
     let mut formulas = Formulas::default();
     let mut boundary = spacing::Boundary::default();
     let mut open = None;
+    let mut lists = list::Tree::default();
     let mut fill = false;
     let mut aligned = false;
     let mut ink = [0u8; 3];
@@ -94,7 +101,15 @@ fn render_commands(
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
         let starts_block = matches!(
             op,
-            "paragraph" | "section-level" | "display" | "align" | "sketch" | "drawing" | "grid"
+            "paragraph"
+                | "section-level"
+                | "item"
+                | "list-end"
+                | "display"
+                | "align"
+                | "sketch"
+                | "drawing"
+                | "grid"
         );
         let breaks_inline = starts_block || matches!(op, "newline" | "glue");
         if fill && breaks_inline {
@@ -103,6 +118,14 @@ fn render_commands(
         }
         if starts_block && let Some(tag) = open.take() {
             writeln!(out, "</{tag}>").unwrap();
+        }
+        if starts_block && lists.active() && op != "item" {
+            lists
+                .end(&mut out)
+                .map_err(|message| format!("{}: {message}", fail()))?;
+            if cmd == "list-end" {
+                continue;
+            }
         }
         if breaks_inline || op == "bottom" {
             boundary = spacing::Boundary::default();
@@ -207,16 +230,24 @@ fn render_commands(
                     dim()?
                 );
             }
-            "paragraph" | "section-level" => {
+            "paragraph" | "section-level" | "item" => {
+                if op != "paragraph" && !matches!(lines.next(), Some((_, "paragraph"))) {
+                    return Err(fail());
+                }
                 // Only a section owns a heading element. Other headings
                 // (theorems, captions) are inline within their paragraphs.
                 let tag = if op == "section-level" {
                     let depth = value.parse::<usize>().map_err(|_| fail())?;
-                    if depth == 0 || !matches!(lines.next(), Some((_, "paragraph"))) {
+                    if depth == 0 {
                         return Err(fail());
                     }
                     ["h1", "h2", "h3", "h4", "h5", "h6"][depth.min(6) - 1]
                 } else {
+                    if op == "item" {
+                        lists
+                            .item(&mut out, value)
+                            .map_err(|message| format!("{}: {message}", fail()))?;
+                    }
                     "p"
                 };
                 write!(out, "<{tag} style='{block}'>").unwrap();
@@ -369,6 +400,9 @@ fn render_commands(
     }
     if let Some(tag) = open {
         writeln!(out, "</{tag}>").unwrap();
+    }
+    if lists.active() {
+        lists.end(&mut out)?;
     }
     if aligned || !sites.is_empty() {
         return Err("unclosed HTML scope".into());

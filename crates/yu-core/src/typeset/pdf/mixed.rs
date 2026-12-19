@@ -32,6 +32,7 @@ mod equations;
 pub use equations::MathBreak;
 mod glue;
 mod grid;
+mod list;
 pub use glue::{Flex, Glue};
 pub(super) mod output;
 pub use output::{BookTarget, Page};
@@ -114,6 +115,7 @@ struct Extent {
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
     text: String,
+    item: Option<Box<list::Item>>,
     runs: Vec<Run>,
     glues: Vec<Glue>,
     slots: Vec<Reservation>,
@@ -610,13 +612,31 @@ pub fn layout_book_deferred<T: BookTarget>(
     let mut ranges = Vec::new();
     let mut shaped = Vec::new();
     let mut budget = max_pieces;
+    let markers = list::measure(paragraphs, &shapers[0], &mut budget)?;
+    let marker = |i: usize| markers.get(i).and_then(Option::as_deref);
     let mut automatic = Vec::new();
     let mut pass = cache.map(|c| c.begin(data, paragraphs.len()));
     for (i, p) in paragraphs.iter().enumerate() {
         let (g, len) = if let Some(pass) = &mut pass {
-            pass.lines(p, i, &mut shapers, geometry(i), &mut budget, &mut rows)?
+            pass.lines(
+                p,
+                i,
+                &mut shapers,
+                geometry(i),
+                marker(i),
+                &mut budget,
+                &mut rows,
+            )?
         } else {
-            prepare(p, i, &mut shapers, geometry(i), &mut budget, &mut rows)?
+            prepare(
+                p,
+                i,
+                &mut shapers,
+                geometry(i),
+                marker(i),
+                &mut budget,
+                &mut rows,
+            )?
         };
         if p.slots.iter().any(|r| {
             !matches!(
@@ -719,6 +739,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     i,
                     &mut shapers,
                     geometry(i),
+                    marker(i),
                     &mut remaining,
                     &mut rows,
                     entry.take_widths(),
@@ -880,6 +901,19 @@ pub fn layout_book_deferred<T: BookTarget>(
                         .flatten()
                         .ok_or(Error::Geometry)?;
                     canvas.link(rect, page, point);
+                }
+                if row.glyphs.start == 0
+                    && let Some(mark) = marker(row.paragraph)
+                {
+                    let x = origin + mark.left as f32 * geo.scale;
+                    canvas.text(
+                        Point::from_xy(x, y),
+                        &mark.glyphs,
+                        0,
+                        mark.text,
+                        s.size,
+                        [0; 3],
+                    );
                 }
                 if let (Some(label), Some((items, width))) = (&p.end_label, &runs.label) {
                     let left = origin + (geo.width.get() as u64 - width) as f32 * geo.scale;

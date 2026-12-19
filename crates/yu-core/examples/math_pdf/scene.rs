@@ -1,4 +1,5 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
+pub(super) mod list;
 mod paper;
 pub(super) mod references;
 use super::{
@@ -148,6 +149,8 @@ impl Scene {
         let mut notes = vec![];
         let mut paragraphs = Vec::new();
         let mut open = false;
+        let mut lists = list::Lists::default();
+        let mut pending_item = None;
         let mut spacing = Spacing::default();
         let mut ink = [0; 3];
         let mut block = Block::default();
@@ -156,6 +159,9 @@ impl Scene {
         let mut size = None;
         for (i, line) in commands.lines().enumerate() {
             let fail = |msg: &str| format!("flow command {}: {msg}", i + 1);
+            if pending_item.is_some() && line != "paragraph" {
+                return Err(fail("list item requires a paragraph"));
+            }
             let before = mapping.as_ref().map(|_| {
                 (
                     paragraphs.len(),
@@ -271,10 +277,24 @@ impl Scene {
                 p.keep_next = true;
                 paragraphs.push(p);
                 open = false;
+            } else if let Some(spec) = line.strip_prefix("item ") {
+                pending_item = Some(lists.item(spec).map_err(fail)?);
+            } else if line == "list-end" {
+                lists.end().map_err(fail)?;
+                open = false;
             } else if line == "paragraph" {
                 let mut p = Paragraph::default();
                 p.spacing = spacing;
                 p.block = block;
+                if let Some(item) = pending_item.take() {
+                    if item.child {
+                        paragraphs
+                            .last_mut()
+                            .ok_or_else(|| fail("missing parent item"))?
+                            .keep_next = true;
+                    }
+                    p.list_item(item.depth, item.new_group, item.label());
+                }
                 paragraphs.push(p);
                 open = true;
             } else if line.starts_with("ref-text ")
@@ -587,6 +607,9 @@ impl Scene {
                     .record(paragraphs.len() - 1, a..p.byte_len(), literal, source)
                     .map_err(|e| fail(&e))?;
             }
+        }
+        if pending_item.is_some() {
+            return Err("list item requires a paragraph".into());
         }
         if let Some((_, origins)) = mapping {
             origins.finish()?;

@@ -50,6 +50,7 @@ struct Local {
 #[derive(PartialEq)]
 struct Measure {
     columns: u32,
+    list_inset: u32,
     size: f32,
     scale: f32,
     ascent: f32,
@@ -70,11 +71,13 @@ impl Pass<'_> {
         index: usize,
         shapers: &mut [Shaper<'_, 'a>],
         geo: &Geometry<'_>,
+        marker: Option<&super::list::Marker<'_>>,
         budget: &mut usize,
         rows: &mut Vec<Row>,
     ) -> Result<(Shaped, NonZeroU32), Error> {
         let measure = Measure {
             columns: geo.width.get(),
+            list_inset: marker.map_or(0, |m| m.inset),
             size: geo.settings.size,
             scale: geo.scale,
             ascent: geo.ascent,
@@ -111,7 +114,7 @@ impl Pass<'_> {
         }
         let start = rows.len();
         let before = *budget;
-        let (shaped, length) = prepare(p, index, shapers, geo, budget, rows)?;
+        let (shaped, length) = prepare(p, index, shapers, geo, marker, budget, rows)?;
         self.next.push(Local {
             input: p.clone(),
             measure,
