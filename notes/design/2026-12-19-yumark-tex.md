@@ -2,8 +2,9 @@
 
 Status: Draft
 
-2026-12-19 のユーザー決定に基づく。今回の実装は [分数と二項係数の比較](../verification/yumark-amsmath.md)
-と [英語の論文の版面](../../examples/yumark_article/en/main.yu)まで。
+2026-12-19 のユーザー決定に基づく。実装を確かめた範囲は [分数と二項係数の比較](../verification/yumark-amsmath.md)、
+[英語の論文の版面](../../examples/yumark_article/en/main.yu)、
+[格子路の論文での複数組の配置](../verification/yumark-paths/README.md)である。
 以下の変換手順、成果物、互換性の判定は提案であり、変換ツールの実装やコマンド名の決定は含まない。
 
 ## 何をそろえるか
@@ -17,7 +18,7 @@ Yumark での版面の選択であり、LaTeX の文書クラスを再現する�
 | --- | --- | --- |
 | 分数と二項係数 | `frac`、`dfrac`、`tfrac`、`binom`、`dbinom`、`tbinom` | STIX Two Math 10 pt の 14 例で外寸を比較済み。次は分数線の両端、深い添字、異なる書体、`cfrac` と `genfrac` の一般形 |
 | 一つの式と導出 | `$$:step`、`&`、`multline` | `equation`、`split`、`multline` の行間、軸、番号位置、長い行と番号の衝突 |
-| 行ごとの式 | `$$` 内の `&` と行区切り、`gather`、`\intertext` | `align` の列幅と左右の空き、`alignat`、`flalign`、式の内部に置く `aligned` と `gathered` |
+| 行ごとの式 | `$$` 内の `&` による複数組と行区切り、`gather`、`\intertext` | [二組・2 em の実測](../verification/yumark-paths/README.md)を起点に、可変の列間、`flalign`、式の内部に置く `aligned` と `gathered` |
 | 採番と参照 | `$$::system`、`\label:left`、`\tag`、`\notag`、`\equation_ref(left)` | `subequations`、`\tag*`、章番号、左番号、複数行をまたぐ改ページとリンク先 |
 | 行列と条件 | `matrix`、`mat`、`bmat`、`Bmat`、`vmat`、`Vmat`、`cases` | 行の支柱、列間、区切り記号の大きさ、行内の `smallmatrix` |
 | 演算子と注記 | `op`、`limits`、`overset`、`underset`、`xrightarrow`、`xleftarrow`、数式中の文字列 | 添字の位置、アクセント、`\DeclareMathOperator`、注記内の本文サイズと空白 |

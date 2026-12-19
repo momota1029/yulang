@@ -1,0 +1,36 @@
+// The last east step adds a strip of height n. A north step adds no area.
+my areas(m: int, n: int): list int =
+    if m == 0 or n == 0: [0]
+    else:
+        my east = areas(m-1, n)
+        east.map(\a -> a+n) + areas(m, n-1)
+
+my histogram() =
+    my values = areas 4 3
+    my $keys = ["面積"]
+    my $counts = ["本数"]
+    for a in 0..<13:
+        my $count = 0
+        for x in values:
+            if x == a: &count = $count + 1
+        &keys = $keys + [a.show]
+        &counts = $counts + [($count).show]
+    grid [$keys,$counts]
+
+emit manuscript::get()
+
+...
+
+#:check 横四マス、縦三マスの検算
+横$m$マス、縦$n$マスの長方形で、最後の一歩が東なら、それを除いた経路に高さ$n$の帯を加える。北なら最後の一歩を除いても面積は変わらない。長方形の一辺が零になるまでこの分け方を繰り返し、原稿の中で全経路の面積を列挙した。
+
+\table:counts[横四マス、縦三マスの格子路を面積別に数えた結果]{\histogram()}
+
+面積が六となる経路は\counts;のとおり五本ある。平均から同じだけ離れた左右の列を合わせると、偏差の二乗和は次のようになる。$c$は経路の総数、$t$は偏差の二乗和を表す。
+
+$$
+c &= binom(7,3) & t &= 2 (4 + 16 + 27 + 32 + 25 + 36) \
+  &= 35          &   &= 280
+$$
+
+分散は$280/35=8$となり、式\equation_ref(answer)に$m=4$、$n=3$を代入した値と一致する。
