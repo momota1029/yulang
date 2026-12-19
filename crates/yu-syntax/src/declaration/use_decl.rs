@@ -407,10 +407,21 @@ fn parse_use_tree(
     line_entry: &mut LineEntry,
     fence: Option<&FenceBoundary>,
 ) -> UseResult {
-    debug_assert!(use_tree_starter(&item));
+    debug_assert!(use_tree_starter(&item) || (outer_close.is_some() && exact_char(&item, '*')));
     projection.begin(*item_origin - item.payload_view().spelling().unwrap().len());
     i.state.start_node(SyntaxKind::UseTree.into());
     let result = (|| -> UseResult {
+        if exact_char(&item, '*') {
+            // A group item selects the enclosing path. Its comma belongs
+            // to the group, so there is no glob suffix to consume here.
+            let frame = projection.frames.last_mut().unwrap();
+            frame.join = None;
+            frame.terminal = Terminal::Glob;
+            i.state.start_node(SyntaxKind::UseGlob.into());
+            emit_item_as(&mut i, item, SyntaxKind::Star);
+            i.state.finish_node();
+            return Ok(next_use_item(i.rb(), item_origin, line_entry, fence));
+        }
         let (terminal, item) = if exact_char(&item, '{') {
             (
                 Terminal::Group,
@@ -1014,6 +1025,7 @@ fn parse_group_contents(
     // The nesting-limit skip starts at the opener's successor; take the Item
     // here, after the limit check and inside this group's delimiter scope.
     let mut item = take_or_scan_use_item(i.rb(), successor, item_origin, line_entry, fence);
+    let allow_star = kind == SyntaxKind::UseGroup && !projection.segments.is_empty();
     let mut after_child = false;
     loop {
         if group_caller_boundary(i.rb(), &item, close, baseline, stops) {
@@ -1050,7 +1062,7 @@ fn parse_group_contents(
             item = next_use_item(i.rb(), item_origin, line_entry, fence);
             continue;
         }
-        if use_tree_starter(&item) {
+        if use_tree_starter(&item) || (allow_star && exact_char(&item, '*')) {
             if after_child && !newline {
                 missing(i.rb(), &item, *item_origin);
             }
@@ -1077,6 +1089,7 @@ fn parse_group_contents(
 
         item = match recover_group(
             i.rb(),
+            allow_star,
             item,
             close,
             baseline,
@@ -1599,6 +1612,7 @@ fn recover_until(
 #[allow(clippy::too_many_arguments)]
 fn recover_group(
     i: SyntaxIn,
+    allow_star: bool,
     mut item: Item,
     close: char,
     baseline: usize,
@@ -1614,7 +1628,12 @@ fn recover_group(
             item = run.lexical(|lex| next_use_item_lex(lex, item_origin, line_entry, fence));
             let boundary =
                 run.lexical(|lex| group_caller_boundary_lex(lex, &item, close, baseline, stops));
-            if boundary || use_tree_retry(&item) || raw_char(&item, ',') || raw_char(&item, close) {
+            if boundary
+                || use_tree_retry(&item)
+                || (allow_star && raw_char(&item, '*'))
+                || raw_char(&item, ',')
+                || raw_char(&item, close)
+            {
                 return if boundary { Err(item) } else { Ok(item) };
             }
         }

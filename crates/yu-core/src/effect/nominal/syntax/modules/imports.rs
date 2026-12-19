@@ -88,16 +88,15 @@ impl Imports {
         let Request {
             glob, single, end, ..
         } = request;
-        if glob {
-            self.open_glob(lib, keys, end.as_ref().unwrap())?;
-        } else {
-            named_imports(node, single, end, |name, alias| {
-                let key = keys
-                    .get(&name)
-                    .cloned()
-                    .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
-                self.bind_as(node, name, alias, key)
-            })?;
+        named_imports(node, single, end, |name, alias| {
+            let key = keys
+                .get(&name)
+                .cloned()
+                .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
+            self.bind_as(node, name, alias, key)
+        })?;
+        if let Some(glob) = glob {
+            self.open_glob(lib, keys, &glob)?;
         }
         Ok(Some(path))
     }
@@ -131,7 +130,7 @@ impl Imports {
 
 pub(super) struct Request {
     pub names: Vec<String>,
-    pub glob: bool,
+    pub glob: Option<Node>,
     pub single: Option<String>,
     pub end: Option<Node>,
 }
@@ -152,8 +151,14 @@ impl Request {
         if parts.next().is_some() {
             return Err(unsupported(node));
         }
-        let glob = end.as_ref().is_some_and(|n| n.kind() == K::UseGlob);
-        let single = if glob || end.as_ref().is_some_and(|n| n.kind() == K::UseGroup) {
+        // Inspect only immediate group entries. A nested path has its
+        // own terminal and must never make the enclosing module a glob.
+        let glob = end.as_ref().and_then(|n| match n.kind() {
+            K::UseGlob => Some(n.clone()),
+            K::UseGroup => n.children().find_map(group_star),
+            _ => None,
+        });
+        let single = if glob.is_some() || end.as_ref().is_some_and(|n| n.kind() == K::UseGroup) {
             None
         } else {
             Some(names.pop().ok_or_else(|| unsupported(node))?)
@@ -237,6 +242,10 @@ pub(super) fn alias_name(name: String, alias: Option<Node>) -> Result<String, Di
     }
 }
 
+fn group_star(tree: Node) -> Option<Node> {
+    tree.first_child().filter(|n| n.kind() == K::UseGlob)
+}
+
 // Look up and bind each name in source order, including within a group.
 // An earlier duplicate must still be diagnosed before a later missing name.
 pub(super) fn named_imports(
@@ -248,7 +257,13 @@ pub(super) fn named_imports(
     if let Some(name) = single {
         bind(name, end)?;
     } else if let Some(group) = end {
+        if group.kind() == K::UseGlob {
+            return Ok(());
+        }
         for item in group.children() {
+            if group_star(item.clone()).is_some() {
+                continue;
+            }
             let mut parts = item.children();
             let name = parts
                 .next()

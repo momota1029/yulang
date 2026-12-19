@@ -206,3 +206,20 @@ fn header_body_opaque_string_rule_and_yumark_fence_do_not_expose_header_words() 
         assert_eq!(header.imports[0].path(), ["visible"], "{source}");
     }
 }
+
+#[test]
+fn grouped_star_keeps_the_enclosing_path_and_neighbors() {
+    let header = discover_header("use std::m::{x, *, y as z}\n");
+    assert_eq!(header.stop, HeaderStop::Eof);
+    assert_eq!(header.imports.len(), 3);
+    assert_eq!(header.imports[0].path(), ["std", "m", "x"]);
+    let glob = &header.imports[1];
+    assert_eq!(glob.path(), ["std", "m"]);
+    assert_eq!(glob.selection(), HeaderImportSelection::Glob);
+    assert_eq!(
+        glob.route().separators(),
+        [HeaderImportRouteSeparator::ColonColon]
+    );
+    assert_eq!(header.imports[2].path(), ["std", "m", "y"]);
+    assert_eq!(header.imports[2].alias(), Some("z"));
+}

@@ -7325,3 +7325,46 @@ fn use_operator_lookahead_preserves_cst_and_recovery() {
         assert_eq!(actual, expected, "{source:?}");
     }
 }
+
+#[test]
+fn grouped_star_is_one_use_tree_in_any_position() {
+    use SyntaxKind::*;
+    for source in [
+        "use m::{*, x}",
+        "use m::{x, *, y}",
+        "use m::{x\n*}",
+        "use m::{*}",
+    ] {
+        let (green, _) = run_statement(source);
+        assert_eq!(green.to_string(), source);
+        let declaration = use_declaration(&green);
+        assert_eq!(descendants_of_kind(&declaration, Missing), 0);
+        assert_eq!(descendants_of_kind(&declaration, Error), 0);
+        let glob = declaration
+            .descendants()
+            .find(|n| n.kind() == UseGlob)
+            .unwrap();
+        assert_eq!(glob.to_string(), "*");
+        assert_eq!(glob.first_token().unwrap().kind(), Star);
+        let tree = glob.parent().unwrap();
+        assert_eq!(tree.kind(), UseTree);
+        assert_eq!(tree.parent().unwrap().kind(), UseGroup);
+    }
+    let (green, _) = run_statement("use m::{x *}");
+    assert_eq!(descendants_of_kind(&use_declaration(&green), Missing), 1);
+}
+
+#[test]
+fn grouped_star_recovery_respects_group_ownership() {
+    use SyntaxKind::*;
+    let (green, _) = run_statement("use m::{@ *, x}");
+    let group = use_declaration(&green);
+    assert_eq!(descendants_of_kind(&group, Error), 1);
+    assert_eq!(descendants_of_kind(&group, UseGlob), 1);
+    for source in ["use *", "use {*}", "use m::* without {*}"] {
+        let (green, _) = run_statement(source);
+        assert_eq!(green.to_string(), source);
+        let node = use_declaration(&green);
+        assert!(descendants_of_kind(&node, Error) > 0, "{source}");
+    }
+}

@@ -2,6 +2,8 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [グループ内の glob と明示名](2026-12-19-use-group-glob.md) — Authoritative。`use m::{*, x, y as z}` の構文、ヘッダー、名前解決。
+
 - [Yumark の文書値と組版の境界](yumark-typesetting.md) — Draft。[文書値の仕様](../../spec/yumark.md)、描画の辞書、文書の評価と Rust の組版、ページ参照、改ページの検算、証明の範囲を扱う。[論文を書くまでの開発計画](../plan/yumark.md) と [決定記録](../questions/yumark-document-expression.md) を参照。
 
 - [Yumark の伸縮する空きと証明末尾の配置](2026-12-19-yumark-glue.md) — Draft。伸縮の優先度・重み・上限、和文の字間、証明完了記号を収める改行候補を扱う。

@@ -61,7 +61,8 @@ ModPath := Identifier ((ColonColon | Slash) PathSegment)*
 PathSegment := Identifier | OperatorName
 OperatorName := LParen Operator RParen
 
-UseGroup := LBrace G* (UseTree G* (Comma G*)?)* RBrace
+UseGroup := LBrace G* (GroupItem G* (Comma G*)?)* RBrace
+GroupItem := UseTree | Star
 UseAlias := AsKw I+ Identifier
 UseGlob := Star (I+ UseAlias)*
     (I+ WithoutKw I+ UseExclusion (Comma G* UseExclusion)*)?
@@ -80,7 +81,10 @@ UseExclusionGroup :=
 `UseGroup`と`UseExclusionGroup`で隣接する`UseTree`は、commaまたはphysical newlineを含む間の`G*`で区切る。
 top-levelの`without` listでは、最初のexclusionの前にinline triviaが必要であり、後続のexclusionはcommaで区切る。
 `UseGroup`はspec startまたはseparator targetの後でだけ受理する。
-`UseGlob`はseparator targetの後でだけ受理する。
+パスに続く`UseGroup`では、先頭・途中・末尾のどの項にも単独の`*`を書ける。
+たとえば`use m::{*, x, y as z}`の`*`は、`m`全体を選ぶ。CSTは`UseTree(UseGlob(Star))`である。
+単独の`use *`や`UseExclusionGroup`の直下は対象外である。
+接尾辞を伴う`UseGlob`は従来どおりseparator targetの後でだけ受理する。
 `mod`は`ModPath`の最初に`Identifier`を必要とする。
 `realm/`と`band::`は、`SeparatorTarget`の前にそのqualifying separatorを消費する。
 ほかのspellingは通常の`UsePath` segmentのままである。

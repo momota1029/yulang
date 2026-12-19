@@ -206,6 +206,7 @@ use noisy::* without debug
 | `use path::name as alias` | 別名で入れる |
 | `use path::*` | 見えているものを全部入れる |
 | `use path::{a, b as c, (+)}` | group。演算子は `(+)` と括弧で書く |
+| `use path::{*, x, y as z}` | 全体を開き、`x` と別名 `z` を明示的に入れる |
 | `use path::* without a, (+)` | glob から除く |
 
 - 上の形（`use path::name`、`as`、`*`、group、`without`、演算子の `(+)` 表記）までを仕様として約束する（確定, 2026-11-04）。
@@ -238,6 +239,13 @@ my map f xs = ...                 // glob の map より、自分の map が勝�
 use std::data::list::map
 my map f xs = ...                 // エラー: 名前指定の use と定義が衝突
 ```
+
+- パスに続く group の中で `*` を一項として書ける。`use m::{*, x, y as z}` は
+  `use m::*`、`use m::x`、`use m::y as z` と同じ名前を導入する。`*` は先頭、途中、末尾の
+  どこにあってもよい。明示した導入名（ここでは `x` と `z`）は同じ scope の glob より優先する。
+  別名を指定しても、元の `y` は glob の候補に残る。異なる宣言に同じ明示名を付けるとエラーになる。
+  〔確定、2026-12-19〕出典はユーザーの設計判断。
+  [構文と核の対応](../notes/design/2026-12-19-use-group-glob.md)を参照。
 
 - 2 つの glob が同じ名前を持ち込んだ場合は、`use` した時点ではエラーにならず、その名前を実際に使ったときだけ曖昧エラーになる（確定, 2026-11-04）。使わなければ問題ない。
 

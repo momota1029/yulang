@@ -60,7 +60,8 @@ ModPath := Identifier ((ColonColon | Slash) PathSegment)*
 PathSegment := Identifier | OperatorName
 OperatorName := LParen Operator RParen
 
-UseGroup := LBrace G* (UseTree G* (Comma G*)?)* RBrace
+UseGroup := LBrace G* (GroupItem G* (Comma G*)?)* RBrace
+GroupItem := UseTree | Star
 UseAlias := AsKw I+ Identifier
 UseGlob := Star (I+ UseAlias)*
     (I+ WithoutKw I+ UseExclusion (Comma G* UseExclusion)*)?
@@ -79,7 +80,10 @@ UseExclusionGroup :=
 Adjacent `UseTree` items in a `UseGroup` or `UseExclusionGroup` require a comma or intervening `G*` containing a physical newline.
 In a top-level `without` list, inline trivia is required before the first exclusion, and commas separate later exclusions.
 `UseGroup` is admitted only at spec start or after a separator target.
-`UseGlob` is admitted only after a separator target.
+A group with a module path also admits a bare `*` as a whole item, in any position.
+In `use m::{*, x, y as z}`, the star selects all visible members of `m`. Its CST is `UseTree(UseGlob(Star))`.
+A standalone `use *` and a bare star in an exclusion group are outside this rule.
+The full `UseGlob` production with suffixes still requires a separator target.
 `mod` requires the initial `Identifier` in `ModPath`.
 `realm/` and `band::` consume their qualifying separator before `SeparatorTarget`; other spellings remain ordinary `UsePath` segments.
 `ModPath` creates the same `UsePath` CST node as `UsePath`, with an `Identifier` as its first segment.

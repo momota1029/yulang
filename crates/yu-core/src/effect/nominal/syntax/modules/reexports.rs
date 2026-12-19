@@ -62,16 +62,11 @@ struct Alias {
 pub(super) struct Aliases(HashMap<String, HashMap<String, Alias>>);
 
 #[derive(Clone)]
-enum Selection {
-    Glob(HashSet<String>),
-    Named(Vec<(String, String)>),
-}
-
-#[derive(Clone)]
 struct Import {
     site: Pending,
     from: usize,
-    selection: Selection,
+    glob: Option<HashSet<String>>,
+    named: Vec<(String, String)>,
     wide: Option<bool>,
 }
 
@@ -182,7 +177,7 @@ impl Link {
         if allow_library
             && site.owner == 0
             && wide.is_none()
-            && request.glob
+            && request.glob.is_some()
             && request
                 .end
                 .as_ref()
@@ -218,7 +213,7 @@ impl Link {
                 id
             }
         } else if allow_library
-            && request.glob
+            && request.glob.is_some()
             && request
                 .end
                 .as_ref()
@@ -261,7 +256,7 @@ impl Link {
             self.namespace(site.owner, &request.names, node)?
         };
         if wide.is_none()
-            && !request.glob
+            && request.glob.is_none()
             && let Some(name) = &request.single
             && let Some(&(child, true)) = self.scopes[from].children.get(name)
             && self.scopes[child].manuscript.is_some()
@@ -276,21 +271,18 @@ impl Link {
             }
             return Ok(None);
         }
-        let selection = if request.glob {
-            Selection::Glob(imports::exclusions(request.end.as_ref().unwrap())?)
-        } else {
-            let mut names = Vec::new();
-            imports::named_imports(node, request.single, request.end, |name, alias| {
-                let target = imports::alias_name(name.clone(), alias)?;
-                names.push((name, target));
-                Ok(())
-            })?;
-            Selection::Named(names)
-        };
+        let glob = request.glob.as_ref().map(imports::exclusions).transpose()?;
+        let mut named = Vec::new();
+        imports::named_imports(node, request.single, request.end, |name, alias| {
+            let target = imports::alias_name(name.clone(), alias)?;
+            named.push((name, target));
+            Ok(())
+        })?;
         Ok(Some(Import {
             site,
             from,
-            selection,
+            glob,
+            named,
             wide,
         }))
     }
@@ -363,27 +355,26 @@ impl Link {
         let Import {
             site,
             from,
-            selection,
+            glob,
+            named,
             wide,
         } = import;
         let owner = site.owner;
-        match selection {
-            Selection::Named(names) => {
-                for (name, alias) in names {
-                    let key = self.export_key(from, owner, &name, &site.node)?;
-                    if let Some(wide) = wide
-                        && let Some(&slot) = self.scopes[owner].exported.get(&alias)
-                        && self.at(slot).key() == key
-                    {
-                        if wide {
-                            self.widened.insert(slot);
-                        }
-                        continue;
-                    }
-                    self.scopes[owner].imports.bind(&site.node, alias, key)?;
+        for (name, alias) in named {
+            let key = self.export_key(from, owner, &name, &site.node)?;
+            if let Some(wide) = wide
+                && let Some(&slot) = self.scopes[owner].exported.get(&alias)
+                && self.at(slot).key() == key
+            {
+                if wide {
+                    self.widened.insert(slot);
                 }
+                continue;
             }
-            Selection::Glob(excluded) => self.install_glob(lib, owner, from, &excluded)?,
+            self.scopes[owner].imports.bind(&site.node, alias, key)?;
+        }
+        if let Some(excluded) = glob {
+            self.install_glob(lib, owner, from, &excluded)?;
         }
         Ok(())
     }
@@ -422,19 +413,17 @@ impl Link {
             if u.wide.is_none() {
                 continue;
             }
-            match &u.selection {
-                Selection::Glob(_) => glob.entry(u.from).or_default().push(i),
-                Selection::Named(names) => {
-                    for (j, (name, alias)) in names.iter().enumerate() {
-                        named
-                            .entry(u.from)
-                            .or_default()
-                            .entry(name)
-                            .or_default()
-                            .push((i, j, alias));
-                        explicit.insert((u.site.owner, alias.as_str()));
-                    }
-                }
+            if u.glob.is_some() {
+                glob.entry(u.from).or_default().push(i);
+            }
+            for (j, (name, alias)) in u.named.iter().enumerate() {
+                named
+                    .entry(u.from)
+                    .or_default()
+                    .entry(name)
+                    .or_default()
+                    .push((i, j, alias));
+                explicit.insert((u.site.owner, alias.as_str()));
             }
         }
         let mut queue = VecDeque::new();
@@ -504,7 +493,7 @@ impl Link {
             for &i in glob.get(&from).into_iter().flatten() {
                 let u = &uses[i];
                 if !explicit.contains(&(u.site.owner, name.as_str()))
-                    && let Selection::Glob(excluded) = &u.selection
+                    && let Some(excluded) = &u.glob
                     && !excluded.contains(&name)
                 {
                     send(i, 0, &name);

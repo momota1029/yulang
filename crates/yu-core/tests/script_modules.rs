@@ -87,6 +87,59 @@ fn imports_preserve_identity_and_report_ambiguity_at_use() {
 }
 
 #[test]
+fn grouped_star_prefers_only_the_explicit_destinations_in_either_order() {
+    let modules = "mod a:\n    pub x=40\n    pub y=1\n    pub extra=1\nmod b:\n    pub x=0\n    pub y=7\n    pub z=8\n";
+    for group in ["*, x, y as z", "x, *, y as z", "x, y as z, *"] {
+        for imports in [
+            format!("use a::{{{group}}}\nuse b::*"),
+            format!("use b::*\nuse a::{{{group}}}"),
+        ] {
+            let src = format!("{modules}{imports}\n");
+            assert_eq!(run(&format!("{src}x+z+extra")), ["42"]);
+            assert_eq!(
+                compile(&format!("{src}y")).err().unwrap().cause,
+                Cause::Ambiguous("y".into())
+            );
+        }
+    }
+    for bad in ["use b::x", "use b::z as x", "my x=0"] {
+        assert_eq!(
+            compile(&format!("{modules}use a::{{*, x}}\n{bad}\nx"))
+                .err()
+                .unwrap()
+                .cause,
+            Cause::Duplicate("x".into())
+        );
+    }
+    assert_eq!(
+        run(&format!("{modules}use a::{{x,*}}\nmy y=2\nx+y")),
+        ["42"]
+    );
+    assert_eq!(
+        compile(&format!("{modules}use a::{{*, absent}}\nx"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Unknown("absent".into())
+    );
+}
+
+#[test]
+fn grouped_star_reexports_resolve_to_the_original_declarations() {
+    let src = "mod a:\n    pub x=40\n    pub y=1\nmod b:\n    pub x=0\nmod c:\n    pub use b::*\n    pub use a::{*, x, y as z}\nc::x+c::y+c::z";
+    assert_eq!(run(src), ["42"]);
+}
+
+#[test]
+fn grouped_star_opens_the_library_and_binds_its_aliases() {
+    let src = "use std::data::list::{first, *, last as final_value}\n(first [1], last [1,2], final_value [1,2])";
+    // Compare the same opt values to separate imports. The command-line
+    // renderer and the script host qualify opt constructors differently.
+    let separate = "use std::data::list::*\nuse std::data::list::first\nuse std::data::list::last as final_value\n(first [1], last [1,2], final_value [1,2])";
+    assert_eq!(run(src), run(separate));
+}
+
+#[test]
 fn prelude_constructors_participate_in_globs_after_local_and_explicit_names() {
     let src = "mod names:\n    pub ok=1\n    pub err=2\nuse names::*\n";
     assert_eq!(run(&format!("{src}my answer=42\nanswer")), ["42"]);

@@ -12,7 +12,7 @@ pub(super) fn request(item: &Node) -> Option<ScriptModule> {
 impl imports::Request {
     // Exclusions filter the opened bindings, not the module dependency.
     pub(super) fn program(&self) -> Option<ScriptModule> {
-        if !self.glob || self.names.first()?.as_str() != "std" {
+        if self.glob.is_none() || self.names.first()?.as_str() != "std" {
             return None;
         }
         ScriptModule::resolve(&self.names.join("::"))
