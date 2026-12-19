@@ -5,7 +5,9 @@
 #[path = "../examples/math_pdf/renderer.rs"]
 mod renderer;
 use crate::effect::nominal::syntax::script::ManuscriptSession;
-pub use renderer::{Entry, Frame, Item, PlacedArea, Problem, Reveal, TextArea, Vector};
+pub use renderer::{
+    Entry, Frame, Item, PanelSource, PlacedArea, Problem, Reveal, TextArea, Vector,
+};
 use renderer::{Preview, Proof};
 use std::{
     collections::{HashMap, HashSet},
@@ -179,6 +181,36 @@ impl Session {
         Ok(Draft { proof, deferred })
     }
 
+    /// Preview moving a single uniquely named placement in the entry.
+    /// Coordinates are absolute points. Hit ranges still refer to the
+    /// original source until the editor commits both changes in one build.
+    pub fn place(&mut self, revision: u64, panel: usize, x: u32, y: u32) -> Result<Draft, Problem> {
+        let current = self.exportable(revision)?;
+        let frame = &current.display.frame;
+        let item = frame
+            .area
+            .panels
+            .get(panel)
+            .ok_or_else(|| Problem::Message("unknown slide panel".into()))?;
+        if current.reveal.is_some()
+            || !item
+                .source
+                .as_ref()
+                .is_some_and(|site| site.x.is_some() && site.y.is_some())
+        {
+            return Err(Problem::Message(
+                "slide coordinates are not directly editable".into(),
+            ));
+        }
+        if u64::from(x) + u64::from(item.width) > frame.width as u64
+            || u64::from(y) + u64::from(item.height) > frame.height as u64
+        {
+            return Err(Problem::Message("placed rectangle outside the page".into()));
+        }
+        let (proof, deferred) = self.preview.place(panel, x, y)?;
+        Ok(Draft { proof, deferred })
+    }
+
     /// JSON transport for existing canvas clients. Native embedders can use
     /// page() directly. Each connection owns its own outline cache.
     pub fn canvas(
@@ -217,8 +249,8 @@ impl Session {
     }
 }
 
-/// Non-exportable typesetting of an in-progress command. Its source map
-/// addresses the entry with the original command replaced by the supplied text.
+/// Non-exportable preview. Spelling edits use the replacement text for
+/// source mapping. Placement edits keep the accepted manuscript offsets.
 pub struct Draft {
     proof: Proof,
     /// Actual calls to the captured defer evaluator across all layout passes.

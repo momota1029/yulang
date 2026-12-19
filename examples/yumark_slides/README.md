@@ -65,3 +65,27 @@ TeX では各スライドが `frame`、図は TikZ、数式は LaTeX の式に�
 出力した TeX の組版時に高さ超過の警告が出た場合は、本文や配置を調整する。
 論文の前付、章節見出し、脚注、段組み、配置枠の入れ子はこの見本の対象外。
 物理ページに依存する `defer` は TeX に変換できない。
+
+## 紙面から位置を変える
+
+対応する fuzukue で主原稿を開き、Yumark プレビューの一枚目の曲線をつかむ。
+左へ 60 pt、下へ 20 pt 動かすと、図の左に入る文字数が減る。
+放すと原稿の `x=420, y=90` が `x=360, y=110` になる。取り消しは一回で両方に効く。
+二枚目では `wrap=false` により、本文の位置を保って図だけが動く。
+一枚目を `x=400+20` に変えてから図をクリックすると、式を含む `\place` を開いて編集できる。
+
+ネイティブの `yu_core::yumark::Session` と `yumark_canvas` の `place` がこの仮組版を担う。
+`build` の `features` に `place` があれば、`area.panels` の添字を全ページ共通の
+`panel` として使う。`source.command` は主原稿中の UTF-8 バイト範囲（終端を含まない）。
+`source.x` と `source.y` が両方とも範囲のときだけ移動できる。
+プリアンブルの引用、別名、子ファイルなど末尾文書の直接の呼び出しに対応しない場合や、同じ呼び出しを繰り返し描いた場合は `source` がない。
+
+```json
+{"op":"place","revision":1,"panel":0,"x":360,"y":110}
+```
+
+この要求は、その版の配置枠だけを移動し、本文と `defer` を組み直した一枚を返す。
+確定済みの紙面、差分の基準、PDF・TeX の書き出しは変化しない。確定には、
+同じ原稿の二つの座標を編集して新しい版を `build` する。寸法超過や古い版はエラーになる。
+[検査](../../tools/census/yumark_place.py)は `YUMARK_FONTS` を設定して
+`python3 -B tools/census/yumark_place.py target/release/examples/yumark_canvas` で実行できる。

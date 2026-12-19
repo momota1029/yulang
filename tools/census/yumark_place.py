@@ -47,7 +47,7 @@ def check_command(panel, source, command):
     target = span(data, command)
     assert origin["command"] == target, origin
     for key in ("x", "y"):
-        if key == "x" and command == COMPUTED:
+        if command == COMPUTED:
             assert origin.get(key) is None
             continue
         token = span(data, key + "=" + str(panel[key]), target["start"])
@@ -214,11 +214,41 @@ def check_folios(send):
         assert "error" in send("place", revision, panel=0, x=20, y=90)
 
 
+def check_generated(send):
+    # These slides share the same quoted program. Dragging one should never
+    # overwrite the other, even though they have identical literal positions.
+    source = r"""use std::mark::format::*
+use std::mark::slides::*
+
+my title = '[図]
+my framed = '{\place(x=420,y=90,width=200,height=60){引用}}
+write_presentation manuscript::get()
+
+...
+
+\slide(title, framed)
+
+\slide(title, framed)
+"""
+    panels = build(send, 8, source)
+    assert len(panels) == 2 and all(p.get("source") is None for p in panels)
+    for index in range(2):
+        assert "error" in send("place", 8, panel=index, x=35, y=70)
+
+    aliased = SOURCE.replace("slides::*", "slides::{*, place as pin}")
+    aliased = aliased.replace(PANEL, PANEL.replace(r"\place", r"\pin"))
+    first, second = build(send, 9, aliased)
+    assert first.get("source") is None
+    assert "error" in send("place", 9, panel=0, x=35, y=70)
+    check_command(second, aliased, OVERLAY)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         with editor(Path(sys.argv[1]).resolve(), tmp) as send:
             check_moves(send)
             check_expression(send)
             check_folios(send)
+            check_generated(send)
         assert not any(Path(tmp).iterdir())
     print("Slide placement, temporary geometry, expression spelling and canonical exports OK")

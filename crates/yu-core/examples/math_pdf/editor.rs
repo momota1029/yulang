@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     sync::Arc,
 };
-use yu_core::yumark::{Fonts, Item, Problem, Reveal, Session};
+use yu_core::yumark::{Draft, Fonts, Item, Problem, Reveal, Session};
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
@@ -38,6 +38,12 @@ enum Request {
         revision: u64,
         text: String,
         page: usize,
+    },
+    Place {
+        revision: u64,
+        panel: usize,
+        x: u32,
+        y: u32,
     },
     Latex {
         revision: u64,
@@ -102,7 +108,7 @@ fn answer(
         } => {
             let frame = session.build(revision, changes, english, reveal.as_ref())?;
             let info = serde_json::to_string(frame).map_err(|e| e.to_string())?;
-            Ok(json!({"info":info,"features":["latex","reveal","draft"]}))
+            Ok(json!({"info":info,"features":["latex","reveal","draft","place"]}))
         }
         Request::View {
             revision,
@@ -127,22 +133,17 @@ fn answer(
             page,
         } => {
             let draft = session.draft(revision, &text)?;
-            let index = page.min(draft.frame().count.saturating_sub(1));
-            let sheet = draft.page(index)?;
-            // Drafts never seed the canonical patch base or path dictionary.
-            let mut sent = HashSet::new();
-            let mut paths = vec![];
-            for item in sheet.items {
-                if let Item::Glyph(key, ..) = item
-                    && sent.insert(*key)
-                {
-                    paths.push((*key, session.glyph(*key)?));
-                }
-            }
-            Ok(
-                json!({"info":serde_json::to_string(draft.frame()).map_err(|e| e.to_string())?,
-                "view":draft.view(index)?, "patch":false, "paths":paths, "deferred":draft.deferred}),
-            )
+            draft_reply(session, &draft, page)
+        }
+        Request::Place {
+            revision,
+            panel,
+            x,
+            y,
+        } => {
+            let draft = session.place(revision, panel, x, y)?;
+            let page = draft.frame().area.panels[panel].page;
+            draft_reply(session, &draft, page)
         }
         Request::Latex { revision } => Ok(json!({"latex":session.latex(revision)?})),
         Request::Pdf { revision } => {
@@ -150,4 +151,23 @@ fn answer(
             Ok(json!({"bytes":bytes.len()}))
         }
     }
+}
+
+fn draft_reply(session: &Session, draft: &Draft, page: usize) -> Result<Value, Problem> {
+    let index = page.min(draft.frame().count.saturating_sub(1));
+    let sheet = draft.page(index)?;
+    // Drafts never seed the canonical patch base or path dictionary.
+    let mut sent = HashSet::new();
+    let mut paths = vec![];
+    for item in sheet.items {
+        if let Item::Glyph(key, ..) = item
+            && sent.insert(*key)
+        {
+            paths.push((*key, session.glyph(*key)?));
+        }
+    }
+    Ok(
+        json!({"info":serde_json::to_string(draft.frame()).map_err(|e| e.to_string())?,
+                "view":draft.view(index)?, "patch":false, "paths":paths, "deferred":draft.deferred}),
+    )
 }
