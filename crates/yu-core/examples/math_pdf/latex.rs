@@ -1,6 +1,7 @@
 //! Semantic markup from the evaluated manuscript, before pagination.
 //! User strings enter through text escaping, label encoding, or checked
 //! math and panel readers. Never execute a TeX engine here.
+mod beamer;
 mod display;
 mod math;
 mod panels;
@@ -11,6 +12,18 @@ use std::{
     fmt::Write,
 };
 type Tex = Result<String, String>;
+
+pub(super) fn export(input: &str) -> Tex {
+    let spans = parse(input)?;
+    let mut paper = Paper::default();
+    let slides = spans.iter().any(|s| s.kind == "slide-start");
+    if slides {
+        beamer::assemble(&mut paper, &spans)?;
+    } else {
+        paper.assemble(&spans)?;
+    }
+    paper.finish(slides)
+}
 
 struct Span<'a> {
     kind: &'a str,
@@ -233,13 +246,13 @@ struct Paper {
     front: String,
     body: String,
     statements: BTreeMap<String, String>,
+    catalogue: bool,
 }
 impl Paper {
     fn assemble(&mut self, mut spans: &[Span]) -> Result<(), String> {
         let mut opened = Vec::new();
         let mut wide = false;
         let mut lists = Vec::new();
-        let mut catalogue = false;
         let Self {
             index,
             title,
@@ -247,6 +260,7 @@ impl Paper {
             front,
             body,
             statements,
+            catalogue,
         } = self;
         while let Some((part, tail)) = spans.split_first() {
             spans = tail;
@@ -353,11 +367,11 @@ impl Paper {
                     }
                 }
                 "display" => writeln!(body, "\n{}", display::render(data, index)?).unwrap(),
-                "catalogue" if !catalogue => {
-                    catalogue = true;
+                "catalogue" if !*catalogue => {
+                    *catalogue = true;
                     body.push_str("\n\\YumarkBibliography{}\n");
                 }
-                "work" if catalogue => {
+                "work" if *catalogue => {
                     let mut fields = data.splitn(3, '\t');
                     let name = fields.next().unwrap();
                     let text = fields.nth(1).ok_or("invalid bibliography record")?;
@@ -377,14 +391,14 @@ impl Paper {
         if wide {
             return Err("missing end of wide panel".into());
         }
-        if !catalogue && !index.citations.is_empty() {
-            return Err("citation without bibliography".into());
-        }
         close_lists(&mut lists, 0, body);
         Ok(())
     }
 
-    fn finish(self) -> Tex {
+    fn finish(self, slides: bool) -> Tex {
+        if !self.catalogue && !self.index.citations.is_empty() {
+            return Err("citation without bibliography".into());
+        }
         let body = self
             .body
             .replace(r"\YumarkBibliography{}", &self.index.bibliography()?);
@@ -416,8 +430,11 @@ impl Paper {
 \usepackage{lmodern}"
         };
         let engine = if ja { "xelatex" } else { "pdflatex" };
-        let mut out = format!(
-            r"% !TeX program = {engine}
+        let mut out = if slides {
+            beamer::preamble(ja, engine)
+        } else {
+            format!(
+                r"% !TeX program = {engine}
 \documentclass[a4paper,10pt]{{article}}
 {fonts}
 \usepackage{{amsmath,amsthm,amssymb,mathtools,bm}}
@@ -431,7 +448,8 @@ impl Paper {
 \setcounter{{secnumdepth}}{{5}}
 \emergencystretch=2em
 "
-        );
+            )
+        };
         for (name, env) in &self.statements {
             writeln!(
                 out,
@@ -445,12 +463,6 @@ impl Paper {
         out.push_str("\n\\end{document}\n");
         Ok(out)
     }
-}
-
-pub(super) fn export(input: &str) -> Tex {
-    let mut paper = Paper::default();
-    paper.assemble(&parse(input)?)?;
-    paper.finish()
 }
 
 #[cfg(test)]

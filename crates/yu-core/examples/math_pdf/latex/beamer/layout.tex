@@ -1,0 +1,109 @@
+\geometry{paperwidth=720bp,paperheight=405bp}
+\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{tikz,booktabs}
+\usepackage[absolute,overlay]{textpos}
+\hypersetup{hidelinks}
+\textblockorigin{0bp}{0bp}
+\setbeamertemplate{navigation symbols}{}
+% Retain the frame title, but measure it in the same box as the body.
+\setbeamertemplate{frametitle}{}
+\setbeamertemplate{caption}[numbered]
+\definecolor{yuTitle}{RGB}{22,54,82}
+\newcounter{yuStatements}
+\newbox\yuStack
+\newbox\yuPanel
+\newbox\yuTop
+\newcount\yuLines
+\newcount\yuRows
+\newdimen\yuGap
+\newdimen\yuY
+\newdimen\yuLeft
+\newdimen\yuWidth
+\newcommand{\yuFont}{%
+  \fontsize{18bp}{25bp}\selectfont
+  \rightskip=0pt plus 1.5em \leftskip=0pt \parfillskip=0pt plus 1fil
+  \parskip=0pt \parindent=0pt \emergencystretch=2em
+}
+\newcommand{\yuStart}{%
+  \yuFont
+  \setbox\yuStack=\vbox{%
+    {\fontsize{26bp}{32bp}\selectfont\bfseries\color{yuTitle}%
+    \noindent\strut\insertframetitle\strut\par}
+    \vskip10bp}%
+}
+% Rules are in ascending order, so jumping past a fully obstructed band
+% still checks for partial obstructions at the new line position.
+\newcommand{\yuWindow}[4]{%
+  \ifdim\yuY<#1bp\else\ifdim\yuY<#2bp
+    \ifnum#4=0 \yuY=#2bp\relax
+    \else \yuLeft=#3bp \yuWidth=#4bp\relax
+    \fi
+  \fi\fi
+}
+\newcommand{\yuMeasure}{%
+  \yuGap=-\yuY
+  \yuLeft=0pt \yuWidth=656bp\relax \yuWindows
+  \advance\yuGap by \yuY
+}
+\newcommand{\yuShape}{%
+  \yuLines=1 \yuRows=0 \def\yuPairs{}\def\yuBreaks{}%
+  \loop\ifdim\yuY<405bp
+    \yuMeasure
+    \ifdim\yuGap>0pt
+      \edef\yuBreaks{\unexpanded\expandafter{\yuBreaks}\noexpand\yuBreak{\the\yuRows}{\the\yuGap}}%
+      \yuRows=0
+    \fi
+    \edef\yuPairs{\yuPairs\the\yuLeft\space\the\yuWidth\space}%
+    \advance\yuRows by 1 \advance\yuLines by 1 \advance\yuY by 25bp
+  \repeat
+}
+% Split only when an existing line must move below a full-width placement.
+% The paragraph and its references are typeset once, even across a gap.
+\newcommand{\yuBreak}[2]{%
+  \ifnum\yuRows>#1
+    \ifnum#1>0
+      \setbox\yuTop=\vsplit\yuPanel to \dimexpr25bp*#1-\dp\strutbox\relax
+      \unvbox\yuTop
+    \fi
+    \vskip#2\relax
+    \advance\yuRows by -#1
+  \else \yuRows=0
+  \fi
+}
+\newcommand{\yuParagraph}[1]{%
+  \yuY=\dimexpr32bp+\ht\yuStack+\dp\yuStack\relax
+  \yuShape
+  \setbox\yuPanel=\vbox{%
+    \clubpenalty=0 \widowpenalty=0
+    \parshape\yuLines\space\yuPairs 0pt 656bp\relax
+    \noindent\strut#1\strut\par
+    \global\yuRows=\prevgraf}%
+  \setbox\yuStack=\vbox{%
+    \unvbox\yuStack\nointerlineskip
+    \splittopskip=\ht\strutbox \splitmaxdepth=\dp\strutbox
+    \yuBreaks\unvbox\yuPanel}%
+}
+\newcommand{\yuBlock}[1]{%
+  \yuY=\dimexpr32bp+\ht\yuStack+\dp\yuStack\relax
+  \yuMeasure
+  \setbox\yuStack=\vbox{%
+    \unvbox\yuStack\nointerlineskip
+    \vskip\yuGap
+    \moveright\yuLeft\vbox{%
+      \hsize=\yuWidth \linewidth=\yuWidth \columnwidth=\yuWidth
+      #1\par}}%
+}
+\newcommand{\yuFinish}{%
+  \ifdim\dimexpr\ht\yuStack+\dp\yuStack\relax>341bp
+    \PackageWarning{Yumark}{Slide body exceeds its 341bp height}%
+  \fi
+  \box\yuStack
+}
+\newcommand{\yuPlace}[2]{%
+  \yuFont
+  \setbox\yuPanel=\vbox{\linewidth=\hsize \columnwidth=\hsize #2\par}%
+  \ifdim\dimexpr\ht\yuPanel+\dp\yuPanel\relax>#1bp
+    \PackageWarning{Yumark}{Placed content exceeds its #1bp height}%
+  \fi
+  \box\yuPanel
+}
