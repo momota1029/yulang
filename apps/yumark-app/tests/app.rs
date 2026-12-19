@@ -257,3 +257,82 @@ fn editors_bind_only_to_registered_actions_with_one_string_field() {
         assert_eq!(text(app, "status"), "追加　終章");
     });
 }
+
+#[test]
+fn ordinary_columns_and_the_old_inbox_handler_still_work() {
+    session(|app| {
+        let (preamble, _) = BOOK.split_once(r"\workspace{").unwrap();
+        let legacy = preamble.replace("collect_notices", "inbox")
+            + r#"\column("main"){
+\editor("outline", toc, "edit_outline")
+}
+
+\column("inbox"){
+\editor("status", model.note)
+}"#;
+        app.reload(&legacy).unwrap();
+        assert!(
+            matches!(app.screen(), [Node::Column{id:a,..}, Node::Column{id:b,..}] if a=="main" && b=="inbox")
+        );
+        app.edit(app.revision(), "outline", "序論").unwrap();
+        assert_eq!(text(app, "status"), "目次を編集");
+        app.reload(BOOK).unwrap();
+        assert_eq!(text(app, "chapters-list"), "序論");
+        assert!(
+            app.edit(app.revision(), "chapters-list", "read only")
+                .is_err()
+        );
+    });
+}
+
+#[test]
+fn explicit_layouts_use_one_workspace_and_distinct_top_level_tabs() {
+    session(|app| {
+        let (preamble, _) = BOOK.split_once(r"\workspace{").unwrap();
+        let source = |body: &str| format!("{preamble}{body}\n");
+        app.reload(&source(r"\workspace{}")).unwrap();
+        assert!(matches!(app.screen(), [Node::Workspace { children }] if children.is_empty()));
+        let rev = app.revision();
+        let screen = app.screen().to_vec();
+        for (body, message) in [
+            (r#"\inbox("x")[X]{受信}"#, "one workspace"),
+            (
+                r"\workspace{中央}
+
+\workspace{重複}",
+                "one workspace",
+            ),
+            (r#"\workspace{\inbox("x")[X]{入れ子}}"#, "top-level"),
+            (r#"\column("c"){\workspace{中央}}"#, "top-level"),
+            (
+                r#"\workspace{中央}
+
+\editor("x","外側")"#,
+                "ordinary root",
+            ),
+            (
+                r#"\workspace{\editor("x","本文")}
+
+\inbox("x")[題]{重複}"#,
+                "duplicate screen id",
+            ),
+        ] {
+            let error = app.reload(&source(body)).unwrap_err();
+            assert!(error.contains(message), "{error}");
+            assert_eq!(app.revision(), rev);
+            assert_eq!(app.screen(), screen);
+        }
+
+        // A control on a tab dispatches to the same handlers as the workspace.
+        let tab = source(
+            r#"\inbox("first")[作業]{
+\button("append","add_chapter",next_chapter)[追加]
+}
+
+\workspace{\editor("w",toc)}"#,
+        );
+        app.reload(&tab).unwrap();
+        app.click(app.revision(), "append").unwrap();
+        assert_eq!(text(app, "w"), "第1章");
+    });
+}

@@ -50,6 +50,12 @@ pub column id body = screen_container "C" id: body screen_target
 my screen_packet(v: screen_fragment) = v.packet
 pub render_screen body = screen_packet: screen_target.render_block: body screen_target
 
+pub workspace body =
+    screen_fragment {packet:"W" + render_screen body + ";",}
+pub inbox id title body =
+    my tab = screen_field id + screen_field(title screen_target)
+    screen_fragment {packet:"P" + tab + render_screen body + ";",}
+
 // A single frame carries the state and every root, including extra panes.
 pub show_app state doc =
     print: "YU1\n" + screen_args state + render_screen doc

@@ -6,6 +6,14 @@ use std::collections::{HashMap, HashSet};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Node {
+    Workspace {
+        children: Vec<Node>,
+    },
+    Inbox {
+        id: String,
+        title: String,
+        children: Vec<Node>,
+    },
     Column {
         id: String,
         children: Vec<Node>,
@@ -34,11 +42,12 @@ pub enum Node {
 impl Node {
     pub fn id(&self) -> Option<&str> {
         match self {
-            Self::Column { id, .. }
+            Self::Inbox { id, .. }
+            | Self::Column { id, .. }
             | Self::Row { id, .. }
             | Self::Button { id, .. }
             | Self::Editor { id, .. } => Some(id),
-            Self::Text { .. } => None,
+            Self::Workspace { .. } | Self::Text { .. } => None,
         }
     }
 }
@@ -48,7 +57,11 @@ pub fn walk(nodes: &[Node]) -> impl Iterator<Item = &Node> {
     let mut stack: Vec<_> = nodes.iter().rev().collect();
     std::iter::from_fn(move || {
         let node = stack.pop()?;
-        if let Node::Column { children, .. } | Node::Row { children, .. } = node {
+        if let Node::Workspace { children }
+        | Node::Inbox { children, .. }
+        | Node::Column { children, .. }
+        | Node::Row { children, .. } = node
+        {
             stack.extend(children.iter().rev());
         }
         Some(node)
@@ -73,7 +86,27 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<(Vec<String>, Vec<Node>), String> {
         nodes: 0,
     };
     let state = packet.list()?;
-    Ok((state, packet.children(0)?))
+    let roots = packet.children(0)?;
+    // Legacy apps may still return an ordinary forest. Explicit layout
+    // roots describe the entire screen, including exactly one workspace.
+    let layouts = roots
+        .iter()
+        .filter(|n| matches!(n, Node::Workspace { .. } | Node::Inbox { .. }))
+        .count();
+    if layouts != 0 {
+        if layouts != roots.len() {
+            return Err("wrap ordinary root nodes in workspace or inbox".into());
+        }
+        if roots
+            .iter()
+            .filter(|n| matches!(n, Node::Workspace { .. }))
+            .count()
+            != 1
+        {
+            return Err("expected exactly one workspace".into());
+        }
+    }
+    Ok((state, roots))
 }
 
 struct Packet<'a> {
@@ -147,6 +180,17 @@ impl<'a> Packet<'a> {
                 return Err("screen node count exceeds limit".into());
             }
             nodes.push(match tag {
+                b'W' | b'P' if depth != 0 => {
+                    return Err("workspace and inbox must be top-level nodes".into());
+                }
+                b'W' => Node::Workspace {
+                    children: self.children(depth + 1)?,
+                },
+                b'P' => Node::Inbox {
+                    id: self.id()?,
+                    title: self.field()?.to_owned(),
+                    children: self.children(depth + 1)?,
+                },
                 b'C' => Node::Column {
                     id: self.id()?,
                     children: self.children(depth + 1)?,
@@ -212,14 +256,14 @@ fn siblings(before: &[Node], after: &[Node], path: &mut Vec<usize>, edits: &mut 
         return;
     }
 
-    // Only plain paragraphs lack ids. Pair those in order between the
-    // unchanged prefix and suffix. Track indices to avoid copying subtrees.
+    // Unkeyed siblings are either text in reading order or the single
+    // workspace. Neither needs a synthetic ID in the author's namespace.
     let mut by_id: HashMap<_, _> = before
         .iter()
         .enumerate()
         .filter_map(|(i, node)| Some((node.id()?, i)))
         .collect();
-    let mut text = before
+    let mut unkeyed = before
         .iter()
         .enumerate()
         .filter_map(|(i, node)| node.id().is_none().then_some(i));
@@ -229,7 +273,7 @@ fn siblings(before: &[Node], after: &[Node], path: &mut Vec<usize>, edits: &mut 
         .map(|node| {
             let old = match node.id() {
                 Some(id) => by_id.remove(id),
-                None => text.next(),
+                None => unkeyed.next(),
             };
             if let Some(i) = old {
                 keep[i] = true;
@@ -263,7 +307,20 @@ fn siblings(before: &[Node], after: &[Node], path: &mut Vec<usize>, edits: &mut 
                 });
             }
             match (&before[j], new) {
-                (Node::Column { children: a, .. }, Node::Column { children: b, .. })
+                (
+                    Node::Inbox {
+                        title: x,
+                        children: a,
+                        ..
+                    },
+                    Node::Inbox {
+                        title: y,
+                        children: b,
+                        ..
+                    },
+                ) if x == y => siblings(a, b, path, edits),
+                (Node::Workspace { children: a }, Node::Workspace { children: b })
+                | (Node::Column { children: a, .. }, Node::Column { children: b, .. })
                 | (Node::Row { children: a, .. }, Node::Row { children: b, .. }) => {
                     siblings(a, b, path, edits)
                 }
@@ -325,6 +382,10 @@ mod tests {
             "YU1\n0:T1:猫".as_bytes(),
             b"YU1\n0:T0:X",
             b"YU1\n0:C1:c",
+            b"YU1\n0:W",
+            b"YU1\n0:W;P1:p1:x",
+            b"YU1\n0:W;P0:1:x;",
+            b"YU1\n0:W;P1:x1:a;P1:x1:b;",
             b"YU1\n0:;",
             b"YU1\n0:R0:;",
             b"YU1\n0:C1:cE1:x0:;R1:rB1:x1:f0:1:B;",
@@ -366,7 +427,10 @@ mod tests {
         let (&last, parents) = path.split_last().unwrap();
         for &i in parents {
             nodes = match &mut nodes[i] {
-                Node::Column { children, .. } | Node::Row { children, .. } => children,
+                Node::Workspace { children }
+                | Node::Inbox { children, .. }
+                | Node::Column { children, .. }
+                | Node::Row { children, .. } => children,
                 other => panic!("patch descends into {other:?}"),
             };
         }
@@ -428,6 +492,17 @@ mod tests {
     }
 
     #[test]
+    fn same_tab_and_workspace_receive_only_their_changed_children() {
+        let old = tree("WT1:a;P1:y1:tE1:e1:w;");
+        let new = tree("WT1:b;P1:y1:tE1:e1:u;");
+        let patches = replay(&old, &new);
+        assert_eq!(patches.len(), 2);
+        for (i, patch) in patches.iter().enumerate() {
+            assert!(matches!(patch, Patch::Replace {path,..} if path == &[i,0]));
+        }
+    }
+
+    #[test]
     fn ordered_patches_replay_after_moves_and_nested_changes() {
         let variants = [
             "",
@@ -438,6 +513,9 @@ mod tests {
             "B1:b1:f0:1:FR1:rT1:b;E1:e1:z",
             "T1:aE1:e1:zT1:bR1:rC1:x;;T1:c",
             "B1:b1:f2:0:1:!1:FE1:e1:wT1:bE1:y1:v",
+            "W;",
+            "WT1:a;P1:y1:tE1:e1:w;P1:z1:s;",
+            "P1:z1:q;WT1:b;P1:y1:tE1:e1:u;",
         ]
         .map(tree);
         for a in &variants {

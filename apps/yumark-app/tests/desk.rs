@@ -70,6 +70,25 @@ fn check(reply: &Value, revision: u64, outline: &str, title: &str) {
             .get("action")
             .is_none()
     );
+    let roots = reply["screen"].as_array().unwrap();
+    assert_eq!(roots.len(), 3);
+    assert_eq!(roots[0]["kind"], "workspace");
+    assert!(roots[0].get("id").is_none());
+    assert_eq!(
+        find(&roots[0]["children"], "outline").unwrap()["value"],
+        outline
+    );
+    assert_eq!(roots[1]["kind"], "inbox");
+    assert_eq!(roots[1]["id"], "tasks");
+    assert_eq!(roots[1]["title"], "作業");
+    assert!(find(&roots[1]["children"], "status").is_some());
+    assert_eq!(
+        roots[2],
+        json!({
+            "kind":"inbox", "id":"chapters", "title":"章一覧",
+            "children":[{"kind":"editor","id":"chapters-list","value":outline}]
+        })
+    );
     assert_eq!(find(&reply["screen"], "outline").unwrap()["value"], outline);
     assert_eq!(find(&reply["screen"], "add").unwrap()["title"], title);
 }
