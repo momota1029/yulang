@@ -448,7 +448,7 @@ say ((html {{site:"",}}).render (manuscript::get()))
     }
 
     #[test]
-    fn only_sibling_document_arguments_keep_their_absolute_offsets() {
+    fn nested_and_sibling_arguments_rebind_their_own_source_positions() {
         let mut editor = session();
         let header =
             include_str!("fixtures/yumark_sites.yu").replace("= escape s", "= f.site + escape s");
@@ -472,10 +472,45 @@ say ((html {{site:"",}}).render (manuscript::get()))
             ("序", &changed, true),
             ("序", &other, false),
             ("序", pair, false),
-            ("改訂版の序", pair, false),
+            ("改訂版の序", pair, true),
+            ("改訂版の序", r"\pair[改題🌊]{本文}", true),
+            ("改訂版の序", r"\pair[改題🌊]{改訂後}", true),
+            ("序", r#"\pair[題]{文\escape("x")}"#, false),
         ] {
             let output = compare(&mut editor, &format!("{base}{prefix}\n\n{call}"), reuse);
             assert!(output.contains("text:"));
+        }
+    }
+
+    #[test]
+    fn identical_siblings_keep_distinct_slots_in_source_order() {
+        let mut editor = session();
+        let header =
+            include_str!("fixtures/yumark_sites.yu").replace("= escape s", "= f.site + escape s");
+        // The writer can render the arguments in a different order, or twice.
+        let base = format!(
+            r#"{header}
+my show d = d(html {{site:"",}})
+my trio a b c = show b + show c + show a + show b
+say ((html {{site:"",}}).render (manuscript::get()))
+
+...
+
+"#
+        );
+        for (call, reuse) in [
+            (r"\trio[同][同]{同}", false),
+            (r"\trio[同][同]{三つ目}", true),
+            (r"\trio[一][二🌊]{三つ目}", true),
+            (r"\trio[一][二🌊][三つ目]", false),
+            (r"\trio[一][二🌊][三つ目]", true),
+            (r"\trio[一 $x$][二][三]", false),
+            (r"\trio[先頭 $x+1$][二][三]", true),
+            (r"\trio[一][二 $x+1$][三]", false),
+            (r#"\trio[一][二\escape("x")][三]"#, false),
+            (r#"\trio[一][二\escape("y")][三]"#, false),
+        ] {
+            compare(&mut editor, &format!("{base}{call}"), reuse);
         }
     }
 

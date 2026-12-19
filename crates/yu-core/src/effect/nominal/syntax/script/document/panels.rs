@@ -75,9 +75,8 @@ impl Driver<'_> {
             return None;
         }
         let range: Span<usize> = command.text_range().into();
-        // This mirrors document_site. Inside an opaque call with several
-        // quoted arguments the cache key fixes the whole call and its
-        // start offset, so embedded sites there are constants.
+        // Mirror document_site for every argument. Only opaque expressions
+        // whose key pins the entire call and its offset have fixed sites.
         let slot = self.parameters().and_then(|params| {
             command
                 .ancestors()

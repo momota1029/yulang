@@ -72,11 +72,15 @@ mod tests {
     fn opens(source: &str, script: &Script, call: &str, x: Option<&str>) {
         let start = source.find(call).unwrap();
         let end = start + call.len();
+        let panel = Panel {
+            x: x.map_or(PANEL.x, |s| s.parse().unwrap()),
+            ..PANEL
+        };
         let mut sites = Origins::new(true, vec![]);
         sites
             .enter(&format!("embed:{start}:{end}"), source)
             .unwrap();
-        sites.panel(PANEL);
+        sites.panel(panel);
         let result = sites.panel_sources(source, script);
         let item = result[0].as_ref().unwrap();
         assert_eq!(item.command, start..end);
@@ -87,10 +91,13 @@ mod tests {
             mismatch
                 .enter(&format!("embed:{start}:{end}"), source)
                 .unwrap();
-            mismatch.panel(Panel { x: 421, ..PANEL });
+            mismatch.panel(Panel {
+                x: panel.x + 1,
+                ..panel
+            });
             let stale = mismatch.panel_sources(source, script).remove(0).unwrap();
             assert!(stale.x.is_none() && stale.y.is_none());
-            sites.panel(Panel { id: 1, ..PANEL });
+            sites.panel(Panel { id: 1, ..panel });
             assert!(
                 sites
                     .panel_sources(source, script)
@@ -117,6 +124,8 @@ mod tests {
         let alias = r"\move(x=420, y=90, width=200, height=60){別名}";
         let prelude = r#"use std::mark::format::*
 use std::mark::slides::{*, place as move}
+use std::mark::typeset::*
+my extent(d: _ -> [typography] phrase) = 200
 my title = '[題]
 my framed = '{\place(x=420,y=90,width=200,height=60){引用}}
 write_presentation manuscript::get()
@@ -126,29 +135,47 @@ write_presentation manuscript::get()
 "#;
         let child = format!("emit manuscript::get()\n\n...\n\n\\slide[題]{{{literal}}}\n");
         let files = HashMap::from([("part.yu".into(), Arc::from(child))]);
-        // Two quoted arguments fix their entire expression in the key.
-        // A single quote permits rebinding when only its prose changes.
-        for (title, before, reuse) in [
-            ("[題]", "先", false),
-            ("(title)", "先", false),
-            ("(title)", "長い文に差し替えた", true),
+        // Editing the title and either side of a place changes its site
+        // and the following sites. Changing a coordinate changes the code.
+        let edited = literal.replace("本文", "枠の中も編集");
+        let moved = edited.replace("x=420", "x=42");
+        for (title, before, call, x, reuse) in [
+            ("[題]", "先", literal, "420", false),
+            ("[長い題]", "先", literal, "420", true),
+            ("[長い題]", "序の差し替え", literal, "420", true),
+            ("[長い題]", "序の差し替え", &edited, "420", true),
+            ("[長い題]", "序の差し替え", &moved, "42", false),
+            ("[題]", "先", &moved, "42", true),
+            ("(title)", "先", literal, "420", false),
+            ("(title)", "長い文に差し替えた", literal, "420", true),
         ] {
             let source = format!(
-                "{prelude}\\slide{title}{{\n{before}\n\n{literal}\n\n{computed}\n\n{alias}\n}}\n\n\\slide(title, framed)\n\n\\embed mod part\n"
+                "{prelude}\\slide{title}{{\n{before}\n\n{call}\n\n{computed}\n\n{alias}\n}}\n\n\\slide(title, framed)\n\n\\embed mod part\n"
             );
             let (script, reused) = compiler
                 .compile_with_sources(Arc::from(source.as_str()), &files, |_| {})
                 .unwrap();
             assert_eq!(reused, reuse);
-            opens(&source, script, literal, Some("420"));
+            opens(&source, script, call, Some(x));
             opens(&source, script, computed, None);
             assert_eq!(script.render_sources().len(), 1);
             // Neither the alias, the preamble quote nor the child
             // manuscript contributes a draggable command.
             for (span, _) in script.panel_calls() {
                 let command = &source[span];
-                assert!(command == literal || command == computed);
+                assert!(command == call || command == computed);
             }
+        }
+        // A quotation in an earlier named argument can move coordinate
+        // tokens inside a place. Recompile before reporting those offsets.
+        for (word, reuse) in [("先", false), ("後", true), ("長くした", false)] {
+            let call = format!(r"\place(width=extent('[{word}]), x=420, y=90, height=60){{本文}}");
+            let source = format!("{prelude}\\slide[題]{{{call}}}\n");
+            let (script, reused) = compiler
+                .compile(Arc::from(source.as_str()), |_| {})
+                .unwrap();
+            assert_eq!(reused, reuse);
+            opens(&source, script, &call, Some("420"));
         }
         // Local wrappers with the same name must not inherit that identity.
         let local = r#"use std::mark::format::*

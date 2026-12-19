@@ -309,7 +309,7 @@ enum Shape {
     Prose,
     Formula(K),
     Expression(Option<usize>, rowan::GreenNode),
-    Quote(rowan::GreenNode),
+    Quote(rowan::GreenNode, Box<[u32]>),
     EndQuote,
 }
 
@@ -427,24 +427,17 @@ impl FilePlan {
                     if let Some((expr, value)) = constant_formula(&n) {
                         self.steps.push(Shape::Formula(expr.kind()));
                         inputs.add(Place::Formula(expr), value);
-                    } else {
-                        let mut quotes = outer_quotes(&n);
-                        let first = quotes.next();
-                        if let Some(quote) = &first
-                            && quotes.next().is_none()
-                            && let Some((call, plan)) = quoted_argument(&n, quote)
-                        {
-                            self.steps.push(Shape::Quote(call));
-                            self.document(quote, file, plan, inputs);
+                    } else if let Some((shape, arguments)) = expression(&n) {
+                        self.steps.push(shape);
+                        for (quote, plan) in arguments {
+                            self.document(&quote, file, plan, inputs);
                             self.steps.push(Shape::EndQuote);
-                            continue;
                         }
-                        // Opaque expressions with their own source markers
-                        // cannot move without recompilation.
-                        self.steps.push(Shape::Expression(
-                            first.map(|_| start),
-                            n.green().into_owned(),
-                        ));
+                    } else {
+                        // A quote we cannot plan may have embedded sites whose
+                        // absolute positions would otherwise become stale.
+                        self.steps
+                            .push(Shape::Expression(Some(start), n.green().into_owned()));
                     }
                 }
             }
@@ -452,39 +445,72 @@ impl FilePlan {
     }
 }
 
-// The contents of each document argument have their own plan. Its
-// embedded calls will be checked when descending into that plan. Counting
-// a nested argument again here needlessly pins the caller to its byte offset.
-fn outer_quotes(n: &Node) -> impl Iterator<Item = Node> {
+// Split off the outer document arguments in source order. Keep their
+// delimiters, the callee and every other argument in one exact syntax key.
+// Nested calls belong to the individual document plans. Validate all of
+// them before assigning any input slots to this expression.
+fn expression(n: &Node) -> Option<(Shape, Vec<(Node, Plan)>)> {
+    use rowan::{GreenNode, WalkEvent};
     let mut walk = n.preorder();
-    std::iter::from_fn(move || {
-        while let Some(event) = walk.next() {
-            if let rowan::WalkEvent::Enter(node) = event
-                && matches!(
-                    node.kind(),
+    let mut arguments = Vec::new();
+    let mut fields = Vec::new();
+    let mut edits: Vec<(Node, GreenNode)> = Vec::new();
+    while let Some(event) = walk.next() {
+        match event {
+            WalkEvent::Enter(quote)
+                if matches!(
+                    quote.kind(),
                     K::InlineDocumentExpression | K::BlockDocumentExpression
-                )
+                ) =>
             {
                 walk.skip_subtree();
-                return Some(node);
+                let body = one(&quote, K::YmDoc).ok()?;
+                let plan = yumark::plan(&quote).ok()?;
+                edits.push((body, GreenNode::new(K::YmDoc.into(), std::iter::empty())));
+                arguments.push((quote, plan));
             }
+            WalkEvent::Enter(node) if !arguments.is_empty() && node.kind() == K::AssignmentTail => {
+                // Named fields after a variable-length quote can move within
+                // the same call. Panel edits rely on their relative offsets.
+                fields.push(u32::from(
+                    node.text_range().start() - n.text_range().start(),
+                ));
+            }
+            WalkEvent::Leave(parent) if !edits.is_empty() => {
+                // Completed children form a suffix. Replace all siblings at
+                // once so that each common ancestor is rebuilt only once.
+                let mut first = edits.len();
+                while first > 0 && edits[first - 1].0.parent().as_ref() == Some(&parent) {
+                    first -= 1;
+                }
+                if first == edits.len() {
+                    continue;
+                }
+                let key = {
+                    let mut changes = edits.drain(first..).peekable();
+                    let green = parent.green();
+                    let children =
+                        green.children().enumerate().map(|(index, child)| {
+                            match changes.next_if(|(node, _)| node.index() == index) {
+                                Some((_, key)) => key.into(),
+                                None => child.to_owned(),
+                            }
+                        });
+                    GreenNode::new(green.kind(), children)
+                };
+                edits.push((parent, key));
+            }
+            _ => {}
         }
-        None
-    })
-}
-
-// Keep the entire application, including the quote kind and every other
-// argument. Only the document contents are compared by their drawing plan.
-// With multiple sibling quotes in one call, retain the exact expression instead.
-fn quoted_argument(n: &Node, quote: &Node) -> Option<(rowan::GreenNode, Plan)> {
-    let mut child = one(quote, K::YmDoc).ok()?;
-    let mut key = rowan::GreenNode::new(K::YmDoc.into(), std::iter::empty());
-    while child != *n {
-        let parent = child.parent()?;
-        key = parent.green().replace_child(child.index(), key.into());
-        child = parent;
     }
-    Some((key, yumark::plan(quote).ok()?))
+    let shape = match edits.pop() {
+        None => Shape::Expression(None, n.green().into_owned()),
+        Some((root, key)) if root == *n && edits.is_empty() => {
+            Shape::Quote(key, fields.into_boxed_slice())
+        }
+        _ => return None,
+    };
+    Some((shape, arguments))
 }
 
 fn constant_formula(n: &Node) -> Option<(Node, String)> {
