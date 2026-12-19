@@ -1,0 +1,325 @@
+//! Typeset the spelling of a single embedding in an isolated editor.
+//! Both sides of the native protocol use UTF-8 byte offsets.
+use super::{
+    origins::Entry,
+    proof::{Preview, Proof},
+};
+use std::{
+    collections::HashMap,
+    fmt::Write,
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use yu_core::effect::nominal::syntax::SourceFile;
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct Reveal {
+    pub file: PathBuf,
+    pub start: usize,
+    pub end: usize,
+}
+
+impl Reveal {
+    pub(crate) fn compose(
+        &self,
+        canonical: &Proof,
+        editor: &mut Preview,
+        files: &HashMap<PathBuf, Arc<str>>,
+        english: bool,
+    ) -> Option<Proof> {
+        let original = files.get(&self.file)?;
+        let target = self.start..self.end;
+        let raw = original.get(target.clone())?;
+        let root = Path::new(&canonical.entry);
+        let entry = canonical
+            .entries
+            .iter()
+            .find(|e| e.kind == "embedding" && e.source == target && self.owns(root, e))?;
+        let block = raw.starts_with("$$")
+            || !canonical.entries.iter().any(|e| {
+                e.placement.paragraph == entry.placement.paragraph
+                    && self.owns(root, e)
+                    && (e.source.end <= self.start || e.source.start >= self.end)
+            });
+        if !eligible(raw, block) {
+            return None;
+        }
+        let (source, replacement) = replace(original, target, block);
+        let mut temporary = files.clone();
+        temporary.insert(self.file.clone(), source.into());
+        let mut view = editor.compose(&temporary, english).ok()?;
+        if view.entry != canonical.entry {
+            return None;
+        }
+        self.restore(
+            root,
+            original,
+            entry.file.as_ref(),
+            &replacement,
+            &mut view.entries,
+        )?;
+        Some(view)
+    }
+
+    fn owns(&self, root: &Path, entry: &Entry) -> bool {
+        entry.file.as_deref().unwrap_or(root) == self.file
+    }
+
+    fn restore(
+        &self,
+        root: &Path,
+        original: &str,
+        file: Option<&SourceFile>,
+        replacement: &Replacement,
+        entries: &mut [Entry],
+    ) -> Option<()> {
+        // Enclosing sites may straddle the edit. A boundary strictly
+        // inside the synthetic code has no counterpart in the original.
+        let offset = |pos: usize| {
+            if pos <= self.start {
+                Some(pos)
+            } else {
+                self.end.checked_add(pos.checked_sub(replacement.end)?)
+            }
+        };
+        let mut run: Option<(usize, usize)> = None;
+        for e in entries.iter_mut().filter(|e| self.owns(root, e)) {
+            let source = if e.kind == "embedding" && e.source == replacement.call {
+                let p = &e.placement;
+                // A reused argument can be rendered twice even within a
+                // single paragraph. A display owns its paragraph from byte 0.
+                let origin = match run {
+                    Some((paragraph, at))
+                        if p.paragraph == paragraph
+                            && p.bytes.start < at.checked_add(self.end - self.start)? =>
+                    {
+                        at
+                    }
+                    _ if replacement.call.start != self.start => 0,
+                    _ => p.bytes.start,
+                };
+                run = Some((p.paragraph, origin));
+                let byte = |pos: usize| self.start.checked_add(pos.checked_sub(origin)?);
+                let span = byte(p.bytes.start)?..byte(p.bytes.end)?;
+                if span.is_empty() || span.end > self.end {
+                    return None;
+                }
+                e.kind = "spelling";
+                span
+            } else {
+                offset(e.source.start)?..offset(e.source.end)?
+            };
+            original.get(source.clone())?;
+            // A child entry carries the revision as well as the path.
+            // Keep its source ranges relative to the same original bytes.
+            e.file = file.cloned();
+            e.source = source;
+        }
+        run.map(|_| ())
+    }
+}
+
+fn eligible(raw: &str, block: bool) -> bool {
+    if !raw.starts_with(['\\', '$', '['])
+        || raw.len() < 2
+        || raw.starts_with("$$:")
+        || (!raw.starts_with("$$") && raw.contains(['\n', '\r']))
+        || raw.split('\\').skip(1).any(numbered)
+    {
+        return false;
+    }
+    // A standalone command can have effects on subsequent sections.
+    // Match the browser's narrow exception for plain front matter.
+    if block && !raw.starts_with('$') {
+        let Some((name, text)) = raw.split_once(':') else {
+            return false;
+        };
+        return matches!(
+            name,
+            "\\title" | "\\author" | "\\affiliation" | "\\abstract" | "\\keywords"
+        ) && text.starts_with([' ', '\t'])
+            && !text.trim().is_empty()
+            && !text.contains(['$', '\\']);
+    }
+    true
+}
+
+// Removing a label, citation or note can change the rest of the book.
+// Check each qualified command component at an identifier boundary.
+fn numbered(mut command: &str) -> bool {
+    loop {
+        let end = command
+            .find(|c| !unicode_ident::is_xid_continue(c))
+            .unwrap_or(command.len());
+        let (name, tail) = command.split_at(end);
+        if matches!(
+            name,
+            "label" | "tag" | "bib" | "bibliography" | "bibliography_with" | "note"
+        ) {
+            return true;
+        }
+        let Some(next) = tail.strip_prefix("::").filter(|_| !name.is_empty()) else {
+            return false;
+        };
+        command = next;
+    }
+}
+
+struct Replacement {
+    call: Range<usize>,
+    end: usize,
+}
+
+fn replace(original: &str, target: Range<usize>, block: bool) -> (String, Replacement) {
+    let mut text = original[..target.start].to_owned();
+    if block {
+        text.push_str("\n\n");
+    }
+    let start = text.len();
+    text.push_str("\\std::text::str::repeat(\"");
+    for c in original[target.clone()].chars() {
+        write!(text, "\\u{{{:x}}}", u32::from(c)).unwrap();
+    }
+    text.push_str("\", 1);");
+    let call = start..text.len();
+    if block {
+        // A single embedding requests RenderBlock. The empty second
+        // inline makes a text paragraph, even between adjacent prose.
+        text.push_str("\\std::text::str::repeat(\"\", 1);\n\n");
+    }
+    let end = text.len();
+    text.push_str(&original[target.end..]);
+    (text, Replacement { call, end })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use yu_core::typeset::pdf::Placement;
+
+    fn site(source: Range<usize>, paragraph: usize, bytes: Range<usize>) -> Entry {
+        Entry {
+            file: None,
+            kind: "embedding",
+            source,
+            placement: Placement {
+                paragraph,
+                bytes,
+                page: 0,
+                row: 0,
+                left: 0.,
+                right: 1.,
+                top: 0.,
+                bottom: 1.,
+            },
+        }
+    }
+
+    #[test]
+    fn reject_numbered_and_effectful_sites_at_command_boundaries() {
+        for raw in [
+            "$$:step\nx=1\n$$",
+            "$$::group\nx=1\n$$",
+            r#"$$x\label("x")$$"#,
+            r"$$x\tag:a$$",
+            r"\std::mark::bib(1)",
+            r"\文献::bibliography(books)",
+            r"\bibliography_with()",
+            r"[\note{a}]:strong",
+        ] {
+            assert!(!eligible(raw, false), "{raw}");
+        }
+        for raw in [
+            r"\notebook()",
+            r"\bib_2",
+            r"\tag付き",
+            "\\bib\u{301}",
+            r"[x]:emph",
+            "$x$",
+        ] {
+            assert!(eligible(raw, false), "{raw}");
+        }
+        for raw in [
+            r"\run()",
+            r"\embed mod child",
+            r"\title: $x$",
+            r"\abstract: \run()",
+            "text",
+        ] {
+            assert!(!eligible(raw, true), "{raw}");
+        }
+        for raw in ["$$\nx=1\n$$", "$u$", "\\title: 題", "\\keywords:\tfoo"] {
+            assert!(eligible(raw, true), "{raw}");
+        }
+        assert!(!eligible("\\f(a,\nb)", false));
+    }
+
+    #[test]
+    fn every_scalar_is_data_even_in_a_multiline_block() {
+        let raw = "\"\\\x24{}\n😀";
+        let (text, r) = replace(raw, 0..raw.len(), true);
+        assert_eq!(&text[..r.call.start], "\n\n");
+        assert_eq!(
+            &text[r.call.clone()],
+            r#"\std::text::str::repeat("\u{22}\u{5c}\u{24}\u{7b}\u{7d}\u{a}\u{1f600}", 1);"#
+        );
+        assert_eq!(
+            &text[r.call.end..r.end],
+            "\\std::text::str::repeat(\"\", 1);\n\n"
+        );
+    }
+
+    #[test]
+    fn inline_clusters_repetitions_and_enclosing_sites_use_original_bytes() {
+        let file = Path::new("main.yu");
+        let original = "前$π$後";
+        let target = Reveal {
+            file: file.into(),
+            start: 3,
+            end: 7,
+        };
+        let (_, r) = replace(original, 3..7, false);
+        let mut entries = [
+            site(0..3, 0, 0..3),
+            site(r.call.clone(), 0, 3..4),
+            site(r.call.clone(), 0, 4..6),
+            site(r.call.clone(), 0, 6..7),
+            site(r.call.clone(), 0, 7..8),
+            site(r.call.clone(), 1, 15..16),
+            site(r.end..r.end + 3, 1, 16..19),
+            site(0..r.end + 3, 1, 16..19),
+        ];
+        target
+            .restore(file, original, None, &r, &mut entries)
+            .unwrap();
+        assert!(entries[1..6].iter().all(|e| e.kind == "spelling"));
+        assert_eq!(
+            entries.map(|e| e.source),
+            [0..3, 3..4, 4..6, 6..7, 3..4, 3..4, 7..10, 0..10]
+        );
+    }
+
+    #[test]
+    fn block_uses_paragraph_origin_and_requires_a_valid_mapped_cluster() {
+        let file = Path::new("main.yu");
+        let original = "$$π$$";
+        let target = Reveal {
+            file: file.into(),
+            start: 0,
+            end: 6,
+        };
+        let (_, r) = replace(original, 0..6, true);
+        let mut entry = [site(r.call.clone(), 7, 2..4)];
+        target
+            .restore(file, original, None, &r, &mut entry)
+            .unwrap();
+        assert_eq!(entry[0].source, 2..4);
+        for bytes in [2..3, 3..4, 5..7] {
+            let mut bad = [site(r.call.clone(), 7, bytes)];
+            assert!(target.restore(file, original, None, &r, &mut bad).is_none());
+        }
+        assert!(target.restore(file, original, None, &r, &mut []).is_none());
+    }
+}

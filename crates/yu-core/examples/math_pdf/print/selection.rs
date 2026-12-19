@@ -1,7 +1,7 @@
 //! Text selection uses the clusters sent to the PDF, including generated
 //! numbers. A source span may be absent or name an entire command.
+use super::super::scene::Mark;
 use super::{Draw, Edition, KrillaGlyph};
-use crate::scene::Mark;
 
 #[derive(PartialEq, serde::Serialize)]
 pub struct Run(f32, f32, f32, f32, String);

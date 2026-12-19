@@ -1,0 +1,97 @@
+//! Exercise the native library as a downstream editor, without JSON or a child process.
+#![cfg(all(feature = "syntax", feature = "pdf", not(target_arch = "wasm32")))]
+use std::{
+    collections::HashMap,
+    env, fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use yu_core::yumark::{self, Fonts, Item, Reveal, Session};
+
+const MANUSCRIPT: &str = r#"use std::mark::format::*
+use std::mark::article::*
+
+write_article manuscript::get()
+
+...
+
+A length of $sqrt(9)$ units.
+"#;
+
+#[test]
+fn export_from_a_buffer_without_installing_fonts() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let path = Path::new("drafts/main.yu");
+            let inputs = HashMap::from([(path.to_owned(), Arc::from(MANUSCRIPT))]);
+            let tex = yumark::latex(path, &inputs).unwrap();
+            assert!(tex.contains(r"\sqrt{9}"));
+            assert!(tex.starts_with("% !TeX program = pdflatex"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn read_typed_pages_and_recover_an_unsaved_edit() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let read = |name| fs::read(folder.join(name)).unwrap();
+            let fonts = Fonts {
+                math: read("latinmodern-math.otf"),
+                regular: read("HaranoAjiMincho-Regular.otf"),
+                bold: read("HaranoAjiGothic-Medium.otf"),
+            };
+            let mut session = Session::new("main.yu", fonts, "").unwrap();
+            let delta = |text: &str| [(PathBuf::from("main.yu"), Some(Arc::<str>::from(text)))];
+            let frame = session.build(0, delta(MANUSCRIPT), true, None).unwrap();
+            assert_eq!(frame.count, 1);
+            assert!(frame.area.width < frame.width);
+            let page = session.page(0, 0).unwrap();
+            let site = page.entries.iter().find(|e| e.kind == "embedding").unwrap();
+            assert_eq!(site.file(), None);
+            assert_eq!(&MANUSCRIPT[site.source.clone()], "$sqrt(9)$");
+            let reveal = Reveal {
+                file: "main.yu".into(),
+                start: site.source.start,
+                end: site.source.end,
+            };
+            let id = page
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    Item::Glyph(key, ..) => Some(*key),
+                    _ => None,
+                })
+                .unwrap();
+            assert!(!session.glyph(id).unwrap().is_empty());
+            let pdf = session.pdf(0).unwrap();
+            session.build(1, [], true, Some(&reveal)).unwrap();
+            assert!(
+                session
+                    .page(1, 0)
+                    .unwrap()
+                    .entries
+                    .iter()
+                    .any(|e| e.kind == "spelling")
+            );
+            assert_eq!(session.pdf(1).unwrap(), pdf);
+            assert!(session.build(2, delta("missing_name"), true, None).is_err());
+            assert!(session.latex(1).is_err());
+            assert!(session.page(1, 0).is_ok());
+            assert!(session.build(1, delta(MANUSCRIPT), true, None).is_err());
+            let changed = MANUSCRIPT.replace("sqrt(9)", "sqrt(16)");
+            session.build(3, delta(&changed), true, None).unwrap();
+            assert!(session.latex(3).unwrap().contains(r"\sqrt{16}"));
+            assert!(session.page(3, 1).is_err());
+            assert!(session.page(1, 0).is_err());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

@@ -6,7 +6,7 @@ publish = false
 
 [features]
 syntax = ["dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc"]
-pdf = ["dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script"]
+pdf = ["dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident"]
 # Used only by the Wasm preview example during local packaging.
 preview-cache = []
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
@@ -21,6 +21,7 @@ smallvec = { version = "1", features = ["union"] }
 krilla = { version = "0.8.2", default-features = false, optional = true }
 rustybuzz = { version = "0.20.1", optional = true }
 http = { version = "1", optional = true }
+unicode-ident = { version = "1", optional = true }
 unicode-script = { version = "0.5.9", optional = true }
 rowan = { version = "0.15", optional = true }
 yu-syntax = { path = "../yu-syntax", optional = true }

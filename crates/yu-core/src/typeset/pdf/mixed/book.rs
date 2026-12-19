@@ -84,7 +84,7 @@ impl Book {
         }
     }
 
-    pub(super) fn width(&self) -> f64 {
+    pub(crate) fn width(&self) -> f64 {
         self.frame.map_or_else(
             || {
                 f64::from(self.settings.width)
@@ -95,7 +95,7 @@ impl Book {
         )
     }
 
-    pub(super) fn height(&self) -> f32 {
+    pub(crate) fn height(&self) -> f32 {
         self.frame.map_or_else(
             || self.settings.height - (self.settings.margin_y + self.bottom),
             |f| f.height as f32,
@@ -133,7 +133,7 @@ impl Book {
         u64::from(self.first) + index as u64
     }
 
-    pub(super) fn left(&self, index: usize) -> f32 {
+    pub(crate) fn left(&self, index: usize) -> f32 {
         if self.number(index) % 2 == 1 {
             self.settings.margin_x
         } else {

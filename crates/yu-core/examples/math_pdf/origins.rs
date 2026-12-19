@@ -38,19 +38,24 @@ pub(super) struct Map<'a, Entries = Vec<Entry>> {
 }
 
 #[derive(Serialize)]
-pub(super) struct Entry {
+pub struct Entry {
     #[serde(
         skip_serializing_if = "Option::is_none",
         serialize_with = "serialize_file"
     )]
-    file: Option<SourceFile>,
-    source: Range<usize>,
-    kind: &'static str,
-    placement: Placement,
+    pub(super) file: Option<SourceFile>,
+    pub source: Range<usize>,
+    pub kind: &'static str,
+    pub placement: Placement,
 }
 
 #[allow(dead_code)] // Used by the interactive targets only.
 impl Entry {
+    /// Source file of a child module. None denotes the entry manuscript.
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
     pub(super) fn distance(
         &self,
         root: &Path,

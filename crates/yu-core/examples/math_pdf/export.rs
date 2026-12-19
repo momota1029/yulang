@@ -12,7 +12,7 @@ use std::{
 };
 use yu_core::effect::nominal::syntax::script::{ManuscriptSession, PrintJob, RunError};
 
-pub(super) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<String, Problem> {
+pub(crate) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<String, Problem> {
     let source = files
         .get(entry)
         .ok_or_else(|| format!("missing {}", entry.display()))?;

@@ -1,0 +1,223 @@
+//! Native, in-memory Yumark editor. The caller owns the text, revision
+//! numbers, font bytes, UI and storage. Paths identify buffers, never files
+//! to open. Construct and drive a session on one worker with a large stack
+//! (the desktop bridge uses 32 MiB).
+#[path = "../examples/math_pdf/renderer.rs"]
+mod renderer;
+use crate::effect::nominal::syntax::script::ManuscriptSession;
+pub use renderer::{Entry, Frame, Item, Problem, Reveal, TextArea, Vector};
+use renderer::{Preview, Proof};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+pub struct Fonts {
+    pub math: Vec<u8>,
+    pub regular: Vec<u8>,
+    pub bold: Vec<u8>,
+}
+
+/// A page of draw commands with source locations in UTF-8 byte offsets.
+/// The slice may contain overlapping sites from nested commands.
+pub struct Page<'a> {
+    pub items: &'a [Item],
+    pub entries: &'a [Entry],
+}
+
+pub struct Session {
+    entry: PathBuf,
+    preview: Preview,
+    editor: Option<Preview>,
+    files: HashMap<PathBuf, Arc<str>>,
+    current: Option<Revision>,
+    previous: Option<(u64, Proof)>,
+    latest: Option<u64>,
+}
+
+struct Revision {
+    id: u64,
+    display: Proof,
+    // Only needed when the display contains a temporary spelling.
+    original: Option<Proof>,
+}
+
+impl Session {
+    /// An empty symbol string selects the renderer's full math repertoire.
+    pub fn new(entry: &str, fonts: Fonts, symbols: &str) -> Result<Self, Problem> {
+        let compiler = ManuscriptSession::new(Path::new(entry), "paper", "site");
+        let preview = Preview::open(
+            entry,
+            compiler,
+            symbols,
+            fonts.math,
+            fonts.regular,
+            fonts.bold,
+        )?;
+        Ok(Self {
+            entry: entry.into(),
+            preview,
+            editor: None,
+            files: HashMap::new(),
+            current: None,
+            previous: None,
+            latest: None,
+        })
+    }
+
+    /// Supply only changed files, with None for a deletion. The first build
+    /// includes the entry. A failed revision becomes the next input base but
+    /// leaves the last successful display readable and disables both exports.
+    /// Each request, including a change to the reveal range, needs a fresh id.
+    pub fn build(
+        &mut self,
+        revision: u64,
+        changes: impl IntoIterator<Item = (PathBuf, Option<Arc<str>>)>,
+        english: bool,
+        reveal: Option<&Reveal>,
+    ) -> Result<&Frame, Problem> {
+        if self.latest.is_some_and(|id| revision <= id) {
+            return Err(outdated());
+        }
+        self.latest = Some(revision);
+        for (path, text) in changes {
+            if let Some(source) = text {
+                self.files.insert(path, source);
+            } else {
+                self.files.remove(&path);
+            }
+        }
+        let proof = self.preview.compose(&self.files, english)?;
+        let spelling = reveal.and_then(|target| {
+            let editor = self
+                .editor
+                .get_or_insert_with(|| self.preview.editing_session());
+            target.compose(&proof, editor, &self.files, english)
+        });
+        let (display, original) = match spelling {
+            Some(view) => (view, Some(proof)),
+            None => (proof, None),
+        };
+        self.previous = self.current.take().map(|old| (old.id, old.display));
+        let current = self.current.insert(Revision {
+            id: revision,
+            display,
+            original,
+        });
+        Ok(&current.display.frame)
+    }
+
+    fn display(&self, revision: u64) -> Result<&Proof, Problem> {
+        self.current
+            .as_ref()
+            .filter(|v| v.id == revision)
+            .map(|v| &v.display)
+            .ok_or_else(outdated)
+    }
+
+    fn exportable(&self, revision: u64) -> Result<&Revision, Problem> {
+        self.current
+            .as_ref()
+            .filter(|v| v.id == revision && self.latest == Some(revision))
+            .ok_or_else(outdated)
+    }
+
+    pub fn page(&self, revision: u64, page: usize) -> Result<Page<'_>, Problem> {
+        let proof = self.display(revision)?;
+        let items = proof.pages.get(page).ok_or_else(invalid_range)?;
+        let entries = &proof.entries[proof.starts[page]..proof.starts[page + 1]];
+        Ok(Page { items, entries })
+    }
+
+    /// The closest display site for a UTF-8 byte offset in one buffer.
+    pub fn locate(
+        &self,
+        revision: u64,
+        file: &Path,
+        offset: usize,
+    ) -> Result<Option<&Entry>, Problem> {
+        Ok(self.display(revision)?.locate(file, offset))
+    }
+
+    /// Font metrics followed by an SVG path in font units, for a Glyph item.
+    pub fn glyph(&self, key: u32) -> Result<String, Problem> {
+        Ok(self.preview.glyph(key)?)
+    }
+
+    /// Export the canonical pages, even when a command is open on the paper.
+    pub fn pdf(&self, revision: u64) -> Result<Vec<u8>, Problem> {
+        let r = self.exportable(revision)?;
+        Ok(r.original.as_ref().unwrap_or(&r.display).pdf()?)
+    }
+
+    /// Re-evaluate the accepted source buffers for a semantic TeX export.
+    /// This never runs a TeX engine or writes to a destination.
+    pub fn latex(&self, revision: u64) -> Result<String, Problem> {
+        self.exportable(revision)?;
+        latex(&self.entry, &self.files)
+    }
+
+    /// JSON transport for existing canvas clients. Native embedders can use
+    /// page() directly. Each connection owns its own outline cache.
+    pub fn canvas(
+        &self,
+        revision: u64,
+        pages: Range<usize>,
+        base: Option<u64>,
+        known: &mut HashSet<u32>,
+    ) -> Result<serde_json::Value, Problem> {
+        let proof = self.display(revision)?;
+        let (first, end) = (pages.start, pages.end);
+        if first > end || end > proof.count() {
+            return Err(invalid_range());
+        }
+        let old = self
+            .previous
+            .as_ref()
+            .filter(|(n, p)| Some(*n) == base && end <= p.count())
+            .map(|(_, p)| p);
+        let view = if let Some(previous) = old {
+            proof.patch(previous, first, end)?
+        } else {
+            proof.view(first, end)?
+        };
+        let mut paths = Vec::new();
+        for key in proof.glyphs(first, end) {
+            if known.insert(key) {
+                paths.push((key, self.glyph(key)?));
+            }
+        }
+        let selection = proof.selection(old, first, end);
+        Ok(serde_json::json!({
+            "view": view, "links": proof.links(first, end), "selection": selection,
+            "paths": paths, "patch": old.is_some(),
+        }))
+    }
+}
+
+/// One-shot export for a host that only needs LaTeX. No fonts required.
+pub fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<String, Problem> {
+    renderer::export_latex(entry, files)
+}
+
+fn outdated() -> Problem {
+    Problem::Message("outdated preview".into())
+}
+
+fn invalid_range() -> Problem {
+    Problem::Message("invalid page range".into())
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Message(message) => f.write_str(message),
+            Self::Located(message, path, _, _, line) => {
+                write!(f, "{}:{line}: {message}", path.display())
+            }
+        }
+    }
+}
+impl std::error::Error for Problem {}

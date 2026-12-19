@@ -1581,6 +1581,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "toml",
+ "unicode-ident",
  "unicode-linebreak",
  "unicode-script",
  "unicode-segmentation",
