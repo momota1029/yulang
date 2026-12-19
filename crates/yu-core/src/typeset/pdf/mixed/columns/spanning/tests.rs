@@ -20,6 +20,7 @@ fn body(n: usize) -> Vec<Row> {
             before: 0,
             inset: 0.,
             right: false,
+            area: None,
             locked: false,
             extra: 0,
         })

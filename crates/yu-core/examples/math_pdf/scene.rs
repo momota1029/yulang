@@ -2,6 +2,7 @@
 pub(super) mod list;
 mod paper;
 pub(super) mod references;
+mod slides;
 use super::{
     measure::Table,
     origins::Origins,
@@ -152,6 +153,7 @@ impl Scene {
         let mut lists = list::Lists::default();
         let mut pending_item = None;
         let mut wide = None;
+        let mut slides = slides::Slides::default();
         let mut spacing = Spacing::default();
         let mut ink = [0; 3];
         let mut block = Block::default();
@@ -178,6 +180,8 @@ impl Scene {
                 if let Some((_, origins)) = &mut mapping {
                     origins.leave().map_err(|e| fail(&e))?;
                 }
+            } else if slides.mark(line, &mut paragraphs).map_err(fail)? {
+                open = false;
             } else if line == "wide-start" {
                 if wide.replace(paragraphs.len()).is_some() {
                     return Err(fail("nested full-width panel"));
@@ -631,6 +635,7 @@ impl Scene {
                     .map_err(|e| fail(&e))?;
             }
         }
+        slides.finish(paragraphs.len())?;
         if wide.is_some() {
             return Err("unclosed full-width panel".into());
         }

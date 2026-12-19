@@ -69,7 +69,7 @@ impl Glue {
 mod distribute;
 use distribute::{Claim, distribute};
 
-struct Slot {
+pub(super) struct Slot {
     byte: usize,
     glyph: usize,
     glue: Glue,
@@ -90,14 +90,12 @@ impl Length {
     }
 }
 
-pub(super) fn layout(
+pub(super) fn slots(
     p: &Paragraph,
-    index: usize,
-    g: &mut Glyphs,
+    g: &Glyphs,
     em: impl Fn(usize) -> f64,
-    mut pieces: Vec<typeset::Piece>,
-    available: impl Fn(usize) -> u32,
-) -> Result<typeset::Paragraph, Error> {
+    pieces: &mut Vec<typeset::Piece>,
+) -> Result<Vec<Slot>, Error> {
     let mut slots = Vec::with_capacity(p.glues.len());
     for run in &p.runs {
         if let Content::Glue(k) = run.content {
@@ -117,13 +115,40 @@ pub(super) fn layout(
                 .binary_search_by_key(&piece.end, |s| s.byte + '\u{fffc}'.len_utf8())
                 .is_err()
     });
-    let mut para = wrap(&pieces, &slots, index, &available)?;
+    Ok(slots)
+}
+
+// A variable line can shrink glue down to its minimum. A break immediately
+// before the glue removes it, following the fixed-width rule below.
+pub(super) fn minimum(slots: &[Slot], start: usize, end: usize) -> u64 {
+    let at = slots.partition_point(|s| s.byte < start || (start > 0 && s.byte == start));
+    slots[at..]
+        .iter()
+        .take_while(|s| s.byte < end)
+        .map(|s| u64::from(s.glue.width - s.glue.shrink.limit.unwrap()))
+        .sum()
+}
+
+pub(super) fn layout(
+    p: &Paragraph,
+    index: usize,
+    g: &mut Glyphs,
+    em: impl Fn(usize) -> f64,
+    pieces: &[typeset::Piece],
+    available: impl Fn(usize) -> u32,
+    slots: &[Slot],
+    planned: Option<typeset::Paragraph>,
+) -> Result<typeset::Paragraph, Error> {
+    let mut para = match planned {
+        Some(para) => para,
+        None => wrap(pieces, slots, index, &available)?,
+    };
     super::spacing::align(g, &p.text, &para, |_| None, &em)?;
     align(
         g,
         &p.text,
         &mut para,
-        &slots,
+        slots,
         available,
         p.block.align == super::Alignment::Justify,
         em,

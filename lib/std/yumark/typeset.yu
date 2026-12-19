@@ -1881,11 +1881,12 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
         if item:
             print_job::line: "item " + field part.content
             &listing = true
-        if edge:
-            &after = 0
-            if part.kind == "place-start": print_command: "place-start " + field part.content
-            else: print_command part.kind
-        else if part.kind == "paragraph" or item: print_job::line "paragraph"
+        if edge or item or part.kind == "paragraph":
+            if edge:
+                &after = 0
+                if part.kind == "place-start": print_command: "place-start " + field part.content
+                else: print_command part.kind
+            else: print_job::line "paragraph"
         else if part.kind == "enter": print_job::line: "enter " + field part.content
         else if part.kind == "leave": print_job::line "leave"
         else if part.kind == "outline" or part.kind == "auto-outline":
