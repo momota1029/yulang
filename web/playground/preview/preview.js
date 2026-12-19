@@ -1,7 +1,8 @@
 // A local single-file build supplies blob URLs for these same assets.
 const asset = name => globalThis.yumarkFiles?.[name] ?? name;
-const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }] = await Promise.all([
+const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }, { paperEditor }] = await Promise.all([
     import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")), import(asset("./display.js")),
+    import(asset("./paper-edit.js")),
 ]);
 
 const $ = id => document.getElementById(id);
@@ -20,6 +21,11 @@ const names = inspection(source, $("names"), query => {
     worker.postMessage({revision, query: {...query, file, sources}});
     return true;
 }, go, textRect, t);
+
+const editing = paperEditor({
+    source, desk, button: $("paper-edit"), layer: $("paper-selection"), active: () => file,
+    current: () => displayed === revision ? frame : undefined, go, update,
+});
 
 function status(text, kind = "") {
     state.textContent = state.title = text;
@@ -65,6 +71,7 @@ function highlight(spans) {
 
 function select(name) {
     if (name === file) return;
+    editing.reset();
     names.hide();
     if (file) positions.set(file, [source.selectionStart, source.selectionEnd, source.scrollTop]);
     file = name;
@@ -130,6 +137,7 @@ function paint() {
     draw($("paper"), frame, area);
     if (stride && stride !== area.stride) desk.scrollTop = anchor * area.stride;
     stride = area.stride;
+    editing.paint();
     if (testing) dispatchEvent(new CustomEvent("view", {detail: frame}));
     requestView();
     if (!awaitingPaint || !matches(frame, region(frame, viewport()))) return;
@@ -152,7 +160,7 @@ $("paper").onclick = event => {
     const y = (event.clientY - r.top) * frame.height / r.height;
     const hit = frame.map.entries.find(({placement: p}) =>
         p.page === +canvas.dataset.page && p.left <= x && x < p.right && p.top <= y && y < p.bottom);
-    if (hit) go(hit.file || frame.map.file, hit.source);
+    if (hit && !editing.click(frame, hit, x, event.shiftKey)) go(hit.file || frame.map.file, hit.source);
 };
 
 function adjust(step) {
@@ -185,7 +193,7 @@ function pages(count) {
 }
 
 function showPDF() {
-    $("pdf-pages").textContent = pages(frame.count);
+    $("pdf-pages").textContent = pages(frame.pdfCount ?? frame.count);
     $("download").href = documentURL;
     const fallback = navigator.pdfViewerEnabled === false;
     $("no-viewer").hidden = !fallback;
@@ -241,7 +249,7 @@ function send() {
     if (!ready) return;
     busy = true;
     requested = revision;
-    worker.postMessage({revision, files, viewport: viewport(), full: !frame,
+    worker.postMessage({revision, files, viewport: viewport(), full: !frame, spelling: editing.spelling(),
         english: document.documentElement.lang === "en", reset: testing && document.body.hasAttribute("data-reset")});
     status(t("組版中", "Typesetting"), "busy");
     $("run").textContent = t("停止", "Stop");
@@ -354,7 +362,10 @@ function start() {
             n ? t(n + " 段落を再利用", "Reused " + reused) : t("紙面をクリックして原稿へ", "Click the page to find its source");
         awaitingPaint = true;
         paint();
-        status(t("組版済み", "Ready"));
+        if (data.problem) {
+            fail(data.problem.error, false, data.problem.site);
+            status(t("原稿にエラー", "Manuscript error"), "error");
+        } else status(t("組版済み", "Ready"));
     };
 }
 
@@ -369,6 +380,7 @@ function update() {
 }
 let highlightTimer;
 source.oninput = () => {
+    editing.input(files[file]);
     files[file] = source.value;
     onEdit();
     update();
@@ -489,7 +501,7 @@ try {
         })
     ));
     for (const name of filenames) addTab(name);
-    source.disabled = $("run").disabled = false;
+    source.disabled = $("run").disabled = $("paper-edit").disabled = false;
     const drafts = archive(files, () => file, (book, imported) => {
         for (const [name, tab] of tabs) {
             if (Object.hasOwn(book.files, name)) continue;

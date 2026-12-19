@@ -80,11 +80,16 @@
   </section>
   <section id="proof" aria-label="組版結果" data-en-label="Typeset pages">
     <div class="bar"><strong data-en="Preview">紙面</strong><span id="count"></span><span class="grow"></span>
+      <button id="paper-edit" aria-pressed="false" disabled aria-label="紙面編集" data-en-label="Edit on page"
+              title="紙面をクリックして編集 · Esc で終了" data-en-title="Click on the paper to edit · Esc to exit">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13 14 2l4 4L7 17l-5 1zM12 4l4 4"/></svg>
+        <span data-en="Edit on page">紙面編集</span>
+      </button>
       <button id="minus" aria-label="縮小" data-en-label="Zoom out">−</button><output id="zoom"></output>
       <button id="plus" aria-label="拡大" data-en-label="Zoom in">＋</button><button id="fit" data-en="Fit width">幅に合わせる</button>
       <button id="pdf" disabled>PDF</button>
     </div>
-    <div id="desk" tabindex="0" aria-label="ページ一覧" data-en-label="Pages"><div id="paper"></div><p id="empty" data-en="Loading the typesetter and fonts…">組版エンジンと書体を読み込み中…</p></div>
+    <div id="desk" tabindex="0" aria-label="ページ一覧" data-en-label="Pages"><div id="paper"></div><div id="paper-selection" aria-hidden="true"></div><p id="empty" data-en="Loading the typesetter and fonts…">組版エンジンと書体を読み込み中…</p></div>
     <footer><span id="info">Wasm</span><span class="grow"></span><span id="time"></span></footer>
   </section>
 </main>
