@@ -104,6 +104,29 @@ pub(super) fn goals(clause: &Node) -> Check<Vec<(Option<Node>, Node)>> {
     Ok(result)
 }
 
+pub(super) fn arguments(receiver: Option<Node>, goal: &Node) -> Check<(Vec<Node>, Vec<Node>)> {
+    let mut inputs: Vec<_> = receiver.into_iter().collect();
+    let mut named = Vec::new();
+    if let Ok(args) = one(goal, K::TypeCallTail) {
+        for arg in args.children() {
+            match arg.kind() {
+                K::TypeExpression if named.is_empty() => inputs.push(arg),
+                K::TypeNamedArgument => named.push(arg),
+                K::TypeCallClose => (),
+                _ => return Err(unsupported(&arg)),
+            }
+        }
+    } else {
+        for arg in goal.children() {
+            if arg.kind() != K::TypeApplyArgument {
+                return Err(unsupported(&arg));
+            }
+            inputs.push(one(&arg, K::TypeExpression)?);
+        }
+    }
+    Ok((inputs, named))
+}
+
 impl Conditions {
     pub(in super::super) fn read(
         catalog: &Catalog,
@@ -291,25 +314,7 @@ impl Conditions {
         operators: Option<&mut Vec<(usize, Arithmetic)>>,
     ) -> Check<()> {
         let name = identifier(goal)?;
-        let mut inputs: Vec<_> = receiver.into_iter().collect();
-        let mut named = Vec::new();
-        if let Ok(args) = one(goal, K::TypeCallTail) {
-            for arg in args.children() {
-                match arg.kind() {
-                    K::TypeExpression if named.is_empty() => inputs.push(arg),
-                    K::TypeNamedArgument => named.push(arg),
-                    K::TypeCallClose => (),
-                    _ => return Err(unsupported(&arg)),
-                }
-            }
-        } else {
-            for arg in goal.children() {
-                if arg.kind() != K::TypeApplyArgument {
-                    return Err(unsupported(&arg));
-                }
-                inputs.push(one(&arg, K::TypeExpression)?);
-            }
-        }
+        let (inputs, named) = arguments(receiver, goal)?;
         let parameter = |recv: &Node| {
             let var = bare_variable(recv).map_err(|_| mismatch(recv))?;
             vars.get(&var)

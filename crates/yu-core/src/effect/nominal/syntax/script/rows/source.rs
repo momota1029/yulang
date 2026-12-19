@@ -395,6 +395,25 @@ fn solve_component(
                     }
                     id
                 };
+                for premise in receiver.inherited.iter() {
+                    // The method receiver is the key of the required dictionary.
+                    // Requesting evidence does not call a method or emit its row.
+                    let fixed = products::nominal(d, g, premise.owner, true)?;
+                    let out = g.port();
+                    g.elements.push((
+                        fixed,
+                        Some(Selector {
+                            collection: false,
+                            explicit: true,
+                            consumed: Box::default(),
+                            member: None,
+                            port: id,
+                            rows: Vec::new(),
+                            declaration: Some(premise.role.clone()),
+                        }),
+                        out,
+                    ));
+                }
                 params.insert(receiver.name.clone(), id);
                 args.push((id, if f.params.is_empty() { now } else { g.row() }));
             }

@@ -58,12 +58,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         if method == "render"
             && let Data::Manuscript(position) = key
-            && self
-                .attached
-                .renderer(method)
-                .is_some_and(|(role, contract)| {
-                    !contract.projected_pair && contract.slots.len() == 1 && role.unary.is_none()
-                })
+            && self.attached.manuscript_renderer().is_some()
         {
             return self.draw_manuscript(env, value, position, site);
         }

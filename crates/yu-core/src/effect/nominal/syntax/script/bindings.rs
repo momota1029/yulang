@@ -17,6 +17,7 @@ pub(super) mod values;
 pub(super) struct Receiver {
     pub name: String,
     pub owner: String,
+    pub inherited: Box<[attached::FixedReceiver]>,
     private: Option<Node>,
 }
 
@@ -378,7 +379,21 @@ impl Driver<'_> {
         name: &str,
         position: Option<usize>,
     ) -> Check<()> {
-        let (method, def) = self.binding(&mut Env::at(position), binding, Some(name))?;
+        self.method_with_parents(binding, name, position, &[])
+    }
+
+    pub(super) fn method_with_parents(
+        &mut self,
+        binding: &Node,
+        name: &str,
+        position: Option<usize>,
+        inherited: &[attached::FixedReceiver],
+    ) -> Check<()> {
+        let (method, def) =
+            self.binding(&mut Env::at(position), binding, Some((name, inherited)))?;
+        if name.is_empty() && self.attached.has(&method) {
+            return Err(error(binding, Cause::Ambiguous(method)));
+        }
         let Data::Function(f) = def else {
             return Err(unsupported(binding));
         };
@@ -426,7 +441,7 @@ impl Driver<'_> {
         &mut self,
         env: &mut Env,
         node: &Node,
-        owner: Option<&str>,
+        owner: Option<(&str, &[attached::FixedReceiver])>,
     ) -> Check<(String, Data)> {
         let (name, rhs) = self.declaration(env.position, node, owner)?;
         let v = match rhs {
@@ -478,7 +493,7 @@ impl Driver<'_> {
         &self,
         position: Option<usize>,
         node: &Node,
-        owner: Option<&str>,
+        owner: Option<(&str, &[attached::FixedReceiver])>,
     ) -> Check<(String, Rhs)> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
         let pattern = one(&head, K::Pattern)?;
@@ -499,12 +514,13 @@ impl Driver<'_> {
             }
             _ => identifier(&id)?,
         };
-        let receiver = if let Some(owner) = owner {
+        let receiver = if let Some((owner, inherited)) = owner {
             let field = parts
                 .next()
                 .filter(|n| n.kind() == K::PatternFieldTail)
                 .ok_or_else(|| unsupported(&pattern))?;
             Some(Receiver {
+                inherited: inherited.into(),
                 private: if tokens(&head).any(|t| t.kind() == K::MyKw) {
                     node.ancestors()
                         .find(|n| n.kind() == K::DeclarationCompanion)

@@ -139,3 +139,51 @@ impl M int:
         ["(true, 5)"]
     );
 }
+
+#[test]
+fn blanket_defaults_preserve_polymorphism_and_companion_priority() {
+    let src = "role Identity 'a:
+    our a.ident() = a
+impl Identity 't
+struct box {v:int} with:
+    our b.ident() = b.v
+my b = box {v:1}
+(b.ident(), 2.ident(), false.ident())";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(1, 2, false)"]
+    );
+    reject(
+        &format!("{src}\nimpl Identity 'b"),
+        &Cause::Ambiguous("Identity".into()),
+    );
+}
+
+#[test]
+fn fixed_parent_is_needed_even_when_a_default_ignores_its_receiver() {
+    let defs = "act ask:
+    our get: () -> int
+struct backend {id:int}
+role Read 'b 'k:
+    type item
+    our b.read: 'k -> [ask] item
+impl Read backend int:
+    type item = int
+    our b.read v = ask::get()
+role Tag 'a:
+    where backend: Read 'a
+    our a.tag x = x
+impl Tag 'a
+our call x = x.tag 5
+";
+    // The parent is an obligation, not a call to b.read.
+    let src = format!("{defs}call 1");
+    check(
+        &src,
+        &[("call", "'a -> int where backend: Read('a, item = 'b)")],
+    );
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["5"]);
+    for bad in ["call true", "our unused() = call true"] {
+        reject(&format!("{defs}{bad}"), &Cause::Unknown("Read".into()));
+    }
+}

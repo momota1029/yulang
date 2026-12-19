@@ -595,7 +595,7 @@ impl Prelude {
         let mut structures = Vec::new();
         let mut sums = Vec::new();
         let mut cast_headers = Vec::new();
-        let mut implementations = Vec::new();
+        let mut implementations = attached::Implementations::default();
         let mut statements = Vec::new();
         let mut anchors = Vec::new();
         let headers = link.iter().flat_map(|l| l.headers.iter().cloned());
@@ -683,7 +683,7 @@ impl Prelude {
                     }
                     structures.push((item, owner));
                 }
-                K::ImplDeclaration => implementations.push(item),
+                K::ImplDeclaration => implementations.push(item)?,
                 _ => statements.push(item),
             }
         }
@@ -692,7 +692,7 @@ impl Prelude {
             match item.kind() {
                 K::RoleDeclaration => roles.push(item.clone()),
                 K::StructDeclaration => structures.push((item.clone(), None)),
-                K::ImplDeclaration => implementations.push(item.clone()),
+                K::ImplDeclaration => implementations.push(item.clone())?,
                 _ => return Err(unsupported(item)),
             }
         }
@@ -783,7 +783,11 @@ impl Prelude {
         d.effects.catalog.link_errors()?;
         d.infer_host_wrappers(fixed_prefix)?;
         d.link_companions()?;
+        let (ordinary, mut defaults) = implementations.split();
         for role in roles {
+            if defaults.take(&role)? {
+                continue;
+            }
             d.attached.declare(&role, &d.effects.catalog, &d.types)?;
         }
         if let Some(role) = render_role
@@ -802,13 +806,14 @@ impl Prelude {
         for sum in sums {
             d.declare_variants(&sum)?;
         }
-        for item in implementations {
+        for item in ordinary {
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
         }
         d.attached
             .finish_projections(&d.shapes, &d.effects.catalog, scope)?;
         d.attached.index_receivers();
         d.attached.index_outputs();
+        defaults.install(&mut d)?;
         d.infer_equalities()?;
         let mut group = Vec::new();
         let mut public = Vec::new();

@@ -58,10 +58,13 @@ impl Driver<'_> {
         position: Option<usize>,
         name: &str,
         site: &Node,
-    ) -> Option<modules::At<'_>> {
-        let at = self.link?.at(position?);
-        if at.link.flat
-            || name == "builtin"
+    ) -> Option<modules::PathScope<'_>> {
+        let link = self.link?;
+        if link.flat {
+            return None;
+        }
+        let at = link.path_scope(position, site)?;
+        if name == "builtin"
             || !at.has_module(name) && (self.implicit_namespace(name, site) || name == "std")
         {
             return None;
@@ -209,8 +212,9 @@ impl Driver<'_> {
         let mut methods: Vec<_> = self
             .methods
             .iter()
-            .filter(|((owner, _), _)| {
-                self.shapes.contains_key(owner) && !self.bundled.has_structure(owner)
+            .filter(|((owner, _), f)| {
+                (owner.is_empty() && f.inferred.get().is_none())
+                    || (self.shapes.contains_key(owner) && !self.bundled.has_structure(owner))
             })
             .map(|(_, f)| f.clone())
             .collect();

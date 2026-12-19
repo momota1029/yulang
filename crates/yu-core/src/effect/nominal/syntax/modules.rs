@@ -599,6 +599,31 @@ impl Link {
         d
     }
 
+    // Role and impl declarations are headers without initializer slots.
+    // A helper in a default body belongs to the declaration's module.
+    fn header_owner(&self, site: &Node) -> Option<usize> {
+        let mut ancestors = site.ancestors();
+        ancestors.find(|n| matches!(n.kind(), K::ImplDeclaration | K::RoleDeclaration))?;
+        let root = ancestors.last()?;
+        if self.entry.as_ref() == Some(&root) {
+            Some(0)
+        } else {
+            self.program_roots.get(&root).copied()
+        }
+    }
+
+    pub fn path_scope(&self, position: Option<usize>, site: &Node) -> Option<PathScope<'_>> {
+        let owner = match position {
+            Some(i) => self.owners[i],
+            None => self.header_owner(site)?,
+        };
+        Some(PathScope {
+            link: self,
+            owner,
+            position,
+        })
+    }
+
     // A companion body can fall between two initializer positions.
     // Its lexical predecessor is not the binding being initialized.
     pub fn value_key(
@@ -613,18 +638,10 @@ impl Link {
             if let Some(i) = position {
                 return self.at(i).lookup(name, site);
             }
-            // Entry impls are headers with no item index. Resolve their
-            // helpers in the declaring scope, never in the calling module.
-            if !site.ancestors().any(|n| n.kind() == K::ImplDeclaration) {
+            let Some(id) = self.header_owner(site) else {
                 return Ok(None);
-            }
-            let root = site.ancestors().last().unwrap();
-            if self.entry.as_ref() != Some(&root) {
-                let Some(id) = self.program_roots.get(&root) else {
-                    return Ok(None);
-                };
-                owner = *id;
-            }
+            };
+            owner = id;
         } else if position.is_none()
             && self.items.first().and_then(Node::parent) != site.ancestors().last()
         {
@@ -732,11 +749,9 @@ impl Link {
     }
 }
 
-impl At<'_> {
+impl<'a> At<'a> {
     pub fn has_module(self, name: &str) -> bool {
-        self.link
-            .lexical_module(self.link.owners[self.position], name)
-            .is_some()
+        self.scope().has_module(name)
     }
 
     fn linked_arm_export(self, arm: &Node) -> Result<Option<(Node, String)>, Diagnostic> {
@@ -824,15 +839,51 @@ impl At<'_> {
     }
 
     pub fn path(self, head: &Node, tails: &[Node]) -> Result<String, Diagnostic> {
-        Ok(self.resolved(self.path_origin(head, tails)?.key))
+        self.scope().path(head, tails)
+    }
+
+    fn path_origin(self, head: &Node, tails: &[Node]) -> Result<Origin, Diagnostic> {
+        self.scope().path_origin(head, tails)
+    }
+
+    fn path_namespace(self, head: &Node, rest: &[Node]) -> Result<usize, Diagnostic> {
+        self.scope().path_namespace(head, rest)
+    }
+
+    fn scope(self) -> PathScope<'a> {
+        PathScope {
+            link: self.link,
+            owner: self.link.owners[self.position],
+            position: Some(self.position),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct PathScope<'a> {
+    pub link: &'a Link,
+    owner: usize,
+    position: Option<usize>,
+}
+
+impl PathScope<'_> {
+    pub fn has_module(self, name: &str) -> bool {
+        self.link.lexical_module(self.owner, name).is_some()
+    }
+
+    pub fn path(self, head: &Node, tails: &[Node]) -> Result<String, Diagnostic> {
+        let key = self.path_origin(head, tails)?.key;
+        Ok(match self.position {
+            Some(i) => self.link.at(i).resolved(key),
+            None => key,
+        })
     }
 
     fn path_origin(self, head: &Node, tails: &[Node]) -> Result<Origin, Diagnostic> {
         let (last, rest) = tails.split_last().ok_or_else(|| unsupported(head))?;
         let scope = self.path_namespace(head, rest)?;
         let name = identifier(last)?;
-        self.link
-            .export_origin(scope, self.link.owners[self.position], &name, last)
+        self.link.export_origin(scope, self.owner, &name, last)
     }
 
     fn path_namespace(self, head: &Node, rest: &[Node]) -> Result<usize, Diagnostic> {
@@ -840,8 +891,7 @@ impl At<'_> {
         for n in rest {
             path.push(identifier(n)?);
         }
-        self.link
-            .namespace(self.link.owners[self.position], &path, head)
+        self.link.namespace(self.owner, &path, head)
     }
 }
 

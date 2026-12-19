@@ -552,6 +552,9 @@ impl Driver<'_> {
             .receiver
             .as_ref()
             .ok_or_else(|| unsupported(site))?;
+        for premise in receiver.inherited.iter() {
+            self.attached.check_fixed_receiver(premise, &value, site)?;
+        }
         part.local.insert(receiver.name.clone(), value);
         if !part.def.params.is_empty() {
             part.bound_at = Some(self.steps.len());

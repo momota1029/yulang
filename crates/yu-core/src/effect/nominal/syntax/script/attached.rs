@@ -28,8 +28,10 @@ mod implementation;
 mod inherited;
 mod receivers;
 mod render;
+mod universal;
 pub(super) use receivers::UnaryTable;
 pub(super) use render::TextMember;
+pub(super) use universal::{FixedReceiver, Implementations};
 mod premises;
 mod projections;
 pub(super) use premises::Dependency;
@@ -337,6 +339,14 @@ impl Catalog {
         })
     }
 
+    // Both a call and a where clause recognize the same derived
+    // dictionary. Only the call may evaluate the manuscript.
+    fn manuscript_renderer(&self) -> Option<&Signature> {
+        let (role, contract) = self.renderer("render")?;
+        (!contract.projected_pair && contract.slots.len() == 1 && role.unary.is_none())
+            .then_some(role)
+    }
+
     pub fn join_inline(&self) -> Option<(&Arc<Signature>, &Contract)> {
         self.signature("join_inline").filter(|(role, c)| {
             c.projected_pair
@@ -576,6 +586,23 @@ impl Catalog {
         self.select_with(owner, method, key, site, None)
     }
 
+    fn input_key(&self, key: &Data, list: Option<Upper>, site: &Node) -> Check<InputKey> {
+        Ok(match key {
+            Data::Record(Some(name), _) if let Some(element) = list => InputKey::ListField(
+                self.layouts.get(name).ok_or_else(|| unsupported(site))?.id,
+                element,
+            ),
+            Data::Record(Some(name), _) => InputKey::Nominal(
+                self.layouts
+                    .get(name)
+                    .filter(|l| l.arity == 0)
+                    .ok_or_else(|| unsupported(site))?
+                    .id,
+            ),
+            _ => InputKey::Fixed(key.upper_tag().ok_or_else(|| unsupported(site))?),
+        })
+    }
+
     fn select_with(
         &self,
         owner: &str,
@@ -615,20 +642,7 @@ impl Catalog {
         } else {
             key
         };
-        let input = match key {
-            Data::Record(Some(name), _) if let Some(element) = list => InputKey::ListField(
-                self.layouts.get(name).ok_or_else(|| unsupported(site))?.id,
-                element,
-            ),
-            Data::Record(Some(name), _) => InputKey::Nominal(
-                self.layouts
-                    .get(name)
-                    .filter(|l| l.arity == 0)
-                    .ok_or_else(|| unsupported(site))?
-                    .id,
-            ),
-            _ => InputKey::Fixed(key.upper_tag().ok_or_else(|| unsupported(site))?),
-        };
+        let input = self.input_key(key, list, site)?;
         let id = declaration.signature.id;
         let selected = self
             .layouts
