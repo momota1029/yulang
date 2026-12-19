@@ -619,6 +619,16 @@ impl Driver<'_> {
         Ok(self.store(Base::Str, e))
     }
 
+    fn construct_reference(
+        &mut self,
+        env: &mut Env,
+        rest: &mut &[Node],
+        site: &Node,
+    ) -> Check<Data> {
+        let record = self.argument(env, rest, site)?;
+        references::from_record(record, site)
+    }
+
     // Keep path resolution off the recursive stack of unqualified calls.
     fn qualified_head(
         &mut self,
@@ -635,7 +645,10 @@ impl Driver<'_> {
         let path = identifier(&leaf)?;
         rest = &rest[n..];
         self.load_library(&name)?;
-        let value = if let Some(key) = self.library_structure(&name, &path, site) {
+        // A lexical module was already handled by the caller.
+        let value = if self.lib.reference_export(&name, &path) {
+            self.construct_reference(env, &mut rest, site)?
+        } else if let Some(key) = self.library_structure(&name, &path, site) {
             let arg = self.argument(env, &mut rest, site)?;
             self.construct(key, arg, site)?
         } else if let Some(value) = self.qualified(&name, &path, first) {
@@ -833,8 +846,7 @@ impl Driver<'_> {
                 && env.get(name).is_none()
                 && self.lookup_global(env, name, first)?.is_none()
             {
-                let record = self.argument(env, &mut rest, site)?;
-                references::from_record(record, site)?
+                self.construct_reference(env, &mut rest, site)?
             } else if self.shapes.contains_key(name)
                 && env.get(name).is_none()
                 && self.lookup_global(env, name, first)?.is_none()

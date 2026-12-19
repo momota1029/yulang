@@ -1994,6 +1994,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.arguments(receiver, rest.iter().cloned(), now)
     }
 
+    fn reference_call(&mut self, mut parts: impl Iterator<Item = Node>, now: Id) -> Option<Id> {
+        let arg = parts.next()?;
+        let value = self.actual(&single(&arg).ok()?, now)?;
+        let reference = self.g.reference_constructor(value);
+        self.arguments(reference, parts, now)
+    }
+
     fn apply(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
         let mut parts = nodes.into_iter().peekable();
         let head = parts.next()?;
@@ -2068,10 +2075,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         .ok()?
                         .is_none()
                 {
-                    let arg = parts.next()?;
-                    let value = self.actual(&single(&arg).ok()?, now)?;
-                    let reference = self.g.reference_constructor(value);
-                    return self.arguments(reference, parts, now);
+                    return self.reference_call(parts, now);
                 }
                 if let Some(layout) = self.d.attached.layouts.get(&name)
                     && self.d.attached.fold_item(&name).is_none()
@@ -2134,6 +2138,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             )
             .ok()?;
             let name = identifier(&path).ok()?;
+            if self.d.lib.reference_export(&owner, &name) {
+                return self.reference_call(parts, now);
+            }
             if owner == "builtin" && name == "abort" {
                 // §4.6. The message is evaluated normally, the primitive
                 // itself has the closed signature str -> never.
