@@ -8,45 +8,7 @@ import tempfile
 
 
 JOURNAL = Path(__file__).resolve().parents[2] / "examples/yumark_journal/main.yu"
-ENGLISH = r"""use std::mark::format::*
-use std::mark::typeset::*
-use std::mark::article::*
-use std::mark::theorem::*
-use std::mark::amsmath::*
-use std::mark::latex::*
-
-my law(d: _ -> [typography, label] _) = named_statement "theorem" "Theorem" "" d
-my books = [entry "data" "H. Reed. Sample A & B."]
-
-write_latex manuscript::get()
-
-...
-
-\title: Normalized squares
-\author: N. Doe
-
-#:norm A pair of samples
-Equation \equation_ref(total) gives the total.\note("Both inputs are real.")
-The protocol \bib("data") labels the pair as follows.
-
-\law:pair {If the pair in A&B (#1_sample) has unit length, scaling retains 100% of its first value.}
-
-$$:total
-s = x_1^2 + x_2^2
-$$
-
-$$:scale
-y = x_1/sqrt(s)
-$$
-
-With $s=1$, equation \equation_ref(scale) proves \pair;. In this case
-
-$$y=x_1$$
-
-This also follows from \bib("data").
-
-\bibliography(books)
-"""
+ENGLISH = (JOURNAL.parents[1] / "yumark_latex/main.yu").read_text(encoding="utf-8")
 
 
 def typeset(engine, tex):
