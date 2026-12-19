@@ -6,7 +6,7 @@ publish = false
 
 [features]
 syntax = ["dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc"]
-pdf = ["dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident"]
+pdf = ["dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:zip"]
 # Used only by the Wasm preview example during local packaging.
 preview-cache = []
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
@@ -39,6 +39,7 @@ unicode-width = "0.2.2"
 serde = { version = "1", features = ["derive", "rc"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+zip = { version = "2.4.2", default-features = false, optional = true }
 mimalloc = { version = "0.1.52", optional = true }
 
 [build-dependencies]

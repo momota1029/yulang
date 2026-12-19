@@ -1,0 +1,179 @@
+//! PowerPoint output from the same final, positioned pages as the PDF.
+//! Keep body runs and labels editable. A drawing or equation forms a group
+//! of native DrawingML shapes, including outlines for mathematical variants.
+use super::{
+    measure::Table,
+    scene::{Mark, Scene},
+    texts::Texts,
+};
+use krilla::{Data, geom::Point, text::KrillaGlyph};
+use rustybuzz::ttf_parser::{Face, GlyphId};
+use shapes::{BodyFont, Ink, Shapes, emu};
+use yu_core::typeset::pdf::{
+    Error, Settings,
+    mixed::{BookTarget, Page},
+};
+
+mod package;
+mod paths;
+mod shapes;
+#[cfg(test)]
+mod tests;
+
+pub(super) fn target<'a>(
+    scene: &'a Scene,
+    texts: &'a Texts,
+    tables: &'a [Table],
+    math: &'a [Data],
+) -> impl BookTarget<Output = Vec<u8>> + 'a {
+    Presentation {
+        scene,
+        texts,
+        tables,
+        math: math
+            .iter()
+            .map(|d| Face::parse(d.as_ref(), 0).ok())
+            .collect(),
+        bodies: Vec::new(),
+        size: None,
+        slides: Vec::new(),
+    }
+}
+
+struct Presentation<'a> {
+    scene: &'a Scene,
+    texts: &'a Texts,
+    tables: &'a [Table],
+    math: Option<Vec<Face<'a>>>,
+    bodies: Vec<BodyFont>,
+    size: Option<[i64; 2]>,
+    slides: Vec<String>,
+}
+
+impl BookTarget for Presentation<'_> {
+    type Output = Vec<u8>;
+
+    fn prepare(&mut self, fonts: &[Data]) -> Result<(), Error> {
+        if self.math.as_ref().map(Vec::len) != Some(self.tables.len()) {
+            return Err(Error::Font);
+        }
+        self.bodies = fonts.iter().map(BodyFont::read).collect::<Result<_, _>>()?;
+        Ok(())
+    }
+
+    fn page(
+        &mut self,
+        _: usize,
+        settings: &Settings,
+        paint: impl FnOnce(&mut dyn Page) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let size = [emu(settings.width), emu(settings.height)];
+        // A presentation has a single page size, between 1 and 56 inches.
+        if size.iter().any(|v| !(914400..=51206400).contains(v))
+            || self.size.is_some_and(|previous| previous != size)
+        {
+            return Err(Error::Geometry);
+        }
+        self.size = Some(size);
+        let mut slide = Slide {
+            deck: self,
+            shapes: Shapes::default(),
+            error: None,
+        };
+        paint(&mut slide)?;
+        if let Some(error) = slide.error {
+            return Err(error);
+        }
+        let content = slide.shapes.finish();
+        self.slides.push(content);
+        Ok(())
+    }
+
+    fn finish(self) -> Result<Vec<u8>, Error> {
+        package::build(self.size.ok_or(Error::Empty)?, self.slides)
+            .map_err(|e| Error::Furniture(format!("PPTX: {e}")))
+    }
+}
+
+struct Slide<'a> {
+    deck: &'a Presentation<'a>,
+    shapes: Shapes,
+    // Page::text and Page::object cannot return errors. Reject the whole
+    // page on failure rather than silently publishing a partial slide.
+    error: Option<Error>,
+}
+
+impl Page for Slide<'_> {
+    fn text(
+        &mut self,
+        at: Point,
+        items: &[KrillaGlyph],
+        face: usize,
+        text: &str,
+        size: f32,
+        ink: Ink,
+    ) {
+        if self.error.is_none() {
+            self.error = self
+                .shapes
+                .text(at, items, &self.deck.bodies[face], text, size, ink)
+                .err();
+        }
+    }
+
+    fn rule(&mut self, x: f32, y: f32, width: f32, height: f32, ink: Ink) -> Result<(), Error> {
+        self.shapes.rectangle(x, y, width, height, ink);
+        Ok(())
+    }
+
+    fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: Ink) {
+        if self.error.is_some() {
+            return;
+        }
+        let deck = self.deck;
+        let scale = size / 1000.;
+        let mut object = self.shapes.child();
+        deck.scene.visit_placed(id, [x, y], scale, |x, y, mark| {
+            if self.error.is_some() {
+                return;
+            }
+            let at = Point::from_xy(x, y);
+            let result = match mark {
+                Mark::Label(label) => object.text(
+                    at,
+                    &label.run.glyphs,
+                    &deck.bodies[label.face],
+                    &label.text,
+                    (label.size * f64::from(scale)) as f32,
+                    label.color,
+                ),
+                Mark::Text(i, n) => {
+                    let (face, text, run) = &deck.texts.runs[i];
+                    object.text(
+                        at,
+                        &run.glyphs,
+                        &deck.bodies[*face],
+                        text,
+                        n as f32 * scale,
+                        ink,
+                    )
+                }
+                Mark::Glyph(f, i, n) => {
+                    let glyph = deck.tables[f].glyphs[i];
+                    let face = &deck.math.as_ref().unwrap()[f];
+                    object.glyph(at, face, GlyphId(glyph.id), n as f32 * scale, ink)
+                }
+                Mark::Stroke(dx, dy, width) => {
+                    object.stroke(at, [dx, dy], width, scale, ink);
+                    Ok(())
+                }
+                Mark::Path(path) => {
+                    object.path(at, path, scale);
+                    Ok(())
+                }
+            };
+            self.error = result.err();
+        });
+        self.shapes.group(object);
+    }
+}
