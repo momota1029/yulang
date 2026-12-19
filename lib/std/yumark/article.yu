@@ -58,7 +58,7 @@ pub begin_body() = body_columns layout 16 setup()
 pub heading level key title = {
     my ink = if level == 1: navy else: teal
     my size = if level == 1: subhead else: layout.em
-    paragraph color(with_body with_size(subsection key title, size) 1, ink): para {align:"left",indent:0,before:9}
+    paragraph color(with_body with_size(article_heading level key title, size) 1, ink): para {align:"left",indent:0,before:9}
 }
 pub note text = bottom_text note_size "＊" text
 // An empty sample leaves the width to the print layout.

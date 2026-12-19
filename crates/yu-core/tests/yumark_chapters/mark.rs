@@ -407,3 +407,93 @@ fn blog_method_keeps_structured_metadata_separate_from_the_manuscript() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn only_top_level_headings_reset_article_counters() {
+    let src = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::theorem::*
+
+my chart key = figure key "図題": grid [["a"]]
+my data_table key = tabular key "表題": grid [["b"]]
+write_article manuscript::get()
+
+...
+
+#:start 一
+\theorem{主張。}
+
+$$x=1 \label("a")$$
+
+\chart("f")
+
+\data_table("t")
+
+###:gap 飛び
+\lemma{補題。}
+
+$$x=2 \label("b")$$
+
+\chart("g")
+
+\data_table("u")
+
+### 続き
+#:finish 二
+\theorem{結論。}
+
+$$x=3 \label("c")$$
+
+\chart("h")
+
+\data_table("v")
+
+\chapter("book","章")
+## 前書き
+# 節
+## 詳細
+本文。
+"#;
+    let out = commands(src, "article-depth");
+    let values = |prefix| {
+        out.lines()
+            .filter_map(move |line| line.strip_prefix(prefix))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        values("heading "),
+        [
+            "1　一",
+            "定理1.1",
+            "図1.1",
+            "表1.1",
+            "1.0.1　飛び",
+            "補題1.2",
+            "図1.2",
+            "表1.2",
+            "1.0.2　続き",
+            "2　二",
+            "定理2.1",
+            "図2.1",
+            "表2.1",
+            "1　章",
+            "1.0.1　前書き",
+            "1.1　節",
+            "1.1.1　詳細"
+        ]
+    );
+    assert_eq!(values("tag "), ["(1.1)", "(1.2)", "(2.1)"]);
+    assert_eq!(
+        values("ref-text "),
+        [
+            "第1節",
+            "式(1.1)",
+            "第1.0.1節",
+            "式(1.2)",
+            "第2節",
+            "式(2.1)",
+            "第1章"
+        ]
+    );
+}

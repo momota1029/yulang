@@ -283,6 +283,69 @@ def check_statements(binary, folder):
     print("Shared statement numbers, typed references, proof marks and label errors OK")
 
 
+def check_heading_depth(binary, folder):
+    source, html, pdf = (folder / f"depth.{ext}" for ext in ("yu", "html", "pdf"))
+    source.write_text(r"""use std::mark::format::*
+use std::mark::article::*
+write_article manuscript::get()
+
+...
+
+\contents()
+
+\detail::fine;を参照。
+
+#:opening 最初
+\embed mod detail
+## 戻る
+###:again 次の小節
+説明。
+
+#:closing 最後
+結論。
+""")
+    (folder / "detail.yu").write_text("""emit manuscript::get()
+
+...
+
+###:jump 飛び
+## 無名
+##:fine 詳細
+#######:deep 深い見出し
+本文。
+""")
+    subprocess.run([binary, "--html", source, html], check=True, timeout=30)
+    subprocess.run([binary, "--flow", source, pdf, *fonts()], check=True, timeout=30)
+    text = html.read_text()
+    body = ET.fromstring(text[text.index("<body>"):text.index("</body>") + len("</body>")])
+    headings = [el for el in body if el.tag.startswith("h")]
+    assert [(el.tag, el[0].text) for el in headings] == [
+        ("h1", "1　最初"), ("h3", "1.0.1　飛び"), ("h2", "1.1　無名"),
+        ("h2", "1.2　詳細"), ("h6", "1.2.0.0.0.0.1　深い見出し"),
+        ("h2", "1.3　戻る"), ("h3", "1.3.1　次の小節"), ("h1", "2　最後"),
+    ]
+    assert headings[3][0].attrib["data-file"] == "detail.yu"
+    named = [el[0] for el in headings if "id" in el[0].attrib]
+    assert len(named) == 6
+    outline = list(body)[:len(named)]
+    insets = [10, 30, 20, 70, 30, 10]
+    for row, title, indent in zip(outline, named, insets, strict=True):
+        assert f"text-indent:{indent}pt" in row.attrib["style"]
+        assert row[0].text == title.text and row[0].attrib["href"] == "#" + title.attrib["id"]
+    ref = body[len(named)][0]
+    assert ref.text == "第1.2節" and ref.attrib["href"] == outline[2][0].attrib["href"]
+    [page] = PdfReader(pdf).pages
+    links = [a.get_object() for a in page["/Annots"]]
+    assert len(links) == 2*len(named) + 1
+    left = float(links[0]["/Rect"][0]) - insets[0]
+    for i, indent in enumerate(insets):
+        entry, number = links[2*i:2*i+2]
+        assert abs(float(entry["/Rect"][0]) - left - indent) < 0.02
+        assert entry["/Dest"] == number["/Dest"]
+    assert links[-1]["/Dest"] == links[4]["/Dest"]
+    print("Nested headings, embedded chapter, skipped levels, outline indentation and links OK")
+
+
 def check_contents(binary, folder):
     source = folder / "contents.yu"
     pdf, cold, html = (folder / name for name in ("contents.pdf", "cold.pdf", "contents.html"))
@@ -412,5 +475,6 @@ if __name__ == "__main__":
             compare(opts.before or opts.reuse_before, opts.binary, folder, bool(opts.reuse_before), opts.pairs)
         else:
             check_statements(opts.binary, folder)
+            check_heading_depth(opts.binary, folder)
             check_contents(opts.binary, folder)
             check(opts.binary, folder)

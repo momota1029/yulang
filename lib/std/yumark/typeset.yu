@@ -954,8 +954,8 @@ my stack_boxes(gap, a: box, b: box) = {
     my id = pair(a.id, half(w-a.width), 0, b.id, half(w-b.width), y)
     box {id:id,width:w,up:a.up,down:y+b.down,slot:(-1)}
 }
-struct citation {family:str, name:str}
-pub cite family name = citation {family:family,name:name}
+struct citation {family:str, name:str, level:int}
+pub cite family name = citation {family:family,name:name,level:1}
 pub struct span {font:style,kind:str,content:str,target:citation}
 my plain(s: style, kind, content) = span {font:s,kind:kind,content:content,target:cite "" ""}
 // Mark the rendered fragment, not its evaluation. A value can be
@@ -1033,13 +1033,26 @@ pub fragment(d: _ -> [typography] _) = d:paper {site:"",}
 // This keeps outline references and reusable fragments from counting twice.
 act numbering:
     our step: str -> str
+    our nested: int -> str
     our statement: str -> str
 my number_all = false
 my hierarchy chapter section = {
     my c = if chapter > 0: chapter.show + "." else: ""
     if section > 0: c + section.show + "." else: c
 }
-my numbered(a: [numbering] _, ch, sec, eq, th, fig, tab) = catch a:
+// Components below the section belong only to headings. Keep missing
+// levels at zero and forget descendants when a sibling starts.
+my nested_number(ch, sec, path: list int, level: int) =
+    my $label = hierarchy ch 0 + sec.show
+    my $next = []
+    for depth in 2..level:
+        my old = if depth-2 < builtin::length path: path[depth-2] else: 0
+        my component = if depth == level: old+1 else: old
+        &next = $next + [component]
+        &label = $label + "." + component.show
+    ($label, $next)
+
+my numbered(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int) = catch a:
     numbering::step family, k ->
         my p = hierarchy ch sec
         // Keep a single tail resume. No counter needs the suspended
@@ -1051,8 +1064,12 @@ my numbered(a: [numbering] _, ch, sec, eq, th, fig, tab) = catch a:
             "figure" -> (p + fig.show,ch,sec,eq,th,fig+1,tab)
             "table" -> (p + tab.show,ch,sec,eq,th,fig,tab+1)
             _ -> builtin::abort "unknown numbering counter"
-        numbered k(label) c s e t f b
-    numbering::statement family, k -> numbered(k(hierarchy ch sec + th.show), ch, sec, eq, th+1, fig, tab)
+        my next = if family == "section" or family == "chapter": [] else: path
+        numbered k(label) c s e t f b next
+    numbering::nested level, k ->
+        my (label, next) = nested_number ch sec path level
+        numbered k(label) ch sec eq th fig tab next
+    numbering::statement family, k -> numbered(k(hierarchy ch sec + th.show), ch, sec, eq, th+1, fig, tab, path)
     v -> v
 
 my field(s: str) = {
@@ -1163,13 +1180,14 @@ pub section(name: str, title: str) = {
     rows {items:[plain s "paragraph" "",
         span {font:s,kind:"section",content:title,target:cite "section" name}],}
 }
-my division family name title = {
+my division family level name title =
     my s = current()
-    rows {items:[plain s "paragraph" "",span {font:s,kind:"division",content:title,target:cite family name},
+    my target = citation {family:family,name:name,level:level}
+    rows {items:[plain s "paragraph" "",span {font:s,kind:"division",content:title,target:target},
         plain s "whole" "",plain s "keep" ""],}
-}
-pub chapter name title = division "chapter" name title
-pub subsection name title = division "section" name title
+pub chapter name title = division "chapter" 1 name title
+pub subsection name title = division "section" 1 name title
+our article_heading level name title = division "section" level name title
 pub auto_outline() = rows {items:[plain current() "auto-outline" "8"],}
 pub outline(sample: str) = rows {items:[plain current() "outline" sample],}
 my panel kind data = rows {items:[plain current() kind data],}
@@ -1732,7 +1750,8 @@ my write_part(leading: int, body_em: int, part: span) = {
             if web: print_job::line: "named " + field part.target.name
             else: page_command "page" part
         "division" ->
-            my n = numbering::step part.target.family
+            my n = if part.target.level > 1: numbering::nested part.target.level
+                else: numbering::step part.target.family
             print_command: "running " + part.target.family + " " + field part.content
             my unit = if part.target.family == "chapter": "章" else: "節"
             if not (part.target.name == ""):
@@ -1761,7 +1780,10 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int) =
     my $before = gap
     for i in indexes:
         my h = sections[i]
-        write_para: opening item.font.paragraph $before
+        my p = item.font.paragraph
+        my inset = p.indent + (h.target.level-1)*item.font.size
+        my row = para {align:p.align,indent:inset,before:p.before}
+        write_para: opening row $before
         &before = 0
         print_job::line "paragraph"
         write_part 0 0:span {font:item.font,kind:"ref",content:"",target:h.target}
@@ -1771,18 +1793,15 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int) =
 }
 // A paragraph opens before the source sites around its first item.
 // Only that item identifies a heading, statement or caption.
-my first_kind(items: list span, start: int) =
-    my $found = ""
-    for i in start..<(builtin::length items):
+my first_item(items: list span, start: int) =
+    my $found = start
+    for i in (start+1)..<(builtin::length items):
         my kind = items[i].kind
         if not (kind == "enter" or kind == "leave"):
-            &found = kind
+            &found = i
             last
-    $found
-my article_gaps(items: list span, i: int) =
-    my part = items[i]
-    my em = part.font.size
-    my kind = if part.kind == "paragraph": first_kind(items, i+1) else: part.kind
+    items[$found]
+my article_gaps kind em =
     if kind == "division" or kind == "section": (em, scaled em 500)
     else if kind == "heading": (scaled em 400, 0)
     else if kind == "grid" or kind == "sketch" or kind == "drawing": (scaled em 700, scaled em 600)
@@ -1814,10 +1833,13 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
     for i in 0..<(builtin::length document.items):
         my part = document.items[i]
         if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "drawing" or part.kind == "grid":
-            my (before, closing) = if print_article: article_gaps document.items i else: (0, 0)
+            my first = if part.kind == "paragraph": first_item document.items i else: part
+            my (before, closing) = if print_article: article_gaps first.kind part.font.size else: (0, 0)
             my p: para = format_block part
             write_para: opening p: maximum $after before
             &after = closing
+            if web and (first.kind == "section" or first.kind == "division"):
+                print_job::line: "section-level " + first.target.level.show
         if part.kind == "paragraph": print_job::line "paragraph"
         else if part.kind == "enter": print_job::line: "enter " + field part.content
         else if part.kind == "leave": print_job::line "leave"
@@ -1834,7 +1856,7 @@ our article_output(path: str, manuscript, base: style, format_block, defaults, l
     print_job::start path
     if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
     my doc = with_style((paper {site:"",}).render manuscript, base)
-    draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1) else: sheet doc), 0)
+    draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
 }
 pub output_with_defaults manuscript base format_block defaults =
     article_output output_path() manuscript base format_block defaults 0
