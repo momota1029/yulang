@@ -519,11 +519,11 @@ impl<'lib> Source<'_, 'lib> {
         Some(())
     }
 
-    fn lambda_catch_permission(&self, target: &Node) -> Option<&Permission> {
+    fn direct_catch_permission(&self, target: &Node) -> Option<&Permission> {
         let chain = crate::effect::nominal::syntax::expressions::strip(target).ok()?;
         let name = one(&chain, K::IdentifierExpression).ok()?;
         let input = self.params.get(plain_identifier(&name)?)?;
-        if !self.g.lambda_computation_inputs.contains(input) {
+        if !self.g.written_computation_inputs.contains(input) {
             return None;
         }
         let row = self.g.computations.get(input)?;
@@ -537,7 +537,7 @@ impl<'lib> Source<'_, 'lib> {
         // A direct computation parameter is unlike a callback invocation.
         // Its written permission restricts even arms that never get used.
         let catalog = &self.d.effects.catalog;
-        let checked = match self.lambda_catch_permission(&target) {
+        let checked = match self.direct_catch_permission(&target) {
             Some(permission) => catalog.inline_handler_with_permission(&block, permission),
             None => catalog.inline_handler(&block),
         };

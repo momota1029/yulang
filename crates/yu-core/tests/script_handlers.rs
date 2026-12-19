@@ -102,6 +102,31 @@ h 3"#
 }
 
 #[test]
+fn nested_direct_catch_checks_the_named_functions_written_permission() {
+    let prefix = format!("{ASK}act report:\n    our get: () -> int\n");
+    for definition in [
+        "our h(a: [report] int) = {my pad = 1; catch a: ask::get(), k -> k 7}",
+        "our h(a: [report] int) = if true: (catch (a): ask::get(), k -> k 7) else: 4",
+        "our h(a: [report] 't): 't = {my pad = 1; catch a: ask::get(), k -> k 7}",
+    ] {
+        let source = format!("{prefix}{definition}\n7");
+        let error = compile(&source).err().unwrap_or_else(|| panic!("{source}"));
+        assert_eq!(error.cause, Cause::InvalidHandler, "{source}");
+        assert_eq!(source[error.range].trim(), "ask::get()", "{source}");
+    }
+
+    let allowed = format!(
+        "{prefix}our h(a: [ask] int) = {{my pad = 1; catch a: ask::get(), k -> k 7}}\nask::get() | h"
+    );
+    assert_eq!(run(&allowed).0, ["7"]);
+
+    let shadowed = format!(
+        "{prefix}our h(a: [report] int) = {{my a = 5; catch a: ask::get(), k -> k 7}}\nh 3"
+    );
+    assert_eq!(run(&shadowed).0, ["5"]);
+}
+
+#[test]
 fn a_lambda_catch_on_a_callback_call_keeps_its_existing_capture_permission() {
     let source = format!(
         r#"{ASK}my inner = \f -> catch f(): ask::get(), k -> k 1

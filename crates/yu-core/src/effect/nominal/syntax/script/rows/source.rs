@@ -952,6 +952,7 @@ fn annotate_parameter(
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
+        g.written_computation_inputs.insert(id);
     } else if let Some(item) = d.annotation_open_list(ty) {
         let center = match item {
             Some(key) => *variables.entry(key).or_insert_with(|| g.port()),
@@ -1198,9 +1199,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             }
                         }
                     };
-                    if self.g.computations.contains_key(&input) {
-                        self.g.lambda_computation_inputs.insert(input);
-                    }
                     params.push((input, stage));
                 }
                 // Defaults run at their own arrow. The body starts only
