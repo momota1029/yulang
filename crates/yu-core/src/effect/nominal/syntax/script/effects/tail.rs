@@ -403,7 +403,7 @@ impl Driver<'_> {
             }
         }
         let (slot, formal) = formal?;
-        let mut calls = self_calls(f, &function_name);
+        let mut calls = self_calls(f, &function_name, false);
         let (call, args) = calls.next()?;
         if calls.next().is_some() || !fresh_call_position(&call, &f.body) {
             return None;
@@ -570,7 +570,7 @@ impl Driver<'_> {
             return None;
         }
         let mut direct = BTreeMap::new();
-        for (_, arguments) in self_calls(f, &name) {
+        for (_, arguments) in self_calls(f, &name, true) {
             for (to, &i) in &positions {
                 let from = grouped_identifier(&arguments[i])?;
                 if !positions.contains_key(&from) {
@@ -919,6 +919,7 @@ fn scalar_route_binding_arm(
 fn self_calls<'a>(
     f: &'a Definition,
     name: &'a str,
+    grouped_ml: bool,
 ) -> impl Iterator<Item = (Node, Vec<Node>)> + 'a {
     f.body.descendants().filter_map(move |callee| {
         if callee.kind() != K::IdentifierExpression {
@@ -928,24 +929,74 @@ fn self_calls<'a>(
         if token.text() != name || !f.references.contains(&token) {
             return None;
         }
-        let mut args = Vec::new();
-        let mut call = callee;
-        while args.len() < f.params.len() {
-            call = call.next_sibling()?;
-            match call.kind() {
-                K::CallTail => {
-                    let c = super::super::apply::Arguments::read(&call).ok()?;
-                    if c.named_end != 0 || c.items.is_empty() {
-                        return None;
+        let positional = || {
+            let mut args = Vec::new();
+            let mut call = callee.clone();
+            while args.len() < f.params.len() {
+                call = call.next_sibling()?;
+                match call.kind() {
+                    K::CallTail => {
+                        let c = super::super::apply::Arguments::read(&call).ok()?;
+                        if c.named_end != 0 || c.items.is_empty() {
+                            return None;
+                        }
+                        args.extend(c.items.into_iter().map(|(_, arg)| arg));
                     }
-                    args.extend(c.items.into_iter().map(|(_, arg)| arg));
+                    K::MlArgument => args.push(single(&call).ok()?),
+                    _ => return None,
                 }
-                K::MlArgument => args.push(single(&call).ok()?),
-                _ => return None,
             }
-        }
-        (args.len() == f.params.len()).then_some((call, args))
+            (args.len() == f.params.len()).then_some((call, args))
+        };
+        positional().or_else(|| {
+            if grouped_ml {
+                grouped_self_ml(&callee, f.params.len())
+            } else {
+                None
+            }
+        })
     })
+}
+
+// Follow the callee's groups, never the groups inside its actuals. This
+// only supplies the route table; lowering still evaluates each stage at
+// its original site and decides jump versus invoke independently.
+fn grouped_self_ml(callee: &Node, arity: usize) -> Option<(Node, Vec<Node>)> {
+    let mut operands = Vec::new();
+    let mut head = callee.clone();
+    let mut end = head.clone();
+    let mut crossed = false;
+    loop {
+        if let Some(next) = end.next_sibling() {
+            if next.kind() != K::MlArgument {
+                return None;
+            }
+            operands.push(single(&next).ok()?);
+            end = next;
+            if operands.len() == arity {
+                return (crossed && end.next_sibling().is_none()).then_some((end, operands));
+            }
+            continue;
+        }
+        let chain = end.parent()?;
+        if chain.kind() != K::OperatorChain || chain.first_child().as_ref() != Some(&head) {
+            return None;
+        }
+        let parens = chain.parent()?;
+        if parens.kind() != K::ParenthesizedExpression
+            || product::comma(&parens)
+            || single(&parens).ok()? != chain
+        {
+            return None;
+        }
+        let outer = parens.parent()?;
+        if outer.kind() != K::OperatorChain || outer.first_child().as_ref() != Some(&parens) {
+            return None;
+        }
+        crossed |= !operands.is_empty();
+        head = parens;
+        end = head.clone();
+    }
 }
 
 // An intervening call can introduce a handler. Check the actual

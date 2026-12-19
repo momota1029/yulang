@@ -1662,6 +1662,23 @@ assert.equal(rotation.error, null);
 assert.deepEqual(rotation.types, run(rotatingCallbacks.replace("n-1,g,f", "n-1,f,g")).types);
 assert.deepEqual(rotation.roots, ["12", "21", "12"]);
 
+const rotationCall = "go(n-1,g,f)";
+const groupedRotationCall = "(go (n-1)) g f";
+const rotationCallAt = rotatingCallbacks.indexOf(rotationCall);
+assert.equal(run(rotatingCallbacks).error, null);
+const groupedRotation = edit(rotationCallAt, rotationCallAt + rotationCall.length, groupedRotationCall);
+const coldGroupedRotation = JSON.parse(new Playground().run(
+    rotatingCallbacks.replace(rotationCall, groupedRotationCall)));
+assert.equal(groupedRotation.error, null);
+assert.equal(coldGroupedRotation.error, null);
+assert.deepEqual(groupedRotation.types, coldGroupedRotation.types);
+assert.deepEqual(groupedRotation.roots, rotation.roots);
+assert.deepEqual(groupedRotation.roots, coldGroupedRotation.roots);
+const rotationRestored = edit(rotationCallAt, rotationCallAt + groupedRotationCall.length, rotationCall);
+assert.equal(rotationRestored.error, null);
+assert.deepEqual(rotationRestored.types, rotation.types);
+assert.deepEqual(rotationRestored.roots, rotation.roots);
+
 for (const [head, value, inferred, root] of [
     ["list", '["a"]', "list str -> list str", '["a"]'],
     ["std::data::opt::opt", 'opt::just "a"', "opt str -> opt str", 'opt::just "a"'],

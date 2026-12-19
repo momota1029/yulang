@@ -621,6 +621,40 @@ run(9, go(4, z, z))"#
 }
 
 #[test]
+fn a_grouped_ml_prefix_preserves_recursive_callback_routes() {
+    let plain = r#"our go(n: int, f, g) = if n == 0: f() * 10 + g() else: go (n - 1) g f
+go(2, \() -> 1, \() -> 2)
+go(3, \() -> 1, \() -> 2)"#;
+    assert_eq!(roots(plain), ["12", "21"]);
+    for call in ["(go (n - 1)) g f", "((go (n - 1)) g) f", "(go (n - 1) g) f"] {
+        assert_eq!(
+            roots(&plain.replace("go (n - 1) g f", call)),
+            ["12", "21"],
+            "{call}"
+        );
+    }
+    let tuple = plain.replace("go (n - 1) g f", "(go (n - 1),) g f");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(tuple.into())
+            .is_err()
+    );
+
+    let handled = format!(
+        r#"{NUMBERED}our go(n: int, f: () -> [ask] _, g) =
+    if n == 0: f() * 10 + g() else: run(n, (go (n - 1)) g f)
+our z() = ask::get()
+run(9, go(0, z, z))
+run(9, go(1, z, z))
+run(9, go(2, z, z))
+run(9, go(3, z, z))
+run(9, go(4, z, z))"#
+    );
+    assert_eq!(roots(&handled), ["99", "91", "29", "93", "49"]);
+}
+
+#[test]
 fn a_final_scalar_binding_preserves_recursive_callback_exchange() {
     let pure = r#"our go(n: int, f, g) = case n:
     0 -> f() * 10 + g()
