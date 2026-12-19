@@ -43,7 +43,8 @@ impl EnglishLines {
         available: impl Fn(usize) -> u32,
     ) -> Result<typeset::Paragraph, Error> {
         let n = pieces.len();
-        let mut best = vec![[None; 2]; n + 1];
+        let mut best = typeset::reserve(n + 1)?;
+        best.resize(n + 1, [None; 2]);
         best[n] = [Some(Choice {
             detached: 0,
             cost: 0,
@@ -52,10 +53,22 @@ impl EnglishLines {
         }); 2];
         let start = |i: usize| if i == 0 { 0 } else { pieces[i - 1].end };
         let mut fail = None;
+        let mut hard = n;
         for i in (0..n).rev() {
             let room = u64::from(available(i));
             let mut fits = false;
-            for j in i + 1..=n {
+            if pieces[i].hard {
+                hard = i + 1;
+            }
+            // A natural fit through the next mandatory break has zero
+            // badness and no discretionary mark. Every alternative has the
+            // same suffix there and pays for at least one more line.
+            let first = if self.size(pieces, i, hard).0 <= room {
+                hard
+            } else {
+                i + 1
+            };
+            for j in first..=hard {
                 let last = &pieces[j - 1];
                 let (natural, shrink, stretch) = self.size(pieces, i, j);
                 let dash = self.ends[j - 1].dash.as_ref();
@@ -89,9 +102,6 @@ impl EnglishLines {
                         }
                     }
                 }
-                if last.hard {
-                    break;
-                }
             }
             // A suffix can be impossible solely because of later pieces.
             // Diagnose a start only when none of its own breaks fits.
@@ -109,7 +119,7 @@ impl EnglishLines {
             }
             .into());
         };
-        let mut lines = Vec::with_capacity(first.lines);
+        let mut lines = typeset::reserve(first.lines)?;
         let mut i = 0;
         let mut prev = 0;
         while i < n {
