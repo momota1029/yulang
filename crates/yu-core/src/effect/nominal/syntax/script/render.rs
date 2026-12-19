@@ -76,6 +76,21 @@ impl Script {
             Some(job),
         )
     }
+
+    /// Collect one editor export without granting native file or network access.
+    /// The print profile is independent of the manuscript's program arguments.
+    #[doc(hidden)]
+    pub fn run_preview_print_job(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
+        job: PrintJob<'_>,
+    ) -> Result<(), RunError> {
+        self.execute(out, depth, Host::Preview, &[], resource, report, Some(job))?;
+        Ok(())
+    }
 }
 
 impl Prelude {
