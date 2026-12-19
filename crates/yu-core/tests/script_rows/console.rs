@@ -54,6 +54,63 @@ our println x=9
 }
 
 #[test]
+fn unused_named_record_display_checks_the_direct_receiver() {
+    let p = Prelude::standard().unwrap();
+    for name in ["show", "say"] {
+        for root in ["7", "bad()"] {
+            let source =
+                format!("struct hidden {{x:int}}\npub bad() = (hidden {{x:1,}}).{name}\n{root}");
+            for err in [
+                p.inspect_script(source.as_str().into())
+                    .err()
+                    .expect(&source),
+                p.compile_script(source.as_str().into())
+                    .err()
+                    .expect(&source),
+            ] {
+                assert_eq!(
+                    err.cause,
+                    Cause::Unsupported(yu_syntax::SyntaxKind::FieldTail)
+                );
+                assert_eq!(&source[err.range], format!(".{name}"));
+            }
+        }
+    }
+    outputs(
+        "struct mine {show:int,say:int}
+pub first() = (mine {show:3,say:4,}).show
+pub second() = (mine {show:3,say:4,}).say
+(first(),second())",
+        &["(3, 4)"],
+        "",
+    );
+    outputs(
+        "struct mine {x:int} with:
+    our s.show = s.x.show
+pub good() = (mine {x:1,}).show
+good()",
+        &[r#""1""#],
+        "",
+    );
+    outputs(
+        "struct mine {x:int}
+pub good() = ({inside:mine {x:1,},}).show
+good()",
+        &[r#""{inside: mine { x: 1 }}""#],
+        "",
+    );
+    outputs(
+        "enum fruit:\n    pear\nfruit::pear.show",
+        &[r#""pear""#],
+        "",
+    );
+    check(
+        "pub show_it x = x.show",
+        &[("show_it", "'a -> str where 'a: Display")],
+    );
+}
+
+#[test]
 fn stored_display_waits_for_the_whole_module() {
     let decl = "my id x=x\nour p=id say";
     let err = Prelude::standard()

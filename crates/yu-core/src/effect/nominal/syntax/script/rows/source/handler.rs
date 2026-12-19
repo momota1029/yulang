@@ -1197,6 +1197,31 @@ pub(super) fn resolve(
                     && f.visible_at(&dot.node)
             }) && !d.attached.has(name)
             {
+                if matches!(name.as_str(), "show" | "say")
+                    && !d.effects.catalog.has_method(name)
+                    && solved.empty_receiver(dot.action)
+                    && let Some(owner) = g.closed_structure(dot.value)
+                    && d.shapes.contains_key(owner)
+                    && d.bundled.defining_scope(owner, &dot.node)
+                    && (name == "show"
+                        || (d
+                            .methods
+                            .get(&(String::new(), name.clone()))
+                            .is_some_and(|f| {
+                                d.bundled.in_console(&f.body) && f.inferred.get().is_some()
+                            })
+                            && solved.declared_field(dot.value, "show").is_none()
+                            && !d.methods.contains_key(&(owner.into(), "show".into()))
+                            && !d.attached.has("show")))
+                {
+                    // There is no standard Display of a named record.
+                    // The .say default delegates to .show; do not decide
+                    // any cases where another .show could be selected.
+                    schedule
+                        .invalid
+                        .get_or_insert_with(|| d.locate(&dot.node, unsupported(&dot.node)));
+                    return None;
+                }
                 if let Some(role) = formatting_role(d, name) {
                     g.display_sites.push(dot.node);
                     g.displays.push((dot.value, role));

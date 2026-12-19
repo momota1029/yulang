@@ -67,6 +67,13 @@ impl Graph {
         })
     }
 
+    pub(in super::super) fn closed_structure(&self, source: Id) -> Option<&str> {
+        self.closed_nominals
+            .contains(&source)
+            .then(|| self.declared_owner(source))
+            .flatten()
+    }
+
     pub(in super::super) fn is_reference(&self, id: Id) -> bool {
         self.variants
             .get(&id)
