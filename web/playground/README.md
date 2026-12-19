@@ -20,6 +20,10 @@ Yumark で言語を選ぶと、操作画面と一緒に
 [日本語の論文](../../examples/yumark_article/main.yu)と
 [英語の論文](../../examples/yumark_article/en/main.yu)が切り替わる。
 どちらも改ページの例で、計算、図表、参考文献まで含む。
+英語版は `use std::mark::article::*` で共通の論文用コマンドを開き、
+`use std::mark::amsmath::{*, write_article}` で数式と英語の版面を選ぶ。
+両方が提供する `write_article` は、名前を指定した `amsmath` のものを使う。
+
 下書きと添付資料は言語ごとに分けて保存する。以前の下書きは「日本語」で開く。
 保存が無効な環境でも、画面を閉じるまでは両方の編集を保持する。
 ファイルとして保存する場合は、表示中の言語の原稿一式だけが対象となる。
@@ -136,6 +140,9 @@ sh web/playground/scripts/build-preview.sh
 ```
 
 単体 HTML では上部の選択欄で言語と配色を変更できる。
+環境変数 `CHROMIUM` に実行ファイルのパスを指定し、
+`node web/playground/scripts/check-preview-glue.mjs target/yumark-preview.html` を実行すると、
+証明末尾の折り返し、行内の空き、分数と二項係数をオフラインで検査できる。
 `--packages` で作る方眼紙の見本も
 [日本語](../../examples/yumark_packages/main.yu)と[英語](../../examples/yumark_packages/en/main.yu)を収録する。
 Wizer がインストールされていれば、標準ライブラリと日本語の見本を事前にコンパイルする。

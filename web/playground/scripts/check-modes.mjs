@@ -130,6 +130,8 @@ try {
     await preview.locator('html[lang="en"] #pdf:enabled').waitFor();
     assert.equal(await preview.locator("#state").textContent(), "Ready");
     assert.equal(await preview.locator("#count").textContent(), "2 pages");
+    assert.match(await src.inputValue(), /use std::mark::amsmath::\{\*, write_article\}/);
+    assert.match(await src.inputValue(), /\\author: Temi Narita/);
     assert.match(await src.inputValue(), /\n\n\.\.\.\n\n\\title: Where should a page end\?/);
     assert.equal(await preview.locator("#download").getAttribute("href"), null);
     await exportPDF();

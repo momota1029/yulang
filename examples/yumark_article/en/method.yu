@@ -54,7 +54,7 @@ Proof. Five lines are empty in total. Set aside the paragraph rule for a moment.
 
 $$1^2+2^2+2^2=9$$
 
-A four-line first page would isolate one line of the second paragraph. A five-line first page works. The next page takes two lines from each of the remaining paragraphs and leaves four for the last page. □
+A four-line first page would isolate one line of the second paragraph. A five-line first page works. The next page takes two lines from each of the remaining paragraphs and leaves four for the last page.\hfill()□
 
 #:verify Checking all six layouts
 We try every line count from one to six for each of the first two pages. We keep a layout if the remaining lines fit on the last page and no paragraph has a one-line fragment. The six survivors appear in \ref:scores;. The minimum agrees with an independent check \bib("check").

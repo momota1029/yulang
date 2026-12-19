@@ -151,6 +151,7 @@ try {
     await page.locator("#language").selectOption("en");
     await page.locator('html[lang="en"][data-resolved-theme="dark"] #pdf:enabled').waitFor();
     assert.match(await source.inputValue(), /Where should a page end/);
+    assert.match(await source.inputValue(), /use std::mark::amsmath::\{\*, write_article\}/);
     const en = (await source.inputValue()) + "\n\nOffline note.";
     await source.fill(en);
     await page.locator("#language").selectOption("ja");
