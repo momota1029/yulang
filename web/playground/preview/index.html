@@ -89,6 +89,19 @@
       <button id="plus" aria-label="拡大" data-en-label="Zoom in">＋</button><button id="fit" data-en="Fit width">幅に合わせる</button>
       <button id="pdf" disabled>PDF</button>
     </div>
+    <div id="slides" hidden>
+      <div id="slide-bar">
+        <button id="slide-toggle" aria-controls="slide-list" aria-expanded="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h2m3 0h9M3 10h2m3 0h9M3 16h2m3 0h9"/></svg>
+          <span data-en="Slides">一覧</span>
+        </button>
+        <span class="grow"></span>
+        <button id="slide-prev" aria-label="前の段階" data-en-label="Previous step">‹</button>
+        <span id="slide-progress" aria-live="polite" aria-atomic="true"><span id="slide-index"></span><span id="slide-step"></span></span>
+        <button id="slide-next" aria-label="次の段階" data-en-label="Next step">›</button>
+      </div>
+      <div id="slide-list" role="group" aria-label="スライド一覧" data-en-label="Slide list" hidden></div>
+    </div>
     <div id="desk" tabindex="0" aria-label="ページ一覧" data-en-label="Pages"><div id="paper"></div><div id="paper-selection" aria-hidden="true"></div><p id="empty" data-en="Loading the typesetter and fonts…">組版エンジンと書体を読み込み中…</p></div>
     <footer><span id="info">Wasm</span><span class="grow"></span><span id="time"></span></footer>
   </section>

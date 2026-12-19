@@ -19,7 +19,9 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         if (source.selectionStart !== source.selectionEnd) return;
         const at = offset(caret());
         const {map} = frame;
+        const visible = frame.slides?.length && desk.querySelector("canvas:not([hidden])");
         const entry = map.entries.find(e => e.kind === "embedding" && owns(map, e) &&
+            (!frame.slides?.length || visible && e.placement.page === +visible.dataset.page) &&
             e.source.start < at && at < e.source.end);
         if (!entry) return;
         const {start, end} = entry.source;
@@ -48,7 +50,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         const fragment = document.createDocumentFragment();
         const area = desk.getBoundingClientRect();
         const canvases = new Map();
-        for (const canvas of desk.querySelectorAll("canvas")) {
+        for (const canvas of desk.querySelectorAll("canvas:not([hidden])")) {
             const rect = canvas.getBoundingClientRect();
             canvases.set(+canvas.dataset.page, {x: rect.left - area.left + desk.scrollLeft,
                 y: rect.top - area.top + desk.scrollTop, sx: rect.width / frame.width, sy: rect.height / frame.height});
@@ -56,7 +58,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         const bands = [];
         let cursor, rightEdge;
         for (const e of map.entries) {
-            if (!owns(map, e) || e.kind === "embedding") continue;
+            if (!canvases.has(e.placement.page) || !owns(map, e) || e.kind === "embedding") continue;
             const {start, end} = e.source, p = e.placement;
             if (start <= point && point < end) cursor ??= p;
             if (end === point) rightEdge = p;

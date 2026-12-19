@@ -31,6 +31,7 @@ pub extern "C" fn prepare_article() {
         };
     }
     let files = match option_env!("YUMARK_PREVIEW_EXAMPLE") {
+        Some("steps") => HashMap::from([file!("yumark_steps", "main.yu")]),
         Some("packages") => HashMap::from([
             file!("yumark_packages", "main.yu"),
             file!("yumark_packages", "method.yu"),
@@ -46,7 +47,7 @@ pub extern "C" fn prepare_article() {
     let mut session = editor();
     session
         .compile_with_sources(files[Path::new("main.yu")].clone(), &files, |_| {})
-        .expect("bundled article must compile");
+        .expect("bundled manuscript must compile");
     session.discard_syntax_cache();
     drop(files);
     STARTER.set(Some(session));

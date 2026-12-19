@@ -232,8 +232,21 @@ try {
         await preview.locator("#pdf:enabled").waitFor();
         await exportPDF();
     }
+    const deck = new URL("../../../examples/yumark_steps/main.yu", import.meta.url);
+    await src.fill(readFileSync(deck, "utf8"));
+    await preview.locator("#pdf:enabled").waitFor();
+    await preview.locator("#slide-toggle").click();
+    await preview.locator("#slide-next").click();
+    await code.click();
+    await mark.click();
+    await preview.locator('#paper canvas[data-page="1"]:not([hidden])').waitFor();
+    assert.equal(await preview.locator("#slide-step").textContent(), "段階 2 / 3");
+    if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/slides.png"});
+    await preview.locator("#slide-list button").last().click();
+    await preview.locator('#paper canvas[data-page="3"]:not([hidden])').waitFor();
+    await exportPDF();
     assert.deepEqual(errors,[]);
-    console.log("Header tabs, shared editor typography, file list, lazy resources, bilingual drafts, theme changes, drawings and PDF download OK");
+    console.log("Header tabs, shared editor typography, file list, lazy resources, bilingual drafts, theme changes, drawings, slide navigation and PDF download OK");
 } finally {
     await browser?.close();
     server.httpServer.close();

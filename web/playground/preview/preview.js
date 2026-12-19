@@ -1,8 +1,8 @@
 // A local single-file build supplies blob URLs for these same assets.
 const asset = name => globalThis.yumarkFiles?.[name] ?? name;
-const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }, { paperEditor }] = await Promise.all([
+const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }, { paperEditor }, { navigation }] = await Promise.all([
     import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")), import(asset("./display.js")),
-    import(asset("./paper-edit.js")),
+    import(asset("./paper-edit.js")), import(asset("./slides.js")),
 ]);
 
 const $ = id => document.getElementById(id);
@@ -11,6 +11,7 @@ const files = Object.create(null), tabs = new Map();
 let positions;
 let file, worker, timer, watchdog, onEdit, busy = false, ready = false, composing = false;
 let frame, zoom, revision = 0, requested = 0, displayed = -1, started;
+const slides = navigation(t, paint);
 const testing = new URLSearchParams(location.search).has("measure");
 
 const bibliography = path => /\.(bib|toml)$/i.test(path);
@@ -113,7 +114,7 @@ function go(name, range) {
 }
 
 function viewport() {
-    return {top: desk.scrollTop, width: desk.clientWidth, height: desk.clientHeight, zoom};
+    return {...slides.position(), top: desk.scrollTop, width: desk.clientWidth, height: desk.clientHeight, zoom};
 }
 
 function matches(view, area) {
@@ -132,10 +133,18 @@ function requestView() {
 function paint() {
     if (!frame) return;
     const area = region(frame, viewport());
+    // A jump across groups needs fresh drawing commands. Keep the last
+    // paper until they arrive, without mapping clicks to an obsolete page.
+    const waiting = area.active !== undefined && !matches(frame, area);
+    $("paper").inert = waiting;
+    if (waiting) {
+        requestView();
+        return;
+    }
     const anchor = stride && desk.scrollTop / stride;
     $("zoom").textContent = area.percent + "%";
     draw($("paper"), frame, area);
-    if (stride && stride !== area.stride) desk.scrollTop = anchor * area.stride;
+    if (area.active === undefined && stride && stride !== area.stride) desk.scrollTop = anchor * area.stride;
     stride = area.stride;
     editing.paint();
     if (testing) dispatchEvent(new CustomEvent("view", {detail: frame}));
@@ -354,7 +363,8 @@ function start() {
         pdf.disabled = false;
         scrolling = false;
         $("empty").hidden = $("error").hidden = true;
-        $("count").textContent = pages(frame.count);
+        slides.sync(frame.slides);
+        $("count").textContent = frame.slides?.length ? "" : pages(frame.count);
         const n = frame.paragraphs;
         const reused = n + (n === 1 ? " paragraph" : " paragraphs");
         $("info").textContent = frame.reused && !n ? t("コンパイル済みのコードを再利用", "Reused compiled code") :
@@ -522,6 +532,7 @@ try {
         // The worker and fonts survive a switch. A theme change never comes here.
         if (file) positions.set(file, [source.selectionStart, source.selectionEnd, source.scrollTop]);
         positions = selections[language];
+        slides.sync();
         frame = stride = undefined;
         displayed = -1;
         awaitingPaint = scrolling = composing = false;

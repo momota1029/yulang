@@ -8,6 +8,7 @@ const dir = process.argv[2];
 const read = (file, encoding = "utf8") => readFileSync(join(dir, file), encoding);
 const assets = {
     "HaranoAji-LICENSE.txt": "text/plain", "LatinModernMath-LICENSE.txt": "text/plain",
+    "./slides.js": "text/javascript",
     "./paper-edit.js": "text/javascript", "./paper.js": "text/javascript", "preview.js": "text/javascript",
     "./display.js": "text/javascript", "./archive.js": "text/javascript", "./inspect.js": "text/javascript",
     "./yumark_preview.js": "text/javascript", "yumark_preview_bg.wasm": "application/wasm",

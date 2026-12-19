@@ -290,3 +290,24 @@ h2 { margin: 0 0 16px; font-size: 18px; }
   #mirror { display: none; }
   #source { color: CanvasText; -webkit-text-fill-color: CanvasText; }
 }
+
+/* Present one step at a time. Keep the slide list out of the manuscript
+   tabs, and keep the controls reachable in a narrow split view. */
+#slides { flex: none; border-bottom: 1px solid var(--border); }
+#slide-bar, #slide-toggle, #slide-progress { display: flex; align-items: center; gap: 8px; }
+#slide-bar { padding: 3px 12px; font-size: 13px; }
+#slide-bar button:disabled { cursor: default; opacity: .35; }
+#slide-bar button[aria-expanded=true] { background: var(--hover-surface-bg); color: var(--link-text); }
+#slide-prev, #slide-next { font: 20px/1 system-ui; min-width: 32px; }
+#slide-progress { font-variant-numeric: tabular-nums; flex-wrap: wrap; gap: 0 12px; }
+#slide-step, #slide-list small { color: var(--muted-text); }
+#slide-list { overflow-y: auto; position: relative; max-height: min(22vh, 210px); padding: 4px 8px 8px; }
+#slide-list button { display: grid; grid-template-columns: 3ch 1fr auto; width: 100%; text-align: left; gap: 10px;
+    font-size: 13px; font-weight: 500; color: var(--muted-text); align-items: baseline; }
+#slide-list span { overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+#slide-list button[aria-current] { color: var(--link-text); box-shadow: inset 3px 0 var(--accent);
+    background: var(--hover-surface-bg); font-weight: 650; }
+@media (max-width: 450px) {
+    #slide-bar { gap: 2px; padding: 2px 6px; font-size: 12px; }
+    #slide-list { max-height: 12vh; }
+}

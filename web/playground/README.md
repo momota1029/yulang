@@ -149,11 +149,14 @@ sh web/playground/scripts/build-preview.sh
 証明末尾の折り返し、行内の空き、分数と二項係数をオフラインで検査できる。
 `--packages` で作る方眼紙の見本も
 [日本語](../../examples/yumark_packages/main.yu)と[英語](../../examples/yumark_packages/en/main.yu)を収録する。
+同じスクリプトの `--steps` で[段階表示の見本](../../examples/yumark_steps/README.md)を
+開く `target/yumark-steps.html` を作れる。スライドを開くと［一覧］に題名と段階数が並ぶ。
+題名で最初の段階へ移り、［‹］と［›］で前後の段階へ移動する。
 Wizer がインストールされていれば、標準ライブラリと日本語の見本を事前にコンパイルする。
 英語の見本も同じ Wasm と書体を使い、原稿に応じてコンパイルする。
 保存した下書きの読込み、実行、組版はブラウザで行う。
 `--no-precompile` で容量の小さい通常版を作れる。`--precompile` は Wizer を必須とする。
-どちらの HTML も通常の Playground の配布物には含めない。
+単一ファイルの HTML は通常の Playground の配布物には含めない。
 [初回表示](../../notes/verification/2026-12-18-yumark-precompile.md)と
 [編集時の差分実行と再描画](../../notes/verification/2026-12-18-yumark-edit.md)に
 比較と検査の手順を記載した。

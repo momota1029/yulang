@@ -42,6 +42,15 @@ export function region(frame, viewport) {
     const width = viewport.zoom ? unit * viewport.zoom : Math.max(100, viewport.width - 2 * gap);
     const height = width * frame.height / frame.width;
     const stride = height + gap;
+    if (frame.slides?.length) {
+        const slide = frame.slides[Math.min(viewport.slide ?? 0, frame.slides.length - 1)];
+        const step = Math.min(viewport.step ?? 0, slide.end - slide.first - 1);
+        // Cache small groups of adjacent overlays. Most step changes need
+        // neither a round trip to Wasm nor a canvas repaint.
+        const first = slide.first + Math.floor(step / 3) * 3;
+        return {first, end: Math.min(first + 3, slide.end), active: slide.first + step,
+            width, height, stride, total: stride + gap, percent: Math.round(width / unit * 100)};
+    }
     const total = frame.count * stride + gap;
     const top = Math.max(0, Math.min(viewport.top, total - viewport.height));
     const first = Math.max(0, Math.floor(top / stride) - 1);
@@ -53,7 +62,7 @@ function paint(ink) {
     return "#" + ink.toString(16).padStart(6, "0");
 }
 
-export function draw(container, frame, {width, height, total}) {
+export function draw(container, frame, {width, height, total, active}) {
     container.style.width = width + 2 * gap + "px";
     container.style.height = total + "px";
     const existing = new Map();
@@ -71,7 +80,8 @@ export function draw(container, frame, {width, height, total}) {
             canvas.setAttribute("aria-label", document.documentElement.lang === "en" ? "Page " + (i + 1) : (i + 1) + " 頁");
             container.insertBefore(canvas, container.children[offset] ?? null);
         }
-        canvas.style.top = gap + i * (height + gap) + "px";
+        canvas.hidden = active !== undefined && i !== active;
+        canvas.style.top = gap + (active === undefined ? i * (height + gap) : 0) + "px";
         canvas.style.left = gap + "px";
         const density = Math.min(Math.max(devicePixelRatio, 1.5), 4096 / Math.max(width, height));
         const pixels = Math.max(1, Math.round(height * density));

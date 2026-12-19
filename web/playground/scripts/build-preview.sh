@@ -12,11 +12,12 @@ case "${1:-}" in
     --precompile) ;;
     --playground) dest="$target/playground-static/yumark" ;;
     --packages) example=packages; dest="$target/yumark-packages" ;;
+    --steps) example=steps; dest="$target/yumark-steps" ;;
     "") if [ ! -x "$wizer" ]; then
         echo "Run npm ci --prefix web/playground to precompile the article. Building without it." >&2
         wizer=
     fi ;;
-    *) echo "Usage: $0 [--precompile|--no-precompile|--packages|--playground]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--precompile|--no-precompile|--packages|--steps|--playground]" >&2; exit 2 ;;
 esac
 if [ -n "$wizer" ]; then features="$features,preview-cache"; fi
 mkdir -p "$dest"
@@ -41,10 +42,10 @@ for face in latinmodern-math HaranoAjiMincho-Regular HaranoAjiGothic-Medium; do
     fi
     cp "$path" "$dest/$face.otf"
 done
-# Preserve the same five editor slots and archive format in both demos.
+# Preserve the same five editor slots and archive format in the demos.
 mkdir -p "$dest/en"
-if [ "$example" = packages ]; then
-    for slot in introduction conclusion experiment; do
+if [ "$example" != article ]; then
+    for slot in introduction method conclusion experiment; do
         : > "$dest/$slot.yu"
         : > "$dest/en/$slot.yu"
     done
