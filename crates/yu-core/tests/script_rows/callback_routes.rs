@@ -621,6 +621,39 @@ run(9, go(4, z, z))"#
 }
 
 #[test]
+fn a_final_scalar_binding_preserves_recursive_callback_exchange() {
+    let pure = r#"our go(n: int, f, g) = case n:
+    0 -> f() * 10 + g()
+    remaining -> go(remaining - 1, g, f)
+(go(3, \() -> 1, \() -> 2), go(2, \() -> 1, \() -> 2))"#;
+    assert_eq!(roots(pure), ["(21, 12)"]);
+    assert_eq!(roots(&pure.replace("case n:", "case ((n)):")), ["(21, 12)"]);
+    assert_eq!(
+        roots(&pure.replace("remaining - 1, g, f", "remaining - 1, f, g")),
+        ["(12, 12)"]
+    );
+    let guarded = pure.replace("remaining ->", "remaining if n > 0 ->");
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(guarded.as_str().into())
+        .err()
+        .expect("a guard does not cover every remaining integer");
+    assert_eq!(error.cause, Cause::NonExhaustiveCase);
+    let handled = format!(
+        r#"{NUMBERED}our go(n: int, f: () -> [ask] _, g) = case n:
+    0 -> f() * 10 + g()
+    remaining -> run(remaining, go(remaining - 1, g, f))
+our z() = ask::get()
+run(9, go(0, z, z))
+run(9, go(1, z, z))
+run(9, go(2, z, z))
+run(9, go(3, z, z))
+run(9, go(4, z, z))"#
+    );
+    assert_eq!(roots(&handled), ["99", "91", "29", "93", "49"]);
+}
+
+#[test]
 fn a_boolean_case_preserves_recursive_callback_exchange() {
     let pure = r#"our go(n: int, done: bool, f, g) = case done:
     true -> f() * 10 + g()

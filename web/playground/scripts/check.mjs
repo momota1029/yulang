@@ -1717,6 +1717,22 @@ assert.deepEqual(swapRestored.types, swapFresh.types);
 assert.deepEqual(swapRestored.roots, swapOriginal.roots);
 assert.deepEqual(swapRestored.types, swapOriginal.types);
 
+// Edit the final integer-case arm to use a fresh name for the same scalar.
+const aliasArmStart = Buffer.byteLength(groupedSwap.slice(0, groupedSwap.indexOf("_ ->")));
+const ordinarySwapArm = "_ -> go(n - 1, (g), ((f)))";
+const aliasSwapArm = "remaining -> go(remaining - 1, (g), ((f)))";
+const aliasSwapBefore = run(groupedSwap);
+assert.equal(aliasSwapBefore.error, null);
+const aliasSwap = edit(aliasArmStart, aliasArmStart + ordinarySwapArm.length, aliasSwapArm);
+const aliasSwapSource = groupedSwap.replace(ordinarySwapArm, aliasSwapArm);
+const aliasSwapCold = JSON.parse(new Playground().run(aliasSwapSource));
+assert.equal(aliasSwap.error, null);
+assert.equal(aliasSwapCold.error, null);
+assert.deepEqual(aliasSwap.roots, ["12", "21"]);
+assert.deepEqual(aliasSwap.roots, aliasSwapCold.roots);
+assert.deepEqual(aliasSwap.types, aliasSwapCold.types);
+assert.deepEqual(aliasSwap.types, aliasSwapBefore.types);
+
 // Compute the case subject before choosing the arm that exchanges the callbacks.
 const comparedSwap = run(String.raw`our go(n: int, f, g) = case n == 0:
     true -> f() * 10 + g()

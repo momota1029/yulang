@@ -549,7 +549,21 @@ impl Driver<'_> {
             return None;
         }
         if f.body.descendants().any(|n| match n.kind() {
-            K::CaseArm => !scalar_case_arm(&n, &scalars) && !boolean_case_arm(&n),
+            K::CaseArm => {
+                !scalar_case_arm(&n, &scalars)
+                    && !boolean_case_arm(&n)
+                    && !scalar_route_binding_arm(&n, &scalars, self.types_at(&n), |binding| {
+                        binding == name
+                            || f.params.iter().any(|param| {
+                                let Param::Pattern { node, .. } = param else {
+                                    return true;
+                                };
+                                node.first_child()
+                                    .and_then(|head| identifier(&head).ok())
+                                    .is_none_or(|formal| formal == binding)
+                            })
+                    })
+            }
             K::BindingStatement | K::LambdaExpression | K::CatchArm => true,
             _ => false,
         }) {
@@ -851,6 +865,55 @@ fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> 
             .is_some_and(|name| scalars.contains(&name))
 }
 
+// Only the routing plan admits this binding. The final plain name is
+// an alias for the already evaluated scalar, never a callback position.
+fn scalar_route_binding_arm(
+    arm: &Node,
+    scalars: &std::collections::BTreeSet<String>,
+    types: &super::super::super::declarations::Scope,
+    reserved: impl FnOnce(&str) -> bool,
+) -> bool {
+    use crate::effect::nominal::syntax::branch::decision::pattern::Atom;
+    let Ok((pattern, None, _)) = super::super::control::case_arm(arm) else {
+        return false;
+    };
+    let Ok(head) = one(&pattern, K::IdentifierPattern) else {
+        return false;
+    };
+    let Ok(Atom::Bind(binding)) = Atom::read(types, &head) else {
+        return false;
+    };
+    if binding.is_empty() || reserved(&binding) {
+        return false;
+    }
+    let Some(case) = enclosing_case(arm) else {
+        return false;
+    };
+    if !grouped_identifier(&case.subject).is_some_and(|name| scalars.contains(&name)) {
+        return false;
+    }
+    let mut arms = case
+        .block
+        .children()
+        .filter(|n| n.kind() != K::CaseArmSeparator);
+    let Some(first) = arms.next().filter(|first| first != arm) else {
+        return false;
+    };
+    let mut before = std::iter::once(first).chain(arms).peekable();
+    while let Some(previous) = before.next() {
+        if previous == *arm {
+            return before.peek().is_none();
+        }
+        let Ok((pattern, None, _)) = super::super::control::case_arm(&previous) else {
+            return false;
+        };
+        if one(&pattern, K::IntegerPattern).is_err() {
+            return false;
+        }
+    }
+    false
+}
+
 // A complete positional self-application can use either call syntax.
 // Retain its last tail for the lexical scope and continuation checks.
 fn self_calls<'a>(
@@ -994,6 +1057,42 @@ fn a_transparent_scalar_case_adds_no_guard_or_binding() {
         let root = prelude.parse(source.into()).unwrap();
         let arm = root.descendants().find(|n| n.kind() == K::CaseArm).unwrap();
         assert_eq!(scalar_case_arm(&arm, &scalars), allowed, "{source}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn routing_aliases_only_a_final_plain_binding_after_integer_arms() {
+    let scalars = std::collections::BTreeSet::from(["n".into()]);
+    let prelude = Prelude::standard().unwrap();
+    for (source, allowed) in [
+        ("case n: 0 -> 1, remaining -> remaining", true),
+        ("case ((n)): 0 -> 1, 1 -> 2, remaining -> remaining", true),
+        ("case n: remaining -> remaining", false),
+        ("case n: 0 -> 1, n -> n", false),
+        ("case n: 0 -> 1, f -> 0", false),
+        ("case n: 0 -> 1, go -> 0", false),
+        ("case n: 0 -> 1, _ -> 0", false),
+        ("case n: 0 -> 1, true -> 0", false),
+        ("case n: remaining -> remaining, 0 -> 1", false),
+        ("case n: 0 if ready -> 1, remaining -> remaining", false),
+        ("case n: 0 -> 1, remaining if ready -> remaining", false),
+        ("case n: _ -> 1, remaining -> remaining", false),
+        ("case n + 1: 0 -> 1, remaining -> remaining", false),
+        ("case 'loop n: 0 -> 1, remaining -> remaining", false),
+    ] {
+        let root = prelude.parse(source.into()).unwrap();
+        assert_eq!(
+            root.descendants()
+                .filter(|n| n.kind() == K::CaseArm)
+                .any(|arm| {
+                    scalar_route_binding_arm(&arm, &scalars, &prelude.exports, |name| {
+                        matches!(name, "n" | "f" | "g" | "go")
+                    })
+                }),
+            allowed,
+            "{source}"
+        );
     }
 }
 
