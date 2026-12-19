@@ -19,6 +19,9 @@ try {
                 return super.postMessage(message, ...args);
             }
         };
+        addEventListener("projected", e => {
+            window.edits?.push({paint: window.paints, frame: e.detail});
+        });
         addEventListener("painted", e => {
             window.elapsed = e.detail.elapsed;
             window.proof = e.detail.frame;
@@ -48,6 +51,75 @@ try {
         assert.equal(await page.locator("#slide-step").textContent(), "段階 " + step);
         assert.equal(await buttons.nth(slide - 1).getAttribute("aria-current"), "true");
     }
+    // The hidden drawing already reserves its rectangle at step one.
+    // At step two the drawing stays fixed as the next paragraph moves.
+    async function reflow(index) {
+        await source.evaluate(e => {
+            const at = e.value.indexOf("校庭に");
+            e.focus();
+            e.setSelectionRange(at, at);
+        });
+        await page.locator(".paper-caret").waitFor();
+        const {before, n} = await page.evaluate(() => {
+            window.edits = [];
+            return {before: proof, n: paints};
+        });
+        const panel = before.area.panels.find(p => p.page === 1);
+        assert.ok(panel.wrap);
+        assert.equal(before.area.panels.some(p => p.page === index), index === 1);
+        const a = "友人と二人で", b = "声をかけ合いながら";
+        const edited = deck.replace("校庭に", a + b + "校庭に");
+        await page.keyboard.insertText(a);
+        await page.keyboard.insertText(b);
+        const drafts = await page.evaluate(() => {
+            const saved = window.edits;
+            delete window.edits;
+            return saved;
+        });
+        const ink = d => d.frame.projection.ops.map(op => op.Text?.text).join("");
+        assert.ok(drafts.some(d => ink(d) === a), "the first insertion gets its own projection");
+        const last = drafts.at(-1);
+        assert.equal(last.paint, n, "both insertions project before the next proof");
+        assert.equal(ink(last), a + b);
+        assert.ok(drafts.every(d => d.frame.projection.page === index));
+
+        const site = (frame, text, token, step = index) => {
+            const start = Buffer.byteLength(text.slice(0, text.indexOf(token)));
+            return frame.map.entries.find(e => e.placement.page === step && e.source.start === start)?.placement;
+        };
+        const close = (x, y) => assert.ok(Math.abs(x - y) < .1, x + " vs " + y);
+        function check(frame) {
+            const beside = frame.map.entries.filter(e => e.kind === "literal" && e.placement.page === index &&
+                e.placement.bottom > panel.y && e.placement.top < panel.y + panel.height);
+            assert.ok(beside.length && beside.every(e => e.placement.right <= panel.x + .1));
+            close(site(frame, edited, "だろう。").top, site(before, deck, "だろう。").top + before.area.leading);
+            const figure = site(frame, edited, "\\shadow()");
+            const following = site(frame, edited, "地面に");
+            if (index === 0) {
+                assert.equal(figure, undefined);
+                assert.equal(following, undefined);
+            } else {
+                const fixed = site(before, deck, "\\shadow()");
+                close(figure.left, fixed.left);
+                close(figure.top, fixed.top);
+                close(following.top, site(before, deck, "地面に").top + before.area.leading);
+            }
+        }
+        check(last.frame);
+        // Other steps receive the source shift but keep their original pixels.
+        close(site(last.frame, edited, "だろう。", 2).top, site(before, deck, "だろう。", 2).top);
+        await page.waitForFunction(n => paints > n, n);
+        check(await page.evaluate(() => proof));
+        await visible(index, 1, (index + 1) + " / 3");
+        const count = await page.evaluate(() => paints);
+        await page.keyboard.press("Control+z");
+        if (await source.inputValue() !== deck) await page.keyboard.press("Control+z");
+        assert.equal(await source.inputValue(), deck);
+        await page.waitForFunction(count => paints > count, count);
+        assert.deepEqual(await page.evaluate(() => proof.map), before.map);
+        await visible(index, 1, (index + 1) + " / 3");
+    }
+
     const bundled = original === deck;
     if (bundled) assert.equal(await page.evaluate(() => proof.reused), true);
     else {
@@ -60,6 +132,12 @@ try {
         {title: "測る時刻が違うとき", first: 3, end: 4},
     ]);
     assert.ok(await back.isDisabled());
+    await page.locator("#paper-edit").click();
+    await reflow(0);
+    await next.click();
+    await reflow(1);
+    await back.click();
+    await page.locator("#paper-edit").click();
     await page.locator("#slide-toggle").click();
     assert.equal(await buttons.count(), 2);
     const before = await page.evaluate(() => {
