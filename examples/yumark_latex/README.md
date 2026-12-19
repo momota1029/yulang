@@ -61,6 +61,39 @@ write_latex manuscript::get()
   CLI 自身は TeX を実行しない。Yumark の原稿自体は通常の Yulang プログラムとして実行される。
   HTML とライブプレビューでは、同じ本文を論文の書式で表示する。
 
+## エディターから利用する
+
+ネイティブ版の [`yu_core::yumark`](../../crates/yu-core/src/yumark.rs) は
+`yu-core` の `syntax` と `pdf` を有効にすると使える。書き出しだけなら書体ファイルは不要。
+主原稿と同じ版の章・文献を、同じディレクトリを基準にしたパスで渡す。
+未保存の原稿に `write_article` や `write_journal` があっても、明示的に TeX を得られる。
+[スライド](../yumark_slides/README.md)なら beamer になる。
+
+```rust
+use std::{collections::HashMap, path::Path, sync::Arc};
+use yu_core::yumark;
+
+fn export(source: &str) -> Result<String, yumark::Problem> {
+    let entry = Path::new("main.yu");
+    let files = HashMap::from([(entry.to_owned(), Arc::from(source))]);
+    yumark::latex(entry, &files)
+}
+```
+
+この関数は渡されたファイル集合で原稿を実行して文字列を返す。保存先の選択と TeX の実行は呼び出し側に任せる。
+組版処理は十分なスタックのある一つのスレッドで扱う。付属の `yumark_canvas` は 32 MiB を使う。
+
+紙面も必要なら [Rust の利用例](../../crates/yu-core/tests/yumark_session.rs)のように
+`Fonts` を渡して `Session` を作る。`build` には増加する版番号と変更したファイルだけを渡す。
+削除は `None`。失敗した場合も次回の差分はその版から作る。直前の紙面は引き続き読めるが、
+最新の版の組版が成功するまで PDF と TeX の書き出しはエラーになる。
+
+ページ番号は 0 始まり、`Reveal` と `locate` の原稿位置は UTF-8 のバイト位置。
+主原稿の式やコマンドを開いた後、`draft` にその範囲の文字列全体を渡すと、未完成でも組み直せる。
+仮組版は同じ版に属する `defer` だけを実行し、新しい版や保存対象を作らない。
+表示側は入力の世代を照合し、確定前の下書きがある間は書き出しを止める。
+通常の本文の確定、式の展開・終了、関連ファイルの変更は新しい版の `build` に渡す。
+
 ## 検査
 
 ```sh
