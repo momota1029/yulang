@@ -40,7 +40,9 @@ mod deferred;
 mod outline;
 pub use deferred::{Deferred, Labels};
 mod runs;
+mod slides;
 use runs::{Content, Run, prepare};
+pub use slides::{Panel, Slide};
 
 /// Select the em for quarter spacing when the two sides have different sizes.
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -136,6 +138,8 @@ pub struct Paragraph {
     /// Use the whole text frame in a two-column body. Group consecutive
     /// paragraphs with keep_next when a caption belongs to the same panel.
     pub full_width: bool,
+    /// A fixed presentation frame or an absolute rectangle on that frame.
+    pub slide: Option<Box<Slide>>,
     /// Place this paragraph below the body, on the page containing
     /// the indicated (body paragraph, byte). Supply attachments last.
     pub bottom_at: Option<(usize, usize)>,
@@ -335,6 +339,8 @@ struct Row {
     before: u64,
     inset: f32,
     right: bool,
+    // Absolute left edge in points and line measure in body font units.
+    area: Option<(f32, u32)>,
     locked: bool,
     extra: u64,
 }
@@ -603,6 +609,9 @@ pub fn layout_book_deferred<T: BookTarget>(
         }
     };
     let left = |index, row: &Row| {
+        if let Some((x, _)) = row.area {
+            return x;
+        }
         book.left(index)
             + if row.right {
                 (book.width() as f32 + book.columns.unwrap().gutter) / 2.
@@ -619,9 +628,24 @@ pub fn layout_book_deferred<T: BookTarget>(
     let markers = list::measure(paragraphs, &shapers[0], &mut budget)?;
     let marker = |i: usize| markers.get(i).and_then(Option::as_deref);
     let mut automatic = Vec::new();
-    let mut pass = cache.map(|c| c.begin(data, paragraphs.len()));
+    let mut slides = slides::Flow::new(paragraphs, book, min_gap)?;
+    let mut pass = cache
+        .filter(|_| slides.is_none())
+        .map(|c| c.begin(data, paragraphs.len()));
     for (i, p) in paragraphs.iter().enumerate() {
-        let (g, len) = if let Some(pass) = &mut pass {
+        let (g, len) = if let Some(flow) = &mut slides {
+            runs::reflow(
+                p,
+                i,
+                &mut shapers,
+                geometry(i),
+                marker(i),
+                &mut budget,
+                &mut rows,
+                Vec::new(),
+                Some(flow),
+            )?
+        } else if let Some(pass) = &mut pass {
             pass.lines(
                 p,
                 i,
@@ -677,18 +701,22 @@ pub fn layout_book_deferred<T: BookTarget>(
     let layout = loop {
         // Placement can reorder footnotes and change row heights. Keep only
         // the unplaced rows for retries, never a second copy of the book.
-        if !automatic.is_empty() {
+        if !automatic.is_empty() && slides.is_none() {
             unplaced.clone_from(&rows);
         }
-        let layout = cuts::place(
-            paragraphs,
-            &shaped,
-            &ranges,
-            &mut rows,
-            &lengths,
-            metrics,
-            book.columns,
-        )?;
+        let layout = if let Some(flow) = &slides {
+            flow.counts.clone()
+        } else {
+            cuts::place(
+                paragraphs,
+                &shaped,
+                &ranges,
+                &mut rows,
+                &lengths,
+                metrics,
+                book.columns,
+            )?
+        };
         let mut first = 0;
         for (index, &count) in layout.iter().enumerate() {
             for row in &rows[first..first + count as usize] {
@@ -701,7 +729,10 @@ pub fn layout_book_deferred<T: BookTarget>(
                 let top = row.baseline - row.up;
                 destinations[row.paragraph].get_or_insert((
                     index,
-                    Point::from_xy(left(index, row), s.margin_y + top as f32 / 1000.),
+                    Point::from_xy(
+                        left(index, row),
+                        if row.area.is_some() { 0. } else { s.margin_y } + top as f32 / 1000.,
+                    ),
                 ));
             }
             first += count as usize;
@@ -733,6 +764,9 @@ pub fn layout_book_deferred<T: BookTarget>(
         // fonts as on the first pass, which already checked the book limit.
         destinations.fill(None);
         rows.clear();
+        if let Some(flow) = &mut slides {
+            flow.restart();
+        }
         let mut updates = automatic.iter_mut().filter(|e| e.changed()).peekable();
         let mut remaining = max_pieces;
         for (i, range) in ranges.iter_mut().enumerate() {
@@ -747,11 +781,29 @@ pub fn layout_book_deferred<T: BookTarget>(
                     &mut remaining,
                     &mut rows,
                     entry.take_widths(),
+                    slides.as_mut(),
                 )?;
                 entry.replace(&mut shaped[i], g, pass.is_some());
                 if i < lengths.len() {
                     lengths[i] = length;
                 }
+            } else if let Some(flow) = &mut slides {
+                // Earlier edits and changed deferred boxes can move this
+                // paragraph beside a different set of obstacles.
+                let reserved = std::mem::take(&mut shaped[i].reserved);
+                let (g, len) = runs::reflow(
+                    &paragraphs[i],
+                    i,
+                    &mut shapers,
+                    geometry(i),
+                    marker(i),
+                    &mut remaining,
+                    &mut rows,
+                    reserved,
+                    Some(flow),
+                )?;
+                shaped[i] = g;
+                lengths[i] = len;
             } else {
                 rows.extend_from_slice(&unplaced[range.clone()]);
             }
@@ -792,8 +844,10 @@ pub fn layout_book_deferred<T: BookTarget>(
                 let runs = &shaped[row.paragraph];
                 let g = &runs.glyphs;
                 let p = &paragraphs[row.paragraph];
-                let y = s.margin_y + row.baseline as f32 / 1000.;
+                let y =
+                    if row.area.is_some() { 0. } else { s.margin_y } + row.baseline as f32 / 1000.;
                 let geo = geometry(row.paragraph);
+                let row_width = row.area.map_or(geo.width.get(), |(_, width)| width);
                 let origin = left(index, row);
                 let start = g.position(row.glyphs.start);
                 let inset = row.inset;
@@ -806,7 +860,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                         p.slots[k].kind,
                         ReservationKind::Page { trailing: true, .. }
                     ) {
-                    (geo.width.get() as f32 - (g.position(end) - start) as f32 - inset).max(0.)
+                    (row_width as f32 - (g.position(end) - start) as f32 - inset).max(0.)
                 } else {
                     0.
                 };
@@ -818,7 +872,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                 let lines = runs.wrapped.as_ref().map_or(&p.multline, |w| &w.rows);
                 let derivation = || {
                     let size = p.runs[0].size.unwrap_or(s.size);
-                    let width = geo.width.get() as f32 * geo.scale;
+                    let width = row_width as f32 * geo.scale;
                     let reserve = runs
                         .label
                         .as_ref()
@@ -875,12 +929,8 @@ pub fn layout_book_deferred<T: BookTarget>(
                         i = end;
                     }
                     if let Some((_, width)) = &runs.label {
-                        let left = origin + (geo.width.get() as u64 - width) as f32 * geo.scale;
-                        cluster(
-                            0..p.byte_len(),
-                            left,
-                            origin + geo.width.get() as f32 * geo.scale,
-                        );
+                        let left = origin + (row_width as u64 - width) as f32 * geo.scale;
+                        cluster(0..p.byte_len(), left, origin + row_width as f32 * geo.scale);
                     }
                 }
                 let skip = runs
@@ -920,7 +970,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     );
                 }
                 if let (Some(label), Some((items, width))) = (&p.end_label, &runs.label) {
-                    let left = origin + (geo.width.get() as u64 - width) as f32 * geo.scale;
+                    let left = origin + (row_width as u64 - width) as f32 * geo.scale;
                     canvas.text(Point::from_xy(left, y), items, 0, label, s.size, [0; 3]);
                 }
                 let mut a = row.glyphs.start;
@@ -1067,6 +1117,7 @@ mod tests {
             before: 0,
             inset: 0.,
             right: false,
+            area: None,
             locked: false,
             extra: 0,
         }

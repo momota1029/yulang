@@ -1,0 +1,101 @@
+//! Frame boundaries are structural. Record paragraph ownership after
+//! parsing each block, including panels that produced several paragraphs.
+use super::Paragraph;
+use yu_core::typeset::pdf::mixed::{Panel, Slide};
+
+#[derive(Default)]
+pub(super) struct Slides {
+    page: usize,
+    open: bool,
+    title: bool,
+    at: usize,
+    panel: Option<Panel>,
+    id: usize,
+}
+
+impl Slides {
+    pub fn mark(&mut self, line: &str, paragraphs: &mut [Paragraph]) -> Result<bool, &'static str> {
+        match line {
+            "slide-start" if !self.open && self.at == paragraphs.len() => {
+                self.open = true;
+                self.title = true;
+            }
+            "slide-title-end" if self.open && self.title => {
+                self.flush(paragraphs);
+                self.title = false;
+            }
+            "slide-end" if self.open && !self.title && self.panel.is_none() => {
+                self.flush(paragraphs);
+                if paragraphs
+                    .last()
+                    .and_then(|p| p.slide.as_deref())
+                    .is_none_or(|s| s.page != self.page)
+                {
+                    return Err("empty slide");
+                }
+                self.open = false;
+                self.page += 1;
+            }
+            "place-end" if self.panel.is_some() => {
+                if self.at == paragraphs.len() {
+                    return Err("empty placed block");
+                }
+                self.flush(paragraphs);
+                self.panel = None;
+            }
+            "slide-start" | "slide-title-end" | "slide-end" | "place-end" => {
+                return Err("unbalanced slide or placed block");
+            }
+            _ if line.starts_with("place-start ") => {
+                if !self.open || self.title || self.panel.is_some() {
+                    return Err("place requires a slide body");
+                }
+                self.flush(paragraphs);
+                let mut values = line.split_ascii_whitespace().skip(1);
+                let mut number = || {
+                    values
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .ok_or("invalid place coordinate")
+                };
+                let panel = Panel {
+                    id: self.id,
+                    x: number()?,
+                    y: number()?,
+                    width: number()?,
+                    height: number()?,
+                    wrap: values
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .ok_or("invalid place wrap flag")?,
+                };
+                if values.next().is_some() {
+                    return Err("unexpected place field");
+                }
+                self.id += 1;
+                self.panel = Some(panel);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+    fn flush(&mut self, paragraphs: &mut [Paragraph]) {
+        for p in &mut paragraphs[self.at..] {
+            p.slide = Some(Box::new(Slide {
+                page: self.page,
+                title: self.title,
+                panel: self.panel,
+            }));
+        }
+        self.at = paragraphs.len();
+    }
+    pub fn finish(&self, paragraphs: usize) -> Result<(), String> {
+        if self.open {
+            return Err("unclosed slide".into());
+        }
+        if self.page > 0 && self.at != paragraphs {
+            return Err("content outside a slide".into());
+        }
+        Ok(())
+    }
+}

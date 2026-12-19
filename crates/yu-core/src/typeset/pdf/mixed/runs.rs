@@ -106,7 +106,17 @@ pub(super) fn prepare<'a>(
     budget: &mut usize,
     rows: &mut Vec<Row>,
 ) -> Result<(Shaped, NonZeroU32), Error> {
-    reflow(p, index, shapers, geo, marker, budget, rows, Vec::new())
+    reflow(
+        p,
+        index,
+        shapers,
+        geo,
+        marker,
+        budget,
+        rows,
+        Vec::new(),
+        None,
+    )
 }
 
 pub(super) fn reflow<'a>(
@@ -118,6 +128,7 @@ pub(super) fn reflow<'a>(
     budget: &mut usize,
     rows: &mut Vec<Row>,
     mut reserved: Vec<super::Extent>,
+    flow: Option<&mut super::slides::Flow>,
 ) -> Result<(Shaped, NonZeroU32), Error> {
     let base = f64::from(shapers[0].face.units_per_em());
     let mut grid = None;
@@ -201,9 +212,11 @@ pub(super) fn reflow<'a>(
         owners: vec![],
         colors: Vec::with_capacity(p.colors.len()),
     };
-    let text_width = geo
-        .width
-        .get()
+    let mut area = flow
+        .zip(p.slide.as_deref())
+        .map(|(flow, s)| flow.begin(*s, geo.scale, p.block.before));
+    let full = area.as_ref().map_or(geo.width.get(), |a| a.units(geo));
+    let text_width = full
         .checked_sub(marker.map_or(0, |m| m.inset))
         .filter(|w| *w > 0)
         .ok_or_else(|| {
@@ -233,7 +246,7 @@ pub(super) fn reflow<'a>(
         }
     }
     let mut k = 0;
-    let pieces = typeset::measure(
+    let mut pieces = typeset::measure(
         &p.text,
         index,
         text_width,
@@ -313,10 +326,68 @@ pub(super) fn reflow<'a>(
             .into());
         }
     }
-    let available = |i| if i == 0 { first } else { text_width };
+    let mut height = |g: &Glyphs, a: usize, b: usize, first: bool| {
+        let (mut up, mut down) = match geo.frame.map(|f| f.ascent) {
+            Some(ascent) => {
+                let (u, d) = cell(geo.settings.size, ascent);
+                (u.ceil() as u64, d.ceil() as u64)
+            }
+            None => (
+                (geo.ascent * 1000.).ceil() as u64,
+                (geo.descent * 1000.).ceil() as u64,
+            ),
+        };
+        if first && let Some(mark) = marker {
+            for glyph in &mark.glyphs {
+                let (u, d) = shapers[0].ink(glyph, geo.settings.size);
+                up = up.max(u);
+                down = down.max(d);
+            }
+        }
+        for (&owner, glyph) in shaped.owners[a..b].iter().zip(&g.items[a..b]) {
+            up = up.max(dims[owner].1);
+            down = down.max(dims[owner].2);
+            let run = p.runs[owner];
+            if geo.frame.is_some() && matches!(run.content, Content::Text) {
+                let (u, d) = shapers[run.face].ink(glyph, run.size.unwrap_or(geo.settings.size));
+                up = up.max(u);
+                down = down.max(d);
+            }
+        }
+        (up, down)
+    };
     let em = |i: usize| dims[shaped.owners[i]].0;
-    let para = if p.glues.is_empty() {
-        let para = typeset::wrap(&pieces, text_width, first)?;
+    let slots = if p.glues.is_empty() {
+        vec![]
+    } else {
+        super::glue::slots(p, g, em, &mut pieces)?
+    };
+    let inset = |i| full - text_width + if i == 0 { indent } else { 0 };
+    let (planned, bands) = if let Some(area) = area.as_ref().filter(|a| a.variable()) {
+        let reserve = shaped.label.as_ref().map_or(0, |(_, w)| *w + base as u64);
+        let (para, bands) = area.wrap(
+            &pieces,
+            inset,
+            |a, b, first| {
+                let lo = g.boundary(a).ok_or(Error::Geometry)?;
+                let hi = g.boundary(b).ok_or(Error::Geometry)?;
+                Ok(height(g, lo, hi, first))
+            },
+            |i, j| {
+                let start = if i == 0 { 0 } else { pieces[i - 1].end };
+                reserve + super::glue::minimum(&slots, start, pieces[j - 1].end)
+            },
+        )?;
+        (Some(para), bands)
+    } else {
+        (None, Vec::new())
+    };
+    let available = |i: usize| bands.get(i).map_or(full, |b| b.units) - inset(i);
+    let para = if slots.is_empty() {
+        let para = match planned {
+            Some(para) => para,
+            None => typeset::wrap(&pieces, text_width, first)?,
+        };
         spacing::align(
             g,
             &p.text,
@@ -326,12 +397,12 @@ pub(super) fn reflow<'a>(
         )?;
         para
     } else {
-        super::glue::layout(p, index, g, em, pieces, available)?
+        super::glue::layout(p, index, g, em, &pieces, available, &slots, planned)?
     };
     for (line_no, line) in para.lines.iter().enumerate() {
         let room = available(line_no);
         let slack = (room - line.columns) as f32;
-        let inset = (geo.width.get() - room) as f32
+        let inset = inset(line_no) as f32
             + if shaped.wrapped.is_some() {
                 0.
             } else if let Some((last, _)) = p.multline.last() {
@@ -365,41 +436,18 @@ pub(super) fn reflow<'a>(
             };
         let a = g.boundary(line.source.start).ok_or(Error::Geometry)?;
         let b = g.boundary(line.visible_end).ok_or(Error::Geometry)?;
-        let (mut up, mut down) = match geo.frame.map(|f| f.ascent) {
-            Some(ascent) => {
-                let (u, d) = cell(geo.settings.size, ascent);
-                (u.ceil() as u64, d.ceil() as u64)
-            }
-            None => (
-                (geo.ascent * 1000.).ceil() as u64,
-                (geo.descent * 1000.).ceil() as u64,
-            ),
-        };
-        if line_no == 0
-            && let Some(mark) = marker
-        {
-            for glyph in &mark.glyphs {
-                let (u, d) = shapers[0].ink(glyph, geo.settings.size);
-                up = up.max(u);
-                down = down.max(d);
-            }
-        }
-        for (&owner, glyph) in shaped.owners[a..b].iter().zip(&g.items[a..b]) {
-            up = up.max(dims[owner].1);
-            down = down.max(dims[owner].2);
-            let run = p.runs[owner];
-            if geo.frame.is_some() && matches!(run.content, Content::Text) {
-                let (u, d) = shapers[run.face].ink(glyph, run.size.unwrap_or(geo.settings.size));
-                up = up.max(u);
-                down = down.max(d);
-            }
-        }
+        let (up, down) = height(g, a, b, line_no == 0);
+        let band = area
+            .as_mut()
+            .map(|flow| flow.put(up, down, line_no == 0, bands.get(line_no).copied(), full))
+            .transpose()?;
         rows.push(Row {
             paragraph: index,
             glyphs: a..b,
             up,
             down,
-            baseline: 0,
+            baseline: band.map_or(0, |b| b.baseline),
+            area: band.map(|b| (b.left, b.units)),
             before: if line_no == 0 {
                 1000 * u64::from(p.block.before)
             } else {
