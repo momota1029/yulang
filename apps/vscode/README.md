@@ -2,7 +2,7 @@
 
 Open a trusted folder with a `.yu` file. The bundled `yulang-lsp` provides
 diagnostics, semantic highlighting, hover, completion, definitions and references.
-Install the VSIX matching the **extension host** using **Extensions → … → Install
+Download the VSIX matching the **extension host** from the [GitHub releases](https://github.com/momota1029/yulang/releases). Use **Extensions → … → Install
 from VSIX…**. A local Windows window uses the Windows package. A window connected
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, STIX Two Math and Harano Aji. No runtime TeX or Rust setup is required.
@@ -31,6 +31,14 @@ Keep chapters and resources beside the parent. New files need a path on disk.
 The preview provides in-memory resources, arguments and captured output.
 Ambient file operations, network and clock effects are unavailable. An engine
 request times out after 30 seconds. Reopen the preview to restart it.
+
+## Try a mathematical paper
+
+Open [the lattice path paper](https://github.com/momota1029/yulang/tree/main/examples/yumark_paths)
+with all three files in the same folder. Preview `main.yu` and edit the two pairs
+of columns in `census.yu` or the bibliography in `refs.bib`. Export a PDF from
+the preview to include unsaved edits. To upgrade or roll back a manually installed
+preview, install the matching VSIX from the desired release and reload the window.
 
 ## Development
 

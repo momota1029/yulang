@@ -76,3 +76,25 @@ test("the live book shares the PDF layout and recovers after an invalid edit", a
         assert.match(denied.error, expected);
     }
 });
+
+test("paired equations and bibliography edits reach the exported paper", async t => {
+    const {request, dispose} = startEngine(dist, "main.yu", assert.fail);
+    t.after(dispose);
+    const dir = new URL("../../../examples/yumark_paths/", import.meta.url);
+    const files = Object.fromEntries(["main.yu", "census.yu", "refs.bib"].map(name =>
+        [name, normalize(readFileSync(new URL(name, dir), "utf8"))]));
+    const render = async (revision, changes) => {
+        const result = await request({op:"build", revision, changes, english:false});
+        assert.ok(!result.error, JSON.stringify(result.error));
+        assert.equal(JSON.parse(result.info).count, 2);
+        return request({op:"pdf", revision});
+    };
+    const original = await render(1, files);
+    assert.equal(original.subarray(0,5).toString(), "%PDF-");
+    const swapped = files["main.yu"].replace(/^(e &= .*) & (v &= .*)$/m, "$2 & $1");
+    const second = await render(2, {"main.yu":swapped});
+    assert.notDeepEqual(second, original);
+    const bib = files["refs.bib"].replace("2009", "2010");
+    assert.notDeepEqual(await render(3, {"refs.bib":bib}), second);
+    assert.deepEqual(await render(4, {"main.yu":files["main.yu"], "refs.bib":files["refs.bib"]}), original);
+});

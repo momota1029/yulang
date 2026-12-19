@@ -36,6 +36,6 @@ await build({entryPoints:["src/extension.mjs"],outfile:"dist/extension.cjs",plat
 await build({entryPoints:["media/panel.js"],outfile:"dist/panel.js",bundle:true,target:"es2022"});
 copyFileSync("media/panel.css","dist/panel.css");
 if (process.argv.includes("--package")) {
-    execFileSync(process.execPath,["node_modules/@vscode/vsce/vsce","package","--no-dependencies",
+    execFileSync(process.execPath,["node_modules/@vscode/vsce/vsce","package","--pre-release","--no-dependencies",
         "--target",platform+"-"+arch], {stdio:"inherit"});
 }
