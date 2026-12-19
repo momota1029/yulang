@@ -2,6 +2,8 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [人間と AI が共同で作り、操作する Yulang アプリ](2026-12-19-yumark-app.md) — Draft。Yumark の画面、effect によるイベント、MCP、fuzukue と Toryo の分担。
+
 - [ML 風の適用と省略可能な先頭レコード](2026-12-19-optional-application.md) — Draft。適用の区切りと、設定レコードを中継する関数の型推論の未決点。
 
 - [グループ内の glob と明示名](2026-12-19-use-group-glob.md) — Authoritative。`use m::{*, x, y as z}` の構文、ヘッダー、名前解決。

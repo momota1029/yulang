@@ -1,0 +1,114 @@
+# Yumark アプリを動かす
+
+[本の目次](examples/book.yu)は、ボタンと MCP クライアントから同じ操作を呼び出す。
+画面は Yumark で書き、操作と親の handler は Yulang で書く。
+この試作で画面を受け取るのは Rust のライブラリと検査用の CLI である。
+GPUI への表示とエディタ部品の接続は[次の段階](../../notes/design/2026-12-19-yumark-app.md)で扱う。
+
+## 試す
+
+リポジトリのルートで実行する。各コマンドは独立したセッションを作る。
+
+```sh
+book=apps/yumark-app/examples/book.yu
+cargo run --locked -p yumark-app -- show "$book"
+cargo run --locked -p yumark-app -- click "$book" add add
+cargo run --locked -p yumark-app -- serve "$book"
+```
+
+`show` は初期画面、`click` は指定したボタンを順に押した後の画面を JSON で表示する。
+2 回押すと版は 3、目次は「第1章」「第2章」の 2 行、Inbox の表示は「追加　第2章」となる。
+次に押すボタンには「第3章」が入っている。
+
+`serve` は標準入力を待つ。手動で試す場合は次の 5 行を送る。
+同じプロセスに接続している間、目次はメモリ上に残る。標準入力を閉じると終了する。
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"author","version":"1"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_chapter","arguments":{"title":"序論"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"undo_chapter","arguments":{"count":1,"confirm":true}}}
+```
+
+`tools/call` の成功時は `content[0].text` に版と画面全体を JSON 文字列で返す。
+章を追加した後に、原稿のボタン名や `add_chapter` の本体を書き換え、次の操作で確かめられる。
+`tools/list` と `tools/call` の直前にファイルを読み直す。操作一覧や説明が変わると
+`notifications/tools/list_changed` が応答に先立って届く。
+読み込みに失敗すると標準エラー出力に診断を出し、その要求も直前の正常な版で処理する。
+
+通信の対象は MCP 2025-11-25 の[初期化](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、
+[標準入出力](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)、
+[ツール](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)と ping である。
+
+## 操作の定義と公開
+
+次は見本から章の追加だけを抜き出した例である。
+
+```yu
+-- 目次に章を追加する。
+struct chapter derives mcp::Input:
+    -- 新しい章の題名。
+    title: str
+
+my add_chapter(ch: chapter) = outline::append ch.title
+
+my tools() = mcp::tool "add_chapter" add_chapter
+```
+
+- `struct chapter {title:str} derives mcp::Input` とも書ける。構造体の doc はツールの説明、
+  各フィールドの doc は JSON Schema の項目説明になる。入力は同一ファイル直下の
+  型引数のない構造体で、全項目が必須。型は `str`、`int`（転送時は符号付き 64 ビット整数）、
+  `bool` に限る。余分な項目と型違いは拒否する。
+- 公開対象は同一ファイル直下の `my tools() =` に直接列挙した関数だけ。
+  関数は型を明記した引数を一つ取る。ツール名と宣言から取り出す名前には ASCII 英数字と
+  アンダースコアを使う。公開名は関数名と分けられる。
+- [宣言の読み取り](src/declaration.rs)には既存の構文木を使う。
+  [アプリの展開処理](src/derive.rs)が `derives mcp::Input` から
+  `impl McpInput chapter` を生成し、ボタンから渡す値を型名と宣言順の項目に変換する。
+  登録箇所には入力から構造体を組み立てて関数を呼ぶ処理を生成する。
+  [MCP 用ライブラリ](yu/mcp.yu)と[画面の描画先](yu/screen.yu)を含め、通常の Yulang として型検査する。
+  この展開は `yumark-app` に限定している。入力値や前の状態は VM の引数として渡す。
+- 親の handler の内側で `tools()` を一度呼ぶ。見本の `book` は
+  `outline::append` を受けて章を追加し、`activity::notice` をさらに上の `inbox` へ送る。
+  `mcp::state()` で直前の文字列リストを受け取り、`show_app` に次の状態と文書を渡す。
+  見本が保存するのは章題の列で、通知はその操作の画面にだけ表示する。
+
+## ホストから使う
+
+[App](src/lib.rs) の所有スレッドで各操作を順に実行する。CLI は 32 MiB のスタックを使う。
+
+| 入口 | 動作 |
+| --- | --- |
+| `App::new(source)` | 原稿を検査し、初期画面と公開操作を用意する |
+| `screen()`、`revision()`、`tools()` | 現在の木、画面の版、ツール一覧を読む |
+| `click(revision, id)` | 表示時の版を照合し、ボタンの操作名と型付き引数を使う |
+| `call(name, arguments)` | 名前付きの JSON 入力を検査し、ボタンと共通の経路で実行する |
+| `reload(source)` | 差分コンパイラで候補を検査し、同じ状態から画面を作り直す |
+
+操作ごとにコンパイル済みのプログラムを実行し、画面全体を生成する。
+操作と再読込が返す `Change` には、新しい版、[画面の差分](src/screen.rs)、ツール一覧の変更有無が入る。
+差分を先頭から適用する。位置は適用時点の子の添字を 0 から並べたもの。
+同じ親の下で ID を保つ部品は移動できる。別の親へ移る場合は削除と挿入になる。
+`Editor` は ID と表示値を持つ。文字入力、選択、IME の履歴を扱うのは将来のホスト部品である。
+
+実行エラー、重複 ID、不正なボタン、再読込による状態の書き換えがあれば、候補を破棄する。
+再読込と操作の成功はそれぞれ版を一つ進める。古い画面に対するクリックは拒否する。
+
+## 利用範囲と検査
+
+信頼できるローカルのアプリで試す。ホストが指定された原稿を読み、VM には `Host::Preview` を渡す。
+アプリからファイルやネットワーク、時計を直接利用できない。実行時間とメモリ総量の隔離はない。
+標準出力は内部の画面通信に使うため、アプリにデバッグ用の `print` を追加すると検査に失敗する。
+MCP クライアントにはエディタの値やボタンの引数を含む画面全体が渡る。接続先と表示内容に注意する。
+
+MCP の受信 1 行と VM の出力はそれぞれ最大 1 MiB。画面は 4,096 ノード、
+入れ子 32 段、状態は文字列 4,096 個まで。再起動すると状態は初期化される。
+
+```sh
+cargo test --locked -p yumark-app
+```
+
+[アプリの検査](tests/app.rs)ではボタンと MCP の共通経路、二段の handler、失敗時の状態、
+再読込と差分を調べる。[標準入出力の検査](tests/stdio.rs)では実際の子プロセスへ接続し、
+説明の更新、壊れた原稿の修復、章の保持を確認する。
