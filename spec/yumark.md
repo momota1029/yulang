@@ -1052,6 +1052,8 @@ Yulang から用紙の幅と高さ、上下と内外の余白、行送りを指�
 「一二三四五六」は 3 行に決まり、改ページの条件を満たせず解なしとなる。
 置くために 4 行へ伸ばす方法は、改行と改ページを同時に選ぶ場合の検討に残す。
 伸縮、ハイフネーションの規則は未定である。
+この未定の範囲は等幅の核に限る。実フォントの混植には
+[英語の段落の規則](#英語の段落とハイフネーション確定2026-12-19)がある。
 
 出典　2026-12-17 のユーザー決定（段落ごとの確定、最終行の除外、同点の順序、
 等幅の表示列と改行候補、強制改行、空文字列、半角空白）。
@@ -1185,6 +1187,43 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
 
 出典　2026-12-19 のユーザー決定（伸縮の配分、単位、公開関数、証明末尾と折り返し）。
 [配分の例と検査範囲](../notes/design/2026-12-19-yumark-glue.md)を参照。
+
+## 英語の段落とハイフネーション〔確定、2026-12-19〕
+
+`std::mark::amsmath::write_article` は既定で原稿全体を英語として組む。
+`std::mark::typeset` の `\language("en"){…}` は一つ以上の段落に英語の組版を指定する。
+他のクラスでも使える。次の例は原稿全体に例外を指定し、途中の一段落だけ別の設定で組む。
+
+```yu
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::amsmath::{*, write_article}
+
+write_article: language("en", exceptions=["Yu-mark", "Yulang"], \p -> p.render manuscript::get())
+
+...
+
+We use Yumark to print the field log.
+
+\language("en", exceptions=["light-house", "instruments"]){The lighthouse keeper checks the instruments.}
+
+The next entry includes a drawing made in Yulang.
+```
+
+- `exceptions` は省略できる。一語につき一つの文字列で、`"light-house"` は
+  `lighthouse` を `light` と `house` の間でだけ分けてよいことを表す。
+  `"instruments"` は語内の分割を禁止する。英字の大文字・小文字は照合時に区別しない。
+  入れ子では内側の設定を使い、その範囲を出ると外側の設定に戻る。
+- 実フォントで組む英語の段落では、通常の改行位置に語内の候補を加える。
+  両端揃えでは語間の半角空白を伸縮する。段落末と強制改行の直前では語間を広げない。
+  語内で改行するときだけハイフンの幅を数え、行末に描く。合字の途中では分けない。
+- この記号は原文に含まれず、PDF の文字情報やプレビューの選択範囲には加えない。
+  原文の `day-by-day` の `-` は行末に来ても原文の文字として残る。
+
+出典　2026-12-19 のユーザー決定（英語の論文クラスの既定、段落群と原稿全体への指定、
+語ごとの分割位置と分割禁止）。[英語の原稿例](../examples/yumark_english/main.yu)と
+[実装の範囲](../notes/design/yumark-typesetting.md#英語の段落とハイフネーション2026-12-19)を参照。
 
 ## 重みを指定する組版〔確定、固定行高の選択肢〕
 
