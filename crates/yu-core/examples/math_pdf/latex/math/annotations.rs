@@ -1,0 +1,94 @@
+use super::{Element, Tex, children, render};
+
+pub(super) fn typeset(node: Element<'_>, parts: &[Element<'_>]) -> Tex {
+    let base = parts[0];
+    let note = parts[1];
+    let tag = node.tag_name().name();
+    let under = tag == "munder";
+    let attr = if under { "accentunder" } else { "accent" };
+    if node.attribute(attr) == Some("true") {
+        if !note.has_tag_name("mo") {
+            return Err("expected an <mo> accent".into());
+        }
+        let name = match (under, note.text().unwrap_or("")) {
+            (false, "\u{302}" | "^") => "hat",
+            (false, "\u{303}" | "~") => "tilde",
+            (false, "\u{20d7}") => "vec",
+            (false, "‾") => "overline",
+            (true, "_") => "underline",
+            (false, "⏞") => "overbrace",
+            (true, "⏟") => "underbrace",
+            _ => return Err("unsupported MathML accent".into()),
+        };
+        return Ok(format!("\\{name}{{{}}}", render(base)?));
+    }
+    if node.attribute(attr) == Some("false") {
+        if under && base.has_tag_name("mover") && base.attribute("accent") == Some("false") {
+            let upper = children(base);
+            if let Some(arrow) = arrow(upper[0]) {
+                return Ok(format!(
+                    "\\{arrow}[{{{}}}]{{{}}}",
+                    render(note)?,
+                    render(upper[1])?
+                ));
+            }
+        } else if !under && let Some(arrow) = arrow(base) {
+            return Ok(format!("\\{arrow}{{{}}}", render(note)?));
+        }
+        if base.has_tag_name(tag)
+            && base.attribute(attr) == Some("true")
+            && children(base)[1].text() == Some(if under { "⏟" } else { "⏞" })
+        {
+            let sign = if under { '_' } else { '^' };
+            return Ok(format!("{}{sign}{{{}}}", render(base)?, render(note)?));
+        }
+        let name = if under { "underset" } else { "overset" };
+        return Ok(format!(
+            "\\{name}{{{}}}{{{}}}",
+            render(note)?,
+            render(base)?
+        ));
+    }
+    // The front end nests upper-first scripts to preserve the lexical
+    // evaluation order of holes. Rejoin the two scripts for TeX spacing.
+    match tag {
+        "msub" if base.has_tag_name("msup") => {
+            let upper = children(base);
+            scripts(upper[0], Some(note), Some(upper[1]))
+        }
+        "munder" if base.has_tag_name("mover") && !base.has_attribute("accent") => {
+            let upper = children(base);
+            scripts(upper[0], Some(note), Some(upper[1]))
+        }
+        "msub" | "munder" => scripts(base, Some(note), None),
+        "msup" | "mover" => scripts(base, None, Some(note)),
+        _ => scripts(base, Some(note), Some(parts[2])),
+    }
+}
+
+fn arrow(n: Element<'_>) -> Option<&'static str> {
+    if n.has_tag_name("mo") && n.attribute("stretchy") == Some("true") {
+        match n.text()? {
+            "→" => return Some("xrightarrow"),
+            "←" => return Some("xleftarrow"),
+            _ => (),
+        }
+    }
+    None
+}
+
+fn scripts(base: Element<'_>, sub: Option<Element<'_>>, sup: Option<Element<'_>>) -> Tex {
+    let mut value = render(base)?;
+    if matches!(
+        base.tag_name().name(),
+        "mrow" | "msup" | "msub" | "msubsup" | "mover" | "munder" | "munderover"
+    ) {
+        value = format!("{{{value}}}");
+    }
+    for (sign, part) in [('_', sub), ('^', sup)] {
+        if let Some(n) = part {
+            value.push_str(&format!("{sign}{{{}}}", render(n)?));
+        }
+    }
+    Ok(value)
+}
