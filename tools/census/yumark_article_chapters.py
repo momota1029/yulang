@@ -286,17 +286,27 @@ def check_statements(binary, folder):
 def check_lists(binary, folder):
     source, html, pdf = (folder / f"list.{ext}" for ext in ("yu", "html", "pdf"))
     original = (BOOK.parent / "yumark_structure" / "main.yu").read_text()
-    flow = ["--flow", source, pdf, *fonts()]
+    flow = ["--map", "--flow", source, pdf, *fonts()]
     web = ["--html", source, html]
     with editor(binary, flow) as paper, editor(binary, web) as page:
         for start in (9, 99, 8, 9):
-            source.write_text(original.replace("9. ", f"{start}. "))
-            for build, options, output in [(paper, flow, pdf), (page, web, html)]:
-                result = build()
-                assert result["ok"], result.get("error")
-                cold = folder / ("cold-list" + output.suffix)
-                subprocess.run([binary, *options[:2], cold, *options[3:]], check=True, timeout=30)
-                assert output.read_bytes() == cold.read_bytes()
+            revision = original.replace("9. ", f"{start}. ")
+            if start == 8:
+                revision = revision.replace("  角", "\t角").replace("\n", "\r\n")
+            raw = revision.encode()
+            source.write_bytes(raw)
+            result, browser = paper(), page()
+            for answer in (result, browser):
+                assert answer["ok"], answer.get("error")
+            cold = folder / "cold-list.pdf"
+            mapping = subprocess.check_output([binary, *flow[:3], cold, *flow[4:]], timeout=30)
+            assert pdf.read_bytes() == cold.read_bytes()
+            assert result["map"] == json.loads(mapping)
+            start_byte = raw.index("角".encode())
+            assert any(e["kind"] == "literal" and e["source"] == dict(start=start_byte, end=start_byte + 3)
+                       for e in result["map"]["entries"])
+            subprocess.run([binary, *web[:2], cold.with_suffix(".html")], check=True, timeout=30)
+            assert html.read_bytes() == cold.with_suffix(".html").read_bytes()
             text = html.read_text().replace("<br>", "<br/>")
             body = ET.fromstring(text[text.index("<body>"):text.index("</body>") + len("</body>")])
             assert len(body.findall("./ul/li/p/br")) == 1

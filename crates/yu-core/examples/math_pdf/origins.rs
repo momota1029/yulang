@@ -26,8 +26,8 @@ struct Run {
     bytes: Range<usize>,
     sites: Vec<Site>,
     omitted: Vec<usize>,
-    // (visible byte boundary, cumulative bytes of skipped comments).
-    // Unlike an escape, a comment belongs to neither adjacent glyph.
+    // (visible byte boundary, cumulative bytes of comments and indentation).
+    // These gaps belong to neither adjacent glyph.
     gaps: Vec<(usize, usize)>,
 }
 
@@ -182,6 +182,18 @@ impl Origins {
             let base = last.span.start + last.consumed;
             let mut skipped = 0;
             for (index, ch) in value.char_indices() {
+                // A continuation line in a list keeps its newline, but its
+                // indentation belongs to the list structure. Preserve any
+                // indentation actually rendered in ordinary paragraphs.
+                if source[..base + at].ends_with(['\n', '\r']) && !input[at..].starts_with(ch) {
+                    let rest = &input[at..];
+                    let indent = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+                    if indent > 0 {
+                        at += indent;
+                        skipped += indent;
+                        gaps.push((index, skipped));
+                    }
+                }
                 while let Some((kind, end)) = yu_syntax::yumark_comment(source, base + at) {
                     if kind == yu_syntax::SyntaxKind::Error || end > last.span.end {
                         return Err(format!("invalid comment at {:?}", last.span));
