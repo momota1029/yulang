@@ -8,6 +8,8 @@ mod allocator;
 mod bibliography;
 #[cfg(test)]
 mod comparison;
+mod flow;
+use flow::{Layout, flow_pdf};
 mod fonts;
 mod html;
 mod measure;
@@ -29,9 +31,8 @@ use scene::Scene;
 use std::{env, fs, path::Path};
 use yu_core::effect::nominal::syntax::{
     Prelude,
-    script::{DeferredBoxes, Host, Script},
+    script::{Host, Script},
 };
-use yu_core::typeset::pdf::{Error as PdfError, Settings, mixed};
 
 // The proof sheet uses a single size. All positions are in thousandths of an em.
 const SIZE: f32 = 36.;
@@ -60,14 +61,6 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
         return Err("invalid line segment".into());
     }
     pdf.finish().map_err(|e| format!("PDF: {e:?}"))
-}
-
-struct Layout<'a> {
-    boxes: DeferredBoxes<'a>,
-    lines: Option<&'a mut mixed::LineCache>,
-    commands: String,
-    files: Vec<yu_core::effect::nominal::syntax::SourceFile>,
-    texts: Texts,
 }
 
 fn layout<'a>(
@@ -140,97 +133,6 @@ fn layout<'a>(
         texts,
         files: script.render_sources().to_vec(),
     })
-}
-
-fn flow_pdf(
-    layout: Layout,
-    fonts: &[Font],
-    tables: &[Table],
-    bodies: Vec<Vec<u8>>,
-    source: &str,
-    entries: Option<&mut Vec<origins::Entry>>,
-    timing: &mut Timing,
-) -> Result<(Scene, Vec<u8>), String> {
-    let texts = layout.texts;
-    let mut sites = origins::Origins::new(entries.is_some(), layout.files);
-    let (mut scene, paragraphs, labels) = Scene::flow_observed(
-        &layout.commands,
-        tables,
-        1_000_000,
-        Some((source, &mut sites)),
-        &texts,
-    )?;
-    let mut record = entries.map(|entries| {
-        let paragraphs = &paragraphs;
-        move |placement: yu_core::typeset::pdf::Placement| {
-            let anchor = paragraphs[placement.paragraph].bottom_at;
-            sites.project(placement, anchor, entries)
-        }
-    });
-    let mut book = scene.book.take().unwrap_or_else(|| {
-        mixed::book::Book::symmetric(Settings {
-            japanese: true,
-            ..Settings::default()
-        })
-    });
-    book.columns = scene.columns;
-    let text_fonts = if texts.runs.is_empty() {
-        Vec::new()
-    } else {
-        bodies
-            .iter()
-            .map(|data| Font::new(data.clone().into(), 0).ok_or("invalid body font"))
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    let painter = Painter {
-        fonts,
-        tables,
-        texts: &texts,
-        bodies: &text_fonts,
-    };
-    let mut invalid = false;
-    timing.end("scene");
-    let bytes = mixed::render_book_deferred(
-        &paragraphs,
-        bodies,
-        &book,
-        2.,
-        1_000_000,
-        |surface, id, x, y, size, ink| {
-            let scale = size / 1000.;
-            scene.visit_box(id, |dx, dy, mark| {
-                invalid |= !painter.draw(
-                    surface,
-                    x + dx as f32 * scale,
-                    y + dy as f32 * scale,
-                    scale,
-                    mark,
-                    ink,
-                );
-            });
-        },
-        mixed::BookTrace {
-            placements: record.as_mut().map(|f| f as &mut dyn FnMut(_)),
-            phase: &mut |stage| timing.book(stage),
-        },
-        layout.lines,
-        Some(labels.deferred(&layout.boxes)),
-    )
-    .map_err(|e| match e {
-        PdfError::Deferred(msg) => msg,
-        PdfError::InsideCluster {
-            paragraph, byte, ..
-        } => format!(
-            "paragraph {}, byte {byte}: color change inside a glyph cluster",
-            paragraph + 1
-        ),
-        _ => format!("mixed layout: {e:?}"),
-    })?;
-    timing.end("pdf");
-    if invalid {
-        return Err("invalid line segment".into());
-    }
-    Ok((scene, bytes))
 }
 
 fn main() -> Result<(), String> {

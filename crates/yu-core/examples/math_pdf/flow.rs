@@ -1,0 +1,106 @@
+//! Paint a checked document using the same page layout in both native tools.
+use super::{
+    measure::Table, origins, painter::Painter, scene::Scene, texts::Texts, timing::Timing,
+};
+use krilla::text::Font;
+use yu_core::effect::nominal::syntax::script::DeferredBoxes;
+use yu_core::typeset::pdf::{Error as PdfError, Settings, mixed};
+
+pub(super) struct Layout<'a> {
+    pub boxes: DeferredBoxes<'a>,
+    pub lines: Option<&'a mut mixed::LineCache>,
+    pub commands: String,
+    pub files: Vec<yu_core::effect::nominal::syntax::SourceFile>,
+    pub texts: Texts,
+}
+
+pub(super) fn flow_pdf(
+    layout: Layout,
+    fonts: &[Font],
+    tables: &[Table],
+    bodies: Vec<Vec<u8>>,
+    source: &str,
+    entries: Option<&mut Vec<origins::Entry>>,
+    timing: &mut Timing,
+) -> Result<(Scene, Vec<u8>), String> {
+    let texts = layout.texts;
+    let mut sites = origins::Origins::new(entries.is_some(), layout.files);
+    let (mut scene, paragraphs, labels) = Scene::flow_observed(
+        &layout.commands,
+        tables,
+        1_000_000,
+        Some((source, &mut sites)),
+        &texts,
+    )?;
+    let mut record = entries.map(|entries| {
+        let paragraphs = &paragraphs;
+        move |placement: yu_core::typeset::pdf::Placement| {
+            let anchor = paragraphs[placement.paragraph].bottom_at;
+            sites.project(placement, anchor, entries)
+        }
+    });
+    let mut book = scene.book.take().unwrap_or_else(|| {
+        mixed::book::Book::symmetric(Settings {
+            japanese: true,
+            ..Settings::default()
+        })
+    });
+    book.columns = scene.columns;
+    let text_fonts = if texts.runs.is_empty() {
+        Vec::new()
+    } else {
+        bodies
+            .iter()
+            .map(|data| Font::new(data.clone().into(), 0).ok_or("invalid body font"))
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    let painter = Painter {
+        fonts,
+        tables,
+        texts: &texts,
+        bodies: &text_fonts,
+    };
+    let mut invalid = false;
+    timing.end("scene");
+    let bytes = mixed::render_book_deferred(
+        &paragraphs,
+        bodies,
+        &book,
+        2.,
+        1_000_000,
+        |surface, id, x, y, size, ink| {
+            let scale = size / 1000.;
+            scene.visit_box(id, |dx, dy, mark| {
+                invalid |= !painter.draw(
+                    surface,
+                    x + dx as f32 * scale,
+                    y + dy as f32 * scale,
+                    scale,
+                    mark,
+                    ink,
+                );
+            });
+        },
+        mixed::BookTrace {
+            placements: record.as_mut().map(|f| f as &mut dyn FnMut(_)),
+            phase: &mut |stage| timing.book(stage),
+        },
+        layout.lines,
+        Some(labels.deferred(&layout.boxes)),
+    )
+    .map_err(|e| match e {
+        PdfError::Deferred(msg) => msg,
+        PdfError::InsideCluster {
+            paragraph, byte, ..
+        } => format!(
+            "paragraph {}, byte {byte}: color change inside a glyph cluster",
+            paragraph + 1
+        ),
+        _ => format!("mixed layout: {e:?}"),
+    })?;
+    timing.end("pdf");
+    if invalid {
+        return Err("invalid line segment".into());
+    }
+    Ok((scene, bytes))
+}
