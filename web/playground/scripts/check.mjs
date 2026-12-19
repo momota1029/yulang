@@ -1619,6 +1619,15 @@ assert.deepEqual(swapRestored.types, swapFresh.types);
 assert.deepEqual(swapRestored.roots, swapOriginal.roots);
 assert.deepEqual(swapRestored.types, swapOriginal.types);
 
+// Compute the case subject before choosing the arm that exchanges the callbacks.
+const comparedSwap = run(String.raw`our go(n: int, f, g) = case n == 0:
+    true -> f() * 10 + g()
+    false -> go(n - 1, g, f)
+go(2, \() -> 1, \() -> 2)
+go(3, \() -> 1, \() -> 2)`);
+assert.equal(comparedSwap.error, null);
+assert.deepEqual(comparedSwap.roots, ["12", "21"]);
+
 // In a list element, do is still the innermost call's continuation argument.
 for (const [name, fn, body, rest, stdout, root, type] of [
     ["ignored", "skip", "11", "say 99;25", "", "[11]", "list int"],

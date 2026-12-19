@@ -8,7 +8,7 @@ mod invoke;
 mod products;
 mod returned;
 mod tree;
-use crate::effect::nominal::syntax::script::bindings::Definition;
+use crate::effect::nominal::syntax::{branch::decision::Case, script::bindings::Definition};
 pub(super) use tree::Tree;
 
 enum Target {
@@ -544,7 +544,7 @@ impl Driver<'_> {
             return None;
         }
         if f.body.descendants().any(|n| match n.kind() {
-            K::CaseArm => !scalar_case_arm(&n, &scalars) && !boolean_case_arm(&n, &scalars, local),
+            K::CaseArm => !scalar_case_arm(&n, &scalars) && !boolean_case_arm(&n),
             K::BindingStatement | K::LambdaExpression | K::CatchArm => true,
             _ => false,
         }) {
@@ -810,23 +810,21 @@ fn grouped_identifier(chain: &Node) -> Option<String> {
     identifier(&one(&chain, K::IdentifierExpression).ok()?).ok()
 }
 
-fn case_formal(arm: &Node) -> Option<(String, Node)> {
+fn enclosing_case(arm: &Node) -> Option<Case> {
     let case = arm.parent()?.parent()?;
     if case.kind() != K::CaseExpression {
         return None;
     }
-    let [subject, block] = children(&case, [K::CaseScrutinee, K::CaseBlock]).ok()?;
-    let chain = one(&subject, K::OperatorChain).ok()?;
-    Some((grouped_identifier(&chain)?, block))
+    let case = Case::read(&case).ok()?;
+    case.label.is_none().then_some(case)
 }
 
-fn boolean_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>, local: &Env) -> bool {
-    let Some((name, block)) = case_formal(arm) else {
-        return false;
-    };
-    scalars.contains(&name)
-        && local.get(&name).and_then(Data::upper_tag) == Some(Base::Bool)
-        && super::super::control::boolean_arms(&block).is_some()
+// The plan concerns callback slots in the arms, not the value or the
+// effects of the scrutinee. Ordinary case lowering still evaluates and
+// checks the scrutinee in the caller; this installs no condition handler.
+fn boolean_case_arm(arm: &Node) -> bool {
+    enclosing_case(arm)
+        .is_some_and(|case| super::super::control::boolean_arms(&case.block).is_some())
 }
 
 fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> bool {
@@ -842,7 +840,10 @@ fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> 
         },
         _ => false,
     };
-    simple && case_formal(arm).is_some_and(|(name, _)| scalars.contains(&name))
+    simple
+        && enclosing_case(arm)
+            .and_then(|case| grouped_identifier(&case.subject))
+            .is_some_and(|name| scalars.contains(&name))
 }
 
 // A complete positional self-application can use either call syntax.
@@ -976,5 +977,23 @@ fn a_transparent_scalar_case_adds_no_guard_or_binding() {
         let root = prelude.parse(source.into()).unwrap();
         let arm = root.descendants().find(|n| n.kind() == K::CaseArm).unwrap();
         assert_eq!(scalar_case_arm(&arm, &scalars), allowed, "{source}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_boolean_route_plan_requires_an_ordinary_binding_free_pair() {
+    let prelude = Prelude::standard().unwrap();
+    for (source, allowed) in [
+        ("case n == 0: true -> 1, false -> 0", true),
+        ("case 'loop n == 0: true -> 1, false -> 0", false),
+        ("case n == 0: true if ready -> 1, false -> 0", false),
+        ("case n == 0: true -> 1, other -> 0", false),
+        ("case n == 0: true -> 1, true -> 0", false),
+        ("case n == 0: true -> 1", false),
+    ] {
+        let root = prelude.parse(source.into()).unwrap();
+        let arm = root.descendants().find(|n| n.kind() == K::CaseArm).unwrap();
+        assert_eq!(boolean_case_arm(&arm), allowed, "{source}");
     }
 }
