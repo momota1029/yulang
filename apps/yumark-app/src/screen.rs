@@ -26,6 +26,8 @@ pub enum Node {
     Editor {
         id: String,
         value: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        action: Option<String>,
     },
 }
 
@@ -162,9 +164,12 @@ impl<'a> Packet<'a> {
                     args: self.list()?,
                     title: self.field()?.to_owned(),
                 },
-                b'E' => Node::Editor {
+                b'E' | b'I' => Node::Editor {
                     id: self.id()?,
                     value: self.field()?.to_owned(),
+                    action: (tag == b'I')
+                        .then(|| self.field().map(str::to_owned))
+                        .transpose()?,
                 },
                 _ => return Err(format!("unknown screen tag 0x{tag:02x}")),
             });

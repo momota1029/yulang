@@ -21,8 +21,35 @@ pub struct Input {
     pub after_struct: usize,
 }
 
-pub fn declarations(source: &str) -> Result<(Vec<Declaration>, Vec<Input>), String> {
-    let root = parse(source)?;
+// App-local overload for the three-argument Yumark command. Only the
+// command name needs a suffix. Argument source ranges and evaluation
+// order stay intact, including nested calls, strings and comments.
+pub fn editable_editors(root: &Node) -> impl Iterator<Item = usize> {
+    root.descendants().filter_map(|node| {
+        if node.kind() != K::YmInlineRef || token(&node, K::YmBackslash).is_none() {
+            return None;
+        }
+        let name = token(&node, K::Identifier)?;
+        if name.text() != "editor" {
+            return None;
+        }
+        let args = only(&node, K::YmYulangArgs)?;
+        if args
+            .children()
+            .filter(|n| n.kind() == K::OperatorChain)
+            .count()
+            != 3
+            || node
+                .ancestors()
+                .any(|n| n.kind() == K::DocCommentDeclaration)
+        {
+            return None;
+        }
+        Some(name.text_range().end().into())
+    })
+}
+
+pub fn declarations(root: &Node, source: &str) -> Result<(Vec<Declaration>, Vec<Input>), String> {
     let mut bindings = HashMap::<String, Vec<Node>>::new();
     let mut structs = HashMap::new();
     let mut inputs = Vec::new();
@@ -366,7 +393,7 @@ pub(super) fn at(source: &str, range: Range<usize>, reason: &str) -> String {
     format!("{line}:{column} · {reason}\n{}", snippet.trim())
 }
 
-fn parse(source: &str) -> Result<Node, String> {
+pub fn parse(source: &str) -> Result<Node, String> {
     use std::sync::LazyLock;
     use yu_syntax::{SyntaxEnvironment, parse_file, scan_header};
 

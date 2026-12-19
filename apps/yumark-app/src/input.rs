@@ -46,6 +46,18 @@ impl Declaration {
         Ok(values)
     }
 
+    pub fn editor_field(&self) -> Result<&str, String> {
+        if let [(field, ty, _)] = self.params.as_slice()
+            && ty == "str"
+        {
+            return Ok(field);
+        }
+        Err(format!(
+            "{}: an editor action requires exactly one str field",
+            self.name
+        ))
+    }
+
     pub fn button(&self, args: &[String]) -> Result<Map<String, Value>, String> {
         let Some((name, values)) = args.split_first() else {
             return Err("missing button payload".into());

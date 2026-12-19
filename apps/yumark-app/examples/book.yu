@@ -10,9 +10,15 @@ struct removal derives mcp::Input:
     -- 取り消す場合に true を渡す。
     confirm: bool
 
+-- 目次全体を編集する。
+struct replacement derives mcp::Input:
+    -- 改行で区切った章題。空文字列で目次を空にする。
+    text: str
+
 act outline:
     our append: str -> ()
     our remove: int -> ()
+    our replace: str -> ()
 
 act activity:
     our notice: str -> ()
@@ -25,9 +31,12 @@ my undo_chapter(req: removal) =
     if req.confirm: outline::remove req.count
     else: builtin::abort "取り消しの確認が必要"
 
+my edit_outline(req: replacement) = outline::replace req.text
+
 my tools() =
     mcp::tool "add_chapter" add_chapter
     mcp::tool "undo_chapter" undo_chapter
+    mcp::tool "edit_outline" edit_outline
 
 my book(request: [_] _, titles: list str) = catch request:
     outline::append title, k ->
@@ -40,6 +49,11 @@ my book(request: [_] _, titles: list str) = catch request:
                 activity::notice: "取り消し　" + last_title
                 book(k(), remaining)
             [] -> builtin::abort "取り消せる章がない"
+    outline::replace text, k ->
+        // 一行を一章とする。既存の章題に含まれる改行も編集時に章の境界になる。
+        my edited = if text == "": [] else: text.split "\n"
+        activity::notice "目次を編集"
+        book(k(), edited)
     _ -> titles
 
 my inbox(request: [_] _, message: str) = catch request:
@@ -57,7 +71,7 @@ show_app model.items: \f -> f.render manuscript::get()
 
 \column("main"){
 # 目次
-\editor("outline", toc)
+\editor("outline", toc, "edit_outline")
 
 \row("actions"){
 \button("add", "add_chapter", next_chapter)[章を追加]

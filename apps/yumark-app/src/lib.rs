@@ -61,14 +61,29 @@ impl App {
         self.program.schemas()
     }
 
-    /// A stale physical click must never activate a new button with the same ID.
-    pub fn click(&mut self, revision: u64, id: &str) -> Result<Change, String> {
+    /// A stale UI event must never activate a new control with the same ID.
+    fn control(&self, revision: u64, id: &str) -> Result<Option<&Node>, String> {
         if revision != self.revision {
             return Err("stale screen revision".into());
         }
-        let Some(Node::Button { action, args, .. }) =
-            screen::walk(self.screen()).find(|n| n.id() == Some(id))
-        else {
+        Ok(screen::walk(self.screen()).find(|n| n.id() == Some(id)))
+    }
+
+    pub fn edit(&mut self, revision: u64, id: &str, value: &str) -> Result<Change, String> {
+        let Some(Node::Editor { action, .. }) = self.control(revision, id)? else {
+            return Err(format!("no editor {id:?} on this screen"));
+        };
+        let action = action
+            .as_ref()
+            .ok_or_else(|| format!("editor {id:?} is read-only"))?;
+        let field = self.program.tool(action)?.editor_field()?;
+        let payload = Map::from_iter([(field.to_owned(), Value::from(value))]);
+        let action = action.clone();
+        self.call(&action, &payload)
+    }
+
+    pub fn click(&mut self, revision: u64, id: &str) -> Result<Change, String> {
+        let Some(Node::Button { action, args, .. }) = self.control(revision, id)? else {
             return Err(format!("no button {id:?} on this screen"));
         };
         let payload = self.program.tool(action)?.button(args)?;
@@ -160,8 +175,17 @@ impl Program {
         }
         let (state, screen) = screen::decode(bytes)?;
         for node in screen::walk(&screen) {
-            if let Node::Button { action, args, .. } = node {
-                self.tool(action)?.button(args)?;
+            match node {
+                Node::Button { action, args, .. } => {
+                    self.tool(action)?.button(args)?;
+                }
+                Node::Editor {
+                    action: Some(action),
+                    ..
+                } => {
+                    self.tool(action)?.editor_field()?;
+                }
+                _ => {}
             }
         }
         Ok(Frame { state, screen })

@@ -12,8 +12,11 @@ pub(crate) struct Source {
 
 impl Source {
     pub fn lower(original: &str) -> Result<Self, String> {
-        let (tools, inputs) = declaration::declarations(original)?;
-        let mut edits = vec![];
+        let root = declaration::parse(original)?;
+        let (tools, inputs) = declaration::declarations(&root, original)?;
+        let mut edits: Vec<_> = declaration::editable_editors(&root)
+            .map(|at| (at..at, "_with_action".to_owned()))
+            .collect();
         for input in inputs {
             let at = input.after_struct;
             edits.push((at..at, implementation(&input)));

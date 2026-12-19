@@ -119,7 +119,8 @@ fn a_button_can_use_integer_and_boolean_fields_but_only_registered_tools() {
             "struct chapter {title:str} derives mcp::Input\nstruct private_input {x:int} derives mcp::Input",
         ).replace("[章を追加]", "[章を追加]\n\n\\button(\"undo\", \"undo_chapter\", removal {count:count, confirm:true})[取り消し]");
         app.reload(&source).unwrap();
-        assert_eq!(app.tools().len(), 2);
+        assert_eq!(app.tools().len(), 3);
+        assert!(app.tools().iter().any(|t| t["name"] == "edit_outline"));
         assert!(call(app, "private_input", json!({"x":42})).is_err());
         app.click(app.revision(), "add").unwrap();
         app.click(app.revision(), "undo").unwrap();
@@ -191,5 +192,68 @@ fn live_diagnostics_point_into_the_draft_before_derive_expansion() {
             "{error}"
         );
         assert_eq!(app.revision(), 1);
+    });
+}
+
+#[test]
+fn editing_by_id_and_calling_by_name_run_the_same_tool() {
+    session(|app| {
+        let mut client = App::new(BOOK).unwrap();
+        let value = "🦉 序論\n%{ignored} 0:;YU1\n";
+        let edit = app.edit(app.revision(), "outline", value).unwrap();
+        let call = call(&mut client, "edit_outline", json!({"text":value})).unwrap();
+        assert_eq!(edit.patches, call.patches);
+        assert_eq!(edit.revision, call.revision);
+        assert_eq!(app.screen(), client.screen());
+        assert_eq!(text(app, "status"), "目次を編集");
+        assert_eq!(text(app, "outline"), value);
+
+        let before = app.screen().to_vec();
+        assert!(app.edit(1, "outline", "stale").is_err());
+        for id in ["add", "status", "unknown"] {
+            assert!(app.edit(edit.revision, id, "not allowed").is_err());
+        }
+        assert_eq!(app.revision(), edit.revision);
+        assert_eq!(app.screen(), before);
+
+        app.edit(edit.revision, "outline", "").unwrap();
+        app.click(app.revision(), "add").unwrap();
+        assert_eq!(text(app, "outline"), "第1章");
+    });
+}
+
+#[test]
+fn editors_bind_only_to_registered_actions_with_one_string_field() {
+    session(|app| {
+        let bind =
+            |name: &str| BOOK.replace(r#"toc, "edit_outline""#, &format!(r#"toc, "{name}""#));
+        let initial = app.screen().to_vec();
+        let rev = app.revision();
+        assert!(
+            app.reload(&bind("missing"))
+                .unwrap_err()
+                .contains("unregistered tool")
+        );
+        assert!(
+            app.reload(&bind("undo_chapter"))
+                .unwrap_err()
+                .contains("one str field")
+        );
+        let number = BOOK.replace("text: str", "text: int").replace(
+            "outline::replace req.text",
+            "outline::replace req.text.show",
+        );
+        assert!(app.reload(&number).unwrap_err().contains("one str field"));
+        assert_eq!(app.screen(), initial);
+        assert_eq!(app.revision(), rev);
+
+        // Derive the field name from the declaration. The add tool takes
+        // a title rather than the edit tool's text.
+        app.reload(&bind("add_chapter")).unwrap();
+        let revision = app.revision();
+        assert!(app.edit(revision, "outline", "").is_err());
+        assert_eq!(app.revision(), revision);
+        app.edit(revision, "outline", "終章").unwrap();
+        assert_eq!(text(app, "status"), "追加　終章");
     });
 }

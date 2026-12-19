@@ -36,6 +36,8 @@ impl RenderBlock screen (blocks screen_fragment):
 
 pub heading(level: int, id: str, title: str) = screen_target.render_block title
 pub editor id value = screen_fragment {packet:"E" + screen_field id + screen_field value,}
+my editor_with_action id value action =
+    screen_fragment {packet:"I" + screen_field id + screen_field value + screen_field action,}
 pub button id action args title =
     my event = screen_field id + screen_field action + args.mcp_values()
     screen_fragment {packet:"B" + event + screen_field(title screen_target),}

@@ -1,19 +1,36 @@
-//! One tab owns one process. Its source and button clicks never touch a file.
+//! One tab owns one process. Its source and events never touch a file.
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::io::{self, BufRead, Read, Write};
 use yumark_app::{App, screen::Node};
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
-    Reload { source: String },
-    Click { revision: u64, id: String },
+    Reload {
+        source: String,
+    },
+    Click {
+        revision: u64,
+        id: String,
+    },
+    Edit {
+        revision: u64,
+        id: String,
+        value: String,
+    },
+    Call {
+        revision: u64,
+        name: String,
+        arguments: Map<String, Value>,
+    },
 }
 
 #[derive(Serialize)]
 struct Snapshot<'a> {
     revision: u64,
     screen: &'a [Node],
+    tools: Vec<Value>,
 }
 
 fn apply(tab: &mut Option<App>, request: Request) -> Result<Snapshot<'_>, String> {
@@ -30,10 +47,34 @@ fn apply(tab: &mut Option<App>, request: Request) -> Result<Snapshot<'_>, String
             app.click(revision, &id)?;
             app
         }
+        Request::Edit {
+            revision,
+            id,
+            value,
+        } => {
+            let app = tab.as_mut().ok_or("reload a source before editing")?;
+            app.edit(revision, &id, &value)?;
+            app
+        }
+        Request::Call {
+            revision,
+            name,
+            arguments,
+        } => {
+            let app = tab
+                .as_mut()
+                .ok_or("reload a source before calling a tool")?;
+            if app.revision() != revision {
+                return Err("stale screen revision".into());
+            }
+            app.call(&name, &arguments)?;
+            app
+        }
     };
     Ok(Snapshot {
         revision: app.revision(),
         screen: app.screen(),
+        tools: app.tools(),
     })
 }
 
@@ -83,7 +124,6 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
 
     #[test]
     fn malformed_and_oversized_lines_do_not_consume_the_next_request() {

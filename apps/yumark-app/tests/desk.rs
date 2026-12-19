@@ -54,7 +54,22 @@ fn check(reply: &Value, revision: u64, outline: &str, title: &str) {
         })
     }
     assert_eq!(reply["revision"], revision, "{reply}");
-    assert_eq!(reply.as_object().unwrap().len(), 2);
+    assert_eq!(reply.as_object().unwrap().len(), 3);
+    let tools = reply["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 3);
+    let edit = tools.iter().find(|t| t["name"] == "edit_outline").unwrap();
+    assert_eq!(edit["inputSchema"]["required"], json!(["text"]));
+    assert_eq!(edit["inputSchema"]["properties"]["text"]["type"], "string");
+    assert_eq!(
+        find(&reply["screen"], "outline").unwrap()["action"],
+        "edit_outline"
+    );
+    assert!(
+        find(&reply["screen"], "status")
+            .unwrap()
+            .get("action")
+            .is_none()
+    );
     assert_eq!(find(&reply["screen"], "outline").unwrap()["value"], outline);
     assert_eq!(find(&reply["screen"], "add").unwrap()["title"], title);
 }
@@ -116,4 +131,34 @@ impl Drop for Tab {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn revisions_cover_edits_calls_and_clicks_in_the_same_tab() {
+    let mut tab = Tab::open();
+    let edit = |revision, value: &str| json!({"op":"edit","id":"outline","revision":revision,"value":value});
+    let call = |revision| json!({"op":"call","name":"add_chapter","revision":revision,"arguments":{"title":"実験"}});
+
+    tab.reject(edit(1, "before reload"));
+    tab.reject(call(1));
+    let initial = tab.exchange(&json!({"op":"reload","source":BOOK}));
+    check(&initial, 1, "", "章を追加");
+
+    tab.reject(json!({"op":"edit","revision":1,"id":"status","value":"read-only"}));
+    tab.reject(json!({"op":"edit","revision":1,"id":"outline","value":2}));
+    tab.reject(json!({"op":"edit","revision":1,"id":"outline","value":"","action":"add_chapter"}));
+    let edited = tab.exchange(&edit(1, "序論\n方法"));
+    check(&edited, 2, "序論\n方法", "章を追加");
+    assert_eq!(edited["tools"], initial["tools"]);
+
+    tab.reject(edit(1, "stale"));
+    tab.reject(call(1));
+    tab.reject(json!({"op":"call","revision":2,"name":"book","arguments":{}}));
+    tab.reject(json!({"op":"call","revision":2,"name":"add_chapter","arguments":{"title":false}}));
+    check(&tab.exchange(&call(2)), 3, "序論\n方法\n実験", "章を追加");
+    tab.reject(edit(2, "stale"));
+    let clicked = tab.exchange(&json!({"op":"click","id":"add","revision":3}));
+    check(&clicked, 4, "序論\n方法\n実験\n第4章", "章を追加");
+    check(&tab.exchange(&edit(4, "")), 5, "", "章を追加");
+    tab.close();
 }

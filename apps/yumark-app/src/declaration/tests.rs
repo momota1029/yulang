@@ -1,5 +1,9 @@
 use super::*;
 
+fn declarations(source: &str) -> Result<(Vec<Declaration>, Vec<Input>), String> {
+    super::declarations(&parse(source)?, source)
+}
+
 fn tools(source: &str) -> Result<Vec<Declaration>, String> {
     declarations(source).map(|(tools, _)| tools)
 }
@@ -201,4 +205,28 @@ struct ordinary {{why:str}} derives Eq
     );
     assert_eq!(inputs[1].name, "chapter");
     assert!(declarations("struct invalid {xs: list str} derives mcp::Input").is_err());
+}
+
+#[test]
+fn only_direct_three_argument_editor_commands_get_an_action() {
+    let source = r#"-- \editor("doc", value, action)
+my x = "editor(a, b, c)"
+
+...
+
+\column("main"){
+\editor("view", f(x, y))
+
+\editor("live", f(x, y), "save")
+
+\other::editor("qualified", y, "save")
+
+\editor("trailing", y,)
+
+\editor("many", y, "save", 1)
+}
+"#;
+    let root = parse(source).unwrap();
+    let suffix = source.find(r#"("live""#).unwrap();
+    assert_eq!(editable_editors(&root).collect::<Vec<_>>(), [suffix]);
 }
