@@ -2,6 +2,8 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [ML 風の適用と省略可能な先頭レコード](2026-12-19-optional-application.md) — Draft。適用の区切りと、設定レコードを中継する関数の型推論の未決点。
+
 - [グループ内の glob と明示名](2026-12-19-use-group-glob.md) — Authoritative。`use m::{*, x, y as z}` の構文、ヘッダー、名前解決。
 
 - [Yumark の文書値と組版の境界](yumark-typesetting.md) — Draft。[文書値の仕様](../../spec/yumark.md)、描画の辞書、文書の評価と Rust の組版、ページ参照、改ページの検算、証明の範囲を扱う。[論文を書くまでの開発計画](../plan/yumark.md) と [決定記録](../questions/yumark-document-expression.md) を参照。
