@@ -1,3 +1,5 @@
+mod desk;
+
 use std::{env, io, process::ExitCode};
 use yumark_app::{FileApp, mcp};
 
@@ -18,9 +20,15 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let usage = "usage: yumark-app serve FILE | show FILE | click FILE BUTTON...";
+    let usage = "usage: yumark-app desk | serve FILE | show FILE | click FILE BUTTON...";
     let mut args = env::args_os().skip(1);
     let command = args.next().ok_or(usage)?;
+    if command == "desk" {
+        if args.len() != 0 {
+            return Err(usage.to_owned());
+        }
+        return desk::serve(io::stdin().lock(), io::stdout().lock()).map_err(|e| e.to_string());
+    }
     let entry = args.next().ok_or(usage)?;
     let mut app = FileApp::open(entry)?;
     match command.to_str() {
