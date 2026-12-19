@@ -194,7 +194,7 @@ impl Driver<'_> {
         )
     }
 
-    fn probe(
+    pub(super) fn probe(
         &self,
         env: &Env,
         query: impl FnOnce(&mut Source<'_, '_>, Id) -> Option<Id>,

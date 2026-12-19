@@ -154,3 +154,20 @@ fn callback_argument_prefers_a_function_on_the_list_element_type() {
         HashMap::from([("inc".into(), "int -> int".into())])
     );
 }
+
+#[test]
+fn methods_inside_for_body_use_the_bound_element() {
+    let lib = Prelude::standard().unwrap();
+    let doc = "for i in 0..<3: say (i*15).show";
+    let analysis = lib.analyze(Path::new("paper.yu"), doc.into(), Some(&HashMap::new()));
+    let file = &analysis.files[0];
+    assert!(file.problems.is_empty());
+    assert_eq!(
+        file.selections
+            .get(&doc.find("show").unwrap())
+            .map(String::as_str),
+        Some("str\nReceiver: int")
+    );
+    let members = choices(&lib, doc.strip_suffix("show").unwrap(), "");
+    assert!(members.iter().any(|m| m.name == "show" && m.ty == "str"));
+}

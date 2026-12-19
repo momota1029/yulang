@@ -1224,6 +1224,7 @@ struct Schedule {
     // A private query for the shape of a returned value. It cannot
     // publish a scheme, a method selection or an effect bound.
     shape_only: bool,
+    members_only: bool,
     reentry: Option<source::Reentry>,
     invalid: Option<Diagnostic>,
     missing: Option<Diagnostic>,

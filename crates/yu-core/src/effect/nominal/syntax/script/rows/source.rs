@@ -78,6 +78,12 @@ impl Driver<'_> {
     ) -> Check<()> {
         let root = match item.kind() {
             K::OperatorChain | K::PostfixIfExpression | K::Manuscript => item.clone(),
+            // A top-level loop is emitted directly. Collect its dot types in
+            // the same graph as a nested loop, without publishing a binding.
+            K::ForStatement if self.selections.is_some() => {
+                self.probe_members(item, position);
+                return Ok(());
+            }
             K::BindingStatement => {
                 let Some(body) = item.last_child().and_then(|n| n.first_child()) else {
                     return Ok(());
@@ -155,6 +161,9 @@ impl Driver<'_> {
         } else {
             source.expr(&root, now)
         };
+        if output.is_none() && schedule.waiting && self.selections.is_some() && cast.is_none() {
+            self.probe_members(&root, position);
+        }
         let result = match output {
             Some(id) => id,
             None if cast.is_some() => {
@@ -1948,7 +1957,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             // The outer function may have no open signature.
             // Its actuals still constrain stored bindings. Keep
             // those obligations without inferring a result for the call.
-            if self.schedule.ids.is_empty() && self.schedule.waiting && self.d.stored.active() {
+            if self.schedule.ids.is_empty()
+                && self.schedule.waiting
+                && (self.d.stored.active() || self.schedule.members_only)
+            {
                 for part in parts {
                     match part.kind() {
                         K::CallTail => {
@@ -1961,6 +1973,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         }
                         _ => break,
                     }
+                }
+                // Keep checking the rest of the block in an editor probe.
+                // No type or effect information is assumed for this result.
+                if self.schedule.members_only {
+                    return Some(self.g.port());
                 }
             }
             return None;

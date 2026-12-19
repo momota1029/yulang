@@ -279,6 +279,23 @@ def selections(client, root):
         assert any(i["label"] == "a" and "sortText" not in i for i in result), result
     client.change(uri, 9, dict(text="my f x = x\nmy a = 1\nf("))
     assert not any("sortText" in i for i in items(2, 2))
+
+    # The preceding drawing helper has no open signature. It must not
+    # hide the method type on the loop element in the following statement.
+    paper = Path(__file__).resolve().parents[2] / "examples/yumark_graphics/main.yu"
+    source = paper.read_text()
+    line, text = next((i, t) for i, t in enumerate(source.splitlines()) if "(i*15).show" in t)
+    start = text.index(".show")+1
+    client.change(uri, 10, dict(text=source))
+    info = client.query(uri, "hover", line, start+1)
+    assert info["contents"]["value"] == "show: str\nReceiver: int", info
+    assert not client.diagnostics[uri]["diagnostics"]
+    client.change(uri, 11, dict(range=span(line, start, start+4), text=""))
+    show = next(item for item in items(line, start) if item["label"] == "show")
+    assert show["detail"] == "str"
+    client.change(uri, 12, dict(range=show["textEdit"]["range"], text="show"))
+    assert client.query(uri, "hover", line, start+1) == info
+    assert not client.diagnostics[uri]["diagnostics"]
     client.close(uri)
 
 

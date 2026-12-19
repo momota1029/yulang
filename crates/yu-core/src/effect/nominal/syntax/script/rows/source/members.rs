@@ -20,6 +20,27 @@ pub(in super::super) enum Selection {
     },
 }
 
+impl Driver<'_> {
+    // The emitter can handle a preceding call with no open signature.
+    // A fresh graph keeps its unknown result out of the compiler's plans.
+    pub(super) fn probe_members(&self, root: &Node, position: Option<usize>) {
+        let needed = match self.selections {
+            Some(Members::Inspect { .. }) => root.descendants().any(|n| n.kind() == K::FieldTail),
+            Some(Members::Complete { field: site, .. } | Members::Argument { site, .. }) => {
+                site.ancestors().any(|n| n == *root)
+            }
+            None => false,
+        };
+        if !needed {
+            return;
+        }
+        self.probe(&Env::at(position), |src, now| {
+            src.schedule.members_only = true;
+            src.expr(root, now)
+        });
+    }
+}
+
 impl Source<'_, '_> {
     pub(super) fn argument_hole(&mut self, choices: &[String]) -> Id {
         let input = self.g.port();
