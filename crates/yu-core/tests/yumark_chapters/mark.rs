@@ -22,7 +22,8 @@ fn article_opens_mark_and_preserves_reference_families_and_proof_order() {
             line.starts_with("heading ")
                 || line.starts_with("anchor ")
                 || line.starts_with("ref ")
-                || matches!(*line, "text 証明　" | "text 　□")
+                || line.starts_with("glue ")
+                || matches!(*line, "text 証明　" | "text □")
         })
         .collect();
     assert_eq!(
@@ -36,12 +37,14 @@ fn article_opens_mark_and_preserves_reference_families_and_proof_order() {
             "heading 補題2",
             "text 証明　",
             "ref definition parity",
-            "text 　□",
+            "glue 1000 * 1 1 0 0 1 keep",
+            "text □",
             "anchor theorem square",
             "heading 定理3",
             "text 証明　",
             "ref lemma odd",
-            "text 　□",
+            "glue 1000 * 1 1 0 0 1 keep",
+            "text □",
         ]
     );
 }
@@ -84,7 +87,8 @@ output (manuscript::get())
     );
     let (_, proof) = out.split_once("text 証明　\n").unwrap();
     let (_, tail) = proof.split_once("paragraph\n").unwrap();
-    assert_eq!(tail.matches("text 　□\n").count(), 1);
+    assert!(tail.contains("glue 0 * 1 1 0 0 1\n"));
+    assert_eq!(tail.matches("text □\n").count(), 1);
 }
 
 #[test]
@@ -294,4 +298,21 @@ fn a_catalogue_error_describes_only_the_resource_supplied_to_this_render() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn inline_glue_keeps_independent_orders_and_weights() {
+    let out = commands(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+output manuscript::get()
+
+...
+
+前\glue(stretch=500, stretch_order=2, stretch_weight=3, shrink=100, shrink_order=4, shrink_weight=5, 250)中\hfill()後
+"#,
+        "inline-glue",
+    );
+    assert!(out.contains("glue 250 500 2 3 100 4 5\n"));
+    assert!(out.contains("glue 0 * 1 1 0 0 1\n"));
 }

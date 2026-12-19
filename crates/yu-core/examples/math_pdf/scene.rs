@@ -3,7 +3,7 @@ mod paper;
 pub(super) mod references;
 use super::{measure::Table, origins::Origins, texts::Texts};
 use yu_core::typeset::pdf::mixed::{
-    Alignment, Block, MathBreak, Object, PageSlot, Paragraph, QuarterEm, Spacing,
+    Alignment, Block, Flex, Glue, MathBreak, Object, PageSlot, Paragraph, QuarterEm, Spacing,
     book::{Book, Columns, Heading},
 };
 
@@ -40,6 +40,37 @@ pub struct Scene {
     pub leaves: usize,
     pub book: Option<Book>,
     pub columns: Option<Columns>,
+}
+
+pub(super) fn glue(spec: &str) -> Option<Glue> {
+    let mut words = spec.split_ascii_whitespace();
+    let width = words.next()?.parse().ok()?;
+    let mut flex = || {
+        let limit = match words.next()? {
+            "*" => None,
+            value => Some(value.parse().ok()?),
+        };
+        let order = words.next()?.parse().ok()?;
+        let weight = words.next()?.parse().ok()?;
+        (weight > 0).then_some(Flex {
+            limit,
+            order,
+            weight,
+        })
+    };
+    let stretch = flex()?;
+    let shrink = flex()?;
+    let keep = match words.next() {
+        Some("keep") => true,
+        None => false,
+        _ => return None,
+    };
+    (words.next().is_none() && shrink.limit? <= width).then_some(Glue {
+        width,
+        stretch,
+        shrink,
+        keep,
+    })
 }
 
 impl Scene {
@@ -270,6 +301,12 @@ impl Scene {
                 p.set_ink(ink);
                 p.reference(mark, face, Some(pt as f32), labels.paragraphs + notes.len());
                 notes.push(note);
+            } else if let Some(spec) = line.strip_prefix("glue ") {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("glue outside paragraph"))?;
+                p.glue(glue(spec).ok_or_else(|| fail("invalid glue"))?, size);
             } else if let Some(spec) = line.strip_prefix("defer ") {
                 let (id, sample) = spec
                     .split_once(' ')

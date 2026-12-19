@@ -1,0 +1,311 @@
+//! Explicit inline space. All distances at the document boundary are in
+//! thousandths of the local em. After shaping they use the paragraph's units.
+use super::{Content, Error, Glyphs, Paragraph, Run, spacing::Gap, typeset};
+use std::cmp::Reverse;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flex {
+    pub order: u32,
+    pub weight: u32,
+    /// None means the entire remaining budget is available.
+    pub limit: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glue {
+    pub width: u32,
+    pub stretch: Flex,
+    pub shrink: Flex,
+    /// Prefer a different wrap over breaking here, e.g. before an end mark.
+    pub keep: bool,
+}
+
+impl Paragraph {
+    pub fn glue(&mut self, glue: Glue, size: Option<f32>) {
+        self.runs.push(Run {
+            start: self.text.len(),
+            face: 0,
+            size,
+            content: Content::Glue(self.glues.len()),
+        });
+        self.glues.push(glue);
+        // Like a deferred box this occupies one internal object position.
+        // No space character or placeholder is painted.
+        self.text.push('\u{fffc}');
+    }
+}
+
+impl Glue {
+    fn scaled(self, em: f64) -> Result<Self, Error> {
+        if self.stretch.weight == 0
+            || self.shrink.weight == 0
+            || self.shrink.limit.is_none_or(|n| n > self.width)
+        {
+            return Err(Error::Geometry);
+        }
+        let scale = |n| {
+            let width = (f64::from(n) * em / 1000.).round();
+            if width > u32::MAX as f64 {
+                Err(Error::Overflow)
+            } else {
+                Ok(width as u32)
+            }
+        };
+        let flex = |f: Flex| -> Result<Flex, Error> {
+            Ok(Flex {
+                limit: f.limit.map(scale).transpose()?,
+                ..f
+            })
+        };
+        Ok(Self {
+            width: scale(self.width)?,
+            stretch: flex(self.stretch)?,
+            shrink: flex(self.shrink)?,
+            ..self
+        })
+    }
+}
+
+mod distribute;
+use distribute::{Claim, distribute};
+
+struct Slot {
+    byte: usize,
+    glyph: usize,
+    glue: Glue,
+}
+
+// A prefix sum gives the two widths needed during the search. Glue has
+// zero advance in Piece, so even a wide but compressible piece can reach us.
+#[derive(Default, Clone, Copy)]
+struct Length {
+    natural: u64,
+    minimum: u64,
+}
+
+impl Length {
+    fn add(&mut self, g: Glue) {
+        self.natural += u64::from(g.width);
+        self.minimum += u64::from(g.width - g.shrink.limit.unwrap());
+    }
+}
+
+pub(super) fn layout(
+    p: &Paragraph,
+    index: usize,
+    g: &mut Glyphs,
+    em: impl Fn(usize) -> f64,
+    mut pieces: Vec<typeset::Piece>,
+    available: impl Fn(usize) -> u32,
+) -> Result<typeset::Paragraph, Error> {
+    let mut slots = Vec::with_capacity(p.glues.len());
+    for run in &p.runs {
+        if let Content::Glue(k) = run.content {
+            let glyph = g.boundary(run.start).ok_or(Error::Geometry)?;
+            slots.push(Slot {
+                byte: run.start,
+                glyph,
+                glue: p.glues[k].scaled(em(glyph))?,
+            });
+        }
+    }
+    // U+FFFC offers breaks on both sides. Glue belongs to the following
+    // box. A forced break, including the paragraph end, always wins.
+    pieces.retain(|piece| {
+        piece.hard
+            || slots
+                .binary_search_by_key(&piece.end, |s| s.byte + '\u{fffc}'.len_utf8())
+                .is_err()
+    });
+    let mut para = wrap(&pieces, &slots, index, &available)?;
+    super::spacing::align(g, &p.text, &para, |_| None, &em)?;
+    align(
+        g,
+        &p.text,
+        &mut para,
+        &slots,
+        available,
+        p.block.align == super::Alignment::Justify,
+        em,
+    )?;
+    Ok(para)
+}
+
+fn wrap(
+    pieces: &[typeset::Piece],
+    slots: &[Slot],
+    paragraph: usize,
+    available: impl Fn(usize) -> u32,
+) -> Result<typeset::Paragraph, Error> {
+    let n = pieces.len();
+    let start = |i: usize| if i == 0 { 0 } else { pieces[i - 1].end };
+    let mut prefix = Vec::with_capacity(n + 1);
+    prefix.push(Length::default());
+    let mut before = Vec::with_capacity(n);
+    let mut total = Length::default();
+    let mut spaces = slots.iter().peekable();
+    for (i, piece) in pieces.iter().enumerate() {
+        let leading = spaces.peek().filter(|s| i != 0 && s.byte == start(i));
+        let mut skip = total;
+        if let Some(s) = leading {
+            skip.add(s.glue);
+        }
+        before.push((skip, leading.is_some_and(|s| s.glue.keep)));
+        while let Some(s) = spaces.next_if(|s| s.byte < piece.end) {
+            total.add(s.glue);
+        }
+        prefix.push(total);
+    }
+    // Prefer a line containing the marked suffix and some body, even if
+    // fitting them together requires one more line. Otherwise use the
+    // existing line count, squared slack and latest-break tie break.
+    let mut best = vec![(0usize, 0usize, 0u128, Reverse(n)); n + 1];
+    for i in (0..n).rev() {
+        let width = u64::from(available(i));
+        let (skip, detached) = before[i];
+        let mut choice = None;
+        for j in i + 1..=n {
+            let last = &pieces[j - 1];
+            let fixed = last.end_column - pieces[i].start_column;
+            let min = fixed + (prefix[j].minimum - skip.minimum);
+            if min > width {
+                if j == i + 1 {
+                    return Err(typeset::Error::TooWide {
+                        paragraph,
+                        source: start(i)..last.visible,
+                        columns: min as usize,
+                    }
+                    .into());
+                }
+                break;
+            }
+            let natural = fixed + (prefix[j].natural - skip.natural);
+            let cost = if j == n {
+                0
+            } else {
+                u128::from(width.abs_diff(natural)).pow(2)
+            };
+            let (loose, lines, tail, _) = best[j];
+            let key = (
+                loose + usize::from(detached),
+                lines + 1,
+                cost + tail,
+                Reverse(j),
+            );
+            if choice.is_none_or(|old| key < old) {
+                choice = Some(key);
+            }
+            if last.hard {
+                break;
+            }
+        }
+        best[i] = choice.ok_or(Error::Geometry)?;
+    }
+    let mut lines = Vec::with_capacity(best[0].1);
+    let mut i = 0;
+    while i < n {
+        let Reverse(j) = best[i].3;
+        let last = &pieces[j - 1];
+        lines.push(typeset::Line {
+            source: start(i)..last.end,
+            visible_end: last.visible,
+            columns: (last.end_column - pieces[i].start_column) as u32,
+        });
+        i = j;
+    }
+    Ok(typeset::Paragraph {
+        lines,
+        squared_slack: best[0].2,
+    })
+}
+
+// Apply the final advances once, before alignment, source hit testing
+// and link rectangles. The shaping pass has already handled punctuation.
+fn align(
+    g: &mut Glyphs,
+    text: &str,
+    para: &mut typeset::Paragraph,
+    slots: &[Slot],
+    available: impl Fn(usize) -> u32,
+    justify: bool,
+    em: impl Fn(usize) -> f64,
+) -> Result<(), Error> {
+    let mut spaces = slots.iter().peekable();
+    let mut widths = Vec::new();
+    let mut claims = Vec::new();
+    let mut a = 0;
+    let mut offset = 0;
+    for (i, line) in para.lines.iter_mut().enumerate() {
+        let b = g.boundary(line.visible_end).ok_or(Error::Geometry)?;
+        let end = g.boundary(line.source.end).ok_or(Error::Geometry)?;
+        let room = u64::from(available(i));
+        let mut natural = u64::from(line.columns);
+        widths.clear();
+        widths.resize(b - a, 0);
+        claims.clear();
+        let here = spaces.clone();
+        while let Some(s) = spaces.next_if(|s| s.glyph < b) {
+            if a == 0 || s.glyph != a {
+                let width = u64::from(s.glue.width);
+                widths[s.glyph - a] = width;
+                natural += width;
+            }
+        }
+        let shrink = natural > room;
+        for s in here.take_while(|s| s.glyph < b) {
+            let at = s.glyph - a;
+            if shrink && widths[at] == 0 {
+                continue;
+            }
+            let flex = if shrink {
+                s.glue.shrink
+            } else {
+                s.glue.stretch
+            };
+            if flex.limit != Some(0) {
+                claims.push(Claim { at, flex });
+            }
+        }
+        if !shrink
+            && justify
+            && line.source.end < text.len()
+            && text[line.visible_end..line.source.end]
+                .chars()
+                .all(|c| c == ' ')
+        {
+            for j in a + 1..b {
+                if let Gap::Stretch(limit) = g.gaps[j] {
+                    claims.push(Claim {
+                        at: j - 1 - a,
+                        flex: Flex {
+                            order: 0,
+                            weight: 1,
+                            limit: Some(limit),
+                        },
+                    });
+                }
+            }
+        }
+        let residual = distribute(&mut claims, natural.abs_diff(room), &mut widths, shrink);
+        if shrink && residual != 0 {
+            return Err(Error::Geometry);
+        }
+        line.columns = (room - residual) as u32;
+        for j in a..end {
+            if j < b {
+                let extra = widths[j - a];
+                if extra > 0 && g.items[j].glyph_id != super::GlyphId::new(0) {
+                    let original = g.ends[j] - (g.position(j) - offset);
+                    g.items[j].x_advance = (original + extra) as f32 / em(j) as f32;
+                }
+                offset += extra;
+            }
+            g.ends[j] = g.ends[j].checked_add(offset).ok_or(Error::Overflow)?;
+        }
+        a = end;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

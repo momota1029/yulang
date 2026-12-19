@@ -1017,6 +1017,23 @@ my directive(kind: str, s: str) = {
 pub tag s = directive "tag" s
 pub notag = directive "notag" "1"
 pub intertext s = directive "intertext" s
+// Distances are thousandths of the surrounding em. Keep the source
+// units until the renderer knows the em of each particular occurrence.
+pub glue(
+    {stretch=0, shrink=0, stretch_order=0, stretch_weight=1, shrink_order=0, shrink_weight=1},
+    width: int
+) =
+    if width < 0 or stretch < 0 or shrink < 0 or shrink > width:
+        builtin::abort "invalid glue width or limit"
+    if stretch_order < 0 or shrink_order < 0 or stretch_weight < 1 or shrink_weight < 1:
+        builtin::abort "invalid glue order or weight"
+    my plus = at stretch stretch_order stretch_weight
+    my minus = at shrink shrink_order shrink_weight
+    my dimensions = width.show + " " + plus + " " + minus
+    phrase {items:[plain current() "glue" dimensions],}
+
+pub hfill() = phrase {items:[plain current() "glue" "0 * 1 1 0 0 1"],}
+
 pub ref name = phrase {items:[plain current() "auto-ref" name],}
 // Keep the handle independent of this occurrence's font and source site.
 impl RenderInline paper reference:
@@ -1560,6 +1577,7 @@ my write_part(part: span) = {
     say: "style " + xy slot font.size
     case part.kind:
         "text" -> write_text part.content
+        "glue" -> say: "glue " + field part.content
         "paper" -> print_command: "paper " + field part.content
         "columns" -> print_command: "columns " + field part.content
         "citation" -> say: "citation " + field part.content

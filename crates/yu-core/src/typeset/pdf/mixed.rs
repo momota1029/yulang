@@ -30,7 +30,9 @@ use book::{Book, Heading, Titles};
 pub use cache::LineCache;
 mod equations;
 pub use equations::MathBreak;
+mod glue;
 mod grid;
+pub use glue::{Flex, Glue};
 pub(super) mod output;
 pub use output::{BookTarget, Page};
 mod deferred;
@@ -113,6 +115,7 @@ struct Extent {
 pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
+    glues: Vec<Glue>,
     slots: Vec<Reservation>,
     // Rows share one line box. Vertical displacements are above its final baseline.
     multline: Vec<(Object, u32)>,
@@ -892,7 +895,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let k = runs.owners[a];
                     let run = p.runs[k];
                     let size = run.size.unwrap_or(s.size);
-                    if let Content::Object(obj) = run.content {
+                    if let Content::Glue(_) = run.content {
+                        a += 1;
+                    } else if let Content::Object(obj) = run.content {
                         if lines.is_empty() {
                             canvas.object(obj.id, x(a), y, size, color);
                         } else {

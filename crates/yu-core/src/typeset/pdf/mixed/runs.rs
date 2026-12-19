@@ -12,6 +12,7 @@ pub(super) enum Content {
     Object(Object),
     Page(usize),
     Grid,
+    Glue(usize),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -48,6 +49,7 @@ impl Shaped {
         let base = g.position(first);
         if !matches!(run.content, Content::Text) {
             let advance = match run.content {
+                Content::Glue(_) => 0.,
                 Content::Object(obj) => f64::from(obj.width) * em / 1000.,
                 Content::Grid => {
                     self.grid.as_ref().ok_or(Error::Geometry)?.width as f64 * em
@@ -59,8 +61,8 @@ impl Shaped {
                 Content::Text => unreachable!(),
             }
             .ceil() as u64;
-            // The text shaper rejects glyph 0. This placeholder is always
-            // painted via the object callback, never as PDF text.
+            // The text shaper rejects glyph 0. Objects and glue share a
+            // placeholder that is never painted as PDF text.
             g.items.push(KrillaGlyph::new(
                 GlyphId::new(0),
                 0.,
@@ -126,7 +128,9 @@ pub(super) fn reflow<'a>(
         if !em.is_finite() || em <= 0. || em > u32::MAX as f64 {
             return Err(Error::Geometry);
         }
-        let (up, down) = if let Content::Object(obj) = run.content {
+        let (up, down) = if let Content::Glue(_) = run.content {
+            (0., 0.)
+        } else if let Content::Object(obj) = run.content {
             (
                 f64::from(obj.up) * f64::from(size),
                 f64::from(obj.down) * f64::from(size),
@@ -249,6 +253,9 @@ pub(super) fn reflow<'a>(
                 let left = dims[shaped.owners[a]].0;
                 let right = dims[shaped.owners[b]].0;
                 if math {
+                    if let Content::Glue(_) = p.runs[shaped.owners[b]].content {
+                        return 0;
+                    }
                     match p.spacing.quarter {
                         QuarterEm::Body => left,
                         QuarterEm::Math => right,
@@ -297,15 +304,21 @@ pub(super) fn reflow<'a>(
             .into());
         }
     }
-    let para = typeset::wrap(&pieces, width, first)?;
     let available = |i| if i == 0 { first } else { width };
-    spacing::align(
-        g,
-        &p.text,
-        &para,
-        |i| (p.block.align == Alignment::Justify).then(|| available(i)),
-        |i| dims[shaped.owners[i]].0,
-    )?;
+    let em = |i: usize| dims[shaped.owners[i]].0;
+    let para = if p.glues.is_empty() {
+        let para = typeset::wrap(&pieces, width, first)?;
+        spacing::align(
+            g,
+            &p.text,
+            &para,
+            |i| (p.block.align == Alignment::Justify).then(|| available(i)),
+            em,
+        )?;
+        para
+    } else {
+        super::glue::layout(p, index, g, em, pieces, available)?
+    };
     for (line_no, line) in para.lines.iter().enumerate() {
         let room = available(line_no);
         let slack = (room - line.columns) as f32;

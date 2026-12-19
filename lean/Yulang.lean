@@ -223,6 +223,7 @@ import Yulang.DeferredLayout
 import Yulang.CitationOrder
 import Yulang.JointLayout
 import Yulang.WeightedLayout
+import Yulang.Glue
 import Yulang.MethodArguments
 import Yulang.ReceiverIndex
 import Yulang.RoleAtUse

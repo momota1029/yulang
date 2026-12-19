@@ -9,6 +9,7 @@ const HEADER: &str = r#"<!doctype html>
 <title>Yumark</title>
 <style>
 body{margin:3rem auto;padding:0 1rem;max-width:36em;line-height:1.95;color:#182737;font-family:serif}
+p:has(>.fill){display:flow-root}
 p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .7em}
 table,svg{margin:1em auto}td{padding:0 1em}svg{display:block;max-width:100%}
 a{color:#006b68;text-underline-offset:.22em}
@@ -54,6 +55,7 @@ pub(super) fn render(
     let labels = Index::read(commands)?;
     let mut out = HEADER.to_string();
     let mut open = false;
+    let mut fill = false;
     let mut aligned = false;
     let mut ink = [0u8; 3];
     let mut size = 11;
@@ -66,6 +68,15 @@ pub(super) fn render(
     for (line, cmd) in commands.lines().enumerate() {
         let (op, value) = cmd.split_once(' ').unwrap_or((cmd, ""));
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
+        if fill
+            && matches!(
+                op,
+                "paragraph" | "display" | "align" | "sketch" | "grid" | "newline" | "glue"
+            )
+        {
+            out.push_str("</span>");
+            fill = false;
+        }
         if open && matches!(op, "paragraph" | "display" | "align" | "sketch" | "grid") {
             out.push_str("</p>\n");
             open = false;
@@ -185,6 +196,26 @@ pub(super) fn render(
                 .unwrap();
                 marker.clear();
             }
+            "glue" if open => {
+                // The browser owns line wrapping. Preserve natural widths
+                // and float a trailing group when explicitly asked to fill.
+                let glue = super::scene::glue(value).ok_or_else(fail)?;
+                let width = f64::from(glue.width) * f64::from(size) / 1000.;
+                if glue.stretch.limit.is_none() {
+                    write!(
+                        out,
+                        "<span class='fill' style='float:right;margin-left:{width}pt'>"
+                    )
+                    .unwrap();
+                    fill = true;
+                } else {
+                    write!(
+                        out,
+                        "<span{site} style='display:inline-block;width:{width}pt'></span>"
+                    )
+                    .unwrap();
+                }
+            }
             "newline" if open => out.push_str("<br>"),
             "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" if open => {
                 let (text, target) = labels.link(op, value)?;
@@ -274,6 +305,9 @@ pub(super) fn render(
             }
             _ => return Err(fail()),
         }
+    }
+    if fill {
+        out.push_str("</span>");
     }
     if open {
         out.push_str("</p>\n");

@@ -2536,6 +2536,9 @@ run_cmd do
 #print axioms Yulang.JointLayout.distribute
 #print axioms Yulang.JointLayout.Paper.correct
 #print axioms Yulang.JointLayout.Paper.impossible
+#print axioms Yulang.Glue.bounded
+#print axioms Yulang.Glue.saturated
+#print axioms Yulang.Glue.flush
 #print axioms Yulang.WeightedLayout.balanced
 #print axioms Yulang.WeightedLayout.Gap.best
 #print axioms Yulang.WeightedLayout.Sheet.correct

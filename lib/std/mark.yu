@@ -21,11 +21,10 @@ pub lemma_ref name = cite "lemma" name
 pub definition_ref name = cite "definition" name
 
 // Render the body once, outside the styles of both marks.
-pub proof({ink = current().ink, heading_font = current().fonts}, d: _ -> [typography] _) = {
+pub proof({ink = current().ink, heading_font = current().fonts}, d: _ -> [typography] _) =
     my body = fragment d
     my p = paper {site:"",}
     my start = color(with_family(p.render_inline "証明　", heading_font), ink)
-    my end = color(p.render_inline "　□", ink)
     my marked = case body.items:
         [first,..rest] -> if first.kind == "paragraph": [first] + start.items + rest
             else: (p.render_block start).items + body.items
@@ -36,6 +35,9 @@ pub proof({ink = current().ink, heading_font = current().fonts}, d: _ -> [typogr
     for part in body.items:
         if part.kind == "paragraph": &inline = true
         if part.kind == "display" or part.kind == "grid" or part.kind == "sketch": &inline = false
+    my gap = if $inline: "1000 * 1 1 0 0 1 keep" else: "0 * 1 1 0 0 1"
+    my space = span {font:current(),kind:"glue",content:gap,target:cite "" ""}
+    my mark = color(p.render_inline "□", ink)
+    my end = phrase {items:[space] + mark.items,}
     my tail = if $inline: end.items else: (p.render_block end).items
     rows {items:marked + tail,}
-}
