@@ -40,6 +40,7 @@ VS Code は `apps/vscode/dist` に上記の実行ファイルと書体を配置�
 sh web/playground/scripts/build-preview.sh
 u="${CARGO_TARGET_DIR:-target}/yumark-preview.html"
 node web/playground/scripts/check-paper-edit.mjs "$u"
+node web/playground/scripts/check-paper-commands.mjs "$u"
 node web/playground/scripts/check-slides.mjs "$u"
 node web/playground/scripts/check-preview.mjs "file://$(realpath "$u")"
 node web/playground/scripts/check-preview-archive.mjs "$u"
@@ -72,3 +73,19 @@ node web/playground/scripts/check-paper-edit.mjs web/playground/dist/yumark
 この入力で同期処理の時間は増えた。描画機会までと確定までの差は判別できない。
 描画機会は画面の実表示時刻と一致する保証がない。章が多い場合や他の端末の速度は未測定。
 次の調査では表示範囲の対応表の転送と確定画像の保存・復元を分けて測る。
+
+## 見出し・式・図表の原稿表記
+
+上の計測後に追加した操作を Chromium 159 の単一 HTML と配布用ビルドで検査した。
+見出し、番号付きの別行式、証明の内側の参照と式、キャプション付きの図をクリックし、
+原稿表記、カーソル、コンパイルと実行がともに 0 であることを調べた。
+前後の文字から左右キーで証明の内側の参照に入った。図の直後で Backspace を
+一度押しても原稿は変化せず、二度目で閉じ括弧が消えた。Escape で離れて初めて
+診断が出て、取り消すと原稿と位置の対応が全件復帰した。
+
+複数行の式に文字を加え、即時の仮表示と組版後の両方で、区切りを含む 4 行それぞれの
+両端の中点が版面中央から 0.1 pt 未満にあることを検査した。未変更の式や引用を開いた
+状態から書き出した PDF は開く前とバイト単位で一致した。
+日英の見本の短縮表記への移行では、どちらも 2 ページのまま、リンクは和文 22 件、
+英文 19 件。和文の対応表は図表の題の 30 字と内側の 2 呼び出しが加わり、
+配置 1272 件に対し 1663 件になった。
