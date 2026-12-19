@@ -1,0 +1,17 @@
+use std::mark::format::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+
+my example = drawing 24000 12000:
+    scope compose(translate(6000,4000), rotate 90):
+        scope scale(2,3):
+            with_pen pen(width=52.25, ink 0 97 112):
+                draw:line(pt(1/4,100), pt(200,600))
+                text_at(size=920.75, pt(400,300), "A < B & C")
+    draw:line(pt(300,300), pt(500,500))
+
+write_japanese(manuscript::get())
+
+...
+
+\example;

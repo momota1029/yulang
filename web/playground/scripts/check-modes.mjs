@@ -1,6 +1,7 @@
 // Test the production build. Nothing specific to composition is fetched
 // by the code tab, and switching modes must not throw away either editor.
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {checkCommandFix, checkInspection} from "./check-inspection.mjs";
 import {chromium} from "playwright-core";
 import {preview} from "vite";
@@ -203,8 +204,24 @@ try {
     await lang("en");
     await preview.locator('html[lang="en"] #pdf:enabled').waitFor();
     assert.equal(await src.inputValue(), enEdit);
+    // Changing the wave alters two drawings without moving the captions.
+    // A stale canvas or a paint over the previous path will fail the return trip.
+    await page.setViewportSize({width:1400,height:920});
+    await lang("ja");
+    await preview.locator('html[lang="ja"] #pdf:enabled').waitFor();
+    await tab("main");
+    const gallery = readFileSync(new URL("../../../examples/yumark_graphics/main.yu", import.meta.url), "utf8");
+    const paint = async frequency => {
+        await src.fill(gallery.replace("frequency = 4", "frequency = " + frequency));
+        await preview.locator("#pdf:enabled").waitFor();
+        return canvas.evaluate(c => c.toDataURL());
+    };
+    const flowers = await paint(4);
+    assert.ok(flowers !== await paint(3));
+    assert.ok(flowers === await paint(4));
+    await exportPDF();
     assert.deepEqual(errors,[]);
-    console.log("Header tabs, shared editor typography, file list, lazy resources, bilingual drafts, theme changes and PDF download OK");
+    console.log("Header tabs, shared editor typography, file list, lazy resources, bilingual drafts, theme changes, drawings and PDF download OK");
 } finally {
     await browser?.close();
     server.httpServer.close();

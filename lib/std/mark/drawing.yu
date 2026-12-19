@@ -91,16 +91,16 @@ my sine(x: float) =
         for d in [342,272,210,156,110,72,42,20,6]:
             &factor = 1 - z * $factor / d
         v * $factor
-my positive_turn(angle: float) =
+my reduced(angle: float) =
     if not (angle-angle == 0): builtin::abort "non-finite angle"
-    my a = turn: if angle < 0: -angle else: angle
-    if angle < 0: 360-a else: a
+    turn: if angle < 0: -angle else: angle
 pub sin_deg(angle: float) =
-    my a = positive_turn angle
+    my a = reduced angle
     my x = if a > 180: a-180 else: a
     my v = sine: if x > 90: 180-x else: x
-    if a > 180: -v else: v
-pub cos_deg(angle: float) = sin_deg(positive_turn(angle)+90)
+    my value = if a > 180: -v else: v
+    if angle < 0: -value else: value
+pub cos_deg(angle: float) = sin_deg(90 - reduced angle)
 pub rotate angle =
     my c = cos_deg angle
     my s = sin_deg angle
@@ -122,7 +122,7 @@ pub arc(p: point, radius: float, start: float, sweep: float) =
     my turn = if sweep < 0: -sweep else: sweep
     if not (turn > 0) or turn > 360: builtin::abort "arc sweep must be nonzero and at most one turn"
     my n = if turn > 270: 4 else if turn > 180: 3 else if turn > 90: 2 else: 1
-    my angle = positive_turn start
+    my angle = if start < 0: -reduced(start) else: reduced start
     my a = polar radius angle
     my delta = sweep/n
     my curves = nondet::list:
@@ -131,7 +131,10 @@ pub arc(p: point, radius: float, start: float, sweep: float) =
     path: [move_to: offset p a.x a.y] + curves
 
 pub ink(red: int, green: int, blue: int) = rgb {red:red, green:green, blue:blue}
-my channels(c: rgb) = c.red.show + " " + c.green.show + " " + c.blue.show
+my channel(n: int) =
+    if n < 0 or n > 255: builtin::abort "invalid drawing color"
+    n.show
+my channels(c: rgb) = channel(c.red) + " " + channel(c.green) + " " + channel(c.blue)
 my decimal(n: float) = n.show
 pub pen({width=60.0, fill=nil, dash=0.0, gap=0.0}, color: rgb) =
     my wash = case fill:

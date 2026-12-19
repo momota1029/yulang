@@ -2,6 +2,7 @@ use std::mark::format::*
 use std::mark::jlreq::*
 use std::mark::drawing::*
 use std::mark::diagram::*
+
 write_japanese(manuscript::get())
 
 ...

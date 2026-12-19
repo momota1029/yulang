@@ -57,14 +57,20 @@ pub connect(
 ) =
     my u = direction a.center b.center
     my n = normal u
-    my middle = between a.center b.center 0.5
-    my control = along middle n bend
-    my start = boundary a: direction a.center control
-    my tip = boundary b: direction b.center control
-    my end = direction control tip
+    // The midpoint between centers can lie inside the larger node.
+    // Use the visible chord for both the label and the control point.
+    my from = boundary a u
+    my to = boundary b: pt(-u.x,-u.y)
+    my control = along between(from,to,0.5) n bend
+    my start = if bend == 0: from else: boundary a: direction a.center control
+    my tip = if bend == 0: to else: boundary b: direction b.center control
     my length = (tip.x-start.x)*u.x + (tip.y-start.y)*u.y
     if head < 0 or not (length > head): builtin::abort "insufficient space for diagram connection"
-    my stop = along(tip, end, -head*0.75)
+    my end = if bend == 0: u else: direction control b.center
+    my tangent = (tip.x-control.x)*end.x + (tip.y-control.y)*end.y
+    if not (tangent > 0): builtin::abort "diagram control point inside target"
+    my inset = if bend == 0 or tangent > head: head*0.75 else: tangent*0.75
+    my stop = along(tip, end, -inset)
     my tool = pen(width=width, dash=dash, gap=gap, color)
     if bend == 0: paint tool: line start stop
     else:

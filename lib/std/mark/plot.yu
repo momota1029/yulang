@@ -2,16 +2,22 @@ use std::mark::drawing::*
 
 // Data has a mathematical y axis. Only this map inverts y, so tick labels
 // and arrowheads can be placed in the page's normal coordinate system.
-pub struct plane {low:point, high:point, frame:affine}
+pub struct plane {low:point, high:point, origin:point, corner:point}
 pub plot_area(top_left: point, bottom_right: point, low: point, high: point) =
     if not (high.x > low.x and high.y > low.y): builtin::abort "plot needs increasing data bounds"
     if not (bottom_right.x > top_left.x and bottom_right.y > top_left.y):
         builtin::abort "plot needs a positive frame"
-    my sx = (bottom_right.x-top_left.x)/(high.x-low.x)
-    my sy = (top_left.y-bottom_right.y)/(high.y-low.y)
-    my frame = matrix(sx,0,0,sy,top_left.x-low.x*sx,bottom_right.y-low.y*sy)
-    plane {low:low, high:high, frame:frame}
-pub project(g: plane, p: point) = transform g.frame p
+    my origin = pt(top_left.x, bottom_right.y)
+    my corner = pt(bottom_right.x, top_left.y)
+    plane {low:low, high:high, origin:origin, corner:corner}
+// Subtract in data coordinates before scaling. Expanding this to a*x+b
+// loses the offset for narrow windows far from zero.
+my project_axis(x:float, lo:float, hi:float, a:float, b:float) =
+    if x == hi: b else: a+(x-lo)/(hi-lo)*(b-a)
+pub project(g: plane, p: point) =
+    my x = project_axis(p.x, g.low.x, g.high.x, g.origin.x, g.corner.x)
+    my y = project_axis(p.y, g.low.y, g.high.y, g.origin.y, g.corner.y)
+    pt x y
 pub at_data(g, x, y) = project g: pt x y
 
 my zero(a: float, b: float) = if a > 0: a else: (if b < 0: b else: 0.0)

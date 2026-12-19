@@ -5,7 +5,7 @@ use std::mark::drawing::*
 use std::mark::diagram::*
 use std::mark::plot::*
 
-// Change the frequency to 3 or 5. All three plots share the same wave.
+// 4 を 3 や 5 に変えて、花とグラフを見比べる。
 my frequency = 4
 my ocean = ink 0 105 116
 my rust = ink 198 79 36
