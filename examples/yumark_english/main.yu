@@ -1,0 +1,23 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+
+// A narrow page for the field log. Each line has room for 17 em.
+my area = a4(leading=14, lines=14, trim_open=false, 17, 1)
+my base = body_style area 0
+my sheet = page_format {
+    width:234, height:256, inner:32, outer:32, top:32, bottom:32, leading:area.leading
+}
+my pages() = page_setup(area=measure_grid area, position="none", sheet)
+my settings = just:with_style pages() base
+article_output(output_path(), manuscript::get(), base, article_block, settings, area.leading)
+
+...
+
+\language("en", exceptions=["light-house", "instruments"]){
+
+On the first day our lighthouse keeper checks the instruments. A photograph of the horizon records each observation. We leave a day-by-day report at the café.
+
+Independent observations help us compare the recorded distances. At sunrise we estimate the separation between two buoys and draw a small triangle in the journal.
+
+}
