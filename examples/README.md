@@ -102,6 +102,16 @@ target/debug/yulang run examples/yumark_blocks.yu
 target/debug/yulang run examples/yumark_math.yu > /tmp/yumark-math.html
 ```
 
+## 図形・接続・グラフを組版する
+
+[一つの波から花を描く](yumark_graphics/README.md)は、同じ Yulang の関数から
+極座標の花と直交座標のグラフを描き、計算の手順を図で示す。
+`std::mark::drawing`、`diagram`、`plot` を使った一ファイルの例で、
+PDF、HTML、ライブプレビューに同じ原稿を使える。
+[定理・表・文献の使い分け](yumark_packages/README.md)も参照。
+
+## SVG を返す描画関数を自分で書く
+
 [可換図式の例](yumark_drawing.yu)の末尾には `\drawing({ … })` がある。
 中の `my a = node(60, 48, "A")` で頂点を置き、`arrow(a, b, "f")` で二点を結ぶ。
 単独の段落では幅 480、高さ 360 の SVG になる。前後に本文を添えると行内用の大きさになる。
