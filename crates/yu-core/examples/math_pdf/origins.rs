@@ -2,6 +2,10 @@
 //! Neither the text nor the ordinal of a paragraph identifies its origin.
 #[cfg(not(target_arch = "wasm32"))]
 mod panels;
+#[cfg(any(target_arch = "wasm32", test))]
+mod spelling;
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) use spelling::Spelling;
 
 use serde::Serialize;
 use std::{ops::Range, path::Path};
@@ -30,7 +34,9 @@ struct Site {
     consumed: usize,
 }
 
+#[derive(Clone)]
 struct Run {
+    spelling: bool,
     paragraph: usize,
     bytes: Range<usize>,
     sites: Vec<Site>,
@@ -251,6 +257,7 @@ impl Origins {
             site.span = site.span.start + site.consumed..site.span.start + last.consumed;
         }
         self.runs.push(Run {
+            spelling: false,
             paragraph,
             bytes,
             sites,
@@ -281,6 +288,11 @@ impl Origins {
             if r.paragraph != paragraph || r.bytes.start >= bytes.end {
                 break;
             }
+            // An attached note remains visible, but its glyphs are not
+            // additional copies of the first byte in the open command.
+            if anchor.is_some() && r.spelling {
+                continue;
+            }
             for site in r.sites.iter().rev() {
                 let (span, kind) = if site.literal {
                     let a = bytes.start.max(r.bytes.start) - r.bytes.start;
@@ -295,7 +307,7 @@ impl Origins {
                     };
                     (
                         offset(a) + gap(a, true)..offset(b) + gap(b, false),
-                        "literal",
+                        if r.spelling { "spelling" } else { "literal" },
                     )
                 } else {
                     (site.span.clone(), "embedding")
@@ -309,4 +321,41 @@ impl Origins {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn editing_one_scope_rebases_neighbors_and_note_anchors_in_different_units() {
+    use yu_core::typeset::pdf::mixed::Paragraph;
+
+    let input = r"\x()t";
+    let mut sites = Origins::new(true, Vec::new());
+    sites.enter("embed:0:4", input).unwrap();
+    sites.record(0, 0..1, None, input).unwrap();
+    sites.leave().unwrap();
+    sites.enter("text:4:5", input).unwrap();
+    sites.record(0, 1..2, Some("t"), input).unwrap();
+    sites.leave().unwrap();
+    let mut paragraphs = [Paragraph::default(), Paragraph::default()];
+    paragraphs[0].text("Xt");
+    paragraphs[1].bottom_at = Some((0, 1));
+    let text = r"\式(";
+    sites
+        .show_spelling(
+            &mut paragraphs,
+            Spelling {
+                file: None,
+                span: 0..4,
+                text,
+                display: false,
+            },
+        )
+        .unwrap();
+    assert_eq!(paragraphs[0].plain_text(), r"\式(t");
+    assert_eq!(paragraphs[1].bottom_at, Some((0, text.len())));
+    assert!(sites.runs[0].spelling);
+    assert_eq!(sites.runs[0].sites[0].span, 0..text.len());
+    let tail = text.len()..text.len() + 1;
+    assert_eq!(sites.runs[1].bytes, tail);
+    assert_eq!(sites.runs[1].sites[0].span, tail);
 }

@@ -233,6 +233,18 @@ function serve(session, region, body, heading, editorVersion) {
                     pending.proof = session.build(JSON.stringify(files), english);
                     if (!data.preedit) canonical = {files, english, proof: pending.proof};
                 }
+                // While editing a command, keep the original labels, notes
+                // and counters. Only replace the ink of the checked scope.
+                if (draft && canonical && !reset && canonical.english === data.english) {
+                    const {file, start, end, originalEnd} = data.spelling;
+                    const old = canonical.files[file], text = files[file];
+                    if (old && old.slice(0, start) === text.slice(0, start) &&
+                        old.slice(originalEnd) === text.slice(end) &&
+                        sameFiles(canonical.files, {...files, [file]: old})) {
+                        pending.display = session.reveal_as(canonical.proof, file, start, originalEnd,
+                            text.slice(start, end));
+                    }
+                }
                 // The Wasm reveal result already maps to the manuscript.
                 // Only the literal fallback needs JS range restoration.
                 if (data.spelling && !pending.display) {

@@ -54,6 +54,24 @@ try {
         return view.map.entries.filter(e => e.kind === "spelling").map(e =>
             new TextDecoder().decode(data.slice(e.source.start, e.source.end))).join("");
     });
+    async function centeredDisplay(expectedRows, instant = false) {
+        const offsets = await page.evaluate(instant => {
+            const frame = instant ? localPage : view;
+            const rows = new Map();
+            for (const {kind, placement: p} of frame.map.entries) {
+                if (kind !== "spelling") continue;
+                const key = [p.page, p.row].join("/");
+                const row = rows.get(key) || {left: p.left, right: p.right,
+                    center: frame.area.left[p.page % 2] + frame.area.width / 2};
+                row.left = Math.min(row.left, p.left);
+                row.right = Math.max(row.right, p.right);
+                rows.set(key, row);
+            }
+            return [...rows.values()].map(r => (r.left + r.right) / 2 - r.center);
+        }, instant);
+        assert.equal(offsets.length, expectedRows);
+        assert.ok(offsets.every(dx => Math.abs(dx) < .1), "display offsets " + offsets);
+    }
     async function typeset(act, draft = false) {
         const n = await page.evaluate(() => paints);
         await act();
@@ -313,14 +331,20 @@ try {
     await toggle.click();
     await typeset(() => click(block));
     assert.equal(await expanded(), block);
+    await centeredDisplay(1);
     assert.ok((await point("前文")).row < (await point(block)).row);
     assert.ok((await point(block)).row < (await point("後文")).row);
     assert.deepEqual(await exportPDF(), canonical);
     await typeset(() => click(many));
     assert.equal(await expanded(), many.replaceAll("\n", ""));
     assert.ok((await point("a &= b")).row < (await point("x &= y")).row);
+    await centeredDisplay(4);
     await click("x &= y");
+    const beforeDisplay = await page.evaluate(() => window.projections);
     await typeset(() => page.keyboard.insertText("2+"), true);
+    assert.ok(await page.evaluate(n => window.projections > n, beforeDisplay));
+    await centeredDisplay(4, true);
+    await centeredDisplay(4);
     assert.equal(await source.inputValue(), displays.replace("x &= y", "2+x &= y"));
     await typeset(() => page.keyboard.press("Control+z"));
     assert.equal(await source.inputValue(), displays);
@@ -329,14 +353,16 @@ try {
     await typeset(() => click(title));
     assert.equal(await expanded(), title);
     assert.deepEqual(await exportPDF(), canonical);
-    await typeset(() => click(numbered));
     for (const token of [numbered, tagged, citation]) {
-        if (token !== numbered) await click(token);
+        await typeset(() => click(token));
         const start = displays.indexOf(token);
-        assert.deepEqual(await selection(), [start, start + token.length]);
-        assert.equal(await expanded(), "");
+        assert.deepEqual(await selection(), [start + 1, start + 1]);
+        assert.equal(await expanded(), token.replaceAll("\n", ""));
+        if (token !== citation) await centeredDisplay(token.split("\n").length);
+        assert.deepEqual(await page.evaluate(() => [view.revealed, view.compile, view.execute]), [true, 0, 0]);
+        assert.deepEqual(await exportPDF(), canonical);
     }
-    await toggle.click();
+    await typeset(() => toggle.click());
     await typeset(() => page.locator("#language").selectOption("en"));
     assert.equal(await toggle.getAttribute("aria-label"), "Edit on page");
     assert.equal(await toggle.getAttribute("aria-pressed"), "false");

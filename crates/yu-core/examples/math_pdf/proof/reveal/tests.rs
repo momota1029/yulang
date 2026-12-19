@@ -80,6 +80,7 @@ $$
         (file, source, "$$x^2+1$$"),
         (file, source, "$$\na &= b \\\nx &= y\n$$"),
         (file, source, "$u+2$"),
+        (file, source, "$$:step\nc=d\n$$"),
         (file, source, r"\title: 題名"),
         ("child.yu", child, "$y$"),
     ] {
@@ -104,10 +105,23 @@ $$
     }
     let tag = "$$:step\nc=d\n$$";
     let start = source.split_once(tag).unwrap().0.encode_utf16().count();
-    assert!(
-        session
-            .reveal(&proof, file, start, start + tag.len())
-            .is_none()
+    let edit = session
+        .reveal_as(
+            &proof,
+            file,
+            start,
+            start + tag.len(),
+            Some("$$:new(".into()),
+        )
+        .unwrap();
+    assert_eq!((edit.frame.compile, edit.frame.execute), (0., 0.));
+    assert_eq!(
+        edit.entries
+            .iter()
+            .filter(|e| e.kind == "spelling")
+            .map(|e| e.source.len())
+            .sum::<usize>(),
+        7
     );
     assert!(session.reveal(&proof, file, start, usize::MAX).is_none());
     assert!(session.reveal(&proof, "missing.yu", 0, 3).is_none());

@@ -104,7 +104,7 @@ function textRect(offset) {
         probe.setStart(node, offset);
         probe.collapse(true);
         const rect = probe.getBoundingClientRect();
-        if (rect.height) return rect;
+        return rect.height ? rect : undefined;
     }
 }
 

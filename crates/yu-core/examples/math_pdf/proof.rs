@@ -455,6 +455,8 @@ impl Preview {
         };
         let texts = Rc::new(texts);
         let proof = layout.typeset(Input {
+            #[cfg(any(target_arch = "wasm32", test))]
+            edit: None,
             commands: &commands,
             source,
             files: script.render_sources(),
@@ -567,6 +569,8 @@ impl Preview {
             lines: &mut self.lines,
         }
         .typeset(Input {
+            #[cfg(any(target_arch = "wasm32", test))]
+            edit: None,
             commands: spelling.unwrap_or(&saved.commands),
             panels,
             source: &saved.source,
@@ -598,6 +602,8 @@ enum PanelPass<'a> {
 }
 
 struct Input<'a> {
+    #[cfg(any(target_arch = "wasm32", test))]
+    edit: Option<origins::Spelling<'a>>,
     #[cfg(not(target_arch = "wasm32"))]
     panels: PanelPass<'a>,
     source: &'a str,
@@ -615,6 +621,8 @@ struct Input<'a> {
 impl Layout<'_> {
     fn typeset(&mut self, input: Input<'_>) -> Result<Proof, Problem> {
         let Input {
+            #[cfg(any(target_arch = "wasm32", test))]
+            edit,
             #[cfg(not(target_arch = "wasm32"))]
             panels,
             commands,
@@ -642,6 +650,16 @@ impl Layout<'_> {
             &texts,
             bodies,
         )?;
+        #[cfg(any(target_arch = "wasm32", test))]
+        let paragraphs = if let Some(edit) = edit {
+            let mut display = paragraphs;
+            sites
+                .show_spelling(&mut display, edit)
+                .ok_or_else(|| "no continuous source scope".to_owned())?;
+            display
+        } else {
+            paragraphs
+        };
         #[cfg(not(target_arch = "wasm32"))]
         let (paragraphs, sources) = match panels {
             PanelPass::Resolve(script) => (paragraphs, sites.panel_sources(source, script)),

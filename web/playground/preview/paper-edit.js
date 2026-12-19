@@ -7,11 +7,21 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
     const owns = (map, entry) => (entry.file || map.file) === active();
     const caret = () => source.selectionDirection === "backward" ? source.selectionStart : source.selectionEnd;
 
-    // Replacing a declaration or citation could move the numbering of
-    // later items in the editing view. Let those sites open in source.
-    function numbered(text) {
-        return text.startsWith("$$:") ||
-            /\\(?:[\p{ID_Continue}]+::)*(?:label|tag|bib|bibliography|bibliography_with|note)(?!\p{ID_Continue})/u.test(text);
+    // Several origins can surround one glyph. Enter the innermost
+    // visible command, including one nested in a proof or caption.
+    function command(frame, entry) {
+        const bytes = encoder.encode(source.value);
+        const {start, end} = entry.source;
+        if (end > bytes.length) return;
+        const text = decoder.decode(bytes.subarray(start, end));
+        if (!/^(?:\\|\$|\[|#)/.test(text)) return;
+        const display = text.startsWith("$$");
+        const block = display || text.startsWith("#") || !frame.map.entries.some(e =>
+            e.placement.paragraph === entry.placement.paragraph && owns(frame.map, e) &&
+            (e.source.end <= start || e.source.start >= end));
+        const first = decoder.decode(bytes.subarray(0, start)).length;
+        const last = first + text.length;
+        return {file: active(), start: first, end: last, originalEnd: last, block, display};
     }
 
     function atCursor(frame) {
@@ -20,24 +30,24 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         const at = offset(caret());
         const {map} = frame;
         const visible = frame.slides?.length && desk.querySelector("canvas:not([hidden])");
-        const entry = map.entries.find(e => e.kind === "embedding" && owns(map, e) &&
-            (!frame.slides?.length || visible && e.placement.page === +visible.dataset.page) &&
-            e.source.start < at && at < e.source.end);
-        if (!entry) return;
-        const {start, end} = entry.source;
-        const bytes = encoder.encode(source.value);
-        const text = decoder.decode(bytes.subarray(start, end));
-        if (numbered(text) || !/^(?:\\|\$|\[)/.test(text)) return;
-        const display = text.startsWith("$$");
-        if (!display && text.includes("\n")) return;
-        const block = display || !map.entries.some(e => e.placement.paragraph === entry.placement.paragraph &&
-            owns(map, e) && (e.source.end <= start || e.source.start >= end));
-        // Do not guess the effects of a standalone function, chapter
-        // import or statement. Support plain title lines and mathematics.
-        if (block && !text.startsWith("$") &&
-            !/^\\(?:title|author|affiliation|abstract|keywords):[ \t]+[^$\\]+$/.test(text)) return;
-        const first = decoder.decode(bytes.subarray(0, start)).length;
-        return {file: active(), start: first, end: first + text.length, block, display};
+        let nearest;
+        for (const e of map.entries) {
+            if (e.kind !== "embedding" || !owns(map, e) ||
+                (frame.slides?.length && (!visible || e.placement.page !== +visible.dataset.page))) continue;
+            if (e.source.start < at && at < e.source.end &&
+                (!nearest || e.source.end - e.source.start < nearest.source.end - nearest.source.start)) nearest = e;
+        }
+        if (!nearest) return;
+        const next = command(frame, nearest);
+        if (!next) return;
+        // The body of a proof stays directly editable. A title or a
+        // heading is one line command, including its literal text.
+        const raw = source.value.slice(next.start, next.end);
+        if (!raw.startsWith("#") && raw.includes("{") &&
+            map.entries.some(e => e.kind === "literal" && owns(map, e) &&
+                e.source.start <= at && at <= e.source.end && nearest.source.start < e.source.start &&
+                e.source.end < nearest.source.end)) return;
+        return next;
     }
 
     // A row can contain a tall equation or several font sizes. Use the
@@ -166,6 +176,23 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
             toggle(false);
             return;
         }
+        // A first deletion against a closed command exposes its spelling.
+        // The next key goes through the native undo and composition stack.
+        if (!spelling && !e.altKey && !e.ctrlKey && !e.metaKey &&
+            (e.key === "Backspace" || e.key === "Delete") && source.selectionStart === source.selectionEnd) {
+            const frame = current(), back = e.key === "Backspace", at = offset(caret());
+            const edge = back ? "end" : "start";
+            const hit = frame?.map.entries.find(item => item.kind === "embedding" &&
+                owns(frame.map, item) && item.source[edge] === at);
+            const next = hit && command(frame, hit);
+            if (next) {
+                e.preventDefault();
+                motion.reset();
+                spelling = next;
+                update();
+                return;
+            }
+        }
         if (!e.key.startsWith("Arrow") || e.altKey || e.ctrlKey || e.metaKey) {
             motion.reset();
             return;
@@ -239,7 +266,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
             // Keep the interval editable even while its delimiters are
             // unbalanced, but never consume an edit in the surrounding text.
             const raw = value.slice(start, stop);
-            if (stop <= start || (!spelling.display && raw.includes("\n")) ||
+            if (stop <= start || (!spelling.block && raw.includes("\n")) ||
                 !value.startsWith(previous.slice(0, start)) || !value.endsWith(previous.slice(end))) {
                 spelling = undefined;
             } else spelling.end = stop;

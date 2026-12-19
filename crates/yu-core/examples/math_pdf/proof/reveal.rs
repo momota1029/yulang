@@ -14,6 +14,19 @@ impl Preview {
     /// UTF-16 offsets in the original textarea. Unsupported output falls
     /// back to the isolated editor without publishing a partial view.
     pub fn reveal(&mut self, proof: &Proof, file: &str, start: usize, end: usize) -> Option<Proof> {
+        self.reveal_as(proof, file, start, end, None)
+    }
+
+    /// Replace a checked source scope by its current (possibly invalid)
+    /// spelling. The original commands still supply labels and counters.
+    pub fn reveal_as(
+        &mut self,
+        proof: &Proof,
+        file: &str,
+        start: usize,
+        end: usize,
+        text: Option<String>,
+    ) -> Option<Proof> {
         let saved = proof.captured.as_ref()?;
         if proof.entry != self.entry || !Rc::ptr_eq(&self.tables, &proof.edition.tables) {
             return None;
@@ -40,7 +53,17 @@ impl Preview {
             start,
             end,
         };
-        target.project(proof, original, &saved.commands, child, |commands| {
+        let raw = original.get(start..end)?;
+        if !raw.starts_with(['\\', '$', '[', '#'])
+            || !proof.entries.iter().any(|e| {
+                e.kind == "embedding"
+                    && e.source == (start..end)
+                    && e.file().unwrap_or_else(|| Path::new(&self.entry)) == Path::new(file)
+            })
+        {
+            return None;
+        }
+        let mut render = |commands: &str, edit: Option<origins::Spelling<'_>>| {
             Layout {
                 entry: &self.entry,
                 fonts: &self.fonts,
@@ -48,6 +71,7 @@ impl Preview {
                 lines: &mut self.lines,
             }
             .typeset(Input {
+                edit,
                 commands,
                 source: &saved.source,
                 files: &saved.files,
@@ -62,7 +86,22 @@ impl Preview {
                 panels: PanelPass::Transient,
             })
             .ok()
-        })
+        };
+        if text.is_none()
+            && !raw.starts_with("$$")
+            && let Some(view) = target.project(proof, original, &saved.commands, child, |cmd| {
+                render(cmd, None)
+            })
+        {
+            return Some(view);
+        }
+        let edit = origins::Spelling {
+            file: child.map(|_| Path::new(file)),
+            span: start..end,
+            text: text.as_deref().unwrap_or(raw),
+            display: raw.starts_with("$$"),
+        };
+        render(&saved.commands, Some(edit))
     }
 }
 
