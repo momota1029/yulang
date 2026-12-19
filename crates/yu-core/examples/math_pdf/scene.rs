@@ -614,6 +614,14 @@ impl Scene {
         if let Some((_, origins)) = mapping {
             origins.finish()?;
         }
+        // Article divisions stay whole and bind to the next body block
+        // only when one exists. Attached notes are never that successor.
+        if let Some(last) = paragraphs.last_mut()
+            && last.heading.is_some()
+            && last.keep_whole
+        {
+            last.keep_next = false;
+        }
         paragraphs.extend(notes);
         Ok((scene, paragraphs, labels))
     }
@@ -831,6 +839,32 @@ mod tests {
             paths.push((x, y, path.to_string()));
         });
         assert_eq!(paths, [(0., -401., "M5 5L500.125 400".into())]);
+    }
+
+    #[test]
+    fn only_terminal_article_headings_relax_the_keep_with_next_block() {
+        let section = "paragraph\nrunning section End\nheading End\nwhole\nkeep";
+        let chapter = "paragraph\nrunning chapter Start\nheading Start\nwhole\nkeep";
+        let (_, sole) = Scene::flow(section, &[], 8).unwrap();
+        assert!(sole[0].keep_whole && !sole[0].keep_next);
+
+        let open = format!("{chapter}\nitem 0 -\nparagraph\ntext Item\nbottom 8 * Note\nlist-end");
+        let (_, p) = Scene::flow(&format!("{open}\n{section}"), &[], 8).unwrap();
+        assert!(p[0].keep_whole && p[0].keep_next);
+        assert!(p[2].keep_whole && !p[2].keep_next);
+        assert!(p[3].bottom_at.is_some());
+
+        // Generic keep constraints remain strict, even after a "heading"
+        // command. Captions and theorems also emit that inline command.
+        for other in [
+            "paragraph\nheading Caption\nwhole\nkeep",
+            "paragraph\ntext End\nkeep",
+            "paragraph\nrunning section Title\nheading Title\nkeep",
+            "intertext Note",
+        ] {
+            let (_, body) = Scene::flow(other, &[], 8).unwrap();
+            assert!(body[0].keep_next, "{other}");
+        }
     }
 
     #[test]
