@@ -61,6 +61,64 @@ fn balanced_columns_resume_under_a_spanning_figure_and_its_caption() {
 }
 
 #[test]
+fn repeated_panels_restart_both_columns_after_a_full_opening_page() {
+    // One full opening page, then ten pages with two pairs of columns,
+    // a note and two indivisible panels each.
+    let mut rows = body(121);
+    rows[0].up = 17;
+    let mut ps = vec![Paragraph::default(); rows.len()];
+    for start in (1..rows.len()).step_by(12) {
+        rows[start].extra = 2;
+        for panel in [start + 4, start + 10] {
+            ps[panel].full_width = true;
+            ps[panel + 1].full_width = true;
+            rows[panel + 1].locked = true;
+        }
+    }
+    let regions = plan(&mut rows, metrics(18), 1, 0, &ps).unwrap();
+    assert_eq!(regions.len(), 1 + 10 * 6);
+    assert!(regions[0].new_page && regions[0].end == 1);
+    for (i, page) in regions[1..].chunks_exact(6).enumerate() {
+        assert!(page[0].new_page && page[1..].iter().all(|r| !r.new_page));
+        assert_eq!(page[5].end, 1 + 12 * (i + 1));
+        assert_eq!((page[2].top, page[3].top, page[5].top), (6, 10, 14));
+        assert_eq!(page[0].bottom, 6);
+        assert!(page[1].right && page[4].right);
+    }
+}
+
+#[test]
+fn balance_uses_only_slack_after_the_caption_and_following_text() {
+    let run = |height| {
+        let mut rows = body(7);
+        for r in &mut rows {
+            r.up = 8;
+            r.down = 2;
+        }
+        rows[1].before = 20;
+        rows[2].extra = 16;
+        rows[3].up = 17;
+        rows[3].down = 3;
+        rows[4].locked = true;
+        let mut ps = vec![Paragraph::default(); 7];
+        ps[3].full_width = true;
+        ps[4].full_width = true;
+        let m = Metrics {
+            leading: NonZeroU32::new(17).unwrap(),
+            ..metrics(height)
+        };
+        let regions = plan(&mut rows, m, 0, 0, &ps).unwrap();
+        assert_eq!(regions.iter().filter(|r| r.new_page).count(), 1);
+        assert_eq!(regions.last().unwrap().end, 7);
+        (regions[0].end, regions[2].top)
+    };
+    // Heights 47/26 are closer than 10/43. The panel and caption need
+    // 36 units, then seven units of clearance and a ten-unit text band.
+    assert_eq!(run(100), (2, 47));
+    assert_eq!(run(99), (1, 43));
+}
+
+#[test]
 fn a_panel_that_just_misses_keeps_its_caption_and_drops_its_opening_space() {
     let run = |height| {
         let mut rows = body(6);
@@ -153,7 +211,21 @@ fn partial_search_matches_all_legal_column_splits() {
                     let mut actual = Vec::new();
                     layout.partial(i, band, n, room, |j| actual.push(j));
                     let expected: Vec<_> = (i + 1..n)
-                        .filter(|&j| !layout.locked(j) && layout.fit(i, j, band, room).is_some())
+                        .filter(|&j| {
+                            !layout.locked(j)
+                                && layout
+                                    .fit(
+                                        Band {
+                                            start: i,
+                                            end: j,
+                                            ..band
+                                        },
+                                        room,
+                                        false,
+                                        Aim::FillLeft,
+                                    )
+                                    .is_some()
+                        })
                         .collect();
                     assert_eq!(
                         actual, expected,
