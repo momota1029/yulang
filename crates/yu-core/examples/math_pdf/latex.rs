@@ -337,7 +337,12 @@ impl Paper {
                         return Err("unsupported list depth".into());
                     }
                     let env = if n == "-" { "itemize" } else { "enumerate" };
-                    if kind == "list-start" {
+                    // Only the first outer item carries list-start. Nested lists
+                    // and changes of marker open an environment at their own depth.
+                    if lists.is_empty() && kind != "list-start" {
+                        return Err("unmatched list item".into());
+                    }
+                    if kind == "list-start" || lists.get(depth) != Some(&env) {
                         close_lists(&mut lists, depth, body);
                         writeln!(body, "\n\\begin{{{env}}}").unwrap();
                         if n != "-" {
@@ -354,9 +359,6 @@ impl Paper {
                         lists.push(env);
                     } else {
                         close_lists(&mut lists, depth + 1, body);
-                        if lists.last() != Some(&env) {
-                            return Err("unmatched list item".into());
-                        }
                     }
                     writeln!(body, "\\item {}", take_text(&mut spans, index)?).unwrap();
                 }
@@ -510,6 +512,27 @@ mod tests {
         assert!(
             export("language-start 1 \n\n|en\tfoo}\\input{bar\nlanguage-end 1 \n\n|\n").is_err()
         );
+    }
+
+    #[test]
+    fn nested_lists_follow_item_depth_and_marker_kind() {
+        let out = export(concat!(
+            "list-start 1 \n\n|0 9\ntext 1 \n\n|Outer\n",
+            "list-item 1 \n\n|1 -\ntext 1 \n\n|Inner\n",
+            "list-item 1 \n\n|2 -\ntext 1 \n\n|Child\n",
+            "list-item 1 \n\n|1 -\ntext 1 \n\n|Next\n",
+            "list-item 1 \n\n|1 3\ntext 1 \n\n|Third\n",
+            "list-item 1 \n\n|0 10\ntext 1 \n\n|Last\n",
+        ))
+        .unwrap();
+        assert_eq!(out.matches("\\begin{itemize}").count(), 2);
+        assert_eq!(out.matches("\\begin{enumerate}").count(), 2);
+        assert!(out.contains("\\setcounter{enumi}{8}"));
+        assert!(out.contains("\\setcounter{enumii}{2}"));
+        assert!(out.contains("\\end{itemize}\n\\item Next"));
+        assert!(out.contains("\\end{enumerate}\n\\item Last"));
+        assert!(export("list-item 1 \n\n|0 -\n").is_err());
+        assert!(export("list-start 1 \n\n|0 -\nlist-item 1 \n\n|2 -\n").is_err());
     }
 
     #[test]
