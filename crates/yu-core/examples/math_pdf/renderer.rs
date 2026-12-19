@@ -19,7 +19,7 @@ mod texts;
 pub use canvas::{Item, Vector};
 pub(super) use export::latex as export_latex;
 pub use origins::Entry;
-pub use proof::{Frame, Problem, TextArea};
+pub use proof::{Frame, PlacedArea, Problem, TextArea};
 pub(super) use proof::{Preview, Proof};
 pub use spelling::Reveal;
 

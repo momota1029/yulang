@@ -5,7 +5,7 @@
 #[path = "../examples/math_pdf/renderer.rs"]
 mod renderer;
 use crate::effect::nominal::syntax::script::ManuscriptSession;
-pub use renderer::{Entry, Frame, Item, Problem, Reveal, TextArea, Vector};
+pub use renderer::{Entry, Frame, Item, PlacedArea, Problem, Reveal, TextArea, Vector};
 use renderer::{Preview, Proof};
 use std::{
     collections::{HashMap, HashSet},
