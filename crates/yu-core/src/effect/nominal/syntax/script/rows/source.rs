@@ -693,6 +693,26 @@ fn bind_parameter(
                     if let Err(e) = annotate_parameter(d, g, id, &ty, variables)? {
                         return Some(Err(e));
                     }
+                    if !shadow
+                        && name != "_"
+                        && let Some(owner) = g.declared_owner(id)
+                        && ty.first_child().is_none()
+                        && d.link.is_none_or(|link| link.flat)
+                        && let Some(token) = tokens(&ty).next()
+                        && token.kind() == K::Identifier
+                        && token.text() == owner
+                        && tokens(&ty).count() == 1
+                        && !d.bundled.has_structure(owner)
+                        && d.shapes.get(owner).is_some_and(|shape| shape.named_struct)
+                        && d.attached
+                            .layouts
+                            .get(owner)
+                            .is_some_and(|layout| layout.arity == 0)
+                        && let Some(declaration) =
+                            node.ancestors().find(|n| n.kind() == K::BindingStatement)
+                    {
+                        g.written_structure_inputs.insert(id, declaration);
+                    }
                     id
                 }
             } else {

@@ -267,6 +267,9 @@ pub(super) struct Graph {
     // explicit computation annotation on a formal parameter.
     // Transported computations are not new formal bindings.
     pub written_computation_inputs: PortSet,
+    // A written structure input belongs to its original declaration.
+    // This tracks the source binding, not a constructed nominal value.
+    pub written_structure_inputs: PortMap<Node>,
     // A common input sends the computation to each alternative.
     // Permissions and subtraction belong to the individual paths.
     alternatives: HashMap<Id, Vec<Id>>,

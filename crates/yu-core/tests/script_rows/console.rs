@@ -111,6 +111,78 @@ good()",
 }
 
 #[test]
+fn unused_display_of_a_direct_written_structure_formal_is_rejected() {
+    let header = "struct item {n:int}\npub f(x:item) = x.show";
+    let dormant = format!("{header}\n7");
+    let called = format!("{header}\nf(item {{n:1,}})");
+    let at = header.find(".show").unwrap();
+    let p = Prelude::standard().unwrap();
+    for source in [&dormant, &called] {
+        for error in [
+            p.inspect_script(source.as_str().into())
+                .err()
+                .expect(source),
+            p.compile_script(source.as_str().into())
+                .err()
+                .expect(source),
+        ] {
+            assert_eq!(
+                error.cause,
+                Cause::Unsupported(yu_syntax::SyntaxKind::FieldTail)
+            );
+            assert_eq!(error.range, at..at + ".show".len());
+        }
+    }
+    let mut cli = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["check", "--types", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(cli.stdin.take().unwrap(), "{dormant}").unwrap();
+    let output = cli.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains(&format!(":{at}..{}: Unsupported(FieldTail)", at + 5)));
+}
+
+#[test]
+fn a_written_formal_preserves_other_display_and_reference_paths() {
+    for (source, root) in [
+        (
+            "struct item {show:int}\npub f(x:item) = x.show\nf(item {show:1,})",
+            "1",
+        ),
+        (
+            "struct item {n:int} with:
+    our s.show = s.n.show
+pub f(x:item) = x.show
+f(item {n:1,})",
+            r#""1""#,
+        ),
+        ("pub f(x:{n:int}) = x.show\nf {n:1,}", r#""{n: 1}""#),
+        (
+            "pub f(x:(int, bool)) = x.show\nf((1,true))",
+            r#""(1, true)""#,
+        ),
+        (
+            "pub f(x:bool) = (if x: 1 else: true).show\n(f true, f false)",
+            r#"("1", "true")"#,
+        ),
+        (
+            "enum mark:\n    up\npub f(x:mark) = x.show\nf(mark::up)",
+            r#""up""#,
+        ),
+        ("pub f(&x) = $x\n{my $n=7; f(&n)}", "7"),
+    ] {
+        outputs(source, &[root], "");
+    }
+    check("pub f x = x.show", &[("f", "'a -> str where 'a: Display")]);
+}
+
+#[test]
 fn stored_display_waits_for_the_whole_module() {
     let decl = "my id x=x\nour p=id say";
     let err = Prelude::standard()

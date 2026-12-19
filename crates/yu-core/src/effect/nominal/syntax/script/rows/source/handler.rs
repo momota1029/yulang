@@ -1200,7 +1200,13 @@ pub(super) fn resolve(
                 if matches!(name.as_str(), "show" | "say")
                     && !d.effects.catalog.has_method(name)
                     && solved.empty_receiver(dot.action)
-                    && let Some(owner) = g.closed_structure(dot.value)
+                    && let Some(owner) = g.closed_structure(dot.value).or_else(|| {
+                        if name == "show" {
+                            written_display_receiver(g, &dot)
+                        } else {
+                            None
+                        }
+                    })
                     && d.shapes.contains_key(owner)
                     && d.bundled.defining_scope(owner, &dot.node)
                     && (name == "show"
@@ -1477,6 +1483,21 @@ fn tuple_with_alias(node: &Node) -> Option<(Node, Vec<String>)> {
     }
     let [(head, aliases)] = pattern::alternatives(&node).ok()?.try_into().ok()?;
     (head.kind() == K::ParenthesizedPattern && syntax::comma(&head)).then_some((head, aliases))
+}
+
+// A plain formal at the head of its own expression body cannot be
+// a local alias or a similarly named value in a nested lexical frame.
+fn written_display_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
+    let declaration = g.written_structure_inputs.get(&dot.value)?;
+    let receiver = dot.node.prev_sibling()?;
+    if receiver.kind() != K::IdentifierExpression || receiver.prev_sibling().is_some() {
+        return None;
+    }
+    let body = dot.node.parent()?.parent()?;
+    if body.kind() != K::BindingBody || body.parent().as_ref() != Some(declaration) {
+        return None;
+    }
+    g.declared_owner(dot.value)
 }
 
 fn formatting_role(d: &Driver<'_>, name: &str) -> Option<Formatting> {
