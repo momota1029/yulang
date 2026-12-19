@@ -109,6 +109,44 @@ def preview(send, revision, source, x):
     return (origin, p["left"]), limits, second
 
 
+def check_live_boxes(send):
+    source = r"""use std::mark::format::*
+use std::mark::slides::*
+use std::mark::typeset::*
+
+my on_page() = layout::here().show + " / " + layout::pages().show
+write_presentation manuscript::get()
+
+...
+
+\slide[First]{
+\place(x=400, y=90, width=240, height=180){In the panel.}
+
+A $sqrt(9)$ here. \defer(sample="0", html="", on_page)
+
+More words. \glue(stretch=500, shrink=100, 250) Some text.
+}
+
+\slide[Second]{
+More on \defer(sample="0", html="", on_page)
+}
+"""
+    start = source.encode().index(b"$sqrt")
+    reply = send("build", 3, changes={"main.yu": source}, english=True,
+                 reveal={"file": "main.yu", "start": start, "end": start + len("$sqrt(9)$")})
+    assert "error" not in reply, reply
+    panels = json.loads(reply["info"])["area"]["panels"]
+    panel, = panels
+    assert panel == dict(page=0, first=1, end=2, x=400, y=90, width=240, height=180, wrap=True)
+    view = send("view", 3, first=0, end=2)
+    first, second = ["".join(run[-1] for run in page) for page in view["selection"]]
+    assert "In the panel." in first and "1 / 2" in first and "2 / 2" in second
+    draft = send("draft", 3, page=0, text="$sqrt(" + "a b " * 46)
+    info = json.loads(draft["info"])
+    assert draft["deferred"] >= 2 and info["compile"] == info["execute"] == 0
+    assert info["area"]["panels"] == panels and info["count"] == 2
+
+
 def check(binary, canvas, folder):
     src = folder / "main.yu"
     original = SOURCE.read_text(encoding="utf-8")
@@ -148,10 +186,23 @@ def check(binary, canvas, folder):
             for a, b in zip(native, previewed):
                 assert abs(a - b) < EPS, (native, previewed)
         assert fixed == after, "wrap=false changed the second slide's text positions"
+        check_live_boxes(send)
 
     powerpoint(export(".pptx"))
     beamer(export(".tex"))
     export(".other", error="expected a .pdf, .pptx or .tex")
+    for writer, suffix, prefix in [
+        ("write_slides", ".pdf", b"%PDF"),
+        ("write_pptx", ".pptx", b"PK"),
+        ("write_beamer", ".tex", b"% !TeX"),
+    ]:
+        # A fixed writer owns the default extension and honours a literal
+        # destination even when its suffix does not match that extension.
+        single = folder / (writer + ".yu")
+        single.write_text(original.replace("write_presentation", writer), encoding="utf-8")
+        subprocess.run([binary, single], cwd=folder, check=True, timeout=90)
+        assert single.with_suffix(suffix).read_bytes().startswith(prefix)
+        assert export(".dat", single.read_text(encoding="utf-8")).read_bytes().startswith(prefix)
     header = original.split("...", 1)[0] + "...\n\n"
     place = r"\place(x=40,y=80,width=170,height=85){短文}"
     for body, message in [
