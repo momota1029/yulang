@@ -2,8 +2,8 @@
 
 [本の目次](examples/book.yu)は、ボタンと MCP クライアントから同じ操作を呼び出す。
 画面は Yumark で書き、操作と親の handler は Yulang で書く。
-この試作で画面を受け取るのは Rust のライブラリと検査用の CLI である。
-GPUI への表示とエディタ部品の接続は[次の段階](../../notes/design/2026-12-19-yumark-app.md)で扱う。
+画面は Rust ライブラリと CLI で検査できる。fuzukue の試作版は同じ木を GPUI で表示する。
+両者の役割は[アプリの設計メモ](../../notes/design/2026-12-19-yumark-app.md)を参照。
 
 ## 試す
 
@@ -40,6 +40,29 @@ cargo run --locked -p yumark-app -- serve "$book"
 通信の対象は MCP 2025-11-25 の[初期化](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、
 [標準入出力](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)、
 [ツール](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)と ping である。
+
+## ネイティブエディタから接続する
+
+fuzukue の［アプリ］は、タブごとに `yumark-app desk` をファイル引数なしで起動する。
+クライアントの環境変数 `FUZUKUE_YUMARK_APP` にこの実行ファイルの絶対パスを指定する。
+見本の `book.yu` を開き、［アプリ］で［章を追加］を押す。次にソースの
+`[章を追加]` を `[新規章]` に変えると、追加済みの章を保ったまま表示が変わる。
+右側のエディタは選択とコピーができる読み取り専用の表示である。
+
+このコマンドは標準入出力で UTF-8 の JSON を 1 行ずつ受け渡す。
+クライアントは応答を受け取ってから次の要求を出す。
+
+```jsonl
+{"op":"reload","source":"…編集中のソース全文…"}
+{"op":"click","revision":1,"id":"add"}
+```
+
+最初の `reload` でアプリを作り、以降は同じ VM の状態を保って再読込する。
+`click` は表示時の版とボタン ID を指定する。操作名と引数はその版の画面から取得する。
+成功応答は `show` と同じ `revision` と `screen`、失敗応答は `error` だけを持つ。
+失敗時には前回の画面と版が引き続き使える。入力上限は JSON に変換した後の 1 行 4 MiB。
+標準入力を閉じるとタブの状態も終了する。別途起動した `serve` とは状態を共有しない。
+実際にプロセスを 2 つ起動する[通信テスト](tests/desk.rs)で分離と復旧を確認できる。
 
 ## 操作の定義と公開
 
