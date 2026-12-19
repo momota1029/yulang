@@ -257,7 +257,19 @@ def check_statements(binary, folder):
         assert [text for _, text in headings] == ["定義1", "補題2", "定理3"]
         links = re.findall(r"<a href='#(p\d+)'[^>]*>([^<]*)</a>", page)
         assert links == [headings[i] for i in (2, 1, 0, 1)]
-        assert page.count("証明　") == page.count("　□") == 2
+        # Each proof owns one right-aligned mark, even across a display.
+        # The 10 pt body uses a one-em minimum gap, supplied by glue.
+        body = ET.fromstring(page[page.index("<body>"):page.index("</body>") + len("</body>")])
+        starts = [s.attrib["data-source"] for s in body.iter("span") if s.text == "証明　"]
+        assert len(set(starts)) == len(starts) == page.count("□") == 2
+        ends = []
+        for fill in body.findall("./p/span[@class='fill'][last()]"):
+            style = dict(item.split(":", 1) for item in fill.attrib["style"].split(";") if item)
+            assert style["float"] == "right" and style["margin-left"] == "10pt"
+            [mark] = fill
+            assert mark.text == "□" and "".join(fill.itertext()) == "□"
+            ends.append(mark.attrib["data-source"])
+        assert ends == starts
         for old, new, message in [
             ('theorem_ref("square")', 'lemma_ref("square")',
              'label "square" belongs to theorem, expected lemma'),
