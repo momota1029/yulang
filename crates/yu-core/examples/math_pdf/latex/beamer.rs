@@ -128,6 +128,18 @@ fn render_step(
         )
         .unwrap();
         if let [panel] = content
+            && panel.kind == "slide-image"
+        {
+            let name = &panel.text;
+            if !super::super::scene::valid_image_name(name) {
+                return Err("expected a sibling PNG or JPEG filename".into());
+            }
+            // Keep the checked basename relative to the TeX build directory.
+            // Only the image dimensions are fitted; wrapping uses the whole panel.
+            writeln!(layers, r"\vbox to {height}bp{{\vss\hbox to {width}bp{{\hss\includegraphics[width={width}bp,height={height}bp,keepaspectratio]{{{name}}}\hss}}\vss}}%").unwrap();
+        } else if content.iter().any(|s| s.kind == "slide-image") {
+            return Err("image requires its own placed rectangle".into());
+        } else if let [panel] = content
             && matches!(panel.kind, "drawing" | "sketch" | "grid")
         {
             let graphics = panels::render(panel.kind, &panel.text)?;

@@ -5,10 +5,18 @@ use super::*;
 use std::ops::Range as Span;
 
 pub(in super::super) struct Call {
+    kind: Kind,
     slot: Option<usize>,
     command: Option<Span<usize>>,
     // Relative to the command, whose body and preceding prose can move.
     literals: Option<[Span<usize>; 2]>,
+}
+
+#[derive(PartialEq)]
+enum Kind {
+    Place,
+    Slide,
+    Pause,
 }
 
 impl Call {
@@ -23,6 +31,14 @@ impl Call {
 }
 
 impl Script {
+    /// Resolved slide boundaries for matching against the actual render trace.
+    #[doc(hidden)]
+    pub fn slide_calls(&self) -> impl Iterator<Item = (Span<usize>, bool)> + '_ {
+        self.panel_calls.iter().filter_map(|call| {
+            (call.kind != Kind::Place).then_some((call.command.clone()?, call.kind == Kind::Pause))
+        })
+    }
+
     /// Source range and command-relative integer tokens for the native editor.
     #[doc(hidden)]
     pub fn panel_calls(
@@ -30,6 +46,7 @@ impl Script {
     ) -> impl Iterator<Item = (Span<usize>, Option<[Span<usize>; 2]>)> + '_ {
         self.panel_calls
             .iter()
+            .filter(|call| call.kind == Kind::Place)
             .filter_map(|call| Some((call.command.clone()?, call.literals.clone())))
     }
 }
@@ -58,17 +75,35 @@ impl Driver<'_> {
     ) -> Option<Call> {
         let chain = tail.parent()?;
         let command = chain.parent()?;
-        if command.kind() != K::YmInlineRef || env.get("place").is_some() {
+        let head = chain.first_child()?;
+        if command.kind() != K::YmInlineRef || head.kind() != K::IdentifierExpression {
             return None;
         }
-        let [head, _] =
-            super::super::super::children(&chain, [K::IdentifierExpression, K::CallTail]).ok()?;
+        let name = identifier(&head).ok()?;
+        let kind = match &*name {
+            "place" if args.named_end > 0 => Kind::Place,
+            "slide" => Kind::Slide,
+            "pause" => Kind::Pause,
+            _ => return None,
+        };
         let (def, 0) = callee.definition()? else {
             return None;
         };
         let link = self.link?;
-        if identifier(&head).ok()? != "place"
-            || link.at(def.position?).program() != Some(ScriptModule::Slides)
+        if link.at(def.position?).program() != Some(ScriptModule::Slides) {
+            return None;
+        }
+        let depth = command
+            .ancestors()
+            .skip(1)
+            .filter(|n| n.kind() == K::YmInlineRef)
+            .count();
+        if env.get(&name).is_some()
+            || (kind == Kind::Slide && depth != 0)
+            || (kind == Kind::Pause && depth != 1)
+            || (kind == Kind::Place
+                && super::super::super::children(&chain, [K::IdentifierExpression, K::CallTail])
+                    .is_err())
             || !matches!(link.source_of(&command), Some(None))
             || !command.ancestors().any(|node| node.kind() == K::Manuscript)
         {
@@ -94,6 +129,7 @@ impl Driver<'_> {
         };
         let literals = token("x").zip(token("y")).map(|(x, y)| [x, y]);
         Some(Call {
+            kind,
             slot,
             command: Some(range),
             literals,

@@ -6,7 +6,7 @@ publish = false
 
 [features]
 syntax = ["dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc"]
-pdf = ["dep:yumark-editor", "dep:hypher", "dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:zip"]
+pdf = ["dep:yumark-editor", "dep:hypher", "dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:png", "dep:zune-jpeg", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:zip"]
 # Used only by the Wasm preview example during local packaging.
 preview-cache = []
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
@@ -20,7 +20,6 @@ biblatex = { version = "0.12", optional = true }
 toml = { version = "1.2", default-features = false, features = ["std", "parse", "preserve_order", "serde"], optional = true }
 rustc-hash = { version = "2", optional = true }
 smallvec = { version = "1", features = ["union"] }
-krilla = { version = "0.8.2", default-features = false, optional = true }
 rustybuzz = { version = "0.20.1", optional = true }
 http = { version = "1", optional = true }
 unicode-ident = { version = "1", optional = true }
@@ -41,8 +40,14 @@ unicode-width = "0.2.2"
 serde = { version = "1", features = ["derive", "rc"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"], optional = true }
+png = { version = "0.18.1", optional = true }
+zune-jpeg = { version = "0.5.5", optional = true }
 zip = { version = "2.4.2", default-features = false, optional = true }
 mimalloc = { version = "0.1.52", optional = true }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+krilla = { version = "0.8.2", default-features = false, optional = true }
 
 [build-dependencies]
 yu-syntax = { path = "../yu-syntax" }

@@ -94,6 +94,8 @@ pub struct Frame {
 #[derive(Serialize)]
 pub struct SlideInfo {
     pub title: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub insertions: Vec<usize>,
     pub first: usize,
     pub end: usize,
 }
@@ -103,6 +105,7 @@ fn slide_index(paragraphs: &[mixed::Paragraph]) -> Vec<SlideInfo> {
         .into_iter()
         .map(|range| SlideInfo {
             title: String::new(),
+            insertions: Vec::new(),
             first: range.start,
             end: range.end,
         })
@@ -650,6 +653,10 @@ impl Layout<'_> {
             &texts,
             bodies,
         )?;
+        #[cfg(target_arch = "wasm32")]
+        if let Some(image) = scene.images().next() {
+            return Err(format!("slide image {:?} requires a native workspace", image.name).into());
+        }
         #[cfg(any(target_arch = "wasm32", test))]
         let paragraphs = if let Some(edit) = edit {
             let mut display = paragraphs;
@@ -661,12 +668,18 @@ impl Layout<'_> {
             paragraphs
         };
         #[cfg(not(target_arch = "wasm32"))]
+        let insertions = match &panels {
+            PanelPass::Resolve(script) => sites.slide_insertions(source, script),
+            _ => Vec::new(),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         let (paragraphs, sources) = match panels {
             PanelPass::Resolve(script) => (paragraphs, sites.panel_sources(source, script)),
             PanelPass::Transient => (paragraphs, Vec::new()),
             PanelPass::Moving { panel, x, y } => {
                 // A placed block can contain several paragraphs. Move all
                 // of them before the line breaker collects its exclusions.
+                scene.move_image(panel, x, y);
                 let mut moved = paragraphs;
                 let mut found = false;
                 for p in &mut moved {
@@ -721,7 +734,16 @@ impl Layout<'_> {
             _ => format!("layout: {e:?}"),
         })?;
         starts.resize(pages.len() + 1, entries.len());
-        let slides = slide_index(&paragraphs);
+        #[allow(unused_mut)]
+        let mut slides = slide_index(&paragraphs);
+        #[cfg(not(target_arch = "wasm32"))]
+        if slides.len() == insertions.len() {
+            for (slide, points) in slides.iter_mut().zip(insertions) {
+                if points.len() == slide.end - slide.first {
+                    slide.insertions = points;
+                }
+            }
+        }
         let (left, width, bottom) = book.preview_area();
         #[cfg(target_arch = "wasm32")]
         let sources = Vec::new();

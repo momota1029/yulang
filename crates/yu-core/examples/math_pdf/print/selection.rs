@@ -85,7 +85,7 @@ impl Edition {
                                 &label.run.glyphs,
                                 &label.text,
                             ),
-                            Mark::Stroke(..) | Mark::Path(_) => {}
+                            Mark::Stroke(..) | Mark::Path(_) | Mark::Image(_) => {}
                         });
                 }
                 Draw::Rule(..) | Draw::Link(..) => {}

@@ -20,6 +20,8 @@ pub(super) struct Origins {
     runs: Vec<Run>,
     #[cfg(not(target_arch = "wasm32"))]
     panels: Vec<Option<(Range<usize>, u32, u32)>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    slides: Vec<Vec<Option<Range<usize>>>>,
 }
 
 /// UTF-8 ranges in the entry manuscript. Coordinates are editable only as

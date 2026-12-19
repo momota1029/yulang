@@ -15,6 +15,9 @@ pub slide(title: _ -> [typography] phrase, body: _ -> [typography] rows) =
 // A step boundary carries no visible box. All steps share one layout.
 pub pause() = rows {items:[edge "slide-pause" ""],}
 
+// The containing place determines the image rectangle in points.
+pub image(name: str) = rows {items:[edge "slide-image" name],}
+
 // Absolute coordinates in points from the top left of the slide.
 my bounds(x: int, y: int, width: int, height: int, wrap: bool) =
     x.show + " " + y.show + " " + width.show + " " + height.show + " " + wrap.show

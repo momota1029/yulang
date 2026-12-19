@@ -175,7 +175,7 @@ impl Renderer {
             scene.visit_box(object.id, |x, y, mark| {
                 let (x, y) = (x as f32, y as f32);
                 match mark {
-                    Mark::Path(_) | Mark::Label(_) => unreachable!("formula boxes have no drawings"),
+                    Mark::Path(_) | Mark::Label(_) | Mark::Image(_) => unreachable!("formula boxes have no drawings"),
                     Mark::Glyph(_, slot, size) => {
                         image.glyph(&faces, 0, self.table.glyphs[slot].id, size, x, y);
                     }

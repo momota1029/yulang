@@ -19,7 +19,7 @@ fn slides_are_native_editable_shapes_in_the_painted_order() {
     )
     .unwrap();
     let texts = Texts::default();
-    let mut deck = target(&scene, &texts, &[], &[]);
+    let mut deck = target(&scene, &texts, &[], &[], Images::new());
     deck.prepare(&[]).unwrap();
     let settings = Settings {
         width: 720.,
@@ -97,7 +97,7 @@ fn slides_are_native_editable_shapes_in_the_painted_order() {
 fn a_presentation_cannot_mix_slide_dimensions() {
     let scene = Scene::default();
     let texts = Texts::default();
-    let mut deck = target(&scene, &texts, &[], &[]);
+    let mut deck = target(&scene, &texts, &[], &[], Images::new());
     let mut size = Settings::default();
     deck.page(0, &size, |_| Ok(())).unwrap();
     size.width += 1.;
@@ -105,4 +105,92 @@ fn a_presentation_cannot_mix_slide_dimensions() {
         deck.page(1, &size, |_| Ok(())),
         Err(Error::Geometry)
     ));
+}
+
+#[test]
+fn slide_images_share_one_attachment_and_use_the_placed_rectangle() {
+    use super::super::flow::images;
+    use std::fs;
+    let commands = concat!(
+        "slide-start\nslide-title-end\nplace-start 42 55 240 180 false\n",
+        "slide-image 図 1.png\nplace-end\nslide-end"
+    );
+    let (scene, _) = Scene::flow(commands, &[], 10).unwrap();
+    let dir = std::env::temp_dir().join(format!("yumark-attachment-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("図 1.png");
+    let load = |output| images::load(&scene, &dir.join("book.yu"), output);
+    let output = dir.join("out.pptx");
+    assert!(load(&output).is_err());
+    let mut png = Vec::new();
+    png::Encoder::new(&mut png, 2, 1)
+        .write_header()
+        .unwrap()
+        .write_image_data(&[0, 255])
+        .unwrap();
+    fs::write(&path, &png).unwrap();
+    assert!(load(&path).is_err());
+    let assets = load(&output).unwrap();
+    let bitmap = load(&output)
+        .unwrap()
+        .remove("図 1.png")
+        .unwrap()
+        .pdf()
+        .unwrap();
+    assert_eq!(bitmap.size(), (2, 1));
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+
+    let texts = Texts::default();
+    let mut deck = target(&scene, &texts, &[], &[], assets);
+    deck.prepare(&[]).unwrap();
+    let settings = Settings {
+        width: 720.,
+        height: 405.,
+        ..Settings::default()
+    };
+    for i in 0..2 {
+        deck.page(i, &settings, |page| {
+            page.object(0, 0., 0., 1., [0; 3]);
+            Ok(())
+        })
+        .unwrap();
+    }
+    let mut archive = ZipArchive::new(Cursor::new(deck.finish().unwrap())).unwrap();
+    let mut bytes = vec![];
+    assert_eq!(
+        archive
+            .file_names()
+            .filter(|n| n.starts_with("ppt/media/"))
+            .count(),
+        1
+    );
+    archive
+        .by_name("ppt/media/image1.png")
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    assert_eq!(bytes, png);
+    let mut part = |name: &str| {
+        let mut xml = String::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        Document::parse(&xml).unwrap();
+        xml
+    };
+    assert!(part("[Content_Types].xml").contains(r#"Extension="png" ContentType="image/png""#));
+    for i in 1..=2 {
+        let rel = part(&format!("ppt/slides/_rels/slide{i}.xml.rels"));
+        assert!(rel.contains(r#"Id="rId2""#));
+        assert!(rel.contains(r#"Target="../media/image1.png""#));
+        let slide = part(&format!("ppt/slides/slide{i}.xml"));
+        assert!(slide.contains(r#"<a:blip r:embed="rId2"/>"#));
+        // Aspect ratio 2:1 inside 240 x 180 pt leaves 30 pt above and below.
+        assert!(
+            slide.contains(r#"<a:off x="533400" y="1079500"/><a:ext cx="3048000" cy="1524000"/>"#)
+        );
+    }
 }

@@ -148,7 +148,10 @@ def native(send):
         reply = send("build", revision, changes={"main.yu": source}, english=True)
         assert "error" not in reply, reply.get("error")
         frame = json.loads(reply["info"])
-        assert frame["slides"] == SLIDES and frame["count"] == 4, frame
+        data = source.encode()
+        first = [data.index(PAUSE.encode()), data.rindex(PAUSE.encode()), data.index(b"\n}\n\n" + rb"\slide") + 1]
+        expected = [dict(SLIDES[0], insertions=first), dict(SLIDES[1], insertions=[data.rindex(b"}")])]
+        assert frame["slides"] == expected and frame["count"] == 4, frame
         return frame["area"]["panels"]
 
     panels = build(1, SOURCE)
@@ -185,6 +188,7 @@ def native(send):
         assert "error" not in reply, reply.get("error")
         info, view = json.loads(reply["info"]), json.loads(reply["view"])
         assert info["compile"] == info["execute"] == 0 and reply["deferred"] >= 2
+        # Transient previews must never offer source edit offsets.
         assert info["slides"] == SLIDES and view["first"] == 2
         check_placement(view, panel, 410, 98)
         expected = [{k: v for k, v in p.items() if k != "source"} for p in panels]

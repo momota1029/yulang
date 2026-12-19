@@ -141,12 +141,20 @@ impl Page for Pages {
 
 impl Edition {
     pub fn pdf(&self) -> Result<Vec<u8>, String> {
+        if let Some(image) = self.scene.images().next() {
+            return Err(format!(
+                "slide image {:?} requires PDF export with the native yulang CLI",
+                image.name
+            ));
+        }
         let fonts = self
             .fonts
             .iter()
             .map(|f| Font::new(f.clone(), 0).ok_or("invalid font"))
             .collect::<Result<Vec<_>, _>>()?;
         let painter = Painter {
+            #[cfg(not(target_family = "wasm"))]
+            images: None,
             texts: &self.texts,
             bodies: &fonts[..2],
             fonts: &fonts[2..],

@@ -166,6 +166,15 @@ impl Shapes {
         &mut self.xml
     }
 
+    pub(super) fn picture(&mut self, [x, y, w, h]: [f64; 4], relationship: usize) {
+        let area = Bounds::new(emu(x), emu(y), emu(w), emu(h));
+        let id = self.reserve(area);
+        write!(self.xml, r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="Image {id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId{relationship}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>"#).unwrap();
+        area.transform(&mut self.xml, false);
+        self.xml
+            .push_str(r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#);
+    }
+
     pub(super) fn rectangle(&mut self, x: f32, y: f32, w: f32, h: f32, ink: Ink) {
         let s = self.shape("Rule", Bounds::new(emu(x), emu(y), emu(w), emu(h)), false);
         s.push_str(r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>"#);

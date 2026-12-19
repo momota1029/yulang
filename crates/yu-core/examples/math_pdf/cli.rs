@@ -147,6 +147,7 @@ pub(super) fn publish(
                         &layout.texts,
                         tables,
                         std::slice::from_ref(math_data),
+                        flow::images::load(&scene, source, target)?,
                     );
                     use yu_core::typeset::pdf::mixed;
                     mixed::layout_book_deferred(
@@ -173,7 +174,11 @@ pub(super) fn publish(
                     std::slice::from_ref(font),
                     std::slice::from_ref(table),
                     data,
-                    text,
+                    flow::Document {
+                        path: source,
+                        text,
+                        output: target,
+                    },
                     None,
                     &mut timing::Timing::default(),
                 )?

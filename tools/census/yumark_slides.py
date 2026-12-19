@@ -2,6 +2,7 @@
 
 Set YUMARK_FONTS and pass the yulang and yumark_canvas executables, in that order.
 """
+from base64 import b64decode
 from io import BytesIO
 import json
 from pathlib import Path
@@ -96,6 +97,11 @@ def preview(send, revision, source, x):
     assert "error" not in reply, reply
     frame = json.loads(reply["info"])
     assert (frame["width"], frame["height"], frame["count"]) == (720, 405, 2)
+    data = source.encode()
+    ends = [data.index(b"\n}\n\n" + rb"\slide") + 1, data.rindex(b"}")]
+    assert frame["slides"] == [
+        dict(title=title, first=i, end=i + 1, insertions=[ends[i]]) for i, title in enumerate(TITLES)
+    ], frame["slides"]
     reply = send("view", revision, first=0, end=2)
     assert "error" not in reply and not reply["patch"], reply.get("error")
     view = json.loads(reply["view"])
@@ -154,6 +160,121 @@ More on \defer(sample="0", html="", on_page)
     info = json.loads(draft["info"])
     assert draft["deferred"] >= 2 and info["compile"] == info["execute"] == 0
     assert info["area"]["panels"] == panels and info["count"] == 2
+
+
+# Tiny solid-colour fixtures, 16 x 8 RGB PNG and 8 x 16 grayscale JPEG.
+# Keeping the actual streams here also lets us check the PPTX bytes without
+# relying on a platform image encoder or an extra Python dependency.
+IMAGES = {
+    "図 1_A.png": b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAAFElEQVQY02P8z0AaYCJR/agGogAA"
+        "k1ABD9jine4AAAAASUVORK5CYII="),
+    "写真.jpg": b64decode(
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkI"
+        "CQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAAQAAgBAREA/8QAFQABAQAAAAAA"
+        "AAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAA/AL1H/9k="),
+}
+
+IMAGE_SLIDE = r"""use std::mark::format::*
+use std::mark::slides::*
+
+write_presentation manuscript::get()
+
+...
+
+\slide[資料]{
+\place(x=42, y=55, width=240, height=180, wrap=false){\image("図 1_A.png")}
+
+\pause()
+
+\place(x=400, y=55, width=240, height=180, wrap=false){\image("写真.jpg")}
+}
+"""
+
+
+def image_preview(send):
+    # No image files exist yet. A preview can place the host's images, but
+    # must not read the disk or silently produce an image-free PDF.
+    reply = send("build", 1, changes={"main.yu": IMAGE_SLIDE}, english=True)
+    assert "error" not in reply, reply.get("error")
+    data = IMAGE_SLIDE.encode()
+    points = [data.index(rb"\pause()"), data.rindex(b"}")]
+    info = json.loads(reply["info"])
+    assert info["slides"] == [dict(title="資料", first=0, end=2, insertions=points)]
+    png = [-4, 42, 55, 240, 180, "図 1_A.png"]
+    jpeg = [-4, 400, 55, 240, 180, "写真.jpg"]
+
+    def pictures(reply):
+        return [[item for item in page if item[0] == -4] for page in json.loads(reply["view"])["pages"]]
+
+    original = [[png], [png, jpeg]]
+    assert pictures(send("view", 1, first=0, end=2)) == original
+    assert "native" in send("pdf", 1)["error"]
+    tex = send("latex", 1)["latex"]
+    moved = send("place", 1, panel=2, x=370, y=120)
+    assert pictures(moved) == [[png, [-4, 370, 120, 240, 180, "写真.jpg"]]]
+    assert pictures(send("view", 1, first=0, end=2)) == original
+    assert send("latex", 1)["latex"] == tex
+
+    # Images consume a drawing ID, just like sketches. A later formula must
+    # still reference the same set of marks in its whole and broken forms.
+    formula = r"\slide[Math]{" + "\n" + "$$ P(t) = (1-t)^2 A + 2t(1-t) B + t^2 C $$\n}\n"
+    reply = send("build", 2, changes={"main.yu": IMAGE_SLIDE + "\n" + formula}, english=True)
+    assert "error" not in reply and json.loads(reply["info"])["count"] == 3, reply
+
+
+def image_pdf(path):
+    pages = PdfReader(path).pages
+    assert len(pages) == 2
+    for i, page in enumerate(pages):
+        objects = page["/Resources"]["/XObject"]
+        actual = []
+        for args, op in page.get_contents().operations:
+            if op == b"Do":
+                image = objects[args[0]]
+                assert image["/Subtype"] == "/Image"
+                actual.append((image["/Width"], image["/Height"]))
+        assert actual == [(16, 8), (8, 16)][:i + 1], actual
+
+
+def image_exports(export, canvas, folder):
+    with editor(canvas, folder) as send:
+        image_preview(send)
+
+    export(".pdf", IMAGE_SLIDE, "slide image")
+    for name, data in IMAGES.items():
+        (folder / name).write_bytes(data)
+    image_pdf(export(".pdf", IMAGE_SLIDE))
+    with ZipFile(export(".pptx", IMAGE_SLIDE)) as package:
+        assert package.testzip() is None
+        media = [p for p in package.namelist() if p.startswith("ppt/media/")]
+        assert len(media) == 2 and {package.read(p) for p in media} == set(IMAGES.values())
+        for number in (1, 2):
+            page = ET.fromstring(package.read(f"ppt/slides/slide{number}.xml"))
+            pictures = page.findall(".//p:pic", NS)
+            assert len(pictures) == number
+            rel = ET.fromstring(package.read(f"ppt/slides/_rels/slide{number}.xml.rels"))
+            paths = {n.get("Id"): n.get("Target") for n in rel if n.get("Type").endswith("/image")}
+            for picture, data, area in zip(pictures, IMAGES.values(), [(42, 85, 240, 120), (475, 55, 90, 180)]):
+                blip = picture.find("p:blipFill/a:blip", NS)
+                key = blip.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
+                assert package.read("ppt/" + paths[key].removeprefix("../")) == data
+                at = picture.find("p:spPr/a:xfrm/a:off", NS)
+                size = picture.find("p:spPr/a:xfrm/a:ext", NS)
+                values = at.get("x"), at.get("y"), size.get("cx"), size.get("cy")
+                assert tuple(map(int, values)) == tuple(v * 12700 for v in area), values
+
+    tex = export(".tex", IMAGE_SLIDE)
+    text = tex.read_text(encoding="utf-8")
+    for name in IMAGES:
+        assert r"\includegraphics[width=240bp,height=180bp,keepaspectratio]{" + name + "}" in text
+    # This TeX document keeps the images as external attachments.
+    subprocess.run(["xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=nonstopmode",
+                    "-jobname=images", tex.name], cwd=folder, stdout=subprocess.PIPE, check=True, timeout=90)
+    image_pdf(folder / "images.pdf")
+    export(".tex", IMAGE_SLIDE.replace("写真.jpg", "../写真.jpg"), "sibling PNG or JPEG")
+    (folder / "写真.jpg").write_bytes(b"not a JPEG")
+    export(".pptx", IMAGE_SLIDE, "slide image")
 
 
 def check(binary, canvas, folder):
@@ -233,9 +354,10 @@ def check(binary, canvas, folder):
         (r"\slide[題]{" + "段落を追加する。" * 120 + "}", "slide 1: content exceeds slide frame"),
     ]:
         export(".pdf", header + body + "\n", message)
+    image_exports(export, canvas, folder)
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(tmp))
-    print("Slide layout, editor coordinates, vector PPTX, Beamer and failed exports OK")
+    print("Slide layout, editor coordinates, PPTX, Beamer, placed images and failed exports OK")

@@ -26,7 +26,12 @@ pub enum Item {
     Stroke(i8, f32, f32, f32, f32, f32, u32),
     Rule(i8, f32, f32, f32, f32, u32),
     Path(Box<Vector>),
+    Image(Box<Raster>),
 }
+
+/// Tag, rectangle in slide points and sibling filename.
+#[derive(PartialEq, Serialize)]
+pub struct Raster(i8, u32, u32, u32, u32, String);
 
 // Keep the large, uncommon path record out of every glyph's allocation.
 // The fourth operand is the conversion from local drawing units to points.
@@ -133,6 +138,14 @@ impl Page for Sheets<'_> {
         let ink = color(ink);
         self.scene
             .visit_placed(id, [x, y], s, |x, y, mark| match mark {
+                Mark::Image(img) => self.items.push(Item::Image(Box::new(Raster(
+                    -4,
+                    img.x,
+                    img.y,
+                    img.width,
+                    img.height,
+                    img.name.clone(),
+                )))),
                 Mark::Path(path) => {
                     let [dash, gap] = path.dash.unwrap_or_default();
                     self.items.push(Item::Path(Box::new(Vector(

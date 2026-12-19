@@ -12,10 +12,20 @@ pub(super) struct Slides {
     title: bool,
     at: usize,
     panel: Option<Panel>,
+    image: bool,
     id: usize,
 }
 
 impl Slides {
+    pub fn image(&mut self, count: usize) -> Result<Panel, &'static str> {
+        let panel = self.panel.ok_or("image requires a placed rectangle")?;
+        if self.at != count {
+            return Err("image requires its own placed rectangle");
+        }
+        self.image = true;
+        Ok(panel)
+    }
+
     pub fn mark(
         &mut self,
         line: &str,
@@ -61,6 +71,10 @@ impl Slides {
                 self.page += 1;
             }
             "place-end" if self.panel.is_some() => {
+                if self.image && self.at + 1 != paragraphs.len() {
+                    return Err("image requires its own placed rectangle");
+                }
+                self.image = false;
                 if self.at == paragraphs.len() {
                     return Err("empty placed block");
                 }

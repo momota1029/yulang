@@ -143,3 +143,46 @@ fn pauses_share_one_frame_and_reserve_future_panels() {
         assert!(convert(&parts).unwrap_err().contains("pause"));
     }
 }
+
+#[test]
+fn placed_image_keeps_a_relative_filename_and_fits_inside_the_panel() {
+    let image = |name: &str| {
+        convert(&[
+            ("slide-start", ""),
+            ("slide-title-end", ""),
+            ("place-start", "42 55 240 180 false"),
+            ("enter", ""),
+            ("slide-image", name),
+            ("leave", ""),
+            ("place-end", ""),
+            ("slide-end", ""),
+        ])
+    };
+    let tex = image("図 1_A.png").unwrap();
+    assert!(tex.contains(r"\begin{textblock*}{240bp}(42bp,55bp)"));
+    assert!(
+        tex.contains(r"\includegraphics[width=240bp,height=180bp,keepaspectratio]{図 1_A.png}")
+    );
+    assert!(image("a.b.JPEG").is_ok());
+    for bad in [
+        "../a.png",
+        ".hidden.jpg",
+        "a.png}%",
+        r"x\input{a}.png",
+        "x.eps",
+    ] {
+        assert!(image(bad).is_err(), "{bad}");
+    }
+    assert!(
+        convert(&[
+            ("slide-start", ""),
+            ("slide-title-end", ""),
+            ("place-start", "42 55 240 180 false"),
+            ("text", "Other content"),
+            ("slide-image", "a.png"),
+            ("place-end", ""),
+            ("slide-end", ""),
+        ])
+        .is_err()
+    );
+}

@@ -6,6 +6,15 @@ use krilla::text::Font;
 use yu_core::effect::nominal::syntax::script::DeferredBoxes;
 use yu_core::typeset::pdf::{Error as PdfError, Settings, mixed};
 
+#[cfg(not(target_family = "wasm"))]
+pub(super) mod images;
+
+pub(super) struct Document<'a> {
+    pub path: &'a std::path::Path,
+    pub text: &'a str,
+    pub output: &'a std::path::Path,
+}
+
 pub(super) struct Layout<'a> {
     pub boxes: DeferredBoxes<'a>,
     pub lines: Option<&'a mut mixed::LineCache>,
@@ -19,7 +28,7 @@ pub(super) fn flow_pdf(
     fonts: &[Font],
     tables: &[Table],
     bodies: Vec<Vec<u8>>,
-    source: &str,
+    source: Document,
     entries: Option<&mut Vec<origins::Entry>>,
     timing: &mut Timing,
 ) -> Result<(Scene, Vec<u8>), String> {
@@ -29,7 +38,7 @@ pub(super) fn flow_pdf(
         &layout.commands,
         tables,
         1_000_000,
-        Some((source, &mut sites)),
+        Some((source.text, &mut sites)),
         texts,
         &bodies,
     )?;
@@ -55,7 +64,23 @@ pub(super) fn flow_pdf(
             .map(|data| Font::new(data.clone().into(), 0).ok_or("invalid body font"))
             .collect::<Result<Vec<_>, _>>()?
     };
+    #[cfg(not(target_family = "wasm"))]
+    let images = images::load(&scene, source.path, source.output)?
+        .into_iter()
+        .map(|(name, raster)| {
+            let bitmap = raster
+                .pdf()
+                .map_err(|e| format!("slide image {name}: {e}"))?;
+            Ok::<_, String>((name, bitmap))
+        })
+        .collect::<Result<_, _>>()?;
+    #[cfg(target_family = "wasm")]
+    if scene.images().next().is_some() {
+        return Err("slide images require native PDF export".into());
+    }
     let painter = Painter {
+        #[cfg(not(target_family = "wasm"))]
+        images: Some(&images),
         fonts,
         tables,
         texts,

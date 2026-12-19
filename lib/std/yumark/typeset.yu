@@ -1847,6 +1847,7 @@ my boundary kind = case kind:
     "slide-title-end" -> true
     "slide-end" -> true
     "slide-pause" -> true
+    "slide-image" -> true
     "place-start" -> true
     "place-end" -> true
     _ -> false
@@ -1909,6 +1910,7 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             if edge:
                 &after = 0
                 if part.kind == "place-start": print_command: "place-start " + field part.content
+                else if part.kind == "slide-image": write_panel part.kind part.content
                 else: print_command part.kind
             else: print_job::line "paragraph"
         else if part.kind == "enter" or part.kind == "language-start": print_job::line: part.kind + " " + field part.content

@@ -2,7 +2,9 @@
 //! Keep body runs and labels editable. A drawing or equation forms a group
 //! of native DrawingML shapes, including outlines for mathematical variants.
 use super::{
+    flow::images::Images,
     measure::Table,
+    painter::fit_image,
     scene::{Mark, Scene},
     texts::Texts,
 };
@@ -25,6 +27,7 @@ pub(super) fn target<'a>(
     texts: &'a Texts,
     tables: &'a [Table],
     math: &'a [Data],
+    images: Images,
 ) -> impl BookTarget<Output = Vec<u8>> + 'a {
     Presentation {
         scene,
@@ -37,6 +40,7 @@ pub(super) fn target<'a>(
         bodies: Vec::new(),
         size: None,
         slides: Vec::new(),
+        images,
     }
 }
 
@@ -47,7 +51,8 @@ struct Presentation<'a> {
     math: Option<Vec<Face<'a>>>,
     bodies: Vec<BodyFont>,
     size: Option<[i64; 2]>,
-    slides: Vec<String>,
+    slides: Vec<package::Page>,
+    images: Images,
 }
 
 impl BookTarget for Presentation<'_> {
@@ -78,19 +83,23 @@ impl BookTarget for Presentation<'_> {
         let mut slide = Slide {
             deck: self,
             shapes: Shapes::default(),
+            pictures: Vec::new(),
             error: None,
         };
         paint(&mut slide)?;
         if let Some(error) = slide.error {
             return Err(error);
         }
-        let content = slide.shapes.finish();
+        let content = package::Page {
+            xml: slide.shapes.finish(),
+            pictures: slide.pictures,
+        };
         self.slides.push(content);
         Ok(())
     }
 
     fn finish(self) -> Result<Vec<u8>, Error> {
-        package::build(self.size.ok_or(Error::Empty)?, self.slides)
+        package::build(self.size.ok_or(Error::Empty)?, self.slides, self.images)
             .map_err(|e| Error::Furniture(format!("PPTX: {e}")))
     }
 }
@@ -98,6 +107,7 @@ impl BookTarget for Presentation<'_> {
 struct Slide<'a> {
     deck: &'a Presentation<'a>,
     shapes: Shapes,
+    pictures: Vec<String>,
     // Page::text and Page::object cannot return errors. Reject the whole
     // page on failure rather than silently publishing a partial slide.
     error: Option<Error>,
@@ -148,6 +158,13 @@ impl Page for Slide<'_> {
             }
             let at = Point::from_xy(x, y);
             let result = match mark {
+                Mark::Image(panel) => {
+                    let bitmap = &deck.images[&panel.name];
+                    self.pictures.push(panel.name.clone());
+                    // The first relationship always points to the slide layout.
+                    object.picture(fit_image(panel, bitmap.size), self.pictures.len() + 1);
+                    Ok(())
+                }
                 Mark::Label(label) => object.text(
                     at,
                     &label.run.glyphs,

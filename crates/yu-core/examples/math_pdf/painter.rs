@@ -13,6 +13,8 @@ use krilla::{
     text::{Font, GlyphId, KrillaGlyph},
 };
 pub struct Painter<'a> {
+    #[cfg(not(target_family = "wasm"))]
+    pub images: Option<&'a std::collections::BTreeMap<String, krilla::image::Image>>,
     pub texts: &'a Texts,
     pub bodies: &'a [Font],
     pub fonts: &'a [Font],
@@ -46,6 +48,22 @@ impl Painter<'_> {
             );
         };
         match mark {
+            #[cfg(not(target_family = "wasm"))]
+            Mark::Image(panel) => {
+                use krilla::geom::{Size, Transform};
+                let Some(bitmap) = self.images.and_then(|m| m.get(&panel.name)) else {
+                    return false;
+                };
+                let [x, y, width, height] = fit_image(panel, bitmap.size());
+                let Some(size) = Size::from_wh(width as f32, height as f32) else {
+                    return false;
+                };
+                surface.push_transform(&Transform::from_translate(x as f32, y as f32));
+                surface.draw_image(bitmap.clone(), size);
+                surface.pop();
+            }
+            #[cfg(target_family = "wasm")]
+            Mark::Image(_) => return false,
             Mark::Path(path) => return paint_path(surface, x, y, scale, path),
             Mark::Label(label) => {
                 draw_text(label.face, &label.text, &label.run, label.size, label.color)
@@ -99,6 +117,21 @@ impl Painter<'_> {
         }
         true
     }
+}
+
+// A slide image occupies the entire placement in absolute PDF points.
+// The tiny display used to anchor its step supplies neither origin nor size.
+#[cfg(not(target_family = "wasm"))]
+pub(super) fn fit_image(panel: &super::scene::Image, (width, height): (u32, u32)) -> [f64; 4] {
+    let (w, h) = (f64::from(panel.width), f64::from(panel.height));
+    let ratio = (w / f64::from(width)).min(h / f64::from(height));
+    let (dw, dh) = (f64::from(width) * ratio, f64::from(height) * ratio);
+    [
+        f64::from(panel.x) + (w - dw) / 2.,
+        f64::from(panel.y) + (h - dh) / 2.,
+        dw,
+        dh,
+    ]
 }
 
 fn fill(ink: [u8; 3]) -> Fill {

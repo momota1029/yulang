@@ -5,6 +5,70 @@ use std::collections::HashMap;
 use yu_core::effect::nominal::syntax::script::Script;
 
 impl Origins {
+    pub(in super::super) fn slide_boundary(&mut self, mark: &str) {
+        if !self.collect || !matches!(mark, "slide-start" | "slide-pause") {
+            return;
+        }
+        let site = self
+            .stack
+            .last()
+            .filter(|s| !s.literal && s.file.is_none())
+            .map(|s| s.span.clone());
+        if mark == "slide-start" {
+            self.slides.push(vec![site]);
+        } else if let Some(slide) = self.slides.last_mut() {
+            slide.push(site);
+        }
+    }
+
+    // Insert at the end of the current step so later steps inherit the image.
+    // Repeated and computed slides have no unambiguous insertion point.
+    #[allow(dead_code)]
+    pub(in super::super) fn slide_insertions(
+        &self,
+        source: &str,
+        script: &Script,
+    ) -> Vec<Vec<usize>> {
+        if self.slides.is_empty() {
+            return Vec::new();
+        }
+        let mut calls: HashMap<_, _> = script.slide_calls().collect();
+        let mut seen = std::collections::HashSet::new();
+        for span in self.slides.iter().flatten().flatten() {
+            if !seen.insert(span) {
+                calls.remove(span);
+            }
+        }
+        let resolve = |sites: &[Option<std::ops::Range<usize>>]| {
+            let slide = sites.first()?.as_ref()?;
+            let raw = source.get(slide.clone())?;
+            if *calls.get(slide)? || !raw.starts_with("\\slide[") || !raw.ends_with('}') {
+                return None;
+            }
+            let close = slide.end - 1;
+            let mut previous = slide.start;
+            let mut points = Vec::with_capacity(sites.len());
+            for pause in &sites[1..] {
+                let pause = pause.as_ref()?;
+                if !*calls.get(pause)?
+                    || pause.start <= previous
+                    || pause.end > close
+                    || source.get(pause.clone())? != "\\pause()"
+                {
+                    return None;
+                }
+                points.push(pause.start);
+                previous = pause.end;
+            }
+            points.push(close);
+            Some(points)
+        };
+        self.slides
+            .iter()
+            .map(|slide| resolve(slide).unwrap_or_default())
+            .collect()
+    }
+
     #[allow(dead_code)] // Native editor only. math_pdf shares this parser.
     pub(in super::super) fn panel_sources(
         &self,

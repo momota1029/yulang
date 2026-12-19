@@ -46,6 +46,8 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
         pdf.start_page_with(PageSettings::from_wh(419.53, 595.28).ok_or("page dimensions")?);
     let mut surface = page.surface();
     let painter = Painter {
+        #[cfg(not(target_family = "wasm"))]
+        images: None,
         fonts,
         tables,
         texts: &Texts::default(),
@@ -288,7 +290,11 @@ fn build(
             &fonts,
             &tables,
             bodies,
-            &text,
+            flow::Document {
+                path: Path::new(source),
+                text: &text,
+                output: Path::new(output),
+            },
             mapping.then_some(&mut map.entries),
             &mut timing,
         )?

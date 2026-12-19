@@ -70,7 +70,16 @@ fn theme() -> String {
     theme
 }
 
-pub(super) fn build([w, h]: [i64; 2], slides: Vec<String>) -> ZipResult<Vec<u8>> {
+pub(super) struct Page {
+    pub xml: String,
+    pub pictures: Vec<String>,
+}
+
+pub(super) fn build(
+    [w, h]: [i64; 2],
+    slides: Vec<Page>,
+    images: super::Images,
+) -> ZipResult<Vec<u8>> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     let mut add = |part: &str, xml: &str| -> ZipResult<()> {
         zip.start_file(
@@ -90,6 +99,26 @@ pub(super) fn build([w, h]: [i64; 2], slides: Vec<String>) -> ZipResult<Vec<u8>>
         r#"<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>"#,
         r#"<Default Extension="xml" ContentType="application/xml"/>"#
     ));
+    for ext in ["png", "jpeg"] {
+        if images.values().any(|image| image.extension == ext) {
+            write!(
+                types,
+                r#"<Default Extension="{ext}" ContentType="image/{ext}"/>"#
+            )
+            .unwrap();
+        }
+    }
+    // Use generated ASCII package paths and a single copy of each file.
+    let media = images
+        .iter()
+        .enumerate()
+        .map(|(i, (name, raster))| {
+            (
+                name,
+                format!("../media/image{}.{}", i + 1, raster.extension),
+            )
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
     let mut register = |path: &str, kind: &str| {
         write!(types, r#"<Override PartName="/ppt/{path}.xml" ContentType="application/vnd.openxmlformats-officedocument.{kind}+xml"/>"#).unwrap();
     };
@@ -136,7 +165,6 @@ pub(super) fn build([w, h]: [i64; 2], slides: Vec<String>) -> ZipResult<Vec<u8>>
         .map(|i| format!("slides/slide{i}.xml"))
         .collect::<Vec<_>>();
     let mut targets = vec![("slideMaster", "slideMasters/slideMaster1.xml")];
-    let layout = relationships(&[("slideLayout", "../slideLayouts/slideLayout1.xml")]);
     for (i, content) in slides.into_iter().enumerate() {
         register(&format!("slides/slide{}", i + 1), "presentationml.slide");
         targets.push(("slide", &links[i]));
@@ -148,12 +176,19 @@ pub(super) fn build([w, h]: [i64; 2], slides: Vec<String>) -> ZipResult<Vec<u8>>
         )
         .unwrap();
         let mut xml = format!("<p:sld {NS}><p:cSld>{ROOT}");
-        xml.push_str(&content);
+        xml.push_str(&content.xml);
+        let mut relations = vec![("slideLayout", "../slideLayouts/slideLayout1.xml")];
+        relations.extend(
+            content
+                .pictures
+                .iter()
+                .map(|name| ("image", media[name].as_str())),
+        );
         write!(xml, "</p:spTree></p:cSld>{COLORS}</p:sld>").unwrap();
         add(&format!("ppt/{}", links[i]), &xml)?;
         add(
             &format!("ppt/slides/_rels/slide{}.xml.rels", i + 1),
-            &layout,
+            &relationships(&relations),
         )?;
     }
     write!(presentation, r#"</p:sldIdLst><p:sldSz cx="{w}" cy="{h}" type="custom"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>"#).unwrap();
@@ -161,5 +196,12 @@ pub(super) fn build([w, h]: [i64; 2], slides: Vec<String>) -> ZipResult<Vec<u8>>
     add("ppt/_rels/presentation.xml.rels", &relationships(&targets))?;
     types.push_str("</Types>");
     add("[Content_Types].xml", &types)?;
+    for (name, part) in media {
+        zip.start_file(
+            format!("ppt/{}", part.trim_start_matches("../")),
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+        )?;
+        zip.write_all(images[name].data.as_ref())?;
+    }
     Ok(zip.finish()?.into_inner())
 }

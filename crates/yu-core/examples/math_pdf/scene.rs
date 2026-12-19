@@ -17,6 +17,7 @@ use yu_core::typeset::pdf::mixed::{
 
 #[derive(Clone, Copy)]
 pub enum Mark<'a> {
+    Image(&'a Image),
     Path(&'a Path),
     Label(&'a PlacedLabel),
     Glyph(usize, usize, u16),
@@ -31,7 +32,31 @@ struct Placement {
     y: i32,
 }
 
+// Raster images occupy a whole placed rectangle. Only native output
+// resolves these names against the entry manuscript's directory.
+pub struct Image {
+    pub name: String,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub fn valid_image_name(name: &str) -> bool {
+    name.len() <= 255
+        && !name.starts_with(['.', ' '])
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
+        && name.rsplit_once('.').is_some_and(|(_, ext)| {
+            ["png", "jpg", "jpeg"]
+                .iter()
+                .any(|s| ext.eq_ignore_ascii_case(s))
+        })
+}
+
 enum Item {
+    Image(usize, Box<Image>),
     Sketch(super::panels::Sketch),
     Drawing {
         up: u32,
@@ -89,6 +114,26 @@ pub(super) fn glue(spec: &str) -> Option<Glue> {
 }
 
 impl Scene {
+    #[allow(dead_code)] // Native publication only.
+    pub fn images(&self) -> impl Iterator<Item = &Image> {
+        self.nodes.iter().filter_map(|node| match &node.item {
+            Item::Image(_, image) => Some(image.as_ref()),
+            _ => None,
+        })
+    }
+
+    #[allow(dead_code)] // Interactive preview only.
+    pub fn move_image(&mut self, panel: usize, x: u32, y: u32) {
+        for node in &mut self.nodes {
+            if let Item::Image(id, image) = &mut node.item
+                && *id == panel
+            {
+                image.x = x;
+                image.y = y;
+            }
+        }
+    }
+
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
@@ -190,6 +235,10 @@ impl Scene {
                 })
                 .map_err(fail)?
             {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some((_, origins)) = &mut mapping {
+                    origins.slide_boundary(line);
+                }
                 open = false;
             } else if line == "wide-start" {
                 if wide.replace(paragraphs.len()).is_some() {
@@ -347,6 +396,33 @@ impl Scene {
                 // Already indexed, including forward references.
             } else if let Some(label) = line.strip_prefix("tag ") {
                 tag = Some(label.to_owned());
+            } else if let Some(name) = line.strip_prefix("slide-image ") {
+                if !valid_image_name(name) {
+                    return Err(fail("expected a sibling PNG or JPEG filename"));
+                }
+                let panel = slides.image(paragraphs.len()).map_err(fail)?;
+                let image = Image {
+                    name: name.into(),
+                    x: panel.x,
+                    y: panel.y,
+                    width: panel.width,
+                    height: panel.height,
+                };
+                // The panel reserves the entire rectangle, including any
+                // letterboxing. A small display anchors its page and step.
+                let object = Object {
+                    id: scene.nodes.len(),
+                    width: 1,
+                    up: 1,
+                    down: 0,
+                };
+                scene.nodes.push(Node {
+                    leaves: 1,
+                    item: Item::Image(panel.id, Box::new(image)),
+                });
+                scene.charge(object.id, limit).map_err(fail)?;
+                paragraphs.push(Paragraph::styled_display(object, Some(1.)));
+                open = false;
             } else if let Some((kind @ ("drawing" | "sketch" | "grid"), spec)) =
                 line.split_once(' ')
             {
@@ -821,6 +897,7 @@ impl Scene {
         while let Some((id, x, y)) = stack.pop() {
             match self.nodes[id].item {
                 Item::Leaf(mark) => draw(x as f64, y as f64, mark),
+                Item::Image(_, ref image) => draw(0., 0., Mark::Image(image)),
                 Item::Drawing { up, ref parts } => {
                     let x = x as f64;
                     let top = (y - i64::from(up)) as f64;
