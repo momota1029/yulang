@@ -2687,3 +2687,22 @@ HTML は従来の MathML とグリッドで描く。
   原稿の再評価も、新しい効果や制約も加えない。ページ分割には従来の `block.before`、
   `whole`、`keep` を渡す。段頭の空きの破棄と見出し直後の分割禁止は既存の実装で扱う。
   この間隔の選択と実際の紙面の対応は PDF の検査範囲で、Lean の証明対象には加えていない。
+
+## PDF と HTML の標準書体と数式の描画〔2026-12-19、持ち主の決定〕
+
+`math_pdf --flow 原稿.yu 出力.pdf` は Latin Modern Math と原ノ味を使う。
+従来の記号列・書体の指定も受け付ける。Playground と VS Code にも同じ書体を同梱する。
+`math_pdf --html` は通常 SVG と読み上げ用 MathML を併記する。
+組めない箇所だけ MathML を表示し、原因を通知する。
+[検算と再現手順](../verification/yumark-latin-modern.md)に書体、寸法、例外を記録した。
+
+原稿は HTML 用に一度実行する。検証済みの MathML、行内・別行の区別と本文書体の番号を
+[固定した Yulang の組版処理](../../crates/yu-core/examples/math_pdf/html/cells.yu)へ
+`resource::read` のデータとして渡す。原稿由来の文字列をプログラムとしてコンパイルしない。
+PDF と同じ `typeset` が作る箱を、段落の折り返しに入る前に取得する。
+SVG は Canvas と同じ字形の輪郭を使う。失敗時に分割して再試行する範囲はこの組版処理だけ。
+外側の揃え位置、番号、リンク、段落の折り返しは HTML と CSS が受け持つ。
+
+核では既存のレコード、リスト、操作要求と handler の合成であり、新しい評価規則を加えない。
+[数式の操作要求の補題](../../lean/Yulang/MathRequests.lean)は書体の探索、
+SVG と PDF の一致、失敗時の切り分けを証明していない。

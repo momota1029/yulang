@@ -1,0 +1,53 @@
+name: Yumark math comparison
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/yumark-math.yml'
+      - 'crates/yu-core/examples/math_pdf/**'
+      - 'lib/std/yumark/**'
+      - 'lib/std/mark/**'
+      - 'lib/std/mark.yu'
+      - 'notes/verification/yumark-amsmath-fractions.*'
+      - 'web/playground/scripts/check-math.mjs'
+      - 'web/playground/package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/playground/package-lock.json
+      - name: Install reference renderer and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-luatex texlive-latex-recommended texlive-lang-japanese \
+            fonts-lmodern lmodern mupdf-tools
+          npm ci --ignore-scripts --prefix web/playground
+          web/playground/node_modules/.bin/playwright-core install --with-deps --only-shell chromium
+      - name: Compare math boxes and inspect accessible output
+        run: |
+          cargo build --locked --release -p yu-core --features syntax,pdf --example math_pdf
+          npm run --prefix web/playground check:math -- \
+            "$PWD/target/release/examples/math_pdf" "$RUNNER_TEMP/math"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: math-comparison
+          path: |
+            ${{ runner.temp }}/math/compare.png
+            ${{ runner.temp }}/math/dimensions.json
+            ${{ runner.temp }}/math/samples.pdf
+          if-no-files-found: warn

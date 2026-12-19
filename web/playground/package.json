@@ -8,10 +8,12 @@
     "build:yumark": "sh scripts/build-preview.sh --playground",
     "build": "npm run build:wasm && npm run build:yumark && tsc --noEmit && vite build",
     "dev": "npm run build:wasm && npm run build:yumark && vite --host 127.0.0.1",
-    "test": "node scripts/check.mjs && node scripts/browser.mjs && node scripts/check-modes.mjs"
+    "test": "node scripts/check.mjs && node scripts/browser.mjs && node scripts/check-modes.mjs",
+    "check:math": "node scripts/check-math.mjs"
   },
   "devDependencies": {
     "@bytecodealliance/wizer": "11.0.3",
+    "katex": "0.16.21",
     "playwright-core": "^1.66.0",
     "typescript": "^5.9.3",
     "vite": "^7.1.12"
