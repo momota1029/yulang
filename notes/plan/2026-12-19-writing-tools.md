@@ -95,7 +95,7 @@ GitHub Releases にも VSIX を残し、GitHub Actions から同じ成果物を
 [対象環境ごとに Marketplace へ配布する](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#_platformspecific-extensions)
 案を優先する。最初はプレリリースとし、拡張の版番号は公開ごとに進める。更新は VS Code に任せる。
 本体のみの自動取得は、同梱版との互換性、検証、障害時の復元を別途決めてから扱う。
-公開や自動更新の有効化は今回の作業に含めない。
+公開範囲は下の決定を参照。
 
 ### Marketplace の名前と既存 VSIX からの移行〔2026-12-19、ユーザー決定〕
 
@@ -119,3 +119,25 @@ GitHub Releases にも VSIX を残し、GitHub Actions から同じ成果物を
 公開済みの VSIX とタグは維持した。Zed の
 [登録先](https://github.com/zed-industries/extensions/blob/main/.gitmodules)は
 [momota1029/yulang-zed](https://github.com/momota1029/yulang-zed)。
+
+### Marketplace のプレリリース〔2026-12-19、ユーザー決定〕
+
+発行者は [momota1029](https://marketplace.visualstudio.com/publishers/momota1029)。
+VS Code 拡張を `0.3.1` からプレリリースとして配布する。CLI のタグと GitHub Releases は独立に管理する。
+[Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)
+の登録先は所有者 `momota1029`、リポジトリ `yulang`、ワークフロー `marketplace.yml`、
+Environment は空欄。発行者のポリシーは管理画面で管理する。
+
+1. `main` から [release.yml](../../.github/workflows/release.yml) を手動実行する。
+   Windows x64、Linux x64、macOS arm64・x64 のテストを通した VSIX をその実行の成果物に残す。
+2. [marketplace.yml](../../.github/workflows/marketplace.yml) を `main` から手動実行する。
+   `run_id` は手順 1 の URL 末尾の数値、`version` は `apps/vscode/package.json` の版。
+   検査後にソースが変わった場合は手順 1 からやり直す。比較の対象外は `notes/` と
+   Marketplace 用のワークフローおよび検査スクリプトだけ。
+3. [検査スクリプト](../../scripts/marketplace.py) が四つの版・発行者・対象環境・プレリリース指定を
+   まとめて照合してから、同梱の VSIX を `vsce publish --oidc` で順に送る。
+   途中で止まった場合は同じ実行番号と版で再実行する。公開済みの対象はスキップする。
+   公開後は Marketplace の配布一覧で四環境を確認する。
+
+ローカルでの照合は `gh run download "$run_id" --pattern 'yulang-*' --dir "$out"` と
+`python3 -B scripts/marketplace.py "$out" "$version"`。この二つのコマンドは公開を行わない。

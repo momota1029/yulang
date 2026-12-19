@@ -1,0 +1,69 @@
+name: Publish VS Code preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful release workflow run ID from main
+        type: string
+        required: true
+      version:
+        description: VSIX version to publish as a pre-release (for example 0.3.1)
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: vscode-marketplace
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'momota1029/yulang' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check the build and download the tested packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '
+            select(.path == ".github/workflows/release.yml" and
+                   .event == "workflow_dispatch" and .head_branch == "main" and
+                   .head_repository.full_name == "momota1029/yulang" and
+                   .conclusion == "success") | .head_sha')
+          if [[ ! "$sha" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Expected a successful manual release build on main"
+            exit 1
+          fi
+          echo "Using release build $RUN_ID at $sha"
+          git fetch --no-tags --depth=1 origin "$sha"
+          git diff --exit-code --stat "$sha" "$GITHUB_SHA" -- . \
+            ':(exclude)notes/**' ':(exclude).github/workflows/marketplace.yml' \
+            ':(exclude)scripts/marketplace.py'
+          gh run download "$RUN_ID" --pattern 'yulang-*' --dir "$RUNNER_TEMP/packages"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Install the locked publishing tool
+        run: npm ci --prefix apps/vscode --ignore-scripts --no-audit --no-fund
+
+      - name: Publish the four checked VSIX files using Trusted Publishing
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 -B scripts/marketplace.py "$RUNNER_TEMP/packages" "$VERSION" --publish
