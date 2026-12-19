@@ -9,6 +9,8 @@ pub(super) struct Reader {
     pub emit: Option<usize>,
     sent: std::collections::HashSet<usize>,
     pub parameters: Option<document::Parameters>,
+    #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+    pub panel_calls: Vec<document::panels::Call>,
     // Only the parsed, hole-free literal is shared across draws. A session
     // already has this evidence in its private formula input slots.
     pub(super) literals: HashMap<Node, Arc<str>>,
@@ -57,6 +59,8 @@ impl Driver<'_> {
             literals: HashMap::new(),
             drawing: Vec::new(),
             parameters: None,
+            #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+            panel_calls: Vec::new(),
         });
         Ok(Some(role))
     }

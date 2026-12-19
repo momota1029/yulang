@@ -49,6 +49,10 @@ impl Driver<'_> {
             return self.invoke_targets(slot, env, &callee, tail, effects::Invocation::C);
         }
         let call = Arguments::read(tail)?;
+        #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+        if self.lib.render_site.is_some() && call.named_end > 0 {
+            self.record_panel_call(env, &callee, tail, &call);
+        }
         let mut args = call.items.into_iter();
         if call.named_end != 0 {
             // Later named fields must still run after preceding strict

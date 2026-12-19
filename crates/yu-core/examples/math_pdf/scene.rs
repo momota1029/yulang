@@ -180,7 +180,14 @@ impl Scene {
                 if let Some((_, origins)) = &mut mapping {
                     origins.leave().map_err(|e| fail(&e))?;
                 }
-            } else if slides.mark(line, &mut paragraphs).map_err(fail)? {
+            } else if slides
+                .mark(line, &mut paragraphs, |panel| {
+                    if let Some((_, origins)) = &mut mapping {
+                        origins.panel(panel);
+                    }
+                })
+                .map_err(fail)?
+            {
                 open = false;
             } else if line == "wide-start" {
                 if wide.replace(paragraphs.len()).is_some() {

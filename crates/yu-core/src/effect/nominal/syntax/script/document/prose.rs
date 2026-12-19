@@ -83,6 +83,10 @@ impl Compiled {
         {
             return false;
         }
+        #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+        for call in &mut self.script.panel_calls {
+            call.rebind(self.first, &inputs.values);
+        }
         for (step, value) in steps.iter_mut().zip(&inputs.prose.values) {
             let Step::List(op) = step else { unreachable!() };
             op.op = ListOp::Texts(value.clone());
