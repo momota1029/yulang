@@ -2,13 +2,15 @@
 
 ## 1. Authority and scope
 
-This page specifies the `syntax-v0` Yumark grammar inside a doc-comment
+Sections 1 to 9 specify the `syntax-v0` Yumark grammar inside a doc-comment
 declaration. The Authoritative
 `notes/design/2026-09-01-doc-comment-yumark-addendum.md`,
 `notes/design/oracles/2026-09-01-yumark-draft.md`, and later explicit
 amendments govern it. [Doc-comment declaration](doc-comment-declaration.md)
 specifies the envelope and Statement dispatch. Rendering, macro expansion,
 and document-attachment semantics are outside scope.
+
+The addendum covers executable quotations and manuscript tails.
 
 ## 2. Block grammar
 
@@ -149,8 +151,8 @@ raw *not emphasis*
 ---
 ````
 
-A Yumark document is reachable only through the line or block envelope of a
-[doc-comment declaration](doc-comment-declaration.md). See also the
+The `YumarkDocument` rule in section 2 applies to the line and block forms
+of a [doc-comment declaration](doc-comment-declaration.md). See also the
 [syntax content model](../conventions/syntax-content-model.md) and
 [recovery topology](../conventions/recovery-error-invalid-topology.md).
 
@@ -163,21 +165,85 @@ command's Yulang arguments belong to the argument grammar. An unsupported
 fenced block is diagnosed inside the document and its contents cannot
 close the quotation. Type positions retain the row syntax `'[ask]`.
 
-For the initial expression subset, text and embedded references form
-runs. Blank lines separate paragraphs in block documents. A single line
-break does not make a reference a block command. Unsupported block
-constructs such as headings and lists are diagnosed. The doc-comment
-grammar above keeps its own command and block rules.
-
-Source: [Yumark specification](../../../../spec/yumark.md), decisions of 2026-12-16.
+In block documents, blank lines separate paragraphs. A single line break
+does not turn an embedded reference into a block command.
 
 ## Addendum for executable quotations and manuscript tails
 
-The doc-comment grammar above is unchanged. In executable block documents,
-an optionally indented `##:key Title` or `## Title` calls `heading` with the
-depth, the key or an empty string, and the literal title. A colon after the
-hashes requires a nonempty key. A line beginning with `\author: Name`
-passes the rest of that line as a nonempty block document. A space or tab
+The [executable document specification](../../../../spec/yumark.md) governs
+block quotations and manuscript tails after `...`. Headings and list items
+start at the beginning of a line after any spaces or tabs.
+
+### Headings
+
+```text
+HeadingLine := Indent '#'+ (':' Name)? Space Title
+```
+
+`##:key Title` calls `heading 2 "key" "Title"`. The number of leading
+`#` characters gives the depth. With `## Title`, the second argument is
+the empty string. A colon requires a nonempty ID immediately after it.
+`Name` runs to the next space or tab.
+The title runs to the end of the line or the closing delimiter of the
+quotation. Math and commands in the title remain plain text.
+
+The standard `article` template numbers the first `#` and its first
+`##` as `1` and `1.1`. If the first `#` leads directly to `###`, the
+skipped level contributes a zero, giving `1.0.1`. Only headings with an
+ID appear in the table of contents.
+
+### List items
+
+An item starts with `-` or one or more ASCII digits followed by `.`.
+Both forms require an ASCII space after the marker.
+
+```text
+ListMarker := '- ' | [0-9]+ '. '
+```
+
+A line indented farther than the current item starts a child item if it
+has a marker. Otherwise it continues the item. Any increase in indentation
+suffices. A continuation keeps the preceding newline and drops the indentation.
+Moving the marker back to an earlier indentation resumes that level.
+Changing the marker kind at the same level starts a new list with its own
+count. A blank line ends the entire list, including nested items.
+
+Each item becomes an ordinary call to `list_item info body`. The author can
+define `list_item` in the manuscript. The argument `body` is a suspended
+inline document that can contain math and inline commands. The record
+`info` has four fields.
+
+| Field | Value |
+| --- | --- |
+| `depth` | Nesting depth, starting at 1 for the outermost items |
+| `kind` | `"-"` for a bullet or `"."` for a numbered item |
+| `number` | A count that increases by one among siblings, starting at the first decimal marker for numbered items or 1 for bullets |
+| `first` | `true` only for the first outermost item |
+
+In this excerpt, the continuation and the child item have the same indentation.
+
+```yulang
+3. Measure $x$.
+  Record the unit.
+  - Use metres for lengths.
+1. Compare the readings.
+```
+
+The second line belongs to item 3. For the child item, `info` is
+`{depth:2,kind:"-",number:1,first:false}`. The last item returns to the
+parent level, so its `number` is 4 even though its marker reads `1.`.
+
+### Commands and references
+
+```text
+CommandLine   := Indent '\' Identifier ':' Horizontal+ BlockOnLine
+NameArgument  := '\' Identifier ':' Identifier ';'?
+PostfixCall   := '[' InlineDocument ']:' Identifier
+                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')')
+```
+
+A line beginning with `\author: Name` passes the rest of that line as
+a nonempty block document. A space or tab
 must follow the colon. The enclosing newline and closing delimiter remain
 outside the command. In any position, `\ref:key;` passes the identifier as a
 string. The semicolon terminates the name and may be omitted at a boundary.
@@ -185,8 +251,12 @@ string. The semicolon terminates the name and may be omitted at a boundary.
 In `[body]:f[key]` both arguments are suspended inline documents. The second
 may also be a block document in braces or ordinary arguments in parentheses.
 An unclosed second bracketed argument is diagnosed on its line.
-See the [executable document specification](../../../../spec/yumark.md)
-and the grammar decisions of 2026-12-17.
+
+### Formulas and comments
+
+```text
+GroupedDisplayStart := Indent '$$:' Identifier? Horizontal* Newline
+```
 
 In executable documents, `$$:step` on its own opening line groups the
 following derivation as one reference target. The identifier is optional.

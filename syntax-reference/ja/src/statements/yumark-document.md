@@ -2,10 +2,12 @@
 
 ## 1. 権限と対象範囲
 
-このページは、doc-comment declarationの内部で使う`syntax-v0` Yumark grammarを定める。
+第1～9節はdocコメント宣言内の`syntax-v0`のYumark文法を定める。
 Authoritativeな`notes/design/2026-09-01-doc-comment-yumark-addendum.md`、`notes/design/oracles/2026-09-01-yumark-draft.md`、および後続amendmentが統治する。
 envelopeとStatement dispatchは[Doc-comment declaration](doc-comment-declaration.md)で定める。
 rendering、macro expansion、document attachment semanticsは対象外である。
+
+実行用の引用と末尾原稿には、付記の規則を適用する。
 
 ## 2. Block grammar
 
@@ -135,27 +137,105 @@ raw *not emphasis*
 ---
 ````
 
-Yumark documentは[Doc-comment declaration](doc-comment-declaration.md)のlineまたはblock envelopeだけから到達する。
+第2節の`YumarkDocument`は、[docコメント宣言](doc-comment-declaration.md)の行形式とブロック形式で使う。
 [構文の内容モデル](../conventions/syntax-content-model.md)と[回復のtopology](../conventions/recovery-error-invalid-topology.md)も参照する。
+
+## 引用式
+
+式の位置で`'[`は行内文書を、`'{`はブロック文書を始める。
+それぞれ`]`と`}`で閉じる。
+引用の途中で改行してもよい。
+閉じ記号がないときは入力の末尾で診断する。
+コマンドに渡すYulangの引数の中では、引数の文法に従って区切りを読む。
+未対応のコードフェンスは文書内で診断する。
+フェンス内の文字で引用が閉じることはない。
+型の位置では`'[ask]`は引き続き効果行を表す。
+
+ブロック文書では空行で段落を区切る。
+改行が1個あるだけでは、埋め込んだ参照はブロックコマンドにならない。
 
 ## 付記　実行用の引用と末尾原稿
 
-次は上の doc コメント用の生成規則とは独立した、実行用の記法である。
-根拠は [文書値の仕様](../../../../spec/yumark.md) と 2026-12-17 の構文決定。
+実行用の記法は[文書値の仕様](../../../../spec/yumark.md)に従う。
+ブロック引用と`...`に続く末尾原稿では、行頭に見出しや箇条書きを書ける。
+半角空白やタブで字下げしてもよい。
+
+### 見出し
 
 ```text
-HeadingLine   := Indent '#'+ (':' Name)? Space Title
+HeadingLine := Indent '#'+ (':' Name)? Space Title
+```
+
+`##:key 題名`は`heading 2 "key" "題名"`を呼び出す。
+先頭に並ぶ`#`の個数が深さになる。
+`## 題名`のようにIDを省くと、第2引数は空文字列になる。
+`:`を書く場合は、直後に空白を挟まずにIDを書く。
+`Name`は次の空白までの空でない参照名である。
+題名は行末または引用の終端までのプレーンテキストで、数式やコマンドを解釈しない。
+
+標準の`article`では、最初の`#`とその下の最初の`##`に`1`、`1.1`と番号を付ける。
+最初の`#`から直接`###`に進むと、飛ばした階層を`0`として`1.0.1`になる。
+目次にはIDを付けた見出しだけが載る。
+
+### 箇条書き
+
+番号なしの項目は`-`で始める。
+番号付きの項目は半角数字を1個以上並べ、その直後に`.`を書く。
+どちらも記号の直後に半角空白を置く。
+
+```text
+ListMarker := '- ' | [0-9]+ '. '
+```
+
+親項目より深く字下げした行は、記号があれば子項目を始め、なければ項目の本文を続ける。
+字下げを増やす幅に決まりはない。
+継続行では字下げを取り除き、直前の改行を残す。
+記号の位置を前の階層に戻すと、その階層の次の項目になる。
+同じ階層で記号の種類を変えると、新しい箇条書きとして番号を数え直す。
+空行で入れ子を含む箇条書き全体が終わる。
+
+各項目は通常の呼び出し`list_item info body`になる。
+著者は`list_item`を原稿で定義できる。
+`body`は評価を保留した行内文書で、数式や行内コマンドを含められる。
+`info`は次のフィールドを持つrecordである。
+
+| フィールド | 値 |
+| --- | --- |
+| `depth` | 最も外側を1とする深さ |
+| `kind` | 番号なしなら`"-"`、番号付きなら`"."` |
+| `number` | 同じ階層で1ずつ増える番号。番号付きなら先頭項目の十進数、番号なしなら1から始まる |
+| `first` | 最も外側の先頭項目だけが`true` |
+
+次の抜粋では、継続行と子項目を同じ幅だけ字下げしている。
+
+```yulang
+3. $x$を測る。
+  単位も記録する。
+  - 長さはメートルで表す。
+1. 測定値を比べる。
+```
+
+2行目は項目3の本文に含まれる。
+子項目の`info`は`{depth:2,kind:"-",number:1,first:false}`になる。
+末尾の項目は親と同じ階層に戻るので、`1.`と書いても`number`は4になる。
+
+### コマンドと参照
+
+```text
 CommandLine   := Indent '\' Identifier ':' Horizontal+ BlockOnLine
 NameArgument  := '\' Identifier ':' Identifier ';'?
 PostfixCall   := '[' InlineDocument ']:' Identifier
                  ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')')
 ```
 
-`HeadingLine` と `CommandLine` はブロック文書の行頭だけで認識する。
-`Name` は空白までの空でない参照名。題名は行末または引用の終端までのテキスト。
-`BlockOnLine` はその行に収まる空でない文書で、外側の改行や閉じ記号を消費しない。
-`NameArgument` は行頭でも行内でも同じく、コロンの直後に識別子を要求する。
-`PostfixCall` の右側の角括弧を閉じ忘れた場合はその行で回復する。
+`CommandLine`はブロック文書の行頭で認識する。
+`\author: Name`では、`:`の後に半角空白またはタブを置く。
+残りの内容はブロック文書として`author`に渡す。
+`BlockOnLine`はその行に収まる空でない文書で、外側の改行や閉じ記号を消費しない。
+`NameArgument`は行頭でも行内でも同じく、コロンの直後に識別子を要求する。
+`PostfixCall`の右側の角括弧を閉じ忘れた場合はその行で回復する。
+
+### 数式とコメント
 
 実行用の別行式では、開始行を次の形にすると導出全体が一つの参照対象になる。
 
