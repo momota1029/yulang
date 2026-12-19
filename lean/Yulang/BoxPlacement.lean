@@ -3,6 +3,13 @@ many offsets. The specification translates all marks in each child, whereas
 the worklist keeps only an origin and a reference to the child. -/
 namespace Yulang.BoxPlacement
 
+/-- The maxima of one pair determine its two edges. Every left cell
+ends at the same offset and every right cell fits before the next pair. -/
+theorem alignment_pair (start left gap right a b : Nat) (ha : a ≤ left) (hb : b ≤ right) :
+    (start + (left - a)) + a = start + left ∧
+    (start + left + gap) + b + 2000 ≤ start + (left + gap + right) + 2000 := by
+  omega
+
 structure Offset where
   x : Int
   y : Int

@@ -1412,21 +1412,24 @@ my strip_last(s: str, suffix: str) = {
     if not (s.ends_with suffix): builtin::abort "invalid alignment table"
     std::text::str::index_range_raw s 0: s.len - suffix.len
 }
-my measure_row(f: metrics, plain: str) = {
+my cell_box(f: metrics, s: str) =
+    if s == "<mrow></mrow>": empty else: layout_at(f, math {mathml:s,})
+my measure_pair(f: metrics, cells: str) = case cells.split("</mtd>" + rhs):
+    [a] -> aligned {left:cell_box f a,right:empty,gap:0}
+    [a,b] ->
+        my x = cell_box f a
+        my y = cell_box f b
+        aligned {left:x,right:y,gap:cell_gap b}
+    _ -> builtin::abort "invalid alignment pair"
+my measure_row(f: metrics, plain: str) =
     my (found,prefix,cells) = builtin::str_partition plain lhs
     if not found or not (prefix == ""): builtin::abort "invalid alignment row"
     my body = strip_last cells "</mtd>"
-    my (extra,_,_) = builtin::str_partition body: "</mtd>" + lhs
-    if extra: builtin::abort "expected one or two cells per equation row"
-    case body.split("</mtd>" + rhs):
-        [a] -> aligned {left:layout_at(f, math {mathml:a,}),right:empty,gap:0}
-        [a,b] -> {
-            my x = if a == "<mrow></mrow>": empty else: layout_at f: math {mathml:a,}
-            my y = layout_at f: math {mathml:b,}
-            aligned {left:x,right:y,gap:cell_gap b}
-        }
-        _ -> builtin::abort "expected one or two cells per equation row"
-}
+    my pairs = body.split: "</mtd>" + lhs
+    my (joined,_,_) = builtin::str_partition body rhs
+    if builtin::length pairs == 1 and not joined:
+        (layout_at(f, math {mathml:body,}),[])
+    else: (empty,pairs.map(measure_pair f))
 my table_rows(table: str) = {
     my body = strip_last table "</mtr></mtable>"
     my (found,prefix,rows) = builtin::str_partition body lhs
@@ -1458,46 +1461,81 @@ my single_display(f: metrics, plain, grouped) = {
     if parts == "": "display " + dimensions whole
     else: "display wrap 400 " + dimensions whole + " " + parts
 }
-// Each cell is boxed once, before placing any row. For a grouped
-// derivation keep all rows together and use the math axis for its tag.
-my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, parent: str) = {
-    my $left = 0
-    my $right = 0
-    my $gap = 0
-    my items = lines.map: \row -> if row.aside == "": measure_row f row.plain else: aligned {left:empty,right:empty,gap:0}
-    for entry in items:
-        if entry.right.id > (-1):
-            &left = maximum $left entry.left.width
-            &right = maximum $right entry.right.width
-            &gap = maximum $gap entry.gap
+// Keep only the rows that reach the next pair. A wide first row must
+// not force the measurement of a rectangle of absent trailing cells.
+// Store the left end and right start of each pair consecutively.
+my equation_columns rows =
+    my $count = 0
+    my $active = []
+    for i in 0..<(builtin::length rows):
+        my (_,row) = rows[i]
+        &count = maximum($count, builtin::length row)
+        &active = $active + [i]
+    my $columns = []
+    my $width = 0
+    for j in 0..<($count):
+        my $next = []
+        my $left = 0
+        my $gap = 0
+        my $right = 0
+        for i in $active:
+            my (_,row) = rows[i]
+            my n = builtin::length row
+            if j < n:
+                my cell: aligned = row[j]
+                &left = maximum $left cell.left.width
+                &right = maximum $right cell.right.width
+                &gap = maximum $gap cell.gap
+                if j+1 < n: &next = $next + [i]
+        &active = $next
+        my start = if j == 0: 0 else: $width + 2000
+        my edge = start + $left
+        my axis = edge + $gap
+        &columns = $columns + [edge,axis]
+        &width = axis + $right
+    ($columns,$width)
+my move_cell(cell: box, x) = if x == 0: cell.id else: drawing::store: "shift " + at cell.id x 0
+my place_cell(prev: box, cell: box, x, width) =
+    if cell.id < 0: prev
+    else:
+        my id = if prev.id < 0: move_cell cell x else: pair prev.id 0 0 cell.id x 0
+        box {id:id,width:width,up:maximum prev.up cell.up,down:maximum prev.down cell.down,slot:(-1)}
+my equation_line(center: box, row: list aligned, columns: list int, width) =
+    my $line = center
+    for j in 0..<(builtin::length row):
+        my item = row[j]
+        my left = place_cell($line, item.left, columns[2*j] - item.left.width, width)
+        &line = place_cell left item.right columns[2*j+1] width
+    $line
+
+// Each cell is boxed once. The complete width includes trailing empty
+// pairs, so centering a shorter row cannot displace its occupied cells.
+my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, parent: str) =
+    my items = lines.map: \row ->
+        if row.aside == "": measure_row f row.plain else: (empty,[])
+    my (columns,width) = equation_columns items
     my $stack = empty
     for i in 0..<(builtin::length items):
-        my item = items[i]
-        my a = item.left
-        my b = item.right
-        my line = if b.id < 0: a else:
-            my x = $left + $gap
-            my id = if a.id < 0: drawing::store: "shift " + at b.id x 0 else: pair(a.id, $left - a.width, 0, b.id, x, 0)
-            box {id:id,width:x + $right,up:maximum a.up b.up,down:maximum a.down b.down,slot:(-1)}
-        if grouped:
-            my prev = $stack
-            &stack = if prev.id < 0: line else: stack_boxes 400 prev line
-        else if not (lines[i].aside == ""): say: "intertext " + lines[i].aside
+        if not (lines[i].aside == ""): say: "intertext " + lines[i].aside
         else:
-            row_number lines[i] parent i
-            put_display line
+            my (center,row) = items[i]
+            my line = equation_line center row columns width
+            if line.id < 0: builtin::abort "empty equation row"
+            if grouped:
+                my prev = $stack
+                &stack = if prev.id < 0: line else: stack_boxes 400 prev line
+            else:
+                row_number lines[i] parent i
+                put_display line
     if grouped:
-        my b = $stack
-        my centered = group_center f b
+        my centered = group_center f $stack
         write_tag group_name "" 0 ""
         put_display centered
     ()
-}
 my write_multline(f: metrics, lines: list equation_row) = {
     my $line = "display multline 400"
     for row in lines:
-        my item = measure_row f row.plain
-        my b = item.left
+        my (b,_) = measure_row f row.plain
         &line = $line + " " + at b.id b.width b.up + " " + b.down.show
     $line
 }

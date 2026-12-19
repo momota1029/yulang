@@ -2452,6 +2452,7 @@ run_cmd do
 #print axioms Yulang.GlyphLayout.hit_iff
 #print axioms Yulang.BoxPlacement.visit_eq
 #print axioms Yulang.BoxPlacement.exponent_clearance
+#print axioms Yulang.BoxPlacement.alignment_pair
 #print axioms Yulang.BoxPlacement.stack_clearance
 #print axioms Yulang.BoxPlacement.radical_clearance
 #print axioms Yulang.BoxPlacement.radical_split

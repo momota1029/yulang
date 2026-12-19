@@ -32,16 +32,17 @@ mtable[columnalign=left]>mtr>mtd{text-align:left}
   munder:has(>mo[stretchy=true]:not(.brace):last-child){border-bottom:.055em solid;padding-bottom:.12em}
   :is(mover,munder)>mo[stretchy=true]:not(.brace):last-child{font-size:0}
 }
-.equations{display:grid;align-items:center;grid-template-columns:1fr max-content max-content 1fr;row-gap:.8em;overflow-x:auto;overflow-y:hidden;padding-block:.45em;margin:.8em 0}
+.equations{display:grid;align-items:baseline;grid-template-columns:1fr repeat(var(--pairs,1),max-content max-content) 1fr;row-gap:.8em;overflow-x:auto;overflow-y:hidden;padding-block:.45em;margin:.8em 0}
+.equations.derivation{align-items:center}
 .equations .intertext{grid-column:1/-1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;break-after:avoid}
-.equations math{grid-column:2/4;justify-self:center}
+.equations math{grid-column:2/-2;justify-self:center}
 .equations .lhs{grid-column:2;justify-self:end}
 .equations .rhs{grid-column:3;justify-self:start}
-.steps{display:grid;grid-column:2/4;grid-template-columns:max-content max-content;align-items:baseline;row-gap:.4em}
+.steps{display:grid;grid-column:2/4;grid-template-columns:repeat(var(--pairs,1),max-content max-content);align-items:baseline;row-gap:.4em}
 .steps .lhs{grid-column:1}
 .steps .rhs{grid-column:2}
-.steps math:not([class]){grid-column:1/3;justify-self:center}
-.tag{grid-column:4;justify-self:end;margin-left:1em}
+.steps math:not([class]){grid-column:1/-1;justify-self:center}
+.tag{grid-column:-2;justify-self:end;margin-left:1em}
 </style>
 <body>
 "#;
@@ -65,7 +66,8 @@ pub(super) fn render(
     let mut tag = String::new();
     let mut sites = Vec::new();
     let mut notes = Vec::new();
-    for (line, cmd) in commands.lines().enumerate() {
+    let mut lines = commands.lines().enumerate();
+    while let Some((line, cmd)) = lines.next() {
         let (op, value) = cmd.split_once(' ').unwrap_or((cmd, ""));
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
         if fill
@@ -233,7 +235,11 @@ pub(super) fn render(
             }
             "align" if !aligned => {
                 aligned = true;
-                write!(out, "<div class='equations'{marker}>").unwrap();
+                let rows = lines
+                    .clone()
+                    .take_while(|(_, s)| *s != "endalign")
+                    .filter_map(|(_, s)| s.strip_prefix("display ")?.strip_prefix(LEFT_CELL));
+                write!(out, "<div class='equations'{marker}{}>", pair_style(rows)).unwrap();
                 marker.clear();
             }
             "intertext" if aligned => {
@@ -260,7 +266,7 @@ pub(super) fn render(
                     if rows.peek().is_none() {
                         out.push_str("<div>");
                     }
-                    math_row(&mut out, cells(row)?, "", &site, &style)?;
+                    alignment_row(&mut out, row, 1, "", &site, &style)?;
                 }
                 writeln!(out, "<span class='tag'>{tag}</span></div></div>").unwrap();
                 tag.clear();
@@ -268,19 +274,22 @@ pub(super) fn render(
             }
             "display" if !aligned && value.starts_with("split ") => {
                 // One display, destination and number for the entire group.
-                write!(
-                    out,
-                    "<div class='equations derivation'{marker}{site}><div class='steps'>"
-                )
-                .unwrap();
                 let table = value["split ".len()..]
                     .strip_prefix(LEFT_CELL)
                     .and_then(|s| s.strip_suffix("</mtr></mtable>"))
                     .ok_or_else(fail)?;
                 // Only outer cells carry alignment styles. Matrices in a
                 // derivation have ordinary <mtd> cells and keep their rows.
-                for row in table.split(&format!("</mtr><mtr>{LEFT_CELL}")) {
-                    math_row(&mut out, cells(row)?, "", &site, &style)?;
+                let boundary = format!("</mtr><mtr>{LEFT_CELL}");
+                let rows = table.split(&boundary);
+                write!(
+                    out,
+                    "<div class='equations derivation'{marker}{site}><div class='steps'{}>",
+                    pair_style(rows.clone())
+                )
+                .unwrap();
+                for row in rows {
+                    alignment_row(&mut out, row, 1, "", &site, &style)?;
                 }
                 writeln!(out, "</div><span class='tag'>{tag}</span></div>").unwrap();
                 tag.clear();
@@ -290,12 +299,18 @@ pub(super) fn render(
                 if !aligned {
                     out.push_str("<div class='equations'>");
                 }
-                let pair = if aligned {
-                    cells(value.strip_prefix(LEFT_CELL).ok_or_else(fail)?)?
+                if aligned {
+                    alignment_row(
+                        &mut out,
+                        value.strip_prefix(LEFT_CELL).ok_or_else(fail)?,
+                        2,
+                        &marker,
+                        &site,
+                        &style,
+                    )?;
                 } else {
-                    (value, None)
-                };
-                math_row(&mut out, pair, &marker, &site, &style)?;
+                    math_cell(&mut out, value, &marker, &site, "", &style)?;
+                }
                 write!(out, "<span class='tag'{site}>{tag}</span>").unwrap();
                 tag.clear();
                 marker.clear();
@@ -332,32 +347,68 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-fn math_row(
+const LEFT_CELL: &str = "<mtd style='text-align:right;padding-inline:0'>";
+
+// Grid tracks belong to the entire display, even when the first row is
+// short. Only the outer cells carry styles, so a matrix adds no tracks.
+fn pair_style<'a>(rows: impl Iterator<Item = &'a str>) -> String {
+    let extra = rows
+        .map(|row| row.matches(LEFT_CELL).count())
+        .max()
+        .unwrap_or(0);
+    if extra == 0 {
+        String::new()
+    } else {
+        format!(" style='--pairs:{}'", extra + 1)
+    }
+}
+
+fn alignment_row(
     out: &mut String,
-    (first, second): (&str, Option<&str>),
+    row: &str,
+    start: usize,
     marker: &str,
     site: &str,
     style: &str,
 ) -> Result<(), String> {
-    validate(first)?;
-    let class = if second.is_some() { " class='lhs'" } else { "" };
-    write!(
-        out,
-        "<math display='block'{marker}{site}{class} style='{style}'>{first}</math>"
-    )
-    .unwrap();
-    if let Some(right) = second {
-        validate(right)?;
-        write!(
-            out,
-            "<math display='block'{site} class='rhs' style='{style}'>{right}</math>"
-        )
-        .unwrap();
+    let mut pairs = row.split(LEFT_CELL);
+    let (left, right) = cells(pairs.next().unwrap())?;
+    if right.is_none() && !row.contains(LEFT_CELL) {
+        return math_cell(out, left, marker, site, "", style);
+    }
+    math_cell(out, left, marker, site, " class='lhs'", style)?;
+    if let Some(right) = right {
+        math_cell(out, right, "", site, " class='rhs'", style)?;
+    }
+    for (index, pair) in pairs.enumerate() {
+        let (left, right) = cells(pair)?;
+        let col = start + (index + 1) * 2;
+        let lhs = format!("{style};grid-column:{col};margin-left:2em");
+        math_cell(out, left, "", site, " class='lhs'", &lhs)?;
+        if let Some(right) = right {
+            let rhs = format!("{style};grid-column:{}", col + 1);
+            math_cell(out, right, "", site, " class='rhs'", &rhs)?;
+        }
     }
     Ok(())
 }
 
-const LEFT_CELL: &str = "<mtd style='text-align:right;padding-inline:0'>";
+fn math_cell(
+    out: &mut String,
+    content: &str,
+    marker: &str,
+    site: &str,
+    class: &str,
+    style: &str,
+) -> Result<(), String> {
+    validate(content)?;
+    write!(
+        out,
+        "<math display='block'{marker}{site}{class} style='{style}'>{content}</math>"
+    )
+    .unwrap();
+    Ok(())
+}
 
 fn cells(row: &str) -> Result<(&str, Option<&str>), String> {
     let left = row
@@ -470,4 +521,24 @@ fn nested_matrices_keep_independent_row_lengths() {
         validate(&outer.replace(inner, "</mtd><mtd>")).unwrap_err(),
         "unequal matrix row lengths"
     );
+}
+
+#[test]
+fn alignment_tracks_are_shared_and_validate_every_cell() {
+    let matrix = "<mtable><mtr><mtd></mtd><mtd></mtd></mtr></mtable>";
+    let first = "<mi>a</mi></mtd><mtd style='text-align:left;padding-inline:0'><mn>1</mn></mtd>";
+    let row = format!("{first}{LEFT_CELL}{first}{LEFT_CELL}{matrix}</mtd>");
+    assert_eq!(
+        pair_style([first, &row, first].into_iter()),
+        " style='--pairs:3'"
+    );
+    let mut html = String::new();
+    alignment_row(&mut html, &row, 2, " id='p1'", "", "").unwrap();
+    assert_eq!(html.matches("id='p1'").count(), 1);
+    assert_eq!(html.matches("class='lhs'").count(), 3);
+    assert_eq!(html.matches("class='rhs'").count(), 2);
+    assert!(html.contains("grid-column:6;margin-left:2em"));
+    assert!(html.contains(matrix));
+    let bad = row.replace(matrix, "<script></script>");
+    assert!(alignment_row(&mut html, &bad, 1, "", "", "").is_err());
 }
