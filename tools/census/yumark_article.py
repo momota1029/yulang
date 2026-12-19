@@ -11,7 +11,7 @@ from pypdf import PdfReader
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "notes/verification"
 ARTICLE = EXAMPLES / "yumark-article"
-SYMBOLS = "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧+−=0123456789√()×,⋅≤≥→∑∫C"
+SYMBOLS = "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧+−=0123456789√()×.,⋅≤≥→∑∫C"
 
 
 def chars(pdf):
