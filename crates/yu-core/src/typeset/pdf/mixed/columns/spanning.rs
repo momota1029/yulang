@@ -66,13 +66,31 @@ pub(in super::super) fn plan(
     let mut start = front;
     let mut k = 0;
     let mut new_page = front == 0;
+    let mut limits = Vec::new();
     while start < n {
         let end = choice.ok_or(typeset::Error::NoPagination)?.end;
-        while start < end {
-            let band = bands[k];
+        let count = bands[k..].iter().take_while(|b| b.start < end).count();
+        let page = &bands[k..k + count];
+        layout.reserve(page, end, bottom, &mut limits)?;
+        for &band in page {
             let stop = band.end.min(end);
+            let fragment = Band {
+                start,
+                end: stop,
+                ..band
+            };
+            let room = limits
+                .pop()
+                .unwrap_or(bottom)
+                .checked_sub(top)
+                .ok_or(typeset::Error::NoPagination)?;
+            let aim = if stop == band.end {
+                Aim::Balance
+            } else {
+                Aim::FillLeft
+            };
             let spread = layout
-                .fit(start, stop, band, bottom - top)
+                .fit(fragment, room, stop < end, aim)
                 .ok_or(typeset::Error::NoPagination)?;
             // A panel closes the preceding columns. Only the last band
             // on a page extends its footnote area to the page bottom.
@@ -125,6 +143,12 @@ struct Choice {
     end: usize,
 }
 
+enum Aim {
+    Compact,
+    Balance,
+    FillLeft,
+}
+
 struct Spread {
     cut: usize,
     height: u64,
@@ -175,7 +199,7 @@ impl Layout<'_> {
             if band.end > limit {
                 break;
             }
-            let Some(spread) = self.fit(start, band.end, band, room) else {
+            let Some(spread) = self.fit(Band { start, ..band }, room, true, Aim::Compact) else {
                 break;
             };
             consider(band.end);
@@ -223,11 +247,38 @@ impl Layout<'_> {
         }
     }
 
-    // Select the split only for complete bands and the chosen page end.
-    // A transition has no page break, so a keep constraint can cross it.
-    fn fit(&self, start: usize, end: usize, band: Band, room: u64) -> Option<Spread> {
-        let complete = end == band.end;
-        let next = self.lines.rows.get(end).filter(|_| complete);
+    // Page breaks are now fixed. Reserve only the least height required by
+    // later bands on this page, including notes and clearance. This lets
+    // each earlier pair of columns spend slack on a better balance without
+    // displacing the next panel, its caption, or the text below it.
+    fn reserve(
+        &self,
+        page: &[Band],
+        end: usize,
+        mut bottom: u64,
+        limits: &mut Vec<u64>,
+    ) -> Result<(), Error> {
+        limits.clear();
+        for &band in page.iter().skip(1).rev() {
+            let part = Band {
+                end: band.end.min(end),
+                ..band
+            };
+            let spread = self
+                .fit(part, bottom, part.end < end, Aim::Compact)
+                .ok_or(typeset::Error::NoPagination)?;
+            bottom = bottom
+                .checked_sub(spread.advance)
+                .ok_or(typeset::Error::NoPagination)?;
+            limits.push(bottom);
+        }
+        Ok(())
+    }
+
+    // A width transition has no page break, so a keep can cross it.
+    fn fit(&self, band: Band, room: u64, followed: bool, aim: Aim) -> Option<Spread> {
+        let Band { start, end, wide } = band;
+        let next = self.lines.rows.get(end).filter(|_| followed);
         let after = |last: usize, used: u64| {
             let Some(next) = next else { return used };
             let below = self.lines.rows[last - 1].down;
@@ -235,7 +286,7 @@ impl Layout<'_> {
             used + next.before + clear.max(u64::from(self.metrics.gap))
         };
         let mut best = None;
-        let first = if band.wide { end } else { start + 1 };
+        let first = if wide { end } else { start + 1 };
         for cut in (first..=end).rev() {
             if !self.legal(start, cut) {
                 continue;
@@ -266,16 +317,14 @@ impl Layout<'_> {
                 height,
                 advance,
             };
-            if !complete {
-                return Some(spread);
-            }
-            // Clear the next band as early as possible. At the end of
-            // the manuscript only the height difference matters.
-            let key = (
-                if next.is_some() { advance } else { 0 },
-                left.abs_diff(right),
-                Reverse(cut),
-            );
+            let key = match aim {
+                // During page search this band may itself finish a page,
+                // even if clearance for the next band exceeds the space.
+                Aim::Compact => (advance, left.abs_diff(right), Reverse(cut)),
+                Aim::Balance if advance <= room => (0, left.abs_diff(right), Reverse(cut)),
+                Aim::Balance => continue,
+                Aim::FillLeft => return Some(spread),
+            };
             if best.as_ref().is_none_or(|(old, _)| key < *old) {
                 best = Some((key, spread));
             }
