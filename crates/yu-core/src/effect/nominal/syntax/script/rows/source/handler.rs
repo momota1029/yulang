@@ -1201,11 +1201,16 @@ pub(super) fn resolve(
                     && !d.effects.catalog.has_method(name)
                     && solved.empty_receiver(dot.action)
                     && let Some(owner) = g.closed_structure(dot.value).or_else(|| {
-                        if name == "show" {
-                            written_display_receiver(g, &dot)
-                        } else {
-                            None
-                        }
+                        written_display_receiver(g, &dot).filter(|owner| {
+                            name == "show"
+                                || (!d.effects.catalog.has_method("show")
+                                    && d.shapes.get(*owner).is_some_and(|shape| {
+                                        !shape
+                                            .ordered
+                                            .iter()
+                                            .any(|(key, _)| key == "show" || key == "say")
+                                    }))
+                        })
                     })
                     && d.shapes.contains_key(owner)
                     && d.bundled.defining_scope(owner, &dot.node)

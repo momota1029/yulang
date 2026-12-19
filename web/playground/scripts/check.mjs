@@ -124,19 +124,20 @@ assert.equal(restoredMember.error, null);
 assert.deepEqual(restoredMember.types, memberBefore.types);
 assert.deepEqual(restoredMember.roots, memberBefore.roots);
 // A direct named-record display, formed or annotated, is checked without calling the function.
-for (const recordDisplaySource of [
-    'struct item {n:int}\npub f() = (item {n:1,}).n\n7',
-    'struct item {n:int}\npub f(x:item) = x.n\n7',
+for (const [recordDisplaySource, member] of [
+    ['struct item {n:int}\npub f() = (item {n:1,}).n\n7', '.show'],
+    ['struct item {n:int}\npub f(x:item) = x.n\n7', '.show'],
+    ['struct item {n:int}\npub f(x:item) = x.n\n7', '.say'],
 ]) {
     const recordDisplayBefore = run(recordDisplaySource);
     assert.equal(recordDisplayBefore.error, null);
     const recordDisplayAt = recordDisplaySource.lastIndexOf(".n");
-    const recordDisplayEdit = edit(recordDisplayAt, recordDisplayAt + ".n".length, ".show");
-    const recordDisplayCold = JSON.parse(new Playground().run(recordDisplaySource.replace(".n", ".show")));
+    const recordDisplayEdit = edit(recordDisplayAt, recordDisplayAt + ".n".length, member);
+    const recordDisplayCold = JSON.parse(new Playground().run(recordDisplaySource.replace(".n", member)));
     assert.deepEqual(recordDisplayEdit.error, recordDisplayCold.error);
     assert.equal(recordDisplayEdit.error.message, "Unsupported(FieldTail)");
     assert.deepEqual([recordDisplayEdit.error.start, recordDisplayEdit.error.end],
-        [recordDisplayAt, recordDisplayAt + ".show".length]);
+        [recordDisplayAt, recordDisplayAt + member.length]);
     const recordDisplayRestored = edit(recordDisplayAt, recordDisplayAt + ".n".length, ".n");
     assert.equal(recordDisplayRestored.error, null);
     assert.deepEqual(recordDisplayRestored.types, recordDisplayBefore.types);

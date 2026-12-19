@@ -112,40 +112,71 @@ good()",
 
 #[test]
 fn unused_display_of_a_direct_written_structure_formal_is_rejected() {
-    let header = "struct item {n:int}\npub f(x:item) = x.show";
-    let dormant = format!("{header}\n7");
-    let called = format!("{header}\nf(item {{n:1,}})");
-    let at = header.find(".show").unwrap();
-    let p = Prelude::standard().unwrap();
-    for source in [&dormant, &called] {
-        for error in [
-            p.inspect_script(source.as_str().into())
-                .err()
-                .expect(source),
-            p.compile_script(source.as_str().into())
-                .err()
-                .expect(source),
-        ] {
-            assert_eq!(
-                error.cause,
-                Cause::Unsupported(yu_syntax::SyntaxKind::FieldTail)
-            );
-            assert_eq!(error.range, at..at + ".show".len());
+    for member in [".show", ".say"] {
+        let header = format!("struct item {{n:int}}\npub f(x:item) = x{member}");
+        let dormant = format!("{header}\n7");
+        let called = format!("{header}\nf(item {{n:1,}})");
+        let at = header.find(member).unwrap();
+        let p = Prelude::standard().unwrap();
+        for source in [&dormant, &called] {
+            for error in [
+                p.inspect_script(source.as_str().into())
+                    .err()
+                    .expect(source),
+                p.compile_script(source.as_str().into())
+                    .err()
+                    .expect(source),
+            ] {
+                assert_eq!(
+                    error.cause,
+                    Cause::Unsupported(yu_syntax::SyntaxKind::FieldTail)
+                );
+                assert_eq!(error.range, at..at + member.len());
+            }
         }
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_yulang"))
+            .args(["check", "--types", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(cli.stdin.take().unwrap(), "{dormant}").unwrap();
+        let output = cli.wait_with_output().unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains(&format!(
+            ":{at}..{}: Unsupported(FieldTail)",
+            at + member.len()
+        )));
     }
-    let mut cli = Command::new(env!("CARGO_BIN_EXE_yulang"))
-        .args(["check", "--types", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    writeln!(cli.stdin.take().unwrap(), "{dormant}").unwrap();
-    let output = cli.wait_with_output().unwrap();
-    assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
-    let error = String::from_utf8(output.stderr).unwrap();
-    assert!(error.contains(&format!(":{at}..{}: Unsupported(FieldTail)", at + 5)));
+}
+
+#[test]
+fn a_written_formal_only_checks_the_standard_say_fallback() {
+    outputs(
+        "struct item {say:int}\npub f(x:item)=x.say\nf(item {say:5,})",
+        &["5"],
+        "",
+    );
+    outputs(
+        "struct item {n:int} with:\n    our s.say = s.n\npub f(x:item)=x.say\nf(item {n:4,})",
+        &["4"],
+        "",
+    );
+    // Do not preempt a separate show candidate based on the formal's nominal type.
+    for declaration in [
+        "struct item {show:int}",
+        "struct item {n:int} with:\n    our s.show = s.n.show",
+    ] {
+        outputs(
+            &format!("{declaration}\npub f(x:item)=x.say\n7"),
+            &["7"],
+            "",
+        );
+    }
+    outputs("pub f(x:int)=x.say\nf 3", &["()"], "3\n");
 }
 
 #[test]
