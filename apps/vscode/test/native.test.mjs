@@ -34,6 +34,11 @@ test("the live book shares the PDF layout and recovers after an invalid edit", a
     const frame = await view(1);
     assert.ok(frame.paths.length);
     assert.ok(frame.links.some(p => p.page === 0 && p.to === 1));
+    const printed = runs => runs.map(([, , , , text]) => text).join("");
+    assert.match(printed(frame.selection[0]), /一ページの容量/);
+    assert.match(printed(frame.selection[1]), /図3\.1/);
+    assert.ok(frame.selection.flat().every(([x,y,size,width]) =>
+        Number.isFinite(x+y) && size > 0 && width > 0));
     const original = JSON.parse(frame.view);
     const offset = Buffer.byteLength(chapter.slice(0,chapter.indexOf("一ページの容量")));
     const {hit} = await request({op:"locate",revision:1,file:name,offset});
@@ -51,6 +56,9 @@ test("the live book shares the PDF layout and recovers after an invalid edit", a
     assert.ok(JSON.parse(second.info).paragraphs > 0);
     const diff = await view(2,1);
     assert.ok(diff.patch);
+    assert.match(printed(diff.selection[0]), /一ページの上限/);
+    assert.equal(diff.selection[1], null);
+    assert.deepEqual((await view(2)).selection, [diff.selection[0], frame.selection[1]]);
     const patch = JSON.parse(diff.view);
     const splice = (a, p) => a.slice(0,p.start).concat(p.items,a.slice(p.end));
     const latest = JSON.parse((await view(2)).view);

@@ -18,7 +18,7 @@ export function openPreview(dir, root, column, onClose) {
     const diagnostics = vscode.languages.createDiagnosticCollection("Yumark");
     const disposables = [diagnostics];
     let revision = 0, rendered = -1, ready = false, closed = false;
-    let timer, cursorTimer, building = false, follow = true, cursorId = 0;
+    let timer, building = false, cursorId = 0;
     let sent = new Map(), inputs = new Map();
     const post = msg => { if (!closed) void web.postMessage(msg); };
     const fail = message => post({kind:"error",message});
@@ -114,7 +114,6 @@ export function openPreview(dir, root, column, onClose) {
             inputs = files;
             rendered = id;
             post({kind:"book",revision:id,info:JSON.parse(reply.info)});
-            reveal(window.activeTextEditor,false);
         } catch (error) {
             if (id === revision) fail(error.message);
         } finally {
@@ -140,23 +139,18 @@ export function openPreview(dir, root, column, onClose) {
         editor.revealRange(target,vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     }
 
-    function reveal(editor,explicit) {
-        const id = ++cursorId;
-        clearTimeout(cursorTimer);
-        if ((!follow && !explicit) || !editor || !inBook(editor.document.uri) || revision !== rendered) return;
+    async function reveal(editor) {
+        if (!editor || !inBook(editor.document.uri) || revision !== rendered) return;
         const doc = editor.document, file = basename(doc.uri.fsPath);
         if (!inputs.has(file) || !file.endsWith(".yu")) return;
-        const version = revision;
-        cursorTimer = setTimeout(async () => {
-            if (version !== revision || closed || doc.isClosed) return;
-            const prefix = doc.getText(new vscode.Range(new vscode.Position(0,0),editor.selection.active));
-            try {
-                const result = await engine.request({op:"locate",revision:version,file,offset:Buffer.byteLength(normalize(prefix))});
-                if (id === cursorId && version === revision && result.hit) {
-                    post({kind:"cursor",revision:version,placement:result.hit.placement,explicit});
-                }
-            } catch (error) { fail(error.message); }
-        },explicit ? 0 : 55);
+        const id = ++cursorId, version = revision;
+        const prefix = doc.getText(new vscode.Range(new vscode.Position(0,0),editor.selection.active));
+        try {
+            const result = await engine.request({op:"locate",revision:version,file,offset:Buffer.byteLength(normalize(prefix))});
+            if (id === cursorId && version === revision && result.hit) {
+                post({kind:"cursor",revision:version,placement:result.hit.placement});
+            }
+        } catch (error) { if (!closed && version === revision) fail(error.message); }
     }
 
     async function exportPdf() {
@@ -182,9 +176,6 @@ export function openPreview(dir, root, column, onClose) {
         if (msg.kind === "ready") {
             ready = true;
             change(root);
-        } else if (msg.kind === "follow") {
-            follow = msg.enabled;
-            reveal(window.activeTextEditor,false);
         } else if (msg.kind === "jump") {
             await jump(msg);
         } else if (msg.kind === "export") {
@@ -199,14 +190,11 @@ export function openPreview(dir, root, column, onClose) {
     disposables.push(engine,watcher,watcher.onDidChange(change),watcher.onDidCreate(change),watcher.onDidDelete(change),
         workspace.onDidChangeTextDocument(e => { if (e.contentChanges.length) change(e.document.uri); }),
         workspace.onDidCloseTextDocument(doc => change(doc.uri)),
-        window.onDidChangeTextEditorSelection(e => reveal(e.textEditor,false)),
-        window.onDidChangeActiveTextEditor(e => reveal(e,false)),
         panel.onDidChangeViewState(() => { if (panel.visible) post({kind:"refresh"}); }),
         web.onDidReceiveMessage(msg => receive(msg).catch(e => fail(e.message))));
     panel.onDidDispose(() => {
         closed = true;
         clearTimeout(timer);
-        clearTimeout(cursorTimer);
         for (const d of disposables) d.dispose();
         onClose();
     });

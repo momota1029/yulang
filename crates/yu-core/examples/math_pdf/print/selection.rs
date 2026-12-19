@@ -1,0 +1,92 @@
+//! Text selection uses the clusters sent to the PDF, including generated
+//! numbers. A source span may be absent or name an entire command.
+use super::{Draw, Edition, KrillaGlyph};
+use crate::scene::Mark;
+
+#[derive(PartialEq, serde::Serialize)]
+pub struct Run(f32, f32, f32, f32, String);
+
+#[derive(Default)]
+struct Line {
+    runs: Vec<Run>,
+    advance: f32,
+}
+
+impl Line {
+    fn push(&mut self, x: f32, y: f32, size: f32, width: f32, text: &str) {
+        if text.is_empty() || size <= 0. || width <= 0. {
+            return;
+        }
+        // A run can use one horizontal scale only while its characters
+        // have the same advance. Preserve kerning and gaps between boxes.
+        if let Some(Run(left, baseline, em, total, value)) = self.runs.last_mut()
+            && *baseline == y
+            && *em == size
+            && width == self.advance
+            && (*left + *total - x).abs() < 0.001
+        {
+            value.push_str(text);
+            *total = x + width - *left;
+        } else {
+            self.runs.push(Run(x, y, size, width, text.to_owned()));
+        }
+        self.advance = width;
+    }
+
+    fn text(&mut self, mut x: f32, y: f32, size: f32, mut glyphs: &[KrillaGlyph], text: &str) {
+        while let Some(first) = glyphs.first() {
+            let count = glyphs
+                .iter()
+                .take_while(|g| g.text_range == first.text_range)
+                .count();
+            let width = glyphs[..count].iter().map(|g| g.x_advance).sum::<f32>() * size;
+            self.push(x, y, size, width, &text[first.text_range.clone()]);
+            x += width;
+            glyphs = &glyphs[count..];
+        }
+    }
+}
+
+impl Edition {
+    pub fn selection(&self, page: usize) -> Vec<Run> {
+        let mut layer = Line::default();
+        for cmd in self.pages.commands_on(page) {
+            match cmd {
+                Draw::Text(at, glyphs, _, text, size, _) => layer.text(
+                    at.x,
+                    at.y,
+                    *size,
+                    &self.pages.glyphs[glyphs.clone()],
+                    &self.pages.source[text.clone()],
+                ),
+                Draw::Object(id, x, y, size, _) => {
+                    let scale = size / 1000.;
+                    self.scene.visit_box(*id, |dx, dy, mark| {
+                        let x = x + dx as f32 * scale;
+                        let y = y + dy as f32 * scale;
+                        match mark {
+                            Mark::Text(i, n) => {
+                                let (_, text, run) = &self.texts.runs[i];
+                                layer.text(x, y, n as f32 * scale, &run.glyphs, text);
+                            }
+                            Mark::Glyph(f, i, n) => {
+                                let g = self.tables[f].glyphs[i];
+                                let em = n as f32 * scale;
+                                layer.push(
+                                    x,
+                                    y,
+                                    em,
+                                    em * g.advance,
+                                    g.symbol.encode_utf8(&mut [0; 4]),
+                                );
+                            }
+                            Mark::Stroke(..) => {}
+                        }
+                    });
+                }
+                Draw::Rule(..) | Draw::Link(..) => {}
+            }
+        }
+        layer.runs
+    }
+}

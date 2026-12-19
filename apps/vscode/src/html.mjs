@@ -9,9 +9,8 @@ export function panelHtml(web, dir, nonce, t) {
         '<button id="minus" title="'+t("縮小","Zoom out")+'">−</button><output id="zoom"></output>',
         '<button id="plus" title="'+t("拡大","Zoom in")+'">+</button>',
         '<button id="fit">'+t("幅に合わせる","Fit width")+'</button>',
-        '<button id="follow" aria-pressed="true" title="'+t("カーソルを追う","Follow cursor")+'">'+t("追従","Follow")+'</button>',
         '<button id="pdf" disabled>'+t("PDF 保存","Export PDF")+'</button></header>',
-        '<main id="desk" tabindex="0" aria-label="'+t("紙面","Pages")+'"><div id="paper"></div><div id="mark" hidden></div></main>',
+        '<main id="desk" tabindex="0" aria-label="'+t("紙面","Pages")+'"><div id="book"><div id="paper"></div><div id="selection"></div></div></main>',
         '<footer role="status">'+t("組版エンジンを起動中…","Starting typesetter…")+'</footer>',
         '<script nonce="'+nonce+'" src="'+asset("panel.js")+'"></script></body></html>'
     ].join("");

@@ -8,14 +8,18 @@ button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 button:disabled { opacity: .5; cursor: default; }
 #pdf { margin-left: auto; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
 #pdf:enabled:hover { background: var(--vscode-button-hoverBackground); }
-#follow[aria-pressed=true] { color: var(--vscode-textLink-foreground); border-color: currentColor; }
 output { font-variant-numeric: tabular-nums; text-align: center; }
 #pages { margin-right: auto; }
 #zoom { min-width: 4ch; }
 #plus, #minus { font-size: 18px; line-height: 18px; }
-#desk { overflow: auto; position: relative; flex: 1; background: var(--vscode-sideBar-background); outline: none; }
-#paper { position: relative; margin: auto; overflow-anchor: none; }
+#desk { min-height: 0; overflow: auto; overscroll-behavior: contain; position: relative; flex: 1; background: var(--vscode-sideBar-background); outline: none; }
+#book { position: relative; width: max-content; margin: auto; overflow-anchor: none; }
+#selection { position: absolute; inset: 0; pointer-events: none; user-select: text; }
+.sheet { position: absolute; transform-origin: left top; overflow: clip; }
+.line { position: absolute; white-space: pre; line-height: 1; color: transparent; pointer-events: auto; cursor: text; }
+.line span { display: inline-block; vertical-align: top; }
+.line i { display: inline-block; transform-origin: left top; font: 16px/1 monospace; vertical-align: top; }
+.line ::selection { background: #378af65c; color: transparent; }
 canvas { position: absolute; background: white; color-scheme: light; box-shadow: 0 2px 10px #0003; cursor: text; }
-#mark { position: absolute; pointer-events: none; border-radius: 2px; background: #168ddd35; outline: 1.5px solid #168ddd; }
 footer { border-top: 1px solid var(--vscode-panel-border); font-size: 12px; color: var(--vscode-descriptionForeground); max-height: 25vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 footer.error { color: var(--vscode-errorForeground); }

@@ -178,9 +178,11 @@ impl Session {
                         paths.push((key, self.preview.glyph(key)?));
                     }
                 }
-                Ok(
-                    json!({"view":view,"links":proof.links(first,end),"paths":paths,"patch":old.is_some()}),
-                )
+                let selection = proof.selection(old.map(|(_, p)| p), first, end);
+                Ok(json!({
+                    "view": view, "links": proof.links(first, end), "selection": selection,
+                    "paths": paths, "patch": old.is_some(),
+                }))
             }
             Request::Locate {
                 revision,

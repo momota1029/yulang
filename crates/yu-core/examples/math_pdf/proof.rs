@@ -361,6 +361,22 @@ impl Preview {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Proof {
+    // A different spelling can use the same outline. Compare the text
+    // separately and keep the browser selection intact on unchanged pages.
+    pub fn selection(
+        &self,
+        previous: Option<&Proof>,
+        first: usize,
+        end: usize,
+    ) -> Vec<Option<Vec<print::selection::Run>>> {
+        (first..end)
+            .map(|page| {
+                let runs = self.edition.selection(page);
+                (!previous.is_some_and(|p| p.edition.selection(page) == runs)).then_some(runs)
+            })
+            .collect()
+    }
+
     pub fn links(&self, first: usize, end: usize) -> Vec<serde_json::Value> {
         self.edition.pages.links(first, end)
     }

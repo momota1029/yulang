@@ -20,6 +20,9 @@ pub struct Edition {
     pub tables: Rc<[Table; 1]>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod selection;
+
 type Ink = [u8; 3];
 enum Draw {
     Text(Point, Range<usize>, usize, Range<usize>, f32, Ink),
@@ -41,18 +44,23 @@ impl Pages {
         self.starts.push((settings.clone(), self.commands.len()));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn commands_on(&self, page: usize) -> &[Draw] {
+        let start = self.starts[page].1;
+        let stop = self
+            .starts
+            .get(page + 1)
+            .map_or(self.commands.len(), |(_, n)| *n);
+        &self.commands[start..stop]
+    }
+
     // Use the same destinations as the PDF, including page references and
     // citations whose printed text need not match the author's source.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn links(&self, first: usize, end: usize) -> Vec<serde_json::Value> {
         let mut links = vec![];
         for page in first..end {
-            let start = self.starts[page].1;
-            let stop = self
-                .starts
-                .get(page + 1)
-                .map_or(self.commands.len(), |(_, n)| *n);
-            for command in &self.commands[start..stop] {
+            for command in self.commands_on(page) {
                 if let Draw::Link(rect, to, point) = command {
                     links.push(serde_json::json!({
                         "page": page, "left": rect.left(), "top": rect.top(),

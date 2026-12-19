@@ -45,9 +45,12 @@ reload, install the old VSIX and restore your previous settings.
    with its sibling chapters. Use the preview icon or **Yumark: Open Live Preview**.
    This runs the manuscript locally. Only open trusted projects.
 2. Edit a paragraph in `introduction.yu` without saving. The canvas updates from
-   the open buffers. **Follow** highlights the nearest mapped text. Use **Yumark:
-   Show Cursor in Preview** for a single jump. The − and + controls zoom the page.
-3. Click a mapped character to select its source. Click a reference to go to its
+   the open buffers. Scroll with the wheel. Moving the caret keeps your place on
+   the page. Use **Yumark: Show Cursor in Preview** to jump to the caret on demand.
+   The − and + controls zoom the page.
+3. Drag across printed text and copy it with Ctrl+C (⌘C on macOS). Mathematical
+   symbols copy in drawing order, so fractions and scripts may lose their layout.
+   Click a mapped character to select its source. Click a reference to go to its
    target on paper, or Alt+click it to edit the source. Generated decorations
    can have no source position.
 4. Type an undefined command in the paragraph. The last good pages remain visible
@@ -55,6 +58,7 @@ reload, install the old VSIX and restore your previous settings.
 5. **Yumark: Export PDF** or the PDF button saves the latest successful revision
    after choosing a file. Live updates use drawing commands and cached glyphs.
    PDF generation runs only on request and is disabled during edits and errors.
+   The PDF embeds font subsets and Unicode mappings for text selection and search.
 
 One preview can be open at a time. Opening another parent replaces it. The preview
 loads sibling UTF-8 files ending in `.yu`, `.bib`, `.toml`, `.txt` or `.csv`.

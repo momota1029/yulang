@@ -21,7 +21,7 @@ export function activate(context) {
         });
         vscode.commands.executeCommand("setContext","yumark.open",true);
     });
-    command("yumark.reveal", () => current?.reveal(vscode.window.activeTextEditor,true));
+    command("yumark.reveal", () => current?.reveal(vscode.window.activeTextEditor));
     command("yumark.export", () => current?.exportPdf());
     context.subscriptions.push({dispose: () => current?.dispose()});
 
