@@ -1875,7 +1875,8 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             write_para: opening part.font.paragraph $after
             &after = 0
             write_part leading body_em part
-        else if not (part.kind == "statement-end"): write_part leading body_em part
+        else if part.kind == "statement-end": ()
+        else: write_part leading body_em part
     if $listing: print_job::line "list-end"
     else: ()
 }
