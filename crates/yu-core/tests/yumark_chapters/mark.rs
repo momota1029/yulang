@@ -328,3 +328,51 @@ fn amsmath_fraction_styles_and_parentheses_survive_html() {
     assert!(out.contains("<mrow displaystyle='false' scriptlevel='0'><mfrac>"));
     assert_eq!(out.lines().filter(|s| s.starts_with("inline ")).count(), 3);
 }
+
+#[test]
+fn blog_method_keeps_structured_metadata_separate_from_the_manuscript() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let book = Book::new("blog-method");
+            book.write(
+                "blog.yu",
+                include_str!("../../../../examples/yumark_blog/blog.yu"),
+            );
+            let src = include_str!("../../../../examples/yumark_blog/main.yu");
+            let script = book.compile(src).unwrap();
+            let metadata = output(&script, &["--metadata".into()]);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&metadata).unwrap(),
+                serde_json::json!({
+                    "title": "まっすぐな糸で曲線を描く",
+                    "date": "2026-12-20",
+                    "authors": ["成田てみ"],
+                    "categories": ["組版", "Yulang"],
+                    "draft": true
+                })
+            );
+            let html = output(&script, &["--html".into()]);
+            for text in [
+                "text まっすぐな糸で曲線を描く",
+                "text 成田てみ",
+                "auto-ref star",
+                "auto-ref thread",
+                "auto-ref envelope",
+            ] {
+                assert_eq!(html.lines().filter(|s| *s == text).count(), 1, "{text}");
+            }
+            // Drawing this document would abort when computing the sketch.
+            let invalid = book
+                .compile(&src.replace("divisions = 12", "divisions = 1"))
+                .unwrap();
+            assert_eq!(output(&invalid, &["--metadata".into()]), metadata);
+            assert!(matches!(
+                invalid.run_with_args(&mut Vec::new(), 512, Host::Native, &["--html".into()]),
+                Err(RunError::Abort(s)) if &*s == "分割数は 2 から 80 まで"
+            ));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

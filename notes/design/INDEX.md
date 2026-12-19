@@ -14,6 +14,8 @@ Navigation aid. Each document is authoritative only for its own text and scope; 
 
 - [ネイティブ版のアロケータの選択](2026-12-18-native-allocator.md) — Authoritative。`yulang` と `math_pdf` の既定値、ライブラリ利用者と Wasm への適用範囲を扱う。
 
+- [固定した描画先を要求する既定メソッド](2026-12-19-role-default-methods.md) — Draft。原稿の拡張メソッド、辞書の要求と描画の区別、記事情報と HTML の出力を扱う。
+
 - [型推論中に role の要求を入れる](2026-12-18-role-at-use.md) — Draft。閉じた受け手での辞書選択と、開いた受け手での同名の要求を扱う。
 
 - [型が決まった辞書の直接適用](2026-12-18-direct-dictionary.md) — Draft。文字列を扱う辞書の検査と特殊化、原稿の独立した数式を扱う。

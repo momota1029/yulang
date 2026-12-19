@@ -1,0 +1,69 @@
+// 右上のプレビューを開いて、12 を 4 や 32 に変えてみよう。
+my divisions = 12
+
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::amsmath::*
+use std::mark::jlreq::{*, figure}
+
+my threads(n: int) =
+    if n < 2 or n > 80: builtin::abort "分割数は 2 から 80 まで"
+    my c = 10200
+    my lines = nondet::list:
+        my i = each 1..<n
+        my x = std::int::div(10000*i, n)
+        my y = 10000 - x
+        each [
+            (c+x, c, c, c-y), (c-x, c, c, c-y),
+            (c-x, c, c, c+y), (c+x, c, c, c+y)
+        ]
+    color(sketch 20400 20400 52 lines, rgb {red:0, green:97, blue:112})
+
+my steps = divisions.show
+my total = (4 * (divisions-1)).show
+
+act metadata:
+    our get: () -> (str, str)
+
+mod blog;
+
+role WriteBlog 'm:
+    where paper: Render('m, effects = 'e)
+    our m.write_blog post = blog::write m post
+
+impl WriteBlog 'm
+
+manuscript::get().write_blog {
+    title: "まっすぐな糸で曲線を描く",
+    date: "2026-12-20",
+    authors: ["成田てみ"],
+    categories: ["組版", "Yulang"],
+    draft: true
+}
+
+...
+
+\blog::header()
+
+#:pattern 糸を張る
+中心から上下左右に伸びる四本の腕を、それぞれ\steps;等分する。右の腕では中心から外へ、上の腕では外から中心へ、両端を除いて順に印をつける。同じ順番の印を糸で結ぼう。
+
+\figure:star[四つの方向に張った\total;本の糸]{\threads(divisions)}
+
+残りの三組にも同じように糸を張る。一組あたりの糸は分割数より一本少ないので、分割数を$n$とすると、\star;の糸は全部で$4(n-1)$本になる。
+
+#:curve 曲線はどこから来たか
+右上の一組を見よう。腕の長さを一とし、横軸の$t$と縦軸の$1-t$を結ぶと、一本の糸を表す式が得られる。
+
+$$:thread
+x/t + y/(1-t) = 1
+$$
+
+糸を増やすと、外縁に滑らかな曲線が浮かぶ。\thread;の直線は点$(t^2, (1-t)^2)$を通る。たとえば$t=1/2$なら、その点は$(1/4, 1/4)$にある。
+
+$$:envelope
+sqrt(x) + sqrt(y) = 1
+$$
+
+この点は\envelope;の曲線上にもある。この点での接線の傾きは$-(1-t)/t$で、糸の傾きと等しい。どの糸も同じ曲線に接しているのだ。この曲線を直線の族の包絡線という。

@@ -1,0 +1,42 @@
+my supply(a: [metadata] _, info) = catch a:
+    metadata::get(), k -> supply k(info) info
+    v -> v
+
+my line(s: str, f: paper) = f.render_block:f.render_inline s
+pub header() =
+    my (name, byline) = metadata::get()
+    my first = title:line name
+    my second = author:line byline
+    rows {items:first.items + second.items,}
+
+// 記事情報を JSON にして渡す。改行や引用符をフィールドの区切りにしない。
+my hex n = if n < 10: 48+n else: 87+n
+
+my quote(s: str) =
+    my bytes = std::text::str::to_bytes s
+    my escaped = nondet::list:
+        my i = each 0..<bytes.len
+        my b = std::text::bytes::index_raw bytes i
+        // 「"」と「\」には「\」を前置し、制御文字は \u00xx にする。
+        if b == 34 or b == 92: each [92, b]
+        else if b < 32:
+            my hi = std::int::div b 16
+            each [92, 117, 48, 48, hex hi, hex(b-16*hi)]
+        else: b
+    builtin::bytes_to_utf8_lossy: [34] + escaped + [34]
+
+my strings(xs: list str) = "[" + xs.map(quote).join(",") + "]"
+my field key value = quote(key) + ":" + value
+
+pub write document post =
+    case args::get():
+        ["--metadata"] ->
+            my fields = [
+                field "title" quote(post.title),
+                field "date" quote(post.date),
+                field "authors" strings(post.authors),
+                field "categories" strings(post.categories),
+                field "draft": if post.draft: "true" else: "false"
+            ]
+            say: "{" + fields.join(",") + "}"
+        _ -> supply write_japanese(running=post.title, document) (post.title, post.authors.join "、")
