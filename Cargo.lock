@@ -513,6 +513,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hypher"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b24ad5637230df201ab1034d593f1d09bf7f2a9274f2e8897638078579f4265"
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1587,6 +1593,7 @@ dependencies = [
  "cranelift-jit",
  "cranelift-module",
  "http",
+ "hypher",
  "krilla",
  "mimalloc",
  "num-bigint",

@@ -6,12 +6,13 @@ publish = false
 
 [features]
 syntax = ["dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc"]
-pdf = ["dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:zip"]
+pdf = ["dep:hypher", "dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:zip"]
 # Used only by the Wasm preview example during local packaging.
 preview-cache = []
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
 
 [dependencies]
+hypher = { version = "0.1.5", default-features = false, features = ["english", "alloc"], optional = true }
 roxmltree = { version = "0.21", optional = true }
 serde_json = { version = "1", optional = true }
 biblatex = { version = "0.12", optional = true }
