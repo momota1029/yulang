@@ -544,6 +544,12 @@ fn a_scalar_case_exchanges_recursive_callbacks_in_parallel() {
 go(2, \() -> 1, \() -> 2)
 go(3, \() -> 1, \() -> 2)"#;
     assert_eq!(roots(pure), ["12", "21"]);
+    for grouped in [
+        pure.replace("case n:", "case (n):"),
+        pure.replace("n - 1, g, f", "n - 1, ((g)), (f)"),
+    ] {
+        assert_eq!(roots(&grouped), ["12", "21"]);
+    }
     let effects = format!(
         r#"{NUMBERED}our go(n: int, f: () -> [ask] _, g) = case n:
     0 -> f() * 10 + g()
@@ -578,6 +584,10 @@ run(9, go(3, false, z, z))
 run(9, go(4, false, z, z))"#
     );
     assert_eq!(roots(&handled), ["99", "91", "29", "93", "49"]);
+    let grouped = handled
+        .replace("case done:", "case ((done)):")
+        .replace("n == 1, g, f", "n == 1, ((g)), (f)");
+    assert_eq!(roots(&grouped), ["99", "91", "29", "93", "49"]);
 }
 
 #[test]

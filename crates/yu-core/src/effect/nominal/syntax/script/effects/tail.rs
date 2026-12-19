@@ -553,7 +553,7 @@ impl Driver<'_> {
         let mut direct = BTreeMap::new();
         for (_, arguments) in self_calls(f, &name) {
             for (to, &i) in &positions {
-                let from = identifier(&one(&arguments[i], K::IdentifierExpression).ok()?).ok()?;
+                let from = grouped_identifier(&arguments[i])?;
                 if !positions.contains_key(&from) {
                     return None;
                 }
@@ -805,6 +805,11 @@ pub(in super::super) fn unit_lambda(node: &Node) -> bool {
 
 // These arms do not add bindings, evaluate a guard, or move a handler
 // boundary. A closed recipe can read the same scalar formal as in an if.
+fn grouped_identifier(chain: &Node) -> Option<String> {
+    let chain = strip(chain).ok()?;
+    identifier(&one(&chain, K::IdentifierExpression).ok()?).ok()
+}
+
 fn case_formal(arm: &Node) -> Option<(String, Node)> {
     let case = arm.parent()?.parent()?;
     if case.kind() != K::CaseExpression {
@@ -812,8 +817,7 @@ fn case_formal(arm: &Node) -> Option<(String, Node)> {
     }
     let [subject, block] = children(&case, [K::CaseScrutinee, K::CaseBlock]).ok()?;
     let chain = one(&subject, K::OperatorChain).ok()?;
-    let id = one(&chain, K::IdentifierExpression).ok()?;
-    Some((identifier(&id).ok()?, block))
+    Some((grouped_identifier(&chain)?, block))
 }
 
 fn boolean_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>, local: &Env) -> bool {
@@ -960,6 +964,10 @@ fn a_transparent_scalar_case_adds_no_guard_or_binding() {
     for (source, allowed) in [
         ("case n: 0 -> 1", true),
         ("case n: _ -> 1", true),
+        ("case ((n)): _ -> 1", true),
+        ("case (n,): _ -> 1", false),
+        ("case (n + 1): _ -> 1", false),
+        ("case (other): _ -> 1", false),
         ("case n: f -> f", false),
         ("case n: _ if ask::get() -> 1", false),
         ("case ask::get(): _ -> 1", false),

@@ -1595,6 +1595,30 @@ assert.equal(caseCallback.error, null);
 assert.deepEqual(caseCallback.types, [["go", "int -> (() -> ['e] int) -> ['e] int"]]);
 assert.deepEqual(caseCallback.roots, ["7", "8", "13", "36"]);
 
+// Grouping a callback preserves its route. Inserting a comma instead passes a tuple.
+const groupedSwap = String.raw`// 交換
+our go(n: int, f, g) = case ((n)):
+    0 -> f() * 10 + g()
+    _ -> go(n - 1, (g), ((f)))
+go(2, \() -> 1, \() -> 2)
+go(3, \() -> 1, \() -> 2)`;
+const swapOriginal = run(groupedSwap);
+assert.equal(swapOriginal.error, null);
+assert.deepEqual(swapOriginal.roots, ["12", "21"]);
+const commaAt = Buffer.byteLength(groupedSwap.slice(0, groupedSwap.indexOf("(g)") + 2));
+const tupleSwap = edit(commaAt, commaAt, ",");
+assert.equal(tupleSwap.error.message, "InconsistentTypes");
+assert.deepEqual(tupleSwap.error, JSON.parse(new Playground().run(groupedSwap.replace("(g)", "(g,)"))).error);
+// The failed edit leaves the original "(g)" at this range.
+const swapRestored = edit(commaAt - 2, commaAt + 1, "((g))");
+const swapFresh = JSON.parse(new Playground().run(groupedSwap.replace("(g)", "((g))")));
+assert.equal(swapRestored.error, null);
+assert.equal(swapFresh.error, null);
+assert.deepEqual(swapRestored.roots, swapFresh.roots);
+assert.deepEqual(swapRestored.types, swapFresh.types);
+assert.deepEqual(swapRestored.roots, swapOriginal.roots);
+assert.deepEqual(swapRestored.types, swapOriginal.types);
+
 // In a list element, do is still the innermost call's continuation argument.
 for (const [name, fn, body, rest, stdout, root, type] of [
     ["ignored", "skip", "11", "say 99;25", "", "[11]", "list int"],
