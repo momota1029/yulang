@@ -1085,6 +1085,29 @@ my field(s: str) = {
     if lf or cr or both: builtin::abort "newline in label"
     s
 }
+// Keep a paragraph group suspended until the document's style is in scope.
+// For a whole manuscript pass \p -> p.render manuscript::get() as the body.
+struct localized {settings:str, body:paper -> [typography] rows}
+my language_field(s: str) =
+    my (tab,_,_) = builtin::str_partition s "\t"
+    if tab or s == "": builtin::abort "empty language or hyphenation exception, or embedded tab"
+    field s
+pub language({exceptions=[]}, name: str, body: paper -> [typography] rows) =
+    for word in exceptions: language_field word
+    my settings = ([language_field name] + exceptions).join "\t"
+    localized {settings:settings, body:body}
+my localize(f: paper, d: localized) =
+    my content = d.body f
+    my start = plain current() "language-start" d.settings
+    my stop = plain current() "language-end" ""
+    rows {items:[start] + content.items + [stop],}
+impl Render paper localized:
+    type effects = [typography]
+    our f.render d = localize f d
+impl RenderBlock paper localized:
+    type effects = [typography]
+    our f.render_block d = localize f d
+
 pub label(name: str) = {
     my (bad,_,_) = builtin::str_partition name "<"
     if bad or name == "": builtin::abort "invalid equation label"
@@ -1888,8 +1911,8 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
                 if part.kind == "place-start": print_command: "place-start " + field part.content
                 else: print_command part.kind
             else: print_job::line "paragraph"
-        else if part.kind == "enter": print_job::line: "enter " + field part.content
-        else if part.kind == "leave": print_job::line "leave"
+        else if part.kind == "enter" or part.kind == "language-start": print_job::line: part.kind + " " + field part.content
+        else if part.kind == "leave" or part.kind == "language-end": print_job::line part.kind
         else if part.kind == "outline" or part.kind == "auto-outline":
             write_outline part document.items $headings $after
             &after = if builtin::length $headings > 0: 0 else: $after
@@ -1925,7 +1948,10 @@ our article_output_as(kind: str, path: str, manuscript, base: style, format_bloc
         if kind == "pptx": print_job::line "pptx"
         if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
         my doc = with_style((paper {site:"",}).render manuscript, base)
+        my english = kind == "english-article" and (flow or web)
+        if english: print_job::line "language-start en"
         draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
+        if english: print_job::line "language-end" else: ()
 our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =

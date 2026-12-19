@@ -1,4 +1,5 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
+pub(super) mod language;
 pub(super) mod list;
 mod paper;
 pub(super) mod references;
@@ -151,6 +152,7 @@ impl Scene {
         let mut paragraphs = Vec::<Paragraph>::new();
         let mut open = false;
         let mut lists = list::Lists::default();
+        let mut languages = language::Languages::default();
         let mut pending_item = None;
         let mut wide = None;
         let mut slides = slides::Slides::default();
@@ -240,6 +242,10 @@ impl Scene {
                 } else {
                     return Err(fail("unknown heading level"));
                 });
+            } else if let Some(settings) = line.strip_prefix("language-start ") {
+                languages.push(settings).map_err(|e| fail(&e))?;
+            } else if line == "language-end" {
+                languages.pop().map_err(|e| fail(&e))?;
             } else if let Some(opts) = line.strip_prefix("spacing ") {
                 let (quarter, japanese) = opts
                     .split_once(' ')
@@ -319,6 +325,7 @@ impl Scene {
             } else if line == "paragraph" {
                 let mut p = Paragraph::default();
                 p.spacing = spacing;
+                p.english = languages.current().cloned();
                 p.block = block;
                 if let Some(item) = pending_item.take() {
                     if item.child {
@@ -642,6 +649,7 @@ impl Scene {
                     .map_err(|e| fail(&e))?;
             }
         }
+        languages.finish()?;
         slides.finish(paragraphs.len())?;
         if wide.is_some() {
             return Err("unclosed full-width panel".into());
