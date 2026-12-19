@@ -73,7 +73,6 @@ pub(super) fn render(
     let mut fill = false;
     let mut aligned = false;
     let mut ink = [0u8; 3];
-    let mut size = 11;
     let mut font = "serif";
     let mut block = String::new();
     let mut marker = String::new();
@@ -100,6 +99,7 @@ pub(super) fn render(
         if breaks_inline || op == "bottom" {
             boundary = spacing::Boundary::default();
         }
+        let size = formulas.points;
         let style = format!(
             "color:rgb({} {} {});font-size:{size}pt",
             ink[0], ink[1], ink[2]
@@ -178,7 +178,7 @@ pub(super) fn render(
                 let (id, pt) = value.split_once(' ').ok_or_else(fail)?;
                 formulas.face = id.parse().map_err(|_| fail())?;
                 font = if id == "1" { "sans-serif" } else { "serif" };
-                size = pt.parse::<u32>().map_err(|_| fail())?;
+                formulas.points = pt.parse::<u32>().map_err(|_| fail())?;
             }
             "block" => {
                 let mut fields = value.split_whitespace();
@@ -387,11 +387,21 @@ fn pair_style<'a>(rows: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-#[derive(Default)]
 struct Formulas<'a> {
     face: usize,
+    points: u32,
     cells: Vec<svg::Formula<'a>>,
     positions: Vec<(usize, String)>,
+}
+impl Default for Formulas<'_> {
+    fn default() -> Self {
+        Self {
+            face: 0,
+            points: 11,
+            cells: Vec::new(),
+            positions: Vec::new(),
+        }
+    }
 }
 impl<'a> Formulas<'a> {
     fn insert(
@@ -411,6 +421,7 @@ impl<'a> Formulas<'a> {
                 content,
                 display,
                 face: self.face,
+                points: self.points,
             });
         }
         Ok(())

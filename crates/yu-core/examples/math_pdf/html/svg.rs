@@ -22,6 +22,7 @@ pub(super) struct Formula<'a> {
     pub content: &'a str,
     pub display: bool,
     pub face: usize,
+    pub points: u32,
 }
 
 impl Formula<'_> {
@@ -92,7 +93,11 @@ impl Renderer {
         })
     }
 
-    fn compose(&self, start: usize, cells: &[Formula<'_>]) -> Result<Vec<String>, String> {
+    fn commands(
+        cells: &[Formula<'_>],
+        args: &[String],
+        bodies: &[Result<Vec<u8>, String>],
+    ) -> Result<Vec<u8>, String> {
         // Share the checked standard program between edits. Only a fixed
         // in-memory resource can be read, even for untrusted formula text.
         thread_local! {
@@ -104,8 +109,7 @@ impl Renderer {
         let mut input = String::new();
         for cell in cells {
             if cell.literals().next().is_some() {
-                let font = self
-                    .bodies
+                let font = bodies
                     .get(cell.face)
                     .ok_or_else(|| format!("unknown body font {}", cell.face))?;
                 font.as_ref().map_err(Clone::clone)?;
@@ -114,16 +118,21 @@ impl Renderer {
                 input.push('\n');
             }
             if !cell.display {
-                input.push_str("paragraph:0:\n");
+                writeln!(input, "paragraph:0:{}:", cell.points).unwrap();
             }
             let kind = if cell.display { "display" } else { "inline" };
-            write!(input, "{kind}:{}:{}", cell.face, cell.content).unwrap();
+            write!(
+                input,
+                "{kind}:{}:{}:{}",
+                cell.face, cell.points, cell.content
+            )
+            .unwrap();
         }
         let mut commands = Vec::new();
         CELLS.with(|checked| {
             let script = checked.as_ref().map_err(Clone::clone)?;
             script
-                .run_with_resources(&mut commands, 65_536, Host::Preview, &self.args, |key| {
+                .run_with_resources(&mut commands, 65_536, Host::Preview, args, |key| {
                     if key == "cells" {
                         Ok(input.as_str().into())
                     } else {
@@ -133,6 +142,11 @@ impl Renderer {
                 .map_err(|e| format!("{e:?}"))?;
             Ok::<_, String>(())
         })?;
+        Ok(commands)
+    }
+
+    fn compose(&self, start: usize, cells: &[Formula<'_>]) -> Result<Vec<String>, String> {
+        let commands = Self::commands(cells, &self.args, &self.bodies)?;
         let mut objects = Vec::with_capacity(cells.len());
         let (scene, _, _) = Scene::flow_with_objects(
             std::str::from_utf8(&commands).map_err(|e| e.to_string())?,
@@ -280,4 +294,44 @@ pub fn images(cells: &[Formula<'_>]) -> Vec<Option<String>> {
         }
     }
     result
+}
+
+#[test]
+fn fixed_program_keeps_each_formula_face_and_point_size() {
+    // Inspect the template's style commands without requiring any host
+    // fonts. HTML output skips glyph lookup but uses the same spans.
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let mut formulas = super::Formulas::default();
+            let mut page = String::new();
+            for (face, points, display, content) in [
+                (1, 17, false, "<mtext>a:b</mtext>"),
+                (0, 8, true, "<mi>x</mi>"),
+            ] {
+                formulas.face = face;
+                formulas.points = points;
+                formulas
+                    .insert(&mut page, content, display, String::new())
+                    .unwrap();
+            }
+            let commands = Renderer::commands(
+                &formulas.cells,
+                &["--html".into()],
+                &[Ok(vec![]), Ok(vec![])],
+            )
+            .unwrap();
+            let commands = String::from_utf8(commands).unwrap();
+            assert!(
+                commands.contains("style 1 17\ninline <mtext>a:b</mtext>"),
+                "{commands}"
+            );
+            assert!(
+                commands.contains("style 0 8\ndisplay <mi>x</mi>"),
+                "{commands}"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }

@@ -5,9 +5,12 @@ use std::mark::typeset::*
 
 my make_cell(s: str) =
     my (ok, kind, rest) = builtin::str_partition s ":"
-    my (found, face, content) = builtin::str_partition rest ":"
+    my (found, face, data) = builtin::str_partition rest ":"
+    my (sized, points, content) = builtin::str_partition data ":"
     if not ok or not found: builtin::abort "missing formula kind or face"
-    my font = change standard {fonts:single(if face == "1": 1 else: 0),}
+    my (valid, size) = builtin::str_decimal points
+    if not sized or not valid or size < 1: builtin::abort "invalid formula size"
+    my font = change standard {fonts:single(if face == "1": 1 else: 0), size:size}
     span {font:font, kind:kind, content:content, target:cite "" ""}
 
 my cells = (resource::read "cells").split("\n").map make_cell
