@@ -85,6 +85,9 @@ impl Signature {
             inputs.push(id);
             if let Some(names) = &mut body {
                 let port = g.bind_action(id, *action);
+                if action.is_some() {
+                    g.written_computation_inputs.insert(port);
+                }
                 names.insert(arg.name.clone(), port);
             }
         }

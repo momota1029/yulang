@@ -753,6 +753,32 @@ assert.equal(lambdaHandlerRestored.error, null);
 assert.deepEqual(lambdaHandlerRestored.types, lambdaHandlerGood.types);
 assert.deepEqual(lambdaHandlerRestored.roots, lambdaHandlerGood.roots);
 
+// A named function's nested direct catch follows the same permission rule.
+const namedHandlerSource = `// 編集 🦋
+act ask:
+    our get: () -> int
+act report:
+    our get: () -> int
+our handle(a: [ask] int) = {my pad = 1; catch (a): ask::get(), k -> k 7}
+ask::get() | handle`;
+const namedHandlerGood = run(namedHandlerSource);
+assert.equal(namedHandlerGood.error, null);
+assert.deepEqual(namedHandlerGood.roots, ["7"]);
+const namedHandlerPermission = Buffer.byteLength(namedHandlerSource.slice(0, namedHandlerSource.indexOf("[ask]")));
+const namedHandlerDenied = namedHandlerSource.replace("[ask]", "[report]");
+const namedHandlerEdit = edit(namedHandlerPermission, namedHandlerPermission + "[ask]".length, "[report]");
+assert.deepEqual(namedHandlerEdit.error, JSON.parse(new Playground().run(namedHandlerDenied)).error);
+assert.equal(namedHandlerEdit.error.message, "InvalidHandler");
+assert.equal(
+    Buffer.from(namedHandlerDenied).subarray(namedHandlerEdit.error.start, namedHandlerEdit.error.end)
+        .toString().trim(),
+    "ask::get()",
+);
+const namedHandlerRestored = edit(namedHandlerPermission, namedHandlerPermission + "[ask]".length, "[ask]");
+assert.equal(namedHandlerRestored.error, null);
+assert.deepEqual(namedHandlerRestored.types, namedHandlerGood.types);
+assert.deepEqual(namedHandlerRestored.roots, namedHandlerGood.roots);
+
 const referenceCenter = `type label = str
 pub read (r: std::prelude::ref 'e (label)) = r.get()
 {my $buffer = "start"; my r: std::prelude::ref _ ((label)) = &buffer; read r}`;
