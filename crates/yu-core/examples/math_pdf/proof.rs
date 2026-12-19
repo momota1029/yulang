@@ -100,6 +100,46 @@ pub struct TextArea {
     pub columns_at: Option<usize>,
     pub gutter: f32,
     pub wide: Vec<usize>,
+    pub panels: Vec<PlacedArea>,
+}
+
+/// One fixed slide object. Paragraphs in first..end belong to this object.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Serialize)]
+pub struct PlacedArea {
+    pub page: usize,
+    pub first: usize,
+    pub end: usize,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub wrap: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn fixed_areas(paragraphs: &[mixed::Paragraph]) -> Vec<PlacedArea> {
+    let mut result = vec![];
+    let mut at = 0;
+    for run in paragraphs.chunk_by(|a, b| a.slide == b.slide) {
+        let first = at;
+        at += run.len();
+        if let Some(slide) = run[0].slide.as_deref()
+            && let Some(panel) = slide.panel
+        {
+            result.push(PlacedArea {
+                page: slide.page,
+                first,
+                end: at,
+                x: panel.x,
+                y: panel.y,
+                width: panel.width,
+                height: panel.height,
+                wrap: panel.wrap,
+            });
+        }
+    }
+    result
 }
 
 /// Immutable result of a whole book layout. Only a requested page range
@@ -539,7 +579,11 @@ impl Layout<'_> {
             height: book.settings.height,
             count: pages.len(),
             reused,
-            paragraphs: lines.reused_paragraphs(),
+            paragraphs: if paragraphs.first().is_some_and(|p| p.slide.is_some()) {
+                0
+            } else {
+                lines.reused_paragraphs()
+            },
             columns,
             compile,
             execute,
@@ -553,6 +597,7 @@ impl Layout<'_> {
                 em: book.settings.size,
                 columns_at: book.columns.map(|c| c.start),
                 gutter: book.columns.map_or(0., |c| c.gutter),
+                panels: fixed_areas(&paragraphs),
                 wide: paragraphs
                     .iter()
                     .enumerate()

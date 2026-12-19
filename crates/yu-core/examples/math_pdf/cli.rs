@@ -17,6 +17,8 @@ mod measure;
 mod origins;
 mod painter;
 mod panels;
+#[cfg(not(target_family = "wasm"))]
+mod pptx;
 #[allow(dead_code)]
 mod scene;
 mod texts;
@@ -26,6 +28,7 @@ mod timing;
 pub(super) struct Renderer {
     pub options: Vec<String>,
     font: Font,
+    math_data: Data,
     table: measure::Table,
     bodies: Vec<Vec<u8>>,
     texts: texts::Texts,
@@ -39,7 +42,7 @@ impl Renderer {
         };
         let data: Data = read(fonts::MATH)?.into();
         let table = measure::table(data.as_ref(), fonts::SYMBOLS, true)?;
-        let font = Font::new(data, 0).ok_or("invalid math font")?;
+        let font = Font::new(data.clone(), 0).ok_or("invalid math font")?;
         let bodies = fonts::BODY
             .into_iter()
             .map(read)
@@ -49,6 +52,7 @@ impl Renderer {
         let texts = texts::Texts::prepare(bodies.iter().map(Vec::as_slice), &mut options, strings);
         Ok(Self {
             options,
+            math_data: data,
             font,
             table,
             bodies,
@@ -73,6 +77,7 @@ pub(super) fn publish(
     let mut pdf = renderer.map(|r| {
         (
             r.font,
+            r.math_data,
             r.table,
             r.bodies,
             flow::Layout {
@@ -85,10 +90,14 @@ pub(super) fn publish(
         )
     });
     let tex = output.map_or_else(|| source.with_extension("tex"), Into::into);
-    for (path, commands) in documents {
+    let slides = output.map_or_else(|| source.with_extension("pptx"), Into::into);
+    for (path, mut commands) in documents {
+        let presentation = commands.starts_with("pptx\n");
         let markup = commands.strip_prefix("latex\n");
         let target = if markup.is_some() {
             tex.as_path()
+        } else if presentation {
+            slides.as_path()
         } else {
             Path::new(&path)
         };
@@ -107,7 +116,10 @@ pub(super) fn publish(
                 .map_err(|e| format!("LaTeX: {e}"))?
                 .into_bytes()
         } else {
-            let (font, table, bodies, layout) = pdf.as_mut().map_err(|e| e.clone())?;
+            let (font, math_data, table, bodies, layout) = pdf.as_mut().map_err(|e| e.clone())?;
+            if presentation {
+                commands.drain(.."pptx\n".len());
+            }
             layout.commands = flow::resolve(commands, source, text, files)?;
             remaining -= 1;
             let data = if remaining == 0 {
@@ -115,16 +127,58 @@ pub(super) fn publish(
             } else {
                 bodies.clone()
             };
-            flow::flow_pdf(
-                layout,
-                std::slice::from_ref(font),
-                std::slice::from_ref(table),
-                data,
-                text,
-                None,
-                &mut timing::Timing::default(),
-            )?
-            .1
+            if presentation {
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    let bodies = data.into_iter().map(Data::from).collect::<Vec<_>>();
+                    let tables = std::slice::from_ref(table);
+                    let (mut scene, paragraphs, labels) = scene::Scene::flow_observed(
+                        &layout.commands,
+                        tables,
+                        1_000_000,
+                        None,
+                        &layout.texts,
+                        &bodies,
+                    )?;
+                    let mut book = scene.book.take().ok_or("missing slide page settings")?;
+                    book.columns = scene.columns;
+                    let target = pptx::target(
+                        &scene,
+                        &layout.texts,
+                        tables,
+                        std::slice::from_ref(math_data),
+                    );
+                    use yu_core::typeset::pdf::mixed;
+                    mixed::layout_book_deferred(
+                        &paragraphs,
+                        &bodies,
+                        &book,
+                        2.,
+                        1_000_000,
+                        target,
+                        mixed::BookTrace {
+                            placements: None,
+                            phase: &mut |_| {},
+                        },
+                        None,
+                        Some(labels.deferred(&layout.boxes)),
+                    )
+                    .map_err(|e| format!("PPTX: {e:?}"))?
+                }
+                #[cfg(target_family = "wasm")]
+                return Err("PPTX requires the native CLI".into());
+            } else {
+                flow::flow_pdf(
+                    layout,
+                    std::slice::from_ref(font),
+                    std::slice::from_ref(table),
+                    data,
+                    text,
+                    None,
+                    &mut timing::Timing::default(),
+                )?
+                .1
+            }
         };
         save(target, &bytes).map_err(|e| format!("{}: {e}", target.display()))?;
     }
