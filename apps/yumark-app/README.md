@@ -50,13 +50,13 @@ cargo run --locked -p yumark-app -- serve "$book"
 \workspace{
 # 目次
 \editor("outline", toc, "edit_outline")
-
-\row("actions"){
-\button("add", "add_chapter", next_chapter)[章を追加]
-}
 }
 
 \inbox("tasks")[作業]{
+\row("actions"){
+\button("add", "add_chapter", next_chapter)[章を追加]
+}
+
 \editor("status", model.note)
 }
 

@@ -81,7 +81,17 @@ fn check(reply: &Value, revision: u64, outline: &str, title: &str) {
     assert_eq!(roots[1]["kind"], "inbox");
     assert_eq!(roots[1]["id"], "tasks");
     assert_eq!(roots[1]["title"], "作業");
-    assert!(find(&roots[1]["children"], "status").is_some());
+    assert!(find(&roots[0]["children"], "actions").is_none());
+    let tasks = roots[1]["children"].as_array().unwrap();
+    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks[0]["kind"], "row");
+    assert_eq!(tasks[0]["id"], "actions");
+    let add = find(&tasks[0]["children"], "add").unwrap();
+    assert_eq!(add["kind"], "button");
+    assert_eq!(add["action"], "add_chapter");
+    assert_eq!(add["title"], title);
+    assert_eq!(tasks[1]["kind"], "editor");
+    assert_eq!(tasks[1]["id"], "status");
     assert_eq!(
         roots[2],
         json!({
