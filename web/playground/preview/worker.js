@@ -203,10 +203,11 @@ function serve(session, region, body, heading) {
                 // A plain Typeset request still executes the manuscript.
                 // A new build (even one that fails) replaces the citation
                 // index, so its predecessor can no longer be reused.
-                const build = !data.preedit || !data.spelling;
-                const reuse = switching && canonical && !data.preedit && !reset &&
+                const matches = switching && canonical && !reset &&
                     canonical.english === data.english && sameFiles(canonical.files, files);
-                if (reset || (build && !reuse)) {
+                const reuse = matches && !data.preedit;
+                const draft = data.spelling && !matches;
+                if (reset || (!data.spelling && !reuse)) {
                     const stale = canonical;
                     canonical = undefined;
                     release(stale);
@@ -218,35 +219,32 @@ function serve(session, region, body, heading) {
                 }
                 english = data.english;
                 if (revision !== scanRevision) scanned.clear();
-                // Keep a reused or partially built citation index queryable.
-                // An open command under IME composition uses only the
-                // editing session, with no PDF or citation index of its own.
-                indexed = data.preedit ? undefined : revision;
+                // Changed commands stay literal until the cursor leaves.
+                // Keep the old book for undo, but expose neither its PDF
+                // nor its citation index for the temporary source.
+                indexed = data.preedit || draft ? undefined : revision;
                 if (reuse) {
                     pending.proof = canonical.proof;
-                } else if (build) {
-                    try {
-                        pending.proof = session.build(JSON.stringify(files), english);
-                        if (!data.preedit) canonical = {files, english, proof: pending.proof};
-                    } catch (error) {
-                        if (!data.spelling || error instanceof Error) throw error;
-                        pending.problem = diagnostic(error);
+                    if (data.spelling) {
+                        const {file, start, end} = data.spelling;
+                        pending.display = session.reveal?.(pending.proof, file, start, end);
                     }
+                } else if (!data.spelling) {
+                    pending.proof = session.build(JSON.stringify(files), english);
+                    if (!data.preedit) canonical = {files, english, proof: pending.proof};
                 }
-                if (data.spelling) {
+                // The Wasm reveal result already maps to the manuscript.
+                // Only the literal fallback needs JS range restoration.
+                if (data.spelling && !pending.display) {
                     const {json, range} = spellingView(files, data.spelling);
                     editing ??= session.editing_session();
                     try {
                         pending.display = editing.build(json, english);
                         pending.spelling = range;
                     } catch (error) {
-                        if (error instanceof Error) throw error;
-                        // A block or a command with side effects may not be
-                        // replaceable by inline text. Keep the true paper.
-                        if (!pending.proof) {
-                            self.postMessage({revision, ...(pending.problem ?? diagnostic(error))});
-                            return;
-                        }
+                        // Keep a matching true paper if an effectful
+                        // command cannot be replaced by an inline string.
+                        if (!pending.proof || error instanceof Error) throw error;
                     }
                 } else if (editing) {
                     editing.free();
@@ -254,13 +252,15 @@ function serve(session, region, body, heading) {
                 }
                 pending.info = JSON.parse((pending.display || pending.proof).info());
                 if (reuse) pending.info.canonicalReused = true;
+                if (draft) pending.info.draft = true;
+                if (pending.display && !pending.spelling) pending.info.revealed = true;
                 if (pending.display && pending.proof) pending.info.pdfCount = JSON.parse(pending.proof.info()).count;
             }
             const result = scroll ? current : pending;
             const {info, spelling} = result;
             const proof = result.display || result.proof;
             const {first, end} = region(info, viewport);
-            const patch = !scroll && !reset && !data.full && !spelling && !current?.display &&
+            const patch = !scroll && !reset && !data.full && !result.display && !current?.display &&
                 proof !== current?.proof && current?.range?.first === first && current.range.end === end;
             if (!scroll) pending.range = {first, end};
             const view = patch ? proof.patch(current.proof, first, end) : proof.view(first, end);
@@ -272,7 +272,7 @@ function serve(session, region, body, heading) {
                     if (key >= 0 && !known.has(key) && !paths.has(key)) paths.set(key, session.outline(key));
                 }
             }
-            self.postMessage({revision, frame, paths, scroll, problem: result.problem, base: patch ? current.revision : undefined});
+            self.postMessage({revision, frame, paths, scroll, base: patch ? current.revision : undefined});
             for (const key of paths.keys()) known.add(key);
         } catch (e) {
             self.postMessage({revision, scroll, ...diagnostic(e)});
