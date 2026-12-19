@@ -42,7 +42,7 @@ pub use deferred::{Deferred, Labels};
 mod runs;
 mod slides;
 use runs::{Content, Run, prepare};
-pub use slides::{Panel, Slide};
+pub use slides::{Panel, Slide, slide_pages};
 
 /// Select the em for quarter spacing when the two sides have different sizes.
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -166,6 +166,11 @@ impl Paragraph {
         if self.colors.last().map_or([0; 3], |&(_, c)| c) != color {
             self.colors.push((at, color));
         }
+    }
+
+    /// Plain text in layout order, counting each object as U+FFFC.
+    pub fn plain_text(&self) -> &str {
+        &self.text
     }
 
     /// Byte offset in the paragraph, counting each object as U+FFFC.
@@ -822,14 +827,21 @@ pub fn layout_book_deferred<T: BookTarget>(
         .zip(&destinations)
         .filter_map(|(p, dest)| Some((dest.as_ref()?.0, p.heading.as_ref()?)))
         .peekable();
+    // Until this point all page indices are logical, including those
+    // observed by deferred boxes. Replay each final layout for its steps
+    // without changing line breaks or the rectangles excluded by panels.
+    let physical = |index: usize| match &slides {
+        Some(flow) => flow.pages[index].clone(),
+        None => index..index + 1,
+    };
     for (index, count) in layout.into_iter().enumerate() {
-        target.page(index, s, |canvas| {
-            let origin = book.left(index);
-            let shown = titles.advance(std::iter::from_fn(|| {
-                headings
-                    .next_if(|(page, _)| *page == index)
-                    .map(|(_, mark)| mark)
-            }));
+        let origin = book.left(index);
+        let shown = titles.advance(std::iter::from_fn(|| {
+            headings
+                .next_if(|(page, _)| *page == index)
+                .map(|(_, mark)| mark)
+        }));
+        let mut paint = |canvas: &mut dyn Page, page: usize, step: usize| {
             if let Some(text) = shown.pick(book.head(index)) {
                 draw::Margin {
                     left: origin,
@@ -841,9 +853,13 @@ pub fn layout_book_deferred<T: BookTarget>(
                 .paint(canvas, em, &geo, text, &shapers[0].label(text)?)?;
             }
             for (line, row) in rows[offset..offset + count as usize].iter().enumerate() {
+                let p = &paragraphs[row.paragraph];
+                if p.slide.as_ref().is_some_and(|slide| slide.step > step) {
+                    // Slide steps are monotone in source and row order.
+                    break;
+                }
                 let runs = &shaped[row.paragraph];
                 let g = &runs.glyphs;
-                let p = &paragraphs[row.paragraph];
                 let y =
                     if row.area.is_some() { 0. } else { s.margin_y } + row.baseline as f32 / 1000.;
                 let geo = geometry(row.paragraph);
@@ -895,7 +911,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                             report(super::Placement {
                                 paragraph: row.paragraph,
                                 bytes: 0..p.byte_len(),
-                                page: index,
+                                page,
                                 row: line,
                                 left,
                                 right: left + part.width as f32 * size / 1000.,
@@ -908,7 +924,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                         report(super::Placement {
                             paragraph: row.paragraph,
                             bytes,
-                            page: index,
+                            page,
                             row: line,
                             left,
                             right,
@@ -954,7 +970,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                         .copied()
                         .flatten()
                         .ok_or(Error::Geometry)?;
-                    canvas.link(rect, page, point);
+                    // A destination may be introduced after the title.
+                    let first = paragraphs[*target].slide.as_ref().map_or(0, |s| s.step);
+                    canvas.link(rect, physical(page).start + first, point);
                 }
                 if row.glyphs.start == 0
                     && let Some(mark) = marker(row.paragraph)
@@ -1078,7 +1096,6 @@ pub fn layout_book_deferred<T: BookTarget>(
                     }
                 }
             }
-            offset += count as usize;
             if let Some((folio, align)) = book.folio(index) {
                 draw::Margin {
                     left: origin,
@@ -1090,7 +1107,11 @@ pub fn layout_book_deferred<T: BookTarget>(
                 .paint(canvas, em, &geo, &folio, &shapers[0].label(&folio)?)?;
             }
             Ok(())
-        })?;
+        };
+        for (step, page) in physical(index).enumerate() {
+            target.page(page, s, |canvas| paint(canvas, page, step))?;
+        }
+        offset += count as usize;
     }
     (trace.phase)(BookPhase::Drawing);
     let result = target.finish()?;

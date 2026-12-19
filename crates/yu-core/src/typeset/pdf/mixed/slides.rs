@@ -1,7 +1,8 @@
-//! One explicit frame per page. Flow and fixed panels have independent
+//! One explicit frame per logical page. Flow and fixed panels have independent
 //! cursors. All exclusions are known before breaking the first body line,
 //! even if the corresponding panel occurs late in the source.
 use super::{Error, Geometry, Paragraph, book::Book, typeset};
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Panel {
@@ -15,9 +16,45 @@ pub struct Panel {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slide {
+    /// Zero-based logical slide. All steps share one layout.
     pub page: usize,
+    /// First step on which this paragraph is visible, starting at zero.
+    pub step: usize,
     pub title: bool,
     pub panel: Option<Panel>,
+}
+
+/// Physical output pages of each logical slide, in order. A manuscript
+/// without slides or with inconsistent slide boundaries has no such map.
+pub fn slide_pages(paragraphs: &[Paragraph]) -> Vec<Range<usize>> {
+    let mut pages = vec![];
+    for p in paragraphs {
+        let Some(slide) = p.slide.as_deref() else {
+            return vec![];
+        };
+        if append(&mut pages, slide).is_err() {
+            return vec![];
+        }
+    }
+    pages
+}
+
+// A step begins at a paragraph. Count these boundaries instead of using
+// an unchecked user-supplied index as an allocation size.
+fn append(pages: &mut Vec<Range<usize>>, slide: &Slide) -> Result<(), Error> {
+    if slide.page == pages.len() {
+        let first = pages.last().map_or(0, |r| r.end);
+        pages.push(first..first);
+    } else if pages.len().checked_sub(1) != Some(slide.page) {
+        return Err(error(pages.len(), "invalid page order"));
+    }
+    let range = pages.last_mut().unwrap();
+    if slide.step == range.len() {
+        range.end += 1;
+    } else if range.len().checked_sub(1) != Some(slide.step) {
+        return Err(error(slide.page, "invalid step order"));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Default)]
@@ -29,6 +66,7 @@ struct Cursor {
 pub(super) struct Flow {
     masks: Vec<Vec<Panel>>,
     pub counts: Vec<u32>,
+    pub pages: Vec<Range<usize>>,
     body: Cursor,
     panel: Cursor,
     current: Option<Slide>,
@@ -58,6 +96,7 @@ impl Flow {
             return Err(error(0, "expected a single fixed-width slide frame"));
         }
         let mut masks: Vec<Vec<Panel>> = Vec::new();
+        let mut pages = Vec::new();
         let mut previous = None;
         for p in paragraphs {
             let slide = p.slide.as_deref().ok_or_else(|| {
@@ -66,11 +105,10 @@ impl Flow {
                     "content outside a slide or unsupported footnote",
                 )
             })?;
+            append(&mut pages, slide)?;
             if slide.page == masks.len() {
                 masks.push(vec![]);
                 previous = None;
-            } else if slide.page + 1 != masks.len() {
-                return Err(error(slide.page, "invalid page order"));
             }
             if let Some(panel) = slide.panel {
                 if panel.width == 0
@@ -93,6 +131,7 @@ impl Flow {
         }
         Ok(Some(Self {
             counts: vec![0; masks.len()],
+            pages,
             masks,
             body: Cursor::default(),
             panel: Cursor::default(),
@@ -368,6 +407,7 @@ mod tests {
         let mut area = Area {
             slide: Slide {
                 page: 0,
+                step: 0,
                 title: false,
                 panel: None,
             },
@@ -432,6 +472,7 @@ mod tests {
         });
         let body = Slide {
             page: 0,
+            step: 0,
             title: false,
             panel: None,
         };
