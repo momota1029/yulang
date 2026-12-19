@@ -108,6 +108,21 @@ const orderRecovered = edit(operandAt, operandAt + 1, "3");
 assert.equal(orderRecovered.error, null);
 assert.deepEqual(orderRecovered.roots, orderBefore.roots);
 assert.deepEqual(orderRecovered.types, orderBefore.types);
+// An unused declaration resolves a member before and after source edits.
+const memberSource = 'pub f(n: int) = n.show\n7';
+const memberBefore = run(memberSource);
+assert.equal(memberBefore.error, null);
+const memberAt = memberSource.indexOf(".show");
+const badMember = edit(memberAt, memberAt + ".show".length, ".get()");
+assert.deepEqual(badMember.error,
+    JSON.parse(new Playground().run(memberSource.replace(".show", ".get()"))).error);
+assert.equal(badMember.error.message, 'Unknown("get")');
+assert.deepEqual([badMember.error.start, badMember.error.end], [memberAt, memberAt + ".get".length]);
+// The rejected edit left the original source in the last successful session.
+const restoredMember = edit(memberAt, memberAt + ".show".length, ".show");
+assert.equal(restoredMember.error, null);
+assert.deepEqual(restoredMember.types, memberBefore.types);
+assert.deepEqual(restoredMember.roots, memberBefore.roots);
 const open = "our apply f x = f x\nour twice f x = f (f x)\nour compose f g x = f (g x)";
 const schemes = [
     ["apply", "('a -> ['e] 'b) -> 'a -> ['e] 'b"],

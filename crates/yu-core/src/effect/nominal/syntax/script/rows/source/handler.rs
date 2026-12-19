@@ -1339,6 +1339,31 @@ pub(super) fn resolve(
                 true
             });
             if !projected {
+                // Dispatch has exhausted its candidates. Diagnose a missing
+                // member only for a closed scalar and a pure receiver.
+                let scalar = solved.fixed_scalar_reader(
+                    pending
+                        .iter()
+                        .map(|dot| dot.result)
+                        .chain(positions.iter().map(|p| p.result)),
+                );
+                for dot in &pending {
+                    if let Field::Name(name) = &dot.key
+                        && dot.index.is_none()
+                        && !waiting.contains(&dot.action)
+                        && solved.empty_receiver(dot.action)
+                        && !d.effects.catalog.has_method(name)
+                        && !value_method(d, name, &dot.node)
+                        && !solved.possible_field(dot.value, &dot.key)
+                        && let Some(base) = scalar(dot.value)
+                    {
+                        schedule.invalid.get_or_insert_with(|| {
+                            d.locate(&dot.node, missing_projection(&dot.node, name, Some(base)))
+                        });
+                        return None;
+                    }
+                }
+                drop(scalar);
                 for dot in pending {
                     let Field::Index(index) = dot.key else {
                         return None;

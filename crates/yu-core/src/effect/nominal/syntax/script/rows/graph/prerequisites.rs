@@ -328,6 +328,22 @@ impl Graph {
         self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok()
     }
 
+    // Inspect all stalled member reads against the same open input frontier.
+    pub(in super::super) fn fixed_scalar_reader(
+        &self,
+        pending: impl Iterator<Item = Id>,
+    ) -> impl Fn(Id) -> Option<Base> {
+        let open = std::cell::LazyCell::new(|| {
+            let mut open = self.element_inputs();
+            open.extend(pending);
+            open
+        });
+        move |input| match self.scalar_key(input, &open) {
+            Ok(InputKey::Fixed(base)) => Some(base),
+            _ => None,
+        }
+    }
+
     fn scalar_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
         let (bounds, rigid) = self.output_range(input, open)?;
         if let Some(i) = rigid {

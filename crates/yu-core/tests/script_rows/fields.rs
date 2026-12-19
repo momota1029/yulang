@@ -452,3 +452,57 @@ fn independent_field_choices_share_coverage_subproblems() {
     );
     assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["1"]);
 }
+
+#[test]
+fn dormant_member_reads_distinguish_scalars_from_dispatch_candidates() {
+    let p = Prelude::standard().unwrap();
+    for (definition, call, label, actual) in [
+        ("pub bad() = 7.get()", "bad()", "get", "int"),
+        ("pub bad(n: int) = n.get()", "bad(1)", "get", "int"),
+        ("pub bad() = true.get()", "bad()", "get", "bool"),
+        ("pub bad() = 7.len", "bad()", "len", "int"),
+    ] {
+        for root in ["7", call] {
+            let src = format!("{definition}\n{root}");
+            for err in [
+                p.inspect_script(src.as_str().into()).err().expect(&src),
+                p.compile_script(src.as_str().into()).err().expect(&src),
+            ] {
+                assert_eq!(err.cause, Cause::Unknown(label.into()), "{src}");
+                assert_eq!(&src[err.range], format!(".{label}"));
+                let shape = err.shape.expect(&src);
+                assert_eq!(shape.actual, actual);
+                assert_eq!(shape.required, format!("record {{{label}}}"));
+            }
+        }
+    }
+    check(
+        "pub read(r) = r.get()\n7",
+        &[("read", "{get: () -> ['e] 'a} -> ['e] 'a")],
+    );
+    for (source, expected) in [
+        ("pub good() = 7.show\ngood()", r#""7""#),
+        ("pub read() = { my $n = 42; (&n).get() }\nread()", "42"),
+        (
+            r"pub make() = {get: \() -> 42,}
+pub read() = (make()).get()
+read()",
+            "42",
+        ),
+        (
+            "act ask:
+    our take: () -> int
+    our get(x: [ask] _) = catch x:
+        take(), k -> 42
+        v -> v
+pub read() = (ask::take()).get
+read()",
+            "42",
+        ),
+    ] {
+        assert_eq!(
+            compile(source).run(&mut Vec::new(), 200).unwrap(),
+            [expected]
+        );
+    }
+}
