@@ -1,0 +1,214 @@
+//! Emit editable vector paths and table cells from the same checked panel
+//! records as the PDF and HTML renderers. No source text is a TikZ option.
+use super::super::panels::{
+    Sketch,
+    drawing::{Align, Drawing, Ink, Part, Path, Segment},
+    grid,
+};
+use std::fmt::{self, Write};
+
+pub(super) fn render(kind: &str, data: &str) -> Result<String, String> {
+    // graphicx measures the contents once. Keep small panels at their
+    // natural size and shrink wide ones to the current column or float.
+    let mut out =
+        String::from("\\resizebox{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}{!}{%\n");
+    match kind {
+        "grid" => table(&mut out, data)?,
+        "sketch" => {
+            let sketch = Sketch::read(data)?;
+            picture(&mut out, sketch.w.into(), sketch.h.into());
+            writeln!(out, "\\draw[line width={}em]", em(sketch.stroke.into())).unwrap();
+            for [x, y, u, v] in sketch.lines {
+                let start = Point([x.into(), y.into()]);
+                let end = Point([u.into(), v.into()]);
+                writeln!(out, "  {start} -- {end}").unwrap();
+            }
+            out.push_str(";\n\\end{tikzpicture}");
+        }
+        "drawing" => {
+            let drawing = Drawing::read(data, 1_000_000, |label, _| {
+                let cost = label.text.chars().count();
+                Ok((label, cost))
+            })?;
+            picture(&mut out, drawing.w, drawing.h);
+            for part in drawing.parts {
+                match part {
+                    Part::Path(path) => draw(&mut out, path),
+                    Part::Label(label) => {
+                        let anchor = match label.align {
+                            Align::Start => "west",
+                            Align::Center => "center",
+                            Align::End => "east",
+                        };
+                        writeln!(
+                            out,
+                            "\\node[anchor={anchor},inner sep=0pt,outer sep=0pt,scale={},text={}] at {} {{{}}};",
+                            em(label.size), color(label.color), Point(label.at), super::escape(label.text)?
+                        ).unwrap();
+                    }
+                }
+            }
+            out.push_str("\\end{tikzpicture}");
+        }
+        _ => return Err("unknown LaTeX panel kind".into()),
+    }
+    out.push_str("%\n}");
+    Ok(out)
+}
+
+fn table(out: &mut String, data: &str) -> Result<(), String> {
+    let rows = grid(data)?;
+    writeln!(
+        out,
+        "\\begin{{tabular}}{{*{{{}}}{{c}}}}\\toprule",
+        rows[0].len()
+    )
+    .unwrap();
+    for (i, row) in rows.iter().enumerate() {
+        if i == 1 {
+            out.push_str("\\midrule\n");
+        }
+        for (j, cell) in row.iter().enumerate() {
+            if j > 0 {
+                out.push_str(" & ");
+            }
+            // A leading '[' in the next row must not become an optional
+            // length argument to the preceding row terminator.
+            write!(out, "{{{}}}", super::escape(cell)?).unwrap();
+        }
+        out.push_str(" \\\\\n");
+    }
+    out.push_str("\\bottomrule\n\\end{tabular}");
+    Ok(())
+}
+
+// A downward y basis affects coordinates, leaving node text upright.
+// Include the declared extent even when all the ink is near the centre.
+fn picture(out: &mut String, w: f64, h: f64) {
+    out.push_str("\\begin{tikzpicture}[x=1em,y=-1em,line join=round]\n");
+    writeln!(out, "\\path (0,0) rectangle {};", Point([w, h])).unwrap();
+}
+
+fn draw(out: &mut String, path: Path) {
+    out.push_str("\\path[");
+    if path.width > 0. {
+        write!(
+            out,
+            "draw={},line width={}em",
+            color(path.ink),
+            em(path.width)
+        )
+        .unwrap();
+        if let Some([on, off]) = path.dash {
+            write!(out, ",dash pattern=on {}em off {}em", em(on), em(off)).unwrap();
+        }
+    }
+    if let Some(fill) = path.fill {
+        if path.width > 0. {
+            out.push(',');
+        }
+        write!(out, "fill={}", color(fill)).unwrap();
+    }
+    out.push(']');
+    for segment in path.segments {
+        match segment {
+            Segment::Move(p) => write!(out, "\n  {}", Point(p)).unwrap(),
+            Segment::Line(p) => write!(out, "\n  -- {}", Point(p)).unwrap(),
+            Segment::Cubic(a, b, end) => {
+                write!(
+                    out,
+                    "\n  .. controls {} and {} .. {}",
+                    Point(a),
+                    Point(b),
+                    Point(end)
+                )
+                .unwrap();
+            }
+            Segment::Close => out.push_str(" -- cycle"),
+        }
+    }
+    out.push_str(";\n");
+}
+
+fn color([r, g, b]: Ink) -> String {
+    format!("{{rgb,255:red,{r};green,{g};blue,{b}}}")
+}
+
+// Input units are thousandths of an em. Suppress residuals from rotations
+// far below TeX's scaled point instead of emitting hundreds of decimal places.
+fn em(value: f64) -> f64 {
+    (value * 100_000.).round() / 100_000_000.
+}
+
+struct Point([f64; 2]);
+impl fmt::Display for Point {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [x, y] = self.0;
+        write!(f, "({},{})", em(x), em(y))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render;
+
+    #[test]
+    fn path_order_geometry_and_label_anchors_survive_export() {
+        let data = concat!(
+            "38000.25 9200\tP 65 1 20 255 221 242 239 160 100 ",
+            "M 100 100 L 350 200 C 600 400 700 200 800 300 Z M 2200 100 L 2200 900",
+            "\tT 2400 910 850 42 63 91 start 8 m",
+            "\tP 0 0 0 0 173 67 32 0 0 M 100 0 L 200 0 L 150 100 Z",
+            "\tT 5000 7000 900 0 101 113 end 岸",
+        );
+        let tex = render("drawing", data).unwrap();
+        assert!(tex.contains(r"\linewidth"));
+        assert!(tex.contains(r"\path (0,0) rectangle (38.00025,9.2);"));
+        assert!(tex.contains("line width=0.065em,dash pattern=on 0.16em off 0.1em"));
+        assert!(
+            tex.contains(".. controls (0.6,0.4) and (0.7,0.2) .. (0.8,0.3) -- cycle\n  (2.2,0.1)")
+        );
+        let first = tex.find(r"\node[anchor=west").unwrap();
+        let fill = tex
+            .find(r"\path[fill={rgb,255:red,173;green,67;blue,32}]")
+            .unwrap();
+        let last = tex.find(r"\node[anchor=east").unwrap();
+        assert!(first < fill && fill < last);
+        assert!(tex.contains("scale=0.85,text={rgb,255:red,42;green,63;blue,91}"));
+    }
+
+    #[test]
+    fn plain_text_is_escaped_in_both_panels() {
+        let text = r"A&B_5% #1 \input{x}";
+        let label = render(
+            "drawing",
+            &format!("6000 4000\tT 3000 2000 900 0 0 0 center {text}"),
+        )
+        .unwrap();
+        let table = render("grid", &format!("2 題\t{text}\t[1]\t{text}\t[2]\t")).unwrap();
+        for tex in [&label, &table] {
+            assert!(!tex.contains(r"\input"));
+            assert!(tex.contains(r"\&") && tex.contains(r"\%"));
+        }
+        assert!(table.contains(r"\begin{tabular}{*{2}{c}}"));
+        assert!(table.contains("{[2]} & {} \\\\\n\\bottomrule"));
+        assert_eq!(table.matches(r"\midrule").count(), 1);
+    }
+
+    #[test]
+    fn sketches_have_checked_segments_and_errors_are_reported() {
+        let tex = render("sketch", "5000 3200 52 35 2600 3200 200 290 400 1230 2850").unwrap();
+        assert!(tex.contains("line width=0.052em"));
+        assert!(tex.contains("(0.035,2.6) -- (3.2,0.2)\n  (0.29,0.4) -- (1.23,2.85)"));
+        for (kind, bad) in [
+            ("grid", "2 header\trow\textra"),
+            ("sketch", "2 2 1 0 0 2 2"),
+            ("drawing", "300 220\tT NaN 120 1 2 3 4 center bad"),
+            ("drawing", "300 220\tT 2 4 5 1 2 3 center] bad"),
+            ("drawing", "300 220\tP 4 2 3 4 -1 -1 -1 0 0 M 2 2 L 4 4;"),
+            ("other", ""),
+        ] {
+            assert!(render(kind, bad).is_err(), "{bad:?}");
+        }
+    }
+}
