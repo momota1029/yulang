@@ -309,11 +309,11 @@ fn token(n: &Node, kind: K) -> Option<SyntaxToken> {
         .into_token()
 }
 
-fn parse(source: &str) -> Result<Node, String> {
+fn standard_syntax() -> Result<Arc<yu_syntax::SyntaxEnvironment>, String> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     use yu_syntax::{
         SourceRevision, SyntaxDependencyProvenance as Origin, SyntaxDependencySlot as Slot,
-        SyntaxEnvironment, SyntaxEnvironmentKey, parse_file, scan_header,
+        SyntaxEnvironment, SyntaxEnvironmentKey, scan_header,
     };
 
     // The declarations can contain ordinary operator expressions. Use the
@@ -338,12 +338,17 @@ fn parse(source: &str) -> Result<Node, String> {
             .into(),
     )
     .map_err(|e| format!("failed to load standard syntax: {e:?}"))?;
+    Ok(Arc::new(environment))
+}
+
+fn parse(source: &str) -> Result<Node, String> {
+    use std::sync::LazyLock;
+    use yu_syntax::{SyntaxEnvironment, parse_file, scan_header};
+
+    static STANDARD: LazyLock<Result<Arc<SyntaxEnvironment>, String>> =
+        LazyLock::new(standard_syntax);
     let text: Arc<str> = source.into();
-    let parsed = parse_file(
-        text.clone(),
-        Arc::new(scan_header(text)),
-        Arc::new(environment),
-    );
+    let parsed = parse_file(text.clone(), Arc::new(scan_header(text)), STANDARD.clone()?);
     let diagnostics = parsed
         .syntax_diagnostics()
         .map_err(|e| format!("invalid syntax: {e:?}"))?;

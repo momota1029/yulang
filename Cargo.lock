@@ -1650,6 +1650,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "yumark-app"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "yu-core",
+ "yu-syntax",
+]
+
+[[package]]
 name = "yumark-editor"
 version = "0.1.0"
 dependencies = [

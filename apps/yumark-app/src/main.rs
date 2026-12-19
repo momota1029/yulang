@@ -1,0 +1,46 @@
+use std::{env, io, process::ExitCode};
+use yumark_app::{FileApp, mcp};
+
+fn main() -> ExitCode {
+    match std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(run)
+        .map_err(|e| e.to_string())
+        .and_then(|t| t.join().map_err(|_| "app thread failed".to_owned()))
+        .and_then(|r| r)
+    {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("yumark-app: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
+    let usage = "usage: yumark-app serve FILE | show FILE | click FILE BUTTON...";
+    let mut args = env::args_os().skip(1);
+    let command = args.next().ok_or(usage)?;
+    let entry = args.next().ok_or(usage)?;
+    let mut app = FileApp::open(entry)?;
+    match command.to_str() {
+        Some("serve") if args.len() == 0 => {
+            mcp::serve(io::stdin().lock(), io::stdout().lock(), &mut app).map_err(|e| e.to_string())
+        }
+        Some("show") if args.len() == 0 => {
+            println!("{}", app.snapshot());
+            Ok(())
+        }
+        Some("click") if args.len() > 0 => {
+            for id in args {
+                app.app.click(
+                    app.app.revision(),
+                    id.to_str().ok_or("button id must be UTF-8")?,
+                )?;
+            }
+            println!("{}", app.snapshot());
+            Ok(())
+        }
+        _ => Err(usage.to_owned()),
+    }
+}

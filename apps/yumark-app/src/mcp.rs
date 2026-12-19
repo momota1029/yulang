@@ -141,8 +141,8 @@ fn dispatch(
                     json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}),
                 )?,
                 Ok(false) => {}
-                Err(_) => {
-                    eprintln!("yumark-app failed to refresh tools, keeping the previous version")
+                Err(reason) => {
+                    eprintln!("yumark-app kept the previous version: {reason}")
                 }
             }
             match tool_request(host, method, params) {

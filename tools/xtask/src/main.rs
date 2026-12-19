@@ -253,7 +253,8 @@ fn crate_rank(crate_name: &str) -> Option<u8> {
         "yu-core" => Some(4),
         "yu-backend-vm" | "yu-backend-native" => Some(5),
         "yu-compiler" => Some(6),
-        "yumark-editor-wasm" | "yu-playground" | "yulang" | "yulang-lsp" | "yulang-wasm" => Some(7),
+        "yumark-app" | "yumark-editor-wasm" | "yu-playground" | "yulang" | "yulang-lsp"
+        | "yulang-wasm" => Some(7),
         _ => None,
     }
 }

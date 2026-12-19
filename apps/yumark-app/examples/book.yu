@@ -1,0 +1,70 @@
+-- 目次に章を追加する。
+struct chapter derives mcp::Input:
+    -- 新しい章の題名。
+    title: str
+
+-- 章数が一致するときだけ末尾の章を取り消す。
+struct removal derives mcp::Input:
+    -- 画面に表示された章の数。
+    count: int
+    -- 取り消す場合に true を渡す。
+    confirm: bool
+
+act outline:
+    our append: str -> ()
+    our remove: int -> ()
+
+act activity:
+    our notice: str -> ()
+
+my add_chapter(ch: chapter) =
+    if ch.title == "": builtin::abort "章題を入力してください"
+    else: outline::append ch.title
+
+my undo_chapter(req: removal) =
+    if req.confirm: outline::remove req.count
+    else: builtin::abort "取り消しの確認が必要"
+
+my tools() =
+    mcp::tool "add_chapter" add_chapter
+    mcp::tool "undo_chapter" undo_chapter
+
+my book(request: [_] _, titles: list str) = catch request:
+    outline::append title, k ->
+        activity::notice: "追加　" + title
+        book(k(), titles + [title])
+    outline::remove count, k ->
+        if not (count == builtin::length titles): builtin::abort "目次が更新されている"
+        else: case titles:
+            [..remaining, last_title] ->
+                activity::notice: "取り消し　" + last_title
+                book(k(), remaining)
+            [] -> builtin::abort "取り消せる章がない"
+    _ -> titles
+
+my inbox(request: [_] _, message: str) = catch request:
+    activity::notice title, k -> inbox k() title
+    titles -> {items:titles, note:message}
+
+my model = inbox(book(tools(), mcp::state()), "待機")
+my toc = model.items.join "\n"
+my count = builtin::length model.items
+my next_chapter = chapter {title:"第%{count + 1}章",}
+
+show_app model.items: \f -> f.render manuscript::get()
+
+...
+
+\column("main"){
+# 目次
+\editor("outline", toc)
+
+\row("actions"){
+\button("add", "add_chapter", next_chapter)[章を追加]
+}
+}
+
+\column("inbox"){
+# Inbox
+\editor("status", model.note)
+}

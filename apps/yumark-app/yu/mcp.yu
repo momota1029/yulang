@@ -1,0 +1,36 @@
+// App-local implementation of the mcp::Input role. As with screen's
+// Format impls, the role and its derived impls must be in the entry module.
+role McpInput 'a:
+    our a.mcp_values: () -> str
+
+mod mcp:
+    // Transport arguments are data, never Yulang source. The app host supplies
+    // the operation name, its arity, the arguments and the last accepted state.
+    pub integer(s: str) = case s.to_int:
+        just n -> n
+        nil -> builtin::abort "expected integer"
+
+    pub boolean(s: str) = case s:
+        "true" -> true
+        "false" -> false
+        _ -> builtin::abort "expected boolean"
+
+    my split(n: int, values: list str) =
+        if n == 0: ([], values)
+        else: case values:
+            [v,..rest] ->
+                my (xs, after) = split(n - 1, rest)
+                ([v] + xs, after)
+            [] -> builtin::abort "missing arguments"
+
+    my event = case args::get():
+        [name, count,..tail] ->
+            my (parameters, state) = split(integer count, tail)
+            {action:name, input:parameters, previous:state}
+        _ -> builtin::abort "missing event"
+
+    pub state() = event.previous
+    pub tool name run =
+        if event.action == "": print: name + "\n"
+        else if event.action == name: run event.input
+        else: ()

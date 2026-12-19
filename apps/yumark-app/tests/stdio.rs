@@ -142,12 +142,16 @@ impl Book {
         let text = &result["content"][0];
         assert_eq!(text["type"], "text");
         let book: Value = serde_json::from_str(text["text"].as_str().unwrap()).unwrap();
-        let outline = book["screen"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|node| node["kind"] == "editor" && node["id"] == "outline")
-            .expect("outline editor");
+        fn outline(nodes: &Value) -> Option<&Value> {
+            nodes.as_array()?.iter().find_map(|node| {
+                if node["kind"] == "editor" && node["id"] == "outline" {
+                    Some(node)
+                } else {
+                    outline(&node["children"])
+                }
+            })
+        }
+        let outline = outline(&book["screen"]).expect("outline editor");
         assert_eq!(outline["value"], expected_outline);
         let revision = book["revision"].as_u64().unwrap();
         assert!(revision > 0);

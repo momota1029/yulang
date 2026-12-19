@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "apps/yu-playground",
+    "apps/yumark-app",
     "apps/yulang-lsp",
     "apps/yumark-editor-wasm",
     "crates/yumark-editor",
