@@ -4,7 +4,7 @@ mod drawing;
 mod list;
 mod spacing;
 mod svg;
-use super::scene::references::Index;
+use super::scene::{language, references::Index};
 use std::fmt::Write;
 
 const HEADER: &str = r#"<!doctype html>
@@ -86,6 +86,7 @@ fn render_commands(
     let mut boundary = spacing::Boundary::default();
     let mut open = None;
     let mut lists = list::Tree::default();
+    let mut languages = language::Languages::default();
     let mut fill = false;
     let mut aligned = false;
     let mut ink = [0u8; 3];
@@ -161,6 +162,8 @@ fn render_commands(
             "leave" => {
                 sites.pop().ok_or_else(fail)?;
             }
+            "language-start" => languages.push(value)?,
+            "language-end" => languages.pop()?,
             "spacing" | "keep" | "whole" => {}
             "grid" => {
                 write!(out, "<table{site} style='{style};font-family:{font}'>").unwrap();
@@ -214,6 +217,7 @@ fn render_commands(
             "block" => {
                 let mut fields = value.split_whitespace();
                 let align = match fields.next() {
+                    Some("auto") if languages.current().is_some() => "justify",
                     Some("auto") => "start",
                     Some(a @ ("left" | "right" | "center" | "justify")) => a,
                     _ => return Err(fail()),
@@ -250,7 +254,11 @@ fn render_commands(
                     }
                     "p"
                 };
-                write!(out, "<{tag} style='{block}'>").unwrap();
+                if languages.current().is_some() {
+                    write!(out, "<{tag} lang='en-US' style='{block};hyphens:auto'>").unwrap();
+                } else {
+                    write!(out, "<{tag} style='{block}'>").unwrap();
+                }
                 open = Some(tag);
             }
             "ref-text" => {}
@@ -266,7 +274,15 @@ fn render_commands(
                 write!(
                     out,
                     "<{el}{marker}{site} style='{style};font-family:{font}'>{}</{el}>",
-                    escape(value)
+                    language::encode(
+                        value,
+                        languages.current().map(AsRef::as_ref),
+                        |s| Ok(escape(s)),
+                        "&shy;",
+                        |word, _| format!(
+                            "<span style='hyphens:manual;overflow-wrap:normal'>{word}</span>"
+                        ),
+                    )?
                 )
                 .unwrap();
                 marker.clear();
@@ -404,6 +420,7 @@ fn render_commands(
     if lists.active() {
         lists.end(&mut out)?;
     }
+    languages.finish()?;
     if aligned || !sites.is_empty() {
         return Err("unclosed HTML scope".into());
     }

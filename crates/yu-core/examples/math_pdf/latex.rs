@@ -7,10 +7,13 @@ mod math;
 mod panels;
 mod text;
 use self::text::{escape, key};
+use super::scene::language;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
+    sync::Arc,
 };
+use yu_core::typeset::pdf::mixed::English;
 type Tex = Result<String, String>;
 
 pub(super) fn export(input: &str) -> Tex {
@@ -31,10 +34,12 @@ struct Span<'a> {
     level: usize,
     name: &'a str,
     text: String,
+    english: Option<Arc<English>>,
 }
 fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
     let mut lines = input.lines().peekable();
     let mut result = vec![];
+    let mut languages = language::Languages::default();
     while let Some(line) = lines.next() {
         let mut fields = line.splitn(3, ' ');
         let kind = fields.next().unwrap();
@@ -53,16 +58,22 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             text.push('\n');
             text.push_str(&more[1..]);
         }
-        if !matches!(kind, "keep" | "enter" | "leave" | "paper" | "columns") {
+        if kind == "language-start" {
+            languages.push(&text)?;
+        } else if kind == "language-end" {
+            languages.pop()?;
+        } else if !matches!(kind, "keep" | "enter" | "leave" | "paper" | "columns") {
             result.push(Span {
                 kind,
                 level,
                 family,
                 name,
                 text,
+                english: languages.current().cloned(),
             });
         }
     }
+    languages.finish()?;
     Ok(result)
 }
 
@@ -191,7 +202,13 @@ impl Index {
 fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     let data = &s.text;
     Ok(Some(match s.kind {
-        "text" => escape(data)?,
+        "text" => language::encode(data, s.english.as_deref(), escape, r"\-", |word, keep| {
+            if keep {
+                format!(r"\mbox{{{word}}}")
+            } else {
+                word
+            }
+        })?,
         "inline" => format!("$ {} $", math::formula(data)?),
         "glue" => {
             let mut x = data.split_whitespace();
@@ -478,6 +495,21 @@ mod tests {
         assert!(!key("a}b").contains('}'));
         assert_ne!(key("a}b"), key(&key("a}b")));
         assert!(escape("a\0b").is_err());
+    }
+
+    #[test]
+    fn language_overrides_do_not_leak_across_paragraph_groups() {
+        let out = export(concat!(
+            "language-start 1 \n\n|en\tYu-Mark\texample\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|YuMark & example \\input{example}\n",
+            "language-end 1 \n\n|\nparagraph 1 \n\n|\ntext 1 \n\n|YuMark example\n",
+        ))
+        .unwrap();
+        assert!(out.contains(r"Yu\-Mark \& \mbox{example} \textbackslash{}input\{example\}"));
+        assert!(out.contains("\n\nYuMark example\n"));
+        assert!(
+            export("language-start 1 \n\n|en\tfoo}\\input{bar\nlanguage-end 1 \n\n|\n").is_err()
+        );
     }
 
     #[test]

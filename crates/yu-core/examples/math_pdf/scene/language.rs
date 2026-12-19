@@ -43,6 +43,43 @@ impl Languages {
     }
 }
 
+// HTML and TeX wrap words themselves. Insert only explicit exceptions,
+// locally, and still escape every piece of source text in its destination.
+pub(crate) fn encode(
+    text: &str,
+    english: Option<&English>,
+    escape: impl Fn(&str) -> Result<String, String>,
+    hyphen: &str,
+    wrap: impl Fn(String, bool) -> String,
+) -> Result<String, String> {
+    let Some(dictionary) = english.and_then(|s| s.hyphenation.as_ref()) else {
+        return escape(text);
+    };
+    let mut words = vec![];
+    dictionary.overrides(text, |range, cuts| words.push((range, cuts.to_vec())));
+    if words.is_empty() {
+        return escape(text);
+    }
+    let mut at = 0;
+    let mut out = String::new();
+    for (range, cuts) in words {
+        out.push_str(&escape(&text[at..range.start])?);
+        let mut from = range.start;
+        let mut word = String::new();
+        for &cut in &cuts {
+            let to = range.start + usize::from(cut);
+            word.push_str(&escape(&text[from..to])?);
+            word.push_str(hyphen);
+            from = to;
+        }
+        word.push_str(&escape(&text[from..range.end])?);
+        out.push_str(&wrap(word, cuts.is_empty()));
+        at = range.end;
+    }
+    out.push_str(&escape(&text[at..])?);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::Scene;

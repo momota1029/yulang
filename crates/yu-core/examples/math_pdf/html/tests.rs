@@ -59,3 +59,21 @@ fn list_rejects_malformed_markers_and_unattached_items() {
         );
     }
 }
+
+#[test]
+fn language_overrides_are_local_and_leave_nonwords_and_alignment_alone() {
+    let out = html(concat!(
+        "language-start en\tYu-Mark\texample\n",
+        "block auto 0 0\nparagraph\ntext YuMark & example <example>\n",
+        "block center 0 0\nparagraph\ntext Center\n",
+        "language-end\nblock auto 0 0\nparagraph\ntext YuMark\n",
+    ))
+    .unwrap();
+    assert!(out.contains("lang='en-US' style='text-align:justify;"));
+    assert!(out.contains("lang='en-US' style='text-align:center;"));
+    assert!(out.contains("Yu&shy;Mark</span> &amp; "));
+    assert!(out.contains("hyphens:manual;overflow-wrap:normal'>example</span> &lt;example&gt;"));
+    assert!(out.contains("<p style='text-align:start;"));
+    assert!(out.contains(">YuMark</span></p>"));
+    assert!(html("language-start en\tword\two-rd\nlanguage-end").is_err());
+}
