@@ -38,8 +38,8 @@ pub struct Preview {
     saved: Option<Saved>,
 }
 
-// Private to the transient spelling editor. Never persist a client's typeset
-// output, scratch boxes or caches as part of the canonical document.
+// The current spelling or movable slide only. Preview edits borrow the
+// accepted display commands and cannot update their own baseline.
 #[cfg(not(target_arch = "wasm32"))]
 struct Saved {
     commands: String,
@@ -115,10 +115,17 @@ pub struct PlacedArea {
     pub width: u32,
     pub height: u32,
     pub wrap: bool,
+    /// UTF-8 byte ranges in the main manuscript. Only a canonical build
+    /// can authorize direct manipulation of an unambiguous command.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<origins::PanelSource>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn fixed_areas(paragraphs: &[mixed::Paragraph]) -> Vec<PlacedArea> {
+fn fixed_areas(
+    paragraphs: &[mixed::Paragraph],
+    mut sources: Vec<Option<origins::PanelSource>>,
+) -> Vec<PlacedArea> {
     let mut result = vec![];
     let mut at = 0;
     for run in paragraphs.chunk_by(|a, b| a.slide == b.slide) {
@@ -136,6 +143,7 @@ fn fixed_areas(paragraphs: &[mixed::Paragraph]) -> Vec<PlacedArea> {
                 width: panel.width,
                 height: panel.height,
                 wrap: panel.wrap,
+                source: sources.get_mut(panel.id).and_then(Option::take),
             });
         }
     }
@@ -306,6 +314,10 @@ impl Preview {
         english: bool,
     ) -> Result<Proof, Problem> {
         self.citations = Default::default();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.saved = None;
+        }
         let start = now();
         let entry = Path::new(&self.entry);
         let source = files
@@ -417,10 +429,22 @@ impl Preview {
             columns: script.reused_columns(),
             compile: compiled - start,
             execute: ran - compiled,
+            #[cfg(not(target_arch = "wasm32"))]
+            panels: if self.retain {
+                PanelPass::Transient
+            } else {
+                PanelPass::Resolve(script)
+            },
             ran,
         })?;
         #[cfg(not(target_arch = "wasm32"))]
-        if self.retain {
+        if self.retain
+            || proof.frame.area.panels.iter().any(|p| {
+                p.source
+                    .as_ref()
+                    .is_some_and(|s| s.x.is_some() && s.y.is_some())
+            })
+        {
             self.saved = Some(Saved {
                 commands,
                 source: source.clone(),
@@ -443,6 +467,32 @@ impl Preview {
         original: &str,
         text: &str,
     ) -> Result<(Proof, usize), Problem> {
+        let saved = self
+            .saved
+            .as_ref()
+            .ok_or_else(|| Problem::Message("missing spelling layout".into()))?;
+        let (commands, mapping) = target.rewrite(&saved.commands, original, text)?;
+        let (mut proof, count) = self.replay(Some(&commands), PanelPass::Transient)?;
+        mapping.restore(&mut proof)?;
+        Ok((proof, count))
+    }
+
+    pub(crate) fn place(
+        &mut self,
+        panel: usize,
+        x: u32,
+        y: u32,
+    ) -> Result<(Proof, usize), Problem> {
+        self.replay(None, PanelPass::Moving { panel, x, y })
+    }
+
+    /// Both paper operations work from the last checked program. Only
+    /// deferred layout callbacks may be entered while the pointer moves.
+    fn replay(
+        &mut self,
+        spelling: Option<&str>,
+        panels: PanelPass<'_>,
+    ) -> Result<(Proof, usize), Problem> {
         use std::cell::Cell;
         struct Count<'a>(&'a dyn Evaluate, Cell<usize>);
         impl Evaluate for Count<'_> {
@@ -459,21 +509,21 @@ impl Preview {
         let saved = self
             .saved
             .as_ref()
-            .ok_or_else(|| Problem::Message("missing spelling layout".into()))?;
+            .ok_or_else(|| Problem::Message("missing editor layout".into()))?;
         let evaluator = self
             .compiler
             .evaluate_frozen(&saved.boxes)
-            .ok_or_else(|| Problem::Message("outdated spelling layout".into()))?;
-        let (commands, mapping) = target.rewrite(&saved.commands, original, text)?;
+            .ok_or_else(|| Problem::Message("outdated editor layout".into()))?;
         let counted = Count(&evaluator, Cell::new(0));
-        let mut proof = Layout {
+        let proof = Layout {
             entry: &self.entry,
             fonts: &self.fonts,
             tables: &self.tables,
             lines: &mut self.lines,
         }
         .typeset(Input {
-            commands: &commands,
+            commands: spelling.unwrap_or(&saved.commands),
+            panels,
             source: &saved.source,
             files: &saved.files,
             texts: saved.texts.clone(),
@@ -484,7 +534,6 @@ impl Preview {
             execute: 0.,
             ran,
         })?;
-        mapping.restore(&mut proof)?;
         Ok((proof, counted.1.get()))
     }
 }
@@ -496,7 +545,16 @@ struct Layout<'a> {
     lines: &'a mut LineCache,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+enum PanelPass<'a> {
+    Resolve(&'a crate::effect::nominal::syntax::script::Script),
+    Transient,
+    Moving { panel: usize, x: u32, y: u32 },
+}
+
 struct Input<'a> {
+    #[cfg(not(target_arch = "wasm32"))]
+    panels: PanelPass<'a>,
     source: &'a str,
     files: &'a [SourceFile],
     commands: &'a str,
@@ -512,6 +570,8 @@ struct Input<'a> {
 impl Layout<'_> {
     fn typeset(&mut self, input: Input<'_>) -> Result<Proof, Problem> {
         let Input {
+            #[cfg(not(target_arch = "wasm32"))]
+            panels,
             commands,
             source,
             files,
@@ -537,6 +597,30 @@ impl Layout<'_> {
             &texts,
             bodies,
         )?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let (paragraphs, sources) = match panels {
+            PanelPass::Resolve(script) => (paragraphs, sites.panel_sources(source, script)),
+            PanelPass::Transient => (paragraphs, Vec::new()),
+            PanelPass::Moving { panel, x, y } => {
+                // A placed block can contain several paragraphs. Move all
+                // of them before the line breaker collects its exclusions.
+                let mut moved = paragraphs;
+                let mut found = false;
+                for p in &mut moved {
+                    if let Some(rect) = p.slide.as_mut().and_then(|s| s.panel.as_mut())
+                        && rect.id == panel
+                    {
+                        rect.x = x;
+                        rect.y = y;
+                        found = true;
+                    }
+                }
+                if !found {
+                    return Err(Problem::Message("unknown slide panel".into()));
+                }
+                (moved, Vec::new())
+            }
+        };
         let mut book = scene.book.take().unwrap_or_else(|| {
             Book::symmetric(Settings {
                 japanese: true,
@@ -597,7 +681,7 @@ impl Layout<'_> {
                 em: book.settings.size,
                 columns_at: book.columns.map(|c| c.start),
                 gutter: book.columns.map_or(0., |c| c.gutter),
-                panels: fixed_areas(&paragraphs),
+                panels: fixed_areas(&paragraphs, sources),
                 wide: paragraphs
                     .iter()
                     .enumerate()

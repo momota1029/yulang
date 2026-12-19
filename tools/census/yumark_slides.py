@@ -60,6 +60,7 @@ def printed(pdf, x):
 
 
 def powerpoint(path):
+    labels = {}
     with ZipFile(path) as package:
         assert package.testzip() is None
         presentation = ET.fromstring(package.read("ppt/presentation.xml"))
@@ -70,6 +71,14 @@ def powerpoint(path):
             root = ET.fromstring(package.read(f"ppt/slides/slide{index + 1}.xml"))
             content(index, "".join(t.text or "" for t in root.findall(".//a:t", NS)))
             assert root.findall(".//p:sp/p:spPr/a:custGeom/a:pathLst/a:path", NS), index
+            if index == 0:
+                for shape in root.findall(".//p:sp", NS):
+                    text = "".join(t.text or "" for t in shape.findall(".//a:t", NS))
+                    if text in ("A", "B", "C", "P"):
+                        pos = shape.find("p:spPr/a:xfrm/a:off", NS)
+                        labels[text] = (int(pos.get("x")), int(pos.get("y")))
+    assert set(labels) == set("ABCP")
+    return labels
 
 
 def beamer(tex):
@@ -188,7 +197,15 @@ def check(binary, canvas, folder):
         assert fixed == after, "wrap=false changed the second slide's text positions"
         check_live_boxes(send)
 
-    powerpoint(export(".pptx"))
+    # Same two-axis edit as the desktop drag. The editable drawing labels
+    # in PowerPoint move with the vector shapes (12,700 EMU per point).
+    dropped = original.replace("x=420, y=90", "x=360, y=110")
+    before = powerpoint(export(".pptx"))
+    after = powerpoint(export(".pptx", dropped))
+    for key, (x, y) in before.items():
+        dx, dy = after[key]
+        assert abs(dx - x + 60 * 12700) <= 1 and abs(dy - y - 20 * 12700) <= 1
+    assert "(360bp,110bp)" in export(".tex", dropped).read_text(encoding="utf-8")
     beamer(export(".tex"))
     export(".other", error="expected a .pdf, .pptx or .tex")
     for writer, suffix, prefix in [
