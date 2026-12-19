@@ -13,6 +13,15 @@ fn commands(src: &'static str, name: &'static str) -> String {
 }
 
 #[test]
+fn empty_phrase_uses_the_library_span_layout() {
+    let src = r#"use std::mark::format::*
+use std::mark::typeset::*
+my empty() = phrase {items:[],}
+say: builtin::length empty().items"#;
+    assert_eq!(commands(src, "mark-empty-phrase"), "0\n");
+}
+
+#[test]
 fn article_opens_mark_and_preserves_reference_families_and_proof_order() {
     let src = include_str!("../../../../examples/yumark_theorem/main.yu");
     let out = commands(src, "mark-article");

@@ -976,9 +976,13 @@ impl Driver<'_> {
             {
                 return self.demand_enum_list(arg, owner, site);
             }
-            // Parentheses around a scalar do not make it a column shape.
+            // A literal [] has no element to supply its product layout.
+            // Consult the annotation even for a bare name such as `point`
+            // in `list point`. Scalar annotations still use one register.
+            let empty = matches!(arg, Data::Sequence(i) if self.general_empty(i));
             if matches!(arg, Data::Columns(_))
-                || item.first_child().is_some() && self.annotation_scalar_element(ty).is_err()
+                || (empty || item.first_child().is_some())
+                    && self.annotation_scalar_element(ty).is_err()
             {
                 return self.demand_columns(arg, &item, site);
             }

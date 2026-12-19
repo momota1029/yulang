@@ -244,6 +244,42 @@ empty + [4]
 }
 
 #[test]
+fn empty_nominal_columns_use_the_declared_layout_and_preserve_the_owner() {
+    let src = r#"struct entry { n:int, label:str }
+struct group { entries:list entry }
+my none = []
+my g = group { entries:none, }
+my xs: list entry = none
+my ys = xs + g.entries + [entry { n:7,label:"ok" }]
+say: builtin::length g.entries
+say: (ys[0].n, ys[0].label)
+say: none + [42]"#;
+    for annotation in ["list entry", "list (entry)"] {
+        assert_eq!(
+            run(&src.replace("list entry", annotation)).1,
+            "0\n(7, ok)\n[42]\n"
+        );
+    }
+    let prefix = r#"struct entry { n:int }
+struct other { n:int }
+struct group { entries:list entry }
+"#;
+    for bad in [
+        "group {entries:[1],}",
+        "group {entries:[other {n:1,}],}",
+        "my g = group {entries:[],}\ng.entries + [other {n:1,}]",
+    ] {
+        assert!(
+            matches!(
+                compile(&format!("{prefix}{bad}")).err().unwrap().cause,
+                yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn updating_one_tuple_preserves_prior_snapshots_and_checks_the_row_index() {
     let src = r#"my xs = {my x=each 1..3; (x,x*x)}.list
 my $ys = xs
