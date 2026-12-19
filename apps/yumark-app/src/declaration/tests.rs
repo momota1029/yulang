@@ -52,14 +52,20 @@ my tools() =
     assert_eq!(read.name, "read");
     assert_eq!(read.function, "inspect");
     assert_eq!(read.input, "query");
-    assert_eq!(read.description, "Read the document.\nSecond line.");
-    assert_eq!(read.params, [("full".into(), "bool".into(), "".into())]);
+    assert_eq!(
+        read.description.as_ref(),
+        "Read the document.\nSecond line."
+    );
+    assert_eq!(
+        read.params.as_ref(),
+        [("full".into(), "bool".into(), "".into())]
+    );
     assert_eq!(add.name, "add_chapter");
     assert_eq!(add.function, "add_chapter");
     assert_eq!(add.input, "chapter");
-    assert_eq!(add.description, "章を追加。\n原稿に反映。");
+    assert_eq!(add.description.as_ref(), "章を追加。\n原稿に反映。");
     assert_eq!(
-        add.params,
+        add.params.as_ref(),
         [
             ("title".into(), "str".into(), "章の題".into()),
             ("count".into(), "int".into(), "配置順".into()),
@@ -97,7 +103,7 @@ my other = [mcp::tool "other" action]
     let declarations = tools(&source).unwrap();
     assert_eq!(declarations.len(), 1);
     assert_eq!(declarations[0].name, "move");
-    assert_eq!(declarations[0].description, "");
+    assert_eq!(declarations[0].description.as_ref(), "");
 }
 
 const SAMPLE: &str = r#"struct chapter {title: str} derives mcp::Input

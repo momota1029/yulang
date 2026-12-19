@@ -104,6 +104,7 @@ impl Tab {
         writeln!(input, "{request}").unwrap();
         input.flush().unwrap();
         let line = self.lines.recv_timeout(TIMEOUT).expect("desk reply");
+        assert!(line.len() < (8 << 20), "expected room for the final LF");
         serde_json::from_str(&line).unwrap()
     }
 
@@ -160,5 +161,57 @@ fn revisions_cover_edits_calls_and_clicks_in_the_same_tab() {
     let clicked = tab.exchange(&json!({"op":"click","id":"add","revision":3}));
     check(&clicked, 4, "序論\n方法\n実験\n第4章", "章を追加");
     check(&tab.exchange(&edit(4, "")), 5, "", "章を追加");
+    tab.close();
+}
+
+#[test]
+fn oversized_replies_never_publish_a_new_program_or_frame() {
+    // The source fits on one small request line. Each tool exposes the
+    // same large description, so the JSON reply grows 32 times faster.
+    let source = |bytes| {
+        let aliases = (1..32)
+            .map(|i| format!("    mcp::tool \"alias_{i}\" add_chapter\n"))
+            .collect::<String>();
+        BOOK.replace("目次に章を追加する。", &"d".repeat(bytes))
+            .replace("my tools() =\n", &format!("my tools() =\n{aliases}"))
+    };
+    let too_large = json!({"op":"reload", "source":source(256 * 1024)});
+    let mut tab = Tab::open();
+    let overflow = |response: Value| {
+        assert_eq!(
+            response.get("error"),
+            Some(&json!("desk response exceeds 8 MiB"))
+        );
+        assert_eq!(response.as_object().unwrap().len(), 1);
+    };
+    overflow(tab.exchange(&too_large));
+    tab.reject(json!({"op":"click","revision":1,"id":"add"}));
+
+    check(
+        &tab.exchange(&json!({"op":"reload","source":BOOK})),
+        1,
+        "",
+        "章を追加",
+    );
+    let click = |revision| json!({"op":"click","id":"add","revision":revision});
+    check(&tab.exchange(&click(1)), 2, "第1章", "章を追加");
+    overflow(tab.exchange(&too_large));
+    check(&tab.exchange(&click(2)), 3, "第1章\n第2章", "章を追加");
+
+    // Leave room for the current screen, then grow it with escaped data.
+    let almost_full = json!({"op":"reload", "source":source(254 * 1024)});
+    let accepted = tab.exchange(&almost_full);
+    assert_eq!(accepted["revision"], 4, "{:?}", accepted.get("error"));
+    assert_eq!(accepted["tools"].as_array().unwrap().len(), 34);
+    let edit = json!({"op":"edit","revision":4,"id":"outline","value":"\"".repeat(48 * 1024)});
+    overflow(tab.exchange(&edit));
+    // A small event can still use the same revision and the previous list.
+    assert_eq!(tab.exchange(&click(4))["revision"], 5);
+    check(
+        &tab.exchange(&json!({"op":"reload","source":BOOK})),
+        6,
+        "第1章\n第2章\n第3章",
+        "章を追加",
+    );
     tab.close();
 }

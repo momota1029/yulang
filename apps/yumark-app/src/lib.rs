@@ -2,6 +2,7 @@
 //! the resulting state, screen and tool descriptors together.
 mod declaration;
 mod derive;
+pub mod desk;
 mod input;
 pub mod mcp;
 pub mod screen;
@@ -38,6 +39,14 @@ struct Frame {
     screen: Vec<Node>,
 }
 
+// A transport can prepare the complete reply before publishing an event.
+// The compiler cache is independent of the last accepted program and frame.
+struct Pending {
+    revision: u64,
+    frame: Frame,
+    program: Option<Program>,
+}
+
 impl App {
     pub fn new(source: &str) -> Result<Self, String> {
         let mut compiler = Incremental::default();
@@ -58,7 +67,7 @@ impl App {
         &self.frame.screen
     }
     pub fn tools(&self) -> Vec<Value> {
-        self.program.schemas()
+        self.program.schemas().collect()
     }
 
     /// A stale UI event must never activate a new control with the same ID.
@@ -70,6 +79,11 @@ impl App {
     }
 
     pub fn edit(&mut self, revision: u64, id: &str, value: &str) -> Result<Change, String> {
+        let next = self.prepare_edit(revision, id, value)?;
+        Ok(self.install(next))
+    }
+
+    fn prepare_edit(&self, revision: u64, id: &str, value: &str) -> Result<Pending, String> {
         let Some(Node::Editor { action, .. }) = self.control(revision, id)? else {
             return Err(format!("no editor {id:?} on this screen"));
         };
@@ -78,48 +92,76 @@ impl App {
             .ok_or_else(|| format!("editor {id:?} is read-only"))?;
         let field = self.program.tool(action)?.editor_field()?;
         let payload = Map::from_iter([(field.to_owned(), Value::from(value))]);
-        let action = action.clone();
-        self.call(&action, &payload)
+        self.prepare_call(action, &payload)
     }
 
     pub fn click(&mut self, revision: u64, id: &str) -> Result<Change, String> {
+        let next = self.prepare_click(revision, id)?;
+        Ok(self.install(next))
+    }
+
+    fn prepare_click(&self, revision: u64, id: &str) -> Result<Pending, String> {
         let Some(Node::Button { action, args, .. }) = self.control(revision, id)? else {
             return Err(format!("no button {id:?} on this screen"));
         };
         let payload = self.program.tool(action)?.button(args)?;
-        let action = action.clone();
-        self.call(&action, &payload)
+        self.prepare_call(action, &payload)
     }
 
     pub fn call(&mut self, name: &str, values: &Map<String, Value>) -> Result<Change, String> {
+        let next = self.prepare_call(name, values)?;
+        Ok(self.install(next))
+    }
+
+    fn prepare_call(&self, name: &str, values: &Map<String, Value>) -> Result<Pending, String> {
         let args = self.program.tool(name)?.arguments(values)?;
         let next = self.program.run(name, args, &self.frame.state)?;
-        self.install(next, false)
+        self.pending(next, None)
     }
 
     /// Check the complete candidate before it can receive any events. The
     /// compiler cache may advance independently of the installed image.
     pub fn reload(&mut self, source: &str) -> Result<Change, String> {
+        let next = self.prepare_reload(source)?;
+        Ok(self.install(next))
+    }
+
+    fn prepare_reload(&mut self, source: &str) -> Result<Pending, String> {
         let program = Program::compile(&mut self.compiler, source)?;
         let next = program.run("", Vec::new(), &self.frame.state)?;
         if next.state != self.frame.state {
             return Err("reload would overwrite the current state".into());
         }
-        let change = self.install(next, self.tools() != program.schemas())?;
-        self.program = program;
-        Ok(change)
+        self.pending(next, Some(program))
     }
 
-    fn install(&mut self, next: Frame, tools_changed: bool) -> Result<Change, String> {
-        let revision = self.revision.checked_add(1).ok_or("revision overflow")?;
-        let patches = screen::diff(&self.frame.screen, &next.screen);
-        self.frame = next;
-        self.revision = revision;
-        Ok(Change {
-            revision,
-            patches,
-            tools_changed,
+    fn pending(&self, frame: Frame, program: Option<Program>) -> Result<Pending, String> {
+        Ok(Pending {
+            revision: self.revision.checked_add(1).ok_or("revision overflow")?,
+            frame,
+            program,
         })
+    }
+
+    fn install(&mut self, next: Pending) -> Change {
+        let change = Change {
+            revision: next.revision,
+            patches: screen::diff(&self.frame.screen, &next.frame.screen),
+            tools_changed: next
+                .program
+                .as_ref()
+                .is_some_and(|p| self.program.schemas().ne(p.schemas())),
+        };
+        self.commit(next);
+        change
+    }
+
+    fn commit(&mut self, next: Pending) {
+        if let Some(program) = next.program {
+            self.program = program;
+        }
+        self.frame = next.frame;
+        self.revision = next.revision;
     }
 }
 
@@ -135,8 +177,8 @@ impl Program {
         })
     }
 
-    fn schemas(&self) -> Vec<Value> {
-        self.tools.iter().map(Declaration::schema).collect()
+    fn schemas(&self) -> impl ExactSizeIterator<Item = Value> {
+        self.tools.iter().map(Declaration::schema)
     }
 
     fn tool(&self, name: &str) -> Result<&Declaration, String> {

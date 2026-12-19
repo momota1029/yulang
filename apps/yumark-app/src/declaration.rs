@@ -8,15 +8,17 @@ pub struct Declaration {
     pub name: String,
     pub function: String,
     pub input: String,
-    pub description: String,
-    pub params: Vec<(String, String, String)>,
+    pub description: Arc<str>,
+    pub params: Arc<[(String, String, String)]>,
     pub registration: Range<usize>,
 }
 
 #[derive(Debug)]
 pub struct Input {
     pub name: String,
-    pub params: Vec<(String, String, String)>,
+    // Aliases of a tool share these docs and fields until serialization.
+    description: Arc<str>,
+    pub params: Arc<[(String, String, String)]>,
     pub derives: Range<usize>,
     pub after_struct: usize,
 }
@@ -77,7 +79,8 @@ pub fn declarations(root: &Node, source: &str) -> Result<(Vec<Declaration>, Vec<
                         fields(&item, source).map_err(|error| format!("struct {name}: {error}"))?;
                     inputs.push(Input {
                         name: name.clone(),
-                        params,
+                        description: description(&item, source).into(),
+                        params: params.into(),
                         derives,
                         after_struct: item.text_range().end().into(),
                     });
@@ -85,7 +88,7 @@ pub fn declarations(root: &Node, source: &str) -> Result<(Vec<Declaration>, Vec<
                 } else {
                     None
                 };
-                if let Some((old, _)) = structs.insert(name.clone(), (index, item))
+                if let Some(old) = structs.insert(name.clone(), index)
                     && (index.is_some() || old.is_some())
                 {
                     return Err(format!("duplicate input struct {name}"));
@@ -120,7 +123,7 @@ pub fn declarations(root: &Node, source: &str) -> Result<(Vec<Declaration>, Vec<
         let input = input_type(target).ok_or_else(|| {
             format!("tool {name} requires one named parameter annotated with a local input struct on {function}")
         })?;
-        let Some((Some(index), record)) = structs.get(&input) else {
+        let Some(Some(index)) = structs.get(&input) else {
             return Err(format!(
                 "tool {name} requires a top-level struct {input} with derives mcp::Input in this file"
             ));
@@ -129,7 +132,7 @@ pub fn declarations(root: &Node, source: &str) -> Result<(Vec<Declaration>, Vec<
             name,
             function,
             input,
-            description: description(record, source),
+            description: inputs[*index].description.clone(),
             params: inputs[*index].params.clone(),
             registration,
         });

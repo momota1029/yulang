@@ -95,7 +95,7 @@ impl Source {
 fn implementation(input: &Input) -> String {
     let name = &input.name;
     let mut values = vec![format!("\"{name}\"")];
-    for (key, ty, _) in &input.params {
+    for (key, ty, _) in input.params.iter() {
         let suffix = if ty == "str" { "" } else { ".show" };
         values.push(format!("item.{key}{suffix}"));
     }

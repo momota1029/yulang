@@ -6,7 +6,7 @@ impl Declaration {
     pub fn schema(&self) -> Value {
         let mut properties = Map::new();
         let mut required = Vec::new();
-        for (name, ty, description) in &self.params {
+        for (name, ty, description) in self.params.iter() {
             let mut property = match ty.as_str() {
                 "int" => json!({"type":"integer", "minimum":i64::MIN, "maximum":i64::MAX}),
                 "bool" => json!({"type":"boolean"}),
@@ -20,7 +20,7 @@ impl Declaration {
             required.push(name);
         }
         json!({
-            "name": self.name, "description": self.description,
+            "name": self.name, "description": self.description.as_ref(),
             "inputSchema": {"type":"object", "properties":properties, "required":required,
                             "additionalProperties":false}
         })
@@ -28,7 +28,7 @@ impl Declaration {
 
     pub fn arguments(&self, input: &Map<String, Value>) -> Result<Vec<String>, String> {
         let mut values = Vec::with_capacity(self.params.len());
-        for (field, ty, _) in &self.params {
+        for (field, ty, _) in self.params.iter() {
             let value = input
                 .get(field)
                 .ok_or_else(|| format!("{}: missing {field}", self.name))?;
@@ -47,7 +47,7 @@ impl Declaration {
     }
 
     pub fn editor_field(&self) -> Result<&str, String> {
-        if let [(field, ty, _)] = self.params.as_slice()
+        if let [(field, ty, _)] = self.params.as_ref()
             && ty == "str"
         {
             return Ok(field);

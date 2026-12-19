@@ -1,7 +1,5 @@
-mod desk;
-
 use std::{env, io, process::ExitCode};
-use yumark_app::{FileApp, mcp};
+use yumark_app::{FileApp, desk, mcp};
 
 fn main() -> ExitCode {
     match std::thread::Builder::new()
