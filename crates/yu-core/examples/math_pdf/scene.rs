@@ -147,10 +147,11 @@ impl Scene {
         let labels = references::Index::read(commands)?;
         let mut tag = None;
         let mut notes = vec![];
-        let mut paragraphs = Vec::new();
+        let mut paragraphs = Vec::<Paragraph>::new();
         let mut open = false;
         let mut lists = list::Lists::default();
         let mut pending_item = None;
+        let mut wide = None;
         let mut spacing = Spacing::default();
         let mut ink = [0; 3];
         let mut block = Block::default();
@@ -177,7 +178,29 @@ impl Scene {
                 if let Some((_, origins)) = &mut mapping {
                     origins.leave().map_err(|e| fail(&e))?;
                 }
+            } else if line == "wide-start" {
+                if wide.replace(paragraphs.len()).is_some() {
+                    return Err(fail("nested full-width panel"));
+                }
+                open = false;
+            } else if line == "wide-end" {
+                let start = wide.take().ok_or_else(|| fail("no full-width panel"))?;
+                let count = paragraphs.len() - start;
+                if count == 0 {
+                    return Err(fail("empty full-width panel"));
+                }
+                // Body paragraphs and caption move together. Notes stay
+                // attached to their owners and are appended after parsing.
+                for (index, paragraph) in paragraphs[start..].iter_mut().enumerate() {
+                    paragraph.full_width = true;
+                    paragraph.keep_whole = true;
+                    paragraph.keep_next = index + 1 < count;
+                }
+                open = false;
             } else if let Some(spec) = line.strip_prefix("columns ") {
+                if wide.is_some() {
+                    return Err(fail("column start inside full-width panel"));
+                }
                 if scene.columns.is_some() {
                     return Err(fail("multiple column starts"));
                 }
@@ -608,6 +631,9 @@ impl Scene {
                     .map_err(|e| fail(&e))?;
             }
         }
+        if wide.is_some() {
+            return Err("unclosed full-width panel".into());
+        }
         if pending_item.is_some() {
             return Err("list item requires a paragraph".into());
         }
@@ -839,6 +865,36 @@ mod tests {
             paths.push((x, y, path.to_string()));
         });
         assert_eq!(paths, [(0., -401., "M5 5L500.125 400".into())]);
+    }
+
+    #[test]
+    fn spanning_panels_group_their_caption_but_not_their_neighbours() {
+        let commands = concat!(
+            "columns 20 17\nparagraph\ntext Intro\nwide-start\n",
+            "paragraph\ntext Body\nparagraph\ntext Caption\nwide-end\nparagraph\ntext End"
+        );
+        let (_, body) = Scene::flow(commands, &[], 8).unwrap();
+        assert_eq!(
+            body.iter()
+                .map(|p| (p.full_width, p.keep_whole, p.keep_next))
+                .collect::<Vec<_>>(),
+            [
+                (false, false, false),
+                (true, true, true),
+                (true, true, false),
+                (false, false, false)
+            ]
+        );
+        for bad in [
+            "wide-end",
+            "wide-start",
+            "wide-start\nwide-end",
+            "wide-start\nwide-start",
+            "wide-start\ncolumns 20 17",
+        ] {
+            let error = Scene::flow(bad, &[], 8).err().unwrap();
+            assert!(error.contains("full-width panel"), "{bad} {error}");
+        }
     }
 
     #[test]

@@ -1,0 +1,26 @@
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::*
+
+// The caption and its body form one unbreakable full-width interval.
+// Keep their normal numbering, links and source sites in both formats.
+my wide(panel: rows) =
+    my edge kind = span {font:current(), kind:kind, content:"", target:cite "" ""}
+    rows {items:[edge "wide-start"] + panel.items + [edge "wide-end"],}
+
+pub wide_figure(title: _ -> [typography, label] _, body: _ -> [typography] _) =
+    wide: illustrated "figure" "図" title body
+
+pub wide_table(title: _ -> [typography, label] _, body: _ -> [typography] _) =
+    wide: illustrated "table" "表" title body
+
+pub write_journal manuscript =
+    my area = a4(leading=17, lines=35, 20, 2)
+    my base = body_style area area.em
+    my pages() =
+        my sheet = page_setup(
+            area=measure_grid area, right="section", position="center",
+            hide_head=true, stock area {}
+        )
+        body_columns area area.leading sheet
+    article_output(output_path(), manuscript, base, article_block, just:with_style pages() base, area.leading)
