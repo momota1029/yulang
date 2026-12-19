@@ -1,5 +1,7 @@
 //! Typeset the spelling of a single embedding in an isolated editor.
 //! Both sides of the native protocol use UTF-8 byte offsets.
+mod draft;
+
 use super::{
     origins::Entry,
     proof::{Preview, Proof},
@@ -11,7 +13,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-
 use yu_core::effect::nominal::syntax::SourceFile;
 
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -19,6 +20,12 @@ pub struct Reveal {
     pub file: PathBuf,
     pub start: usize,
     pub end: usize,
+}
+
+pub(crate) struct DraftMapping {
+    target: Reveal,
+    source: String,
+    replacement: Replacement,
 }
 
 impl Reveal {
@@ -84,6 +91,16 @@ impl Reveal {
                 self.end.checked_add(pos.checked_sub(replacement.end)?)
             }
         };
+        // A flow newline always occupies one byte, even for CRLF source.
+        let raw = original.get(self.start..self.end)?;
+        let omitted: Vec<_> = raw
+            .match_indices("\r\n")
+            .enumerate()
+            .map(|(n, (at, _))| at - n)
+            .collect();
+        let visible = raw.len() - omitted.len();
+        let leading = raw.len() - raw.trim_start_matches(['\r', '\n']).len();
+        let leading = leading - raw[..leading].matches("\r\n").count();
         let mut run: Option<(usize, usize)> = None;
         for e in entries.iter_mut().filter(|e| self.owns(root, e)) {
             let source = if e.kind == "embedding" && e.source == replacement.call {
@@ -93,15 +110,22 @@ impl Reveal {
                 let origin = match run {
                     Some((paragraph, at))
                         if p.paragraph == paragraph
-                            && p.bytes.start < at.checked_add(self.end - self.start)? =>
+                            && p.bytes.start < at.checked_add(visible)? =>
                     {
                         at
                     }
                     _ if replacement.call.start != self.start => 0,
-                    _ => p.bytes.start,
+                    _ => p.bytes.start.checked_sub(leading)?,
                 };
                 run = Some((p.paragraph, origin));
-                let byte = |pos: usize| self.start.checked_add(pos.checked_sub(origin)?);
+                let byte = |pos: usize| {
+                    let at = pos.checked_sub(origin)?;
+                    if at > visible {
+                        return None;
+                    }
+                    self.start
+                        .checked_add(at + omitted.partition_point(|&i| i < at))
+                };
                 let span = byte(p.bytes.start)?..byte(p.bytes.end)?;
                 if span.is_empty() || span.end > self.end {
                     return None;
@@ -117,7 +141,7 @@ impl Reveal {
             e.file = file.cloned();
             e.source = source;
         }
-        run.map(|_| ())
+        (run.is_some() || raw.trim().is_empty()).then_some(())
     }
 }
 
@@ -199,7 +223,7 @@ mod tests {
     use super::*;
     use yu_core::typeset::pdf::Placement;
 
-    fn site(source: Range<usize>, paragraph: usize, bytes: Range<usize>) -> Entry {
+    pub(super) fn site(source: Range<usize>, paragraph: usize, bytes: Range<usize>) -> Entry {
         Entry {
             file: None,
             kind: "embedding",

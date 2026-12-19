@@ -10,7 +10,8 @@ use std::{
     path::PathBuf,
     sync::Arc,
 };
-use yu_core::yumark::{Fonts, Problem, Reveal, Session};
+use yu_core::yumark::{Fonts, Item, Problem, Reveal, Session};
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
@@ -32,6 +33,11 @@ enum Request {
         revision: u64,
         file: PathBuf,
         offset: usize,
+    },
+    Draft {
+        revision: u64,
+        text: String,
+        page: usize,
     },
     Latex {
         revision: u64,
@@ -96,7 +102,7 @@ fn answer(
         } => {
             let frame = session.build(revision, changes, english, reveal.as_ref())?;
             let info = serde_json::to_string(frame).map_err(|e| e.to_string())?;
-            Ok(json!({"info":info,"features":["latex","reveal"]}))
+            Ok(json!({"info":info,"features":["latex","reveal","draft"]}))
         }
         Request::View {
             revision,
@@ -115,6 +121,29 @@ fn answer(
             file,
             offset,
         } => Ok(json!({"hit":session.locate(revision, &file, offset)?})),
+        Request::Draft {
+            revision,
+            text,
+            page,
+        } => {
+            let draft = session.draft(revision, &text)?;
+            let index = page.min(draft.frame().count.saturating_sub(1));
+            let sheet = draft.page(index)?;
+            // Drafts never seed the canonical patch base or path dictionary.
+            let mut sent = HashSet::new();
+            let mut paths = vec![];
+            for item in sheet.items {
+                if let Item::Glyph(key, ..) = item
+                    && sent.insert(*key)
+                {
+                    paths.push((*key, session.glyph(*key)?));
+                }
+            }
+            Ok(
+                json!({"info":serde_json::to_string(draft.frame()).map_err(|e| e.to_string())?,
+                "view":draft.view(index)?, "patch":false, "paths":paths, "deferred":draft.deferred}),
+            )
+        }
         Request::Latex { revision } => Ok(json!({"latex":session.latex(revision)?})),
         Request::Pdf { revision } => {
             *bytes = session.pdf(revision)?;
