@@ -25,6 +25,9 @@ pub(super) fn place(
         gap,
     } = metrics;
     let body = lengths.len();
+    if columns.is_some_and(|c| c.start > body) {
+        return Err(Error::Geometry);
+    }
     if body == 0 || paragraphs[body - 1].keep_next {
         return Err(typeset::Error::NoPagination.into());
     }
@@ -63,10 +66,7 @@ pub(super) fn place(
     let regions = if let Some(c) = columns {
         let front = ranges.get(c.start).map_or(n, |r| r.start);
         let space = u64::from(c.before) * 1000;
-        if paragraphs
-            .get(c.start..body)
-            .is_some_and(|ps| ps.iter().any(|p| p.full_width))
-        {
+        if paragraphs[c.start..body].iter().any(|p| p.full_width) {
             super::columns::plan_spanning(&mut rows[..n], metrics, front, space, paragraphs)?
         } else {
             super::columns::plan(&mut rows[..n], metrics, front, space)?
