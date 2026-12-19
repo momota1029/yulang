@@ -93,7 +93,7 @@ my number(s: str) =
 my options = print_job::options()
 // Only a host job supplies a destination. Plain program arguments
 // may also reach options, but cannot select an editor export.
-my editor_latex = case options:
+our editor_latex = case options:
     ["--latex"] -> not (output_path() == "")
     _ -> false
 my web = case options:
@@ -1817,6 +1817,16 @@ my article_gaps kind em =
     else if kind == "caption" or kind == "numbered-caption": (scaled em 600, scaled em 900)
     else if kind == "display": (scaled em 900, scaled em 700)
     else: (0, 0)
+// Slide boundaries enclose ordinary blocks. Keep their layout directives
+// separate from the text and preserve only the reading order in HTML.
+my boundary kind = case kind:
+    "slide-start" -> true
+    "slide-title-end" -> true
+    "slide-end" -> true
+    "place-start" -> true
+    "place-end" -> true
+    _ -> false
+
 // Gather final occurrences, including reused fragments and embedded chapters.
 my article(document: rows, format_block, defaults: opt rows, leading: int, em: int) = {
     my $has_paper = false
@@ -1848,6 +1858,7 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
     my $listing = false
     for i in 0..<(builtin::length document.items):
         my part = document.items[i]
+        my edge = boundary part.kind
         my item = is_list_item part.kind
         my block = part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "drawing" or part.kind == "grid"
         // Author-supplied page settings and explicit column starts retain
@@ -1856,7 +1867,7 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             if not (part.kind == "paragraph" and part.content == "front"):
                 print_job::line: "columns " + field $columns
                 &columns = ""
-        if $listing and (block or part.kind == "list-start" or part.kind == "outline" or part.kind == "auto-outline" or part.kind == "work" or part.kind == "columns"):
+        if $listing and (edge or block or part.kind == "list-start" or part.kind == "outline" or part.kind == "auto-outline" or part.kind == "work" or part.kind == "columns"):
             print_job::line "list-end"
             &listing = false
         if block or item:
@@ -1870,7 +1881,11 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
         if item:
             print_job::line: "item " + field part.content
             &listing = true
-        if part.kind == "paragraph" or item: print_job::line "paragraph"
+        if edge:
+            &after = 0
+            if part.kind == "place-start": print_command: "place-start " + field part.content
+            else: print_command part.kind
+        else if part.kind == "paragraph" or item: print_job::line "paragraph"
         else if part.kind == "enter": print_job::line: "enter " + field part.content
         else if part.kind == "leave": print_job::line "leave"
         else if part.kind == "outline" or part.kind == "auto-outline":
@@ -1901,13 +1916,16 @@ my latex_source_as manuscript base =
             print_job::line: "|" + (text.split "\n").join "\n|"
 
 our latex_source manuscript = latex_source_as manuscript standard
-our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
-    if editor_latex: latex_source_as manuscript base
+our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
+    if editor_latex or kind == "beamer": latex_source_as manuscript base
     else:
         print_job::start path
+        if kind == "pptx": print_job::line "pptx"
         if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
         my doc = with_style((paper {site:"",}).render manuscript, base)
         draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
+our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
+    article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =
     article_output output_path() manuscript base format_block defaults 0
 pub output_as manuscript base format_block =

@@ -1,0 +1,52 @@
+use std::mark::format::*
+use std::mark::slides::*
+use std::mark::drawing::*
+
+my midpoint a b = between a b 0.5
+my curve() = drawing 12400 9000:
+    my a = pt 1000 7300
+    my b = pt 6200 1300
+    my c = pt 11400 7300
+    my u = midpoint a b
+    my v = midpoint b c
+    my p = midpoint u v
+    my blue = ink 22 54 82
+    my green = ink 0 106 114
+    my red = ink 191 68 42
+    paint pen(width=65, dash=240, gap=145, blue):polyline [a,b,c]
+    paint pen(width=140, green):quadratic a b c
+    paint pen(width=80, red):line u v
+    for q in [a,b,c,u,v]: fill blue:circle q 155
+    fill red:circle p 225
+    text_at(offset a 0 900, "A")
+    text_at(offset b 0 (-750), "B")
+    text_at(offset c 0 900, "C")
+    text_at(ink=red, offset p 0 (-950), "P")
+
+write_presentation manuscript::get()
+
+...
+
+\slide[線分の中点から曲線を描く]{
+\place(x=420, y=90, width=240, height=180){\curve()}
+
+三つの点を順に結び、その両端を残したまま、中央の角を丸くしたい。どんな曲線を使えばよいだろう。
+
+まず、両側の線分をそれぞれ半分に分ける。二つの中点を結ぶと、図の赤い線分ができる。その線分をもう一度半分に分けた点が、曲線の中央の点だ。
+
+同じ操作を左右の小さな三角形で繰り返すと、曲線上に新しい点が増えていく。定規だけで二次ベジエ曲線をたどれる理由がここにある。
+}
+
+\slide[比率を変えて曲線をたどる]{
+\place(x=448, y=188, width=240, height=180, wrap=false){\curve()}
+
+中点を取る操作を、線分を一定の比率で分ける操作に置き換えてみよう。
+
+$$ P(t) = (1-t)^2 A + 2t(1-t) B + t^2 C $$
+
+$t=0$ なら出発点 $A$。
+
+$t=1$ なら終点 $C$。
+
+$t=1/2$ なら図の赤い点 $P$。
+}

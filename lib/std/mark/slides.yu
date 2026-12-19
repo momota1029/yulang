@@ -1,0 +1,42 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+
+// Preserve the ordinary inline and block spans. A title is one styled
+// paragraph, and never changes the document's section numbering.
+my edge kind content = span {font:current(), kind:kind, content:content, target:cite "" ""}
+pub slide(title: _ -> [typography] phrase, body: _ -> [typography] rows) =
+    my p = paper {site:"",}
+    my style = change current() {size:26, heavy:true, ink:rgb {red:22,green:54,blue:82}}
+    my heading = with_style(p.render_block fragment(title), style)
+    my content = fragment body
+    rows {items:[edge "slide-start" ""] + heading.items + [edge "slide-title-end" ""] + content.items + [edge "slide-end" ""],}
+
+// Absolute coordinates in points from the top left of the slide.
+my bounds(x: int, y: int, width: int, height: int, wrap: bool) =
+    x.show + " " + y.show + " " + width.show + " " + height.show + " " + wrap.show
+pub place({x, y, width, height, wrap=true}, body: _ -> [typography] rows) =
+    my start = edge "place-start": bounds x y width height wrap
+    my content = fragment body
+    rows {items:[start] + content.items + [edge "place-end" ""],}
+
+my base = change standard {size:18, fonts:faces(heavy=1, 0)}
+my page = page_format {width:720, height:405, inner:32, top:32, outer:32, bottom:32, leading:25}
+my setup() = page_setup(area=just (18,880,656,341,true), position="none", page)
+my defaults = just:with_style setup() base
+
+my publish kind manuscript =
+    my path = output_path()
+    my mode = if editor_latex or path == "": "pdf"
+        else if kind == "auto":
+            if path.ends_with ".pdf": "pdf"
+            else if path.ends_with ".pptx": "pptx"
+            else if path.ends_with ".tex": "beamer"
+            else: builtin::abort "expected a .pdf, .pptx or .tex presentation"
+        else: kind
+    article_output_as mode path manuscript base article_block defaults 25
+
+pub write_slides manuscript = publish "pdf" manuscript
+pub write_pptx manuscript = publish "pptx" manuscript
+pub write_beamer manuscript = publish "beamer" manuscript
+pub write_presentation manuscript = publish "auto" manuscript
