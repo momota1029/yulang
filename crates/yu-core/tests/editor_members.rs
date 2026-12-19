@@ -16,6 +16,31 @@ fn choices(lib: &Prelude, text: &str, prefix: &str) -> Vec<Member> {
 }
 
 #[test]
+fn drawing_points_have_fields_without_the_author_importing_a_renderer() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let lib = Prelude::standard().unwrap();
+            let text = "use std::mark::drawing::*\nmy p = pt(1000/3,400.5)\np.";
+            let members = choices(&lib, text, "");
+            for key in ["x", "y"] {
+                assert!(members.iter().any(|m| m.field && m.name == key && m.ty == "float"), "{members:?}");
+            }
+            assert!(!members.iter().any(|m| m.name.starts_with("render")));
+            let index = lib.analyze(Path::new("paper.yu"), format!("{text}x").into(), Some(&HashMap::new()));
+            let file = &index.files[0];
+            assert!(file.problems.is_empty());
+            assert_eq!(file.selections[&text.len()], "float\nReceiver: point");
+
+            let paper = "use std::mark::typeset::*\nuse std::mark::format::*\nmy f = paper {site:\"\",}\nf.re";
+            assert!(choices(&lib, paper, "re").iter().any(|m| m.name == "render_inline"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn receiver_specialization_is_per_occurrence_and_respects_visibility() {
     let lib = Prelude::standard().unwrap();
     let source = "struct box 'a {value: 'a} with:

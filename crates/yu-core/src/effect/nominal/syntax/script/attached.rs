@@ -571,6 +571,12 @@ impl Catalog {
         (layout.id == id).then_some((name, layout))
     }
 
+    pub fn supports_projection(&self, role: &Signature, owner: &str, site: &Node) -> bool {
+        role.projection
+            .as_ref()
+            .is_none_or(|p| self.type_roles.lookup(p, owner, site).is_ok())
+    }
+
     pub fn method_names(&self) -> impl Iterator<Item = &str> {
         self.methods.keys().map(String::as_str)
     }

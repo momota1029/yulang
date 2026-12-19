@@ -313,6 +313,19 @@ fn check(
     if !ok || schedule.invalid.is_some() || g.selection_error.is_some() {
         return None;
     }
+    // The argument of a two-input role is still open here, but an
+    // associated output required on a known receiver must already exist.
+    if let Some(owner) = g.declared_owner(value)
+        && g.elements.iter().any(|(source, key, _)| {
+            *source == value
+                && key
+                    .as_ref()
+                    .and_then(|k| k.declaration.as_ref())
+                    .is_some_and(|role| !d.attached.supports_projection(role, owner, site))
+        })
+    {
+        return None;
+    }
     // Display may remain a residual on an open function. It has no
     // fallback on closures or on user structs without their own method.
     if g.displays.iter().any(|&(id, mode)| {

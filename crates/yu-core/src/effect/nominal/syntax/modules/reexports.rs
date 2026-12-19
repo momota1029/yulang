@@ -174,9 +174,10 @@ impl Link {
                 .names
                 .first()
                 .is_none_or(|name| self.lexical_module(site.owner, name).is_none());
-        if allow_library
-            && site.owner == 0
-            && wide.is_none()
+        // The entry and bundled programs are roots. Either may depend
+        // on the shared declaration preamble. Child files cannot open it.
+        let preamble = allow_library && self.scopes[site.owner].parent.is_none() && wide.is_none();
+        if preamble
             && request.glob.is_some()
             && request
                 .end
@@ -186,9 +187,7 @@ impl Link {
         {
             return Ok(None);
         }
-        let from = if allow_library
-            && self.scopes[site.owner].parent.is_none()
-            && wide.is_none()
+        let from = if preamble
             && let Some(module) = request.program()
             && let Some(&id) = self.programs.get(&module)
         {
