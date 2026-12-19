@@ -20,12 +20,12 @@ for (const args of [["-p","yu-core","--features","syntax,pdf","--example","yumar
 
 rmSync("dist", {force:true,recursive:true});
 mkdirSync("dist/fonts", {recursive:true});
-for (const name of ["STIXTwoMath-Regular.otf","HaranoAjiMincho-Regular.otf","HaranoAjiGothic-Medium.otf"]) {
+for (const name of ["latinmodern-math.otf","HaranoAjiMincho-Regular.otf","HaranoAjiGothic-Medium.otf"]) {
     const path = process.env.YUMARK_FONTS ? join(process.env.YUMARK_FONTS,name)
         : execFileSync("kpsewhich", [name], {encoding:"utf8"}).trim();
     copyFileSync(path, join("dist/fonts",name));
 }
-for (const license of ["STIXTwoMath-OFL.txt","HaranoAji-LICENSE.txt"]) {
+for (const license of ["LatinModernMath-LICENSE.txt","HaranoAji-LICENSE.txt"]) {
     copyFileSync(join(root,"web/playground/fonts", license), join("dist/fonts",license));
 }
 for (const file of ["yulang-lsp","examples/yumark_canvas"]) {

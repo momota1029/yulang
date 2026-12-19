@@ -163,7 +163,7 @@ self.onmessage = async ({data: {blobs, lang}}) => {
         }
         const {default: init, Preview} = await import(asset("./yumark_preview.js"));
         const [, math, body, heading, {region}] = await Promise.all([
-            init({module_or_path: asset("yumark_preview_bg.wasm")}), font("STIXTwoMath-Regular"),
+            init({module_or_path: asset("yumark_preview_bg.wasm")}), font("latinmodern-math"),
             font("HaranoAjiMincho-Regular"), font("HaranoAjiGothic-Medium"), import(asset("./paper.js")),
         ]);
         serve(new Preview(symbols, math, body, heading), region, heading);

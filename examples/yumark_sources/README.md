@@ -100,11 +100,12 @@ my articles = catch references short "virtual.bib":
 ## 検査
 
 リポジトリのルートで実行する。Python の pypdf、mutool、kpsewhich、
-STIX Two Math、原ノ味明朝 Regular と原ノ味角ゴシック Medium を使う。
+Latin Modern Math、原ノ味明朝 Regular と原ノ味角ゴシック Medium を使う。
 
 ```sh
 cargo build --locked -p yu-core --features syntax,pdf --example math_pdf
 binary="${CARGO_TARGET_DIR:-target}/debug/examples/math_pdf"
+"$binary" --flow examples/yumark_sources/main.yu /tmp/sources.pdf
 "$binary" --html examples/yumark_sources/main.yu /tmp/sources.html
 python3 -B tools/census/yumark_sources.py "$binary"
 ```

@@ -42,6 +42,7 @@ test("the live book shares the PDF layout and recovers after an invalid edit", a
     assert.ok(original.map.entries.some(x => x.file === name && x.source.start === offset));
     const bytes = await pdf(1);
     assert.equal(bytes.subarray(0,5).toString(), "%PDF-");
+    assert.ok(bytes.includes("LatinModernMath-Regular"));
     assert.equal((await view(1)).paths.length, 0);
     assert.equal((await view(1, undefined, true)).paths.length, frame.paths.length);
 

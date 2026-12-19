@@ -18,7 +18,7 @@ bundle = Path(sys.argv[1])
 exe = ".exe" if "win32-" in bundle.name else ""
 binaries = {"yulang-lsp" + exe, "yumark_canvas" + exe}
 required = binaries | {"extension.cjs", "panel.js", "panel.css", "fonts/HaranoAji-LICENSE.txt",
-                       "fonts/STIXTwoMath-OFL.txt", "fonts/STIXTwoMath-Regular.otf",
+                       "fonts/LatinModernMath-LICENSE.txt", "fonts/latinmodern-math.otf",
                        "fonts/HaranoAjiMincho-Regular.otf", "fonts/HaranoAjiGothic-Medium.otf"}
 with zipfile.ZipFile(bundle) as archive:
     package = json.loads(archive.read("extension/package.json"))

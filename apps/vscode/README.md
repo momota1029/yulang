@@ -5,7 +5,7 @@ diagnostics, semantic highlighting, hover, completion, definitions and reference
 Download the VSIX matching the **extension host** from the [GitHub releases](https://github.com/momota1029/yulang/releases). Use **Extensions → … → Install
 from VSIX…**. A local Windows window uses the Windows package. A window connected
 to WSL uses the Linux package in WSL. The installed extension includes the
-native typesetter, STIX Two Math and Harano Aji. No runtime TeX or Rust setup is required.
+native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
 ## Moving from the 0.2.0 or 0.3.0 VSIX
 
@@ -74,7 +74,7 @@ preview, install the matching VSIX from the desired release and reload the windo
 ## Development
 
 From the repository root, use a stable Rust toolchain, Node.js 22 and npm.
-Set `YUMARK_FONTS` to a directory containing `STIXTwoMath-Regular.otf`,
+Set `YUMARK_FONTS` to a directory containing `latinmodern-math.otf`,
 `HaranoAjiMincho-Regular.otf` and `HaranoAjiGothic-Medium.otf`.
 Without that variable the build locates the files with `kpsewhich`.
 

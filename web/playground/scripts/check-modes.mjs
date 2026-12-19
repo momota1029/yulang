@@ -38,6 +38,7 @@ try {
     const preview = page.frameLocator("#yumark");
     await preview.locator("#pdf:enabled").waitFor();
     assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3);
+    assert.ok(requests.some(url => url.endsWith("/latinmodern-math.otf")));
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
     if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/mark.png"});
     assert.ok(await preview.locator("header").isHidden());

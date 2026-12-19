@@ -1,12 +1,14 @@
 //! Execute the Yulang program on every build, then paint its immutable boxes.
 //! Usage: math_pdf [--session] --html SOURCE.yu OUTPUT.html
 //!        math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
+//!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf
 //!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
 #[path = "../../native/allocator.rs"]
 mod allocator;
 mod bibliography;
 #[cfg(test)]
 mod comparison;
+mod fonts;
 mod html;
 mod measure;
 mod origins;
@@ -289,9 +291,25 @@ fn build(
         return Err("use --map --flow to request source locations".into());
     }
     let extended = flow || args.first().is_some_and(|arg| arg == "--layout");
-    let [source, output, symbols, paths @ ..] = &args[usize::from(extended)..] else {
+    let inputs = &args[usize::from(extended)..];
+    let defaults;
+    let inputs = if flow && inputs.len() == 2 {
+        defaults = [
+            inputs[0].clone(),
+            inputs[1].clone(),
+            fonts::SYMBOLS.into(),
+            fonts::locate(fonts::MATH)?.into(),
+            fonts::locate(fonts::BODY[0])?.into(),
+            "--body".into(),
+            fonts::locate(fonts::BODY[1])?.into(),
+        ];
+        &defaults[..]
+    } else {
+        inputs
+    };
+    let [source, output, symbols, paths @ ..] = inputs else {
         return Err(
-            "usage: math_pdf --html SOURCE.yu OUTPUT.html\n       math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]\n       math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...".into(),
+            "usage: math_pdf --html SOURCE.yu OUTPUT.html\n       math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]\n       math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf [SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...]".into(),
         );
     };
     let symbols = symbols.to_str().ok_or("expected UTF-8 symbols")?;

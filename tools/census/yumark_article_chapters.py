@@ -21,7 +21,7 @@ BOOK = Path(__file__).resolve().parents[2] / "examples/yumark_article"
 def fonts():
     def font(name):
         return subprocess.check_output(["kpsewhich", name], text=True).strip()
-    return [SYMBOLS, font("STIXTwoMath-Regular.otf"), font("HaranoAjiMincho-Regular.otf"),
+    return [SYMBOLS, font("latinmodern-math.otf"), font("HaranoAjiMincho-Regular.otf"),
             "--body", font("HaranoAjiGothic-Medium.otf")]
 
 

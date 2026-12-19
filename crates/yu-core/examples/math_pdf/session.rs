@@ -25,8 +25,8 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
     let rest = &rest[usize::from(rest.first().is_some_and(|s| s == "--map"))..];
     let file = match rest {
         [mode, file, _] if mode == "--html" && rest.len() == args.len() => file,
-        [mode, file, _, _, _, _, ..] if mode == "--flow" => file,
-        _ => return Err("expected --session --html SOURCE OUTPUT or --session [--timings] [--map] --flow SOURCE OUTPUT SYMBOLS MATH BODY".into()),
+        [mode, file, _] | [mode, file, _, _, _, _, ..] if mode == "--flow" => file,
+        _ => return Err("expected --session --html SOURCE OUTPUT or --session [--timings] [--map] --flow SOURCE OUTPUT [SYMBOLS MATH BODY]".into()),
     };
     let mut editor = Editor {
         compiler: ManuscriptSession::new(Path::new(file), "paper", "site"),

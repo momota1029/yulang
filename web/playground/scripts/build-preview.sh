@@ -31,7 +31,9 @@ if [ -n "$wizer" ]; then
     wasm="$wasm.prepared.wasm"
 fi
 wasm-bindgen --target web --remove-name-section --out-dir "$dest" --out-name yumark_preview "$wasm"
-for face in STIXTwoMath-Regular HaranoAjiMincho-Regular HaranoAjiGothic-Medium; do
+# Vite copies the entire staging directory, including previous builds.
+rm -f "$dest/STIXTwoMath-Regular.otf" "$dest/STIXTwoMath-OFL.txt"
+for face in latinmodern-math HaranoAjiMincho-Regular HaranoAjiGothic-Medium; do
     if [ -n "${YUMARK_FONTS:-}" ]; then
         path="$YUMARK_FONTS/$face.otf"
     else
@@ -49,7 +51,7 @@ if [ "$example" = packages ]; then
 fi
 cp examples/yumark_"$example"/*.yu web/playground/preview/* "$dest/"
 cp examples/yumark_"$example"/en/*.yu "$dest/en/"
-cp web/playground/fonts/*.txt "$dest/"
+cp web/playground/fonts/LatinModernMath-LICENSE.txt web/playground/fonts/HaranoAji-LICENSE.txt "$dest/"
 if [ "${1:-}" = --playground ]; then exit 0; fi
 node web/playground/scripts/pack-preview.mjs "$dest"
 printf "Open %s.html\n" "$dest"

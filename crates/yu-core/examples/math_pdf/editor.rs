@@ -91,7 +91,7 @@ fn serve() -> Result<(), String> {
         &name,
         compiler,
         &args.next().ok_or("missing math symbols")?,
-        font("STIXTwoMath-Regular.otf")?,
+        font("latinmodern-math.otf")?,
         font("HaranoAjiMincho-Regular.otf")?,
         font("HaranoAjiGothic-Medium.otf")?,
     )?;

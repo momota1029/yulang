@@ -131,7 +131,7 @@ title に移動できる。等号の欠落のように範囲が空の場合は�
 ## Yumark のローカルプレビュー
 
 リポジトリ直下で次を実行し、`target/yumark-preview.html` を直接開く。
-下記の Wasm 用ツールのほか、TeX Live の `kpsewhich`、STIX Two Math、
+下記の Wasm 用ツールのほか、TeX Live の `kpsewhich`、Latin Modern Math、
 原ノ味明朝 Regular と原ノ味角ゴシック Medium を使用する。
 
 ```sh

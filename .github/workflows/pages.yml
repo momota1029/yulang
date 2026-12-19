@@ -89,11 +89,11 @@ jobs:
           sudo apt-get update
           cd "$RUNNER_TEMP"
           mkdir fonts
-          apt-get download texlive-lang-japanese texlive-fonts-extra
+          apt-get download texlive-lang-japanese fonts-lmodern
           dpkg-deb --fsys-tarfile texlive-lang-japanese_*.deb | tar -x -C fonts --transform='s,.*/,,' \
             --wildcards '*/haranoaji/HaranoAjiMincho-Regular.otf' '*/haranoaji/HaranoAjiGothic-Medium.otf'
-          dpkg-deb --fsys-tarfile texlive-fonts-extra_*.deb | tar -x -C fonts --transform='s,.*/,,' \
-            --wildcards '*/stix2-otf/STIXTwoMath-Regular.otf'
+          dpkg-deb --fsys-tarfile fonts-lmodern_*.deb | tar -x -C fonts --transform='s,.*/,,' \
+            --wildcards '*/lm-math/latinmodern-math.otf'
           echo "YUMARK_FONTS=$RUNNER_TEMP/fonts" >> "$GITHUB_ENV"
 
       - name: Build playground and guide
