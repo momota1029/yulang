@@ -14,6 +14,8 @@ use yu_syntax::{SyntaxToken, parse_file, scan_header};
 #[doc(hidden)]
 pub mod attachment;
 mod bindings;
+#[doc(hidden)]
+pub mod citation;
 mod colors;
 mod completion;
 mod members;
@@ -51,7 +53,7 @@ pub struct File {
     /// Selected type at the identifier following a dot, keyed by UTF-8 offset.
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub selections: HashMap<usize, String>,
-    // Token of the command head plus the byte range inside its quotes.
+    // Token of the command head plus the byte range of its key.
     #[serde(skip)]
     citations: Vec<(usize, Range<usize>)>,
 }

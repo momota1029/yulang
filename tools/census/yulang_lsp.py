@@ -178,7 +178,18 @@ def bibliography(client, root, legend):
     hit, = items(col + 2)
     assert hit["detail"] == "refs.bib、refs.toml"
     assert hit["textEdit"] == dict(newText="check", range=mention["range"])
-    client.change(main, 2, dict(range=mention["range"], text=""))
+    # A short key is an identifier. Keep both the colon and the terminator
+    # outside the replacement, even when the line also has an emoji.
+    short = source.replace(r'\bib("check")', r'\bib:check;')
+    client.change(main, 2, dict(text=short))
+    start = col - 1
+    key = span(line, start, start + 5)
+    assert client.query(main, "hover", line, start + 1)["range"] == key
+    assert client.references(tables, 0, 2, False) == [dict(uri=main, range=key)]
+    edits = [item["textEdit"] for item in items(start)]
+    assert edits == [dict(range=key, newText=k) for k in ("check", "rules")], edits
+    client.change(main, 3, dict(text=source))
+    client.change(main, 4, dict(range=mention["range"], text=""))
     assert [i["label"] for i in items()] == ["a.b", "check", "rules"]
     assert all(i["textEdit"]["range"] == span(line, col, col) for i in items())
 
@@ -186,7 +197,7 @@ def bibliography(client, root, legend):
     client.change(bib, 1, dict(text="broken"))
     client.close(tables)
     assert [i["label"] for i in items()] == ["check-v2:論", "rules"]
-    client.change(main, 3, dict(range=span(line, col, col), text="check-v2:論"))
+    client.change(main, 5, dict(range=span(line, col, col), text="check-v2:論"))
     assert items(col+7)[0]["textEdit"]["range"] == span(line, col, col+10)
     assert client.references(bib, 2, 7, False) == [dict(uri=main, range=span(line, col, col+10))]
 

@@ -394,6 +394,7 @@ my text = "check"
 ...
 #:check 題
 本\bib("check")、\bib("")、\bib("論-📚")。
+短\bib:check;と\bib:論文2。\bib:other{本文}
 \bib("a\"b")
 \bib(text)
 \theorem_ref("check")
@@ -403,7 +404,7 @@ my text = "check"
         .citations()
         .map(|r| &source[r.clone()])
         .collect();
-    assert_eq!(sites, ["check", "", "論-📚"]);
+    assert_eq!(sites, ["check", "", "論-📚", "check", "論文2"]);
     let file = &index.files[0];
     for range in file.citations() {
         assert_eq!(file.citation_at(range.start), Some(range));

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::ops::Range;
 use std::path::Path;
-use yu_core::effect::nominal::syntax::SourceFile;
+use yu_core::effect::nominal::syntax::{SourceFile, script::editor::citation};
 
 // The print order only needs first mentions. An editor also needs every
 // repeated citation and every work, even one omitted from the printed list.
@@ -57,6 +57,10 @@ impl Error {
 // A site may denote arbitrary user code. Narrow only an exact, unescaped
 // literal argument carrying the value observed by this rendering.
 pub(super) fn literal(text: &str, span: &Range<usize>, key: &str) -> Option<Range<usize>> {
+    if let Some(range) = citation::literal(text, span) {
+        return (&text[range.clone()] == key).then_some(range);
+    }
+    // A custom writer can also emit a citation from a quoted argument.
     let expr = text.get(span.clone())?;
     let (head, value) = expr.strip_suffix("\")")?.rsplit_once("(\"")?;
     if !head.starts_with('\\') || value != key || key.contains(['"', '\\', '%']) {

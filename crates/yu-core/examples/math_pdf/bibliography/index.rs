@@ -1,5 +1,6 @@
 //! An index of the most recent rendered catalogue, independent of the
 //! last successful PDF. A missing key still leaves a complete list of works.
+use super::citation::Form;
 use super::{BTreeMap, Error, Observe, Path, Range, SourceFile, literal};
 use std::ops::Bound::{Included, Unbounded};
 use std::path::PathBuf;
@@ -7,7 +8,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub(crate) struct Index {
     works: BTreeMap<String, Entry>,
-    citations: BTreeMap<PathBuf, BTreeMap<usize, String>>,
+    citations: BTreeMap<PathBuf, BTreeMap<usize, (String, Form)>>,
 }
 
 struct Entry {
@@ -42,13 +43,18 @@ impl Index {
     }
 
     pub(crate) fn at(&self, file: &Path, cursor: usize) -> Option<(&str, usize)> {
-        let (&start, key) = self.citations.get(file)?.range(..=cursor).next_back()?;
+        self.site(file, cursor)
+            .map(|(key, inside, _)| (key, inside))
+    }
+
+    fn site(&self, file: &Path, cursor: usize) -> Option<(&str, usize, Form)> {
+        let (&start, (key, form)) = self.citations.get(file)?.range(..=cursor).next_back()?;
         let inside = cursor - start;
-        key.is_char_boundary(inside).then_some((key, inside))
+        key.is_char_boundary(inside).then_some((key, inside, *form))
     }
 
     pub(crate) fn query(&self, file: &Path, cursor: usize, complete: bool) -> Option<String> {
-        let (key, inside) = self.at(file, cursor)?;
+        let (key, inside, form) = self.site(file, cursor)?;
         let prefix = &key[..inside];
         if !complete {
             return serde_json::to_string(
@@ -68,9 +74,7 @@ impl Index {
             .works
             .range::<str, _>((Included(prefix), Unbounded))
             .take_while(|(name, _)| name.starts_with(prefix))
-            .filter(|(name, _)| {
-                !name.contains(['"', '\\', '%']) && !name.chars().any(char::is_control)
-            })
+            .filter(|(name, _)| form.accepts(name))
             .map(|(name, entry)| (name.as_str(), entry.summary.as_str()))
             .collect();
         serde_json::to_string(&Keys {
@@ -89,36 +93,39 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn location(&self, site: &str, citation: Option<&str>) -> Option<(PathBuf, Range<usize>)> {
-        let (is_text, mut range, file) =
+    fn location(&self, site: &str) -> Option<(PathBuf, Range<usize>, &str)> {
+        let (is_text, range, file) =
             super::super::origins::site(site, self.source, self.files).ok()?;
         if is_text {
             return None;
         }
-        if let Some(key) = citation {
-            range = literal(file.map_or(self.source, SourceFile::text), &range, key)?;
-        }
         Some((
             file.map_or(Path::new("main.yu"), |f| &**f).to_owned(),
             range,
+            file.map_or(self.source, SourceFile::text),
         ))
     }
 }
 
 impl Observe for Reader<'_> {
     fn citation(&mut self, key: &str, site: Option<&str>) {
-        if let Some((path, range)) = site.and_then(|s| self.location(s, Some(key))) {
+        if let Some((path, span, text)) = site.and_then(|s| self.location(s))
+            && let Some(range) = literal(text, &span, key)
+        {
+            let form = Form::at(text, &range);
             self.index
                 .citations
                 .entry(path)
                 .or_default()
                 .entry(range.start)
-                .or_insert_with(|| key.to_owned());
+                .or_insert_with(|| (key.to_owned(), form));
         }
     }
 
     fn work(&mut self, key: &str, text: &str, site: Option<&str>) {
-        let target = site.and_then(|s| self.location(s, None));
+        let target = site
+            .and_then(|s| self.location(s))
+            .map(|(path, range, _)| (path, range));
         // Use the author's actual formatter. Keep no full copy of a long
         // annotation or of the command stream after the page is built.
         let summary = match text.char_indices().nth(96) {
@@ -135,6 +142,42 @@ impl Observe for Reader<'_> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn short_citations_exclude_the_terminator_and_offer_identifier_keys() {
+        let mut index = Index::default();
+        let file = Path::new("main.yu");
+        for call in [r"\bib:論文;", r"\bib:論文"] {
+            let source = format!("本文📚{call}。\\books()");
+            let from = source.find('\\').unwrap();
+            let to = from + call.len();
+            let key = source.find('論').unwrap();
+            let target = source.find("\\books").unwrap();
+            let command = format!("enter embed:{from}:{to}\ncitation 論文\nleave\n");
+            let err = index.resolve(command.clone(), &source, &[]).unwrap_err();
+            assert_eq!(
+                err.location(file, &source, &[]).unwrap().2,
+                key..key + "論文".len()
+            );
+            let rendered = format!(
+                "{command}enter embed:{target}:{}\ncatalogue\nwork 論文\t[1]\tA\nwork 論文-2\t[2]\tB\nleave\n",
+                source.len()
+            );
+            index.resolve(rendered, &source, &[]).unwrap();
+            let query = |complete| {
+                let reply = index.query(file, key + '論'.len_utf8(), complete).unwrap();
+                serde_json::from_str::<Value>(&reply).unwrap()
+            };
+            assert_eq!(
+                query(false),
+                json!(["main.yu", {"start":target, "end":source.len()}])
+            );
+            assert_eq!(
+                query(true),
+                json!({"before":1, "after":1, "keys":[["論文","A"]]})
+            );
+        }
+    }
 
     #[test]
     fn all_mentions_use_this_catalogue_even_after_a_missing_key() {

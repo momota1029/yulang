@@ -38,7 +38,7 @@ pub(super) fn tokens(
             // code, comments, or prose. Keep an insertion site for bib("").
             if parent.kind() == K::YmInlineRef
                 && t.text() == "bib"
-                && let Some(key) = literal_citation(text, span(parent.text_range()))
+                && let Some(key) = citation::literal(text, &span(parent.text_range()))
             {
                 citations.push((out.len(), key));
             }
@@ -121,17 +121,6 @@ pub(super) fn tokens(
         });
     }
     (out, headings)
-}
-
-fn literal_citation(text: &str, site: Range<usize>) -> Option<Range<usize>> {
-    let command = text.get(site.clone())?;
-    let command = command.strip_suffix(';').unwrap_or(command);
-    let key = command.strip_prefix("\\bib(\"")?.strip_suffix("\")")?;
-    if key.contains(['"', '\\', '%', '\n', '\r']) {
-        return None;
-    }
-    let start = site.start + "\\bib(\"".len();
-    Some(start..start + key.len())
 }
 
 fn color(kind: K) -> Option<&'static str> {

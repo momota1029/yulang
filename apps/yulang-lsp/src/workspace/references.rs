@@ -7,6 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
 };
+use yu_core::effect::nominal::syntax::script::editor::citation::Form;
 
 impl Document {
     pub(super) fn citation(&self, offset: usize) -> Option<(&str, &Range<usize>)> {
@@ -41,17 +42,14 @@ impl Workspace {
             "textDocument/completion" if !doc.attachment => {
                 let prefix = &doc.source[range.start..offset];
                 let edit = lines.range(range);
+                let form = Form::at(&doc.source, range);
                 let mut names = BTreeMap::<&str, BTreeSet<&str>>::new();
                 for (_, other) in nearby.filter(|(_, other)| other.attachment) {
                     let file = &other.analysis.files[0];
                     let path = file.path.file_name()?.to_str()?;
                     for symbol in &other.analysis.symbols {
                         let name = symbol.name.as_str();
-                        if name.starts_with(prefix)
-                            && !name.is_empty()
-                            && !name.contains(['"', '\\', '%'])
-                            && !name.chars().any(char::is_control)
-                        {
+                        if name.starts_with(prefix) && form.accepts(name) {
                             names.entry(name).or_default().insert(path);
                         }
                     }
