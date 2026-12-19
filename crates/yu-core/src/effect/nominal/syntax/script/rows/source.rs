@@ -1243,6 +1243,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 Some(output)
             }
             K::MlArgument => self.expr(&single(n).ok()?, now),
+            K::YmListMarker => self.g.constant(&super::super::render::list_info(n)?),
             K::IntegerLiteral => Some(self.g.literal(Bound::scalar(Base::Int))),
             K::FloatLiteral => Some(self.g.literal(Bound::scalar(Base::Float))),
             K::StringLiteral => {

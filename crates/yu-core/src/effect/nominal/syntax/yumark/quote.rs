@@ -120,6 +120,9 @@ fn scan(
         };
         match element {
             NodeOrToken::Node(n) if n.kind() == K::YmDoc => continue,
+            NodeOrToken::Node(n) if block && matches!(n.kind(), K::YmList | K::YmListItem) => {
+                continue;
+            }
             NodeOrToken::Node(n) if n.kind() == K::YmMy && block => {
                 walk.skip_subtree();
                 piece += 1;
@@ -168,7 +171,7 @@ fn scan(
             NodeOrToken::Node(n) => return Err(unsupported(&n)),
             NodeOrToken::Token(t) => {
                 piece += 1;
-                if matches!(t.kind(), K::LineComment | K::BlockComment) {
+                if matches!(t.kind(), K::LineComment | K::BlockComment | K::Whitespace) {
                     continue;
                 }
                 // Retain the physical terminator in the CST, but not in the last leaf.

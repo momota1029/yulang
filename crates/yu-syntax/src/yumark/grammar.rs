@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 mod comment;
+mod list;
 mod math;
 pub use comment::yumark_comment;
 
@@ -2641,6 +2642,12 @@ where
                         active_close: None,
                     },
                 ) {
+                    if self.executable
+                        && matches!(kind, ChunkKind::OrderedList | ChunkKind::UnorderedList)
+                    {
+                        self.quoted_list(limit, outer_close);
+                        continue;
+                    }
                     self.sink.enter(SyntaxKind::Error);
                     // Even an unsupported block owns its fenced body. A
                     // brace in the raw bytes cannot close the quotation.

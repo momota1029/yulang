@@ -13,6 +13,41 @@ mod prose;
 use fragment::Fragment;
 use path::Visit;
 
+// A sibling group contains only list items. Group by marker kind in
+// the grammar, and use the first explicit number plus the sibling index.
+// A quoted document inside an item has its own independent numbering.
+pub(super) fn list_info(marker: &Node) -> Option<Data> {
+    let item = marker.ancestors().find(|n| n.kind() == K::YmListItem)?;
+    let list = item.parent()?;
+    let depth = list
+        .ancestors()
+        .take_while(|n| matches!(n.kind(), K::YmList | K::YmListItem))
+        .filter(|n| n.kind() == K::YmList)
+        .count();
+    let first = list
+        .first_child()?
+        .descendants()
+        .find(|n| n.kind() == K::YmListMarker)?
+        .first_token()?;
+    let (kind, base) = match first.text().strip_suffix('.') {
+        Some(digits) => (".", num_bigint::BigInt::parse_bytes(digits.as_bytes(), 10)?),
+        None => ("-", 1.into()),
+    };
+    let fields = Fields::from([
+        ("depth".into(), Data::literal(Value::Num(depth.into()))),
+        ("kind".into(), Data::literal(Value::Text(kind.into()))),
+        (
+            "number".into(),
+            Data::literal(Value::Num(base + item.index())),
+        ),
+        (
+            "first".into(),
+            Data::literal(Value::Bit(depth == 1 && item.index() == 0)),
+        ),
+    ]);
+    Some(Data::Record(None, Rc::new(fields)))
+}
+
 #[doc(hidden)]
 pub struct PrintJob<'a> {
     pub destination: &'a String,

@@ -445,6 +445,7 @@ fn identifier(node: &Node) -> Result<String, Diagnostic> {
     if node.kind() == K::IdentifierExpression && green.text_len() == 0.into() {
         match tokens(node).next().map(|t| t.kind()) {
             Some(K::YmHeadingMarker) => return Ok("heading".into()),
+            Some(K::YmListMarker) => return Ok("list_item".into()),
             Some(K::Colon) => return identifier(&node.parent().ok_or_else(|| unsupported(node))?),
             _ => {}
         }

@@ -277,6 +277,40 @@ fn text(value: &str) -> NodeOrToken<GreenNode, GreenToken> {
     ))
 }
 
+// Keep the sibling groups in the projected tree. The list marker
+// represents a record literal. Its trailing space supplies the byte for
+// the inline document's format parameter, just as in a line command.
+pub(in super::super) fn list_item(n: GreenNode) -> GreenNode {
+    let mut item = Vec::new();
+    let mut call = Vec::new();
+    let mut args = Vec::new();
+    for part in n.children() {
+        match part {
+            NodeOrToken::Token(t) if t.kind() == K::YmListMarker.into() => {
+                let marker = GreenToken::new(t.kind(), t.text().strip_suffix(' ').unwrap());
+                args.push(arg(GreenNode::new(t.kind(), [marker.into()])));
+            }
+            NodeOrToken::Node(body) if body.kind() == K::YmListItemBody.into() => {
+                let open = GreenToken::new(K::LBracket.into(), " ");
+                let inline = GreenNode::new(
+                    K::InlineDocumentExpression.into(),
+                    std::iter::once(open.into())
+                        .chain(body.children().map(|x| x.to_owned()))
+                        .collect::<Vec<_>>(),
+                );
+                args.push(arg(suspend(inline)));
+                call.push(command(K::YmListMarker, std::mem::take(&mut args)).into());
+            }
+            NodeOrToken::Node(child) if child.kind() == K::YmList.into() => {
+                item.push(part.to_owned())
+            }
+            _ => call.push(part.to_owned()),
+        }
+    }
+    item.insert(0, GreenNode::new(K::YmCommand.into(), call).into());
+    GreenNode::new(n.kind(), item)
+}
+
 pub(in super::super) fn heading(n: GreenNode) -> GreenNode {
     let mut parts = Vec::new();
     let mut named = false;
@@ -324,6 +358,10 @@ pub(in super::super) fn command_site(head: &Node) -> Option<rowan::TextRange> {
         K::Colon => super::super::tokens(&chain)
             .find(|t| t.kind() == K::Identifier)
             .map(|t| t.text_range()),
+        K::YmListMarker => chain
+            .descendants()
+            .find(|n| n.kind() == K::YmListMarker)
+            .map(|n| n.text_range()),
         K::YmHeadingMarker => chain
             .descendants()
             .find(|n| n.kind() == K::IntegerLiteral)

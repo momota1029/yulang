@@ -548,3 +548,41 @@ fn boundary_payload_keeps_its_leading_trivia() {
         [(20, 20..21), (30, 30..31), (40, 40..42), (50, 50..51),]
     );
 }
+
+#[test]
+fn executable_list_siblings_own_wrapped_text_and_nested_items() {
+    use SyntaxKind as K;
+    for source in [
+        "...\n\n9. a\n   b $x$\n   - c\n1. d\n\n1. e\n# end\ntext",
+        "my q = '{\n9. a\n   b $x$\n   - c\n1. d\n\n1. e}",
+    ] {
+        for input in [source.to_owned(), source.replace('\n', "\r\n")] {
+            let src: std::sync::Arc<str> = input.as_str().into();
+            let parsed = crate::parse_file(
+                src.clone(),
+                std::sync::Arc::new(crate::scan_header(src)),
+                std::sync::Arc::new(crate::SyntaxEnvironment::empty()),
+            );
+            let root = SyntaxNode::new_root(parsed.green().clone());
+            assert_eq!(root.text().to_string(), input);
+            assert!(
+                !root
+                    .descendants()
+                    .any(|n| matches!(n.kind(), K::Error | K::Missing)),
+                "{root:#?}"
+            );
+            let counts: Vec<_> = root
+                .descendants()
+                .filter(|n| n.kind() == K::YmList)
+                .map(|n| n.children().filter(|c| c.kind() == K::YmListItem).count())
+                .collect();
+            assert_eq!(counts, [2, 1, 1], "{root:#?}");
+            assert_eq!(
+                root.descendants()
+                    .filter(|n| n.kind() == K::InlineMathExpression)
+                    .count(),
+                1
+            );
+        }
+    }
+}

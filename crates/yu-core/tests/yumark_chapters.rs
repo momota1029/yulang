@@ -551,3 +551,28 @@ say ((html {tag:0,}).render (manuscript::get()))
     let error = session.compile(text.as_str().into(), |_| {}).err().unwrap();
     assert_eq!(error, book.error(&text));
 }
+
+#[test]
+fn list_item_is_a_scoped_call_with_an_inline_body_and_a_sibling_ordinal() {
+    let book = Book::new("list-calls");
+    let source = r#"my list_item info body =
+    my value = body:html {tag:0,}
+    info.depth.show + info.kind + info.number.show + info.first.show + ":" + value
+my label = "ok"
+
+...
+
+9. first
+   continuation
+   - inside \label;
+   - second
+1. end
+
+1. reset"#;
+    let source = format!("{FORMAT}{DRAW}{source}");
+    let script = book.compile(&source).unwrap();
+    assert_eq!(
+        output(&script, &[]),
+        "<p>1.9true:first\ncontinuation</p><p>2-1false:inside ok</p><p>2-2false:second</p><p>1.10false:end</p><p>1.1true:reset</p>\n"
+    );
+}

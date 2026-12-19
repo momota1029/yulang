@@ -203,6 +203,7 @@ impl Driver<'_> {
                 Ok(Data::Lambda(Rc::new(env.clone()), n.clone(), 0))
             }
             K::ForStatement => self.for_in(env, n),
+            K::YmListMarker => render::list_info(n).ok_or_else(|| unsupported(n)),
             K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),
             K::FloatLiteral => Ok(Data::literal(Value::float(list::float(n)?))),
             K::StringLiteral => self.string(env, n),

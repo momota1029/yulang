@@ -191,6 +191,8 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         || kind == K::BlockDocumentExpression.into()
                     {
                         parent.replace(super::yumark::suspend(current.finish()).into());
+                    } else if kind == K::YmListItem.into() {
+                        parent.replace(super::yumark::list_item(current.finish()).into());
                     } else if kind == K::YmHeading.into() {
                         parent.replace(super::yumark::heading(current.finish()).into());
                     } else if kind == K::YmMy.into() {
