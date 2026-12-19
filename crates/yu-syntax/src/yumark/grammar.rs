@@ -2606,18 +2606,17 @@ where
                         continue;
                     }
                 }
-                if self.executable && content.starts_with('#') {
-                    let depth = content.bytes().take_while(|&b| b == b'#').count();
-                    if content[depth..].starts_with([':', ' ']) {
-                        let mut end = physical_line(content, start).content_end;
-                        if outer_close == Some(b'}')
-                            && let Some(i) = self.source[start..end].find('}')
-                        {
-                            end = start + i;
-                        }
-                        self.quoted_heading(start, start + depth, end);
-                        continue;
+                if self.executable
+                    && let Some(depth) = quoted_heading_depth(content)
+                {
+                    let mut end = physical_line(content, start).content_end;
+                    if outer_close == Some(b'}')
+                        && let Some(i) = self.source[start..end].find('}')
+                    {
+                        end = start + i;
                     }
+                    self.quoted_heading(start, start + depth, end);
+                    continue;
                 }
                 if content.starts_with("\\my")
                     && content
@@ -3144,6 +3143,11 @@ where
             position..position,
         );
     }
+}
+
+fn quoted_heading_depth(content: &str) -> Option<usize> {
+    let depth = content.bytes().take_while(|&b| b == b'#').count();
+    (depth != 0 && content[depth..].starts_with([':', ' '])).then_some(depth)
 }
 
 fn heading_facts(source: &str, origin: usize) -> Option<(usize, usize, bool)> {

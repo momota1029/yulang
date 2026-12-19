@@ -553,8 +553,8 @@ fn boundary_payload_keeps_its_leading_trivia() {
 fn executable_list_siblings_own_wrapped_text_and_nested_items() {
     use SyntaxKind as K;
     for source in [
-        "...\n\n9. a\n   b $x$\n   - c\n1. d\n\n1. e\n# end\ntext",
-        "my q = '{\n9. a\n   b $x$\n   - c\n1. d\n\n1. e}",
+        "...\n\n9. a\n   b $x$\n   - c\n1. d\n\n1. e\n   ##:last end\ntext",
+        "my q = '{\n9. a\n   b $x$\n   - c\n1. d\n\n1. e\n   ## end\ntext}",
     ] {
         for input in [source.to_owned(), source.replace('\n', "\r\n")] {
             let src: std::sync::Arc<str> = input.as_str().into();
@@ -577,6 +577,11 @@ fn executable_list_siblings_own_wrapped_text_and_nested_items() {
                 .map(|n| n.children().filter(|c| c.kind() == K::YmListItem).count())
                 .collect();
             assert_eq!(counts, [2, 1, 1], "{root:#?}");
+            let heading = root
+                .descendants()
+                .find(|n| n.kind() == K::YmHeading)
+                .unwrap();
+            assert!(!heading.ancestors().any(|n| n.kind() == K::YmList));
             assert_eq!(
                 root.descendants()
                     .filter(|n| n.kind() == K::InlineMathExpression)

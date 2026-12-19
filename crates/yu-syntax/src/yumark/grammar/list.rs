@@ -54,6 +54,8 @@ where
                 if next.indent_end - next.start <= indent
                     || rest.is_empty()
                     || close.is_some_and(|c| rest.as_bytes()[0] == c)
+                    || quoted_heading_depth(rest).is_some()
+                    || rest.starts_with("$$")
                     || list_marker_end(rest, next.indent_end).is_some()
                 {
                     break;
