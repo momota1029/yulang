@@ -28,6 +28,8 @@ mod control;
 mod deferred;
 mod demand;
 pub use deferred::DeferredBoxes;
+#[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+pub(crate) use deferred::FrozenBoxes;
 pub use demand::ScriptError;
 pub mod editor;
 mod effects;
@@ -101,6 +103,8 @@ pub struct Script {
     words: Option<WordPlan>,
     word_calls: Option<Box<CallPlan>>,
     memo: Option<Box<std::cell::RefCell<SessionMemo>>>,
+    #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+    frozen_revision: std::cell::OnceCell<Arc<()>>,
     host_sites: HashMap<usize, host::Location>,
     render_sources: Vec<super::SourceFile>,
 }
@@ -144,6 +148,8 @@ impl Script {
             words,
             word_calls,
             memo: None,
+            #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+            frozen_revision: Default::default(),
             schemes: Vec::new(),
             external_values: Default::default(),
             host_sites: HashMap::new(),
@@ -355,7 +361,7 @@ impl Script {
                 depth,
                 self.word_calls.as_deref(),
                 vm,
-                crate::recursive::branch::deferred::Session::Collect(&mut boxes.captures),
+                boxes.collect(),
                 report,
                 |pc, request| match host.serve(
                     request,

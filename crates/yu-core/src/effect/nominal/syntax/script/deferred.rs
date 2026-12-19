@@ -6,39 +6,95 @@ use crate::{
 
 pub struct DeferredBoxes<'a> {
     script: &'a Script,
+    run: Run,
+}
+
+struct Run {
     depth: usize,
     scratch: Scratch,
-    pub(super) captures: Vec<Capture>,
+    captures: Vec<Capture>,
 }
 
 impl<'a> DeferredBoxes<'a> {
     pub(super) fn new(script: &'a Script, depth: usize) -> Self {
         Self {
             script,
-            depth,
-            scratch: Scratch::default(),
-            captures: Vec::new(),
+            run: Run {
+                depth,
+                scratch: Scratch::default(),
+                captures: Vec::new(),
+            },
+        }
+    }
+
+    pub(super) fn collect(&mut self) -> Session<'_, '_> {
+        Session::Collect(&mut self.run.captures)
+    }
+
+    // Only an editor retaining captures needs an identity for this revision.
+    #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+    pub(crate) fn freeze(self) -> FrozenBoxes {
+        FrozenBoxes {
+            revision: self
+                .script
+                .frozen_revision
+                .get_or_init(Arc::default)
+                .clone(),
+            run: self.run,
         }
     }
 }
 
 impl Evaluate for DeferredBoxes<'_> {
     fn evaluate(&self, id: usize, ask: &mut Ask<'_>) -> Result<String, String> {
+        Replay {
+            script: self.script,
+            run: &self.run,
+        }
+        .evaluate(id, ask)
+    }
+}
+
+/// Owned inputs from one run. No reference to the script, host or manuscript.
+#[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+pub(crate) struct FrozenBoxes {
+    revision: Arc<()>,
+    run: Run,
+}
+
+#[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+impl FrozenBoxes {
+    pub(super) fn bind<'a>(&'a self, script: &'a Script) -> Option<impl Evaluate + 'a> {
+        Arc::ptr_eq(&self.revision, script.frozen_revision.get()?).then_some(Replay {
+            script,
+            run: &self.run,
+        })
+    }
+}
+
+struct Replay<'a> {
+    script: &'a Script,
+    run: &'a Run,
+}
+
+impl Evaluate for Replay<'_> {
+    fn evaluate(&self, id: usize, ask: &mut Ask<'_>) -> Result<String, String> {
         let capture = self
+            .run
             .captures
             .get(id)
             .ok_or_else(|| format!("unknown deferred computation {id}"))?;
         let mut error = None;
         let result = self.script.code.run_session(
             &self.script.steps,
-            self.depth,
+            self.run.depth,
             self.script.word_calls.as_deref(),
             None,
             Session::Evaluate {
                 capture,
                 ask,
                 error: &mut error,
-                scratch: &self.scratch,
+                scratch: &self.run.scratch,
             },
             |_, _, _| {},
             |_, _| None,

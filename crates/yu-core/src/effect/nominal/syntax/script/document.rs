@@ -124,6 +124,15 @@ impl ManuscriptSession {
         }
     }
 
+    /// Borrow the original checked image only while the revision is current.
+    #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+    pub(crate) fn evaluate_frozen<'a>(
+        &'a self,
+        boxes: &'a FrozenBoxes,
+    ) -> Option<impl crate::typeset::deferred::Evaluate + 'a> {
+        boxes.bind(&self.cached.as_ref()?.script)
+    }
+
     pub fn compile(
         &mut self,
         text: Arc<str>,
@@ -158,6 +167,12 @@ impl ManuscriptSession {
         sources: Option<&modules::Sources>,
         mut literal: impl FnMut(&str),
     ) -> Result<(&Script, bool), Diagnostic> {
+        // Even an in-place rebind changes the meaning of captured slots.
+        // Revoke before parsing so a failed edit cannot revive the old run.
+        #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+        if let Some(old) = &mut self.cached {
+            old.script.frozen_revision.take();
+        }
         let mut lib = Prelude::standard()?.clone();
         lib.render_site = Some(self.site);
         let surface = Prefix::parse(&mut self.prefix, &lib, text.clone())?;
@@ -931,4 +946,54 @@ say "ready"
         }
         assert_eq!(memo.borrow().vm.primitives.decimal_hits, hits);
     }
+}
+
+#[cfg(all(test, feature = "pdf", not(target_arch = "wasm32")))]
+#[test]
+fn frozen_boxes_follow_layout_inputs_only_until_the_next_compile() {
+    use crate::typeset::deferred::{Answer, Evaluate, Query};
+
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+my prefix = args::get()[0]
+my id = builtin::defer_text (\() -> prefix + (layout::here()).show)
+say id.show
+...
+body"#;
+    let new = || ManuscriptSession::new(Path::new("main.yu"), "paper", "site");
+    let mut session = new();
+    let (script, _) = session.compile(source.into(), |_| {}).unwrap();
+    let mut out = Vec::new();
+    let (_, boxes) = script
+        .run_with_boxes(&mut out, 512, Host::Preview, &["Page ".into()])
+        .unwrap();
+    let frozen = boxes.freeze();
+    for page in [1, 7, 1] {
+        let replay = session.evaluate_frozen(&frozen).unwrap();
+        let text = replay
+            .evaluate(0, &mut |query, _| {
+                assert_eq!(query, Query::Here);
+                Ok(Answer::Number(page))
+            })
+            .unwrap();
+        assert_eq!(text, format!("Page {page}"));
+    }
+    assert_eq!(out, b"0\n");
+
+    let mut other = new();
+    let (script, _) = other.compile(source.into(), |_| {}).unwrap();
+    let (_, boxes) = script
+        .run_with_boxes(&mut Vec::new(), 512, Host::Preview, &["Other ".into()])
+        .unwrap();
+    let other_run = boxes.freeze();
+    assert!(other.evaluate_frozen(&frozen).is_none());
+    assert!(other.evaluate_frozen(&other_run).is_some());
+    assert!(other.compile("my broken =".into(), |_| {}).is_err());
+    assert!(other.evaluate_frozen(&other_run).is_none());
+
+    let (_, reused) = session
+        .compile(source.replace("body", "edit").into(), |_| {})
+        .unwrap();
+    assert!(reused);
+    assert!(session.evaluate_frozen(&frozen).is_none());
 }
