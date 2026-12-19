@@ -162,9 +162,60 @@ def check(send):
     assert send("latex", 9) == {"latex": tex.replace("Survey", "Revised survey")}
 
 
+def check_draft(send):
+    source = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+
+my folio() = layout::here().show + " / " + layout::pages().show
+write_article manuscript::get()
+
+...
+
+本文 $sqrt(9)$ after.
+
+\defer(sample="8 / 8",html="",folio)
+"""
+    raw = "$sqrt(9)$"
+    start = source.encode().index(raw.encode())
+
+    def opened(revision, spelling, **files):
+        files["main.yu"] = source.replace(raw, spelling)
+        reply = send("build", revision, changes=files, english=True,
+                     reveal={"file": "main.yu", "start": start, "end": start + len(spelling.encode())})
+        assert "error" not in reply and "draft" in reply["features"], reply
+
+    def draft(spelling):
+        reply = send("draft", 10, page=0, text=spelling)
+        assert "error" not in reply and reply["deferred"] >= 1, reply.get("error")
+        info = json.loads(reply["info"])
+        assert info["execute"] == info["compile"] == 0, info
+        assert not reply["patch"] and reply["paths"]
+        return info["count"], json.loads(reply["view"])
+
+    assert "error" in send("draft", 9, page=0, text="x")
+    opened(10, raw, **{"chapter.yu": None, "refs.bib": None})
+    original = send("pdf", 10)
+    edit = "$sqrt(未完"
+    _, partial = draft(edit)
+    data = source.replace(raw, edit).encode()
+    spans = [e["source"] for e in partial["map"]["entries"] if e["kind"] == "spelling"]
+    assert b"".join(data[s["start"]:s["end"]] for s in spans) == edit.encode()
+    assert draft("$sqrt(" + "abc " * 1000)[0] > 1
+    assert draft(edit) == (1, partial)
+    valid = "$sqrt(16)$"
+    count, predicted = draft(valid)
+    assert count == 1 and send("pdf", 10) == original
+    opened(11, valid)
+    # A newly compiled expansion has exactly the same glyphs and hit ranges.
+    assert predicted == json.loads(send("view", 11, first=0, end=1)["view"])
+    assert send("draft", 10, page=0, text=edit) == {"error": "outdated preview"}
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         with editor(Path(sys.argv[1]).resolve(), tmp) as send:
             check(send)
+            check_draft(send)
         assert not any(Path(tmp).iterdir())
-    print("Unsaved manuscript, formula spelling, canonical PDF and TeX, deletion and recovery OK")
+    print("Unsaved manuscript, formula spelling, canonical PDF and TeX, recovery and deferred drafts OK")

@@ -42,6 +42,7 @@ struct Revision {
     display: Proof,
     // Only needed when the display contains a temporary spelling.
     original: Option<Proof>,
+    reveal: Option<Reveal>,
 }
 
 impl Session {
@@ -65,6 +66,10 @@ impl Session {
             previous: None,
             latest: None,
         })
+    }
+
+    pub fn entry(&self) -> &Path {
+        &self.entry
     }
 
     /// Supply only changed files, with None for a deletion. The first build
@@ -104,6 +109,7 @@ impl Session {
         let current = self.current.insert(Revision {
             id: revision,
             display,
+            reveal: original.as_ref().and(reveal).cloned(),
             original,
         });
         Ok(&current.display.frame)
@@ -125,10 +131,7 @@ impl Session {
     }
 
     pub fn page(&self, revision: u64, page: usize) -> Result<Page<'_>, Problem> {
-        let proof = self.display(revision)?;
-        let items = proof.pages.get(page).ok_or_else(invalid_range)?;
-        let entries = &proof.entries[proof.starts[page]..proof.starts[page + 1]];
-        Ok(Page { items, entries })
+        page_of(self.display(revision)?, page)
     }
 
     /// The closest display site for a UTF-8 byte offset in one buffer.
@@ -157,6 +160,23 @@ impl Session {
     pub fn latex(&self, revision: u64) -> Result<String, Problem> {
         self.exportable(revision)?;
         latex(&self.entry, &self.files)
+    }
+
+    /// Reflow the raw spelling of the open command in the entry buffer.
+    /// Does not parse or execute the edit, advance the revision, or change
+    /// either export. Only previously captured layout computations can run.
+    pub fn draft(&mut self, revision: u64, text: &str) -> Result<Draft, Problem> {
+        let target = self
+            .exportable(revision)?
+            .reveal
+            .as_ref()
+            .filter(|r| r.file == self.entry)
+            .ok_or_else(|| Problem::Message("no open command in entry".into()))?
+            .clone();
+        let source = self.files.get(&self.entry).ok_or_else(outdated)?;
+        let editor = self.editor.as_mut().ok_or_else(outdated)?;
+        let (proof, deferred) = editor.draft(&target, source, text)?;
+        Ok(Draft { proof, deferred })
     }
 
     /// JSON transport for existing canvas clients. Native embedders can use
@@ -195,6 +215,37 @@ impl Session {
             "paths": paths, "patch": old.is_some(),
         }))
     }
+}
+
+/// Non-exportable typesetting of an in-progress command. Its source map
+/// addresses the entry with the original command replaced by the supplied text.
+pub struct Draft {
+    proof: Proof,
+    /// Actual calls to the captured defer evaluator across all layout passes.
+    pub deferred: usize,
+}
+
+impl Draft {
+    pub fn frame(&self) -> &Frame {
+        &self.proof.frame
+    }
+
+    /// One self-contained canvas view, with the same coordinates and
+    /// serialization as the ordinary display.
+    pub fn view(&self, page: usize) -> Result<String, Problem> {
+        let end = page.checked_add(1).ok_or_else(invalid_range)?;
+        Ok(self.proof.view(page, end)?)
+    }
+
+    pub fn page(&self, page: usize) -> Result<Page<'_>, Problem> {
+        page_of(&self.proof, page)
+    }
+}
+
+fn page_of(proof: &Proof, page: usize) -> Result<Page<'_>, Problem> {
+    let items = proof.pages.get(page).ok_or_else(invalid_range)?;
+    let entries = &proof.entries[proof.starts[page]..proof.starts[page + 1]];
+    Ok(Page { items, entries })
 }
 
 /// One-shot export for a host that only needs LaTeX. No fonts required.

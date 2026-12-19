@@ -14,7 +14,7 @@ use yu_core::typeset::pdf::{
 
 pub struct Edition {
     pub pages: Pages,
-    pub texts: Texts,
+    pub texts: Rc<Texts>,
     pub scene: Scene,
     pub fonts: [Data; 3],
     pub tables: Rc<[Table; 1]>,

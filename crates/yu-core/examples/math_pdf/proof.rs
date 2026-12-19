@@ -1,5 +1,7 @@
 //! One in-memory typesetting session for the native editor and Wasm.
 use super::{bibliography, canvas, measure, now, origins, print, scene, texts};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::effect::nominal::syntax::script::FrozenBoxes;
 use krilla::Data;
 use serde::Serialize;
 use std::{
@@ -10,10 +12,12 @@ use std::{
 };
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
+use yu_core::effect::nominal::syntax::SourceFile;
 use yu_core::effect::nominal::syntax::{
     Cause,
     script::{Host, ManuscriptSession, RunError},
 };
+use yu_core::typeset::deferred::Evaluate;
 use yu_core::typeset::pdf::{
     Settings,
     mixed::{self, BookTrace, LineCache, book::Book},
@@ -28,6 +32,21 @@ pub struct Preview {
     fonts: [Data; 3],
     tables: Rc<[measure::Table; 1]>,
     arguments: Vec<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    retain: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    saved: Option<Saved>,
+}
+
+// Private to the transient spelling editor. Never persist a client's typeset
+// output, scratch boxes or caches as part of the canonical document.
+#[cfg(not(target_arch = "wasm32"))]
+struct Saved {
+    commands: String,
+    source: Arc<str>,
+    files: Vec<SourceFile>,
+    boxes: FrozenBoxes,
+    texts: Rc<texts::Texts>,
 }
 
 #[derive(Debug, Serialize)]
@@ -195,6 +214,10 @@ impl Preview {
             fonts: self.fonts.clone(),
             tables: self.tables.clone(),
             arguments: self.arguments.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            retain: true,
+            #[cfg(not(target_arch = "wasm32"))]
+            saved: None,
         }
     }
 }
@@ -226,6 +249,10 @@ impl Preview {
             fonts: [regular.into(), bold.into(), math.into()],
             tables: Rc::new([table]),
             arguments,
+            #[cfg(not(target_arch = "wasm32"))]
+            retain: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            saved: None,
         })
     }
 
@@ -333,10 +360,138 @@ impl Preview {
                 };
                 diagnostic(&message, path, text, range)
             })?;
-        let mut sites = origins::Origins::new(true, script.render_sources().to_vec());
+        let mut layout = Layout {
+            entry: &self.entry,
+            fonts: &self.fonts,
+            tables: &self.tables,
+            lines: &mut self.lines,
+        };
+        let texts = Rc::new(texts);
+        let proof = layout.typeset(Input {
+            commands: &commands,
+            source,
+            files: script.render_sources(),
+            texts: texts.clone(),
+            boxes: &boxes,
+            reused,
+            columns: script.reused_columns(),
+            compile: compiled - start,
+            execute: ran - compiled,
+            ran,
+        })?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.retain {
+            self.saved = Some(Saved {
+                commands,
+                source: source.clone(),
+                files: script.render_sources().to_vec(),
+                boxes: boxes.freeze(),
+                texts,
+            });
+        }
+        Ok(proof)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Preview {
+    /// Edit only an already expanded text span. The original command, its
+    /// arguments and the rest of the manuscript are never executed here.
+    pub(crate) fn draft(
+        &mut self,
+        target: &super::Reveal,
+        original: &str,
+        text: &str,
+    ) -> Result<(Proof, usize), Problem> {
+        use std::cell::Cell;
+        struct Count<'a>(&'a dyn Evaluate, Cell<usize>);
+        impl Evaluate for Count<'_> {
+            fn evaluate(
+                &self,
+                id: usize,
+                ask: &mut crate::typeset::deferred::Ask<'_>,
+            ) -> Result<String, String> {
+                self.1.set(self.1.get() + 1);
+                self.0.evaluate(id, ask)
+            }
+        }
+        let ran = now();
+        let saved = self
+            .saved
+            .as_ref()
+            .ok_or_else(|| Problem::Message("missing spelling layout".into()))?;
+        let evaluator = self
+            .compiler
+            .evaluate_frozen(&saved.boxes)
+            .ok_or_else(|| Problem::Message("outdated spelling layout".into()))?;
+        let (commands, mapping) = target.rewrite(&saved.commands, original, text)?;
+        let counted = Count(&evaluator, Cell::new(0));
+        let mut proof = Layout {
+            entry: &self.entry,
+            fonts: &self.fonts,
+            tables: &self.tables,
+            lines: &mut self.lines,
+        }
+        .typeset(Input {
+            commands: &commands,
+            source: &saved.source,
+            files: &saved.files,
+            texts: saved.texts.clone(),
+            boxes: &counted,
+            reused: true,
+            columns: 0,
+            compile: 0.,
+            execute: 0.,
+            ran,
+        })?;
+        mapping.restore(&mut proof)?;
+        Ok((proof, counted.1.get()))
+    }
+}
+
+struct Layout<'a> {
+    entry: &'a str,
+    fonts: &'a [Data; 3],
+    tables: &'a Rc<[measure::Table; 1]>,
+    lines: &'a mut LineCache,
+}
+
+struct Input<'a> {
+    source: &'a str,
+    files: &'a [SourceFile],
+    commands: &'a str,
+    texts: Rc<texts::Texts>,
+    boxes: &'a dyn Evaluate,
+    reused: bool,
+    columns: usize,
+    compile: f64,
+    execute: f64,
+    ran: f64,
+}
+
+impl Layout<'_> {
+    fn typeset(&mut self, input: Input<'_>) -> Result<Proof, Problem> {
+        let Input {
+            commands,
+            source,
+            files,
+            texts,
+            boxes,
+            reused,
+            columns,
+            compile,
+            execute,
+            ran,
+        } = input;
+        let fonts = self.fonts;
+        let tables = self.tables;
+        let entry = self.entry;
+        let lines = &mut *self.lines;
+        let bodies = &fonts[..2];
+        let mut sites = origins::Origins::new(true, files.to_vec());
         let (mut scene, paragraphs, labels) = scene::Scene::flow_observed(
-            &commands,
-            &self.tables[..],
+            commands,
+            &tables[..],
             1_000_000,
             Some((source, &mut sites)),
             &texts,
@@ -358,7 +513,7 @@ impl Preview {
             &book,
             2.,
             1_000_000,
-            canvas::Sheets::new(&scene, &self.tables[0], &texts, &mut print),
+            canvas::Sheets::new(&scene, &tables[0], &texts, &mut print),
             BookTrace {
                 phase: &mut |_| {},
                 placements: Some(&mut |p| {
@@ -371,8 +526,8 @@ impl Preview {
                     sites.project(p, anchor, &mut entries)
                 }),
             },
-            Some(&mut self.lines),
-            Some(labels.deferred(&boxes)),
+            Some(lines),
+            Some(labels.deferred(boxes)),
         )
         .map_err(|e| match e {
             yu_core::typeset::pdf::Error::Deferred(msg) => msg,
@@ -384,10 +539,10 @@ impl Preview {
             height: book.settings.height,
             count: pages.len(),
             reused,
-            paragraphs: self.lines.reused_paragraphs(),
-            columns: script.reused_columns(),
-            compile: compiled - start,
-            execute: ran - compiled,
+            paragraphs: lines.reused_paragraphs(),
+            columns,
+            compile,
+            execute,
             layout: now() - ran,
             #[cfg(not(target_arch = "wasm32"))]
             area: TextArea {
@@ -406,14 +561,14 @@ impl Preview {
             },
         };
         Ok(Proof {
-            entry: self.entry.clone(),
+            entry: entry.to_owned(),
             frame,
             edition: print::Edition {
                 pages: print,
                 scene,
                 texts,
-                fonts: self.fonts.clone(),
-                tables: self.tables.clone(),
+                fonts: fonts.clone(),
+                tables: tables.clone(),
             },
             pages,
             entries,
