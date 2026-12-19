@@ -60,9 +60,12 @@ function restoreRanges(map, {file, offset, length, generated, lead, call}) {
     }
 }
 
-function release(result) {
-    result?.proof?.free();
-    result?.display?.free();
+// Each message contains a fresh structured clone of the file-name to
+// string map. Compare the sources directly, including any attachments.
+function sameFiles(a, b) {
+    const names = Object.keys(a);
+    return names.length === Object.keys(b).length && names.every(name =>
+        Object.hasOwn(b, name) && a[name] === b[name]);
 }
 
 function diagnostic(error) {
@@ -76,7 +79,17 @@ function diagnostic(error) {
 function serve(session, region, body, heading) {
     // The previous book is still scrollable until the editor accepts a
     // replacement. A newer edit may supersede even a successful build.
-    let current, pending, indexed, editing;
+    let current, pending, indexed, editing, canonical;
+    // The last session build can serve both books. It also survives a
+    // temporary IME view, which has no exportable proof of its own.
+    // Drop each owner before releasing its reference to the Wasm object.
+    function release(result) {
+        result?.display?.free();
+        const proof = result?.proof;
+        if (proof && proof !== current?.proof && proof !== pending?.proof && proof !== canonical?.proof)
+            proof.free();
+    }
+
     // Only inspect attachments on demand. Reuse a tab's syntax for manual
     // searches in the same revision, including a failed typesetting.
     const scanned = new Map();
@@ -126,9 +139,10 @@ function serve(session, region, body, heading) {
         const {revision, files, reset, accept, viewport} = data;
         if (accept !== undefined) {
             if (pending?.revision === accept) {
-                release(current);
+                const previous = current;
                 current = pending;
                 pending = undefined;
+                release(previous);
             }
             return;
         }
@@ -182,22 +196,38 @@ function serve(session, region, body, heading) {
                 // change. Only an explicit accept establishes a base.
                 current.range = undefined;
             } else {
-                release(pending);
-                pending = undefined;
-                if (reset) session.reset();
+                const previous = pending;
+                const switching = data.spelling || previous?.requestedSpelling || current?.requestedSpelling;
+                pending = {revision, requestedSpelling: Boolean(data.spelling)};
+                release(previous);
+                // A plain Typeset request still executes the manuscript.
+                // A new build (even one that fails) replaces the citation
+                // index, so its predecessor can no longer be reused.
+                const build = !data.preedit || !data.spelling;
+                const reuse = switching && canonical && !data.preedit && !reset &&
+                    canonical.english === data.english && sameFiles(canonical.files, files);
+                if (reset || (build && !reuse)) {
+                    const stale = canonical;
+                    canonical = undefined;
+                    release(stale);
+                }
+                if (reset) {
+                    session.reset();
+                    editing?.free();
+                    editing = undefined;
+                }
                 english = data.english;
                 if (revision !== scanRevision) scanned.clear();
-                // Only the canonical proof may own the PDF. A broken
-                // expression can still be edited in the second session.
-                pending = {revision};
-                // build clears the previous index and may fill this one
-                // before reporting an unknown citation. Keep it queryable.
-                // An open command is literal text while composing. Its
-                // unfinished spelling need not be evaluated for export.
+                // Keep a reused or partially built citation index queryable.
+                // An open command under IME composition uses only the
+                // editing session, with no PDF or citation index of its own.
                 indexed = data.preedit ? undefined : revision;
-                if (!data.preedit || !data.spelling) {
+                if (reuse) {
+                    pending.proof = canonical.proof;
+                } else if (build) {
                     try {
                         pending.proof = session.build(JSON.stringify(files), english);
+                        if (!data.preedit) canonical = {files, english, proof: pending.proof};
                     } catch (error) {
                         if (!data.spelling || error instanceof Error) throw error;
                         pending.problem = diagnostic(error);
@@ -223,6 +253,7 @@ function serve(session, region, body, heading) {
                     editing = undefined;
                 }
                 pending.info = JSON.parse((pending.display || pending.proof).info());
+                if (reuse) pending.info.canonicalReused = true;
                 if (pending.display && pending.proof) pending.info.pdfCount = JSON.parse(pending.proof.info()).count;
             }
             const result = scroll ? current : pending;
@@ -230,7 +261,7 @@ function serve(session, region, body, heading) {
             const proof = result.display || result.proof;
             const {first, end} = region(info, viewport);
             const patch = !scroll && !reset && !data.full && !spelling && !current?.display &&
-                current?.range?.first === first && current.range.end === end;
+                proof !== current?.proof && current?.range?.first === first && current.range.end === end;
             if (!scroll) pending.range = {first, end};
             const view = patch ? proof.patch(current.proof, first, end) : proof.view(first, end);
             const frame = {...info, ...JSON.parse(view)};
