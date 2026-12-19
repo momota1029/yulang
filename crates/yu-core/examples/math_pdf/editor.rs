@@ -5,6 +5,7 @@ mod bibliography;
 mod canvas;
 mod measure;
 mod origins;
+mod outline;
 mod painter;
 mod panels;
 mod print;
