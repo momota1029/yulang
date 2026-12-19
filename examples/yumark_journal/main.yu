@@ -1,0 +1,77 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::journal::*
+use std::mark::drawing::*
+use std::mark::table::*
+
+my offsets = [3, 5, 6, 4, 7, 3]
+my width = 8
+my count = builtin::length offsets
+my station i = width*i
+my edge i = offsets[i] + offsets[i+1]
+my area i = std::int::div(width*edge(i), 2)
+my sum f =
+    my $s = 0
+    for i in 0..<(count-1): &s = $s + f(i)
+    $s
+
+my first_sum = edge(0).show
+my first_area = area(0).show
+my check_area() =
+    my $inside = 0
+    for i in 1..<(count-1): &inside = $inside + offsets[i]
+    my ends = offsets[0] + offsets[count-1]
+    (width*$inside + std::int::div(width*ends, 2)).show
+
+my shore = drawing 38000 9200:
+    my sea = ink 0 101 113
+    my brick = ink 173 67 32
+    my slate = ink 42 63 91
+    my base i = pt(2600 + 820*station(i), 7400)
+    my mark i = offset(base i, 0, -820*offsets[i])
+    my points = nondet::list:
+        my i = each 0..<count
+        mark i
+    fill ink(221, 242, 239): polygon: [base 0] + points + [base:count-1]
+    paint pen(width=65, slate): line(base 0, base:count-1)
+    for i in 0..<count:
+        paint pen(width=42, dash=160, gap=100, brick): line(base i, mark i)
+    paint pen(width=105, sea): polyline points
+    for i in 0..<count:
+        fill brick:circle(mark i, 130)
+        text_at(ink=sea, size=900, offset(mark i,0,-840), offsets[i].show + " m")
+        text_at(ink=slate, size=850, offset(base i,0,880), station(i).show + " m")
+
+my measurements() =
+    my sections = nondet::list:
+        my i = each 0..<(count-1)
+        [station(i).show + "–" + station(i+1).show, edge(i).show, area(i).show]
+    my titles = ["区間（m）", "両端の距離の和（m）", "面積（m²）"]
+    table_columns: [titles] + sections + [["計", (sum edge).show, (sum area).show]]
+
+write_journal manuscript::get()
+
+...
+
+\title: 岸までの距離から干潟の面積を求める
+\author: 成田てみ
+\abstract: 六地点で岸までの距離を測り、測線と岸に挟まれた干潟の面積を二通りの計算で確かめる。
+
+#:survey 測線を引く
+岸に沿って長さ40 mの測線を引く。起点から8 mごとに、測線に直角な方向へ岸までの距離を測る。\note("数値は作図用の仮想データ。")
+
+\profile;の赤い点が岸の位置を示す。隣り合う点を直線で結ぶと、二本の赤い破線を平行な辺とする台形ができる。この計算で求めるのは、なめらかな岸を折れ線で近似したときの面積である。
+
+\wide_figure:profile[測線と岸の間にできる五つの台形]{\shore;}
+
+#:estimate 台形ごとに足す
+平行な二辺が $a$ mと $b$ mなら、面積は $4(a+b)$ 平方メートルとなる。
+
+\areas;の左端の区間では、距離の和が\first_sum; mなので面積は\first_area;平方メートルとなる。残りの四区間も同じ手順で求めた。
+
+\wide_table:areas[台形の平行な二辺の長さの和と面積]{\measurements()}
+
+#:check 端の値だけを半分にする
+内側の四本は隣り合う台形で二度、両端の二本は一度ずつ使う。
+
+両端だけを半分にして六地点の値を足し、8 mを掛ける。面積は\check_area()平方メートルとなり、\areas;の合計と一致する。
