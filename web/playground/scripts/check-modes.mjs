@@ -211,14 +211,20 @@ try {
     await preview.locator('html[lang="ja"] #pdf:enabled').waitFor();
     await tab("main");
     const gallery = readFileSync(new URL("../../../examples/yumark_graphics/main.yu", import.meta.url), "utf8");
-    const paint = async frequency => {
-        await src.fill(gallery.replace("frequency = 4", "frequency = " + frequency));
+    const paint = async source => {
+        await src.fill(source);
         await preview.locator("#pdf:enabled").waitFor();
         return canvas.evaluate(c => c.toDataURL());
     };
-    const flowers = await paint(4);
-    assert.ok(flowers !== await paint(3));
-    assert.ok(flowers === await paint(4));
+    const flowers = await paint(gallery);
+    assert.ok(flowers !== await paint(gallery.replace("frequency = 4", "frequency = 3")));
+    assert.ok(flowers === await paint(gallery));
+    await exportPDF();
+    // Changing only a marker shifts the following sibling across a digit boundary.
+    const article = readFileSync(new URL("../../../examples/yumark_structure/main.yu", import.meta.url), "utf8");
+    const nested = await paint(article);
+    assert.ok(nested !== await paint(article.replace("9. ", "99. ")));
+    assert.ok(nested === await paint(article));
     await exportPDF();
     for (const name of ["fences", "relations"]) {
         const fixture = new URL(`../../../notes/verification/yumark-${name}.yu`, import.meta.url);

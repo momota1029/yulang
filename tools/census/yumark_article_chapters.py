@@ -283,6 +283,35 @@ def check_statements(binary, folder):
     print("Shared statement numbers, typed references, proof marks and label errors OK")
 
 
+def check_lists(binary, folder):
+    source, html, pdf = (folder / f"list.{ext}" for ext in ("yu", "html", "pdf"))
+    original = (BOOK.parent / "yumark_structure" / "main.yu").read_text()
+    flow = ["--flow", source, pdf, *fonts()]
+    web = ["--html", source, html]
+    with editor(binary, flow) as paper, editor(binary, web) as page:
+        for start in (9, 99, 8, 9):
+            source.write_text(original.replace("9. ", f"{start}. "))
+            for build, options, output in [(paper, flow, pdf), (page, web, html)]:
+                result = build()
+                assert result["ok"], result.get("error")
+                cold = folder / ("cold-list" + output.suffix)
+                subprocess.run([binary, *options[:2], cold, *options[3:]], check=True, timeout=30)
+                assert output.read_bytes() == cold.read_bytes()
+            text = html.read_text().replace("<br>", "<br/>")
+            body = ET.fromstring(text[text.index("<body>"):text.index("</body>") + len("</body>")])
+            assert len(body.findall("./ul/li/p/br")) == 1
+            ordered, reset = body.findall("ol")
+            assert ordered.attrib["start"] == str(start)
+            assert [el.attrib["data-marker"] for el in ordered] == [f"{start}.", f"{start+1}."]
+            assert len(ordered.findall("./li/ul/li")) == 2
+            assert [el.attrib["data-marker"] for el in reset] == ["1.", "2."]
+            [sheet] = PdfReader(pdf).pages
+            printed = "".join(sheet.extract_text().split())
+            assert f"{start}.九回目" in printed and f"{start+1}.十回目" in printed
+            assert "第1.1.1節" in printed
+    print("Nested lists, changing marker widths and section references match cold PDF and HTML")
+
+
 def check_heading_depth(binary, folder):
     source, html, pdf = (folder / f"depth.{ext}" for ext in ("yu", "html", "pdf"))
     source.write_text(r"""use std::mark::format::*
@@ -476,5 +505,6 @@ if __name__ == "__main__":
         else:
             check_statements(opts.binary, folder)
             check_heading_depth(opts.binary, folder)
+            check_lists(opts.binary, folder)
             check_contents(opts.binary, folder)
             check(opts.binary, folder)
