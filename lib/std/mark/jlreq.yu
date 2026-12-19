@@ -27,5 +27,5 @@ pub write_japanese(
         area=measure_grid area, left=fixed_head running, right = "section",
         position = "center", hide_head=true, sheet
     )
-    output_with_defaults manuscript base article_block: just:with_style pages() base
+    article_output(manuscript, base, article_block, just:with_style pages() base, area.leading)
 }

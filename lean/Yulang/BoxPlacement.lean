@@ -91,6 +91,16 @@ theorem exponent_clearance (shiftUp bottomMin dropMax baseUp exponentDown : Int)
   refine ⟨?_, ?_, ?_, ?_⟩
   all_goals omega
 
+/-- Reserving a 70/30 strut on each row preserves the requested gap
+between the ink boxes, including when only one side exceeds its reserve. -/
+theorem display_strut (height depth rise gap : Nat) :
+    let above := (height * 700 + 500) / 1000
+    let below := height - above
+    let step := max below depth + gap + max above rise
+    height + gap ≤ step ∧ depth + gap + rise ≤ step ∧
+    (depth ≤ below ∧ rise ≤ above → step = height + gap) := by
+  omega
+
 /-- In a stack without a rule, split only the missing clearance.
 The second baseline receives any indivisible extra unit. -/
 theorem stack_clearance (rise drop upperDepth lowerHeight gap : Nat) :

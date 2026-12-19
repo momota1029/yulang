@@ -67,4 +67,4 @@ pub contents {page_number_sample = ""} () =
     else: outline page_number_sample
 my base = body_style layout indent
 my page_defaults = just:with_style setup() base
-pub write_article manuscript = output_with_defaults manuscript base article_block page_defaults
+pub write_article manuscript = article_output manuscript base article_block page_defaults layout.leading

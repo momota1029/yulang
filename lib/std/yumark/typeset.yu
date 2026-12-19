@@ -854,10 +854,17 @@ my resume_row(level, prev: frame, p: frame, root: frame) = {
     [p,fresh,root]
 }
 my prefix_box(prefix: box, gap, prev: frame) = if prefix.id < 0: prev.a else: beside prefix gap prev.a
-my break_info(prev: frame, kind, gap) = dimensions prev.a + " " + kind + " " + gap.show + " "
+// A strut reserves space above and below the baseline without adding ink.
+// Apply it to every break candidate too, since a row takes component maxima.
+my strut(height: int, b: box) =
+    if height == 0: b
+    else:
+        my up = scaled height 700
+        box {id:b.id,width:b.width,up:maximum b.up up,down:maximum(b.down, height-up),slot:b.slot}
+my break_info(height, prev: frame, kind, gap) = dimensions(strut height prev.a) + " " + kind + " " + gap.show + " "
 // Only a direct child of the outer mrow can start a continuation.
 // Keep its left space separate so the line breaker can discard it.
-my math_parts(f: metrics, level, m: math, wrap) = {
+my math_parts(f: metrics, level, m: math, wrap, height) = {
     my $parts = ""
     my $whole = empty
     my $space = 0
@@ -875,7 +882,7 @@ my math_parts(f: metrics, level, m: math, wrap) = {
                     my gap = atom_gap level prev.atom kind
                     &whole = prefix_box $whole $space prev
                     &space = gap
-                    my part = break_info prev kind gap
+                    my part = break_info height prev kind gap
                     &parts = $parts + part
                     my root = frames[2]
                     resume_row level prev p root
@@ -897,31 +904,31 @@ my math_parts(f: metrics, level, m: math, wrap) = {
             my last = finish_row f p
             my head = $whole
             if head.id < 0: (last,"")
-            else: (beside head $space last, $parts + dimensions last)
+            else: (beside head $space last, $parts + dimensions(strut height last))
         _ -> builtin::abort "unclosed MathML"
 }
 // One copy of the MathML interpreter for all sites in an article.
 // Only the code is shared. Each request runs under the current drawing
 // handler and allocates its own nodes, including for identical formulas.
 act math_job:
-    our shape: (int,int,int,int,int,str,bool) -> (int,int,int,int,int,str)
+    our shape: (int,int,int,int,int,str,bool,int) -> (int,int,int,int,int,str)
 my compose_math(a: [math_job] _) = catch a:
-    math_job::shape (slot,offset,body,roman,level,source,wrap), k ->
+    math_job::shape (slot,offset,body,roman,level,source,wrap,height), k ->
         my f = metrics {slot:slot,offset:offset,body:body,roman:roman}
-        my (b,parts) = math_parts(f, level, math {mathml:source,}, wrap)
+        my (b,parts) = math_parts(f, level, math {mathml:source,}, wrap, height)
         compose_math:k (b.id,b.width,b.up,b.down,b.slot,parts)
     v -> v
-my request_math(f: metrics, level, source, wrap) = {
-    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,level,source,wrap)
+my request_math(f: metrics, level, source, wrap, height) = {
+    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,level,source,wrap,height)
     (box {id:id,width:w,up:u,down:d,slot:slot},parts)
 }
 my typeset_math(f: metrics, level, m: math) = {
-    my (b,_) = request_math f level m.mathml false
+    my (b,_) = request_math f level m.mathml false 0
     b
 }
 
 my layout_at f m = typeset_math f 0 m
-pub layout_math(m: math) = { my (b,_) = math_parts face(0) 0 m false; b }
+pub layout_math(m: math) = { my (b,_) = math_parts face(0) 0 m false 0; b }
 
 pub struct paper {site:str}
 my stack_boxes(gap, a: box, b: box) = {
@@ -1387,6 +1394,17 @@ my write_tag(name: str, parent: str, i: int, custom: str) = {
 my row_number(r: equation_row, parent, i) = {
     if not r.hidden: write_tag r.name parent i r.custom
 }
+my write_para(p: para) = say: "block " + p.align + " " + xy p.indent p.before
+// Only the standard article classes supply a leading. Box dimensions
+// are in thousandths of the formula em, block spacing is in PDF points.
+struct math_spacing {height:int,gap:int,between:int,align:str}
+my display_spacing(leading: int, font: style) =
+    my size = maximum 1 font.size
+    my height = std::int::div(leading*1000, size)
+    my gap = if leading == 0: 400 else: 300
+    // Separately paginated rows already have a two-point minimum gap.
+    my between = maximum(0, scaled(size, gap) - 2)
+    math_spacing {height:height,gap:gap,between:between,align:font.paragraph.align}
 my put_display(b: box) = {
     say: "display " + dimensions b
 }
@@ -1455,11 +1473,12 @@ my group_center(f: metrics, b: box) = {
 }
 // Reuse the same leaves in the intact box and in the break candidates.
 // Only the intact grouped version centers its number vertically.
-my single_display(f: metrics, plain, grouped) = {
-    my (b,parts) = request_math f 0 plain true
+my single_display(f: metrics, plain, grouped, spacing: math_spacing) = {
+    my (raw,parts) = request_math f 0 plain true spacing.height
+    my b = strut spacing.height raw
     my whole = if grouped: group_center f b else: b
     if parts == "": "display " + dimensions whole
-    else: "display wrap 400 " + dimensions whole + " " + parts
+    else: "display wrap " + spacing.gap.show + " " + dimensions whole + " " + parts
 }
 // Keep only the rows that reach the next pair. A wide first row must
 // not force the measurement of a rectangle of absent trailing cells.
@@ -1510,7 +1529,7 @@ my equation_line(center: box, row: list aligned, columns: list int, width) =
 
 // Each cell is boxed once. The complete width includes trailing empty
 // pairs, so centering a shorter row cannot displace its occupied cells.
-my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, parent: str) =
+my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, parent: str, spacing: math_spacing) =
     my items = lines.map: \row ->
         if row.aside == "": measure_row f row.plain else: (empty,[])
     my (columns,width) = equation_columns items
@@ -1519,12 +1538,14 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
         if not (lines[i].aside == ""): say: "intertext " + lines[i].aside
         else:
             my (center,row) = items[i]
-            my line = equation_line center row columns width
+            my line = strut spacing.height: equation_line center row columns width
             if line.id < 0: builtin::abort "empty equation row"
             if grouped:
                 my prev = $stack
-                &stack = if prev.id < 0: line else: stack_boxes 400 prev line
+                &stack = if prev.id < 0: line else: stack_boxes spacing.gap prev line
             else:
+                if i > 0 and spacing.height > 0:
+                    write_para: para {align:spacing.align,indent:0,before:spacing.between}
                 row_number lines[i] parent i
                 put_display line
     if grouped:
@@ -1532,14 +1553,14 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
         write_tag group_name "" 0 ""
         put_display centered
     ()
-my write_multline(f: metrics, lines: list equation_row) = {
-    my $line = "display multline 400"
+my write_multline(f: metrics, lines: list equation_row, spacing: math_spacing) = {
+    my $line = "display multline " + spacing.gap.show
     for row in lines:
         my (b,_) = measure_row f row.plain
-        &line = $line + " " + at b.id b.width b.up + " " + b.down.show
+        &line = $line + " " + dimensions(strut spacing.height b)
     $line
 }
-my write_display(slot: int, body: int, roman: int, source: str) = {
+my write_display(slot: int, body: int, roman: int, source: str, spacing: math_spacing) = {
     my suffix = " columnspacing='0em' columnalign='right left'><mtr>"
     my (table,before,raw) = builtin::str_partition source suffix
     // A centered gather cell is an independent one-cell row in both backends.
@@ -1552,7 +1573,7 @@ my write_display(slot: int, body: int, roman: int, source: str) = {
         my (labelled,_,_) = builtin::str_partition rest "<label>"
         if labelled: builtin::abort "row label inside a grouped equation"
         my lines = read_rows rest true
-        my command = if web: "display multline " + field rest else: write_multline(math_face slot body roman, lines)
+        my command = if web: "display multline " + field rest else: write_multline(math_face slot body roman, lines, spacing)
         write_tag field(name) "" 0 ""
         say command
     else if table and has_group and prefix == "":
@@ -1569,10 +1590,10 @@ my write_display(slot: int, body: int, roman: int, source: str) = {
             my (single,head,_) = builtin::str_partition raw lhs
             if builtin::length lines == 1 and single and head == "" and not explicit:
                 my (_,_,cell) = builtin::str_partition lines[0].plain lhs
-                my command = single_display(f, strip_last cell "</mtd>", true)
+                my command = single_display(f, strip_last cell "</mtd>", true, spacing)
                 write_tag(field group_name, "", 0, "")
                 say command
-            else: write_table f lines true group_name ""
+            else: write_table f lines true group_name "" spacing
     else if table and (before == "<mtable" or (branch and head == "")):
         my lines = read_rows rest branch
         my parent = if branch: begin_branches:strip_last family "'" else: ""
@@ -1586,13 +1607,13 @@ my write_display(slot: int, body: int, roman: int, source: str) = {
                     html_line "display " content
                 else: html_line "intertext " row.aside
             say "endalign"
-        else: write_table(math_face slot body roman, lines, false, "", parent)
+        else: write_table(math_face slot body roman, lines, false, "", parent, spacing)
     else:
         my row = equation_info source false
         if not (row.aside == ""): builtin::abort "intertext must be between equation rows"
         // Box construction emits drawing commands. The tag must be
         // immediately followed by its display in the finished stream.
-        my command = if web: "display " + field row.plain else: single_display(math_face slot body roman, row.plain, false)
+        my command = if web: "display " + field row.plain else: single_display(math_face slot body roman, row.plain, false, spacing)
         row_number row "" 0
         say command
 }
@@ -1621,7 +1642,6 @@ my write_text(s: str) = {
             if j > 0 or i > 0: say "newline"
             say: "text " + lines[i]
 }
-my write_para(p: para) = say: "block " + p.align + " " + xy p.indent p.before
 my key(t: citation) = {
     my (space,_,_) = builtin::str_partition t.family " "
     if space or t.family == "": builtin::abort "invalid reference family"
@@ -1637,7 +1657,7 @@ my page_command(kind, part: span) = {
     say: kind + " " + field part.content + "\t" + field part.target.name
 }
 my print_command(line: str) = if web: () else: say line
-my write_part(part: span) = {
+my write_part(leading: int, part: span) = {
     my font = part.font
     my c = font.ink
     say: "ink " + at c.red c.green c.blue
@@ -1700,7 +1720,7 @@ my write_part(part: span) = {
             my n = numbering::statement part.target.family
             if not (part.target.name == ""): say: "anchor " + key part.target
             say: "heading " + field part.content + n
-        "display" -> write_display font.formula slot font.fonts.regular part.content
+        "display" -> write_display(font.formula, slot, font.fonts.regular, part.content, display_spacing leading font)
         "inline" -> if web: say: "inline " + field part.content else: write_inline font slot part.content
         _ -> builtin::abort "unknown span"
 }
@@ -1711,12 +1731,12 @@ my write_outline(item: span, sections: list span, indexes: list int) = {
         my h = sections[i]
         write_para item.font.paragraph
         say "paragraph"
-        write_part:span {font:item.font,kind:"ref",content:"",target:h.target}
+        write_part 0:span {font:item.font,kind:"ref",content:"",target:h.target}
         if not web:
-            write_part:plain item.font "text" "　"
-            write_part:span {font:item.font,kind:kind,content:item.content,target:h.target}
+            write_part 0:plain item.font "text" "　"
+            write_part 0:span {font:item.font,kind:kind,content:item.content,target:h.target}
 }
-my article(document: rows, format_block, defaults: opt rows) = {
+my article(document: rows, format_block, defaults: opt rows, leading: int) = {
     my $has_paper = false
     my $headings = []
     for i in 0..<(builtin::length document.items):
@@ -1731,20 +1751,31 @@ my article(document: rows, format_block, defaults: opt rows) = {
         case defaults:
             nil -> ()
             just settings ->
-                for item in settings.items: write_part item
+                for item in settings.items: write_part leading item
+    // The next block owns the opening space. Pagination discards it at
+    // a column or page start. Adjacent displays share the larger space.
+    my $after = 0
     for part in document.items:
-        if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "grid": write_para:format_block part
+        if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "grid":
+            my p: para = format_block part
+            my display = leading > 0 and not web and part.kind == "display"
+            my before = if display: scaled part.font.size 900 else: 0
+            my gap = maximum $after before
+            write_para: para {align:p.align,indent:p.indent,before:p.before + gap}
+            &after = if display: scaled part.font.size 700 else: 0
         if part.kind == "paragraph": say "paragraph"
         else if part.kind == "enter": say: "enter " + field part.content
         else if part.kind == "leave": say "leave"
         else if part.kind == "outline" or part.kind == "auto-outline": write_outline part document.items $headings
-        else: write_part part
+        else: write_part leading part
 }
-pub output_with_defaults(manuscript, base: style, format_block, defaults) = {
+our article_output(manuscript, base: style, format_block, defaults, leading: int) = {
     if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
     my doc = with_style((paper {site:"",}).render manuscript, base)
-    draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults, 0, 0, 1, 1, 1, 1) else: sheet doc), 0)
+    draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading, 0, 0, 1, 1, 1, 1) else: sheet doc), 0)
 }
+pub output_with_defaults manuscript base format_block defaults =
+    article_output manuscript base format_block defaults 0
 pub output_as manuscript base format_block =
     output_with_defaults manuscript base format_block nil
 pub output manuscript = output_as manuscript standard: \part -> part.font.paragraph

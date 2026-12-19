@@ -19,10 +19,14 @@ def font(name):
     return check_output(["kpsewhich", name + ".otf"], text=True).strip()
 
 
-def render(binary, source, pdf, html):
+def render_pdf(binary, source, pdf):
     run([binary, "--flow", source, pdf, SYMBOLS, font("STIXTwoMath-Regular"),
          font("HaranoAjiMincho-Regular"), "--body", font("HaranoAjiGothic-Medium")],
         check=True, timeout=60)
+
+
+def render(binary, source, pdf, html):
+    render_pdf(binary, source, pdf)
     run([binary, "--html", source, html], check=True, timeout=60)
     return html.read_text()
 
@@ -75,6 +79,71 @@ $$
     for i in (start + 3, start + 6):
         close(glyphs[i][1] - glyphs[i-1][2], 20)  # 2 em at 10 bp
     close(glyphs[start+6][1], glyphs[text.index("=1=2𝑐")+4][1])
+
+
+def display_spacing(binary, work):
+    # A grouped derivation, independent rows, manual breaks and automatic
+    # wrapping all have three short rows. Only the second can break pages.
+    source = work / "spacing.yu"
+    pdf = work / "spacing.pdf"
+    body = r"""
+...
+
+前の文。
+
+$$:group
+a = 1 \
+b = 2 \
+c = 3
+$$
+
+後の文。
+
+$$
+a = 1 \
+b = 2 \
+c = 3
+$$
+
+次の文。
+
+$$:
+multline(a+1, +b+2, +c+3)
+$$
+
+次の文。
+
+$$
+a = LONG
+$$
+
+終わり。
+""".replace("LONG", " + ".join(("abcdefghijklmnopqrstuvwxyz" * 2)[1:]))
+    header = "use std::mark::format::*\nuse std::mark::typeset::*\n"
+    for module, writer, leading in [
+        ("article", "write_article manuscript::get()", 17),
+        ("jlreq", "write_japanese(leading=19, manuscript::get())", 19),
+        ("amsmath", "write_article manuscript::get()", 15),
+        ("", "output manuscript::get()", None),
+    ]:
+        use = f"use std::mark::{module}::*\n" if module else ""
+        source.write_text(header + use + writer + "\n" + body)
+        render_pdf(binary, source, pdf)
+        data = chars(pdf)
+        ys = sorted({round(y, 3) for c, _, _, y in data if c in "+="})
+        assert len(ys) == 12, (module, ys)
+        if leading is None:
+            # The low-level template still stacks the actual ink boxes.
+            assert ys[1] - ys[0] < 15
+            close(ys[4] - ys[3], 19)
+            continue
+        for i in range(0, 12, 3):
+            close(ys[i+1] - ys[i], leading + 3)
+            close(ys[i+2] - ys[i+1], leading + 3)
+        before, after = [y for c, _, _, y in data if c in "後次"][:2]
+        close(ys[3] - before, leading + 9)
+        # A text glyph extending below the grid may raise the minimum.
+        assert leading + 6.99 <= after - ys[5] < leading + 8
 
 
 def inspect(pdf):
@@ -135,6 +204,7 @@ def main():
     pdf = out / "yumark.pdf"
     with TemporaryDirectory() as work:
         uneven_rows(args.binary, Path(work))
+        display_spacing(args.binary, Path(work))
     render(args.binary, PAPER, pdf, out / "article.html")
     inspect(pdf)
     reader = PdfReader(pdf)
