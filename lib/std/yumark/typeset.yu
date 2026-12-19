@@ -1657,7 +1657,7 @@ my page_command(kind, part: span) = {
     say: kind + " " + field part.content + "\t" + field part.target.name
 }
 my print_command(line: str) = if web: () else: say line
-my write_part(leading: int, part: span) = {
+my write_part(leading: int, body_em: int, part: span) = {
     my font = part.font
     my c = font.ink
     say: "ink " + at c.red c.green c.blue
@@ -1668,7 +1668,10 @@ my write_part(leading: int, part: span) = {
         my (explanation,_,_) = builtin::str_partition part.content "<intertext>"
         if with_text or explanation: text_face font else if prefix: font.fonts.regular else: 0
     else: text_face font
-    say: "style " + xy slot font.size
+    // The row pitch includes half an em of padding. Compact default
+    // article cells only, preserving any distinct author-supplied size.
+    my size = if part.kind == "grid" and body_em == font.size: scaled font.size 900 else: font.size
+    say: "style " + xy slot size
     case part.kind:
         "text" -> write_text part.content
         "glue" -> say: "glue " + field part.content
@@ -1677,7 +1680,7 @@ my write_part(leading: int, part: span) = {
         "citation" -> say: "citation " + field part.content
         "catalogue" ->
             say "catalogue"
-            write_para font.paragraph
+            if web or leading == 0: write_para font.paragraph else: ()
         "work" -> say: "work " + field part.content
         "auto-ref" -> say: "auto-ref " + field part.content
         "defer" -> say: "defer " + part.target.name + " " + field part.content
@@ -1724,19 +1727,46 @@ my write_part(leading: int, part: span) = {
         "inline" -> if web: say: "inline " + field part.content else: write_inline font slot part.content
         _ -> builtin::abort "unknown span"
 }
-// Gather final occurrences, not the expressions that built them.
-my write_outline(item: span, sections: list span, indexes: list int) = {
+// Preserve an invalid opening space for the usual diagnostic.
+my opening(p: para, gap: int) =
+    if p.before < 0 or not (p.before < gap): p
+    else: para {align:p.align,indent:p.indent,before:gap}
+
+my write_outline(item: span, sections: list span, indexes: list int, gap: int) = {
     my kind = if item.kind == "auto-outline": "auto-page-end" else: "page-end"
+    my $before = gap
     for i in indexes:
         my h = sections[i]
-        write_para item.font.paragraph
+        write_para: opening item.font.paragraph $before
+        &before = 0
         say "paragraph"
-        write_part 0:span {font:item.font,kind:"ref",content:"",target:h.target}
+        write_part 0 0:span {font:item.font,kind:"ref",content:"",target:h.target}
         if not web:
-            write_part 0:plain item.font "text" "　"
-            write_part 0:span {font:item.font,kind:kind,content:item.content,target:h.target}
+            write_part 0 0:plain item.font "text" "　"
+            write_part 0 0:span {font:item.font,kind:kind,content:item.content,target:h.target}
 }
-my article(document: rows, format_block, defaults: opt rows, leading: int) = {
+// A paragraph opens before the source sites around its first item.
+// Only that item identifies a heading, statement or caption.
+my first_kind(items: list span, start: int) =
+    my $found = ""
+    for i in start..<(builtin::length items):
+        my kind = items[i].kind
+        if not (kind == "enter" or kind == "leave"):
+            &found = kind
+            last
+    $found
+my article_gaps(items: list span, i: int) =
+    my part = items[i]
+    my em = part.font.size
+    my kind = if part.kind == "paragraph": first_kind(items, i+1) else: part.kind
+    if kind == "division" or kind == "section": (em, scaled em 500)
+    else if kind == "heading": (scaled em 400, 0)
+    else if kind == "grid" or kind == "sketch": (scaled em 700, scaled em 600)
+    else if kind == "caption" or kind == "numbered-caption": (scaled em 600, scaled em 900)
+    else if kind == "display": (scaled em 900, scaled em 700)
+    else: (0, 0)
+// Gather final occurrences, including reused fragments and embedded chapters.
+my article(document: rows, format_block, defaults: opt rows, leading: int, em: int) = {
     my $has_paper = false
     my $headings = []
     for i in 0..<(builtin::length document.items):
@@ -1751,28 +1781,35 @@ my article(document: rows, format_block, defaults: opt rows, leading: int) = {
         case defaults:
             nil -> ()
             just settings ->
-                for item in settings.items: write_part leading item
-    // The next block owns the opening space. Pagination discards it at
-    // a column or page start. Adjacent displays share the larger space.
+                for item in settings.items: write_part leading 0 item
+    // The next block owns the larger of the two adjoining spaces.
+    // Pagination discards it at a column or page start.
+    my print_article = leading > 0 and not web
+    my body_em = if print_article: em else: 0
     my $after = 0
-    for part in document.items:
+    for i in 0..<(builtin::length document.items):
+        my part = document.items[i]
         if part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "grid":
+            my (before, closing) = if print_article: article_gaps document.items i else: (0, 0)
             my p: para = format_block part
-            my display = leading > 0 and not web and part.kind == "display"
-            my before = if display: scaled part.font.size 900 else: 0
-            my gap = maximum $after before
-            write_para: para {align:p.align,indent:p.indent,before:p.before + gap}
-            &after = if display: scaled part.font.size 700 else: 0
+            write_para: opening p: maximum $after before
+            &after = closing
         if part.kind == "paragraph": say "paragraph"
         else if part.kind == "enter": say: "enter " + field part.content
         else if part.kind == "leave": say "leave"
-        else if part.kind == "outline" or part.kind == "auto-outline": write_outline part document.items $headings
-        else: write_part leading part
+        else if part.kind == "outline" or part.kind == "auto-outline":
+            write_outline part document.items $headings $after
+            &after = if builtin::length $headings > 0: 0 else: $after
+        else if print_article and part.kind == "work":
+            write_para: opening part.font.paragraph $after
+            &after = 0
+            write_part leading body_em part
+        else: write_part leading body_em part
 }
 our article_output(manuscript, base: style, format_block, defaults, leading: int) = {
     if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
     my doc = with_style((paper {site:"",}).render manuscript, base)
-    draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading, 0, 0, 1, 1, 1, 1) else: sheet doc), 0)
+    draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1) else: sheet doc), 0)
 }
 pub output_with_defaults manuscript base format_block defaults =
     article_output manuscript base format_block defaults 0

@@ -1,4 +1,4 @@
-"""Typeset the lattice path paper and check the geometry of its displays."""
+"""Check display and block spacing in the lattice path paper and article classes."""
 import argparse
 from itertools import combinations
 from pathlib import Path
@@ -146,6 +146,104 @@ $$
         assert leading + 6.99 <= after - ys[5] < leading + 8
 
 
+def block_spacing(binary, work):
+    source = work / "blocks.yu"
+    pdf = work / "blocks.pdf"
+    header = """use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::jlreq::{*, table, figure}
+
+"""
+    source.write_text(header + r"""my data() = grid [["甲"],["乙"]]
+my line() = sketch 6000 1000 50 [(50,500,5950,500)]
+my large() = with_size(grid [["大"],["小"]], 12)
+my books() = bibliography [entry "a" "初版", entry "b" "再版"]
+write_japanese(manuscript::get())
+
+...
+
+前の文。
+
+#:first 見出し
+続く文。
+
+\table:one[題名]{\data()}
+
+後の文。
+
+\figure:plot[図題]{\line()}
+
+次の文。
+
+\theorem:claim{主張。}
+
+\large()
+
+#:second 二節
+$$
+a = b
+$$
+
+#:third 三節
+\contents()
+
+引用\bib("a")と\bib("b")。
+
+#:last 文献
+\books()
+""")
+    render_pdf(binary, source, pdf)
+    data = chars(pdf)
+    assert len(PdfReader(pdf).pages) == 1
+    text = "".join(c for c, *_ in data)
+
+    def y(label, *, last=False):
+        at = text.rindex(label) if last else text.index(label)
+        return data[at][3]
+
+    close(y("見出し") - y("前の文"), 29)
+    close(y("続く文") - y("見出し"), 23)
+    close(y("甲") - y("続く文"), 24)
+    # Harano Aji line metrics plus half an em at 9 and 12 bp.
+    close(y("乙") - y("甲"), 1.937 * 9)
+    close(y("小") - y("大"), 1.937 * 12)
+    close(y("表1.1") - y("乙"), 19.374)
+    close(y("後の文") - y("表1.1"), 26)
+    close(y("次の文") - y("図1.1"), 26)
+    close(y("定理1.1") - y("次の文"), 21)
+    # Heading and display share their opening space in either order.
+    close(y("=") - y("二節"), 26)
+    assert 29 <= y("三節") - y("=") < 30
+    close(y("見出し", last=True) - y("三節"), 23)
+    close(y("二節", last=True) - y("見出し", last=True), 17)
+    close(y("初版") - y("文献", last=True), 23)
+    close(y("再版") - y("初版"), 17)
+
+    # The second heading fits alone on the first page. It must travel
+    # with the following paragraph and lose its opening space.
+    source.write_text(header + """write_japanese(lines=5, manuscript::get())
+
+...
+
+#:left 左
+甲。
+
+#:right 右
+丙。
+""")
+    render_pdf(binary, source, pdf)
+    marks = {c: (page, y) for c, page, _, y in chars(pdf) if c in "左甲右丙"}
+    assert [marks[c][0] for c in "左甲右丙"] == [0, 0, 1, 1]
+    close(marks["左"][1], marks["右"][1])
+    close(marks["甲"][1], marks["丙"][1])
+
+    # Keep the two papers with a long table and a diagram at two pages.
+    for path in ("main.yu", "en/main.yu"):
+        render_pdf(binary, ROOT / "examples/yumark_article" / path, pdf)
+        assert len(PdfReader(pdf).pages) == 2, path
+
+
 def inspect(pdf):
     # Pick the three north steps directly, independently of the Yulang recursion.
     # Each north step precedes the remaining steps, less the three N-N pairs.
@@ -205,6 +303,7 @@ def main():
     with TemporaryDirectory() as work:
         uneven_rows(args.binary, Path(work))
         display_spacing(args.binary, Path(work))
+        block_spacing(args.binary, Path(work))
     render(args.binary, PAPER, pdf, out / "article.html")
     inspect(pdf)
     reader = PdfReader(pdf)
