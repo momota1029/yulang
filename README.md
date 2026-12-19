@@ -67,8 +67,8 @@ the language do not work yet, and syntax and type display may still change.
   soundness theorem for part of the core is proven; a single theorem that
   covers the whole language is not proven yet.
 - Yumark, a markup notation written in Yulang itself, is being built on the
-  same compiler. Its document values can be rendered to HTML now, and a
-  separate example program typesets them to PDF. See the Yumark sections of
+  same compiler. Documents can render to HTML. The `yulang` CLI can typeset
+  a manuscript to PDF when it calls a standard writer. See the Yumark sections of
   [`examples/README.md`](examples/README.md) and
   [`spec/yumark.md`](spec/yumark.md) (both in Japanese).
 - The previous implementation (Yulang2) ends at the tag
@@ -102,17 +102,35 @@ on the [releases page](https://github.com/momota1029/yulang/releases).
 To build the command-line tool from source:
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax --bin yulang
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
 ./target/release/yulang run examples/01_struct_with.yu
 ```
 
 ```text
-yulang run [--print-roots] FILE      run a program
-yulang check [--types] FILE          type-check, and print the types of pub bindings
-yulang test FILE                     run the tests in a file
+yulang [run] [-o PATH] [--print-roots] FILE   run a program
+yulang check [--types] FILE                   type-check, and print the types of pub bindings
+yulang test FILE                              run the tests in a file
 ```
 
 `-` reads the program from standard input, and `-e SOURCE` runs a one-liner.
+
+### Typeset a Yumark manuscript
+
+```sh
+yulang examples/yumark_article/main.yu
+yulang run examples/yumark_article/main.yu -o paper.pdf
+```
+
+`run` is optional. When the manuscript calls `write_article manuscript::get()`,
+the first command creates `main.pdf` next to the source. The second creates
+`paper.pdf` in the working directory. The program can ignore the suggested
+output path. Standard output and arguments after `--` are unchanged.
+
+The CLI uses separate fonts. Set `YUMARK_FONTS` to a directory containing
+`latinmodern-math.otf`, `HaranoAjiMincho-Regular.otf` and `HaranoAjiGothic-Medium.otf`.
+When unset, the CLI looks in `share/yulang/fonts` under the same installation
+prefix as `bin/yulang`, then asks `kpsewhich` for any missing files.
+See the [verification steps](notes/verification/yumark-latin-modern.md) (in Japanese).
 
 To build the website (playground and guide), see
 [`web/docs/README.md`](web/docs/README.md).

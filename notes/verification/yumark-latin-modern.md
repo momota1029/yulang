@@ -8,7 +8,9 @@ Playground と VS Code の組版器にも同じファイルを同梱する。
 
 リポジトリ直下から実行する。ネイティブ版は `YUMARK_FONTS` が指すディレクトリから
 `latinmodern-math.otf`、`HaranoAjiMincho-Regular.otf`、
-`HaranoAjiGothic-Medium.otf` を読む。変数が空または未設定なら `kpsewhich` で探す。
+`HaranoAjiGothic-Medium.otf` を読む。明示したディレクトリに書体がない場合は、その書体を報告する。
+変数が空または未設定なら `bin/yulang` に対して `share/yulang/fonts` を探し、
+そこにない書体は `kpsewhich` で探す。
 三ファイルを用意した場合、原稿の組版に TeX の実行環境は不要。
 
 ```sh
@@ -80,6 +82,29 @@ Yumark は分割前の箱を記録した SVG の viewBox、LuaLaTeX は同じ書
 - [Asana Math の参照検査](../../tools/census/yumark_references.py)は
   `𝑥` の幅を 0.499 em に固定している。指定の Asana Math と IPAex で照合した。
   Latin Modern Math の `𝑥` は 0.572 em なのでこの固定値は流用できない。
+
+## ファイル実行と既存の組版器の照合（2026-12-19）
+
+```sh
+cargo build --locked --release -p yu-core --features syntax,pdf --bin yulang --example math_pdf
+cargo test --locked -p yu-core --features syntax,pdf --test cli_pdf -- --include-ignored
+dir="${CARGO_TARGET_DIR:-target}/release"
+work=$(mktemp -d)
+for doc in yumark_blog yumark_article yumark_article/en yumark_sources yumark_defer yumark_packages
+do
+  src="examples/$doc/main.yu"
+  "$dir/yulang" "$src" -o "$work/new.pdf" || exit 1
+  "$dir/examples/math_pdf" --flow "$src" "$work/old.pdf" || exit 1
+  cmp "$work/new.pdf" "$work/old.pdf" || exit 1
+done
+```
+
+Linux x86-64 の release で6本ともバイト列が一致した。書体は別置きとし、
+一時的なインストール先の `bin/yulang` と `share/yulang/fonts` に対し、空の
+`YUMARK_FONTS` と `kpsewhich` のない PATH でも検査した。ブログの
+`-- --metadata` では表題などの JSON を受け取り、PDF は作らない。
+配布用バイナリ単体は 15,035,224 から 19,890,640 バイトになった。
+書体3個は合計 11,917,024 バイト。配布アーカイブのサイズとは異なる。
 
 ## 和文と行内数式の境界（2026-12-19）
 

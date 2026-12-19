@@ -12,6 +12,14 @@ pub fn locate(name: &str) -> Result<PathBuf, String> {
             .then_some(path)
             .ok_or_else(|| format!("missing {name} in YUMARK_FONTS"));
     }
+    if let Ok(executable) = env::current_exe()
+        && let Some(prefix) = executable.parent().and_then(|bin| bin.parent())
+    {
+        let path = prefix.join("share/yulang/fonts").join(name);
+        if path.is_file() {
+            return Ok(path);
+        }
+    }
     let out = Command::new("kpsewhich").arg(name).output();
     if let Ok(output) = out
         && output.status.success()
@@ -23,7 +31,7 @@ pub fn locate(name: &str) -> Result<PathBuf, String> {
         }
     }
     Err(format!(
-        "cannot locate {name} (set YUMARK_FONTS or install kpsewhich and the font)"
+        "cannot locate {name} (set YUMARK_FONTS, put fonts in <prefix>/share/yulang/fonts or install kpsewhich and the font)"
     ))
 }
 

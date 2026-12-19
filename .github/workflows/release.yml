@@ -89,7 +89,7 @@ jobs:
 
       - name: Build yulang and yulang-lsp
         shell: bash
-        run: cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/syntax --bin yulang --bin yulang-lsp --target "${{ matrix.target }}"
+        run: cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/syntax,yu-core/pdf --bin yulang --bin yulang-lsp --target "${{ matrix.target }}"
 
       - name: Build and test the extension for this platform
         shell: bash
@@ -118,6 +118,8 @@ jobs:
             --out dist
 
       - name: Check archive and shell installer
+        env:
+          YUMARK_FONTS: ${{ github.workspace }}/preview-fonts
         shell: bash
         run: scripts/release-smoke.sh "dist/yulang-${{ matrix.target }}.${{ matrix.archive }}"
 

@@ -1,6 +1,9 @@
 //! Execute a checked Yulang source file with the standard prelude.
 #[path = "../../native/allocator.rs"]
 mod allocator;
+#[cfg(feature = "pdf")]
+#[path = "../../examples/math_pdf/cli.rs"]
+mod pdf;
 use std::{
     env, fs,
     io::{self, IsTerminal},
@@ -138,8 +141,12 @@ fn run() -> Result<ExitCode, String> {
         .collect::<Result<Vec<_>, _>>()?
         .into_iter();
     let mut script_args = Vec::new();
-    let mode = args.next();
-    let usage = "usage: yulang run [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE";
+    let mode = match args.as_slice().first().map(String::as_str) {
+        Some("check" | "test" | "run") => args.next(),
+        _ => Some("run".to_owned()),
+    };
+    let mut output = None;
+    let usage = "usage: yulang [run] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE";
     let mut types = false;
     let mut full = false;
     let mut print = false;
@@ -156,6 +163,14 @@ fn run() -> Result<ExitCode, String> {
                         break;
                     }
                     "--print-roots" if !print => print = true,
+                    "-o" if output.is_none() => {
+                        output = Some(
+                            args.next()
+                                .filter(|s| !s.is_empty() && s != "--")
+                                .ok_or(usage)?,
+                        );
+                    }
+                    "-o" => return Err(usage.into()),
                     flag if host.is_none() && (flag == "--host" || flag.starts_with("--host=")) => {
                         let value = flag
                             .strip_prefix("--host=")
@@ -207,6 +222,10 @@ fn run() -> Result<ExitCode, String> {
             }
         }
         _ => return Err(usage.into()),
+    }
+    let host = host.unwrap_or_default();
+    if output.is_some() && (host != Host::Native || path.as_deref().is_none_or(|s| s == "-")) {
+        return Err("-o requires a source file and the native host".into());
     }
     // Select exactly one input before opening a file or consuming a pipe.
     let (text, source, file) = match (path.as_deref(), inline) {
@@ -290,15 +309,42 @@ fn run() -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::SUCCESS);
     }
+    let depth = depth.unwrap_or(65_536);
+    let native_file = host == Host::Native && file.is_some();
     let result = prelude
-        .run_at(
-            text.clone(),
-            file,
-            &mut io::stdout().lock(),
-            depth.unwrap_or(65_536),
-            host.unwrap_or_default(),
-            &script_args,
-        )
+        .run_entry(text.clone(), file, native_file, |script, literals| {
+            let mut out = io::stdout().lock();
+            let Some(strings) = literals else {
+                return script.run_with_args(&mut out, depth, host, &script_args);
+            };
+            let destination = output.unwrap_or_else(|| source.with_extension("pdf").display().to_string());
+            #[cfg(feature = "pdf")]
+            let renderer = pdf::Renderer::load(strings);
+            #[cfg(feature = "pdf")]
+            let options = renderer.as_ref().map(|r| r.options.as_slice()).map_err(String::as_str);
+            #[cfg(not(feature = "pdf"))]
+            let options = {
+                let _ = strings;
+                Err("PDF support is unavailable in this build (build yulang with --features syntax,pdf)")
+            };
+            let mut documents = Vec::new();
+            let (roots, boxes) = script.run_with_print_job(
+                &mut out, depth, &script_args,
+                |name| {
+                    let path = source.with_file_name(name);
+                    fs::read_to_string(&path).map(Into::into).map_err(|e| format!("resource {}: {e}", path.display()))
+                },
+                yu_core::effect::nominal::syntax::script::PrintJob { destination: &destination, options, documents: &mut documents },
+            )?;
+            #[cfg(feature = "pdf")]
+            if !documents.is_empty() {
+                renderer.and_then(|r| r.render(source, &text, script.render_sources(), boxes, documents))
+                    .map_err(|e| RunError::Abort(e.into()))?;
+            }
+            #[cfg(not(feature = "pdf"))]
+            drop(boxes);
+            Ok(roots)
+        })
         .map_err(|e| match e {
             ScriptError::Runtime(e) => runtime_error(e),
             ScriptError::Compile(e) | ScriptError::AfterRun(e) => diagnostic(e),
@@ -357,7 +403,20 @@ fn test(suite: yu_core::effect::nominal::syntax::script::TestSuite) -> ExitCode 
 }
 
 fn main() -> ExitCode {
-    match run() {
+    // Nested document handlers can exceed the Windows process stack.
+    #[cfg(windows)]
+    let result = std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(run)
+        .map_err(|e| e.to_string())
+        .and_then(|worker| {
+            worker
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e))
+        });
+    #[cfg(not(windows))]
+    let result = run();
+    match result {
         Ok(status) => status,
         Err(e) => {
             eprintln!("{e}");

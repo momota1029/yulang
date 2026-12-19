@@ -91,7 +91,7 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn location(&self, site: &str, citation: Option<&str>) -> Option<(PathBuf, Range<usize>)> {
         let (is_text, mut range, file) =
-            crate::origins::site(site, self.source, self.files).ok()?;
+            super::super::origins::site(site, self.source, self.files).ok()?;
         if is_text {
             return None;
         }

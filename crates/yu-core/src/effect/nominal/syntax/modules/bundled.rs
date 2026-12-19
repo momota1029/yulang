@@ -20,6 +20,15 @@ impl imports::Request {
 }
 
 impl Link {
+    pub(in super::super) fn in_typeset(&self, site: &Node) -> bool {
+        self.programs.get(&ScriptModule::Typeset).is_some_and(|id| {
+            site.ancestors()
+                .last()
+                .and_then(|root| self.program_roots.get(&root))
+                == Some(id)
+        })
+    }
+
     // Test the declaration tree itself. Importing a bundled program
     // does not grant its private primitives to the importing file.
     pub(in super::super) fn in_bundled_program(&self, site: &Node) -> bool {

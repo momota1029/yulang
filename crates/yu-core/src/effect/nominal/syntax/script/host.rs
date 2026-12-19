@@ -1,7 +1,7 @@
 //! Terminal interpreters for bundled host acts. An unsupported host
 //! still runs pure code, user handlers and their continuations.
 use super::*;
-use crate::recursive::branch::handlers::{RequestKind, Response};
+use crate::recursive::branch::handlers::{ArgSource, RequestKind, Response};
 use num_bigint::BigInt;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,7 +31,7 @@ impl Host {
         files: &mut Files,
         server: &mut Server,
         resource: &mut impl FnMut(&str) -> Result<Arc<str>, String>,
-        args: impl FnOnce() -> Arguments,
+        args: impl FnOnce(ArgSource) -> Arguments,
     ) -> Result<Response, RunError> {
         match request {
             RequestKind::NetRaise(label) => Err(RunError::Abort(
@@ -60,11 +60,11 @@ impl Host {
             RequestKind::Resource(path) => resource(path)
                 .map(Response::Resource)
                 .map_err(|message| RunError::Abort(message.into())),
-            RequestKind::Arguments => {
+            RequestKind::Arguments(source) => {
                 if self == Host::Unsupported {
                     return Err(unavailable("std::io::args", site));
                 }
-                Ok(Response::Arguments(args()))
+                Ok(Response::Arguments(args(source)))
             }
             RequestKind::Clock => self
                 .now()

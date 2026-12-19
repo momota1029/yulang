@@ -11,7 +11,7 @@ use crate::{
     recursive::branch::{
         Binding, CallPlan, Expr, Function, Memo, Op, Outcome, Program, Step, Union, Value,
         WordPlan,
-        handlers::{Arguments, Kind},
+        handlers::{ArgSource, Arguments, Kind},
     },
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
@@ -58,6 +58,7 @@ use origin::Entry;
 mod references;
 mod registers;
 mod render;
+pub use render::PrintJob;
 mod rows;
 pub(super) use rows::LibrarySchemes;
 pub use rows::{Activation, EditError, Incremental, InferenceStats, Scheme};
@@ -251,9 +252,30 @@ impl Script {
         depth: usize,
         host: Host,
         args: &[String],
-        mut resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.execute(out, depth, host, args, resource, report, None)
+    }
+
+    fn execute(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        host: Host,
+        args: &[String],
+        mut resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
+        job: Option<render::PrintJob<'_>>,
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        let (destination, options, mut documents) = match job {
+            Some(job) => (
+                std::slice::from_ref(job.destination),
+                job.options,
+                Some(job.documents),
+            ),
+            None => (&[][..], Ok(args), None),
+        };
         let mut boxes = DeferredBoxes::new(self, depth);
         let mut roots = Vec::new();
         let mut failure = None;
@@ -272,6 +294,32 @@ impl Script {
                 Event::Private | Event::List | Event::Opaque(_) => (),
                 Event::Root => roots.push(value.to_string()),
                 Event::ScalarRoot => roots.push(display(value)),
+                Event::Destination => {
+                    let Value::Text(path) = value else {
+                        return None;
+                    };
+                    if let Err(message) = options {
+                        failure = Some(RunError::Abort(message.into()));
+                        return None;
+                    }
+                    if let Some(stack) = documents.as_deref_mut() {
+                        stack.push((path.to_string(), String::new()));
+                    }
+                }
+                Event::Command => {
+                    let Value::Text(line) = value else {
+                        return None;
+                    };
+                    if let Some(stack) = documents.as_deref_mut() {
+                        let (_, commands) = stack.last_mut()?;
+                        commands.push_str(line);
+                        commands.push('\n');
+                    } else if let Err(e) = host.write(out, line).and_then(|_| host.write(out, "\n"))
+                    {
+                        failure = Some(e);
+                        return None;
+                    }
+                }
                 Event::Write => {
                     let Value::Text(s) = value else { return None };
                     if let Err(e) = host.write(out, s) {
@@ -311,7 +359,16 @@ impl Script {
                     &mut files,
                     &mut server,
                     &mut resource,
-                    || Arguments::materialize(args, arguments.as_deref_mut()),
+                    |source| match source {
+                        ArgSource::Program => {
+                            Arguments::materialize(args, arguments.as_deref_mut())
+                        }
+                        ArgSource::Typeset => Arguments::materialize(
+                            options.unwrap_or_default(),
+                            arguments.as_deref_mut(),
+                        ),
+                        ArgSource::Destination => Arguments::materialize(destination, None),
+                    },
                 ) {
                     Ok(value) => Some(value),
                     Err(e) => {
@@ -634,12 +691,26 @@ impl Prelude {
                     }
                 }
                 K::ActDeclaration => {
-                    d.effects.catalog.declare_script_act(
-                        &item,
-                        &d.types,
-                        self.exports.acts.len(),
-                        d.link.map(|_| statements.len()),
-                    )?;
+                    if d.link.is_some_and(|link| link.in_typeset(&item))
+                        && item
+                            .first_child()
+                            .is_some_and(|head| identifier(&head).as_deref() == Ok("print_job"))
+                    {
+                        d.effects.catalog.host_act(
+                            &item,
+                            &d.types,
+                            self.exports.acts.len(),
+                            "std::yumark",
+                            &d.attached,
+                        )?;
+                    } else {
+                        d.effects.catalog.declare_script_act(
+                            &item,
+                            &d.types,
+                            self.exports.acts.len(),
+                            d.link.map(|_| statements.len()),
+                        )?;
+                    }
                     if d.link.is_some() {
                         statements.push(item);
                     }
@@ -1125,6 +1196,8 @@ enum Event {
     Root,
     ScalarRoot,
     Write,
+    Destination,
+    Command,
 }
 
 // Index the visible rules by target, then source. A known expectation

@@ -13,6 +13,36 @@ mod prose;
 use fragment::Fragment;
 use path::Visit;
 
+#[doc(hidden)]
+pub struct PrintJob<'a> {
+    pub destination: &'a String,
+    pub options: Result<&'a [String], &'a str>,
+    pub documents: &'a mut Vec<(String, String)>,
+}
+
+impl Script {
+    /// Collect print jobs independently of console output and program arguments.
+    #[doc(hidden)]
+    pub fn run_with_print_job(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        args: &[String],
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        job: PrintJob<'_>,
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.execute(
+            out,
+            depth,
+            Host::Native,
+            args,
+            resource,
+            |_, _, _| {},
+            Some(job),
+        )
+    }
+}
+
 impl Prelude {
     /// Instrument a single layout image. The host explicitly identifies a
     /// format and its string metadata slot. Ordinary compilations, calls,

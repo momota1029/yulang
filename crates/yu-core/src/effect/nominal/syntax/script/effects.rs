@@ -411,6 +411,20 @@ impl Driver<'_> {
             return self.junction_operation(index, action, arg, site);
         }
         let host = self.effects.catalog.terminal(operation);
+        if let Some((start, line)) = self.effects.catalog.print_job
+            && (operation == start || operation == line)
+        {
+            let text = self.scalar_input(arg, site).require(Base::Str, site)?;
+            self.push(
+                text,
+                if operation == start {
+                    Event::Destination
+                } else {
+                    Event::Command
+                },
+            );
+            return Ok(Data::unit());
+        }
         if host == Some(HostOp::Write) && !self.effects.intercept_output {
             // ScriptHost.direct. The only possible consumer is the host.
             let e = self.scalar_input(arg, site).require(Base::Str, site)?;
@@ -528,7 +542,7 @@ impl Driver<'_> {
         if matches!(
             host,
             Some(
-                HostOp::Arguments
+                HostOp::Arguments(_)
                     | HostOp::Resource
                     | HostOp::Clock
                     | HostOp::File(..)

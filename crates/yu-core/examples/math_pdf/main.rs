@@ -114,17 +114,12 @@ fn layout<'a>(
         })
         .map_err(|e| format!("run: {e:?}"))?;
     timing.end("execute");
-    let output = bibliography::resolve(
+    let output = flow::resolve(
         String::from_utf8(commands).map_err(|e| e.to_string())?,
-        &mut (),
-    )
-    .map_err(|error| {
-        if let Some((path, _, range)) = error.location(source, text, script.render_sources()) {
-            format!("{}:{range:?}: {}", path.display(), error.message)
-        } else {
-            error.message
-        }
-    });
+        source,
+        text,
+        script.render_sources(),
+    );
     timing.end("references");
     Ok(Layout {
         boxes,
@@ -266,7 +261,7 @@ fn build(
         .into_iter()
         .map(|body| fs::read(body).map_err(|e| format!("{body:?}: {e}")))
         .collect::<Result<Vec<_>, _>>()?;
-    let rendered = layout(
+    let mut rendered = layout(
         Path::new(source),
         &text,
         &mut args,
@@ -287,7 +282,7 @@ fn build(
     };
     let (scene, pdf) = if flow {
         flow_pdf(
-            rendered,
+            &mut rendered,
             &fonts,
             &tables,
             bodies,

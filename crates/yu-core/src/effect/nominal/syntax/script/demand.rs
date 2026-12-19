@@ -28,11 +28,47 @@ impl Prelude {
         host: Host,
         args: &[String],
     ) -> Result<Vec<String>, ScriptError> {
+        self.run_entry(text, file, false, |script, _| {
+            script.run_with_args(out, depth, host, args)
+        })
+    }
+
+    /// Select a renderer from the actual linked dependencies. Commands are
+    /// produced only by execution, never by scanning the manuscript text.
+    #[doc(hidden)]
+    pub fn run_entry(
+        &self,
+        text: Arc<str>,
+        file: Option<&Path>,
+        render: bool,
+        execute: impl FnOnce(
+            &Script,
+            Option<std::collections::BTreeSet<String>>,
+        ) -> Result<Vec<String>, RunError>,
+    ) -> Result<Vec<String>, ScriptError> {
         let surface = self.surface(text.clone()).map_err(ScriptError::Compile)?;
+        let link = self
+            .link_script(&surface, file, false, None, None)
+            .map_err(ScriptError::Compile)?;
+        let mut renderer;
+        let mut literals = None;
+        let lib = if render && link.as_ref().is_some_and(|l| l.uses_typeset()) {
+            let mut strings = std::collections::BTreeSet::new();
+            render::math_literals(&surface.root, link.as_ref(), |s| {
+                strings.insert(s.to_owned());
+            });
+            literals = Some(strings);
+            renderer = self.clone();
+            renderer.render_site = Some(("paper", "site"));
+            &renderer
+        } else {
+            self
+        };
         let split = Partition::read(&surface.root);
         let compile = |items: Option<&[Node]>| {
-            self.compile_reporting(
+            lib.compile_linked(
                 surface.clone(),
+                &link,
                 Entry::new(file, Some(&text)),
                 false,
                 None,
@@ -42,7 +78,7 @@ impl Prelude {
         };
         let script =
             compile(split.as_ref().map(|p| p.now.as_slice())).map_err(ScriptError::Compile)?;
-        let result = script.run_with_args(out, depth, host, args);
+        let result = execute(&script, literals);
         drop(script);
         // No fallback past the execution boundary, including on abort.
         let check = split.and_then(|p| compile(Some(&p.later)).err());

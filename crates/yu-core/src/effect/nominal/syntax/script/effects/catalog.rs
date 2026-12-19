@@ -19,6 +19,7 @@ pub(in super::super) struct Catalog {
     // declaration with the same spelling is an ordinary effect.
     pub(in super::super) writer: Option<usize>,
     clock: Option<usize>,
+    pub(super) print_job: Option<(usize, usize)>,
     pub(super) layout: HashMap<usize, crate::typeset::deferred::Query>,
     pub(super) hosts: HashMap<usize, HostOp>,
     pub(super) instances: HashMap<u64, Vec<Node>>,
@@ -256,6 +257,38 @@ impl Catalog {
             .remove(&qualified)
             .ok_or_else(|| unsupported(node))?;
         let entry = (node.ancestors().last().unwrap(), parent, arity);
+        if qualified == "std::yumark::print_job" {
+            // No public host alias. Resolve only inside the typeset declaration tree.
+            self.scoped
+                .entry(name)
+                .or_default()
+                .insert(entry.0, (parent, arity));
+            let ops = &self.by_parent[&parent];
+            let text = Ty::Scalar(Base::Str);
+            let strings = Ty::List(Base::Str);
+            let operation = |name: &str, input, output| {
+                let &id = ops.get(name).ok_or_else(|| unsupported(node))?;
+                if (self.ops[id].input, self.ops[id].output) != (input, output) {
+                    return Err(unsupported(node));
+                }
+                Ok(id)
+            };
+            for (name, source) in [
+                ("options", ArgSource::Typeset),
+                ("destination", ArgSource::Destination),
+            ] {
+                self.hosts.insert(
+                    operation(name, Ty::Unit, strings)?,
+                    HostOp::Arguments(source),
+                );
+            }
+            let start = operation("start", text, Ty::Unit)?;
+            let line = operation("line", text, Ty::Unit)?;
+            self.print_job = Some((start, line));
+            self.hosts.insert(start, HostOp::Write);
+            self.hosts.insert(line, HostOp::Write);
+            return Ok(());
+        }
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
         let ops = &self.by_parent[&parent];
@@ -302,7 +335,7 @@ impl Catalog {
             && let Some(&id) = ops.get("get")
             && let (Ty::Unit, Ty::List(Base::Str)) = (self.ops[id].input, self.ops[id].output)
         {
-            self.hosts.insert(id, HostOp::Arguments);
+            self.hosts.insert(id, HostOp::Arguments(ArgSource::Program));
             return Ok(());
         }
         if qualified == "std::time::clock"

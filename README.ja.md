@@ -58,7 +58,7 @@ all_paths: 'a [flip, 'r] -> ['r] list 'a
 
 - 言語仕様は [`spec/`](spec/) にあります。言語の意味はこれが正本で、Rust の実装はそれに従います。
 - 型推論の核は Lean で形式化しています（[`lean/`](lean/)）。核の一部についての健全性定理は証明済みです。言語全体を一つの定理で覆う証明はまだありません。
-- Yulang で書くマークアップ記法 Yumark を、同じコンパイラの上で作っています。文書値はすでに HTML に描画でき、別の実行例のプログラムで PDF にも組めます。[`examples/README.md`](examples/README.md) の Yumark の節と [`spec/yumark.md`](spec/yumark.md) を参照してください。
+- Yulang で書くマークアップ記法 Yumark を、同じコンパイラの上で作っています。文書値を HTML に描画でき、標準の書き手を呼び出す原稿は `yulang` で PDF に組めます。[`examples/README.md`](examples/README.md) の Yumark の節と [`spec/yumark.md`](spec/yumark.md) を参照してください。
 - 前の実装（Yulang2）は tag [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final) で終わっています。Yulang2 のリリースは `v0.1.0-alpha.*` です。
 
 ## インストール
@@ -87,17 +87,33 @@ Linux（x86_64）、macOS（Intel と Apple Silicon）、Windows 向けのアー
 コマンドラインのツールをソースからビルドするには、次を実行します。
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax --bin yulang
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
 ./target/release/yulang run examples/01_struct_with.yu
 ```
 
 ```text
-yulang run [--print-roots] FILE      プログラムを実行する
-yulang check [--types] FILE          型検査し、pub な束縛の型を表示する
-yulang test FILE                     ファイル内のテストを実行する
+yulang [run] [-o PATH] [--print-roots] FILE   プログラムを実行する
+yulang check [--types] FILE                   型検査し、pub な束縛の型を表示する
+yulang test FILE                              ファイル内のテストを実行する
 ```
 
 `-` を渡すと標準入力から読み、`-e SOURCE` で一行のプログラムを実行します。
+
+### Yumark 原稿を PDF に組む
+
+```sh
+yulang examples/yumark_article/main.yu
+yulang run examples/yumark_article/main.yu -o paper.pdf
+```
+
+`run` は省略できます。原稿が `write_article manuscript::get()` を実行すると、
+最初の例は原稿の隣に `main.pdf` を、次の例は作業ディレクトリに `paper.pdf` を作ります。
+`-o` は原稿に渡す出力先の候補です。通常のプログラムの標準出力や `--` 以降の引数は変わりません。
+
+CLI の書体は別途用意します。`latinmodern-math.otf`、`HaranoAjiMincho-Regular.otf`、
+`HaranoAjiGothic-Medium.otf` のあるディレクトリを `YUMARK_FONTS` に指定できます。
+未指定時は `bin/yulang` と同じインストール先の `share/yulang/fonts` を探し、
+見つからない書体を `kpsewhich` で探します。[検証手順](notes/verification/yumark-latin-modern.md)も参照してください。
 
 サイト（playground とガイド）のビルドは [`web/docs/README.md`](web/docs/README.md) を見てください。
 

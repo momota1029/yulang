@@ -11,7 +11,7 @@ pub write_article manuscript =
         area=measure_grid area, left=fixed_head "Typesetting Notes", right="section",
         position="center", hide_head=true, sheet
     )
-    article_output(manuscript, base, article_block, just:with_style pages() base, area.leading)
+    article_output(output_path(), manuscript, base, article_block, just:with_style pages() base, area.leading)
 
 // Restrict the target to equations, including a parent or a single row.
 pub equation_ref(target: reference) = eqref target.name

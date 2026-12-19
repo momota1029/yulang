@@ -15,7 +15,7 @@ pub(super) struct Layout<'a> {
 }
 
 pub(super) fn flow_pdf(
-    layout: Layout,
+    layout: &mut Layout,
     fonts: &[Font],
     tables: &[Table],
     bodies: Vec<Vec<u8>>,
@@ -23,14 +23,14 @@ pub(super) fn flow_pdf(
     entries: Option<&mut Vec<origins::Entry>>,
     timing: &mut Timing,
 ) -> Result<(Scene, Vec<u8>), String> {
-    let texts = layout.texts;
-    let mut sites = origins::Origins::new(entries.is_some(), layout.files);
+    let texts = &layout.texts;
+    let mut sites = origins::Origins::new(entries.is_some(), layout.files.clone());
     let (mut scene, paragraphs, labels) = Scene::flow_observed(
         &layout.commands,
         tables,
         1_000_000,
         Some((source, &mut sites)),
-        &texts,
+        texts,
     )?;
     let mut record = entries.map(|entries| {
         let paragraphs = &paragraphs;
@@ -57,7 +57,7 @@ pub(super) fn flow_pdf(
     let painter = Painter {
         fonts,
         tables,
-        texts: &texts,
+        texts,
         bodies: &text_fonts,
     };
     let mut invalid = false;
@@ -85,7 +85,7 @@ pub(super) fn flow_pdf(
             placements: record.as_mut().map(|f| f as &mut dyn FnMut(_)),
             phase: &mut |stage| timing.book(stage),
         },
-        layout.lines,
+        layout.lines.as_deref_mut(),
         Some(labels.deferred(&layout.boxes)),
     )
     .map_err(|e| match e {
@@ -103,4 +103,19 @@ pub(super) fn flow_pdf(
         return Err("invalid line segment".into());
     }
     Ok((scene, bytes))
+}
+
+pub(super) fn resolve(
+    commands: String,
+    source: &std::path::Path,
+    text: &str,
+    files: &[yu_core::effect::nominal::syntax::SourceFile],
+) -> Result<String, String> {
+    super::bibliography::resolve(commands, &mut ()).map_err(|error| {
+        if let Some((path, _, range)) = error.location(source, text, files) {
+            format!("{}:{range:?}: {}", path.display(), error.message)
+        } else {
+            error.message
+        }
+    })
 }

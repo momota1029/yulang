@@ -95,10 +95,17 @@ pub(crate) struct Clause {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArgSource {
+    Program,
+    Typeset,
+    Destination,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HostOp {
     Write,
     Resource,
-    Arguments,
+    Arguments(ArgSource),
     Clock,
     Listen([usize; 7]),
     Port,
@@ -152,7 +159,7 @@ pub(crate) const IO_ERRORS: [&str; 4] = ["not_found", "denied", "invalid_path", 
 
 pub(crate) enum RequestKind<'a> {
     Resource(&'a str),
-    Arguments,
+    Arguments(ArgSource),
     Clock,
     Listen(&'a num_bigint::BigInt),
     Port(&'a num_bigint::BigInt),
@@ -436,7 +443,7 @@ impl Op {
                             };
                             q.payload.is_some_and(text) && q.reply.is_some_and(text)
                         }
-                        Some(HostOp::Arguments) => {
+                        Some(HostOp::Arguments(_)) => {
                             q.payload.is_none()
                                 && q.reply.is_some_and(|i| {
                                     kind(i) == Kind::List
@@ -1078,9 +1085,9 @@ impl<'a> Runtime<'a> {
                             choices,
                         )?;
                     }
-                    HostOp::Arguments => {
+                    HostOp::Arguments(source) => {
                         let Response::Arguments(args) =
-                            (self.provider)(request.send, RequestKind::Arguments)?
+                            (self.provider)(request.send, RequestKind::Arguments(source))?
                         else {
                             return None;
                         };

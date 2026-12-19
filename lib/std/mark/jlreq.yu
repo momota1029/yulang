@@ -17,7 +17,7 @@ pub table(title: _ -> [typography, label] _, body: _ -> [typography] _) =
 // One-column horizontal A4. Measure the grid in full-width characters
 // and lines, and take the first-line indent in characters.
 pub write_japanese(
-    {chars = 42, lines = 38, em = 10, leading = 17, indent = 1, running = "組版研究"},
+    {path = output_path(), chars = 42, lines = 38, em = 10, leading = 17, indent = 1, running = "組版研究"},
     manuscript
 ) = {
     my area = a4(em=em, lines=lines, leading=leading, chars, 1)
@@ -27,5 +27,5 @@ pub write_japanese(
         area=measure_grid area, left=fixed_head running, right = "section",
         position = "center", hide_head=true, sheet
     )
-    article_output(manuscript, base, article_block, just:with_style pages() base, area.leading)
+    article_output(path, manuscript, base, article_block, just:with_style pages() base, area.leading)
 }
