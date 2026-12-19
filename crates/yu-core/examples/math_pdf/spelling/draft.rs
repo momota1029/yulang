@@ -12,7 +12,7 @@ impl Reveal {
     ) -> Result<(String, DraftMapping), String> {
         let target = self.start..self.end;
         let raw = original.get(target.clone()).ok_or("invalid draft range")?;
-        // A block starts after two synthetic newlines. Only an inline
+        // A block starts after a synthetic separator. Only an inline
         // expansion can have a main-file entry at the original offset.
         let inline = format!("enter embed:{}:", self.start);
         let block = !commands.lines().any(|line| {
@@ -166,6 +166,46 @@ mod tests {
                 .rewrite(&old.replace("$x$", "$q$"), original, "a")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn unfinished_place_edits_rewrite_only_the_in_flow_spelling() {
+        let raw = r"\place(x=left+20, y=90, width=240, height=180){\curve()}";
+        let original = format!("\\slide[図]{{\n{raw}\n\n後\n}}");
+        let start = original.find(raw).unwrap();
+        let end = start + raw.len();
+        let reveal = Reveal {
+            file: "main.yu".into(),
+            start,
+            end,
+        };
+        let (_, r) = replace(&original, start..end, true);
+        let commands = format!(
+            "slide-start\nparagraph\nenter embed:{}:{}\nink 0 0 0\nstyle 0 18\ntext {raw}\nleave\ndefer 7 8\nslide-end\n",
+            r.call.start, r.call.end
+        );
+        let edited = r"\place(x=左+";
+        let (changed, draft) = reveal.rewrite(&commands, &original, edited).unwrap();
+        assert_eq!(changed, commands.replace(raw, edited));
+        let left = edited.find('左').unwrap();
+        let mut entries = [
+            site(r.call.clone(), 1, left..left + 3),
+            site(0..r.end + 6, 1, left..left + 3),
+            site(r.end + 2..r.end + 5, 2, 0..3),
+        ];
+        draft
+            .target
+            .restore(
+                Path::new("main.yu"),
+                &draft.source,
+                None,
+                &draft.replacement,
+                &mut entries,
+            )
+            .unwrap();
+        assert_eq!(entries[0].kind, "spelling");
+        assert_eq!(&draft.source[entries[0].source.clone()], "左");
+        assert_eq!(&draft.source[entries[2].source.clone()], "後");
     }
 
     #[test]
