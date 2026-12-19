@@ -1778,3 +1778,49 @@ fn indented_quoted_fence_and_utf8_crlf_use_physical_shifted_extents() {
         }
     }
 }
+
+#[test]
+fn indented_semicolons_separate_local_statements_and_keep_outer_boundaries() {
+    use crate::lexical::stops::{STOP_COMMA, STOP_SEMICOLON};
+    for separator in [";", "; ", ";\n  ", "; // 次の文\r\n  "] {
+        let source = format!("f:\n  my x = 1{separator}x;\noutside");
+        for origin in [0, 97] {
+            let (green, facts, exit, _) = parse(&source, STOP_SEMICOLON, origin, None);
+            assert!(facts.is_empty(), "{source:?}: {facts:?}");
+            assert_eq!(green.to_string(), source.strip_suffix("\noutside").unwrap());
+            let block = colon_indented_block(&SyntaxNode::new_root(green));
+            let parts: Vec<_> = block
+                .children()
+                .map(|n| (n.kind(), n.to_string()))
+                .collect();
+            assert_eq!(
+                parts,
+                [
+                    (SyntaxKind::Statement, "my x = 1".into()),
+                    (SyntaxKind::BlockStatementSeparator, separator.into()),
+                    (SyntaxKind::Statement, "x".into()),
+                    (SyntaxKind::BlockStatementSeparator, ";".into()),
+                ]
+            );
+            let NormalizedExit::Complete(Err(Either::Left(next)), _) = exit else {
+                panic!("dedented statement must remain unread")
+            };
+            assert_eq!(next.leading_view().indentation_after_newline(), Some(0));
+        }
+    }
+    for (tail, expected) in [
+        (",z", TokenKind::Comma),
+        ("\n;z", TokenKind::Semicolon),
+        (")", TokenKind::RParen),
+    ] {
+        let body = "f:\n  x;y";
+        let source = format!("{body}{tail}");
+        let (green, facts, exit, _) = parse(&source, STOP_COMMA | STOP_SEMICOLON, 0, None);
+        assert_eq!(green.to_string(), body);
+        assert!(facts.is_empty());
+        let NormalizedExit::Complete(Err(Either::Left(next)), _) = exit else {
+            panic!("caller boundary")
+        };
+        assert_eq!(token_kind(&next), Some(expected));
+    }
+}

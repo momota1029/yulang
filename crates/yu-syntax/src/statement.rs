@@ -1104,6 +1104,9 @@ fn statement_sequence_normalized(
     sequence: crate::sequence::SequenceContext,
 ) -> NormalizedExit {
     let mut known_admission = None;
+    // An explicit separator can own the next leading trivia. Remember
+    // the physical position for documentation admission before emitting it.
+    let mut indented_position = Some(first_position);
     // The ordinary and recovered slots belong to the same brace sequence.
     let mut seen_spread = false;
     loop {
@@ -1123,23 +1126,25 @@ fn statement_sequence_normalized(
                     item_origin,
                     line_entry,
                     fence,
-                    first,
-                    first_position,
+                    indented_position,
                     allow_doc_comment,
                     known_admission,
                     ambient,
                     sequence,
                 );
                 item_origin = advanced_origin(item_origin, entry, i.rb());
-                (item, line_entry) = match indented_statement_successor_normalized(
-                    i.rb(),
-                    exit,
-                    block_indent,
-                    stops,
-                ) {
-                    Ok(next) => next,
-                    Err(exit) => return exit,
-                };
+                (item, item_origin, line_entry, indented_position) =
+                    match indented_statement_successor_normalized(
+                        i.rb(),
+                        exit,
+                        block_indent,
+                        stops,
+                        item_origin,
+                        fence,
+                    ) {
+                        Ok(next) => next,
+                        Err(exit) => return exit,
+                    };
             }
             StatementSequencePolicy::Braced { allow_doc_comment } => {
                 if item.payload_view().is_boundary()
@@ -1196,16 +1201,39 @@ fn indented_statement_successor_normalized(
     exit: NormalizedExit,
     block_indent: usize,
     stops: Stops,
-) -> Result<(Item, LineEntry), NormalizedExit> {
+    item_origin: usize,
+    fence: Option<&FenceBoundary>,
+) -> Result<(Item, usize, LineEntry, Option<StatementPosition>), NormalizedExit> {
     let NormalizedExit::Complete(Err(Either::Left(item)), line_entry) = exit else {
         return Err(exit);
     };
-    if indentation_after_newline(item.leading_view()) != Some(block_indent)
+    // An attached semicolon belongs to the innermost statement list,
+    // even if the caller also stops at a semicolon. Leave dedented
+    // trivia and the next delimiter intact for the enclosing owner.
+    let indent = indentation_after_newline(item.leading_view());
+    if item.payload_view().token_kind() == Some(TokenKind::Semicolon)
+        && indent.is_none_or(|n| n >= block_indent)
+    {
+        i.state
+            .start_node(SyntaxKind::BlockStatementSeparator.into());
+        emit_token_item(&mut i, item);
+        let (mut next, origin, line) =
+            statement_item_normalized(i.rb(), item_origin, line_entry, fence, block_indent, stops);
+        if indented_statement_slot_boundary(i.rb(), &next, block_indent, stops) {
+            i.state.finish_node();
+            return Err(complete(handoff(next), line));
+        }
+        let position = statement_position(&next, origin, false);
+        next.emit_all_remaining_leading(&mut *i.state);
+        i.state.finish_node();
+        return Ok((next, origin, line, Some(position)));
+    }
+    if indent != Some(block_indent)
         || indented_statement_outer_boundary(i.rb(), &item, block_indent, stops)
     {
         return Err(complete(handoff(item), line_entry));
     }
-    Ok((item, line_entry))
+    Ok((item, item_origin, line_entry, None))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1219,8 +1247,7 @@ fn indented_statement_slot_normalized(
     item_origin: usize,
     line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
-    first: bool,
-    first_position: StatementPosition,
+    emitted_position: Option<StatementPosition>,
     allow_doc_comment: bool,
     known_admission: Option<Option<StatementAdmission>>,
     ambient: AmbientClaimContext<'_>,
@@ -1238,23 +1265,12 @@ fn indented_statement_slot_normalized(
         }
         return complete(handoff(item), line_entry);
     }
-    let member_doc_position = if first {
-        first_position
-    } else {
-        statement_position(&item, item_origin, false)
-    };
+    let position =
+        emitted_position.unwrap_or_else(|| statement_position(&item, item_origin, false));
     let member_doc = !allow_doc_comment
-        && matches!(
-            member_doc_position,
-            StatementPosition::CanonicalLineStart { .. }
-        )
-        && crate::declaration::member_line_doc_at(
-            i.remainder(),
-            &item,
-            item_origin,
-            member_doc_position,
-        )
-        .is_some();
+        && matches!(position, StatementPosition::CanonicalLineStart { .. })
+        && crate::declaration::member_line_doc_at(i.remainder(), &item, item_origin, position)
+            .is_some();
     let admission = known_admission.unwrap_or_else(|| {
         classify_statement_item_normalized_at(
             i.rb(),
@@ -1262,21 +1278,15 @@ fn indented_statement_slot_normalized(
             baseline,
             item_origin,
             fence,
-            if member_doc {
-                member_doc_position
-            } else if allow_doc_comment {
-                if first {
-                    first_position
-                } else {
-                    statement_position(&item, item_origin, false)
-                }
+            if member_doc || allow_doc_comment {
+                position
             } else {
                 StatementPosition::NonStatement
             },
         )
     });
     if let Some(admission) = admission {
-        if !first {
+        if emitted_position.is_none() {
             emit_separator_leading(&mut i, &mut item);
         }
         let entry = suffix_marker(i.rb());
@@ -1308,7 +1318,7 @@ fn indented_statement_slot_normalized(
         return exit;
     }
 
-    if !first {
+    if emitted_position.is_none() {
         emit_separator_leading(&mut i, &mut item);
     }
 

@@ -81,3 +81,30 @@ fn statement_blocks_keep_prior_effects() {
     );
     assert_eq!(out, b"7\n");
 }
+
+#[test]
+fn semicolons_keep_locals_in_the_indented_continuation() {
+    let lib = Prelude::standard().unwrap();
+    for separator in ["; ", ";\n        ", "\n        "] {
+        let source = format!(
+            "my threads n =\n    my lines = nondet::list:\n        my x = std::int::div(10000 * each 1..<n, n){separator}my y = 10000 - x\n        each [(x, y), (y, x)]\n    lines\nsay:threads 3"
+        );
+        let mut out = Vec::new();
+        lib.compile_script(source.into())
+            .unwrap()
+            .run(&mut out, 256)
+            .unwrap();
+        assert_eq!(
+            out,
+            b"[(3333, 6667), (6667, 3333), (6666, 3334), (3334, 6666)]\n"
+        );
+    }
+    let source = "my f x =\n    my a = x; my b = a;\n    b;\nmy a = 3\nf 7\na";
+    assert_eq!(
+        lib.compile_script(source.into())
+            .unwrap()
+            .run(&mut Vec::new(), 16)
+            .unwrap(),
+        ["7", "3"]
+    );
+}
