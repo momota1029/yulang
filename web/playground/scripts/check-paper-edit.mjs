@@ -89,6 +89,54 @@ try {
         return hash;
     }
 
+    // The Japanese article puts the front matter and two chapter buffers
+    // on the same page. Opening a chapter by its paper site must not
+    // transfer its source shift to the surrounding files.
+    async function chapterEdit() {
+        const initial = await page.evaluate(() => view);
+        const chapter = "introduction.yu";
+        const hit = initial.map.entries.find(e => e.file === chapter && e.kind === "literal");
+        const p = hit.placement;
+        await toggle.click();
+        const sheet = page.locator('canvas[data-page="' + p.page + '"]');
+        const rect = await sheet.boundingBox();
+        await sheet.click({position: {
+            x: (p.left + (p.right - p.left) * .25) * rect.width / initial.width,
+            y: (p.top + p.bottom) / 2 * rect.height / initial.height,
+        }});
+        assert.equal(await page.locator("#filename").textContent(), chapter);
+        assert.ok(await caret.isVisible());
+        const intro = await source.inputValue(), phrase = "ここでは、";
+        const at = Buffer.from(intro).subarray(0, hit.source.start).toString().length;
+        assert.deepEqual(await selection(), [at, at]);
+        const n = await page.evaluate(() => projections);
+        await typeset(() => page.keyboard.insertText(phrase));
+        assert.equal(await source.inputValue(), intro.slice(0, at) + phrase + intro.slice(at));
+        assert.ok(await page.evaluate(n => projections > n, n), "a mixed-file sheet must project");
+        const {projection, map} = await page.evaluate(() => localPage);
+        assert.equal(projection.file, chapter);
+        assert.equal(projection.page, p.page);
+        assert.equal(projection.ops.map(op => op.Text?.text).join(""), phrase);
+        const sites = (m, file) => m.entries.filter(e =>
+            e.placement.page === p.page && (e.file || m.file) === file);
+        const origin = e => [e.kind, e.source.start, e.source.end];
+        for (const file of ["main.yu", "method.yu"]) {
+            const before = sites(initial.map, file);
+            assert.ok(before.some(e => e.kind === "literal"), file);
+            assert.deepEqual(sites(map, file).map(origin), before.map(origin), file);
+        }
+        await typeset(() => page.keyboard.press("Control+z"));
+        assert.equal(await source.inputValue(), intro);
+        assert.deepEqual(await page.evaluate(() => view.map), initial.map);
+        await toggle.click();
+        await page.locator('nav button[title="main.yu"]').click();
+        assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+        assert.equal(await page.locator("#filename").textContent(), "main.yu");
+    }
+
+    if (await page.locator('html:lang(ja) nav button[title="introduction.yu"]').count()) {
+        await chapterEdit();
+    }
     await typeset(() => source.fill(text));
     const original = await exportPDF(), row = (await point("後ろ")).row;
     assert.equal(await toggle.getAttribute("aria-pressed"), "false");
