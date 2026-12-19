@@ -299,7 +299,10 @@ impl Script {
                     let Value::Text(path) = value else {
                         return None;
                     };
-                    if let Err(message) = options {
+                    // A pathless source job emits markup without PDF fonts.
+                    if let Err(message) = options
+                        && (!path.is_empty() || !cfg!(feature = "pdf"))
+                    {
                         failure = Some(RunError::Abort(message.into()));
                         return None;
                     }

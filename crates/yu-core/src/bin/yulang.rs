@@ -317,7 +317,7 @@ fn run() -> Result<ExitCode, String> {
             let Some(strings) = literals else {
                 return script.run_with_args(&mut out, depth, host, &script_args);
             };
-            let destination = output.unwrap_or_else(|| source.with_extension("pdf").display().to_string());
+            let destination = output.clone().unwrap_or_else(|| source.with_extension("pdf").display().to_string());
             #[cfg(feature = "pdf")]
             let renderer = pdf::Renderer::load(strings);
             #[cfg(feature = "pdf")]
@@ -338,7 +338,7 @@ fn run() -> Result<ExitCode, String> {
             )?;
             #[cfg(feature = "pdf")]
             if !documents.is_empty() {
-                renderer.and_then(|r| r.render(source, &text, script.render_sources(), boxes, documents))
+                pdf::publish(renderer, source, &text, script.render_sources(), boxes, documents, output.as_deref())
                     .map_err(|e| RunError::Abort(e.into()))?;
             }
             #[cfg(not(feature = "pdf"))]

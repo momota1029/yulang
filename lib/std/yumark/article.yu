@@ -46,18 +46,18 @@ my setup() = page_setup {area:measure_grid layout,left:fixed_head "組版研究"
 // Keep the full-width material above the columns.
 my navy = rgb {red:22,green:54,blue:82}
 my teal = rgb {red:0,green:105,blue:104}
-my front(value: rows) = case value.items:
+my front(tag, value: rows) = case value.items:
     [first,..rest] ->
-        my head = span {font:first.font, kind:first.kind, content:"front", target:first.target}
+        my head = span {font:first.font, kind:first.kind, content:"front", target:cite tag ""}
         if first.kind == "paragraph": rows {items:[head] + rest,} else: value
     _ -> value
-my center(d: _ -> [typography] _, n, gap) = front: paragraph(with_size fragment(d) n, para {align:"center",indent:0,before:gap})
-pub title(d: _ -> [typography] _) = color with_body(center d headline 0, 1) navy
-pub author(d: _ -> [typography] _) = center d 12 8
-pub affiliation(d: _ -> [typography] _) = center d 9 2
-my small(d: _ -> [typography] _, gap) = front: paragraph(with_size fragment(d) 9, para {align:"left",indent:0,before:gap})
-pub abstract(d: _ -> [typography] _) = small d 11
-pub keywords(d: _ -> [typography] _) = color(small d 4, teal)
+my center(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"center",indent:0,before:gap})
+pub title(d: _ -> [typography] _) = color with_body(center "title" d headline 0, 1) navy
+pub author(d: _ -> [typography] _) = center "author" d 12 8
+pub affiliation(d: _ -> [typography] _) = center "affiliation" d 9 2
+my small(tag, d: _ -> [typography] _, gap) = front tag: paragraph(with_size fragment(d) 9, para {align:"left",indent:0,before:gap})
+pub abstract(d: _ -> [typography] _) = small "abstract" d 11
+pub keywords(d: _ -> [typography] _) = color(small "keywords" d 4, teal)
 // Existing documents may still mark the body explicitly.
 pub begin_body() = body_columns layout 16 setup()
 pub heading level key title = {

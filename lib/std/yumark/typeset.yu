@@ -1161,13 +1161,14 @@ pub statement(family: str, title: str, name: str, body: rows) = {
     my s = current()
     my prefix = [span {font:s,kind:"heading",content:title,target:cite family name}]
     my space = plain s "text" "　"
+    my end = [plain s "statement-end" ""]
     my first = body.items[0]
     if first.kind == "paragraph":
         case body.items:
-            [p,..rest] -> rows {items:[p] + prefix + [space] + rest,}
+            [p,..rest] -> rows {items:[p] + prefix + [space] + rest + end,}
             _ -> builtin::abort "empty statement"
     else:
-        rows {items:[plain s "paragraph" ""] + prefix + body.items,}
+        rows {items:[plain s "paragraph" ""] + prefix + body.items + end,}
 }
 
 // Book template. The author supplies the reference width sample and
@@ -1865,6 +1866,7 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             print_job::line: "item " + field part.content
             &listing = true
         if part.kind == "paragraph" or item: print_job::line "paragraph"
+        else if part.kind == "statement-end": ()
         else if part.kind == "enter": print_job::line: "enter " + field part.content
         else if part.kind == "leave": print_job::line "leave"
         else if part.kind == "outline" or part.kind == "auto-outline":
@@ -1889,3 +1891,18 @@ pub output_with_defaults manuscript base format_block defaults =
 pub output_as manuscript base format_block =
     output_with_defaults manuscript base format_block nil
 pub output manuscript = output_as manuscript standard: \part -> part.font.paragraph
+
+// Emit semantic spans before the print pass replaces formulae with boxes,
+// looks up glyphs or allocates page numbers. The host selects the .tex
+// destination. A physical newline cannot introduce a new record.
+our latex_source manuscript =
+    print_job::start ""
+    print_job::line "latex"
+    my doc = with_style((paper {site:"",}).render manuscript, standard)
+    for part in doc.items:
+        if not (part.kind == "enter" or part.kind == "leave"):
+            my t = part.target
+            print_job::line: field part.kind + " " + t.level.show + " " + field t.family
+            print_job::line: field t.name
+            my text = (part.content.split "\r\n").join "\n"
+            print_job::line: "|" + (text.split "\n").join "\n|"
