@@ -1,11 +1,17 @@
 //! Beamer uses PDF points (bp) for the slide coordinates. Keep inline text,
 //! equations, panels and the label index shared with the article writer.
 mod exclusion;
+mod layout;
 use super::{Paper, Span, Tex, panels, take_text};
 use exclusion::Rect;
+pub(super) use layout::Layout;
 use std::fmt::Write;
 
-pub(super) fn assemble(paper: &mut Paper, mut spans: &[Span]) -> Result<(), String> {
+pub(super) fn assemble(
+    paper: &mut Paper,
+    mut spans: &[Span],
+    layout: Layout,
+) -> Result<(), String> {
     while let Some((first, tail)) = spans.split_first() {
         if first.kind != "slide-start" {
             return Err(format!("{} outside a slide", first.kind));
@@ -24,7 +30,7 @@ pub(super) fn assemble(paper: &mut Paper, mut spans: &[Span]) -> Result<(), Stri
             "\\begin{{frame}}[plain]\n\\frametitle{{{heading}}}"
         )
         .unwrap();
-        render_frame(paper, body)?;
+        render_frame(paper, body, layout)?;
         paper.body.push_str("\\null\n\\end{frame}\n");
         spans = rest;
     }
@@ -42,7 +48,7 @@ fn split<'a, 's>(
     Ok((&spans[..i], &spans[i + 1..]))
 }
 
-fn render_frame(paper: &mut Paper, spans: &[Span]) -> Result<(), String> {
+fn render_frame(paper: &mut Paper, spans: &[Span], layout: Layout) -> Result<(), String> {
     let mut positions = Vec::new();
     let mut flow = String::new();
     let mut layers = String::new();
@@ -67,7 +73,14 @@ fn render_frame(paper: &mut Paper, spans: &[Span]) -> Result<(), String> {
         let stage = &spans[start..end];
         let mut text = String::new();
         let mut objects = String::new();
-        render_step(paper, stage, &mut positions, &mut text, &mut objects)?;
+        render_step(
+            paper,
+            stage,
+            &mut positions,
+            &mut text,
+            &mut objects,
+            layout,
+        )?;
         if text.is_empty() && objects.is_empty() && stage.len() != spans.len() {
             return Err("pause requires content between slide steps".into());
         }
@@ -78,10 +91,15 @@ fn render_frame(paper: &mut Paper, spans: &[Span]) -> Result<(), String> {
         }
         start = end + 1;
     }
-    paper
-        .body
-        .push_str("\\begin{textblock*}{656bp}(32bp,32bp)\n");
-    exclusion::windows(&positions, &mut paper.body);
+    writeln!(
+        paper.body,
+        "\\begin{{textblock*}}{{{}bp}}({}bp,{}bp)",
+        layout.width(),
+        layout.left,
+        layout.top
+    )
+    .unwrap();
+    exclusion::windows(&positions, &mut paper.body, layout);
     paper.body.push_str("\\yuStart\n");
     paper.body.push_str(&flow);
     paper.body.push_str("\\yuFinish\n\\end{textblock*}\n");
@@ -103,6 +121,7 @@ fn render_step(
     positions: &mut Vec<Rect>,
     flow: &mut String,
     layers: &mut String,
+    layout: Layout,
 ) -> Result<(), String> {
     while !spans.is_empty() {
         let i = spans
@@ -113,7 +132,7 @@ fn render_step(
         let Some((start, rest)) = spans[i..].split_first() else {
             break;
         };
-        let rect = Rect::read(&start.text)?;
+        let rect = Rect::read(&start.text, layout)?;
         let (content, rest) = split(rest, "place-end")?;
         let Rect {
             x,
@@ -212,7 +231,7 @@ fn block(paper: &mut Paper, spans: &[Span]) -> Tex {
     Ok(paper.body.split_off(start))
 }
 
-pub(super) fn preamble(ja: bool, engine: &str) -> String {
+pub(super) fn preamble(ja: bool, engine: &str, layout: Layout) -> String {
     let fonts = if ja {
         r"\usepackage{lmodern}
 \usepackage{xeCJK}
@@ -226,7 +245,8 @@ pub(super) fn preamble(ja: bool, engine: &str) -> String {
 \usepackage{lmodern}"
     };
     format!(
-        "% !TeX program = {engine}\n\\documentclass[aspectratio=169]{{beamer}}\n{fonts}\n{}",
+        "% !TeX program = {engine}\n{}\n{fonts}\n{}",
+        layout.setup(),
         include_str!("beamer/layout.tex")
     )
 }

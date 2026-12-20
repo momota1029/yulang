@@ -186,3 +186,49 @@ fn placed_image_keeps_a_relative_filename_and_fits_inside_the_panel() {
         .is_err()
     );
 }
+
+#[test]
+fn beamer_dimensions_and_margins_govern_flow_and_placements() {
+    let document = |format, rect| {
+        convert(&[
+            ("slide-format", format),
+            ("slide-start", ""),
+            ("text", "Heading"),
+            ("slide-title-end", ""),
+            ("paragraph", ""),
+            ("text", "First line"),
+            ("slide-pause", ""),
+            ("place-start", rect),
+            ("text", "Overlay"),
+            ("place-end", ""),
+            ("paragraph", ""),
+            ("text", "Next line"),
+            ("slide-end", ""),
+        ])
+    };
+    let right = "303 40 150 215 true";
+    let tex = document("beamer-169", right).unwrap();
+    assert_eq!(tex, document("beamer-169\n|11 14 28 28", right).unwrap());
+    assert!(tex.contains(r"\documentclass[aspectratio=169,11pt,t]{beamer}"));
+    assert!(tex.contains(r"\geometry{paperwidth=160mm,paperheight=90mm}"));
+    assert!(tex.contains(r"\begin{textblock*}{397bp}(28bp,8bp)"));
+    assert!(tex.contains(r"\yuWindow{27}{255}{0}{275}"));
+    assert!(tex.contains(r"\begin{textblock*}{150bp}(303bp,40bp)"));
+    assert!(tex.contains(r"\only<2->"));
+    let custom = document("beamer-169\n|10 13 25 31", right).unwrap();
+    assert!(custom.contains(r"\documentclass[aspectratio=169,10pt,t]{beamer}"));
+    assert!(custom.contains(r"\begin{textblock*}{397bp}(25bp,8bp)"));
+    assert!(custom.contains(r"\yuWindow{29}{255}{0}{278}"));
+    assert!(custom.contains(r"\fontsize{13pt}{16pt}"));
+    for bad in ["304 40 150 215 true", "303 41 150 215 true"] {
+        assert!(document("beamer-169", bad).is_err());
+    }
+    for bad in [
+        "other",
+        "beamer-169\n|10 14 250 250",
+        "beamer-169\n|11 14 28 28 \\input",
+        "beamer-169\n|10 14 34",
+    ] {
+        assert!(document(bad, right).is_err());
+    }
+}

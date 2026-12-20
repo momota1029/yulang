@@ -1,4 +1,3 @@
-\geometry{paperwidth=720bp,paperheight=405bp}
 \usepackage{amsmath,amssymb,mathtools,bm}
 \usepackage{graphicx,tikz,booktabs}
 \usepackage[absolute,overlay]{textpos}
@@ -20,16 +19,16 @@
 \newdimen\yuLeft
 \newdimen\yuWidth
 \newcommand{\yuFont}{%
-  \fontsize{18bp}{25bp}\selectfont
+  \yuTextSize
   \rightskip=0pt plus 1.5em \leftskip=0pt \parfillskip=0pt plus 1fil
   \parskip=0pt \parindent=0pt \emergencystretch=2em
 }
 \newcommand{\yuStart}{%
   \yuFont
   \setbox\yuStack=\vbox{%
-    {\fontsize{26bp}{32bp}\selectfont\bfseries\color{yuTitle}%
+    {\yuTitleSize%
     \noindent\strut\insertframetitle\strut\par}
-    \vskip10bp}%
+    \vskip\yuTitleGap}%
 }
 % Rules are in ascending order, so jumping past a fully obstructed band
 % still checks for partial obstructions at the new line position.
@@ -42,19 +41,19 @@
 }
 \newcommand{\yuMeasure}{%
   \yuGap=-\yuY
-  \yuLeft=0pt \yuWidth=656bp\relax \yuWindows
+  \yuLeft=0pt \yuWidth=\yuBodyWidth\relax \yuWindows
   \advance\yuGap by \yuY
 }
 \newcommand{\yuShape}{%
   \yuLines=1 \yuRows=0 \def\yuPairs{}\def\yuBreaks{}%
-  \loop\ifdim\yuY<405bp
+  \loop\ifdim\yuY<\paperheight
     \yuMeasure
     \ifdim\yuGap>0pt
       \edef\yuBreaks{\unexpanded\expandafter{\yuBreaks}\noexpand\yuBreak{\the\yuRows}{\the\yuGap}}%
       \yuRows=0
     \fi
     \edef\yuPairs{\yuPairs\the\yuLeft\space\the\yuWidth\space}%
-    \advance\yuRows by 1 \advance\yuLines by 1 \advance\yuY by 25bp
+    \advance\yuRows by 1 \advance\yuLines by 1 \advance\yuY by \baselineskip
   \repeat
 }
 % Split only when an existing line must move below a full-width placement.
@@ -62,7 +61,7 @@
 \newcommand{\yuBreak}[2]{%
   \ifnum\yuRows>#1
     \ifnum#1>0
-      \setbox\yuTop=\vsplit\yuPanel to \dimexpr25bp*#1-\dp\strutbox\relax
+      \setbox\yuTop=\vsplit\yuPanel to \dimexpr\baselineskip*#1-\dp\strutbox\relax
       \unvbox\yuTop
     \fi
     \vskip#2\relax
@@ -71,11 +70,11 @@
   \fi
 }
 \newcommand{\yuParagraph}[1]{%
-  \yuY=\dimexpr32bp+\ht\yuStack+\dp\yuStack\relax
+  \yuY=\dimexpr\yuInset+\ht\yuStack+\dp\yuStack\relax
   \yuShape
   \setbox\yuPanel=\vbox{%
     \clubpenalty=0 \widowpenalty=0
-    \parshape\yuLines\space\yuPairs 0pt 656bp\relax
+    \parshape\yuLines\space\yuPairs 0pt \yuBodyWidth\relax
     \noindent\strut#1\strut\par
     \global\yuRows=\prevgraf}%
   \setbox\yuStack=\vbox{%
@@ -84,7 +83,7 @@
     \yuBreaks\unvbox\yuPanel}%
 }
 \newcommand{\yuBlock}[1]{%
-  \yuY=\dimexpr32bp+\ht\yuStack+\dp\yuStack\relax
+  \yuY=\dimexpr\yuInset+\ht\yuStack+\dp\yuStack\relax
   \yuMeasure
   \setbox\yuStack=\vbox{%
     \unvbox\yuStack\nointerlineskip
@@ -94,8 +93,8 @@
       #1\par}}%
 }
 \newcommand{\yuFinish}{%
-  \ifdim\dimexpr\ht\yuStack+\dp\yuStack\relax>341bp
-    \PackageWarning{Yumark}{Slide body exceeds its 341bp height}%
+  \ifdim\dimexpr\ht\yuStack+\dp\yuStack\relax>\yuBodyHeight
+    \PackageWarning{Yumark}{Slide body exceeds its \yuBodyHeight height}%
   \fi
   \box\yuStack
 }

@@ -19,13 +19,19 @@ type Tex = Result<String, String>;
 pub(super) fn export(input: &str) -> Tex {
     let spans = parse(input)?;
     let mut paper = Paper::default();
-    let slides = spans.iter().any(|s| s.kind == "slide-start");
-    if slides {
-        beamer::assemble(&mut paper, &spans)?;
+    if spans.iter().any(|s| s.kind == "slide-start") {
+        let (layout, body) = match spans.as_slice() {
+            [head, rest @ ..] if head.kind == "slide-format" => {
+                (beamer::Layout::read(&head.text)?, rest)
+            }
+            rest => (beamer::Layout::SLIDES, rest),
+        };
+        beamer::assemble(&mut paper, body, layout)?;
+        paper.finish(Some(layout))
     } else {
         paper.assemble(&spans)?;
+        paper.finish(None)
     }
-    paper.finish(slides)
 }
 
 struct Span<'a> {
@@ -414,7 +420,7 @@ impl Paper {
         Ok(())
     }
 
-    fn finish(self, slides: bool) -> Tex {
+    fn finish(self, slides: Option<beamer::Layout>) -> Tex {
         if !self.catalogue && !self.index.citations.is_empty() {
             return Err("citation without bibliography".into());
         }
@@ -449,8 +455,8 @@ impl Paper {
 \usepackage{lmodern}"
         };
         let engine = if ja { "xelatex" } else { "pdflatex" };
-        let mut out = if slides {
-            beamer::preamble(ja, engine)
+        let mut out = if let Some(layout) = slides {
+            beamer::preamble(ja, engine, layout)
         } else {
             format!(
                 r"% !TeX program = {engine}

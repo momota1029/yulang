@@ -1,3 +1,4 @@
+use super::Layout;
 use std::fmt::Write;
 
 #[derive(Clone, Copy)]
@@ -10,7 +11,7 @@ pub(super) struct Rect {
 }
 
 impl Rect {
-    pub fn read(s: &str) -> Result<Self, String> {
+    pub fn read(s: &str, layout: Layout) -> Result<Self, String> {
         let mut fields = s.split_whitespace();
         let mut number = || {
             fields
@@ -26,10 +27,13 @@ impl Rect {
         };
         if width == 0
             || height == 0
-            || x.saturating_add(width) > 720
-            || y.saturating_add(height) > 405
+            || x.saturating_add(width) > layout.page_width
+            || y.saturating_add(height) > layout.page_height
         {
-            return Err("slide placement must fit inside 720 by 405 points".into());
+            return Err(format!(
+                "slide placement must fit inside {} by {} points",
+                layout.page_width, layout.page_height
+            ));
         }
         Ok(Self {
             x,
@@ -41,18 +45,19 @@ impl Rect {
     }
 }
 
-// Intersect each 25-point line band with the rectangles. As there are
-// only 405 vertical points, emit one rule per change of available width.
-pub(super) fn windows(rects: &[Rect], out: &mut String) {
+// Intersect each line band with the rectangles and emit one rule per change
+// of available width. Placements have integer PDF point coordinates.
+pub(super) fn windows(rects: &[Rect], out: &mut String, layout: Layout) {
     out.push_str("\\def\\yuWindows{%\n");
     let mut start = 0;
-    let mut current = (0, 656);
-    for y in 0..=405 {
-        let next = widest(rects, y);
+    let full = (0, layout.width());
+    let mut current = full;
+    for y in 0..=layout.page_height {
+        let next = widest(rects, y, layout);
         if next == current {
             continue;
         }
-        if current != (0, 656) {
+        if current != full {
             let (indent, width) = current;
             writeln!(out, "\\yuWindow{{{start}}}{{{y}}}{{{indent}}}{{{width}}}%").unwrap();
         }
@@ -62,18 +67,19 @@ pub(super) fn windows(rects: &[Rect], out: &mut String) {
     out.push_str("}\n");
 }
 
-fn widest(rects: &[Rect], y: u16) -> (u16, u16) {
+fn widest(rects: &[Rect], y: u16, layout: Layout) -> (u16, u16) {
+    let right = layout.left + layout.width();
     let mut occupied = rects
         .iter()
-        .filter(|r| r.wrap && r.y < y + 25 && y < r.y + r.height)
-        .map(|r| (r.x.min(688), r.x + r.width))
+        .filter(|r| r.wrap && r.y < y + layout.line_band && y < r.y + r.height)
+        .map(|r| (r.x.min(right), r.x + r.width))
         .collect::<Vec<_>>();
     occupied.sort_unstable();
-    let mut left = 32;
+    let mut left = layout.left;
     let mut best = (0, 0);
-    for (x, end) in occupied.into_iter().chain([(688, 688)]) {
+    for (x, end) in occupied.into_iter().chain([(right, right)]) {
         if x.saturating_sub(left) > best.1 {
-            best = (left - 32, x - left);
+            best = (left - layout.left, x - left);
         }
         left = left.max(end);
     }
@@ -86,17 +92,20 @@ mod tests {
 
     #[test]
     fn ranges_merge_and_choose_the_leftmost_widest_free_interval() {
-        let middle = Rect::read("300 90 120 180 true").unwrap();
-        assert_eq!(widest(&[middle], 65), (0, 656));
-        assert_eq!(widest(&[middle], 66), (0, 268));
-        assert_eq!(widest(&[middle], 269), (0, 268));
-        assert_eq!(widest(&[middle], 270), (0, 656));
-        let left = Rect::read("0 90 370 150 true").unwrap();
-        let right = Rect::read("650 100 70 50 true").unwrap();
-        let above = Rect::read("32 75 656 150 false").unwrap();
-        assert_eq!(widest(&[middle, left, right, above], 90), (388, 230));
-        let full = Rect::read("32 80 656 40 true").unwrap();
-        assert_eq!(widest(&[full], 90), (0, 0));
+        let middle = Rect::read("300 90 120 180 true", Layout::SLIDES).unwrap();
+        assert_eq!(widest(&[middle], 65, Layout::SLIDES), (0, 656));
+        assert_eq!(widest(&[middle], 66, Layout::SLIDES), (0, 268));
+        assert_eq!(widest(&[middle], 269, Layout::SLIDES), (0, 268));
+        assert_eq!(widest(&[middle], 270, Layout::SLIDES), (0, 656));
+        let left = Rect::read("0 90 370 150 true", Layout::SLIDES).unwrap();
+        let right = Rect::read("650 100 70 50 true", Layout::SLIDES).unwrap();
+        let above = Rect::read("32 75 656 150 false", Layout::SLIDES).unwrap();
+        assert_eq!(
+            widest(&[middle, left, right, above], 90, Layout::SLIDES),
+            (388, 230)
+        );
+        let full = Rect::read("32 80 656 40 true", Layout::SLIDES).unwrap();
+        assert_eq!(widest(&[full], 90, Layout::SLIDES), (0, 0));
     }
 
     #[test]
@@ -113,7 +122,7 @@ mod tests {
             r"0 0 10 10 \end{frame}",
             r"1\input 0 10 10 false",
         ] {
-            assert!(Rect::read(data).is_err(), "{data}");
+            assert!(Rect::read(data, Layout::SLIDES).is_err(), "{data}");
         }
     }
 }

@@ -145,8 +145,8 @@ fn slide_images_share_one_attachment_and_use_the_placed_rectangle() {
     let mut deck = target(&scene, &texts, &[], &[], assets);
     deck.prepare(&[]).unwrap();
     let settings = Settings {
-        width: 720.,
-        height: 405.,
+        width: 160. * 72. / 25.4,
+        height: 90. * 72. / 25.4,
         ..Settings::default()
     };
     for i in 0..2 {
@@ -181,6 +181,13 @@ fn slide_images_share_one_attachment_and_use_the_placed_rectangle() {
         Document::parse(&xml).unwrap();
         xml
     };
+    // Beamer's 160 x 90 mm sheet is 36,000 EMU per mm. The image keeps its
+    // original position in PDF points on that sheet.
+    let xml = part("ppt/presentation.xml");
+    let doc = Document::parse(&xml).unwrap();
+    let size = doc.descendants().find(|n| n.has_tag_name("sldSz")).unwrap();
+    assert_eq!(size.attribute("cx"), Some("5760000"));
+    assert_eq!(size.attribute("cy"), Some("3240000"));
     assert!(part("[Content_Types].xml").contains(r#"Extension="png" ContentType="image/png""#));
     for i in 1..=2 {
         let rel = part(&format!("ppt/slides/_rels/slide{i}.xml.rels"));
