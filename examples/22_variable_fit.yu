@@ -5,6 +5,16 @@
 use mod fit_stats::*
 mod fit_clusters;
 
+// Simple, unquoted decimals. Bound both integer paths identically.
+my missing(s: str) = s == "" or s == "NA"
+my bounded(x: int) =
+    if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
+    else: x
+my decimal(s: str) =
+    my (valid, x) = builtin::str_decimal s
+    if not valid: builtin::abort "expected decimal"
+    bounded x
+
 my run_fit() =
     my (train_name, test_name, grouped, options) = case args::get():
         [] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,[])
@@ -36,15 +46,6 @@ my run_fit() =
     my train = path train_name
     my test = path test_name
 
-    // Simple, unquoted decimals. Bound both integer paths identically.
-    my missing (s: str) = s == "" or s == "NA"
-    my bounded (x: int) =
-        if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
-        else: x
-    my decimal (s: str) = case s.to_int:
-        just x -> bounded x
-        nil -> builtin::abort "expected decimal"
-
     // All powers through 10^12 are exact binary64 integers.
     my scales = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6,
                   1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12]
@@ -69,9 +70,10 @@ my run_fit() =
         if result > 1.0e12 or result < (-1.0e12): builtin::abort "number out of range"
         else: result
 
-    my parse exponents (s: str) = case s.to_int:
-        just n -> 1.0 * bounded n
-        nil ->
+    my parse exponents (s: str) =
+        my (valid, n) = builtin::str_decimal s
+        if valid: 1.0 * bounded n
+        else:
             my x = s.trim
             if missing x: builtin::abort "missing numeric field"
             // Prefer a lowercase separator even in a malformed mixed field.

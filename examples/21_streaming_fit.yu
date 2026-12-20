@@ -9,11 +9,11 @@ my train = path train_name
 my test = path test_name
 
 // Simple, unquoted decimals. Bound the inputs before conversion to binary64.
-my decimal (s: str) = case s.to_int:
-    just x ->
-        if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
-        else: x
-    nil -> builtin::abort "expected decimal"
+my decimal(s: str) =
+    my (valid, x) = builtin::str_decimal s
+    if not valid: builtin::abort "expected decimal"
+    if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
+    else: x
 my parse (s: str) =
     my x = s.trim
     case x.split_once ".":
