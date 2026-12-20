@@ -336,3 +336,73 @@ fn full_frame_import_preserves_styles_and_each_formula_span() {
         assert_eq!(part(yu, f, "yu_"), "$ x $");
     }
 }
+
+#[test]
+fn successful_formulas_propagate_imports_and_size_review_through_their_macros() {
+    let tex = r"\newcommand{\A}{\bigl(\dfrac12\bigr)}
+\newcommand{\B}{\A}
+\begin{document}
+\section{Test}
+あ $\B + \binom nk$.
+
+$\tfrac12+\unknown$.
+
+$\left\|x\right\|$.";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("use std::mark::ams::math::{*, binom, dfrac}\n"));
+    assert!(yu.contains("my texmA = '$(dfrac(1,2))$"));
+    let items = &d["map"]["items"];
+    assert_eq!(items[1]["review"], json!(["automatic delimiter size"]));
+    assert_eq!(items[2]["review"], json!(["literal TeX"]));
+    assert!(items[3]["review"].is_null());
+    let fs = &d["map"]["math"]["formulas"];
+    assert_eq!(part(yu, &fs[0], "yu_"), r"$ \texmB;+binom(n,k) $");
+    assert_eq!(part(tex, &fs[0]["uses"][0], ""), r"\B");
+    assert_eq!(part(yu, &fs[0]["uses"][0], "yu_"), "texmB");
+    assert_eq!(fs[1]["reason"], r"unsupported command: \unknown");
+    assert_eq!(part(yu, &fs[2], "yu_"), "$ lr(|| x ||) $");
+}
+
+#[test]
+fn shadowed_commands_and_control_symbols_do_not_gain_builtin_meanings() {
+    let tex = r"\renewcommand{\alpha}{x}
+\renewcommand{\bigr}{x}
+\renewcommand{\dfrac}[1]{#1}
+\renewcommand{\|}{x}
+\def\,{x}
+\begin{document}
+\section{Test}
+$\boldsymbol{\alpha}$ $\bigl(x\bigr)$ $\dfrac{y}$ $\|x\|$ $x\,y$";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(!yu.contains("std::mark::ams::math"));
+    let fs = &d["map"]["math"]["formulas"];
+    assert_eq!(fs[0]["reason"], r"invalid argument: \boldsymbol");
+    assert_eq!(fs[1]["reason"], r"shadowed delimiter: \bigr");
+    assert_eq!(part(yu, &fs[2], "yu_"), "$ texmdfrac(y) $");
+    assert_eq!(fs[3]["reason"], r"unsupported macro: \|");
+    assert_eq!(fs[4]["reason"], r"unsupported macro: \,");
+}
+
+#[test]
+fn explicit_ams_imports_and_escaped_number_sign_render_together() {
+    use std::{path::PathBuf, thread};
+    use yu_core::yumark::latex;
+    let d = draft(
+        r"\section{Test}
+$\dfrac12+\binom nk+\|x\|+\# A$",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r##"$ dfrac(1,2)+binom(n,k)+lr(|| x ||)+"#"A $"##));
+    let main = PathBuf::from("main.yu");
+    let files = [(main.clone(), yu.into())].into();
+    let text = thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(move || latex(&main, &files))
+        .unwrap()
+        .join()
+        .unwrap()
+        .unwrap_or_else(|e| panic!("{e}\n{yu}"));
+    assert!(text.contains(r"\#"), "{text}");
+}

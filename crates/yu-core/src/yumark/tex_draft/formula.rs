@@ -1,6 +1,8 @@
 //! Translate only whole formulas with a known meaning. No TeX expansion or
 //! evaluation occurs here. The only executable names come from lookup and
 //! the one parameter of an approved definition.
+mod alphabet;
+mod fences;
 mod symbols;
 #[cfg(test)]
 mod tests;
@@ -10,6 +12,8 @@ mod text;
 pub(super) struct Translation {
     pub text: String,
     pub uses: Vec<Usage>,
+    pub ams: std::collections::BTreeSet<&'static str>,
+    pub normalized_size: bool,
 }
 
 #[derive(Debug)]
@@ -57,9 +61,11 @@ enum End {
     Brace,
     Argument,
     Dollar,
-    Fence { open: char, scalable: bool },
+    Fence {
+        close: &'static str,
+        prefix: Option<&'static str>,
+    },
     Array,
-    Paired(&'static str, bool),
 }
 
 const UNSUPPORTED: &str = "unsupported syntax";
@@ -100,100 +106,6 @@ impl<'s> Formula<'s, '_> {
         out.push_str(text);
     }
 
-    fn fence(&mut self, open: char, scalable: bool, depth: usize) -> Result<(), String> {
-        // A literal parenthesis after a named symbol must not turn that
-        // symbol into a function call. Generated calls emit their own '('.
-        if open == '('
-            && self
-                .out
-                .text
-                .chars()
-                .rev()
-                .take_while(|c| c.is_alphabetic())
-                .take(2)
-                .count()
-                > 1
-        {
-            self.emit(" ");
-        }
-        self.emit(match open {
-            '{' => "lr(brace.l ",
-            '[' => "[",
-            _ => "(",
-        });
-        self.row(End::Fence { open, scalable }, depth + 1)?;
-        self.emit(if open == '{' {
-            " brace.r)"
-        } else if self.s[..self.at].ends_with(']') {
-            "]"
-        } else {
-            ")"
-        });
-        Ok(())
-    }
-
-    fn close_fence(&mut self, open: char, scalable: bool, comma: bool) -> Result<bool, String> {
-        if scalable {
-            if !self
-                .rest()
-                .strip_prefix(r"\right")
-                .is_some_and(|s| !s.starts_with(|ch: char| ch.is_ascii_alphabetic()))
-            {
-                return Ok(false);
-            }
-            if (self.lookup)("right")?.is_some() {
-                return Err(UNSUPPORTED.into());
-            }
-            self.at += r"\right".len();
-            self.space();
-        }
-        let closed = match open {
-            '{' => self.consume(r"\}"),
-            _ => {
-                (open == '(' || comma) && self.consume(")")
-                    || (open == '[' || comma) && self.consume("]")
-            }
-        };
-        if scalable && !closed {
-            return Err(UNSUPPORTED.into());
-        }
-        Ok(closed)
-    }
-
-    fn paired(&mut self, name: &str, scalable: bool, depth: usize) -> Result<(), String> {
-        let (close, left, right) = match name {
-            "lVert" => ("rVert", "lr(|| ", " ||)"),
-            "lvert" => ("rvert", "abs(", ")"),
-            "langle" => ("rangle", "lr(⟨", "⟩)"),
-            "lfloor" => ("rfloor", "lr(⌊", "⌋)"),
-            "lceil" => ("rceil", "lr(⌈", "⌉)"),
-            "Vert" if scalable => ("Vert", "lr(|| ", " ||)"),
-            "vert" if scalable => ("vert", "abs(", ")"),
-            _ => return Err(UNSUPPORTED.into()),
-        };
-        self.emit(left);
-        self.row(End::Paired(close, scalable), depth + 1)?;
-        self.emit(right);
-        Ok(())
-    }
-
-    fn take_command(&mut self, name: &str) -> Result<bool, String> {
-        if let Some(tail) = self
-            .rest()
-            .strip_prefix('\\')
-            .and_then(|s| s.strip_prefix(name))
-            && !tail.starts_with(|c: char| c.is_ascii_alphabetic())
-        {
-            if (self.lookup)(name)?.is_some() {
-                return Err(UNSUPPORTED.into());
-            }
-            self.at += 1 + name.len();
-            Ok(true)
-        } else {
-            Ok(false)
-        }
-    }
-
     fn array(&mut self, depth: usize) -> Result<(), String> {
         self.space();
         if !self.consume("{l}") || (self.lookup)("end")?.is_some() {
@@ -223,23 +135,7 @@ impl<'s> Formula<'s, '_> {
                 End::Formula => self.rest().is_empty(),
                 End::Argument | End::Brace => self.consume("}"),
                 End::Dollar => self.consume("$"),
-                End::Fence { open, scalable } => self.close_fence(open, scalable, comma)?,
-                End::Paired(close, true) => {
-                    if self.take_command("right")? {
-                        self.space();
-                        if !(if close == "|" {
-                            self.consume("|")
-                        } else {
-                            self.take_command(close)?
-                        }) {
-                            return Err(UNSUPPORTED.into());
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
-                End::Paired(close, false) => self.take_command(close)?,
+                End::Fence { close, prefix } => self.close_fence(close, prefix, comma)?,
                 End::Array => self.consume(r"\\") || self.consume(r"\end{array}"),
             };
             if done {
@@ -249,7 +145,7 @@ impl<'s> Formula<'s, '_> {
             }
             if self.consume(",") {
                 if end == End::Argument {
-                    return Err(UNSUPPORTED.into());
+                    return Err("ambiguous comma in argument".into());
                 }
                 comma = true;
                 self.emit(",");
@@ -311,7 +207,7 @@ impl<'s> Formula<'s, '_> {
         match c {
             '\\' => return self.command(depth, single),
             '#' if self.parameter && self.consume("1") => self.emit(r"\arg;"),
-            '(' | '[' if !single => return self.fence(c, false, depth),
+            '(' | '[' if !single => return self.fence(&s[..1], None, depth),
             '{' if !single => {
                 self.emit("lr(");
                 self.row(End::Brace, depth + 1)?;
@@ -329,7 +225,7 @@ impl<'s> Formula<'s, '_> {
             '*' => self.emit("∗"),
             '/' => self.emit("slash"),
             '，' => self.emit("\"，\""),
-            _ => return Err(UNSUPPORTED.into()),
+            _ => return Err(format!("unsupported syntax: {c}")),
         }
         Ok(())
     }
@@ -339,12 +235,18 @@ impl<'s> Formula<'s, '_> {
         let s = self.rest();
         let n = s.bytes().take_while(u8::is_ascii_alphabetic).count();
         if n == 0 {
-            if !single && self.consume("{") {
-                return self.fence('{', false, depth);
-            } else if self.consume(" ") || self.consume("\n") || self.consume("\r\n") {
-                self.emit("\" \"");
-            } else {
-                return Err(UNSUPPORTED.into());
+            let c = s.chars().next().ok_or("incomplete control symbol")?;
+            self.at += c.len_utf8();
+            if matches!(c, '{' | '|' | ',' | '#') && (self.lookup)(&s[..1])?.is_some() {
+                return Err(format!("unsupported macro: \\{c}"));
+            }
+            match c {
+                '{' | '|' if !single => return self.fence(&self.s[start..self.at], None, depth),
+                ',' => self.emit("thin"),
+                '#' => self.emit("\"#\""),
+                ' ' | '\n' => self.emit("\" \""),
+                '\r' if self.consume("\n") => self.emit("\" \""),
+                _ => return Err(format!("unsupported control symbol: \\{c}")),
             }
             return Ok(());
         }
@@ -382,83 +284,47 @@ impl<'s> Formula<'s, '_> {
             return Ok(());
         }
         if single {
-            return Err(UNSUPPORTED.into());
+            return Err(format!("unsupported argument: {command}"));
+        }
+        const AMS: [&str; 7] = [
+            "dfrac", "tfrac", "binom", "dbinom", "tbinom", "overset", "underset",
+        ];
+        if let Some(&import) = AMS.iter().find(|&&f| f == name) {
+            self.out.ams.insert(import);
+            return self.call(import, 2, depth, command);
         }
         match name {
-            "frac" | "sqrt" | "overline" | "underline" | "hat" | "tilde" => {
-                self.emit(name);
-                self.emit("(");
-                self.argument(depth + 1, false, command)?;
-                if name == "frac" {
-                    self.emit(",");
-                    self.argument(depth + 1, false, command)?;
-                }
-                self.emit(")");
-            }
+            "frac" => self.call("frac", 2, depth, command)?,
+            "sqrt" | "overline" | "underline" | "hat" | "tilde" | "widehat" | "widetilde"
+            | "bar" => self.call(name, 1, depth, command)?,
             "text" => self.text(depth)?,
-            "lvert" | "lVert" | "langle" | "lfloor" | "lceil" => self.paired(name, false, depth)?,
-            "left" => {
-                self.space();
-                let open = if self.consume("(") {
-                    '('
-                } else if self.consume("[") {
-                    '['
-                } else if self.consume(r"\{") {
-                    '{'
-                } else if self.consume("|") {
-                    self.emit("abs(");
-                    self.row(End::Paired("|", true), depth + 1)?;
-                    self.emit(")");
-                    return Ok(());
-                } else {
-                    for pair in [
-                        "lvert", "lVert", "vert", "Vert", "langle", "lfloor", "lceil",
-                    ] {
-                        if self.take_command(pair)? {
-                            return self.paired(pair, true, depth);
-                        }
-                    }
-                    return Err(format!("unsupported syntax: {command}"));
-                };
-                self.fence(open, true, depth)?;
+            "lvert" | "lVert" | "langle" | "lfloor" | "lceil" => {
+                self.fence(command, None, depth)?
             }
-            "operatorname" | "mathrm" | "mathcal" | "mathbb" | "mathsf" | "begin" => {
-                self.space();
-                let arg = if self.consume("{") {
-                    let (arg, _) = self.rest().split_once('}').ok_or(UNSUPPORTED)?;
-                    self.at += arg.len() + 1;
-                    arg
-                } else if self.rest().starts_with(|c: char| c.is_ascii_alphabetic()) {
-                    self.at += 1;
-                    &self.s[self.at - 1..self.at]
-                } else {
-                    return Err(format!("invalid argument: {command}"));
-                };
-                if arg.is_empty() || !arg.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                    return Err(format!("invalid argument: {command}"));
-                }
-                match name {
-                    "begin" if arg == "array" => self.array(depth)?,
-                    "begin" => return Err(format!("unsupported environment: {arg}")),
-                    "operatorname" => self.emit(&format!("op(\"{arg}\")")),
-                    "mathrm" => self.emit(&format!("\"{arg}\"")),
-                    _ => {
-                        if arg.len() > 1 {
-                            self.emit("lr(");
-                        }
-                        for i in 0..arg.len() {
-                            let c = symbols::letter(name, &arg[i..=i])
-                                .ok_or_else(|| format!("invalid argument: {command}"))?;
-                            self.emit(&c.to_string());
-                        }
-                        if arg.len() > 1 {
-                            self.emit(")");
-                        }
-                    }
-                }
-            }
+            "left" | "bigl" | "Bigl" | "biggl" | "Biggl" => self.sized_fence(name, depth)?,
+            "operatorname" | "mathrm" | "mathcal" | "mathbb" | "mathsf" | "mathfrak" | "mathbf"
+            | "boldsymbol" | "mathscr" | "begin" => self.simple_argument(name, command, depth)?,
             _ => return Err(format!("unsupported command: {command}")),
         }
+        Ok(())
+    }
+
+    fn call(
+        &mut self,
+        name: &str,
+        arity: usize,
+        depth: usize,
+        command: &str,
+    ) -> Result<(), String> {
+        self.emit(name);
+        self.emit("(");
+        for i in 0..arity {
+            if i > 0 {
+                self.emit(",");
+            }
+            self.argument(depth + 1, false, command)?;
+        }
+        self.emit(")");
         Ok(())
     }
 }

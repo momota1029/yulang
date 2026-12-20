@@ -107,6 +107,13 @@ pub(super) fn render(
     let mut source = String::from(
         "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\nuse std::mark::ams::theorem::*\nuse std::mark::bibliography::*\nuse std::mark::article::*\n",
     );
+    if !render.ams.is_empty() {
+        // The standard module loader needs a glob to load this submodule.
+        // Select its used functions explicitly, as in std::mark::ams.
+        source.push_str("use std::mark::ams::math::{*, ");
+        source.push_str(&render.ams.into_iter().collect::<Vec<_>>().join(", "));
+        source.push_str("}\n");
+    }
     if slides {
         source.push_str("use std::mark::beamer::*\n\nmy tex_fit(n: int, d: _ -> [typography] rows) = with_size(fragment d, n)\n");
     }
@@ -166,6 +173,7 @@ struct Renderer<'a> {
     labels: BTreeMap<&'a str, Option<String>>,
     keys: BTreeSet<String>,
     review: BTreeSet<&'static str>,
+    ams: BTreeSet<&'static str>,
 }
 
 impl Renderer<'_> {

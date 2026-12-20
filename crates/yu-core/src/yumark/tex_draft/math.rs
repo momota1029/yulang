@@ -84,6 +84,10 @@ impl Renderer<'_> {
                         " $"
                     }
                 };
+                if body.normalized_size {
+                    self.review.insert("automatic delimiter size");
+                }
+                self.ams.extend(&body.ams);
                 let uses = usages(&body, self.offset(f.inner), out.len());
                 out.push_str(&body.text);
                 out.push_str(suffix);

@@ -162,3 +162,95 @@ fn operators_and_vertical_pairs_keep_scripts_and_delimiters() {
     });
     assert!(hidden.is_err());
 }
+
+#[test]
+fn thin_space_and_paired_norms_keep_scripts_and_delimiter_sizes() {
+    for (tex, expected, normalized) in [
+        (r"\|x\|_p\,y", "lr(|| x ||)_p thin y", false),
+        (r"\left\|\lvert x\rvert\right\|", "lr(|| abs(x) ||)", false),
+        (r"\bigl\|v\bigr\|", "lr(|| v ||)", true),
+        (r"\Bigl[\biggl(x\biggr),a\Bigr)", "[(x),a)", true),
+        (r"\Biggl\langle x,y\Biggr\rangle", "lr(⟨x,y⟩)", true),
+        (
+            r"\bigl\{x\mid y\bigr\}",
+            "lr(brace.l x mid y brace.r)",
+            true,
+        ),
+        (r"\biggl|x\biggr|", "abs(x)", true),
+        (r"\,(\# A)", "thin (\"#\"A)", false),
+    ] {
+        let out = translate(tex, false, &mut |_| Ok(None)).unwrap();
+        assert_eq!(out.text, expected, "{tex}");
+        assert_eq!(out.normalized_size, normalized, "{tex}");
+    }
+    for invalid in [
+        r"\|x",
+        r"\|\|",
+        r"\|x\rVert",
+        r"\bigl(x\Bigr)",
+        r"\Bigl(x)",
+        r"\bigl(x\bigr]",
+        r"\Bigl\|x\Bigr|",
+        r"\left\|x\|",
+    ] {
+        assert!(simple(invalid).is_err(), "{invalid}");
+    }
+    assert_eq!(
+        simple(r"\!x").unwrap_err(),
+        r"unsupported control symbol: \!"
+    );
+    assert_eq!(simple(r"\|x").unwrap_err(), r"missing delimiter: \|");
+    assert_eq!(simple("x^^2").unwrap_err(), "invalid argument: ^");
+}
+
+#[test]
+fn alphabets_require_literal_letters_or_one_known_greek_symbol() {
+    for (tex, expected) in [
+        (r"\mathfrak{g}\mathbf{X}_i", "frak(g)bold(X)_i"),
+        (
+            r"\mathbf{a2}+\mathscr{AB}",
+            "lr(bold(a)bold(2))+lr(scr(A)scr(B))",
+        ),
+        (r"\mathsf{Az9}", "lr(𝖠 𝗓 𝟫)"),
+        (r"\boldsymbol{\alpha}+\boldsymbol\Gamma", "𝜶+𝜞"),
+        (r"\boldsymbol{\epsilon}+\boldsymbol{\varphi}", "𝝐+𝝋"),
+        (r"\boldsymbol{Az0}", "lr(𝑨 𝒛 𝟎)"),
+        (
+            r"\bar x+\widehat{x+y}+\widetilde{a_i}",
+            "bar(x)+widehat(x+y)+widetilde(a_i)",
+        ),
+        (
+            r"\downarrow\triangle\uparrow\longmapsto\Longrightarrow\Longleftarrow\rtimes\odot\diamond\dashv",
+            "↓△↑⟼⟹⟸⋊⊙⋄⊣",
+        ),
+    ] {
+        assert_eq!(simple(tex).as_deref(), Ok(expected), "{tex}");
+    }
+    for invalid in [
+        r"\mathscr{x}",
+        r"\mathfrak{0}",
+        r"\boldsymbol{\triangle}",
+        r"\boldsymbol{\alpha X}",
+        r"\mathbf{x+y}",
+        r"\mathbf{\alpha}",
+        r"\mathbf{#1}",
+        r"\mathfrak{x_1}",
+        r"\widehat{}",
+    ] {
+        assert!(simple(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn ams_calls_are_fixed_arity_and_only_imported_when_emitted() {
+    for name in [
+        "binom", "dbinom", "tbinom", "dfrac", "tfrac", "overset", "underset",
+    ] {
+        let tex = format!("\\{name}{{x}}{{y}}_i");
+        let body = translate(&tex, false, &mut |_| Ok(None)).unwrap();
+        assert_eq!(body.text, format!("{name}(x,y)_i"));
+        assert_eq!(body.ams.into_iter().collect::<Vec<_>>(), [name]);
+        assert!(simple(&format!("\\{name}{{x}}")).is_err());
+        assert!(simple(&format!("\\{name}{{x,y}}z")).is_err());
+    }
+}

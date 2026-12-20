@@ -73,18 +73,21 @@ impl<'a> Catalog<'a> {
     }
 
     pub fn translate(&mut self, s: &str) -> Result<Translation, String> {
-        let body = formula::translate(s, false, &mut |name| self.lookup(name))?;
-        self.check_calls(s, &body)?;
+        let mut body = formula::translate(s, false, &mut |name| self.lookup(name))?;
+        self.check_calls(s, &mut body)?;
         Ok(body)
     }
 
     // A TeX argument is token substitution. A Yumark argument becomes
     // one math value. In #1^2, for example, {a+b} must not turn into (a+b)^2.
     // Bound the transitive cost even for previously cached, shared branches.
-    fn check_calls(&self, source: &str, out: &Translation) -> Result<(usize, usize), String> {
+    fn check_calls(&self, source: &str, out: &mut Translation) -> Result<(usize, usize), String> {
         let mut depth = 0;
         let mut bytes = out.text.len();
         for u in &out.uses {
+            let body = self.cache[&u.name].as_ref().unwrap();
+            out.ams.extend(&body.ams);
+            out.normalized_size |= body.normalized_size;
             let (d, n) = self.costs[&u.name];
             depth = depth.max(d + 1);
             bytes = bytes.saturating_add(n);
@@ -135,8 +138,8 @@ impl<'a> Catalog<'a> {
             formula::translate(decl.body, decl.arity == 1, &mut |n| self.lookup(n))
         };
         self.active.remove(name);
-        let translated = translated.and_then(|t| {
-            let cost = self.check_calls(decl.body, &t)?;
+        let translated = translated.and_then(|mut t| {
+            let cost = self.check_calls(decl.body, &mut t)?;
             self.costs.insert(name.to_owned(), cost);
             Ok(t)
         });
@@ -221,7 +224,7 @@ fn operator(body: &str) -> Option<Translation> {
     }
     Some(Translation {
         text: format!("op(\"{name}\"){suffix}"),
-        uses: vec![],
+        ..Translation::default()
     })
 }
 
@@ -295,9 +298,18 @@ fn declaration(line: &str, end: usize) -> Option<(&str, Result<Decl<'_>, String>
             .bytes()
             .take_while(u8::is_ascii_alphabetic)
             .count();
-        tail.split_at(1 + n)
+        if n == 0 && tail.len() > 1 {
+            tail.split_at(1 + tail[1..].chars().next()?.len_utf8())
+        } else {
+            tail.split_at(1 + n)
+        }
     };
     let name = key.trim().strip_prefix('\\')?;
+    // Control symbols cannot become Yumark identifiers. Their declarations
+    // still shadow the corresponding built-in spacing and delimiters.
+    if matches!(name, "," | "|" | "#" | "{" | "}") {
+        return Some((name, Err(format!("unsupported macro: \\{name}")), ""));
+    }
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic()) {
         return None;
     }

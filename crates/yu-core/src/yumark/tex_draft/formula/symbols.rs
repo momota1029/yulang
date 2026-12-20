@@ -58,6 +58,16 @@ pub(super) fn atom(name: &str) -> Option<&'static str> {
         "cap" => "∩",
         "to" | "rightarrow" => "→",
         "leftarrow" => "←",
+        "downarrow" => "↓",
+        "uparrow" => "↑",
+        "triangle" => "△",
+        "longmapsto" => "⟼",
+        "Longrightarrow" => "⟹",
+        "Longleftarrow" => "⟸",
+        "rtimes" => "⋊",
+        "odot" => "⊙",
+        "diamond" => "⋄",
+        "dashv" => "⊣",
         "Rightarrow" => "⇒",
         "times" => "×",
         "cdot" => "⋅",
@@ -130,6 +140,7 @@ pub(super) fn atom(name: &str) -> Option<&'static str> {
         "arctan" => "op(\"arctan\")",
         "sinh" => "op(\"sinh\")",
         "cosh" => "op(\"cosh\")",
+        "coth" => "op(\"coth\")",
         "tanh" => "op(\"tanh\")",
         "exp" => "op(\"exp\")",
         "dim" => "op(\"dim\")",
@@ -144,15 +155,34 @@ pub(super) fn atom(name: &str) -> Option<&'static str> {
     })
 }
 
-pub(super) fn letter(name: &str, arg: &str) -> Option<char> {
-    let letters = match name {
-        "mathbb" => "𝔸𝔹ℂ𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄ℕ𝕆ℙℚℝ𝕊𝕋𝕌𝕍𝕎𝕏𝕐ℤ",
-        "mathcal" => "𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵",
-        "mathsf" => "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹",
+// Non-contiguous alphabets and the alternate Greek glyphs have their
+// own code points rather than a fixed offset from the Latin/Greek base.
+pub(super) fn letter(name: &str, c: char) -> Option<char> {
+    let (input, output) = match (name, c) {
+        ("mathbb", 'A'..='Z') => {
+            return "𝔸𝔹ℂ𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄ℕ𝕆ℙℚℝ𝕊𝕋𝕌𝕍𝕎𝕏𝕐ℤ"
+                .chars()
+                .nth(c as usize - 'A' as usize);
+        }
+        ("mathcal", 'A'..='Z') => {
+            return "𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵"
+                .chars()
+                .nth(c as usize - 'A' as usize);
+        }
+        ("mathsf", 'A'..='Z') => ('A', '𝖠'),
+        ("mathsf", 'a'..='z') => ('a', '𝖺'),
+        ("mathsf", '0'..='9') => ('0', '𝟢'),
+        ("boldsymbol", 'A'..='Z') => ('A', '𝑨'),
+        ("boldsymbol", 'a'..='z') => ('a', '𝒂'),
+        ("boldsymbol", '0'..='9') => ('0', '𝟎'),
+        ("boldsymbol", 'Α'..='Ω') => ('Α', '𝜜'),
+        ("boldsymbol", 'α'..='ω') => ('α', '𝜶'),
+        ("boldsymbol", 'ϵ') => return Some('𝝐'),
+        ("boldsymbol", 'ϑ') => return Some('𝝑'),
+        ("boldsymbol", 'ϕ') => return Some('𝝓'),
+        ("boldsymbol", 'ϱ') => return Some('𝝔'),
+        ("boldsymbol", 'ϖ') => return Some('𝝕'),
         _ => return None,
     };
-    let [c @ b'A'..=b'Z'] = *arg.as_bytes() else {
-        return None;
-    };
-    letters.chars().nth((c - b'A') as usize)
+    char::from_u32(output as u32 + (c as u32 - input as u32))
 }
