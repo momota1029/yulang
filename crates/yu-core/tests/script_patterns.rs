@@ -401,6 +401,48 @@ fn duplicate_binders_and_wrong_shapes_are_errors() {
 }
 
 #[test]
+fn separate_scalar_stages_bind_the_latest_name_without_losing_the_first_input() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"pub f (x:int) (x:bool) = x
+pub partial = f 7
+pub plain x x = x
+pub compact(x:int)(x:bool) = x
+pub explicit = \x -> \y -> y
+f ({say "first"; 1}) ({say "second"; true})
+partial false
+plain false 9
+compact(2)(true)"#;
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("f".into(), Some("int -> bool -> bool".into())),
+            ("partial".into(), Some("bool -> bool".into())),
+            ("plain".into(), Some("any -> 'a -> 'a".into())),
+            ("compact".into(), Some("int -> bool -> bool".into())),
+            ("explicit".into(), Some("any -> 'a -> 'a".into())),
+        ]
+    );
+    let mut stdout = Vec::new();
+    assert_eq!(
+        script.run(&mut stdout, 100).unwrap(),
+        ["true", "false", "9", "true"]
+    );
+    assert_eq!(stdout, b"first\nsecond\n");
+
+    let invalid_first = "pub f (x:int) (x:bool) = x\nf false true";
+    assert_eq!(
+        compile(invalid_first).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+    let duplicate = "pub f ((x,x)) = x\nf (1,true)";
+    let issue = compile(duplicate).err().unwrap();
+    assert_eq!(issue.cause, Cause::Duplicate("x".into()));
+    let second = duplicate.match_indices('x').nth(1).unwrap().0;
+    assert_eq!(issue.range, second..second + 1);
+}
+
+#[test]
 fn local_product_binders_must_be_distinct_before_specialization() {
     for source in [
         "our go p = {my (x,x) = p; x}\n0",

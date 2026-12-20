@@ -428,6 +428,7 @@ fn solve_component(
                 params.insert(receiver.name.clone(), id);
                 args.push((id, if f.params.is_empty() { now } else { g.row() }));
             }
+            let mut scalar_stages = None;
             for (index, param) in f.params.iter().enumerate() {
                 let stage = if index + 1 == f.params.len() {
                     now
@@ -441,7 +442,16 @@ fn solve_component(
                     &mut defaults,
                     param,
                     stage,
-                    (false, &mut variables),
+                    (false, &mut variables, || {
+                        *scalar_stages.get_or_insert_with(|| {
+                            lexical.is_none()
+                                && f.receiver.is_none()
+                                && f.local_loop.is_none()
+                                && !f.recursive.get()
+                                && f.clauses.is_empty()
+                                && f.params.iter().all(is_single_scalar_stage)
+                        })
+                    }),
                 )? {
                     Ok(id) => id,
                     Err(e) => return Some(Err(e)),
@@ -633,6 +643,41 @@ fn solve_component(
     Some(Ok(schemes))
 }
 
+// §2.1. Each independently written scalar argument is one lambda
+// binder, not another name in a product pattern or a shared call tail.
+fn is_single_scalar_stage(param: &Param) -> bool {
+    let Param::Pattern {
+        node,
+        optional_record: false,
+        computation: false,
+        ..
+    } = param
+    else {
+        return false;
+    };
+    let mut parts = node.children();
+    let Some(head) = parts.next() else {
+        return false;
+    };
+    if head.kind() != K::IdentifierPattern || !tokens(&head).map(|t| t.kind()).eq([K::Identifier]) {
+        return false;
+    }
+    if let Some(ann) = parts.next()
+        && (ann.kind() != K::PatternTypeAnnotation
+            || parts.next().is_some()
+            || !one(&ann, K::TypeExpression).is_ok_and(|ty| {
+                ty.first_child().is_none()
+                    && tokens(&ty).map(|t| t.kind()).eq([K::Identifier])
+                    && identifier(&ty).is_ok_and(|name| Base::from_name(&name).is_some())
+            }))
+    {
+        return false;
+    }
+    node.ancestors()
+        .find(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail))
+        .is_some_and(|stage| stage.children().count() == 1)
+}
+
 // Lambda scope starts with the captured environment. Its header has
 // already been checked for duplicates, so it can shadow outer bindings.
 fn bind_parameter(
@@ -642,7 +687,11 @@ fn bind_parameter(
     defaults: &mut Vec<products::Fallback>,
     param: &Param,
     stage: Id,
-    (shadow, variables): (bool, &mut HashMap<String, Id>),
+    (shadow, variables, allow_scalar_rebinding): (
+        bool,
+        &mut HashMap<String, Id>,
+        impl FnOnce() -> bool,
+    ),
 ) -> Option<Check<Id>> {
     let id = match param {
         Param::Unit => {
@@ -718,8 +767,19 @@ fn bind_parameter(
             } else {
                 g.port()
             };
-            if name != "_" && params.insert(name, id).is_some() && !shadow {
-                return None;
+            if name != "_" {
+                use std::collections::hash_map::Entry;
+                match params.entry(name) {
+                    Entry::Vacant(p) => {
+                        p.insert(id);
+                    }
+                    Entry::Occupied(mut p) => {
+                        if !shadow && !allow_scalar_rebinding() {
+                            return None;
+                        }
+                        p.insert(id);
+                    }
+                }
             }
             id
         }
@@ -1245,7 +1305,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                                 &mut defaults,
                                 &Param::read(pat),
                                 stage,
-                                (true, &mut variables),
+                                (true, &mut variables, || false),
                             )? {
                                 Ok(id) => id,
                                 Err(e) => {
@@ -1376,7 +1436,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             &mut defaults,
                             &Param::read(pat),
                             latent,
-                            (true, &mut HashMap::new()),
+                            (true, &mut HashMap::new(), || false),
                         )? {
                             Ok(id) => id,
                             Err(e) => {

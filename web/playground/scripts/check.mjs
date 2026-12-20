@@ -229,6 +229,22 @@ assert.equal(bindingRejected.start, bindingByte);
 assert.equal(bindingRejected.end, bindingByte + 1);
 assert.deepEqual(JSON.parse(bindingSession.run_edit(bindingByte, bindingByte + 1, "y")).roots, ["7"]);
 
+const scalarStages = run(`pub f (x:int) (x:bool) = x
+pub partial = f 3
+pub plain x x = x
+f ({say "first"; 1}) ({say "second"; true})
+partial false
+plain false 9`);
+assert.equal(scalarStages.error, null);
+assert.deepEqual(scalarStages.types, [
+    ["f", "int -> bool -> bool"],
+    ["partial", "bool -> bool"],
+    ["plain", "any -> 'a -> 'a"],
+]);
+assert.deepEqual(scalarStages.roots, ["true", "false", "9"]);
+assert.equal(scalarStages.stdout, "first\nsecond\n");
+assert.equal(run("pub f ((x,x)) = x\nf (1,true)").error.message, 'Duplicate("x")');
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99
