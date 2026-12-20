@@ -903,3 +903,41 @@ fn builtin_positions_are_evaluated_left_to_right_once() {
 say: builtin::str_index_range_raw(trace "abcd", trace 1, trace 3)"#;
     assert_eq!(run(src).1, "abcd\n1\n3\nbc\n");
 }
+
+#[test]
+fn line_fold_can_be_reused_and_visits_the_final_fragment_once() {
+    let src = r#"my s = "a\nb\n"
+my count = s.lines.fold 0
+count (\n t -> n + 1)
+count (\n t -> n + t.len)
+"".lines.fold 0 (\n _ -> n + 1)
+"\n\n".lines.fold [] (\xs t -> xs + [t])
+"x\r\n🍎\ré".lines.fold [] (\xs t -> xs + [t])"#;
+    assert_eq!(
+        run(src).0,
+        [
+            "3",
+            "4",
+            "1",
+            r#"["\n", "\n", ""]"#,
+            r#"["x\r\n", "🍎\re\u{301}"]"#
+        ]
+    );
+}
+
+#[test]
+fn line_fold_resumes_each_choice_and_respects_early_exit() {
+    let branches = r#"my s = "A\nB\nC"
+my step acc line =
+    if line == "A\n": acc + (each ["a", "b"])
+    else: acc + line
+(s.lines.fold "" step).list"#;
+    assert_eq!(run(branches).0, [r#"["aB\nC", "bB\nC"]"#]);
+    let stop = r#"my s = "a\nb\n"
+act stop:
+    our done: str -> never
+catch s.lines.fold "" (\a t -> {say t; stop::done t}):
+    stop::done t, _ -> t
+    x -> x"#;
+    assert_eq!(run(stop), (vec![r#""a\n""#.into()], "a\n\n".into()));
+}

@@ -23,7 +23,9 @@ impl List {
         std::iter::from_fn(move || {
             loop {
                 match next.take().or_else(|| pending.pop())? {
-                    x @ (Node::One(_) | Node::Floats(_) | Node::Leaf(_)) => return Some(x),
+                    x @ (Node::One(_) | Node::Floats(_) | Node::Lines(_) | Node::Leaf(_)) => {
+                        return Some(x);
+                    }
                     Node::Link { left, right, .. } => {
                         pending.push(right.0.as_deref()?);
                         next = left.0.as_deref();
@@ -44,6 +46,7 @@ impl Node {
             Node::One(v) => std::slice::from_ref(v),
             Node::Leaf(items) => items.as_ref(),
             Node::Floats(xs) => xs.view(),
+            Node::Lines(xs) => xs.values(),
             Node::Link { .. } => unreachable!("only leaves are visited"),
         }
     }

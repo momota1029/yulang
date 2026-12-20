@@ -62,6 +62,7 @@ impl List {
                     }
                 }
                 Node::Floats(xs) => out.extend_from_slice(xs),
+                Node::Lines(_) => return None,
                 Node::Link { .. } => unreachable!("only leaves are visited"),
             }
         }
