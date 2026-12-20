@@ -6,6 +6,10 @@ use std::sync::Arc;
 
 pub(super) struct Lines {
     text: Arc<str>,
+    // A file block stops at its last LF. Its suffix is passed separately.
+    complete_end: Option<usize>,
+    // Only the first completed line can start in a preceding block.
+    first: Option<Arc<str>>,
     pub(super) len: usize,
     values: OnceCell<Rc<[Value]>>,
 }
@@ -14,9 +18,51 @@ impl List {
     pub(in super::super) fn lines(text: Arc<str>) -> Self {
         Self(Some(Rc::new(Node::Lines(Lines {
             len: Self::line_count(&text),
+            complete_end: None,
+            first: None,
             text,
             values: OnceCell::new(),
         }))))
+    }
+
+    // LineWalk.applyBlock. Keep the current block alive for its fold only.
+    // With no LF, append a fragment without copying the previous fragments.
+    pub(in super::super) fn line_block(&self, text: &Arc<str>) -> Option<(Self, Self)> {
+        let Some(last) = text.rfind('\n') else {
+            let rest = if text.is_empty() {
+                self.clone()
+            } else {
+                self.append(&Self::one(Value::Text(text.clone())))?
+            };
+            return Some((Self::default(), rest));
+        };
+        let end = last + 1;
+        let rest = if end == text.len() {
+            Self::default()
+        } else {
+            Self::one(Value::Text(text[end..].into()))
+        };
+        let first = if self.len() == 0 {
+            None
+        } else {
+            let mut joined = String::new();
+            for part in self.slice() {
+                let Value::Text(fragment) = part else {
+                    return None;
+                };
+                joined.push_str(fragment);
+            }
+            joined.push_str(&text[..=text.find('\n')?]);
+            Some(joined.into())
+        };
+        let rows = Lines {
+            text: text.clone(),
+            complete_end: Some(end),
+            first,
+            len: Self::line_count(text) - 1,
+            values: OnceCell::new(),
+        };
+        Some((Self(Some(Rc::new(Node::Lines(rows)))), rest))
     }
 
     pub(in super::super) fn line_count(text: &str) -> usize {
@@ -28,6 +74,9 @@ impl Lines {
     // A resumed continuation may revisit an earlier row. Recover its
     // byte position from the immutable source, without saving an index.
     pub(super) fn start(&self, row: usize) -> Option<usize> {
+        if row >= self.len {
+            return None;
+        }
         if row == 0 {
             return Some(0);
         }
@@ -39,20 +88,34 @@ impl Lines {
 
     // A trailing LF leaves one more step at text.len(), even for CRLF.
     pub(super) fn step(&self, byte: usize) -> Option<(Value, Option<usize>)> {
+        if self.complete_end.is_some_and(|end| byte >= end) {
+            return None;
+        }
         let tail = self.text.get(byte..)?;
         let next = tail.find('\n').map(|i| byte + i + 1);
         let line = &self.text[byte..next.unwrap_or(self.text.len())];
-        Some((Value::Text(line.into()), next))
+        let value = if byte == 0
+            && let Some(head) = &self.first
+        {
+            head.clone()
+        } else {
+            line.into()
+        };
+        Some((
+            Value::Text(value),
+            next.filter(|&end| Some(end) != self.complete_end),
+        ))
     }
 
     pub(super) fn values(&self) -> &Rc<[Value]> {
         self.values.get_or_init(|| {
-            let empty = self.text.is_empty() || self.text.ends_with('\n');
-            self.text
-                .split_inclusive('\n')
-                .chain(empty.then_some(""))
-                .map(|line| Value::Text(line.into()))
-                .collect()
+            let mut next = Some(0);
+            std::iter::from_fn(|| {
+                let (v, after) = self.step(next?)?;
+                next = after;
+                Some(v)
+            })
+            .collect()
         })
     }
 }
@@ -69,6 +132,39 @@ mod tests {
             panic!("line view expected")
         };
         lines
+    }
+
+    #[test]
+    fn block_boundaries_preserve_every_line_and_repeated_seeks() {
+        let text = "🍎\r\n\nx\ry\ne\u{301}\n終";
+        for (i, _) in text.char_indices() {
+            for (j, _) in text.char_indices().filter(|(j, _)| *j >= i) {
+                let mut pending = List::default();
+                let mut lines = Vec::new();
+                let mut walks = Walks::default();
+                for block in [&text[..i], &text[i..j], &text[j..]] {
+                    let (rows, rest) = pending.line_block(&block.into()).unwrap();
+                    pending = rest;
+                    let walked: Vec<_> = (0..rows.len())
+                        .map(|i| walks.at(1, &rows, i).unwrap())
+                        .collect();
+                    assert_eq!(walks.at(1, &rows, rows.len()), None);
+                    if !walked.is_empty() {
+                        assert!(view(&rows).values.get().is_none());
+                        assert_eq!(walks.at(1, &rows, 0).as_ref(), walked.first());
+                    }
+                    assert_eq!(rows.slice(), walked);
+                    lines.extend(walked);
+                }
+                let mut last = String::new();
+                for part in pending.slice() {
+                    let Value::Text(part) = part else { panic!() };
+                    last.push_str(part);
+                }
+                lines.push(Value::Text(last.into()));
+                assert_eq!(lines, List::lines(text.into()).slice());
+            }
+        }
     }
 
     #[test]

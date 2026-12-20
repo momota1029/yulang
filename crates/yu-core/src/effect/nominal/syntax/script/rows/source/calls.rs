@@ -8,22 +8,25 @@ impl Graph {
     pub(super) fn primitive(&mut self, op: crate::recursive::branch::primitive::Op) -> Id {
         use crate::recursive::branch::primitive::Op;
         let (inputs, outputs) = op.signature();
+        let mut output = |ty| {
+            if op.list_result() {
+                let id = self.port();
+                self.pin_list(id, Bound::scalar(ty), true);
+                id
+            } else {
+                self.literal(Bound::scalar(ty))
+            }
+        };
         let mut result = if op == Op::Encode {
             // The VM slot holds the representation, not the public type.
             products::opaque(self, text::BYTES, true)
         } else if let [ty] = outputs {
-            if op.list_result() {
-                let id = self.port();
-                self.pin_list(id, Bound::scalar(*ty), true);
-                id
-            } else {
-                self.literal(Bound::scalar(*ty))
-            }
+            output(*ty)
         } else {
             let fields = outputs
                 .iter()
                 .enumerate()
-                .map(|(i, &ty)| (Field::Index(i), self.literal(Bound::scalar(ty))))
+                .map(|(i, &ty)| (Field::Index(i), output(ty)))
                 .collect();
             let tuple = self.port();
             self.product(tuple, fields, true);

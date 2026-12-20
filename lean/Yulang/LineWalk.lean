@@ -76,4 +76,34 @@ theorem blocks_eq {σ : Type} (step : σ → Bytes → σ) (s : σ) (blocks : Li
       (rows [] blocks.flatten).foldl step s := by
   rw [← List.foldl_flatten, feed_eq, fold_eq]
 
+-- Move the LF test out of the user's fold. The second component
+-- contains the unfinished suffix in the same reverse order as feed.
+def splitBlock (pending : Bytes) : Bytes → List Bytes × Bytes
+  | [] => ([], pending)
+  | b :: bs =>
+    if b = 10 then
+      let later := splitBlock [] bs
+      ((b :: pending).reverse :: later.1, later.2)
+    else splitBlock (b :: pending) bs
+
+def applyBlock {σ : Type} (step : σ → Bytes → σ) (state : σ × Bytes) (bs : Bytes) :
+    σ × Bytes :=
+  let parts := splitBlock state.2 bs
+  (parts.1.foldl step state.1, parts.2)
+
+theorem applyBlock_eq {σ : Type} (step : σ → Bytes → σ) (state : σ × Bytes) (bs : Bytes) :
+    applyBlock step state bs = bs.foldl (feed step) state := by
+  induction bs generalizing state with
+  | nil => rfl
+  | cons b bs ih =>
+    rw [List.foldl_cons, ← ih]
+    by_cases h : b = 10 <;> simp [applyBlock, splitBlock, feed, h]
+
+theorem splitBlocks_eq {σ : Type} (step : σ → Bytes → σ) (s : σ) (blocks : List Bytes) :
+    finish step (blocks.foldl (applyBlock step) (s, [])) =
+      (rows [] blocks.flatten).foldl step s := by
+  rw [show applyBlock step = fun state bs => bs.foldl (feed step) state from
+    funext fun state => funext (applyBlock_eq step state)]
+  exact blocks_eq step s blocks
+
 end Yulang.LineWalk

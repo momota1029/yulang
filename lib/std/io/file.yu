@@ -44,21 +44,17 @@ pub read_chunk(path: std::text::path::path, start: int, size: int) =
 // are joined once, even if the line spans many chunks.
 pub fold_lines(path: std::text::path::path, z, f) =
     my $pos = 0
+    my $answer = z
     my empty: list str = []
-    my $current = (z, empty)
-    my step = \(state, pending) (part: str) ->
-        if builtin::str_line_count part == 2:
-            my line = if builtin::length pending == 0: part else: builtin::str_join (pending + [part]) ""
-            (f state line, empty)
-        else:
-            (state, if part == "": pending else: pending + [part])
+    my $pending = empty
     for _ in 0..:
         my (block, next_pos) = std::io::file::read_chunk path $pos 65536
         if block == "": last
+        my (rows, rest) = builtin::str_line_block $pending block
         &pos = next_pos
-        &current = (builtin::str_lines block).fold $current step
-    my (answer, rest) = $current
-    f answer (builtin::str_join rest "")
+        &pending = rest
+        &answer = rows.fold $answer f
+    f $answer (builtin::str_join $pending "")
 
 pub read_at(path: std::text::path::path, r) =
     case std::io::file::file::read_at (path, r):

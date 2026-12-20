@@ -2524,6 +2524,8 @@ run_cmd do
 #print axioms Yulang.LineWalk.last_line
 #print axioms Yulang.LineWalk.feed_eq
 #print axioms Yulang.LineWalk.blocks_eq
+#print axioms Yulang.LineWalk.applyBlock_eq
+#print axioms Yulang.LineWalk.splitBlocks_eq
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact

@@ -10,7 +10,8 @@ fn chunk_and_fold_infer_without_a_loop_in_the_importer() {
     let lib = Prelude::standard().unwrap();
     let src = r#"our read p i n = std::io::file::read_chunk p i n
 our raw p i n = std::io::file::file::read_chunk (p,i,n)
-our count p = std::io::file::fold_lines p 0 (\n line -> n+1)"#;
+our count p = std::io::file::fold_lines p 0 (\n line -> n+1)
+our fold p z f = std::io::file::fold_lines p z f"#;
     let (_, types) = lib.inspect_script(src.into()).unwrap();
     assert_eq!(
         types
@@ -21,9 +22,15 @@ our count p = std::io::file::fold_lines p 0 (\n line -> n+1)"#;
             "std::text::path::path -> int -> int -> [file, std::io::file::io_err] (str, int)",
             "std::text::path::path -> int -> int -> [file] result (str, int) std::io::file::io_err",
             "std::text::path::path -> [file, std::io::file::io_err] int",
+            "std::text::path::path -> 'a -> (('a | 'b) -> ['e] str -> ['e1] 'b) -> ['e, 'e1, file, std::io::file::io_err] 'b",
         ]
     );
     for bad in [
+        // Import the file library, then demand the private operation at
+        // a user site. An unused definition can defer name resolution.
+        r#"our read p = std::io::file::read_text p
+my empty: list str = []
+my xs = builtin::str_line_block empty "x""#,
         "our bad p = std::io::file::read_chunk p true 1",
         "our bad p = std::io::file::file::read_chunk (p,0,2..<5)",
         "our bad p = std::io::file::fold_lines p 0 (\\n (line: int) -> n+line)",

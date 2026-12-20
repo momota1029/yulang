@@ -1,5 +1,5 @@
-//! VM primitives for standard-library functions. A call writes one
-//! scalar, a fixed product of scalars, or one immutable list. The Yulang
+//! VM primitives for standard-library functions. A call writes scalars
+//! or immutable lists, with one common slot kind per call. The Yulang
 //! wrappers own the public option constructors and branch on success.
 use super::{Slot, Value, choices::Choices, handlers::Kind, lists::List};
 use crate::{interval::Base, recursive::branch::Union};
@@ -49,6 +49,7 @@ pub(crate) enum Op {
     LineCount,
     LineBounds,
     Lines,
+    LineBlock,
     SliceRange,
     SplitRange,
     Repeat,
@@ -97,7 +98,11 @@ impl Op {
     }
 
     pub fn list_input(self, index: usize) -> bool {
-        index == 0 && matches!(self, Self::DecodeLossy | Self::Join | Self::Decimals)
+        index == 0
+            && matches!(
+                self,
+                Self::DecodeLossy | Self::Join | Self::Decimals | Self::LineBlock
+            )
     }
 
     pub fn list_result(self) -> bool {
@@ -107,7 +112,7 @@ impl Op {
         }
         matches!(
             self,
-            Self::Split | Self::Lines | Self::Encode | Self::Decimals
+            Self::Split | Self::Lines | Self::LineBlock | Self::Encode | Self::Decimals
         )
     }
 
@@ -121,6 +126,7 @@ impl Op {
             Self::SplitRange => (&[Str, Int, Int], &[Str, Str]),
             Self::LineBounds => (&[Str, Int], &[Int, Int]),
             Self::Lines => (&[Str], &[Str]),
+            Self::LineBlock => (&[Str, Str], &[Str, Str]),
             Self::Trim | Self::TrimStart | Self::TrimEnd => (&[Str], &[Str]),
             Self::WordPrefix | Self::Repeat => (&[Str, Int], &[Str]),
             Self::LineExtent => (&[Str], &[Int, Int]),
@@ -335,6 +341,15 @@ impl Call {
                 };
                 put(1, Slot::scalar(Value::Num(end.into())))?;
                 Value::Num(start.into())
+            }
+            Op::LineBlock => {
+                let Slot::List(pending) = inputs.get(self.args[0])? else {
+                    return None;
+                };
+                let (rows, rest) = pending.line_block(text(1)?)?;
+                put(0, Slot::List(rows))?;
+                put(1, Slot::List(rest))?;
+                return Some(Ok(()));
             }
             Op::Lines => {
                 put(0, Slot::List(List::lines(text(0)?.clone())))?;

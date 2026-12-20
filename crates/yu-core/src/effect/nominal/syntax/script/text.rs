@@ -544,6 +544,11 @@ impl Driver<'_> {
     }
 
     pub(super) fn resolve_primitive(&self, name: &str, site: &Node) -> Option<Primitive> {
+        if name == "str_line_block" {
+            let file = self.bundled.loaded.get("std::io::file")?;
+            return (site.ancestors().last().as_ref() == Some(file))
+                .then_some(Primitive::LineBlock);
+        }
         if name == "reference_rows" && self.link?.in_bundled_program(site) {
             return Some(Primitive::ReferenceRows);
         }
@@ -686,18 +691,17 @@ impl Driver<'_> {
         let result = self.cells.len();
         self.steps
             .push(Step::Primitive(Box::new(Call { op, args, result })));
-        if op.list_result() {
-            let element = op.signature().1[0];
-            let seed = match element {
-                Base::Str => product::text(""),
-                Base::Int => Expr::Literal(Value::Num(0.into())),
-                _ => unreachable!(),
-            };
-            let i = self.list_slot(seed);
-            self.list_writers.insert(i, lists::Writer::Fixed(element));
-            return Data::Sequence(i);
-        }
         let mut allocate = |&ty: &Base| {
+            if op.list_result() {
+                let seed = match ty {
+                    Base::Str => product::text(""),
+                    Base::Int => Expr::Literal(Value::Num(0.into())),
+                    _ => unreachable!(),
+                };
+                let i = self.list_slot(seed);
+                self.list_writers.insert(i, lists::Writer::Fixed(ty));
+                return Data::Sequence(i);
+            }
             let slot = self.transfer_cell(match ty {
                 Base::Str => product::text(""),
                 Base::Bool => Expr::Literal(Value::Bit(false)),
