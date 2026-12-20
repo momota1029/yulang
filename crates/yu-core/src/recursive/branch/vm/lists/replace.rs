@@ -1,6 +1,6 @@
 //! IndexedUpdate.replace_eq. An indexed write must preserve older
 //! aliases and the columns captured by a suspended continuation.
-use super::{List, Node, Value};
+use super::{List, Node, Value, integers::word};
 
 impl List {
     // The caller has already checked the index. Halving bounds the stack
@@ -8,6 +8,13 @@ impl List {
     pub(super) fn replace(&self, i: usize, value: &Value) -> Option<Self> {
         let len = self.len();
         if len <= 16 {
+            if let Some(Node::Ints(xs)) = self.0.as_deref()
+                && let Some(x) = word(value)
+            {
+                let mut words = xs.to_vec();
+                *words.get_mut(i)? = x;
+                return Some(Self::ints(words));
+            }
             let mut items = self.slice().to_vec();
             *items.get_mut(i)? = value.clone();
             return Some(Self::leaf(items));
@@ -16,12 +23,17 @@ impl List {
         let (left, right) = match self.0.as_deref()? {
             Node::Link { left, right, .. } if left.len() == mid => (left.clone(), right.clone()),
             // A leaf can be split into two views without copying its data.
-            Node::Leaf(_) | Node::Floats(_) | Node::Lines(_) => {
+            Node::Leaf(_) | Node::Ints(_) | Node::Floats(_) | Node::Lines(_) => {
                 (self.trim(0, len - mid)?, self.trim(mid, 0)?)
             }
             // Normalize an unbalanced append chain once. Future indexed
             // writes to the result can follow its existing half splits.
-            Node::Link { .. } => return Self::leaf(self.slice().to_vec()).replace(i, value),
+            Node::Link { .. } => {
+                let xs = self
+                    .collect_words()
+                    .unwrap_or_else(|| Self::leaf(self.slice().to_vec()));
+                return xs.replace(i, value);
+            }
             Node::One(_) => unreachable!(),
         };
         if i < mid {

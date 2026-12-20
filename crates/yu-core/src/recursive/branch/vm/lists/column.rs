@@ -22,7 +22,10 @@ pub(super) fn concat<'a>(
     let mut packed = false;
     let len = rows.iter().try_fold(0usize, |n, &i| {
         let xs = list(i)?;
-        packed |= matches!(xs.0.as_deref(), Some(super::Node::Floats(_)));
+        packed |= matches!(
+            xs.0.as_deref(),
+            Some(super::Node::Floats(_) | super::Node::Ints(_))
+        );
         n.checked_add(xs.len())
     })?;
     // Preserve sharing for wide rows, large numbers and unbounded data.

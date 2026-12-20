@@ -15,8 +15,11 @@ mod dense;
 pub(crate) use dense::{Dense, Linear, Operand};
 mod equality;
 mod floats;
+mod integers;
 mod lines;
 mod memo;
+mod packed;
+use packed::Packed;
 mod replace;
 pub(crate) use memo::Memo;
 mod walk;
@@ -134,6 +137,7 @@ pub(crate) enum Op {
     Pack(Vec<usize>),
     // Chosen only after checking the final representation mask.
     PackFloats(Vec<usize>),
+    PackInts(Vec<usize>),
     FlattenFloats(usize),
     // A checked, variable-length column of private string inputs.
     Texts(Rc<[std::sync::Arc<str>]>),
@@ -206,6 +210,7 @@ impl Instruction {
         let sequence = |i| list(i) && mask(i).is_some();
         match &mut self.op {
             Op::Dense(d) => d.prepare(out, list(self.to), mask, list),
+            Op::PackInts(_) if out != int => false,
             Op::PackFloats(_) | Op::FlattenFloats(_) if out != Union::atom(Base::Float) => false,
             Op::Flatten(i) | Op::FlattenFloats(i) => {
                 if !list(self.to) || !feeds(*i, true) {
@@ -256,12 +261,14 @@ impl Instruction {
             }
             Op::Range(a, b) => fits(int) && input(*a, int) && input(*b, int),
             Op::Texts(_) => fits(Union::atom(Base::Str)),
-            Op::Pack(xs) | Op::PackFloats(xs) => {
+            Op::Pack(xs) | Op::PackFloats(xs) | Op::PackInts(xs) => {
                 if !xs.iter().all(|&i| feeds(i, false)) {
                     return false;
                 }
                 if out == Union::atom(Base::Float) && xs.len() > 1 {
                     self.op = Op::PackFloats(std::mem::take(xs));
+                } else if out == int && xs.len() > 1 {
+                    self.op = Op::PackInts(std::mem::take(xs));
                 }
                 true
             }
@@ -307,10 +314,10 @@ impl Instruction {
         if matches!(self.op, Op::Walk(..)) && matches!(root.as_ref(), Node::Lines(_)) {
             return false;
         }
-        if let Node::Floats(xs) = root.as_ref() {
-            let Some(&x) = xs.get(i) else { return false };
+        if matches!(root.as_ref(), Node::Floats(_) | Node::Ints(_)) {
+            let Some(x) = root.read(i) else { return false };
             choices.before_write(cells, self.to).unwrap();
-            cells[self.to] = Slot::scalar(Value::float(x));
+            cells[self.to] = Slot::scalar(x);
             return true;
         }
         if root.item(i).is_none() {
@@ -355,11 +362,7 @@ impl Instruction {
                 }
                 Slot::List(List::floats(data))
             }
-            Op::Flatten(i) => {
-                let xs = list(*i)?;
-                xs.slice();
-                Slot::List(xs.clone())
-            }
+            Op::Flatten(i) => Slot::List(list(*i)?.flat_column()),
             Op::Alias(xs) => Slot::List(list(*xs)?.clone()),
             Op::Trim {
                 source,
@@ -387,7 +390,7 @@ impl Instruction {
                     None => List::one(x.clone()),
                 })
             }
-            Op::Pack(xs) => Slot::List(
+            Op::Pack(xs) | Op::PackInts(xs) => Slot::List(
                 if let Some(m) = memo
                     && (2..=memo::MAX_ITEMS).contains(&xs.len())
                 {
@@ -396,6 +399,10 @@ impl Instruction {
                         items.push(values(i)?);
                     }
                     m.chunk(items.iter().copied())
+                } else if matches!(self.op, Op::PackInts(_))
+                    && let Some(words) = xs.iter().map(|&i| integers::word(values(i)?)).collect()
+                {
+                    List::ints(words)
                 } else {
                     List::leaf(
                         xs.iter()
@@ -404,16 +411,7 @@ impl Instruction {
                     )
                 },
             ),
-            Op::Range(a, b) => {
-                let mut x = number(*a)?.clone();
-                let end = number(*b)?;
-                let mut out = Vec::new();
-                while &x <= end {
-                    out.push(Value::Num(x.clone()));
-                    x += 1;
-                }
-                Slot::List(List::leaf(out))
-            }
+            Op::Range(a, b) => Slot::List(List::range(number(*a)?, number(*b)?)),
             Op::Append(a, b) => {
                 let (xs, ys) = (list(*a)?, list(*b)?);
                 Slot::List(match memo {
@@ -463,7 +461,7 @@ impl Instruction {
                 let pos = usize::try_from(key).ok()?;
                 let (start, end) = walks.segment(self.to, sizes, pos)?;
                 let source = list(*values)?;
-                if matches!(source.0.as_deref(), Some(Node::Floats(_))) {
+                if matches!(source.0.as_deref(), Some(Node::Floats(_) | Node::Ints(_))) {
                     return Some(Exit::Return(Slot::List(
                         source.trim(start, source.len().checked_sub(end)?)?,
                     )));
@@ -527,10 +525,14 @@ impl Instruction {
                     copy[i] = f64::from_bits(*bits);
                     return Some(Exit::Return(Slot::List(List::floats(copy))));
                 }
-                if let Exit::Abort(msg) = fatal::checked_index(xs, key) {
+                // A successful borrowed lookup would force a packed leaf's
+                // entire Value view before every point update.
+                let Some(i) = usize::try_from(key).ok().filter(|&i| i < xs.len()) else {
+                    let Exit::Abort(msg) = fatal::checked_index(xs, key) else {
+                        return None;
+                    };
                     return Some(Exit::Abort(msg));
-                }
-                let i = usize::try_from(key).ok()?;
+                };
                 Slot::List(xs.replace(i, values(*item)?)?)
             }
         };
@@ -570,7 +572,8 @@ enum Node {
     // A singleton (in particular [x] + xs) needs only the node allocation.
     One(Value),
     Leaf(Chunk),
-    Floats(floats::Floats),
+    Floats(Packed<f64>),
+    Ints(Packed<i64>),
     Lines(lines::Lines),
     Link {
         len: usize,
@@ -603,6 +606,7 @@ impl List {
             Some(Node::One(_)) => 1,
             Some(Node::Leaf(xs)) => xs.len(),
             Some(Node::Floats(xs)) => xs.len(),
+            Some(Node::Ints(xs)) => xs.len(),
             Some(Node::Lines(xs)) => xs.len,
             Some(Node::Link { len, .. }) => *len,
         }
@@ -644,6 +648,10 @@ impl List {
             }
             match xs.0.as_deref()? {
                 Node::One(_) => unreachable!("nonempty proper subrange of one item"),
+                Node::Ints(xs) => {
+                    let part = Node::Ints(xs.part(start..end));
+                    out = out.append(&Self(Some(Rc::new(part))))?;
+                }
                 Node::Floats(xs) => {
                     let part = Node::Floats(xs.part(start..end));
                     out = out.append(&Self(Some(Rc::new(part))))?;
@@ -703,14 +711,16 @@ impl List {
     // them in order and construct at most one temporary scalar at a time.
     fn display_values(&self) -> impl Iterator<Item = Cow<'_, Value>> {
         self.leaves().flat_map(|leaf| {
-            let (items, packed): (&[Value], &[f64]) = match leaf {
-                Node::Floats(xs) => (&[], xs),
-                _ => (leaf.chunk(), &[]),
+            let (items, packed, ints): (&[Value], &[f64], &[i64]) = match leaf {
+                Node::Floats(xs) => (&[], xs, &[]),
+                Node::Ints(xs) => (&[], &[], xs),
+                _ => (leaf.chunk(), &[], &[]),
             };
             items
                 .iter()
                 .map(Cow::Borrowed)
                 .chain(packed.iter().map(|&x| Cow::Owned(Value::float(x))))
+                .chain(ints.iter().map(|&x| Cow::Owned(Value::Num(x.into()))))
         })
     }
 
@@ -720,11 +730,13 @@ impl List {
             Some(Node::One(v)) => std::slice::from_ref(v),
             Some(Node::Leaf(xs)) => xs,
             Some(Node::Floats(xs)) => xs.view(),
+            Some(Node::Ints(xs)) => xs.view(),
             Some(Node::Lines(xs)) => xs.values(),
             Some(Node::Link { len, flat, .. }) => flat.get_or_init(|| {
                 let mut out = Vec::with_capacity(*len);
                 for leaf in self.leaves() {
                     match leaf {
+                        Node::Ints(xs) => out.extend(xs.iter().map(|&x| Value::Num(x.into()))),
                         Node::Floats(xs) => out.extend(xs.iter().copied().map(Value::float)),
                         _ => out.extend_from_slice(leaf.chunk()),
                     }
@@ -750,11 +762,20 @@ impl fatal::Indexed for List {
 }
 
 impl Node {
+    fn read(&self, i: usize) -> Option<Value> {
+        match self {
+            Self::Floats(xs) => xs.get(i).copied().map(Value::float),
+            Self::Ints(xs) => xs.get(i).map(|&x| Value::Num(x.into())),
+            _ => self.item(i).cloned(),
+        }
+    }
+
     fn item(&self, i: usize) -> Option<&Value> {
         match self {
             Self::One(v) => (i == 0).then_some(v),
             Self::Leaf(xs) => xs.get(i),
             Self::Lines(xs) => (i < xs.len).then(|| &xs.values()[i]),
+            Self::Ints(xs) => (i < xs.len()).then(|| &xs.view()[i]),
             Self::Floats(xs) => (i < xs.len()).then(|| &xs.view()[i]),
             Self::Link { flat, .. } => flat.get()?.get(i),
         }

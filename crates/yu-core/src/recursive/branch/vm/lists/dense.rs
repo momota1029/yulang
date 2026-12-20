@@ -101,6 +101,9 @@ impl Kernel {
                         return None;
                     }
                 }
+                if self.base == Base::Int {
+                    return Some(Exit::Return(Slot::List(data.flat_column())));
+                }
                 if self.base != Base::Float {
                     data.slice();
                 }

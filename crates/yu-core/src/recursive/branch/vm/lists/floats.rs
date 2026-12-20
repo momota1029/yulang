@@ -1,47 +1,9 @@
-//! §3 and §4b. An immutable binary64 slice. A trim only moves the
-//! endpoints. Consumers requiring borrowed Values share one lazy view.
+//! §3 and §4b. Conversion to binary64 for arrays and dense kernels.
 use super::*;
-use std::ops::{Deref, Range};
-
-pub(super) struct Floats {
-    data: Rc<Vec<f64>>,
-    range: Range<usize>,
-    values: OnceCell<Box<[Value]>>,
-}
-
-impl Deref for Floats {
-    type Target = [f64];
-    fn deref(&self) -> &Self::Target {
-        &self.data[self.range.clone()]
-    }
-}
-
-impl Floats {
-    pub(super) fn part(&self, range: Range<usize>) -> Self {
-        let base = self.range.start;
-        Self {
-            data: self.data.clone(),
-            range: base + range.start..base + range.end,
-            values: OnceCell::new(),
-        }
-    }
-
-    pub(super) fn view(&self) -> &[Value] {
-        self.values
-            .get_or_init(|| self.iter().copied().map(Value::float).collect())
-    }
-}
 
 impl List {
     pub(super) fn floats(data: Vec<f64>) -> Self {
-        if data.is_empty() {
-            return Self::default();
-        }
-        Self(Some(Rc::new(Node::Floats(Floats {
-            range: 0..data.len(),
-            data: Rc::new(data),
-            values: OnceCell::new(),
-        }))))
+        Self((!data.is_empty()).then(|| Rc::new(Node::Floats(Packed::new(data)))))
     }
 
     // A mixed numeric source may have been widened by a later use.
@@ -61,6 +23,7 @@ impl List {
                         out.push(x.real()?)
                     }
                 }
+                Node::Ints(xs) => out.extend(xs.iter().map(|&x| x as f64)),
                 Node::Floats(xs) => out.extend_from_slice(xs),
                 Node::Lines(_) => return None,
                 Node::Link { .. } => unreachable!("only leaves are visited"),
@@ -77,20 +40,11 @@ impl List {
     }
 }
 
-impl Node {
-    pub(super) fn read(&self, i: usize) -> Option<Value> {
-        match self {
-            Self::Floats(xs) => xs.get(i).copied().map(Value::float),
-            _ => self.item(i).cloned(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn packed(xs: &List) -> &Floats {
+    fn packed(xs: &List) -> &Packed<f64> {
         let Some(Node::Floats(chunk)) = xs.0.as_deref() else {
             panic!("expected a packed column")
         };
@@ -102,17 +56,17 @@ mod tests {
         let x = List::floats(vec![1.0, -0.0, f64::from_bits(0x7ff0_0000_0000_0001), 4.0]);
         let trimmed = x.trim(1, 0).unwrap().trim(0, 1).unwrap();
         let y = trimmed.packed().unwrap();
-        assert!(Rc::ptr_eq(&packed(&x).data, &packed(&y).data));
+        assert!(packed(&x).shares(packed(&y)));
         assert_eq!(y.len(), 2);
         let data = y.as_floats().unwrap();
         assert_eq!(data[0].to_bits(), (-0.0f64).to_bits());
         assert_eq!(data[1].to_bits(), 0x7ff0_0000_0000_0001);
-        assert!(packed(&y).values.get().is_none());
+        assert!(!packed(&y).expanded());
         assert_eq!(
             y.slice(),
             [Value::float(-0.0), Value::Float(0x7ff0_0000_0000_0001)]
         );
-        assert!(packed(&x).values.get().is_none());
+        assert!(!packed(&x).expanded());
     }
 
     #[test]
@@ -149,7 +103,7 @@ mod tests {
         };
         assert!(flat.get().is_none());
         assert_eq!(displayed, joined.slice());
-        assert!(packed(&a).values.get().is_none());
-        assert!(packed(&copy).values.get().is_none());
+        assert!(!packed(&a).expanded());
+        assert!(!packed(&copy).expanded());
     }
 }

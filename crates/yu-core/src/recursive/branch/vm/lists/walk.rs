@@ -167,6 +167,11 @@ impl Cursor {
                     }
                     return Some(line);
                 }
+                Node::Ints(items) => {
+                    let v = Value::Num((*items.get(offset)?).into());
+                    self.advance(i, &node, offset, items.len());
+                    return Some(v);
+                }
                 Node::Floats(items) => {
                     let v = Value::float(*items.get(offset)?);
                     self.advance(i, &node, offset, items.len());

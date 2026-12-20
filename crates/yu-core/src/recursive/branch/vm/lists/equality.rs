@@ -12,7 +12,26 @@ impl List {
         {
             return true;
         }
-        self.chunks().flatten().eq(other.chunks().flatten())
+        if let (Some(Node::Ints(a)), Some(Node::Ints(b))) = (self.0.as_deref(), other.0.as_deref())
+        {
+            return a[..] == b[..];
+        }
+        self.integer_items().eq(other.integer_items())
+    }
+
+    // A packed leaf and a tagged leaf can denote the same integers.
+    // Preserve wide values by reference, without allocating per item.
+    fn integer_items(&self) -> impl Iterator<Item = Result<i64, &Value>> {
+        self.leaves().flat_map(|leaf| {
+            let (items, words): (&[Value], &[i64]) = match leaf {
+                Node::Ints(xs) => (&[], xs),
+                _ => (leaf.chunk(), &[]),
+            };
+            items
+                .iter()
+                .map(|v| super::integers::word(v).ok_or(v))
+                .chain(words.iter().copied().map(Ok))
+        })
     }
 
     // Links contain two nonempty children. Retain only pending right
@@ -23,7 +42,11 @@ impl List {
         std::iter::from_fn(move || {
             loop {
                 match next.take().or_else(|| pending.pop())? {
-                    x @ (Node::One(_) | Node::Floats(_) | Node::Lines(_) | Node::Leaf(_)) => {
+                    x @ (Node::One(_)
+                    | Node::Ints(_)
+                    | Node::Floats(_)
+                    | Node::Lines(_)
+                    | Node::Leaf(_)) => {
                         return Some(x);
                     }
                     Node::Link { left, right, .. } => {
@@ -45,6 +68,7 @@ impl Node {
         match self {
             Node::One(v) => std::slice::from_ref(v),
             Node::Leaf(items) => items.as_ref(),
+            Node::Ints(xs) => xs.view(),
             Node::Floats(xs) => xs.view(),
             Node::Lines(xs) => xs.values(),
             Node::Link { .. } => unreachable!("only leaves are visited"),
