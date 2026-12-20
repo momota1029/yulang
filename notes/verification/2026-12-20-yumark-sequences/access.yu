@@ -1,0 +1,28 @@
+my numbers n =
+    my $xs = []
+    for i in 0..<n: &xs = $xs + [i]
+    $xs
+
+my read(xs: list int, n: int, backward: bool) =
+    my $sum = 0
+    for i in 0..<n:
+        my index = if backward: n - 1 - i else: i
+        &sum = $sum + xs[index]
+    $sum
+
+my measure(n: int, backward: bool, packed: bool) =
+    my xs = numbers n
+    my start = std::time::clock::now().epoch_nanos
+    my result = if packed:
+        my a: array int = [..xs]
+        read a n backward
+    else:
+        read xs n backward
+    my dt = std::time::clock::now().epoch_nanos - start
+    say (backward, packed, result, dt)
+
+for pass in 0..<4:
+    for i in 0..<2:
+        my flip = pass == 1 or pass == 3
+        measure 32768 (i == 1) flip
+        measure 32768 (i == 1) (not flip)
