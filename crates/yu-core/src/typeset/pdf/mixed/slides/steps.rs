@@ -18,6 +18,62 @@ fn paragraph((page, step): (usize, usize)) -> Paragraph {
 }
 
 #[test]
+fn fractional_slide_keeps_the_same_frame_and_follows_small_print_pitch() {
+    let mut book = Book::symmetric(Settings {
+        width: 453.5433,
+        height: 255.1181,
+        margin_x: 28.,
+        margin_y: 10.,
+        leading: 13.6,
+        size: 11.,
+        ..Settings::default()
+    });
+    book.outside = 28.5433;
+    book.bottom = 10.1181;
+    book.frame = Some(super::super::book::TextFrame {
+        width: 397,
+        height: 235,
+        ascent: 880,
+        trim_open: true,
+    });
+    book.validate().unwrap();
+    let mut deck = [(0, 0), (1, 0), (1, 0)].map(paragraph);
+    deck[2].slide.as_mut().unwrap().panel = Some(Panel {
+        id: 0,
+        x: 400,
+        y: 10,
+        width: 53,
+        height: 210,
+        wrap: true,
+    });
+    let mut flow = super::Flow::new(&deck, &book, 2.).unwrap().unwrap();
+    let mut body = flow.begin(
+        *deck[0].slide.as_deref().unwrap(),
+        1.,
+        0,
+        std::num::NonZeroU32::new(9500),
+    );
+    let a = body.put(7040, 960, true, None, 397).unwrap();
+    let b = body.put(7040, 960, false, None, 397).unwrap();
+    let c = body.put(14000, 960, false, None, 397).unwrap();
+    assert_eq!(a.left, 28.);
+    assert_eq!(b.baseline - a.baseline, 9500);
+    assert_eq!(c.baseline - b.baseline, 960 + 1000 + 14000);
+    let next = flow.begin(*deck[1].slide.as_deref().unwrap(), 1., 0, None);
+    let band = next.band(a.baseline, 7040, 960, 10).unwrap();
+    assert_eq!((band.left, band.units), (28., 372));
+    deck[2]
+        .slide
+        .as_mut()
+        .unwrap()
+        .panel
+        .as_mut()
+        .unwrap()
+        .width += 1;
+    assert!(super::Flow::new(&deck, &book, 2.).is_err());
+}
+
+#[test]
 fn steps_are_contiguous_and_reset_at_each_slide() {
     let deck = [(0, 0), (0, 0), (0, 1), (0, 2), (1, 0), (2, 0), (2, 1)].map(paragraph);
     assert_eq!(slide_pages(&deck), [0..3, 3..4, 4..6]);

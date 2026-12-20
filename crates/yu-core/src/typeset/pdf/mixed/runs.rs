@@ -216,7 +216,7 @@ pub(super) fn reflow<'a>(
     };
     let mut area = flow
         .zip(p.slide.as_deref())
-        .map(|(flow, s)| flow.begin(*s, geo.scale, p.block.before));
+        .map(|(flow, s)| flow.begin(*s, geo.scale, p.block.before, p.line_pitch));
     let full = area.as_ref().map_or(geo.width.get(), |a| a.units(geo));
     let side = (f64::from(p.side_inset) / f64::from(geo.scale)).round() as u32;
     let text_width = full

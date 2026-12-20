@@ -2,7 +2,7 @@
 //! cursors. All exclusions are known before breaking the first body line,
 //! even if the corresponding panel occurs late in the source.
 use super::{Error, Geometry, Paragraph, book::Book, typeset};
-use std::ops::Range;
+use std::{num::NonZeroU32, ops::Range};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Panel {
@@ -88,11 +88,9 @@ impl Flow {
             return Ok(None);
         }
         let s = &book.settings;
-        if book.columns.is_some()
-            || s.margin_x != book.outside
-            || s.margin_x.fract() != 0.
-            || book.width().fract() != 0.
-        {
+        // Only the origin and measure participate in integer panel arithmetic.
+        // A physical sheet may leave a fractional remainder on the right.
+        if book.columns.is_some() || s.margin_x.fract() != 0. || book.width().fract() != 0. {
             return Err(error(0, "expected a single fixed-width slide frame"));
         }
         let mut masks: Vec<Vec<Panel>> = Vec::new();
@@ -150,7 +148,13 @@ impl Flow {
         self.counts.fill(0);
     }
 
-    pub fn begin(&mut self, slide: Slide, scale: f32, before: u32) -> Area<'_> {
+    pub fn begin(
+        &mut self,
+        slide: Slide,
+        scale: f32,
+        before: u32,
+        pitch: Option<NonZeroU32>,
+    ) -> Area<'_> {
         if self.current.is_none_or(|old| old.page != slide.page) {
             self.body = Cursor::default();
             self.panel = Cursor::default();
@@ -178,6 +182,12 @@ impl Flow {
                 &self.masks[slide.page][..],
             )
         };
+        // Small print may leave only a point between its cells. Reserve
+        // that clearance even when a tall object increases the line height.
+        let (leading, gap) = match pitch {
+            Some(n) => (u64::from(n.get()), self.gap.min(1_000)),
+            None => (self.leading, self.gap),
+        };
         Area {
             slide,
             x,
@@ -187,8 +197,8 @@ impl Flow {
             cursor,
             masks,
             scale,
-            leading: self.leading,
-            gap: self.gap,
+            leading,
+            gap,
             before: mpt(before),
             count: &mut self.counts[slide.page],
         }
@@ -552,15 +562,15 @@ mod tests {
             ..Default::default()
         });
         let mut flow = Flow::new(&paragraphs, &book, 2.).unwrap().unwrap();
-        let mut a = flow.begin(body, 1., 0);
+        let mut a = flow.begin(body, 1., 0, None);
         assert_eq!(a.band(110000, 16000, 2000, 300).unwrap().left, 232.);
         assert_eq!(a.put(16000, 2000, true, None, 656).unwrap().baseline, 48000);
-        let mut b = flow.begin(overlay, 1., 0);
+        let mut b = flow.begin(overlay, 1., 0, None);
         assert_eq!(
             b.put(16000, 2000, true, None, 720).unwrap().baseline,
             106000
         );
-        let mut a = flow.begin(body, 1., 0);
+        let mut a = flow.begin(body, 1., 0, None);
         assert_eq!(a.put(16000, 2000, true, None, 656).unwrap().baseline, 73000);
         assert_eq!(flow.counts, [3]);
     }

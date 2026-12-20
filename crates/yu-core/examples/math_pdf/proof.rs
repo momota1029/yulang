@@ -771,6 +771,12 @@ impl Layout<'_> {
             }
         }
         let (left, width, bottom) = book.preview_area();
+        // The editor indexes this pair by physical page, including overlays.
+        let left = if slides.is_empty() {
+            left
+        } else {
+            [book.settings.margin_x; 2]
+        };
         #[cfg(target_arch = "wasm32")]
         let sources = Vec::new();
         let frame = Frame {

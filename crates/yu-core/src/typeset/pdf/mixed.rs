@@ -857,7 +857,12 @@ pub fn layout_book_deferred<T: BookTarget>(
         None => index..index + 1,
     };
     for (index, count) in layout.into_iter().enumerate() {
-        let origin = book.left(index);
+        // Slide margins denote fixed left and right edges, even for furniture.
+        let origin = if slides.is_some() {
+            s.margin_x
+        } else {
+            book.left(index)
+        };
         let shown = titles.advance(std::iter::from_fn(|| {
             headings
                 .next_if(|(page, _)| *page == index)
