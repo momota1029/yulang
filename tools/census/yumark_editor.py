@@ -229,22 +229,32 @@ write_article manuscript::get()
 
 \fragment;
 """
+    def build(rev, fragment):
+        source = template.replace("FRAGMENT", fragment)
+        return send("build", rev, changes={"main.yu": source}, english=False)
+
     cases = [
         ("<mrow><mi>x</mi>", "unclosed MathML"),
+        ("<mrow></mrow>", "empty mrow"),
+        ("<mrow><mi>x</mi></mrow></mrow>", "unmatched MathML close"),
+        ("<mrow><mi>x<mn>1</mn></mi></mrow>", "extra child in mi"),
         ("</mrow>", "unmatched MathML close"),
         ("<mfrac><mi>x</mi></mfrac>", "missing child in mfrac"),
         ("<mrow><mi>x</mn></mrow>", "unsupported MathML element /mn"),
         ("<mover accent='true'><mi>x</mi><mspace width='1em'/></mover>", "unsupported math accent"),
-        ("<mrow><mi>x</mi></mrow>", None),
     ]
     for rev, (fragment, error) in enumerate(cases, 1):
-        source = template.replace("FRAGMENT", fragment)
-        reply = send("build", rev, changes={"main.yu": source}, english=False)
-        if error is None:
-            assert "error" not in reply, reply
-            assert text(send("pdf", rev)).startswith("𝑥")
-        else:
-            assert reply.get("error") == f'run: Abort("{error}")', reply
+        reply = build(rev, fragment)
+        assert reply.get("error") == f'run: Abort("{error}")', reply
+
+    valid = [
+        ("<mrow><mi>x</mi></mrow>", "𝑥"),
+        ("<mrow><mi>x</mi></mrow><mrow><mn>2</mn></mrow>", "𝑥2"),
+    ]
+    for rev, (fragment, prefix) in enumerate(valid, len(cases) + 1):
+        reply = build(rev, fragment)
+        assert "error" not in reply, reply
+        assert text(send("pdf", rev)).startswith(prefix)
 
 
 def check_protocol(send):

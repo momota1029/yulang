@@ -660,11 +660,13 @@ my is_annotation(p: frame) = p.tag == "mover" or p.tag == "munder"
 my finish(f: metrics, p: frame) = {
     my a = p.a
     my b = p.b
-    my size = em_at f p.level
     if p.tag == "mrow": finish_row f p
     else if a.id < 0: builtin::abort: "empty " + p.tag
-    else if is_arrow p: wide_arrow f size p.mark a b
-    else: finish_annotation f p size a b
+    else if b.id < 0 and (p.tag == "mi" or p.tag == "mn" or p.tag == "mo" or p.tag == "mtext"): a
+    else:
+        my size = em_at f p.level
+        if is_arrow p: wide_arrow f size p.mark a b
+        else: finish_annotation f p size a b
 }
 my finish_annotation(f: metrics, p: frame, size, a: box, b: box) = {
     if p.mark == "note" and is_annotation p:
@@ -679,10 +681,6 @@ my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
     else if b.id < 0:
         case p.tag:
             "msqrt" -> radical(f, size, p.level == 0, a)
-            "mtext" -> a
-            "mi" -> a
-            "mn" -> a
-            "mo" -> a
             _ -> builtin::abort: "missing child in " + p.tag
     else if p.tag == "mfrac" and p.mark == "stack": stack_box(f, size, p.level == 0, a, b)
     else if p.tag == "mfrac": frac(f, size, p.level == 0, a, b)
@@ -802,6 +800,10 @@ my pop_cells(xs: list int, count) = {
 my open_element(f: metrics, p: frame, word: str) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
+            "mi" -> raw
+            "mn" -> raw
+            "mo" -> raw
+            "mrow" -> raw
             "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
             "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
             "mfrac linethickness='0'" -> "mfrac"
@@ -883,8 +885,8 @@ my cell(p: frame) = {
 my dimensions(b: box) = at b.id b.width b.up + " " + b.down.show
 my blank_case(p: frame, row: frame, ancestors: list frame) =
     p.a.id < 0 and row.cols == 1 and ancestors[0].mark == "cases"
-my break_kind(parent: frame, p: frame, wrap, ancestors: list frame) =
-    my split = wrap and builtin::length ancestors == 1 and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
+my break_kind(parent: frame, p: frame, wrap, ancestors: list frame, implicit) =
+    my split = wrap and builtin::length ancestors == (if implicit: 0 else: 1) and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
     if not split: "" else if is_arrow p: "rel" else if p.tag == "mo": normalize_atom parent.atom p.atom else: ""
 my resume_row(level, prev: frame) =
     // Keep the left context for binary/unary classification.
@@ -912,8 +914,14 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $cells = []
     my words = m.mathml.split "<"
     my count = builtin::length words
+    // An initial <mrow> has the same level and style as the empty
+    // synthetic root. Recreate that parent on close instead of pushing
+    // a complete frame. The input may still contain subsequent siblings.
+    my outer = count > 1 and words[0] == "" and words[1] == "mrow>"
+    my $implicit = outer
+    my first = if outer: 2 else: 0
     my $skip = false
-    for i in 0..<count:
+    for i in first..<count:
         my word = words[i]
         my skip = $skip
         &skip = false
@@ -933,13 +941,17 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                     &top = p
                 else:
                     my prev = if closing:
-                        my (ancestor,rest) = pop_frame $parents
-                        &parents = rest
-                        ancestor
+                        if $implicit and builtin::length $parents == 0:
+                            &implicit = false
+                            start "mrow" level false
+                        else:
+                            my (ancestor,rest) = pop_frame $parents
+                            &parents = rest
+                            ancestor
                     else:
                         &skip = true
                         parent
-                    my kind = break_kind prev p wrap $parents
+                    my kind = break_kind prev p wrap $parents $implicit
                     my pending = if kind == "rel" or kind == "bin":
                         my gap = atom_gap level prev.atom kind
                         &whole = prefix_box $whole $space prev
@@ -957,7 +969,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                         my area = p.rows * p.cols
                         &cells = pop_cells $cells area
                     &top = next
-    if builtin::length $parents > 0: builtin::abort "unclosed MathML"
+    if $implicit or builtin::length $parents > 0: builtin::abort "unclosed MathML"
     // The initial mrow has no closing tag in the input.
     my last = finish_row f $top
     my head = $whole
