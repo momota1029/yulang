@@ -304,6 +304,23 @@ my {p:{x=4}} : {p:{x?:int}} = {p:{x:9,},}
 assert.equal(declarationDefaults.error, null);
 assert.deepEqual(declarationDefaults.roots, ["(2, 1, 7, 9)"]);
 assert.equal(declarationDefaults.stdout, "default\n");
+
+const omittedRecordOrder = run(String.raw`our f {x = {say "def"; 4}} z q = x + z + q
+our typed(z: int) = z
+say: f({say "first"; typed 1}, {say "second"; 2})
+say: f({}, {say "first"; typed 1}, {say "second"; 2})
+say: f({x: 8,}, {say "first"; typed 1}, {say "second"; 2})`);
+assert.equal(omittedRecordOrder.error, null);
+assert.equal(omittedRecordOrder.stdout, "def\nfirst\nsecond\n7\ndef\nfirst\nsecond\n7\nfirst\nsecond\n11\n");
+
+const omittedRecordAbort = run(String.raw`act stop:
+    our halt: () -> int
+our f {x = {say "def"; stop::halt()}} z = x + z
+our outer(a: [stop] _) = catch a: stop::halt(), k -> 99
+say: outer (f({say "pos"; 1}))
+say: outer (f({}, {say "pos"; 1}))`);
+assert.equal(omittedRecordAbort.error, null);
+assert.equal(omittedRecordAbort.stdout, "def\n99\ndef\n99\n");
 const lambdaDefault = run(String.raw`pub read() = (\p -> {my {x=2} = p; x}) {x:1,}
 pub omit() = (\p -> {my {x=2} = p; x}) {}
 (read(), omit())`);

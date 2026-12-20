@@ -504,3 +504,31 @@ our below(s: scale, limit) = {{ my w = {call}; w < limit }}"
         check(&source, &[("below", "scale -> float -> bool")]);
     }
 }
+
+#[test]
+fn omitted_c_style_record_runs_defaults_before_written_positionals() {
+    let source = r#"our f {x = {say "def"; 4}} z q = x + z + q
+our typed(z: int) = z
+say: f({say "first"; typed 1}, {say "second"; 2})
+say: f({}, {say "first"; typed 1}, {say "second"; 2})
+say: f({x: 8,}, {say "first"; typed 1}, {say "second"; 2})"#;
+    let mut stdout = Vec::new();
+    compile(source).run(&mut stdout, 128).unwrap();
+    assert_eq!(
+        stdout,
+        b"def\nfirst\nsecond\n7\ndef\nfirst\nsecond\n7\nfirst\nsecond\n11\n"
+    );
+}
+
+#[test]
+fn dropping_a_default_continuation_skips_written_positionals() {
+    let source = r#"act stop:
+    our halt: () -> int
+our f {x = {say "def"; stop::halt()}} z = x + z
+our outer(a: [stop] _) = catch a: stop::halt(), k -> 99
+say: outer (f({say "pos"; 1}))
+say: outer (f({}, {say "pos"; 1}))"#;
+    let mut stdout = Vec::new();
+    compile(source).run(&mut stdout, 128).unwrap();
+    assert_eq!(stdout, b"def\n99\ndef\n99\n");
+}

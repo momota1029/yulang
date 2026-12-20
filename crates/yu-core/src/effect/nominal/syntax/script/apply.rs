@@ -67,27 +67,38 @@ impl Driver<'_> {
                 // Unit is a known non-record first argument.
                 if optional {
                     callee = self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
+                    if matches!(callee, Data::Never(_)) {
+                        return Ok(callee);
+                    }
                 }
                 return self.supply(env, callee, Data::unit(), tail);
             }
             if optional {
                 let (_, first) = args.next().ok_or_else(|| unsupported(tail))?;
-                if callee.computation(1).is_some() || callee.param(1).is_none() {
-                    if plan == Some(true)
-                        || !self
-                            .record_argument(env, &first)
-                            .ok_or_else(|| unsupported(&first))?
-                    {
-                        callee =
-                            self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
+                let deferred = callee.computation(1).is_some() || callee.param(1).is_none();
+                let record = if plan == Some(true) {
+                    Some(false)
+                } else {
+                    self.record_argument(env, &first)
+                };
+                let omit = record == Some(false);
+                if omit {
+                    // The solved insertion is an application, not just an
+                    // argument shift. Bind defaults before the written argument.
+                    callee = self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
+                    if matches!(callee, Data::Never(_)) {
+                        return Ok(callee);
+                    }
+                }
+                if deferred {
+                    if !omit {
+                        // Do not evaluate a possible computation to find its shape.
+                        record.ok_or_else(|| unsupported(&first))?;
                     }
                     callee = self.single_argument(env, callee, first, tail)?;
                 } else {
-                    // A solved omission plan decides where the written
-                    // argument goes. A strict argument still runs before
-                    // any defaults of the inserted record.
                     let v = self.argument_value(env, first)?;
-                    if plan == Some(true) || !matches!(v, Data::Record(None, _)) {
+                    if !omit && !matches!(v, Data::Record(None, _)) {
                         callee =
                             self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
                     }
