@@ -292,7 +292,7 @@ impl Graph {
         }
         // First project the constraints with the conditional edges cut.
         // Width computes the remaining sources of possible absence.
-        let mut open = self.clone();
+        let mut open = self.snapshot();
         if !open.solve_inner()? {
             self.product_error = open.product_error;
             self.failed_bound = open.failed_bound;

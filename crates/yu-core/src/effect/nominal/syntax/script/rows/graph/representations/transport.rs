@@ -111,7 +111,7 @@ impl Graph {
             .filter_map(|&(p, i)| Some((*values.get(&p)?, i)))
             .collect();
         if !names.is_empty() {
-            Rc::make_mut(&mut self.dispatch).links.push((
+            self.dispatch.edit().links.push((
                 site.clone(),
                 Links {
                     root,
@@ -141,7 +141,7 @@ impl Graph {
         // order so equivalent openings compare equal across call sites.
         names.sort_unstable_by_key(|&(_, formal)| formal);
         if !names.is_empty() {
-            Rc::make_mut(&mut self.dispatch).links.push((
+            self.dispatch.edit().links.push((
                 site.clone(),
                 Links {
                     root,

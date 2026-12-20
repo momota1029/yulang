@@ -94,16 +94,14 @@ impl Graph {
     }
 
     pub(in super::super) fn representation_site(&mut self, i: Id, n: &Node) {
-        Rc::make_mut(&mut self.dispatch)
-            .occurrences
-            .push((i, n.clone()));
+        self.dispatch.edit().occurrences.push((i, n.clone()));
     }
 
     pub(in super::super) fn prepare_dispatch(&mut self, open: bool) -> Option<Arc<Cache>> {
         let Sites {
             occurrences: sites,
             links,
-        } = std::mem::take(Rc::make_mut(&mut self.dispatch));
+        } = std::mem::take(self.dispatch.edit());
         let dispatch = !sites.is_empty() || !links.is_empty();
         let cells = !open && !self.reference_centers.is_empty();
         if !dispatch && !cells {
@@ -478,8 +476,8 @@ fn a_probe_can_add_and_consume_sites_without_changing_the_source_graph() {
     g.representation_site(a, &node);
 
     let mut probe = g.probe();
-    assert!(Rc::ptr_eq(&g.origins, &probe.origins));
-    assert!(Rc::ptr_eq(&g.dispatch, &probe.dispatch));
+    assert!(std::ptr::eq(&*g.origins, &*probe.origins));
+    assert!(std::ptr::eq(&*g.dispatch, &*probe.dispatch));
     probe.producer_site(b, &node);
     probe.representation_site(b, &node);
     assert!(probe.origins.expressions.contains_key(&b));

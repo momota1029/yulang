@@ -99,7 +99,7 @@ impl Graph {
         if pending.is_empty() {
             return;
         }
-        let mut evidence = self.clone();
+        let mut evidence = self.snapshot();
         if evidence.solve_constraints() != Some(true) {
             for (value, target) in pending {
                 self.flow(value, target);

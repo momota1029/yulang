@@ -11,6 +11,7 @@ mod default_probe;
 mod default_reads;
 mod origins;
 mod positions;
+mod sites;
 mod weak_keys;
 pub(super) use origins::DemandSite;
 pub(super) use positions::Position;
@@ -147,9 +148,9 @@ pub(super) struct Graph {
     ports: Vec<Port>,
     // A speculative solve normally only reads the source witnesses.
     // Keep the propagated demands and all mutable constraints per graph.
-    origins: Rc<origins::Sites>,
+    origins: sites::SiteTable<origins::Sites>,
     demands: PortMap<DemandSite>,
-    dispatch: Rc<representations::Sites>,
+    dispatch: sites::SiteTable<representations::Sites>,
     // Direct source calls, keyed by (receiver, scalar input, answer).
     // Forwarded and inherited premises have no occurrence here.
     direct_inputs: HashMap<(Id, Id, Id), Node>,
@@ -832,8 +833,8 @@ impl Graph {
 
     // Resolving a pending call or method can itself supply the first
     // list witness. Check the obligation on the final graph only.
-    pub fn probe(&self) -> Self {
-        let mut snapshot = self.clone();
+    pub fn probe(&mut self) -> Self {
+        let mut snapshot = self.snapshot();
         snapshot.operators.clear();
         snapshot.probing = true;
         snapshot
@@ -906,7 +907,7 @@ impl Graph {
         // A family may transfer a list from a producer to an as yet
         // unshaped receiver. Only in this case can new value edges
         // require another structural closure.
-        let original = self.family_shapes().then(|| self.clone());
+        let original = self.family_shapes().then(|| self.snapshot());
         if !self.prepare_shapes()? {
             return Some(false);
         }

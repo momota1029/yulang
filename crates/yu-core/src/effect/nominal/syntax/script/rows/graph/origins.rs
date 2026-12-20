@@ -27,9 +27,7 @@ pub(in super::super) struct BoundFailure {
 
 impl Graph {
     pub fn record_demand(&mut self, id: Id, site: DemandSite) {
-        Rc::make_mut(&mut self.origins)
-            .direct_demands
-            .push((id, site));
+        self.origins.edit().direct_demands.push((id, site));
     }
 
     pub fn demand_site(
@@ -49,7 +47,8 @@ impl Graph {
     // Keep the syntax only, and require the edge to exist after solving.
     pub fn call_site(&mut self, f: Id, value: Id, tail: &Node) {
         if let Some(arrow) = self.ports[f].arrow {
-            Rc::make_mut(&mut self.origins)
+            self.origins
+                .edit()
                 .calls_at
                 .push((value, arrow.input, tail.clone()));
         }
@@ -57,7 +56,8 @@ impl Graph {
 
     pub fn producer_site(&mut self, id: Id, node: &Node) {
         if self.ports[id].lower != Bound::NEVER || node.kind() == K::OperatorChain {
-            Rc::make_mut(&mut self.origins)
+            self.origins
+                .edit()
                 .expressions
                 .entry(id)
                 .or_insert_with(|| node.clone());
