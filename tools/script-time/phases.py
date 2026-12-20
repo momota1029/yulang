@@ -22,19 +22,19 @@ def marker(stage):
 def instrument(source):
     # Keep the real example as the only implementation. Fail on edited
     # boundaries instead of silently attributing work to the wrong block.
-    def before(line, stage):
+    def before(line, stage, condition=""):
         nonlocal source
         key = "\n" + line + "\n"
         if source.count(key) != 1:
             raise ValueError(f"expected one line: {line!r}")
         indent = line[:len(line) - len(line.lstrip())]
-        source = source.replace(key, f"\n{indent}{marker(stage)}{key}")
+        source = source.replace(key, f"\n{indent}{condition}{marker(stage)}{key}")
 
-    before("        my (raw,y,label) = read width line", "csv")
-    before("        my origin = if width == 0: raw else: anchor", "center")
-    before("        if reuse:", "store")
-    before("        my n = builtin::length x", "bounds")
-    before("        (add_row (r,pending) (x + [y,b]), origin, next)", "batch")
+    before("                my (x,y,label) = read $expected row", "csv", "if not testing: ")
+    before("    my origin = if width == 0: raw else: anchor", "center")
+    before("        std::io::float_rows::push (table, [label*1.0] + x)", "store")
+    before("    my n = builtin::length x", "bounds")
+    before("    (add_row (r,pending) (x + [y,b]), origin, next)", "batch")
     before("            case std::io::float_rows::get (table,i):", "get")
     before("    my score = predict beta x", "score")
     before("    my q = decay: 0.5*magnitude score", "decay")
@@ -45,7 +45,7 @@ def instrument(source):
     test = "    if builtin::length rows == 128: (qr_update factor rows, empty_rows)"
     before(test, "empty")
     before(test, "other")
-    before("my (error,loss,tn,fp,fn,tp) = std::io::file::fold_lines test "
+    before("my ((error,loss,tn,fp,fn,tp),omitted_test) = scan test true p "
            "(0.0,0.0,0,0,0,0) evaluate", "evaluate")
     # Time both full and partial updates. End the region before solving.
     anchor = "my add_row (factor, pending) (row: list float) ="

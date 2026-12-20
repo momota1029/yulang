@@ -1,15 +1,24 @@
 // Variable predictor count. Each row ends with a continuous response and binary label.
-// Run from the repository root. Pass train and test paths, optionally followed by --reread.
-my (train_name, test_name, reuse) = case args::get():
-    [] -> ("examples/fit-train.csv", "examples/fit-test.csv",true)
-    [train, test] -> (train, test,true)
-    [train, test, "--reread"] -> (train, test,false)
-    _ -> builtin::abort "expected train and test paths"
+// Use train and test paths, or --group-split followed by one table.
+// Optional --drop-missing and --reread follow the paths.
+my (train_name, test_name, grouped, options) = case args::get():
+    [] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,[])
+    ["--group-split", name, ..flags] -> (name,name,true,flags)
+    [train,test,..flags] -> (train,test,false,flags)
+    _ -> builtin::abort "expected train and test paths or --group-split path"
+my (reuse, drop_missing) = case options:
+    [] -> (true,false)
+    ["--reread"] -> (false,false)
+    ["--drop-missing"] -> (true,true)
+    ["--drop-missing","--reread"] -> (false,true)
+    ["--reread","--drop-missing"] -> (false,true)
+    _ -> builtin::abort "unexpected fit option"
 my path s = std::text::path::of_bytes:std::text::str::to_bytes s
 my train = path train_name
 my test = path test_name
 
 // Simple, unquoted decimals. Bound both integer paths identically.
+my missing (s: str) = s == "" or s == "NA"
 my bounded (x: int) =
     if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
     else: x
@@ -20,32 +29,117 @@ my decimal (s: str) = case s.to_int:
 // All powers through 10^12 are exact binary64 integers.
 my scales = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6,
               1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12]
+
+// The example accepts a signed exponent up to 12 in magnitude.
+my mantissa (x: str) = case x.split_once ".":
+    nil -> 1.0 * decimal x
+    just (a,b) ->
+        my digits = b.len
+        if digits > 12 or b.starts_with "-" or b.starts_with "+": builtin::abort "invalid decimal"
+        else:
+            my whole = decimal a
+            my part = decimal b
+            my scale = scales[digits]
+            if a.starts_with "-": whole - part/scale
+            else: whole + part/scale
+
+my scientific (a,b) =
+    my value = mantissa a
+    my exponent = decimal b
+    if exponent > 12 or exponent < (-12): builtin::abort "exponent out of range"
+    my result = if exponent < 0: value/scales[0-exponent] else: value*scales[exponent]
+    if result > 1.0e12 or result < (-1.0e12): builtin::abort "number out of range"
+    else: result
+
 my parse (s: str) = case s.to_int:
     just n -> 1.0 * bounded n
     nil ->
         my x = s.trim
-        case x.split_once ".":
-            nil -> 1.0 * decimal x
-            just (a,b) ->
-                my digits = b.len
-                if digits > 12 or b.starts_with "-" or b.starts_with "+": builtin::abort "invalid decimal"
-                else:
-                    my whole = decimal a
-                    my part = decimal b
-                    my scale = scales[digits]
-                    if a.starts_with "-": whole - part/scale
-                    else: whole + part/scale
+        if missing x: builtin::abort "missing numeric field"
+        case x.split_once "e":
+            just parts -> scientific parts
+            nil -> case x.split_once "E":
+                just parts -> scientific parts
+                nil -> mantissa x
 
-// Parse the last two fields as response and binary label.
-// The leading 1 is the intercept. A zero width is used only at startup.
-my read width (line: str) =
+// The first number in x is the intercept. Width includes it.
+my columns width (line: str) =
     my fields = line.split ","
     my n = builtin::length fields
     if n < 2 or (width > 0 and not (n == width+1)): builtin::abort "inconsistent number of fields"
-    my label = decimal fields[n-1].trim
+    fields
+
+my check_label (s: str) =
+    if missing s: builtin::abort "missing label"
+    my label = decimal s
     if not (label == 0 or label == 1): builtin::abort "expected label 0 or 1"
+    label
+
+my numbers (fields: list str) =
+    my n = builtin::length fields
+    my label = check_label fields[n-1].trim
     my x = (0..<(n-2)).fold [1.0] (\xs j -> xs + [parse fields[j]])
     (x, parse fields[n-2], label)
+
+my read width line = numbers: columns width line
+
+// Select a side using only the trimmed ID bytes. A collision always
+// puts the two groups on the same side. No per-ID table is needed.
+my held_out (key: str) =
+    my bytes = std::text::str::to_bytes key
+    my mix h i = std::int::mod (257*h + std::text::bytes::index_raw bytes i) 2147483647
+    my bucket = (0..<bytes.len).fold 0 mix
+    std::int::mod bucket 5 == 0
+
+my select_row testing (line: str) =
+    if line == "" or not grouped: line
+    else: case line.split_once ",":
+        nil -> builtin::abort "expected group ID and fields"
+        just (first,rest) ->
+            my key = first.trim
+            if missing key: builtin::abort "missing group ID"
+            if rest == "": builtin::abort "inconsistent number of fields"
+            if held_out key == testing: rest else: ""
+
+// A missing field never conceals another malformed field.
+my incomplete (fields: list str) =
+    my n = builtin::length fields
+    my $skip = false
+    for field in fields:
+        if missing field.trim:
+            &skip = true
+            last
+    if $skip:
+        for j in 0..<n:
+            my field = fields[j].trim
+            if not (missing field):
+                if j == n-1:
+                    check_label field
+                else: parse field
+    $skip
+
+// Keep the first selected row's width even when that row is omitted.
+// Each scan owns its count, so repeated training passes do not add to it.
+my scan source testing width start consume =
+    my $expected = width
+    my $omitted = 0
+    my step acc (line: str) =
+        my row = select_row testing line
+        if row == "": acc
+        else:
+            if drop_missing:
+                my fields = columns $expected row
+                if $expected == 0: &expected = builtin::length fields - 1
+                if incomplete fields:
+                    &omitted = $omitted + 1
+                    acc
+                else: consume acc (numbers fields)
+            else:
+                my (x,y,label) = read $expected row
+                if $expected == 0: &expected = builtin::length x
+                consume acc (x,y,label)
+    my result = std::io::file::fold_lines source start step
+    (result, $omitted)
 
 my magnitude (x: float) = if x < 0.0: 0.0-x else: x
 my larger(x: float, y: float) = if x > y: x else: y
@@ -100,30 +194,29 @@ my $count = 0
 
 // At zero log odds the first weighted problem can be doubled to
 // share the design and all rotations with the linear fit.
-my initial ((rows, pending), anchor, bounds) (line: str) =
-    if line == "": ((rows, pending), anchor, bounds)
-    else:
-        my width = builtin::length rows
-        my (raw,y,label) = read width line
-        my origin = if width == 0: raw else: anchor
-        my x = centered origin raw
-        if reuse:
-            std::io::float_rows::push (table, [label*1.0] + x)
-            &count = $count+1
-        my n = builtin::length x
-        my r = if width == 0: blank n 2 else: rows
-        my old = if width == 0: zeros n else: bounds
-        my measure acc j = acc + [larger old[j] (magnitude x[j])]
-        my next = (0..<n).fold [] measure
-        my b = if label == 0: -2.0 else: 2.0
-        (add_row (r,pending) (x + [y,b]), origin, next)
+my initial ((rows, pending), anchor, bounds) (raw,y,label) =
+    my width = builtin::length rows
+    my origin = if width == 0: raw else: anchor
+    my x = centered origin raw
+    if reuse:
+        std::io::float_rows::push (table, [label*1.0] + x)
+    &count = $count+1
+    my n = builtin::length x
+    my r = if width == 0: blank n 2 else: rows
+    my old = if width == 0: zeros n else: bounds
+    my measure acc j = acc + [larger old[j] (magnitude x[j])]
+    my next = (0..<n).fold [] measure
+    my b = if label == 0: -2.0 else: 2.0
+    (add_row (r,pending) (x + [y,b]), origin, next)
 
 my empty_bounds: list float = []
 my start = ((empty_rows,empty_rows),empty_bounds,empty_bounds)
-my (initial_rows,origin,bounds) = std::io::file::fold_lines train start initial
+my ((initial_rows,origin,bounds),omitted_train) = scan train false 0 start initial
 my r = finish initial_rows
 my p = builtin::length r
-if p == 0: builtin::abort "empty training file"
+if p == 0:
+    if omitted_train > 0: builtin::abort "no training rows after omitting %{omitted_train}"
+    builtin::abort "empty training file"
 for j in 0..<p:
     if not (bounds[j] > 0.0): builtin::abort "rank deficient or ill-conditioned design"
 
@@ -191,11 +284,7 @@ my weighted beta r x positive =
 
 // Both QR updates and loss checks use the same training coordinates.
 my revisit start f =
-    my from_text acc (line: str) =
-        if line == "": acc
-        else:
-            my (raw,_,label) = read p line
-            f acc (centered origin raw) (label == 1)
+    my from_text acc (raw,_,label) = f acc (centered origin raw) (label == 1)
     if reuse:
         my $r = start
         for i in 0..<$count:
@@ -203,7 +292,9 @@ my revisit start f =
                 [label, ..x] -> &r = f $r x (label == 1.0)
                 _ -> builtin::abort "empty training row"
         $r
-    else: std::io::file::fold_lines train start from_text
+    else:
+        my (result,_) = scan train false p start from_text
+        result
 
 my direction beta =
     my rows = revisit (blank p 1,empty_rows) (weighted beta)
@@ -255,26 +346,25 @@ my (logistic, passes) = ($beta, $passes)
 
 // Keep only the norm of the residuals, the total loss and four counts.
 // For a wrong prediction the large score enters the loss linearly.
-my evaluate (error,loss,tn,fp,fn,tp) (line: str) =
-    if line == "": (error,loss,tn,fp,fn,tp)
+my evaluate (error,loss,tn,fp,fn,tp) (raw,y,label) =
+    my x = centered origin raw
+    my residual = y - predict linear x
+    my score = predict logistic x
+    my predicted = if score < 0.0: 0 else: 1
+    my next_loss = loss + loss_at score (label == 1)
+    my next_error = norm error residual
+    if label == 0:
+        if predicted == 0: (next_error,next_loss,tn+1,fp,fn,tp)
+        else: (next_error,next_loss,tn,fp+1,fn,tp)
     else:
-        my (raw,y,label) = read p line
-        my x = centered origin raw
-        my residual = y - predict linear x
-        my score = predict logistic x
-        my predicted = if score < 0.0: 0 else: 1
-        my next_loss = loss + loss_at score (label == 1)
-        my next_error = norm error residual
-        if label == 0:
-            if predicted == 0: (next_error,next_loss,tn+1,fp,fn,tp)
-            else: (next_error,next_loss,tn,fp+1,fn,tp)
-        else:
-            if predicted == 0: (next_error,next_loss,tn,fp,fn+1,tp)
-            else: (next_error,next_loss,tn,fp,fn,tp+1)
+        if predicted == 0: (next_error,next_loss,tn,fp,fn+1,tp)
+        else: (next_error,next_loss,tn,fp,fn,tp+1)
 
-my (error,loss,tn,fp,fn,tp) = std::io::file::fold_lines test (0.0,0.0,0,0,0,0) evaluate
+my ((error,loss,tn,fp,fn,tp),omitted_test) = scan test true p (0.0,0.0,0,0,0,0) evaluate
 my n = tn+fp+fn+tp
-if n == 0: builtin::abort "empty evaluation file"
+if n == 0:
+    if omitted_test > 0: builtin::abort "no evaluation rows after omitting %{omitted_test}"
+    builtin::abort "empty evaluation file"
 my $size = n*1.0
 my $scale = 1.0
 for _ in 0..:
@@ -295,3 +385,7 @@ say "test rows %{n}"
 say "RMSE %{rmse}"
 say "mean log loss %{loss/n}"
 say "TN FP FN TP %{(tn,fp,fn,tp)}"
+if grouped: say "train rows %{$count}"
+if drop_missing:
+    say "omitted train rows %{omitted_train}"
+    say "omitted test rows %{omitted_test}"

@@ -122,10 +122,22 @@ mod native {
         image: &yu_core::effect::nominal::syntax::script::Script,
         data: &[&[u8]],
     ) -> Result<String, RunError> {
+        run_files_with_options(image, data, &[], &[])
+    }
+
+    pub(super) fn run_files_with_options(
+        image: &yu_core::effect::nominal::syntax::script::Script,
+        data: &[&[u8]],
+        before: &[&str],
+        after: &[&str],
+    ) -> Result<String, RunError> {
         let files: Vec<_> = data.iter().map(|bytes| input(bytes)).collect();
-        let paths: Vec<_> = files
+        let paths: Vec<_> = before
             .iter()
-            .map(|file| file.0.to_str().unwrap().to_owned())
+            .copied()
+            .chain(files.iter().map(|file| file.0.to_str().unwrap()))
+            .chain(after.iter().copied())
+            .map(str::to_owned)
             .collect();
         let mut out = Vec::new();
         image.run_with_args(&mut out, 1000, Host::Native, &paths)?;

@@ -281,6 +281,20 @@ fn numeric_fields_preserve_fractional_places_signs_and_errors() {
                 "{test}"
             );
         }
+        for (field, expected) in [
+            ("1e2", 100.),
+            ("+2E+3", 2000.),
+            ("-1.5e-9", 1.5e-9),
+            ("  -0.25E-12  ", 2.5e-13),
+            ("1e12", 1.0e12),
+        ] {
+            let summary = fit(script, zero, &format!("{field},0")).unwrap();
+            assert_eq!(
+                value(summary.lines().nth(4).unwrap(), "RMSE "),
+                expected,
+                "{field}"
+            );
+        }
         let padded = TRAIN.replace("-1,", "　-1.000,").replace('\n', "\r\n");
         assert_eq!(
             fit(script, &padded, TEST).unwrap(),
@@ -294,7 +308,14 @@ fn numeric_fields_preserve_fractional_places_signs_and_errors() {
             ("1.-1", "invalid decimal"),
             ("1.2.3", "expected decimal"),
             ("1.", "expected decimal"),
-            ("1e2", "expected decimal"),
+            ("1e", "expected decimal"),
+            ("1e--2", "expected decimal"),
+            ("1e2E3", "expected decimal"),
+            ("1e 2", "expected decimal"),
+            ("1.e2", "expected decimal"),
+            ("1e-13", "exponent out of range"),
+            ("1e13", "exponent out of range"),
+            ("-2e12", "number out of range"),
         ] {
             let err = fit(script, zero, &format!("{field},0")).unwrap_err();
             assert!(
@@ -415,3 +436,6 @@ fn scaling_cannot_repair_a_constant_or_dependent_column() {
         }
     });
 }
+
+#[path = "group_holdout.rs"]
+mod group_holdout;
