@@ -99,6 +99,22 @@ import Yulang
 import Yulang.EOFRoleInference
 import Lean
 
+#print axioms Yulang.ArrayVariance.unknown_iff
+#print axioms Yulang.ArrayVariance.permits_iff
+#print axioms Yulang.ArrayVariance.transfer_iff
+#print axioms Yulang.ArrayVariance.join_le
+#print axioms Yulang.ArrayVariance.sequence_iff
+#print axioms Yulang.ArrayVariance.lower_le
+#print axioms Yulang.ArrayVariance.literal_iff
+#print axioms Yulang.DenseArithmetic.matrix_iff
+#print axioms Yulang.DenseArithmetic.combine_iff
+#print axioms Yulang.DenseArithmetic.combine_length
+#print axioms Yulang.DenseArithmetic.dot_iff
+#print axioms Yulang.DenseArithmetic.pointwise_iff
+#print axioms Yulang.DenseArithmetic.pointwise_entries
+#print axioms Yulang.DenseArithmetic.mv_iff
+#print axioms Yulang.DenseArithmetic.mm_iff
+#print axioms Yulang.DenseArithmetic.mm_entries
 #print axioms Yulang.CommonCanonicalQualifiedFamilies.interface_inclusion_iff
 #print axioms Yulang.CommonCanonicalQualifiedFamilies.interface_equivalent_iff
 #print axioms Yulang.CommonCanonicalQualifiedFamilies.finished_instances_exact

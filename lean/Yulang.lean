@@ -1947,3 +1947,6 @@ import Yulang.FiniteBehaviorDriver
 import Yulang.FiniteBehaviorCanonical
 import Yulang.FiniteBehaviorKeyGraph
 import Yulang.FiniteBehaviorCheckedRun
+
+import Yulang.ArrayVariance
+import Yulang.DenseArithmetic
