@@ -8,7 +8,7 @@ use crate::{
     recursive::branch::Union,
 };
 use num_bigint::BigInt;
-use std::{cell::OnceCell, fmt::Write, rc::Rc};
+use std::{borrow::Cow, cell::OnceCell, fmt::Write, rc::Rc};
 
 mod column;
 mod dense;
@@ -64,7 +64,7 @@ impl RowShape {
     fn show<'a>(
         &self,
         out: &mut String,
-        columns: &mut [impl ExactSizeIterator<Item = std::borrow::Cow<'a, Value>>],
+        columns: &mut [impl Iterator<Item = Cow<'a, Value>>],
         debug: bool,
     ) -> Option<()> {
         let mut row = columns;
@@ -480,7 +480,7 @@ impl Instruction {
                     .iter()
                     .map(|&i| Some(list(i)?.display_values()))
                     .collect::<Option<Vec<_>>>()?;
-                let rows = fields.first()?.len();
+                let rows = list(*columns.first()?)?.len();
                 let mut out = String::from("[");
                 for row in 0..rows {
                     if row > 0 {
@@ -488,7 +488,7 @@ impl Instruction {
                     }
                     shape.show(&mut out, &mut fields, *debug)?;
                 }
-                if fields.iter().any(|it| it.len() != 0) {
+                if fields.iter_mut().any(|it| it.next().is_some()) {
                     return None;
                 }
                 out.push(']');
@@ -685,18 +685,18 @@ impl List {
         ))
     }
 
-    // Printing a numeric result must not expand the entire column into
-    // tagged values. Borrow ordinary values and box one scalar at a time.
-    fn display_values(&self) -> impl ExactSizeIterator<Item = std::borrow::Cow<'_, Value>> {
-        use std::borrow::Cow;
-        let packed = match self.0.as_deref() {
-            Some(Node::Floats(xs)) => Some(xs),
-            _ => None,
-        };
-        let values = if packed.is_none() { self.slice() } else { &[] };
-        (0..self.len()).map(move |i| match packed {
-            Some(xs) => Cow::Owned(Value::float(xs[i])),
-            None => Cow::Borrowed(&values[i]),
+    // A joined or nested column can mix tagged and packed leaves. Walk
+    // them in order and construct at most one temporary scalar at a time.
+    fn display_values(&self) -> impl Iterator<Item = Cow<'_, Value>> {
+        self.leaves().flat_map(|leaf| {
+            let (items, packed): (&[Value], &[f64]) = match leaf {
+                Node::Floats(xs) => (&[], xs),
+                _ => (leaf.chunk(), &[]),
+            };
+            items
+                .iter()
+                .map(Cow::Borrowed)
+                .chain(packed.iter().map(|&x| Cow::Owned(Value::float(x))))
         })
     }
 
@@ -708,8 +708,11 @@ impl List {
             Some(Node::Floats(xs)) => xs.view(),
             Some(Node::Link { len, flat, .. }) => flat.get_or_init(|| {
                 let mut out = Vec::with_capacity(*len);
-                for items in self.chunks() {
-                    out.extend_from_slice(items);
+                for leaf in self.leaves() {
+                    match leaf {
+                        Node::Floats(xs) => out.extend(xs.iter().copied().map(Value::float)),
+                        _ => out.extend_from_slice(leaf.chunk()),
+                    }
                 }
                 debug_assert_eq!(out.len(), *len);
                 out.into_boxed_slice()

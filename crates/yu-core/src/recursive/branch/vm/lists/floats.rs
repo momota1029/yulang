@@ -1,7 +1,6 @@
 //! §3 and §4b. An immutable binary64 slice. A trim only moves the
 //! endpoints. Consumers requiring borrowed Values share one lazy view.
 use super::*;
-use std::borrow::Cow;
 use std::ops::{Deref, Range};
 
 pub(super) struct Floats {
@@ -138,6 +137,17 @@ mod tests {
                 .enumerate()
                 .all(|(i, x)| *x == Value::float(f[i]))
         );
+        let displayed = joined
+            .display_values()
+            .map(Cow::into_owned)
+            .collect::<Vec<_>>();
+        assert_eq!(displayed.len(), 81);
+        assert_eq!(displayed[40], Value::Num(40.into()));
+        let Some(Node::Link { flat, .. }) = joined.0.as_deref() else {
+            panic!("expected a join")
+        };
+        assert!(flat.get().is_none());
+        assert_eq!(displayed, joined.slice());
         assert!(packed(&a).values.get().is_none());
         assert!(packed(&copy).values.get().is_none());
     }
