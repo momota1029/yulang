@@ -48,6 +48,25 @@ bash tools/script-time/training-blocks.sh 8 "$old/target/release/yulang" "$old/e
 
 [新旧比較の記録](../../notes/verification/2026-12-20-block-qr.md) に測定条件と結果を示す。
 
+## 例 22 の処理ごとの時間を測る
+
+[区間別の計測](phases.py) は上と同じ訓練 12,288 行と評価 96 行を使う。
+Linux で Python 3.10 以上と `taskset` を使い、論理 CPU 番号を指定する。
+`--check` は訓練 96 行だけで、128 行に届かない最後の更新を検査する。
+
+```sh
+cargo build --locked --release -p yu-core --features syntax --lib
+python3 -B tools/script-time/phases.py target/release --cpu 8 --check
+python3 -B tools/script-time/phases.py target/release --cpu 8
+```
+
+[実行側](phases.rs) は元の例と区間の目印を挿入した例を各 1 回コンパイルし、
+予熱 1 組と計測 3 組を先行側を交替して実行する。出力、既知解、区間の訪問回数、
+時間の総和を照合する。標準出力は JSON Lines で、`sample` が 0 の行は予熱である。
+`ns` は全体の経過ナノ秒、計測版の `phase_ns` と `visits` は区間別の経過ナノ秒と訪問回数を表す。
+標準エラーに予熱を除いた中央値、範囲、割合を出す。最後の 2 行は複数区間の合計である。
+[測定結果と区間の定義](../../notes/verification/2026-12-20-fit-phases.md) を参照。
+
 ## 表を読み数値に変換する
 
 [入力生成と比較](fields.py) は [例 22](../../examples/22_variable_fit.yu) の旧版と現行版から
