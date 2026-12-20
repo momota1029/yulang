@@ -73,6 +73,10 @@ mock: std::io::file::fold_lines p [] (\xs t -> xs + [t])"#;
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "script_file_chunks/streaming_fit.rs"]
+mod streaming_fit;
+
+#[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::*;
     use std::{
@@ -114,23 +118,27 @@ mod native {
         (image.run(&mut out, 1000).unwrap(), out)
     }
 
+    pub(super) fn run_files(
+        image: &yu_core::effect::nominal::syntax::script::Script,
+        data: &[&[u8]],
+    ) -> Result<String, RunError> {
+        let files: Vec<_> = data.iter().map(|bytes| input(bytes)).collect();
+        let paths: Vec<_> = files
+            .iter()
+            .map(|file| file.0.to_str().unwrap().to_owned())
+            .collect();
+        let mut out = Vec::new();
+        image.run_with_args(&mut out, 1000, Host::Native, &paths)?;
+        Ok(String::from_utf8(out).unwrap())
+    }
+
     #[test]
     fn grouped_file_example_checks_keys_filters_rows_and_updates_across_chunks() {
         let image = Prelude::standard()
             .unwrap()
             .compile_script(include_str!("../../../examples/16_grouped_file.yu").into())
             .unwrap();
-        let run_file = |data: &[u8]| {
-            let file = input(data);
-            let mut out = Vec::new();
-            image.run_with_args(
-                &mut out,
-                1000,
-                Host::Native,
-                &[file.0.to_str().unwrap().to_owned()],
-            )?;
-            Ok::<_, RunError>(String::from_utf8(out).unwrap())
-        };
+        let run_file = |data: &[u8]| run_files(&image, &[data]);
         assert_eq!(
             run_file(include_bytes!("../../../examples/grouped-input.csv")).unwrap(),
             "(0, 1, 5001)\n(5, 2, 10100)\n(999, 1, 8000)\n(4, 23101)\n"

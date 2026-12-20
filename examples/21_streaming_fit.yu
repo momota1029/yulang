@@ -1,0 +1,209 @@
+// Two predictors, an intercept, a continuous response and a binary label.
+// Run from the repository root. Optional arguments are train and test paths.
+my (train_name, test_name) = case args::get():
+    [] -> ("examples/fit-train.csv", "examples/fit-test.csv")
+    [train, test] -> (train, test)
+    _ -> builtin::abort "expected train and test paths"
+my path s = std::text::path::of_bytes:std::text::str::to_bytes s
+my train = path train_name
+my test = path test_name
+
+// Simple, unquoted decimals. Bound the inputs before conversion to binary64.
+my decimal (s: str) = case s.to_int:
+    just x ->
+        if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
+        else: x
+    nil -> builtin::abort "expected decimal"
+my parse (s: str) =
+    my x = s.trim
+    case x.split_once ".":
+        nil -> 1.0 * decimal x
+        just (a,b) ->
+            if b.len > 12 or b.starts_with "-" or b.starts_with "+": builtin::abort "invalid decimal"
+            else:
+                my whole = decimal a
+                my part = decimal b
+                my scale = (0..<b.len).fold 1.0 (\n i -> n*10.0)
+                if a.starts_with "-": whole - part/scale
+                else: whole + part/scale
+my read (line: str) = case line.split ",":
+    [u, v, y, c] ->
+        my label = decimal c.trim
+        if label == 0 or label == 1: (parse u, parse v, parse y, label)
+        else: builtin::abort "expected label 0 or 1"
+    _ -> builtin::abort "expected u,v,y,label"
+
+my magnitude (x: float) = if x < 0.0: 0.0-x else: x
+my larger(x: float, y: float) = if x > y: x else: y
+
+// Newton iterations for a square root restricted to [1,4].
+my root_small (x: float) =
+    my step r = (r + x/r)*0.5
+    my a = step 1.5
+    my b = step a
+    my c = step b
+    my d = step c
+    my e = step d
+    step e
+
+my norm(x: float, y: float) =
+    my scale = larger (magnitude x) (magnitude y)
+    if scale == 0.0: 0.0
+    else:
+        my a = x/scale
+        my b = y/scale
+        scale * root_small(a*a + b*b)
+
+my rotation x y =
+    my r = norm x y
+    if r == 0.0: (0.0, 1.0, 0.0)
+    else: (r, x/r, y/r)
+my turn c s x y = (c*x+s*y, c*y-s*x)
+
+// Insert a new design row and return the three Givens rotations.
+// Only the upper triangle survives to the next row.
+my empty_r = ((0.0, 0.0, 0.0), (0.0, 0.0), 0.0)
+my zeros = (0.0, 0.0, 0.0)
+my insert ((a,b,c), (e,f), h) (w,u,v) =
+    my (r0,c0,s0) = rotation a w
+    my (b0,u1) = turn c0 s0 b u
+    my (v0,v1) = turn c0 s0 c v
+    my (r1,c1,s1) = rotation e u1
+    my (f1,v2) = turn c1 s1 f v1
+    my (r2,c2,s2) = rotation h v2
+    (((r0,b0,v0), (r1,f1), r2), ((c0,s0), (c1,s1), (c2,s2)))
+
+my rotate ((c0,s0), (c1,s1), (c2,s2)) (d,g,j) y =
+    my (d0,y1) = turn c0 s0 d y
+    my (g1,y2) = turn c1 s1 g y1
+    (d0,g1,c2*j+s2*y2)
+
+my solve ((a,b,c), (e,f), h) (d,g,j) =
+    my scale = larger a: larger (magnitude b + e) (magnitude c + magnitude f + h)
+    my small = 1.0e-12 * scale
+    if not (a > small and e > small and h > small):
+        builtin::abort "rank deficient or ill-conditioned design"
+    else:
+        my z = j/h
+        my y = (g-f*z)/e
+        ((d-b*y-c*z)/a, y, z)
+
+// At zero log odds, multiply the first weighted system by two.
+// Its design is now identical to that of the linear model.
+my initial (r, targets, labels, umax, vmax) (line: str) =
+    if line == "": (r, targets, labels, umax, vmax)
+    else:
+        my (u,v,y,label) = read line
+        my (next, rotations) = insert r (1.0,u,v)
+        my target = rotate rotations targets y
+        my binary = rotate rotations labels (if label == 0: -2.0 else: 2.0)
+        (next, target, binary, larger umax (magnitude u), larger vmax (magnitude v))
+
+my seed = (empty_r, zeros, zeros, 0.0, 0.0)
+my (r, targets, labels, umax, vmax) = std::io::file::fold_lines train seed initial
+my linear = solve r targets
+my first = solve r labels
+
+// exp(-x) for x >= 0. Evaluate the series on [0, 1/4], then square.
+my decay (x: float) =
+    if x > 750.0: 0.0
+    else:
+        my $t = x
+        my $halves = 0
+        for _ in 0..<12:
+            if not ($t > 0.25): last
+            &t = $t*0.5
+            &halves = $halves+1
+        my t = $t
+        my a = (0..<12).fold 1.0 (\r k -> 1.0-t*r/(12-k))
+        (0..<$halves).fold a (\r k -> r*r)
+
+// log(1+x) for 0 <= x <= 1 via the odd powers of x/(2+x).
+my log_one_plus (x: float) =
+    my t = x/(2.0+x)
+    my odd a k = 1.0/(31-2*k)+t*t*a
+    2.0*t*((0..<16).fold 0.0 odd)
+
+my predict (a,b,c) u v = a+b*u+c*v
+
+// Solve for the change in log odds. q = exp(-abs(score)/2) keeps
+// sqrt(p*(1-p)) and (label-p)/sqrt(p*(1-p)) away from cancellation.
+my weighted beta (r, targets) (line: str) =
+    if line == "": (r, targets)
+    else:
+        my (u,v,y,label) = read line
+        my score = predict beta u v
+        my q = decay: 0.5*magnitude score
+        my w = q/(1.0+q*q)
+        my rhs =
+            if score > 0.0:
+                if label == 1: q else: 0.0-1.0/q
+            else:
+                if label == 0: 0.0-q else: 1.0/q
+        my (next, rotations) = insert r (w,w*u,w*v)
+        (next, rotate rotations targets rhs)
+
+my direction beta =
+    my (r,targets) = std::io::file::fold_lines train (empty_r,zeros) (weighted beta)
+    solve r targets
+
+// Reopen the training file after the shared first pass. Bound the maximum
+// change in any training score before stepping, including the intercept.
+my $beta = (0.0, 0.0, 0.0)
+my $converged = false
+my $passes = 0
+for k in 0..<25:
+    my beta = $beta
+    my (a,b,c) = beta
+    my (da,db,dc) = if k == 0: first else: direction beta
+    my change = magnitude da + umax*magnitude db + vmax*magnitude dc
+    my step = if change > 4.0: 4.0/change else: 1.0
+    &beta = (a+step*da, b+step*db, c+step*dc)
+    &passes = k+1
+    if change < 1.0e-9:
+        &converged = true
+        last
+
+// Stop before reporting predictions from an unfinished fit.
+if not $converged: builtin::abort "logistic fit did not converge after 25 passes"
+my (intercept,u_beta,v_beta) = $beta
+my logistic = (intercept,u_beta,v_beta)
+
+// Keep only the norm of the residuals, the total loss and four counts.
+// For a wrong prediction the large score enters the loss linearly.
+my evaluate (error,loss,tn,fp,fn,tp) (line: str) =
+    if line == "": (error,loss,tn,fp,fn,tp)
+    else:
+        my (u,v,y,label) = read line
+        my residual = y - predict linear u v
+        my score = predict logistic u v
+        my predicted = if score < 0.0: 0 else: 1
+        my size = magnitude score
+        my extra = if predicted == label: 0.0 else: size
+        my next_loss = loss + (extra + log_one_plus(decay size))
+        my next_error = norm error residual
+        if label == 0:
+            if predicted == 0: (next_error,next_loss,tn+1,fp,fn,tp)
+            else: (next_error,next_loss,tn,fp+1,fn,tp)
+        else:
+            if predicted == 0: (next_error,next_loss,tn,fp,fn+1,tp)
+            else: (next_error,next_loss,tn,fp,fn,tp+1)
+
+my (error,loss,tn,fp,fn,tp) = std::io::file::fold_lines test (0.0,0.0,0,0,0,0) evaluate
+my n = tn+fp+fn+tp
+if n == 0: builtin::abort "empty evaluation file"
+my $size = n*1.0
+my $scale = 1.0
+for _ in 0..:
+    if $size < 4.0: last
+    &size = $size*0.25
+    &scale = $scale*2.0
+my rmse = error/($scale * root_small $size)
+
+say "linear %{linear}"
+say "logistic %{logistic}"
+say "logistic passes %{$passes}"
+say "test rows %{n}"
+say "RMSE %{rmse}"
+say "mean log loss %{loss/n}"
+say "TN FP FN TP %{(tn,fp,fn,tp)}"
