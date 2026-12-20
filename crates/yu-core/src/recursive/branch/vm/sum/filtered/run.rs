@@ -21,41 +21,55 @@ impl Filtered {
                 xs.column(end)
             })
             .collect::<Option<SmallVec<[_; 3]>>>()?;
-        let cutoff = match self.cutoff {
-            Cutoff::Cell(i, base) => match (base, scalar(i)?) {
-                (Base::Int, Value::Num(n)) => Cutoff::Int(i64::try_from(n).ok()?),
-                (Base::Float, Value::Float(n)) => Cutoff::Float(f64::from_bits(*n)),
-                _ => return None,
-            },
-            x => x,
-        };
         let mut sums = self
             .updates
             .iter()
             .map(|u| {
                 let seed = scalar(u.state)?;
-                Some(match (seed, u.source) {
+                Some(match (seed, &u.source) {
                     (Value::Num(n), Source::One) => Acc::Count(Total::new(n)),
                     (Value::Num(n), Source::Int(i)) => {
-                        let Column::Int(xs) = columns[i] else {
+                        let Column::Int(xs) = columns[*i] else {
                             return None;
                         };
                         Acc::Int(Total::new(n), xs)
                     }
                     (Value::Float(x), Source::Float(i)) => {
-                        let Column::Float(xs) = columns[i] else {
+                        let Column::Float(xs) = columns[*i] else {
                             return None;
                         };
                         Acc::Real(f64::from_bits(*x), xs)
+                    }
+                    (Value::Num(n), Source::Words(expr)) => {
+                        Acc::Words(Total::new(n), expr.bind(&columns)?)
+                    }
+                    (Value::Float(x), Source::Reals(expr)) => {
+                        Acc::Reals(f64::from_bits(*x), expr.bind(&columns)?)
                     }
                     _ => return None,
                 })
             })
             .collect::<Option<SmallVec<[_; 3]>>>()?;
-        match (columns[self.key], cutoff) {
-            (Column::Int(xs), Cutoff::Int(k)) => self.comparison.scan(&xs[..end], k, &mut sums),
-            (Column::Float(xs), Cutoff::Float(k)) => self.comparison.scan(&xs[..end], k, &mut sums),
-            _ => return None,
+        if let Some(guard) = self.guard {
+            let cutoff = match guard.cutoff {
+                Cutoff::Cell(i, base) => match (base, scalar(i)?) {
+                    (Base::Int, Value::Num(n)) => Cutoff::Int(i64::try_from(n).ok()?),
+                    (Base::Float, Value::Float(n)) => Cutoff::Float(f64::from_bits(*n)),
+                    _ => return None,
+                },
+                x => x,
+            };
+            match (columns[guard.key], cutoff) {
+                (Column::Int(xs), Cutoff::Int(k)) => {
+                    guard.comparison.scan(&xs[..end], k, &mut sums, &columns)
+                }
+                (Column::Float(xs), Cutoff::Float(k)) => {
+                    guard.comparison.scan(&xs[..end], k, &mut sums, &columns)
+                }
+                _ => return None,
+            }?;
+        } else {
+            scan(0..end, &mut sums, &columns)?;
         }
         Some(
             self.updates
@@ -68,42 +82,71 @@ impl Filtered {
 }
 
 impl Comparison {
-    fn scan<T: PartialOrd + Copy>(self, xs: &[T], cutoff: T, sums: &mut [Acc<'_>]) {
-        for (i, &x) in xs.iter().enumerate() {
-            let keep = match self {
+    fn scan<T: PartialOrd + Copy>(
+        self,
+        xs: &[T],
+        cutoff: T,
+        sums: &mut [Acc<'_>],
+        columns: &[Column<'_>],
+    ) -> Option<()> {
+        let rows = xs.iter().enumerate().filter_map(|(i, &x)| {
+            match self {
                 Comparison::Less => x < cutoff,
                 Comparison::Greater => x > cutoff,
                 Comparison::Equal => x == cutoff,
-            };
-            if keep {
-                for sum in &mut *sums {
-                    match sum {
-                        Acc::Count(n) => n.add(1),
-                        Acc::Int(n, ys) => n.add(ys[i]),
-                        Acc::Real(n, ys) => {
-                            let z = *n + ys[i];
-                            *n = if z.is_nan() { f64::NAN } else { z };
-                        }
+            }
+            .then_some(i)
+        });
+        scan(rows, sums, columns)
+    }
+}
+
+fn scan(
+    rows: impl Iterator<Item = usize>,
+    sums: &mut [Acc<'_>],
+    columns: &[Column<'_>],
+) -> Option<()> {
+    let mut wide = Vec::new();
+    for i in rows {
+        for sum in &mut *sums {
+            match sum {
+                Acc::Count(n) => n.add(1),
+                Acc::Int(n, ys) => n.add(ys[i]),
+                Acc::Real(n, ys) => *n = add(*n, ys[i]),
+                Acc::Words(n, expr) => {
+                    if let Some(x) = expr.eval(i, columns) {
+                        n.add(x);
+                    } else {
+                        *n.widened() += expr.wide(i, columns, &mut wide)?;
                     }
                 }
+                Acc::Reals(n, expr) => *n = add(*n, expr.eval(i, columns)?),
             }
         }
     }
+    Some(())
+}
+
+fn add(x: f64, y: f64) -> f64 {
+    let z = x + y;
+    if z.is_nan() { f64::NAN } else { z }
 }
 
 enum Acc<'a> {
     Count(Total),
     Int(Total, &'a [i64]),
     Real(f64, &'a [f64]),
+    Words(Total, row::Bound<'a, i64>),
+    Reals(f64, row::Bound<'a, f64>),
 }
 
 impl Acc<'_> {
     fn finish(self) -> Value {
         match self {
-            Self::Count(n) | Self::Int(n, _) => Value::Num(n.finish()),
+            Self::Count(n) | Self::Int(n, _) | Self::Words(n, _) => Value::Num(n.finish()),
             // Preserve a seed's raw bits when no rows pass (including
             // a NaN supplied by a host). Addition canonicalizes NaNs.
-            Self::Real(x, _) => Value::float(x),
+            Self::Real(x, _) | Self::Reals(x, _) => Value::float(x),
         }
     }
 }
@@ -122,7 +165,7 @@ mod tests {
             Acc::Int(Total::Word(0), &nums),
             Acc::Real(0.0, &values),
         ];
-        Comparison::Equal.scan(&keys, 0.0, &mut sums);
+        Comparison::Equal.scan(&keys, 0.0, &mut sums, &[]).unwrap();
         assert_eq!(
             sums.map(Acc::finish),
             [
@@ -139,10 +182,12 @@ mod tests {
             Acc::Real(-0.0, &[1.0]),
             Acc::Real(f64::INFINITY, &[f64::NEG_INFINITY]),
         ];
-        Comparison::Less.scan(&[0], 0, &mut sums);
+        Comparison::Less.scan(&[0], 0, &mut sums, &[]).unwrap();
         let [zero, mut infinity] = sums;
         assert_eq!(zero.finish(), Value::float(-0.0));
-        Comparison::Greater.scan(&[1], 0, std::slice::from_mut(&mut infinity));
+        Comparison::Greater
+            .scan(&[1], 0, std::slice::from_mut(&mut infinity), &[])
+            .unwrap();
         assert_eq!(infinity.finish(), Value::float(f64::NAN));
     }
 }

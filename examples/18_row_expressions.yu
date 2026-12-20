@@ -1,0 +1,23 @@
+// Compare two numeric columns on the rows with a positive observation.
+my actual = [12, 0, 18, 0, 16, 0]
+my predicted = [4, 1, 5, 3, 2, 0]
+my size = builtin::length actual
+my add (n, xy, error) i =
+    my x = actual[i]
+    my y = predicted[i]
+    if x > 0: (n + 1, xy + x*y, error + (x-y)*(x-y))
+    else: (n, xy, error)
+
+say ((0..<size).fold (0, 0, 0) add)
+
+my $count = 0
+my $products = 0
+my $squared_error = 0
+for i in 0..<size:
+    my x = actual[i]
+    my y = predicted[i]
+    if x > 0:
+        &count = $count + 1
+        &products = $products + x*y
+        &squared_error = $squared_error + (x-y)*(x-y)
+say ($count, $products, $squared_error)

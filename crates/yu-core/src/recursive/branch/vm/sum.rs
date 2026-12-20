@@ -5,6 +5,7 @@ use crate::recursive::branch::{Arithmetic, Base, Image, Op, Union};
 use num_traits::{One, Zero};
 
 mod filtered;
+mod row;
 use filtered::Filtered;
 
 #[derive(Clone)]

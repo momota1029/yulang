@@ -105,7 +105,7 @@ impl Total {
         }
     }
 
-    fn widened(&mut self) -> &mut BigInt {
+    pub(in super::super) fn widened(&mut self) -> &mut BigInt {
         if let Self::Word(x) = *self {
             *self = Self::Wide(x.into());
         }

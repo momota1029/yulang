@@ -11,10 +11,15 @@ mod run;
 #[derive(Clone)]
 pub(super) struct Filtered {
     columns: Box<[usize]>,
+    guard: Option<Guard>,
+    updates: Box<[Update]>,
+}
+
+#[derive(Clone, Copy)]
+struct Guard {
     key: usize,
     comparison: Comparison,
     cutoff: Cutoff,
-    updates: Box<[Update]>,
 }
 
 #[derive(Clone, Copy)]
@@ -31,17 +36,19 @@ enum Cutoff {
     Cell(usize, Base),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Update {
     state: usize,
     source: Source,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Source {
     One,
     Int(usize),
     Float(usize),
+    Words(row::Expr<i64>),
+    Reals(row::Expr<f64>),
 }
 
 impl Check<'_> {
@@ -56,7 +63,27 @@ impl Check<'_> {
         handler_value: Option<usize>,
     ) -> Option<Filtered> {
         let [Step::Eval(test), Step::Unless { test: flag, target }, ..] = steps else {
-            return None;
+            // A single unguarded reduction has no branch result.
+            let [actions @ .., Step::Set { to, from }] = steps else {
+                return None;
+            };
+            if handler_value.is_some() {
+                return None;
+            }
+            let mut scratch = Scratch {
+                check: self,
+                last: row.last()?.0,
+                next,
+            };
+            let (u, sum) = scratch.update(actions, row, index, bound)?;
+            if *to != u.state || *from != sum || row.iter().any(|&(_, xs)| xs == u.state) {
+                return None;
+            }
+            return Some(Filtered {
+                columns: row.iter().map(|&(_, xs)| xs).collect(),
+                guard: None,
+                updates: Box::new([u]),
+            });
         };
         if test != flag || *test <= row.last()?.0 || !(self.private)(*test) {
             return None;
@@ -103,47 +130,35 @@ impl Check<'_> {
             last: *test,
             next,
         };
-        let mut actions = mutations.iter();
-        while let Some(step) = actions.next() {
-            let (state, sum) = if references {
-                let tmp = scratch.eval(step)?;
-                let [I::Capture(state), I::Return] = self.code(tmp)? else {
-                    return None;
-                };
-                let sum = scratch.eval(actions.next()?)?;
-                if !matches!(actions.next()?, Step::Set {to, from} if to == state && *from == sum)
-                    || !matches!(self.code(sum)?.first(), Some(I::Capture(i)) if *i == tmp)
-                {
-                    return None;
-                }
-                (*state, sum)
+        let mut actions = mutations;
+        while !actions.is_empty() {
+            // A reference assignment ends at Set. A tuple component
+            // ends at the addition whose left operand is an old state.
+            let (expr, rest) = if references {
+                let n = actions.iter().position(|s| matches!(s, Step::Set { .. }))?;
+                (&actions[..n], &actions[n..])
             } else {
-                let sum = scratch.eval(step)?;
-                let I::Capture(state) = self.code(sum)?.first()? else {
-                    return None;
-                };
-                (*state, sum)
+                let n = actions.iter().position(|s| matches!(s, Step::Eval(i)
+                    if matches!(self.code(*i), Some([I::Capture(a), .., I::Op(_), I::Return]) if *a < index)))?;
+                actions.split_at(n + 1)
             };
-            let [I::Capture(_), arg, I::Op(op), I::Return] = self.code(sum)? else {
-                return None;
-            };
-            let base = addition(*op)?;
-            let source = match arg {
-                I::Push(Value::Num(n)) if base == Base::Int && n.is_one() => Source::One,
-                I::Capture(slot) if base == Base::Int => Source::Int(column(*slot, base)?),
-                I::Capture(slot) if base == Base::Float => Source::Float(column(*slot, base)?),
-                _ => return None,
-            };
-            if state >= index
-                || bound.depends_on(state)
-                || matches!(cutoff, Cutoff::Cell(i, _) if state == i)
-                || !self.typed(state, base)
-                || !self.typed(sum, base)
-            {
+            let (update, sum) = scratch.update(expr, row, index, bound)?;
+            if matches!(cutoff, Cutoff::Cell(i,_) if update.state==i) {
                 return None;
             }
+            actions = if references {
+                let [Step::Set { to, from }, rest @ ..] = rest else {
+                    return None;
+                };
+                if *to != update.state || *from != sum {
+                    return None;
+                }
+                rest
+            } else {
+                rest
+            };
             results.push(sum);
-            updates.push(Update { state, source });
+            updates.push(update);
         }
         // Sorting the destinations also catches duplicate reference
         // writes without imposing declaration order on unrelated sums.
@@ -167,9 +182,11 @@ impl Check<'_> {
         }
         Some(Filtered {
             columns: row.iter().map(|&(_, xs)| xs).collect(),
-            key,
-            comparison,
-            cutoff,
+            guard: Some(Guard {
+                key,
+                comparison,
+                cutoff,
+            }),
             updates: updates.into_boxed_slice(),
         })
     }
@@ -182,6 +199,61 @@ struct Scratch<'a> {
 }
 
 impl Scratch<'_> {
+    fn update(
+        &mut self,
+        steps: &[Step],
+        row: &[(usize, usize)],
+        index: usize,
+        bound: Bound,
+    ) -> Option<(Update, usize)> {
+        let [prefix @ .., Step::Eval(sum)] = steps else {
+            return None;
+        };
+        let [I::Capture(left), term @ .., I::Op(op), I::Return] = self.check.code(*sum)? else {
+            return None;
+        };
+        let base = addition(*op)?;
+        let (state, temps) = if *left < index {
+            (*left, prefix)
+        } else {
+            let [Step::Eval(copy), rest @ ..] = prefix else {
+                return None;
+            };
+            if copy != left || !self.check.typed(*copy, base) {
+                return None;
+            }
+            let [I::Capture(state), I::Return] = self.check.code(*copy)? else {
+                return None;
+            };
+            (*state, rest)
+        };
+        if state >= index
+            || bound.depends_on(state)
+            || !self.check.typed(state, base)
+            || !self.check.typed(*sum, base)
+        {
+            return None;
+        }
+        for step in steps {
+            self.eval(step)?;
+        }
+        let column = |slot| {
+            let i = row.binary_search_by_key(&slot, |&(to, _)| to).ok()?;
+            (self.check.typed(slot, base) && self.check.typed(row[i].1, base)).then_some(i)
+        };
+        let source = match (base, temps, term) {
+            (Base::Int, [], [I::Push(Value::Num(n))]) if n.is_one() => Source::One,
+            (Base::Int, [], [I::Capture(i)]) => Source::Int(column(*i)?),
+            (Base::Float, [], [I::Capture(i)]) => Source::Float(column(*i)?),
+            (Base::Int, _, _) => Source::Words(row::Expr::lower(self.check, temps, term, column)?),
+            (Base::Float, _, _) => {
+                Source::Reals(row::Expr::lower(self.check, temps, term, column)?)
+            }
+            _ => return None,
+        };
+        Some((Update { state, source }, *sum))
+    }
+
     fn fresh(&mut self, to: usize) -> Option<usize> {
         if self.last < to && to < self.next {
             self.last = to;

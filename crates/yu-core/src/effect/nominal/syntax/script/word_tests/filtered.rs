@@ -142,3 +142,58 @@ xs.fold (0, 2, 4, 6) add"
         assert_eq!(compare_sums(&source, 1).1, ["(3, 5, 7, 9)"]);
     }
 }
+
+#[test]
+fn row_expressions_share_arithmetic_across_loops_and_folds() {
+    let src = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/18_row_expressions.yu"
+    ));
+    assert_eq!(compare_sums(src, 2).0, b"(3, 170, 429)\n(3, 170, 429)\n");
+    let src = "my xs=[..(0..<7)]
+my ys=[..(7..<14)]
+my f s i =
+    my x=xs[i]
+    my y=ys[i]
+    s+x*y
+say ((0..<7).fold 0 f)
+my $s=0
+for i in 0..<7:
+    my x=xs[i]
+    my y=ys[i]
+    &s=$s+x*y
+say $s";
+    assert_eq!(compare_sums(src, 2).0, b"238\n238\n");
+}
+
+#[test]
+fn intermediate_overflow_and_float_order_in_row_expressions() {
+    for (xs, seed, term, result) in [
+        ("[9223372036854775807,3,4,5]", "7", "(x+1)-x", "11"),
+        ("[-9223372036854775808,0,1]", "0", "(x-1)-x", "-3"),
+        ("[4294967296,1,2,3]", "0", "x*x", "18446744073709551630"),
+        ("[1.0e20,1.0,-1.0e20,3.0]", "0.0", "(x+1.0)-x", "2.0"),
+        ("[..(0..<10)]", "0", "(x-2)*(x+3)", "270"),
+    ] {
+        let src = format!("my xs = {xs}\nxs.fold {seed} (\\s x -> s + ({term}))");
+        assert_eq!(compare_sums(&src, 1).1, [result], "{src}");
+    }
+}
+
+#[test]
+fn row_expression_does_not_cache_the_handler_or_replay_a_request() {
+    let src = r#"act choice:
+    our weight: () -> int
+my both (x: [_] _) = catch x:
+    choice::weight(), k -> both (k 1) + both (k 2)
+    n -> [n]
+my xs = [..(0..<4)]
+both: xs.fold (choice::weight()) (\s x -> s+x*x)"#;
+    assert_eq!(compare_sums(src, 1).1, ["[15, 16]"]);
+    let src = r#"my xs = [..(0..<4)]
+my show x =
+    say x
+    x * x
+xs.fold 0 (\s x -> s + show x)"#;
+    assert_eq!(compare_sums(src, 0).0, b"0\n1\n2\n3\n");
+}
