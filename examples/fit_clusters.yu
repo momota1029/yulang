@@ -1,0 +1,14 @@
+// Streaming one-way cluster scores for two models. The hash is a hint.
+// Only identical nonempty keys can share a score. Store a dense group index.
+pub slots size =
+    my empty: list (str,int,int) = []
+    (0..<size).fold empty (\xs i -> xs + [("",0,0)])
+
+pub locate table key hash =
+    my size = builtin::length table
+    my $pos = std::int::mod hash size
+    for _ in 0..<size:
+        my (id,_,_) = table[$pos]
+        if id == "" or id == key: last
+        &pos = std::int::mod ($pos+1) size
+    $pos

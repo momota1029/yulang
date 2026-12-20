@@ -1,11 +1,14 @@
 // Variable predictor count. Each row ends with a continuous response and binary label.
 // Use train and test paths, or --group-split followed by one table.
-// Optional --drop-missing, --reread, --report and --firth follow the paths.
+// --cluster adds clustered inference to --group-split.
+// --profile implies --firth --report. Options follow the paths.
 use mod fit_stats::*
+mod fit_clusters;
 
 my run_fit() =
     my (train_name, test_name, grouped, options) = case args::get():
         [] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,[])
+        ["--profile", ..rest] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,["--profile"]+rest)
         ["--firth", ..rest] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,["--firth"]+rest)
         ["--report", ..rest] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,["--report"]+rest)
         ["--group-split", name, ..flags] -> (name,name,true,flags)
@@ -16,12 +19,19 @@ my run_fit() =
     my drops = option "--drop-missing"
     my reports = option "--report"
     my corrections = option "--firth"
-    if reread > 1 or drops > 1 or reports > 1 or corrections > 1 or not (reread+drops+reports+corrections == builtin::length options):
+    my clusters = option "--cluster"
+    my profiles = option "--profile"
+    my recognized = reread+drops+reports+corrections+clusters+profiles
+    if reread > 1 or drops > 1 or reports > 1 or corrections > 1 or clusters > 1 or profiles > 1 or not (recognized == builtin::length options):
         builtin::abort "unexpected fit option"
     my reuse = reread == 0
     my drop_missing = drops == 1
-    my report = reports == 1
-    my firth = corrections == 1
+    my profile = profiles == 1
+    my cluster = clusters == 1
+    if cluster and not grouped: builtin::abort "--cluster requires --group-split"
+    if cluster and (corrections == 1 or profile): builtin::abort "--cluster requires ordinary logistic fitting"
+    my report = reports == 1 or cluster or profile
+    my firth = corrections == 1 or profile
     my path s = std::text::path::of_bytes:std::text::str::to_bytes s
     my train = path train_name
     my test = path test_name
@@ -94,11 +104,12 @@ my run_fit() =
 
     // Select a side using only the trimmed ID bytes. A collision always
     // puts the two groups on the same side. No per-ID table is needed.
-    my held_out (key: str) =
+    my key_hash (key: str) =
         my bytes = std::text::str::to_bytes key
         my mix h i = std::int::mod (257*h + std::text::bytes::index_raw bytes i) 2147483647
-        my bucket = (0..<bytes.len).fold 0 mix
-        std::int::mod bucket 5 == 0
+        (0..<bytes.len).fold 0 mix
+
+    my $row_key = ("",0)
 
     my select_row testing (line: str) =
         if line == "" or not grouped: line
@@ -108,7 +119,11 @@ my run_fit() =
                 my key = first.trim
                 if missing key: builtin::abort "missing group ID"
                 if rest == "": builtin::abort "inconsistent number of fields"
-                if held_out key == testing: rest else: ""
+                my hash = key_hash key
+                if (std::int::mod hash 5 == 0) == testing:
+                    if cluster: &row_key = (key,hash)
+                    rest
+                else: ""
 
     // A missing field never conceals another malformed field.
     my incomplete (fields: list str) =
@@ -152,7 +167,6 @@ my run_fit() =
 
     my magnitude (x: float) = if x < 0.0: 0.0-x else: x
     my larger(x: float, y: float) = if x > y: x else: y
-
 
     my norm(x: float, y: float) =
         my scale = larger (magnitude x) (magnitude y)
@@ -346,12 +360,14 @@ my run_fit() =
         my $accepted = beta
         my $next_info = info
         for attempt in 0..<32:
-            my trial = (0..<p).fold [] (\acc j -> acc + [beta[j] + $step*delta[j]])
+            my advance_one acc j = acc + [beta[j] + $step*delta[j]]
+            my trial = (0..<p).fold [] advance_one
             my next = information trial
             my $valid = true
             my $gain = 0.0
+            my small = 1.0e-12*next[0][0]
             for i in 0..<p:
-                if not (next[i][i]/bounds[i] > 1.0e-12*next[0][0]):
+                if not (next[i][i]/bounds[i] > small):
                     &valid = false
                     last
                 &gain = $gain + log_positive(next[i][i]/info[i][i])
@@ -394,6 +410,96 @@ my run_fit() =
         builtin::abort "logistic fit did not converge after 25 passes"
     my (logistic, passes) = ($beta, $passes)
     my final_info = if report and not firth: information logistic else: empty_rows
+    my norm_of (x: list float) = x.fold 0.0 norm
+
+    // Optimize all nuisance directions at a fixed original coefficient.
+    // The determinant, hat diagonal and score always use the full design.
+    // The two bounds control the largest linear predictor change and
+    // the sum of squared changes weighted by the fitted variances. A
+    // tiny change in penalized loss alone can be lost to roundoff.
+    my stationary factor d =
+        my move = (0..<p).fold 0.0 (\sum j -> sum + bounds[j]*magnitude d[j])
+        if move > 1.0e-5: false
+        else:
+            my size acc row = norm acc (predict row d)
+            factor.fold 0.0 size < 1.0e-6
+
+    my restricted c seed =
+        my $b = seed
+        my $factor = information seed
+        my $slope = 0.0
+        my $done = false
+        for k in 0..<100:
+            my b = $b
+            my f = $factor
+            my full = adjusted b f
+            my u = dual f c
+            my v = backward f u
+            my multiplier = (predict c full)/(predict u u)
+            my d = shifted full v (0.0-multiplier)
+            if stationary f d:
+                &slope = multiplier
+                &done = true
+                last
+            my (next,next_info) = penalized_step b f d
+            &b = next
+            &factor = next_info
+        if not $done: builtin::abort "Firth restricted fit did not converge"
+        ($b,$factor,$slope)
+
+    my profile_lr best trial factor =
+        my gain acc j = acc + log_positive(factor[j][j]/best[j][j])
+        my diff = loss_change logistic trial
+        my lr = 2.0*(diff - (0..<p).fold 0.0 gain)
+        if lr < (-1.0e-7): builtin::abort "constrained fit improves the Firth optimum"
+        larger 0.0 lr
+
+    // Start one Wald radius from the fitted contrast. Warm start subsequent
+    // constrained fits. Use the profile slope inside a bracket, bisect otherwise.
+    my endpoint best c side =
+        my cutoff = 3.841458820694124
+        my center = predict logistic c
+        my $distance = 1.959963984540054*norm_of(dual best c)
+        my $lo = 0.0
+        my $hi = 0.0
+        my $warm = logistic
+        my $at = best
+        my $found = false
+        for k in 0..<48:
+            my target = center + side*$distance
+            my u = dual $at c
+            my v = backward $at u
+            my diff = target - predict $warm c
+            my seed = shifted $warm v (diff/(predict u u))
+            my (b,info,lambda) = restricted c seed
+            my lr = profile_lr best b info
+            my residual = lr-cutoff
+            if magnitude residual < 1.0e-10:
+                &found = true
+                last
+            &warm = b
+            &at = info
+            if residual < 0.0: &lo = $distance
+            else: &hi = $distance
+            my gradient = (0.0-2.0*side)*lambda
+            &distance = profile_step $lo $hi $distance residual gradient
+        if not $found: builtin::abort "Firth profile endpoint did not converge"
+        center + side*$distance
+
+    my profile_row best j =
+        my c = contrast origin j
+        my (b,info,_) = restricted c (zeros p)
+        my lr = profile_lr best b info
+        my prob = tail 0 (area 0 0.0) (root lr)
+        my low = endpoint best c (-1.0)
+        my high = endpoint best c 1.0
+        (low,high,lr,prob)
+
+    my profile_results =
+        my empty: list (float,float,float,float) = []
+        if profile: (0..<p).fold empty (\xs j -> xs + [profile_row $info j])
+        else: empty
+
     if reuse: std::io::float_rows::close table
 
     // One cell per 0.01 threshold. The last cell contains probability 1.
@@ -468,29 +574,102 @@ my run_fit() =
         say "omitted train rows %{omitted_train}"
         say "omitted test rows %{omitted_test}"
 
+    my test_coefficient name j estimate se df mass multiplier =
+        my stat = estimate/se
+        my prob = tail df mass (magnitude stat)
+        my radius = multiplier*se
+        my interval = (estimate-radius, estimate+radius)
+        my printed = if prob < 1.0e-280: "<1e-280" else: prob.show
+        say "%{name}[%{j}] SE %{se} CI95 %{interval} statistic %{stat} p %{printed}"
 
     my inference name rows estimates sigma df =
         my mass = area df 0.0
         my multiplier = critical df mass
         for j in 0..<p:
-            // A contrast for the original intercept has entries (1,-origin).
-            my entry i =
-                if j == i: 1.0
-                else if j == 0: 0.0-origin[i]
-                else: 0.0
-            my c = (0..<p).fold [] (\a i -> a + [entry i])
-            my u = dual rows c
+            my u = dual rows (contrast origin j)
             my se = sigma*u.fold 0.0 norm
             if not (se > 0.0): builtin::abort "invalid standard error"
-            my estimate = estimates[j]
-            my stat = estimate/se
-            my prob = tail df mass (magnitude stat)
-            my radius = multiplier*se
-            my interval = (estimate-radius, estimate+radius)
-            my printed = if prob < 1.0e-280: "<1e-280" else: prob.show
-            say "%{name}[%{j}] SE %{se} CI95 %{interval} statistic %{stat} p %{printed}"
+            test_coefficient name j estimates[j] se df mass multiplier
 
-    if report:
+    // Rescan only admitted training rows: the cached design does not contain
+    // key strings or the continuous response. Do not count omissions again.
+    my read_scores() =
+        my $groups = 0
+        my $keys = fit_clusters::slots 17
+        my empty: list (float,float) = []
+        my $scores = (0..<(9*p)).fold empty (\xs j -> xs + [(0.0,0.0)])
+        my grow() =
+            my old = $keys
+            my size = builtin::length old
+            &keys = fit_clusters::slots(2*size+1)
+            &scores = $scores + $scores
+            for row in old:
+                my (id,h,_) = row
+                if not (id == ""):
+                    my i = fit_clusters::locate $keys id h
+                    &keys[i] = row
+
+        my lookup key hash =
+            if 2*$groups > builtin::length $keys: grow()
+            my i = fit_clusters::locate $keys key hash
+            my (id,_,index) = $keys[i]
+            if id == "":
+                my first = $groups*p
+                &keys[i] = (key,hash,first)
+                &groups = $groups+1
+                for j in 0..<p:
+                    &scores[first+j] = (0.0,0.0)
+                first
+            else: index
+
+        my consume acc (raw,y,label) =
+            my x = centered origin raw
+            my residual = y - predict linear x
+            my score = predict logistic x
+            my binary = if label == 0: 0.0-probability score else: probability(0.0-score)
+            my (key,hash) = $row_key
+            my first = lookup key hash
+            for j in 0..<p:
+                my k = first+j
+                my (a,b) = $scores[k]
+                &scores[k] = (a + x[j]*residual,b + x[j]*binary)
+            acc+1
+        my (seen,_) = scan train false p 0 consume
+        if not (seen == $count): builtin::abort "training row count changed"
+
+        ($groups,$scores)
+
+    my clustered() =
+        my (g,scores) = read_scores()
+        my n = $count
+        say "clusters %{g} train rows %{n}"
+        if g < 2 or not (n > p): say "cluster inference NA (insufficient clusters or rows)"
+        else:
+            my df = g-1
+            my mass = area df 0.0
+            my critical_value = critical df mass
+            my factor = root: 1.0*g*(n-1)/(df*(n-p))
+            say "cluster CR1S t df %{df}"
+            my model name rows estimates binary scale =
+                for j in 0..<p:
+                    my u = dual rows (contrast origin j)
+                    my v = backward rows u
+                    my include_score size idx =
+                        my add total col =
+                            my (a,b) = scores[idx*p+col]
+                            my score = if binary: b else: a
+                            total + v[col]*score
+                        norm size: (0..<p).fold 0.0 add
+                    my se = factor*(0..<g).fold 0.0 include_score
+                    my floor = 1.0e-12*scale*u.fold 0.0 norm
+                    if se > floor:
+                        test_coefficient name j estimates[j] se df mass critical_value
+                    else: say "%{name}[%{j}] SE NA (negligible cluster variation)"
+            my response = (0..<p).fold r[p][p] (\a i -> norm a r[i][p])
+            model "linear" r (restore linear) false (response/root(1.0*n))
+            model "logistic" final_info (restore logistic) true 1.0
+    if cluster: clustered()
+    if report and not cluster:
         my df = $count-p
         say "linear t df %{df}"
         if df > 0:
@@ -501,7 +680,13 @@ my run_fit() =
                 inference "linear" r (restore linear) sigma df
             else: say "linear inference NA (negligible residual)"
         else: say "linear inference NA (no residual degrees of freedom)"
-        if firth: say "logistic inference NA (Firth)"
+        if profile:
+            say "logistic Firth penalized profile"
+            for j in 0..<p:
+                my (low,high,lr,prob) = profile_results[j]
+                my printed = if prob < 1.0e-280: "<1e-280" else: prob.show
+                say "logistic[%{j}] profile CI95 %{(low,high)} LR %{lr} p %{printed}"
+        else if firth: say "logistic inference NA (Firth)"
         else:
             say "logistic Wald z"
             inference "logistic" final_info (restore logistic) 1.0 0

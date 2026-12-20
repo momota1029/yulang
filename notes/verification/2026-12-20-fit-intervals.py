@@ -96,12 +96,12 @@ def logistic(x, labels, initial):
     return box, enclosure.inv(), z, lambda t: (abs(t)/arb(2).sqrt()).erfc()
 
 
-def compare(name, fields, expected, details):
+def compare(name, fields, expected, details, keys=FIELDS):
     # Bound each absolute discrepancy, including the radius of the
     # reference and the conversion of the printed decimal. Compare the
     # bounds as balls, so indeterminate comparisons cannot pass.
     worst = arb(0)
-    for key, shown, reference in zip(FIELDS, fields, expected, strict=True):
+    for key, shown, reference in zip(keys, fields, expected, strict=True):
         if key == "p" and shown == "<1e-280":
             if not reference < arb("1e-280"):
                 raise ArithmeticError(f"{name} tail not certified")

@@ -1,6 +1,6 @@
 //! Known contrasts, a small-sample t interval and a separated two-group fit.
 use super::super::native::run_files_with_options;
-use super::{Script, TEST, TRAIN, VARIABLE, fit, near, value, with_fit};
+use super::{RunError, Script, TEST, TRAIN, VARIABLE, fit, near, value, with_fit};
 
 const REPORT: &str = "--report";
 
@@ -154,5 +154,102 @@ fn report_counts_only_admitted_rows_and_excludes_grouped_accuracy_bound() {
         assert!(out.contains("accuracy bound NA (grouped rows)"));
         assert!(!out.contains("Hoeffding95"));
         near(inference(&out, "linear[0] SE ")[0], 1.0 / 13f64.sqrt());
+    });
+}
+
+#[test]
+fn penalized_profile_keeps_the_full_determinant_and_uses_original_coordinates() {
+    with_fit(VARIABLE, |script| {
+        let data = "0,1,0\n1,2,1";
+        let out = run(script, data, data, &["--profile"]);
+        assert_eq!(
+            out,
+            run(script, data, data, &["--reread", "--profile", "--firth"])
+        );
+        assert!(out.contains("logistic Firth penalized profile"));
+        assert!(!out.contains("logistic inference NA"));
+        // Saturated two-group design: after adding Jeffreys' penalty,
+        // the group with a success has log likelihood 1.5 log p + .5 log(1-p).
+        let ll = |z: f64| 1.5 * z - 2.0 * z.exp().ln_1p();
+        let best = ll(3f64.ln());
+        for (j, expected_p) in [(0, 0.46945939562162), (1, 0.306315405502736)] {
+            let fields = line(&out, &format!("logistic[{j}] profile CI95 ("));
+            let (bounds, rest) = fields.split_once(") LR ").unwrap();
+            let (lr, prob) = rest.split_once(" p ").unwrap();
+            // Fix the intercept to control one group, or fix the slope
+            // to constrain both groups symmetrically around zero.
+            let ratio = |v: f64| {
+                if j == 0 {
+                    2.0 * (best - ll(-v))
+                } else {
+                    4.0 * (best - ll(v / 2.0))
+                }
+            };
+            near(lr.parse().unwrap(), ratio(0.0));
+            near(prob.parse().unwrap(), expected_p);
+            let (left, right) = bounds.split_once(", ").unwrap();
+            for endpoint in [left, right] {
+                let delta = ratio(endpoint.parse().unwrap()) - 3.841458820694124;
+                assert!(delta.abs() < 2e-10, "{fields}");
+            }
+        }
+        // Move the first observation off x=0. The slope profile stays
+        // identical, while the contrast for the original intercept changes.
+        let shifted = "2,1,0\n3,2,1";
+        let moved = run(script, shifted, shifted, &["--profile"]);
+        assert_eq!(line(&moved, "logistic[1] "), line(&out, "logistic[1] "));
+        assert_ne!(line(&moved, "logistic[0] "), line(&out, "logistic[0] "));
+    });
+}
+
+#[test]
+fn cluster_scores_count_independent_ids_even_when_the_initial_slots_collide() {
+    with_fit(VARIABLE, |script| {
+        let grouped = |data: &str, opts: &[&str]| {
+            run_files_with_options(script, &[data.as_bytes()], &["--group-split"], opts)
+        };
+        // P002 and P010 both start in slot 9 of 17. The first rows of
+        // P001 and P004 are omitted and only P004 has an evaluation row.
+        let data = "P001,NA,1\nP002,0,0\nP010,2,1\nP004,NA,0\n P002 ,1,0\nP004,2,0\nP010,3,1";
+        let out = grouped(data, &["--drop-missing", "--cluster"]).unwrap();
+        assert_eq!(
+            out,
+            grouped(data, &["--cluster", "--reread", "--drop-missing"]).unwrap()
+        );
+        assert!(out.contains("clusters 2 train rows 4\ncluster CR1S t df 1"));
+        assert!(out.contains("omitted train rows 1\nomitted test rows 1"));
+        // Scores (-2, 2) and (-1, 1), information 4 and 1, correction 2.
+        let [se, _, _, t, prob] = inference(&out, "linear[0] SE ");
+        near(se, 1.);
+        near(t, 1.5);
+        near(prob, 1.0 - 2.0 * 1.5f64.atan() / std::f64::consts::PI);
+        let [se, _, _, t, prob] = inference(&out, "logistic[0] SE ");
+        near(se, 2.);
+        near(t, 0.);
+        near(prob, 1.);
+        let one = grouped("P001,1,1\nP004,0,0\nP001,0,0", &["--cluster"]).unwrap();
+        assert!(one.contains("cluster inference NA"));
+        assert!(!one.contains("] SE "));
+        let flat = grouped(
+            include_str!("../../../../examples/fit-groups.csv"),
+            &["--drop-missing", "--cluster"],
+        )
+        .unwrap();
+        assert!(flat.contains("linear[1] SE NA (negligible cluster variation)"));
+        for option in ["--profile", "--firth"] {
+            assert!(matches!(
+                grouped(data, &["--cluster", option]),
+                Err(RunError::Abort(s)) if s.as_ref() == "--cluster requires ordinary logistic fitting"
+            ));
+        }
+        assert!(matches!(
+            run_files_with_options(
+                script,
+                &[TRAIN.as_bytes(), TEST.as_bytes()],
+                &[],
+                &["--cluster"]
+            ),
+            Err(RunError::Abort(s)) if s.as_ref() == "--cluster requires --group-split"
+        ));
     });
 }

@@ -137,3 +137,36 @@ pub critical df mass =
             if tail df mass mid > 0.05: (mid,hi) else: (lo,mid)
         my (lo,hi) = (0..<48).fold (1.0,13.0) bisect
         (lo+hi)*0.5
+
+// R v = u. Together with R^T u = c this gives v = (R^T R)^-1 c.
+// Use the contrast width: an augmented factor may have another row.
+pub backward(rows: list (list float), u: list float) =
+    my n = builtin::length u
+    my $v = u
+    for k in 0..<n:
+        my i = n-1-k
+        my row = rows[i]
+        my rhs = ((i+1)..<n).fold u[i] (\a j -> a - row[j]*$v[j])
+        &v[i] = rhs/row[i]
+    $v
+
+// Coefficients are reported relative to the original origin.
+pub contrast(origin: list float, j: int) =
+    my entry i =
+        if j == i: 1.0
+        else if j == 0: 0.0-origin[i]
+        else: 0.0
+    (0..<builtin::length origin).fold [] (\a i -> a + [entry i])
+
+pub shifted(x: list float, v: list float, step: float) =
+    my plus acc i = acc + [x[i]+step*v[i]]
+    (0..<builtin::length x).fold [] plus
+
+// Distances are nonnegative. A zero upper bound means that only
+// interior points have been found so far.
+pub profile_step(lo: float, hi: float, x: float, residual: float, slope: float) =
+    my upper = if hi > 0.0: hi else: x*2.0
+    my trial = if slope > 0.0: x-residual/slope else: upper
+    if lo < trial and trial < upper: trial
+    else if hi > 0.0: (lo+hi)*0.5
+    else: upper
