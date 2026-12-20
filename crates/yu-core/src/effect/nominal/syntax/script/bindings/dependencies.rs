@@ -46,7 +46,40 @@ impl Driver<'_> {
 pub(super) struct Reads {
     pub references: Vec<SyntaxToken>,
     pub recursive: bool,
-    pub case_choices: Option<Vec<Node>>,
+    pub case_choices: Option<CaseChoices>,
+}
+
+#[derive(Default)]
+pub(super) struct CaseChoices {
+    pub patterns: Vec<Node>,
+    seen: HashSet<Node>,
+}
+
+impl CaseChoices {
+    fn record(&mut self, alt: &Node) {
+        // Stay on the ordinary product grammar. In particular, never
+        // cross a default expression, constructor tail, or lambda.
+        let mut pattern = None;
+        for node in alt.ancestors().skip(1).take(128) {
+            match node.kind() {
+                K::Pattern => pattern = Some(node),
+                K::PatternAlternationTail
+                | K::ParenthesizedPattern
+                | K::RecordPattern
+                | K::RecordPatternField => (),
+                K::CaseArm => {
+                    if let Some(pat) = pattern
+                        && node.first_child().as_ref() == Some(&pat)
+                        && self.seen.insert(pat.clone())
+                    {
+                        self.patterns.push(pat);
+                    }
+                    return;
+                }
+                _ => return,
+            }
+        }
+    }
 }
 
 impl Reads {
@@ -81,6 +114,11 @@ impl Reads {
                     walk.skip_subtree();
                 }
                 K::CaseArm | K::CatchArm => scope.arm(&n),
+                K::PatternAlternationTail => {
+                    if let Some(choices) = &mut scope.reads.case_choices {
+                        choices.record(&n);
+                    }
+                }
                 K::BracedStatementBlockExpression => scope.braces(&n),
                 K::RuleItem
                     if n.first_child()
@@ -256,12 +294,6 @@ impl Scope<'_> {
         let mut start = None;
         for pat in arm.children().take_while(|n| n.kind() == K::Pattern) {
             start = Some(pat.text_range().end().into());
-            if arm.kind() == K::CaseArm
-                && let Some(choices) = &mut self.reads.case_choices
-                && super::super::patterns::has_ordinary_choice(&pat)
-            {
-                choices.push(pat.clone());
-            }
             // Leave malformed patterns to the pattern checker.
             if binders::arm_names(&pat, &mut bound).is_err() {
                 return;

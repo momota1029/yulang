@@ -107,6 +107,44 @@ pub wildcard x = case x:
 }
 
 #[test]
+fn nested_choice_names_are_checked_in_dormant_functions_and_returned_lambdas() {
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "pub f x = case x:\n    ((y | z), _) -> 1\n    _ -> 9",
+        "pub f () = \\x -> case x:\n    ((y | z), _) -> 1\n    _ -> 9",
+        "pub f x = case x:\n    {point:(y | z), n} -> n\n    _ -> 9",
+    ] {
+        let source = format!("{body}\n0");
+        let expected = source.find("y | z").unwrap();
+        for issue in [
+            compile(&source).err().unwrap(),
+            lib.inspect_script(source.clone().into()).err().unwrap(),
+        ] {
+            assert_eq!(issue.cause, Cause::AlternativeBindings, "{source}");
+            assert_eq!(issue.range, expected..expected + "y | z".len());
+        }
+    }
+    let called = "pub f x = case x:\n    ((y | z), _) -> 1\n    _ -> 9\nf((7,0))";
+    assert_eq!(
+        compile(called).err().unwrap().cause,
+        Cause::AlternativeBindings
+    );
+
+    let valid = r#"pub tuple_choice x = case x:
+    (((y, 0) | (0, y)), n) if {say y; y > 0} -> y + n
+    _ -> 9
+pub record_choice x = case x:
+    {point:(y | y), z} -> y + z
+    _ -> 9
+tuple_choice(((0,5),2))
+tuple_choice(((-1,0),2))
+record_choice({point:7,z:5})"#;
+    let (roots, out) = run(valid);
+    assert_eq!(roots, ["7", "9", "12"]);
+    assert_eq!(out, "5\n-1\n");
+}
+
+#[test]
 fn ordinary_choice_checks_do_not_change_qualified_nominal_patterns() {
     let regular =
         "pub f x = case x:\n    opt::just y -> y\n    opt::nil -> 9\n(f(opt::just 5), f(opt::nil))";

@@ -287,6 +287,25 @@ assert.equal(checkedChoiceGuard.error, null);
 assert.deepEqual(checkedChoiceGuard.roots, ["9", "3"]);
 assert.equal(checkedChoiceGuard.stdout, "-1\n3\n");
 
+const dormantNestedChoice = `pub f x = case x:
+    ((y | z), _) -> 1
+    _ -> 9`;
+const innerChoiceAt = dormantNestedChoice.indexOf("y | z");
+for (const tail of ["0", "f((7,0))"]) {
+    const { error } = run(dormantNestedChoice + "\n" + tail);
+    assert.equal(error.message, "AlternativeBindings");
+    assert.equal(error.start, innerChoiceAt);
+    assert.equal(error.end, innerChoiceAt + "y | z".length);
+}
+const nestedChoiceGuard = run(`pub f x = case x:
+    (((y, 0) | (0, y)), n) if {say y; y > 0} -> y + n
+    _ -> 9
+f(((0,5),2))
+f(((-1,0),2))`);
+assert.equal(nestedChoiceGuard.error, null);
+assert.deepEqual(nestedChoiceGuard.roots, ["7", "9"]);
+assert.equal(nestedChoiceGuard.stdout, "5\n-1\n");
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99

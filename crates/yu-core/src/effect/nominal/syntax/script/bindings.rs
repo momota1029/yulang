@@ -689,11 +689,13 @@ impl Driver<'_> {
                 bound.insert(queue.state.clone());
             }
             let entry = self.library.compiled_symbol(&name, &body);
-            reads.case_choices = Some(Vec::new());
+            reads.case_choices = Some(dependencies::CaseChoices::default());
             reads.scan(&body, &name, &|key| bound.contains(key));
             self.check_closed_module_references(position, &reads.references)?;
-            for pattern in reads.case_choices.iter().flatten() {
-                self.check_ordinary_choice(pattern)?;
+            if let Some(choices) = reads.case_choices.take() {
+                for pattern in choices.patterns {
+                    self.check_ordinary_choice(&pattern)?;
+                }
             }
             // Qualified functions need their actual dictionary at specialization.
             // Erasing a fully annotated argument would erase the receiver too.

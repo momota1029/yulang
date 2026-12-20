@@ -47,14 +47,6 @@ impl Match {
     }
 }
 
-// Only a disjunction at the arm head starts this check. A nested or
-// inside a non-or outer pattern keeps its existing checking path.
-pub(super) fn has_ordinary_choice(pat: &Node) -> bool {
-    ungroup(pat)
-        .children()
-        .any(|part| part.kind() == K::PatternAlternationTail)
-}
-
 #[derive(Default)]
 struct ChoiceNames {
     names: BTreeSet<String>,
@@ -79,11 +71,13 @@ impl ChoiceNames {
     }
 }
 
+const CHOICE_CHECK_DEPTH: usize = 128;
+
 impl Driver<'_> {
     // §3b.6. A guard and its body have one lexical interface, even
     // when a particular subject can never match an alternative.
     pub(super) fn check_ordinary_choice(&self, pat: &Node) -> Check<()> {
-        self.ordinary_choice_names(pat, 128)
+        self.ordinary_choice_names(pat, CHOICE_CHECK_DEPTH)
             .and_then(|names| names.issue)
             .map_or(Ok(()), Err)
     }
@@ -92,6 +86,7 @@ impl Driver<'_> {
     // particular this path does not guess bindings for constructors,
     // parser captures, record defaults, or spread patterns.
     fn ordinary_choice_names(&self, pat: &Node, depth: usize) -> Option<ChoiceNames> {
+        let at_arm_root = depth == CHOICE_CHECK_DEPTH;
         let depth = depth.checked_sub(1)?;
         let mut first: Option<ChoiceNames> = None;
         for (head, aliases) in alternatives(pat).ok()? {
@@ -102,8 +97,16 @@ impl Driver<'_> {
             if let Some(first) = &mut first {
                 if first.issue.is_none() {
                     first.issue = current.issue.or_else(|| {
-                        (first.names != current.names)
-                            .then(|| error(pat, Cause::AlternativeBindings))
+                        (first.names != current.names).then(|| {
+                            // Preserve the arm-level span. Inside a product,
+                            // diagnose the inner choice as runtime matching does.
+                            let site = if at_arm_root {
+                                pat.clone()
+                            } else {
+                                ungroup(pat)
+                            };
+                            error(&site, Cause::AlternativeBindings)
+                        })
                     });
                 }
             } else {
