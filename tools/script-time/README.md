@@ -175,3 +175,23 @@ d=$(mktemp -d)
 cargo run --locked --offline -q -p yu-core --features syntax --bin yulang -- run "$d/input.yu" > "$d/actual"
 diff -u "$d/expected" "$d/actual"
 ```
+
+## 整数列の map と fold を三つの実行方法で照合する
+
+64 ビットの JIT 対応環境で次のテストを使う。下の例は Linux の CPU 8 を使う。
+先にビルドし、計測は一つのテストプロセスで行う。
+
+```sh
+cargo test --locked --release -p yu-core --features syntax,jit --lib --no-run
+taskset -c 8 cargo test --locked --release -p yu-core --features syntax,jit --lib \
+  compare_row_backends -- --ignored --nocapture --test-threads=1
+```
+
+[比較テスト](../../crates/yu-core/src/effect/nominal/syntax/script/word_tests/filtered.rs)
+で 0 以上 100 万未満の各整数を `x*x+3` に写し、結果の列を合計する。
+スクリプトのコンパイルは 1 回。各回の計測には列の作成、変換、集計、結果文字列の取得、
+JIT を使う場合は機械語の生成と解放も含む。時間の単位は ns。
+`backend=0` は二つのループの先頭命令を元に戻した VM、`1` は両方を最適化した VM、
+`2` はさらに変換のループに Cranelift を使う。各回で JIT の成功回数、標準出力と
+閉じた式で計算した合計を検査する。`sample=0` は予熱。続く 3 組は順序を変えて測る。
+[検証記録](../../notes/verification/2026-12-20-row-expressions.md) に条件と結果を示す。
