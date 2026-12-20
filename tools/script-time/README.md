@@ -41,6 +41,8 @@ bash tools/script-time/training-blocks.sh 8
 同じ [比較スクリプト](training-blocks.sh) に旧 CLI と旧スクリプトのパスも渡すと、
 両版とも既定の設定で数値行を再利用する。旧版は `58363bf666` のソースから上と同じ
 ビルドコマンドで用意し、`old` にそのリポジトリのルートを指定する。
+比較先の CLI と例 22 には `ec88029684` を使う。現在の例は原点と尺度を変更したため、
+当時の例との出力のバイト比較には使えない。
 
 ```sh
 bash tools/script-time/training-blocks.sh 8 "$old/target/release/yulang" "$old/examples/22_variable_fit.yu"
@@ -64,6 +66,7 @@ python3 -B tools/script-time/phases.py target/release --cpu 8
 予熱 1 組と計測 3 組を先行側を交替して実行する。出力、既知解、区間の訪問回数、
 時間の総和を照合する。標準出力は JSON Lines で、`sample` が 0 の行は予熱である。
 `ns` は全体の経過ナノ秒、計測版の `phase_ns` と `visits` は区間別の経過ナノ秒と訪問回数を表す。
+現行版では訓練行の原点を引く時間を `center` に分ける。
 標準エラーに予熱を除いた中央値、範囲、割合を出す。最後の 2 行は複数区間の合計である。
 [測定結果と区間の定義](../../notes/verification/2026-12-20-fit-phases.md) を参照。
 
@@ -71,6 +74,9 @@ python3 -B tools/script-time/phases.py target/release --cpu 8
 
 [段階別の比較](fit_steps.py) は同じ訓練 12,288 行と評価 96 行で、旧版、
 配列の重み付け、指数近似の展開、短い数値欄の変換の順に変更を加える。
+この比較は表示した係数の末尾までバイト単位で照合するため、計測器と例 22 の両方に
+`25d23e6b40` を使う。原点の移動とスケーリングを加えた版の数値比較には
+[NumPy との照合](../../notes/verification/2026-12-20-fit-stability.md)を使う。
 次の引数は旧版の例 22 と、旧版、重み付け対応版、最終版の release ディレクトリである。
 
 ```sh
