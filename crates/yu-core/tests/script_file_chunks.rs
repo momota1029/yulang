@@ -184,6 +184,18 @@ catch std::io::file::fold_lines p "" (\a t -> stop::done t):
     }
 
     #[test]
+    fn nested_nondet_fold_runs_on_the_default_test_stack() {
+        let (values, _) = run(
+            b"a\nb\n",
+            r#"my visit (n, total) (line: str) =
+    my weight = if n == 0: each [1,2] else: 0
+    (n+1, total+line.len+weight)
+(std::io::file::fold_lines p (0,0) visit).list"#,
+        );
+        assert_eq!(values, ["[(3, 5), (3, 6)]"]);
+    }
+
+    #[test]
     fn both_resumptions_continue_into_the_next_chunks() {
         let text = format!("a\n{}\nc\n", "b".repeat(140000));
         let (values, _) = run(
