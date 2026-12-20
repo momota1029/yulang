@@ -195,3 +195,22 @@ JIT を使う場合は機械語の生成と解放も含む。時間の単位は 
 `2` はさらに変換のループに Cranelift を使う。各回で JIT の成功回数、標準出力と
 閉じた式で計算した合計を検査する。`sample=0` は予熱。続く 3 組は順序を変えて測る。
 [検証記録](../../notes/verification/2026-12-20-row-expressions.md) に条件と結果を示す。
+
+## 行番号を選んでから二列を集計する
+
+[選択と集計の比較](../../crates/yu-core/src/effect/nominal/syntax/script/word_tests/selection.rs)
+では [条件付き集計](filtered.yu) と同じ 100 万行から 50 万行を選び、件数と二列の和を求める。
+Linux の CPU 8 で実行する例を示す。計測は一つのテストプロセスで完結する。
+
+```sh
+cargo test --locked --release -p yu-core --features syntax --lib --no-run
+taskset -c 8 cargo test --locked --release -p yu-core --features syntax --lib \
+  compare_selected_folds -- --ignored --nocapture --test-threads=1
+```
+
+`path=0` は選んだ行番号を通常の VM で順に読む。`1` は同じスクリプトで選択条件から
+二列の集計へ直接渡す。`2` は比較用に、条件付きの `fold` を範囲に直接適用する。
+各回の時間は入力列の構築から結果文字列取得までの ns。`sample=0` は予熱。
+続く 3 組で実行順を交替する。全経路の件数と和、集計の実行回数、行番号配列の
+作成回数も毎回照合する。[検証記録](../../notes/verification/2026-12-20-selected-rows.md)
+に比較の範囲を記す。
