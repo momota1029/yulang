@@ -1,6 +1,7 @@
 //! §5.4. A grant belongs to a crossing, not to a variable name.
 use super::*;
 use yu_core::effect::infer::Row;
+use yu_syntax::SyntaxKind as K;
 
 fn swap(params: &str) -> String {
     format!(
@@ -869,6 +870,45 @@ run(9, go(4, z, z))"#
         expected
     );
     assert_eq!(stdout, b"0\n1\n0\n2\n1\n0\n3\n2\n1\n0\n4\n3\n2\n1\n0\n");
+    // Subject bindings expire before either arm. Effects in their
+    // initializers and in sibling statements run once, in order.
+    let printed_literal = literal.replace("case n == 0:", "case {say n; n == 0}:");
+    let (_, printed_types) = lib.inspect_script(printed_literal.clone().into()).unwrap();
+    for source in [&printed_literal, &false_binding] {
+        let source = source.replace(
+            "case {say n; n == 0}:",
+            "case {my ready = {say n; n == 0}; my selected = ready; selected}:",
+        );
+        let (script, actual) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(actual, printed_types);
+        let mut output = Vec::new();
+        assert_eq!(script.run(&mut output, 256).unwrap(), expected);
+        assert_eq!(output, stdout);
+    }
+    let positive_with_local =
+        positive_binding.replace("case n > 0:", "case {my ready = n > 0; say n; ready}:");
+    let (script, actual) = lib.inspect_script(positive_with_local.into()).unwrap();
+    let mut output = Vec::new();
+    assert_eq!(actual, printed_types);
+    assert_eq!(script.run(&mut output, 256).unwrap(), expected);
+    assert_eq!(output, stdout);
+
+    for (subject, cause) in [
+        ("{my f = n == 0; f}", Cause::Unsupported(K::CallTail)),
+        (
+            "{my ready = n == 0; my ready = ready; ready}",
+            Cause::Unsupported(K::CallTail),
+        ),
+        (
+            "{my $ready = 0; $ready == n}",
+            Cause::Unsupported(K::CallTail),
+        ),
+        ("{my ready = 0; ready}", Cause::InconsistentTypes),
+    ] {
+        let source = literal.replace("case n == 0:", &format!("case {subject}:"));
+        let issue = lib.inspect_script(source.into()).err().unwrap();
+        assert_eq!(issue.cause, cause, "{subject}");
+    }
     let (script, actual) = lib.inspect_script(positive_binding.into()).unwrap();
     assert_eq!(actual, types);
     assert_eq!(script.run(&mut vec![], 256).unwrap(), expected);

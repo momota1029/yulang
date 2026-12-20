@@ -524,6 +524,7 @@ impl Driver<'_> {
         let mut positions = BTreeMap::new();
         let mut roots = BTreeSet::new();
         let mut scalars = BTreeSet::new();
+        let mut formals = BTreeSet::new();
         for (i, param) in f.params.iter().enumerate() {
             let Param::Pattern {
                 node,
@@ -539,6 +540,7 @@ impl Driver<'_> {
                 return None;
             }
             let id = identifier(&head).ok()?;
+            formals.insert(id.clone());
             if let Some(Data::Callback(cb)) = local.get(&id) {
                 if !cb.rotating_value() || positions.insert(id, i).is_some() {
                     return None;
@@ -555,7 +557,39 @@ impl Driver<'_> {
         if positions.len() < 2 {
             return None;
         }
+        // For this exception, the temporary scope may not mention
+        // the function or the callbacks being transported.
+        // Record token offsets once; this also covers qualified spellings.
+        let mut routed_uses = None;
+        let mut subject_locals = std::collections::HashSet::new();
         if f.body.descendants().any(|n| match n.kind() {
+            K::CaseExpression => {
+                if let Ok(case) = Case::read(&n)
+                    && let Some(block) =
+                        route_subject_block(&case, self.types_at(&case.block), &self.lib.exports)
+                {
+                    let uses = routed_uses.get_or_insert_with(|| {
+                        f.body
+                            .descendants_with_tokens()
+                            .filter_map(|element| element.into_token())
+                            .filter(|t| {
+                                t.kind() == K::Identifier
+                                    && (t.text() == name || positions.contains_key(t.text()))
+                            })
+                            .map(|t| t.text_range().start())
+                            .collect::<Vec<_>>()
+                    });
+                    let range = block.text_range();
+                    let start = uses.partition_point(|p| *p < range.start());
+                    if uses.get(start).is_none_or(|p| *p >= range.end())
+                        && let Some(locals) =
+                            route_subject_locals(&block, |id| id == name || formals.contains(id))
+                    {
+                        subject_locals.extend(locals);
+                    }
+                }
+                false
+            }
             K::CaseArm => {
                 !scalar_case_arm(&n, &scalars)
                     && !boolean_case_arm(&n)
@@ -575,7 +609,8 @@ impl Driver<'_> {
                             })
                     })
             }
-            K::BindingStatement | K::LambdaExpression | K::CatchArm => true,
+            K::BindingStatement => !subject_locals.contains(&n),
+            K::LambdaExpression | K::CatchArm => true,
             _ => false,
         }) {
             return None;
@@ -855,6 +890,68 @@ fn enclosing_case(arm: &Node) -> Option<Case> {
 fn boolean_case_arm(arm: &Node) -> bool {
     enclosing_case(arm)
         .is_some_and(|case| super::super::control::boolean_arms(&case.block).is_some())
+}
+
+// The compiler already executes these Boolean arms in the caller frame.
+// A local must be a direct statement of the subject's own lexical block.
+fn route_subject_block(
+    case: &Case,
+    types: &super::super::super::declarations::Scope,
+    exports: &super::super::super::declarations::Scope,
+) -> Option<Node> {
+    let block = one(
+        &strip(&case.subject).ok()?,
+        K::BracedStatementBlockExpression,
+    )
+    .ok()?;
+    if case.label.is_some()
+        || !block.children().any(|n| {
+            n.first_child()
+                .is_some_and(|i| i.kind() == K::BindingStatement)
+        })
+    {
+        return None;
+    }
+    if super::super::control::boolean_arms(&case.block).is_none() {
+        let (_, binding) = super::super::control::boolean_binding_arm(&case.block, types)?;
+        let (_, standard) = super::super::control::boolean_binding_arm(&case.block, exports)?;
+        if binding != standard {
+            return None;
+        }
+    }
+    Some(block)
+}
+
+// Ordinary value steps use the existing evaluator. Their names are absent
+// from the cloned environment that the caller's arms will see.
+fn route_subject_locals(block: &Node, reserved: impl Fn(&str) -> bool) -> Option<Vec<Node>> {
+    use super::super::bindings::LocalStep;
+    let mut names = std::collections::BTreeSet::new();
+    let mut bindings = Vec::new();
+    for stmt in block
+        .children()
+        .filter(|n| n.kind() != K::BlockStatementSeparator)
+    {
+        let item = match LocalStep::read(&stmt).ok()? {
+            LocalStep::Expr(_) => continue,
+            LocalStep::Value(item) => item,
+            _ => return None,
+        };
+        let [head, _] = children(&item, [K::BindingHeader, K::BindingBody]).ok()?;
+        let pattern = one(&one(&head, K::Pattern).ok()?, K::IdentifierPattern).ok()?;
+        let id = identifier(&pattern).ok()?;
+        if !tokens(&head).map(|t| t.kind()).eq([K::MyKw, K::Equals])
+            || !tokens(&pattern).map(|t| t.kind()).eq([K::Identifier])
+            || pattern.first_child().is_some()
+            || id == "_"
+            || reserved(&id)
+            || !names.insert(id)
+        {
+            return None;
+        }
+        bindings.push(item);
+    }
+    Some(bindings)
 }
 
 fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> bool {

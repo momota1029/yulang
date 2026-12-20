@@ -148,7 +148,7 @@ pub(super) enum LocalStep {
 }
 
 impl LocalStep {
-    fn read(stmt: &Node) -> Check<Self> {
+    pub(super) fn read(stmt: &Node) -> Check<Self> {
         let item = single(stmt)?;
         Ok(if item.kind() != K::BindingStatement {
             Self::Expr(item)

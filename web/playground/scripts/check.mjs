@@ -2008,7 +2008,16 @@ const namedRotation = run(namedRotationSource);
 assert.equal(namedRotation.error, null);
 assert.deepEqual(namedRotation.roots, wildcardRotation.roots);
 assert.deepEqual(namedRotation.types, wildcardRotation.types);
-
+const printedRotation = run(namedRotationSource.replace("case n > 0:", "case {say n; n > 0}:"));
+const localSubject = run(namedRotationSource.replace(
+    "case n > 0:",
+    "case {my ready = {say n; n > 0}; my selected = ready; selected}:",
+));
+assert.equal(printedRotation.error, null);
+assert.equal(localSubject.error, null);
+assert.deepEqual(localSubject.roots, namedRotation.roots);
+assert.deepEqual(localSubject.types, printedRotation.types);
+assert.equal(localSubject.stdout, "0\n1\n0\n2\n1\n0\n3\n2\n1\n0\n4\n3\n2\n1\n0\n");
 
 for (const [body, output] of [
     [String.raw`our go(n: int, f: () -> int, g: () -> int): (int, int) =
