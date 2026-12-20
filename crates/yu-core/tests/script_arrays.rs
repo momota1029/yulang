@@ -321,3 +321,48 @@ fn a_stored_function_joins_heads_independently_of_use_order() {
         "my id x=x\nour p=id id\nour a ()=p (vec [1])\nour b ()=p (mat [[2]])",
     ]);
 }
+
+#[test]
+fn binary64_columns_keep_views_and_writes_separate() {
+    assert_eq!(
+        roots("my xs:array float=[1,2]\nmy $ys=xs\n&ys[1]=5.0\n(xs,$ys)"),
+        ["()", "([1.0, 2.0], [1.0, 5.0])"]
+    );
+    let src = "my a:array float=[1,2,3]\nmy b:array float=[..a,4.0]\n(a[1],b[3],b)";
+    assert_eq!(roots(src), ["(2.0, 4.0, [1.0, 2.0, 3.0, 4.0])"]);
+    assert_eq!(
+        roots("my xs:array float=[1.5,2.5]\nxs.map(\\x -> x+x)"),
+        ["[3.0, 5.0]"]
+    );
+    let result = compile("my a:array float=[1,2]\na[3]").run(&mut Vec::new(), 32);
+    assert!(
+        matches!(result, Err(RunError::Abort(s)) if &*s == "index 3 out of bounds for length 2")
+    );
+}
+
+#[test]
+fn binary64_products_retain_shapes_and_left_to_right_sums() {
+    let rows = "my xs=[1.0,2.0,3.0]\nmy ys=[4.0,5.0,6.0]\nmy rows=[xs,ys]\nrows[1]\nmat rows";
+    assert_eq!(
+        roots(rows),
+        ["[4.0, 5.0, 6.0]", "mat [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]"]
+    );
+    let arithmetic =
+        "my a:mat float=mat [[1,2],[3,4]]\nmy b:vec float=vec [2,3]\na*b\ndot (a*b) b\na*a";
+    assert_eq!(
+        roots(arithmetic),
+        ["vec [8.0, 18.0]", "70.0", "mat [[7.0, 10.0], [15.0, 22.0]]"]
+    );
+    assert_eq!(
+        roots("my a:mat float=mat [[],[]]\nmy b:vec float=vec []\na*b\ndot b b"),
+        ["vec [0.0, 0.0]", "0.0"]
+    );
+    assert_eq!(
+        roots("dot (vec [1e20,-1e20,1.0]) (vec [1.0,1.0,1.0])"),
+        ["1.0"]
+    );
+    assert_eq!(
+        roots("vec [-0.0,0.5] - vec [0.0,1.0]"),
+        ["vec [-0.0, -0.5]"]
+    );
+}

@@ -17,20 +17,28 @@ impl List {
 
     // Links contain two nonempty children. Retain only pending right
     // branches so a deep append chain does not grow the native stack.
-    pub(super) fn chunks(&self) -> impl Iterator<Item = &[Value]> {
+    pub(super) fn leaves(&self) -> impl Iterator<Item = &Node> {
         let mut pending = Vec::new();
         let mut next = self.0.as_deref();
         std::iter::from_fn(move || {
             loop {
                 match next.take().or_else(|| pending.pop())? {
-                    Node::One(v) => return Some(std::slice::from_ref(v)),
-                    Node::Leaf(items) => return Some(items.as_ref()),
+                    x @ (Node::One(_) | Node::Floats(_) | Node::Leaf(_)) => return Some(x),
                     Node::Link { left, right, .. } => {
                         pending.push(right.0.as_deref()?);
                         next = left.0.as_deref();
                     }
                 }
             }
+        })
+    }
+
+    pub(super) fn chunks(&self) -> impl Iterator<Item = &[Value]> {
+        self.leaves().map(|node| match node {
+            Node::One(v) => std::slice::from_ref(v),
+            Node::Leaf(items) => items.as_ref(),
+            Node::Floats(xs) => xs.view(),
+            Node::Link { .. } => unreachable!("only leaves are visited"),
         })
     }
 }

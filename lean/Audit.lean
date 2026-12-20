@@ -115,6 +115,8 @@ import Lean
 #print axioms Yulang.DenseArithmetic.mv_iff
 #print axioms Yulang.DenseArithmetic.mm_iff
 #print axioms Yulang.DenseArithmetic.mm_entries
+#print axioms Yulang.DenseArithmetic.accumulate_entry
+#print axioms Yulang.DenseArithmetic.row_product_exact
 #print axioms Yulang.CommonCanonicalQualifiedFamilies.interface_inclusion_iff
 #print axioms Yulang.CommonCanonicalQualifiedFamilies.interface_equivalent_iff
 #print axioms Yulang.CommonCanonicalQualifiedFamilies.finished_instances_exact

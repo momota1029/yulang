@@ -62,7 +62,7 @@ impl Value {
         }
     }
 
-    fn real(&self) -> Option<f64> {
+    pub(super) fn real(&self) -> Option<f64> {
         match self {
             Self::Float(bits) => Some(f64::from_bits(*bits)),
             Self::Num(n) => Some(Rational::integer_float(n)),

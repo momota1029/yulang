@@ -1,6 +1,7 @@
 //! §4b.2. Check dimensions before reading any elements, including when
 //! a dimension is zero. One VM instruction handles the entire operation.
 use super::*;
+mod float;
 use crate::recursive::branch::{Arithmetic, Op as Scalar};
 
 #[derive(Clone, Copy)]
@@ -100,7 +101,9 @@ impl Kernel {
                         return None;
                     }
                 }
-                data.slice();
+                if self.base != Base::Float {
+                    data.slice();
+                }
                 return Some(Exit::Return(Slot::List(data.clone().convert(self.base)?)));
             }
             Dense::Widths(left, right) => {
@@ -112,17 +115,25 @@ impl Kernel {
                 if a.len() != b.len() {
                     return fail();
                 }
-                let v = inner(self.base, a.slice(), b.slice().iter())?;
+                let v = if self.base == Base::Float {
+                    float::dot(a, b)?
+                } else {
+                    inner(self.base, a.slice(), b.slice().iter())?
+                };
                 return Some(Exit::Return(Slot::scalar(v)));
             }
             Dense::Binary(op, x, y) => {
                 let ((m, k), (h, n)) = (shape(x)?, shape(y)?);
-                let (a, b) = (list(x.data)?.slice(), list(y.data)?.slice());
+                let (a, b) = (list(x.data)?, list(y.data)?);
                 match op {
                     Linear::Add | Linear::Sub => {
                         if (m, k) != (h, n) {
                             return fail();
                         }
+                        if self.base == Base::Float {
+                            return Some(Exit::Return(Slot::List(float::pointwise(op, a, b)?)));
+                        }
+                        let (a, b) = (a.slice(), b.slice());
                         let op = if matches!(op, Linear::Add) {
                             Arithmetic::Add
                         } else {
@@ -138,8 +149,19 @@ impl Kernel {
                         if k != h {
                             return fail();
                         }
+                        let count = m.checked_mul(n)?;
+                        if self.base == Base::Float {
+                            let mut values = Vec::new();
+                            if values.try_reserve_exact(count).is_err() {
+                                return Some(Exit::Abort("matrix result too large".into()));
+                            }
+                            values.resize(count, 0.0);
+                            float::product(&mut values, &a.as_floats()?, &b.as_floats()?, k, n);
+                            return Some(Exit::Return(Slot::List(List::floats(values))));
+                        }
+                        let (a, b) = (a.slice(), b.slice());
                         let mut values = Vec::new();
-                        if values.try_reserve_exact(m.checked_mul(n)?).is_err() {
+                        if values.try_reserve_exact(count).is_err() {
                             return Some(Exit::Abort("matrix result too large".into()));
                         }
                         for i in 0..m {
