@@ -88,7 +88,7 @@ mod native {
             fs::remove_file(&self.0).unwrap();
         }
     }
-    fn run(bytes: &[u8], body: &str) -> (Vec<String>, Vec<u8>) {
+    fn input(bytes: &[u8]) -> Input {
         static ID: AtomicUsize = AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
             "yu-chunk-{}-{}",
@@ -96,9 +96,14 @@ mod native {
             ID.fetch_add(1, Ordering::Relaxed)
         ));
         let mut file = fs::File::create_new(&path).unwrap();
-        let _input = Input(path.clone());
+        let input = Input(path);
         file.write_all(bytes).unwrap();
-        drop(file);
+        input
+    }
+
+    fn run(bytes: &[u8], body: &str) -> (Vec<String>, Vec<u8>) {
+        let input = input(bytes);
+        let path = &input.0;
         let source =
             format!("my p = std::text::path::of_bytes (std::text::str::to_bytes {path:?})\n{body}");
         let image = Prelude::standard()
@@ -107,6 +112,41 @@ mod native {
             .unwrap();
         let mut out = Vec::new();
         (image.run(&mut out, 1000).unwrap(), out)
+    }
+
+    #[test]
+    fn grouped_file_example_checks_keys_filters_rows_and_updates_across_chunks() {
+        let image = Prelude::standard()
+            .unwrap()
+            .compile_script(include_str!("../../../examples/16_grouped_file.yu").into())
+            .unwrap();
+        let run_file = |data: &[u8]| {
+            let file = input(data);
+            let mut out = Vec::new();
+            image.run_with_args(
+                &mut out,
+                1000,
+                Host::Native,
+                &[file.0.to_str().unwrap().to_owned()],
+            )?;
+            Ok::<_, RunError>(String::from_utf8(out).unwrap())
+        };
+        assert_eq!(
+            run_file(include_bytes!("../../../examples/grouped-input.csv")).unwrap(),
+            "(0, 1, 5001)\n(5, 2, 10100)\n(999, 1, 8000)\n(4, 23101)\n"
+        );
+        let text = "999,5000\r\n0,8001\n5,4999\n".repeat(3000) + "999,5001";
+        assert_eq!(
+            run_file(text.as_bytes()).unwrap(),
+            "(0, 3000, 24003000)\n(999, 3001, 15005001)\n(6001, 39008001)\n"
+        );
+        assert_eq!(run_file(b"").unwrap(), "(0, 0)\n");
+        for bad in ["x,123", "0,x", "1,2,3", "-1,0", "1000,5500", "42"] {
+            assert!(
+                matches!(run_file(bad.as_bytes()), Err(RunError::Abort(_))),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

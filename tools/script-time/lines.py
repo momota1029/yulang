@@ -8,15 +8,31 @@ from contextlib import chdir
 from pathlib import Path
 
 
-def measure(binary, source):
+def measure(binary, source, groups):
     # Keep the script output out of the measurement report. wait4 returns
     # this child's high-water mark, including the CLI and the input text.
     redirect = (os.POSIX_SPAWN_OPEN, 1, "output", os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
     start = time.monotonic()
-    pid = os.posix_spawn(binary, [binary, "run", source], os.environ, file_actions=[redirect])
+    argv = [binary, "run", source]
+    if groups:
+        argv.extend(["--", "line-input.csv"])
+    pid = os.posix_spawn(binary, argv, os.environ, file_actions=[redirect])
     _, status, usage = os.wait4(pid, 0)
     elapsed = time.monotonic() - start
-    if status or Path("output").read_bytes() != b"(1000001, 8779000)\n":
+    output = Path("output").read_bytes()
+    if status:
+        raise RuntimeError(f"{binary} failed with status {status}")
+    if groups:
+        output = output.decode().splitlines()
+        expected = [f"({g}, 500, {3500000 + 500 * g})" for g in range(1000)]
+        expected.append("(500000, 3749750000)")
+        if output[:-3] != expected:
+            raise RuntimeError(f"incorrect groups or input counts from {binary}")
+        times = tuple(int(n) / 1e9 for n in output[-3:])
+        if any(t <= 0 for t in times):
+            raise RuntimeError("non-monotone system clock")
+        return elapsed, usage.ru_maxrss, *times
+    if output != b"(1000001, 8779000)\n":
         raise RuntimeError(f"unexpected result from {binary}")
     return elapsed, usage.ru_maxrss
 
@@ -26,8 +42,11 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--cpu", type=int, default=8)
-    parser.add_argument("--file-fold", action="store_true",
-                        help="use file::fold_lines in the candidate (same binary allowed)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--groups", action="store_true",
+                      help="compare chunk reads, line folds and all 1000 groups on both builds")
+    mode.add_argument("--file-fold", action="store_true",
+                      help="use file::fold_lines in the candidate (same binary allowed)")
     args = parser.parse_args()
     binaries = [str(path.resolve(strict=True)) for path in (args.baseline, args.candidate)]
     source = Path(__file__).resolve().with_name("lines.yu")
@@ -40,17 +59,31 @@ def main():
         with open("line-input.csv", "wb") as data:
             for _ in range(100):
                 data.write(period)
+        units = ["s", "KiB"]
+        if args.groups:
+            units += ["read_s", "fold_s", "group_s"]
+            prelude = source.with_name("group-timing.yu").read_text()
+            example = source.parents[2] / "examples" / "16_grouped_file.yu"
+            script = prelude + "\n" + example.read_text() + """
+my finished = std::time::clock::now()
+say (std::time::instant_since read before).nanos
+say (std::time::instant_since folded read).nanos
+say (std::time::instant_since finished folded).nanos
+"""
+            Path("combined.yu").write_text(script)
+            sources = ["combined.yu", "combined.yu"]
         results = [[], []]
         start = time.monotonic()
         for sample in range(4):
             for build in (sample % 2, 1 - sample % 2):
-                elapsed, rss = measure(binaries[build], sources[build])
-                print(f"{sample=} {build=} {elapsed:.6f} s {rss} KiB", flush=True)
+                values = measure(binaries[build], sources[build], args.groups)
+                report = " ".join(f"{v:.6f} {u}" for v, u in zip(values, units))
+                print(f"{sample=} {build=} {report}", flush=True)
                 if sample:
-                    results[build].append((elapsed, rss))
+                    results[build].append(values)
         print(f"{time.monotonic() - start:.3f} s wall time")
         for name, samples in zip(("baseline", "candidate"), results):
-            for unit, values in zip(("s", "KiB"), zip(*samples)):
+            for unit, values in zip(units, zip(*samples)):
                 print(name, unit, statistics.median(values), min(values), max(values))
 
 

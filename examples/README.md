@@ -88,6 +88,29 @@ target/debug/yulang run examples/15_grouped_moments.yu
 約 8.9 × 10⁻¹⁶ と 4.4 × 10⁻¹⁶ の丸め誤差がある。行の順序を保ったまま区切りを変えても、
 各グループで行う計算の順序は変わらない。
 
+## ファイルの整数 2 列からグループ別の件数と合計を求める
+
+```sh
+target/debug/yulang run examples/16_grouped_file.yu
+target/debug/yulang run examples/16_grouped_file.yu -- examples/grouped-input.csv
+```
+
+[ファイル集計の例](16_grouped_file.yu) は `std::io::file::fold_lines` で
+[入力](grouped-input.csv)を読み、値が 5,000 以上の行を選ぶ。行の形式は `キー,値`。
+キーは 0 から 999、値は十進整数で、ヘッダーと引用符は使わない。引数で別のファイルも指定できる。
+列数の誤り、整数への変換失敗、範囲外のキーは異常終了になる。
+最後の改行の後に渡される空の断片は数えない。
+
+出力は該当するキーごとの `(キー, 件数, 合計)` と、全体の `(件数, 合計)`。
+キー 5 には 5,000 と 5,100 の 2 行がある。
+
+```text
+(0, 1, 5001)
+(5, 2, 10100)
+(999, 1, 8000)
+(4, 23101)
+```
+
 ## ファイルを読み、集計と編集を試す
 
 ```sh

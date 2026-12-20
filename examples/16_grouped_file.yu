@@ -1,0 +1,33 @@
+// Input has two decimal integer columns, no header and no quoting.
+// Collect counts and sums for keys from 0 through 999.
+my name = case args::get():
+    [] -> "examples/grouped-input.csv"
+    [path] -> path
+    _ -> builtin::abort "expected one input file"
+my path = std::text::path::of_bytes:std::text::str::to_bytes name
+my blank: list (int, int) = []
+my $groups = (0..<1000).fold blank (\xs i -> xs + [(0, 0)])
+
+my number (field: str) = case field.to_int:
+    just n -> n
+    nil -> builtin::abort "expected a decimal integer"
+
+my add (count, sum) (line: str) =
+    if line == "": (count, sum)
+    else: case line.split_once ",":
+        nil -> builtin::abort "expected key,value"
+        just (left, right) ->
+            my key = number left
+            my value = number right.trim_end
+            if key < 0 or key > 999: builtin::abort "key out of range"
+            else if value < 5000: (count, sum)
+            else:
+                my (n, total) = $groups[key]
+                &groups[key] = (n + 1, total + value)
+                (count + 1, sum + value)
+
+my totals = std::io::file::fold_lines path (0, 0) add
+for key in 0..<1000:
+    my (n, total) = $groups[key]
+    if n > 0: say (key, n, total)
+say totals

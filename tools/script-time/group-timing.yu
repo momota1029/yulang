@@ -1,0 +1,15 @@
+// lines.py appends example 16 and reads the three stage times.
+my file = std::text::path::of_bytes:std::text::str::to_bytes "line-input.csv"
+my before = std::time::clock::now()
+my $pos = 0
+for _ in 0..:
+    my (block, after) = std::io::file::read_chunk file $pos 65536
+    if block == "": last
+    &pos = after
+my read = std::time::clock::now()
+my visit (n, chars) (line: str) = (n + 1, chars + line.len)
+my stats = std::io::file::fold_lines file (0, 0) visit
+my folded = std::time::clock::now()
+my (rows, chars) = stats
+if not ($pos == 8779000 and rows == 1000001 and chars == 8779000):
+    builtin::abort "unexpected input size"
