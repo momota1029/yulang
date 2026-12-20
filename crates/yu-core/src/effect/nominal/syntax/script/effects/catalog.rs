@@ -102,7 +102,8 @@ impl Ty {
             | Self::Record(id, _)
             | Self::Path(id)
             | Self::Metadata(id) => Some(Payload::Record(id)),
-            Self::IoResult(FileOp::ReadAt) => Some(Payload::IoReadAt),
+            Self::IoResult(FileOp::ReadAt) => Some(Payload::IoPair(Bound::RANGE)),
+            Self::IoResult(FileOp::ReadChunk) => Some(Payload::IoPair(Bound::scalar(Base::Int))),
             Self::IoResult(op) => Some(Payload::IoResult(if op == FileOp::Load {
                 Bound::scalar(Base::Str)
             } else {
@@ -327,7 +328,7 @@ impl Catalog {
         {
             return Ok(());
         }
-        if qualified == "std::io::file::file" && ops.len() == 8 {
+        if qualified == "std::io::file::file" && ops.len() == 9 {
             return Ok(());
         }
         if qualified == "std::io::args"

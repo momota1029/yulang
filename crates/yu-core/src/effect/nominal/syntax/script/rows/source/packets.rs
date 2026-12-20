@@ -63,7 +63,7 @@ impl Source<'_, '_> {
             products::endpoint(self.d, self.g, ty, provided)
         } else if matches!(
             ty,
-            Payload::IoResult(_) | Payload::IoReadAt | Payload::NetResult(_)
+            Payload::IoResult(_) | Payload::IoPair(_) | Payload::NetResult(_)
         ) {
             let name = if matches!(ty, Payload::NetResult(_)) {
                 "std::io::net::net_err"
@@ -82,10 +82,10 @@ impl Source<'_, '_> {
             } else {
                 let id = self.g.port();
                 let mut fields = Product::new();
-                for (i, bound) in [Bound::scalar(Base::Str), Bound::RANGE]
-                    .into_iter()
-                    .enumerate()
-                {
+                let Payload::IoPair(position) = ty else {
+                    return None;
+                };
+                for (i, bound) in [Bound::scalar(Base::Str), position].into_iter().enumerate() {
                     fields.insert(
                         Field::Index(i),
                         products::leaf(self.g, Payload::Scalar(bound), provided)?,

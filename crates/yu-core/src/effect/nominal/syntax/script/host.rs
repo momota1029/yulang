@@ -4,6 +4,9 @@ use super::*;
 use crate::recursive::branch::handlers::{ArgSource, RequestKind, Response};
 use num_bigint::BigInt;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod chunk;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Host {
     #[default]
@@ -77,6 +80,19 @@ impl Host {
                 }
                 #[cfg(target_arch = "wasm32")]
                 let _ = path;
+                Err(unavailable("std::io::file::file", site))
+            }
+            RequestKind::ReadChunk { path, start, size } => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if self == Host::Native {
+                    return Ok(Response::File(
+                        native_path(path)
+                            .and_then(|path| chunk::read(path, start, size))
+                            .map(Some),
+                    ));
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (path, start, size);
                 Err(unavailable("std::io::file::file", site))
             }
             RequestKind::File { op, path, text } => {
@@ -319,6 +335,7 @@ impl Files {
         use std::fs;
         let native = native_path(path);
         let name = match op {
+            FileOp::ReadChunk => return Err(RunError::InvalidImage),
             FileOp::Load | FileOp::ReadAt => {
                 return Ok(Response::File(
                     native.and_then(fs::read_to_string).map(|s| Some(s.into())),
