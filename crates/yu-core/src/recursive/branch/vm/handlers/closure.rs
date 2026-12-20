@@ -4,6 +4,7 @@
 use super::*;
 use crate::effect::call::Permission;
 mod file;
+pub(super) mod float_rows;
 pub(super) mod server;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

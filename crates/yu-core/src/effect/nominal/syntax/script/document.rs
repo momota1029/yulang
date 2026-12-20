@@ -281,7 +281,7 @@ impl ManuscriptSession {
 struct Key {
     entry: FilePlan,
     // Surface projection can load modules based on individual tokens.
-    flags: [bool; 10],
+    flags: Flags,
     dependencies: Option<Box<Dependencies>>,
 }
 
@@ -289,6 +289,7 @@ struct Key {
 struct Dependencies {
     files: Vec<(PathBuf, FilePlan)>,
     args: bool,
+    float_rows: bool,
     math: bool,
     libraries: std::collections::BTreeSet<&'static str>,
 }
@@ -313,12 +314,15 @@ enum Shape {
     EndQuote,
 }
 
+type Flags = [bool; 11];
+
 impl Key {
-    fn flags(surface: &Surface) -> [bool; 10] {
+    fn flags(surface: &Surface) -> Flags {
         [
             surface.handlers,
             surface.flow,
             surface.args,
+            surface.float_rows,
             surface.time,
             surface.files,
             surface.net,
@@ -351,6 +355,7 @@ impl Key {
             Some(Box::new(Dependencies {
                 files,
                 args: link.args,
+                float_rows: link.float_rows,
                 math: link.math,
                 libraries: link.libraries.clone(),
             }))

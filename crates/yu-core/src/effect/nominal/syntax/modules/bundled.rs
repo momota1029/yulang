@@ -76,6 +76,7 @@ impl Loader<'_> {
         }
         let program = module.load(self.lib)?;
         self.link.args |= program.args;
+        self.link.float_rows |= program.float_rows;
         self.link.math |= program.math;
         let root = Node::new_root(program.root.clone());
         let id = self.link.scopes.len();

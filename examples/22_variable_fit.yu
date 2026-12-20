@@ -1,8 +1,9 @@
 // Variable predictor count. Each row ends with a continuous response and binary label.
-// Run from the repository root. Optional arguments are train and test paths.
-my (train_name, test_name) = case args::get():
-    [] -> ("examples/fit-train.csv", "examples/fit-test.csv")
-    [train, test] -> (train, test)
+// Run from the repository root. Pass train and test paths, optionally followed by --reread.
+my (train_name, test_name, reuse) = case args::get():
+    [] -> ("examples/fit-train.csv", "examples/fit-test.csv",true)
+    [train, test] -> (train, test,true)
+    [train, test, "--reread"] -> (train, test,false)
     _ -> builtin::abort "expected train and test paths"
 my path s = std::text::path::of_bytes:std::text::str::to_bytes s
 my train = path train_name
@@ -123,6 +124,11 @@ my solve (rows: list (list float)) col =
         &beta[i] = y/row[i]
     $beta
 
+// Store only the fields used by every weighted pass. Labels have
+// already been checked and both 0 and 1 are exact binary64 values.
+my table = if reuse: std::io::float_rows::create() else: 0
+my $count = 0
+
 // At zero log odds the first weighted problem can be doubled to
 // share the design and all rotations with the linear fit.
 my initial (rows, bounds, max_norm) (line: str) =
@@ -130,6 +136,9 @@ my initial (rows, bounds, max_norm) (line: str) =
     else:
         my width = builtin::length rows
         my (x,y,label) = read width line
+        if reuse:
+            std::io::float_rows::push (table, [label*1.0] + x)
+            &count = $count+1
         my n = builtin::length x
         my r = if width == 0: blank n 2 else: rows
         my old = if width == 0: zeros n else: bounds
@@ -172,24 +181,37 @@ my predict(beta: list float, x: list float) = dot (vec beta) (vec x)
 
 // Solve for the change in log odds. q = exp(-abs(score)/2) keeps
 // sqrt(p*(1-p)) and (label-p)/sqrt(p*(1-p)) away from cancellation.
-my weighted beta r (line: str) =
+my weighted beta r x positive =
+    my score = predict beta x
+    my q = decay: 0.5*magnitude score
+    my w = q/(1.0+q*q)
+    my rhs =
+        if score > 0.0:
+            if positive: q else: 0.0-1.0/q
+        else:
+            if not positive: 0.0-q else: 1.0/q
+
+    my row = x.map (\a -> w*a)
+    insert r (row + [rhs])
+
+my from_text beta r (line: str) =
     if line == "": r
     else:
-        my (x,y,label) = read p line
-        my score = predict beta x
-        my q = decay: 0.5*magnitude score
-        my w = q/(1.0+q*q)
-        my rhs =
-            if score > 0.0:
-                if label == 1: q else: 0.0-1.0/q
-            else:
-                if label == 0: 0.0-q else: 1.0/q
+        my (x,_,label) = read p line
+        weighted beta r x (label == 1)
 
-        my row = x.map (\a -> w*a)
-        insert r (row + [rhs])
+my replay beta =
+    my $r = blank p 1
+    for i in 0..<$count:
+        case std::io::float_rows::get (table,i):
+            [label, ..x] -> &r = weighted beta $r x (label == 1.0)
+            _ -> builtin::abort "empty training row"
+    $r
 
 my direction beta =
-    my rows = std::io::file::fold_lines train (blank p 1) (weighted beta)
+    my rows =
+        if reuse: replay beta
+        else: std::io::file::fold_lines train (blank p 1) (from_text beta)
     solve rows p
 
 my $beta = zeros p
@@ -212,6 +234,7 @@ for k in 0..<25:
     if change < 1.0e-9:
         &converged = true
         last
+if reuse: std::io::float_rows::close table
 if not $converged: builtin::abort "logistic fit did not converge after 25 passes"
 my (logistic, passes) = ($beta, $passes)
 

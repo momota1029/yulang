@@ -331,6 +331,30 @@ impl Catalog {
         if qualified == "std::io::file::file" && ops.len() == 9 {
             return Ok(());
         }
+        if qualified == "std::io::float_rows" && ops.len() == 4 {
+            let int = Ty::Scalar(Base::Int);
+            let row = Ty::List(Base::Float);
+            for (name, op, result) in [
+                ("create", RowOp::Create, int),
+                ("push", RowOp::Push, Ty::Unit),
+                ("get", RowOp::Get, row),
+                ("close", RowOp::Close, Ty::Unit),
+            ] {
+                let &id = ops.get(name).ok_or_else(|| unsupported(node))?;
+                let sig = &self.ops[id];
+                let valid = match op {
+                    RowOp::Create => sig.input == Ty::Unit,
+                    RowOp::Close => sig.input == int,
+                    RowOp::Push => sig.payload.row_pair(row),
+                    RowOp::Get => sig.payload.row_pair(int),
+                };
+                if !valid || sig.output != result {
+                    return Err(unsupported(node));
+                }
+                self.hosts.insert(id, HostOp::Rows(op));
+            }
+            return Ok(());
+        }
         if qualified == "std::io::args"
             && ops.len() == 1
             && let Some(&id) = ops.get("get")

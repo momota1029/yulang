@@ -14,6 +14,7 @@ pub(super) struct Surface {
     pub handlers: bool,
     pub flow: bool,
     pub args: bool,
+    pub float_rows: bool,
     pub time: bool,
     pub files: bool,
     pub net: bool,
@@ -57,6 +58,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
     let mut handlers = false;
     let mut flow = false;
     let mut args = false;
+    let mut float_rows = false;
     let mut time = false;
     let mut files = false;
     let mut net = false;
@@ -156,6 +158,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                             "net" | "server" | "net_err" => net = true,
                             "file" => files = true,
                             "args" => args = true,
+                            "float_rows" => float_rows = true,
                             _ => (),
                         }
                     }
@@ -217,6 +220,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
         handlers,
         flow,
         args,
+        float_rows,
         time,
         files,
         net,

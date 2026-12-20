@@ -6,7 +6,7 @@ use crate::{
     effect::{Mark, call::Permission},
     recursive::branch::{
         Rational,
-        handlers::{After, Clause, Code, FileOp, HostOp, Intervening, Op as Control, Send},
+        handlers::{After, Clause, Code, FileOp, HostOp, Intervening, Op as Control, RowOp, Send},
     },
 };
 use registers::ScalarTag;
@@ -543,6 +543,7 @@ impl Driver<'_> {
             host,
             Some(
                 HostOp::Arguments(_)
+                    | HostOp::Rows(_)
                     | HostOp::Resource
                     | HostOp::Clock
                     | HostOp::File(..)

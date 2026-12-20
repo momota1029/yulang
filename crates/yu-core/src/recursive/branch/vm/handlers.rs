@@ -8,6 +8,7 @@ use crate::{
 };
 use std::{ops::Range, rc::Rc, sync::Arc};
 
+pub(crate) use closure::float_rows::{RowOp, RowReply, RowRequest};
 mod arguments;
 pub(crate) use arguments::Arguments;
 mod call;
@@ -109,6 +110,7 @@ pub(crate) enum HostOp {
     Write,
     Resource,
     Arguments(ArgSource),
+    Rows(RowOp),
     Clock,
     Listen([usize; 7]),
     Port,
@@ -162,6 +164,7 @@ impl FileKind {
 pub(crate) const IO_ERRORS: [&str; 4] = ["not_found", "denied", "invalid_path", "failed"];
 
 pub(crate) enum RequestKind<'a> {
+    Rows(RowRequest<'a>),
     Resource(&'a str),
     Arguments(ArgSource),
     Clock,
@@ -187,6 +190,8 @@ pub(crate) enum RequestKind<'a> {
     Raise(&'static str),
 }
 pub(crate) enum Response {
+    #[cfg_attr(target_family = "wasm", expect(dead_code))]
+    Rows(RowReply),
     Resource(Arc<str>),
     Arguments(Arguments),
     Clock(num_bigint::BigInt),
@@ -455,6 +460,7 @@ impl Op {
                             };
                             q.payload.is_some_and(text) && q.reply.is_some_and(text)
                         }
+                        Some(HostOp::Rows(op)) => op.valid(q, mask, kind),
                         Some(HostOp::Arguments(_)) => {
                             q.payload.is_none()
                                 && q.reply.is_some_and(|i| {
@@ -1107,6 +1113,12 @@ impl<'a> Runtime<'a> {
                             cells,
                             choices,
                         )?;
+                    }
+                    HostOp::Rows(op) => {
+                        let answer = op.reply(request.payload.as_ref(), |kind| {
+                            (self.provider)(request.send, kind)
+                        })?;
+                        put(q.reply, answer, cells, choices)?;
                     }
                     HostOp::Arguments(source) => {
                         let Response::Arguments(args) =

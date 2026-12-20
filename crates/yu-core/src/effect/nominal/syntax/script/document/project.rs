@@ -15,7 +15,7 @@ pub(super) struct Project {
 
 #[derive(PartialEq)]
 struct Imports {
-    flags: [bool; 10],
+    flags: Flags,
     embeds: Vec<rowan::GreenNode>,
     labels: Vec<rowan::GreenNode>,
 }

@@ -56,6 +56,7 @@ struct Bundled {
     chapters: OnceLock<rowan::GreenNode>,
     headers: [OnceLock<rowan::GreenNode>; Headers::Math as usize + 1],
     args: OnceLock<rowan::GreenNode>,
+    float_rows: OnceLock<rowan::GreenNode>,
     layout: OnceLock<rowan::GreenNode>,
     resource: OnceLock<rowan::GreenNode>,
     console: OnceLock<rowan::GreenNode>,
@@ -108,6 +109,7 @@ pub(super) enum ScriptModule {
 pub(super) struct Library {
     pub root: rowan::GreenNode,
     pub args: bool,
+    pub float_rows: bool,
     pub math: bool,
 }
 
@@ -160,6 +162,7 @@ impl ScriptModule {
         Ok(cache.get_or_init(|| Library {
             root: surface.root.green().into_owned(),
             args: surface.args,
+            float_rows: surface.float_rows,
             math: surface.math || surface.math_type,
         }))
     }
@@ -209,6 +212,7 @@ pub(super) enum Module {
     References,
     Chapters,
     Args,
+    FloatRows,
     Layout,
     Resource,
     Console,
@@ -626,6 +630,10 @@ impl Prelude {
             Module::Layout => (
                 &self.modules.layout,
                 include_str!("../../../../../../lib/std/yumark/layout.yu"),
+            ),
+            Module::FloatRows => (
+                &self.modules.float_rows,
+                include_str!("../../../../../../lib/std/io/float_rows.yu"),
             ),
             Module::Args => (
                 &self.modules.args,

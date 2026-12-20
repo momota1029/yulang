@@ -533,6 +533,7 @@ impl Prelude {
             handlers,
             flow,
             args,
+            float_rows,
             time,
             files,
             net,
@@ -575,6 +576,7 @@ impl Prelude {
                 && !testing
                 && !flow
                 && !args
+                && !float_rows
                 && !files
                 && !net
                 && !config
@@ -620,8 +622,18 @@ impl Prelude {
         }
         // Row annotations and handler patterns need the same nominal
         // declarations as expressions, before the first group is solved.
-        if self.standard_entry && (args || link.as_ref().is_some_and(|l| l.args)) {
-            let module = self.bundled(super::prelude::Module::Args)?;
+        use super::prelude::Module;
+        for (requested, kind) in [
+            (args || link.as_ref().is_some_and(|l| l.args), Module::Args),
+            (
+                float_rows || link.as_ref().is_some_and(|l| l.float_rows),
+                Module::FloatRows,
+            ),
+        ] {
+            if !self.standard_entry || !requested {
+                continue;
+            }
+            let module = self.bundled(kind)?;
             let act = one(&module, K::ActDeclaration)?;
             d.effects.catalog.host_act(
                 &act,
@@ -632,7 +644,6 @@ impl Prelude {
             )?;
         }
         if link.as_ref().is_some_and(|l| l.uses_typeset()) {
-            use super::prelude::Module;
             for kind in [Module::Layout, Module::Resource] {
                 let module = self.bundled(kind)?;
                 d.effects.catalog.host_act(

@@ -6,6 +6,8 @@ use num_bigint::BigInt;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod chunk;
+#[cfg(not(target_family = "wasm"))]
+mod float_rows;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Host {
@@ -73,6 +75,15 @@ impl Host {
                 .now()
                 .map(Response::Clock)
                 .ok_or_else(|| unavailable("std::time::clock", site)),
+            RequestKind::Rows(op) => {
+                #[cfg(not(target_family = "wasm"))]
+                if self == Host::Native {
+                    return files.rows.serve(op).map(Response::Rows);
+                }
+                #[cfg(target_family = "wasm")]
+                let _ = op;
+                Err(unavailable("std::io::float_rows", site))
+            }
             RequestKind::Metadata(path) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if self == Host::Native {
@@ -310,6 +321,8 @@ fn metadata(path: &[Value]) -> Response {
 // buffers. Each run starts empty and only normal completion writes back.
 #[derive(Default)]
 pub(super) struct Files {
+    #[cfg(not(target_family = "wasm"))]
+    rows: float_rows::Tables,
     #[cfg(not(target_arch = "wasm32"))]
     buffers: HashMap<std::path::PathBuf, Arc<str>>,
 }

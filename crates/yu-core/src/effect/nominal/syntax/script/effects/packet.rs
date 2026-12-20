@@ -141,6 +141,12 @@ impl Payload {
         ))
     }
 
+    pub(super) fn row_pair(&self, second: Ty) -> bool {
+        matches!(self, Self::Tuple(cols) if matches!(cols.as_ref(), [id, arg]
+            if matches!(id.ty, ColumnType::Leaf(Ty::Scalar(Base::Int)))
+            && matches!(arg.ty, ColumnType::Leaf(t) if t == second)))
+    }
+
     pub(super) fn path_chunk(&self, path: Ty) -> bool {
         matches!(self, Self::Tuple(cols) if matches!(cols.as_ref(), [p, start, size]
             if matches!(p.ty, ColumnType::Leaf(t) if t == path)
@@ -388,7 +394,23 @@ impl Driver<'_> {
 
     pub(super) fn packet(&mut self, id: usize, arg: Data, site: &Node) -> Check<Port> {
         let mut value = self.checked_payload(id, arg, site)?;
-        if matches!(
+        if let Some(HostOp::Rows(op @ (RowOp::Push | RowOp::Get))) =
+            self.effects.catalog.terminal(id)
+        {
+            // Literal IDs and indices need packet slots too.
+            let Data::Tuple(items) = &mut value else {
+                return Err(mismatch(site));
+            };
+            let int = Ty::Scalar(Base::Int);
+            let second = if op == RowOp::Push {
+                Ty::List(Base::Float)
+            } else {
+                int
+            };
+            for (item, ty) in Rc::make_mut(items).iter_mut().zip([int, second]) {
+                *item = self.typed_port(item.clone(), ty, site)?.data(Some(ty));
+            }
+        } else if matches!(
             self.effects.catalog.terminal(id),
             Some(HostOp::File(FileOp::ReadChunk, _))
         ) {

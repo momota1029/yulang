@@ -27,7 +27,7 @@ impl List {
 
     // A mixed numeric source may have been widened by a later use.
     // Convert once at the boundary, never in a matrix inner loop.
-    pub(super) fn as_floats(&self) -> Option<Cow<'_, [f64]>> {
+    pub(in super::super) fn as_floats(&self) -> Option<Cow<'_, [f64]>> {
         match self.0.as_deref() {
             None => return Some(Cow::Borrowed(&[])),
             Some(Node::Floats(xs)) => return Some(Cow::Borrowed(xs)),

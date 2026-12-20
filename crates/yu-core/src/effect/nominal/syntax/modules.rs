@@ -59,6 +59,7 @@ pub(super) struct Link {
     programs: HashMap<ScriptModule, usize>,
     program_roots: HashMap<Node, usize>,
     pub args: bool,
+    pub float_rows: bool,
     pub math: bool,
     chapters: chapters::Chapters,
     pub libraries: std::collections::BTreeSet<&'static str>,
@@ -1289,6 +1290,7 @@ impl Loader<'_> {
         }
         .map_err(locate)?;
         self.link.args |= source.args;
+        self.link.float_rows |= source.float_rows;
         self.link.math |= source.math;
         if source.net {
             self.link.libraries.insert("std::io::net");
