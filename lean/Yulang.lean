@@ -213,6 +213,7 @@ import Yulang.PrimitiveMemo
 import Yulang.LineWalk
 import Yulang.IndexedUpdate
 import Yulang.ColumnSum
+import Yulang.FilteredColumns
 import Yulang.ScriptBatches
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
