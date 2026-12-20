@@ -2,6 +2,25 @@
 use super::*;
 
 impl List {
+    // All lanes are independent. Keep the two rounded multiplies
+    // before each add/subtract. A NaN propagates to the final write.
+    pub(in super::super) fn rotate(&self, other: &Self, c: f64, s: f64) -> Option<[Self; 2]> {
+        let n = self.len();
+        if n != other.len() {
+            return None;
+        }
+        let mut top = Vec::new();
+        let mut bottom = Vec::new();
+        top.try_reserve_exact(n).ok()?;
+        bottom.try_reserve_exact(n).ok()?;
+        let (xs, ys) = (self.as_floats()?, other.as_floats()?);
+        let canonical = |x: f64| if x.is_nan() { f64::NAN } else { x };
+        for (&x, &y) in xs.iter().zip(ys.iter()) {
+            top.push(canonical(c * x + s * y));
+            bottom.push(canonical(c * y - s * x));
+        }
+        Some([Self::floats(top), Self::floats(bottom)])
+    }
     pub(in super::super) fn floats(data: Vec<f64>) -> Self {
         Self((!data.is_empty()).then(|| Rc::new(Node::Floats(Packed::new(data)))))
     }
@@ -105,5 +124,49 @@ mod tests {
         assert_eq!(displayed, joined.slice());
         assert!(!packed(&a).expanded());
         assert!(!packed(&copy).expanded());
+    }
+
+    #[test]
+    fn rotation_matches_the_rounded_scalar_operations() {
+        use crate::recursive::branch::{Arithmetic, Op};
+        let data = [
+            0.0,
+            -0.0,
+            f64::from_bits(1),
+            f64::MIN_POSITIVE,
+            1.0 + f64::EPSILON,
+            -1.0,
+            f64::MAX,
+            f64::INFINITY,
+            f64::from_bits(0xfff0_0000_0000_0001),
+        ];
+        let x = List::floats(data.to_vec());
+        let y = List::floats(data.into_iter().rev().collect());
+        for c in data {
+            for s in data {
+                let [a, b] = x.rotate(&y, c, s).unwrap();
+                let op = |op: Arithmetic, x: f64, y: f64| {
+                    let Exit::Return(z) = Op::Real(op)
+                        .apply(Value::float(x), Value::float(y))
+                        .unwrap()
+                    else {
+                        unreachable!()
+                    };
+                    z.real().unwrap()
+                };
+                let mul = |x, y| op(Arithmetic::Mul, x, y);
+                for (i, (&u, &v)) in data.iter().zip(data.iter().rev()).enumerate() {
+                    assert_eq!(
+                        packed(&a)[i].to_bits(),
+                        op(Arithmetic::Add, mul(c, u), mul(s, v)).to_bits()
+                    );
+                    assert_eq!(
+                        packed(&b)[i].to_bits(),
+                        op(Arithmetic::Sub, mul(c, v), mul(s, u)).to_bits()
+                    );
+                }
+            }
+        }
+        assert!(!packed(&x).expanded() && !packed(&y).expanded());
     }
 }

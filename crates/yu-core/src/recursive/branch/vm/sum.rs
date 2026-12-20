@@ -10,6 +10,7 @@ mod filtered;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
 mod project;
+mod rotation;
 mod row;
 use filtered::Filtered;
 
@@ -34,6 +35,7 @@ enum Reduction {
     Filtered(Filtered),
     Indexed { indices: usize, plan: Filtered },
     Map(project::Map),
+    Rotation(rotation::Plan),
 }
 
 impl Program {
@@ -78,7 +80,7 @@ impl Sum {
         let Some(mut end) = self.bound.last(cells) else {
             return Some(());
         };
-        // A selected fold and a map leave the counter at the exit
+        // A selected fold, map or rotation leaves the counter at the exit
         // test. Ordinary reductions still replay the final row.
         if end == 0 && !matches!(self.reduction, Reduction::Indexed { .. }) {
             return Some(());
@@ -92,6 +94,18 @@ impl Sum {
                     return Some(());
                 };
                 *choices.destination(cells, *state)? = Slot::scalar(sum);
+            }
+            Reduction::Rotation(plan) => {
+                let Some(count) = end.checked_add(1) else {
+                    return Some(());
+                };
+                let Some([top, bottom]) = plan.run(cells, count) else {
+                    return Some(());
+                };
+                for (slot, value) in plan.outputs.into_iter().zip([top, bottom]) {
+                    *choices.destination(cells, slot)? = Slot::List(value);
+                }
+                end = count;
             }
             Reduction::Map(plan) => {
                 if !plan.run(cells, choices, end)? {
@@ -281,6 +295,10 @@ impl Check<'_> {
                 state,
             }
         } else if handler_value.is_none()
+            && let Some(plan) = self.rotation(rest, &row, index, bound, *next)
+        {
+            Reduction::Rotation(plan)
+        } else if handler_value.is_none()
             && let Some(plan) = self.map(start, rest, &row, index, bound, *next)
         {
             Reduction::Map(plan)
@@ -348,7 +366,7 @@ impl Check<'_> {
 fn split_reads(steps: &[Step]) -> (&[Step], &[Step]) {
     let n = steps
         .iter()
-        .take_while(|s| matches!(s, Step::List(_)))
+        .take_while(|s| matches!(s, Step::List(i) if matches!(i.op, lists::Op::Read(..) | lists::Op::Walk(..))))
         .count();
     steps.split_at(n)
 }
