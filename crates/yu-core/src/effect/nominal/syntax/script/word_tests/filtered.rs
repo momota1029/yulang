@@ -1,0 +1,144 @@
+use super::*;
+
+const EXAMPLE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../examples/17_filtered_columns.yu"
+));
+
+#[test]
+fn both_filtered_traversals_are_recognized_including_with_loop_control() {
+    for prefix in ["", "for _ in 0..:\n    last\n"] {
+        let (out, _) = compare_sums(&format!("{prefix}{EXAMPLE}"), 2);
+        assert_eq!(out, b"(3, 46, 11)\n(3, 46, 11)\n");
+    }
+    let measured = compile(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/script-time/filtered.yu"
+    )));
+    assert_eq!(
+        measured
+            .steps
+            .iter()
+            .filter(|s| matches!(s, Step::Sum(_)))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn filtered_column_sum_preserves_order_bounds_and_rejected_suffix() {
+    for (xs, seed, test, expected) in [
+        ("[..(4..<4)]", "7", "x > 0", "7"),
+        ("[7]", "7", "x == 7", "14"),
+        ("[..(0..<20)]", "7", "x < 0", "7"),
+        ("[..(0..<20)]", "7", "x < 3", "10"),
+        ("[0,1,2,3,1]", "0", "x == 1", "2"),
+        (
+            "[9223372036854775807,1,2,3]",
+            "0",
+            "x > 0",
+            "9223372036854775813",
+        ),
+        (
+            "[-9223372036854775808,-1,2,3]",
+            "0",
+            "x < 0",
+            "-9223372036854775809",
+        ),
+        (
+            "[..(0..<3)]",
+            "9223372036854775808",
+            "x > 0",
+            "9223372036854775811",
+        ),
+        (
+            "[1,2]+[9223372036854775808]+[3,4]",
+            "0",
+            "x > 1",
+            "9223372036854775817",
+        ),
+        ("[1.0e20,1.0,-1.0e20,3.0,4.0]", "0.0", "x < 2.0e20", "7.0"),
+    ] {
+        let source = format!("my xs = {xs}\nxs.fold {seed} (\\s x -> if {test}: s+x else: s)");
+        assert_eq!(compare_sums(&source, 1).1, [expected], "{source}");
+    }
+}
+
+#[test]
+fn a_short_column_fails_at_the_original_read_even_on_a_rejected_row() {
+    let src = EXAMPLE.replace("[4, 1, 5, 3, 2, 0]", "[4, 1, 5]");
+    let (out, result) = compare_reductions(&src, 2);
+    assert!(out.is_empty());
+    assert!(result.unwrap_err().contains("Abort"));
+}
+
+#[test]
+fn filtered_tuple_rows_use_the_same_guard_for_int_and_float() {
+    let src = r#"my rows = [(1, 2.0), (3, 4.0), (5, 6.0), (1, 8.0)]
+my add (n, sx, sy) (x, y) =
+    if x > 1: (n + 1, sx + x, sy + y)
+    else: (n, sx, sy)
+rows.fold (2, 0, 0.0) add"#;
+    assert_eq!(compare_sums(src, 1).1, ["(4, 8, 10.0)"]);
+}
+
+#[test]
+fn repeated_scans_resumptions_and_nonzero_lower_bounds() {
+    let src = r#"my xs = [..(0..<7)]
+my $s = 1
+for k in 1..3:
+    for x in xs:
+        if x < k: &s = $s + x
+for i in 2..<7:
+    my x = xs[i]
+    if x < 4: &s = $s + x
+say $s"#;
+    assert_eq!(compare_sums(src, 2).0, b"10\n");
+    let src = r#"act choice:
+    our weight: () -> int
+my both (x: [_] _) = catch x:
+    choice::weight(), k -> both (k 1) + both (k 2)
+    n -> [n]
+my xs = [..(0..<6)]
+both: xs.fold (choice::weight()) (\s x -> if x < 4: s+x else: s)"#;
+    assert_eq!(compare_sums(src, 1).1, ["[7, 8]"]);
+}
+
+#[test]
+fn dependent_updates_effects_and_early_exit_keep_the_original_loop() {
+    let src = r#"my xs = [..(0..<6)]
+my $n = 0
+my $sx = 0
+for x in xs:
+    if x > 2:
+        &n = $n + 1
+        &sx = $sx + $n
+for x in xs:
+    if x > 2:
+        &sx = $sx + x
+        &sx = $sx + 1
+for x in xs:
+    if x > 2:
+        say x
+        &n = $n + 1
+        last
+my f (a,b) x = if x < 2: (a+x, b+1) else: (b,a)
+($n, $sx, xs.fold (0,0) f)"#;
+    let (out, roots) = compare_sums(src, 0);
+    assert_eq!(out, b"3\n");
+    assert_eq!(roots.last().unwrap(), "(4, 21, (1, 2))");
+}
+
+#[test]
+fn a_wide_tuple_can_still_batch_selections_on_fallback() {
+    for xs in ["[..(0..<8)]", "[0,1,2]+[3,4,5,6,7]"] {
+        let source = format!(
+            "my xs = {xs}
+my add (n, total, a, b) x =
+    if x < 3: (n+1, total+x, a+1, b+x)
+    else: (n, total, a, b)
+xs.fold (0, 2, 4, 6) add"
+        );
+        assert_eq!(compare_sums(&source, 1).1, ["(3, 5, 7, 9)"]);
+    }
+}

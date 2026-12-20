@@ -173,7 +173,7 @@ odd 3";
 
 // Restore the original head, leaving all other bytecode, inputs and
 // handler frames identical. A correct result alone could hide a miss.
-fn compare_sums(source: &str, plans: usize) -> (Vec<u8>, Vec<String>) {
+fn compare_reductions(source: &str, plans: usize) -> (Vec<u8>, Result<Vec<String>, String>) {
     let mut script = compile(source);
     let accelerated = observe(&script, 64);
     let mut count = 0;
@@ -185,7 +185,12 @@ fn compare_sums(source: &str, plans: usize) -> (Vec<u8>, Vec<String>) {
     }
     assert_eq!(count, plans, "{source}");
     assert_eq!(accelerated, observe(&script, 64), "{source}");
-    (accelerated.0, accelerated.1.unwrap())
+    accelerated
+}
+
+fn compare_sums(source: &str, plans: usize) -> (Vec<u8>, Vec<String>) {
+    let (out, result) = compare_reductions(source, plans);
+    (out, result.unwrap())
 }
 
 #[test]
@@ -266,3 +271,5 @@ for x in xs:
     let (_, roots) = compare_sums(src, 2);
     assert_eq!(roots.last().unwrap(), "(45, 45)");
 }
+
+mod filtered;

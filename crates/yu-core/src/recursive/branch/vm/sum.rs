@@ -1,17 +1,31 @@
-//! Recognize a checked list traversal whose only updates are s = s + x
-//! and i = i + 1. Keep the original test and the entire loop body so
-//! interior entries, short columns and failed guards use normal dispatch.
+//! Optional reductions at checked loop heads. Keep the original test
+//! and every interior instruction for fallback, exits and resumptions.
 use super::{I, Program, Slot, Step, Value, choices::Choices, handlers::Op as Control, lists};
 use crate::recursive::branch::{Arithmetic, Base, Image, Op, Union};
 use num_traits::{One, Zero};
 
+mod filtered;
+use filtered::Filtered;
+
 #[derive(Clone)]
 pub(crate) struct Sum {
     pub(crate) test: usize,
-    column: usize,
     index: usize,
-    last: usize,
-    state: usize,
+    bound: Bound,
+    reduction: Reduction,
+}
+
+#[derive(Clone, Copy)]
+enum Bound {
+    Last(usize),
+    Length(usize),
+    Fixed(usize),
+}
+
+#[derive(Clone)]
+enum Reduction {
+    Column { column: usize, state: usize },
+    Filtered(Filtered),
 }
 
 impl Program {
@@ -21,9 +35,14 @@ impl Program {
         if self.relocation.is_some() {
             return;
         }
+        let check = Check {
+            image: &self.executable.0,
+            private: &private,
+        };
         for pc in 3..steps.len() {
-            if matches!(&steps[pc], Step::List(i) if matches!(i.op, lists::Op::Walk(..)))
-                && let Some(plan) = Sum::recognize(&self.executable.0, steps, pc - 3, &private)
+            if matches!(steps[pc - 2], Step::Unless { .. })
+                && matches!(steps[pc - 1], Step::Jump(_))
+                && let Some(plan) = check.recognize(steps, pc - 3)
             {
                 steps[pc - 3] = Step::Sum(Box::new(plan));
             }
@@ -32,185 +51,259 @@ impl Program {
 }
 
 impl Sum {
-    fn recognize(
-        image: &Image,
-        steps: &[Step],
-        head: usize,
-        private: &impl Fn(usize) -> bool,
-    ) -> Option<Self> {
-        let body = |i: usize| image.bodies.get(image.public() + i);
-        let code = |i| Some(body(i)?.code.as_slice());
-        let typed = |i, base| {
-            body(i)
-                .and_then(|b| b.entries[Base::Bool as usize].as_ref())
-                .is_some_and(|e| e.nominal.is_none() && e.returns == Union::atom(base))
+    pub(super) fn advance(&self, cells: &mut [Slot], choices: &mut Choices) -> Option<()> {
+        let Value::Num(i) = &cells.get(self.index)?.atom()?.value else {
+            return None;
         };
+        if !i.is_zero() {
+            return Some(());
+        }
+        let Some(end) = self.bound.last(cells).filter(|&i| i > 0) else {
+            return Some(());
+        };
+        // The last iteration produces the actual loop result, including
+        // the branch value, and takes the original exit. A miss writes nothing.
+        match &self.reduction {
+            Reduction::Column { column, state } => {
+                let Slot::List(xs) = cells.get(*column)? else {
+                    return Some(());
+                };
+                let Some(sum) = xs.sum_prefix(end, &cells.get(*state)?.atom()?.value) else {
+                    return Some(());
+                };
+                *choices.destination(cells, *state)? = Slot::scalar(sum);
+            }
+            Reduction::Filtered(plan) => {
+                let Some(totals) = plan.prefix(cells, end) else {
+                    return Some(());
+                };
+                for (state, value) in totals {
+                    *choices.destination(cells, state)? = Slot::scalar(value);
+                }
+            }
+        }
+        *choices.destination(cells, self.index)? = Slot::scalar(Value::Num(end.into()));
+        Some(())
+    }
+}
+
+impl Bound {
+    fn last(self, cells: &[Slot]) -> Option<usize> {
+        let read = |slot: usize| {
+            let Value::Num(n) = &cells.get(slot)?.atom()?.value else {
+                return None;
+            };
+            usize::try_from(n).ok()
+        };
+        match self {
+            Self::Last(i) => read(i),
+            Self::Length(i) => read(i)?.checked_sub(1),
+            Self::Fixed(n) => Some(n),
+        }
+    }
+
+    fn depends_on(self, slot: usize) -> bool {
+        matches!(self, Self::Last(i) | Self::Length(i) if i == slot)
+    }
+}
+
+struct Check<'a> {
+    image: &'a Image,
+    private: &'a dyn Fn(usize) -> bool,
+}
+
+impl Check<'_> {
+    fn code(&self, slot: usize) -> Option<&[I]> {
+        Some(&self.image.bodies.get(self.image.public() + slot)?.code)
+    }
+
+    fn typed(&self, slot: usize, base: Base) -> bool {
+        self.image
+            .bodies
+            .get(self.image.public() + slot)
+            .and_then(|b| b.entries[Base::Bool as usize].as_ref())
+            .is_some_and(|e| e.nominal.is_none() && e.returns == Union::atom(base))
+    }
+
+    fn recognize(&self, steps: &[Step], head: usize) -> Option<Sum> {
         let [
             Step::Eval(test),
             Step::Unless { test: flag, target },
             Step::Jump(exit),
-            Step::List(walk),
-            rest @ ..,
+            ..,
         ] = steps.get(head..)?
         else {
             return None;
         };
-        let lists::Op::Walk(column, index) = walk.op else {
+        if test != flag || *target != head + 3 || !(self.private)(*test) {
             return None;
-        };
-        let [
-            I::Capture(i),
-            I::Capture(last),
-            I::Op(Op::Greater),
-            I::Return,
-        ] = code(*test)?
+        }
+        let [I::Capture(index), limit @ .., I::Op(Op::Greater), I::Return] = self.code(*test)?
         else {
             return None;
         };
-        if walk.cast.is_some()
-            || *i != index
-            || test != flag
-            || *target != head + 3
-            || !private(*test)
-            || !typed(index, Base::Int)
-            || !typed(*last, Base::Int)
-        {
+        let index = *index;
+        if index >= *test || !self.typed(index, Base::Int) {
             return None;
         }
-
-        // A unit handler around a pure body has no parameter writes.
-        // Match its normal return below, after checking the entire body.
-        let (handler, rest) = match rest {
-            [Step::Handler(op), body @ ..] => {
-                let Control::Enter(h) = op.as_ref() else {
-                    return None;
-                };
-                if !h.initial.is_empty() || h.value.is_some() || h.out.is_some() {
-                    return None;
-                }
-                (Some((steps.len() - rest.len(), h.after)), body)
+        let stable = |i| i < index && self.typed(i, Base::Int);
+        let bound = match limit {
+            [I::Capture(i)] if stable(*i) => Bound::Last(*i),
+            [I::Capture(i), I::Push(Value::Num(one)), I::Op(Op::Sub)]
+                if one.is_one() && stable(*i) =>
+            {
+                Bound::Length(*i)
             }
-            _ => (None, rest),
-        };
-
-        // A reference read in a for loop saves the old sum before
-        // addition. A fold callback uses its accumulator directly.
-        let (copy, rest) = match rest {
-            [Step::Eval(tmp), Step::Eval(_), ..] => (Some(*tmp), &rest[1..]),
-            _ => (None, rest),
-        };
-        let [Step::Eval(sum), Step::Set { to: state, from }, rest @ ..] = rest else {
-            return None;
-        };
-        let [I::Capture(a), I::Capture(b), I::Op(op), I::Return] = code(*sum)? else {
-            return None;
-        };
-        let base = match op {
-            Op::Add => Base::Int,
-            Op::Real(Arithmetic::Add) => Base::Float,
+            [
+                I::Push(Value::Num(n)),
+                I::Push(Value::Num(one)),
+                I::Op(Op::Sub),
+            ] if one.is_one() => Bound::Fixed(usize::try_from(n).ok()?.checked_sub(1)?),
+            [I::Push(Value::Num(n))] => Bound::Fixed(usize::try_from(n).ok()?),
             _ => return None,
         };
-        if let Some(tmp) = copy
-            && !(walk.to < tmp
-                && tmp < *sum
-                && private(tmp)
-                && matches!(code(tmp)?, [I::Capture(src), I::Return] if src == state))
+        let [
+            body @ ..,
+            Step::Eval(next),
+            Step::Set { to, from },
+            Step::Jump(back),
+        ] = steps.get(*target..*exit)?
+        else {
+            return None;
+        };
+        if *back != head
+            || *to != index
+            || from != next
+            || !(self.private)(*next)
+            || !self.typed(*next, Base::Int)
+            || !matches!(self.code(*next)?, [I::Capture(i), I::Push(Value::Num(n)), I::Op(Op::Add), I::Return]
+                if *i == index && n.is_one())
         {
             return None;
         }
-        // Enter → pure addition → Yield → Finish returns directly
-        // to after. No Perform can reach any of the operation clauses.
-        let rest = if let Some((owner, after)) = handler {
-            let [Step::Handler(y), Step::Handler(f), tail @ ..] = rest else {
+
+        // List iteration loads the row before a possible loop handler.
+        // A range loop with indexed reads loads it inside that handler.
+        let mut row = smallvec::SmallVec::<[(usize, usize); 3]>::new();
+        let mut scratch = *test;
+        let (walks, rest) = split_reads(body);
+        let mut body = rest;
+        let mut start = *target + walks.len();
+        let mut handler_value = None;
+        if let [Step::Handler(op), inner @ ..] = rest {
+            let Control::Enter(h) = op.as_ref() else {
+                return None;
+            };
+            let owner = start;
+            start += 1;
+            if !h.initial.is_empty() || h.out.is_some() || h.after != exit - 3 {
+                return None;
+            }
+            // Loop control leaves two unreachable operation clauses
+            // after the ordinary return. Never search nested bodies.
+            let [run @ .., Step::Handler(y), Step::Handler(f), _, _] = inner else {
                 return None;
             };
             if !matches!(y.as_ref(), Control::Yield(id) if *id == owner)
-                || !matches!(f.as_ref(), Control::Finish { owner: id, result: None } if *id == owner)
-                || after < steps.len() - tail.len()
+                || !matches!(f.as_ref(), Control::Finish {owner: id, result: None} if *id == owner)
             {
                 return None;
             }
-            steps.get(after..)?
+            handler_value = h.value;
+            body = run;
+        }
+        let (reads, rest) = split_reads(body);
+        start += reads.len();
+        for step in walks.iter().chain(reads) {
+            let Step::List(inst) = step else { return None };
+            let (lists::Op::Walk(column, key) | lists::Op::Read(column, key)) = inst.op else {
+                return None;
+            };
+            if inst.cast.is_some() || key != index || column >= index || inst.to <= scratch {
+                return None;
+            }
+            scratch = inst.to;
+            row.push((inst.to, column));
+        }
+        if scratch >= *next || row.is_empty() {
+            return None;
+        }
+        let reduction = if let [(item, column)] = row.as_slice()
+            && handler_value.is_none()
+            && let Some(state) = self.single(rest, *item, *column, *next)
+        {
+            if state >= index || bound.depends_on(state) {
+                return None;
+            }
+            Reduction::Column {
+                column: *column,
+                state,
+            }
         } else {
-            rest
+            Reduction::Filtered(self.filtered(
+                start,
+                rest,
+                &row,
+                index,
+                bound,
+                *next,
+                handler_value,
+            )?)
         };
-        let [
-            Step::Eval(next),
-            Step::Set {
-                to: counter,
-                from: increment,
-            },
-            Step::Jump(back),
-            suffix @ ..,
-        ] = rest
-        else {
-            return None;
-        };
-        let [
-            I::Capture(source),
-            I::Push(Value::Num(one)),
-            I::Op(Op::Add),
-            I::Return,
-        ] = code(*next)?
-        else {
-            return None;
-        };
-        if *exit != steps.len() - suffix.len()
-            || *back != head
-            || *source != index
-            || *counter != index
-            || next != increment
-            || !one.is_one()
-            || !typed(*next, Base::Int)
-            || !private(*next)
-        {
-            return None;
-        }
-        if *a != copy.unwrap_or(*state)
-            || *b != walk.to
-            || from != sum
-            || !private(*sum)
-            || ![column, walk.to, *state, *sum]
-                .into_iter()
-                .all(|slot| typed(slot, base))
-        {
-            return None;
-        }
-        // No destination may alias the bound or any earlier input.
-        if !(column < index
-            && *state < index
-            && *last < index
-            && state != last
-            && index < *test
-            && *test < walk.to
-            && walk.to < *sum
-            && sum < next)
-        {
-            return None;
-        }
-        Some(Self {
+        Some(Sum {
             test: *test,
-            column,
             index,
-            last: *last,
-            state: *state,
+            bound,
+            reduction,
         })
     }
 
-    pub(super) fn advance(&self, cells: &mut [Slot], choices: &mut Choices) -> Option<()> {
-        // The ordinary last iteration overwrites every private scratch
-        // cell before reading it and takes the original loop exit.
-        if let Value::Num(i) = &cells.get(self.index)?.atom()?.value
-            && i.is_zero()
-            && let Value::Num(last) = &cells.get(self.last)?.atom()?.value
-            && let Ok(end) = usize::try_from(last)
-            && let Slot::List(xs) = cells.get(self.column)?
-            && let Some(seed) = cells.get(self.state)?.atom()
-            && let Some(sum) = xs.sum_prefix(end, &seed.value)
+    fn single(&self, steps: &[Step], item: usize, column: usize, next: usize) -> Option<usize> {
+        let (copy, sum, state, from) = match steps {
+            [Step::Eval(tmp), Step::Eval(s), Step::Set { to, from }] => {
+                (Some(*tmp), *s, *to, *from)
+            }
+            [Step::Eval(s), Step::Set { to, from }] => (None, *s, *to, *from),
+            _ => return None,
+        };
+        let [I::Capture(a), I::Capture(b), I::Op(op), I::Return] = self.code(sum)? else {
+            return None;
+        };
+        let base = addition(*op)?;
+        if let Some(tmp) = copy
+            && !(item < tmp
+                && tmp < sum
+                && (self.private)(tmp)
+                && matches!(self.code(tmp)?, [I::Capture(src), I::Return] if *src == state))
         {
-            *choices.destination(cells, self.state)? = Slot::scalar(sum);
-            *choices.destination(cells, self.index)? = Slot::scalar(Value::Num(end.into()));
+            return None;
         }
-        Some(())
+        (*a == copy.unwrap_or(state)
+            && *b == item
+            && sum == from
+            && item < sum
+            && sum < next
+            && state != column
+            && (self.private)(sum)
+            && [column, item, state, sum]
+                .into_iter()
+                .all(|slot| self.typed(slot, base)))
+        .then_some(state)
+    }
+}
+
+fn split_reads(steps: &[Step]) -> (&[Step], &[Step]) {
+    let n = steps
+        .iter()
+        .take_while(|s| matches!(s, Step::List(_)))
+        .count();
+    steps.split_at(n)
+}
+
+fn addition(op: Op) -> Option<Base> {
+    match op {
+        Op::Add => Some(Base::Int),
+        Op::Real(Arithmetic::Add) => Some(Base::Float),
+        _ => None,
     }
 }

@@ -139,8 +139,10 @@ impl Script {
         let words = WordPlan::prepare(&code, &steps);
         let word_calls = if words.is_none() {
             let private = |i| matches!(publish.get(i), Some(Event::Private));
-            code.group_selections(&mut steps, private);
+            // A tuple fold needs the individual selection operands.
+            // Its original body can still batch them on fallback.
             code.prepare_sums(&mut steps, private);
+            code.group_selections(&mut steps, private);
             CallPlan::prepare(&code).map(Box::new)
         } else {
             None

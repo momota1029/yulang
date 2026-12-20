@@ -74,13 +74,31 @@ impl List {
     }
 }
 
-enum Total {
+// A reduction can only borrow a whole numeric leaf. In particular,
+// deciding whether to take this path never materializes an append tree.
+#[derive(Clone, Copy)]
+pub(in super::super) enum Column<'a> {
+    Int(&'a [i64]),
+    Float(&'a [f64]),
+}
+
+impl List {
+    pub(in super::super) fn column(&self, last: usize) -> Option<Column<'_>> {
+        match self.0.as_deref()? {
+            Node::Ints(xs) if last < xs.len() => Some(Column::Int(xs)),
+            Node::Floats(xs) if last < xs.len() => Some(Column::Float(xs)),
+            _ => None,
+        }
+    }
+}
+
+pub(in super::super) enum Total {
     Word(i64),
     Wide(BigInt),
 }
 
 impl Total {
-    fn new(n: &BigInt) -> Self {
+    pub(in super::super) fn new(n: &BigInt) -> Self {
         match i64::try_from(n) {
             Ok(x) => Self::Word(x),
             Err(_) => Self::Wide(n.clone()),
@@ -93,6 +111,16 @@ impl Total {
         }
         let Self::Wide(x) = self else { unreachable!() };
         x
+    }
+
+    pub(in super::super) fn add(&mut self, x: i64) {
+        if let Self::Word(n) = self
+            && let Some(next) = n.checked_add(x)
+        {
+            *n = next;
+        } else {
+            *self.widened() += x;
+        }
     }
 
     fn words(&mut self, xs: &[i64]) {
@@ -113,7 +141,7 @@ impl Total {
         }
     }
 
-    fn finish(self) -> BigInt {
+    pub(in super::super) fn finish(self) -> BigInt {
         match self {
             Self::Word(n) => n.into(),
             Self::Wide(n) => n,

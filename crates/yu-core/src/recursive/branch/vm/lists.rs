@@ -21,7 +21,7 @@ mod memo;
 mod packed;
 use packed::Packed;
 mod replace;
-mod sum;
+pub(super) mod sum;
 pub(crate) use memo::Memo;
 mod walk;
 pub(super) use walk::Walks;

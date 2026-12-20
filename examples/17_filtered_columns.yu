@@ -1,0 +1,27 @@
+// Keep rows with more than 10 visits. Count them and sum both columns.
+my visits = [12, 3, 18, 10, 16, 4]
+my orders = [4, 1, 5, 3, 2, 0]
+my size = builtin::length visits
+my cutoff = 10
+
+my add (n, views, sales) i =
+    my x = visits[i]
+    my y = orders[i]
+    if x > cutoff: (n + 1, views + x, sales + y)
+    else: (n, views, sales)
+
+my totals = (0..<size).fold (0, 0, 0) add
+say totals
+
+// The same reduction with mutable accumulators, in the same row order.
+my $count = 0
+my $views = 0
+my $sales = 0
+for i in 0..<size:
+    my x = visits[i]
+    my y = orders[i]
+    if x > cutoff:
+        &count = $count + 1
+        &views = $views + x
+        &sales = $sales + y
+say ($count, $views, $sales)
