@@ -8,6 +8,7 @@ use num_traits::Zero;
 use std::sync::Arc;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
+mod fields;
 mod memo;
 #[cfg(feature = "syntax")]
 mod references;
@@ -277,7 +278,7 @@ impl Call {
                 }
                 Value::Text(String::from_utf8_lossy(&buf).as_ref().into())
             }
-            Op::Length => Value::Num(text(0)?.graphemes(true).count().into()),
+            Op::Length => Value::Num(fields::length(text(0)?).into()),
             Op::Starts => {
                 let (s, prefix) = (text(0)?, text(1)?);
                 Value::Bit(s.starts_with(&**prefix) && boundary(s, prefix.len()))
@@ -313,20 +314,7 @@ impl Call {
             }
             Op::Trim | Op::TrimStart | Op::TrimEnd => {
                 let s = text(0)?;
-                let mut t = s.as_ref();
-                if self.op != Op::TrimEnd {
-                    t = t
-                        .grapheme_indices(true)
-                        .find(|(_, g)| !g.trim().is_empty())
-                        .map_or("", |(i, _)| &t[i..]);
-                }
-                if self.op != Op::TrimStart {
-                    t = t
-                        .grapheme_indices(true)
-                        .rev()
-                        .find(|(_, g)| !g.trim().is_empty())
-                        .map_or("", |(i, g)| &t[..i + g.len()]);
-                }
+                let t = fields::trim(s, self.op);
                 Value::Text(if t.len() == s.len() {
                     s.clone()
                 } else {
@@ -421,47 +409,19 @@ impl Call {
                 return Some(Ok(()));
             }
             Op::Split => {
-                let s = text(0)?;
-                let sep = text(1)?;
-                // A grapheme match needs a byte match. A paragraph without
-                // the separator can keep its original immutable text.
-                if sep.is_empty() || !s.contains(&**sep) {
-                    put(0, Slot::List(List::one(Value::Text(s.clone()))))?;
-                    return Some(Ok(()));
-                }
-                let items = if (&**sep == "\n" || s.is_ascii()) && !s.contains('\r') {
-                    // CRLF forms one cluster. Keep it on the general path.
-                    s.split(&**sep).map(|x| Value::Text(x.into())).collect()
-                } else {
-                    let mut parts = Vec::new();
-                    let mut start = 0;
-                    for at in matches_at_boundaries(s, sep) {
-                        if at >= start {
-                            parts.push(Value::Text(s[start..at].into()));
-                            start = at + sep.len();
-                        }
-                    }
-                    parts.push(Value::Text(s[start..].into()));
-                    parts
-                };
-                put(0, Slot::List(List::leaf(items)))?;
+                put(0, Slot::List(fields::split(text(0)?, text(1)?)))?;
                 return Some(Ok(()));
             }
             Op::Partition => {
-                let s = text(0)?;
-                let sep = text(1)?;
-                let at = if sep.is_empty() {
-                    Some(0)
-                } else if !s.contains(&**sep) {
-                    None
-                } else {
-                    matches_at_boundaries(s, sep).next()
+                let (s, sep) = (text(0)?, text(1)?);
+                let at = fields::first(s, sep);
+                let (left, right) = match at {
+                    Some(i) => (Arc::from(&s[..i]), Arc::from(&s[i + sep.len()..])),
+                    None => (Arc::default(), Arc::default()),
                 };
-                let parts = at.map(|i| (&s[..i], &s[i + sep.len()..]));
-                let (left, right) = parts.unwrap_or_default();
-                put(1, Slot::scalar(Value::Text(Arc::from(left))))?;
-                put(2, Slot::scalar(Value::Text(Arc::from(right))))?;
-                Value::Bit(parts.is_some())
+                put(1, Slot::scalar(Value::Text(left)))?;
+                put(2, Slot::scalar(Value::Text(right)))?;
+                Value::Bit(at.is_some())
             }
             Op::Decimals => {
                 let Slot::List(list) = inputs.get(self.args[0])? else {

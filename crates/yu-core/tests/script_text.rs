@@ -941,3 +941,31 @@ catch s.lines.fold "" (\a t -> {say t; stop::done t}):
     x -> x"#;
     assert_eq!(run(stop), (vec![r#""a\n""#.into()], "a\n\n".into()));
 }
+
+#[test]
+fn ascii_fields_do_not_cut_crlf_or_the_first_part_of_a_cluster() {
+    let src = r#"my s = "1,2\r\n3,4\n"
+s.len
+s.split "\n"
+s.split_once "\n"
+s.split ","
+"\r\n\n\n".split_once "\n\n"
+" ́1 ".trim
+"1,́2,3".split_once ","
+"1,́2,3".split ","
+"1\r\n2\r\r\n".len"#;
+    assert_eq!(
+        run(src).0,
+        [
+            "8",
+            r#"["1,2\r\n3,4", ""]"#,
+            r#"opt::just ("1,2\r\n3,4", "")"#,
+            r#"["1", "2\r\n3", "4\n"]"#,
+            r#"opt::just ("\r\n", "")"#,
+            r#"" \u{301}1""#,
+            r#"opt::just ("1,\u{301}2", "3")"#,
+            r#"["1,\u{301}2", "3"]"#,
+            "5",
+        ]
+    );
+}
