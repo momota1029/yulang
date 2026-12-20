@@ -3,7 +3,7 @@
 import {existsSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {gzipSync} from "node:zlib";
-import {romanFaces} from "./yumark-fonts.mjs";
+import {romanFaces, scriptFace, scriptLicense} from "./yumark-fonts.mjs";
 
 const dir = process.argv[2];
 const read = (file, encoding = "utf8") => readFileSync(join(dir, file), encoding);
@@ -21,6 +21,10 @@ const assets = {
 };
 if (romanFaces.every(face => existsSync(join(dir, face + ".otf")))) {
     for (const face of romanFaces) assets[face + ".otf"] = "font/otf";
+}
+if (existsSync(join(dir, scriptFace + ".otf"))) {
+    assets[scriptFace + ".otf"] = "font/otf";
+    assets[scriptLicense] = "text/plain";
 }
 for (const file of readdirSync(new URL("../../../examples/yumark_article/", import.meta.url))) {
     if (file.endsWith(".yu")) assets[file] = assets["en/" + file] = "text/plain";

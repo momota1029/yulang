@@ -303,14 +303,16 @@ self.onmessage = async ({data: {blobs, lang}}) => {
             urls[name] = data instanceof WebAssembly.Module ? data : URL.createObjectURL(data);
         }
         const {default: init, Preview, editor_version} = await import(asset("./yumark_preview.js"));
-        const [, math, body, heading, {region}, roman] = await Promise.all([
+        const optional = import(asset("./roman-fonts.js"));
+        const [, math, body, heading, {region}, roman, script] = await Promise.all([
             init({module_or_path: asset("yumark_preview_bg.wasm")}), font("latinmodern-math"),
             font("HaranoAjiMincho-Regular"), font("HaranoAjiGothic-Medium"), import(asset("./paper.js")),
-            import(asset("./roman-fonts.js")).then(({default: faces}) => Promise.all(faces.map(font)))
-                .catch(() => []),
+            optional.then(({default: faces}) => Promise.all(faces.map(font))).catch(() => []),
+            optional.then(({script}) => script && font(script)).catch(() => null),
         ]);
         const session = new Preview(symbols, math, body, heading);
         const added = roman.length && session.add_roman(...roman);
+        if (script) session.add_script(script);
         serve(session, region, body, heading, added ? roman : [], editor_version());
     } catch (e) {
         self.postMessage({error: String(e), fatal: true});

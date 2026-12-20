@@ -1,13 +1,18 @@
 // Test the production build. Nothing specific to composition is fetched
 // by the code tab, and switching modes must not throw away either editor.
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {checkCommandFix, checkInspection} from "./check-inspection.mjs";
 import {chromium} from "playwright-core";
 import {preview} from "vite";
 
-const roman = (await import("../dist/yumark/roman-fonts.js")).default;
+const {default: roman, script} = await import("../dist/yumark/roman-fonts.js");
+const fontCount = 3 + roman.length + (script ? 1 : 0);
+assert.ok(script === null || script === "STIXTwoMath-Regular");
 assert.ok(roman.length === 0 || roman.length === 5);
+for (const file of ["STIXTwoMath-Regular.otf", "STIXTwoMath-OFL.txt"]) {
+    assert.equal(existsSync(new URL("../dist/yumark/" + file, import.meta.url)), !!script);
+}
 const server = await preview({preview: {host:"127.0.0.1", port:0}});
 let browser;
 try {
@@ -40,8 +45,9 @@ try {
     await mark.press("Enter");
     const preview = page.frameLocator("#yumark");
     await preview.locator("#pdf:enabled").waitFor();
-    assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3 + roman.length);
+    assert.equal(requests.filter(url => url.endsWith(".otf")).length, fontCount);
     assert.ok(requests.some(url => url.endsWith("/latinmodern-math.otf")));
+    assert.equal(requests.some(url => url.endsWith("/STIXTwoMath-Regular.otf")), !!script);
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
     assert.equal(requests.filter(url => url.endsWith("yumark_editor_wasm_bg.wasm")).length,1);
     if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE+"/mark.png"});
@@ -182,7 +188,7 @@ try {
     assert.equal(await preview.locator("#filename").textContent(), "method.yu");
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length, 1);
     assert.equal(requests.filter(url => url.endsWith("yumark_editor_wasm_bg.wasm")).length, 1);
-    assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3 + roman.length);
+    assert.equal(requests.filter(url => url.endsWith(".otf")).length, fontCount);
     await lang("ja");
     await preview.locator('html[lang="ja"] #pdf:enabled').waitFor();
     await page.setViewportSize({width:320,height:845});

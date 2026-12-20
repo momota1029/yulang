@@ -8,6 +8,9 @@ export const romanFaces = [
     "lmroman10-regular", "lmroman10-bold", "lmroman8-regular", "lmromancaps10-regular", "lmroman7-regular",
 ];
 
+export const scriptFace = "STIXTwoMath-Regular";
+export const scriptLicense = "STIXTwoMath-OFL.txt";
+
 function findFont(face) {
     const name = face + ".otf";
     const dir = process.env.YUMARK_FONTS;
@@ -31,6 +34,15 @@ export function stageFonts(dest) {
         if (complete) copyFileSync(paths[i], output);
         else if (!paths[i] || resolve(paths[i]) !== resolve(output)) rmSync(output, {force: true});
     }
+    const script = findFont(scriptFace);
+    const output = join(dest, scriptFace + ".otf");
+    if (script) {
+        copyFileSync(new URL("../fonts/" + scriptLicense, import.meta.url), join(dest, scriptLicense));
+        copyFileSync(script, output);
+    } else {
+        rmSync(output, {force: true});
+        rmSync(join(dest, scriptLicense), {force: true});
+    }
     for (const family of ["LatinModernMath", "HaranoAji", "LatinModern"]) {
         const name = family + "-LICENSE.txt";
         copyFileSync(new URL("../fonts/" + name, import.meta.url), join(dest, name));
@@ -41,5 +53,7 @@ export function stageFonts(dest) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const dest = process.argv[2];
     const faces = stageFonts(dest);
-    writeFileSync(join(dest, "roman-fonts.js"), "export default " + JSON.stringify(faces) + ";\n");
+    const script = existsSync(join(dest, scriptFace + ".otf")) ? scriptFace : null;
+    writeFileSync(join(dest, "roman-fonts.js"),
+        "export default " + JSON.stringify(faces) + ";\nexport const script = " + JSON.stringify(script) + ";\n");
 }
