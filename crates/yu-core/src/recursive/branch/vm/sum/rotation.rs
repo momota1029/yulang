@@ -2,18 +2,13 @@
 //! lists. The coefficients need not form a normalized rotation.
 use super::*;
 use lists::{List, Op as L};
+use scale::Weight;
 
 #[derive(Clone)]
 pub(super) struct Plan {
     inputs: [usize; 2],
     weights: [Weight; 2],
     pub(super) outputs: [usize; 2],
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Weight {
-    Literal(u64),
-    Cell(usize),
 }
 
 impl Check<'_> {
@@ -67,20 +62,9 @@ impl Check<'_> {
                 }
                 scratch = id;
             }
-            let factor = |id, item| match self.code(id)? {
-                [
-                    k,
-                    I::Capture(i),
-                    I::Op(Op::Real(Arithmetic::Mul)),
-                    I::Return,
-                ] if *i == item => match k {
-                    I::Push(Value::Float(bits)) => Some(Weight::Literal(*bits)),
-                    I::Capture(j) if *j < index && self.typed(*j, Base::Float) => {
-                        Some(Weight::Cell(*j))
-                    }
-                    _ => None,
-                },
-                _ => None,
+            let factor = |id, item| {
+                let scale = self.scale(id, item, index)?;
+                scale.left.then_some(scale.weight)
             };
             Some((*to, [factor(*u, left)?, factor(*v, right)?]))
         };
@@ -113,10 +97,6 @@ impl Plan {
             Slot::List(xs) => Some(xs),
             _ => None,
         };
-        let weight = |w| match w {
-            Weight::Literal(bits) => Some(f64::from_bits(bits)),
-            Weight::Cell(i) => cells.get(i)?.atom()?.value.real(),
-        };
         let [x, y] = self.inputs;
         let [a, b] = self.outputs;
         let [c, s] = self.weights;
@@ -124,6 +104,6 @@ impl Plan {
         if list(a)?.len() != 0 || list(b)?.len() != 0 || x.len() != count || y.len() != count {
             return None;
         }
-        x.rotate(y, weight(c)?, weight(s)?)
+        x.rotate(y, c.read(cells)?, s.read(cells)?)
     }
 }

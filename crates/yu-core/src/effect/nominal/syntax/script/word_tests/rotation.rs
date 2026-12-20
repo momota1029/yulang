@@ -99,14 +99,14 @@ fn initial_and_weighted_file_passes_match_the_original_vm() {
                 out
             };
             let accelerated = run(&script);
-            assert_eq!(accelerated, run(&compile(example)));
-            let mut count = 0;
-            for step in &mut script.steps {
-                if let Step::Sum(plan) = step {
-                    *step = Step::Eval(plan.test);
-                    count += 1;
-                }
-            }
+            let mut blocked = compile(example);
+            let (actual, runs) = Step::test_scale_runs(|| run(&blocked));
+            assert_eq!(runs, 4 * 16, "one scale per replayed training row");
+            assert_eq!(accelerated, actual);
+            restore_reductions(&mut blocked);
+            assert_eq!(actual, run(&blocked));
+
+            let count = restore_reductions(&mut script);
             assert!(
                 count >= 2,
                 "expected both insertions, found {count} reductions"

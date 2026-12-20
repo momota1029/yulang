@@ -176,6 +176,12 @@ odd 3";
 fn compare_reductions(source: &str, plans: usize) -> (Vec<u8>, Result<Vec<String>, String>) {
     let mut script = compile(source);
     let accelerated = observe(&script, 64);
+    assert_eq!(restore_reductions(&mut script), plans, "{source}");
+    assert_eq!(accelerated, observe(&script, 64), "{source}");
+    accelerated
+}
+
+fn restore_reductions(script: &mut Script) -> usize {
     let mut count = 0;
     for step in &mut script.steps {
         if let Step::Sum(plan) = step {
@@ -188,9 +194,7 @@ fn compare_reductions(source: &str, plans: usize) -> (Vec<u8>, Result<Vec<String
             count += 1;
         }
     }
-    assert_eq!(count, plans, "{source}");
-    assert_eq!(accelerated, observe(&script, 64), "{source}");
-    accelerated
+    count
 }
 
 fn compare_sums(source: &str, plans: usize) -> (Vec<u8>, Vec<String>) {
@@ -279,6 +283,7 @@ for x in xs:
 
 mod filtered;
 mod rotation;
+mod scale;
 
 #[test]
 fn handler_hints_preserve_pattern_retry_and_shallow_resumption() {

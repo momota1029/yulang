@@ -9,7 +9,15 @@ pub(super) struct Map {
     column: usize,
     first: usize,
     out: usize,
-    body: Projection,
+    body: Body,
+}
+
+// Only a map has an already evaluated seed and a verified write set.
+// A nondeterministic collector still accepts row-only projections.
+#[derive(Clone)]
+enum Body {
+    Row(Projection),
+    Scale(scale::Scale),
 }
 
 #[derive(Clone)]
@@ -61,7 +69,8 @@ impl Check<'_> {
             || !matches!(old.op,L::Alias(i) if i==*out)
             || !matches!(append.op,L::Append(a,b) if a==old.to && b==pack.to)
             || append.to != *output
-            || [old, pack, append].iter().any(|i| i.cast.is_some())
+            || old.cast.is_some()
+            || append.cast.is_some()
             || *out >= index
             || *first >= index
             || *first == *out
@@ -78,10 +87,33 @@ impl Check<'_> {
             return None;
         }
         let result = singleton(&pack.op)?;
-        let body = self.projection(expr, item, column, result, old.to, pack.to)?;
+        // Only first and out are written below the loop index. No
+        // additional expression, alias read or effect may be skipped.
+        // Packing a Float product as Float already has the desired representation.
+        let (body, base) = if let [Step::Eval(id)] = expr
+            && matches!(pack.cast, None | Some(Base::Float))
+            && *id == result
+            && old.to < result
+            && result < pack.to
+            && (self.private)(result)
+            && let Some(scale) = self.scale(result, item, index)
+            && !matches!(scale.weight, scale::Weight::Cell(i) if [*first, *out, column].contains(&i))
+            && [column, item, result]
+                .iter()
+                .all(|&i| self.typed(i, Base::Float))
+        {
+            (Body::Scale(scale), Base::Float)
+        } else {
+            if pack.cast.is_some() {
+                return None;
+            }
+            let body = self.projection(expr, item, column, result, old.to, pack.to)?;
+            let base = body.base();
+            (Body::Row(body), base)
+        };
         if ![old.to, pack.to, append.to, *out]
             .iter()
-            .all(|&i| self.typed(i, body.base()))
+            .all(|&i| self.typed(i, base))
         {
             return None;
         }
@@ -164,7 +196,12 @@ impl Map {
         let Some(input) = xs.column(end) else {
             return Some(false);
         };
-        let Some(result) = self.body.collect(input, Some(&out.slice()[0]), None) else {
+        let seed = &out.slice()[0];
+        let result = match &self.body {
+            Body::Row(body) => body.collect(input, Some(seed), None),
+            Body::Scale(scale) => scale.collect(input, seed, cells),
+        };
+        let Some(result) = result else {
             return Some(false);
         };
         *choices.destination(cells, self.out)? = Slot::List(result);

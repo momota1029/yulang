@@ -12,6 +12,7 @@ mod native;
 mod project;
 mod rotation;
 mod row;
+mod scale;
 use filtered::Filtered;
 
 #[derive(Clone)]
