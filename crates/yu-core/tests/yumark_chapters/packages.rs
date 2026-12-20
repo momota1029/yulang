@@ -206,3 +206,44 @@ fn ams_combines_the_same_article_and_math_declarations_without_leaking_either_wa
         assert!(commands.contains("<mfrac linethickness='0'>"));
     });
 }
+
+#[test]
+fn journal_defaults_precede_the_title_and_columns_follow_it() {
+    with_book("journal-defaults", |book| {
+        let prefix = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::journal::*
+write_journal manuscript::get()
+
+...
+
+"#;
+        let mut args = vec!["--flow".to_owned(), String::new()];
+        args.extend(vec!["0".to_owned(); 34]);
+        args[2 + 18] = "34".into();
+        args[2 + 19] = "34".into();
+        let render = |setup: &str| {
+            let src = format!("{prefix}{setup}\\title: Front\n\nBody\n");
+            let script = book.compile(&src).unwrap();
+            let print = output(&script, &args);
+            print
+                .lines()
+                .filter(|s| {
+                    s.starts_with("paper ") || s.starts_with("columns ") || s.starts_with("text ")
+                })
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let defaults = render("");
+        assert!(defaults[0].starts_with("paper "));
+        assert_eq!(&defaults[1..], ["text Front", "columns 20 17", "text Body"]);
+        let columns = render("\\two_columns(9, 7)\n\n");
+        assert_eq!(columns[0], defaults[0]);
+        assert_eq!(&columns[1..], ["columns 9 7", "text Front", "text Body"]);
+        let paper = render("\\page_setup(stock(a4(36, 1), {}))\n\n");
+        assert!(paper[0].starts_with("paper "));
+        assert_ne!(paper[0], defaults[0]);
+        assert_eq!(&paper[1..], ["text Front", "text Body"]);
+    });
+}

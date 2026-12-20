@@ -1997,14 +1997,11 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
     // A class supplies a fallback for print. An explicit page_setup at
     // any position in the document takes precedence, including old templates.
     my $columns = ""
-    if not web and not $has_paper:
-        case defaults:
-            nil -> ()
-            just settings ->
-                for item in settings.items:
-                    if item.kind == "columns": &columns = item.content
-                    else: write_part english leading 0 item
-    if $has_columns: &columns = ""
+    my no_setup = rows {items:[],}
+    my setup = if web or $has_paper: no_setup else: case defaults:
+        nil -> no_setup
+        just settings -> settings
+    my count = builtin::length setup.items
     // The next block owns the larger of the two adjoining spaces.
     // Pagination discards it at a column or page start.
     my print_article = leading > 0 and not web
@@ -2012,25 +2009,30 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
     my $after = 0
     my $listing = false
     my $previous_front = ""
-    for i in 0..<(builtin::length document.items):
-        my part = document.items[i]
-        my edge = boundary part.kind
-        my item = is_list_item part.kind
-        my block = part.kind == "paragraph" or part.kind == "display" or part.kind == "sketch" or part.kind == "drawing" or part.kind == "grid"
+    // Negative indices visit the class defaults first. Keep document indices
+    // unchanged for headings and first_item, and compile write_part only once.
+    for i in (0-count)..<(builtin::length document.items):
+        my initial = i < 0
+        my part = if initial: setup.items[count+i] else: document.items[i]
+        // Only body spans participate in paragraph, outline and gap handling.
+        my kind = if initial: "" else: part.kind
+        my edge = boundary kind
+        my item = is_list_item kind
+        my block = kind == "paragraph" or kind == "display" or kind == "sketch" or kind == "drawing" or kind == "grid"
         // Author-supplied page settings and explicit column starts retain
         // their old position. Only the class default follows the front matter.
-        if not ($columns == "") and (item or block or part.kind == "wide-start" or part.kind == "auto-outline" or part.kind == "outline" or part.kind == "catalogue"):
-            if not (part.kind == "paragraph" and part.content == "front"):
+        if not ($columns == "") and (item or block or kind == "wide-start" or kind == "auto-outline" or kind == "outline" or kind == "catalogue"):
+            if not (kind == "paragraph" and part.content == "front"):
                 print_job::line: "columns " + field $columns
                 &columns = ""
-        if $listing and (edge or block or part.kind == "list-start" or part.kind == "outline" or part.kind == "auto-outline" or part.kind == "work" or part.kind == "columns"):
+        if $listing and (edge or block or kind == "list-start" or kind == "outline" or kind == "auto-outline" or kind == "work" or kind == "columns"):
             print_job::line "list-end"
             &listing = false
         if block or item:
-            my first = if part.kind == "paragraph": first_item document.items i else: part
+            my first = if kind == "paragraph": first_item document.items i else: part
             my ams = english and print_article
             my division = first.kind == "division"
-            my front = part.kind == "paragraph" and part.content == "front"
+            my front = kind == "paragraph" and part.content == "front"
             my start_body = ams and not front and not ($previous_front == "")
             // Beamer measures the preceding line before selecting a display skip.
             my (before, closing) = if ams and division: (8, 6)
@@ -2052,24 +2054,28 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
         if item:
             print_job::line: "item " + field part.content
             &listing = true
-        if print_article and part.kind == "work":
+        if print_article and kind == "work":
             write_para: opening part.font.paragraph $after
             &after = 0
-        if edge or item or part.kind == "paragraph":
+        if initial and part.kind == "columns":
+            &columns = if $has_columns: "" else: part.content
+        else if edge or item or kind == "paragraph":
             if edge:
                 &after = 0
-                if part.kind == "place-start": print_command: "place-start " + field part.content
-                else if part.kind == "slide-image": write_panel part.kind part.content
-                else: print_command part.kind
+                if kind == "place-start": print_command: "place-start " + field part.content
+                else if kind == "slide-image": write_panel kind part.content
+                else: print_command kind
             else: print_job::line "paragraph"
-        else if part.kind == "enter" or part.kind == "language-start": print_job::line: part.kind + " " + field part.content
-        else if part.kind == "leave" or part.kind == "language-end": print_job::line part.kind
-        else if part.kind == "outline" or part.kind == "auto-outline":
+        else if kind == "enter" or kind == "language-start": print_job::line: kind + " " + field part.content
+        else if kind == "leave" or kind == "language-end": print_job::line kind
+        else if kind == "outline" or kind == "auto-outline":
             write_outline part document.items $headings $after
             &previous_front = ""
             &after = if builtin::length $headings > 0: 0 else: $after
-        else if part.kind == "statement-end": ()
-        else: write_part english leading body_em part
+        else if kind == "statement-end": ()
+        else:
+            my size = if initial: 0 else: body_em
+            write_part english leading size part
     if $listing: print_job::line "list-end"
     else: ()
 }
