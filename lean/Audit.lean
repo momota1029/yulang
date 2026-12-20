@@ -2527,6 +2527,11 @@ run_cmd do
 #print axioms Yulang.LineWalk.applyBlock_eq
 #print axioms Yulang.LineWalk.splitBlocks_eq
 #print axioms Yulang.IndexedUpdate.replace_eq
+#print axioms Yulang.ColumnSum.pack_eq
+#print axioms Yulang.ColumnSum.replace_eq
+#print axioms Yulang.ColumnSum.add_eq
+#print axioms Yulang.ColumnSum.sum_eq
+#print axioms Yulang.ColumnSum.chunks_eq
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact
