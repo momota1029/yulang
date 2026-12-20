@@ -642,19 +642,21 @@ my fence_need(f: metrics, axis, a: box) =
     my proportional = std::int::div(901*radius, 500)
     my shortfall = std::int::div(5000, maximum 1 f.pt)
     maximum(proportional, 2*radius - shortfall)
-my fence_box(f: metrics, size, symbol, need, axis) =
+my fence_box(f: metrics, size, symbol, need, axis, fixed) =
     my slot = find_slot symbol
-    my r = construction f slot
     // Angle brackets can have finite sizes but no extensible assembly.
-    my b = if r > 0 and data[f.offset+r+1] == data[f.offset+r+2]:
-        glyph f size: variant f size slot need
-    else: stretch f size slot need
+    my finite = if fixed: false else:
+        my r = construction f slot
+        r > 0 and data[f.offset+r+1] == data[f.offset+r+2]
+    my b = if finite: glyph f size: variant f size slot need
+        else: stretch f size slot need
     recenter axis b
-my enclose(f: metrics, size, l, a: box, r) =
+my enclose(f: metrics, size, l, a: box, r, binomial, level) =
     my axis = metric f size 0
-    my need = fence_need f axis a
-    my left = fence_box f size l need axis
-    my right = fence_box f size r need axis
+    my need = if binomial: scaled(size, if level == 0: 2400 else: 1010)
+        else: fence_need f axis a
+    my left = fence_box f size l need axis binomial
+    my right = fence_box f size r need axis binomial
     beside(beside left 0 a, 0, right)
 
 // Cells are pushed in reading order. An inner matrix consumes its own
@@ -780,25 +782,22 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
         my kind = if is_arrow p: "rel" else if p.tag == "mo" or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom else: "ord"
-        push(parent, finish f p, kind)
+        // A binomial consumes the same finished fraction as an ordinary
+        // atom. Keep its mark until the closing parenthesis arrives.
+        my child = finish f p
+        if parent.mark == "(" and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
+            frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"binom",cols:0,rows:0}
+        else: push parent child kind
 my add_child(f: metrics, parent: frame, p: frame) =
     my fence = parent.tag == "mrow" and p.tag == "mo"
     my opening = p.atom == "open" or p.mark == "|" or p.mark == "‖"
     if fence and parent.a.id < 0 and parent.mark == "" and opening:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
-    else if parent.mark == "(" and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:finish f p,b:empty,c:empty,atom:"ord",mark:"binom",cols:0,rows:0}
-    else if fence and parent.mark == "binom" and p.mark == ")":
-        my size = em_at f parent.level
-        my axis = metric f size 0
-        my need = scaled(size, if parent.level == 0: 2400 else: 1010)
-        my left = recenter(axis, stretch f size find_slot("(") need)
-        my right = recenter(axis, stretch f size find_slot(")") need)
-        my body = beside(beside left 0 parent.a, 0, right)
-        push(start parent.tag parent.level parent.tight, body, "ord")
-    else if fence and parent.a.id > (-1) and matches parent.mark p.mark:
-        my body = enclose(f, em_at f parent.level, parent.mark, parent.a, p.mark)
-        push(start parent.tag parent.level parent.tight, body, "close")
+    else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")")):
+        my binomial = parent.mark == "binom"
+        my left = if binomial: "(" else: parent.mark
+        my body = enclose(f, em_at f parent.level, left, parent.a, p.mark, binomial, parent.level)
+        push(start parent.tag parent.level parent.tight, body, if binomial: "ord" else: "close")
     else: add_script_or_atom f parent p
 my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int) = {
     if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
@@ -821,7 +820,7 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int) = {
         if p.mark == "cases" and parent.tag == "mrow" and parent.mark == "{" and parent.a.id < 0:
             my size = em_at f p.level
             my axis = metric f size 0
-            my left = fence_box(f, size, "{", fence_need(f, axis, body), axis)
+            my left = fence_box(f, size, "{", fence_need(f, axis, body), axis, false)
             push(start parent.tag parent.level parent.tight, beside left 0 body, "ord")
         else: push parent body "ord"
     else: add_child f parent p
@@ -1736,6 +1735,16 @@ my write_multline(f: metrics, lines: list equation_row, spacing: math_spacing) =
         &line = $line + " " + dimensions(strut spacing.height b)
     $line
 }
+my html_equations(lines: list equation_row, parent: str) =
+    print_job::line "align"
+    for i in 0..<(builtin::length lines):
+        my row = lines[i]
+        if row.aside == "":
+            row_number row parent i
+            my content = field row.plain
+            html_line "display " content
+        else: html_line "intertext " row.aside
+    print_job::line "endalign"
 my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing) = {
     my suffix = " columnspacing='0em' columnalign='right left'><mtr>"
     my (table,before,raw) = builtin::str_partition source suffix
@@ -1744,46 +1753,38 @@ my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing
     my (has_group,prefix,attr) = builtin::str_partition before "<mtable data-split='"
     my (branch,head,family) = builtin::str_partition before "<mtable data-branches='"
     my (long,start,key) = builtin::str_partition before "<mtable data-multline='"
-    if table and long and start == "":
-        my name = strip_last key "'"
-        my (labelled,_,_) = builtin::str_partition rest "<label>"
-        if labelled: builtin::abort "row label inside a grouped equation"
-        my lines = read_rows rest true
-        my command = if web: "display multline " + field rest else: write_multline(math_face slot body roman pt, lines, spacing)
-        write_tag field(name) "" 0 ""
-        print_job::line command
-    else if table and has_group and prefix == "":
-        my group_name = strip_last attr "'"
-        my (labelled,_,_) = builtin::str_partition rest "<label>"
-        if labelled: builtin::abort "row label inside a grouped equation"
-        my lines = read_rows rest true
-        if web:
-            write_tag(field group_name, "", 0, "")
-            print_job::line: "display split " + field rest
+    my multline = long and start == ""
+    my split = has_group and prefix == ""
+    my grouped = multline or split
+    if table and (grouped or before == "<mtable" or (branch and head == "")):
+        my name = if multline: strip_last key "'" else if split: strip_last attr "'" else: ""
+        if grouped:
+            my (labelled,_,_) = builtin::str_partition rest "<label>"
+            if labelled: builtin::abort "row label inside a grouped equation"
+        my lines = read_rows rest: grouped or branch
+        my parent = if branch and not grouped: begin_branches:strip_last family "'" else: ""
+        if multline:
+            my command = if web: "display multline " + field rest else: write_multline(math_face slot body roman pt, lines, spacing)
+            write_tag field(name) "" 0 ""
+            print_job::line command
+        else if web:
+            if split:
+                write_tag(field name, "", 0, "")
+                print_job::line: "display split " + field rest
+            else: html_equations lines parent
         else:
             my f = math_face slot body roman pt
-            my (explicit,_,_) = builtin::str_partition raw rhs
-            my (single,head,_) = builtin::str_partition raw lhs
-            if builtin::length lines == 1 and single and head == "" and not explicit:
+            my one = if split and builtin::length lines == 1:
+                my (explicit,_,_) = builtin::str_partition raw rhs
+                my (single,leading,_) = builtin::str_partition raw lhs
+                single and leading == "" and not explicit
+            else: false
+            if one:
                 my (_,_,cell) = builtin::str_partition lines[0].plain lhs
                 my command = single_display(f, strip_last cell "</mtd>", true, spacing)
-                write_tag(field group_name, "", 0, "")
+                write_tag(field name, "", 0, "")
                 print_job::line command
-            else: write_table f lines true group_name "" spacing
-    else if table and (before == "<mtable" or (branch and head == "")):
-        my lines = read_rows rest branch
-        my parent = if branch: begin_branches:strip_last family "'" else: ""
-        if web:
-            print_job::line "align"
-            for i in 0..<(builtin::length lines):
-                my row = lines[i]
-                if row.aside == "":
-                    row_number row parent i
-                    my content = field row.plain
-                    html_line "display " content
-                else: html_line "intertext " row.aside
-            print_job::line "endalign"
-        else: write_table(math_face slot body roman pt, lines, false, "", parent, spacing)
+            else: write_table f lines split name parent spacing
     else:
         my row = equation_info source false
         if not (row.aside == ""): builtin::abort "intertext must be between equation rows"
@@ -2082,8 +2083,7 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
 // Emit semantic spans before the print pass replaces formulae with boxes,
 // looks up glyphs or allocates page numbers. The host selects the .tex
 // destination. A physical newline cannot introduce a new record.
-my latex_source_as manuscript base = latex_source_with manuscript base ""
-our latex_source_with manuscript base metadata =
+my latex_header metadata =
     print_job::start ""
     print_job::line "latex"
     if not(metadata == ""):
@@ -2091,7 +2091,7 @@ our latex_source_with manuscript base metadata =
         print_job::line ""
         print_job::line "|beamer-169"
         print_job::line: "|" + metadata
-    my doc = with_style((paper {site:"",}).render manuscript, base)
+my latex_rows(doc: rows, metadata: str) =
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
             if not(metadata == "") and (part.kind == "paragraph" or part.kind == "display"):
@@ -2104,16 +2104,24 @@ our latex_source_with manuscript base metadata =
             my text = (part.content.split "\r\n").join "\n"
             print_job::line: "|" + (text.split "\n").join "\n|"
 
-our latex_source manuscript = latex_source_as manuscript standard
+our latex_source_with manuscript base metadata =
+    latex_header metadata
+    my doc = with_style((paper {site:"",}).render manuscript, base)
+    latex_rows doc metadata
+our latex_source manuscript = latex_source_with manuscript standard ""
 our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
-    if editor_latex or kind == "beamer": latex_source_as manuscript base
+    my latex = editor_latex or kind == "beamer"
+    my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
+    if latex: latex_header ""
     else:
         print_job::start path
         if kind == "pptx" or kind == "beamer-pptx": print_job::line "pptx"
-        my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
         if beamer: print_job::line "beamer-169"
         if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
-        my doc = with_style((paper {site:"",}).render manuscript, base)
+    // The header precedes manuscript effects in both output formats.
+    my doc = with_style((paper {site:"",}).render manuscript, base)
+    if latex: latex_rows doc ""
+    else:
         my english = kind == "english-article" and (flow or web)
         if english and flow: print_job::line "english-article"
         if english: print_job::line "language-start en"

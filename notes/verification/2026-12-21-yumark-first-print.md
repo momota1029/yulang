@@ -80,3 +80,16 @@
 - `cargo test --locked -p yu-core --features syntax,pdf --lib syntax::prelude::packed` の 2 件が通った。通常解析との構文木と読み込み情報の一致、および独自 prelude での診断を検査した。
 - 同じ機能指定で script_incremental は 18 件成功、計測 1 件を除外。yumark_chapters は 57 件成功、1 件失敗。既存の table_columns_report_shape_errors_before_indexing_cells の `my data = [[]]` では、変更前と最終版の両方で `128..148: Branch(Inconsistent)` になり、実行時の空列の診断まで進まない。
 - `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --locked --workspace`、`cargo check --locked --target wasm32-unknown-unknown -p yu-playground` が通った。
+
+### 追加計測　分岐で重複する組版処理をまとめる
+
+`0fa7cdac0e` と、標準ライブラリの `typeset.yu` で原稿の描画、別行数式の行の読取・出力、括弧や二項係数の組み立てを共通化した版を比較した。コンパイラが呼出箇所ごとに展開する処理を減らす。数式の各行と各要素を処理する回数のオーダーは変わらず、描画結果もキャッシュしない。デバッグビルドで標準ライブラリを読み込めるよう、MathML の語の処理では空語や空きを扱った後に次の語へ進み、分岐の深さを減らした。
+
+同じ環境・ビルド設定・163 段落の `article.yu` で、各版を `./base`、`./new` にコピーした。予熱は `taskset -c 8 perf record -q -e cpu-clock:u -F 5999 -o perf.data -- ./base article.yu -o base.pdf` と変更後の通常起動を各 1 回。Python で `os.sched_setaffinity(0, {8})` を設定し、`subprocess.run(["./" + binary, "article.yu", "-o", f"out-{n}.pdf"], check=True)` の前後で `time.monotonic()` と `resource.getrusage(resource.RUSAGE_CHILDREN)` の user + sys の差を読んだ。変更後の予熱を n=0 とし、続けて変更前、後、後、前、前、後の順。予熱込み 8 起動、合計約 1.16 秒。
+
+| 対象 | 実時間の中央値と範囲（ms） | 子プロセス CPU 時間の中央値と範囲（ms） |
+| --- | ---: | ---: |
+| 変更前 | 140.72（140.26–150.97） | 140.49（140.03–150.71） |
+| 変更後 | 124.86（119.74–124.93） | 124.61（119.54–124.72） |
+
+実時間の中央値は約 11% 短縮した。Typst は今回測り直していない。全回の PDF が予熱時の PDF と一致し、上記の作例 15 出力、二項係数・半開区間・複数行と枝番号を組み合わせた原稿の PDF と HTML も変更前とバイト単位で一致した。amsart と Beamer の比較は上記と同じ最大差だった。上記の空列の診断は変更前と同じく未解決。構文木の比較、差分編集、未保存の原稿の復旧、Wasm のコンパイル検査は通った。
