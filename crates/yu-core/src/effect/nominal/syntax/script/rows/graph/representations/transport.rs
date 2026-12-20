@@ -78,10 +78,7 @@ impl Graph {
         if Some(root) != self.initializer {
             return None;
         }
-        let (_, links) = self
-            .representation_links
-            .iter()
-            .find(|(_, l)| l.root == root)?;
+        let (_, links) = self.dispatch.links.iter().find(|(_, l)| l.root == root)?;
         // DispatchTransport.Models.alias. Project with the public
         // boundary *before* substituting fresh IDs. A negative record
         // field can be presented by an entirely new port at this point.
@@ -114,7 +111,7 @@ impl Graph {
             .filter_map(|&(p, i)| Some((*values.get(&p)?, i)))
             .collect();
         if !names.is_empty() {
-            self.representation_links.push((
+            Rc::make_mut(&mut self.dispatch).links.push((
                 site.clone(),
                 Links {
                     root,
@@ -144,7 +141,7 @@ impl Graph {
         // order so equivalent openings compare equal across call sites.
         names.sort_unstable_by_key(|&(_, formal)| formal);
         if !names.is_empty() {
-            self.representation_links.push((
+            Rc::make_mut(&mut self.dispatch).links.push((
                 site.clone(),
                 Links {
                     root,

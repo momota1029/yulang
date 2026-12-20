@@ -89,7 +89,7 @@ fn interface(g: &Graph) -> (Vec<Id>, Edges) {
     for (&i, &(j, _)) in &g.calls {
         visible.extend([offset + i, offset + j]);
     }
-    for &(a, b, _) in &g.calls_at {
+    for &(a, b, _) in &g.origins.calls_at {
         visible.extend([a, b]);
     }
     for &(a, b, _) in &g.operators {
@@ -98,7 +98,7 @@ fn interface(g: &Graph) -> (Vec<Id>, Edges) {
     for &(a, b, _) in &g.comparisons {
         visible.extend([a, b]);
     }
-    visible.extend(g.direct_demands.iter().map(|&(i, _)| i));
+    visible.extend(g.origins.direct_demands.iter().map(|&(i, _)| i));
     (visible.into_iter().collect(), es)
 }
 

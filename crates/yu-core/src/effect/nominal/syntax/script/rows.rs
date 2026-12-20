@@ -766,7 +766,7 @@ impl Scheme {
         }
         for (key, site) in &self.demands {
             if let Some(&id) = instance.values.get(key) {
-                g.direct_demands.push((id, site.clone()));
+                g.record_demand(id, site.clone());
             }
         }
         for id in &self.weak_names {

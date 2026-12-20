@@ -145,21 +145,20 @@ pub(super) struct Graph {
     #[cfg(test)]
     upper_uses: upper_probe::Inputs,
     ports: Vec<Port>,
-    pub direct_demands: Vec<(Id, DemandSite)>,
+    // A speculative solve normally only reads the source witnesses.
+    // Keep the propagated demands and all mutable constraints per graph.
+    origins: Rc<origins::Sites>,
     demands: PortMap<DemandSite>,
-    expressions: PortMap<Node>,
-    representation_sites: Vec<(Id, Node)>,
+    dispatch: Rc<representations::Sites>,
     // Direct source calls, keyed by (receiver, scalar input, answer).
     // Forwarded and inherited premises have no occurrence here.
     direct_inputs: HashMap<(Id, Id, Id), Node>,
-    representation_links: Vec<(Node, representations::Links)>,
     pub(super) inner_calls: Vec<(Node, representations::Arguments)>,
     pub(super) lambda_slots: Vec<(Node, Arc<representations::Bindings>)>,
     role_slots: Option<Box<representations::RoleSlots>>,
     #[cfg(test)]
     pub(super) openings: Vec<stored::replay::Opening>,
     pub(super) inner_representations: Vec<(Node, Base)>,
-    calls_at: Vec<(Id, Id, Node)>,
     pub failed_bound: Option<Box<origins::BoundFailure>>,
     signatures: HashMap<Id, Rc<signature::Signature>>,
     named_values: HashMap<Id, Id>,

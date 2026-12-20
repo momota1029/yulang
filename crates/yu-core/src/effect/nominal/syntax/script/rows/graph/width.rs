@@ -836,7 +836,7 @@ impl Graph {
                 conflict = Some(match (conflict, detail) {
                     (None, Some(pair)) => {
                         let callee = if p.needs_arrow && origin == i {
-                            self.expressions.get(&origin).cloned()
+                            self.origins.expressions.get(&origin).cloned()
                         } else {
                             None
                         };

@@ -223,7 +223,7 @@ impl Graph {
             block(offset + call);
             block(offset + receiver);
         }
-        for &(a, b, _) in &self.calls_at {
+        for &(a, b, _) in &self.origins.calls_at {
             block(a);
             block(b);
         }
@@ -235,7 +235,7 @@ impl Graph {
             block(a);
             block(b);
         }
-        for &(a, _) in &self.direct_demands {
+        for &(a, _) in &self.origins.direct_demands {
             block(a);
         }
         // A block touching two request ports cannot move to two

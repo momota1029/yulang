@@ -131,7 +131,8 @@ pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Option<Box<Requests>>
     // Multiple calls can share a formal. Store the destination slot
     // list once per formal, then resolve each site independently.
     let calls = if let Some(roles) = &g.role_slots {
-        g.calls_at
+        g.origins
+            .calls_at
             .iter()
             .map(|(_, input, n)| (Site::new(n, 0), *input))
             .chain(roles.names.iter().map(|(&site, &port)| (site, port)))

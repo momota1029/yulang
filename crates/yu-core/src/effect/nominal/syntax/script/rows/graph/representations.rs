@@ -14,6 +14,14 @@ use packed::Flags;
 pub(in super::super::super) use transport::Arguments;
 pub(in super::super) use transport::Links;
 
+// Probes can open a delayed argument. Detach its sites on the first
+// write, without copying every source node on each read-only solve.
+#[derive(Clone, Default)]
+pub(super) struct Sites {
+    occurrences: Vec<(Id, Node)>,
+    links: Vec<(Node, Links)>,
+}
+
 // DispatchRepresentation.get_iff and InstantiatedDispatch.read_iff.
 // A producer in the body and a producer provided by the caller each
 // supply independent lower and upper bits. A missing hit does not imply
@@ -86,12 +94,16 @@ impl Graph {
     }
 
     pub(in super::super) fn representation_site(&mut self, i: Id, n: &Node) {
-        self.representation_sites.push((i, n.clone()));
+        Rc::make_mut(&mut self.dispatch)
+            .occurrences
+            .push((i, n.clone()));
     }
 
     pub(in super::super) fn prepare_dispatch(&mut self, open: bool) -> Option<Arc<Cache>> {
-        let sites = std::mem::take(&mut self.representation_sites);
-        let links = std::mem::take(&mut self.representation_links);
+        let Sites {
+            occurrences: sites,
+            links,
+        } = std::mem::take(Rc::make_mut(&mut self.dispatch));
         let dispatch = !sites.is_empty() || !links.is_empty();
         let cells = !open && !self.reference_centers.is_empty();
         if !dispatch && !cells {
@@ -450,4 +462,30 @@ impl Driver<'_> {
             });
         tag.recover(selected).data(e)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_probe_can_add_and_consume_sites_without_changing_the_source_graph() {
+    let text: Arc<str> = "1".into();
+    let header = Arc::new(yu_syntax::scan_header(text.clone()));
+    let parsed = yu_syntax::parse_file(text, header, Arc::default());
+    let node = Node::new_root(parsed.green().clone());
+    let mut g = Graph::default();
+    let a = g.literal(Bound::scalar(Base::Int));
+    let b = g.literal(Bound::scalar(Base::Float));
+    g.producer_site(a, &node);
+    g.representation_site(a, &node);
+
+    let mut probe = g.probe();
+    assert!(Rc::ptr_eq(&g.origins, &probe.origins));
+    assert!(Rc::ptr_eq(&g.dispatch, &probe.dispatch));
+    probe.producer_site(b, &node);
+    probe.representation_site(b, &node);
+    assert!(probe.origins.expressions.contains_key(&b));
+    assert!(!g.origins.expressions.contains_key(&b));
+    assert_eq!(probe.dispatch.occurrences.len(), 2);
+    probe.prepare_dispatch(false);
+    assert!(probe.dispatch.occurrences.is_empty());
+    assert_eq!(g.dispatch.occurrences, [(a, node)]);
 }

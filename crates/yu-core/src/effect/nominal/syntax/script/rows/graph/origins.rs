@@ -2,6 +2,13 @@
 //! single source only while it equals the demand from that source.
 use super::*;
 
+#[derive(Clone, Default)]
+pub(super) struct Sites {
+    pub(super) direct_demands: Vec<(Id, DemandSite)>,
+    pub(super) calls_at: Vec<(Id, Id, Node)>,
+    pub(super) expressions: PortMap<Node>,
+}
+
 #[derive(Debug, Clone)]
 pub(in super::super) struct DemandSite {
     pub(super) bound: Bound,
@@ -19,6 +26,12 @@ pub(in super::super) struct BoundFailure {
 }
 
 impl Graph {
+    pub fn record_demand(&mut self, id: Id, site: DemandSite) {
+        Rc::make_mut(&mut self.origins)
+            .direct_demands
+            .push((id, site));
+    }
+
     pub fn demand_site(
         &mut self,
         d: &Driver<'_>,
@@ -28,7 +41,7 @@ impl Graph {
         kind: OriginKind,
     ) {
         if let Some(site) = DemandSite::new(d, node, kind, bound) {
-            self.direct_demands.push((id, site));
+            self.record_demand(id, site);
         }
     }
 
@@ -36,13 +49,18 @@ impl Graph {
     // Keep the syntax only, and require the edge to exist after solving.
     pub fn call_site(&mut self, f: Id, value: Id, tail: &Node) {
         if let Some(arrow) = self.ports[f].arrow {
-            self.calls_at.push((value, arrow.input, tail.clone()));
+            Rc::make_mut(&mut self.origins)
+                .calls_at
+                .push((value, arrow.input, tail.clone()));
         }
     }
 
     pub fn producer_site(&mut self, id: Id, node: &Node) {
         if self.ports[id].lower != Bound::NEVER || node.kind() == K::OperatorChain {
-            self.expressions.entry(id).or_insert_with(|| node.clone());
+            Rc::make_mut(&mut self.origins)
+                .expressions
+                .entry(id)
+                .or_insert_with(|| node.clone());
         }
     }
 
@@ -50,7 +68,7 @@ impl Graph {
     // incoming edges, once per port, before annotation cuts disappear.
     pub(super) fn trace_demands(&mut self) {
         let mut work = VecDeque::new();
-        for (i, site) in &self.direct_demands {
+        for (i, site) in &self.origins.direct_demands {
             if self.ports[*i].upper == Some(site.bound)
                 && let std::collections::hash_map::Entry::Vacant(slot) = self.demands.entry(*i)
             {
@@ -77,11 +95,12 @@ impl Graph {
 
     pub(super) fn bound_failure(&self, id: Id) -> Option<Box<BoundFailure>> {
         let lower = self.ports[id].lower;
-        let expression = self.expressions.get(&id)?.clone();
+        let expression = self.origins.expressions.get(&id)?.clone();
         // The meet can be stricter than any one source. Starting only
         // at demands which reject this lower bound, follow the very same
         // edges as propagation, stopping when we reach the failed port.
         let mut work: VecDeque<_> = self
+            .origins
             .direct_demands
             .iter()
             .filter(|(_, site)| lower.meet(site.bound) != lower)
@@ -107,7 +126,8 @@ impl Graph {
         let callee = next
             .filter(|&input| input == required)
             .and_then(|input| {
-                self.calls_at
+                self.origins
+                    .calls_at
                     .iter()
                     .find(|(arg, param, _)| *arg == id && *param == input)
             })
