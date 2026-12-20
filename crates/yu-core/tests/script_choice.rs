@@ -216,6 +216,41 @@ f([1,2])"#;
 }
 
 #[test]
+fn ordinary_list_patterns_bind_the_original_value() {
+    let source = r#"my eval n = {say n; n}
+case (eval [1,2]):
+    ([head,_] as full) -> (head,full[1])
+    _ -> (0,0)
+case (eval [9]):
+    ([head,_]) as full if {say 99; head==9} -> (head,full[1])
+    _ -> (9,0)
+pub pick(n: list int) = case n:
+    [] as full -> full
+    ([head,..tail] as full) as also if {say head; head>0} ->
+        [head,full[1],tail[0],also[1]]
+    other -> other
+pick []
+pick [7,8]
+pick [-1,2]"#;
+    let (roots, stdout) = run(source);
+    assert_eq!(roots, ["(1, 2)", "(9, 0)", "[]", "[7, 8, 8, 8]", "[-1, 2]"]);
+    assert_eq!(stdout, "[1, 2]\n[9]\n7\n-1\n");
+}
+
+#[test]
+fn whole_list_aliases_cannot_rebind_an_item() {
+    for source in [
+        "pub f n = case n: [x,_] as x -> x, _ -> 0\n42",
+        "case [1,2]: [x,..tail] as tail -> x, _ -> 0",
+    ] {
+        let issue = compile(source).err().unwrap();
+        let duplicate = if source.contains("as x") { "x" } else { "tail" };
+        assert_eq!(issue.cause, Cause::Duplicate(duplicate.into()));
+        assert_eq!(source[issue.range].trim(), format!("as {duplicate}"));
+    }
+}
+
+#[test]
 fn ordinary_choice_checks_do_not_change_qualified_nominal_patterns() {
     let regular =
         "pub f x = case x:\n    opt::just y -> y\n    opt::nil -> 9\n(f(opt::just 5), f(opt::nil))";

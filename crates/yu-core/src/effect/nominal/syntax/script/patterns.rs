@@ -77,10 +77,7 @@ impl Driver<'_> {
     // §3b.6. A guard and its body have one lexical interface, even
     // when a particular subject can never match an alternative.
     pub(super) fn check_ordinary_choice(&self, pat: &Node) -> Check<()> {
-        let names = if pat
-            .first_child()
-            .is_some_and(|n| n.kind() == K::ListPattern)
-        {
+        let names = if lists::pattern::root_list(pat).is_some() {
             self.ordinary_list_names(pat)
         } else {
             self.ordinary_choice_names(pat, CHOICE_CHECK_DEPTH)
@@ -99,6 +96,9 @@ impl Driver<'_> {
                 self.ordinary_choice_names(&part, CHOICE_CHECK_DEPTH - 1)?,
                 &part,
             );
+        }
+        for (alias, site) in plan.aliases {
+            names.bind(alias, &site);
         }
         Some(names)
     }
@@ -774,6 +774,11 @@ impl Driver<'_> {
             result.total &= part.total;
             if !matches!(part.test, Data::Scalar(_, Expr::Literal(Value::Bit(true)))) {
                 gates.push(self.unless(part.test, node)?);
+            }
+        }
+        if !result.impossible() {
+            for (alias, site) in &plan.aliases {
+                result.bind(alias.clone(), whole.clone(), site)?;
             }
         }
         self.finish_pattern(gates, result)

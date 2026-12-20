@@ -392,6 +392,21 @@ assert.equal(listChoiceGuard.error, null);
 assert.deepEqual(listChoiceGuard.roots, ["5", "4", "4"]);
 assert.equal(listChoiceGuard.stdout, "5\n-1\n");
 
+const wholeList = run(`pub pick(n: list int) = case n:
+    [] as full -> full
+    [head,..tail] as full if {say head; head>0} -> [head,full[1],tail[0]]
+    other -> other
+pick []
+pick [7,8]
+pick [-1,2]`);
+assert.equal(wholeList.error, null);
+assert.deepEqual(wholeList.roots, ["[]", "[7, 8, 8]", "[-1, 2]"]);
+assert.equal(wholeList.stdout, "7\n-1\n");
+const badWholeList = "pub f n = case n: [x,_] as x -> x, _ -> 0\n42";
+const wholeListIssue = run(badWholeList).error;
+assert.equal(wholeListIssue.message, 'Duplicate("x")');
+assert.equal(badWholeList.slice(wholeListIssue.start, wholeListIssue.end).trim(), "as x");
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99

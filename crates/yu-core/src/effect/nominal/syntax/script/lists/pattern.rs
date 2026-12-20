@@ -7,10 +7,23 @@ pub(in super::super) fn uses_list(block: &Node) -> bool {
         .children()
         .filter(|n| n.kind() == K::CaseArm)
         .filter_map(|arm| arm.first_child())
-        .any(|pat| {
-            pat.first_child()
-                .is_some_and(|x| x.kind() == K::ListPattern)
-        })
+        .any(|pat| root_list(&pat).is_some())
+}
+
+// Transparent grouping does not change which value the list pattern
+// scrutinizes. Do not descend through a tuple or a field projection.
+pub(in super::super) fn root_list(pat: &Node) -> Option<Node> {
+    let mut pat = pat.clone();
+    loop {
+        let head = pat.first_child()?;
+        if head.kind() == K::ListPattern {
+            return Some(pat);
+        }
+        if head.kind() != K::ParenthesizedPattern || product::comma(&head) {
+            return None;
+        }
+        pat = one(&head, K::Pattern).ok()?;
+    }
 }
 
 pub(in super::super) struct Plan {
@@ -18,6 +31,7 @@ pub(in super::super) struct Plan {
     back: usize,
     spread: bool,
     pub parts: Vec<(Projection, Node)>,
+    pub aliases: Vec<(String, Node)>,
 }
 
 #[derive(Clone, Copy)]
@@ -31,7 +45,32 @@ pub(in super::super) enum Projection {
 
 impl Plan {
     pub fn read(pat: &Node) -> Check<Self> {
-        let head = single(pat)?;
+        Self::read_with_aliases(pat, true)
+    }
+
+    fn read_with_aliases(pat: &Node, ordinary: bool) -> Check<Self> {
+        let mut aliases = Vec::new();
+        let head = if ordinary && let Some(inner) = root_list(pat) {
+            for group in inner.ancestors() {
+                if group.kind() == K::Pattern {
+                    for alias in group.children().skip(1) {
+                        if alias.kind() != K::PatternAliasTail {
+                            return Err(unsupported(pat));
+                        }
+                        let name = identifier(&alias)?;
+                        if name != "_" {
+                            aliases.push((name, alias));
+                        }
+                    }
+                }
+                if &group == pat {
+                    break;
+                }
+            }
+            inner.first_child().ok_or_else(|| unsupported(&inner))?
+        } else {
+            single(pat)?
+        };
         if head.kind() != K::ListPattern {
             if head.kind() != K::IdentifierPattern {
                 return Err(mismatch(pat));
@@ -41,6 +80,7 @@ impl Plan {
                 back: 0,
                 spread: true,
                 parts: vec![(Projection::Whole, pat.clone())],
+                aliases,
             });
         }
         let mut parts = Vec::new();
@@ -77,6 +117,7 @@ impl Plan {
             back,
             spread: spread.is_some(),
             parts,
+            aliases,
         })
     }
 
@@ -84,7 +125,7 @@ impl Plan {
     // behind the length guard, notably index 0 when the list is empty.
     pub fn view(d: &Driver<'_>, pat: &Node) -> Check<Self> {
         let Some((tag, payload)) = d.nested_constructor(pat)? else {
-            return Self::read(pat);
+            return Self::read_with_aliases(pat, false);
         };
         let Tag::Enum(key) = tag else {
             return Err(mismatch(pat));
@@ -103,6 +144,7 @@ impl Plan {
             back: 0,
             spread: tag == 2,
             parts: vec![],
+            aliases: vec![],
         }
     }
 

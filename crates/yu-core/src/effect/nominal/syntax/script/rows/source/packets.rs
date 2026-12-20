@@ -633,7 +633,13 @@ impl Source<'_, '_> {
         Some(total)
     }
 
-    fn bind_payload(&mut self, frame: &mut Frame, name: String, id: Id, site: &Node) -> Option<()> {
+    pub(super) fn bind_payload(
+        &mut self,
+        frame: &mut Frame,
+        name: String,
+        id: Id,
+        site: &Node,
+    ) -> Option<()> {
         if name != "_" {
             if !frame.bound.insert(name.clone()) {
                 self.schedule.invalid =

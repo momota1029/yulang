@@ -209,6 +209,41 @@ theorem sound (as : Arms n Key A Γ s) (xs : List A) (scheme : Scheme Key (Fin n
     exact add _ _ _ _ (add _ _ _ _ (add _ _ _ _ inputs))
   next => contradiction
 
+/-- A whole-list alias adds one ordinary value slot. The guard observes
+the original list, and the three component slots retain their order. -/
+def withWhole
+    (test : Test) (guard : Option (List A → Parts A → Bool))
+    (body : Block n Key (List A) (.atom :: .atom :: .atom :: .atom :: Γ) s) :
+    Arm n Key A (.atom :: Γ) s :=
+  ⟨test, guard.map (fun f parts => f (parts.front ++ parts.rest ++ parts.back) parts), body⟩
+
+omit [DecidableEq Key] in
+theorem matchesWhole (test : Test) (guard : Option (List A → Parts A → Bool))
+    (body : Block n Key (List A) (.atom :: .atom :: .atom :: .atom :: Γ) s)
+    (xs : List A) :
+    matchesArm xs (withWhole test guard body) =
+      (test.fits xs.length && match guard with
+        | none => true
+        | some f => f xs (cut test xs)) := by
+  cases guard with
+  | none => rfl
+  | some f =>
+    cases h : test.fits xs.length with
+    | false => simp [matchesArm, withWhole, h]
+    | true =>
+      have same : (cut test xs).front ++ ((cut test xs).rest ++ (cut test xs).back) = xs := by
+        simpa only [List.append_assoc] using (cut_exact test xs h).1
+      simp [matchesArm, withWhole, h, same]
+
+theorem soundWithWhole (as : Arms n Key A (.atom :: Γ) s) (xs : List A)
+    (scheme : Scheme Key (Fin n) α) (ρ : α → CoreComp n Key) (c : CoreComp n Key)
+    (env : Env (Tree n Key (List A)) Γ) (depth : Nat)
+    (ok : infer (bind ctx) as = some scheme) (inst : Instance scheme ρ c)
+    (inputs : EnvRel ctx ρ env) :
+    ∃ tree,
+      run as xs (Env.cons (s := .atom) (.pure xs) env) = some tree ∧ SafePrefix c depth tree :=
+  sound (bind ctx) as xs scheme ρ c _ depth ok inst (add ctx xs ρ env inputs)
+
 #guard covers [⟨0,0,false⟩,⟨1,0,false⟩,⟨1,1,true⟩]
 #guard !covers [⟨0,0,false⟩,⟨1,1,true⟩]
 #guard cut ⟨1,1,true⟩ [1,2,3,4] == ⟨[1],[2,3],[4]⟩

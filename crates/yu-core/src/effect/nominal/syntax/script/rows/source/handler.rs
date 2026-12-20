@@ -399,6 +399,11 @@ impl<'lib> Source<'_, 'lib> {
                 };
                 total &= self.payload_part(node, id, &mut frame)?;
             }
+            // Every spelling of the whole value uses the original input
+            // port, not the list demand or any of its projections.
+            for (alias, site) in &plan.aliases {
+                self.bind_payload(&mut frame, alias.clone(), value, site)?;
+            }
             if total {
                 lengths.add(&plan);
             }

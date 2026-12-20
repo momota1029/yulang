@@ -3293,6 +3293,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ListCases.hit
 #print axioms Yulang.UnifiedInference.ListCases.all_exact
 #print axioms Yulang.UnifiedInference.ListCases.sound
+#print axioms Yulang.UnifiedInference.ListCases.matchesWhole
+#print axioms Yulang.UnifiedInference.ListCases.soundWithWhole
 #print axioms Yulang.UnifiedInference.NamedComputation.parameters
 #print axioms Yulang.UnifiedInference.NamedComputation.exact_instance
 #print axioms Yulang.UnifiedInference.NamedComputation.sound
