@@ -1,0 +1,147 @@
+//! One reviewable section. No expansion, file lookup, or evaluation.
+//! All locations are half-open UTF-8 byte ranges in the original buffers.
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+mod inline;
+mod scan;
+
+#[derive(Serialize)]
+struct Section<'a> {
+    title: &'a str,
+    start: usize,
+    end: usize,
+    level: usize,
+}
+
+pub(super) fn render(tex: &str, selected: Option<usize>) -> Result<Value, &'static str> {
+    let sections = scan::sections(tex);
+    let Some(at) = selected else {
+        return Ok(json!({"sections":sections}));
+    };
+    let section = sections
+        .into_iter()
+        .find(|s| s.start == at)
+        .ok_or("unknown section offset")?;
+    let blocks = scan::blocks(&tex[at..section.end]);
+    if blocks.is_empty() {
+        return Err("empty section");
+    }
+    let mut render = Renderer::default();
+    // Resolve only unambiguous local references. Never emit a TeX name
+    // as a Yulang identifier, even for trusted documents.
+    for (i, block) in blocks.iter().enumerate() {
+        if let Some(key) = block.label {
+            render
+                .labels
+                .entry(key)
+                .and_modify(|v| *v = None)
+                .or_insert_with(|| block.numbered.then(|| format!("texref{}", i + 1)));
+        }
+    }
+    let mut items = Vec::new();
+    let mut body = String::new();
+    for block in blocks {
+        let start = body.len();
+        let label = block.label.and_then(|k| render.labels[k].clone());
+        render.block(&mut body, &block, label.as_deref(), section.level);
+        body.push_str("\n\n");
+        let mut item = json!({
+            "start":at+block.start, "end":at+block.start+block.original.len(),
+            "yu_start":start, "yu_end":body.len(), "kind":block.kind,
+            "original":block.original,
+        });
+        if let Some(k) = block.label {
+            item["label"] = json!(k);
+            item["target"] = json!(label);
+            if label.is_none() {
+                render.review.insert("unresolved label");
+            }
+        }
+        if !render.review.is_empty() {
+            item["review"] = json!(render.review);
+            render.review.clear();
+        }
+        items.push(item);
+    }
+    let mut source = String::from(
+        "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\nuse std::mark::theorem::*\nuse std::mark::bibliography::*\nuse std::mark::article::*\n\nmy tex_literal(s: str) = (paper {site:\"\",}).render_inline s\n",
+    );
+    if !render.keys.is_empty() {
+        source.push_str("my tex_books = [\n");
+        for key in &render.keys {
+            source.push_str(&format!("    entry \"{key}\" \"[TeX] {key}\",\n"));
+        }
+        source.push_str("]\n");
+        body.push_str("\\bibliography(tex_books)\n");
+    }
+    source.push_str("write_article manuscript::get()\n\n...\n\n");
+    for item in &mut items {
+        for key in ["yu_start", "yu_end"] {
+            item[key] = json!(source.len() + item[key].as_u64().unwrap() as usize);
+        }
+    }
+    source.push_str(&body);
+    Ok(json!({"source":source,"map":{"section":section,"items":items,"citation_keys":render.keys}}))
+}
+
+#[derive(Default)]
+struct Renderer<'a> {
+    labels: BTreeMap<&'a str, Option<String>>,
+    keys: BTreeSet<String>,
+    review: BTreeSet<&'static str>,
+}
+
+impl Renderer<'_> {
+    fn block(&mut self, out: &mut String, b: &scan::Block<'_>, label: Option<&str>, level: usize) {
+        let id = label.map(|k| format!(":{k}")).unwrap_or_default();
+        if b.level > 0 {
+            if b.numbered {
+                out.push_str(&"#".repeat(b.level.saturating_sub(level) + 1));
+                out.push_str(&id);
+                out.push(' ');
+            } else {
+                // Article headings always count. Preserve the unnumbered
+                // title as text instead of shifting all later counters.
+                self.review.insert("unnumbered heading");
+            }
+            if !b.text.is_empty() && inline::plain(b.text) {
+                out.push_str(b.text);
+            } else {
+                out.push_str("TeX\n\n");
+                self.literal(out, b.text);
+            }
+            if let Some(extra) = b.title {
+                out.push_str("\n\n");
+                self.inline(out, extra);
+            }
+        } else if let Some(name) = b.statement {
+            if b.numbered || name == "proof" {
+                out.push_str(&format!("\\{name}{id}{{\n"));
+            } else {
+                self.literal(out, b.kind);
+                out.push(' ');
+            }
+            if let Some(title) = b.title {
+                out.push('（');
+                self.inline(out, title);
+                out.push_str("） ");
+            }
+            self.inline(out, b.text);
+            if b.numbered || name == "proof" {
+                out.push_str("\n}");
+            }
+        } else if b.kind == "equation" {
+            if let Some(math) = inline::math(b.text) {
+                out.push_str(&format!("$${id}\n{math}\n$$"));
+            } else {
+                self.literal(out, b.original);
+            }
+        } else if b.kind == "paragraph" {
+            self.inline(out, b.text);
+        } else {
+            self.literal(out, b.original);
+        }
+    }
+}

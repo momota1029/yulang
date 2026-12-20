@@ -1,0 +1,87 @@
+"""Exercise the public TeX → Yumark → Tojihimo → Kyogo interfaces in a fresh directory."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+TEX = r"""\section{Other}
+
+Skipped.
+
+\section{準備}
+\label{sec:pre}
+
+First paragraph.
+
+\begin{theorem}
+\label{thm:square}
+The square $x^2$ is nonnegative.
+\end{theorem}
+
+\begin{proof}
+The claim follows.
+\end{proof}
+
+\begin{equation}
+x^2 \geq 0
+\end{equation}
+"""
+
+
+def check(root):
+    def run(*args, request=None, reject=False):
+        result = subprocess.run(
+            args, cwd=root, capture_output=True, timeout=30,
+            input=None if request is None else json.dumps(request).encode() + b"\n",
+        )
+        if (result.returncode != 0) != reject:
+            raise RuntimeError(f"{args} exited {result.returncode}: {result.stderr.decode()}")
+        return result.stdout
+
+    def convert(start):
+        return json.loads(run("yumark_canvas", "--tex-draft", request={
+            "source": tex, "section": start, "path": origin, "draft_path": draft,
+        }))
+
+    tex = TEX.replace("\n", "\r\n")
+    origin, draft = "source.tex", "part/intro.yu"
+    (root / origin).write_bytes(tex.encode())
+    (root / "part").mkdir()
+    selected = next(s for s in convert(None)["sections"] if s["title"] == "準備")
+    result = convert(selected["start"])
+    mapping, yu = result["map"], result["source"]
+    assert "Skipped" not in yu and mapping["draft"]["source"] == yu
+    sidecar = draft + ".map.json"
+    (root / draft).write_bytes(yu.encode())
+    (root / sidecar).write_bytes(json.dumps(mapping).encode())
+    run("yulang", "check-map", origin, draft)
+    run("tojihimo", "init", draft, "v1", "first.json")
+    snapshot = json.loads((root / "first.json").read_bytes())["source_map"]["snapshot"]
+    assert [unit["kind"] for unit in snapshot["units"]] == [
+        "heading", "paragraph", "theorem", "proof", "paragraph",
+    ]
+    assert snapshot["units"][-1]["annotations"]["tojihimo.yumark.display"] is True
+    inputs = (origin, draft, sidecar, "--units")
+    scan = json.loads(run("kyogo", "yumark-scan", *inputs, "first.json"))
+    assert scan["review"] == "pending" and not scan["changes"]
+    assert len(scan["candidates"]) == 5 and all(c["draft_units"] for c in scan["candidates"])
+
+    edited = yu.replace("First paragraph.", "First 追記 paragraph.")
+    (root / draft).write_bytes(edited.encode())
+    run("yulang", "check-map", origin, draft, reject=True)
+    run("kyogo", "yumark-scan", *inputs, "first.json", reject=True)
+    run("tojihimo", "update", draft, "v2", "first.json", "second.json")
+    diff = json.loads(run("kyogo", "yumark-diff", *inputs, "second.json"))
+    assert diff["review"] == "pending" and diff["candidates"] == scan["candidates"]
+    change, = diff["changes"]
+    assert change["candidates"] == [1] and not change["before"] and change["after"] == "追記 "
+    (root / origin).write_bytes(TEX.encode())
+    run("kyogo", "yumark-diff", *inputs, "second.json", reject=True)
+    assert not (root / ".kyogo").exists()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        check(Path(directory))
+    print("TeX → Yumark → Tojihimo → Kyogo: 5 candidates, 1 change, no approval")

@@ -140,6 +140,23 @@ fn run() -> Result<ExitCode, String> {
         })
         .collect::<Result<Vec<_>, _>>()?
         .into_iter();
+    #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+    if args
+        .as_slice()
+        .first()
+        .is_some_and(|arg| arg == "check-map")
+    {
+        let [_, tex, yu] = args.as_slice() else {
+            return Err("usage: yulang check-map SOURCE.tex DRAFT.yu".into());
+        };
+        // Both filenames come from the caller, never from the sidecar.
+        let read = |path: &str| fs::read_to_string(path).map_err(|e| format!("{path}: {e}"));
+        let file = format!("{yu}.map.json");
+        let map = serde_json::from_str(&read(&file)?).map_err(|e| format!("{file}: {e}"))?;
+        let count = yu_core::yumark::tex_map::verify(&map, &read(tex)?, &read(yu)?)?;
+        println!("{count} items, source and draft match, review pending");
+        return Ok(ExitCode::SUCCESS);
+    }
     let mut script_args = Vec::new();
     let mode = match args.as_slice().first().map(String::as_str) {
         Some("check" | "test" | "run") => args.next(),

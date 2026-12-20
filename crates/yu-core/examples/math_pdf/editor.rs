@@ -30,6 +30,36 @@ fn main() -> Result<(), String> {
 fn serve() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let name = args.next().ok_or("missing entry file")?;
+    if matches!(name.as_str(), "--tex-draft" | "--check-map") && args.len() == 0 {
+        let mut line = String::new();
+        io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .map_err(|e| e.to_string())?;
+        use yu_core::yumark::tex_map;
+        let result = if name == "--check-map" {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Pair {
+                tex: String,
+                yu: String,
+                map: Value,
+            }
+            serde_json::from_str::<Pair>(&line)
+                .map_err(|e| e.to_string())
+                .and_then(|pair| {
+                    tex_map::verify(&pair.map, &pair.tex, &pair.yu)
+                        .map(|count| json!({"items":count, "review":"pending"}))
+                        .map_err(str::to_owned)
+                })
+        } else {
+            serde_json::from_str::<tex_map::Request>(&line)
+                .map_err(|e| e.to_string())
+                .and_then(|request| request.convert().map_err(str::to_owned))
+        }
+        .unwrap_or_else(|error| json!({"error":error}));
+        return writeln!(io::stdout().lock(), "{result}").map_err(|e| e.to_string());
+    }
     let dir = PathBuf::from(args.next().ok_or("missing font directory")?);
     let font = |name: &str| fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
     let fonts = Fonts {

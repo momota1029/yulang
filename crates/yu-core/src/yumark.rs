@@ -4,6 +4,8 @@
 //! (the desktop bridge uses 32 MiB).
 #[path = "../examples/math_pdf/renderer.rs"]
 mod renderer;
+mod tex_draft;
+pub mod tex_map;
 use crate::effect::nominal::syntax::script::ManuscriptSession;
 pub use renderer::{
     Entry, Frame, Item, PanelSource, PlacedArea, Problem, Reveal, SlideInfo, TextArea, Vector,
