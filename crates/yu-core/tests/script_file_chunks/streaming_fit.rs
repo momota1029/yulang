@@ -337,3 +337,81 @@ for i in 0..<257:
         .unwrap();
     script.run(&mut Vec::new(), 1000).unwrap();
 }
+
+#[test]
+fn calendar_offsets_and_concentration_units_preserve_predictions() {
+    with_fit(VARIABLE, |script| {
+        // The four groups have log odds u*log(2) + v*log(3). Recode
+        // x as year+u and concentration as (2+v)*unit, keeping y fixed.
+        for (year, unit) in [(0, 1.0), (2019, 1.0), (2019, 1e-3), (2019, 1e-12)] {
+            let mut train = String::new();
+            for (u, v, yes, no) in [(-1, -1, 1, 6), (-1, 1, 3, 2), (1, -1, 2, 3), (1, 1, 6, 1)] {
+                let x = year + u;
+                let c = (2 + v) as f64 * unit;
+                let y = 1 + 2 * u - 3 * v;
+                for i in 0..yes + no {
+                    train.push_str(&format!("{x},{c:.12},{y},{}\n", u8::from(i < yes)));
+                }
+            }
+            let test = format!(
+                "{},{:.12},0,1\n{},{unit:.12},2,0",
+                year + 1,
+                3. * unit,
+                year - 1
+            );
+            let result = fit(script, &train, &test).unwrap();
+            let rows: Vec<_> = result.lines().collect();
+            coefficients(rows[0], "linear [", [7. - 2. * year as f64, 2., -3. / unit]);
+            let (a, b) = (2f64.ln(), 3f64.ln());
+            coefficients(
+                rows[1],
+                "logistic [",
+                [-a * year as f64 - 2. * b, a, b / unit],
+            );
+            near(value(rows[4], "RMSE "), 0.);
+            near(value(rows[5], "mean log loss "), (7f64 / 6.).ln());
+            assert_eq!(rows[6], "TN FP FN TP (1, 0, 0, 1)");
+
+            let holdout = fit(script, &train, "2050,12,100,0").unwrap();
+            assert!(result.lines().take(3).eq(holdout.lines().take(3)));
+        }
+    });
+}
+
+#[test]
+fn backtracking_keeps_the_fit_with_extreme_predictors() {
+    with_fit(VARIABLE, |script| {
+        // The seventh full step increases training loss from 9.306 to
+        // 9.461. The two extreme rows have label residuals below 1e-30.
+        let mut train = String::new();
+        for (x, yes, no) in [(-99, 1, 0), (-3, 94, 1), (-2, 7, 1), (27, 0, 1)] {
+            for i in 0..yes + no {
+                train.push_str(&format!("{x},{},{}\n", 2 * x + 1, u8::from(i < yes)));
+            }
+        }
+        let result = fit(script, &train, &train).unwrap();
+        let rows: Vec<_> = result.lines().collect();
+        let slope = (7f64 / 94.).ln();
+        coefficients(rows[0], "linear [", [1., 2.]);
+        coefficients(rows[1], "logistic [", [94f64.ln() + 3. * slope, slope]);
+        assert_eq!(rows[2], "logistic passes 12");
+        near(value(rows[5], "mean log loss "), 0.08155006151164294);
+    });
+}
+
+#[test]
+fn scaling_cannot_repair_a_constant_or_dependent_column() {
+    with_fit(VARIABLE, |script| {
+        for train in [
+            "2019,1,0\n2019,2,1",
+            "0.000000000001,1,0\n0.000000000001,2,1",
+            "1,2,1,1\n2,4,2,0\n3,6.000000000001,1,0\n4,8,2,1",
+        ] {
+            let err = fit(script, train, TEST).unwrap_err();
+            assert!(
+                matches!(&err, RunError::Abort(s) if s.as_ref()=="rank deficient or ill-conditioned design"),
+                "{err:?}"
+            );
+        }
+    });
+}

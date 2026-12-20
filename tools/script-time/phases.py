@@ -11,7 +11,7 @@ from compare import RUNS, check_fit, compile_worker, training_files
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples/22_variable_fit.yu"
 WEIGHTED = ("score", "decay", "rhs", "scale")
-STAGES = ("other", "csv", "store", "bounds", "batch", "qr", "get", *WEIGHTED, "evaluate", "empty")
+STAGES = ("other", "csv", "center", "store", "bounds", "batch", "qr", "get", *WEIGHTED, "evaluate", "empty")
 
 
 def marker(stage):
@@ -30,11 +30,12 @@ def instrument(source):
         indent = line[:len(line) - len(line.lstrip())]
         source = source.replace(key, f"\n{indent}{marker(stage)}{key}")
 
-    before("        my (x,y,label) = read width line", "csv")
+    before("        my (raw,y,label) = read width line", "csv")
+    before("        my origin = if width == 0: raw else: anchor", "center")
     before("        if reuse:", "store")
     before("        my n = builtin::length x", "bounds")
-    before("        (add_row (r,pending) (x + [y,b]), next, larger max_norm size)", "batch")
-    before("        case std::io::float_rows::get (table,i):", "get")
+    before("        (add_row (r,pending) (x + [y,b]), origin, next)", "batch")
+    before("            case std::io::float_rows::get (table,i):", "get")
     before("    my score = predict beta x", "score")
     before("    my q = decay: 0.5*magnitude score", "decay")
     before("    my w = q/(1.0+q*q)", "rhs")
@@ -62,7 +63,7 @@ def instrument(source):
 def parse(lines, repeats, n):
     weighted = 4 * n
     blocks = 5 * ((n + 127) // 128)
-    expected = dict(other=n + weighted + blocks, csv=n, store=n, bounds=n,
+    expected = dict(other=n + weighted + blocks, csv=n, center=n, store=n, bounds=n,
                     batch=n + weighted, qr=blocks, get=weighted, score=weighted,
                     decay=weighted, rhs=weighted, scale=weighted, evaluate=1, empty=n + weighted)
     records = []

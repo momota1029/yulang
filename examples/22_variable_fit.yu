@@ -87,22 +87,11 @@ my finish (factor, pending) =
     if builtin::length pending == 0: factor
     else: qr_update factor pending
 
-// Check pivots relative to the largest column sum of the upper triangle.
-my solve (rows: list (list float)) col =
-    my p = builtin::length rows
-    my $scale = 0.0
-    for j in 0..<p:
-        my sum = (0..j).fold 0.0 (\n i -> n + magnitude rows[i][j])
-        &scale = larger $scale sum
-    my small = 1.0e-12 * $scale
-    my $beta = zeros p
-    for k in 0..<p:
-        my i = p-1-k
-        my row = rows[i]
-        if not (row[i] > small): builtin::abort "rank deficient or ill-conditioned design"
-        my y = ((i+1)..<p).fold row[col] (\n j -> n - row[j]*$beta[j])
-        &beta[i] = y/row[i]
-    $beta
+// Subtract one training observation, leaving the intercept unchanged.
+// This also works with a single pass over the original training file.
+my centered(origin: list float, raw: list float) =
+    my n = builtin::length raw
+    (1..<n).fold [1.0] (\xs j -> xs + [raw[j] - origin[j]])
 
 // Store only the fields used by every weighted pass. Labels have
 // already been checked and both 0 and 1 are exact binary64 values.
@@ -111,30 +100,48 @@ my $count = 0
 
 // At zero log odds the first weighted problem can be doubled to
 // share the design and all rotations with the linear fit.
-my initial ((rows, pending), bounds, max_norm) (line: str) =
-    if line == "": ((rows, pending), bounds, max_norm)
+my initial ((rows, pending), anchor, bounds) (line: str) =
+    if line == "": ((rows, pending), anchor, bounds)
     else:
         my width = builtin::length rows
-        my (x,y,label) = read width line
+        my (raw,y,label) = read width line
+        my origin = if width == 0: raw else: anchor
+        my x = centered origin raw
         if reuse:
             std::io::float_rows::push (table, [label*1.0] + x)
             &count = $count+1
         my n = builtin::length x
         my r = if width == 0: blank n 2 else: rows
         my old = if width == 0: zeros n else: bounds
-        my measure (acc, total) j =
-            my a = magnitude x[j]
-            (acc + [larger old[j] a], total+a)
-        my (next,size) = (0..<n).fold ([],0.0) measure
+        my measure acc j = acc + [larger old[j] (magnitude x[j])]
+        my next = (0..<n).fold [] measure
         my b = if label == 0: -2.0 else: 2.0
-        (add_row (r,pending) (x + [y,b]), next, larger max_norm size)
+        (add_row (r,pending) (x + [y,b]), origin, next)
 
 my empty_bounds: list float = []
-my start = ((empty_rows,empty_rows),empty_bounds,0.0)
-my (initial_rows,bounds,max_norm) = std::io::file::fold_lines train start initial
+my start = ((empty_rows,empty_rows),empty_bounds,empty_bounds)
+my (initial_rows,origin,bounds) = std::io::file::fold_lines train start initial
 my r = finish initial_rows
 my p = builtin::length r
 if p == 0: builtin::abort "empty training file"
+for j in 0..<p:
+    if not (bounds[j] > 0.0): builtin::abort "rank deficient or ill-conditioned design"
+
+// Dividing the columns of R scales the predictors without another pass.
+// Each normalized predictor is bounded by 1 on the training rows, so
+// the (weighted) intercept norm bounds all the column norms.
+my solve (rows: list (list float)) col =
+    my small = 1.0e-12 * rows[0][0]
+    my $scaled = zeros p
+    for k in 0..<p:
+        my i = p-1-k
+        my row = rows[i]
+        my pivot = row[i]/bounds[i]
+        if not (pivot > small): builtin::abort "rank deficient or ill-conditioned design"
+        my y = ((i+1)..<p).fold row[col] (\n j -> n - (row[j]/bounds[j])*$scaled[j])
+        &scaled[i] = y/pivot
+    (0..<p).fold [] (\xs j -> xs + [$scaled[j]/bounds[j]])
+
 my linear = solve r p
 my first = solve r (p+1)
 
@@ -182,25 +189,51 @@ my weighted beta r x positive =
     my row = x.map (\a -> w*a)
     add_row r (row + [rhs])
 
-my from_text beta r (line: str) =
-    if line == "": r
-    else:
-        my (x,_,label) = read p line
-        weighted beta r x (label == 1)
-
-my replay beta =
-    my $r = (blank p 1,empty_rows)
-    for i in 0..<$count:
-        case std::io::float_rows::get (table,i):
-            [label, ..x] -> &r = weighted beta $r x (label == 1.0)
-            _ -> builtin::abort "empty training row"
-    $r
+// Both QR updates and loss checks use the same training coordinates.
+my revisit start f =
+    my from_text acc (line: str) =
+        if line == "": acc
+        else:
+            my (raw,_,label) = read p line
+            f acc (centered origin raw) (label == 1)
+    if reuse:
+        my $r = start
+        for i in 0..<$count:
+            case std::io::float_rows::get (table,i):
+                [label, ..x] -> &r = f $r x (label == 1.0)
+                _ -> builtin::abort "empty training row"
+        $r
+    else: std::io::file::fold_lines train start from_text
 
 my direction beta =
-    my rows =
-        if reuse: replay beta
-        else: std::io::file::fold_lines train (blank p 1,empty_rows) (from_text beta)
+    my rows = revisit (blank p 1,empty_rows) (weighted beta)
     solve (finish rows) p
+
+// Write the large part of a wrong prediction separately.
+my loss_at score positive =
+    my size = magnitude score
+    my extra = if (score < 0.0) == positive: size else: 0.0
+    extra + log_one_plus(decay size)
+
+my loss_change beta trial =
+    my add total x positive =
+        my old = loss_at (predict beta x) positive
+        my next = loss_at (predict trial x) positive
+        total + (next - old)
+    revisit 0.0 add
+
+my advance beta delta check =
+    my update step = (0..<p).fold [] (\acc j -> acc + [beta[j] + step*delta[j]])
+    my $trial = update 1.0
+    if check:
+        my $step = 1.0
+        for attempt in 0..<32:
+            my diff = loss_change beta $trial
+            if diff < 0.0 or diff == 0.0: last
+            if attempt == 31: builtin::abort "logistic step did not decrease loss"
+            &step = $step*0.5
+            &trial = update $step
+    $trial
 
 my $beta = zeros p
 my $converged = false
@@ -208,16 +241,10 @@ my $passes = 0
 for k in 0..<25:
     my beta = $beta
     my delta = if k == 0: first else: direction beta
-    // Two upper bounds on the largest score change. Sparse rows
-    // need not attain every column maximum at the same time.
-    my limits (total, biggest) j =
-        my a = magnitude delta[j]
-        (total + bounds[j]*a, larger biggest a)
-    my (by_column, biggest) = (0..<p).fold (0.0,0.0) limits
-    my by_row = max_norm*biggest
-    my change = if by_column < by_row: by_column else: by_row
-    my step = if change > 4.0: 4.0/change else: 1.0
-    &beta = (0..<p).fold [] (\acc j -> acc + [beta[j] + step*delta[j]])
+    // Test the unshortened update. At zero the curvature is maximal.
+    // For score changes <= 1 the Newton step also decreases loss.
+    my change = (0..<p).fold 0.0 (\total j -> total + bounds[j]*magnitude delta[j])
+    &beta = advance beta delta (k > 0 and change > 1.0)
     &passes = k+1
     if change < 1.0e-9:
         &converged = true
@@ -231,13 +258,12 @@ my (logistic, passes) = ($beta, $passes)
 my evaluate (error,loss,tn,fp,fn,tp) (line: str) =
     if line == "": (error,loss,tn,fp,fn,tp)
     else:
-        my (x,y,label) = read p line
+        my (raw,y,label) = read p line
+        my x = centered origin raw
         my residual = y - predict linear x
         my score = predict logistic x
         my predicted = if score < 0.0: 0 else: 1
-        my size = magnitude score
-        my extra = if predicted == label: 0.0 else: size
-        my next_loss = loss + (extra + log_one_plus(decay size))
+        my next_loss = loss + loss_at score (label == 1)
         my next_error = norm error residual
         if label == 0:
             if predicted == 0: (next_error,next_loss,tn+1,fp,fn,tp)
@@ -257,8 +283,13 @@ for _ in 0..:
     &scale = $scale*2.0
 my rmse = error/($scale * root_small $size)
 
-say "linear %{linear}"
-say "logistic %{logistic}"
+// Keep predictions in centered coordinates. Only the reported
+// intercept needs to be converted back to the original origin.
+my restore (beta: list float) =
+    my intercept = (1..<p).fold beta[0] (\b j -> b - origin[j]*beta[j])
+    (1..<p).fold [intercept] (\xs j -> xs + [beta[j]])
+say "linear %{restore linear}"
+say "logistic %{restore logistic}"
 say "logistic passes %{passes}"
 say "test rows %{n}"
 say "RMSE %{rmse}"
