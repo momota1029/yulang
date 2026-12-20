@@ -20,7 +20,18 @@ pub struct TextFrame {
     pub trim_open: bool,
 }
 
+/// Native page composition chosen by the document class. Independent of
+/// the running head, the paper dimensions and the available fonts.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageStyle {
+    #[default]
+    Standard,
+    AmsArticle,
+    Beamer,
+}
+
 pub struct Book {
+    pub style: PageStyle,
     pub frame: Option<TextFrame>,
     pub columns: Option<Columns>,
     /// margin_x is the binding margin and margin_y is the top margin.
@@ -70,6 +81,7 @@ impl Book {
                 .map_or(Head::Off, Head::Fixed)
         };
         Self {
+            style: PageStyle::Standard,
             frame: None,
             columns: None,
             outside: settings.margin_x,

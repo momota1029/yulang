@@ -1,5 +1,6 @@
 //! Optional bottom material belongs to one body line. Prefix sums keep
 //! the cost of testing a page independent of the number of attachments.
+use super::book::{Book, PageStyle};
 use super::{Error, NonZeroU32, Paragraph, Row, pagination, runs::Shaped, typeset};
 use std::ops::Range;
 
@@ -17,13 +18,14 @@ pub(super) fn place(
     rows: &mut Vec<Row>,
     lengths: &[NonZeroU32],
     metrics: Metrics,
-    columns: Option<super::book::Columns>,
+    book: &Book,
 ) -> Result<Vec<u32>, Error> {
     let Metrics {
         height,
         leading,
         gap,
     } = metrics;
+    let columns = book.columns;
     let body = lengths.len();
     if columns.is_some_and(|c| c.start > body) {
         return Err(Error::Geometry);
@@ -72,7 +74,7 @@ pub(super) fn place(
             super::columns::plan(&mut rows[..n], metrics, front, space)?
         }
     } else {
-        let layout = pages(&mut rows[..n], lengths, height, leading, gap)?;
+        let layout = pages(&mut rows[..n], lengths, height, leading, gap, book.style)?;
         let mut end = 0;
         layout
             .lines
@@ -170,6 +172,7 @@ pub(super) fn pages(
     height: NonZeroU32,
     leading: NonZeroU32,
     gap: u32,
+    style: PageStyle,
 ) -> Result<pagination::Layout, Error> {
     chain(rows, height, leading, gap)?;
     let mut total = 0u64;
@@ -185,7 +188,15 @@ pub(super) fn pages(
         if a.locked || (j < rows.len() && rows[j].locked) {
             return u64::MAX;
         }
-        a.up + (b.baseline - a.baseline) + b.down + (b.extra - prefix(rows, i))
+        let used = a.up + (b.baseline - a.baseline) + b.down + (b.extra - prefix(rows, i));
+        // An AMS article ends with infinitely stretchable vertical space.
+        // This absorbs the last page's slack only after the actual text
+        // and its footnotes have been measured. Never hide an overflow.
+        if style == PageStyle::AmsArticle && j == rows.len() {
+            used.max(u64::from(height.get()))
+        } else {
+            used
+        }
     };
     let shortest = rows
         .iter()

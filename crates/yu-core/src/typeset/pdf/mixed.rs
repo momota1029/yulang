@@ -137,6 +137,8 @@ pub struct Paragraph {
     cells: Vec<Vec<String>>,
     colors: Vec<(usize, [u8; 3])>,
     references: Vec<(Range<usize>, usize)>,
+    /// A display formula, distinct from a drawing of the same dimensions.
+    pub display_math: bool,
     /// Right-aligned text for a single display, in the base text face.
     pub end_label: Option<String>,
     pub heading: Option<Heading>,
@@ -371,7 +373,22 @@ struct Row {
 mod columns;
 mod cuts;
 #[cfg(test)]
-use cuts::pages;
+fn pages(
+    rows: &mut [Row],
+    lengths: &[NonZeroU32],
+    height: NonZeroU32,
+    leading: NonZeroU32,
+    gap: u32,
+) -> Result<pagination::Layout, Error> {
+    cuts::pages(
+        rows,
+        lengths,
+        height,
+        leading,
+        gap,
+        book::PageStyle::Standard,
+    )
+}
 
 /// Break Japanese text with inline objects, then paginate the resulting
 /// lines. The paint callback is invoked once per placed object, after search.
@@ -732,16 +749,11 @@ pub fn layout_book_deferred<T: BookTarget>(
             unplaced.clone_from(&rows);
         }
         let layout = if let Some(flow) = &slides {
+            flow.align(&mut rows, paragraphs);
             flow.counts.clone()
         } else {
             cuts::place(
-                paragraphs,
-                &shaped,
-                &ranges,
-                &mut rows,
-                &lengths,
-                metrics,
-                book.columns,
+                paragraphs, &shaped, &ranges, &mut rows, &lengths, metrics, book,
             )?
         };
         let mut first = 0;
@@ -1321,6 +1333,35 @@ mod tests {
         rows[1].extra = 17;
         let layout = pages(&mut rows, &[n(1); 3], n(50), n(19), 2).unwrap();
         assert_eq!(layout.lines, [1, 1, 1]);
+    }
+
+    #[test]
+    fn ams_end_glue_does_not_balance_the_last_page_or_hide_an_overflow() {
+        use book::PageStyle;
+        let test = |style| {
+            let mut rows = vec![row(10, 5); 7];
+            // Four lines fit (15 + 3 * 19 = 72), except with a note.
+            rows[6].extra = 1;
+            cuts::pages(&mut rows, &[n(1); 7], n(72), n(19), 2, style).unwrap()
+        };
+        let ams = test(PageStyle::AmsArticle);
+        assert_eq!(ams.lines, [4, 3]);
+        assert_eq!(ams.squared_slack, 0);
+        assert_eq!(test(PageStyle::Standard).squared_slack, 18 * 18);
+        let mut rows = vec![row(10, 5); 6];
+        let standard =
+            cuts::pages(&mut rows, &[n(1); 6], n(72), n(19), 2, PageStyle::Standard).unwrap();
+        assert_eq!(standard.lines, [3, 3]);
+        let ams = cuts::pages(
+            &mut rows,
+            &[n(1); 6],
+            n(72),
+            n(19),
+            2,
+            PageStyle::AmsArticle,
+        )
+        .unwrap();
+        assert_eq!(ams.lines, [4, 2]);
     }
 
     #[test]

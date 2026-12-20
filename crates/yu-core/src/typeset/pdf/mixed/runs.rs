@@ -214,9 +214,20 @@ pub(super) fn reflow<'a>(
         owners: vec![],
         colors: Vec::with_capacity(p.colors.len()),
     };
-    let mut area = flow
-        .zip(p.slide.as_deref())
-        .map(|(flow, s)| flow.begin(*s, geo.scale, p.block.before, p.line_pitch));
+    let mut area = flow.zip(p.slide.as_deref()).map(|(flow, s)| {
+        flow.begin(
+            *s,
+            geo.scale,
+            p.block.before,
+            p.line_pitch,
+            p.display_math.then(|| {
+                p.runs
+                    .first()
+                    .and_then(|r| r.size)
+                    .unwrap_or(geo.settings.size)
+            }),
+        )
+    });
     let full = area.as_ref().map_or(geo.width.get(), |a| a.units(geo));
     let side = (f64::from(p.side_inset) / f64::from(geo.scale)).round() as u32;
     let text_width = full
@@ -357,6 +368,8 @@ pub(super) fn reflow<'a>(
     } else {
         None
     };
+    let body_ink = area.as_ref().is_some_and(|a| a.body_ink()) && geo.frame.is_some();
+    let title_ascent = area.as_ref().map_or(0, |a| a.title_ascent());
     let mut height = |g: &Glyphs, a: usize, b: usize, first: bool| {
         let (mut up, mut down) = match geo.frame.map(|f| f.ascent) {
             // A custom pitch uses the runs' own cells, including small type.
@@ -378,9 +391,13 @@ pub(super) fn reflow<'a>(
             }
         }
         for (&owner, glyph) in shaped.owners[a..b].iter().zip(&g.items[a..b]) {
-            up = up.max(dims[owner].1);
-            down = down.max(dims[owner].2);
             let run = p.runs[owner];
+            // The depth below the last baseline affects frame centering.
+            // A line without descenders should not reserve a full cell.
+            if !(body_ink && matches!(run.content, Content::Text)) {
+                up = up.max(dims[owner].1);
+                down = down.max(dims[owner].2);
+            }
             if geo.frame.is_some() && matches!(run.content, Content::Text) {
                 let (u, d) = shapers[run.face].ink(glyph, run.size.unwrap_or(geo.settings.size));
                 up = up.max(u);
@@ -388,7 +405,7 @@ pub(super) fn reflow<'a>(
             }
         }
         if first {
-            up += u64::from(p.top_space);
+            up = up.max(title_ascent) + u64::from(p.top_space);
         }
         (up, down)
     };
@@ -487,7 +504,10 @@ pub(super) fn reflow<'a>(
         let (up, down) = height(g, a, b, line_no == 0);
         let band = area
             .as_mut()
-            .map(|flow| flow.put(up, down, line_no == 0, bands.get(line_no).copied(), full))
+            .map(|flow| {
+                flow.line_extent(inset, line.columns, line_no == 0);
+                flow.put(up, down, line_no == 0, bands.get(line_no).copied(), full)
+            })
             .transpose()?;
         rows.push(Row {
             paragraph: index,
@@ -498,7 +518,8 @@ pub(super) fn reflow<'a>(
             area: band.map(|b| (b.left, b.units)),
             pitch: if line_no > 0 { p.line_pitch } else { None },
             before: if line_no == 0 {
-                1000 * u64::from(p.block.before)
+                area.as_ref()
+                    .map_or_else(|| 1000 * u64::from(p.block.before), |a| a.pending_skip())
             } else {
                 0
             },

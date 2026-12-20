@@ -52,6 +52,7 @@ fn fractional_slide_keeps_the_same_frame_and_follows_small_print_pitch() {
         1.,
         0,
         std::num::NonZeroU32::new(9500),
+        None,
     );
     let a = body.put(7040, 960, true, None, 397).unwrap();
     let b = body.put(7040, 960, false, None, 397).unwrap();
@@ -59,7 +60,7 @@ fn fractional_slide_keeps_the_same_frame_and_follows_small_print_pitch() {
     assert_eq!(a.left, 28.);
     assert_eq!(b.baseline - a.baseline, 9500);
     assert_eq!(c.baseline - b.baseline, 960 + 1000 + 14000);
-    let next = flow.begin(*deck[1].slide.as_deref().unwrap(), 1., 0, None);
+    let next = flow.begin(*deck[1].slide.as_deref().unwrap(), 1., 0, None, None);
     let band = next.band(a.baseline, 7040, 960, 10).unwrap();
     assert_eq!((band.left, band.units), (28., 372));
     deck[2]

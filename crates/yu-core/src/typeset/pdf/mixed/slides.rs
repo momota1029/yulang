@@ -1,7 +1,11 @@
 //! One explicit frame per logical page. Flow and fixed panels have independent
 //! cursors. All exclusions are known before breaking the first body line,
 //! even if the corresponding panel occurs late in the source.
-use super::{Error, Geometry, Paragraph, book::Book, typeset};
+use super::{
+    Error, Geometry, Paragraph, Row,
+    book::{Book, PageStyle},
+    typeset,
+};
 use std::{num::NonZeroU32, ops::Range};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,13 +61,46 @@ fn append(pages: &mut Vec<Range<usize>>, slide: &Slide) -> Result<(), Error> {
     Ok(())
 }
 
+// Adjacent vertical skips collapse to the larger value. Author-specified
+// minima never participate in the class's display shrinkage.
+#[derive(Clone, Copy, Default)]
+struct Skip {
+    minimum: u64,
+    natural: u64,
+}
+
+impl Skip {
+    fn fixed(n: u64) -> Self {
+        Self {
+            minimum: n,
+            natural: n,
+        }
+    }
+
+    fn merge(self, other: Self) -> Self {
+        Self {
+            minimum: self.minimum.max(other.minimum),
+            natural: self.natural.max(other.natural),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct Cursor {
     last: Option<(u64, u64)>,
     title: bool,
+    end: Option<f32>,
+    after: Skip,
+}
+
+struct Frame {
+    center: bool,
+    has_title: bool,
 }
 
 pub(super) struct Flow {
+    frames: Vec<Frame>,
+    title_width: u32,
     masks: Vec<Vec<Panel>>,
     pub counts: Vec<u32>,
     pub pages: Vec<Range<usize>>,
@@ -93,6 +130,7 @@ impl Flow {
         if book.columns.is_some() || s.margin_x.fract() != 0. || book.width().fract() != 0. {
             return Err(error(0, "expected a single fixed-width slide frame"));
         }
+        let mut frames = Vec::new();
         let mut masks: Vec<Vec<Panel>> = Vec::new();
         let mut pages = Vec::new();
         let mut previous = None;
@@ -106,9 +144,18 @@ impl Flow {
             append(&mut pages, slide)?;
             if slide.page == masks.len() {
                 masks.push(vec![]);
+                frames.push(Frame {
+                    center: book.style == PageStyle::Beamer,
+                    has_title: false,
+                });
                 previous = None;
             }
+            let frame = &mut frames[slide.page];
+            frame.has_title |= slide.title && p.byte_len() > 0;
             if let Some(panel) = slide.panel {
+                // The text has already flowed around absolute coordinates.
+                // Translating it afterwards could put it inside a panel.
+                frame.center = false;
                 if panel.width == 0
                     || panel.height == 0
                     || panel.x as f64 + panel.width as f64 > f64::from(s.width)
@@ -128,6 +175,8 @@ impl Flow {
             page.sort_by_key(|r| r.x);
         }
         Ok(Some(Self {
+            frames,
+            title_width: (s.width - 2. * TITLE_INSET).floor() as u32,
             counts: vec![0; masks.len()],
             pages,
             masks,
@@ -143,6 +192,58 @@ impl Flow {
         }))
     }
 
+    /// Center the logical frame once, before its overlays are expanded.
+    /// All distances are in thousandths of a PDF point. The default Beamer
+    /// theme uses 1fil above the body and 1.5fil below it.
+    pub fn align(&self, rows: &mut [Row], paragraphs: &[Paragraph]) {
+        let mut start = 0;
+        for (frame, &count) in self.frames.iter().zip(&self.counts) {
+            let end = start + count as usize;
+            let lines = &mut rows[start..end];
+            start = end;
+            if !frame.center {
+                continue;
+            }
+            let split = lines.partition_point(|r| {
+                paragraphs[r.paragraph]
+                    .slide
+                    .as_ref()
+                    .is_some_and(|s| s.title)
+            });
+            let (title, body) = lines.split_at_mut(split);
+            let Some(first) = body.first() else { continue };
+            let title_height = if frame.has_title {
+                title.last().map_or(0, |r| r.baseline + r.down)
+            } else {
+                0
+            };
+            let lead = paragraphs[first.paragraph]
+                .line_pitch
+                .map_or(self.leading, |p| u64::from(p.get()));
+            let lead = tex_pitch(lead);
+            let last = body.last().unwrap();
+            let slack = self.bottom.saturating_sub(last.baseline + last.down);
+            let initial = (title_height + lead)
+                .saturating_sub(first.baseline)
+                .min(slack);
+            // The first pass has reserved each minimum. Distribute the
+            // remaining display skips before the outer infinite glue.
+            let wanted: u64 = body.iter().map(|r| r.before).sum();
+            let allowed = wanted.min(slack - initial);
+            let delta = initial + (slack - initial - allowed) * 2 / 5;
+            let mut cumulative = 0u64;
+            for line in body {
+                cumulative += line.before;
+                let space = if allowed == wanted {
+                    cumulative
+                } else {
+                    ((cumulative as u128 * allowed as u128) / wanted as u128) as u64
+                };
+                line.baseline += delta + space;
+            }
+        }
+    }
+
     pub fn restart(&mut self) {
         self.current = None;
         self.counts.fill(0);
@@ -154,6 +255,7 @@ impl Flow {
         scale: f32,
         before: u32,
         pitch: Option<NonZeroU32>,
+        display: Option<f32>,
     ) -> Area<'_> {
         if self.current.is_none_or(|old| old.page != slide.page) {
             self.body = Cursor::default();
@@ -161,6 +263,10 @@ impl Flow {
         }
         if self.current.and_then(|s| s.panel) != slide.panel {
             self.panel = Cursor::default();
+        }
+        let frame = &self.frames[slide.page];
+        if frame.center && !frame.has_title && !slide.title && self.body.title {
+            self.body = Cursor::default();
         }
         self.current = Some(slide);
         let (x, width, top, bottom, cursor, masks) = if let Some(panel) = slide.panel {
@@ -176,34 +282,74 @@ impl Flow {
             (
                 self.margin,
                 self.width,
-                self.top,
+                if frame.center && !slide.title {
+                    0
+                } else {
+                    self.top
+                },
                 self.bottom,
                 &mut self.body,
                 &self.masks[slide.page][..],
             )
         };
+        let title = frame.center && slide.title;
         // Small print may leave only a point between its cells. Reserve
         // that clearance even when a tall object increases the line height.
         let (leading, gap) = match pitch {
             Some(n) => (u64::from(n.get()), self.gap.min(1_000)),
             None => (self.leading, self.gap),
         };
+        let after = std::mem::take(&mut cursor.after);
+        let mut before = Skip::fixed(mpt(before)).merge(after);
+        // With absolute panels, keep the fixed skips used to select bands
+        // before a line is broken. Only unobstructed frames use short skips.
+        if !frame.center
+            && let Some(size) = display
+        {
+            before = before.merge(Skip::fixed(mpt((size * 0.9).round() as u32)));
+            cursor.after = Skip::fixed(mpt((size * 0.7).round() as u32));
+        }
         Area {
+            center: frame.center,
+            display,
             slide,
             x,
-            width,
-            top,
+            width: if title { self.title_width } else { width },
+            title,
+            top: if title {
+                (TITLE_INSET * 1000.).round() as u64
+            } else {
+                top
+            },
             bottom,
             cursor,
             masks,
             scale,
-            leading,
+            leading: if frame.center {
+                tex_pitch(leading)
+            } else {
+                leading
+            },
             gap,
-            before: mpt(before),
-            title_gap: if pitch.is_some() { 8000 } else { 10000 },
+            before,
+            title_gap: if frame.center {
+                0
+            } else if pitch.is_some() {
+                8000
+            } else {
+                10000
+            },
             count: &mut self.counts[slide.page],
         }
     }
+}
+
+// Default frame title separation is 0.3 cm on all sides.
+const TITLE_INSET: f32 = 3. * 72. / 25.4;
+
+// Beamer leading is given in TeX points. Absolute coordinates are bp.
+fn tex_pitch(milli: u64) -> u64 {
+    (milli * 7200 + 3613) / 7227
 }
 
 fn mpt(x: u32) -> u64 {
@@ -211,7 +357,10 @@ fn mpt(x: u32) -> u64 {
 }
 
 pub(super) struct Area<'a> {
+    center: bool,
+    display: Option<f32>,
     slide: Slide,
+    title: bool,
     x: u32,
     width: u32,
     top: u64,
@@ -221,7 +370,7 @@ pub(super) struct Area<'a> {
     scale: f32,
     leading: u64,
     gap: u64,
-    before: u64,
+    before: Skip,
     title_gap: u64,
     count: &'a mut u32,
 }
@@ -234,8 +383,60 @@ pub(super) struct Band {
 }
 
 impl Area<'_> {
+    pub fn body_ink(&self) -> bool {
+        self.center && !self.title
+    }
+
+    // Beamer's title starts with a LaTeX strut (.7 of the line pitch
+    // above the baseline). Taller glyphs retain their natural height.
+    pub fn title_ascent(&self) -> u64 {
+        if self.title {
+            (self.leading * 7 + 5) / 10
+        } else {
+            0
+        }
+    }
+
+    /// Compare the last visible glyph of the preceding line plus two em
+    /// with the left edge of the actual display. A pause is not a line.
+    pub fn line_extent(&mut self, inset: f32, width: u32, first: bool) {
+        if !self.center {
+            return;
+        }
+        if first && let Some(size) = self.display {
+            let short = !self.cursor.title
+                && self
+                    .cursor
+                    .end
+                    .is_some_and(|x| x + 2. * size <= inset * self.scale);
+            // size10.clo and size11.clo, in thousandths of a point.
+            let em = (1000. * size).round() as u64;
+            let normal = Skip {
+                minimum: 5000.min(em / 2),
+                natural: em,
+            };
+            if !short && !self.cursor.title {
+                self.before = self.before.merge(normal);
+            }
+            self.cursor.after = if short {
+                let natural = if size == 11. { 6500 } else { em * 3 / 5 };
+                Skip {
+                    minimum: natural.saturating_sub(3000),
+                    natural,
+                }
+            } else {
+                normal
+            };
+        }
+        self.cursor.end = Some((inset + width as f32) * self.scale);
+    }
+
+    pub fn pending_skip(&self) -> u64 {
+        self.before.natural - self.before.minimum
+    }
+
     pub fn units(&self, geo: &Geometry<'_>) -> u32 {
-        if self.slide.panel.is_none() {
+        if self.slide.panel.is_none() && !self.title {
             geo.width.get()
         } else {
             self.convert(self.width)
@@ -259,7 +460,7 @@ impl Area<'_> {
                 };
                 base + (down + self.gap + up).max(self.leading)
                     + extra
-                    + if first { self.before } else { 0 }
+                    + if first { self.before.minimum } else { 0 }
             }
         }
     }
@@ -328,7 +529,11 @@ impl Area<'_> {
         units: u32,
     ) -> Result<Band, Error> {
         let band = band.unwrap_or_else(|| Band {
-            left: self.x as f32,
+            left: if self.title {
+                TITLE_INSET
+            } else {
+                self.x as f32
+            },
             units,
             baseline: self.advance(*self.cursor, up, first),
         });
@@ -401,6 +606,7 @@ impl Area<'_> {
             cursor = Cursor {
                 last: Some((band.baseline, down)),
                 title: self.slide.title,
+                ..Cursor::default()
             };
             i = end;
             start = last.end;
@@ -426,6 +632,9 @@ mod tests {
         let mut cursor = Cursor::default();
         let mut count = 0;
         let mut area = Area {
+            title: false,
+            center: false,
+            display: None,
             slide: Slide {
                 page: 0,
                 step: 0,
@@ -441,12 +650,36 @@ mod tests {
             scale: 1.,
             leading: 25000,
             gap: 2000,
-            before: 0,
+            before: Skip::default(),
             title_gap: 10000,
             count: &mut count,
         };
         f(&mut area)
     }
+
+    #[test]
+    fn display_skips_depend_on_the_preceding_line_and_preserve_author_space() {
+        let gaps = |end, authored| {
+            inspect(&[], |area| {
+                area.center = true;
+                area.cursor.end = Some(end);
+                area.display = Some(11.);
+                area.before = Skip::fixed(authored);
+                area.line_extent(120., 80, true);
+                (
+                    area.before.minimum,
+                    area.pending_skip(),
+                    area.cursor.after.natural,
+                )
+            })
+        };
+        // The short skip applies up to and including the two-em boundary.
+        assert_eq!(gaps(98., 0), (0, 0, 6500));
+        assert_eq!(gaps(99., 0), (5000, 6000, 11000));
+        assert_eq!(gaps(99., 8000), (8000, 3000, 11000));
+        assert_eq!(gaps(99., 15000), (15000, 0, 11000));
+    }
+
     fn rect(x: u32, width: u32) -> Panel {
         Panel {
             id: 0,
@@ -565,15 +798,15 @@ mod tests {
             ..Default::default()
         });
         let mut flow = Flow::new(&paragraphs, &book, 2.).unwrap().unwrap();
-        let mut a = flow.begin(body, 1., 0, None);
+        let mut a = flow.begin(body, 1., 0, None, None);
         assert_eq!(a.band(110000, 16000, 2000, 300).unwrap().left, 232.);
         assert_eq!(a.put(16000, 2000, true, None, 656).unwrap().baseline, 48000);
-        let mut b = flow.begin(overlay, 1., 0, None);
+        let mut b = flow.begin(overlay, 1., 0, None, None);
         assert_eq!(
             b.put(16000, 2000, true, None, 720).unwrap().baseline,
             106000
         );
-        let mut a = flow.begin(body, 1., 0, None);
+        let mut a = flow.begin(body, 1., 0, None, None);
         assert_eq!(a.put(16000, 2000, true, None, 656).unwrap().baseline, 73000);
         assert_eq!(flow.counts, [3]);
     }

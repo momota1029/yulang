@@ -13,7 +13,7 @@ use super::{
 };
 use yu_core::typeset::pdf::mixed::{
     Alignment, Block, Flex, Glue, MathBreak, Object, PageSlot, Paragraph, QuarterEm, Spacing,
-    book::{Book, Columns, Heading},
+    book::{Book, Columns, Heading, PageStyle},
 };
 
 #[derive(Clone, Copy)]
@@ -290,7 +290,13 @@ impl Scene {
                 if scene.book.is_some() {
                     return Err(fail("multiple paper settings"));
                 }
-                scene.book = Some(paper::read(spec).map_err(fail)?);
+                let mut book = paper::read(spec).map_err(fail)?;
+                if article.is_some() {
+                    book.style = PageStyle::AmsArticle;
+                } else if beamer {
+                    book.style = PageStyle::Beamer;
+                }
+                scene.book = Some(book);
             } else if let Some(title) = line.strip_prefix("running ") {
                 let p = paragraphs
                     .last_mut()
@@ -741,6 +747,12 @@ impl Scene {
                 return Err(fail("absolute placement in flow"));
             } else {
                 scene.push(line, tables, limit, Some(texts)).map_err(fail)?;
+            }
+            if beamer
+                && line.starts_with("display ")
+                && let Some(p) = paragraphs.last_mut()
+            {
+                p.display_math = true;
             }
             if beamer
                 && let Some(p) = paragraphs.last_mut()

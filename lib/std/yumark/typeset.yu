@@ -1983,7 +1983,7 @@ my article_role(part: span, first: span) =
         print_job::line: "article-part " + name
     else: ()
 
-my article(english: bool, document: rows, format_block, defaults: opt rows, leading: int, em: int) = {
+my article(english: bool, beamer: bool, document: rows, format_block, defaults: opt rows, leading: int, em: int) = {
     my $has_paper = false
     my $has_columns = false
     my $headings = []
@@ -2032,7 +2032,9 @@ my article(english: bool, document: rows, format_block, defaults: opt rows, lead
             my division = first.kind == "division"
             my front = part.kind == "paragraph" and part.content == "front"
             my start_body = ams and not front and not ($previous_front == "")
+            // Beamer measures the preceding line before selecting a display skip.
             my (before, closing) = if ams and division: (8, 6)
+                else if beamer and first.kind == "display": (0, 0)
                 else if print_article: article_gaps first.kind part.font.size else: (0, 0)
             my gap = if start_body:
                 if $previous_front == "abstract": if division: 34 else: 25
@@ -2102,13 +2104,14 @@ our article_output_as(kind: str, path: str, manuscript, base: style, format_bloc
     else:
         print_job::start path
         if kind == "pptx" or kind == "beamer-pptx": print_job::line "pptx"
-        if kind == "beamer-pdf" or kind == "beamer-pptx": print_job::line "beamer-169"
+        my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
+        if beamer: print_job::line "beamer-169"
         if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
         my doc = with_style((paper {site:"",}).render manuscript, base)
         my english = kind == "english-article" and (flow or web)
         if english and flow: print_job::line "english-article"
         if english: print_job::line "language-start en"
-        draw_boxes(compose_math(if flow or web: numbered(article english doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
+        draw_boxes(compose_math(if flow or web: numbered(article english beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
         if english: print_job::line "language-end" else: ()
 our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
