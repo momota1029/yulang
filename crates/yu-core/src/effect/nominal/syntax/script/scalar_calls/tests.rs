@@ -204,3 +204,32 @@ my b = 700+50
     assert_eq!(input_transfers(&s), 0);
     assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(8, 563, 0)"]);
 }
+
+#[test]
+fn short_branches_relocate_past_a_skipped_call_and_aliased_inputs() {
+    let s = compile(
+        "my larger(x: int, y: int) = if x > y: x else: y
+my a = 3+1
+my b = 3+2
+my f = larger a
+my skipped = if a > b: f b else: 0
+(skipped, larger b a, f a, f b, larger a a)",
+    );
+    assert_eq!(input_transfers(&s), 0);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(0, 5, 4, 5, 4)"]);
+}
+
+#[test]
+fn short_checks_return_the_current_input_and_can_abort() {
+    let src = r#"my checked(x: int, limit: int) =
+    if x > limit: builtin::abort "over limit"
+    x
+my a = 3+1
+my b = 3+2
+(checked a b, checked b b, checked a a)"#;
+    let s = compile(src);
+    assert_eq!(input_transfers(&s), 0);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(4, 5, 4)"]);
+    let s = compile(&src.replace("checked b b", "checked b a"));
+    assert!(matches!(s.run(&mut vec![], 1), Err(RunError::Abort(s)) if s.as_ref() == "over limit"));
+}

@@ -1,11 +1,12 @@
-//! Reuse the scalar initializer code of a closed call in this one script.
-//! Only local control edges are replayed. Eval still executes the same
-//! bytecode on every call and does not push a VM call or handler frame.
+//! Reuse the lowering of a closed scalar call in this one script.
+//! Only local control edges are replayed. Eval still executes the
+//! body on every call without pushing a VM call or handler frame.
 use super::{
     bindings::{Definition, Param},
     *,
 };
 
+mod inline;
 mod inputs;
 use inputs::Inputs;
 
@@ -35,10 +36,15 @@ struct Body {
     inputs: Inputs,
     depth: usize,
     input: usize,
-    control: Box<[Step]>,
+    code: Code,
     numeric: Option<Rc<rows::arithmetic::Selection>>,
     result: usize,
     output: Base,
+}
+
+enum Code {
+    Shared(Box<[Step]>),
+    Inline(inline::Template),
 }
 
 impl Driver<'_> {
@@ -112,8 +118,8 @@ impl Start {
         let key = (f.body.clone(), self.inputs.single(), self.numeric.is_some());
         let body = self.closed(d, &result);
         let value = match &body {
-            Some(b) => b.copy_out(d),
-            None => result,
+            Some(b) if matches!(b.code, Code::Shared(_)) => b.copy_out(d),
+            _ => result,
         };
         d.scalar_calls.bodies.insert(key, body.map(Rc::new));
         value
@@ -125,17 +131,13 @@ impl Start {
         };
         let end = d.steps.len();
         let mut next = self.first_body;
-        // Require at least four steps and more work than the input
-        // and result transfers. Reads are one-based, Eval slots zero-based.
-        let transfers = self.first_body - self.input + 1;
-        if end - self.pc < 4
-            || end - self.pc <= transfers
-            || self.ties != d.weak.ties.len()
-            || *slot <= self.input
-        {
+        // Reads are one-based, Eval slots zero-based.
+        let steps = &d.steps[self.pc..];
+        if steps.len() < 2 || self.ties != d.weak.ties.len() || *slot <= self.input {
             return None;
         }
-        let mut cells = d.cells.tail(next)?.iter().zip(&d.publish[next..]);
+        let initializers = d.cells.tail(next)?;
+        let mut cells = initializers.iter().zip(&d.publish[next..]);
         for (pc, step) in d.steps.iter().enumerate().skip(self.pc) {
             let forward = |target| pc < target && target <= end;
             match step {
@@ -173,18 +175,30 @@ impl Start {
         if next != d.cells.len() || *slot > next {
             return None;
         }
-        let control = compact(&d.steps[self.pc..], self.pc);
-        // Packing a short call can cost more than its original control.
-        // Only add a group specialization if each replay saves steps.
-        if matches!(self.inputs, Inputs::Group(_)) && control.len() + transfers >= end - self.pc {
-            return None;
-        }
+        // Keep the existing threshold for sharing scratch registers.
+        // When transfers would dominate, reuse just the lowering, with
+        // fresh destinations and direct reads of this call's arguments.
+        let transfers = self.first_body - self.input + 1;
+        let shared = (steps.len() >= 4 && steps.len() > transfers)
+            .then(|| compact(steps, self.pc))
+            .filter(|control| {
+                matches!(self.inputs, Inputs::Single(_)) || control.len() + transfers < steps.len()
+            });
+        let code = match shared {
+            Some(control) => Code::Shared(control),
+            // Bound snapshots to short calls. Large branch-heavy bodies
+            // that fail the transfer test still use ordinary lowering.
+            None if steps.len() <= 4 => {
+                Code::Inline(inline::Template::new(self.pc, steps, initializers))
+            }
+            None => return None,
+        };
         Some(Body {
             depth: d.depth,
             inputs: self.inputs,
             input: self.input,
             numeric: self.numeric,
-            control,
+            code,
             result: *slot,
             output: *output,
         })
@@ -241,7 +255,11 @@ fn compact(steps: &[Step], pc: usize) -> Box<[Step]> {
 
 impl Body {
     fn emit(&self, d: &mut Driver<'_>, sources: &[usize]) -> Data {
-        d.steps.reserve(self.control.len() + sources.len() + 1);
+        let control = match &self.code {
+            Code::Shared(control) => control,
+            Code::Inline(template) => return template.emit(d, self, sources),
+        };
+        d.steps.reserve(control.len() + sources.len() + 1);
         for (i, &from) in sources.iter().enumerate() {
             d.steps.push(Step::Set {
                 to: self.input + i,
@@ -249,7 +267,7 @@ impl Body {
             });
         }
         let offset = d.steps.len();
-        for step in &self.control {
+        for step in control {
             d.steps.push(match *step {
                 Step::EvalRange { .. } | Step::Primitive(_) => step.clone(),
                 Step::Jump(to) => Step::Jump(to + offset),
