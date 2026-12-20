@@ -397,3 +397,35 @@ fn binary64_products_retain_shapes_and_left_to_right_sums() {
         ["vec [-0.0, -0.5]"]
     );
 }
+
+#[test]
+fn wide_updates_preserve_the_old_column_and_both_sums() {
+    let src = r#"my xs = [..(0..<33)]
+my $ys = xs
+&ys[16] = 9223372036854775808
+my total (ns: list int) = ns.fold 0 (\s x -> s+x)
+(xs[16], $ys[16], total xs, total $ys)
+&ys[16] = -1
+(xs[16], $ys[16], total $ys)"#;
+    assert_eq!(
+        roots(src),
+        [
+            "()",
+            "(16, 9223372036854775808, 528, 9223372036854776320)",
+            "()",
+            "(16, -1, 511)"
+        ]
+    );
+}
+
+#[test]
+fn packed_updates_check_negative_past_end_and_wide_indices() {
+    for index in ["-1", "33", "9223372036854775808"] {
+        let src = format!("my $xs=[..(0..<33)]\n&xs[{index}]=2");
+        let result = compile(&src).run(&mut Vec::new(), 32);
+        assert!(
+            matches!(result, Err(RunError::Abort(msg)) if msg.as_ref() ==
+            format!("index {index} out of bounds for length 33"))
+        );
+    }
+}

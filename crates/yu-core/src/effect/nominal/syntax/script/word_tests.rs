@@ -170,3 +170,84 @@ my odd(n:int):bool = if n == 0: false else: even (n-1)
 odd 3";
     assert_eq!(compare(source, 5).1.unwrap(), ["true"]);
 }
+
+// Restore the original head, leaving all other bytecode, inputs and
+// handler frames identical. A correct result alone could hide a miss.
+fn compare_sums(source: &str, plans: usize) -> (Vec<u8>, Vec<String>) {
+    let mut script = compile(source);
+    let accelerated = observe(&script, 64);
+    let mut count = 0;
+    for step in &mut script.steps {
+        if let Step::Sum(plan) = step {
+            *step = Step::Eval(plan.test);
+            count += 1;
+        }
+    }
+    assert_eq!(count, plans, "{source}");
+    assert_eq!(accelerated, observe(&script, 64), "{source}");
+    (accelerated.0, accelerated.1.unwrap())
+}
+
+#[test]
+fn column_sums_preserve_empty_singleton_and_wide_intermediate_values() {
+    for (xs, seed, expected) in [
+        ("[..(4..<4)]", "7", "7"),
+        ("[9]", "7", "16"),
+        ("[..(0..<10000)]", "0", "49995000"),
+        ("[9223372036854775807,1,2,3]", "0", "9223372036854775813"),
+        ("[-9223372036854775808,-1,2,3]", "0", "-9223372036854775804"),
+        ("[1,2,3,4]", "9223372036854775808", "9223372036854775818"),
+        (
+            "[1,2]+[9223372036854775808]+[3,4]",
+            "0",
+            "9223372036854775818",
+        ),
+        (
+            "[..(9223372036854775807..9223372036854775809)]",
+            "0",
+            "27670116110564327424",
+        ),
+        ("[1.0e20,1.0]+[-1.0e20,3.0,4.0]", "0.0", "7.0"),
+    ] {
+        let src = format!("my xs={xs}\nxs.fold {seed} (\\s x -> s+x)");
+        assert_eq!(compare_sums(&src, 1).1, [expected], "{src}");
+    }
+}
+
+#[test]
+fn column_sums_respect_reference_reads_repeated_traversals_and_resumptions() {
+    let src = "my xs=[..(1..10)]
+my $n=1
+for _ in 1..3:
+    for x in xs:
+        &n=$n+x
+say $n";
+    assert_eq!(compare_sums(src, 1).0, b"166\n");
+    let src = r#"act choice:
+    our weight: () -> int
+my both (x: [_] _) = catch x:
+    choice::weight(), k -> both (k 1) + both (k 2)
+    n -> [n]
+my xs = [..(1..10)]
+both: xs.fold (choice::weight()) (\s x -> s+x)"#;
+    assert_eq!(compare_sums(src, 1).1, ["[56, 57]"]);
+}
+
+#[test]
+fn additional_writes_output_early_exit_and_other_operators_keep_the_loop() {
+    let src = r#"my xs = [..(1..5)]
+my $n = 0
+for x in xs:
+    if x == 4: last
+    &n = $n + x
+my f s x =
+    say x
+    &n = $n + 1
+    s + x
+my a = xs.fold 0 f
+my b = xs.fold 20 (\s x -> s - x)
+($n, a, b)"#;
+    let (out, roots) = compare_sums(src, 0);
+    assert_eq!(out, b"1\n2\n3\n4\n5\n");
+    assert_eq!(roots.last().unwrap(), "(11, 15, 5)");
+}

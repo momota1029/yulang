@@ -138,9 +138,9 @@ impl Script {
     fn new(code: Program, mut steps: Vec<Step>, publish: Vec<Event>) -> Self {
         let words = WordPlan::prepare(&code, &steps);
         let word_calls = if words.is_none() {
-            code.group_selections(&mut steps, |i| {
-                matches!(publish.get(i), Some(Event::Private))
-            });
+            let private = |i| matches!(publish.get(i), Some(Event::Private));
+            code.group_selections(&mut steps, private);
+            code.prepare_sums(&mut steps, private);
             CallPlan::prepare(&code).map(Box::new)
         } else {
             None

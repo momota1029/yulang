@@ -170,6 +170,8 @@ pub(crate) mod deferred;
 #[cfg(feature = "syntax")]
 mod select;
 #[cfg(feature = "syntax")]
+mod sum;
+#[cfg(feature = "syntax")]
 mod word;
 #[cfg(feature = "syntax")]
 pub(crate) use word::{CallPlan, WordPlan};
@@ -207,6 +209,7 @@ pub(crate) enum Step {
     Eval(usize),
     // Prepared only after validating the original steps.
     Select(Box<select::Selection>),
+    Sum(Box<sum::Sum>),
     // Produced only for adjacent private appends of a closed sibling.
     // No intermediate cell is a control target.
     EvalRange {
@@ -302,7 +305,7 @@ impl Program {
                     && mask(result) == Some(super::Union::atom(super::Base::Bool))
                     && (1..=rule.names.len()).all(|i| mask(result + i) == text)
             }
-            Step::Select(_) => false,
+            Step::Select(_) | Step::Sum(_) => false,
             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
             Step::EvalRange { start, end } => {
                 start < end
@@ -487,9 +490,13 @@ impl Program {
                 Step::Select(ref run) => {
                     pc += run.execute(&exe.0, &mut machine.stack, &mut choices)? - 1;
                 }
-                Step::Eval(_) | Step::EvalRange { .. } => {
+                Step::Eval(_) | Step::Sum(_) | Step::EvalRange { .. } => {
                     let range = match *step {
                         Step::Eval(i) => i..i + 1,
+                        Step::Sum(ref plan) => {
+                            plan.advance(&mut machine.stack, &mut choices)?;
+                            plan.test..plan.test + 1
+                        }
                         Step::EvalRange { start, end } => start..end,
                         _ => unreachable!(),
                     };
