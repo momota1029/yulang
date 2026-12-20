@@ -290,6 +290,20 @@ impl Proof {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl Preview {
+    /// Add the optional script alphabet before sharing the initial tables.
+    pub fn add_script(&mut self, bytes: Vec<u8>) -> bool {
+        let Some(tables) = Rc::get_mut(&mut self.tables) else {
+            return false;
+        };
+        if !tables[0].install_script(bytes) {
+            return false;
+        }
+        self.arguments.truncate(2);
+        self.arguments
+            .extend(tables[0].values().map(|n| n.to_string()));
+        true
+    }
+
     /// Install the complete optional family once, before building a proof
     /// or an editing session. An absent or invalid set keeps the base pair.
     pub fn add_roman(
@@ -364,7 +378,7 @@ impl Preview {
     }
 
     pub fn glyph(&self, key: u32) -> Result<String, String> {
-        canvas::outline(&self.fonts, key)
+        canvas::outline(&self.fonts, &self.tables[0], key)
     }
 
     pub fn compose(

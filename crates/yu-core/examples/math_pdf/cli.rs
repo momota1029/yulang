@@ -41,7 +41,10 @@ impl Renderer {
             fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
         };
         let data: Data = read(fonts::MATH)?.into();
-        let table = measure::table(data.as_ref(), fonts::SYMBOLS, true)?;
+        let mut table = measure::table(data.as_ref(), fonts::SYMBOLS, true)?;
+        if let Some(bytes) = fonts::script(None) {
+            table.install_script(bytes);
+        }
         let font = Font::new(data.clone(), 0).ok_or("invalid math font")?;
         let bodies = fonts::BODY
             .into_iter()

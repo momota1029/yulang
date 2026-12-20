@@ -488,6 +488,9 @@ impl Paper {
             )
             .unwrap();
         }
+        if document.contains("\\mathscr{") {
+            out.push_str("\\usepackage{mathrsfs}\n");
+        }
         out.push_str("\\begin{document}\n");
         out.push_str(&self.index.resolve(&document, ja)?);
         out.push_str("\n\\end{document}\n");

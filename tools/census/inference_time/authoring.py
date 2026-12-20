@@ -33,7 +33,7 @@ def compare(first, second, pairs, balanced=False, single_process=False):
         for i, build in enumerate(builds):
             binary = work / str(i)
             output = binary.with_suffix(".out")
-            compile_probe(build, "authoring.rs", binary, ["yu_core", "mimalloc", "rustybuzz"],
+            compile_probe(build, "authoring.rs", binary, ["yu_core", "mimalloc", "rustybuzz", "krilla"],
                           previous=first if single_process else None)
             cmd = [binary, output, symbols, math, regular, bold, *inputs()]
             proc = stack.enter_context(subprocess.Popen(

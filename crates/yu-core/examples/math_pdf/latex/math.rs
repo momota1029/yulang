@@ -35,9 +35,10 @@ pub(super) fn formula(xml: &str) -> Result<String, String> {
 
 fn space(n: Element<'_>) -> Result<&'static str, String> {
     match (n.attribute("width"), n.attributes().len(), n.has_children()) {
+        (Some("0.166667em"), 1, false) => Ok(r"\,"),
         (Some("1em"), 1, false) => Ok(r"\quad"),
         (Some("2em"), 1, false) => Ok(r"\qquad"),
-        _ => Err("expected an empty <mspace> of width 1em or 2em".into()),
+        _ => Err("expected an empty <mspace> of width 0.166667em, 1em or 2em".into()),
     }
 }
 
@@ -60,7 +61,8 @@ fn validate(n: Element<'_>) -> Result<(), String> {
         match (tag, attr.name(), attr.value()) {
             ("mo", "form", "prefix")
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
-            | ("mo", "class", "brace")
+            | ("mo", "class", "brace" | "wide")
+            | ("mi", "mathvariant", "script")
             | ("mover", "accent", "true" | "false")
             | ("munder", "accentunder", "true" | "false")
             | ("mrow", "displaystyle", "true" | "false")
@@ -86,6 +88,12 @@ fn render(n: Element<'_>) -> Tex {
     let tag = n.tag_name().name();
     let text = n.text().unwrap_or("");
     match tag {
+        "mi" if n.attribute("mathvariant") == Some("script") => {
+            if !matches!(text.as_bytes(), [b'A'..=b'Z']) {
+                return Err("expected one script capital".into());
+            }
+            Ok(format!("\\mathscr{{{text}}}"))
+        }
         "mi" | "mn" | "mo" => symbols::token(n, text),
         "mspace" => space(n).map(str::to_owned),
         "mtext" => Ok(format!("\\text{{{}}}", human_text(text)?)),

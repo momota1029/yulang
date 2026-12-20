@@ -50,7 +50,21 @@ pub(super) fn symbol(c: char) -> Tex {
             return Ok(format!("\\{style}{{{}}}", char::from(start + i as u8)));
         }
     }
+    if let Some((style, plain)) = yu_core::typeset::alphabet::unstyled(c) {
+        return Ok(format!("\\{style}{{{}}}", symbol(plain)?));
+    }
     let name = match c {
+        'ϰ' => "varkappa",
+        '↓' => "downarrow",
+        '△' => "triangle",
+        '↑' => "uparrow",
+        '⟼' => "longmapsto",
+        '⟹' => "Longrightarrow",
+        '⟸' => "Longleftarrow",
+        '⋊' => "rtimes",
+        '⊙' => "odot",
+        '⋄' => "diamond",
+        '⊣' => "dashv",
         'α' => "alpha",
         'β' => "beta",
         'γ' => "gamma",

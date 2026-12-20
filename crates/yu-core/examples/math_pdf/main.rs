@@ -248,8 +248,11 @@ fn build(
     let mut fonts = Vec::new();
     for path in math {
         let data: Data = fs::read(path).map_err(|e| format!("{path:?}: {e}"))?.into();
-        let table = measure::table(data.as_ref(), symbols, extended)
+        let mut table = measure::table(data.as_ref(), symbols, extended)
             .map_err(|e| format!("{path:?}: {e}"))?;
+        if extended && let Some(bytes) = fonts::script(Path::new(path).parent()) {
+            table.install_script(bytes);
+        }
         tables.push(table);
         fonts.push(Font::new(data, 0).ok_or("invalid font")?);
     }

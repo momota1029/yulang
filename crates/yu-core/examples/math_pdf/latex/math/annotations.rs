@@ -11,6 +11,9 @@ pub(super) fn typeset(node: Element<'_>, parts: &[Element<'_>]) -> Tex {
             return Err("expected an <mo> accent".into());
         }
         let name = match (under, note.text().unwrap_or("")) {
+            (false, "\u{302}") if note.attribute("stretchy") == Some("true") => "widehat",
+            (false, "\u{303}") if note.attribute("stretchy") == Some("true") => "widetilde",
+            (false, "\u{304}") => "bar",
             (false, "\u{302}" | "^") => "hat",
             (false, "\u{303}" | "~") => "tilde",
             (false, "\u{20d7}") => "vec",

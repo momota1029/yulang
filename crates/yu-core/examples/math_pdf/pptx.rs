@@ -186,7 +186,14 @@ impl Page for Slide<'_> {
                 }
                 Mark::Glyph(f, i, n) => {
                     let glyph = deck.tables[f].glyphs[i];
-                    let face = &deck.math.as_ref().unwrap()[f];
+                    let script;
+                    let face = if let Some(other) = deck.tables[f].script_at(i) {
+                        script =
+                            Face::parse(other.data.as_ref(), 0).expect("validated script font");
+                        &script
+                    } else {
+                        &deck.math.as_ref().unwrap()[f]
+                    };
                     object.glyph(at, face, GlyphId(glyph.id), n as f32 * scale, ink)
                 }
                 Mark::Stroke(dx, dy, width) => {

@@ -399,6 +399,24 @@ impl Output {
             Primary::Group(op, g) => {
                 let inner = items(g);
                 match op {
+                    "scr" | "frak" | "bold" => {
+                        // Only literal letters. Never swallow an embedded computation.
+                        let [T(t)] = inner.as_slice() else {
+                            return Err(error(g, Cause::Arity));
+                        };
+                        let [byte] = *t.text().as_bytes() else {
+                            return Err(unsupported(g));
+                        };
+                        if op == "scr" && byte.is_ascii_uppercase() {
+                            self.push("<mi mathvariant='script'>");
+                            self.push(t.text());
+                            self.push("</mi>");
+                        } else {
+                            let glyph = crate::typeset::alphabet::styled(op, byte)
+                                .ok_or_else(|| unsupported(g))?;
+                            self.token("mi", glyph.encode_utf8(&mut [0; 4]));
+                        }
+                    }
                     "op" | "limits" => {
                         let [T(t)] = inner.as_slice() else {
                             return Err(error(g, Cause::Arity));
@@ -437,7 +455,8 @@ impl Output {
                         self.row(g, &inner)?;
                         self.push("</msqrt>");
                     }
-                    "hat" | "tilde" | "arrow" | "overline" | "underline" => {
+                    "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow" | "overline"
+                    | "underline" => {
                         if inner.is_empty() {
                             return Err(unsupported(g));
                         }
@@ -449,6 +468,9 @@ impl Output {
                         });
                         self.row(g, &inner)?;
                         self.push(match op {
+                            "widehat" => "<mo class='wide' stretchy='true'>\u{302}</mo>",
+                            "widetilde" => "<mo class='wide' stretchy='true'>\u{303}</mo>",
+                            "bar" => "<mo stretchy='false'>\u{304}</mo>",
                             "hat" => "<mo stretchy='false'>\u{302}</mo>",
                             "tilde" => "<mo stretchy='false'>\u{303}</mo>",
                             "arrow" => "<mo stretchy='false'>\u{20d7}</mo>",
@@ -492,6 +514,10 @@ impl Output {
             return Ok(());
         }
         let (tag, value) = match s {
+            "thin" => {
+                self.push("<mspace width='0.166667em'/>");
+                return Ok(());
+            }
             "quad" | "wide" => {
                 self.push(if s == "quad" {
                     "<mspace width='1em'/>"
@@ -567,8 +593,8 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         T(t) => match t.text() {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "op" | "limits"
             | "sqrt" | "frac" | "abs" | "lr" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat"
-            | "matrix" | "cases" | "stack" | "hat" | "tilde" | "arrow" | "overline"
-            | "underline" => {
+            | "matrix" | "cases" | "stack" | "scr" | "frak" | "bold" | "widehat" | "widetilde"
+            | "bar" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

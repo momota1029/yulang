@@ -426,3 +426,27 @@ fn fixed_spaces_and_left_aligned_stack_keep_their_role_in_sets() {
         assert!(lib.compile_script(src.into()).is_err(), "{body}");
     }
 }
+
+#[test]
+fn script_alphabet_spacing_and_accent_widths_are_distinct() {
+    let out = output(
+        r#"say ('$𝒜 thin scr(A) frak(g) bold(x) bold(2)$).mathml
+say ('$hat(x) widehat(x+y) tilde(x) widetilde(x+y) bar(x)$).mathml"#,
+    );
+    for value in [
+        "<mi>𝒜</mi><mspace width='0.166667em'/><mi mathvariant='script'>A</mi>",
+        "<mi>𝔤</mi><mi>𝐱</mi><mi>𝟐</mi>",
+        "<mo stretchy='false'>\u{302}</mo>",
+        "<mo class='wide' stretchy='true'>\u{302}</mo>",
+        "<mo stretchy='false'>\u{303}</mo>",
+        "<mo class='wide' stretchy='true'>\u{303}</mo>",
+        "<mo stretchy='false'>\u{304}</mo>",
+    ] {
+        assert!(out.contains(value), "{value} missing from {out}");
+    }
+    let lib = Prelude::standard().unwrap();
+    for body in ["scr(a)", "frak(1)", "bold(x+y)", "bar()", "widehat()"] {
+        let src = format!("say ('${body}$).mathml");
+        assert!(lib.compile_script(src.into()).is_err(), "{body}");
+    }
+}

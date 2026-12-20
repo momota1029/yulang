@@ -70,7 +70,10 @@ impl Renderer {
                     .is_some()
             })
             .collect();
-        let table = measure::table(&math, &symbols, true)?;
+        let mut table = measure::table(&math, &symbols, true)?;
+        if let Some(bytes) = fonts::script(None) {
+            table.install_script(bytes);
+        }
         let mut args = vec!["--flow".into(), symbols];
         args.extend(table.values().map(|n| n.to_string()));
         let bodies = if literals.is_empty() {
@@ -166,6 +169,10 @@ impl Renderer {
                 .iter()
                 .map(|font| Face::parse(font.as_ref().ok()?, 0).ok()),
         );
+        let script_face = faces.len();
+        if let Some(face) = &self.table.script {
+            faces.push(Face::parse(face.data.as_ref(), 0).ok());
+        }
         let mut out = Vec::with_capacity(cells.len());
         for object in objects {
             let mut image = Image {
@@ -177,7 +184,7 @@ impl Renderer {
                 match mark {
                     Mark::Path(_) | Mark::Label(_) | Mark::Image(_) => unreachable!("formula boxes have no drawings"),
                     Mark::Glyph(_, slot, size) => {
-                        image.glyph(&faces, 0, self.table.glyphs[slot].id, size, x, y);
+                        image.glyph(&faces, if self.table.script_at(slot).is_some(){script_face}else{0}, self.table.glyphs[slot].id, size, x, y);
                     }
                     Mark::Text(i, size) => {
                         let (face, _, run) = &self.texts.runs[i];

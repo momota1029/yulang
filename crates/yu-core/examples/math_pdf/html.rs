@@ -47,9 +47,9 @@ mtable[columnalign=left]>mtr>mtd{text-align:left}
 /* Some math fonts have no horizontal assembly for the bar. Keep the
    MathML operator and span the base with one rule in the current color. */
 @supports selector(mover:has(>mo)){
-  mover:has(>mo[stretchy=true]:not(.brace):last-child){border-top:.055em solid;padding-top:.12em}
-  munder:has(>mo[stretchy=true]:not(.brace):last-child){border-bottom:.055em solid;padding-bottom:.12em}
-  :is(mover,munder)>mo[stretchy=true]:not(.brace):last-child{font-size:0}
+  mover:has(>mo[stretchy=true]:not(.brace):not(.wide):last-child){border-top:.055em solid;padding-top:.12em}
+  munder:has(>mo[stretchy=true]:not(.brace):not(.wide):last-child){border-bottom:.055em solid;padding-bottom:.12em}
+  :is(mover,munder)>mo[stretchy=true]:not(.brace):not(.wide):last-child{font-size:0}
 }
 .equations{display:grid;align-items:baseline;grid-template-columns:1fr repeat(var(--pairs,1),max-content max-content) 1fr;row-gap:.8em;overflow-x:auto;overflow-y:hidden;padding-block:.45em;margin:.8em 0}
 .equations.derivation{align-items:center}
@@ -602,7 +602,10 @@ fn validate(fragment: &str) -> Result<(), String> {
     for part in fragment.split('<').skip(1) {
         // The two fixed spaces are empty elements. Consume their complete
         // spelling so no extra attributes or text enter the fragment.
-        if matches!(part, "mspace width='1em'/>" | "mspace width='2em'/>") {
+        if matches!(
+            part,
+            "mspace width='0.166667em'/>" | "mspace width='1em'/>" | "mspace width='2em'/>"
+        ) {
             if matches!(
                 stack.last().copied(),
                 Some("mtable" | "mtr" | "mi" | "mo" | "mn" | "mtext")
@@ -633,6 +636,8 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mo stretchy='true'"
                 | "mo stretchy='false'"
                 | "mo class='brace' stretchy='true'"
+                | "mo class='wide' stretchy='true'"
+                | "mi mathvariant='script'"
                 | "mover accent='false'"
                 | "munder accentunder='false'"
                 | "mo form='prefix' movablelimits='true'"

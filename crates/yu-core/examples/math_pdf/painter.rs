@@ -92,7 +92,10 @@ impl Painter<'_> {
                 surface.draw_glyphs(
                     Point::from_xy(x, y),
                     &[glyph],
-                    self.fonts[f].clone(),
+                    self.tables[f]
+                        .script_at(i)
+                        .map_or(&self.fonts[f], |s| &s.font)
+                        .clone(),
                     text,
                     size as f32 * scale,
                     g.outline,

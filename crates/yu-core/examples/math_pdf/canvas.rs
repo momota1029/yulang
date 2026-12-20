@@ -99,6 +99,8 @@ fn key(face: usize, id: u32) -> u32 {
 // Canvas key 2 has always meant the single math font. Leave that key
 // stable and shift only the new body slots across it.
 const MATH: usize = 2;
+// Outside the body slots but still positive in clients using a signed key.
+const SCRIPT: usize = 0x7fff;
 fn body_face(slot: usize) -> usize {
     if slot < MATH { slot } else { slot + 1 }
 }
@@ -187,7 +189,14 @@ impl Page for Sheets<'_> {
                     );
                 }
                 Mark::Glyph(f, i, n) => self.items.push(Item::Glyph(
-                    key(MATH + f, self.table.glyphs[i].id.into()),
+                    key(
+                        if self.table.script_at(i).is_some() {
+                            SCRIPT
+                        } else {
+                            MATH + f
+                        },
+                        self.table.glyphs[i].id.into(),
+                    ),
                     x,
                     y,
                     n as f32 * s,
@@ -207,10 +216,17 @@ impl Page for Sheets<'_> {
 }
 
 // Paths are in font units. Include the vertical extent for partial redraws.
-pub fn outline(fonts: &Faces, key: u32) -> Result<String, String> {
+pub fn outline(fonts: &Faces, table: &Table, key: u32) -> Result<String, String> {
     let face = (key >> 16) as usize;
     let bytes = match face {
         MATH => &fonts.math,
+        SCRIPT => {
+            &table
+                .script
+                .as_ref()
+                .ok_or("missing math script font")?
+                .data
+        }
         _ => fonts
             .bodies
             .get(if face < MATH { face } else { face - 1 })

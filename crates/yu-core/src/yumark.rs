@@ -103,11 +103,15 @@ impl Session {
             regular: read(BODY[0])?,
             bold: read(BODY[1])?,
         };
-        if let Some(extra) = roman(Some(directory)) {
+        let mut session = if let Some(extra) = roman(Some(directory)) {
             Self::new_with_roman(entry, fonts, symbols, extra)
         } else {
             Self::new(entry, fonts, symbols)
+        }?;
+        if let Some(bytes) = renderer::fonts::script(Some(directory)) {
+            session.preview.add_script(bytes);
         }
+        Ok(session)
     }
 
     pub fn entry(&self) -> &Path {

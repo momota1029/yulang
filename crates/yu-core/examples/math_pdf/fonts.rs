@@ -1,6 +1,29 @@
 //! Native and browser previews share three required fonts and an optional Roman family.
 use std::{env, path::PathBuf, process::Command};
 
+pub const SCRIPT: &str = "STIXTwoMath-Regular.otf";
+
+// Optional. Never start a TeX subprocess solely for unused script capitals.
+pub fn script(dir: Option<&std::path::Path>) -> Option<Vec<u8>> {
+    let dir = dir
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("YUMARK_FONTS")
+                .filter(|d| !d.is_empty())
+                .map(PathBuf::from)
+        })
+        .or_else(|| {
+            Some(
+                env::current_exe()
+                    .ok()?
+                    .parent()?
+                    .parent()?
+                    .join("share/yulang/fonts"),
+            )
+        })?;
+    std::fs::read(dir.join(SCRIPT)).ok()
+}
+
 pub const MATH: &str = "latinmodern-math.otf";
 pub const BODY: [&str; 2] = ["HaranoAjiMincho-Regular.otf", "HaranoAjiGothic-Medium.otf"];
 

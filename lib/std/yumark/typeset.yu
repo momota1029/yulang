@@ -214,12 +214,27 @@ my decoration(f: metrics) = data[f.offset+data[f.offset+18]-2]
 my anchor(f: metrics, size, a: box) = {
     if a.slot < 0: half a.width
     else:
-        my pos = data[f.offset+(decoration f)+10+2*a.slot]
+        my pos = data[f.offset+(decoration f)+11+2*a.slot]
         if pos == (-2147483648):
             my italic = signed size data[f.offset+data[f.offset+18]+3+4*a.slot]
             half: a.width+italic
         else: signed size pos
 }
+// The MATH horizontal directory stores hat and tilde at entries 4 and 5.
+// Select the widest prepared accent that fits, keeping the short form as fallback.
+my accent_variant(f: metrics, size, width, i, narrow) =
+    my metrics = data[f.offset+18]
+    my directory = data[f.offset+metrics-3]
+    my r = data[f.offset+directory+i-3]
+    if r == 0: narrow
+    else:
+        my first = data[f.offset+r]
+        my end = data[f.offset+r+1]
+        my $best = narrow
+        for j in first..<end:
+            my advance = metric f size: metrics+4*j
+            if not (advance > width): &best = j
+        $best
 my decorate(f: metrics, size, a: box, mark) = {
     my start = decoration f
     if mark == "‾" or mark == "_":
@@ -237,11 +252,17 @@ my decorate(f: metrics, size, a: box, mark) = {
         box {id:id,width:a.width,up:up,down:down,slot:(-1)}
     else:
         my i = case mark:
+            "widehat" -> 7
+            "widetilde" -> 8
             "̂" -> 7
             "̃" -> 8
             "⃗" -> 9
+            "̄" -> 10
             _ -> builtin::abort "missing or unsupported math accent"
-        my slot = data[f.offset+start+i]
+        my narrow = data[f.offset+start+i]
+        my slot = if mark == "widehat" or mark == "widetilde":
+            accent_variant f size a.width i narrow
+        else: narrow
         if slot < 0: builtin::abort: "missing math accent " + mark
         my b = glyph f size slot
         my x = anchor f size a - anchor f size b
@@ -305,7 +326,7 @@ my scripts(f: metrics, size, small, tight, italic, a: box, sub: box, sup: box) =
     my d = drop + extra - add
     my base = edge_of f size a 0
     // Extended shapes already include the slant in their advance.
-    my extended = a.slot > (-1) and data[f.offset+(decoration f)+11+2*a.slot] == 1
+    my extended = a.slot > (-1) and data[f.offset+(decoration f)+12+2*a.slot] == 1
     my origin = if extended: a.width - italic else: a.width
     my x = if sub.id < 0: a.width else:
         my lower = edge_of f small sub: 0-d
@@ -519,9 +540,15 @@ my atom_class(s: str) = case s:
     "(" -> "open"
     "[" -> "open"
     "{" -> "open"
+    "⟨" -> "open"
+    "⌊" -> "open"
+    "⌈" -> "open"
     ")" -> "close"
     "]" -> "close"
     "}" -> "close"
+    "⟩" -> "close"
+    "⌋" -> "close"
+    "⌉" -> "close"
     "," -> "punct"
     ";" -> "punct"
     "+" -> "bin"
@@ -529,6 +556,9 @@ my atom_class(s: str) = case s:
     "×" -> "bin"
     "⋅" -> "bin"
     "±" -> "bin"
+    "⋊" -> "bin"
+    "⊙" -> "bin"
+    "⋄" -> "bin"
     "=" -> "rel"
     "≠" -> "rel"
     "<" -> "rel"
@@ -539,6 +569,12 @@ my atom_class(s: str) = case s:
     "→" -> "rel"
     "↦" -> "rel"
     "⇒" -> "rel"
+    "↓" -> "rel"
+    "↑" -> "rel"
+    "⟼" -> "rel"
+    "⟹" -> "rel"
+    "⟸" -> "rel"
+    "⊣" -> "rel"
     "∑" -> "limits"
     "∏" -> "limits"
     "∫" -> "op"
@@ -592,8 +628,12 @@ my attach(f: metrics, p: frame, sub: box, sup: box) = {
     else: scripts(f, size, em_at f next_level(p), p.tight, italic, p.a, sub, sup)
 }
 
-my matches(l: str, r: str) =
-    ((l == "(" or l == "[") and (r == ")" or r == "]")) or (l == "{" and r == "}") or ((l == "|" or l == "‖") and l == r)
+my matches(l: str, r: str) = case l:
+    "⟨" -> r == "⟩"
+    "⌊" -> r == "⌋"
+    "⌈" -> r == "⌉"
+    "{" -> r == "}"
+    _ -> ((l == "(" or l == "[") and (r == ")" or r == "]")) or ((l == "|" or l == "‖") and l == r)
 // As for TeX's paired delimiters, use the farther edge from the math
 // axis. Both the proportional allowance and the physical 5 pt allowance
 // limit the shortfall. A short fence never reduces the nucleus bounds.
@@ -603,7 +643,13 @@ my fence_need(f: metrics, axis, a: box) =
     my shortfall = std::int::div(5000, maximum 1 f.pt)
     maximum(proportional, 2*radius - shortfall)
 my fence_box(f: metrics, size, symbol, need, axis) =
-    recenter(axis, stretch f size find_slot(symbol) need)
+    my slot = find_slot symbol
+    my r = construction f slot
+    // Angle brackets can have finite sizes but no extensible assembly.
+    my b = if r > 0 and data[f.offset+r+1] == data[f.offset+r+2]:
+        glyph f size: variant f size slot need
+    else: stretch f size slot need
+    recenter axis b
 my enclose(f: metrics, size, l, a: box, r) =
     my axis = metric f size 0
     my need = fence_need f axis a
@@ -797,10 +843,19 @@ my pop_cells(xs: list int, count) = {
         &out = left
     $out
 }
+// Companion letters are not indexed by the primary MATH tables.
+my script_capital(f: metrics, level, text: str) =
+    my first = data[f.offset+stack_info(f)-1]
+    if first < 0: builtin::abort "scr requires STIXTwoMath-Regular.otf"
+    my (found, before, _) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXYZ" text
+    if not found or not(text.len == 1): builtin::abort "expected one script capital"
+    my b = glyph f em_at(f,level): first+before.len
+    box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-1)}
 my open_element(f: metrics, p: frame, word: str) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
             "mi" -> raw
+            "mi mathvariant='script'" -> "mi"
             "mn" -> raw
             "mo" -> raw
             "mrow" -> raw
@@ -828,7 +883,10 @@ my open_element(f: metrics, p: frame, word: str) = case word.split ">":
             "mrow displaystyle='false' scriptlevel='0'" -> 1
             _ -> next_level p
         my prefix = raw == "mo form='prefix' movablelimits='true'" or raw == "mo form='prefix' movablelimits='false'"
-        my q = if prefix:
+        my q = if raw == "mi mathvariant='script'":
+            my b = script_capital f level text
+            frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
+        else if prefix:
             my b = text_box(f.roman, em_at f level, text)
             my atom = if raw == "mo form='prefix' movablelimits='true'": "limits" else: "op"
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
@@ -848,7 +906,7 @@ my open_element(f: metrics, p: frame, word: str) = case word.split ">":
 my add_space(f: metrics, p: frame, units: int) =
     if p.tag == "mtable": builtin::abort "expected matrix row"
     if p.tag == "mtr": builtin::abort "expected matrix cell"
-    my width = units * em_at(f, next_level p)
+    my width = std::int::div(units * em_at(f, next_level p) + 3, 6)
     my id = drawing::store "blank"
     my b = box {id:id,width:width,up:0,down:0,slot:(-1)}
     if p.tag == "mrow":
@@ -869,6 +927,9 @@ my open_child(f: metrics, p: frame, word: str) =
             "mo class='brace' stretchy='true'>⏞" -> "⏞"
             "mo stretchy='true'>_" -> "_"
             "mo stretchy='true'>‾" -> "‾"
+            "mo class='wide' stretchy='true'>̂" -> "widehat"
+            "mo class='wide' stretchy='true'>̃" -> "widetilde"
+            "mo stretchy='false'>̄" -> "̄"
             "mo stretchy='false'>̂" -> "̂"
             "mo stretchy='false'>̃" -> "̃"
             "mo stretchy='false'>⃗" -> "⃗"
@@ -928,8 +989,9 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if not skip and word.len > 0:
             my parent = $top
             my units = case word:
-                "mspace width='1em'/>" -> 1
-                "mspace width='2em'/>" -> 2
+                "mspace width='0.166667em'/>" -> 1
+                "mspace width='1em'/>" -> 6
+                "mspace width='2em'/>" -> 12
                 _ -> 0
             if units > 0 and not (expects_accent parent):
                 &top = add_space f parent units

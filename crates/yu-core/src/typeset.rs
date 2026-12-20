@@ -6,6 +6,8 @@ use unicode_linebreak::{BreakClass, BreakOpportunity, break_property, linebreaks
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+#[doc(hidden)]
+pub mod alphabet;
 pub mod deferred;
 mod joint;
 mod policy;

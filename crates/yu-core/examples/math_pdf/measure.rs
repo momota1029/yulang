@@ -12,7 +12,16 @@ pub const SYMBOLS: &str = concat!(
     "𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵",
     "𝔸𝔹𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄𝕆ℙ𝕊𝕋𝕌𝕍𝕎𝕏𝕐",
     "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹",
-    "–—↦"
+    "–—↦",
+    "↓△↑⟼⟹⟸⋊⊙⋄⊣",
+    "𝔄𝔅ℭ𝔇𝔈𝔉𝔊ℌℑ𝔍𝔎𝔏𝔐𝔑𝔒𝔓𝔔ℜ𝔖𝔗𝔘𝔙𝔚𝔛𝔜ℨ",
+    "𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧𝔨𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝔶𝔷",
+    "𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳",
+    "𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗",
+    "𝖺𝖻𝖼𝖽𝖾𝖿𝗀𝗁𝗂𝗃𝗄𝗅𝗆𝗇𝗈𝗉𝗊𝗋𝗌𝗍𝗎𝗏𝗐𝗑𝗒𝗓",
+    "𝟢𝟣𝟤𝟥𝟦𝟧𝟨𝟩𝟪𝟫",
+    "𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁𝒂𝒃𝒄𝒅𝒆𝒇𝒈𝒉𝒊𝒋𝒌𝒍𝒎𝒏𝒐𝒑𝒒𝒓𝒔𝒕𝒖𝒗𝒘𝒙𝒚𝒛",
+    "𝜞𝜟𝜣𝜦𝜩𝜫𝜮𝜰𝜱𝜳𝜴𝜶𝜷𝜸𝜹𝜺𝜻𝜼𝜽𝜾𝜿𝝀𝝁𝝂𝝃𝝄𝝅𝝆𝝇𝝈𝝉𝝊𝝋𝝌𝝍𝝎𝝐𝝑𝝒𝝓𝝔𝝕",
 );
 
 // All inputs fit an i16 coordinate or u16 advance. Round half away from zero.
@@ -30,7 +39,11 @@ pub struct Glyph {
     ink: [i32; 2],
 }
 
+#[path = "measure/script.rs"]
+mod script;
+
 pub struct Table {
+    pub script: Option<script::ScriptFace>,
     constants: [i32; 6],
     extra: Vec<i32>,
     pub glyphs: Vec<Glyph>,
@@ -306,8 +319,11 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
         let horizontal =
             i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
         let base = extra.len();
-        extra.resize(base + 4, 0);
-        for (k, ch) in ['⏞', '⏟', '→', '←'].into_iter().enumerate() {
+        extra.resize(base + 6, 0);
+        for (k, ch) in ['⏞', '⏟', '→', '←', '\u{302}', '\u{303}']
+            .into_iter()
+            .enumerate()
+        {
             let Some(id) = face.glyph_index(ch) else {
                 continue;
             };
@@ -367,7 +383,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             ]
             .map(|m| scale(m.value.into())),
         );
-        for ch in ['\u{0302}', '\u{0303}', '\u{20d7}'] {
+        for ch in ['\u{0302}', '\u{0303}', '\u{20d7}', '\u{0304}'] {
             let mark = face
                 .glyph_index(ch)
                 .filter(|id| id.0 != 0)
@@ -428,7 +444,9 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             ));
         }
         // Each glyph's attachment and extended-shape flag must immediately
-        // follow the ten decoration entries, including in older manuscripts.
+        // follow the eleven decoration entries, including in older manuscripts.
+        // Optional companion script face starts one word before the stack directory.
+        extra.push(-1);
         let stacks = i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
         extra.extend(stack_data);
         let corners = append_corners(
@@ -446,6 +464,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             i32::try_from(metrics + 4 * glyphs.len()).map_err(|_| "large MATH table")?;
     }
     Ok(Table {
+        script: None,
         constants: fraction,
         extra,
         glyphs,
