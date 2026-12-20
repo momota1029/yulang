@@ -11,21 +11,48 @@ impl Driver<'_> {
         mode: Rendering,
         parents: &mut Vec<String>,
     ) -> Check<Expr> {
+        self.render_constructor(value, site, mode, parents, false)
+            .map(|shown| shown.0)
+    }
+
+    // Carry the outer-space bit only when this value is a packet
+    // column. A dynamic carrier selects both parts in the same arm.
+    pub(in super::super::super) fn render_constructor(
+        &mut self,
+        value: &Data,
+        site: &Node,
+        mode: Rendering,
+        parents: &mut Vec<String>,
+        track: bool,
+    ) -> Check<(Expr, Option<Expr>)> {
         let (tag, arg) = match value {
-            Data::ListView(xs) => return self.render_view(xs, site, mode, parents),
+            Data::ListView(xs) => return self.render_view(xs, site, mode, parents, track),
             Data::Variant(i, origin) => {
                 let rendered = self.dispatch_variant(*i, origin.clone(), site, |d, v| {
-                    let e = d.show_constructor(&v, site, mode, parents)?;
-                    Ok(d.store(Base::Str, e))
+                    let shown = d.render_constructor(&v, site, mode, parents, track)?;
+                    Ok(d.store_constructor_rendering(shown))
                 })?;
-                return rendered.require(Base::Str, site);
+                return Self::read_constructor_rendering(rendered, track, site);
             }
             Data::Symbol(Tag::Symbol(_), _) => return Err(unsupported(site)),
             Data::Range(range) => {
-                return self.show_constructor(&self.range_value(range, site)?, site, mode, parents);
+                return self.render_constructor(
+                    &self.range_value(range, site)?,
+                    site,
+                    mode,
+                    parents,
+                    track,
+                );
             }
             Data::Symbol(tag, arg) => (tag, arg.as_deref()),
-            _ => return Ok(wrap(parents, self.render(value, site, mode)?, bare(value))),
+            _ => {
+                return Ok(wrap_shown(
+                    parents,
+                    self.render(value, site, mode)?,
+                    bit(bare(value)),
+                    track,
+                ));
+            }
         };
         if let Tag::Enum(key) = tag
             && self.types.unary(*key) != arg.is_some()
@@ -38,7 +65,7 @@ impl Driver<'_> {
             _ => (label.to_owned(), Rendering::Argument),
         };
         let Some(arg) = arg else {
-            return Ok(wrap(parents, text(&name), false));
+            return Ok(wrap_shown(parents, text(&name), bit(false), track));
         };
 
         parents.push(name);
@@ -47,7 +74,7 @@ impl Driver<'_> {
                 if self.attached.variants.contains_key(tag) =>
             {
                 let shape = self.shapes[&self.attached.variants[tag]].clone();
-                wrap(
+                wrap_shown(
                     parents,
                     self.render_record(
                         None,
@@ -56,7 +83,8 @@ impl Driver<'_> {
                         site,
                         inner,
                     )?,
-                    false,
+                    bit(false),
+                    track,
                 )
             }
             (Tag::Error(id), Data::Record(None, fields)) => {
@@ -64,10 +92,11 @@ impl Driver<'_> {
                     return Err(mismatch(site));
                 };
                 let labels = types.iter().map(|(label, _)| label);
-                wrap(
+                wrap_shown(
                     parents,
                     self.render_record(None, fields, labels, site, inner)?,
-                    false,
+                    bit(false),
+                    track,
                 )
             }
             // The packet is a tuple even for separate arguments. Only
@@ -76,22 +105,133 @@ impl Driver<'_> {
                 if matches!(tag,Tag::Error(id) if matches!(self.effects.catalog.signature(*id), Payload::Tuple(_)))
                     || matches!(tag,Tag::Enum(k) if self.types.view_branch(*k) || self.attached.variants.get(tag).is_some_and(|key| self.shapes[key].ordered.len()>1)) =>
             {
-                // Packet columns are scalars, paths or delimited products.
-                let grouped = items.iter().any(bare);
-                let mut parts = Vec::new();
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        parts.push(text(if grouped { ", " } else { " " }));
-                    }
-                    parts.push(self.render(item, site, inner)?);
-                }
-                wrap(parents, join(parts.into_iter()), grouped)
+                let (body, grouped) = self.render_constructor_columns(items, site, inner)?;
+                wrap_shown(parents, body, grouped, track)
             }
-            _ => self.show_constructor(arg, site, inner, parents)?,
+            _ => self.render_constructor(arg, site, inner, parents, track)?,
         };
         parents.pop();
         Ok(result)
     }
+
+    fn render_constructor_columns(
+        &mut self,
+        items: &[Data],
+        site: &Node,
+        mode: Rendering,
+    ) -> Check<(Expr, Expr)> {
+        let mut dynamic = Vec::new();
+        let mut known = false;
+        let mut painted = Vec::with_capacity(items.len());
+        for item in items {
+            let (part, exposed) =
+                self.render_constructor(item, site, mode, &mut Vec::new(), true)?;
+            painted.push(part);
+            match exposed.ok_or_else(|| mismatch(site))? {
+                Expr::Literal(Value::Bit(value)) => known |= value,
+                value => dynamic.push((value, bit(true))),
+            }
+        }
+        let grouped = if known || dynamic.is_empty() {
+            bit(known)
+        } else {
+            self.store(Base::Bool, Expr::Select(dynamic, Box::new(bit(false))))
+                .require(Base::Bool, site)?
+        };
+        let separator = match grouped {
+            Expr::Literal(Value::Bit(true)) => text(", "),
+            Expr::Literal(Value::Bit(false)) => text(" "),
+            _ => choose(grouped.clone(), text(", "), text(" ")),
+        };
+        let mut parts = Vec::new();
+        for part in painted {
+            if !parts.is_empty() {
+                parts.push(separator.clone());
+            }
+            parts.push(part);
+        }
+        let mut body = join(parts.into_iter());
+        if !matches!(grouped, Expr::Literal(_)) {
+            // A dynamic wrapper uses this body in both format branches.
+            // Keep the body in one slot rather than duplicating subtrees.
+            body = self.store(Base::Str, body).require(Base::Str, site)?;
+        }
+        Ok((body, grouped))
+    }
+
+    pub(in super::super::super) fn store_constructor_rendering(
+        &mut self,
+        (shown, exposed): (Expr, Option<Expr>),
+    ) -> Data {
+        let shown = self.store(Base::Str, shown);
+        match exposed {
+            None => shown,
+            Some(edge) => Data::Tuple(vec![shown, self.store(Base::Bool, edge)].into()),
+        }
+    }
+
+    pub(in super::super::super) fn read_constructor_rendering(
+        shown: Data,
+        track: bool,
+        site: &Node,
+    ) -> Check<(Expr, Option<Expr>)> {
+        if !track {
+            return Ok((shown.require(Base::Str, site)?, None));
+        }
+        let Data::Tuple(items) = shown else {
+            return Err(mismatch(site));
+        };
+        let [shown, exposed] = items.as_ref() else {
+            return Err(mismatch(site));
+        };
+        Ok((
+            shown.clone().require(Base::Str, site)?,
+            Some(exposed.clone().require(Base::Bool, site)?),
+        ))
+    }
+}
+
+fn bit(value: bool) -> Expr {
+    Expr::Literal(Value::Bit(value))
+}
+
+fn choose(test: Expr, yes: Expr, no: Expr) -> Expr {
+    Expr::Branch(Box::new(test), Box::new(yes), Box::new(no))
+}
+
+fn wrap_shown(
+    parents: &[String],
+    content: Expr,
+    exposed: Expr,
+    track: bool,
+) -> (Expr, Option<Expr>) {
+    let odd = !parents.len().is_multiple_of(2);
+    let (wrapped, exposed) = match exposed {
+        Expr::Literal(Value::Bit(space)) => (
+            wrap(parents, content, space),
+            track.then(|| bit(space ^ odd)),
+        ),
+        expression => {
+            let wrapped = if parents.is_empty() {
+                content
+            } else {
+                choose(
+                    expression.clone(),
+                    wrap(parents, content.clone(), true),
+                    wrap(parents, content, false),
+                )
+            };
+            let exposed = track.then(|| {
+                if odd {
+                    choose(expression, bit(false), bit(true))
+                } else {
+                    expression
+                }
+            });
+            (wrapped, exposed)
+        }
+    };
+    (wrapped, exposed)
 }
 
 // The name in a named record precedes its opening brace. Spaces in

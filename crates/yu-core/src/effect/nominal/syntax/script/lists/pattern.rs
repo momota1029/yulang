@@ -349,7 +349,8 @@ impl Driver<'_> {
         site: &Node,
         mode: product::Rendering,
         parents: &mut Vec<String>,
-    ) -> Check<Expr> {
+        track: bool,
+    ) -> Check<(Expr, Option<Expr>)> {
         let owner = self.types.owner(VIEW).ok_or_else(|| mismatch(site))?;
         let mut exits = Vec::new();
         let len = Plan::view_shape(0).length(self, xs, site)?;
@@ -377,8 +378,8 @@ impl Driver<'_> {
             };
             let key = crate::effect::nominal::Key { owner, tag };
             let value = Data::Symbol(Tag::Enum(key), payload.map(Rc::new));
-            let text = self.show_constructor(&value, site, mode, parents)?;
-            let mut result = self.store(Base::Str, text);
+            let shown = self.render_constructor(&value, site, mode, parents, track)?;
+            let mut result = self.store_constructor_rendering(shown);
             if let Some(branch) = gate {
                 exits.push((branch, self.steps.len(), result));
                 self.steps.push(Step::Jump(usize::MAX));
@@ -388,7 +389,7 @@ impl Driver<'_> {
                     self.patch(exit);
                     result = self.merge(branch, value, result, site)?;
                 }
-                return result.require(Base::Str, site);
+                return Self::read_constructor_rendering(result, track, site);
             }
         }
         Err(mismatch(site))

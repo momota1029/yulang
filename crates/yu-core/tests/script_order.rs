@@ -366,6 +366,60 @@ err "two words"
 }
 
 #[test]
+fn constructor_packets_use_the_selected_childs_outer_spacing() {
+    let source = r#"enum box:
+    empty
+    full int
+enum pair:
+    duo box int
+enum parcel:
+    pack pair int
+my choose b = if b: box::full 7 else: box::empty
+my full = pair::duo(choose true, 3)
+my empty = pair::duo(choose false, 3)
+full
+empty
+parcel::pack(full, 9)
+parcel::pack(empty, 9)
+say (full, empty)
+say full.debug"#;
+    let (roots, output) = run(source);
+    assert_eq!(
+        roots,
+        [
+            "pair::duo(box::full 7, 3)",
+            "pair::duo box::empty 3",
+            "parcel::pack pair::duo(box::full 7, 3) 9",
+            "parcel::pack(pair::duo box::empty 3, 9)",
+            "()",
+            "()"
+        ]
+    );
+    assert_eq!(
+        output,
+        "(duo(full 7, 3), duo empty 3)\npair::duo(box::full 7, 3)\n"
+    );
+}
+
+#[test]
+fn dynamic_view_observation_keeps_the_selected_constructor() {
+    let source = r#"my choose b = std::data::list::view_raw (if b: [7,8] else: [])
+opt::just(choose true)
+opt::just(choose false)
+say (choose true)"#;
+    let (roots, output) = run(source);
+    assert_eq!(
+        roots,
+        [
+            "opt::just(list_view::node [7] [8])",
+            "opt::just list_view::empty",
+            "()"
+        ]
+    );
+    assert_eq!(output, "node [7] [8]\n");
+}
+
+#[test]
 fn error_packets_distinguish_argument_lists_from_tuple_values() {
     let src = r#"error issue:
     pair int str

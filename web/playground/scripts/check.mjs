@@ -459,6 +459,33 @@ assert.equal(caseDefault.error, null);
 assert.deepEqual(caseDefault.roots, ["3", "9", "-1"]);
 assert.equal(caseDefault.stdout, "2\n");
 
+const nestedConstructorPacket = run(`enum box:
+    empty
+    full int
+enum pair:
+    duo box int
+enum parcel:
+    pack pair int
+my choose b = if b: box::full 7 else: box::empty
+my full = pair::duo(choose true, 3)
+my empty = pair::duo(choose false, 3)
+full
+empty
+parcel::pack(full, 9)
+parcel::pack(empty, 9)
+say (full, empty)
+say full.debug`);
+assert.equal(nestedConstructorPacket.error, null);
+assert.deepEqual(nestedConstructorPacket.roots, [
+  "pair::duo(box::full 7, 3)",
+  "pair::duo box::empty 3",
+  "parcel::pack pair::duo(box::full 7, 3) 9",
+  "parcel::pack(pair::duo box::empty 3, 9)",
+  "()",
+  "()",
+]);
+assert.equal(nestedConstructorPacket.stdout, "(duo(full 7, 3), duo empty 3)\npair::duo(box::full 7, 3)\n");
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99
