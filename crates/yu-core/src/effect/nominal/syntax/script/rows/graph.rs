@@ -22,29 +22,31 @@ pub(super) type Id = usize;
 pub(super) type PortMap<V> = rustc_hash::FxHashMap<Id, V>;
 type PortSet = rustc_hash::FxHashSet<Id>;
 
-// Deduplicate incoming value edges in first-occurrence order. Ports
-// created during shape expansion have no entry in the initial index.
+// Deduplicate incoming value edges in first-occurrence order. Keep the
+// first source in a dense slot even for ports created by shape expansion.
 struct Incoming {
     first: Vec<Id>,
-    extra: HashSet<(Id, Id)>,
+    extra: rustc_hash::FxHashSet<(Id, Id)>,
 }
 
 impl Incoming {
     fn new(ports: usize) -> Self {
         Self {
             first: vec![Id::MAX; ports],
-            extra: HashSet::new(),
+            extra: Default::default(),
         }
     }
 
     fn insert(&mut self, s: Id, t: Id) -> bool {
-        match self.first.get_mut(t) {
-            Some(slot) if *slot == Id::MAX => {
-                *slot = s;
-                true
-            }
-            Some(&mut prev) if prev == s => false,
-            _ => self.extra.insert((s, t)),
+        if t >= self.first.len() {
+            self.first.resize(t + 1, Id::MAX);
+        }
+        let first = &mut self.first[t];
+        if *first == Id::MAX {
+            *first = s;
+            true
+        } else {
+            *first != s && self.extra.insert((s, t))
         }
     }
 

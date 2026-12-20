@@ -268,27 +268,32 @@ impl Classes {
         // Non-roots were cleared during union. Count each occurrence
         // of a shared child, including repeated fields.
         let mut degree = vec![0usize; self.len()];
+        let mut stack = Vec::new();
         for (i, head) in self.shape.iter().enumerate() {
             match head {
                 Shape::Conflict => return None,
                 Shape::Unknown => continue,
-                _ => self.children(i, |k| degree[self.parent[k]] += 1),
+                _ => {
+                    stack.push(i);
+                    self.children(i, |k| degree[self.parent[k]] += 1);
+                }
             }
         }
-        let has_children = |i| !matches!(self.shape[i], Shape::Unknown);
-        let mut stack: Vec<_> = (0..self.len())
-            .filter(|&i| has_children(i) && degree[i] == 0)
-            .collect();
+        // Only structured representatives can lie on a cycle. Filter the
+        // compact list of heads and count them as they leave the queue.
+        let mut remaining = stack.len();
+        stack.retain(|&i| degree[i] == 0);
         while let Some(i) = stack.pop() {
+            remaining -= 1;
             self.children(i, |k| {
                 let j = self.parent[k];
                 degree[j] -= 1;
-                if degree[j] == 0 && has_children(j) {
+                if degree[j] == 0 && !matches!(self.shape[j], Shape::Unknown) {
                     stack.push(j);
                 }
             });
         }
-        degree.iter().all(|&n| n == 0).then_some(())
+        (remaining == 0).then_some(())
     }
 }
 

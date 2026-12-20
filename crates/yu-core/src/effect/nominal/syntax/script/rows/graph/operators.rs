@@ -54,7 +54,7 @@ fn incompatible_order(lower: Bound) -> bool {
 impl Graph {
     // §6.2. Use the premises inferred from the implementation body.
     // Both operands share the same nominal head and parameter ports.
-    fn expand_equality(&mut self, shapes: &shape::Classes, carriers: &mut HashMap<Id, Arithmetic>) {
+    fn expand_equality(&mut self, shapes: &shape::Classes, carriers: &mut PortMap<Arithmetic>) {
         let mut derived = std::collections::BTreeMap::new();
         for &(source, target) in &self.pending {
             if carriers.get(&target) == Some(&Arithmetic::Eq)
@@ -136,9 +136,8 @@ impl Graph {
         {
             return Some(());
         }
-        let mut carriers: HashMap<_, _> =
-            self.operators.iter().map(|&(i, _, op)| (i, op)).collect();
-        let mut mixed = HashSet::new();
+        let mut carriers: PortMap<_> = self.operators.iter().map(|&(i, _, op)| (i, op)).collect();
+        let mut mixed = PortSet::default();
         if !self.lists.is_empty() {
             for &(s, t) in &self.pending {
                 if carriers.contains_key(&t)
