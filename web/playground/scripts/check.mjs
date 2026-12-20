@@ -496,6 +496,25 @@ for (const badAlias of [
   assert.equal(badAlias.slice(issue.start, issue.end).trim(), "as x");
 }
 
+const recordConstructorSpacing = run(`struct point (int,int)
+struct quoted {value:str,ignored:int} derives Debug via value
+struct delegated {value:opt int,ignored:int} derives Debug via value
+my wrap b = delegated {value:(if b: opt::just 7 else: opt::nil),ignored:0}
+ok (point(3,4))
+ok (quoted {value:"two words",ignored:0})
+ok (wrap true)
+ok (wrap false)
+say (ok (point(3,4)))`);
+assert.equal(recordConstructorSpacing.error, null);
+assert.deepEqual(recordConstructorSpacing.roots, [
+  "result::ok point(3, 4)",
+  'result::ok "two words"',
+  "result::ok(opt::just 7)",
+  "result::ok opt::nil",
+  "()",
+]);
+assert.equal(recordConstructorSpacing.stdout, "ok point(3, 4)\n");
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99

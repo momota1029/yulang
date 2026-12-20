@@ -456,8 +456,114 @@ pub(super) fn named_record_after_row(ty: &Node) -> Option<Node> {
     Some(record)
 }
 
+pub(super) enum QuotedRecord<'a> {
+    Via(&'a Data),
+    Direct(RecordForm<'a>),
+}
+
+pub(super) enum RecordForm<'a> {
+    Path(&'a Fields),
+    Declared {
+        name: &'a str,
+        fields: &'a Fields,
+        shape: Rc<attached::Shape>,
+    },
+}
+
 impl Driver<'_> {
+    pub(super) fn quoted_record<'a>(
+        &self,
+        value: &'a Data,
+        site: &Node,
+        mode: Rendering,
+    ) -> Check<Option<QuotedRecord<'a>>> {
+        let Data::Record(Some(owner), fields) = value else {
+            return Ok(None);
+        };
+        if mode == Rendering::Display {
+            return Ok(None);
+        }
+        if owner == text::PATH {
+            return Ok(Some(QuotedRecord::Direct(RecordForm::Path(fields))));
+        }
+        if !self.bundled.visible(owner, site) {
+            return Ok(None);
+        }
+        let shape = self
+            .shapes
+            .get(owner)
+            .ok_or_else(|| unsupported(site))?
+            .clone();
+        if let Some(attached::DebugPlan::Via(key)) = self
+            .attached
+            .layouts
+            .get(owner)
+            .and_then(|l| l.debug.as_ref())
+        {
+            return Ok(Some(QuotedRecord::Via(&fields[key])));
+        }
+        Ok(Some(QuotedRecord::Direct(RecordForm::Declared {
+            name: owner.rsplit("::").next().unwrap(),
+            fields,
+            shape,
+        })))
+    }
+
+    // Return the visible space together with the representation that
+    // produces it. Constructors can then choose their own separators
+    // without classifying records by name or inspecting rendered text.
+    pub(super) fn render_record_form(
+        &mut self,
+        form: RecordForm<'_>,
+        site: &Node,
+        mode: Rendering,
+    ) -> Check<(Expr, bool)> {
+        match form {
+            RecordForm::Path(fields) => {
+                let path = self.path_text(fields, site)?;
+                Ok((self.render(&path, site, mode)?, false))
+            }
+            RecordForm::Declared {
+                name,
+                fields,
+                shape,
+            } if shape.positional => {
+                let mut parts = vec![text(&format!("{name}("))];
+                for (i, (key, _)) in shape.ordered.iter().enumerate() {
+                    if i > 0 {
+                        parts.push(text(", "));
+                    }
+                    parts.push(self.render(&fields[key], site, mode)?);
+                }
+                parts.push(text(")"));
+                Ok((join(parts.into_iter()), false))
+            }
+            RecordForm::Declared {
+                name,
+                fields,
+                shape,
+            } => {
+                let shown = self.render_record(
+                    Some(name),
+                    fields,
+                    shape.ordered.iter().map(|(label, _)| label),
+                    site,
+                    mode,
+                )?;
+                Ok((shown, true))
+            }
+        }
+    }
+
     pub(super) fn render(&mut self, value: &Data, site: &Node, mode: Rendering) -> Check<Expr> {
+        if let Some(record) = self.quoted_record(value, site, mode)? {
+            return match record {
+                QuotedRecord::Via(field) => self.render(field, site, mode),
+                QuotedRecord::Direct(form) => self
+                    .render_record_form(form, site, mode)
+                    .map(|(shown, _)| shown),
+            };
+        }
         let quoted = mode != Rendering::Display;
         match value {
             Data::Variant(i, origin) => {
@@ -502,46 +608,6 @@ impl Driver<'_> {
             }
             Data::Scalar(Base::Str, e) => Ok(e.clone()),
             Data::Scalar(_, e) | Data::Inferred(e, _) => Ok(Expr::Display(Box::new(e.clone()))),
-            Data::Record(Some(owner), fields) if quoted && owner == text::PATH => {
-                let path = self.path_text(fields, site)?;
-                self.render(&path, site, mode)
-            }
-            Data::Record(Some(owner), fields) if quoted && self.bundled.visible(owner, site) => {
-                // A root observation must not run arbitrary user methods or
-                // perform their effects. Use declaration order for the data.
-                let shape = self
-                    .shapes
-                    .get(owner)
-                    .ok_or_else(|| unsupported(site))?
-                    .clone();
-                let name = owner.rsplit("::").next().unwrap();
-                if let Some(attached::DebugPlan::Via(key)) = self
-                    .attached
-                    .layouts
-                    .get(owner)
-                    .and_then(|l| l.debug.as_ref())
-                {
-                    return self.render(&fields[key], site, mode);
-                }
-                if shape.positional {
-                    let mut parts = vec![text(&format!("{name}("))];
-                    for (i, (key, _)) in shape.ordered.iter().enumerate() {
-                        if i > 0 {
-                            parts.push(text(", "));
-                        }
-                        parts.push(self.render(&fields[key], site, mode)?);
-                    }
-                    parts.push(text(")"));
-                    return Ok(join(parts.into_iter()));
-                }
-                self.render_record(
-                    Some(name),
-                    fields,
-                    shape.ordered.iter().map(|(label, _)| label),
-                    site,
-                    mode,
-                )
-            }
             Data::Record(None, fields) => {
                 let mode = if quoted { mode } else { Rendering::Argument };
                 let mut labels = fields.keys().collect::<Vec<_>>();

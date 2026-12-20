@@ -420,6 +420,42 @@ say (choose true)"#;
 }
 
 #[test]
+fn constructor_spacing_follows_the_rendered_record_form() {
+    let source = r#"struct point (int,int)
+struct named {x:int,y:int}
+struct quoted {value:str,ignored:int} derives Debug via value
+struct delegated {value:opt int,ignored:int} derives Debug via value
+enum packet:
+    pair point int
+my wrap b = delegated {value:(if b: opt::just 7 else: opt::nil),ignored:0}
+ok (point(3,4))
+ok (named {x:3,y:4})
+ok (quoted {value:"two words",ignored:0})
+ok (wrap true)
+ok (wrap false)
+packet::pair(point(3,4),5)
+say (ok (point(3,4)))
+say (ok (wrap true))
+say (ok (wrap false))"#;
+    let (roots, output) = run(source);
+    assert_eq!(
+        roots,
+        [
+            "result::ok point(3, 4)",
+            "result::ok(named { x: 3, y: 4 })",
+            r#"result::ok "two words""#,
+            "result::ok(opt::just 7)",
+            "result::ok opt::nil",
+            "packet::pair point(3, 4) 5",
+            "()",
+            "()",
+            "()"
+        ]
+    );
+    assert_eq!(output, "ok point(3, 4)\nok(just 7)\nok nil\n");
+}
+
+#[test]
 fn error_packets_distinguish_argument_lists_from_tuple_values() {
     let src = r#"error issue:
     pair int str

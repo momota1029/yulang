@@ -1,6 +1,6 @@
 //! §7.6. Keep the outer constructors pending until the selected arm
 //! tells us which spaces will be exposed. No rendered string is parsed.
-use super::super::super::product::{Rendering, append, join, text};
+use super::super::super::product::{QuotedRecord, Rendering, append, join, text};
 use super::*;
 
 impl Driver<'_> {
@@ -46,12 +46,21 @@ impl Driver<'_> {
             }
             Data::Symbol(tag, arg) => (tag, arg.as_deref()),
             _ => {
-                return Ok(wrap_shown(
-                    parents,
-                    self.render(value, site, mode)?,
-                    bit(bare(value)),
-                    track,
-                ));
+                return match self.quoted_record(value, site, mode)? {
+                    Some(QuotedRecord::Via(field)) => {
+                        self.render_constructor(field, site, mode, parents, track)
+                    }
+                    Some(QuotedRecord::Direct(form)) => {
+                        let (shown, space) = self.render_record_form(form, site, mode)?;
+                        Ok(wrap_shown(parents, shown, bit(space), track))
+                    }
+                    None => Ok(wrap_shown(
+                        parents,
+                        self.render(value, site, mode)?,
+                        bit(false),
+                        track,
+                    )),
+                };
             }
         };
         if let Tag::Enum(key) = tag
@@ -232,12 +241,6 @@ fn wrap_shown(
         }
     };
     (wrapped, exposed)
-}
-
-// The name in a named record precedes its opening brace. Spaces in
-// strings, tuples, lists and anonymous records are already delimited.
-fn bare(value: &Data) -> bool {
-    matches!(value, Data::Record(Some(owner), _) if owner != super::super::super::text::PATH)
 }
 
 // Each application flips the bit: parentheses hide the inner spaces,
