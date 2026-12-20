@@ -270,3 +270,69 @@ fn cached_dependencies_still_have_a_transitive_size_bound() {
     assert_eq!(d["map"]["math"]["formulas"][1]["reason"], "math limit");
     assert_eq!(d["map"]["math"]["definitions"].as_array().unwrap().len(), 4);
 }
+
+#[test]
+fn remarks_and_exercises_render_without_numbering_starred_examples() {
+    let tex = r"\section{Test}
+\begin{rem}\label{obs}See $\int_0^1 x$.\end{rem}
+\begin{example*}Check $\sum_{i=1}^n x_i$.\end{example*}
+\begin{exercise}Recall \ref{obs}.\end{exercise}";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r"\remark:texref2{"), "{yu}");
+    assert!(yu.contains(r"\ref:texref2;"));
+    assert!(yu.contains(r"\exercise{") && !yu.contains(r"\example{"));
+    assert!(yu.contains("例　Check"));
+    assert!(
+        d["map"]["math"]["formulas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["reason"].is_null())
+    );
+}
+
+#[test]
+fn full_frame_import_preserves_styles_and_each_formula_span() {
+    let tex = r"\documentclass[aspectratio=169,10pt]{beamer}
+\setbeamersize{text margin left=.7cm,text margin right=8mm}
+\begin{document}
+\begin{frame}{Title}
+\small
+\begin{enumerate}
+\item First $x$.
+\item Again $x$.
+\end{enumerate}
+\end{frame}
+\begin{frame}{Two columns}
+\begin{columns}
+\column{.48\textwidth}Left
+\column{.48\textwidth}Right
+\end{columns}
+\end{frame}
+\end{document}";
+    let d = Request {
+        source: tex.into(),
+        section: None,
+        path: Some("talk.tex".into()),
+        draft_path: Some("talk.yu".into()),
+    }
+    .convert_document()
+    .unwrap();
+    let yu = d["source"].as_str().unwrap();
+    verify(&d["map"], tex, yu).unwrap();
+    assert!(yu.contains("use std::mark::beamer::*"));
+    assert!(
+        yu.contains("write_configured 10 20 23 4 manuscript::get()"),
+        "{yu}"
+    );
+    assert_eq!(yu.matches(r"\tex_fit(9)").count(), 2, "{yu}");
+    assert_eq!(yu.matches(r"\place(").count(), 2);
+    assert!(yu.contains("1． First") && yu.contains("2． Again"));
+    let math = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(math.len(), 2);
+    for f in math {
+        assert_eq!(part(tex, f, ""), "$x$");
+        assert_eq!(part(yu, f, "yu_"), "$ x $");
+    }
+}

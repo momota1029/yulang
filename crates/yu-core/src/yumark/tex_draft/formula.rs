@@ -59,6 +59,7 @@ enum End {
     Dollar,
     Fence { open: char, scalable: bool },
     Array,
+    Paired(&'static str, bool),
 }
 
 const UNSUPPORTED: &str = "unsupported syntax";
@@ -159,6 +160,40 @@ impl<'s> Formula<'s, '_> {
         Ok(closed)
     }
 
+    fn paired(&mut self, name: &str, scalable: bool, depth: usize) -> Result<(), String> {
+        let (close, left, right) = match name {
+            "lVert" => ("rVert", "lr(|| ", " ||)"),
+            "lvert" => ("rvert", "abs(", ")"),
+            "langle" => ("rangle", "lr(⟨", "⟩)"),
+            "lfloor" => ("rfloor", "lr(⌊", "⌋)"),
+            "lceil" => ("rceil", "lr(⌈", "⌉)"),
+            "Vert" if scalable => ("Vert", "lr(|| ", " ||)"),
+            "vert" if scalable => ("vert", "abs(", ")"),
+            _ => return Err(UNSUPPORTED.into()),
+        };
+        self.emit(left);
+        self.row(End::Paired(close, scalable), depth + 1)?;
+        self.emit(right);
+        Ok(())
+    }
+
+    fn take_command(&mut self, name: &str) -> Result<bool, String> {
+        if let Some(tail) = self
+            .rest()
+            .strip_prefix('\\')
+            .and_then(|s| s.strip_prefix(name))
+            && !tail.starts_with(|c: char| c.is_ascii_alphabetic())
+        {
+            if (self.lookup)(name)?.is_some() {
+                return Err(UNSUPPORTED.into());
+            }
+            self.at += 1 + name.len();
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
     fn array(&mut self, depth: usize) -> Result<(), String> {
         self.space();
         if !self.consume("{l}") || (self.lookup)("end")?.is_some() {
@@ -189,6 +224,22 @@ impl<'s> Formula<'s, '_> {
                 End::Argument | End::Brace => self.consume("}"),
                 End::Dollar => self.consume("$"),
                 End::Fence { open, scalable } => self.close_fence(open, scalable, comma)?,
+                End::Paired(close, true) => {
+                    if self.take_command("right")? {
+                        self.space();
+                        if !(if close == "|" {
+                            self.consume("|")
+                        } else {
+                            self.take_command(close)?
+                        }) {
+                            return Err(UNSUPPORTED.into());
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                End::Paired(close, false) => self.take_command(close)?,
                 End::Array => self.consume(r"\\") || self.consume(r"\end{array}"),
             };
             if done {
@@ -345,6 +396,7 @@ impl<'s> Formula<'s, '_> {
                 self.emit(")");
             }
             "text" => self.text(depth)?,
+            "lvert" | "lVert" | "langle" | "lfloor" | "lceil" => self.paired(name, false, depth)?,
             "left" => {
                 self.space();
                 let open = if self.consume("(") {
@@ -353,7 +405,19 @@ impl<'s> Formula<'s, '_> {
                     '['
                 } else if self.consume(r"\{") {
                     '{'
+                } else if self.consume("|") {
+                    self.emit("abs(");
+                    self.row(End::Paired("|", true), depth + 1)?;
+                    self.emit(")");
+                    return Ok(());
                 } else {
+                    for pair in [
+                        "lvert", "lVert", "vert", "Vert", "langle", "lfloor", "lceil",
+                    ] {
+                        if self.take_command(pair)? {
+                            return self.paired(pair, true, depth);
+                        }
+                    }
                     return Err(format!("unsupported syntax: {command}"));
                 };
                 self.fence(open, true, depth)?;

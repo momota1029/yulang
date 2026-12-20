@@ -129,3 +129,36 @@ fn unsupported_formulas_fail_as_a_unit() {
     assert_eq!(simple(&"a".repeat(4097)).unwrap_err(), "math limit");
     assert_eq!(simple(&"(".repeat(99)).unwrap_err(), "math limit");
 }
+
+#[test]
+fn operators_and_vertical_pairs_keep_scripts_and_delimiters() {
+    for (tex, expected) in [
+        (
+            r"\sum_{i=1}^n x_i+\prod_i x_i",
+            "sum_(i=1)^n x_i+product_i x_i",
+        ),
+        (
+            r"\int_0^1\log(x)\sin x",
+            r#"integral_0^1 op("log")(x)op("sin")x"#,
+        ),
+        (r"\ell_1,\ldots,\ell_n", "ℓ_1,…,ℓ_n"),
+        (r"\lVert x-\lvert y\rvert\rVert", "lr(|| x-abs(y) ||)"),
+        (r"\left\langle x,y\right\rangle", "lr(⟨x,y⟩)"),
+        (r"\left|x\right|", "abs(x)"),
+        (r"\lfloor x\rfloor", "lr(⌊x⌋)"),
+    ] {
+        assert_eq!(simple(tex).unwrap(), expected, "{tex}");
+    }
+    for invalid in [
+        r"\lVert x\rvert",
+        r"\left\langle x\rangle",
+        r"\lvert x\rvertx",
+        r"\left|x\right\Vert",
+    ] {
+        assert!(simple(invalid).is_err(), "{invalid}");
+    }
+    let hidden = translate(r"\lVert x\rVert", false, &mut |name| {
+        Ok((name == "rVert").then_some(0))
+    });
+    assert!(hidden.is_err());
+}

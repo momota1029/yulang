@@ -5,11 +5,13 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::tex_map::math::{Formula, Math};
+mod beamer;
 mod formula;
 mod inline;
 mod macros;
 mod math;
 mod scan;
+mod slides;
 
 #[derive(Clone, Serialize)]
 struct Section<'a> {
@@ -40,15 +42,17 @@ pub(super) fn render(
     if blocks.is_empty() {
         return Err("empty section");
     }
+    let slides = whole && blocks.iter().any(slides::is_frame);
     let mut render = Renderer {
         tex,
         catalog: macros::Catalog::read(preamble),
+        style: beamer::Style::read(preamble),
         ..Renderer::default()
     };
     let equations: Vec<_> = blocks
         .iter_mut()
         .map(|b| {
-            if b.kind != "equation" {
+            if slides || b.kind != "equation" {
                 return None;
             }
             let translated = render.catalog.translate(b.text);
@@ -64,7 +68,7 @@ pub(super) fn render(
                 .labels
                 .entry(key)
                 .and_modify(|v| *v = None)
-                .or_insert_with(|| block.numbered.then(|| format!("texref{}", i + 1)));
+                .or_insert_with(|| (!slides && block.numbered).then(|| format!("texref{}", i + 1)));
         }
     }
     let mut items = Vec::new();
@@ -73,13 +77,20 @@ pub(super) fn render(
         render.item = items.len();
         let start = body.len();
         let label = block.label.and_then(|k| render.labels[k].clone());
-        render.block(&mut body, &block, label.as_deref(), section.level, equation);
+        if slides {
+            render.slide_block(&mut body, &block);
+        } else {
+            render.block(&mut body, &block, label.as_deref(), section.level, equation);
+        }
         body.push_str("\n\n");
         let mut item = json!({
             "start":at+block.start, "end":at+block.start+block.original.len(),
             "yu_start":start, "yu_end":body.len(), "kind":block.kind,
             "original":block.original,
         });
+        if slides && slides::is_frame(&block) {
+            item["kind"] = json!("frame");
+        }
         if let Some(k) = block.label {
             item["label"] = json!(k);
             item["target"] = json!(label);
@@ -94,8 +105,12 @@ pub(super) fn render(
         items.push(item);
     }
     let mut source = String::from(
-        "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\nuse std::mark::ams::theorem::*\nuse std::mark::bibliography::*\nuse std::mark::article::*\n\nmy tex_literal(s: str) = (paper {site:\"\",}).render_inline s\n",
+        "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\nuse std::mark::ams::theorem::*\nuse std::mark::bibliography::*\nuse std::mark::article::*\n",
     );
+    if slides {
+        source.push_str("use std::mark::beamer::*\n\nmy tex_fit(n: int, d: _ -> [typography] rows) = with_size(fragment d, n)\n");
+    }
+    source.push_str("\nmy tex_literal(s: str) = (paper {site:\"\",}).render_inline s\n");
     let definitions = render.catalog.emit(&mut source, &render.formulas);
     if !render.keys.is_empty() {
         source.push_str("my tex_books = [\n");
@@ -103,15 +118,24 @@ pub(super) fn render(
             source.push_str(&format!("    entry \"{key}\" \"[TeX] {key}\",\n"));
         }
         source.push_str("]\n");
-        body.push_str("\\bibliography(tex_books)\n");
+        if slides {
+            body.push_str("\\slide[References]{\n\\bibliography(tex_books)\n}\n");
+        } else {
+            body.push_str("\\bibliography(tex_books)\n");
+        }
     }
-    if whole {
+    if whole && !slides {
         // A long section title is valid body text but may not fit in a
         // single running head. Keep the article grid and only print folios.
         source.push_str("my tex_grid = a4 {} 42 1\n");
     }
-    source.push_str("write_article manuscript::get()\n\n...\n\n");
-    if whole {
+    if slides {
+        source.push_str(&render.style.writer());
+        source.push_str(" manuscript::get()\n\n...\n\n");
+    } else {
+        source.push_str("write_article manuscript::get()\n\n...\n\n");
+    }
+    if whole && !slides {
         source.push_str(
             "\\page_setup(area=measure_grid tex_grid, position=\"center\", stock tex_grid {})\n\n",
         );
@@ -136,6 +160,7 @@ pub(super) fn render(
 struct Renderer<'a> {
     tex: &'a str,
     catalog: macros::Catalog<'a>,
+    style: beamer::Style,
     item: usize,
     formulas: Vec<Formula>,
     labels: BTreeMap<&'a str, Option<String>>,
@@ -177,8 +202,19 @@ impl Renderer<'_> {
             if b.numbered || name == "proof" {
                 out.push_str(&format!("\\{name}{id}{{\n"));
             } else {
-                self.literal(out, b.kind);
-                out.push(' ');
+                // The draft uses the Japanese article class. A starred
+                // statement must not advance its next numbered neighbour.
+                out.push_str(match name {
+                    "definition" => "定義　",
+                    "theorem" => "定理　",
+                    "lemma" => "補題　",
+                    "proposition" => "命題　",
+                    "corollary" => "系　",
+                    "remark" => "注意　",
+                    "example" => "例　",
+                    "exercise" => "演習　",
+                    _ => unreachable!("known statement"),
+                });
             }
             if let Some(title) = b.title {
                 out.push('（');

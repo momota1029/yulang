@@ -157,6 +157,9 @@ fn statement(kind: &str) -> Option<&'static str> {
         "lemma" | "lem" => "lemma",
         "proposition" | "prop" => "proposition",
         "corollary" | "cor" => "corollary",
+        "remark" | "rem" => "remark",
+        "example" => "example",
+        "exercise" => "exercise",
         "proof" => "proof",
         _ => return None,
     })

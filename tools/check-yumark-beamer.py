@@ -1,0 +1,75 @@
+"""End-to-end Beamer import with actual row heights, size switches and provenance."""
+import argparse
+import json
+from pathlib import Path
+import os
+import re
+import subprocess
+import tempfile
+from zipfile import ZipFile
+from xml.etree.ElementTree import fromstring
+
+from yumark_beamer import migrate
+
+
+def check(canvas, yulang, fonts):
+    tex = (r"""\documentclass[aspectratio=169,11pt]{beamer}
+\begin{document}
+\begin{frame}{A}
+\small Alpha $x$.
+\end{frame}
+\begin{frame}{B}
+\scriptsize
+""" + "\n\n".join(rf"Row {i} and $x$." for i in range(36)) + r"""
+\end{frame}
+\begin{frame}{C}
+A short conclusion.
+\end{frame}
+\end{document}
+""")
+    source, output = Path("talk.tex"), Path("talk.yu")
+    source.write_bytes(tex.encode())
+    m = migrate(canvas, fonts, source, output)
+    assert source.read_bytes() == tex.encode()
+    assert json.loads(Path("talk.yu.map.json").read_bytes()) == m
+    assert m["draft"]["review"] == "pending"
+    data = output.read_bytes()
+    frames = [r for r in m["items"] if r["kind"] == "frame"]
+    assert len(frames) == 3
+    assert ["frame split (height)" in r.get("review", []) for r in frames] == [False, True, False]
+    assert data[frames[1]["yu_start"]:frames[1]["yu_end"]].count(b"\\slide[") == 2
+    assert len(m["math"]["formulas"]) == 37
+    for f in m["math"]["formulas"]:
+        assert data[f["yu_start"]:f["yu_end"]] == b"$ x $"
+    try:
+        migrate(canvas, fonts, source, output)
+    except FileExistsError:
+        pass
+    else:
+        raise AssertionError("must not replace existing draft")
+    assert data == output.read_bytes()
+    for suffix in ("pptx", "pdf", "tex"):
+        subprocess.run([yulang, output, "-o", "out."+suffix], check=True)
+    assert Path("out.pdf").read_bytes().startswith(b"%PDF-")
+    exported = Path("out.tex").read_text()
+    assert "paperwidth=160mm,paperheight=90mm" in exported
+    assert "\\fontsize{8bp}" in exported and "\\fontsize{10bp}" in exported
+    with ZipFile("out.pptx") as archive:
+        size = fromstring(archive.read("ppt/presentation.xml")).find("{*}sldSz")
+        assert (size.get("cx"), size.get("cy")) == ("5760000", "3240000")
+        slides = [f for f in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", f)]
+        assert len(slides) == 4
+        content = b"".join(archive.read(f) for f in slides)
+        assert all(f'sz="{pt}00"'.encode() in content for pt in (8, 10, 11, 14))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("canvas", type=Path)
+    parser.add_argument("yulang", type=Path)
+    args = parser.parse_args()
+    canvas, yulang = args.canvas.resolve(), args.yulang.resolve()
+    fonts = Path(os.environ["YUMARK_FONTS"]).resolve()
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        check(canvas, yulang, fonts)
