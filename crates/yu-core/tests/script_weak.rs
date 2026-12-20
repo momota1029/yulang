@@ -359,3 +359,13 @@ if flag 0: a true + b "B" else: 0"#;
     assert!(!std::sync::Arc::ptr_eq(a, same));
     assert_eq!(image.run(&mut Vec::new(), 100).unwrap(), ["42"]);
 }
+
+#[test]
+fn nested_literal_keeps_one_open_element_across_bindings() {
+    let src = "my r=[[3,6]]\nmy alias=r\nmy f (x:list (list float))=x\nf alias\nr";
+    assert_eq!(run(src), ["[[3.0, 6.0]]", "[[3.0, 6.0]]"]);
+    let a = "my a:array (array float)=r";
+    let b = "my b:list (list float)=r";
+    conflict(&format!("my r=[[3]]\n{a}\n{b}"));
+    conflict(&format!("my r=[[3]]\n{b}\n{a}"));
+}

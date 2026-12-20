@@ -440,12 +440,24 @@ impl Captures {
                     let item = g.lists.get(&target).copied().unwrap_or_else(|| g.port());
                     g.lists.insert(target, item);
                     g.list_sites.insert(target, true);
-                    g.containers
-                        .entry(target)
-                        .and_modify(|old| {
-                            *old = old.join(*kind).expect("compatible sequence heads");
-                        })
-                        .or_insert(*kind);
+                    if instance.lists.contains_key(id) {
+                        // §4b.1, ArrayVariance.literal_iff. At an invariant
+                        // element, a nested literal contributes only a lower
+                        // bound. A fixed row type also supplies the reverse
+                        // edge, even if another binding was opened first.
+                        let row = g.sequence(item, true, *kind);
+                        g.flow(row, target);
+                        if *kind != Container::Literal {
+                            g.flow(target, row);
+                        }
+                    } else {
+                        g.containers
+                            .entry(target)
+                            .and_modify(|old| {
+                                *old = old.join(*kind).expect("compatible sequence heads");
+                            })
+                            .or_insert(*kind);
+                    }
                     instance.bind_child(g, *center, item);
                     instance.lists.insert(*center, item);
                 }
