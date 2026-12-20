@@ -62,6 +62,58 @@ fn theorem_preserves_reference_families_and_proof_order() {
 }
 
 #[test]
+fn remarks_examples_and_exercises_share_numbers_but_have_distinct_reference_families() {
+    let src = r#"use std::mark::format::*
+use std::mark::theorem::*
+use std::mark::article::*
+
+write_article manuscript::get()
+
+...
+
+\remark_ref("order")、\example_ref("pair")、\exercise_ref("swap")を参照。
+
+\remark:order{順序を区別する。}
+
+\theorem{順序を逆にしても和は変わらない。}
+
+\example:pair{一と二を足す。}
+
+\exercise:swap{順序を逆にして足す。}
+
+\order;と\pair;から\swap;を考える。
+"#;
+    let out = commands(src, "mark-remarks");
+    let events: Vec<_> = out
+        .lines()
+        .filter(|line| {
+            line.starts_with("heading ")
+                || line.starts_with("anchor ")
+                || line.starts_with("ref ")
+                || line.starts_with("auto-ref ")
+        })
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "ref remark order",
+            "ref example pair",
+            "ref exercise swap",
+            "anchor remark order",
+            "heading 注意1",
+            "heading 定理2",
+            "anchor example pair",
+            "heading 例3",
+            "anchor exercise swap",
+            "heading 演習4",
+            "auto-ref order",
+            "auto-ref pair",
+            "auto-ref swap",
+        ]
+    );
+}
+
+#[test]
 fn theorem_resets_the_shared_counter_at_chapters_and_sections() {
     let src = r#"use std::yumark::format::*
 use std::yumark::typeset::*

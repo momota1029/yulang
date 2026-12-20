@@ -13,7 +13,13 @@ pub definition({ref = ""}, d: _ -> [typography, label] _) = named_statement "def
 
 pub proposition({ref = ""}, d: _ -> [typography, label] _) = named_statement "proposition" "命題" ref d
 pub corollary({ref = ""}, d: _ -> [typography, label] _) = named_statement "corollary" "系" ref d
+pub remark({ref = ""}, d: _ -> [typography, label] _) = named_statement "remark" "注意" ref d
+pub example({ref = ""}, d: _ -> [typography, label] _) = named_statement "example" "例" ref d
+pub exercise({ref = ""}, d: _ -> [typography, label] _) = named_statement "exercise" "演習" ref d
 
+pub remark_ref name = cite "remark" name
+pub example_ref name = cite "example" name
+pub exercise_ref name = cite "exercise" name
 pub proposition_ref name = cite "proposition" name
 pub corollary_ref name = cite "corollary" name
 pub theorem_ref name = cite "theorem" name
