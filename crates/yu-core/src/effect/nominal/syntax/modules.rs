@@ -101,13 +101,13 @@ pub(super) struct Preamble {
 
 impl Preamble {
     pub fn open(&mut self, lib: &Prelude, path: &str) -> Result<bool, Diagnostic> {
-        use super::prelude::{Headers, Module};
+        use super::prelude::Headers;
         let Some(header) = Headers::resolve(path) else {
             return Ok(false);
         };
         if !self.opened.contains(&header) {
             self.declarations
-                .extend(lib.bundled(Module::Headers(header))?.children());
+                .extend(lib.bundled(header.module())?.children());
             self.opened.push(header);
         }
         Ok(true)

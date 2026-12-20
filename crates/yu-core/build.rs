@@ -1,4 +1,4 @@
-//! Prepare the standard list lookup and native Yumark syntax.
+//! Prepare the standard list lookup and native standard library syntax.
 #[path = "build/index.rs"]
 mod index;
 #[path = "build/mark.rs"]
@@ -14,6 +14,7 @@ fn main() {
         "build/index.rs",
         "build/mark.rs",
         "build/mark_sources.rs",
+        "build/module_sources.rs",
         "src/effect/nominal/syntax/prelude/imports.rs",
         "src/effect/nominal/syntax/case_table.rs",
         "src/effect/nominal/syntax/message.rs",

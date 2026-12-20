@@ -1,9 +1,9 @@
-//! Parse the native Yumark libraries with the bundled prelude. Keep the
+//! Parse the native standard libraries with the bundled prelude. Keep the
 //! source for diagnostics and for callers that supply their own operators.
 #[path = "../src/effect/nominal/syntax/prelude/imports.rs"]
 mod imports;
 use std::{path::Path, sync::Arc};
-use yu_syntax::{SyntaxNode, parse_file, scan_header};
+use yu_syntax::{SyntaxEnvironment, SyntaxNode, parse_file, scan_header};
 
 pub fn prepare(out: &Path, prelude: &str) {
     const TESTING: &str = "../../lib/std/testing.yu";
@@ -11,39 +11,51 @@ pub fn prepare(out: &Path, prelude: &str) {
     let testing = std::fs::read_to_string(TESTING).expect(TESTING);
     let header = scan_header(prelude.into());
     let companion = scan_header(testing.as_str().into());
+    pack(out, "Prelude", "prelude.yu", prelude.into(), Arc::default());
+    let prelude_env = imports::environment(prelude, &header, None).expect("prelude operators");
+    pack(
+        out,
+        "Testing",
+        TESTING,
+        testing.as_str().into(),
+        Arc::new(prelude_env),
+    );
     let env = Arc::new(
         imports::environment(prelude, &header, Some((&testing, &companion)))
             .expect("standard operators"),
     );
     macro_rules! scripts {
-        ($($name:ident => $path:literal,)*) => {
-            [$(($path, stringify!($name))),*]
+        ($kind:ident; $($name:ident => $path:literal,)*) => {
+            [$(($path, concat!(stringify!($kind), "-", stringify!($name)))),*]
         };
     }
-    for (relative, name) in include!("mark_sources.rs") {
+    for (relative, name) in include!("mark_sources.rs")
+        .into_iter()
+        .chain(include!("module_sources.rs"))
+    {
         let path = format!("../../lib/std/{relative}");
         println!("cargo:rerun-if-changed={path}");
         let text: Arc<str> = std::fs::read_to_string(&path).expect(&path).into();
-        let file = parse_file(
-            text.clone(),
-            Arc::new(scan_header(text.clone())),
-            env.clone(),
-        );
-        assert!(
-            file.structural_recoveries().is_empty(),
-            "{path}: {:?}",
-            file.structural_recoveries().first()
-        );
-        assert!(
-            file.syntax_diagnostics().expect(&path).is_empty(),
-            "{path}: invalid syntax"
-        );
-        let root = SyntaxNode::new_root(file.green().clone());
-        assert_eq!(root.text(), text.as_ref(), "{path}");
-        let mut bytes = Vec::new();
-        encode(root, &mut bytes);
-        std::fs::write(out.join(format!("{name}.cst")), bytes).expect(&path);
+        pack(out, name, &path, text, env.clone());
     }
+}
+
+fn pack(out: &Path, name: &str, path: &str, text: Arc<str>, env: Arc<SyntaxEnvironment>) {
+    let file = parse_file(text.clone(), Arc::new(scan_header(text.clone())), env);
+    assert!(
+        file.structural_recoveries().is_empty(),
+        "{path}: {:?}",
+        file.structural_recoveries().first()
+    );
+    assert!(
+        file.syntax_diagnostics().expect(path).is_empty(),
+        "{path}: invalid syntax"
+    );
+    let root = SyntaxNode::new_root(file.green().clone());
+    assert_eq!(root.text(), text.as_ref(), "{path}");
+    let mut bytes = Vec::new();
+    encode(root, &mut bytes);
+    std::fs::write(out.join(format!("{name}.cst")), bytes).expect(path);
 }
 
 // The tree is lossless, so tokens need only their byte lengths. The two

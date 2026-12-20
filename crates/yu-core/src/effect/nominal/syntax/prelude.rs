@@ -16,6 +16,7 @@ mod imports;
 #[cfg(not(target_family = "wasm"))]
 mod packed;
 
+const PRELUDE: &str = include_str!("../../../../../../lib/std/prelude.yu");
 const TESTING: &str = include_str!("../../../../../../lib/std/testing.yu");
 
 /// Resolved exports, shared by every entry compiled against this module.
@@ -46,54 +47,44 @@ pub struct Prelude {
 // Share syntax and closed schemes only across identical declaration
 // prefixes. User imports follow the standard console and control modules.
 // Bindings, user operation IDs and VM cells are per image.
-#[derive(Default)]
 struct Bundled {
     implicit_values: OnceLock<HashMap<String, String>>,
     direct_exports: Mutex<HashMap<&'static str, Option<Arc<DirectExports>>>>,
-    scripts: [OnceLock<Library>; ScriptModule::Article as usize + 1],
-    manuscript: OnceLock<rowan::GreenNode>,
-    references: OnceLock<rowan::GreenNode>,
-    chapters: OnceLock<rowan::GreenNode>,
-    headers: [OnceLock<rowan::GreenNode>; Headers::Math as usize + 1],
-    args: OnceLock<rowan::GreenNode>,
-    float_rows: OnceLock<rowan::GreenNode>,
-    layout: OnceLock<rowan::GreenNode>,
-    resource: OnceLock<rowan::GreenNode>,
-    console: OnceLock<rowan::GreenNode>,
+    scripts: [OnceLock<Library>; ScriptModule::ALL.len()],
+    trees: [OnceLock<rowan::GreenNode>; Module::ALL.len()],
     schemes: super::script::LibrarySchemes,
-    format: OnceLock<rowan::GreenNode>,
-    junction: OnceLock<rowan::GreenNode>,
-    nondet: OnceLock<rowan::GreenNode>,
-    fold: OnceLock<rowan::GreenNode>,
-    flow: OnceLock<rowan::GreenNode>,
     fold_contract: OnceLock<HashMap<String, String>>,
-    num: OnceLock<rowan::GreenNode>,
     num_contract: OnceLock<()>,
     cmp_contract: OnceLock<()>,
-    strings: OnceLock<rowan::GreenNode>,
-    parse: OnceLock<rowan::GreenNode>,
     interfaces: OnceLock<super::script::text::Interfaces>,
-    bytes: OnceLock<rowan::GreenNode>,
-    path: OnceLock<rowan::GreenNode>,
-    config: OnceLock<rowan::GreenNode>,
-    result: OnceLock<rowan::GreenNode>,
-    list: OnceLock<rowan::GreenNode>,
-    int: OnceLock<rowan::GreenNode>,
-    range: OnceLock<rowan::GreenNode>,
-    file: OnceLock<rowan::GreenNode>,
-    net: OnceLock<rowan::GreenNode>,
-    time: OnceLock<rowan::GreenNode>,
-    opt: OnceLock<rowan::GreenNode>,
+}
+
+impl Default for Bundled {
+    fn default() -> Self {
+        Self {
+            implicit_values: OnceLock::new(),
+            direct_exports: Mutex::default(),
+            scripts: [const { OnceLock::new() }; ScriptModule::ALL.len()],
+            trees: [const { OnceLock::new() }; Module::ALL.len()],
+            schemes: Default::default(),
+            fold_contract: OnceLock::new(),
+            num_contract: OnceLock::new(),
+            cmp_contract: OnceLock::new(),
+            interfaces: OnceLock::new(),
+        }
+    }
 }
 
 // Bundled Yulang programs have their own lexical scope. Cache the syntax
 // and the loading requirements, never the initialized values.
 macro_rules! scripts {
-    ($($name:ident => $path:literal,)*) => {
+    ($kind:ident; $($name:ident => $path:literal,)*) => {
         #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-        pub(super) enum ScriptModule { $($name),* }
+        pub(super) enum $kind { $($name),* }
 
-        impl ScriptModule {
+        impl $kind {
+            const ALL: &'static [Self] = &[$(Self::$name),*];
+
             fn source(self) -> &'static str {
                 match self {
                     $(Self::$name => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/", $path))),*
@@ -103,14 +94,25 @@ macro_rules! scripts {
             #[cfg(not(target_family = "wasm"))]
             fn tree(self) -> rowan::GreenNode {
                 let image: &[u8] = match self {
-                    $(Self::$name => include_bytes!(concat!(env!("OUT_DIR"), "/", stringify!($name), ".cst"))),*
+                    $(Self::$name => include_bytes!(concat!(env!("OUT_DIR"), "/", stringify!($kind), "-", stringify!($name), ".cst"))),*
                 };
                 packed::restore(self.source(), image)
+            }
+
+            fn surface(self, lib: &Prelude) -> Result<super::surface::Surface, Diagnostic> {
+                #[cfg(not(target_family = "wasm"))]
+                if lib.standard_entry && lib.testing.is_some() {
+                    let surface = super::surface::project_root(&self.tree(), self.source())?;
+                    super::binders::exports(&surface.root)?;
+                    return Ok(surface);
+                }
+                lib.surface(self.source().into())
             }
         }
     };
 }
 include!("../../../../build/mark_sources.rs");
+include!("../../../../build/module_sources.rs");
 
 pub(super) struct Library {
     pub root: rowan::GreenNode,
@@ -159,16 +161,6 @@ impl ScriptModule {
             math: surface.math || surface.math_type,
         }))
     }
-
-    fn surface(self, lib: &Prelude) -> Result<super::surface::Surface, Diagnostic> {
-        #[cfg(not(target_family = "wasm"))]
-        if lib.standard_entry && lib.testing.is_some() {
-            let surface = super::surface::project_root(&self.tree(), self.source())?;
-            super::binders::exports(&surface.root)?;
-            return Ok(surface);
-        }
-        lib.surface(self.source().into())
-    }
 }
 
 // Declaration-only libraries enter the same role/instance pass as
@@ -197,48 +189,17 @@ impl Headers {
             .iter()
             .find_map(|&(name, module)| (name == path).then_some(module))
     }
-    fn source(self) -> &'static str {
+    pub(super) fn module(self) -> Module {
         match self {
-            Self::Format => include_str!("../../../../../../lib/std/yumark/format.yu"),
-            Self::Html => include_str!("../../../../../../lib/std/yumark/html.yu"),
-            Self::Paper => include_str!("../../../../../../lib/std/yumark/paper.yu"),
-            Self::Math => include_str!("../../../../../../lib/std/yumark/math.yu"),
+            Self::Format => Module::HeaderFormat,
+            Self::Html => Module::HeaderHtml,
+            Self::Paper => Module::HeaderPaper,
+            Self::Math => Module::HeaderMath,
         }
     }
 }
 
 pub(super) const REFERENCE_KEY: &str = "std::prelude::ref";
-
-pub(super) enum Module {
-    Headers(Headers),
-    Manuscript,
-    References,
-    Chapters,
-    Args,
-    FloatRows,
-    Layout,
-    Resource,
-    Console,
-    Format,
-    Junction,
-    Nondet,
-    Fold,
-    Num,
-    Flow,
-    Strings,
-    Parse,
-    Bytes,
-    Path,
-    Config,
-    Result,
-    List,
-    Int,
-    Range,
-    File,
-    Net,
-    Time,
-    Opt,
-}
 
 // Keep the editor's namespace candidates and the compiler's direct
 // string match on the same list of executable value modules.
@@ -316,7 +277,11 @@ impl Prelude {
     }
 
     pub(super) fn load_standard() -> Result<Self, Diagnostic> {
-        let mut module = Self::load(include_str!("../../../../../../lib/std/prelude.yu").into())?;
+        #[cfg(not(target_family = "wasm"))]
+        let trees = Some(packed::bootstrap());
+        #[cfg(target_family = "wasm")]
+        let trees = None;
+        let mut module = Self::load_modules(PRELUDE.into(), trees)?;
         module.standard_entry = true;
         let lists = module.bundled(Module::List)?;
         let scope = Arc::get_mut(&mut module.exports).unwrap();
@@ -434,8 +399,18 @@ impl Prelude {
     /// The supported module consists of public declarations and
     /// public companion globs. An empty prelude disables implicit names.
     pub fn load(text: Arc<str>) -> Result<Self, Diagnostic> {
+        Self::load_modules(text, None)
+    }
+
+    fn load_modules(
+        text: Arc<str>,
+        trees: Option<(rowan::GreenNode, rowan::GreenNode)>,
+    ) -> Result<Self, Diagnostic> {
         let header = Arc::new(scan_header(text.clone()));
-        let root = parse(text.clone(), header.clone(), Arc::default())?.root;
+        let root = match &trees {
+            Some((tree, _)) => super::surface::project_root(tree, &text)?.root,
+            None => parse(text.clone(), header.clone(), Arc::default())?.root,
+        };
         let mut exports = Scope::default();
         let mut standard_junction = false;
         let mut standard_nondet = false;
@@ -489,9 +464,14 @@ impl Prelude {
         if standard_testing {
             let source: Arc<str> = TESTING.into();
             let testing_header = Arc::new(scan_header(source.clone()));
-            let imported =
-                imports::environment(&text, &header, None).map_err(|_| unsupported(&root))?;
-            let module = parse(source, testing_header.clone(), Arc::new(imported))?.root;
+            let module = match trees {
+                Some((_, tree)) => super::surface::project_root(&tree, TESTING)?.root,
+                None => {
+                    let imported = imports::environment(&text, &header, None)
+                        .map_err(|_| unsupported(&root))?;
+                    parse(source, testing_header.clone(), Arc::new(imported))?.root
+                }
+            };
             for op in module.children().filter(|n| n.kind() == K::OperatorHeader) {
                 let rhs = op.next_sibling().ok_or_else(|| unsupported(&op))?;
                 operators::load(
@@ -554,7 +534,7 @@ impl Prelude {
 
     pub(super) fn cmp_contract(&self) -> Result<(), Diagnostic> {
         if self.modules.cmp_contract.get().is_none() {
-            let root = self.parse(include_str!("../../../../../../lib/std/core/cmp.yu").into())?;
+            let root = self.bundled(Module::Cmp)?;
             super::script::operator_contract(&root, true)?;
             self.modules.cmp_contract.get_or_init(|| ());
         }
@@ -587,121 +567,11 @@ impl Prelude {
     }
 
     pub(super) fn bundled(&self, module: Module) -> Result<super::Node, Diagnostic> {
-        let (cache, source) = match module {
-            Module::Manuscript => (
-                &self.modules.manuscript,
-                include_str!("../../../../../../lib/std/yumark.yu"),
-            ),
-            Module::References => (
-                &self.modules.references,
-                include_str!("../../../../../../lib/std/yumark/references.yu"),
-            ),
-            Module::Chapters => (
-                &self.modules.chapters,
-                include_str!("../../../../../../lib/std/yumark/chapters.yu"),
-            ),
-            Module::Headers(h) => (&self.modules.headers[h as usize], h.source()),
-            Module::Resource => (
-                &self.modules.resource,
-                include_str!("../../../../../../lib/std/yumark/resource.yu"),
-            ),
-            Module::Layout => (
-                &self.modules.layout,
-                include_str!("../../../../../../lib/std/yumark/layout.yu"),
-            ),
-            Module::FloatRows => (
-                &self.modules.float_rows,
-                include_str!("../../../../../../lib/std/io/float_rows.yu"),
-            ),
-            Module::Args => (
-                &self.modules.args,
-                include_str!("../../../../../../lib/std/io/args.yu"),
-            ),
-            Module::Console => (
-                &self.modules.console,
-                include_str!("../../../../../../lib/std/io/console.yu"),
-            ),
-            Module::Format => (
-                &self.modules.format,
-                include_str!("../../../../../../lib/std/core/fmt.yu"),
-            ),
-            Module::Junction => (
-                &self.modules.junction,
-                include_str!("../../../../../../lib/std/control/junction.yu"),
-            ),
-            Module::Nondet => (
-                &self.modules.nondet,
-                include_str!("../../../../../../lib/std/control/nondet.yu"),
-            ),
-            Module::Num => (
-                &self.modules.num,
-                include_str!("../../../../../../lib/std/num.yu"),
-            ),
-            Module::Fold => (
-                &self.modules.fold,
-                include_str!("../../../../../../lib/std/data/fold.yu"),
-            ),
-            Module::Flow => (
-                &self.modules.flow,
-                include_str!("../../../../../../lib/std/control/flow.yu"),
-            ),
-            Module::Parse => (
-                &self.modules.parse,
-                include_str!("../../../../../../lib/std/text/parse.yu"),
-            ),
-            Module::Strings => (
-                &self.modules.strings,
-                include_str!("../../../../../../lib/std/text/str.yu"),
-            ),
-            Module::Range => (
-                &self.modules.range,
-                include_str!("../../../../../../lib/std/data/range.yu"),
-            ),
-            Module::Opt => (
-                &self.modules.opt,
-                include_str!("../../../../../../lib/std/data/opt.yu"),
-            ),
-            Module::File => (
-                &self.modules.file,
-                include_str!("../../../../../../lib/std/io/file.yu"),
-            ),
-            Module::Net => (
-                &self.modules.net,
-                include_str!("../../../../../../lib/std/io/net.yu"),
-            ),
-            Module::Time => (
-                &self.modules.time,
-                include_str!("../../../../../../lib/std/time.yu"),
-            ),
-            Module::Int => (
-                &self.modules.int,
-                include_str!("../../../../../../lib/std/int.yu"),
-            ),
-            Module::List => (
-                &self.modules.list,
-                include_str!("../../../../../../lib/std/data/list.yu"),
-            ),
-            Module::Result => (
-                &self.modules.result,
-                include_str!("../../../../../../lib/std/data/result.yu"),
-            ),
-            Module::Bytes => (
-                &self.modules.bytes,
-                include_str!("../../../../../../lib/std/text/bytes.yu"),
-            ),
-            Module::Path => (
-                &self.modules.path,
-                include_str!("../../../../../../lib/std/text/path.yu"),
-            ),
-            Module::Config => (
-                &self.modules.config,
-                include_str!("../../../../../../lib/std/text/config.yu"),
-            ),
-        };
+        let cache = &self.modules.trees[module as usize];
         if let Some(green) = cache.get() {
             return Ok(super::Node::new_root(green.clone()));
         }
-        let root = self.parse(source.into())?;
+        let root = module.surface(self)?.root;
         cache.get_or_init(|| root.green().into_owned());
         Ok(root)
     }

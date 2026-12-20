@@ -1,5 +1,6 @@
 // One input list for build.rs and the runtime loader.
 scripts! {
+    ScriptModule;
     Typeset => "yumark/typeset.yu",
     Mark => "mark.yu",
     Table => "mark/table.yu",

@@ -1,3 +1,18 @@
+// The prelude has no imports. The testing operators see only the prelude.
+// Every other module sees both operator headers.
+pub(super) fn bootstrap() -> (rowan::GreenNode, rowan::GreenNode) {
+    (
+        restore(
+            super::PRELUDE,
+            include_bytes!(concat!(env!("OUT_DIR"), "/Prelude.cst")),
+        ),
+        restore(
+            super::TESTING,
+            include_bytes!(concat!(env!("OUT_DIR"), "/Testing.cst")),
+        ),
+    )
+}
+
 // Only consumes the matching, build-generated tree in this binary. No file
 // lookup, platform-dependent layout or pointers from the build host.
 pub(super) fn restore(mut text: &str, image: &[u8]) -> rowan::GreenNode {
@@ -72,4 +87,35 @@ fn custom_prelude_keeps_its_own_syntax_diagnostic() {
         .err()
         .expect("missing operators");
     assert_eq!(script.load(&lib).err(), Some(expected));
+}
+
+#[test]
+fn standard_modules_match_parsing_in_their_defining_environment() {
+    use super::{Arc, Module, PRELUDE, Prelude, TESTING, imports, scan_header};
+    let (prelude, testing) = bootstrap();
+    let text: Arc<str> = PRELUDE.into();
+    let header = Arc::new(scan_header(text.clone()));
+    let plain = super::super::checked_file(text, header.clone(), Arc::default()).unwrap();
+    assert!(prelude == *plain.green());
+    let env = imports::environment(PRELUDE, &header, None).unwrap();
+    let text: Arc<str> = TESTING.into();
+    let plain =
+        super::super::checked_file(text.clone(), Arc::new(scan_header(text)), Arc::new(env))
+            .unwrap();
+    assert!(testing == *plain.green());
+
+    let standard = Prelude::standard().unwrap();
+    let custom = Prelude::load(PRELUDE.into()).unwrap();
+    for &module in Module::ALL {
+        let text: Arc<str> = module.source().into();
+        let raw = super::super::checked_file(
+            text.clone(),
+            Arc::new(scan_header(text)),
+            standard.syntax.clone(),
+        )
+        .unwrap();
+        assert!(module.tree() == *raw.green(), "module {}", module as usize);
+        let expected = custom.bundled(module).unwrap();
+        assert!(standard.bundled(module).unwrap().green() == expected.green());
+    }
 }

@@ -854,7 +854,7 @@ impl Prelude {
                     .iter()
                     .any(|(s, _)| identifier(s).is_ok_and(|key| key == "math")))
         {
-            let module = self.parse(include_str!("../../../../../../lib/std/math.yu").into())?;
+            let module = self.bundled(Module::Math)?;
             structures.insert(0, (one(&module, K::StructDeclaration)?, None));
         }
         let mut structures = structures
