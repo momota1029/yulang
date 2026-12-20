@@ -356,6 +356,21 @@ assert.equal(nestedChoiceGuard.error, null);
 assert.deepEqual(nestedChoiceGuard.roots, ["7", "9"]);
 assert.equal(nestedChoiceGuard.stdout, "5\n-1\n");
 
+for (const arm of ["x as x", "(x) as x", "_ as x as x"]) {
+    const source = "pub f n = case n: " + arm + " -> 1";
+    const start = source.indexOf(": ") + 2 + arm.search(/[x_]/);
+    for (const tail of ["0", "f 7"]) {
+        const { error } = run(source + "\n" + tail);
+        assert.equal(error.message, 'Duplicate("x")');
+        assert.equal(error.start, start);
+        assert.equal(error.end, start + 1);
+    }
+}
+const aliasGuard = run("pub f n = case n:\n    (x | x) as y if {say y; y > 0} -> x\n    _ -> 9\nf 7\nf (-1)");
+assert.equal(aliasGuard.error, null);
+assert.deepEqual(aliasGuard.roots, ["7", "9"]);
+assert.equal(aliasGuard.stdout, "7\n-1\n");
+
 const dormantListChoice = `pub f x = case x:
     [..tail, (y | z)] -> 1
     _ -> 9`;

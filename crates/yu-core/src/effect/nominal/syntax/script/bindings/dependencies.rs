@@ -56,11 +56,11 @@ pub(super) struct CaseChoices {
 }
 
 impl CaseChoices {
-    fn record(&mut self, alt: &Node) {
+    fn record(&mut self, tail: &Node) {
         // Stay on ordinary product and list pattern paths. Never cross
         // a default expression, constructor tail, or lambda.
         let mut pattern = None;
-        for node in alt.ancestors().skip(1).take(128) {
+        for node in tail.ancestors().skip(1).take(128) {
             match node.kind() {
                 K::Pattern => pattern = Some(node),
                 K::PatternAlternationTail
@@ -116,7 +116,7 @@ impl Reads {
                     walk.skip_subtree();
                 }
                 K::CaseArm | K::CatchArm => scope.arm(&n),
-                K::PatternAlternationTail => {
+                K::PatternAlternationTail | K::PatternAliasTail => {
                     if let Some(choices) = &mut scope.reads.case_choices {
                         choices.record(&n);
                     }

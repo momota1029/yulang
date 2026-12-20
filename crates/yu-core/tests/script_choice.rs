@@ -145,6 +145,34 @@ record_choice({point:7,z:5})"#;
 }
 
 #[test]
+fn case_aliases_cannot_rebind_a_name_even_in_an_unused_function() {
+    let lib = Prelude::standard().unwrap();
+    for arm in ["x as x", "(x) as x", "_ as x as x"] {
+        let head = arm.find(['x', '_']).unwrap();
+        let body = format!("pub f n = case n: {arm} -> 1");
+        let start = body.find(": ").unwrap() + 2 + head;
+        for tail in ["0", "f 7"] {
+            let source = format!("{body}\n{tail}");
+            for issue in [
+                compile(&source).err().unwrap(),
+                lib.inspect_script(source.clone().into()).err().unwrap(),
+            ] {
+                assert_eq!(issue.cause, Cause::Duplicate("x".into()), "{source}");
+                assert_eq!(issue.range, start..start + 1, "{source}");
+            }
+        }
+    }
+    let passed = r#"pub f n = case n:
+    (x | x) as y if {say y; y > 0} -> x
+    _ -> 9
+f 7
+f (-1)"#;
+    let (roots, stdout) = run(passed);
+    assert_eq!(roots, ["7", "9"]);
+    assert_eq!(stdout, "7\n-1\n");
+}
+
+#[test]
 fn list_choice_names_are_checked_without_invoking_the_function() {
     let lib = Prelude::standard().unwrap();
     for (arm, value) in [
