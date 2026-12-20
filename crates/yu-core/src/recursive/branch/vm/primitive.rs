@@ -141,11 +141,21 @@ impl Op {
     }
 }
 
-fn short_decimal(s: &str) -> Option<BigInt> {
+// An invalid digit also rules out the arbitrary-precision parser.
+// Overflow says nothing about the remaining bytes (FitSteps.reject_eq).
+// Return the pair expected by str_decimal, or None to retry at full width.
+fn short_decimal(s: &str) -> Option<(bool, BigInt)> {
+    use std::num::IntErrorKind;
     if s.len() > 20 {
         return None;
     }
-    s.parse::<i64>().ok().map(Into::into)
+    match s.parse::<i64>() {
+        Ok(n) => Some((true, n.into())),
+        Err(e) if matches!(e.kind(), IntErrorKind::InvalidDigit | IntErrorKind::Empty) => {
+            Some((false, BigInt::zero()))
+        }
+        Err(_) => None,
+    }
 }
 
 fn long_decimal(s: &str) -> Option<BigInt> {
@@ -164,7 +174,11 @@ fn decimals(items: &[Value]) -> Option<List> {
     let mut values = Vec::with_capacity(items.len());
     for item in items {
         let Value::Text(s) = item else { return None };
-        let Some(n) = short_decimal(s).or_else(|| long_decimal(s)) else {
+        let n = match short_decimal(s) {
+            Some((valid, n)) => valid.then_some(n),
+            None => long_decimal(s),
+        };
+        let Some(n) = n else {
             return Some(List::default());
         };
         values.push(Value::Num(n));
@@ -214,14 +228,13 @@ impl Call {
         let cells = cells.get_mut(..end)?;
         choices.before_writes(cells, self.result..end);
         let (inputs, outputs) = cells.split_at_mut_checked(self.result)?;
-        // i64 accepts the same ASCII digits and optional sign. A successful
-        // parse needs neither a hash nor a boxed pair. Fall through on overflow
-        // or malformed input for the full arbitrary-precision conversion.
+        // Most decimal fields are short. Resolve both integers and
+        // definite mismatches (such as a decimal point) without hashing.
         if self.op == Op::Decimal
             && let Value::Text(text) = &inputs.get(self.args[0])?.atom()?.value
-            && let Some(n) = short_decimal(text)
+            && let Some((valid, n)) = short_decimal(text)
         {
-            outputs[0] = Slot::scalar(Value::Bit(true));
+            outputs[0] = Slot::scalar(Value::Bit(valid));
             outputs[1] = Slot::scalar(Value::Num(n));
             return Some(Ok(()));
         }
@@ -539,4 +552,51 @@ fn decimal_batch_matches_scalar_calls_and_discards_a_partial_result() {
             assert!(decimals(&invalid).unwrap().slice().is_empty());
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn short_decimal_replies_match_full_width_even_with_memoization() {
+    let scalar = Call {
+        op: Op::Decimal,
+        args: [0; 3],
+        result: 1,
+    };
+    let mut memo = Memo::default();
+    let mut check = |s: &str| {
+        let expected = long_decimal(s);
+        let (valid, number) = (expected.is_some(), expected.unwrap_or_default());
+        if let Some(pair) = short_decimal(s) {
+            assert_eq!(pair, (valid, number.clone()), "{s:?}");
+        }
+        let mut cells = [
+            Slot::scalar(Value::Text(s.into())),
+            Slot::scalar(Value::Bit(!valid)),
+            Slot::scalar(Value::Num(99.into())),
+        ];
+        assert!(matches!(
+            scalar.execute(&mut cells, &mut Choices::default(), Some(&mut memo)),
+            Some(Ok(()))
+        ));
+        assert_eq!(cells[1].atom().unwrap().value, Value::Bit(valid), "{s:?}");
+        assert_eq!(cells[2].atom().unwrap().value, Value::Num(number), "{s:?}");
+    };
+    for prefix in ["", "+", "-", "1", "+01", "-01", "9223372036854775808"] {
+        check(prefix);
+        for c in 0..=127u8 {
+            check(&format!("{prefix}{}", char::from(c)));
+        }
+    }
+    for s in [
+        "-0.005",
+        "３",
+        "1\u{301}",
+        "-9223372036854775808",
+        "-9223372036854775809",
+        "000000000000000000001",
+    ] {
+        check(s);
+    }
+    assert_eq!(short_decimal("0.000000"), Some((false, 0.into())));
+    assert_eq!(short_decimal("9223372036854775808"), None);
 }
