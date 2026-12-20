@@ -339,7 +339,7 @@ impl Centers {
         from: Id,
         to: Id,
         element: Id,
-        expanded: &mut Vec<Id>,
+        expanded: &mut ExpandedPorts,
     ) -> Option<()> {
         let item = match (g.lists.get(&from), g.lists.get(&to)) {
             (Some(&a), Some(&b)) => {

@@ -35,7 +35,7 @@ impl Width {
         from: Id,
         to: Id,
         shape: &Product<Id>,
-        expanded: &mut Vec<Id>,
+        expanded: &mut ExpandedPorts,
     ) -> Option<()> {
         for id in [from, to] {
             if g.products.contains_key(&id) {

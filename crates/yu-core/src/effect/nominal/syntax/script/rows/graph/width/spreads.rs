@@ -8,7 +8,7 @@ impl Width {
         &mut self,
         g: &mut Graph,
         shapes: &shape::Classes,
-        expanded: &mut Vec<Id>,
+        expanded: &mut ExpandedPorts,
     ) -> Option<()> {
         for (&out, spread) in &g.spreads {
             let tail = spread.tail;

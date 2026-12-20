@@ -23,6 +23,10 @@ pub(super) type Id = usize;
 pub(super) type PortMap<V> = rustc_hash::FxHashMap<Id, V>;
 type PortSet = rustc_hash::FxHashSet<Id>;
 
+// Most expansions fit one or two arrows. Keep the child order when
+// a larger product spills into a separate allocation.
+type ExpandedPorts = smallvec::SmallVec<[Id; 4]>;
+
 // Deduplicate incoming value edges in first-occurrence order. Keep the
 // first source in a dense slot even for ports created by shape expansion.
 struct Incoming {
@@ -1058,7 +1062,7 @@ impl Graph {
         // The original ports already index the closed skeleton. Only the
         // appended ports need a mapping to the child they materialize.
         debug_assert_eq!(self.ports.len(), shapes.len());
-        let mut expanded = Vec::new();
+        let mut expanded = ExpandedPorts::new();
         if !self.spreads.is_empty() {
             width.spreads(self, &shapes, &mut expanded)?;
         }
