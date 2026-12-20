@@ -15,6 +15,7 @@ mod dense;
 pub(crate) use dense::{Dense, Linear, Operand};
 mod equality;
 mod floats;
+mod lines;
 mod memo;
 pub(crate) use memo::Memo;
 mod walk;
@@ -301,6 +302,10 @@ impl Instruction {
         if xs >= self.to || self.to >= cells.len() {
             return false;
         }
+        // A borrowed item would force every line before the first step.
+        if matches!(self.op, Op::Walk(..)) && matches!(root.as_ref(), Node::Lines(_)) {
+            return false;
+        }
         if let Node::Floats(xs) = root.as_ref() {
             let Some(&x) = xs.get(i) else { return false };
             choices.before_write(cells, self.to).unwrap();
@@ -566,6 +571,7 @@ enum Node {
     One(Value),
     Leaf(Chunk),
     Floats(floats::Floats),
+    Lines(lines::Lines),
     Link {
         len: usize,
         left: List,
@@ -597,6 +603,7 @@ impl List {
             Some(Node::One(_)) => 1,
             Some(Node::Leaf(xs)) => xs.len(),
             Some(Node::Floats(xs)) => xs.len(),
+            Some(Node::Lines(xs)) => xs.len,
             Some(Node::Link { len, .. }) => *len,
         }
     }
@@ -640,6 +647,13 @@ impl List {
                 Node::Floats(xs) => {
                     let part = Node::Floats(xs.part(start..end));
                     out = out.append(&Self(Some(Rc::new(part))))?;
+                }
+                Node::Lines(lines) => {
+                    let part = Chunk {
+                        items: lines.values().clone(),
+                        range: start..end,
+                    };
+                    out = out.append(&Self(Some(Rc::new(Node::Leaf(part)))))?;
                 }
                 Node::Leaf(chunk) => {
                     let start = chunk.range.start + start;
@@ -706,6 +720,7 @@ impl List {
             Some(Node::One(v)) => std::slice::from_ref(v),
             Some(Node::Leaf(xs)) => xs,
             Some(Node::Floats(xs)) => xs.view(),
+            Some(Node::Lines(xs)) => xs.values(),
             Some(Node::Link { len, flat, .. }) => flat.get_or_init(|| {
                 let mut out = Vec::with_capacity(*len);
                 for leaf in self.leaves() {
@@ -739,6 +754,7 @@ impl Node {
         match self {
             Self::One(v) => (i == 0).then_some(v),
             Self::Leaf(xs) => xs.get(i),
+            Self::Lines(xs) => (i < xs.len).then(|| &xs.values()[i]),
             Self::Floats(xs) => (i < xs.len()).then(|| &xs.view()[i]),
             Self::Link { flat, .. } => flat.get()?.get(i),
         }

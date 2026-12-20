@@ -327,9 +327,7 @@ impl Call {
                     t.into()
                 })
             }
-            Op::LineCount => {
-                Value::Num((1 + text(0)?.bytes().filter(|&b| b == b'\n').count()).into())
-            }
+            Op::LineCount => Value::Num(List::line_count(text(0)?).into()),
             Op::LineBounds => {
                 let s = text(0)?;
                 let Some((start, end)) = index(1).and_then(|line| line_bounds(s, line)) else {
@@ -339,16 +337,7 @@ impl Call {
                 Value::Num(start.into())
             }
             Op::Lines => {
-                // Y2 line ranges include their LF. CRLF is a single cluster.
-                let s = text(0)?;
-                let mut parts: Vec<_> = s
-                    .split_inclusive('\n')
-                    .map(|t| Value::Text(t.into()))
-                    .collect();
-                if s.is_empty() || s.ends_with('\n') {
-                    parts.push(Value::Text("".into()));
-                }
-                put(0, Slot::List(List::leaf(parts)))?;
+                put(0, Slot::List(List::lines(text(0)?.clone())))?;
                 return Some(Ok(()));
             }
             Op::Slice | Op::SliceRange | Op::SplitRange => {

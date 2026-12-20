@@ -134,7 +134,8 @@ impl Cursor {
 
     fn at(&mut self, xs: &List, i: usize) -> Option<Value> {
         let root = xs.0.as_ref()?;
-        let (mut node, mut offset) = if self.next == i && self.root.as_ptr() == Rc::as_ptr(root) {
+        let resume = self.next == i && self.root.as_ptr() == Rc::as_ptr(root);
+        let (mut node, mut offset) = if resume {
             (self.pending.pop()?.upgrade()?, self.offset)
         } else {
             self.pending.clear();
@@ -152,6 +153,19 @@ impl Cursor {
                     let v = items.get(offset)?.clone();
                     self.advance(i, &node, offset, items.len());
                     return Some(v);
+                }
+                Node::Lines(lines) => {
+                    // On a hit, offset is the next byte in this leaf, or
+                    // zero when entering a pending right subtree. A seek
+                    // supplies a row number instead.
+                    let byte = if resume { offset } else { lines.start(offset)? };
+                    let (line, next) = lines.step(byte)?;
+                    self.next = i + 1;
+                    self.offset = next.unwrap_or(0);
+                    if next.is_some() {
+                        self.pending.push(Rc::downgrade(&node));
+                    }
+                    return Some(line);
                 }
                 Node::Floats(items) => {
                     let v = Value::float(*items.get(offset)?);
