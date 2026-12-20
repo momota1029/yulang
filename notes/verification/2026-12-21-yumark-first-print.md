@@ -51,3 +51,32 @@
     pdflatex -no-shell-escape -interaction=batchmode -halt-on-error ref.tex
 
 計測対象は初期診断 4 起動、平文 4 起動、追加承認分の 8 起動、計 16 起動。計測の実時間は合計 10 秒未満。スタック採取を指定した perf は権限のため 2 回とも対象の起動前に終了し、設定を変えずに命令位置だけを採取した。追加の計測は行っていない。
+
+## 標準ライブラリと初回描画の再計測
+
+変更前は `064a7b419b`、最終版は `ded8e00da4`。前節の 163 段落、同じ CPU と書体、同じ原稿生成手順を使った。毎回別のプロセスと新規出力先で、ファイルキャッシュは維持した。Rust 1.100.1、Typst 0.15.1。ネイティブ版のビルドは次のとおり。
+
+    cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
+
+- `0983866850` で標準の演算子環境を使い、同梱の Yumark 17 モジュールをビルド時に解析する。ソースと木の対応は同じビルドの内部だけで完結する。初回の読み込みは使うモジュールの節点とトークンの数に比例し、以後は既存の OnceLock を使う。独自の prelude と Wasm は従来の解析を通る。構文木の格納量は最終版で 290,600 バイト、CLI は 22,231,896 から 22,548,720 バイトに増えた。
+- `ded8e00da4` で用紙の既定値と本文に対する write_part の展開を一か所に集約した。列の連結を避け、本文の添字と出力順を保つ。走査は設定と本文の項目数の和に比例する。
+- 核の規則は変えない。名前解決、型検査、命令生成、effect の実行と書体の選択は実行側に残る。二つの変更の寄与は個別に計測していない。
+
+| 組 | 対象 | 実時間の中央値と範囲（ms） | 子プロセス CPU 時間の中央値と範囲（ms） |
+| --- | --- | ---: | ---: |
+| 1 | 変更前 | 168.99（161.67–186.83） | 168.75（161.46–186.61） |
+| 1 | 途中版 | 140.68（132.39–142.60） | 140.47（132.18–142.09） |
+| 2 | 最終版 | 137.74（130.78–141.34） | 137.53（130.57–141.10） |
+| 2 | Typst | 83.37（82.94–85.22） | 81.99（81.40–83.82） |
+
+各組とも最初に双方を 1 回ずつ起動し、集計から除外した。組 1 は変更前・途中版の順で予熱し、変更前、途中版、途中版、変更前、変更前、途中版の順で測定した。途中版の予熱時のみ `perf record -e cpu-clock:u -F 999` を付けた。途中版では空の用紙設定をリストで扱うと HTML の数式描画で型エラーが出た。最終版では空の設定も rows で渡している。組 2 は追加承認を受け、Typst・最終版の順で予熱し、最終版、Typst、Typst、最終版、最終版、Typst の順で測定した。今回の計測は 8 + 8 起動、予熱を含む実時間の合計は約 2.22 秒。
+
+組 2 の Yumark の所要時間は Typst の 1.65 倍。全回の PDF から本文 001〜163 を順番どおり抽出できた。両者ともレター判 4 ページだが、各ページの段落数は Yumark が 36・48・48・31、Typst が 44・51・51・17 で異なる。数式の多い原稿や差分編集の速度はこの比較から判断できない。
+
+### 回帰検査
+
+- 変更前と最終版で、計測原稿の PDF と作例の出力がバイト単位で一致した。対象は `examples/yumark_<名前>/main.yu`。PDF は article、english、journal、structure、sources、slides、steps、packages、theorem、graphics、HTML は article、journal、slides、sources、TeX は latex。PDF と TeX は `yulang <原稿> -o <出力>`、HTML は `math_pdf --html <原稿> <出力>` を使った。
+- `tools/check-yumark-ams-pagination.py` で 163 段落と 103 段落の改ページが amsart と一致した。基線の最大差は 0.770 bp。`tools/check-yumark-beamer-baselines.py` は 10 pt と 11 pt で通り、段階表示の基線の最大差は 0.487 bp。
+- `cargo test --locked -p yu-core --features syntax,pdf --lib syntax::prelude::packed` の 2 件が通った。通常解析との構文木と読み込み情報の一致、および独自 prelude での診断を検査した。
+- 同じ機能指定で script_incremental は 18 件成功、計測 1 件を除外。yumark_chapters は 57 件成功、1 件失敗。既存の table_columns_report_shape_errors_before_indexing_cells の `my data = [[]]` では、変更前と最終版の両方で `128..148: Branch(Inconsistent)` になり、実行時の空列の診断まで進まない。
+- `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --locked --workspace`、`cargo check --locked --target wasm32-unknown-unknown -p yu-playground` が通った。
