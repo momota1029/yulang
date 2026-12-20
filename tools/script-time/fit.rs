@@ -5,10 +5,15 @@ use std::time::Instant;
 use yu_core::effect::nominal::syntax::{Prelude, script::Host};
 
 fn main() {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut args: Vec<_> = std::env::args().skip(1).collect();
+    let source = match args.len() {
+        2 => include_str!("../../examples/22_variable_fit.yu").into(),
+        3 => std::fs::read_to_string(args.pop().unwrap()).unwrap(),
+        _ => panic!("expected train and test paths, optionally followed by a script"),
+    };
     let image = Prelude::standard()
         .unwrap()
-        .compile_script(include_str!("../../examples/22_variable_fit.yu").into())
+        .compile_script(source.into())
         .unwrap();
     let mut stdout = io::stdout().lock();
     writeln!(stdout, "ready").unwrap();

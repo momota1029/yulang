@@ -67,6 +67,22 @@ python3 -B tools/script-time/phases.py target/release --cpu 8
 標準エラーに予熱を除いた中央値、範囲、割合を出す。最後の 2 行は複数区間の合計である。
 [測定結果と区間の定義](../../notes/verification/2026-12-20-fit-phases.md) を参照。
 
+## 例 22 の変更ごとの比較
+
+[段階別の比較](fit_steps.py) は同じ訓練 12,288 行と評価 96 行で、旧版、
+配列の重み付け、指数近似の展開、短い数値欄の変換の順に変更を加える。
+次の引数は旧版の例 22 と、旧版、重み付け対応版、最終版の release ディレクトリである。
+
+```sh
+python3 -B tools/script-time/fit_steps.py previous.yu old/release map/release target/release --cpu 8
+```
+
+学習と評価の時間には起動・コンパイルを含めず、出力と既知解を照合する。
+Linux の `peak_kib` はプロセス起動から各実行の完了までのピーク RSS で、コンパイルを含む。
+続けて最後の 2 版で小数と整数の表を別々に読み、行の組立てと検算までの時間を測る。
+JSON Lines の `ns` が 1 実行の経過ナノ秒、`sample` が 0 の行は予熱である。
+[結果と使用した版](../../notes/verification/2026-12-20-scale-map.md)も参照。
+
 ## 表を読み数値に変換する
 
 [入力生成と比較](fields.py) は [例 22](../../examples/22_variable_fit.yu) の旧版と現行版から

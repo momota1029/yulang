@@ -31,7 +31,8 @@ say:std::io::file::fold_lines train (0,0) scan
 """
 
 
-def fixtures(directory, previous, crlf=False):
+def fixtures(directory, previous=None, crlf=False):
+    """Without a previous reader, isolate numeric fields on the current reader."""
     newline = "\r\n" if crlf else "\n"
     cases = []
     args = []
@@ -47,7 +48,9 @@ def fixtures(directory, previous, crlf=False):
     # Exercise the actual reader without running any of the QR iterations.
     current = READER.read_text()
     setup = current[:current.index("my test = path test_name")]
-    readers = [("old", previous.read_text()), ("new", current)]
+    readers = [("new", current)]
+    if previous is not None:
+        readers.insert(0, ("old", previous.read_text()))
     n = 8192
     for kind, fraction in [("decimal", ".125"), ("integer", "")]:
         path = directory / f"{kind}.csv"
@@ -56,7 +59,7 @@ def fixtures(directory, previous, crlf=False):
                 fields = [f"{-i-1}{fraction}", *(f"{i+j}{fraction}" for j in range(2, 17)),
                           f"{-i-17}{fraction}", str(i % 2)]
                 print(",".join(fields), file=out)
-        if fraction:
+        if fraction and previous is not None:
             size = path.stat().st_size
             add("chunks", setup + CHUNKS, path, f"{size}\n")
             add("lines", setup + LINES, path, f"({n+1}, {size - (n if crlf else 0)})\n")
@@ -65,6 +68,9 @@ def fixtures(directory, previous, crlf=False):
         for label, source in readers:
             reader = source[:source.index("my magnitude ")]
             add(f"{kind}-{label}", reader + CHECK, path, f"({n}, {total}.0, {n//2})\n")
+
+    if previous is None:
+        return cases, args
 
     path = directory / "groups.csv"
     block = "".join(f"{i%1000},{i}{newline}" for i in range(10000)).encode()

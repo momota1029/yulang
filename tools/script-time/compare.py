@@ -30,15 +30,16 @@ def observe(worker, case, count):
     return int(worker.stdout.readline())
 
 
-def collect(binaries, cpu, cases, count, args=()):
+def collect(binaries, cpu, cases, count, args=(), *, peak_rss=False):
     os.sched_setaffinity(0, {cpu})
     records = []
     start = time.monotonic()
     with ExitStack() as stack:
         workers = {}
         for name, path in binaries.items():
+            options = args[name] if isinstance(args, dict) else args
             worker = stack.enter_context(subprocess.Popen(
-                [path, *args], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+                [path, *options], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
             ))
             if worker.stdout.readline().strip() != "ready":
                 raise RuntimeError(f"{name} failed to initialize")
@@ -51,8 +52,14 @@ def collect(binaries, cpu, cases, count, args=()):
                     order.reverse()
                 for name in order:
                     ns = observe(workers[name], case, count)
-                    records.append(dict(sample=sample, case=cases[case], build=name,
-                                        count=count, ns=ns, cpu=cpu))
+                    record = dict(sample=sample, case=cases[case], build=name,
+                                  count=count, ns=ns, cpu=cpu)
+                    if peak_rss:
+                        # High water mark since process startup, including compilation.
+                        status = Path(f"/proc/{workers[name].pid}/status").read_text()
+                        peak = next(s for s in status.splitlines() if s.startswith("VmHWM:"))
+                        record["peak_kib"] = int(peak.split()[1])
+                    records.append(record)
     for worker in workers.values():
         if worker.returncode:
             raise RuntimeError(f"worker exited with status {worker.returncode}")
