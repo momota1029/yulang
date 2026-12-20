@@ -64,7 +64,7 @@ fn theorem_preserves_reference_families_and_proof_order() {
 #[test]
 fn remarks_examples_and_exercises_share_numbers_but_have_distinct_reference_families() {
     let src = r#"use std::mark::format::*
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 use std::mark::article::*
 
 write_article manuscript::get()
@@ -117,7 +117,7 @@ write_article manuscript::get()
 fn theorem_resets_the_shared_counter_at_chapters_and_sections() {
     let src = r#"use std::yumark::format::*
 use std::yumark::typeset::*
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 output (manuscript::get())
 ...
 \theorem{冒頭。}
@@ -163,7 +163,7 @@ fn theorem_globs_respect_local_definitions() {
         book.error("say (lemma_ref \"x\")").cause,
         Cause::Unknown("lemma_ref".into())
     );
-    for imports in ["", "use std::mark::theorem::*\nuse std::mark::theorem::*\n"] {
+    for imports in ["", "use std::mark::ams::theorem::*\nuse std::mark::ams::theorem::*\n"] {
         let src = format!(
             "use std::yumark::format::*\nuse std::yumark::typeset::*\n{imports}my lemma_ref s = s\nmy proof () = \"手元\"\nsay (lemma_ref \"補題\")\nsay (proof())"
         );
@@ -180,7 +180,7 @@ use std::mark::typeset::*
 use std::yumark::typeset::*
 use std::mark::jlreq::*
 use std::mark::ams::math::*
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 output manuscript::get()
 ...
 \lemma:claim{証明に用いる。}
@@ -222,7 +222,7 @@ fn theorem_respects_an_explicit_exclusion() {
     let src = r#"use std::mark::format::*
 use std::mark::typeset::* without figure
 use std::mark::jlreq::*
-use std::mark::theorem::* without lemma
+use std::mark::ams::theorem::* without lemma
 my hidden = lemma
 "#;
     assert_eq!(book.error(src).cause, Cause::Unknown("lemma".into()));
@@ -465,7 +465,7 @@ fn only_top_level_headings_reset_article_counters() {
     let src = r#"use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::article::*
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 
 my chart key = figure key "図題": grid [["a"]]
 my data_table key = tabular key "表題": grid [["b"]]
@@ -584,4 +584,39 @@ after"#;
     );
     assert!(out.contains("item 1 -\nparagraph\n"));
     assert!(out.contains("inline ") && !out.contains("display "));
+}
+
+#[test]
+fn ams_article_localizes_statements_references_and_proofs() {
+    let text = commands(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::ams::theorem::*
+
+write_article manuscript::get()
+
+...
+
+See \firstclaim, \noteone and \task.
+
+\theorem:firstclaim{A theorem.}
+
+\remark:noteone{A remark.}
+
+\example{An example.}
+
+\exercise:task{An exercise.}
+
+\proof{Done.}
+"#,
+        "ams-statement-language",
+    );
+    for heading in ["Theorem 1", "Remark 2", "Example 3", "Exercise 4"] {
+        assert!(text.contains(&format!("heading {heading}\n")), "{text}");
+    }
+    assert!(text.contains("text Proof. "), "{text}");
+    assert!(text.contains("auto-ref noteone"));
+    assert!(!text.contains("証明"));
 }

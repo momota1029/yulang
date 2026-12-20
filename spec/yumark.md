@@ -211,12 +211,19 @@ say ((build (paper {tag:0,})).paragraphs)
 
 | 入口の例 | 使えるコマンドの例 |
 | --- | --- |
-| `use std::mark::theorem::*` | `\theorem:odd{本文}`、`\lemma{本文}`、`\proof{本文}` |
+| `use std::mark::ams::theorem::*` | `\theorem:odd{本文}`、`\lemma{本文}`、`\proof{本文}` |
 | `use std::mark::table::*` | `\table:values[題]{本文}` |
 | `use std::mark::bibliography::*` | `\bib("rules")`、`\bibliography("refs.bib")` |
 
 `typeset` や `article` を開いても、定理や証明の名前は暗黙には入らない。
 従来 `use std::mark::*` で定理を使っていた原稿でも `theorem` を明示する。
+旧名 `std::mark::theorem` は `std::mark::ams::theorem` に移す。`ams::article` の英文組版では
+Theorem、Lemma、Definition、Proposition、Corollary、Remark、Example、Exercise、Proof. を使い、
+和文では定理、補題、定義、命題、系、注意、例、演習、証明を使う。言語によって参照の種類や番号は変わらない。
+書式を重ねても文書クラスの選択を引き継ぐ。
+
+出典　2026-12-20 のユーザー決定（定理環境を `ams::theorem` に統合し文書クラスで言語を選択）。
+
 題の付いた表は `jlreq` から `table` に移す。本文での参照値の宣言と採番の規則は変わらない。
 
 出典　2026-12-19 のユーザー決定（`std::mark` 配下の文書モジュールの分割、

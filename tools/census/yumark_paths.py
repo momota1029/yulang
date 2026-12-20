@@ -159,7 +159,7 @@ def block_spacing(binary, work):
 use std::mark::typeset::*
 use std::mark::article::*
 use std::mark::jlreq::{*, figure}
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 use std::mark::table::*
 use std::mark::bibliography::*
 

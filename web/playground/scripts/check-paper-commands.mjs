@@ -7,7 +7,7 @@ const heading = "#:area 面積を求める", equation = "$$:step\nA=(a b)/2\n$$"
 const reference = "\\ref:step;", inner = "$$2 A=a b$$", diagram = "\\diagram()";
 const text = [
     "use std::mark::format::*", "use std::mark::typeset::*",
-    "use std::mark::theorem::*", "use std::mark::article::*", "",
+    "use std::mark::ams::theorem::*", "use std::mark::article::*", "",
     "my diagram() =",
     "    my shape = sketch 8500 3800 60 [(100,3600,100,100),(100,100,8300,3600),(8300,3600,100,3600)]",
     '    figure "triangle" "三角形の面積" shape', "",

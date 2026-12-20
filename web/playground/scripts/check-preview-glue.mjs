@@ -22,7 +22,7 @@ try {
     const input = [
         "use std::mark::format::*",
         "use std::mark::typeset::*",
-        "use std::mark::theorem::*",
+        "use std::mark::ams::theorem::*",
         "use std::mark::article::*",
         "use std::mark::ams::math::*",
         "", "write_article manuscript::get()", "", "...", "",

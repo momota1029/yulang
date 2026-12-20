@@ -116,7 +116,7 @@ write_japanese(lines=34, running = "道のりと距離", manuscript::get())
 ```
 
 `format`、`html`、`paper`、`math`、`typeset`、`article` には従来の `std::yumark`
-からも同じ宣言を開ける。定理と証明を使う原稿では `use std::mark::theorem::*` を明示する。
+からも同じ宣言を開ける。定理と証明を使う原稿では `use std::mark::ams::theorem::*` を明示する。
 `typeset` の `figure name title body` と `tabular name title body` は従来のまま使える。
 上の例では `without figure` で図の関数を一つに絞る。
 

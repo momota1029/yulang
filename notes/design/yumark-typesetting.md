@@ -326,7 +326,7 @@ out 42
 | `use std::mark::paper::*` | `typeset` が読む文字列の段落列。段落を含む章を結合するときは各章の全段落を順に保持する |
 | `use std::mark::typeset::*` | `math_pdf` 用の数式の箱、書体、段落、採番、参照、目次と出力 |
 | `use std::mark::article::*` | 和文の A4 版面、表題、要旨、見出し、脚注、目次、`write_article` |
-| `use std::mark::theorem::*` | 定理、補題、定義、命題、系とその参照、証明 |
+| `use std::mark::ams::theorem::*` | 定理、補題、定義、命題、系とその参照、証明 |
 | `use std::mark::table::*` | 題付きの表、行や列から表を作る関数 |
 | `use std::mark::bibliography::*` | 書誌の読み込みと書式、文献の引用と一覧 |
 
@@ -1451,7 +1451,7 @@ typeset を含むプログラムに読み込む。既存の宣言と同じく操
 ### 定理と証明の標準モジュール
 
 確定（2026-12-19 のユーザー決定）。定理や証明を使う親原稿は
-[theorem](../../lib/std/mark/theorem.yu) を `use std::mark::theorem::*` で開く。
+[theorem](../../lib/std/mark/ams/theorem.yu) を `use std::mark::ams::theorem::*` で開く。
 2026-12-18 に採用した `typeset` または `article` に伴う `std::mark` の自動取り込みは廃止した。
 [std::mark](../../lib/std/mark.yu) には、自作の環境で `label` の操作を扱う `labelled` を残す。
 [観察と補題の例](../../examples/yumark_references/main.yu)は二つの入口を併用する。

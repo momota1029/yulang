@@ -7,15 +7,17 @@ pub named_statement(family, title, ref, d: _ -> [typography, label] _) =
     my (caption, name, body) = labelled d(paper {site:"",}) title ref
     statement family caption name body
 
-pub theorem({ref = ""}, d: _ -> [typography, label] _) = named_statement "theorem" "定理" ref d
-pub lemma({ref = ""}, d: _ -> [typography, label] _) = named_statement "lemma" "補題" ref d
-pub definition({ref = ""}, d: _ -> [typography, label] _) = named_statement "definition" "定義" ref d
+my caption ja en = if current().english: en else: ja
 
-pub proposition({ref = ""}, d: _ -> [typography, label] _) = named_statement "proposition" "命題" ref d
-pub corollary({ref = ""}, d: _ -> [typography, label] _) = named_statement "corollary" "系" ref d
-pub remark({ref = ""}, d: _ -> [typography, label] _) = named_statement "remark" "注意" ref d
-pub example({ref = ""}, d: _ -> [typography, label] _) = named_statement "example" "例" ref d
-pub exercise({ref = ""}, d: _ -> [typography, label] _) = named_statement "exercise" "演習" ref d
+pub theorem({ref = ""}, d: _ -> [typography, label] _) = named_statement "theorem" caption("定理", "Theorem ") ref d
+pub lemma({ref = ""}, d: _ -> [typography, label] _) = named_statement "lemma" caption("補題", "Lemma ") ref d
+pub definition({ref = ""}, d: _ -> [typography, label] _) = named_statement "definition" caption("定義", "Definition ") ref d
+
+pub proposition({ref = ""}, d: _ -> [typography, label] _) = named_statement "proposition" caption("命題", "Proposition ") ref d
+pub corollary({ref = ""}, d: _ -> [typography, label] _) = named_statement "corollary" caption("系", "Corollary ") ref d
+pub remark({ref = ""}, d: _ -> [typography, label] _) = named_statement "remark" caption("注意", "Remark ") ref d
+pub example({ref = ""}, d: _ -> [typography, label] _) = named_statement "example" caption("例", "Example ") ref d
+pub exercise({ref = ""}, d: _ -> [typography, label] _) = named_statement "exercise" caption("演習", "Exercise ") ref d
 
 pub remark_ref name = cite "remark" name
 pub example_ref name = cite "example" name
@@ -30,7 +32,7 @@ pub definition_ref name = cite "definition" name
 pub proof({ink = current().ink, heading_font = current().fonts}, d: _ -> [typography] _) =
     my body = fragment d
     my p = paper {site:"",}
-    my start = color(with_family(p.render_inline "証明　", heading_font), ink)
+    my start = color(with_family(p.render_inline caption("証明　", "Proof. "), heading_font), ink)
     my marked = case body.items:
         [first,..rest] -> if first.kind == "paragraph": [first] + start.items + rest
             else: (p.render_block start).items + body.items

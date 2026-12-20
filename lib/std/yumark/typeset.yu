@@ -4,32 +4,32 @@ use std::mark::format::*
 pub struct family {regular:int, heavy:int, slanted:int, both:int}
 pub struct rgb {red:int, green:int, blue:int}
 pub struct para {align:str, indent:int, before:int}
-pub struct style {fonts:family, formula:int, size:int, heavy:bool, slanted:bool, ink:rgb, paragraph:para}
+pub struct style {fonts:family, formula:int, size:int, heavy:bool, slanted:bool, ink:rgb, paragraph:para, english:bool}
 act typography:
-    our read: () -> ((int,int,int,int),int,int,bool,bool,(int,int,int),(str,int,int))
+    our read: () -> ((int,int,int,int),int,int,bool,bool,(int,int,int),(str,int,int),bool)
 pub faces {heavy=(-1),slanted=(-1),both=(-1)} regular = family {regular:regular,heavy:heavy,slanted:slanted,both:both}
 pub single n = faces {} n
 my black = rgb {red:0, green:0, blue:0}
 my normal = para {align:"auto", indent:0, before:0}
-pub standard = style {fonts:single 0, formula:0, size:11, heavy:false, slanted:false, ink:black, paragraph:normal}
+pub standard = style {fonts:single 0, formula:0, size:11, heavy:false, slanted:false, ink:black, paragraph:normal, english:false}
 my pack(s: style) = {
     my f = s.fonts
     my c = s.ink
     my p = s.paragraph
-    ((f.regular,f.heavy,f.slanted,f.both),s.formula,s.size,s.heavy,s.slanted,(c.red,c.green,c.blue),(p.align,p.indent,p.before))
+    ((f.regular,f.heavy,f.slanted,f.both),s.formula,s.size,s.heavy,s.slanted,(c.red,c.green,c.blue),(p.align,p.indent,p.before),s.english)
 }
 pub with_style(a: [typography] _, s: style) = catch a:
     typography::read(), k -> with_style(k pack(s), s)
     x -> x
 pub current() = {
-    my (fs,m,n,h,i,color,settings) = typography::read()
+    my (fs,m,n,h,i,color,settings,english) = typography::read()
     my (r,b,t,bi) = fs
     my (red,green,blue) = color
     my (align,indent,before) = settings
     my f = family {regular:r,heavy:b,slanted:t,both:bi}
     my c = rgb {red:red,green:green,blue:blue}
     my p = para {align:align,indent:indent,before:before}
-    style {fonts:f,formula:m,size:n,heavy:h,slanted:i,ink:c,paragraph:p}
+    style {fonts:f,formula:m,size:n,heavy:h,slanted:i,ink:c,paragraph:p,english:english}
 }
 pub change(
     s: style,
@@ -40,10 +40,11 @@ pub change(
         heavy = s.heavy,
         slanted = s.slanted,
         ink = s.ink,
-        paragraph = s.paragraph
+        paragraph = s.paragraph,
+        english = s.english
     }
 ) =
-    style {fonts:fonts,formula:formula,size:size,heavy:heavy,slanted:slanted,ink:ink,paragraph:paragraph}
+    style {fonts:fonts,formula:formula,size:size,heavy:heavy,slanted:slanted,ink:ink,paragraph:paragraph,english:english}
 pub with_size(a: [typography] _, n) = with_style a: change current() {size:n,}
 pub with_family(a: [typography] _, f) = with_style a: change current() {fonts:f,}
 pub with_body(a: [typography] _, n) = with_family a: single n
@@ -1221,7 +1222,7 @@ impl RenderInline paper citation:
 pub statement(family: str, title: str, name: str, body: rows) = {
     my s = current()
     my prefix = [span {font:s,kind:"heading",content:title,target:cite family name}]
-    my space = plain s "text" "　"
+    my space = plain s "text": if s.english: " " else: "　"
     my end = [plain s "statement-end" ""]
     my first = body.items[0]
     if first.kind == "paragraph":

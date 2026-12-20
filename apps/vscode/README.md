@@ -30,7 +30,7 @@ see the result and receiver types, or delete `show` and request completion
 after the dot.
 
 **Updating an existing manuscript** — Import the modules your paper uses.
-Theorems and proofs now need `use std::mark::theorem::*`. Tables move to
+Theorems and proofs now need `use std::mark::ams::theorem::*`. Tables move to
 `use std::mark::table::*` and citations to `use std::mark::bibliography::*`.
 If you imported `table` explicitly from `jlreq`, remove that name from the
 import. See the [migration examples](https://github.com/momota1029/yulang/tree/main/examples/yumark_packages).

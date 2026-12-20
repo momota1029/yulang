@@ -1,6 +1,6 @@
 use std::mark::format::*
 use std::mark::article::*
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 use std::mark::table::*
 use std::mark::bibliography::*
 

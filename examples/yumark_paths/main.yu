@@ -1,7 +1,7 @@
 use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::table::*
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 use std::mark::bibliography::*
 use std::mark::article::*
 use std::mark::ams::math::*

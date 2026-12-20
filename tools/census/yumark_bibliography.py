@@ -14,7 +14,7 @@ def check(binary, math, mincho, gothic, directory):
     examples = Path(__file__).resolve().parents[2] / "notes/verification"
     header = """use std::mark::format::*
 use std::mark::typeset::*
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 use std::mark::table::*
 use std::mark::bibliography::*
 

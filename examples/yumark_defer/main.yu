@@ -1,6 +1,6 @@
 use std::mark::format::*
 use std::mark::typeset::*
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 use std::mark::article::*
 
 my cite_odd() = layout::reference "odd" + "（" + layout::page("odd").show + "ページ）"

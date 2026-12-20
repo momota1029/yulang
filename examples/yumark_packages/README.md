@@ -10,7 +10,7 @@
 ```yu
 use std::mark::format::*
 use std::mark::article::*
-use std::mark::theorem::*
+use std::mark::ams::theorem::*
 use std::mark::table::*
 
 my cells(n: int) = [n.show, (n*n).show]
@@ -31,7 +31,7 @@ write_article manuscript::get()
 
 | 以前の入口 | 移行先 |
 | --- | --- |
-| `typeset` や `article` から暗黙に使えた定理と証明、または `use std::mark::*` | `use std::mark::theorem::*` を明示する |
+| `typeset` や `article` から暗黙に使えた定理と証明、`use std::mark::theorem::*` または `use std::mark::*` | `use std::mark::ams::theorem::*` を明示する |
 | `use std::mark::jlreq::{*, table}` | `use std::mark::table::*` を追加し、和文の版面には `use std::mark::jlreq::*` を残す |
 | `jlreq` から表と図の両方を取り込む原稿 | 表は `table` に分け、図は `use std::mark::jlreq::{*, figure}` で開く |
 | `typeset` の `grid`、`tabular` | `use std::mark::table::*` |

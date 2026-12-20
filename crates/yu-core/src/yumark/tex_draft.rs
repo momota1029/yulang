@@ -94,7 +94,7 @@ pub(super) fn render(
         items.push(item);
     }
     let mut source = String::from(
-        "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\nuse std::mark::theorem::*\nuse std::mark::bibliography::*\nuse std::mark::article::*\n\nmy tex_literal(s: str) = (paper {site:\"\",}).render_inline s\n",
+        "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\nuse std::mark::ams::theorem::*\nuse std::mark::bibliography::*\nuse std::mark::article::*\n\nmy tex_literal(s: str) = (paper {site:\"\",}).render_inline s\n",
     );
     let definitions = render.catalog.emit(&mut source, &render.formulas);
     if !render.keys.is_empty() {

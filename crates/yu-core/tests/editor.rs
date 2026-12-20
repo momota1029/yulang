@@ -357,7 +357,7 @@ fn completing_past_an_open_call_keeps_the_document_and_diagnostics() {
 #[test]
 fn nested_document_errors_keep_the_written_name_through_library_calls() {
     std::thread::Builder::new().stack_size(32 * 1024 * 1024).spawn(|| {
-        let header = "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::article::*\nuse std::mark::theorem::*\nwrite_article manuscript::get()\n...\n";
+        let header = "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::article::*\nuse std::mark::ams::theorem::*\nwrite_article manuscript::get()\n...\n";
         let nested = "和文🦋\\proof{本文\\unbound()}";
         let lib = Prelude::standard().unwrap();
         let main = Path::new("main.yu");

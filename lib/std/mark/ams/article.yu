@@ -19,7 +19,7 @@ pub heading level key title =
 // US Letter. The integral print grid approximates the 360 x 584 TeX pt
 // text area. Its first baseline includes the topskip.
 pub write_article manuscript =
-    my base = change standard {size:10,paragraph:para {align:"auto",indent:12,before:0}}
+    my base = change standard {english:true,size:10,paragraph:para {align:"auto",indent:12,before:0}}
     my sheet = page_format {width:612.0,height:792.0,inner:126.5,outer:126.5,top:117.6,bottom:92.4,leading:11.955}
     my pages() = page_setup(
         area=just (10,840,359,582,false), position="running", hide_head=true, sheet
