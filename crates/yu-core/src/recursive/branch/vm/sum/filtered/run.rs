@@ -5,8 +5,44 @@ use super::*;
 
 type Totals = SmallVec<[(usize, Value); 3]>;
 
+impl Guard {
+    fn resolve(&self, cells: &[Slot]) -> Option<Cutoff> {
+        let scalar = |i: usize| {
+            let atom = cells.get(i)?.atom()?;
+            atom.tag.is_none().then_some(&atom.value)
+        };
+        Some(match self.cutoff {
+            Cutoff::Cell(i, base) => match (base, scalar(i)?) {
+                (Base::Int, Value::Num(n)) => Cutoff::Int(i64::try_from(n).ok()?),
+                (Base::Float, Value::Float(n)) => Cutoff::Float(f64::from_bits(*n)),
+                _ => return None,
+            },
+            x => x,
+        })
+    }
+
+    pub(in super::super) fn select(
+        &self,
+        xs: &lists::List,
+        n: usize,
+        cells: &[Slot],
+    ) -> Option<lists::List> {
+        let value = match self.resolve(cells)? {
+            Cutoff::Int(k) => Value::Num(k.into()),
+            Cutoff::Float(k) => Value::Float(k.to_bits()),
+            Cutoff::Cell(..) => return None,
+        };
+        xs.select_rows(n, self.comparison, value)
+    }
+}
+
 impl Filtered {
-    pub(in super::super) fn prefix(&self, cells: &[Slot], end: usize) -> Option<Totals> {
+    pub(in super::super) fn reduce(
+        &self,
+        cells: &[Slot],
+        end: usize,
+        selected: Option<&lists::selection::Selection>,
+    ) -> Option<Totals> {
         let scalar = |i: usize| {
             let atom = cells.get(i)?.atom()?;
             atom.tag.is_none().then_some(&atom.value)
@@ -18,7 +54,10 @@ impl Filtered {
                 let Slot::List(xs) = cells.get(i)? else {
                     return None;
                 };
-                xs.column(end)
+                xs.column(match selected {
+                    Some(rows) => rows.required.checked_sub(1)?,
+                    None => end,
+                })
             })
             .collect::<Option<SmallVec<[_; 3]>>>()?;
         let mut sums = self
@@ -50,15 +89,10 @@ impl Filtered {
                 })
             })
             .collect::<Option<SmallVec<[_; 3]>>>()?;
-        if let Some(guard) = self.guard {
-            let cutoff = match guard.cutoff {
-                Cutoff::Cell(i, base) => match (base, scalar(i)?) {
-                    (Base::Int, Value::Num(n)) => Cutoff::Int(i64::try_from(n).ok()?),
-                    (Base::Float, Value::Float(n)) => Cutoff::Float(f64::from_bits(*n)),
-                    _ => return None,
-                },
-                x => x,
-            };
+        if let Some(rows) = selected {
+            scan(rows.indices(), &mut sums, &columns)?;
+        } else if let Some(guard) = self.guard {
+            let cutoff = guard.resolve(cells)?;
             match (columns[guard.key], cutoff) {
                 (Column::Int(xs), Cutoff::Int(k)) => {
                     guard.comparison.scan(&xs[..end], k, &mut sums, &columns)
@@ -89,14 +123,10 @@ impl Comparison {
         sums: &mut [Acc<'_>],
         columns: &[Column<'_>],
     ) -> Option<()> {
-        let rows = xs.iter().enumerate().filter_map(|(i, &x)| {
-            match self {
-                Comparison::Less => x < cutoff,
-                Comparison::Greater => x > cutoff,
-                Comparison::Equal => x == cutoff,
-            }
-            .then_some(i)
-        });
+        let rows = xs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &x)| self.matches(x, cutoff).then_some(i));
         scan(rows, sums, columns)
     }
 }

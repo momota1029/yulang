@@ -167,6 +167,11 @@ impl Cursor {
                     }
                     return Some(line);
                 }
+                Node::Ints(super::Words::Selected(rows)) => {
+                    let row = rows.walk(offset, resume)?;
+                    self.advance(i, &node, row, rows.required);
+                    return Some(Value::Num(row.into()));
+                }
                 Node::Ints(items) => {
                     let v = Value::Num((*items.get(offset)?).into());
                     self.advance(i, &node, offset, items.len());

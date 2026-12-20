@@ -22,7 +22,7 @@ impl Instruction {
             return false;
         };
         if let Slot::List(List(Some(root))) = dst
-            && let Some(Node::Ints(xs)) = Rc::get_mut(root)
+            && let Some(Node::Ints(super::Words::Stored(xs))) = Rc::get_mut(root)
             && xs.refill(a, b)
         {
             return true;
@@ -39,7 +39,10 @@ pub(super) fn word(value: &Value) -> Option<i64> {
 
 impl List {
     pub(in super::super) fn ints(data: Vec<i64>) -> Self {
-        Self((!data.is_empty()).then(|| Rc::new(Node::Ints(Packed::new(data)))))
+        Self(
+            (!data.is_empty())
+                .then(|| Rc::new(Node::Ints(super::Words::Stored(Packed::new(data))))),
+        )
     }
 
     fn word_range(a: i64, b: i64) -> Self {

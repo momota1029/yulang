@@ -6,6 +6,7 @@ use super::*;
 use lists::sum::{Column, Total};
 use smallvec::SmallVec;
 
+mod indexed;
 mod run;
 
 #[derive(Clone)]
@@ -16,18 +17,13 @@ pub(super) struct Filtered {
 }
 
 #[derive(Clone, Copy)]
-struct Guard {
+pub(super) struct Guard {
     key: usize,
     comparison: Comparison,
     cutoff: Cutoff,
 }
 
-#[derive(Clone, Copy)]
-enum Comparison {
-    Less,
-    Greater,
-    Equal,
-}
+use lists::selection::Comparison;
 
 #[derive(Clone, Copy)]
 enum Cutoff {
@@ -52,6 +48,37 @@ enum Source {
 }
 
 impl Check<'_> {
+    pub(super) fn guard(&self, test: usize, row: &[(usize, usize)], index: usize) -> Option<Guard> {
+        let [I::Capture(x), rhs, I::Op(op), I::Return] = self.code(test)? else {
+            return None;
+        };
+        let (base, comparison) = match op {
+            Op::Greater => (Base::Int, Comparison::Greater),
+            Op::Less => (Base::Int, Comparison::Less),
+            Op::Eq => (Base::Int, Comparison::Equal),
+            Op::Real(Arithmetic::Greater) => (Base::Float, Comparison::Greater),
+            Op::Real(Arithmetic::Less) => (Base::Float, Comparison::Less),
+            Op::Real(Arithmetic::Eq) => (Base::Float, Comparison::Equal),
+            _ => return None,
+        };
+        let column = |slot, base| {
+            let i = row.binary_search_by_key(&slot, |&(to, _)| to).ok()?;
+            (self.typed(slot, base) && self.typed(row[i].1, base)).then_some(i)
+        };
+        let key = column(*x, base)?;
+        let cutoff = match rhs {
+            I::Push(Value::Num(n)) if base == Base::Int => Cutoff::Int(i64::try_from(n).ok()?),
+            I::Push(Value::Float(n)) if base == Base::Float => Cutoff::Float(f64::from_bits(*n)),
+            I::Capture(i) if *i < index && self.typed(*i, base) => Cutoff::Cell(*i, base),
+            _ => return None,
+        };
+
+        Some(Guard {
+            key,
+            comparison,
+            cutoff,
+        })
+    }
     pub(super) fn filtered(
         &self,
         start: usize,
@@ -88,29 +115,8 @@ impl Check<'_> {
         if test != flag || *test <= row.last()?.0 || !(self.private)(*test) {
             return None;
         }
-        let [I::Capture(x), rhs, I::Op(op), I::Return] = self.code(*test)? else {
-            return None;
-        };
-        let (base, comparison) = match op {
-            Op::Greater => (Base::Int, Comparison::Greater),
-            Op::Less => (Base::Int, Comparison::Less),
-            Op::Eq => (Base::Int, Comparison::Equal),
-            Op::Real(Arithmetic::Greater) => (Base::Float, Comparison::Greater),
-            Op::Real(Arithmetic::Less) => (Base::Float, Comparison::Less),
-            Op::Real(Arithmetic::Eq) => (Base::Float, Comparison::Equal),
-            _ => return None,
-        };
-        let column = |slot, base| {
-            let i = row.binary_search_by_key(&slot, |&(to, _)| to).ok()?;
-            (self.typed(slot, base) && self.typed(row[i].1, base)).then_some(i)
-        };
-        let key = column(*x, base)?;
-        let cutoff = match rhs {
-            I::Push(Value::Num(n)) if base == Base::Int => Cutoff::Int(i64::try_from(n).ok()?),
-            I::Push(Value::Float(n)) if base == Base::Float => Cutoff::Float(f64::from_bits(*n)),
-            I::Capture(i) if *i < index && self.typed(*i, base) => Cutoff::Cell(*i, base),
-            _ => return None,
-        };
+        let guard = self.guard(*test, row, index)?;
+        let cutoff = guard.cutoff;
 
         // Both edges must converge immediately. The else arm cannot
         // contain even a single extra evaluation.
@@ -160,13 +166,7 @@ impl Check<'_> {
             results.push(sum);
             updates.push(update);
         }
-        // Sorting the destinations also catches duplicate reference
-        // writes without imposing declaration order on unrelated sums.
-        let mut states: SmallVec<[usize; 4]> = updates.iter().map(|u| u.state).collect();
-        states.sort_unstable();
-        if states.windows(2).any(|w| w[0] == w[1])
-            || row.iter().any(|&(_, xs)| states.binary_search(&xs).is_ok())
-        {
+        if !independent(&updates, row) {
             return None;
         }
         if references {
@@ -182,14 +182,19 @@ impl Check<'_> {
         }
         Some(Filtered {
             columns: row.iter().map(|&(_, xs)| xs).collect(),
-            guard: Some(Guard {
-                key,
-                comparison,
-                cutoff,
-            }),
+            guard: Some(guard),
             updates: updates.into_boxed_slice(),
         })
     }
+}
+
+fn independent(updates: &[Update], row: &[(usize, usize)]) -> bool {
+    let mut states: SmallVec<[usize; 4]> = updates.iter().map(|u| u.state).collect();
+    states.sort_unstable();
+    states.windows(2).all(|w| w[0] != w[1])
+        && row
+            .iter()
+            .all(|&(_, xs)| states.binary_search(&xs).is_err())
 }
 
 struct Scratch<'a> {
@@ -329,6 +334,15 @@ impl Scratch<'_> {
             }
             *result = slot;
         }
+        self.commit(steps, updates, results)
+    }
+
+    fn commit(
+        &mut self,
+        mut steps: std::slice::Iter<'_, Step>,
+        updates: &[Update],
+        results: &mut [usize],
+    ) -> Option<()> {
         if results.len() > 1 {
             for result in results.iter_mut() {
                 let tmp = self.eval(steps.next()?)?;

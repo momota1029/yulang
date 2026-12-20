@@ -32,6 +32,7 @@ enum Bound {
 enum Reduction {
     Column { column: usize, state: usize },
     Filtered(Filtered),
+    Indexed { indices: usize, plan: Filtered },
     Map(project::Map),
 }
 
@@ -74,11 +75,14 @@ impl Sum {
         if !i.is_zero() {
             return Some(());
         }
-        let Some(mut end) = self.bound.last(cells).filter(|&i| i > 0) else {
+        let Some(mut end) = self.bound.last(cells) else {
             return Some(());
         };
-        // Sums leave the last row to the VM. A map produces the entire
-        // list, then returns directly to the ordinary exit test.
+        // A selected fold and a map leave the counter at the exit
+        // test. Ordinary reductions still replay the final row.
+        if end == 0 && !matches!(self.reduction, Reduction::Indexed { .. }) {
+            return Some(());
+        }
         match &self.reduction {
             Reduction::Column { column, state } => {
                 let Slot::List(xs) = cells.get(*column)? else {
@@ -95,8 +99,23 @@ impl Sum {
                 }
                 end += 1;
             }
-            Reduction::Filtered(plan) => {
-                let Some(totals) = plan.prefix(cells, end) else {
+            Reduction::Filtered(plan) | Reduction::Indexed { plan, .. } => {
+                let selected = if let Reduction::Indexed { indices, .. } = &self.reduction {
+                    let Slot::List(xs) = cells.get(*indices)? else {
+                        return Some(());
+                    };
+                    let Some(rows) = xs
+                        .selected()
+                        .filter(|_| xs.len().checked_sub(1) == Some(end))
+                    else {
+                        return Some(());
+                    };
+                    end += 1;
+                    Some(rows)
+                } else {
+                    None
+                };
+                let Some(totals) = plan.reduce(cells, end, selected) else {
                     return Some(());
                 };
                 for (state, value) in totals {
@@ -265,6 +284,14 @@ impl Check<'_> {
             && let Some(plan) = self.map(start, rest, &row, index, bound, *next)
         {
             Reduction::Map(plan)
+        } else if let [(item, indices)] = row.as_slice()
+            && handler_value.is_none()
+            && let Some(plan) = self.indexed(rest, *item, *indices, index, bound, *next)
+        {
+            Reduction::Indexed {
+                indices: *indices,
+                plan,
+            }
         } else {
             Reduction::Filtered(self.filtered(
                 start,

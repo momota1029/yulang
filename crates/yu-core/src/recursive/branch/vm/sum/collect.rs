@@ -8,19 +8,36 @@ use super::{
 };
 use lists::Op as L;
 
+mod rows;
+
 #[derive(Clone)]
-pub(crate) struct Collect {
-    input: usize,
-    filter: Filter,
-    body: Projection,
+pub(crate) struct Collect(Plan);
+
+#[derive(Clone)]
+enum Plan {
+    Values {
+        input: usize,
+        filter: Filter,
+        body: Projection,
+    },
+    Rows(rows::Rows),
 }
 
 impl Collect {
     pub(in super::super) fn run(&self, cells: &[Slot]) -> Option<lists::List> {
-        let Slot::List(xs) = cells.get(self.input)? else {
-            return None;
-        };
-        self.body.collect(xs.column(0)?, None, Some(self.filter))
+        match &self.0 {
+            Plan::Rows(rows) => rows.run(cells),
+            Plan::Values {
+                input,
+                body,
+                filter,
+            } => {
+                let Slot::List(xs) = cells.get(*input)? else {
+                    return None;
+                };
+                body.collect(xs.column(0)?, None, Some(*filter))
+            }
+        }
     }
 }
 
@@ -38,6 +55,52 @@ impl Check<'_> {
         {
             return None;
         }
+        let (plan, last) = if matches!(steps.get(owner + 1), Some(Step::Eval(_))) {
+            let (rows, last) = self.selected_rows(steps, owner, h)?;
+            (Plan::Rows(rows), last)
+        } else {
+            self.values(steps, owner, h)?
+        };
+        let [
+            Step::Eval(yes),
+            left,
+            Step::Eval(no),
+            right,
+            Step::List(both),
+            branch_end,
+            Step::List(nil),
+            reject_end,
+        ] = steps.get(branch.entry..h.after)?
+        else {
+            return None;
+        };
+        let L::Append(a, b) = both.op else {
+            return None;
+        };
+        if ![yes, no].iter().all(|id| (self.private)(**id))
+            || !matches!(self.code(*yes)?, [I::Push(Value::Bit(true)), I::Return])
+            || !matches!(self.code(*no)?, [I::Push(Value::Bit(false)), I::Return])
+            || !resume(left, owner, *yes, a)
+            || !resume(right, owner, *no, b)
+            || both.cast.is_some()
+            || nil.cast.is_some()
+            || !matches!(&nil.op,L::Pack(xs) if xs.is_empty())
+            || !finish(branch_end, owner, both.to)
+            || !finish(reject_end, owner, nil.to)
+        {
+            return None;
+        }
+        let slots = [last, *yes, a, *no, b, both.to, nil.to, h.out?];
+        slots
+            .windows(2)
+            .all(|w| w[0] < w[1])
+            .then_some(Collect(plan))
+    }
+
+    fn values(&self, steps: &[Step], owner: usize, h: &Code) -> Option<(Plan, usize)> {
+        let [branch, reject] = h.clauses.as_slice() else {
+            return None;
+        };
         let [
             Step::List(len),
             Step::Eval(last),
@@ -140,49 +203,20 @@ impl Check<'_> {
         }
         let body = self.projection(expr, *x, input, result, *keep, one.to)?;
 
-        let [
-            Step::Eval(yes),
-            left,
-            Step::Eval(no),
-            right,
-            Step::List(both),
-            branch_end,
-            Step::List(nil),
-            reject_end,
-        ] = steps.get(branch.entry..h.after)?
-        else {
-            return None;
-        };
-        let L::Append(a, b) = both.op else {
-            return None;
-        };
-        if ![yes, no].iter().all(|id| (self.private)(**id))
-            || !matches!(self.code(*yes)?, [I::Push(Value::Bit(true)), I::Return])
-            || !matches!(self.code(*no)?, [I::Push(Value::Bit(false)), I::Return])
-            || !resume(left, owner, *yes, a)
-            || !resume(right, owner, *no, b)
-            || both.cast.is_some()
-            || nil.cast.is_some()
-            || !matches!(&nil.op,L::Pack(xs) if xs.is_empty())
-            || !finish(branch_end, owner, both.to)
-            || !finish(reject_end, owner, nil.to)
-        {
-            return None;
-        }
-        // No temporary can overwrite the input, an outer reference,
-        // another arm's result or the final result of the handler.
         let slots = [
-            len.to, *last, *i, *done, walk.to, *answer, *x, *next, *keep, one.to, *yes, a, *no, b,
-            both.to, nil.to, h.out?,
+            len.to, *last, *i, *done, walk.to, *answer, *x, *next, *keep, one.to,
         ];
         if !slots.windows(2).all(|w| w[0] < w[1]) {
             return None;
         }
-        Some(Collect {
-            input,
-            filter,
-            body,
-        })
+        Some((
+            Plan::Values {
+                input,
+                filter,
+                body,
+            },
+            one.to,
+        ))
     }
 }
 

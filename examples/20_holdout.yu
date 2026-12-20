@@ -1,0 +1,44 @@
+// One training split and one held-out split, with exact arithmetic.
+use std::control::nondet::*
+my feature = [1, 3, 5, 7, 2, 4, 6, 8]
+my response = [6, 10, 16, 24, 9, 13, 21, 25]
+my label = [0, 0, 1, 1, 0, 1, 0, 1]
+my split = [0, 0, 0, 0, 1, 1, 1, 1]
+my size = builtin::length split
+
+my train = nondet::list:
+    my i = each (0..<size)
+    guard (split[i] == 0)
+    i
+my test = nondet::list:
+    my i = each (0..<size)
+    guard (split[i] == 1)
+    i
+
+my add (n, sx, sy, xx, xy, positives, total) i =
+    my x = feature[i]
+    my y = response[i]
+    my c = label[i]
+    (n+1, sx+x, sy+y, xx+x*x, xy+x*y, positives+c, total+c*x)
+
+my (n, sx, sy, xx, xy, positives, total) = train.fold (0, 0, 0, 0, 0, 0, 0) add
+
+// Least squares with an intercept. Training inputs have nonzero variance.
+my slope = (n*xy-sx*sy) / (n*xx-sx*sx)
+my intercept = (sy-slope*sx) / n
+
+// Both classes occur here. Class 1 has the higher mean, and ties go to 0.
+my low = (sx-total) / (n-positives)
+my high = total / positives
+my boundary = (low+high) / 2
+say (intercept, slope, low, high, boundary)
+
+my score (count, error, correct) i =
+    my x = feature[i]
+    my diff = response[i] - (intercept + slope*x)
+    my predicted = if x > boundary: 1 else: 0
+    my hit = if label[i] == predicted: 1 else: 0
+    (count+1, error+diff*diff, correct+hit)
+my (count, error, correct) = test.fold (0, 0, 0) score
+// Held-out row count, mean squared error and classification accuracy.
+say (count, error/count, correct/count)

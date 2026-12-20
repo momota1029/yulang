@@ -327,3 +327,4 @@ catch (ask::read 4):
         assert_eq!(hinted, (vec![], Ok(vec![expected.to_owned()])));
     }
 }
+mod selection;

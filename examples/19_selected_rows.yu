@@ -1,0 +1,24 @@
+// The same selection feeds two reductions. No intermediate index array
+// is needed when the columns are packed and all selected rows exist.
+use std::control::nondet::*
+
+my visits = [12, 3, 18, 10, 16, 4]
+my orders = [4, 1, 5, 3, 2, 0]
+my size = builtin::length visits
+my rows = nondet::list:
+    my i = each (0..<size)
+    guard (visits[i] > 10)
+    i
+
+my add (n, views, sales) i =
+    my x = visits[i]
+    my y = orders[i]
+    (n + 1, views + x, sales + y)
+
+my compare (products, error) i =
+    my x = visits[i]
+    my y = orders[i]
+    (products + x*y, error + (x-y)*(x-y))
+
+say: rows.fold (0, 0, 0) add
+say: rows.fold (0, 0) compare

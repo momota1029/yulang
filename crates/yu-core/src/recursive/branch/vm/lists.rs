@@ -21,6 +21,8 @@ mod memo;
 mod packed;
 use packed::Packed;
 mod replace;
+pub(super) mod selection;
+use selection::Words;
 pub(super) mod sum;
 pub(crate) use memo::Memo;
 mod walk;
@@ -311,8 +313,13 @@ impl Instruction {
         if xs >= self.to || self.to >= cells.len() {
             return false;
         }
-        // A borrowed item would force every line before the first step.
-        if matches!(self.op, Op::Walk(..)) && matches!(root.as_ref(), Node::Lines(_)) {
+        // A borrowed item would force every line or index before the first step.
+        if matches!(self.op, Op::Walk(..))
+            && matches!(
+                root.as_ref(),
+                Node::Lines(_) | Node::Ints(Words::Selected(_))
+            )
+        {
             return false;
         }
         if matches!(root.as_ref(), Node::Floats(_) | Node::Ints(_)) {
@@ -574,7 +581,7 @@ enum Node {
     One(Value),
     Leaf(Chunk),
     Floats(Packed<f64>),
-    Ints(Packed<i64>),
+    Ints(Words),
     Lines(lines::Lines),
     Link {
         len: usize,
@@ -650,7 +657,7 @@ impl List {
             match xs.0.as_deref()? {
                 Node::One(_) => unreachable!("nonempty proper subrange of one item"),
                 Node::Ints(xs) => {
-                    let part = Node::Ints(xs.part(start..end));
+                    let part = Node::Ints(Words::Stored(xs.part(start..end)));
                     out = out.append(&Self(Some(Rc::new(part))))?;
                 }
                 Node::Floats(xs) => {
