@@ -1,7 +1,8 @@
-//! Compile the standard list lookup once. The host only implements
-//! the optional lookup, length, integer display and termination.
+//! Prepare the standard list lookup and native Yumark syntax.
 #[path = "build/index.rs"]
 mod index;
+#[path = "build/mark.rs"]
+mod mark;
 
 fn main() {
     const PRELUDE: &str = "../../lib/std/prelude.yu";
@@ -11,6 +12,9 @@ fn main() {
         LIST,
         "build.rs",
         "build/index.rs",
+        "build/mark.rs",
+        "build/mark_sources.rs",
+        "src/effect/nominal/syntax/prelude/imports.rs",
         "src/effect/nominal/syntax/case_table.rs",
         "src/effect/nominal/syntax/message.rs",
     ] {
@@ -20,5 +24,13 @@ fn main() {
     let source = std::fs::read_to_string(LIST).expect(LIST);
     let body = index::compile(&prelude, &source).unwrap_or_else(|e| panic!("{LIST}: {e}"));
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    if std::env::var_os("CARGO_FEATURE_SYNTAX").is_some()
+        && !std::env::var("CARGO_CFG_TARGET_FAMILY")
+            .unwrap_or_default()
+            .split(',')
+            .any(|family| family == "wasm")
+    {
+        mark::prepare(&out, &prelude);
+    }
     std::fs::write(out.join("list_index.rs"), body).expect("write list index expression");
 }

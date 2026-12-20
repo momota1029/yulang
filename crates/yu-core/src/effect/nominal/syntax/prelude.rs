@@ -8,13 +8,13 @@ use super::{
 use crate::effect::field::Field;
 use std::{
     collections::{HashMap, HashSet},
-    hash::{DefaultHasher, Hash, Hasher},
     sync::{Arc, Mutex, OnceLock},
 };
-use yu_syntax::{
-    OperatorFixity, SourceRevision, SyntaxDependencyProvenance, SyntaxDependencySlot,
-    SyntaxEnvironment, SyntaxEnvironmentKey,
-};
+use yu_syntax::{OperatorFixity, SyntaxEnvironment};
+
+mod imports;
+#[cfg(not(target_family = "wasm"))]
+mod packed;
 
 const TESTING: &str = include_str!("../../../../../../lib/std/testing.yu");
 
@@ -88,26 +88,29 @@ struct Bundled {
 
 // Bundled Yulang programs have their own lexical scope. Cache the syntax
 // and the loading requirements, never the initialized values.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum ScriptModule {
-    Typeset,
-    Mark,
-    Table,
-    AmsTheorem,
-    Bibliography,
-    Ams,
-    AmsArticle,
-    AmsMath,
-    Jlreq,
-    Journal,
-    Slides,
-    Beamer,
-    Latex,
-    Drawing,
-    Diagram,
-    Plot,
-    Article,
+macro_rules! scripts {
+    ($($name:ident => $path:literal,)*) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        pub(super) enum ScriptModule { $($name),* }
+
+        impl ScriptModule {
+            fn source(self) -> &'static str {
+                match self {
+                    $(Self::$name => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/", $path))),*
+                }
+            }
+
+            #[cfg(not(target_family = "wasm"))]
+            fn tree(self) -> rowan::GreenNode {
+                let image: &[u8] = match self {
+                    $(Self::$name => include_bytes!(concat!(env!("OUT_DIR"), "/", stringify!($name), ".cst"))),*
+                };
+                packed::restore(self.source(), image)
+            }
+        }
+    };
 }
+include!("../../../../build/mark_sources.rs");
 
 pub(super) struct Library {
     pub root: rowan::GreenNode,
@@ -148,32 +151,23 @@ impl ScriptModule {
         if let Some(program) = cache.get() {
             return Ok(program);
         }
-        let source = match self {
-            Self::Typeset => include_str!("../../../../../../lib/std/yumark/typeset.yu"),
-            Self::Table => include_str!("../../../../../../lib/std/mark/table.yu"),
-            Self::AmsTheorem => include_str!("../../../../../../lib/std/mark/ams/theorem.yu"),
-            Self::Bibliography => include_str!("../../../../../../lib/std/mark/bibliography.yu"),
-            Self::Ams => include_str!("../../../../../../lib/std/mark/ams.yu"),
-            Self::AmsArticle => include_str!("../../../../../../lib/std/mark/ams/article.yu"),
-            Self::AmsMath => include_str!("../../../../../../lib/std/mark/ams/math.yu"),
-            Self::Jlreq => include_str!("../../../../../../lib/std/mark/jlreq.yu"),
-            Self::Latex => include_str!("../../../../../../lib/std/mark/latex.yu"),
-            Self::Beamer => include_str!("../../../../../../lib/std/mark/beamer.yu"),
-            Self::Slides => include_str!("../../../../../../lib/std/mark/slides.yu"),
-            Self::Journal => include_str!("../../../../../../lib/std/mark/journal.yu"),
-            Self::Mark => include_str!("../../../../../../lib/std/mark.yu"),
-            Self::Drawing => include_str!("../../../../../../lib/std/mark/drawing.yu"),
-            Self::Diagram => include_str!("../../../../../../lib/std/mark/diagram.yu"),
-            Self::Plot => include_str!("../../../../../../lib/std/mark/plot.yu"),
-            Self::Article => include_str!("../../../../../../lib/std/yumark/article.yu"),
-        };
-        let surface = lib.surface(source.into())?;
+        let surface = self.surface(lib)?;
         Ok(cache.get_or_init(|| Library {
             root: surface.root.green().into_owned(),
             args: surface.args,
             float_rows: surface.float_rows,
             math: surface.math || surface.math_type,
         }))
+    }
+
+    fn surface(self, lib: &Prelude) -> Result<super::surface::Surface, Diagnostic> {
+        #[cfg(not(target_family = "wasm"))]
+        if lib.standard_entry && lib.testing.is_some() {
+            let surface = super::surface::project_root(&self.tree(), self.source())?;
+            super::binders::exports(&surface.root)?;
+            return Ok(surface);
+        }
+        lib.surface(self.source().into())
     }
 }
 
@@ -490,28 +484,13 @@ impl Prelude {
                 exports.declare(&node)?;
             }
         }
-        let mut hash = DefaultHasher::new();
-        text.hash(&mut hash);
-        let mut headers = vec![(
-            SyntaxDependencySlot::from_index(0).unwrap(),
-            header.as_ref(),
-        )];
-        let mut sources = vec![SyntaxDependencyProvenance::new(
-            "prelude".into(),
-            SourceRevision::UNTRACKED,
-        )];
         let mut testing = None;
-        let testing_header;
+        let mut companion = None;
         if standard_testing {
             let source: Arc<str> = TESTING.into();
-            testing_header = Arc::new(scan_header(source.clone()));
-            let imported = SyntaxEnvironment::from_imported_headers(
-                SyntaxEnvironmentKey::from_fingerprint(hash.finish()),
-                headers.iter().copied(),
-                sources.clone().into(),
-            )
-            .map_err(|_| unsupported(&root))?;
-            TESTING.hash(&mut hash);
+            let testing_header = Arc::new(scan_header(source.clone()));
+            let imported =
+                imports::environment(&text, &header, None).map_err(|_| unsupported(&root))?;
             let module = parse(source, testing_header.clone(), Arc::new(imported))?.root;
             for op in module.children().filter(|n| n.kind() == K::OperatorHeader) {
                 let rhs = op.next_sibling().ok_or_else(|| unsupported(&op))?;
@@ -526,21 +505,11 @@ impl Prelude {
                 )?;
             }
             testing = Some(module.green().into_owned());
-            headers.push((
-                SyntaxDependencySlot::from_index(1).unwrap(),
-                testing_header.as_ref(),
-            ));
-            sources.push(SyntaxDependencyProvenance::new(
-                "std::testing".into(),
-                SourceRevision::UNTRACKED,
-            ));
+            companion = Some(testing_header);
         }
-        let syntax = SyntaxEnvironment::from_imported_headers(
-            SyntaxEnvironmentKey::from_fingerprint(hash.finish()),
-            headers,
-            sources.into(),
-        )
-        .map_err(|_| unsupported(&root))?;
+        let syntax =
+            imports::environment(&text, &header, companion.as_deref().map(|h| (TESTING, h)))
+                .map_err(|_| unsupported(&root))?;
         Ok(Self {
             render_site: None,
             standard_entry: false,
