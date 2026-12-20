@@ -16,6 +16,12 @@
 python3 -B tools/script-time/compare.py target/float-baseline target/release --cpu 8 --dense
 ```
 
+## 文字列の行の走査
+
+[行数と文字数の和](lines.yu) の比較には、[専用の比較器](lines.py) と新旧の
+`yulang` 実行ファイルを使う。CLI の起動から終了までの時間とピーク RSS を測る。
+[100 万行での検証記録](../../notes/verification/2026-12-20-line-fold.md) に手順と結果を示す。
+
 ## 2026-12-14 の結果
 
 `df547446b` と `f7da8e800` を同じ条件で再計測した。
