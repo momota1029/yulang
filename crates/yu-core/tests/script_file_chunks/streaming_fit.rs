@@ -439,3 +439,6 @@ fn scaling_cannot_repair_a_constant_or_dependent_column() {
 
 #[path = "group_holdout.rs"]
 mod group_holdout;
+
+#[path = "fit_report.rs"]
+mod fit_report;
