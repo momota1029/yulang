@@ -1,0 +1,36 @@
+--- probe.rs
++++ probe.rs
+@@ -9,2 +9,13 @@
+ };
++// Linux x86_64, in the single thread calling run_entry.
++fn cpu_ns() -> i64 {
++    unsafe extern "C" {
++        fn clock_gettime(clock: i32, value: *mut [i64; 2]) -> i32;
++    }
++    let mut ts = [0i64; 2];
++    // CLOCK_THREAD_CPUTIME_ID. timespec here consists of two longs.
++    assert_eq!(unsafe { clock_gettime(3, &mut ts) }, 0);
++    ts[0] * 1_000_000_000 + ts[1]
++}
++
+ fn main() {
+@@ -19,2 +30,3 @@
+         let mut stats = None;
++        let begin_cpu = cpu_ns();
+         let start = Instant::now();
+@@ -23,2 +35,3 @@
+                 let build = start.elapsed().as_nanos();
++                let cpu = cpu_ns() - begin_cpu;
+                 let now = Instant::now();
+@@ -56,3 +69,3 @@
+                 };
+-                stats = Some((build, now.elapsed().as_nanos(), s.control_words()));
++                stats = Some((build, now.elapsed().as_nanos(), s.control_words(), cpu));
+                 Ok(roots)
+@@ -61,4 +74,4 @@
+         let total = start.elapsed().as_nanos();
+-        let (compile, run, words) = stats.unwrap();
+-        println!("{file} {} {compile} {run} {words} {total}", source.len());
++        let (compile, run, words, cpu) = stats.unwrap();
++        println!("{file} {} {compile} {run} {words} {total} {cpu}", source.len());
+         eprintln!("{file} {i} {roots:?} {:?}", String::from_utf8(out).unwrap());
