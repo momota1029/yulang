@@ -2537,6 +2537,10 @@ run_cmd do
 #print axioms Yulang.FilteredColumns.count_eq
 #print axioms Yulang.FilteredColumns.word_eq
 #print axioms Yulang.FilteredColumns.resume_eq
+#print axioms Yulang.RowExpression.emit_eq
+#print axioms Yulang.RowExpression.checked_eq
+#print axioms Yulang.RowExpression.run_eq
+#print axioms Yulang.RowExpression.evaluate_eq
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact
