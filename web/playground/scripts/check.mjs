@@ -291,6 +291,22 @@ assert.deepEqual(shadowingLambda.types, [
 assert.deepEqual(shadowingLambda.roots, ["true", "false"]);
 assert.equal(shadowingLambda.stdout, "first\nsecond\n");
 
+for (const signature of [
+    "pub f(x: missing)=x",
+    "pub f(x): missing=x",
+    String.raw`pub f=\(x: missing) -> x`,
+]) {
+    for (const source of [signature, "mod nested:\n    " + signature]) {
+        const program = "my missing=10\n" + source + "\n42";
+        const {error, stdout} = run(program);
+        const start = program.lastIndexOf("missing");
+        assert.equal(error.message, 'Unknown("missing")');
+        assert.equal(error.start, start);
+        assert.equal(error.end, start + "missing".length);
+        assert.equal(stdout, "");
+    }
+}
+
 const dormantChoice = `pub pick x = case x:
     (y, 0) | (1, z) -> 1
     _ -> 9`;

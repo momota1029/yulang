@@ -118,6 +118,23 @@ impl Modules {
             })
             .unwrap_or(name)
     }
+
+    // A bare word exported as a type by a loaded standard module may
+    // still need import elaboration. A value export alone is not a type.
+    pub(super) fn may_export_annotation(&self, name: &str) -> bool {
+        self.loaded.values().any(|source| {
+            source.children().any(|declaration| {
+                matches!(
+                    declaration.kind(),
+                    K::EnumDeclaration
+                        | K::ErrorDeclaration
+                        | K::StructDeclaration
+                        | K::TypeDeclaration
+                ) && tokens(&declaration).any(|t| t.kind() == K::PubKw)
+                    && identifier(&declaration).as_deref() == Ok(name)
+            })
+        })
+    }
 }
 
 pub(super) const CONSOLE: &str = "std::io::console";

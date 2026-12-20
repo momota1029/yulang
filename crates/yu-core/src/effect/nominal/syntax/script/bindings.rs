@@ -590,6 +590,19 @@ impl Driver<'_> {
         owner: Option<(&str, &[attached::FixedReceiver])>,
     ) -> Check<(String, Rhs)> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
+        let owner_node = node.parent().and_then(|p| {
+            if p.kind() == K::Statement {
+                p.parent()
+            } else {
+                Some(p)
+            }
+        });
+        let module_binding = position.is_some()
+            && owner_node.is_some_and(|p| {
+                p.kind() == K::Root
+                    || (p.kind() == K::IndentedStatementBlock
+                        && p.parent().is_some_and(|m| m.kind() == K::ModDeclaration))
+            });
         let pattern = one(&head, K::Pattern)?;
         let mut parts = pattern.children().peekable();
         let mut id = parts.next().ok_or_else(|| unsupported(&pattern))?;
@@ -656,6 +669,9 @@ impl Driver<'_> {
                         {
                             let ty = one(&annotation, K::TypeExpression)?;
                             self.check_signature_namespace(position, &ty)?;
+                            if module_binding && owner.is_none() {
+                                self.check_bare_signature_name(&ty)?;
+                            }
                         }
                         params.push(param);
                     }
@@ -700,6 +716,12 @@ impl Driver<'_> {
                 for pattern in choices.patterns {
                     self.check_ordinary_choice(&pattern)?;
                 }
+            }
+            if module_binding
+                && owner.is_none()
+                && let Some(result) = &result
+            {
+                self.check_bare_signature_name(result)?;
             }
             // Qualified functions need their actual dictionary at specialization.
             // Erasing a fully annotated argument would erase the receiver too.
@@ -790,19 +812,7 @@ impl Driver<'_> {
         } else {
             // A direct module lambda is a published function value even
             // though the declaration has no syntactic argument stages.
-            let owner = node.parent().and_then(|p| {
-                if p.kind() == K::Statement {
-                    p.parent()
-                } else {
-                    Some(p)
-                }
-            });
-            if position.is_some()
-                && owner.is_some_and(|p| {
-                    p.kind() == K::Root
-                        || (p.kind() == K::IndentedStatementBlock
-                            && p.parent().is_some_and(|m| m.kind() == K::ModDeclaration))
-                })
+            if module_binding
                 && let Some(lambda) = if body.kind() == K::LambdaExpression {
                     Some(body.clone())
                 } else if body.kind() == K::OperatorChain {
@@ -811,6 +821,15 @@ impl Driver<'_> {
                     None
                 }
             {
+                for parameter in lambda::parameters(&lambda) {
+                    if let lambda::Parameter::Pattern(pat) = parameter
+                        && let Some(node) = parameter_pattern(pat)
+                        && let Ok([_, annotation]) =
+                            children(&node, [K::IdentifierPattern, K::PatternTypeAnnotation])
+                    {
+                        self.check_bare_signature_name(&one(&annotation, K::TypeExpression)?)?;
+                    }
+                }
                 reads.case_choices = Some(dependencies::CaseChoices::default());
                 reads.scan(&lambda, &name, &|_| false);
                 if let Some(choices) = reads.case_choices.take() {

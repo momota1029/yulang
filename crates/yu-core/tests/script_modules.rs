@@ -10,6 +10,43 @@ fn compile(src: &str) -> Result<Script, Diagnostic> {
     Prelude::standard().unwrap().compile_script(src.into())
 }
 
+#[test]
+fn unused_ordinary_signatures_reject_undeclared_type_names() {
+    let prelude = Prelude::standard().unwrap();
+    for header in [
+        "pub f(x: missing)=x",
+        "pub f(x): missing=x",
+        r"pub f=\(x: missing) -> x",
+    ] {
+        for header in [header.to_owned(), format!("mod nested:\n    {header}")] {
+            let src = format!("my missing=10\n{header}\n42");
+            let start = src.rfind("missing").unwrap();
+            for issue in [
+                prelude.compile_script(src.clone().into()).err().unwrap(),
+                prelude.inspect_script(src.into()).err().unwrap(),
+            ] {
+                assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{header}");
+                assert_eq!(issue.range, start..start + "missing".len(), "{header}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ordinary_signature_names_preserve_type_variables_and_declarations() {
+    for src in [
+        "pub f(x:_)=x\npub id(x:'a):'a=x\nf 42\nid 42",
+        "type scalar=int\npub f(x:scalar):scalar=x\nf 42\nf 42",
+        "mod child:\n    my type scalar=int\n    pub f(x:scalar):scalar=x\nchild::f 42\nchild::f 42",
+        "mod geometry:\n    pub struct point { n:int }\nuse geometry::point as p\npub f(x:p):p=x\n(f (p {n:42,})).n\n42",
+        "type packet={number:int}\npub f(p:packet):packet=p\n(f {number:42,}).number\n42",
+        "use std::text::path::*\npub f(x:path):path=x\n42\n42",
+        "use std::text::parse::*\npub f(x:char):char=x\n42\n42",
+    ] {
+        assert_eq!(run(src), ["42", "42"], "{src}");
+    }
+}
+
 fn run(src: &str) -> Vec<String> {
     compile(src)
         .unwrap_or_else(|e| panic!("{src}: {e:?}"))
@@ -487,6 +524,18 @@ catch read 1: ask::get(), k -> 22";
         assert_eq!(error.cause, cause);
         assert_eq!(error.source.as_deref(), Some(helper.as_path()));
         assert_eq!(&child[error.range], span);
+    }
+    for signature in [
+        "pub bad(x: missing)=x",
+        "pub bad(x): missing=x",
+        r"pub bad=\(x: missing) -> x",
+    ] {
+        let child = format!("{code}{signature}");
+        fs::write(&helper, &child).unwrap();
+        let error = build().err().unwrap();
+        assert_eq!(error.cause, Cause::Unknown("missing".into()));
+        assert_eq!(error.source.as_deref(), Some(helper.as_path()));
+        assert_eq!(&child[error.range], "missing");
     }
 }
 

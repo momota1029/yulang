@@ -153,6 +153,47 @@ impl Driver<'_> {
         Ok(())
     }
 
+    // §§2.1, 4.2. A bare type name in an ordinary signature cannot
+    // become an inference variable just because the function is unused.
+    // Only check fully bare names here: row contents and composite
+    // annotations are checked by their own elaboration paths.
+    pub(super) fn check_bare_signature_name(&self, ty: &Node) -> Check<()> {
+        let mut words = tokens(ty);
+        let Some(name) = words.next().filter(|t| t.kind() == K::Identifier) else {
+            return Ok(());
+        };
+        if ty.first_child().is_some() || words.next().is_some() {
+            return Ok(());
+        }
+        let spelling = name.text();
+        let types = self.types_at(ty);
+        if matches!(spelling, "_" | "any" | "never" | "unit" | "list" | "array")
+            || types.aliases.primitive_at(ty, spelling).is_some()
+            || types.aliases.unit(ty)
+            || types.aliases.record(ty, false).is_some()
+            || types.declared_type(spelling)
+            || self.link.is_some_and(|link| {
+                link.structure_annotation(ty).is_some() || link.reference_annotation(ty)
+            })
+            || self.attached.layouts.contains_key(spelling)
+        {
+            return Ok(());
+        }
+        let catalog = &self.effects.catalog;
+        let bundled = self.bundled.annotation(spelling, ty);
+        if (bundled != spelling && self.attached.layouts.contains_key(bundled))
+            || self.bundled.may_export_annotation(spelling)
+            || catalog.error_parent(spelling).is_some() && catalog.family(spelling, ty).is_some()
+        {
+            return Ok(());
+        }
+        let mut issue = error(ty, Cause::Unknown(spelling.into()));
+        if super::super::yumark::command_site(ty).is_none() {
+            issue.range = name.text_range().into();
+        }
+        Err(issue)
+    }
+
     // The exact installed companion path names the Prelude enum, not a
     // separately declared type. Lexical std and custom preludes stay local.
     pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> bool {
