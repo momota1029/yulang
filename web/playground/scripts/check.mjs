@@ -486,6 +486,16 @@ assert.deepEqual(nestedConstructorPacket.roots, [
 ]);
 assert.equal(nestedConstructorPacket.stdout, "(duo(full 7, 3), duo empty 3)\npair::duo(box::full 7, 3)\n");
 
+for (const badAlias of [
+  "our f (x as x) = x\n0",
+  "our f ((x,_) as x) = x\n0",
+  "our go p = {my (x,(_ as x)) = p; x}\n0",
+]) {
+  const issue = run(badAlias).error;
+  assert.equal(issue.message, 'Duplicate("x")');
+  assert.equal(badAlias.slice(issue.start, issue.end).trim(), "as x");
+}
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99

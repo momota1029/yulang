@@ -83,10 +83,17 @@ fn collect<const ARM: bool>(
             }
         }
         K::Pattern => {
-            // Tails are formal parameters or annotations. They never
-            // introduce names in the enclosing scope.
-            if let Some(head) = node.first_child() {
+            let mut parts = node.children();
+            if let Some(head) = parts.next() {
                 collect::<ARM>(&head, seen, default)?;
+            }
+            // An alias adds a name to this pattern, unlike an annotation
+            // or the arguments following a declaration's callable name.
+            for alias in parts.filter(|part| part.kind() == K::PatternAliasTail) {
+                let name = identifier(&alias)?;
+                if name != "_" && !seen.insert(name.clone()) {
+                    return Err(error(&alias, Cause::Duplicate(name)));
+                }
             }
         }
         K::ParenthesizedPattern

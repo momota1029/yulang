@@ -544,6 +544,58 @@ fn local_product_binders_must_be_distinct_before_specialization() {
 }
 
 #[test]
+fn alias_binders_are_checked_without_specializing_the_pattern() {
+    let lib = Prelude::standard().unwrap();
+    for (source, duplicate) in [
+        (
+            r#"our f (x as x) = x
+0"#,
+            "x",
+        ),
+        (
+            r#"our f ((x,_) as x) = x
+0"#,
+            "x",
+        ),
+        (
+            r#"our f (x as x) = x
+f(6)"#,
+            "x",
+        ),
+        (
+            r#"pub f = \(x as x) -> x
+0"#,
+            "x",
+        ),
+        (
+            r#"our go p = {my (x,(_ as x)) = p; x}
+0"#,
+            "x",
+        ),
+        (
+            r#"mod inner:
+    pub f ((x,_) as x) = x
+0"#,
+            "x",
+        ),
+    ] {
+        for issue in [
+            compile(source).err().expect("duplicate alias accepted"),
+            lib.inspect_script(source.into())
+                .err()
+                .expect("duplicate alias accepted by inspection"),
+        ] {
+            assert_eq!(issue.cause, Cause::Duplicate(duplicate.into()), "{source}");
+            assert_eq!(source[issue.range].trim(), "as x", "{source}");
+        }
+    }
+
+    // A new arm may bind a name that is already in the outer scope.
+    let source = "my x = 9\ncase (3,4): (a,_) as x -> (a,x)";
+    assert_eq!(run(source).0, ["(3, (3, 4))"]);
+}
+
+#[test]
 fn scalar_annotation_is_a_constraint_not_an_arm_test() {
     assert_eq!(run("case 41:\n    n: int -> n\n    _ -> 0").0, ["41"]);
     assert_eq!(
