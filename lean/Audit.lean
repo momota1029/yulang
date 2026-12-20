@@ -2557,6 +2557,9 @@ run_cmd do
 #print axioms Yulang.StreamingFit.shared_eq
 #print axioms Yulang.StreamingFit.pass_eq
 #print axioms Yulang.StreamingFit.holdout_eq
+#print axioms Yulang.RowRotation.emit_eq
+#print axioms Yulang.RowRotation.mix_eq
+#print axioms Yulang.RowRotation.residual_eq
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact
