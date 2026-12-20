@@ -38,17 +38,23 @@ impl Driver<'_> {
             d.append_block(n, &format, &blocks, item)
         })?;
         if !ps.is_empty() {
+            let mut runs = document::FormulaRuns::new(self, n, format.owner(), &ps);
             let dispatch = self.steps.len();
             self.steps.push(Step::Jump(usize::MAX));
             let mut targets = Vec::with_capacity(ps.len() + 1);
             for (i, p) in ps.into_iter().enumerate() {
                 targets.push(self.steps.len());
-                let item = self.draw_run(env, n, &format, Drawing::Full(p.into()))?;
-                self.append_block(n, &format, &blocks, item)?;
-                self.write(&gap, column(i + 1), n)?;
-                let next = self.store(Base::Int, number(i + 1));
-                self.write(&Data::Scalar(Base::Int, index.clone()), next, n)?;
-                self.steps.push(Step::Jump(head));
+                let advance = |d: &mut Self| {
+                    d.write(&gap, column(i + 1), n)?;
+                    let next = d.store(Base::Int, number(i + 1));
+                    d.write(&Data::Scalar(Base::Int, index.clone()), next, n)
+                };
+                let draw = |d: &mut Self| {
+                    let item = d.draw_run(env, n, &format, Drawing::Full(p.into()))?;
+                    d.append_block(n, &format, &blocks, item)
+                };
+                let target = runs.target(self, i, head, advance, draw)?;
+                self.steps.push(Step::Jump(target));
             }
             targets.push(self.steps.len());
             self.steps[dispatch] = Step::Switch {

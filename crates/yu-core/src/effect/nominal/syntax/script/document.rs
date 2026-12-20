@@ -8,8 +8,10 @@ use super::super::{
 };
 use super::*;
 use std::path::{Path, PathBuf};
+mod formulas;
 #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
 pub(super) mod panels;
+pub(super) use formulas::FormulaRuns;
 mod project;
 mod prose;
 use project::Project;

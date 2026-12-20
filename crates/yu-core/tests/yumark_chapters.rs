@@ -576,3 +576,41 @@ my label = "ok"
         "<p>1.9true:first\ncontinuation</p><p>2-1false:inside ok</p><p>2-2false:second</p><p>1.10false:end</p><p>1.1true:reset</p>\n"
     );
 }
+
+#[test]
+fn repeated_formula_runs_keep_each_site_and_intervening_computation() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let book = Book::new("formula-runs");
+            let entry = book.0.join("main.yu");
+            let mut session = ManuscriptSession::new(&entry, "paper", "site");
+            let prefix = "use std::mark::format::*\nuse std::mark::typeset::*\n\
+                use std::mark::article::*\nmy echo s = { say \"called\"; s }\n\
+                write_article manuscript::get()\n\n...\n\n";
+            for (i, (gap, value)) in [("", "x"), ("前文\n\n🐈\n\n", "y^3"), ("", "x")]
+                .iter()
+                .enumerate()
+            {
+                let source = format!(
+                    "{prefix}最初 $a$ と $b$。\n\n$$a+1$$\n\n{gap}\
+                    後ろ \\echo(\"tick\")。\n\n次 ${value}$ と $c$。\n\n$$b+2$$\n\n\
+                    本文 $b$ と $a$。\n\n$$y+3$$\n\n最後 $z$ と $t$。"
+                );
+                let (script, reused) = session.compile(source.as_str().into(), |_| {}).unwrap();
+                assert_eq!(reused, i != 0);
+                let cold = Prelude::standard()
+                    .unwrap()
+                    .compile_with_render_sites(source.as_str().into(), &entry, "paper", "site")
+                    .unwrap();
+                assert!(script.control_words() < cold.control_words());
+                let args = &["--html".into()];
+                let actual = output(script, args);
+                assert_eq!(actual, output(&cold, args));
+                assert_eq!(actual.matches("called\n").count(), 1);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
