@@ -1,0 +1,15 @@
+// Run after the file workload so it never holds this column.
+my start_column = std::time::clock::now()
+my column = [..(0..<1000000)]
+my built = std::time::clock::now()
+my by_fold = column.fold 0 (\s x -> s + x)
+my added = std::time::clock::now()
+my $by_loop = 0
+for x in column:
+    &by_loop = $by_loop + x
+my stopped = std::time::clock::now()
+if not (by_fold == 499999500000 and $by_loop == 499999500000):
+    builtin::abort "unexpected column sum"
+say (std::time::instant_since built start_column).nanos
+say (std::time::instant_since added built).nanos
+say (std::time::instant_since stopped added).nanos

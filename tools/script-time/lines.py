@@ -8,13 +8,13 @@ from contextlib import chdir
 from pathlib import Path
 
 
-def measure(binary, source, groups):
+def measure(binary, source, stages):
     # Keep the script output out of the measurement report. wait4 returns
     # this child's high-water mark, including the CLI and the input text.
     redirect = (os.POSIX_SPAWN_OPEN, 1, "output", os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
     start = time.monotonic()
     argv = [binary, "run", source]
-    if groups:
+    if stages:
         argv.extend(["--", "line-input.csv"])
     pid = os.posix_spawn(binary, argv, os.environ, file_actions=[redirect])
     _, status, usage = os.wait4(pid, 0)
@@ -22,13 +22,13 @@ def measure(binary, source, groups):
     output = Path("output").read_bytes()
     if status:
         raise RuntimeError(f"{binary} failed with status {status}")
-    if groups:
+    if stages:
         output = output.decode().splitlines()
         expected = [f"({g}, 500, {3500000 + 500 * g})" for g in range(1000)]
         expected.append("(500000, 3749750000)")
-        if output[:-3] != expected:
+        if output[:-stages] != expected:
             raise RuntimeError(f"incorrect groups or input counts from {binary}")
-        times = tuple(int(n) / 1e9 for n in output[-3:])
+        times = tuple(int(n) / 1e9 for n in output[-stages:])
         if any(t <= 0 for t in times):
             raise RuntimeError("non-monotone system clock")
         return elapsed, usage.ru_maxrss, *times
@@ -45,6 +45,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--groups", action="store_true",
                       help="compare chunk reads, line folds and all 1000 groups on both builds")
+    mode.add_argument("--columns", action="store_true",
+                      help="also time integer column construction and sums after the group workload")
     mode.add_argument("--file-fold", action="store_true",
                       help="use file::fold_lines in the candidate (same binary allowed)")
     args = parser.parse_args()
@@ -60,7 +62,7 @@ def main():
             for _ in range(100):
                 data.write(period)
         units = ["s", "KiB"]
-        if args.groups:
+        if args.groups or args.columns:
             units += ["read_s", "fold_s", "group_s"]
             prelude = source.with_name("group-timing.yu").read_text()
             example = source.parents[2] / "examples" / "16_grouped_file.yu"
@@ -70,13 +72,16 @@ say (std::time::instant_since read before).nanos
 say (std::time::instant_since folded read).nanos
 say (std::time::instant_since finished folded).nanos
 """
+            if args.columns:
+                units += ["build_s", "sum_fold_s", "sum_for_s"]
+                script += source.with_name("column-timing.yu").read_text()
             Path("combined.yu").write_text(script)
             sources = ["combined.yu", "combined.yu"]
         results = [[], []]
         start = time.monotonic()
         for sample in range(4):
             for build in (sample % 2, 1 - sample % 2):
-                values = measure(binaries[build], sources[build], args.groups)
+                values = measure(binaries[build], sources[build], len(units) - 2)
                 report = " ".join(f"{v:.6f} {u}" for v, u in zip(values, units))
                 print(f"{sample=} {build=} {report}", flush=True)
                 if sample:
