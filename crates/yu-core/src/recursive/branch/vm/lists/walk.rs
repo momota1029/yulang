@@ -10,6 +10,7 @@ pub(in super::super) struct Walks {
     walks: FxHashMap<usize, Cursor>,
     offsets: FxHashMap<usize, Offsets>,
     seeks: Vec<Seek>,
+    vectors: Vec<(Weak<Node>, List)>,
 }
 
 // An entry never owns the root, payload or a handler snapshot. While
@@ -31,6 +32,30 @@ struct Offsets {
 }
 
 impl Walks {
+    // A repeated vec/mat conversion can reuse its immutable binary64 column.
+    // Keep only eight results (at most 256 KiB), never their input trees.
+    // Width checks still run for every matrix. Identity includes the slice
+    // boundaries, and a weak key prevents ABA across cuts and resumptions.
+    pub(super) fn vector(&mut self, slot: usize, xs: &List) -> Option<List> {
+        const SLOTS: usize = 8;
+        let Some(root) = &xs.0 else {
+            return Some(List::default());
+        };
+        if !matches!(root.as_ref(), Node::Link { len: 8..=4096, .. }) {
+            return xs.packed();
+        }
+        if self.vectors.is_empty() {
+            self.vectors.resize_with(SLOTS, Default::default);
+        }
+        let entry = &mut self.vectors[slot % SLOTS];
+        if entry.0.as_ptr() == Rc::as_ptr(root) {
+            return Some(entry.1.clone());
+        }
+        let result = xs.packed()?;
+        *entry = (Rc::downgrade(root), result.clone());
+        Some(result)
+    }
+
     pub(super) fn read(&mut self, slot: usize, xs: &List, i: usize) -> Option<Value> {
         const SIZE: usize = 256;
         let root = xs.0.as_ref()?;
@@ -293,5 +318,32 @@ mod tests {
                 assert_eq!(walk.at(xs, i).as_ref(), xs.get(i));
             }
         }
+    }
+
+    #[test]
+    fn packed_vectors_follow_the_exact_root_even_after_collisions() {
+        let mut walks = Walks::default();
+        let short = List::floats(vec![1.0; 7]);
+        let column = |x| short.append(&List::one(Value::float(x))).unwrap();
+        let a = column(-0.0);
+        let b = column(2.0);
+        let first = walks.vector(0, &a).unwrap();
+        let second = walks.vector(0, &a.clone()).unwrap();
+        assert!(Rc::ptr_eq(
+            first.0.as_ref().unwrap(),
+            second.0.as_ref().unwrap()
+        ));
+        assert_eq!(walks.vector(8, &b).unwrap().as_floats().unwrap()[7], 2.0);
+        assert_eq!(
+            walks.vector(0, &a).unwrap().as_floats().unwrap()[7].to_bits(),
+            (-0.0f64).to_bits()
+        );
+        let key = Rc::downgrade(a.0.as_ref().unwrap());
+        drop(a);
+        assert!(key.upgrade().is_none());
+        assert_eq!(
+            walks.vector(0, &column(5.0)).unwrap().as_floats().unwrap()[7],
+            5.0
+        );
     }
 }

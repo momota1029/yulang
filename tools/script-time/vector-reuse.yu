@@ -1,0 +1,6 @@
+// A fixed vector of 512 sample weights reused with an unchanging template.
+// Build both through concatenation and verify the reduction on each run.
+my weights = (0..<512).fold [] (\xs i -> xs + [1.0 * i])
+my template = (0..<512).fold [] (\xs i -> xs + [0.5])
+my total = (0..<8000).fold 0.0 (\s _ -> s + dot (vec weights) (vec template))
+say total

@@ -32,12 +32,21 @@ pub(super) fn run(
     for (i, row) in factor.chunks_exact_mut(w).enumerate() {
         row[..i].fill(0.0);
     }
-    let values = input.as_floats()?;
-    let mut scratch = Vec::with_capacity(w);
-    for row in values.chunks_exact(w) {
-        scratch.clear();
-        scratch.extend_from_slice(row);
-        insert(&mut factor, &mut scratch);
+    // Flattening a batch of concatenated rows already produced private
+    // scratch space. An existing packed slice may still have live aliases.
+    match input.as_floats()? {
+        std::borrow::Cow::Owned(mut values) => {
+            for row in values.chunks_exact_mut(w) {
+                insert(&mut factor, row);
+            }
+        }
+        std::borrow::Cow::Borrowed(values) => {
+            let mut scratch = vec![0.0; w];
+            for row in values.chunks_exact(w) {
+                scratch.copy_from_slice(row);
+                insert(&mut factor, &mut scratch);
+            }
+        }
     }
     Some(Exit::Return(Slot::List(List::floats(factor))))
 }

@@ -90,7 +90,12 @@ impl Kernel {
         }
     }
 
-    pub(super) fn run<'a>(&self, list: impl Fn(usize) -> Option<&'a List>) -> Option<Exit<Slot>> {
+    pub(super) fn run<'a>(
+        &self,
+        list: impl Fn(usize) -> Option<&'a List>,
+        walks: &mut Walks,
+        slot: usize,
+    ) -> Option<Exit<Slot>> {
         let shape = |v: Operand| -> Option<(usize, usize)> {
             match v.rows {
                 Some(r) => Some((list(r)?.len(), width(list(r)?)?)),
@@ -114,9 +119,10 @@ impl Kernel {
                 if self.base == Base::Int {
                     return Some(Exit::Return(Slot::List(data.flat_column())));
                 }
-                if self.base != Base::Float {
-                    data.slice();
+                if self.base == Base::Float {
+                    return Some(Exit::Return(Slot::List(walks.vector(slot, data)?)));
                 }
+                data.slice();
                 return Some(Exit::Return(Slot::List(data.clone().convert(self.base)?)));
             }
             Dense::Widths(left, right) => {

@@ -358,7 +358,7 @@ impl Instruction {
             _ => None,
         };
         let result = match &self.op {
-            Op::Dense(d) => match d.run(list)? {
+            Op::Dense(d) => match d.run(list, walks, self.to)? {
                 Exit::Return(v) => v,
                 Exit::Abort(e) => return Some(Exit::Abort(e)),
             },
