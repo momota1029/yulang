@@ -429,3 +429,74 @@ fn packed_updates_check_negative_past_end_and_wide_indices() {
         );
     }
 }
+
+#[test]
+fn qr_update_accepts_only_nested_float_lists() {
+    types(
+        "our update = qr_update\nour add = qr_update [[3,6]]\nour r = add [[4,8]]",
+        &[
+            (
+                "update",
+                "list (list float) -> list (list float) -> list (list float)",
+            ),
+            ("add", "list (list float) -> list (list float)"),
+            ("r", "list (list float)"),
+        ],
+    );
+    rejects(&[
+        "my r:list (list int)=[[1]]\nqr_update r []",
+        "my r:list (list int)=[[1]]\nqr_update [] r",
+        "my r:array (array float)=[[1.0]]\nqr_update r []",
+        "qr_update (mat [[1.0]]) []",
+        "qr_update [] [vec [1.0]]",
+        "qr_update [[true]] []",
+        "qr_update [[1.0]] [1.0]",
+        "our r:array (list float)=qr_update [] []",
+    ]);
+}
+
+#[test]
+fn qr_update_preserves_the_state_and_all_response_columns() {
+    assert_eq!(
+        roots(
+            r#"
+my r = [[3,6,-3]]
+my add = qr_update r
+my rows = [[4,8,-4]]
+add rows
+add []
+r
+qr_update [] []
+qr_update [[1,2],[9,4]] []
+qr_update [[0]] [[-3],[4]]
+"#
+        ),
+        [
+            "[[5.0, 10.0, -5.0]]",
+            "[[3.0, 6.0, -3.0]]",
+            "[[3.0, 6.0, -3.0]]",
+            "[]",
+            "[[1.0, 2.0], [0.0, 4.0]]",
+            "[[5.0]]",
+        ]
+    );
+}
+
+#[test]
+fn qr_update_checks_both_shapes_even_with_no_extra_rows() {
+    for source in [
+        "qr_update [] [[]]",
+        "qr_update [] [[1]]",
+        "qr_update [[]] []",
+        "qr_update [[1],[2]] []",
+        "qr_update [[1,2],[3]] []",
+        "qr_update [[1,2]] [[1]]",
+        "qr_update [[1,2]] [[1,2],[3]]",
+    ] {
+        let result = compile(source).run(&mut Vec::new(), 32);
+        assert!(
+            matches!(&result,Err(RunError::Abort(s)) if s.as_ref()=="incompatible QR dimensions"),
+            "{source} {result:?}"
+        );
+    }
+}

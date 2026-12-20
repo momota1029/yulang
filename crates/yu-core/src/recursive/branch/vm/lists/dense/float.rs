@@ -3,7 +3,7 @@
 use super::{Linear, List, Value};
 
 #[inline]
-fn canonical(x: f64) -> f64 {
+pub(super) fn canonical(x: f64) -> f64 {
     if x.is_nan() { f64::NAN } else { x }
 }
 

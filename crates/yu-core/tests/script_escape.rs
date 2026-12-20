@@ -159,6 +159,22 @@ fn returned_functions_capture_values_lists_and_partial_applications() {
 }
 
 #[test]
+fn qr_update_replays_the_original_widths_and_values() {
+    let src = r#"my later = suspend: {
+    my add = qr_update [[3.0,6.0]]
+    my x = ask::get()*1.0
+    add [[x,2.0*x]]
+}
+later 4
+later 0
+"#;
+    assert_eq!(
+        run(&format!("{SUSPEND}{src}")).0,
+        ["[[5.0, 10.0]]", "[[3.0, 6.0]]"]
+    );
+}
+
+#[test]
 fn caller_can_capture_the_remaining_request_and_replay_detached_locals() {
     let src = "my f = suspend {my $v=ask::get(); my b=ask::get(); &v=$v+b; $v}
 catch (f 10): ask::get(), k -> k 2 + k 3

@@ -1,15 +1,18 @@
-//! §4b.2. A vector owns one immutable column, a matrix additionally
+//! §4b.2–3. A vector owns one immutable column, a matrix additionally
 //! carries the checked row lengths. No dimensions are inferred from code.
 use super::super::operators::Infix;
 use super::*;
 pub(super) use crate::recursive::branch::lists::Operand;
 use crate::recursive::branch::lists::{Dense, Linear, Op as ListOp};
+use lists::RowShape;
 
 #[derive(Clone, Copy)]
 pub(super) enum Function {
     Vec,
     Mat,
     Dot,
+    QrUpdate,
+    QrRows(Operand),
     Right(Operand),
 }
 
@@ -19,8 +22,16 @@ impl Function {
             "vec" => Some(Self::Vec),
             "mat" => Some(Self::Mat),
             "dot" => Some(Self::Dot),
+            "qr_update" => Some(Self::QrUpdate),
             _ => None,
         }
+    }
+}
+
+fn columns(widths: usize, data: usize) -> lists::Columns {
+    lists::Columns {
+        shape: RowShape::List(Rc::new(RowShape::Leaf)),
+        slots: Rc::from([widths, data]),
     }
 }
 
@@ -37,10 +48,12 @@ fn sum_type(a: Operand, b: Operand) -> Expr {
 
 impl Driver<'_> {
     pub(super) fn numeric(&mut self, f: Function, arg: Data, site: &Node) -> Check<Data> {
+        use self::Function::{Mat, QrRows, QrUpdate};
+        let rows_of_scalars =
+            |shape: &RowShape| matches!(shape, RowShape::List(item) if **item == RowShape::Leaf);
         let value = match (f, self.list_input(arg)) {
             (Function::Vec, Data::Sequence(data)) => Operand { data, rows: None },
-            (Function::Mat, Data::Columns(xs)) if matches!(&xs.shape, lists::RowShape::List(child) if **child==lists::RowShape::Leaf) =>
-            {
+            (Mat | QrUpdate | QrRows(_), Data::Columns(xs)) if rows_of_scalars(&xs.shape) => {
                 let [rows, data] = *xs else {
                     return Err(mismatch(site));
                 };
@@ -49,7 +62,7 @@ impl Driver<'_> {
                     rows: Some(rows),
                 }
             }
-            (Function::Mat, Data::Sequence(data)) if self.general_empty(data) => {
+            (Mat | QrUpdate | QrRows(_), Data::Sequence(data)) if self.general_empty(data) => {
                 let rows = self.emit_list(
                     ListOp::Pack(Vec::new()),
                     Expr::Literal(Value::Num(0.into())),
@@ -70,6 +83,22 @@ impl Driver<'_> {
             }
             _ => return Err(mismatch(site)),
         };
+        if matches!(f, QrUpdate | QrRows(_)) {
+            let input = Operand {
+                data: self.pin_list(value.data, Base::Float, site)?,
+                ..value
+            };
+            let QrRows(state) = f else {
+                return Ok(Data::Numeric(QrRows(input)));
+            };
+            let widths = state.rows.ok_or_else(|| mismatch(site))?;
+            let data = self.emit_list(
+                ListOp::from(Dense::QrUpdate(state, input)),
+                Expr::Literal(Value::float(0.0)),
+            );
+            let data = self.pin_list(data, Base::Float, site)?;
+            return Ok(Data::Columns(columns(widths, data)));
+        }
         let data = self.emit_list(
             ListOp::from(Dense::Build(value)),
             Expr::Read(value.data + 1),
@@ -129,10 +158,7 @@ impl Driver<'_> {
 
     pub(super) fn show_dense(&mut self, v: Operand, debug: bool) -> Expr {
         let (name, body) = if let Some(rows) = v.rows {
-            let columns = lists::Columns {
-                shape: lists::RowShape::List(Rc::new(lists::RowShape::Leaf)),
-                slots: Rc::from([rows, v.data]),
-            };
+            let columns = columns(rows, v.data);
             ("mat ", self.show_columns(&columns, debug))
         } else {
             ("vec ", self.list_show(v.data, debug))

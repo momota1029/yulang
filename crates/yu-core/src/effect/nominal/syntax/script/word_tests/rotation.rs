@@ -47,6 +47,28 @@ fn short_column_seed_changes_and_effects_retain_ordinary_behavior() {
     );
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+const INSERT: &str = r#"my rotation x y =
+    my r = norm x y
+    if r == 0.0: (1.0, 0.0)
+    else: (x/r, y/r)
+
+my insert(rs: list (list float), input: list float) =
+    my $out: list (list float) = []
+    my $row = input
+    my p = builtin::length rs
+    for i in 0..<p:
+        my pivot = rs[i]
+        my row = $row
+        my (c,s) = rotation pivot[i] row[i]
+        my (top,bottom) = rotate c s pivot row
+        &out = $out + [top]
+        &row = bottom
+    $out
+
+my scalar_update r rows = rows.fold r insert
+"#;
+
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn initial_and_weighted_file_passes_match_the_original_vm() {
@@ -55,10 +77,19 @@ fn initial_and_weighted_file_passes_match_the_original_vm() {
         .stack_size(8 << 20)
         .spawn(|| {
             let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
-            let mut script = compile(include_str!(concat!(
+            let example = include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../examples/22_variable_fit.yu"
-            )));
+            ));
+            // Keep the original, full-column VM loop as the reference.
+            // Compare both its specialized and ordinary instruction paths
+            // with the blocked implementation in the actual example.
+            let source = example.replace("qr_update", "scalar_update").replacen(
+                "my empty_rows:",
+                &format!("{TURN}{INSERT}my empty_rows:"),
+                1,
+            );
+            let mut script = compile(&source);
             let paths = [format!("{dir}fit-train.csv"), format!("{dir}fit-test.csv")];
             let run = |image: &Script| {
                 let mut out = Vec::new();
@@ -68,6 +99,7 @@ fn initial_and_weighted_file_passes_match_the_original_vm() {
                 out
             };
             let accelerated = run(&script);
+            assert_eq!(accelerated, run(&compile(example)));
             let mut count = 0;
             for step in &mut script.steps {
                 if let Step::Sum(plan) = step {

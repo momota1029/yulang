@@ -1,7 +1,8 @@
-//! §4b.2. Check dimensions before reading any elements, including when
+//! §4b.2–3. Check dimensions before reading any elements, including when
 //! a dimension is zero. One VM instruction handles the entire operation.
 use super::*;
 mod float;
+mod qr;
 use crate::recursive::branch::{Arithmetic, Op as Scalar};
 
 #[derive(Clone, Copy)]
@@ -23,6 +24,7 @@ pub(crate) enum Dense {
     Widths(usize, usize),
     Binary(Linear, Operand, Operand),
     Dot(usize, usize),
+    QrUpdate(Operand, Operand),
 }
 
 #[derive(Clone)]
@@ -67,6 +69,14 @@ impl Kernel {
         match self.op {
             Dense::Build(v) => sequence && operand(v),
             Dense::Widths(a, b) => sequence && int.subset(out) && width(a) && width(b),
+            Dense::QrUpdate(a, b) => {
+                sequence
+                    && out == Union::atom(Base::Float)
+                    && a.rows.is_some()
+                    && b.rows.is_some()
+                    && operand(a)
+                    && operand(b)
+            }
             Dense::Dot(a, b) => !sequence && numeric(a) && numeric(b),
             Dense::Binary(op, a, b) => {
                 sequence
@@ -112,6 +122,9 @@ impl Kernel {
             Dense::Widths(left, right) => {
                 let n = width(list(right)?)?;
                 vec![Value::Num(n.into()); list(left)?.len()]
+            }
+            Dense::QrUpdate(a, b) => {
+                return qr::run(list(a.rows?)?, list(a.data)?, list(b.rows?)?, list(b.data)?);
             }
             Dense::Dot(x, y) => {
                 let (a, b) = (list(x)?, list(y)?);

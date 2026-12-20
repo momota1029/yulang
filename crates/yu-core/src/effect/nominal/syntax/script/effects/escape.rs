@@ -465,7 +465,7 @@ fn relocate_product(
             *expr = Expr::Read(map(Source::Cell(i)) + 1);
         }
         Data::Scalar(_, expr) | Data::Inferred(expr, _) => relocate_expr(expr, site, map)?,
-        Data::Dense(v) | Data::Numeric(dense::Function::Right(v)) => {
+        Data::Dense(v) | Data::Numeric(dense::Function::Right(v) | dense::Function::QrRows(v)) => {
             v.data = map(Source::Cell(v.data));
             if let Some(i) = &mut v.rows {
                 *i = map(Source::Cell(*i));

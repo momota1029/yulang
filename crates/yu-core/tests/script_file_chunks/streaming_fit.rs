@@ -213,6 +213,30 @@ fn same_script_accepts_an_intercept_alone_and_more_than_two_predictors() {
 }
 
 #[test]
+fn qr_update_includes_the_last_row_on_either_side_of_a_full_batch() {
+    with_fit(VARIABLE, |script| {
+        // With only an intercept the solutions are the response mean
+        // and the empirical log odds. Only the last response is nonzero.
+        for n in [127, 128, 129, 257] {
+            let mut train = String::new();
+            let yes = n * 3 / 4;
+            for i in 0..n - 1 {
+                train.push_str(if i < yes { "0,1\r\n" } else { "0,0\r\n" });
+            }
+            train.push_str("129,0");
+            let result = fit(script, &train, "0,1").unwrap();
+            let mut lines = result.lines();
+            coefficients(lines.next().unwrap(), "linear [", [129.0 / n as f64]);
+            coefficients(
+                lines.next().unwrap(),
+                "logistic [",
+                [(yes as f64 / (n - yes) as f64).ln()],
+            );
+        }
+    });
+}
+
+#[test]
 fn variable_width_is_fixed_by_training_and_checked_in_both_files() {
     with_fit(VARIABLE, |script| {
         let malformed = format!("{TRAIN}1,2,3,4,0");

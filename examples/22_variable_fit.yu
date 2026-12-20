@@ -68,24 +68,6 @@ my norm(x: float, y: float) =
         my b = y/scale
         scale * root_small(a*a + b*b)
 
-my rotation x y =
-    my r = norm x y
-    if r == 0.0: (1.0, 0.0)
-    else: (x/r, y/r)
-
-// Both design rows include their right-hand sides. Columns to the
-// left of the pivot are no longer read by the triangular solve.
-my rotate(c: float, s: float, x: list float, y: list float) =
-    my $top: list float = []
-    my $bottom: list float = []
-    my n = builtin::length x
-    for j in 0..<n:
-        my a = x[j]
-        my b = y[j]
-        &top = $top + [c*a + s*b]
-        &bottom = $bottom + [c*b - s*a]
-    ($top, $bottom)
-
 my zeros n =
     my empty: list float = []
     (0..<n).fold empty (\xs _ -> xs + [0.0])
@@ -94,18 +76,16 @@ my blank n extra =
     my empty: list (list float) = []
     (0..<n).fold empty (\rs _ -> rs + [row])
 
-my insert(rs: list (list float), input: list float) =
-    my $out: list (list float) = []
-    my $row = input
-    my p = builtin::length rs
-    for i in 0..<p:
-        my pivot = rs[i]
-        my row = $row
-        my (c,s) = rotation pivot[i] row[i]
-        my (top,bottom) = rotate c s pivot row
-        &out = $out + [top]
-        &row = bottom
-    $out
+// Keep one triangular state and at most one batch of new rows.
+// The last batch of each pass may be short.
+my empty_rows: list (list float) = []
+my add_row (factor, pending) (row: list float) =
+    my rows = pending + [row]
+    if builtin::length rows == 128: (qr_update factor rows, empty_rows)
+    else: (factor, rows)
+my finish (factor, pending) =
+    if builtin::length pending == 0: factor
+    else: qr_update factor pending
 
 // Check pivots relative to the largest column sum of the upper triangle.
 my solve (rows: list (list float)) col =
@@ -131,8 +111,8 @@ my $count = 0
 
 // At zero log odds the first weighted problem can be doubled to
 // share the design and all rotations with the linear fit.
-my initial (rows, bounds, max_norm) (line: str) =
-    if line == "": (rows, bounds, max_norm)
+my initial ((rows, pending), bounds, max_norm) (line: str) =
+    if line == "": ((rows, pending), bounds, max_norm)
     else:
         my width = builtin::length rows
         my (x,y,label) = read width line
@@ -147,11 +127,12 @@ my initial (rows, bounds, max_norm) (line: str) =
             (acc + [larger old[j] a], total+a)
         my (next,size) = (0..<n).fold ([],0.0) measure
         my b = if label == 0: -2.0 else: 2.0
-        (insert r (x + [y,b]), next, larger max_norm size)
+        (add_row (r,pending) (x + [y,b]), next, larger max_norm size)
 
-my empty_rows: list (list float) = []
 my empty_bounds: list float = []
-my (r,bounds,max_norm) = std::io::file::fold_lines train (empty_rows,empty_bounds,0.0) initial
+my start = ((empty_rows,empty_rows),empty_bounds,0.0)
+my (initial_rows,bounds,max_norm) = std::io::file::fold_lines train start initial
+my r = finish initial_rows
 my p = builtin::length r
 if p == 0: builtin::abort "empty training file"
 my linear = solve r p
@@ -192,7 +173,7 @@ my weighted beta r x positive =
             if not positive: 0.0-q else: 1.0/q
 
     my row = x.map (\a -> w*a)
-    insert r (row + [rhs])
+    add_row r (row + [rhs])
 
 my from_text beta r (line: str) =
     if line == "": r
@@ -201,7 +182,7 @@ my from_text beta r (line: str) =
         weighted beta r x (label == 1)
 
 my replay beta =
-    my $r = blank p 1
+    my $r = (blank p 1,empty_rows)
     for i in 0..<$count:
         case std::io::float_rows::get (table,i):
             [label, ..x] -> &r = weighted beta $r x (label == 1.0)
@@ -211,8 +192,8 @@ my replay beta =
 my direction beta =
     my rows =
         if reuse: replay beta
-        else: std::io::file::fold_lines train (blank p 1) (from_text beta)
-    solve rows p
+        else: std::io::file::fold_lines train (blank p 1,empty_rows) (from_text beta)
+    solve (finish rows) p
 
 my $beta = zeros p
 my $converged = false

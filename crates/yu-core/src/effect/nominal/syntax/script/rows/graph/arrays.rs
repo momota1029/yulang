@@ -26,11 +26,11 @@ impl Graph {
     }
 
     pub(in super::super) fn numeric(&mut self, f: Function) -> Id {
-        let center = self.port();
         let row = self.row();
 
         match f {
             Function::Vec | Function::Mat => {
+                let center = self.port();
                 let matrix = matches!(f, Function::Mat);
                 let input = if matrix {
                     // Read each row through the sequence interface. The
@@ -55,6 +55,7 @@ impl Graph {
                 self.arrow(source, result, row)
             }
             Function::Dot => {
+                let center = self.port();
                 let scalar = self.literal(Bound::scalar(Base::Int));
                 self.flow(center, scalar);
                 let a = self.sequence(center, false, Container::Vector);
@@ -63,7 +64,20 @@ impl Graph {
                 let tail = self.arrow(b, scalar, next);
                 self.arrow(a, tail, row)
             }
-            Function::Right(_) => unreachable!("runtime partial application"),
+            Function::QrUpdate => {
+                let mut table = |provided| {
+                    let item = self.port();
+                    self.pin_list(item, Bound::scalar(Base::Float), provided);
+                    self.list(item, provided)
+                };
+                let state = table(false);
+                let input = table(false);
+                let output = table(true);
+                let next = self.row();
+                let tail = self.arrow(input, output, next);
+                self.arrow(state, tail, row)
+            }
+            Function::Right(_) | Function::QrRows(_) => unreachable!("runtime partial application"),
         }
     }
 
