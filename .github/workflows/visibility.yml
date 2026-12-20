@@ -1,6 +1,8 @@
 name: Callback correspondence
 
 on:
+  # Replay after a fix in bundled compiler inputs outside the paths below.
+  workflow_dispatch:
   push:
     paths:
       - 'lean/**'
