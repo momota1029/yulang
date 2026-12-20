@@ -2542,6 +2542,8 @@ run_cmd do
 #print axioms Yulang.RowExpression.run_eq
 #print axioms Yulang.RowExpression.evaluate_eq
 #print axioms Yulang.OrderedLoops.seed_eq
+#print axioms Yulang.ScaleMap.tail_eq
+#print axioms Yulang.ScaleMap.seeded_eq
 #print axioms Yulang.OrderedLoops.answers_eq
 #print axioms Yulang.OrderedLoops.pass_eq
 #print axioms Yulang.OrderedLoops.fill_eq
