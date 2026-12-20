@@ -43,12 +43,15 @@ impl Inputs {
     }
 }
 
+type Write = (Id, Id, Option<Bound>, Option<Bound>, Option<Bound>);
+
 pub(super) struct Sample {
     graph: Vec<Vec<Id>>,
     demands: Vec<Vec<Bound>>,
     before: Vec<Option<Bound>>,
     pub(super) order: Vec<Id>,
     after: Vec<Option<Bound>>,
+    pub(super) writes: Vec<Write>,
     lower: Vec<Bound>,
     comparisons: Vec<bool>,
 }
@@ -66,6 +69,7 @@ pub(super) fn begin(g: &Graph) -> Option<Sample> {
             before: g.ports.iter().map(|p| p.upper).collect(),
             order: Vec::new(),
             after: Vec::new(),
+            writes: Vec::new(),
             lower: g.ports.iter().map(|p| p.lower).collect(),
             comparisons: Vec::new(),
         }
@@ -105,11 +109,11 @@ impl Sample {
     }
 
     fn expression(&self) -> String {
+        fn cap(x: Option<Bound>) -> String {
+            x.map_or_else(|| "none".into(), |b| format!("some {}", lower(b)))
+        }
         fn caps(xs: &[Option<Bound>]) -> String {
-            xs.iter()
-                .map(|x| x.map_or_else(|| "none".into(), |b| format!("some {}", lower(b))))
-                .collect::<Vec<_>>()
-                .join(",")
+            xs.iter().copied().map(cap).collect::<Vec<_>>().join(",")
         }
         fn values(xs: &[Bound]) -> String {
             xs.iter().copied().map(lower).collect::<Vec<_>>().join(",")
@@ -121,7 +125,7 @@ impl Sample {
             .collect::<Vec<_>>()
             .join(",");
         format!(
-            "measure ⟨#{:?}, #[{}], [{}], {:?}, [{}], #[{}], {:?}⟩ {}",
+            "measureWrites ⟨#{:?}, #[{}], [{}], {:?}, [{}], #[{}], {:?}⟩ {} [{}]",
             self.graph,
             demands,
             caps(&self.before),
@@ -130,8 +134,22 @@ impl Sample {
             values(&self.lower),
             self.comparisons,
             self.lower.iter().all(|x| !x.range),
+            write_text(&self.writes),
         )
     }
+}
+
+fn write_text(writes: &[Write]) -> String {
+    fn cap(x: Option<Bound>) -> String {
+        x.map_or_else(|| "none".into(), |b| format!("some {}", lower(b)))
+    }
+    writes
+        .iter()
+        .map(|&(i, j, old, sent, installed)| {
+            format!("({i},{j},{},{},{})", cap(old), cap(sent), cap(installed))
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 #[test]
@@ -167,6 +185,21 @@ fn check_upper_passes() {
     let last = rejected.order.pop().unwrap();
     negative.push(rejected.expression());
     rejected.order.push(last);
+
+    // All three alterations preserve the original observations.
+    let ran = samples
+        .iter_mut()
+        .find(|s| !s.writes.is_empty())
+        .expect("an actual compiled script must change an upper cap");
+    let write = ran.writes.remove(0);
+    negative.push(ran.expression());
+    ran.writes.insert(0, write);
+    ran.writes[0].0 = ran.graph.len();
+    negative.push(ran.expression());
+    ran.writes[0] = write;
+    ran.writes[0].4 = write.2;
+    negative.push(ran.expression());
+    ran.writes[0] = write;
 
     // Repeated edges, a cycle, self references, a later restriction,
     // a copied domain, a non-public incompatible input and a free port.

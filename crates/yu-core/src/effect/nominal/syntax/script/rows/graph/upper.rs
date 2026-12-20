@@ -48,6 +48,10 @@ impl Graph {
                 let merged = Port::meet(old, sent);
                 if merged != old {
                     self.ports[j].upper = merged;
+                    #[cfg(test)]
+                    if let Some(t) = &mut trace {
+                        t.writes.push((i, j, old, sent, self.ports[j].upper));
+                    }
                     work.push(j);
                 }
             }

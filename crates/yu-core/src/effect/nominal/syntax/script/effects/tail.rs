@@ -1153,6 +1153,11 @@ fn a_boolean_route_plan_requires_an_ordinary_binding_free_pair() {
     let prelude = Prelude::standard().unwrap();
     for (source, allowed) in [
         ("case n == 0: true -> 1, false -> 0", true),
+        ("case n == 0: true -> 1, _ -> 0", true),
+        ("case n == 0: false -> 1, _ -> 0", true),
+        ("case n == 0: _ -> 1, false -> 0", false),
+        ("case n == 0: true -> 1, _ -> 0, false -> 2", false),
+        ("case n == 0: true -> 1, _ if ready -> 0", false),
         ("case 'loop n == 0: true -> 1, false -> 0", false),
         ("case n == 0: true if ready -> 1, false -> 0", false),
         ("case n == 0: true -> 1, other -> 0", false),

@@ -210,4 +210,68 @@ theorem check_iff (h : Log) (p : Array Shape) (root : Nat) (xs : List Token) :
   | none => simp
   | some a => simp [compare_iff (valid e)]
 
+/-- Snapshots and ordered stores read at one actual sweep of the
+publishing producer. The graph and visit order are in the event log. -/
+structure SweepObservation where
+  before : List Cap
+  after : List Cap
+  writes : List Replay.Write
+
+/-- Consume the most recent observation at each sweep and none at other
+events. A checkpoint always reconstructs its input from the preceding
+events rather than trusting the recorded snapshots. -/
+def checkSweeps : Log → List SweepObservation → Bool
+  | [], observations => observations.isEmpty
+  | .fresh :: h, observations | .copy _ :: h, observations
+  | .use _ _ :: h, observations => checkSweeps h observations
+  | .sweep g order :: h, o :: observations =>
+    checkpointWithWrites h o.before g order o.after o.writes && checkSweeps h observations
+  | .sweep _ _ :: _, [] => false
+
+def ObservedSweeps : Log → List SweepObservation → Prop
+  | [], observations => observations = []
+  | .fresh :: h, observations | .copy _ :: h, observations
+  | .use _ _ :: h, observations => ObservedSweeps h observations
+  | .sweep g order :: h, o :: observations =>
+      replay h = some o.before.toArray ∧
+      replay (.sweep g order :: h) = some o.after.toArray ∧
+      o.writes = Replay.expectedWrites g (initial g (get o.before.toArray)) order ∧
+      Replay.applyWrites o.before.toArray o.writes = some o.after.toArray ∧
+      ObservedSweeps h observations
+  | .sweep _ _ :: _, [] => False
+
+theorem checkSweeps_iff (h : Log) (observations : List SweepObservation) :
+    checkSweeps h observations = true ↔ ObservedSweeps h observations := by
+  induction h generalizing observations with
+  | nil => cases observations <;> simp [checkSweeps, ObservedSweeps]
+  | cons e h ih =>
+    cases e with
+    | fresh => exact ih observations
+    | copy => exact ih observations
+    | use => exact ih observations
+    | sweep g order =>
+      cases observations with
+      | nil => simp [checkSweeps, ObservedSweeps]
+      | cons o os =>
+        simp only [checkSweeps, ObservedSweeps, Bool.and_eq_true, ih]
+        constructor
+        · rintro ⟨ok, tail⟩
+          obtain ⟨entry, exit, exactWrites⟩ := (checkpointWithWrites_iff ..).mp ok
+          exact ⟨entry, exit, exactWrites, checkpoint_stores ok, tail⟩
+        · rintro ⟨entry, exit, exactWrites, _, tail⟩
+          exact ⟨(checkpointWithWrites_iff ..).mpr ⟨entry, exit, exactWrites⟩, tail⟩
+
+/-- The checked publication uses the same producer history for the
+observed sweeps and for the negative slots of the published type. -/
+def checkWithWrites (h : Log) (p : Array Shape) (root : Nat) (xs : List Token)
+    (observations : List SweepObservation) :=
+  check h p root xs && checkSweeps h observations
+
+theorem checkWithWrites_iff (h : Log) (p : Array Shape) (root : Nat) (xs : List Token)
+    (observations : List SweepObservation) :
+    checkWithWrites h p root xs observations = true ↔
+      (∃ t, replay h = some t ∧ t.size = p.size) ∧
+      Published h p [(root,true)] xs ∧ ObservedSweeps h observations := by
+  simp [checkWithWrites, check_iff, checkSweeps_iff, and_assoc]
+
 end Yulang.UnifiedInference.SccProjection.Upper.History

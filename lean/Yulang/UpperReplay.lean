@@ -219,4 +219,103 @@ example : measure explicitBottom true = true ∧ complete explicitBottom 0 = tru
 
 end
 
+/-- One actual upper-cap store: sender, receiver, prior receiver cap,
+frozen sender cap, and cap read back from the receiver after the store. -/
+abbrev Write := Nat × Nat × Cap × Cap × Cap
+
+def edgeWrites (i : Nat) (sent : Cap) : State → List Nat → List Write
+  | _, [] => []
+  | s, j :: js =>
+    let old := s.read j
+    let installed := program.merge old sent
+    let rest := edgeWrites i sent (program.edge sent s j) js
+    if installed = old then rest else (i, j, old, sent, installed) :: rest
+
+/-- Reconstruct the write observation from the checked visit order.
+In particular the sent cap stays fixed even with self edges. -/
+def expectedWrites (g : Graph) (s : State) : List Nat → List Write
+  | [] => []
+  | i :: order =>
+    edgeWrites i (s.read i) ⟨s.table, s.work.tail⟩ (next g i) ++
+      expectedWrites g (program.pop g s.table i s.work.tail) order
+
+def measureWrites (d : Sample) (core : Bool) (actual : List Write) : Bool :=
+  measure d core && decide (actual = expectedWrites d.graph d.start d.order)
+
+theorem measureWrites_iff (d : Sample) (core : Bool) (actual : List Write) :
+    measureWrites d core actual = true ↔
+      measure d core = true ∧ actual = expectedWrites d.graph d.start d.order := by
+  simp [measureWrites]
+
+theorem measuredWrites (h : measureWrites d core actual = true) :
+    Matches d ∧ actual = expectedWrites d.graph d.start d.order := by
+  obtain ⟨m, w⟩ := (measureWrites_iff d core actual).mp h
+  have checked : check d = true := by
+    exact ((measure_iff d core).mp m).1
+  exact ⟨(check_iff d).mp checked, w⟩
+
+/-- Apply only installed caps, checking the receiver before each store.
+This does not traverse the graph or execute the worklist. -/
+def applyWrites (a : Array Cap) : List Write → Option (Array Cap)
+  | [] => some a
+  | (_, j, old, sent, installed) :: rest =>
+    if a[j]?.getD none = old ∧ program.merge old sent = installed then
+      applyWrites (a.setIfInBounds j installed) rest
+    else none
+
+private theorem applyWrites_append (a : Array Cap) (xs ys : List Write) :
+    applyWrites a (xs ++ ys) = (applyWrites a xs).bind (applyWrites · ys) := by
+  induction xs generalizing a with
+  | nil => rfl
+  | cons w xs ih =>
+    rcases w with ⟨i, j, old, sent, installed⟩
+    simp only [List.cons_append, applyWrites]
+    split
+    · apply ih
+    · rfl
+
+private theorem applyWrites_edges (i : Nat) (sent : Cap) (s : State) (js : List Nat) :
+    applyWrites s.table (edgeWrites i sent s js) =
+      some ((js.foldl (program.edge sent) s).table) := by
+  induction js generalizing s with
+  | nil => rfl
+  | cons j js ih =>
+    rw [edgeWrites, List.foldl_cons]
+    by_cases unchanged : program.merge (s.read j) sent = s.read j
+    · rw [ite_eq_left unchanged]
+      have step : program.edge sent s j = s := by
+        change (if program.merge (s.read j) sent = s.read j then s else _) = _
+        rw [ite_eq_left unchanged]
+      rw [step]
+      exact ih s
+    · have step : program.edge sent s j =
+          ⟨s.table.setIfInBounds j (program.merge (s.read j) sent), j :: s.work⟩ := by
+        change (if program.merge (s.read j) sent = s.read j then s else _) = _
+        rw [ite_eq_right unchanged]
+        rfl
+      rw [ite_eq_right unchanged, applyWrites, ite_eq_left ⟨rfl, rfl⟩]
+      have eq := congrArg State.table step
+      change (program.edge sent s j).table = s.table.setIfInBounds j (program.merge (s.read j) sent) at eq
+      rw [← eq]
+      exact ih _
+
+theorem applyWrites_loop {g : Graph} {s r : State} {order : List Nat}
+    (run : Loop g s order r) :
+    applyWrites s.table (expectedWrites g s order) = some r.table := by
+  induction run with
+  | done => rfl
+  | @step a i xs order r tail ih =>
+    change applyWrites a (edgeWrites i (a[i]?.getD none) ⟨a,xs⟩ (next g i) ++
+      expectedWrites g (program.pop g a i xs) order) = some r.table
+    rw [applyWrites_append, applyWrites_edges i (a[i]?.getD none) ⟨a,xs⟩ (next g i)]
+    exact ih
+
+/-- Accepted stores reconstruct the actual reported table from the
+independently folded source demands, with each old cap checked in order.
+The write-list check also locates each sender at its frozen worklist pop. -/
+theorem actualStores_reconstruct (h : measureWrites d core actual = true) :
+    applyWrites d.start.table actual = some d.after.toArray := by
+  obtain ⟨matched, rfl⟩ := measuredWrites h
+  exact applyWrites_loop matched.loop
+
 end Yulang.UnifiedInference.SccProjection.Upper.Replay

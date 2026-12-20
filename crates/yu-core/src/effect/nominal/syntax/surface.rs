@@ -98,6 +98,10 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         origins: None,
                     });
                 }
+                if node.kind() == K::Pattern.into() && frame.node.kind() == K::BindingHeader.into()
+                {
+                    check_product_binders(node, offset)?;
+                }
                 if node.kind() == K::UseTree.into() && frame.node.kind() == K::YmInlineRef.into() {
                     sites.embeds.push(rowan::TextSize::from(offset as u32));
                 }
@@ -229,6 +233,23 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
         math,
         math_type,
     })
+}
+
+// §3b.1 / Fresh.Binders.exact_scan: a product binding introduces a set of
+// distinct keys even in a body that is never called. Only the binding head
+// is one pattern path; formal stages and separate bindings have their own scopes.
+fn check_product_binders(pattern: &GreenNodeData, start: usize) -> Result<(), Diagnostic> {
+    let head = pattern.children().find_map(NodeOrToken::into_node);
+    if head.is_some_and(|h| {
+        h.kind() == K::ParenthesizedPattern.into() || h.kind() == K::RecordPattern.into()
+    }) && let Err(mut error) = super::binders::distinct(&Node::new_root(pattern.to_owned()))
+        && matches!(error.cause, Cause::Duplicate(_))
+    {
+        // The detached pattern retains the original bytes but starts at zero.
+        error.range = start + error.range.start..start + error.range.end;
+        return Err(error);
+    }
+    Ok(())
 }
 
 // §3.7. Only the checked, unlabeled form has exactly the case keyword

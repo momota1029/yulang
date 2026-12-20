@@ -374,6 +374,15 @@ impl Driver<'_> {
             if matches!(value, Data::Never(_)) {
                 return Ok(value);
             }
+            // The solved assignment site may carry a written numeric slot
+            // of a named generic record; patch still opens the current value.
+            let value = if let Some(base @ (Base::Rat | Base::Float)) =
+                self.representations.get(tail).copied()
+            {
+                self.reference_value(value, base, site)?
+            } else {
+                value
+            };
             let patch = Data::Patch(Rc::new((path, value)));
             return self.supply(env, Data::ReferenceRun(Rc::new(target)), patch, site);
         }
@@ -442,6 +451,14 @@ pub(super) fn boolean_arm_bodies(block: &Node) -> Option<[Node; 2]> {
         {
             "true" => 1,
             "false" => 0,
+            // After one literal, a final wildcard matches only the
+            // other Boolean value. A leading wildcard must keep its
+            // usual first-match behavior in general case lowering.
+            "_" => match [bits[0].is_some(), bits[1].is_some()] {
+                [true, false] => 1,
+                [false, true] => 0,
+                _ => return None,
+            },
             _ => return None,
         };
         if bits[bit].replace(body).is_some() {

@@ -215,6 +215,20 @@ assert.deepEqual(products.types, [
     ["selected", "any -> [ask] int"],
 ]);
 assert.deepEqual(products.roots, ["2"]);
+
+const bindingBefore = "// 編集 🦋\nour go p = {my (x,y) = p; x+y}\n7";
+const bindingEdit = bindingBefore.indexOf(",y") + 1;
+const bindingByte = Buffer.byteLength(bindingBefore.slice(0, bindingEdit));
+const duplicateBinding = bindingBefore.slice(0, bindingEdit) + "x" + bindingBefore.slice(bindingEdit + 1);
+const bindingSession = new Playground();
+assert.deepEqual(JSON.parse(bindingSession.run(bindingBefore)).roots, ["7"]);
+const bindingRejected = JSON.parse(bindingSession.run_edit(bindingByte, bindingByte + 1, "x")).error;
+assert.deepEqual(bindingRejected, JSON.parse(new Playground().run(duplicateBinding)).error);
+assert.equal(bindingRejected.message, 'Duplicate("x")');
+assert.equal(bindingRejected.start, bindingByte);
+assert.equal(bindingRejected.end, bindingByte + 1);
+assert.deepEqual(JSON.parse(bindingSession.run_edit(bindingByte, bindingByte + 1, "y")).roots, ["7"]);
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99
@@ -841,6 +855,86 @@ assert.deepEqual(canonicalReference.types, [["read", "ref 'e str -> ['e] str"]])
 assert.deepEqual(canonicalReference.roots, ['"start"']);
 assert.equal(run(referenceCenter.replace('"start"', "7")).error.message, "InconsistentTypes");
 assert.ok(run(referenceCenter.replaceAll("std::prelude::ref", "absent::ref")).error);
+
+// An alias updates the same numeric center; converting a narrower right-hand
+// side must not replay its effects or change the public result type.
+const localNumericWrite = `pub sample() = {
+    my $x:float = 1.5
+    my &alias = &x
+    say "before"
+    &alias = {say "write"; 2}
+    say "after"
+    $x
+}
+sample()`;
+for (const value of ["2.0", "2"]) {
+    const result = run(localNumericWrite.replace("; 2}", `; ${value}}`));
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [["sample", "() -> [out] float"]]);
+    assert.deepEqual(result.roots, ["2.0"]);
+    assert.equal(result.stdout, "before\nwrite\nafter\n");
+}
+const wrongNumericWrite = run(localNumericWrite.replace("; 2}", "; false}"));
+assert.equal(wrongNumericWrite.error.message, "InconsistentTypes");
+assert.equal(wrongNumericWrite.stdout, "");
+
+// Each reinstallation captures a new handler payload. Writing it to a float
+// location converts the value already evaluated by the right-hand side.
+const capturedNumericWrite = String.raw`act feed:
+    our push: int -> float
+my one ()=1.0
+our h(f,x:[feed] _)=catch x:
+    feed::push n, k -> {my y=n+2; h((\_ -> {my $r:float=0.5; &r={say y; y}; $r}),k (f ()))}
+our sample n=h(one,feed::push(n)*10000+feed::push(n+1)*100+feed::push(n+2))
+sample 4`;
+const capturedNumeric = run(capturedNumericWrite);
+assert.equal(capturedNumeric.error, null);
+assert.deepEqual(capturedNumeric.types.at(-1), ["sample", "int -> [out] float"]);
+assert.deepEqual(capturedNumeric.roots, ["10607.0"]);
+assert.equal(capturedNumeric.stdout, "6\n7\n");
+const wrongCapture = run(capturedNumericWrite.replace("my y=n+2", "my y=n==2"));
+assert.equal(wrongCapture.error.message, "InconsistentTypes");
+assert.equal(wrongCapture.stdout, "");
+
+// A written generic argument fixes the selected field in declaration-slot
+// order. The alias sees the RHS's update without changing the old snapshot.
+const concreteRecordWrite = `struct row 'a 'b {target:'b, untouched:'a, shared:'b}
+pub revise (p:row int float) = {
+    my $r = p
+    my &alias = &r
+    my before = $r
+    &alias.target = {say "rhs"; &r.untouched = 10; 2}
+    (before.target, before.untouched, $r.target, $r.untouched, $r.shared)
+}
+revise (row {target:1.5, untouched:9, shared:4.5})`;
+for (const numericRhs of ["2.0", "2"]) {
+    const revised = run(concreteRecordWrite.replace("; 2}", `; ${numericRhs}}`));
+    assert.equal(revised.error, null);
+    assert.deepEqual(revised.types,
+        [["revise", "row(int, float) -> [out] (float, int, float, int, float)"]]);
+    assert.deepEqual(revised.roots, ["(1.5, 9, 2.0, 10, 4.5)"]);
+    assert.equal(revised.stdout, "rhs\n");
+}
+const wrongConcreteRecordWrite = `struct pt 'a {x:'a,y:int}
+pub dormant(p:pt int) = {my $r=p; &r.x = false; $r}`;
+const dormantRecordWrite = run(wrongConcreteRecordWrite);
+assert.equal(dormantRecordWrite.error.message, "InconsistentTypes");
+assert.equal(dormantRecordWrite.stdout, "");
+const expectedRecordArg = wrongConcreteRecordWrite.indexOf("pt int") + "pt ".length;
+const actualRecordOperand = wrongConcreteRecordWrite.indexOf("false");
+assert.deepEqual(dormantRecordWrite.error.related.map(({role, ty, start, end}) =>
+    [role, ty, start, end]), [
+    ["expected", "int", expectedRecordArg, expectedRecordArg + "int".length],
+    ["actual", "bool", actualRecordOperand, actualRecordOperand + "false".length],
+]);
+
+// A declared cast does not change the subtype check of a writable field.
+for (const operand of ["false", "same false"]) {
+    const withCast = `cast(x:bool): float = 7.0
+my same x = x
+${wrongConcreteRecordWrite.replace("pt int", "pt float").replace("false", operand)}`;
+    assert.equal(run(withCast).error.message, "InconsistentTypes");
+}
 
 const referenceConstructor = `pub make (): ref _ str = REFERENCE {run: \\f -> {f "made"; ()}}
 make().get()`;
@@ -1768,8 +1862,8 @@ assert.deepEqual(comparedSwap.roots, ["12", "21"]);
 
 // In a list element, do is still the innermost call's continuation argument.
 for (const [name, fn, body, rest, stdout, root, type] of [
-    ["ignored", "skip", "11", "say 99;25", "", "[11]", "list int"],
-    ["chosen", "invoke", "k(5)", "say x;x+1", "5\n", "[6]", "[out] list int"],
+    ["ignored", "skip", "11", "say 99;25", "", "[11]", "array int"],
+    ["chosen", "invoke", "k(5)", "say x;x+1", "5\n", "[6]", "[out] array int"],
 ]) {
     const prefix = `my do n=30\nmy ${fn} k=${body}\n`;
     const suffix = `\n${name}()`;
@@ -1846,6 +1940,32 @@ assert.equal(fewerFresh.error, null);
 assert.deepEqual(fewerSteps.roots, ["921"]);
 assert.deepEqual(fewerSteps.roots, fewerFresh.roots);
 assert.deepEqual(fewerSteps.types, fewerFresh.types);
+
+// The last wildcard is the remaining Boolean arm, including when an
+// incremental edit turns an explicit false pattern into the wildcard.
+assert.equal(run(armWrapper).error, null);
+const falseArmAt = Buffer.byteLength(armWrapper.slice(0, armWrapper.indexOf("false ->")));
+const wildcardWrapperSource = armWrapper.replace("false ->", "_ ->");
+const wildcardWrapper = edit(falseArmAt, falseArmAt + "false".length, "_");
+const wildcardWrapperFresh = JSON.parse(new Playground().run(wildcardWrapperSource));
+assert.equal(wildcardWrapper.error, null);
+assert.equal(wildcardWrapperFresh.error, null);
+assert.deepEqual(wildcardWrapper.roots, ["9321"]);
+assert.deepEqual(wildcardWrapper.roots, wildcardWrapperFresh.roots);
+assert.deepEqual(wildcardWrapper.types, wildcardWrapperFresh.types);
+assert.deepEqual(wildcardWrapper.types, wrappedArm.types);
+
+const wildcardRotation = run(callbackOuter + String.raw`pub go(n: int, f: () -> [ask] _, g) = case n == 0:
+    true -> f() * 10 + g()
+    _ -> run(n, go(n - 1, g, f))
+our z() = ask::get()
+run(9, go(0, z, z))
+run(9, go(1, z, z))
+run(9, go(2, z, z))
+run(9, go(3, z, z))
+run(9, go(4, z, z))`);
+assert.equal(wildcardRotation.error, null);
+assert.deepEqual(wildcardRotation.roots, ["99", "91", "29", "93", "49"]);
 
 for (const [body, output] of [
     [String.raw`our go(n: int, f: () -> int, g: () -> int): (int, int) =

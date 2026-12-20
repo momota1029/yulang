@@ -7,8 +7,11 @@ struct Report {
     passes: BTreeSet<String>,
     roots: Vec<Root>,
     published: Vec<String>,
+    observed_publications: Vec<String>,
+    altered_publication: Option<String>,
     mutations: Vec<String>,
     alter_pass: bool,
+    tested_store_omission: bool,
 }
 
 #[derive(Clone)]
@@ -18,6 +21,7 @@ struct Root {
     identity: Arc<Ty>,
     index: Id,
     events: Vec<Event>,
+    sweeps: Vec<SweepObservation>,
     shapes: Vec<String>,
 }
 
@@ -59,10 +63,29 @@ fn history(events: &[Event]) -> String {
         .join(",")
 }
 
+#[derive(Clone)]
+struct SweepObservation {
+    before: Vec<Option<Bound>>,
+    after: Vec<Option<Bound>>,
+    writes: Vec<Write>,
+}
+
+impl SweepObservation {
+    fn lean(&self) -> String {
+        format!(
+            "⟨[{}], [{}], [{}]⟩",
+            caps(&self.before),
+            caps(&self.after),
+            write_text(&self.writes),
+        )
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Log {
     ports: usize,
     events: Vec<Event>,
+    sweeps: Vec<SweepObservation>,
 }
 
 impl Log {
@@ -88,39 +111,52 @@ impl Log {
         }
     }
 
-    fn checkpoint(&self, s: &Sample) -> String {
+    fn checkpoint(&self, s: &Sample, writes: &[Write]) -> String {
         format!(
-            "checkpoint [{}] [{}] #{:?} {:?} [{}]",
+            "checkpointWithWrites [{}] [{}] #{:?} {:?} [{}] [{}]",
             history(&self.events),
             caps(&s.before),
             s.graph,
             s.order,
-            caps(&s.after)
+            caps(&s.after),
+            write_text(writes),
         )
     }
 
     pub(super) fn finish(&mut self, s: &Sample) {
         REPORT.with_borrow_mut(|slot| {
             let report = slot.as_mut().unwrap();
-            report.passes.insert(self.checkpoint(s));
+            report.passes.insert(self.checkpoint(s, &s.writes));
+            if !report.tested_store_omission
+                && !s.writes.is_empty()
+                && self.events.iter().any(|e| matches!(e, Event::Sweep(..)))
+            {
+                report.mutations.push(self.checkpoint(s, &s.writes[1..]));
+                report.tested_store_omission = true;
+            }
             if std::mem::take(&mut report.alter_pass) {
                 let mut changed = self.clone();
                 changed.events.retain(|e| !matches!(e, Event::Sweep(..)));
-                report.mutations.push(changed.checkpoint(s));
+                report.mutations.push(changed.checkpoint(s, &s.writes));
                 let mut changed = self.clone();
                 changed.events.retain(|e| !matches!(e, Event::Use(..)));
-                report.mutations.push(changed.checkpoint(s));
+                report.mutations.push(changed.checkpoint(s, &s.writes));
                 let mut changed = self.clone();
                 for e in &mut changed.events {
                     if matches!(e, Event::Copy(_)) {
                         *e = Event::Fresh;
                     }
                 }
-                report.mutations.push(changed.checkpoint(s));
+                report.mutations.push(changed.checkpoint(s, &s.writes));
             }
         });
         self.events
             .push(Event::Sweep(s.graph.clone(), s.order.clone()));
+        self.sweeps.push(SweepObservation {
+            before: s.before.clone(),
+            after: s.after.clone(),
+            writes: s.writes.clone(),
+        });
     }
 }
 
@@ -158,6 +194,7 @@ pub(in super::super) fn ready(g: &Graph, index: Id, ty: &Ty) {
                 identity: input.clone(),
                 index,
                 events: g.upper_uses.trace.events.clone(),
+                sweeps: g.upper_uses.trace.sweeps.clone(),
                 shapes: shapes(g),
             });
         }
@@ -203,6 +240,26 @@ impl Root {
     }
 }
 
+impl Root {
+    fn check_with_writes(&self, actual: &[String]) -> String {
+        let observations = self
+            .sweeps
+            .iter()
+            .rev()
+            .map(SweepObservation::lean)
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "checkWithWrites [{}] #[{}] {} [{}] [{}]",
+            history(&self.events),
+            self.shapes.join(","),
+            self.index,
+            actual.join(","),
+            observations,
+        )
+    }
+}
+
 impl Report {
     fn read(&mut self, scheme: &Scheme, closes_displays: bool) {
         let Ty::Arrow(input, _, _) = &scheme.ty else {
@@ -219,7 +276,33 @@ impl Report {
         let mut xs = Vec::new();
         tokens(&scheme.ty, &mut xs);
         self.published.push(root.check(&xs));
-        if self.mutations.is_empty() {
+        self.observed_publications.push(root.check_with_writes(&xs));
+        if self.altered_publication.is_none() {
+            let mut changed = root.clone();
+            // Corrupt a strictly earlier sweep while retaining every
+            // snapshot, event, root, and published token.
+            if let Some(observation) = changed
+                .sweeps
+                .iter_mut()
+                .rev()
+                .skip(1)
+                .find(|o| !o.before.is_empty())
+            {
+                if observation.writes.is_empty() {
+                    // The logger never emits a store when the cap is
+                    // unchanged. Applying such a record alone is not
+                    // sufficient to notice the forgery.
+                    let cap = observation.before[0];
+                    observation.writes.push((0, 0, cap, cap, cap));
+                } else {
+                    observation.writes.remove(0);
+                }
+                self.altered_publication = Some(changed.check_with_writes(&xs));
+            }
+        }
+        // A pass can already have produced a store mutation. Independently
+        // exercise the projection of the first published scheme.
+        if self.published.len() == 1 {
             let i = xs
                 .iter()
                 .position(|s| s.starts_with("(.input ") && s.contains("some"))
@@ -295,17 +378,27 @@ fn check_upper_history() {
     assert_eq!(probe.ports[a].upper, Some(Bound::NEVER));
     let report = REPORT.with_borrow_mut(|slot| slot.take().unwrap());
     assert_eq!(report.published.len(), 7);
-    assert_eq!(report.mutations.len(), 7);
+    assert!(report.tested_store_omission);
+    assert_eq!(report.mutations.len(), 8);
+    assert_eq!(report.observed_publications.len(), report.published.len());
+    let altered_publication = report
+        .altered_publication
+        .expect("a public producer with more than one sweep");
     if let Some(path) = std::env::var_os("YULANG_UPPER_HISTORY") {
         let mut output = String::from(
             "import Yulang.UpperPublication\nopen Yulang.UnifiedInference.SccProjection.Upper.History\n",
         );
-        for expression in report.passes.iter().chain(&report.published) {
+        for expression in report
+            .passes
+            .iter()
+            .chain(&report.published)
+            .chain(&report.observed_publications)
+        {
             output.push_str(&format!(
                 "example : {expression} = true := by decide +kernel\n"
             ));
         }
-        for expression in report.mutations {
+        for expression in report.mutations.into_iter().chain([altered_publication]) {
             output.push_str(&format!(
                 "example : {expression} = false := by decide +kernel\n"
             ));

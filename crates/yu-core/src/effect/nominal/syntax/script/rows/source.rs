@@ -866,6 +866,14 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         g.bind_list(id, center, input);
         g.set_container(id, ty);
     } else if let Some(closed) = d.attached.closed_structure(ty, d.link) {
+        if !closed.layout.positional
+            && closed
+                .args
+                .iter()
+                .any(|(_, bound)| matches!(bound, attached::Upper::Scalar(_)))
+        {
+            g.closed_record_annotations.insert(id, ty.clone());
+        }
         let tuple = g.port();
         let mut fields = Product::new();
         for (i, (argument, bound)) in closed.args.into_iter().enumerate() {

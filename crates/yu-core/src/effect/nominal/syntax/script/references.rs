@@ -101,6 +101,9 @@ struct Location {
     owner: Weak<()>,
     slots: Data,
     initializer: Node,
+    // A written numeric center is a representation promise, unlike the
+    // tag of the first value in an unannotated location.
+    numeric_center: Option<Base>,
 }
 
 fn tag(id: usize) -> Expr {
@@ -425,6 +428,16 @@ impl Driver<'_> {
         if let Some(ty) = annotation {
             self.arrays.annotation(&slots, ty, site, true);
         }
+        let numeric_center = annotation.and_then(|ty| {
+            let grouped = product::transparent_type_group(ty, false);
+            let ty = grouped.as_ref().unwrap_or(ty);
+            if ty.first_child().is_some() || !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) {
+                return None;
+            }
+            let base = self.types_at(ty).aliases.primitive(&identifier(ty).ok()?)?;
+            (matches!(base, Base::Rat | Base::Float) && slots.upper_tag() == Some(base))
+                .then_some(base)
+        });
         let id = self.next_cell;
         self.next_cell += 1;
         Ok(Data::Cell(Rc::new(Reference {
@@ -434,6 +447,7 @@ impl Driver<'_> {
                 Rc::new(Location {
                     owner,
                     slots,
+                    numeric_center,
                     initializer: initializer.clone(),
                 }),
             )]),
@@ -481,7 +495,24 @@ impl Driver<'_> {
         Ok(result)
     }
 
-    fn write_cell(&mut self, dst: &Data, rhs: Data, site: &Node) -> Check<()> {
+    fn write_cell(
+        &mut self,
+        dst: &Data,
+        mut rhs: Data,
+        numeric_center: Option<Base>,
+        site: &Node,
+    ) -> Check<()> {
+        if let Some(base) = numeric_center
+            && match &rhs {
+                Data::Scalar(from, _) => *from != base && from.below(base),
+                // A captured value may have no layout yet. Use the same checked
+                // scalar crossing rather than copying its register unconverted.
+                Data::Inferred(..) | Data::Pending(_) => true,
+                _ => false,
+            }
+        {
+            rhs = self.reference_value(rhs, base, site)?;
+        }
         match dst {
             Data::Closure(to) if rhs.callable() => self.write_function(*to, rhs, site),
             _ => self.write(dst, rhs, site),
@@ -531,11 +562,16 @@ impl Driver<'_> {
                 let i = usize::try_from(pos).map_err(|_| unsupported(site))?;
                 dst = items.get(i).ok_or_else(|| unsupported(site))?;
             }
+            let center = if index.is_none() {
+                loc.numeric_center
+            } else {
+                None
+            };
             if place.targets.len() == 1 {
-                return self.write_cell(dst, rhs, site);
+                return self.write_cell(dst, rhs, center, site);
             }
             let branch = self.selected(place, key, site)?;
-            self.write_cell(dst, rhs.clone(), site)?;
+            self.write_cell(dst, rhs.clone(), center, site)?;
             self.patch(branch);
         }
         Ok(())

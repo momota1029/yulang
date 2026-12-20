@@ -17,17 +17,19 @@ YULANG_SPARSE_REPORT="$sparse" \
 YULANG_WEAK_REPORT="$weak" YULANG_UPPER_REPORT="$file" YULANG_UPPER_HISTORY="$history" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
     --features syntax --lib -- check_upper_ check_weak_displays check_sparse_interface
-test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 8
+test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 11
 test "$(grep -c ' = true := by decide +kernel' "$file")" -gt 2
-test "$(grep -c '⟩ true = true := by decide +kernel' "$file")" -gt 2
+test "$(grep -c '⟩ true \[.*\] = true := by decide +kernel' "$file")" -gt 2
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$file"
-echo "PASS upper bounds $(grep -c ' = true := by decide +kernel' "$file") distinct, 8 altered"
-echo "Structural lower masks $(grep -c '⟩ true = true ' "$file"), extended masks $(grep -c '⟩ false = true ' "$file")"
+echo "PASS upper bounds $(grep -c ' = true := by decide +kernel' "$file") distinct, 11 altered"
+echo "Structural lower masks $(grep -c '⟩ true \[.*\] = true ' "$file"), extended masks $(grep -c '⟩ false \[.*\] = true ' "$file")"
 test "$(grep -c '^example : check .* = true := by decide +kernel' "$history")" -eq 7
-test "$(grep -c ' = false := by decide +kernel' "$history")" -eq 7
-test "$(grep -c '^example : checkpoint .* = true := by decide +kernel' "$history")" -gt 4
+test "$(grep -c '^example : checkWithWrites .* = true := by decide +kernel' "$history")" -eq 7
+test "$(grep -c '^example : checkWithWrites .* = false := by decide +kernel' "$history")" -eq 1
+test "$(grep -c ' = false := by decide +kernel' "$history")" -eq 9
+test "$(grep -c '^example : checkpointWithWrites .* = true := by decide +kernel' "$history")" -gt 4
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$history"
-echo "PASS ordered checkpoints $(grep -c '^example : checkpoint .* = true ' "$history"), 7 public types, 7 altered histories or projections"
+echo "PASS ordered checkpoints $(grep -c '^example : checkpointWithWrites .* = true ' "$history"), 7 public types with checked sweep observations, 9 altered histories, stores or projections"
 test "$(grep -c ' = true := by decide +kernel' "$weak")" -eq 17
 test "$(grep -c ' = false := by decide +kernel' "$weak")" -eq 20
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$weak"

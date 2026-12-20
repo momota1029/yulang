@@ -559,6 +559,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.loop_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.Loop.result
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.measure_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.measuredWrites
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.actualStores_reconstruct
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.all_tags
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.core_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Replay.measured_cost
@@ -569,10 +571,14 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.confluence
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkpoint_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkpoint_origin
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkpointWithWrites_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkpoint_stores
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.no_copy
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.Explains.ground
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.Explains.structural
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.check_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkSweeps_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkWithWrites_iff
 #print axioms Yulang.UnifiedInference.PendingTuple.opened_iff
 #print axioms Yulang.UnifiedInference.PendingTuple.independent
 #print axioms Yulang.UnifiedInference.PendingTuple.Allocation.independent

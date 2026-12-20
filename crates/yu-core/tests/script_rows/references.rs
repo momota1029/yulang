@@ -231,6 +231,84 @@ update()";
 }
 
 #[test]
+fn a_concrete_generic_field_write_uses_the_written_parameter_slot() {
+    let src = "struct row 'a 'b {target:'b, untouched:'a, shared:'b}
+pub revise (p:row int float) = {
+    my $r = p
+    my &alias = &r
+    my before = $r
+    &alias.target = {say \"rhs\"; &r.untouched = 10; 2}
+    (before.target, before.untouched, $r.target, $r.untouched, $r.shared)
+}
+revise (row {target:1.5, untouched:9, shared:4.5})";
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "revise".into(),
+            Some("row(int, float) -> [out] (float, int, float, int, float)".into())
+        )]
+    );
+    let mut stdout = Vec::new();
+    assert_eq!(
+        script.run(&mut stdout, 128).unwrap(),
+        ["(1.5, 9, 2.0, 10, 4.5)"]
+    );
+    assert_eq!(stdout, b"rhs\n");
+}
+
+#[test]
+fn a_dormant_generic_field_write_reports_the_concrete_annotation() {
+    let lib = Prelude::standard().unwrap();
+    let source = "struct pt 'a {x:'a,y:int}
+pub dormant(p:pt int) = {my $r=p; &r.x = false; $r}";
+    let err = lib.inspect_script(source.into()).err().unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    let origins = err.origins.unwrap();
+    assert_eq!(origins.expected.ty, "int");
+    assert_eq!(origins.actual.ty, "bool");
+    assert_eq!(
+        origins.expected.range.start,
+        source.find("pt int").unwrap() + 3
+    );
+    assert_eq!(&source[origins.expected.range], "int");
+    assert_eq!(&source[origins.actual.range], "false");
+    assert_eq!(
+        origins.expected.kind,
+        yu_core::effect::nominal::syntax::OriginKind::TypeAnnotation
+    );
+    let missing = source.replace("&r.x = false", "&r.missing = 2");
+    assert_eq!(
+        lib.inspect_script(missing.into()).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn concrete_generic_field_writes_do_not_open_an_implicit_cast_boundary() {
+    let lib = Prelude::standard().unwrap();
+    for (declaration, nominal) in [
+        ("struct pt {x:float,y:int}", "pt"),
+        ("struct pt 'a {x:'a,y:int}", "pt float"),
+    ] {
+        for operand in ["false", "same false"] {
+            let src = format!(
+                "cast(x:bool): float = 7.0
+{declaration}
+my same x = x
+pub dormant(p:{nominal}) = {{my $r=p; &r.x = {operand}; $r}}"
+            );
+            let err = lib
+                .inspect_script(src.clone().into())
+                .err()
+                .unwrap_or_else(|| panic!("{src}"));
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
 fn unused_writes_cannot_add_fields_change_fixed_types_or_open_private_data() {
     for src in [
         "struct pt {x:int,y:int}\nour bad () = {my $p = pt {x:1,y:2}; &p.z = 5; $p}",

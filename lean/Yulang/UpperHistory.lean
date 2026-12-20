@@ -357,6 +357,38 @@ theorem checkpoint_origin {before after : List Cap} (ok : checkpoint h before g 
   simp only [get,List.getElem?_toArray,Origin] at facts
   exact facts.trans ⟨fun f i b m p => f b ⟨i,m,p⟩,fun f b ⟨i,m,p⟩ => f i b m p⟩
 
+/-- Check the actual stores of this pass against the entry reconstructed
+from its event history. Earlier sweeps justify that entry semantically;
+their own store observations are not part of this checkpoint. -/
+def checkpointWithWrites (h : Log) (before : List Cap) (g : Graph) (order : List Nat)
+    (after : List Cap) (writes : List Replay.Write) : Bool :=
+  checkpoint h before g order after &&
+    decide (writes = Replay.expectedWrites g (initial g (get before.toArray)) order)
+
+theorem checkpointWithWrites_iff (h : Log) (before : List Cap) (g : Graph)
+    (order : List Nat) (after : List Cap) (writes : List Replay.Write) :
+    checkpointWithWrites h before g order after writes ↔
+      replay h = some before.toArray ∧
+      replay (.sweep g order :: h) = some after.toArray ∧
+      writes = Replay.expectedWrites g (initial g (get before.toArray)) order := by
+  simp [checkpointWithWrites, checkpoint_iff, and_assoc]
+
+theorem checkpoint_stores {before after : List Cap} {writes : List Replay.Write}
+    (ok : checkpointWithWrites h before g order after writes) :
+    Replay.applyWrites before.toArray writes = some after.toArray := by
+  obtain ⟨entry, exit, observed⟩ := (checkpointWithWrites_iff ..).mp ok
+  simp only [replay, entry, Option.bind_some, applyEvent] at exit
+  split at exit
+  · rename_i size
+    have table : (initial g (get before.toArray)).table = before.toArray := by
+      apply Array.ext
+      · simpa [initial] using size.1
+      · intro i hi hi'
+        simp [initial, get, List.getElem?_eq_getElem (show i < before.length from hi')]
+    rw [observed]
+    simpa only [table] using Replay.applyWrites_loop (Replay.follow_iff.mp exit)
+  · contradiction
+
 /-- With no snapshots, the seed hypothesis in `confluence` is just
 set equality of ordinary use events. Multiplicity and order disappear. -/
 theorem no_copy (free : ∀ src, Event.copy src ∉ h) (i : Nat) (b : Lower) :

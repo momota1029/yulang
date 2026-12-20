@@ -782,3 +782,71 @@ fn entry_impl_reference_paths_respect_lexical_std() {
         assert_eq!(script.run(&mut vec![], 100).unwrap(), ["7"]);
     }
 }
+
+#[test]
+fn local_numeric_references_store_the_declared_representation() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"type moment = float
+{my $r:((moment)) = 1.5; my &alias = &r; &alias = 2; $r}
+{my $r:rat = 1/2; &r = 2; $r}
+{my $r:float = 1.5; &r = 1/2; $r}
+{my $r:float = 1.5; (&r).update (\_ -> 2); $r}"#;
+    let (script, _) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        script.run(&mut vec![], 100).unwrap(),
+        ["2.0", "2/1", "0.5", "2.0"]
+    );
+    for bad in [
+        "{my $x:int = 0; &x = 1.5; $x}",
+        "{my $x:float = 1.5; &x = false; $x}",
+    ] {
+        assert_eq!(
+            lib.inspect_script(bad.into()).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn numeric_write_selects_one_location_without_replaying_the_operand() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"pub choose flag = {
+    my $x:float = 1.5
+    my $y:float = 0.5
+    my &z = if flag: &x else: &y
+    &z = {say "rhs"; 2}
+    ($x, $y)
+}
+choose true
+choose false"#;
+    let (script, _) = lib.inspect_script(source.into()).unwrap();
+    let mut stdout = Vec::new();
+    assert_eq!(
+        script.run(&mut stdout, 128).unwrap(),
+        ["(2.0, 0.5)", "(1.5, 2.0)"]
+    );
+    assert_eq!(stdout, b"rhs\nrhs\n");
+}
+
+#[test]
+fn captured_handler_payload_keeps_the_numeric_storage_representation() {
+    let source = r#"act feed:
+    our push: int -> float
+my one ()=1.0
+our h(f,x:[feed] _)=catch x:
+    feed::push n, k -> {my y=n+2; h((\_ -> {my $r:float=0.5; &r=y; $r}),k (f ()))}
+our sample n=h(one,feed::push(n)*10000+feed::push(n+1)*100+feed::push(n+2))
+sample 4"#;
+    let lib = Prelude::standard().unwrap();
+    let (script, _) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(script.run(&mut vec![], 512).unwrap(), ["10607.0"]);
+    for invalid in ["n==2", "[n]"] {
+        let src = source.replace("n+2;", &format!("{invalid};"));
+        assert_eq!(
+            lib.inspect_script(src.into()).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{invalid}"
+        );
+    }
+}

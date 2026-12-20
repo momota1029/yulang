@@ -779,6 +779,64 @@ run(9, go(4, z, z))"#
 }
 
 #[test]
+fn a_final_boolean_wildcard_preserves_recursive_callback_routes() {
+    let lib = Prelude::standard().unwrap();
+    let literal = format!(
+        r#"{NUMBERED}pub go(n: int, f: () -> [ask] _, g) = case n == 0:
+    true -> f() * 10 + g()
+    false -> run(n, go(n - 1, g, f))
+our z() = ask::get()
+run(9, go(0, z, z))
+run(9, go(1, z, z))
+run(9, go(2, z, z))
+run(9, go(3, z, z))
+run(9, go(4, z, z))"#
+    );
+    let (_, types) = lib.inspect_script(literal.clone().into()).unwrap();
+    for source in [
+        literal.replace("false -> run", "_ -> run"),
+        literal
+            .replace("case n == 0:", "case n > 0:")
+            .replace("true -> f()", "false -> f()")
+            .replace("false -> run", "_ -> run"),
+    ] {
+        let (script, actual) = lib.inspect_script(source.clone().into()).unwrap();
+        assert_eq!(actual, types, "{source}");
+        assert_eq!(
+            script.run(&mut vec![], 256).unwrap(),
+            ["99", "91", "29", "93", "49"],
+            "{source}"
+        );
+    }
+
+    let tick = r#"act tick:
+    our stop: int -> bool
+our clock(action: [tick] _) = catch action:
+    tick::stop(n), k -> {say n; clock(k (n == 0))}
+    v -> v"#;
+    let fresh = format!(
+        r#"{NUMBERED}{tick}
+our go(n: int, f) = case tick::stop(n):
+    true -> f()
+    _ ->
+        my g() = f() * 10 + ask::get()
+        run(n, go(n - 1, g))
+clock(run(9, go(3, \() -> ask::get())))"#
+    );
+    let mut stdout = Vec::new();
+    assert_eq!(compile(&fresh).run(&mut stdout, 256).unwrap(), ["9321"]);
+    assert_eq!(stdout, b"3\n2\n1\n0\n");
+
+    // Other patterns keep their existing order and type checks.
+    assert_eq!(roots("case true: _ -> 1, false -> 0"), ["1"]);
+    let err = lib
+        .inspect_script("case 7: true -> 1, _ -> 0".into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn recursion_from_inside_a_callback_restores_each_saved_argument() {
     let src = format!(
         r#"{NUMBERED}our a(n: int, h) = run(n, h (\() -> ask::get()))

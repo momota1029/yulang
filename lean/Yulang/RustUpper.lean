@@ -177,7 +177,11 @@ private def Flag.rust : Flag → String
 private def Flag.both (f : Flag) := "self." ++ f.rust ++ " && other." ++ f.rust
 
 private def Update.rust (pad : String) : Update → String
-  | .store => pad ++ "self.ports[j].upper = merged;\n"
+  | .store => pad ++ "self.ports[j].upper = merged;\n" ++
+    pad ++ "#[cfg(test)]\n" ++
+    pad ++ "if let Some(t) = &mut trace {\n" ++
+    pad ++ "    t.writes.push((i, j, old, sent, self.ports[j].upper));\n" ++
+    pad ++ "}\n"
   | .push => pad ++ "work.push(j);\n"
   | .thenDo a b => a.rust pad ++ b.rust pad
   | .changed body => pad ++ "if merged != old {\n" ++ body.rust (pad ++ "    ") ++ pad ++ "}\n"

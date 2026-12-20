@@ -401,6 +401,23 @@ fn duplicate_binders_and_wrong_shapes_are_errors() {
 }
 
 #[test]
+fn local_product_binders_must_be_distinct_before_specialization() {
+    for source in [
+        "our go p = {my (x,x) = p; x}\n0",
+        "our go p = {my ((x,y),x) = p; 7}\n0",
+        "our go = \\p -> {my {a:x,b:x} = p; x}\n0",
+        "our go p = {my (x,x) = p; x}\ngo((1,2))",
+    ] {
+        let err = compile(source).err().expect("duplicate binder accepted");
+        let second = source.match_indices('x').nth(1).unwrap().0;
+        assert_eq!(err.cause, Cause::Duplicate("x".into()), "{source}");
+        assert_eq!(err.range, second..second + 1, "{source}");
+    }
+    let shadow = "our go p = {my (_,_) = p; my (x,_) = p; my (_,x) = p; x}\ngo((1,2))";
+    assert_eq!(run(shadow).0, ["2"]);
+}
+
+#[test]
 fn scalar_annotation_is_a_constraint_not_an_arm_test() {
     assert_eq!(run("case 41:\n    n: int -> n\n    _ -> 0").0, ["41"]);
     assert_eq!(

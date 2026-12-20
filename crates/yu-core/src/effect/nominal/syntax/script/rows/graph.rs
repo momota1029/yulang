@@ -190,6 +190,10 @@ pub(super) struct Graph {
     // Invariant contents of the reference, index, replacement.
     pub indexed_writes: Vec<(Id, Id, Id)>,
     pub reference_centers: Vec<(Node, Id)>,
+    // Original closed application syntax, never a constructor's inferred
+    // argument or a record obtained by solving a lower bound.
+    pub closed_record_annotations: PortMap<Node>,
+    pub closed_record_references: PortMap<Node>,
     pub field_limits: HashMap<Id, Id>,
     pub field_checks: Vec<Node>,
     pub field_uses: HashMap<Id, Vec<Id>>,
