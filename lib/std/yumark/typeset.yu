@@ -986,50 +986,50 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my word = words[i]
         my skip = $skip
         &skip = false
-        if not skip and word.len > 0:
-            my parent = $top
-            my units = case word:
-                "mspace width='0.166667em'/>" -> 1
-                "mspace width='1em'/>" -> 6
-                "mspace width='2em'/>" -> 12
-                _ -> 0
-            if units > 0 and not (expects_accent parent):
-                &top = add_space f parent units
-            else:
-                my closing = closes parent.tag word
-                my p = if closing: parent else: open_child f parent word
-                if not closing and not closes_next(p.tag, words, i, count):
-                    &parents = [parent] + $parents
-                    &top = p
-                else:
-                    my prev = if closing and $implicit and builtin::length $parents == 0:
-                        &implicit = false
-                        start "mrow" level false
-                    else if closing:
-                        my (ancestor,rest) = pop_frame $parents
-                        &parents = rest
-                        ancestor
-                    else:
-                        &skip = true
-                        parent
-                    my kind = break_kind prev p wrap $parents $implicit
-                    my pending = if kind == "rel" or kind == "bin":
-                        my gap = atom_gap level prev.atom kind
-                        &whole = prefix_box $whole $space prev
-                        &space = gap
-                        my part = break_info height prev kind gap
-                        &parts = $parts + part
-                        resume_row level prev
-                    else: prev
-                    my next = reduce_frame f pending p $cells
-                    if p.tag == "mtd":
-                        my blank = blank_case p prev $parents
-                        my b = if blank: empty else: cell p
-                        &cells = $cells + [b.id,b.width,b.up,b.down]
-                    if p.tag == "mtable":
-                        my area = p.rows * p.cols
-                        &cells = pop_cells $cells area
-                    &top = next
+        if skip or word.len == 0: next
+        my parent = $top
+        my units = case word:
+            "mspace width='0.166667em'/>" -> 1
+            "mspace width='1em'/>" -> 6
+            "mspace width='2em'/>" -> 12
+            _ -> 0
+        if units > 0 and not (expects_accent parent):
+            &top = add_space f parent units
+            next
+        my closing = closes parent.tag word
+        my p = if closing: parent else: open_child f parent word
+        if not closing and not closes_next(p.tag, words, i, count):
+            &parents = [parent] + $parents
+            &top = p
+            next
+        my prev = if closing and $implicit and builtin::length $parents == 0:
+            &implicit = false
+            start "mrow" level false
+        else if closing:
+            my (ancestor,rest) = pop_frame $parents
+            &parents = rest
+            ancestor
+        else:
+            &skip = true
+            parent
+        my kind = break_kind prev p wrap $parents $implicit
+        my pending = if kind == "rel" or kind == "bin":
+            my gap = atom_gap level prev.atom kind
+            &whole = prefix_box $whole $space prev
+            &space = gap
+            my part = break_info height prev kind gap
+            &parts = $parts + part
+            resume_row level prev
+        else: prev
+        my reduced = reduce_frame f pending p $cells
+        if p.tag == "mtd":
+            my blank = blank_case p prev $parents
+            my b = if blank: empty else: cell p
+            &cells = $cells + [b.id,b.width,b.up,b.down]
+        if p.tag == "mtable":
+            my area = p.rows * p.cols
+            &cells = pop_cells $cells area
+        &top = reduced
     if $implicit or builtin::length $parents > 0: builtin::abort "unclosed MathML"
     // The initial mrow has no closing tag in the input.
     my last = finish_row f $top
