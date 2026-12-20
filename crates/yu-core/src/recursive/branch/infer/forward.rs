@@ -25,7 +25,7 @@ impl System {
             let input = f.range.start;
             let spent = self.mark(input, f.outputs(), work);
             visits += spent as u128;
-            saved[i] = Some(self.profile(f, |j| self.0[j].mark == input));
+            saved[i] = Some(self.profile(f, |j| self.rows[j].mark == input));
             let Some(left) = budget.checked_sub(spent) else {
                 let rest = &members[pos + 1..];
                 if !rest.is_empty() {
@@ -45,22 +45,22 @@ impl System {
 
     fn validate(&self, cells: Range<usize>, function: usize) -> Result<usize, Diagnostic> {
         let mut edges = 0;
-        for row in &self.0[cells] {
+        for row in &self.rows[cells] {
             if !row.lower.subset(row.upper) {
                 return Err(Diagnostic {
                     function,
                     error: Error::Inconsistent,
                 });
             }
-            edges += row.successors.len();
+            edges += row.successors.slice(&self.lists).len();
         }
         Ok(edges)
     }
 
     fn profile(&self, f: &Function, forwards: impl Fn(usize) -> bool) -> Profile {
-        let upper = self.0[f.range.start].upper;
+        let upper = self.rows[f.range.start].upper;
         let column = |j: usize| Signature {
-            lower: self.0[j].lower,
+            lower: self.rows[j].lower,
             upper,
             forwards: forwards(j),
         };
@@ -78,7 +78,7 @@ impl System {
         let mut left = outputs.len();
         work.push(input);
         while let Some(i) = work.pop() {
-            let row = &mut self.0[i];
+            let row = &mut self.rows[i];
             if row.mark == input {
                 continue;
             }
@@ -90,8 +90,9 @@ impl System {
                     break;
                 }
             }
-            spent += row.successors.len();
-            work.extend_from_slice(&row.successors);
+            let successors = row.successors.slice(&self.lists);
+            spent += successors.len();
+            work.extend_from_slice(successors);
         }
         spent
     }
@@ -100,23 +101,23 @@ impl System {
     // only the published signatures, so reuse the successor buffers.
     fn condense(&mut self, cells: impl Iterator<Item = usize> + Clone) -> Flow {
         for (local, i) in cells.clone().enumerate() {
-            self.0[i].mark = local;
+            self.rows[i].mark = local;
         }
         let edges: Vec<_> = cells
             .clone()
             .map(|i| {
-                let mut out = std::mem::take(&mut self.0[i].successors);
+                let mut out = self.rows[i].successors.take(&mut self.lists);
                 for j in &mut out {
-                    *j = self.0[*j].mark;
+                    *j = self.rows[*j].mark;
                 }
                 // The generated SCC kernel consumes Vec rows. Only a
                 // condensed component needs to materialize inline edges.
-                out.into_vec()
+                out
             })
             .collect();
         let parts = graph::partition(&edges, std::iter::empty());
         for (i, &component) in cells.zip(&parts.index) {
-            self.0[i].mark = component;
+            self.rows[i].mark = component;
         }
         let mut transfers = Vec::new();
         // The call scheduler numbers sinks first. Here we push from
@@ -149,13 +150,13 @@ impl System {
         let mut visits = 0;
         for group in rest.chunks(u64::BITS as usize) {
             for (bit, &i) in group.iter().enumerate() {
-                flow.add(self.0[functions[i].range.start].mark, 1 << bit);
+                flow.add(self.rows[functions[i].range.start].mark, 1 << bit);
             }
             flow.propagate();
             visits += flow.transfers.len() as u128;
             for (bit, &i) in group.iter().enumerate() {
                 saved[i] = Some(self.profile(&functions[i], |j| {
-                    flow.bits[self.0[j].mark] & (1 << bit) != 0
+                    flow.bits[self.rows[j].mark] & (1 << bit) != 0
                 }));
             }
             flow.clear();

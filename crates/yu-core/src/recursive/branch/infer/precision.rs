@@ -68,7 +68,7 @@ impl System {
         };
         ranks.resize(self.len(), Rank::Int);
         for i in cells {
-            let ty = self.0[i].lower;
+            let ty = self.rows[i].lower;
             ranks[i] = match ty.widening() {
                 _ if ty.contains(Base::Str) => Rank::Text,
                 Some(Base::Float) => Rank::Float,
@@ -81,8 +81,10 @@ impl System {
         // consumes widened arguments but returns a Boolean.
         for (_, s) in sites() {
             if s.op.types().1 != Base::Bool {
-                self.0[s.left].successors.push(s.result);
-                self.0[s.right].successors.push(s.result);
+                self.rows[s.left].successors.push(&mut self.lists, s.result);
+                self.rows[s.right]
+                    .successors
+                    .push(&mut self.lists, s.result);
             }
             if s.op == Op::Div && ranks[s.result] == Rank::Int {
                 ranks[s.result] = Rank::Rat;
@@ -93,16 +95,16 @@ impl System {
         // The ordinary upper bounds still reject mixed operands.
         // Each cell increases at most three times, even in a recursive SCC.
         crate::inference::propagate(
-            &mut (&self.0, ranks.as_mut_slice()),
+            &mut (&*self, ranks.as_mut_slice()),
             work,
-            |(rows, _), i| &rows[i].successors,
+            |(graph, _), i| graph.rows[i].successors.slice(&graph.lists),
             |(_, ranks), i| &mut ranks[i],
             Rank::max,
         );
         for (i, s) in sites() {
             if s.op.types().1 != Base::Bool {
-                self.0[s.left].successors.pop();
-                self.0[s.right].successors.pop();
+                self.rows[s.left].successors.pop(&mut self.lists);
+                self.rows[s.right].successors.pop(&mut self.lists);
             }
             let rank = ranks[s.left].max(ranks[s.right]);
             let op = if rank == Rank::Int {

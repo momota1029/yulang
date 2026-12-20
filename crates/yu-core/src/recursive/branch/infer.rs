@@ -165,9 +165,8 @@ pub(super) struct Call {
     pub out: usize,
 }
 
-// Most interval cells have at most one neighbour in each direction.
-// Keep that edge in the row, including the temporary edges for precision.
-type Edges = smallvec::SmallVec<[usize; 1]>;
+mod edges;
+use edges::{Edges, Lists};
 
 struct Row {
     lower: Union,
@@ -179,16 +178,19 @@ struct Row {
 }
 
 #[derive(Default)]
-pub(super) struct System(Vec<Row>);
+pub(super) struct System {
+    rows: Vec<Row>,
+    lists: Lists,
+}
 
 impl System {
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.rows.len()
     }
 
     pub fn fresh(&mut self, lower: Union) -> usize {
         let index = self.len();
-        self.0.push(Row {
+        self.rows.push(Row {
             lower,
             upper: Union::ALL,
             successors: Edges::new(),
@@ -199,16 +201,16 @@ impl System {
     }
 
     pub fn edge(&mut self, from: usize, to: usize) {
-        self.0[from].successors.push(to);
-        self.0[to].predecessors.push(from);
+        self.rows[from].successors.push(&mut self.lists, to);
+        self.rows[to].predecessors.push(&mut self.lists, from);
     }
 
     pub fn seed(&mut self, i: usize, lower: Union) {
-        self.0[i].lower = self.0[i].lower.join(lower);
+        self.rows[i].lower = self.rows[i].lower.join(lower);
     }
 
     pub fn require(&mut self, i: usize, upper: Union) {
-        self.0[i].upper = self.0[i].upper.intersect(upper);
+        self.rows[i].upper = self.rows[i].upper.intersect(upper);
     }
 
     pub(super) fn solve(
@@ -249,6 +251,7 @@ impl System {
             edges[j].push(i);
         }
         let parts = graph::partition(&edges, std::iter::empty());
+        drop(edges);
         let mut saved: Vec<Option<Profile>> = (0..functions.len()).map(|_| None).collect();
         let mut work = Vec::new();
         let mut ranks = Vec::new();
@@ -308,20 +311,20 @@ impl System {
             }
             // Propagate complete masks. Preserve raw tags until code
             // selection, even if one tag subsumes another at publication.
-            work.extend(cells().filter(|&i| self.0[i].lower != Union::NEVER));
+            work.extend(cells().filter(|&i| self.rows[i].lower != Union::NEVER));
             propagate(
-                &mut self.0,
+                &mut self,
                 &mut work,
-                |rows, i| &rows[i].successors,
-                |rows, i| &mut rows[i].lower,
+                |graph, i| graph.rows[i].successors.slice(&graph.lists),
+                |graph, i| &mut graph.rows[i].lower,
                 Union::join,
             );
-            work.extend(cells().filter(|&i| self.0[i].upper != Union::ALL));
+            work.extend(cells().filter(|&i| self.rows[i].upper != Union::ALL));
             propagate(
-                &mut self.0,
+                &mut self,
                 &mut work,
-                |rows, i| &rows[i].predecessors,
-                |rows, i| &mut rows[i].upper,
+                |graph, i| graph.rows[i].predecessors.slice(&graph.lists),
+                |graph, i| &mut graph.rows[i].upper,
                 Union::intersect,
             );
             self.project(members, functions, extra, &mut work, &mut saved)?;
