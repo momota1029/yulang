@@ -1054,9 +1054,12 @@ impl Graph {
                 true
             }
         });
-        let mut class = (0..self.ports.len()).collect::<Vec<_>>();
+        // The original ports already index the closed skeleton. Only the
+        // appended ports need a mapping to the child they materialize.
+        debug_assert_eq!(self.ports.len(), shapes.len());
+        let mut expanded = Vec::new();
         if !self.spreads.is_empty() {
-            width.spreads(self, &shapes, &mut class)?;
+            width.spreads(self, &shapes, &mut expanded)?;
         }
         let mut incoming = Incoming::new(self.ports.len());
         let mut centers = lists::Centers::default();
@@ -1067,16 +1070,21 @@ impl Graph {
             if !incoming.insert(s, t) {
                 continue;
             }
-            if let Some(skeleton) = shapes.arrow(class[s]) {
+            let source = if s < shapes.len() {
+                s
+            } else {
+                expanded[s - shapes.len()]
+            };
+            if let Some((input, output)) = shapes.arrow(source) {
                 for v in [s, t] {
                     if self.ports[v].arrow.is_none() {
                         // A shared shape can expand exponentially. This is
                         // an optional finite-tree projection, like exports.
-                        if class.len() > shapes.len() + super::TREE_LIMIT {
+                        if expanded.len() > TREE_LIMIT {
                             return None;
                         }
                         let fresh = self.materialize(v);
-                        class.extend([skeleton.input, skeleton.output]);
+                        expanded.extend([input, output]);
                         // Keep the same invariant as variant() when an
                         // alias acquires its reference shape through flow.
                         if reference_payloads.remove(&v) {
@@ -1090,10 +1098,10 @@ impl Graph {
                 self.flow(b.input, a.input);
                 self.flow(a.output, b.output);
                 self.forward(a.latent, b.latent);
-            } else if let Some(element) = shapes.list(class[s]) {
+            } else if let Some(element) = shapes.list(source) {
                 sequence_edges.push((s, t));
-                centers.align(self, s, t, element, &mut class, shapes.len())?;
-            } else if let Some((head, item)) = shapes.variant(class[s]) {
+                centers.align(self, s, t, element, &mut expanded)?;
+            } else if let Some((head, item)) = shapes.variant(source) {
                 // A closed nominal payload can flow unchanged. The target
                 // still has its own nominal site. Never copy an open
                 // payload or share its directional bounds.
@@ -1103,11 +1111,11 @@ impl Graph {
                 }
                 for i in [s, t] {
                     if !self.variants.contains_key(&i) {
-                        if class.len() >= shapes.len() + TREE_LIMIT {
+                        if expanded.len() >= TREE_LIMIT {
                             return None;
                         }
                         let child = self.port();
-                        class.push(*item);
+                        expanded.push(*item);
                         if head.owner == Nominal::Reference {
                             reference_payloads.insert(child);
                         }
@@ -1119,12 +1127,13 @@ impl Graph {
                     enum_sources.entry(t).or_default().push(s);
                 }
                 self.flow(self.variants[&s].1, self.variants[&t].1);
-            } else if let Some(fields) = shapes.product(class[s]) {
-                width.align(self, s, t, fields, &mut class, shapes.len())?;
+            } else if let Some(fields) = shapes.product(source) {
+                width.align(self, s, t, fields, &mut expanded)?;
             } else {
                 self.ports[t].before.push(s);
             }
         }
+        debug_assert_eq!(self.ports.len(), shapes.len() + expanded.len());
         centers.finish(self);
         if !self.resolve_families(sequence_edges) {
             return Some(false);
@@ -1352,6 +1361,30 @@ fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)
 #[cfg(test)]
 mod alignment_tests {
     use super::*;
+
+    #[test]
+    fn expanding_a_record_callback_keeps_its_domain_and_row_direction() {
+        let mut g = Graph::default();
+        let item = g.port();
+        let input = g.list(item, false);
+        let output = g.port();
+        let latent = g.row();
+        let callback = g.arrow(input, output, latent);
+        let record = g.port();
+        let key = Field::Name("callback".into());
+        g.product(record, [(key.clone(), callback)].into(), true);
+        let alias = g.port();
+        g.flow(record, alias);
+
+        assert_eq!(g.prepare_shapes(), Some(true));
+        let actual = g.ports[g.products[&alias][&key]].arrow.unwrap();
+        assert_ne!(actual.input, input);
+        assert_eq!(g.lists[&actual.input], item);
+        assert_eq!(g.ports[actual.output].before, [output]);
+        assert_ne!(actual.latent, latent);
+        assert_eq!(g.rows[actual.latent], [latent]);
+        assert!(g.rows[latent].is_empty());
+    }
 
     #[test]
     fn scalar_edges_preserve_first_occurrence_and_bound_conflicts() {

@@ -8,18 +8,18 @@ impl Width {
         &mut self,
         g: &mut Graph,
         shapes: &shape::Classes,
-        class: &mut Vec<Id>,
+        expanded: &mut Vec<Id>,
     ) -> Option<()> {
         for (&out, spread) in &g.spreads {
             let tail = spread.tail;
             let mut inherited = Product::new();
             for (k, &child) in shapes.product(out)? {
                 if !spread.fixed.contains(k) {
-                    if class.len() >= shapes.len() + TREE_LIMIT {
+                    if expanded.len() >= TREE_LIMIT {
                         return None;
                     }
-                    inherited.insert(k.clone(), class.len());
-                    class.push(child);
+                    inherited.insert(k.clone(), shapes.len() + expanded.len());
+                    expanded.push(child);
                 }
             }
             let fields = g.products.get_mut(&out)?;
@@ -35,7 +35,7 @@ impl Width {
             self.before.insert(out, vec![tail]);
             self.after.insert(tail, vec![out]);
         }
-        while g.ports.len() < class.len() {
+        while g.ports.len() < shapes.len() + expanded.len() {
             g.port();
         }
         Some(())

@@ -35,20 +35,19 @@ impl Width {
         from: Id,
         to: Id,
         shape: &Product<Id>,
-        class: &mut Vec<Id>,
-        original: usize,
+        expanded: &mut Vec<Id>,
     ) -> Option<()> {
         for id in [from, to] {
             if g.products.contains_key(&id) {
                 continue;
             }
-            if shape.len() > (original + TREE_LIMIT).saturating_sub(class.len()) {
+            if shape.len() > TREE_LIMIT.saturating_sub(expanded.len()) {
                 return None;
             }
             let items = shape
                 .iter()
                 .map(|(key, &child)| {
-                    class.push(child);
+                    expanded.push(child);
                     (key.clone(), g.port())
                 })
                 .collect();

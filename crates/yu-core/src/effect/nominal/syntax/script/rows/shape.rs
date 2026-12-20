@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 #[derive(Clone, Copy)]
 enum Shape {
     Unknown,
-    Arrow(Arrow),
+    // Latent rows are directional and stay on the original ports.
+    Arrow(Id, Id),
     List(Id),
     Product(usize),
     Variant(usize),
@@ -31,7 +32,7 @@ impl Classes {
         variants: &PortMap<(Head, Id)>,
     ) -> Self {
         let mut shape: Vec<_> = shapes
-            .map(|a| a.map_or(Shape::Unknown, Shape::Arrow))
+            .map(|a| a.map_or(Shape::Unknown, |a| Shape::Arrow(a.input, a.output)))
             .collect();
         let mut install = |i: Id, head| {
             shape[i] = match shape[i] {
@@ -76,9 +77,9 @@ impl Classes {
         self.parent[i]
     }
 
-    pub fn arrow(&self, i: Id) -> Option<Arrow> {
+    pub fn arrow(&self, i: Id) -> Option<(Id, Id)> {
         match self.shape[self.parent[i]] {
-            Shape::Arrow(a) => Some(a),
+            Shape::Arrow(input, output) => Some((input, output)),
             _ => None,
         }
     }
@@ -209,9 +210,9 @@ impl Classes {
         match (self.shape[x], self.shape[y]) {
             (Shape::Unknown, head) => self.shape[x] = head,
             (_, Shape::Unknown) => (),
-            (Shape::Arrow(a), Shape::Arrow(b)) => {
-                work.push_back((a.input, b.input));
-                work.push_back((a.output, b.output));
+            (Shape::Arrow(a_in, a_out), Shape::Arrow(b_in, b_out)) => {
+                work.push_back((a_in, b_in));
+                work.push_back((a_out, b_out));
             }
             (Shape::List(a), Shape::List(b)) => work.push_back((a, b)),
             (Shape::Variant(a), Shape::Variant(b)) => {
@@ -253,9 +254,9 @@ impl Classes {
 
     fn children(&self, i: Id, mut visit: impl FnMut(Id)) {
         match self.shape[i] {
-            Shape::Arrow(a) => {
-                visit(a.input);
-                visit(a.output);
+            Shape::Arrow(input, output) => {
+                visit(input);
+                visit(output);
             }
             Shape::List(k) => visit(k),
             Shape::Variant(slot) => visit(self.variants[slot].1),

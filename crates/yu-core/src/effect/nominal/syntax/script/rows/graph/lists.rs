@@ -339,8 +339,7 @@ impl Centers {
         from: Id,
         to: Id,
         element: Id,
-        class: &mut Vec<Id>,
-        original: usize,
+        expanded: &mut Vec<Id>,
     ) -> Option<()> {
         let item = match (g.lists.get(&from), g.lists.get(&to)) {
             (Some(&a), Some(&b)) => {
@@ -362,10 +361,10 @@ impl Centers {
             }
             (Some(&a), None) | (None, Some(&a)) => a,
             (None, None) => {
-                if class.len() >= original + TREE_LIMIT {
+                if expanded.len() >= TREE_LIMIT {
                     return None;
                 }
-                class.push(element);
+                expanded.push(element);
                 g.port()
             }
         };
