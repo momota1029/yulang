@@ -34,8 +34,35 @@ jobs:
           path: ${{ runner.temp }}/fonts/*.otf
           if-no-files-found: error
 
+  editor:
+    name: prepare paper editor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Cache wasm-bindgen 0.2.130
+        id: wasm-bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: ${{ runner.os }}-${{ runner.arch }}-wasm-bindgen-0.2.130
+
+      - name: Install wasm-bindgen
+        if: steps.wasm-bindgen-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo install wasm-bindgen-cli --bin wasm-bindgen --version '=0.2.130' --locked
+      - run: node apps/vscode/editor.mjs editor
+      - uses: actions/upload-artifact@v7
+        with:
+          name: paper-editor
+          path: editor/
+          if-no-files-found: error
+
   build:
-    needs: fonts
+    needs: [fonts, editor]
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -91,10 +118,15 @@ jobs:
         shell: bash
         run: cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/syntax,yu-core/pdf --bin yulang --bin yulang-lsp --target "${{ matrix.target }}"
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: paper-editor
+          path: editor
       - name: Build and test the extension for this platform
         shell: bash
         env:
           CARGO_BUILD_TARGET: ${{ matrix.target }}
+          YUMARK_EDITOR_WASM: ${{ github.workspace }}/editor
           YUMARK_FONTS: ${{ github.workspace }}/preview-fonts
         run: |
           npm ci --prefix apps/vscode

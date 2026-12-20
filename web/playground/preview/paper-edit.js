@@ -1,6 +1,6 @@
 // The textarea remains the only editing surface with an undo stack. This
 // layer projects its UTF-16 selection onto the proof's UTF-8 source map.
-export function paperEditor({source, desk, button, layer, current, active, go, update, motion}) {
+export function paperEditor({source, desk, button, layer, current, active, go, update, motion, leave}) {
     let enabled = false, spelling, composing, follow = false;
     const encoder = new TextEncoder(), decoder = new TextDecoder();
     const offset = index => encoder.encode(source.value.slice(0, index)).length;
@@ -173,7 +173,8 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         if (!enabled || e.defaultPrevented || e.isComposing || composing) return;
         if (e.key === "Escape") {
             e.preventDefault();
-            toggle(false);
+            if (leave) leave(spelling);
+            else toggle(false);
             return;
         }
         // A first deletion against a closed command exposes its spelling.
@@ -250,7 +251,7 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
     source.addEventListener("compositionend", () => { composing = false; });
 
     return {
-        paint, reset,
+        paint, reset, toggle,
         enabled: () => enabled,
         spelling: () => spelling,
         cursor: () => insertion,

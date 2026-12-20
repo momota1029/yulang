@@ -7,6 +7,13 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.5
+
+Type directly on the page. The caret follows the typeset lines, Japanese
+composition appears on the canvas and the text reflows as you type. Move
+into a mapped equation to edit its spelling in place. Press Escape to leave
+the equation. The spelling stays out of the exported PDF.
+
 ## New in 0.3.4
 
 Open [the slide example](https://github.com/momota1029/yulang/tree/main/examples/yumark_slides)
@@ -81,12 +88,13 @@ reload, install the old VSIX and restore your previous settings.
    PDF generation runs only on request and is disabled during edits and errors.
    The PDF embeds font subsets and Unicode mappings for text selection and search.
 
-**Edit pages** lets you edit a paper or a slide in the preview. Click a stretch
-of literal text to edit it on the page. Enter or moving focus applies the edit
-to the open buffer. Shift+Enter inserts a line break. Escape cancels before
-applying. Use Undo in the source editor to revert a change. If the source
-changed while you were typing, copy the draft before closing it with Escape.
-For formulas and generated text, use the corresponding source when available.
+In **Edit pages**, click a printed character to place the caret. Use the arrow
+keys to move and Shift+Arrow to select. Enter inserts a newline. After a short
+pause the extension applies your typing to the open VS Code document. IME
+preedit stays local until you commit it. Use Undo in the source editor to
+revert a change. If the source changes during input, copy any unsent text from
+the recovery field and press Escape. Alt+click to open the source of generated
+content that has no editable text on the page.
 
 Drag a slide placement by its handle to change literal `\place` coordinates.
 Computed positions stay in the source. Each move is a single edit.
@@ -114,6 +122,8 @@ Set `YUMARK_FONTS` to a directory containing `latinmodern-math.otf`,
 Without that variable the build locates the files with `kpsewhich`.
 
 ```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --bin wasm-bindgen --version '=0.2.130' --locked
 npm ci --prefix apps/vscode
 npm --prefix apps/vscode run build
 npm --prefix apps/vscode test
@@ -126,3 +136,9 @@ page patches, link destinations, diagnostics, recovery, host restrictions and PD
 exports. The build writes platform-specific packages to `apps/vscode`. Set
 `CARGO_BUILD_TARGET` when cross-compiling with a suitable Rust target and linker.
 Run the integration tests on a host matching the built binaries.
+
+To exercise the bundled webview with a native preview engine, install the
+Playground test dependencies with `npm ci --prefix web/playground` and run
+`CHROMIUM=/path/to/chromium node apps/vscode/test/paper-browser.mjs` with
+Node.js 22.15 or later. It runs in an isolated Chromium profile with a mock
+VS Code document.

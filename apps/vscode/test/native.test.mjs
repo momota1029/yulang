@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { delta, normalize, position, startEngine } from "../src/engine.mjs";
 
-import { frameMap, literal, panelEdits } from "../src/paper.mjs";
+import { frameMap, pageSession, replaceOnPage, panelEdits } from "../src/paper.mjs";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const book = new URL("../../../examples/yumark_article/", import.meta.url);
@@ -48,11 +48,13 @@ test("the live book shares the PDF layout and recovers after an invalid edit", a
     assert.equal(hit.source.start, offset);
     assert.ok(original.map.entries.some(x => x.file === name && x.source.start === offset));
     const index = original.map.entries.findIndex(e => e.file === name && e.kind === "literal" && e.source.start === offset);
-    const run = literal(frameMap(null,frame),files,index,true);
+    const run = pageSession(frameMap(null,frame),files,index,1);
     assert.equal(run.file,name);
-    assert.equal(run.text[run.caret-1],"一");
-    assert.equal(Buffer.from(chapter).subarray(run.start,run.end).toString(),run.text);
-    assert.equal(literal(original.map,files,original.map.entries.findIndex(e => e.kind === "embedding"),false),undefined);
+    const edit = replaceOnPage(run,{start:offset,end:offset+3,text:"二"});
+    assert.equal(Buffer.from(run.value).subarray(offset,offset+3).toString(),"一");
+    assert.equal(Buffer.from(edit.value).subarray(offset,offset+3).toString(),"二");
+    assert.equal(replaceOnPage(run,{start:offset,end:offset+1,text:"二"}),undefined);
+    assert.equal(pageSession(original.map,files,-1,1),undefined);
     const bytes = await pdf(1);
     assert.equal(bytes.subarray(0,5).toString(), "%PDF-");
     assert.ok(bytes.includes("LatinModernMath-Regular"));
@@ -143,9 +145,12 @@ test("edit slide text and a panel from the native frame in UTF-8 byte positions"
     const build = (revision,text) => request({op:"build",revision,changes:{"main.yu":text},english:false});
     const info = JSON.parse((await build(1,source)).info);
     const map = frameMap(null,await request({op:"view",revision:1,first:0,end:2,reset:true}));
-    const title = literal(map,new Map([["main.yu",source]]),0,false);
-    assert.equal(title.text,info.slides[0].title);
-    assert.equal(title.caret,0);
+    const session = pageSession(map,new Map([["main.yu",source]]),0,5);
+    const start = map.entries[0].source.start;
+    const title = {start,end:start+Buffer.byteLength(info.slides[0].title)};
+    assert.equal(replaceOnPage(session,{start:0,end:1,text:"x"}),undefined);
+    assert.equal(replaceOnPage(session,{...title,text:"曲線"}).value,
+        source.replace(info.slides[0].title,"曲線"));
     const moved = panelEdits(info,source,0,350,110);
     assert.equal(moved.length,2);
     assert.equal(panelEdits(info,source,0,650,110),undefined);
@@ -162,4 +167,16 @@ test("edit slide text and a panel from the native frame in UTF-8 byte positions"
     assert.equal(next.area.panels[0].y,110);
     const computed = JSON.parse((await build(3,source.replace("x=420","x=210+210"))).info);
     assert.equal(panelEdits(computed,source,0,350,110),undefined);
+});
+
+test("paper edits stay inside mapped text across a burst and protect hidden source", () => {
+    const session = {file:"a.yu",value:"my x\n一\n二\\hidden 三",ranges:[
+        {start:5,end:8},{start:9,end:12},{start:20,end:23}]};
+    const merged = replaceOnPage(session,{start:8,end:9,text:"と"});
+    assert.equal(merged.value,"my x\n一と二\\hidden 三");
+    assert.equal(replaceOnPage(merged,{start:5,end:22,text:""}),undefined);
+    const next = replaceOnPage(merged,{start:22,end:25,text:"三四"});
+    assert.equal(next.value,"my x\n一と二\\hidden 三四");
+    assert.equal(replaceOnPage(next,{start:-1,end:0,text:"X"}),undefined);
+    assert.equal(replaceOnPage(next,{start:14,end:14,text:"\r"}),undefined);
 });

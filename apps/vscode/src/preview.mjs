@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { basename, dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { delta, normalize, position, startEngine } from "./engine.mjs";
-import { frameMap, literal, panelEdits } from "./paper.mjs";
+import { frameMap, pageSession, pageRanges, replaceOnPage, panelEdits } from "./paper.mjs";
 import { panelHtml } from "./html.mjs";
 
 const {window, workspace, Uri} = vscode;
@@ -77,14 +77,37 @@ export function openPreview(dir, root, column, onClose) {
         }
     }));
 
-    function change(uri) {
+    let expected;
+    function change(uri, fromPaper = false) {
         if (!inBook(uri) || closed) return;
         dirty.add(basename(uri.fsPath));
         revision++;
         diagnostics.clear();
-        post({kind:"editing"});
+        if (!fromPaper) draft = undefined;
+        post({kind:"editing",fromPaper});
         clearTimeout(timer);
         timer = setTimeout(build,45);
+    }
+
+    // While a command is open, only reflow the spelling captured by the
+    // last successful native build. Keep its sources as the next delta base.
+    let opened;
+    async function reflow(files, changes, id) {
+        const r = draft?.reveal;
+        if (!opened || !r || r.file !== name || r.start !== opened.start ||
+            Object.keys(changes).length !== 1 || !changes[name] || draft.value !== files.get(name)) return false;
+        const before = Buffer.from(inputs.get(name)), after = Buffer.from(draft.value);
+        if (!before.subarray(0,r.start).equals(after.subarray(0,r.start)) ||
+            !before.subarray(opened.end).equals(after.subarray(r.end))) return false;
+        const entry = map?.entries.find(e => e.kind === "spelling" && (e.file || map.file) === name &&
+            e.source.start >= opened.start && e.source.end <= opened.end);
+        if (!entry) return false;
+        const page = entry.placement.page;
+        const result = await engine.request({op:"draft",revision:rendered,page,text:after.subarray(r.start,r.end).toString()});
+        if (closed || revision !== id) return true;
+        if (result.error) return false;
+        post({kind:"spelling",revision:id,token:draft.token,view:result.view,paths:result.paths});
+        return true;
     }
 
     async function build() {
@@ -97,8 +120,17 @@ export function openPreview(dir, root, column, onClose) {
             initialized = true;
             dirty.clear();
             const changes = delta(sent,files);
+            if (await reflow(files,changes,id)) {
+                dirty.add(name);
+                return;
+            }
+            if (closed || revision !== id) {
+                for (const file of Object.keys(changes)) dirty.add(file);
+                return;
+            }
             sent = files;
-            const reply = await engine.request({op:"build",revision:id,changes,english});
+            opened = undefined;
+            const reply = await engine.request({op:"build",revision:id,changes,english,reveal:draft?.reveal});
             if (closed || id !== revision) return;
             if (reply.error) {
                 if (!Array.isArray(reply.error)) return fail(reply.error);
@@ -111,9 +143,10 @@ export function openPreview(dir, root, column, onClose) {
                         diagnostics.set(uri,[issue]);
                     }
                 }
-                return fail(file+" ("+line+") · "+message);
+                return post({kind:"error",revision:id,message:file+" ("+line+") · "+message});
             }
             inputs = files;
+            if (draft?.reveal?.file === name) opened = draft.reveal;
             rendered = id;
             info = JSON.parse(reply.info);
             frameId = undefined;
@@ -178,46 +211,64 @@ export function openPreview(dir, root, column, onClose) {
 
     async function edit(msg) {
         const id = msg.revision;
-        if (!info || closed || applying || rendered !== id || revision !== id || !Number.isSafeInteger(msg.token)) return false;
+        if (!info || closed || applying || revision !== id || !Number.isSafeInteger(msg.token)) return false;
         if (msg.kind === "begin") {
-            if (!map || frameId !== msg.frameId || frameId === undefined) return false;
-            const run = literal(map, inputs, msg.index, msg.right);
-            if (!run) return false;
-            draft = {...run,id,token:msg.token};
-            post({kind:"draft",revision:id,token:msg.token,text:run.text,caret:run.caret,box:run.box});
+            if (rendered !== id || !map || frameId !== msg.frameId || frameId === undefined) return false;
+            const session = pageSession(map,inputs,msg.index,msg.token);
+            if (!session) return false;
+            draft = session;
+            post({kind:"draft",revision:id,token:msg.token,file:draft.file,text:draft.value});
             return true;
         }
-        let edits, file = name;
-        if (msg.kind === "replace") {
-            if (!draft || draft.id !== id || draft.token !== msg.token || typeof msg.text !== "string" ||
-                Buffer.byteLength(msg.text) > 1024*1024) return false;
-            file = draft.file;
-            edits = [{start:draft.start,end:draft.end,text:msg.text}];
+        const typing = msg.kind === "sync";
+        if (typing && draft?.token !== msg.token) return false;
+        const file = typing ? draft.file : name;
+        const source = typing ? draft.value : inputs.get(name);
+        let next, edits;
+        if (typing) {
+            next = msg.edit ? replaceOnPage(draft,msg.edit) : {...draft};
+            if (!next) return false;
+            next.reveal = undefined;
+            if (msg.reveal) {
+                const {start,end} = msg.reveal;
+                if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && start < end &&
+                    next.ranges.some(r => r.start <= start && end <= r.end)) next.reveal = {file,start,end};
+            }
+            edits = msg.edit ? [msg.edit] : [];
         } else {
-            edits = panelEdits(info,inputs.get(name),msg.index,msg.x,msg.y);
+            if (rendered !== id) return false;
+            edits = panelEdits(info,source,msg.index,msg.x,msg.y);
+            if (!edits?.length) return false;
         }
-        if (!edits?.length) return false;
         applying = true;
         try {
             const doc = await workspace.openTextDocument(path(file));
-            if (closed || revision !== id || doc.isClosed || normalize(doc.getText()) !== inputs.get(file)) return false;
-            const change = new vscode.WorkspaceEdit();
-            for (const {start,end,text} of edits) change.replace(doc.uri, range(inputs.get(file),start,end), text);
-            const ok = await workspace.applyEdit(change);
-            if (ok) draft = undefined;
-            return ok;
-        } finally { applying = false; }
+            if (closed || revision !== id || doc.isClosed || normalize(doc.getText()) !== source) return false;
+            if (edits.length) {
+                const changeSet = new vscode.WorkspaceEdit();
+                for (const {start,end,text} of edits) changeSet.replace(doc.uri, range(source,start,end), text);
+                if (typing) expected = next;
+                if (!await workspace.applyEdit(changeSet)) return false;
+            }
+            if (typing) {
+                if (revision !== id || normalize(doc.getText()) !== next.value) return false;
+                draft = next;
+                change(doc.uri,true);
+                if (msg.save) void doc.save();
+            }
+            return true;
+        } finally { applying = false; expected = undefined; }
     }
 
     async function receive(msg) {
         if (msg.kind === "ready") {
             ready = true;
             change(root);
-        } else if (["begin","replace","place"].includes(msg.kind)) {
+        } else if (["begin","sync","place"].includes(msg.kind)) {
             let ok = false;
             try { ok = await edit(msg); }
             finally {
-                if (!ok || msg.kind !== "begin") post({kind:"edited",token:msg.token,ok});
+                if (!ok || msg.kind !== "begin") post({kind:"edited",token:msg.token,seq:msg.seq,ok,revision});
             }
         } else if (msg.kind === "jump") {
             await jump(msg);
@@ -229,13 +280,21 @@ export function openPreview(dir, root, column, onClose) {
             if (!result.error) {
                 map = frameMap(map,result);
                 frameId = serial;
+                if (draft && revision === rendered && inputs.get(draft.file) === draft.value) {
+                    draft.ranges = pageRanges(map,draft.file);
+                }
                 post({kind:"frame",revision,serial,...result});
             }
         }
     }
     const watcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(folder,"*"));
     disposables.push(engine,watcher,watcher.onDidChange(change),watcher.onDidCreate(change),watcher.onDidDelete(change),
-        workspace.onDidChangeTextDocument(e => { if (e.contentChanges.length) change(e.document.uri); }),
+        workspace.onDidChangeTextDocument(e => {
+            if (!e.contentChanges.length) return;
+            if (expected && path(expected.file).toString() === e.document.uri.toString() &&
+                normalize(e.document.getText()) === expected.value) return;
+            change(e.document.uri);
+        }),
         workspace.onDidCloseTextDocument(doc => change(doc.uri)),
         panel.onDidChangeViewState(() => { if (panel.visible) post({kind:"refresh"}); }),
         web.onDidReceiveMessage(msg => receive(msg).catch(e => fail(e.message))));

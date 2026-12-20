@@ -31,9 +31,16 @@ for (const license of ["LatinModernMath-LICENSE.txt","HaranoAji-LICENSE.txt"]) {
 for (const file of ["yulang-lsp","examples/yumark_canvas"]) {
     copyFileSync(join(release,file+suffix), join("dist",file.split("/").pop()+suffix));
 }
-await build({entryPoints:["src/extension.mjs"],outfile:"dist/extension.cjs",platform:"node",
+await build({absWorkingDir:process.cwd(),entryPoints:["src/extension.mjs"],outfile:"dist/extension.cjs",platform:"node",
     bundle:true,external:["vscode"],target:"node18",format:"cjs"});
-await build({entryPoints:["media/panel.js"],outfile:"dist/panel.js",bundle:true,target:"es2022"});
+const editor = process.env.YUMARK_EDITOR_WASM || join(target,"vscode-editor");
+if (!process.env.YUMARK_EDITOR_WASM) {
+    execFileSync(process.execPath,["editor.mjs",editor],{stdio:"inherit"});
+}
+await build({absWorkingDir:process.cwd(),entryPoints:["media/panel.js"],outfile:"dist/panel.js",bundle:true,target:"es2022",
+    alias:{"yumark-surface":join(editor,"yumark_editor_wasm.js"),"yumark-wasm":join(editor,"yumark_editor_wasm_bg.wasm")},
+    define:{"import.meta.url":"undefined"},loader:{".wasm":"binary"}});
+copyFileSync(join(root,"crates/yumark-editor/LICENSE-MIT"), "dist/yumark-editor-LICENSE.txt");
 copyFileSync("media/panel.css","dist/panel.css");
 if (process.argv.includes("--package")) {
     execFileSync(process.execPath,["node_modules/@vscode/vsce/vsce","package","--pre-release","--no-dependencies",

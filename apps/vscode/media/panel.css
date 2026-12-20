@@ -25,7 +25,38 @@ footer { border-top: 1px solid var(--vscode-panel-border); font-size: 12px; colo
 footer.error { color: var(--vscode-errorForeground); }
 
 #edit[aria-pressed="true"] { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-.replace { position: absolute; resize: none; overflow: hidden; margin: -2px; padding: 1px; border: 1px solid #2275b5; border-radius: 2px; outline: none; background: white; color: #17252e; font: 16px/1.15 serif; box-shadow: 0 0 0 2px #378af635; }
 .handle { position: absolute; transform: translate(-50%,-50%); width: 24px; height: 24px; cursor: grab; touch-action: none; font: 16px/1 sans-serif; padding: 0; border: 1px solid #fff; background: #226797; color: white; }
 .handle:hover, .handle:active { background: #12496d; }
 .ghost { pointer-events: none; opacity: .86; outline: 1px solid #2275b5; }
+
+@font-face { font-family: YuMincho; src: url("./fonts/HaranoAjiMincho-Regular.otf"); }
+@font-face { font-family: YuBody; src: url("./fonts/HaranoAjiGothic-Medium.otf"); }
+#input { position: fixed; width: 1px; height: 1em; padding: 0; border: none; opacity: 0; pointer-events: none; resize: none; }
+#input.recovery { position: static; width: 100%; height: 6em; opacity: 1; pointer-events: auto; }
+#book.editing #selection { visibility: hidden; }
+#paper-selection { position: absolute; top: 0; left: 0; pointer-events: none; color-scheme: light; }
+#paper-selection span { position: absolute; }
+.paper-inline { background: #207eab18; border-bottom: 1px solid #1579a8; }
+.paper-composing { box-shadow: 0 1px #005b98; }
+.paper-range { background: #238ce846; }
+.paper-caret { width: 2px; background: #005b98; }
+/* A zero-width inline block pins the text to the canvas baseline. */
+.paper-caret[data-ime]::before {
+  content: "";
+  display: inline-block;
+  height: var(--baseline, .88em);
+}
+.paper-caret[data-ime]::after { content: attr(data-ime); }
+.paper-caret[data-ime] {
+  width: max-content;
+  white-space: pre;
+  font-family: YuMincho, serif;
+  line-height: 0;
+  background: white;
+  color: black;
+  box-shadow: 0 1px #005b98;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .paper-caret:not([data-ime]) { animation: caret-blink 1.1s steps(2, jump-none) infinite; }
+  @keyframes caret-blink { 75% { opacity: .3; } }
+}

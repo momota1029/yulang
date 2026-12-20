@@ -1,0 +1,143 @@
+// Run the bundled webview against the native typesetter in Chromium.
+// Only VS Code's file and message APIs are substituted. No user profile.
+import {createRequire,registerHooks} from "node:module";
+import {readFileSync} from "node:fs";
+import {join,resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import assert from "node:assert/strict";
+import {frameMap} from "../src/paper.mjs";
+const {chromium} = createRequire(new URL("../../../web/playground/package.json",import.meta.url))("playwright-core");
+const dir = fileURLToPath(new URL("../dist/",import.meta.url));
+const original = readFileSync(new URL("../../../examples/yumark_structure/main.yu",import.meta.url),"utf8").replaceAll("\r\n","\n");
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM});
+const page = await browser.newPage({viewport:{width:936,height:942}});
+const errors = [];
+page.setDefaultTimeout(10000);
+page.on("pageerror",e => { errors.push(e); console.error(e); });
+page.on("console",m => { if (m.type()==="error") console.error(m.text()); });
+let drafts = 0;
+let onMessage, changed, dispose, html, map, info, text = original;
+const noop = () => ({dispose(){}});
+const uri = fsPath => ({fsPath,scheme:"file",toString:()=>fsPath});
+const doc = {uri:uri(resolve("main.yu")),getText:()=>text,isDirty:true};
+const watcher = {onDidChange:noop,onDidCreate:noop,onDidDelete:noop,dispose:noop};
+const at = ({line,column}) => text.split("\n").slice(0,line).join("\n").length+(line ? 1 : 0)+column;
+const webview = {
+    asWebviewUri:path=>"http://desk/"+path.fsPath.slice(dir.length),
+    cspSource:"http://desk",
+    onDidReceiveMessage:f=>{onMessage=f; return noop();},
+    set html(value) { html=value; },
+    async postMessage(msg) {
+        if (msg.kind==="spelling") ++drafts;
+        if (msg.kind==="frame") map=frameMap(map,msg);
+        if (msg.kind==="book") info=msg.info;
+        if (msg.kind==="error") console.error(msg.message);
+        await page.evaluate(m=>window.dispatchEvent(new MessageEvent("message",{data:m})),msg);
+    },
+};
+globalThis.api = {
+    window:{createWebviewPanel:()=>({webview,onDidChangeViewState:noop,onDidDispose:f=>{dispose=f;}})},
+    workspace:{
+        textDocuments:[doc],fs:{readDirectory:()=>[]},createFileSystemWatcher:()=>watcher,
+        onDidChangeTextDocument:f=>{changed=f; return noop();},onDidCloseTextDocument:noop,
+        openTextDocument:()=>doc,
+        applyEdit({edits}) {
+            for (const [a,b,value] of edits.sort((l,r)=>r[0]-l[0])) text=text.slice(0,a)+value+text.slice(b);
+            changed({document:doc,contentChanges:edits});
+            return true;
+        },
+    },
+};
+const mock = `export const {window,workspace}=globalThis.api, env={language:"ja"}, ViewColumn={}, FileType={File:1},
+ Uri={file:globalThis.uri,joinPath:(base,s)=>globalThis.uri(globalThis.join(base.fsPath,s))},
+ languages={createDiagnosticCollection:()=>({dispose(){},clear(){}}),onDidChangeDiagnostics:()=>({dispose(){}}),getDiagnostics:()=>[]};
+ export class RelativePattern {}
+ export class Position { constructor(line,column){Object.assign(this,{line,column});} }
+ export class Range {constructor(start,end){Object.assign(this,{start,end});}}
+ export class WorkspaceEdit { edits=[]; replace(file,r,t){this.edits.push([globalThis.at(r.start),globalThis.at(r.end),t]);} }`;
+Object.assign(globalThis,{uri,join,at});
+registerHooks({resolve:(name,ctx,next)=>name==="vscode" ?
+    {shortCircuit:true,url:"data:text/javascript,"+encodeURIComponent(mock)}:next(name,ctx)});
+try {
+    const {openPreview}=await import("../src/preview.mjs");
+    openPreview(dir,doc.uri,1,noop);
+    await page.route("http://desk/**",route=>{
+        const path=new URL(route.request().url()).pathname.slice(1);
+        return route.fulfill(path ? {path:join(dir,path)} : {contentType:"text/html",body:html});
+    });
+    await page.exposeFunction("toHost",m=>{onMessage(m);});
+    await page.addInitScript(()=>{window.acquireVsCodeApi=()=>({postMessage:m=>window.toHost(m)});});
+    await page.goto("http://desk/");
+    await page.locator("#pdf:enabled").waitFor();
+    await page.locator("#edit").click();
+    const canvas=page.locator("#paper canvas").first();
+    const pixels=()=>canvas.evaluate(c=>c.toDataURL());
+    const input=page.locator("#input");
+    async function click(needle,kind) {
+        const start=Buffer.byteLength(text.slice(0,text.indexOf(needle)));
+        const entry=map.entries.find(e=>e.kind===kind && e.source.start===start);
+        assert.ok(entry,needle);
+        const p=entry.placement;
+        const box=await canvas.boundingBox();
+        await page.mouse.click(box.x+(p.left*.8+p.right*.2)*box.width/info.width,
+            box.y+(p.top+p.bottom)*.5*box.height/info.height);
+        await page.locator(".paper-caret").waitFor();
+    }
+    await click("厚さを","literal");
+    const before=await pixels();
+    const ime=await page.context().newCDPSession(page);
+    await ime.send("Input.imeSetComposition",{text:"紙の",selectionStart:2,selectionEnd:2});
+    await page.waitForTimeout(200);
+    assert.equal(text,original);
+    assert.ok(before!==await pixels(),"composition must change canvas pixels");
+    await ime.send("Input.insertText",{text:"紙の"});
+    await page.waitForTimeout(500);
+    assert.equal(text,original.replace("厚さを","紙の厚さを"));
+    await page.locator("#pdf:enabled").waitFor();
+    const caret=page.locator(".paper-caret");
+    const initial=await caret.boundingBox();
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction(y=>document.querySelector(".paper-caret")?.getBoundingClientRect().top > y, initial.y);
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.locator(".paper-range").first().waitFor();
+    await click("$0.1$","embedding");
+    await page.locator(".paper-inline").first().waitFor();
+    if (process.env.CAPTURE) await page.screenshot({path:process.env.CAPTURE});
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.insertText("2");
+    await page.waitForTimeout(500);
+    assert.match(text,/\$02\.1\$/);
+    assert.equal(await input.inputValue(),text);
+    assert.ok(drafts>0,"the open equation must use native draft layout");
+    await page.keyboard.press("Escape");
+    await page.locator(".paper-inline").first().waitFor({state:"detached"});
+    await page.locator("#pdf:enabled").waitFor();
+    await click("ミリ","literal");
+    await page.keyboard.type("abc",{delay:9});
+    await page.waitForTimeout(380);
+    assert.ok(text.includes("abcミリ"));
+    await page.keyboard.press("Control+z");
+    await page.waitForTimeout(380);
+    assert.ok(!text.includes("abcミリ"));
+    text=readFileSync(new URL("../../../examples/yumark_slides/main.yu",import.meta.url),"utf8").replaceAll("\r\n","\n");
+    changed({document:doc,contentChanges:[{}]});
+    const handle=page.locator(".handle").first();
+    await handle.waitFor();
+    await click("三つの点","literal");
+    await page.keyboard.insertText("この");
+    await page.waitForTimeout(500);
+    assert.ok(text.includes("この三つの点"));
+    const box=await handle.boundingBox();
+    await page.mouse.move(box.x+12,box.y+12);
+    await page.mouse.down();
+    await page.mouse.move(box.x-18,box.y+27,{steps:5});
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    assert.ok(!text.includes("x=420, y=90"));
+    assert.deepEqual(errors,[]);
+    console.log("Webview native preview, IME, caret, vertical move, selection, equation draft, undo, slide typing and placement passed");
+} finally {
+    dispose?.();
+    await browser.close();
+}

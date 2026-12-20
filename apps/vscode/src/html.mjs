@@ -3,7 +3,7 @@ export function panelHtml(web, dir, nonce, t) {
     const asset = name => web.asWebviewUri(Uri.joinPath(Uri.file(dir),name));
     return [
         '<!doctype html><html lang="'+t("ja","en")+'"><head><meta charset="utf-8">',
-        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src '+web.cspSource+'; script-src \'nonce-'+nonce+'\';">',
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src '+web.cspSource+'; font-src '+web.cspSource+'; script-src \'wasm-unsafe-eval\' \'nonce-'+nonce+'\';">',
         '<link rel="stylesheet" href="'+asset("panel.css")+'"></head><body>',
         '<header><output id="pages"></output>',
         '<button id="minus" title="'+t("縮小","Zoom out")+'">−</button><output id="zoom"></output>',
@@ -11,7 +11,8 @@ export function panelHtml(web, dir, nonce, t) {
         '<button id="fit">'+t("幅に合わせる","Fit width")+'</button>',
         '<button id="edit" aria-pressed="false">'+t("紙面を編集","Edit pages")+'</button>',
         '<button id="pdf" disabled>'+t("PDF 保存","Export PDF")+'</button></header>',
-        '<main id="desk" tabindex="0" aria-label="'+t("紙面","Pages")+'"><div id="book"><div id="paper"></div><div id="selection"></div></div></main>',
+        '<main id="desk" tabindex="0" aria-label="'+t("紙面","Pages")+'"><div id="book"><div id="paper"></div><div id="selection"></div></div><div id="paper-selection"></div></main>',
+        '<textarea id="input" wrap="off" autocomplete="off" spellcheck="false" aria-label="'+t("紙面の入力","Type on page")+'"></textarea>',
         '<footer role="status">'+t("組版エンジンを起動中…","Starting typesetter…")+'</footer>',
         '<script nonce="'+nonce+'" src="'+asset("panel.js")+'"></script></body></html>'
     ].join("");
