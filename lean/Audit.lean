@@ -2544,6 +2544,8 @@ run_cmd do
 #print axioms Yulang.OrderedLoops.seed_eq
 #print axioms Yulang.ScaleMap.tail_eq
 #print axioms Yulang.ScaleMap.seeded_eq
+#print axioms Yulang.FitSteps.series_eq
+#print axioms Yulang.FitSteps.reject_eq
 #print axioms Yulang.OrderedLoops.answers_eq
 #print axioms Yulang.OrderedLoops.pass_eq
 #print axioms Yulang.OrderedLoops.fill_eq
