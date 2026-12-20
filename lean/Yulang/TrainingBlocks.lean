@@ -57,4 +57,27 @@ theorem pass_eq (limit : Nat) (project : A → B) (input : List A)
   rw [← List.foldl_map, ← h]
   simp [rows, List.foldl_flatten]
 
+-- Full blocks occupy the prefix. For a valid index this test selects
+-- exactly the in-memory suffix, including when the suffix is empty.
+theorem in_tail (n k i : Nat) (pos : 0 < k) (valid : i < n) :
+    i / k = n / k ↔ n - n % k ≤ i := by
+  have full : n - n % k = (n / k) * k := by
+    have h := Nat.mod_add_div n k
+    rw [Nat.mul_comm k] at h
+    omega
+  rw [full, ← Nat.le_div_iff_mul_le pos]
+  have h : i / k ≤ n / k := Nat.div_le_div_right (Nat.le_of_lt valid)
+  omega
+
+-- Blocks round down to a whole number of rows. No row straddles
+-- two blocks and seeking to its block then skipping within it lands
+-- on the same byte offset as indexing a flat table.
+theorem address (i k stride : Nat) (pos : 0 < k) :
+    (i / k) * (k * stride) + (i % k) * stride = i * stride ∧
+    (i % k) * stride + stride ≤ k * stride := by
+  constructor
+  · rw [← Nat.mul_assoc, ← Nat.add_mul, Nat.mul_comm (i/k), Nat.add_comm, Nat.mod_add_div]
+  · rw [← Nat.succ_mul]
+    exact Nat.mul_le_mul_right _ (Nat.mod_lt i pos)
+
 end Yulang.TrainingBlocks

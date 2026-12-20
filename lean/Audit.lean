@@ -2570,6 +2570,8 @@ run_cmd do
 #print axioms Yulang.TrainingBlocks.saved_rows
 #print axioms Yulang.TrainingBlocks.read_eq
 #print axioms Yulang.TrainingBlocks.pass_eq
+#print axioms Yulang.TrainingBlocks.in_tail
+#print axioms Yulang.TrainingBlocks.address
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact

@@ -1,0 +1,6 @@
+// Fixed-width binary64 rows scoped to a single execution.
+pub host act float_rows:
+    pub create: () -> int
+    pub push: (int, list float) -> unit
+    pub get: (int, int) -> list float
+    pub close: int -> unit
