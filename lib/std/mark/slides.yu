@@ -5,9 +5,10 @@ use std::mark::article::*
 // Preserve the ordinary inline and block spans. A title is one styled
 // paragraph, and never changes the document's section numbering.
 my edge kind content = span {font:current(), kind:kind, content:content, target:cite "" ""}
-pub slide(title: _ -> [typography] phrase, body: _ -> [typography] rows) =
+pub slide(title: _ -> [typography] phrase, body: _ -> [typography] rows) = slide_at 26 title body
+our slide_at(size: int, title: _ -> [typography] phrase, body: _ -> [typography] rows) =
     my p = paper {site:"",}
-    my style = change current() {size:26, heavy:true, ink:rgb {red:22,green:54,blue:82}}
+    my style = change current() {size:size, heavy:true, ink:rgb {red:22,green:54,blue:82}}
     my heading = with_style(p.render_block fragment(title), style)
     my content = fragment body
     rows {items:[edge "slide-start" ""] + heading.items + [edge "slide-title-end" ""] + content.items + [edge "slide-end" ""],}
@@ -31,16 +32,18 @@ my page = page_format {width:720, height:405, inner:32, top:32, outer:32, bottom
 my setup() = page_setup(area=just (18,880,656,341,true), position="none", page)
 my defaults = just:with_style setup() base
 
-my publish kind manuscript =
-    my path = output_path()
-    my mode = if editor_latex or path == "": "pdf"
+our presentation_mode(kind: str, path: str) =
+    if editor_latex or path == "": "pdf"
         else if kind == "auto":
             if path.ends_with ".pdf": "pdf"
             else if path.ends_with ".pptx": "pptx"
             else if path.ends_with ".tex": "beamer"
             else: builtin::abort "expected a .pdf, .pptx or .tex presentation"
         else: kind
-    article_output_as mode path manuscript base article_block defaults 25
+
+my publish kind manuscript =
+    my path = output_path()
+    article_output_as(presentation_mode kind path, path, manuscript, base, article_block, defaults, 25)
 
 pub write_slides manuscript = publish "pdf" manuscript
 pub write_pptx manuscript = publish "pptx" manuscript

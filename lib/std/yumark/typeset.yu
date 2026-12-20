@@ -940,14 +940,13 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                     &parents = [parent] + $parents
                     &top = p
                 else:
-                    my prev = if closing:
-                        if $implicit and builtin::length $parents == 0:
-                            &implicit = false
-                            start "mrow" level false
-                        else:
-                            my (ancestor,rest) = pop_frame $parents
-                            &parents = rest
-                            ancestor
+                    my prev = if closing and $implicit and builtin::length $parents == 0:
+                        &implicit = false
+                        start "mrow" level false
+                    else if closing:
+                        my (ancestor,rest) = pop_frame $parents
+                        &parents = rest
+                        ancestor
                     else:
                         &skip = true
                         parent
@@ -2002,12 +2001,22 @@ my article(english: bool, document: rows, format_block, defaults: opt rows, lead
 // Emit semantic spans before the print pass replaces formulae with boxes,
 // looks up glyphs or allocates page numbers. The host selects the .tex
 // destination. A physical newline cannot introduce a new record.
-my latex_source_as manuscript base =
+my latex_source_as manuscript base = latex_source_with manuscript base ""
+our latex_source_with manuscript base metadata =
     print_job::start ""
     print_job::line "latex"
+    if not(metadata == ""):
+        print_job::line "slide-format 0 "
+        print_job::line ""
+        print_job::line "|beamer-169"
+        print_job::line: "|" + metadata
     my doc = with_style((paper {site:"",}).render manuscript, base)
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
+            if not(metadata == "") and (part.kind == "paragraph" or part.kind == "display"):
+                print_job::line "slide-size 0 "
+                print_job::line ""
+                print_job::line: "|" + part.font.size.show
             my t = part.target
             print_job::line: field part.kind + " " + t.level.show + " " + field t.family
             print_job::line: field t.name
@@ -2019,7 +2028,8 @@ our article_output_as(kind: str, path: str, manuscript, base: style, format_bloc
     if editor_latex or kind == "beamer": latex_source_as manuscript base
     else:
         print_job::start path
-        if kind == "pptx": print_job::line "pptx"
+        if kind == "pptx" or kind == "beamer-pptx": print_job::line "pptx"
+        if kind == "beamer-pdf" or kind == "beamer-pptx": print_job::line "beamer-169"
         if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
         my doc = with_style((paper {site:"",}).render manuscript, base)
         my english = kind == "english-article" and (flow or web)

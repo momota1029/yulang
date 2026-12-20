@@ -164,6 +164,9 @@ fn render_step(
             let graphics = panels::render(panel.kind, &panel.text)?;
             writeln!(layers, "\\centering\\noindent{graphics}\\par").unwrap();
         } else {
+            if let Some(first) = content.first() {
+                font(layers, first.slide_size);
+            }
             layers.push_str(&block(paper, content)?);
         }
         layers.push_str("\n}\n\\end{textblock*}\n");
@@ -173,10 +176,27 @@ fn render_step(
     Ok(())
 }
 
+// Select the strut before measuring windows, not just inside the text box.
+fn font(out: &mut String, size: Option<u16>) {
+    if let Some(size) = size {
+        if let Some(pitch) = super::super::scene::slides::beamer_pitch(size as f32) {
+            writeln!(
+                out,
+                "\\fontsize{{{size}bp}}{{{}bp}}\\selectfont%",
+                pitch.get() as f32 / 1000.
+            )
+            .unwrap();
+        } else {
+            out.push_str("\\yuTextSize%\n");
+        }
+    }
+}
+
 // A normal paragraph is shaped line by line. Keep a display, list or
 // statement as one TeX object, using the available width at its start.
 fn paragraphs(paper: &mut Paper, mut spans: &[Span], out: &mut String) -> Result<(), String> {
     while !spans.is_empty() {
+        font(out, spans[0].slide_size);
         if spans[0].kind == "paragraph" && spans[0].text != "front" {
             spans = &spans[1..];
         }

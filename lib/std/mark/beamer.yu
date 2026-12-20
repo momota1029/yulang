@@ -1,0 +1,42 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::slides::{*, place, image, pause, slide_at, presentation_mode}
+
+pub use place
+pub use image
+pub use pause
+pub slide(title: _ -> [typography] phrase, body: _ -> [typography] rows) = slide_at 14 title body
+
+// A 160 by 90 mm sheet. Keep the fractional residue outside the integral
+// text grid, so absolute positions are always measured in PDF points.
+my presentation_block(part: span) =
+    if part.kind == "display": para {align:"center",indent:0,before:part.font.paragraph.before}
+    else: article_block part
+
+my publish(kind: str, size: int, left: int, right: int, foot: int, manuscript) =
+    if not(size == 10 or size == 11): builtin::abort "expected Beamer body size 10 or 11"
+    if left < 0 or right < 0 or left > 452 or right > 452-left or foot < 0 or foot > 246:
+        builtin::abort "Beamer margins outside the slide"
+    my path = output_path()
+    my mode = presentation_mode kind path
+    my base = change standard {size:size, fonts:faces(heavy=1, 0), paragraph:para {align:"left",indent:0,before:0}}
+    if editor_latex or mode == "beamer":
+        latex_source_with manuscript base: size.show + " 14 " + left.show + " " + right.show
+    else:
+        my page = page_format {
+            width:453.543307, height:255.11811, inner:left, top:8,
+            outer:right+0.543307, bottom:foot+0.11811,
+            leading:if size == 10: 12.0 else: 13.6
+        }
+        my setup() = page_setup(area=just (size,880,453-left-right,247-foot,true), position="none", page)
+        my defaults = just:with_style setup() base
+        my leading = if size == 10: 12 else: 14
+        my output_kind = if mode == "pptx": "beamer-pptx" else: "beamer-pdf"
+        article_output_as output_kind path manuscript base presentation_block defaults leading
+
+pub write_slides manuscript = publish "pdf" 11 28 28 4 manuscript
+pub write_pptx manuscript = publish "pptx" 11 28 28 4 manuscript
+pub write_beamer manuscript = publish "beamer" 11 28 28 4 manuscript
+pub write_presentation manuscript = publish "auto" 11 28 28 4 manuscript
+pub write_configured size left right foot manuscript = publish "auto" size left right foot manuscript

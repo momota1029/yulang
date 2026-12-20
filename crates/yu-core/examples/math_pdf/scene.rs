@@ -4,7 +4,7 @@ pub(super) mod language;
 pub(super) mod list;
 mod paper;
 pub(super) mod references;
-mod slides;
+pub(super) mod slides;
 use super::{
     measure::Table,
     origins::Origins,
@@ -205,6 +205,7 @@ impl Scene {
         let mut pending_item = None;
         let mut wide = None;
         let mut slides = slides::Slides::default();
+        let beamer = commands.lines().next() == Some("beamer-169");
         let mut spacing = Spacing::default();
         let mut ink = [0; 3];
         let mut block = Block::default();
@@ -223,7 +224,7 @@ impl Scene {
                 )
             });
             let mut literal = None;
-            if i == 0 && article.is_some() {
+            if i == 0 && (article.is_some() || beamer) {
                 continue;
             } else if let Some(role) = line.strip_prefix("article-part ") {
                 article
@@ -740,6 +741,14 @@ impl Scene {
                 return Err(fail("absolute placement in flow"));
             } else {
                 scene.push(line, tables, limit, Some(texts)).map_err(fail)?;
+            }
+            if beamer
+                && let Some(p) = paragraphs.last_mut()
+                && p.line_pitch.is_none()
+                && p.byte_len() > 0
+                && let Some(pt) = size
+            {
+                p.line_pitch = slides::beamer_pitch(pt);
             }
             if let (Some((source, origins)), Some((len, start)), Some(p)) =
                 (&mut mapping, before, paragraphs.last())

@@ -163,7 +163,10 @@ fn theorem_globs_respect_local_definitions() {
         book.error("say (lemma_ref \"x\")").cause,
         Cause::Unknown("lemma_ref".into())
     );
-    for imports in ["", "use std::mark::ams::theorem::*\nuse std::mark::ams::theorem::*\n"] {
+    for imports in [
+        "",
+        "use std::mark::ams::theorem::*\nuse std::mark::ams::theorem::*\n",
+    ] {
         let src = format!(
             "use std::yumark::format::*\nuse std::yumark::typeset::*\n{imports}my lemma_ref s = s\nmy proof () = \"手元\"\nsay (lemma_ref \"補題\")\nsay (proof())"
         );

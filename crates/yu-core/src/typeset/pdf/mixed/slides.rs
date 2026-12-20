@@ -200,6 +200,7 @@ impl Flow {
             leading,
             gap,
             before: mpt(before),
+            title_gap: if pitch.is_some() { 8000 } else { 10000 },
             count: &mut self.counts[slide.page],
         }
     }
@@ -221,6 +222,7 @@ pub(super) struct Area<'a> {
     leading: u64,
     gap: u64,
     before: u64,
+    title_gap: u64,
     count: &'a mut u32,
 }
 
@@ -251,7 +253,7 @@ impl Area<'_> {
             None => self.top + up,
             Some((base, down)) => {
                 let extra = if cursor.title && !self.slide.title {
-                    10000
+                    self.title_gap
                 } else {
                     0
                 };
@@ -440,6 +442,7 @@ mod tests {
             leading: 25000,
             gap: 2000,
             before: 0,
+            title_gap: 10000,
             count: &mut count,
         };
         f(&mut area)

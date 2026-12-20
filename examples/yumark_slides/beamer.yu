@@ -1,0 +1,26 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::beamer::*
+
+my footnote_size(d: _ -> [typography] rows) = with_size(fragment d, 9)
+write_presentation manuscript::get()
+
+...
+
+\slide[The midpoint]{
+
+For $a < b$, the midpoint lies in $[a,b)$.
+
+$$ m = (a+b)/2 $$
+
+\pause()
+
+\footnote_size{Moving both endpoints by one moves the midpoint by one.}
+}
+
+\slide[An interval]{
+
+\place(x=285, y=65, width=126, height=72, wrap=false){$[0,1)$}
+
+We keep the left endpoint.
+}

@@ -115,3 +115,44 @@ TeX では各スライドが `frame`、図は TikZ、数式は LaTeX の式に�
 同じ原稿の二つの座標を編集して新しい版を `build` する。寸法超過や古い版はエラーになる。
 [検査](../../tools/census/yumark_place.py)は `YUMARK_FONTS` を設定して
 `python3 -B tools/census/yumark_place.py target/release/examples/yumark_canvas` で実行できる。
+
+## Beamer の原寸で組む
+
+[beamer.yu](beamer.yu) は 160 × 90 mm の発表原稿。`std::mark::beamer::*` を開き、
+`write_presentation manuscript::get()` のまま `-o` で PDF・PPTX・TeX を選ぶ。
+位置は PDF ポイントで指定する。右端は約 453.54 pt、下端は約 255.12 pt。
+手書きで小さな文字を使う例は `footnote_size` を参照。本文引数の型を
+`_ -> [typography] rows` として、文字サイズを指定してから本文を組む。
+
+```sh
+cargo build --release -p yu-core --features syntax,pdf --bin yulang --example yumark_canvas
+target/release/yulang examples/yumark_slides/beamer.yu -o talk.pptx
+```
+
+### TeX の下書きを作る
+
+原稿があるディレクトリで `YUMARK_FONTS` を設定し、次を実行する。
+`YU` は Yulang リポジトリの絶対パスとする。
+
+```sh
+python3 "$YU/tools/yumark_beamer.py" talk.tex review.yu \
+  --canvas "$YU/target/release/examples/yumark_canvas"
+"$YU/target/release/yulang" check-map talk.tex review.yu
+```
+
+`review.yu` と `review.yu.map.json` を新規作成する。既存のファイルは置き換えない。
+`--tex-document` が作った下書きをプレビューで実測し、収まらないときに分割するのは
+このツールの処理。元の `frame` と続きは同じ対応表の項目に入り、`review` に
+`frame split (height)` が付く。式が幅を超えた場合は原文に戻し、`math.formulas`
+の `reason` に理由を残す。原稿と対応表には未公開の情報が含まれることがある。
+
+- 16:9 の 10・11 pt 級、標準と Boadilla の余白、直接書いた `\setbeamersize` の
+  左右余白、`\small`・`\scriptsize` などの文字サイズを扱う。本文のない前文を別の
+  ファイルから読む処理はない。断片には既定値を使う。標準以外の版面には
+  `write_configured 本文サイズ 左余白 右余白 下余白 manuscript::get()` を出力する。
+- 幅が `\textwidth` の定数倍で本文全体が段組みのときは `\place` へ移す。
+  前後に本文がある段組みは読み順に並べる。複雑なテーマ、任意のマクロ、
+  オーバーレイ、TikZ の再現は手作業が要る。変換後の配置枠が収まらないときや
+  分割位置が決まらないときは書き出し前に止まる。
+- `--tex-document` は TeX を実行しない。組版できた下書きも数式・図・引用と
+  文字の大小を原本と照合する。校合の確認済み状態は引き継がない。

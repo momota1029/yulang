@@ -36,6 +36,7 @@ pub(super) fn export(input: &str) -> Tex {
 
 struct Span<'a> {
     kind: &'a str,
+    slide_size: Option<u16>,
     family: &'a str,
     level: usize,
     name: &'a str,
@@ -46,6 +47,7 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
     let mut lines = input.lines().peekable();
     let mut result = vec![];
     let mut languages = language::Languages::default();
+    let mut slide_size = None;
     while let Some(line) = lines.next() {
         let mut fields = line.splitn(3, ' ');
         let kind = fields.next().unwrap();
@@ -64,13 +66,16 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             text.push('\n');
             text.push_str(&more[1..]);
         }
-        if kind == "language-start" {
+        if kind == "slide-size" {
+            slide_size = Some(text.parse().map_err(|_| "invalid slide text size")?);
+        } else if kind == "language-start" {
             languages.push(&text)?;
         } else if kind == "language-end" {
             languages.pop()?;
         } else if !matches!(kind, "keep" | "enter" | "leave" | "paper" | "columns") {
             result.push(Span {
                 kind,
+                slide_size: slide_size.take(),
                 level,
                 family,
                 name,

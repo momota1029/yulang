@@ -90,7 +90,10 @@ impl Driver<'_> {
             return None;
         };
         let link = self.link?;
-        if link.at(def.position?).program() != Some(ScriptModule::Slides) {
+        if !matches!(
+            link.at(def.position?).program(),
+            Some(ScriptModule::Slides | ScriptModule::Beamer)
+        ) {
             return None;
         }
         let depth = command

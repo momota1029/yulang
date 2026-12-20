@@ -139,3 +139,23 @@ impl Slides {
         Ok(())
     }
 }
+
+// Standard 10/11 pt Beamer size switches. The first run chooses the
+// paragraph strut. Taller runs and formulae still require ink clearance.
+pub(in super::super) fn beamer_pitch(pt: f32) -> Option<std::num::NonZeroU32> {
+    std::num::NonZeroU32::new(match pt.round() as u32 {
+        5 => 6000,
+        6 => 7000,
+        7 => 8000,
+        8 => 9500,
+        9 => 11000,
+        10 => 12000,
+        11 => 13600,
+        12 => 14000,
+        14 => 18000,
+        17 => 22000,
+        21 => 25000,
+        25 => 30000,
+        _ => return None,
+    })
+}
