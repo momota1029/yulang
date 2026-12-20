@@ -7,13 +7,20 @@ use yu_core::effect::nominal::syntax::Prelude;
 
 fn main() {
     let lib = Prelude::standard().unwrap();
-    let scripts = [
-        (include_str!("parity.yu"), "true"),
-        (include_str!("poly.yu"), "true"),
-        (include_str!("sum.yu"), "8400"),
-        (include_str!("mix.yu"), "34946"),
-    ]
-    .map(|(source, expected)| (lib.compile_script(source.into()).unwrap(), expected));
+    let cases: &[(&str, &str)] = if std::env::args().nth(1).as_deref() == Some("--dense") {
+        &[(include_str!("dense.yu"), "269074132440.0")]
+    } else {
+        &[
+            (include_str!("parity.yu"), "true"),
+            (include_str!("poly.yu"), "true"),
+            (include_str!("sum.yu"), "8400"),
+            (include_str!("mix.yu"), "34946"),
+        ]
+    };
+    let scripts: Vec<_> = cases
+        .iter()
+        .map(|&(source, expected)| (lib.compile_script(source.into()).unwrap(), expected))
+        .collect();
     let mut stdout = io::stdout().lock();
     writeln!(stdout, "ready").unwrap();
     stdout.flush().unwrap();

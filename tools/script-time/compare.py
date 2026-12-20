@@ -30,7 +30,7 @@ def observe(worker, case, count):
     return int(worker.stdout.readline())
 
 
-def collect(binaries, cpu, cases, count):
+def collect(binaries, cpu, cases, count, args=()):
     os.sched_setaffinity(0, {cpu})
     records = []
     start = time.monotonic()
@@ -38,7 +38,7 @@ def collect(binaries, cpu, cases, count):
         workers = {}
         for name, path in binaries.items():
             worker = stack.enter_context(subprocess.Popen(
-                [path], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+                [path, *args], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
             ))
             if worker.stdout.readline().strip() != "ready":
                 raise RuntimeError(f"{name} failed to initialize")
@@ -79,9 +79,13 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--cpu", type=int, default=8)
-    parser.add_argument("--compile", action="store_true", help="time Program::compile")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--dense", action="store_true", help="time a binary64 matrix regression residual")
+    modes.add_argument("--compile", action="store_true", help="time Program::compile")
     args = parser.parse_args()
-    if args.compile:
+    if args.dense:
+        source, cases, count = "worker.rs", ("dense",), 4
+    elif args.compile:
         source, cases, count = "compile.rs", COMPILE_CASES, 32
     else:
         source, cases, count = "worker.rs", CASES, 512
@@ -90,7 +94,7 @@ def main():
         for name in ("baseline", "candidate"):
             binaries[name] = Path(tmp) / name
             compile_worker(getattr(args, name), binaries[name], source)
-        records = collect(binaries, args.cpu, cases, count)
+        records = collect(binaries, args.cpu, cases, count, ["--dense"] if args.dense else [])
     for record in records:
         print(json.dumps(record))
     summarize(records, cases)
