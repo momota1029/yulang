@@ -19,6 +19,7 @@
 ## 構成
 
 - [00-sources.md](00-sources.md) — 素材の所在地（main と archive tag）。
+- [配列、ベクトル、行列](04b-arrays.md) — 型引数の変性、リテラル、数値演算の寸法。
 - [parser-gaps.md](parser-gaps.md) — 仕様が約束しているが、パーサがまだ読めない形の台帳。
 - [traps.md](traps.md) — 罠台帳。直感と違う挙動、仕様と表示・実装の乖離。ユーザーが随時足す。
 - [Yumark の文書値と描画](yumark.md) — 引用、段落、行内とブロックの型、描画先と診断。
