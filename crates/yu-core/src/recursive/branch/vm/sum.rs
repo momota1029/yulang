@@ -1,7 +1,7 @@
 //! Recognize a checked list traversal whose only updates are s = s + x
 //! and i = i + 1. Keep the original test and the entire loop body so
 //! interior entries, short columns and failed guards use normal dispatch.
-use super::{I, Program, Slot, Step, Value, choices::Choices, lists};
+use super::{I, Program, Slot, Step, Value, choices::Choices, handlers::Op as Control, lists};
 use crate::recursive::branch::{Arithmetic, Base, Image, Op, Union};
 use num_traits::{One, Zero};
 
@@ -78,24 +78,28 @@ impl Sum {
             return None;
         }
 
+        // A unit handler around a pure body has no parameter writes.
+        // Match its normal return below, after checking the entire body.
+        let (handler, rest) = match rest {
+            [Step::Handler(op), body @ ..] => {
+                let Control::Enter(h) = op.as_ref() else {
+                    return None;
+                };
+                if !h.initial.is_empty() || h.value.is_some() || h.out.is_some() {
+                    return None;
+                }
+                (Some((steps.len() - rest.len(), h.after)), body)
+            }
+            _ => (None, rest),
+        };
+
         // A reference read in a for loop saves the old sum before
         // addition. A fold callback uses its accumulator directly.
         let (copy, rest) = match rest {
             [Step::Eval(tmp), Step::Eval(_), ..] => (Some(*tmp), &rest[1..]),
             _ => (None, rest),
         };
-        let [
-            Step::Eval(sum),
-            Step::Set { to: state, from },
-            Step::Eval(next),
-            Step::Set {
-                to: counter,
-                from: increment,
-            },
-            Step::Jump(back),
-            suffix @ ..,
-        ] = rest
-        else {
+        let [Step::Eval(sum), Step::Set { to: state, from }, rest @ ..] = rest else {
             return None;
         };
         let [I::Capture(a), I::Capture(b), I::Op(op), I::Return] = code(*sum)? else {
@@ -114,6 +118,34 @@ impl Sum {
         {
             return None;
         }
+        // Enter → pure addition → Yield → Finish returns directly
+        // to after. No Perform can reach any of the operation clauses.
+        let rest = if let Some((owner, after)) = handler {
+            let [Step::Handler(y), Step::Handler(f), tail @ ..] = rest else {
+                return None;
+            };
+            if !matches!(y.as_ref(), Control::Yield(id) if *id == owner)
+                || !matches!(f.as_ref(), Control::Finish { owner: id, result: None } if *id == owner)
+                || after < steps.len() - tail.len()
+            {
+                return None;
+            }
+            steps.get(after..)?
+        } else {
+            rest
+        };
+        let [
+            Step::Eval(next),
+            Step::Set {
+                to: counter,
+                from: increment,
+            },
+            Step::Jump(back),
+            suffix @ ..,
+        ] = rest
+        else {
+            return None;
+        };
         let [
             I::Capture(source),
             I::Push(Value::Num(one)),

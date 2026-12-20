@@ -251,3 +251,18 @@ my b = xs.fold 20 (\s x -> s - x)
     assert_eq!(out, b"1\n2\n3\n4\n5\n");
     assert_eq!(roots.last().unwrap(), "(11, 15, 5)");
 }
+
+#[test]
+fn file_import_and_loop_control_elsewhere_still_allow_pure_sums() {
+    let src = r#"my skip p = std::io::file::read_text p
+for _ in 0..:
+    last
+my xs = [..(0..<10)]
+my by_fold = xs.fold 0 (\s x -> s + x)
+my $by_loop = 0
+for x in xs:
+    &by_loop = $by_loop + x
+(by_fold, $by_loop)"#;
+    let (_, roots) = compare_sums(src, 2);
+    assert_eq!(roots.last().unwrap(), "(45, 45)");
+}
