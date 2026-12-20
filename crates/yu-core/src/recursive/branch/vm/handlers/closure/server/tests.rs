@@ -16,6 +16,7 @@ fn recipe(fields: &[usize]) -> Step {
 
 fn send(host: HostOp, payload: usize, reply: usize) -> Send {
     Send {
+        evidence: None,
         origin: None,
         operation: 42,
         payload: Some(payload),

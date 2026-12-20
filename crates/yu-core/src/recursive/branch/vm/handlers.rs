@@ -13,7 +13,9 @@ pub(crate) use arguments::Arguments;
 mod call;
 mod context;
 mod dispatch;
+mod evidence;
 pub(crate) use context::After;
+pub(super) use evidence::Candidates;
 mod locals;
 #[cfg(test)]
 pub(crate) mod observations;
@@ -228,6 +230,7 @@ impl Intervening {
 
 #[derive(Clone)]
 pub(crate) struct Send {
+    pub(crate) evidence: Option<evidence::Evidence>,
     #[cfg(test)]
     pub origin: Option<Arc<str>>,
     pub protected: Arc<[usize]>,
@@ -771,7 +774,12 @@ impl<'a> Runtime<'a> {
                 Some(pc)
             }
             Op::Enter(h) => {
-                if let Some(plan) = &h.collect
+                #[cfg(test)]
+                let tracing = observations::REPORT.with_borrow(Option::is_some);
+                #[cfg(not(test))]
+                let tracing = false;
+                if !tracing
+                    && let Some(plan) = &h.collect
                     && let Some(xs) = plan.run(cells)
                 {
                     *choices.destination(cells, h.out?)? = Slot::List(xs);

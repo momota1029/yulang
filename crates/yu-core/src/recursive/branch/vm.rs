@@ -278,6 +278,7 @@ impl Program {
             kind(i) == handlers::Kind::Scalar
                 && mask(i).is_some_and(|m| m.subset(super::Union::atom(super::Base::Bool)))
         };
+        let mut candidates = handlers::Candidates::default();
         (0..steps.len()).all(|pc| match steps[pc] {
             Step::Defer(_) => self.prepare_deferred(steps, pc, &mask, &kind),
             Step::Query { query, input, out } => deferred::valid(query, input, out, &mask),
@@ -290,6 +291,9 @@ impl Program {
                 } = op.as_ref()
                 {
                     block.prepare(pc, steps, image);
+                }
+                if let Step::Handler(op) = &mut steps[pc] {
+                    candidates.record(pc, op);
                 }
                 true
             }

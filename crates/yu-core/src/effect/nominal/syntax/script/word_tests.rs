@@ -278,3 +278,52 @@ for x in xs:
 }
 
 mod filtered;
+
+#[test]
+fn handler_hints_preserve_pattern_retry_and_shallow_resumption() {
+    for (source, expected) in [
+        (
+            r"act ask:
+    our read: int -> int
+catch (ask::read 4 + 1):
+    ask::read 0, k -> k 99
+    ask::read n, k -> k n + k (n+1)",
+            "11",
+        ),
+        (
+            r"act ask:
+    our read: int -> int
+catch (catch (ask::read 4 + ask::read 5):
+        ask::read 0, k -> k 99
+        ask::read n, k -> k n
+):
+    ask::read 0, k -> k 98
+    ask::read n, k -> k (n*10)",
+            "54",
+        ),
+        (
+            r"act ask:
+    our read: int -> int
+    our other: () -> int
+catch (ask::read 4):
+    ask::other(), k -> k 42
+    ask::read n, k -> k (n*10)",
+            "40",
+        ),
+    ] {
+        let mut script = compile(source);
+        let hinted = observe(&script, 64);
+        let mut removed = 0;
+        for step in &mut script.steps {
+            if let Step::Handler(op) = step
+                && let crate::recursive::branch::handlers::Op::Perform(q) = op.as_mut()
+                && q.evidence.take().is_some()
+            {
+                removed += 1;
+            }
+        }
+        assert!(removed > 0, "{source}");
+        assert_eq!(hinted, observe(&script, 64));
+        assert_eq!(hinted, (vec![], Ok(vec![expected.to_owned()])));
+    }
+}

@@ -558,6 +558,7 @@ impl Driver<'_> {
                 .insert(self.steps.len(), host::Location::at(site));
         }
         self.emit_control(Control::Perform(Send {
+            evidence: None,
             #[cfg(test)]
             origin,
             protected,

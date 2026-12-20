@@ -89,12 +89,9 @@ impl Request {
                 }
                 None
             }
-            Mode::Active(_) if rows.active(owner, !self.hidden.read().contains(&owner)) => code
-                .clauses
-                .iter()
-                .enumerate()
-                .skip(start)
-                .find(|(_, a)| a.operation == q.operation),
+            Mode::Active(_) if rows.active(owner, !self.hidden.read().contains(&owner)) => {
+                q.visible_clause(owner, &code.clauses, start)
+            }
             _ => None,
         }
     }

@@ -95,6 +95,7 @@ impl Image {
         image.steps.push(Step::Jump(0));
         let reply = image.cell(literal(0));
         image.control(Control::Perform(Send {
+            evidence: None,
             #[cfg(test)]
             origin: None,
             installations: [].into(),
