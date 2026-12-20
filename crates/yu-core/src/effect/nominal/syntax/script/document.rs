@@ -604,6 +604,21 @@ impl Inputs {
 }
 
 impl Driver<'_> {
+    // A local namesake cannot supply the standard text, paragraph, math
+    // and join implementations. Require the instrumented field to come
+    // from the linked standard library too.
+    fn bundled_paper(&self, owner: Option<&str>) -> bool {
+        let (Some(("paper", "site")), Some(link), Some("paper")) =
+            (self.lib.render_site, self.link, owner)
+        else {
+            return false;
+        };
+        self.shapes
+            .get("paper")
+            .and_then(|s| s.types.get("site"))
+            .is_some_and(|site| link.in_typeset(site))
+    }
+
     fn parameters(&self) -> Option<&Parameters> {
         self.effects.manuscript.as_ref()?.parameters.as_ref()
     }

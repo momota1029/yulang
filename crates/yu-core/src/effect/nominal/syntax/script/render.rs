@@ -401,7 +401,7 @@ impl Driver<'_> {
         format: Format,
         mut ps: Vec<yumark::Paragraph>,
     ) -> Check<Data> {
-        if let Some(gaps) = self.paragraph_inputs(n, &mut ps) {
+        if let Some(gaps) = self.paragraph_inputs(n, format.owner(), &mut ps) {
             return self.draw_segments(env, n, format, ps, &gaps);
         }
         let mut items = Vec::with_capacity(ps.len());

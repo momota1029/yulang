@@ -614,3 +614,52 @@ fn repeated_formula_runs_keep_each_site_and_intervening_computation() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn printing_prose_once_shares_code_and_preserves_fixed_blocks() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let book = Book::new("cold-prose");
+            let entry = book.0.join("main.yu");
+            let prefix = "use std::mark::format::*\nuse std::mark::typeset::*\n\
+                use std::mark::ams::*\nmy echo s = { say \"once\"; s }\n\
+                write_article manuscript::get()\n\n...\n\n";
+            let lib = Prelude::standard().unwrap();
+            let measure = |count| {
+                let mut src = format!("{prefix}#:first Intro\n\n");
+                for i in 0..count {
+                    if i == count / 2 {
+                        src.push_str("Before \\echo(\"tick\") and $x+1$.\n\n");
+                    }
+                    src.push_str(&format!("Row {i} 日本語.\n\n"));
+                }
+                let mut words = None;
+                lib.run_entry(
+                    src.as_str().into(),
+                    Some(&entry),
+                    true,
+                    |script, literals| {
+                        assert!(literals.is_some());
+                        words = Some(script.control_words());
+                        let html = output(script, &["--html".into()]);
+                        assert_eq!(html.matches("once\n").count(), 1);
+                        let mut rest = html.as_str();
+                        for i in 0..count {
+                            if i == count / 2 {
+                                rest = rest.split_once("tick").unwrap().1;
+                            }
+                            rest = rest.split_once(&format!("Row {i} 日本語.")).unwrap().1;
+                        }
+                        Ok(vec![])
+                    },
+                )
+                .unwrap();
+                words.unwrap()
+            };
+            assert_eq!(measure(8), measure(80));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

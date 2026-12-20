@@ -27,22 +27,10 @@ impl FormulaRuns {
         paragraphs: &[Paragraph],
     ) -> Self {
         let mut runs = Self::default();
-        let (Some((name, field)), Some(link), Some(params)) =
-            (d.lib.render_site, d.link, d.parameters())
-        else {
+        let Some(params) = d.parameters() else {
             return runs;
         };
-        // Only the bundled paper renderer has the known text, math, join
-        // and paragraph implementations. A local namesake is insufficient.
-        if paragraphs.len() < 2
-            || owner != Some(name)
-            || name != "paper"
-            || !d
-                .shapes
-                .get(name)
-                .and_then(|s| s.types.get(field))
-                .is_some_and(|site| link.in_typeset(site))
-        {
+        if paragraphs.len() < 2 || !d.bundled_paper(owner) {
             return runs;
         }
         let mut groups = HashMap::new();

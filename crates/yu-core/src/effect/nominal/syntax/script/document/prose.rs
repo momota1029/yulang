@@ -46,18 +46,18 @@ impl Columns {
         self.documents.push((doc.clone(), ps.len() + 1));
     }
 
-    pub(super) fn install(&self, d: &mut Driver<'_>, params: &mut Parameters) {
+    fn slots<'a>(&'a self, d: &'a mut Driver<'_>) -> impl Iterator<Item = lists::Columns> + 'a {
         use lists::RowShape::{Leaf, Tuple};
-        let mut columns = self.values.chunks_exact(2);
+        self.values.chunks_exact(2).map(|pair| lists::Columns {
+            shape: Tuple(Rc::new([Leaf, Leaf])),
+            slots: Rc::new([d.text_input(pair[0].clone()), d.text_input(pair[1].clone())]),
+        })
+    }
+
+    pub(super) fn install(&self, d: &mut Driver<'_>, params: &mut Parameters) {
+        let mut columns = self.slots(d);
         for (doc, count) in &self.documents {
-            let inputs = columns
-                .by_ref()
-                .take(*count)
-                .map(|pair| lists::Columns {
-                    shape: Tuple(Rc::new([Leaf, Leaf])),
-                    slots: Rc::new([d.text_input(pair[0].clone()), d.text_input(pair[1].clone())]),
-                })
-                .collect();
+            let inputs = columns.by_ref().take(*count).collect();
             params.paragraphs.insert(doc.clone(), inputs);
         }
     }
@@ -97,13 +97,29 @@ impl Compiled {
 
 impl Driver<'_> {
     pub(in super::super) fn paragraph_inputs(
-        &self,
+        &mut self,
         doc: &Node,
+        owner: Option<&str>,
         ps: &mut Vec<Paragraph>,
     ) -> Option<Rc<[lists::Columns]>> {
-        let gaps = self.parameters()?.paragraphs.get(doc)?;
-        ps.retain(|p| plain(p).is_none());
-        debug_assert_eq!(gaps.len(), ps.len() + 1);
-        Some(gaps.clone())
+        if let Some(params) = self.parameters() {
+            let gaps = params.paragraphs.get(doc)?;
+            ps.retain(|p| plain(p).is_none());
+            debug_assert_eq!(gaps.len(), ps.len() + 1);
+            return Some(gaps.clone());
+        }
+
+        // A one-shot print needs no revision key or input rebinding.
+        // Use the existing plan, and only pay for a dispatch per fixed
+        // block when plain paragraphs outnumber the fixed blocks.
+        if doc.kind() != K::Manuscript || ps.len() < 2 || !self.bundled_paper(owner) {
+            return None;
+        }
+        let needed = ps.len() / 2 + 1;
+        ps.iter().filter_map(plain).nth(needed - 1)?;
+        let file = self.link?.source_id(doc);
+        let mut columns = Columns::default();
+        columns.collect(doc, file, ps);
+        Some(columns.slots(self).collect())
     }
 }
