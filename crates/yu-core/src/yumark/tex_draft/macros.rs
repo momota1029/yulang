@@ -94,14 +94,7 @@ impl<'a> Catalog<'a> {
             if depth > 16 || bytes > 65536 {
                 return Err("math limit".into());
             }
-            let decl = self.declarations[u.name.as_str()].as_ref().unwrap();
-            if decl.arity == 1
-                && decl.body.match_indices("#1").any(|(i, _)| {
-                    decl.body[..i].trim_end().ends_with(['^', '_'])
-                        || decl.body[i + 2..]
-                            .trim_start()
-                            .starts_with(['^', '_', '\''])
-                })
+            if body.needs_single_token
                 && let Some((arg, _)) = group(&source[u.end..], '{', '}')
                 && arg.trim().len() != 1
                 && !arg
@@ -305,12 +298,11 @@ fn declaration(line: &str, end: usize) -> Option<(&str, Result<Decl<'_>, String>
         }
     };
     let name = key.trim().strip_prefix('\\')?;
-    // Control symbols cannot become Yumark identifiers. Their declarations
-    // still shadow the corresponding built-in spacing and delimiters.
-    if matches!(name, "," | "|" | "#" | "{" | "}") {
-        return Some((name, Err(format!("unsupported macro: \\{name}")), ""));
-    }
-    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic()) {
+    // A control symbol shadows its built-in even though it cannot become
+    // a Yumark identifier. Consume its body so the next definition on the
+    // same physical line is still visible.
+    let symbol = matches!(name, "," | "|" | "#" | "{" | "}");
+    if !symbol && (name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic())) {
         return None;
     }
     let unsupported = || Err(format!("unsupported macro: \\{name}"));
@@ -320,7 +312,8 @@ fn declaration(line: &str, end: usize) -> Option<(&str, Result<Decl<'_>, String>
     };
     let decl = if body.len() > 4096 || name.len() > 128 {
         Err("math limit".into())
-    } else if !matches!(count, "0" | "1")
+    } else if symbol
+        || !matches!(count, "0" | "1")
         || !matches!(cmd, "newcommand" | "renewcommand" | "DeclareMathOperator")
         || operator && (count != "0" || s[cmd.len()..].starts_with('*'))
     {

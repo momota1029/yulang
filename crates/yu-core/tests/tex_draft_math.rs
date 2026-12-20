@@ -406,3 +406,39 @@ $\dfrac12+\binom nk+\|x\|+\# A$",
         .unwrap_or_else(|e| panic!("{e}\n{yu}"));
     assert!(text.contains(r"\#"), "{text}");
 }
+
+#[test]
+fn ungrouped_parameter_consumed_by_a_command_requires_one_token() {
+    let tex = r"\newcommand{\hatarg}[1]{\widehat#1}
+\newcommand{\fracarg}[1]{\dfrac#1z}
+\newcommand{\grouped}[1]{\widehat{#1}}
+\begin{document}
+\section{Test}
+$\hatarg{xy}$ $\fracarg{xy}$ $\grouped{xy}$ $\hatarg{x}$ $\hatarg{\alpha}$";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    let fs = &d["map"]["math"]["formulas"];
+    assert_eq!(fs[0]["reason"], r"ambiguous argument: \hatarg");
+    assert_eq!(fs[1]["reason"], r"ambiguous argument: \fracarg");
+    assert_eq!(part(yu, &fs[2], "yu_"), "$ texmgrouped(x y) $");
+    assert_eq!(part(yu, &fs[3], "yu_"), "$ texmhatarg(x) $");
+    assert_eq!(part(yu, &fs[4], "yu_"), "$ texmhatarg(α) $");
+    assert!(!yu.contains("std::mark::ams::math"));
+}
+
+#[test]
+fn shadowed_control_symbol_keeps_the_next_declaration_on_the_same_line() {
+    let tex = r"\renewcommand{\|}{x}\renewcommand{\downarrow}{z}
+\begin{document}
+\section{Test}
+$\|x\|$ $\downarrow$";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    let m = &d["map"]["math"];
+    assert_eq!(m["formulas"][0]["reason"], r"unsupported macro: \|");
+    assert_eq!(part(yu, &m["formulas"][1], "yu_"), r"$ \texmdownarrow; $");
+    assert_eq!(
+        part(tex, &m["definitions"][0], ""),
+        r"\renewcommand{\downarrow}{z}"
+    );
+}

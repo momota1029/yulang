@@ -14,6 +14,7 @@ pub(super) struct Translation {
     pub uses: Vec<Usage>,
     pub ams: std::collections::BTreeSet<&'static str>,
     pub normalized_size: bool,
+    pub needs_single_token: bool,
 }
 
 #[derive(Debug)]
@@ -206,7 +207,14 @@ impl<'s> Formula<'s, '_> {
         self.at += c.len_utf8();
         match c {
             '\\' => return self.command(depth, single),
-            '#' if self.parameter && self.consume("1") => self.emit(r"\arg;"),
+            '#' if self.parameter && self.consume("1") => {
+                // TeX substitutes the parameter's tokens before scanning the
+                // next argument or attaching a script. A bare #1 in \widehat#1
+                // or #1^2 therefore cannot safely receive a row like x+y.
+                self.out.needs_single_token |=
+                    single || self.rest().trim_start().starts_with(['^', '_', '\'']);
+                self.emit(r"\arg;");
+            }
             '(' | '[' if !single => return self.fence(&s[..1], None, depth),
             '{' if !single => {
                 self.emit("lr(");
