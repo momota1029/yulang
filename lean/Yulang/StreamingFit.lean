@@ -70,7 +70,48 @@ theorem weighted_eq (w b p label d : R) (weight : w*w = p*(1-p))
     _ = w*b - w*w*d := by grind
     _ = _ := by rw [weight, response]
 
+-- At zero log odds the square root of the weight is half. Doubling
+-- both sides gives the original design and responses -2 or 2.
+theorem first_eq (t label d : R) (half : t+t = 1) :
+    let b := 2*label - 1
+    t*t = t*(1-t) ∧ t*b = label-t ∧
+      (2*b-d)*(2*b-d) = 4*(b-t*d)*(b-t*d) := by
+  intro b
+  have h : t*2 = 1 := by grind
+  have scale : 2*b-d = 2*(b-t*d) := by grind
+  rw [scale]
+  unfold b
+  grind
+
 end QR
+
+section Shared
+variable {A S G T B : Type}
+
+-- The design state determines the rotations without consulting either
+-- response. Rotate each response in its original order, once per row.
+def single (insert : S → A → S × G) (applyRot : G → T → B → T)
+    (value : A → B) (acc : S × T) (row : A) : S × T :=
+  let (s, g) := insert acc.1 row
+  (s, applyRot g acc.2 (value row))
+
+def shared (insert : S → A → S × G) (applyRot : G → T → B → T)
+    (y label : A → B) (acc : S × T × T) (row : A) : S × T × T :=
+  let (s, g) := insert acc.1 row
+  (s, applyRot g acc.2.1 (y row), applyRot g acc.2.2 (label row))
+
+theorem shared_eq (insert : S → A → S × G) (applyRot : G → T → B → T)
+    (y label : A → B) (s : S) (u v : T) (rows : List A) :
+    let (r, p, q) := rows.foldl (shared insert applyRot y label) (s, u, v)
+    (r, p) = rows.foldl (single insert applyRot y) (s, u) ∧
+    (r, q) = rows.foldl (single insert applyRot label) (s, v) := by
+  induction rows generalizing s u v with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons row rows ih =>
+    exact ih (insert s row).1 (applyRot (insert s row).2 u (y row))
+      (applyRot (insert s row).2 v (label row))
+
+end Shared
 
 section Stream
 variable {A S : Type}

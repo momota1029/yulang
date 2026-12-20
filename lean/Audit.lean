@@ -2553,6 +2553,8 @@ run_cmd do
 #print axioms Yulang.StreamingFit.pair_eq
 #print axioms Yulang.StreamingFit.insert_eq
 #print axioms Yulang.StreamingFit.weighted_eq
+#print axioms Yulang.StreamingFit.first_eq
+#print axioms Yulang.StreamingFit.shared_eq
 #print axioms Yulang.StreamingFit.pass_eq
 #print axioms Yulang.StreamingFit.holdout_eq
 #print axioms Yulang.ScriptBatches.select_exact
