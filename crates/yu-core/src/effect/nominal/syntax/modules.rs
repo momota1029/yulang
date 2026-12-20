@@ -72,8 +72,9 @@ pub(super) struct Link {
     structures: HashMap<String, StructureDeclaration>,
     annotations: HashMap<Node, StructureAnnotation>,
     imported_reference: bool,
-    scalar_alias_names: HashSet<String>,
-    pub scalar_aliases: super::aliases::Aliases,
+    type_alias_names: HashSet<String>,
+    pub type_aliases: super::aliases::Aliases,
+    pub alias_records: Vec<Node>,
     // Keep this lexical choice at the annotation, not at the site that
     // later specializes a function carrying the annotation.
     shadowed_std_types: HashSet<Node>,
@@ -326,8 +327,8 @@ impl Link {
         }
         link.resolve_imports(lib, pending)?;
         link.resolve_chapters()?;
-        if !link.scalar_alias_names.is_empty() {
-            link.scalar_aliases = link.collect_scalar_aliases()?;
+        if !link.type_alias_names.is_empty() {
+            (link.type_aliases, link.alias_records) = link.collect_type_aliases()?;
         }
         for frame in &link.scopes {
             if frame.imports.has_named()
@@ -346,7 +347,7 @@ impl Link {
         // names first so a private or ambiguous annotation cannot disappear
         // on that path, even in an unused declaration.
         if link.imported_reference
-            || !link.scalar_alias_names.is_empty()
+            || !link.type_alias_names.is_empty()
             || !link.structures.is_empty()
             || link.scopes.iter().any(|scope| !scope.children.is_empty())
         {
@@ -460,10 +461,11 @@ impl Link {
         Ok(self.structure(&key))
     }
 
-    fn collect_scalar_aliases(&self) -> Result<super::aliases::Aliases, Diagnostic> {
+    fn collect_type_aliases(&self) -> Result<(super::aliases::Aliases, Vec<Node>), Diagnostic> {
         use super::aliases::Aliases;
         let mut frames = Vec::with_capacity(self.scopes.len());
         let mut by_root = Vec::new();
+        let mut records = Vec::new();
         for scope in &self.scopes {
             let Some(root) = &scope.type_scope_root else {
                 frames.push(Aliases::default());
@@ -501,12 +503,16 @@ impl Link {
                 })
                 .map(str::to_owned)
                 .collect();
-            let aliases = Aliases::collect_linked(root, parent, nominal_imports)
+            let (aliases, local_records) = Aliases::collect_linked(root, parent, nominal_imports)
                 .map_err(|e| self.locate(root, e))?;
+            records.extend(local_records);
             by_root.push((root.clone(), aliases.clone()));
             frames.push(aliases);
         }
-        Aliases::scoped(by_root)
+        Ok((
+            Aliases::scoped(by_root, |body, e| self.locate(body, e))?,
+            records,
+        ))
     }
 
     // Type annotations may be revisited at a call site in a different
@@ -648,7 +654,7 @@ impl Link {
         if !qualified
             && self.structures.is_empty()
             && !self.imported_reference
-            && self.scalar_alias_names.is_empty()
+            && self.type_alias_names.is_empty()
         {
             return Ok((None, false));
         }
@@ -659,13 +665,13 @@ impl Link {
             && !in_row
             && parts.peek().is_none()
             && tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
-        if bare && self.scalar_aliases.canonical_at(ty, &name) != name {
+        if bare && self.type_aliases.contains_at(ty, &name) {
             // The nearer transparent declaration hides an outer
             // nominal declaration. It owns no constructor slot.
             return Ok((None, false));
         }
         let hidden_alias = bare
-            && self.scalar_alias_names.contains(&name)
+            && self.type_alias_names.contains(&name)
             && !lib.exports.declared_type(&name)
             && !matches!(
                 name.as_str(),
@@ -1287,7 +1293,7 @@ impl Loader<'_> {
                         {
                             return Err(unsupported(&node));
                         }
-                        self.link.scalar_alias_names.insert(identifier(&node)?);
+                        self.link.type_alias_names.insert(identifier(&node)?);
                         continue;
                     }
                     let (head, binder) = if node.kind() != K::BindingStatement {

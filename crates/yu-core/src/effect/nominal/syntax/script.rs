@@ -543,7 +543,7 @@ impl Prelude {
             math_type,
         } = surface;
         let (aliases, record_sources) = match link {
-            Some(link) => (link.scalar_aliases.clone(), Vec::new()),
+            Some(link) => (link.type_aliases.clone(), link.alias_records.clone()),
             None => super::aliases::Aliases::collect_script(&root)?,
         };
         let imports = |path: &str| {
@@ -569,7 +569,12 @@ impl Prelude {
         // Check even unused aliases in dependency order. Each direct
         // record is still attached to its declaration's source.
         for record in record_sources {
-            effects::packet::Payload::annotated_product(&record, &d.types)?;
+            effects::packet::Payload::annotated_product(&record, &d.types).map_err(
+                |e| match link {
+                    Some(link) => link.locate(&record, e),
+                    None => e,
+                },
+            )?;
         }
         // The suspended tail can affect arbitrary earlier roots. The
         // expression cache does not yet track this backwards dependency.

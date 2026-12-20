@@ -303,6 +303,42 @@ fn whole_list_aliases_cannot_rebind_an_item() {
 }
 
 #[test]
+fn record_defaults_do_not_hide_static_case_bindings() {
+    let lib = Prelude::standard().unwrap();
+    for (head, span, cause) in [
+        ("{a=0,b} as a", "{a=0,b}", Cause::Duplicate("a".into())),
+        ("{a: (x | y), b=0}", "x | y", Cause::AlternativeBindings),
+    ] {
+        for root in ["0", "f({a:7,b:8})"] {
+            let source = format!("pub f r = case r: {head} -> 1, _ -> 9\n{root}");
+            for issue in [
+                compile(&source).err().expect("invalid case pattern"),
+                lib.inspect_script(source.clone().into())
+                    .err()
+                    .expect("invalid case pattern"),
+            ] {
+                assert_eq!(issue.cause, cause, "{source}");
+                assert_eq!(&source[issue.range], span, "{source}");
+            }
+        }
+    }
+}
+
+#[test]
+fn static_case_binder_check_does_not_evaluate_defaults() {
+    let source = r#"pub f r = case r:
+    {a: x, b: y = {say x; x+1}} -> y
+    _ -> -1
+f({a:2,})
+f({a:4,b:9})
+f({b:10,})"#;
+    assert_eq!(
+        run(source),
+        (vec!["3".into(), "9".into(), "-1".into()], "2\n".into())
+    );
+}
+
+#[test]
 fn ordinary_choice_checks_do_not_change_qualified_nominal_patterns() {
     let regular =
         "pub f x = case x:\n    opt::just y -> y\n    opt::nil -> 9\n(f(opt::just 5), f(opt::nil))";

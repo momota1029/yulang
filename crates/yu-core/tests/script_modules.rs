@@ -62,6 +62,65 @@ fn run(src: &str) -> Vec<String> {
 }
 
 #[test]
+fn private_record_alias_fields_use_the_defining_scope() {
+    let source = r#"type leaf = int
+type common = {value:leaf}
+mod flags:
+    type leaf = bool
+    type cell = {value:leaf}
+    pub keep(p:cell):cell=p
+mod numbers:
+    type leaf = bool
+    type cell = {item:common}
+    type twice = cell
+    pub keep(p:twice):twice=p
+(flags::keep {value:true,}).value
+(numbers::keep {item:{value:42,},}).item.value"#;
+    assert_eq!(run(source), ["true", "42"]);
+
+    let bad = source.replace("item:{value:42,}", "item:{value:false,}");
+    assert_eq!(compile(&bad).err().unwrap().cause, Cause::InconsistentTypes);
+    let hidden = "mod a:\n    my type secret={n:int}\npub f(p:secret)=p\n42";
+    assert_eq!(
+        compile(hidden).err().unwrap().cause,
+        Cause::Unknown("secret".into())
+    );
+}
+
+#[test]
+fn unused_record_aliases_report_their_own_file() {
+    let dir = std::env::temp_dir().join(format!("yu-module-record-alias-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let file = dir.join("entry.yu");
+    let child = dir.join("helper.yu");
+    let prelude = Prelude::standard().unwrap();
+    let root = "mod helper;\n42";
+    fs::write(&file, root).unwrap();
+    for (code, cause, expected) in [
+        (
+            "type item = {tag:int,tag:int}",
+            Cause::Duplicate("tag".into()),
+            "tag:int",
+        ),
+        (
+            "type item = {next:item}",
+            Cause::Unsupported(yu_syntax::SyntaxKind::TypeExpression),
+            "{next:item}",
+        ),
+    ] {
+        fs::write(&child, code).unwrap();
+        let err = prelude
+            .compile_at(root.into(), Some(&file), false)
+            .err()
+            .unwrap();
+        assert_eq!(err.source.as_deref(), Some(child.as_path()));
+        assert_eq!(err.cause, cause);
+        assert_eq!(code.get(err.range).map(str::trim), Some(expected));
+    }
+}
+
+#[test]
 fn case_imports_resolve_at_the_original_arm() {
     let src = "my n=100\nmod m:\n    my n=42\n    pub f x=case x: 1 -> n, _ -> 0\nm::f 1";
     assert_eq!(run(src), ["42"]);

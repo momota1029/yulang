@@ -52,7 +52,8 @@ enum Resolved {
 
 #[derive(Clone)]
 struct RecordShape {
-    group: rowan::GreenNode,
+    source: rowan::GreenNode,
+    range: rowan::TextRange,
     nodes: usize,
     depth: usize,
 }
@@ -149,7 +150,8 @@ fn record_source(group: Node) -> Result<Source, Diagnostic> {
     }
     Ok(Source::Record {
         shape: RecordShape {
-            group: group.green().into_owned(),
+            source: group.ancestors().last().unwrap().green().into_owned(),
+            range: group.text_range(),
             nodes,
             depth,
         },
@@ -159,6 +161,19 @@ fn record_source(group: Node) -> Result<Source, Diagnostic> {
 }
 
 impl RecordShape {
+    // Reattach a structural record to its defining source. A red node
+    // detached at the record would lose the module frame of its fields.
+    fn group(&self) -> Option<Node> {
+        let root = Node::new_root(self.source.clone());
+        let element = root.covering_element(self.range);
+        let node = match element {
+            rowan::NodeOrToken::Node(node) => node,
+            rowan::NodeOrToken::Token(token) => token.parent()?,
+        };
+        node.ancestors()
+            .find(|site| site.kind() == K::NamedRecordType && site.text_range() == self.range)
+    }
+
     fn expand(&mut self, other: &Self, nesting: usize) -> bool {
         // Graph and runtime records are structural trees. Check the size
         // here, before resolving a short alias DAG to a deep or wide tree.
@@ -185,7 +200,7 @@ impl Aliases {
         root: &Node,
         parent: Option<&Self>,
         nominal_imports: HashSet<String>,
-    ) -> Result<Self, Diagnostic> {
+    ) -> Result<(Self, Vec<Node>), Diagnostic> {
         let items = root.children().filter_map(|node| {
             if node.kind() == K::Statement {
                 node.first_child()
@@ -193,20 +208,24 @@ impl Aliases {
                 Some(node)
             }
         });
-        Self::collect_nodes(items, false, parent, nominal_imports).map(|(aliases, _)| aliases)
+        Self::collect_nodes(items, true, parent, nominal_imports)
     }
 
-    pub fn scoped(frames: Vec<(Node, Self)>) -> Result<Self, Diagnostic> {
+    pub fn scoped(
+        frames: Vec<(Node, Self)>,
+        locate: impl Fn(&Node, Diagnostic) -> Diagnostic,
+    ) -> Result<Self, Diagnostic> {
         let mut table = Table::default();
         for (body, aliases) in frames {
+            table.has_records |= aliases.has_records();
             let root = body.ancestors().last().unwrap();
             let key = ScopeKey::new(ScopeKey::green_address(&root), &body);
             match table.scopes.entry(key) {
                 std::collections::hash_map::Entry::Occupied(entry) => {
                     // Reused source is harmless only if lexical aliases
                     // have the same meaning in both mounts.
-                    if !aliases.same_scalar_frame(entry.get()) {
-                        return Err(unsupported(&body));
+                    if !aliases.same_frame(entry.get()) {
+                        return Err(locate(&body, unsupported(&body)));
                     }
                     continue;
                 }
@@ -219,7 +238,7 @@ impl Aliases {
         Ok(Self(Arc::new(table)))
     }
 
-    fn same_scalar_frame(&self, other: &Self) -> bool {
+    fn same_frame(&self, other: &Self) -> bool {
         let (mut left, mut right) = (self, other);
         loop {
             if Arc::ptr_eq(&left.0, &right.0) {
@@ -230,6 +249,9 @@ impl Aliases {
                     match (value, right.0.names.get(name)) {
                         (Resolved::Scalar(a), Some(Resolved::Scalar(b))) => a == b,
                         (Resolved::Hidden, Some(Resolved::Hidden)) => true,
+                        (Resolved::Record(a), Some(Resolved::Record(b))) => {
+                            std::ptr::eq(&*a.source, &*b.source) && a.range == b.range
+                        }
                         _ => false,
                     }
                 })
@@ -327,7 +349,9 @@ impl Aliases {
                 Source::Name(_) => {}
                 Source::Record { depends_on, .. } => {
                     for (name, _) in depends_on {
-                        add(name);
+                        if inherited(name).is_none() {
+                            add(name);
+                        }
                     }
                 }
             }
@@ -361,7 +385,8 @@ impl Aliases {
                 } => {
                     let mut shape = shape.clone();
                     for (source, nesting) in depends_on {
-                        if let Resolved::Record(child) = &table.names[source]
+                        if let Some(Resolved::Record(child)) =
+                            table.names.get(source).or_else(|| inherited(source))
                             && !shape.expand(child, *nesting)
                         {
                             return Err(unsupported(decl));
@@ -462,15 +487,25 @@ impl Aliases {
     }
 
     fn linked_scalar_name(&self, site: &Node, name: &str) -> Option<&'static str> {
-        let root = site.ancestors().last().unwrap();
-        let source = ScopeKey::green_address(&root);
-        let scope = site
-            .ancestors()
-            .find_map(|node| self.0.scopes.get(&ScopeKey::new(source, &node)))?;
-        let Resolved::Scalar(name) = scope.resolved(name)? else {
+        let Resolved::Scalar(name) = self.resolved_at(site, name)? else {
             return None;
         };
         Some(*name)
+    }
+
+    pub fn contains_at(&self, site: &Node, name: &str) -> bool {
+        self.resolved_at(site, name).is_some()
+    }
+
+    fn resolved_at(&self, site: &Node, name: &str) -> Option<&Resolved> {
+        if self.0.scopes.is_empty() {
+            return self.resolved(name);
+        }
+        let root = site.ancestors().last().unwrap();
+        let source = ScopeKey::green_address(&root);
+        site.ancestors()
+            .find_map(|node| self.0.scopes.get(&ScopeKey::new(source, &node)))?
+            .resolved(name)
     }
 
     pub fn primitive_at(&self, site: &Node, name: &str) -> Option<Base> {
@@ -496,10 +531,10 @@ impl Aliases {
             }
             &ungrouped
         };
-        let Resolved::Record(shape) = self.0.names.get(&bare_name(ty)?)? else {
+        let Resolved::Record(shape) = self.resolved_at(ty, &bare_name(ty)?)? else {
             return None;
         };
-        Some(Node::new_root(shape.group.clone()))
+        shape.group()
     }
 
     pub fn unit(&self, ty: &Node) -> bool {

@@ -425,6 +425,40 @@ const listAlternativesIssue = run(badListAlternatives).error;
 assert.equal(listAlternativesIssue.message, "AlternativeBindings");
 assert.equal(badListAlternatives.slice(listAlternativesIssue.start, listAlternativesIssue.end), "[x] | [_,y]");
 
+const recordAliasScope = run(`type leaf = int
+type common = {value:leaf}
+mod flags:
+    type leaf = bool
+    type cell = {value:leaf}
+    pub keep(p:cell):cell=p
+mod numbers:
+    type leaf = bool
+    type cell = {item:common}
+    pub keep(p:cell):cell=p
+(flags::keep {value:true,}).value
+(numbers::keep {item:{value:42,},}).item.value`);
+assert.equal(recordAliasScope.error, null);
+assert.deepEqual(recordAliasScope.roots, ["true", "42"]);
+
+for (const [pattern, span, message] of [
+  ["{a=0,b} as a", "{a=0,b}", "Duplicate(\"a\")"],
+  ["{a: (x | y), b=0}", "x | y", "AlternativeBindings"],
+]) {
+  const badCaseDefault = `pub f r = case r: ${pattern} -> 1, _ -> 9\n0`;
+  const issue = run(badCaseDefault).error;
+  assert.equal(issue.message, message);
+  assert.equal(badCaseDefault.slice(issue.start, issue.end), span);
+}
+const caseDefault = run(`pub f r = case r:
+    {a: x, b: y = {say x; x+1}} -> y
+    _ -> -1
+f({a:2,})
+f({a:4,b:9})
+f({b:10,})`);
+assert.equal(caseDefault.error, null);
+assert.deepEqual(caseDefault.roots, ["3", "9", "-1"]);
+assert.equal(caseDefault.stdout, "2\n");
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99

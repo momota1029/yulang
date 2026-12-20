@@ -72,6 +72,32 @@ impl ChoiceNames {
     }
 }
 
+struct RecordField {
+    name: String,
+    pattern: Option<Node>,
+    default: Option<Node>,
+}
+
+impl RecordField {
+    fn read(field: &Node) -> Check<Self> {
+        if field.kind() != K::RecordPatternField {
+            return Err(unsupported(field));
+        }
+        let name = identifier(field)?;
+        let mut parts = field.children().peekable();
+        let pattern = parts.next_if(|n| n.kind() == K::Pattern);
+        let default = parts.next_if(|n| n.kind() == K::OperatorChain);
+        if parts.next().is_some() {
+            return Err(unsupported(field));
+        }
+        Ok(Self {
+            name,
+            pattern,
+            default,
+        })
+    }
+}
+
 const CHOICE_CHECK_DEPTH: usize = 128;
 
 impl Driver<'_> {
@@ -125,7 +151,8 @@ impl Driver<'_> {
 
     // None leaves the entire pattern to its existing checker. In
     // particular this path does not guess bindings for constructors,
-    // parser captures, record defaults, or spread patterns.
+    // parser captures or spread patterns. The expression supplying a record
+    // default is not part of the containing arm’s binder interface.
     fn ordinary_choice_names(&self, pat: &Node, depth: usize) -> Option<ChoiceNames> {
         let at_arm_root = depth == CHOICE_CHECK_DEPTH;
         let depth = depth.checked_sub(1)?;
@@ -170,16 +197,11 @@ impl Driver<'_> {
             }
             K::RecordPattern => {
                 for field in head.children() {
-                    if field.kind() != K::RecordPatternField {
-                        return None;
-                    }
-                    let mut parts = field.children();
-                    match (parts.next(), parts.next()) {
-                        (Some(part), None) if part.kind() == K::Pattern => {
-                            names.include(self.ordinary_choice_names(&part, depth)?, &part);
-                        }
-                        (None, None) => names.bind(identifier(&field).ok()?, &field),
-                        _ => return None,
+                    let field_parts = RecordField::read(&field).ok()?;
+                    if let Some(part) = field_parts.pattern {
+                        names.include(self.ordinary_choice_names(&part, depth)?, &part);
+                    } else {
+                        names.bind(field_parts.name, &field);
                     }
                 }
             }
@@ -711,19 +733,14 @@ impl Driver<'_> {
             } else if field.kind() == K::RecordPatternSpreadItem {
                 self.match_pattern(&local, subject, &one(&field, K::Pattern)?)?
             } else {
-                if field.kind() != K::RecordPatternField {
-                    return Err(unsupported(&field));
-                }
+                let RecordField {
+                    name,
+                    pattern: child,
+                    default: rhs,
+                } = RecordField::read(&field)?;
                 let Data::Record(_, fields) = subject else {
                     unreachable!()
                 };
-                let name = identifier(&field)?;
-                let mut parts = field.children().peekable();
-                let child = parts.next_if(|n| n.kind() == K::Pattern);
-                let rhs = parts.next_if(|n| n.kind() == K::OperatorChain);
-                if parts.next().is_some() {
-                    return Err(unsupported(&field));
-                }
                 let source = fields.get(&name);
                 let Some(item) = self.field_or(&mut local, source, rhs.as_ref(), &field)? else {
                     result.test = bit(false);
