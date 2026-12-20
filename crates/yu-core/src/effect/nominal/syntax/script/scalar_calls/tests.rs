@@ -114,3 +114,93 @@ my b = field ("b"+"2")
     let s = compile(&src.replace("b\"+", "b\\n\"+"));
     assert!(matches!(s.run(&mut vec![], 1), Err(RunError::Abort(s)) if s.as_ref() == "newline"));
 }
+
+fn input_transfers(s: &Script) -> usize {
+    s.steps
+        .iter()
+        .filter(|step| matches!(step, Step::Set { .. }))
+        .count()
+}
+
+#[test]
+fn a_partial_and_swapped_arguments_share_without_aliasing() {
+    let s = compile(
+        "my score (x: int) (y: int) =
+    my a = x*x-y
+    my b = 2*x+3*y
+    my c = a*b-y
+    if x > y: c-x else: c+y
+my x = 3+1
+my y = 3+2
+my f = score x
+(f x, score y x, f y, score x x)",
+    );
+    assert_eq!(input_transfers(&s), 6);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(240, 453, 253, 240)"]);
+}
+
+#[test]
+fn field_order_is_independent_of_the_input_layout() {
+    let s = compile(
+        "my score r =
+    my x = r.x
+    my y = r.y
+    my a = x*x-y
+    my b = 2*x+3*y
+    my c = a*b-y
+    c-x+y
+my x = 3+1
+my y = 3+2
+(score {x:x,y:x},score {y:x,x:y},score {y:y,x:x},score {x:x,y:x})",
+    );
+    assert_eq!(input_transfers(&s), 6);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(236, 457, 249, 236)"]);
+}
+
+#[test]
+fn repeated_float_fields_keep_the_same_numeric_selection() {
+    let mut src = String::from(
+        "struct point {x:float,y:float}
+my score (r: point) =
+    my x = r.x
+    my y = r.y
+    my a = x*x+y
+    my b = a*a+x
+    my c = b*b-y
+    my d = c+y-x
+    d*x+d*y
+",
+    );
+    for _ in 0..24 {
+        src.push_str("score (point {x:0.5+0.5,y:1.5+0.5})\n");
+    }
+    let s = compile(&src);
+    assert_eq!(input_transfers(&s), 2 * 23);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), vec!["297.0"; 24]);
+}
+
+#[test]
+fn different_record_fields_and_types_fall_back() {
+    let s = compile(
+        "my score r =
+    my a = r.x*r.x
+    my b = a*a
+    my c = b+r.x
+    c+r.x
+(score {x:1+1}, score {x:1.0+1.0}, score {x:2+1,y:1+1}, score {x:0+1})",
+    );
+    assert_eq!(input_transfers(&s), 1);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(20, 20.0, 87, 3)"]);
+}
+
+#[test]
+fn leave_short_integer_scaling_calls_inline_when_transfers_would_cost_more() {
+    let s = compile(
+        "my scaled(size: int, n: int) = std::int::div(size*n+500, 1000)
+my a = 10+1
+my b = 700+50
+(scaled a b, scaled b b, scaled a a)",
+    );
+    assert_eq!(input_transfers(&s), 0);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(8, 563, 0)"]);
+}

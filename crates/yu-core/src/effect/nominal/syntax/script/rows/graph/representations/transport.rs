@@ -136,10 +136,13 @@ impl Graph {
             return;
         }
         let cache = &bindings.cache;
-        let names: Box<[_]> = values
+        let mut names: Box<[_]> = values
             .iter()
             .filter_map(|(&dst, &src)| (dst < cache.after.len()).then_some((src, dst)))
             .collect();
+        // The map keys are distinct formal ports. Send flags in that
+        // order so equivalent openings compare equal across call sites.
+        names.sort_unstable_by_key(|&(_, formal)| formal);
         if !names.is_empty() {
             self.representation_links.push((
                 site.clone(),

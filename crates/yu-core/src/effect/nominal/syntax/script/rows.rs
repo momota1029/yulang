@@ -529,10 +529,21 @@ impl Bound {
 }
 
 impl Scheme {
-    pub(super) fn pure_scalar_call(&self) -> bool {
-        self.error_lifts.is_empty()
-            && self.weak_names.is_empty()
-            && matches!(&self.ty, Ty::Arrow(_, row, _) if row.result.is_empty() && row.families.is_empty())
+    pub(super) fn pure_scalar_call(&self, arity: usize) -> bool {
+        if !self.error_lifts.is_empty() || !self.weak_names.is_empty() {
+            return false;
+        }
+        let mut current = &self.ty;
+        for _ in 0..arity {
+            let Ty::Arrow(_, row, result) = current else {
+                return false;
+            };
+            if !row.result.is_empty() || !row.families.is_empty() {
+                return false;
+            }
+            current = result;
+        }
+        matches!(current, Ty::Input(..) | Ty::Output(..) | Ty::Union(..))
     }
 
     pub(super) fn optional_at(&self, index: usize) -> bool {
