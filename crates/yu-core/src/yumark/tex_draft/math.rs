@@ -1,0 +1,150 @@
+use super::super::tex_map::math::{Formula, Span};
+use super::{Renderer, formula::Translation, macros::usages};
+
+pub(super) struct Delimited<'a> {
+    pub raw: &'a str,
+    pub inner: &'a str,
+    pub kind: &'static str,
+}
+
+// Only recognize literal delimiters, skipping escaped symbols and comments.
+pub(super) fn delimited(s: &str) -> Option<Delimited<'_>> {
+    let (open, close, kind) = [
+        (r"\begin{equation}", r"\end{equation}", "equation"),
+        ("$$", "$$", "display"),
+        ("$", "$", "inline"),
+        (r"\[", r"\]", "display"),
+        (r"\(", r"\)", "inline"),
+    ]
+    .into_iter()
+    .find(|(start, _, _)| s.starts_with(start))?;
+    let inner = &s[open.len()..];
+    let mut it = inner.char_indices();
+    while let Some((i, c)) = it.next() {
+        if inner[i..].starts_with(close) {
+            return Some(Delimited {
+                raw: &s[..open.len() + i + close.len()],
+                inner: &inner[..i],
+                kind,
+            });
+        }
+        if c == '\\' {
+            it.next();
+        }
+        if c == '%' {
+            it.find(|(_, c)| *c == '\n');
+        }
+    }
+    None
+}
+
+impl Renderer<'_> {
+    // The scanner passes subslices, even when two formulas have identical text.
+    fn offset(&self, s: &str) -> usize {
+        let start = s.as_ptr() as usize - self.tex.as_ptr() as usize;
+        debug_assert_eq!(self.tex.get(start..start + s.len()), Some(s));
+        start
+    }
+
+    pub(super) fn write_formula(
+        &mut self,
+        out: &mut String,
+        f: Delimited<'_>,
+        result: Result<Translation, String>,
+        id: &str,
+    ) {
+        let display = f.kind == "display" && result.is_ok();
+        if display {
+            out.push_str("\n\n");
+        }
+        let yu_start = out.len();
+        let (uses, reason) = match result {
+            Ok(body) => {
+                let suffix = match f.kind {
+                    "equation" => {
+                        out.push_str("$$");
+                        out.push_str(id);
+                        out.push('\n');
+                        "\n$$"
+                    }
+                    "display" => {
+                        out.push_str("$$ ");
+                        " $$"
+                    }
+                    _ => {
+                        out.push_str("$ ");
+                        " $"
+                    }
+                };
+                let uses = usages(&body, self.offset(f.inner), out.len());
+                out.push_str(&body.text);
+                out.push_str(suffix);
+                (uses, None)
+            }
+            Err(reason) => {
+                self.literal(out, f.raw);
+                (vec![], Some(reason))
+            }
+        };
+        let start = self.offset(f.raw);
+        self.formulas.push(Formula {
+            item: self.item,
+            kind: f.kind.into(),
+            uses,
+            reason,
+            span: Span {
+                start,
+                end: start + f.raw.len(),
+                yu_start,
+                yu_end: out.len(),
+            },
+        });
+        if display {
+            out.push_str("\n\n");
+        }
+    }
+
+    // Keep a locator, unknown command or block intact. Its formulas have
+    // their own positions within the escaped string, even if repeated.
+    pub(super) fn literal_with_math(&mut self, out: &mut String, text: &str, why: &str) {
+        self.review.insert("literal TeX");
+        out.push_str("\\tex_literal(\"");
+        let mut last = 0;
+        let mut it = text.char_indices().peekable();
+        while let Some((i, c)) = it.next() {
+            if c == '%' {
+                it.find(|(_, c)| *c == '\n');
+                continue;
+            }
+            if c != '$' && c != '\\' {
+                continue;
+            }
+            let Some(f) = delimited(&text[i..]) else {
+                if c == '\\' {
+                    it.next();
+                }
+                continue;
+            };
+            Self::escape(out, &text[last..i]);
+            let start = self.offset(f.raw);
+            let yu_start = out.len();
+            Self::escape(out, f.raw);
+            self.formulas.push(Formula {
+                item: self.item,
+                kind: f.kind.into(),
+                uses: vec![],
+                reason: Some(why.into()),
+                span: Span {
+                    start,
+                    end: start + f.raw.len(),
+                    yu_start,
+                    yu_end: out.len(),
+                },
+            });
+            last = i + f.raw.len();
+            while it.next_if(|(j, _)| *j < last).is_some() {}
+        }
+        Self::escape(out, &text[last..]);
+        out.push_str("\")");
+    }
+}

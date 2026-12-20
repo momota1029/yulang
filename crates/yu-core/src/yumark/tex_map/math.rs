@@ -1,0 +1,227 @@
+//! Optional formula index in version 1 maps. All positions refer to the
+//! original buffers, including the generated declarations before the body.
+use super::digest;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+#[derive(Default, Serialize, Deserialize)]
+pub(crate) struct Math {
+    pub definitions: Vec<Definition>,
+    pub formulas: Vec<Formula>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Definition {
+    pub name: String,
+    pub yu_name: String,
+    pub arity: u8,
+    #[serde(flatten)]
+    pub span: Span,
+    pub uses: Vec<Usage>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Formula {
+    pub item: usize,
+    pub kind: String,
+    #[serde(flatten)]
+    pub span: Span,
+    pub uses: Vec<Usage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Usage {
+    pub name: String,
+    #[serde(flatten)]
+    pub span: Span,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Span {
+    pub start: usize,
+    pub end: usize,
+    pub yu_start: usize,
+    pub yu_end: usize,
+}
+
+impl Math {
+    pub fn finish(mut self, body_offset: usize) -> Value {
+        for f in &mut self.formulas {
+            f.span.shift(body_offset);
+            for u in &mut f.uses {
+                u.span.shift(body_offset);
+            }
+        }
+        let mut index = json!(self);
+        index["revision"] = json!(revision(&mut index));
+        index
+    }
+}
+
+fn revision(index: &mut Value) -> String {
+    index.sort_all_objects();
+    digest(&index.to_string())
+}
+
+impl Span {
+    fn shift(&mut self, offset: usize) {
+        self.yu_start += offset;
+        self.yu_end += offset;
+    }
+    fn valid(&self, tex: &str, yu: &str) -> bool {
+        self.start < self.end
+            && self.yu_start < self.yu_end
+            && tex.get(self.start..self.end).is_some()
+            && yu.get(self.yu_start..self.yu_end).is_some()
+    }
+    fn contains(&self, other: &Self) -> bool {
+        self.start <= other.start
+            && other.end <= self.end
+            && self.yu_start <= other.yu_start
+            && other.yu_end <= self.yu_end
+    }
+}
+
+pub(super) fn verify(
+    index: &Value,
+    items: &[Value],
+    tex: &str,
+    yu: &str,
+) -> Result<(), &'static str> {
+    let mut value = index.clone();
+    let expected = value
+        .as_object_mut()
+        .and_then(|v| v.remove("revision"))
+        .ok_or("missing math revision")?;
+    if expected != revision(&mut value) {
+        return Err("math index changed");
+    }
+    let data: Math = serde_json::from_value(value).map_err(|_| "invalid math index")?;
+    let blocks = items
+        .iter()
+        .map(Span::deserialize)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "invalid map offset")?;
+    let mut known = BTreeSet::new();
+    let mut last = 0;
+    let mut ranges = Vec::new();
+    for d in &data.definitions {
+        let span = &d.span;
+        let param = if d.arity == 1 { " arg" } else { "" };
+        if !span.valid(tex, yu)
+            || span.end > blocks[0].start
+            || span.yu_start < last
+            || span.yu_end > blocks[0].yu_start
+            || d.name.is_empty()
+            || !d.name.bytes().all(|b| b.is_ascii_alphabetic())
+            || d.arity > 1
+            || d.yu_name != format!("texm{}", d.name)
+            || !tex[span.start..span.end]
+                .strip_prefix('\\')
+                .and_then(|s| s.split_once('\\'))
+                .is_some_and(|(_, body)| {
+                    body.strip_prefix(&d.name)
+                        .is_some_and(|tail| !tail.starts_with(|c: char| c.is_ascii_alphabetic()))
+                })
+            || !tex[span.start..span.end].ends_with('}')
+            || !yu[span.yu_start..span.yu_end].starts_with(&format!("my {}{param} = '$", d.yu_name))
+            || !yu[span.yu_start..span.yu_end].ends_with('$')
+        {
+            return Err("invalid math declaration");
+        }
+        verify_uses(span, &d.uses, &known, tex, yu)?;
+        if !known.insert(d.name.as_str()) {
+            return Err("duplicate math declaration");
+        }
+        ranges.push((span.start, span.end));
+        last = span.yu_end;
+    }
+    ranges.sort_unstable();
+    if ranges.windows(2).any(|w| w[0].1 > w[1].0) {
+        return Err("overlapping math declarations");
+    }
+    let mut prev = 0;
+    for f in &data.formulas {
+        let span = &f.span;
+        if !span.valid(tex, yu)
+            || !blocks.get(f.item).is_some_and(|b| b.contains(span))
+            || span.start < prev
+            || span.yu_start < last
+            || f.reason
+                .as_ref()
+                .is_some_and(|r| r.trim().is_empty() || !f.uses.is_empty())
+        {
+            return Err("invalid formula span");
+        }
+        let original = &tex[span.start..span.end];
+        let output = &yu[span.yu_start..span.yu_end];
+        let pair = |a: &str, b: &str| original.starts_with(a) && original.ends_with(b);
+        let markers = match f.kind.as_str() {
+            "inline" => pair("$", "$") && !original.starts_with("$$") || pair(r"\(", r"\)"),
+            "display" => pair("$$", "$$") || pair(r"\[", r"\]"),
+            "equation" => {
+                original
+                    .strip_prefix(r"\begin")
+                    .is_some_and(|s| s.trim_start().starts_with("{equation}"))
+                    && original.ends_with(r"\end{equation}")
+            }
+            _ => false,
+        };
+        if !markers {
+            return Err("invalid TeX formula delimiters");
+        }
+        if f.reason.is_none() {
+            let marker = if f.kind == "inline" { "$" } else { "$$" };
+            if !output.starts_with(marker)
+                || !output.ends_with(marker)
+                || f.kind == "inline" && output.starts_with("$$")
+            {
+                return Err("invalid Yumark formula delimiters");
+            }
+            verify_uses(span, &f.uses, &known, tex, yu)?;
+        }
+        prev = span.end;
+        last = span.yu_end;
+    }
+    Ok(())
+}
+
+fn verify_uses(
+    owner: &Span,
+    uses: &[Usage],
+    known: &BTreeSet<&str>,
+    tex: &str,
+    yu: &str,
+) -> Result<(), &'static str> {
+    let output = &yu[owner.yu_start..owner.yu_end];
+    let mut sites = output.match_indices("texm").filter_map(|(i, _)| {
+        let tail = output[i + 4..].trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        (!output[..i].ends_with(char::is_alphanumeric) && tail.starts_with([';', '(']))
+            .then_some(owner.yu_start + i)
+    });
+    let mut last = (owner.start, owner.yu_start);
+    for u in uses {
+        let s = &u.span;
+        if !known.contains(u.name.as_str())
+            || !owner.contains(s)
+            || !s.valid(tex, yu)
+            || s.start < last.0
+            || s.yu_start < last.1
+            || sites.next() != Some(s.yu_start)
+            || tex[s.start..s.end] != format!("\\{}", u.name)
+            || yu[s.yu_start..s.yu_end] != format!("texm{}", u.name)
+            || tex[s.end..].starts_with(|c: char| c.is_ascii_alphabetic())
+            || yu[s.yu_end..].starts_with(char::is_alphanumeric)
+        {
+            return Err("invalid math usage");
+        }
+        last = (s.end, s.yu_end);
+    }
+    if sites.next().is_some() {
+        return Err("missing math usage");
+    }
+    Ok(())
+}

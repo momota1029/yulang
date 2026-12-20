@@ -5,18 +5,22 @@ import subprocess
 import tempfile
 
 
-TEX = r"""\section{Other}
+TEX = r"""\newcommand{\target}{\R}
+\newcommand{\R}{\mathbb{R}}
+\renewcommand{\L}{\mathcal{L}}
+\begin{document}
+\section{Other}
 
 Skipped.
 
 \section{準備}
 \label{sec:pre}
 
-First paragraph.
+First paragraph. $\L$ and $\R$.
 
 \begin{theorem}
 \label{thm:square}
-The square $x^2$ is nonnegative.
+The square of $x\in\target$ is nonnegative.
 \end{theorem}
 
 \begin{proof}
@@ -26,6 +30,7 @@ The claim follows.
 \begin{equation}
 x^2 \geq 0
 \end{equation}
+\end{document}
 """
 
 
@@ -67,6 +72,31 @@ def check(root):
     assert scan["review"] == "pending" and not scan["changes"]
     assert len(scan["candidates"]) == 5 and all(c["draft_units"] for c in scan["candidates"])
 
+    assert not scan["recheck"]
+    assert [d["name"] for d in mapping["math"]["definitions"]] == ["L", "R", "target"]
+    assert [f["item"] for f in mapping["math"]["formulas"]] == [1, 1, 2, 4]
+
+    # Changing one declaration reaches both a direct use and its alias.
+    # A separate edit to the equation should not be attributed to that change.
+    combined = yu.replace("ℝ", "ℚ").replace("x^2", "z^2")
+    (root / draft).write_bytes(combined.encode())
+    run("tojihimo", "update", draft, "mixed", "first.json", "mixed.json")
+    report = json.loads(run("kyogo", "yumark-diff", *inputs, "mixed.json"))
+    assert report["review"] == "pending"
+    assert report["recheck"] == [
+        dict(formula=1, item=1, definitions=["R"], direct=False, uncertain=False),
+        dict(formula=2, item=2, definitions=["R"], direct=False, uncertain=False),
+        dict(formula=3, item=4, definitions=[], direct=True, uncertain=False),
+    ], report["recheck"]
+
+    # Validate the pre-index form of version 1 in both tools as well.
+    legacy = {k: v for k, v in mapping.items() if k != "math"}
+    (root / sidecar).write_bytes(json.dumps(legacy).encode())
+    (root / draft).write_bytes(yu.encode())
+    run("yulang", "check-map", origin, draft)
+    assert json.loads(run("kyogo", "yumark-scan", *inputs, "first.json"))["review"] == "pending"
+    (root / sidecar).write_bytes(json.dumps(mapping).encode())
+
     edited = yu.replace("First paragraph.", "First 追記 paragraph.")
     (root / draft).write_bytes(edited.encode())
     run("yulang", "check-map", origin, draft, reject=True)
@@ -74,6 +104,7 @@ def check(root):
     run("tojihimo", "update", draft, "v2", "first.json", "second.json")
     diff = json.loads(run("kyogo", "yumark-diff", *inputs, "second.json"))
     assert diff["review"] == "pending" and diff["candidates"] == scan["candidates"]
+    assert not diff["recheck"]
     change, = diff["changes"]
     assert change["candidates"] == [1] and not change["before"] and change["after"] == "追記 "
     (root / origin).write_bytes(TEX.encode())
@@ -84,4 +115,4 @@ def check(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         check(Path(directory))
-    print("TeX → Yumark → Tojihimo → Kyogo: 5 candidates, 1 change, no approval")
+    print("TeX → Yumark → Tojihimo → Kyogo: 5 candidates, 2 dependent formulas, 1 direct edit, no approval")

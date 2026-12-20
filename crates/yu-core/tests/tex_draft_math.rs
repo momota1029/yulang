@@ -1,0 +1,212 @@
+#![cfg(all(feature = "pdf", feature = "syntax", not(target_family = "wasm")))]
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use yu_core::yumark::tex_map::{Request, verify};
+
+fn draft(tex: &str) -> Value {
+    let section = tex.find(r"\section{Test}").unwrap();
+    let result = Request {
+        source: tex.into(),
+        section: Some(section),
+        path: None,
+        draft_path: None,
+    }
+    .convert()
+    .unwrap();
+    let yu = result["source"].as_str().unwrap();
+    verify(&result["map"], tex, yu).unwrap();
+    result
+}
+
+fn part<'a>(source: &'a str, v: &Value, prefix: &str) -> &'a str {
+    let at = |key| v[format!("{prefix}{key}")].as_u64().unwrap() as usize;
+    &source[at("start")..at("end")]
+}
+
+const INPUT: &str = r"\newcommand{\metric}[1]{d^{#1}_{\R}}
+\renewcommand{\R}{\mathbb{R}}
+\DeclareMathOperator{\supp}{supp}
+\newcommand{\unused}{X}
+% \renewcommand{\R}{z}
+\begin{document}
+\section{Test}
+あ $\metric{x}$ と $\metric{x}$。 $\unused+\unknown$。
+
+\begin{theorem}
+See \cite[$x$ and $x$]{abc}.
+\begin{equation}
+\label{nested}
+\supp(\R)
+\end{equation}
+\end{theorem}
+
+\begin{equation}
+\label{ok}
+\metric{p}=\R
+\end{equation}
+\eqref{ok}
+\end{document}";
+
+#[test]
+fn generated_functions_are_ordered_and_every_call_maps_to_the_exact_token() {
+    let tex = INPUT.replace('\n', "\r\n");
+    let d = draft(&tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r"my texmmetric arg = '$d^(\arg;)_(\texmR;)$"));
+    let m = &d["map"]["math"];
+    let defs = m["definitions"].as_array().unwrap();
+    assert_eq!(
+        defs.iter()
+            .map(|v| v["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["R", "metric", "supp"]
+    );
+    assert_eq!(defs[1]["arity"], 1);
+    assert_eq!(
+        part(&tex, &defs[1], ""),
+        r"\newcommand{\metric}[1]{d^{#1}_{\R}}"
+    );
+    assert_eq!(defs[1]["uses"][0]["name"], "R");
+    assert!(!yu.contains("texmunused"));
+    let f = m["formulas"].as_array().unwrap();
+    assert_eq!(f.len(), 7);
+    for x in &f[..2] {
+        assert_eq!(part(&tex, x, ""), r"$\metric{x}$");
+        assert_eq!(part(yu, x, "yu_"), "$ texmmetric(x) $");
+        assert_eq!(x["uses"][0]["name"], "metric");
+    }
+    assert_eq!(f[2]["reason"], r"unsupported command: \unknown");
+    assert!(part(yu, &f[2], "yu_").starts_with(r"\tex_literal("));
+    for x in &f[3..5] {
+        assert_eq!(x["reason"], "citation locator");
+        assert_eq!(part(yu, x, "yu_"), "$x$");
+    }
+    assert_eq!(f[5]["kind"], "equation");
+    assert_eq!(f[6]["kind"], "equation");
+    assert_eq!(f[5]["item"], 2);
+    assert!(part(yu, &f[6], "yu_").starts_with("$$:texref4"));
+    assert!(yu.contains(r"\ref:texref4;"));
+    for entry in defs.iter().chain(f) {
+        for u in entry["uses"].as_array().unwrap() {
+            let name = u["name"].as_str().unwrap();
+            assert_eq!(part(&tex, u, ""), format!("\\{name}"));
+            assert_eq!(part(yu, u, "yu_"), format!("texm{name}"));
+        }
+    }
+}
+
+#[test]
+fn unsupported_calls_do_not_leak_partial_definitions_or_change_bindings() {
+    let tex = r"\newcommand{\A}{\B}
+\newcommand{\B}{\A}
+\newcommand{\mu}{x}
+\renewcommand{\mu}{y}
+\newcommand{\bad}[2]{#1+#2}
+\newcommand{\sq}[1]{#1^2}
+\newcommand{\grouped}[1]{{#1}^2}
+\newcommand{\frac}[1][x]{#1}
+\begin{document}
+\section{Test}
+$\A$ $\mu$ $\bad{x}{y}$ $\sq{a+b}$ $\sq{p}$ $\grouped{a+b}$ $\frac12$
+$\begin{array}{r}x\end{array}$ \(\unknown\) \[y\] $$x$$
+\begin{equation}
+\label{bad}
+\unknown
+\end{equation}
+\ref{bad}";
+    let d = draft(tex);
+    let index = &d["map"]["math"];
+    assert_eq!(index["definitions"].as_array().unwrap().len(), 2);
+    let fs = index["formulas"].as_array().unwrap();
+    assert_eq!(fs.len(), 12);
+    for (x, reason) in fs.iter().zip([
+        r"cyclic macro: \A",
+        r"ambiguous macro: \mu",
+        r"unsupported macro: \bad",
+        r"ambiguous argument: \sq",
+        "",
+        "",
+        r"unsupported macro: \frac",
+        "unsupported environment: array",
+        r"unsupported command: \unknown",
+        "",
+        "",
+        r"unsupported command: \unknown",
+    ]) {
+        assert_eq!(x["reason"].as_str().unwrap_or(""), reason);
+        if !reason.is_empty() {
+            assert_eq!(x["uses"], json!([]));
+        }
+    }
+    assert!(!d["source"].as_str().unwrap().contains(r"\ref:"));
+}
+
+#[test]
+fn the_old_index_is_optional_and_corrupt_math_is_rejected_even_when_rehashed() {
+    let d = draft(INPUT);
+    let yu = d["source"].as_str().unwrap();
+    let mut old = d["map"].clone();
+    old.as_object_mut().unwrap().remove("math");
+    assert!(verify(&old, INPUT, yu).is_ok());
+    old["math"] = Value::Null;
+    assert!(verify(&old, INPUT, yu).is_err());
+    for (pointer, value) in [
+        ("/definitions/0/arity", json!(1)),
+        ("/definitions/1/uses", json!([])),
+        ("/formulas/0/item", json!(0)),
+        ("/formulas/0/kind", json!("equation")),
+        ("/formulas/0/uses/0/name", json!("R")),
+        ("/formulas/1/yu_start", json!(u64::MAX)),
+        ("/formulas/0/start", json!(INPUT.find('あ').unwrap() + 1)),
+        ("/formulas/2/reason", json!("")),
+    ] {
+        let mut map = d["map"].clone();
+        let m = &mut map["math"];
+        *m.pointer_mut(pointer).unwrap() = value;
+        assert_eq!(verify(&map, INPUT, yu), Err("math index changed"));
+        let m = &mut map["math"];
+        m.as_object_mut().unwrap().remove("revision");
+        m.sort_all_objects();
+        m["revision"] = json!(format!("{:x}", Sha256::digest(m.to_string().as_bytes())));
+        assert!(verify(&map, INPUT, yu).is_err(), "{pointer}");
+    }
+}
+
+#[test]
+fn nested_and_conditional_declarations_are_not_promoted_to_global_values() {
+    let d = draft(
+        r"\newcommand{\outer}{
+\newcommand{\inside}{x}
+}
+\iffalse
+\renewcommand{\mu}{y}
+\fi
+\newcommand{\ok}{z}
+\begin{document}
+\section{Test}
+$\mu$ and $\inside$ and $\ok$.
+\begin{verbatim}
+$\ok$
+\end{verbatim}",
+    );
+    let math = &d["map"]["math"];
+    assert_eq!(math["definitions"].as_array().unwrap().len(), 1);
+    assert_eq!(math["definitions"][0]["name"], "ok");
+    assert_eq!(math["formulas"].as_array().unwrap().len(), 3);
+    assert_eq!(math["formulas"][0]["reason"], r"unsupported macro: \mu");
+    assert_eq!(math["formulas"][1]["reason"], r"unsupported macro: \inside");
+}
+
+#[test]
+fn cached_dependencies_still_have_a_transitive_size_bound() {
+    let mut tex = String::from("\\newcommand{\\A}{x}\n");
+    for i in b'B'..=b'T' {
+        let p = (i - 1) as char;
+        tex.push_str(&format!("\\newcommand{{\\{}}}{{\\{p}+\\{p}}}\n", i as char));
+    }
+    tex.push_str("\\section{Test}\n$\\D$ and $\\T$.");
+    let d = draft(&tex);
+    assert_eq!(d["map"]["math"]["formulas"][1]["reason"], "math limit");
+    assert_eq!(d["map"]["math"]["definitions"].as_array().unwrap().len(), 4);
+}

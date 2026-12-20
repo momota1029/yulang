@@ -1,0 +1,109 @@
+use super::*;
+
+fn simple(tex: &str) -> Result<String, String> {
+    translate(tex, false, &mut |_| Ok(None)).map(|t| t.text)
+}
+
+#[test]
+fn translates_math_tokens_without_accidental_names() {
+    for (tex, yu) in [
+        (r"\frac12=\sqrt{x}", "frac(1,2)=sqrt(x)"),
+        ("{x+y}^{i+1}", "lr(x+y)^(i+1)"),
+        (r"\mathcal{TB}", "lr(𝒯 ℬ)"),
+        ("x'_i+y_1z_2", "x^′_i+y_1 z_2"),
+        ("x<=y->z!=>w||x", "x< =y- >z! = >w| |x"),
+        (r"\frac{(a,b)}{x_{i,j}}", "frac((a,b),x_(i,j))"),
+        (r"\frac{\frac{x}{y}}{z}", "frac(frac(x,y),z)"),
+        (
+            r"\left(\overline{x}_{i+1}^{n}\right)",
+            "(overline(x)_(i+1)^(n))",
+        ),
+        (r"\mathcal{L}\colon A\to\mathbb R", "ℒ:A→ℝ"),
+        (
+            r"\sup_{i\in I}\operatorname{op}_1",
+            r#"limits("sup")_(i∈I)op("op")_1"#,
+        ),
+        (r"in\mu\varphi x\circ y\coloneqq\infty", "i n μ φ x∘y≔∞"),
+        (r"\{x\mid x\in A\}", r#""{"x∣x∈A"}""#),
+    ] {
+        assert_eq!(simple(tex).as_deref(), Ok(yu), "{tex}");
+    }
+}
+
+#[test]
+fn usage_ranges_track_control_words_and_identifiers_only() {
+    let s = r"  \mu x\F{#1\A}+\A";
+    let t = translate(s, true, &mut |name| {
+        Ok(match name {
+            "F" => Some(1),
+            "A" => Some(0),
+            _ => None,
+        })
+    })
+    .unwrap();
+    assert_eq!(t.text, r"μ x texmF(\arg;\texmA;)+\texmA;");
+    assert_eq!(t.uses.len(), 3);
+    for (u, name) in t.uses.iter().zip(["F", "A", "A"]) {
+        assert_eq!(u.name, name);
+        assert_eq!(&s[u.start..u.end], format!("\\{name}"));
+        assert_eq!(&t.text[u.yu_start..u.yu_end], format!("texm{name}"));
+    }
+    let failure = translate(r"x_{\broken}", false, &mut |_| {
+        Err("unsupported syntax".into())
+    });
+    assert_eq!(failure.unwrap_err(), "unsupported syntax");
+    let overridden = translate(r"\mu", false, &mut |_| Ok(Some(0))).unwrap();
+    assert_eq!(overridden.text, r"\texmmu;");
+    assert_eq!(
+        translate(r"\in", false, &mut |_| Err("cycle".into())).unwrap_err(),
+        "cycle"
+    );
+}
+
+#[test]
+fn nested_arguments_are_rendered_as_math_and_not_host_expressions() {
+    let body = translate("{#1}^2", true, &mut |_| Ok(None)).unwrap();
+    assert_eq!(body.text, r"lr(\arg;)^2");
+    let mut lookup = |name: &str| Ok((name == "sq").then_some(1));
+    let call = translate(r"x\sq{\sq{f(a,b)}}", false, &mut lookup).unwrap();
+    assert_eq!(call.text, "x texmsq(texmsq(f(a,b)))");
+    for invalid in [r"\sq{x,y}", r"\sq{x", r"\sq()", r#"\sq{"x"}"#, r"\sq{#1}"] {
+        assert!(translate(invalid, false, &mut lookup).is_err());
+    }
+}
+
+#[test]
+fn unsupported_formulas_fail_as_a_unit() {
+    for s in [
+        "",
+        "x^^2",
+        "x'^2",
+        r#"x\"y"#,
+        r#"\operatorname{a"b}"#,
+        r"\arg;",
+        "x^",
+        "x_{}",
+        "x_i_j",
+        "a/b",
+        "x#1",
+        "a\n$b$",
+        r"\frac{a,b}{c}",
+        r"\frac1",
+        r"\operatorname{a%x}",
+        r"\operatorname{a\cmd}",
+        r"\mathcal{Ab}",
+        r"\left(x)",
+        r"(x\right)",
+        r"\left(x",
+        r"\unknown{x}",
+        r"\sqrt[2]{x}",
+    ] {
+        assert!(simple(s).is_err(), "{s}");
+    }
+    assert_eq!(
+        simple(r"\begin{array}").unwrap_err(),
+        "unsupported environment: array"
+    );
+    assert_eq!(simple(&"a".repeat(4097)).unwrap_err(), "math limit");
+    assert_eq!(simple(&"(".repeat(99)).unwrap_err(), "math limit");
+}

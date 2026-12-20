@@ -4,7 +4,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::tex_map::math::{Formula, Math};
+mod formula;
 mod inline;
+mod macros;
+mod math;
 mod scan;
 
 #[derive(Serialize)]
@@ -16,7 +20,7 @@ struct Section<'a> {
 }
 
 pub(super) fn render(tex: &str, selected: Option<usize>) -> Result<Value, &'static str> {
-    let sections = scan::sections(tex);
+    let (preamble, sections) = scan::sections(tex);
     let Some(at) = selected else {
         return Ok(json!({"sections":sections}));
     };
@@ -24,13 +28,28 @@ pub(super) fn render(tex: &str, selected: Option<usize>) -> Result<Value, &'stat
         .into_iter()
         .find(|s| s.start == at)
         .ok_or("unknown section offset")?;
-    let blocks = scan::blocks(&tex[at..section.end]);
+    let mut blocks = scan::blocks(&tex[at..section.end]);
     if blocks.is_empty() {
         return Err("empty section");
     }
-    let mut render = Renderer::default();
-    // Resolve only unambiguous local references. Never emit a TeX name
-    // as a Yulang identifier, even for trusted documents.
+    let mut render = Renderer {
+        tex,
+        catalog: macros::Catalog::read(preamble),
+        ..Renderer::default()
+    };
+    let equations: Vec<_> = blocks
+        .iter_mut()
+        .map(|b| {
+            if b.kind != "equation" {
+                return None;
+            }
+            let translated = render.catalog.translate(b.text);
+            b.numbered = translated.is_ok();
+            Some(translated)
+        })
+        .collect();
+    // Labels resolve only inside the selected section and never become
+    // identifiers. Macro declarations have a separate, restricted alphabet.
     for (i, block) in blocks.iter().enumerate() {
         if let Some(key) = block.label {
             render
@@ -42,10 +61,11 @@ pub(super) fn render(tex: &str, selected: Option<usize>) -> Result<Value, &'stat
     }
     let mut items = Vec::new();
     let mut body = String::new();
-    for block in blocks {
+    for (block, equation) in blocks.into_iter().zip(equations) {
+        render.item = items.len();
         let start = body.len();
         let label = block.label.and_then(|k| render.labels[k].clone());
-        render.block(&mut body, &block, label.as_deref(), section.level);
+        render.block(&mut body, &block, label.as_deref(), section.level, equation);
         body.push_str("\n\n");
         let mut item = json!({
             "start":at+block.start, "end":at+block.start+block.original.len(),
@@ -68,6 +88,7 @@ pub(super) fn render(tex: &str, selected: Option<usize>) -> Result<Value, &'stat
     let mut source = String::from(
         "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\nuse std::mark::theorem::*\nuse std::mark::bibliography::*\nuse std::mark::article::*\n\nmy tex_literal(s: str) = (paper {site:\"\",}).render_inline s\n",
     );
+    let definitions = render.catalog.emit(&mut source, &render.formulas);
     if !render.keys.is_empty() {
         source.push_str("my tex_books = [\n");
         for key in &render.keys {
@@ -82,19 +103,37 @@ pub(super) fn render(tex: &str, selected: Option<usize>) -> Result<Value, &'stat
             item[key] = json!(source.len() + item[key].as_u64().unwrap() as usize);
         }
     }
+    let math = Math {
+        definitions,
+        formulas: render.formulas,
+    }
+    .finish(source.len());
     source.push_str(&body);
-    Ok(json!({"source":source,"map":{"section":section,"items":items,"citation_keys":render.keys}}))
+    Ok(
+        json!({"source":source,"map":{"section":section,"items":items,"citation_keys":render.keys, "math":math}}),
+    )
 }
 
 #[derive(Default)]
 struct Renderer<'a> {
+    tex: &'a str,
+    catalog: macros::Catalog<'a>,
+    item: usize,
+    formulas: Vec<Formula>,
     labels: BTreeMap<&'a str, Option<String>>,
     keys: BTreeSet<String>,
     review: BTreeSet<&'static str>,
 }
 
 impl Renderer<'_> {
-    fn block(&mut self, out: &mut String, b: &scan::Block<'_>, label: Option<&str>, level: usize) {
+    fn block(
+        &mut self,
+        out: &mut String,
+        b: &scan::Block<'_>,
+        label: Option<&str>,
+        level: usize,
+        equation: Option<Result<formula::Translation, String>>,
+    ) {
         let id = label.map(|k| format!(":{k}")).unwrap_or_default();
         if b.level > 0 {
             if b.numbered {
@@ -110,7 +149,7 @@ impl Renderer<'_> {
                 out.push_str(b.text);
             } else {
                 out.push_str("TeX\n\n");
-                self.literal(out, b.text);
+                self.literal_with_math(out, b.text, "heading");
             }
             if let Some(extra) = b.title {
                 out.push_str("\n\n");
@@ -132,16 +171,29 @@ impl Renderer<'_> {
             if b.numbered || name == "proof" {
                 out.push_str("\n}");
             }
-        } else if b.kind == "equation" {
-            if let Some(math) = inline::math(b.text) {
-                out.push_str(&format!("$${id}\n{math}\n$$"));
-            } else {
-                self.literal(out, b.original);
-            }
+        } else if let Some(result) = equation {
+            self.write_formula(
+                out,
+                math::Delimited {
+                    raw: b.original.trim(),
+                    inner: b.text,
+                    kind: "equation",
+                },
+                result,
+                &id,
+            );
         } else if b.kind == "paragraph" {
             self.inline(out, b.text);
-        } else {
+        } else if b
+            .original
+            .trim_start()
+            .strip_prefix(r"\begin")
+            .and_then(|tail| scan::group(tail, '{', '}'))
+            .is_some_and(|(n, _)| scan::literal_environment(n))
+        {
             self.literal(out, b.original);
+        } else {
+            self.literal_with_math(out, b.original, "unsupported block");
         }
     }
 }

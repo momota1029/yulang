@@ -1,6 +1,7 @@
 //! Portable sidecar for a TeX section and a reviewable Yumark draft.
 //! The caller supplies both files. Paths in the map are descriptive only.
 use super::tex_draft;
+pub(crate) mod math;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -125,6 +126,9 @@ pub fn verify(map: &Value, tex: &str, yu: &str) -> Result<usize, &'static str> {
     }
     if map["spans_revision"] != spans_revision(items)? {
         return Err("map spans changed");
+    }
+    if let Some(index) = map.get("math") {
+        math::verify(index, items, tex, yu)?;
     }
     Ok(items.len())
 }

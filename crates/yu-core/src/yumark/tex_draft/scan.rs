@@ -55,7 +55,15 @@ fn controls(line: &str) -> impl Iterator<Item = (usize, &str)> {
     .fuse()
 }
 
-pub(super) fn sections(s: &str) -> Vec<Section<'_>> {
+pub(super) fn literal_environment(name: &str) -> bool {
+    matches!(
+        name,
+        "verbatim" | "verbatim*" | "lstlisting" | "minted" | "comment"
+    )
+}
+
+pub(super) fn sections(s: &str) -> (&str, Vec<Section<'_>>) {
+    let mut preamble = None;
     let mut body = 0;
     let mut end = s.len();
     let mut offset = 0;
@@ -73,13 +81,11 @@ pub(super) fn sections(s: &str) -> Vec<Section<'_>> {
             continue;
         }
         if let Some((name, tail)) = command(line, r"\begin") {
-            if matches!(
-                name,
-                "verbatim" | "verbatim*" | "lstlisting" | "minted" | "comment"
-            ) {
+            if literal_environment(name) {
                 verbatim = Some(name);
             }
             if name == "document" {
+                preamble = Some(&s[..start]);
                 line = tail;
                 start = offset - line.len();
                 body = if line.trim().is_empty() {
@@ -125,7 +131,9 @@ pub(super) fn sections(s: &str) -> Vec<Section<'_>> {
             level: 1,
         });
     }
-    result
+    // Standalone excerpts may omit the document environment.
+    let before = result.first().map_or(0, |s| s.start);
+    (preamble.unwrap_or(&s[..before]), result)
 }
 
 pub(super) struct Block<'a> {
@@ -237,11 +245,8 @@ pub(super) fn blocks(s: &str) -> Vec<Block<'_>> {
                     text = rest;
                 }
                 b.text = text.trim();
-                b.numbered = if name == "equation" {
-                    super::inline::math(b.text).is_some()
-                } else {
-                    b.statement.is_some() && b.statement != Some("proof") && !name.ends_with('*')
-                };
+                b.numbered =
+                    b.statement.is_some() && b.statement != Some("proof") && !name.ends_with('*');
             }
         } else {
             while let Some(next) = lines.peek() {

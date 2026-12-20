@@ -1,0 +1,327 @@
+//! Closed, literal declarations only. Resolve dependencies lazily and emit
+//! only the transitive closure of calls in successfully converted formulas.
+use super::super::tex_map::math::{Definition, Formula, Span, Usage};
+use super::{
+    formula::{self, Translation},
+    scan::{group, literal_environment},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default)]
+pub(super) struct Catalog<'a> {
+    declarations: BTreeMap<&'a str, Result<Decl<'a>, String>>,
+    cache: BTreeMap<String, Result<Translation, String>>,
+    active: BTreeSet<String>,
+    costs: BTreeMap<String, (usize, usize)>,
+    order: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+struct Decl<'a> {
+    start: usize,
+    end: usize,
+    at: usize,
+    body: &'a str,
+    arity: u8,
+    operator: bool,
+}
+
+impl<'a> Catalog<'a> {
+    pub fn read(preamble: &'a str) -> Self {
+        let mut catalog = Self::default();
+        let mut end = 0;
+        let mut verbatim = None;
+        let mut scope = Scope::default();
+        for physical in preamble.split_inclusive('\n') {
+            end += physical.len();
+            let mut line = physical.trim_start();
+            if let Some(name) = verbatim {
+                if line
+                    .strip_prefix(r"\end")
+                    .and_then(|s| group(s, '{', '}'))
+                    .is_some_and(|(n, _)| n == name)
+                {
+                    verbatim = None;
+                }
+                continue;
+            }
+            if let Some((name, _)) = line
+                .strip_prefix(r"\begin")
+                .and_then(|s| group(s, '{', '}'))
+                && literal_environment(name)
+            {
+                verbatim = Some(name);
+                continue;
+            }
+            let global = scope.groups == 0 && scope.conditionals == 0;
+            scope.observe(line);
+            while let Some((name, decl, tail)) = declaration(line, end) {
+                let decl = if global {
+                    decl
+                } else {
+                    Err(format!("unsupported macro: \\{name}"))
+                };
+                catalog
+                    .declarations
+                    .entry(name)
+                    .and_modify(|d| *d = Err(format!("ambiguous macro: \\{name}")))
+                    .or_insert(decl);
+                line = tail.trim_start();
+            }
+        }
+        catalog
+    }
+
+    pub fn translate(&mut self, s: &str) -> Result<Translation, String> {
+        let body = formula::translate(s, false, &mut |name| self.lookup(name))?;
+        self.check_calls(s, &body)?;
+        Ok(body)
+    }
+
+    // A TeX argument is token substitution. A Yumark argument becomes
+    // one math value. In #1^2, for example, {a+b} must not turn into (a+b)^2.
+    // Bound the transitive cost even for previously cached, shared branches.
+    fn check_calls(&self, source: &str, out: &Translation) -> Result<(usize, usize), String> {
+        let mut depth = 0;
+        let mut bytes = out.text.len();
+        for u in &out.uses {
+            let (d, n) = self.costs[&u.name];
+            depth = depth.max(d + 1);
+            bytes = bytes.saturating_add(n);
+            if depth > 16 || bytes > 65536 {
+                return Err("math limit".into());
+            }
+            let decl = self.declarations[u.name.as_str()].as_ref().unwrap();
+            if decl.arity == 1
+                && decl.body.match_indices("#1").any(|(i, _)| {
+                    decl.body[..i].trim_end().ends_with(['^', '_'])
+                        || decl.body[i + 2..]
+                            .trim_start()
+                            .starts_with(['^', '_', '\''])
+                })
+                && let Some((arg, _)) = group(&source[u.end..], '{', '}')
+                && arg.trim().len() != 1
+                && !arg
+                    .trim()
+                    .strip_prefix('\\')
+                    .is_some_and(|s| s.bytes().all(|b| b.is_ascii_alphabetic()))
+            {
+                return Err(format!("ambiguous argument: \\{}", u.name));
+            }
+        }
+        Ok((depth, bytes))
+    }
+
+    fn lookup(&mut self, name: &str) -> Result<Option<u8>, String> {
+        let Some(decl) = self.declarations.get(name) else {
+            return Ok(None);
+        };
+        let decl = decl.clone()?;
+        if let Some(result) = self.cache.get(name) {
+            return result
+                .as_ref()
+                .map(|_| Some(decl.arity))
+                .map_err(Clone::clone);
+        }
+        if self.active.len() >= 16 {
+            return Err("math limit".into());
+        }
+        if !self.active.insert(name.to_owned()) {
+            return Err(format!("cyclic macro: \\{name}"));
+        }
+        let translated = if decl.operator {
+            operator(decl.body).ok_or_else(|| format!("unsupported macro: \\{name}"))
+        } else {
+            formula::translate(decl.body, decl.arity == 1, &mut |n| self.lookup(n))
+        };
+        self.active.remove(name);
+        let translated = translated.and_then(|t| {
+            let cost = self.check_calls(decl.body, &t)?;
+            self.costs.insert(name.to_owned(), cost);
+            Ok(t)
+        });
+        if translated.is_ok() {
+            self.order.push(name.to_owned());
+        }
+        let result = translated
+            .as_ref()
+            .map(|_| Some(decl.arity))
+            .map_err(Clone::clone);
+        self.cache.insert(name.to_owned(), translated);
+        result
+    }
+
+    pub fn emit(&self, out: &mut String, formulas: &[Formula]) -> Vec<Definition> {
+        let mut needed: BTreeSet<_> = formulas
+            .iter()
+            .flat_map(|f| f.uses.iter().map(|u| u.name.as_str()))
+            .collect();
+        for name in self.order.iter().rev() {
+            if needed.contains(name.as_str()) {
+                let body = self.cache[name].as_ref().unwrap();
+                needed.extend(body.uses.iter().map(|u| u.name.as_str()));
+            }
+        }
+        let mut defs = vec![];
+        for name in &self.order {
+            if !needed.contains(name.as_str()) {
+                continue;
+            }
+            let body = self.cache[name].as_ref().unwrap();
+            let d = self.declarations[name.as_str()].as_ref().unwrap();
+            let yu_start = out.len();
+            let yu_name = format!("texm{name}");
+            let arg = if d.arity == 1 { " arg" } else { "" };
+            out.push_str(&format!("my {yu_name}{arg} = '$"));
+            let uses = usages(body, d.at, out.len());
+            out.push_str(&body.text);
+            out.push('$');
+            defs.push(Definition {
+                name: name.clone(),
+                yu_name,
+                arity: d.arity,
+                uses,
+                span: Span {
+                    start: d.start,
+                    end: d.end,
+                    yu_start,
+                    yu_end: out.len(),
+                },
+            });
+            out.push('\n');
+        }
+        defs
+    }
+}
+
+pub(super) fn usages(body: &Translation, at: usize, yu: usize) -> Vec<Usage> {
+    body.uses
+        .iter()
+        .map(|u| Usage {
+            name: u.name.clone(),
+            span: Span {
+                start: at + u.start,
+                end: at + u.end,
+                yu_start: yu + u.yu_start,
+                yu_end: yu + u.yu_end,
+            },
+        })
+        .collect()
+}
+
+fn operator(body: &str) -> Option<Translation> {
+    let (name, suffix) = body
+        .split_once('_')
+        .map_or((body, ""), |(name, _)| (name, &body[name.len()..]));
+    if name.is_empty()
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric())
+        || !(suffix.is_empty() || suffix.len() == 2 && suffix.as_bytes()[1].is_ascii_digit())
+    {
+        return None;
+    }
+    Some(Translation {
+        text: format!("op(\"{name}\"){suffix}"),
+        uses: vec![],
+    })
+}
+
+// Do not hoist a line inside a braced argument or a conditional into
+// a global definition. No attempt is made to evaluate the condition.
+#[derive(Default)]
+struct Scope {
+    groups: usize,
+    conditionals: usize,
+}
+
+impl Scope {
+    fn observe(&mut self, line: &str) {
+        let mut iter = line.chars().peekable();
+        while let Some(c) = iter.next() {
+            match c {
+                '%' => break,
+                '{' => self.groups += 1,
+                '}' => self.groups = self.groups.saturating_sub(1),
+                '\\' => {
+                    if !iter.peek().is_some_and(char::is_ascii_alphabetic) {
+                        iter.next();
+                        continue;
+                    }
+                    let mut name = String::new();
+                    while let Some(c) = iter.next_if(char::is_ascii_alphabetic) {
+                        name.push(c);
+                    }
+                    if self.groups == 0 {
+                        match name.as_str() {
+                            "fi" => self.conditionals = self.conditionals.saturating_sub(1),
+                            "if" | "iftrue" | "iffalse" | "ifx" | "ifnum" | "ifdim"
+                            | "ifdefined" | "ifcase" | "ifcsname" => self.conditionals += 1,
+                            "begingroup" => self.groups += 1,
+                            _ => {}
+                        }
+                    } else if name == "endgroup" {
+                        self.groups -= 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+// A known but unsupported redefinition must shadow a built-in spelling.
+// The declaration and its body are slices of a single physical line.
+fn declaration(line: &str, end: usize) -> Option<(&str, Result<Decl<'_>, String>, &str)> {
+    let s = line.strip_prefix('\\')?;
+    let (cmd, tail) = s.split_at(s.bytes().take_while(u8::is_ascii_alphabetic).count());
+    let operator = cmd == "DeclareMathOperator";
+    if !matches!(
+        cmd,
+        "newcommand"
+            | "renewcommand"
+            | "DeclareMathOperator"
+            | "providecommand"
+            | "def"
+            | "let"
+            | "gdef"
+    ) {
+        return None;
+    }
+    let tail = tail.strip_prefix('*').unwrap_or(tail).trim_start();
+    let (key, rest) = if tail.starts_with('{') {
+        group(tail, '{', '}')?
+    } else {
+        let n = tail
+            .strip_prefix('\\')?
+            .bytes()
+            .take_while(u8::is_ascii_alphabetic)
+            .count();
+        tail.split_at(1 + n)
+    };
+    let name = key.trim().strip_prefix('\\')?;
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let unsupported = || Err(format!("unsupported macro: \\{name}"));
+    let (count, rest) = group(rest, '[', ']').unwrap_or(("0", rest));
+    let Some((body, after)) = group(rest, '{', '}') else {
+        return Some((name, unsupported(), ""));
+    };
+    let decl = if body.len() > 4096 || name.len() > 128 {
+        Err("math limit".into())
+    } else if !matches!(count, "0" | "1")
+        || !matches!(cmd, "newcommand" | "renewcommand" | "DeclareMathOperator")
+        || operator && (count != "0" || s[cmd.len()..].starts_with('*'))
+    {
+        unsupported()
+    } else {
+        Ok(Decl {
+            start: end - line.len(),
+            end: end - after.len(),
+            at: end - after.len() - 1 - body.len(),
+            body,
+            arity: u8::from(count == "1"),
+            operator,
+        })
+    };
+    Some((name, decl, after))
+}
