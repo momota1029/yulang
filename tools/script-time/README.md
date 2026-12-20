@@ -22,6 +22,10 @@ python3 -B tools/script-time/compare.py target/float-baseline target/release --c
 `yulang` 実行ファイルを使う。CLI の起動から終了までの時間とピーク RSS を測る。
 [100 万行での検証記録](../../notes/verification/2026-12-20-line-fold.md) に手順と結果を示す。
 
+`--file-fold` を付けると 2 本目は [分割読込み](file-fold.yu) で同じ集計を行う。
+[分割読込みの検証記録](../../notes/verification/2026-12-20-file-fold.md) では
+同じバイナリを両方に指定し、読込み方法による差を測った。
+
 ## 2026-12-14 の結果
 
 `df547446b` と `f7da8e800` を同じ条件で再計測した。
