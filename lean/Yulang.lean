@@ -218,6 +218,7 @@ import Yulang.RowExpression
 import Yulang.OrderedLoops
 import Yulang.ScaleMap
 import Yulang.FitSteps
+import Yulang.GroupHoldout
 import Yulang.SelectedRows
 import Yulang.StreamingFit
 import Yulang.RowRotation
