@@ -1,0 +1,11 @@
+// A 128 by 128 binary64 matrix with alternating rows.
+my u = [1.0, 2.0, 3.0, 4.0, -1.0, 0.5, 1.5, -2.0]
+my v = [2.0, 0.5, -1.0, 1.0, 0.5, -2.0, 3.0, 2.0]
+my twice xs = xs + xs
+my expand xs = twice (twice (twice (twice xs)))
+my x = vec (expand u)
+my rows = expand [expand u, expand v]
+my a = mat (twice (twice rows))
+my prediction = (a * a + a) * x
+my residual = prediction - x
+dot residual residual
