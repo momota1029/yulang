@@ -2541,6 +2541,11 @@ run_cmd do
 #print axioms Yulang.RowExpression.checked_eq
 #print axioms Yulang.RowExpression.run_eq
 #print axioms Yulang.RowExpression.evaluate_eq
+#print axioms Yulang.OrderedLoops.seed_eq
+#print axioms Yulang.OrderedLoops.answers_eq
+#print axioms Yulang.OrderedLoops.pass_eq
+#print axioms Yulang.OrderedLoops.fill_eq
+#print axioms Yulang.OrderedLoops.recycle_eq
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact
