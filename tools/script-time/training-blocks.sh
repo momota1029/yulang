@@ -21,20 +21,9 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, "tools/script-time")
-from compare import fit_files
+from compare import training_files
 
-def decimal_fields(row):
-    *xs, label = row.split(",")
-    return ",".join([*(format(float(x), ".6f") for x in xs), label])
-
-root = Path(sys.argv[1])
-train, test = fit_files(root)
-for f in (train, test):
-    lines = f.read_text().splitlines()
-    f.write_bytes("".join(decimal_fields(row) + "\r\n" for row in lines).encode())
-large = root / "large.csv"
-large.write_bytes(train.read_bytes() * 8)
-assert large.stat().st_size == 1933440 and test.stat().st_size == 15105
+training_files(Path(sys.argv[1]))
 PY
 
 for k in 0 1 2 3; do

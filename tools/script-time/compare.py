@@ -91,6 +91,22 @@ def fit_files(directory):
     return [train, test]
 
 
+def training_files(directory):
+    """Example 22, six fractional digits, CRLF, 12,288 rows and 96 holdouts."""
+    def decimal_fields(row):
+        *xs, label = row.split(",")
+        return ",".join([*(format(float(x), ".6f") for x in xs), label])
+
+    train, test = fit_files(directory)
+    for f in (train, test):
+        lines = f.read_text().splitlines()
+        f.write_bytes("".join(decimal_fields(row) + "\r\n" for row in lines).encode())
+    large = directory / "large.csv"
+    large.write_bytes(train.read_bytes() * 8)
+    assert large.stat().st_size == 1933440 and test.stat().st_size == 15105
+    return large, test
+
+
 def check_fit(binaries):
     import ast
     import math
