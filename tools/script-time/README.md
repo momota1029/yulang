@@ -19,6 +19,29 @@ python3 -B tools/script-time/compare.py path/to/baseline/release target/release 
 毎回同じであること、両版がバイト単位で一致すること、係数・評価値が既知解に合うことを検査する。
 [データの構成と結果](../../notes/verification/2026-12-20-variable-fit.md)も参照。
 
+## 表を読み数値に変換する
+
+[入力生成と比較](fields.py) は [例 22](../../examples/22_variable_fit.yu) の旧版と現行版から
+読込み部分を取り出し、両方の VM で実行する。前節と同じ release ビルドを使う。
+次の例で `old`、`new` はそれぞれの `CARGO_TARGET_DIR`。既定は LF、`--crlf` で CRLF にする。
+
+```sh
+(
+    set -eu
+    tmp=$(mktemp -d)
+    trap 'rm -f "$tmp/previous.yu" && rmdir "$tmp"' EXIT
+    git show f6a1d1558e:examples/22_variable_fit.yu > "$tmp/previous.yu"
+    python3 -B tools/script-time/fields.py "$old/release" "$new/release" "$tmp/previous.yu" --cpu 8 --crlf
+)
+```
+
+各スクリプトは `my magnitude` の手前までを使う。ファイルだけを走査する場合は現行版の
+`my test = path test_name` より前だけを使う。[実行側](fields.rs)は各スクリプトを
+一度コンパイルし、ファイル処理から出力のバッファへの書込みまでを測る。
+各回で件数や合計を照合し、全標本を標準出力に JSON Lines（ns）、予熱を除く要約を
+標準エラーに µs で出す。[検証記録](../../notes/verification/2026-12-20-field-ingestion.md)
+に集計と変換の内訳、CLI での 1 億行の結果を示す。
+
 ## binary64 の行列積
 
 `--dense` では [128 行 128 列の例](dense.yu) だけを 1 組につき 4 回実行し、
