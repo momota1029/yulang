@@ -32,8 +32,8 @@ impl Width {
                     .extend(inherited.iter().map(|(k, &v)| (k.clone(), v)));
             }
             g.products.insert(tail, inherited);
-            self.before.insert(out, vec![tail]);
-            self.after.insert(tail, vec![out]);
+            self.before.insert(out, smallvec::smallvec![tail]);
+            self.after.insert(tail, smallvec::smallvec![out]);
         }
         while g.ports.len() < shapes.len() + expanded.len() {
             g.port();

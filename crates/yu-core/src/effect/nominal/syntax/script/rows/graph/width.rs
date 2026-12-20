@@ -7,8 +7,8 @@ mod spreads;
 
 #[derive(Default)]
 pub(super) struct Width {
-    before: PortMap<Vec<Id>>,
-    after: PortMap<Vec<Id>>,
+    before: PortMap<ProductLinks>,
+    after: PortMap<ProductLinks>,
     absent: Vec<(Id, Field)>,
 }
 
@@ -582,7 +582,11 @@ impl Graph {
         let mut inspect = |i| {
             visit(
                 i,
-                |v| self.product_inputs.get(&v).map_or(&[], Vec::as_slice),
+                |v| {
+                    self.product_inputs
+                        .get(&v)
+                        .map_or(&[], ProductLinks::as_slice)
+                },
                 |v| {
                     found |= self
                         .products

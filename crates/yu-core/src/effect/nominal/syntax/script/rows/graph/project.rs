@@ -812,7 +812,7 @@ impl Boundary {
                 let mut origins = Vec::new();
                 visit(
                     i,
-                    |j| g.product_inputs.get(&j).map_or(&[], Vec::as_slice),
+                    |j| g.product_inputs.get(&j).map_or(&[], ProductLinks::as_slice),
                     |j| {
                         if g.provided.contains(&j) || self.records.contains(&j) {
                             origins.push(j);

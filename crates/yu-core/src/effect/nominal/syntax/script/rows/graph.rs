@@ -27,6 +27,10 @@ type PortSet = rustc_hash::FxHashSet<Id>;
 // a larger product spills into a separate allocation.
 type ExpandedPorts = smallvec::SmallVec<[Id; 4]>;
 
+// Most product ports have just one neighbour. Two Ids fit in the
+// space of a Vec header. Joins and fan-out keep their insertion order.
+type ProductLinks = smallvec::SmallVec<[Id; 2]>;
+
 // Deduplicate incoming value edges in first-occurrence order. Keep the
 // first source in a dense slot even for ports created by shape expansion.
 struct Incoming {
@@ -224,7 +228,7 @@ pub(super) struct Graph {
     pub field_writes: PortSet,
     pub tuple_reads: Vec<Id>,
     pub positions: Vec<Position<Id>>,
-    product_inputs: PortMap<Vec<Id>>,
+    product_inputs: PortMap<ProductLinks>,
     pub provided: PortSet,
     pub spreads: std::collections::BTreeMap<Id, product::Spread<Id>>,
     open_records: HashSet<Id>,

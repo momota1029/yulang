@@ -122,7 +122,7 @@ mod tests {
         let b = product(&mut g, name);
         let tail = g.port();
         g.product(tail, Product::new(), false);
-        g.product_inputs.insert(tail, vec![a, b]);
+        g.product_inputs.insert(tail, smallvec::smallvec![a, b]);
         let mut env = Boundary::default();
         let mut left = TREE_LIMIT;
         env.scan_tail(&g, tail, &mut left, 3).unwrap();
