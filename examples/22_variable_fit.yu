@@ -8,24 +8,33 @@ my path s = std::text::path::of_bytes:std::text::str::to_bytes s
 my train = path train_name
 my test = path test_name
 
-// Simple, unquoted decimals. Bound the inputs before conversion to binary64.
+// Simple, unquoted decimals. Bound both integer paths identically.
+my bounded (x: int) =
+    if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
+    else: x
 my decimal (s: str) = case s.to_int:
-    just x ->
-        if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
-        else: x
+    just x -> bounded x
     nil -> builtin::abort "expected decimal"
-my parse (s: str) =
-    my x = s.trim
-    case x.split_once ".":
-        nil -> 1.0 * decimal x
-        just (a,b) ->
-            if b.len > 12 or b.starts_with "-" or b.starts_with "+": builtin::abort "invalid decimal"
-            else:
-                my whole = decimal a
-                my part = decimal b
-                my scale = (0..<b.len).fold 1.0 (\n i -> n*10.0)
-                if a.starts_with "-": whole - part/scale
-                else: whole + part/scale
+
+// All powers through 10^12 are exact binary64 integers.
+my scales = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6,
+              1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12]
+my parse (s: str) = case s.to_int:
+    just n -> 1.0 * bounded n
+    nil ->
+        my x = s.trim
+        case x.split_once ".":
+            nil -> 1.0 * decimal x
+            just (a,b) ->
+                my digits = b.len
+                if digits > 12 or b.starts_with "-" or b.starts_with "+": builtin::abort "invalid decimal"
+                else:
+                    my whole = decimal a
+                    my part = decimal b
+                    my scale = scales[digits]
+                    if a.starts_with "-": whole - part/scale
+                    else: whole + part/scale
+
 // Parse the last two fields as response and binary label.
 // The leading 1 is the intercept. A zero width is used only at startup.
 my read width (line: str) =

@@ -241,3 +241,42 @@ fn variable_width_is_fixed_by_training_and_checked_in_both_files() {
         }
     });
 }
+
+#[test]
+fn numeric_fields_preserve_fractional_places_signs_and_errors() {
+    with_fit(VARIABLE, |script| {
+        // An intercept of zero and one evaluation row make RMSE the
+        // magnitude of the parsed target. Check even the last decimal.
+        let zero = "0,1\n0,0\n0,1\n0,1\n";
+        for places in 1..=12 {
+            let test = format!("-0.{:0places$},0", 1);
+            let summary = fit(script, zero, &test).unwrap();
+            assert_eq!(
+                value(summary.lines().nth(4).unwrap(), "RMSE "),
+                1.0 / 10u64.pow(places as u32) as f64,
+                "{test}"
+            );
+        }
+        let padded = TRAIN.replace("-1,", "　-1.000,").replace('\n', "\r\n");
+        assert_eq!(
+            fit(script, &padded, TEST).unwrap(),
+            fit(script, TRAIN, TEST).unwrap()
+        );
+        for (field, message) in [
+            ("-1000000000001", "number out of range"),
+            ("+1000000000001.0", "number out of range"),
+            ("0.0000000000001", "invalid decimal"),
+            ("1.+1", "invalid decimal"),
+            ("1.-1", "invalid decimal"),
+            ("1.2.3", "expected decimal"),
+            ("1.", "expected decimal"),
+            ("1e2", "expected decimal"),
+        ] {
+            let err = fit(script, zero, &format!("{field},0")).unwrap_err();
+            assert!(
+                matches!(&err, RunError::Abort(s) if s.as_ref() == message),
+                "{field}: {err:?}"
+            );
+        }
+    });
+}
