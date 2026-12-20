@@ -1088,8 +1088,10 @@ pub paragraph(a: [typography] _, p: para): rows = with_style a: change current()
 my inlines(f: paper, items) = phrase {items:located f.site items,}
 our is_list_item kind = kind == "list-start" or kind == "list-item"
 my paragraphs(f: paper, items) = case items:
-    [p,..rest] -> if p.kind == "paragraph" or is_list_item p.kind: rows {items:[p] + located f.site rest,}
-        else: rows {items:located f.site items,}
+    [p,..rest] ->
+        my separate = p.kind == "paragraph" or is_list_item p.kind
+        my marked = located f.site (if separate: rest else: items)
+        rows {items:if separate: [p] + marked else: marked,}
     _ -> rows {items:items,}
 impl Format paper:
     type inline = phrase
@@ -1621,24 +1623,29 @@ my measure_row(f: metrics, plain: str) =
     my (joined,_,_) = builtin::str_partition body rhs
     if builtin::length pairs == 1 and not joined:
         (layout_at(f, math {mathml:body,}),[])
-    else: (empty,pairs.map(measure_pair f))
+    else:
+        my $cells: list aligned = []
+        for pair in pairs:
+            &cells = $cells + [measure_pair f pair]
+        (empty,$cells)
 my table_rows(table: str) = {
     my body = strip_last table "</mtr></mtable>"
     my (found,prefix,rows) = builtin::str_partition body lhs
     if not found or not (prefix == ""): builtin::abort "invalid alignment table"
-    my parts = rows.split: "</mtr><mtr>" + lhs
-    parts.map: \row -> lhs + row
+    rows.split: "</mtr><mtr>" + lhs
 }
 my read_rows(table: str, fixed: bool) = {
-    my lines = (table_rows table).map: \row -> equation_info row fixed
+    my $lines: list equation_row = []
+    for row in table_rows table:
+        &lines = $lines + [equation_info (lhs + row) fixed]
     my $after_text = true
-    for item in lines:
+    for item in $lines:
         my text = not (item.aside == "")
         if text and ($after_text or not (item.plain == lhs + "<mrow></mrow></mtd>")):
             builtin::abort "intertext must be between equation rows"
         &after_text = text
     if $after_text: builtin::abort "intertext must be between equation rows"
-    lines
+    $lines
 }
 my group_center(f: metrics, b: box) = {
     my delta = b.up - b.down
@@ -1704,8 +1711,11 @@ my equation_line(center: box, row: list aligned, columns: list int, width) =
 // Each cell is boxed once. The complete width includes trailing empty
 // pairs, so centering a shorter row cannot displace its occupied cells.
 my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, parent: str, spacing: math_spacing) =
-    my items = lines.map: \row ->
-        if row.aside == "": measure_row f row.plain else: (empty,[])
+    my $measured: list (box, list aligned) = []
+    for row in lines:
+        my item = if row.aside == "": measure_row f row.plain else: (empty,[])
+        &measured = $measured + [item]
+    my items = $measured
     my (columns,width) = equation_columns items
     my between_rows = para {align:spacing.align,indent:0,before:spacing.between}
     my $stack = empty
