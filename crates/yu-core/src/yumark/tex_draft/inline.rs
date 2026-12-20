@@ -121,6 +121,15 @@ impl Renderer<'_> {
                     s = after;
                     continue;
                 }
+                if matches!(command, "quad" | "qquad") && !self.catalog.declared(command) {
+                    out.push_str(if command == "quad" {
+                        r"\glue(1000)"
+                    } else {
+                        r"\glue(2000)"
+                    });
+                    s = tail.trim_start();
+                    continue;
+                }
                 if command == "cite" {
                     let (locator, tail) =
                         group(tail, '[', ']').map_or((None, tail), |(arg, next)| (Some(arg), next));
@@ -149,7 +158,7 @@ impl Renderer<'_> {
                         continue;
                     }
                 }
-                if matches!(command, "ref" | "eqref" | "Cref" | "cref")
+                if self.catalog.reference(command)
                     && let Some((key, after)) = group(tail, '{', '}')
                     && let Some(Some(id)) = self.labels.get(key)
                 {

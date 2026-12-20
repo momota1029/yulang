@@ -74,8 +74,8 @@ mod tests {
         let input = r"\mu\text{例 $\F{\A}$ の値 $\A$}";
         let out = translate(input, false, &mut |name| {
             Ok(match name {
-                "A" => Some(0),
-                "F" => Some(1),
+                "A" => Some(super::super::Target::Value),
+                "F" => Some(super::super::Target::Unary),
                 _ => None,
             })
         })

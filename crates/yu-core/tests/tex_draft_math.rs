@@ -387,23 +387,13 @@ $\boldsymbol{\alpha}$ $\bigl(x\bigr)$ $\dfrac{y}$ $\|x\|$ $x\,y$";
 
 #[test]
 fn explicit_ams_imports_and_escaped_number_sign_render_together() {
-    use std::{path::PathBuf, thread};
-    use yu_core::yumark::latex;
     let d = draft(
         r"\section{Test}
 $\dfrac12+\binom nk+\|x\|+\# A$",
     );
     let yu = d["source"].as_str().unwrap();
     assert!(yu.contains(r##"$ dfrac(1,2)+binom(n,k)+lr(|| x ||)+"#"A $"##));
-    let main = PathBuf::from("main.yu");
-    let files = [(main.clone(), yu.into())].into();
-    let text = thread::Builder::new()
-        .stack_size(32 * 1024 * 1024)
-        .spawn(move || latex(&main, &files))
-        .unwrap()
-        .join()
-        .unwrap()
-        .unwrap_or_else(|e| panic!("{e}\n{yu}"));
+    let text = render_latex(yu);
     assert!(text.contains(r"\#"), "{text}");
 }
 
@@ -441,4 +431,252 @@ $\|x\|$ $\downarrow$";
         part(tex, &m["definitions"][0], ""),
         r"\renewcommand{\downarrow}{z}"
     );
+}
+
+#[test]
+fn reference_wrappers_follow_their_argument_and_require_a_unique_converted_label() {
+    let tex = r"\newcommand{\seeit}[1]{\hyperref[#1]{\textsf{(\ref*{#1})}}}
+\newcommand{\fixed}[1]{\hyperref[else]{\ref*{#1}}}
+\newcommand{\more}[1]{\ref{#1} too}
+\begin{document}
+\section{Test}
+\seeit{a} \fixed{a} \more{a} \seeit{b} \seeit{absent}
+\begin{equation}\label{a}x\end{equation}
+\begin{equation}\label{b}\unknown\end{equation}";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert_eq!(yu.matches(r"\ref:texref3;").count(), 1);
+    for name in ["fixed{a}", "more{a}", "seeit{b}", "seeit{absent}"] {
+        assert!(yu.contains(name));
+    }
+    let shadow = draft(&format!("\\renewcommand{{\\ref}}[1]{{x}}\n{tex}"));
+    assert!(!shadow["source"].as_str().unwrap().contains(r"\ref:"));
+}
+
+#[test]
+fn inner_products_are_identified_by_the_whole_definition_not_the_name() {
+    let tex = r"\newcommand{\pair}[2]{\langle #1, #2 \rangle}
+\newcommand{\ip}[2]{\langle #2,#1\rangle}
+\begin{document}
+\section{Test}
+one\quad two\qquad three $\pair hk\qquad \pair{f(a,b)}{k_i}$ $\ip hk$";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r"one\glue(1000)two\glue(2000)three"));
+    assert!(yu.contains("$ inner(h,k)wide inner(f(a,b),k_i) $"), "{yu}");
+    let fs = &d["map"]["math"]["formulas"];
+    for u in fs[0]["uses"].as_array().unwrap() {
+        assert_eq!(part(tex, u, ""), r"\pair");
+        assert_eq!(part(yu, u, "yu_"), "inner");
+        assert_eq!(u["inner"], json!([0, tex.find('\n').unwrap()]));
+    }
+    assert_eq!(fs[1]["reason"], r"unsupported macro: \ip");
+}
+
+#[test]
+fn inner_calls_cannot_be_omitted_or_redirected_in_a_rehashed_map() {
+    let tex = r"\newcommand{\ip}[2]{\langle#1,#2\rangle}
+\section{Test}
+$\text{inner(x) texmA;}\ip{\ip ab}c$";
+    let d = draft(tex);
+    assert_eq!(
+        d["map"]["math"]["formulas"][0]["uses"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    for (pointer, value) in [
+        ("/formulas/0/uses/1/inner", json!([0, 2])),
+        ("/formulas/0/uses", json!([])),
+    ] {
+        let mut map = d["map"].clone();
+        let m = &mut map["math"];
+        *m.pointer_mut(pointer).unwrap() = value;
+        m.as_object_mut().unwrap().remove("revision");
+        m.sort_all_objects();
+        m["revision"] = json!(format!("{:x}", Sha256::digest(m.to_string().as_bytes())));
+        assert!(verify(&map, tex, d["source"].as_str().unwrap()).is_err());
+    }
+}
+
+#[test]
+fn color_wrappers_require_a_whole_scoped_body_and_known_colors() {
+    let tex = r"\definecolor{paper}{HTML}{CCFFA0}
+\definecolor{pen}{RGB}{19, 71, 63}
+\newcommand{\spot}[1]{\mathord{\begingroup\setlength{\fboxsep}{2.5pt}\colorbox{paper}{\color{pen}$\bm{#1}$}\endgroup}}
+\newcommand{\result}[1]{\begingroup\setlength{\fboxsep}{6pt}\colorbox{paper}{\color{pen}$\displaystyle #1$}\endgroup}
+\newcommand{\ip}[2]{\langle #1,#2\rangle}
+\begin{document}
+\section{Test}
+$\spot{\ip hk}\coloneqq a\qquad b\eqqcolon\result{a,b}$";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("highlight {ink:rgb {red:19, green:71, blue:63}, fill:rgb {red:204, green:255, blue:160}, pad:2500, heavy:true, display:false} arg"),"{yu}");
+    assert!(yu.contains("pad:6000, heavy:false, display:true} arg"));
+    assert!(
+        yu.contains("texmspot(inner(h,k)):=a wide b=:texmresult(lr(a,b))"),
+        "{yu}"
+    );
+    let output = render_latex(yu);
+    assert!(
+        output.contains(r"\colorbox[RGB]{204,255,160}")
+            && output.contains(r"\color[RGB]{19,71,63}")
+    );
+    assert!(
+        output.contains(r"\bm{") && output.contains(r"\coloneqq") && output.contains(r"\eqqcolon")
+    );
+    for changed in [
+        tex.replace("19, 71", "256, 71"),
+        tex.replace("CCFFA0", "unknown"),
+        tex.replace("2.5pt", "2em"),
+        tex.replace(r"\bm{#1}", r"\bm{#1} + x"),
+        tex.replace(r"\endgroup}", r"\endgroup\unknown}"),
+        tex.replace(r"\begingroup", "").replace(r"\endgroup", ""),
+    ] {
+        let failed = draft(&changed);
+        assert!(
+            failed["map"]["math"]["formulas"][0]["reason"].is_string(),
+            "{changed}"
+        );
+        assert!(
+            failed["map"]["math"]["definitions"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn aligned_equation_keeps_one_label_and_native_annotations() {
+    let tex = r"\section{Test}
+\begin{equation}\label{step}
+\begin{aligned}
+\underbrace{a+b}_{c}&\coloneqq \Big(x+y\Big)\\
+&\xrightarrow{f}\left\{z\middle|z>0\right\}
+\end{aligned}
+\end{equation}
+\eqref{step}";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(
+        yu.contains("$$:texref")
+            && yu.contains("underbrace(a+b,text=c) &:=")
+            && yu.contains(r"\ref:texref"),
+        "{yu}"
+    );
+    assert!(
+        yu.contains("xrightarrow(f)") && yu.contains("brace.l z mid z>0 brace.r"),
+        "{yu}"
+    );
+    assert!(render_latex(yu).contains(r"\underbrace"));
+    for bad in [
+        tex.replace("aligned}", "aligned}[l]"),
+        tex.replace(r"\xrightarrow", r"\xrightarrow[k]"),
+        tex.replace(r"\Big)", r"\big)"),
+    ] {
+        assert!(
+            draft(&bad)["map"]["math"]["formulas"][0]["reason"].is_string(),
+            "{bad}"
+        );
+    }
+}
+
+fn render_latex(yu: &str) -> String {
+    use std::{path::PathBuf, thread};
+    use yu_core::yumark::latex;
+    let main = PathBuf::from("main.yu");
+    let files = [(main.clone(), yu.into())].into();
+    thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(move || latex(&main, &files))
+        .unwrap()
+        .join()
+        .unwrap()
+        .unwrap_or_else(|e| panic!("{e}\n{yu}"))
+}
+
+#[test]
+fn a_line_initial_array_belongs_to_its_display_not_a_standalone_environment() {
+    for (open, close) in [(r"\[", r"\]"), ("$$", "$$")] {
+        let tex = format!(
+            r"\section{{Test}}
+before
+{open}
+\begin{{array}}{{l}}
+x,y\\
+z
+\end{{array}}
+{close}
+\begin{{equation}}
+x+y
+\end{{equation}}"
+        );
+        let d = draft(&tex);
+        assert!(
+            d["source"]
+                .as_str()
+                .unwrap()
+                .contains("$$ stack(x,y; z) $$")
+        );
+        let bad = tex.replace("{l}", "{ll}");
+        let d = draft(&bad);
+        let fs = &d["map"]["math"]["formulas"];
+        assert_eq!(fs[0]["reason"], "unsupported environment: array");
+        assert_eq!(fs[1]["kind"], "equation");
+        assert!(part(&bad, &fs[0], "").ends_with(close));
+    }
+}
+
+#[test]
+fn multiline_wrappers_keep_the_original_definition_bytes_and_scope() {
+    let tex = r"\definecolor{a}{HTML}{000000}
+\definecolor{b}{RGB}{200,210,220}
+\newcommand{\ip}[2]{% a comment with a closing brace }
+  \langle #1,
+  #2 \rangle}
+\newcommand{\focus}[1]{%
+  \begingroup
+  \setlength{\fboxsep}{2pt}%
+  \colorbox{b}{\color{a}$\bm{#1}$}%
+  \endgroup
+}
+\newcommand{\X}{x}
+\section{Test}
+$\focus{\ip h\X}$"
+        .replace('\n', "\r\n");
+    let d = draft(&tex);
+    let math = &d["map"]["math"];
+    let f = &math["formulas"][0];
+    assert!(f["reason"].is_null(), "{f}");
+    assert_eq!(
+        f["uses"][1]["inner"],
+        json!([
+            tex.find(r"\newcommand{\ip}").unwrap(),
+            tex.find("\r\n\\newcommand{\\focus}").unwrap()
+        ])
+    );
+    assert!(part(&tex, &math["definitions"][0], "").ends_with("\\endgroup\r\n}"));
+    assert_eq!(part(&tex, &f["uses"][2], ""), r"\X");
+}
+
+#[test]
+fn unnumbered_alignment_keeps_wide_gaps_and_the_original_call_offsets() {
+    let tex = r"\newcommand{\A}{a}
+\section{Test}
+\begin{align*}
+ &\A = b\\
+ &\qquad\le c .
+\end{align*}";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("&wide≤c.") && !yu.contains("$$:"), "{yu}");
+    let display = &d["map"]["math"]["formulas"][0];
+    assert_eq!(display["kind"], "display");
+    assert_eq!(part(tex, &display["uses"][0], ""), r"\A");
+    assert_eq!(part(yu, &display["uses"][0], "yu_"), "texmA");
+    assert!(render_latex(yu).contains(r"\qquad"));
+    let bad = draft(&tex.replace(r"\le", r"\unknown"));
+    assert!(bad["map"]["math"]["formulas"][0]["reason"].is_string());
 }

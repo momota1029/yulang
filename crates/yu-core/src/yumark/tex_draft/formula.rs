@@ -2,6 +2,7 @@
 //! evaluation occurs here. The only executable names come from lookup and
 //! the one parameter of an approved definition.
 mod alphabet;
+pub(super) mod ams;
 mod fences;
 mod symbols;
 #[cfg(test)]
@@ -13,12 +14,22 @@ pub(super) struct Translation {
     pub text: String,
     pub uses: Vec<Usage>,
     pub ams: std::collections::BTreeSet<&'static str>,
+    pub highlight: bool,
     pub normalized_size: bool,
     pub needs_single_token: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Target {
+    Highlight,
+    Value,
+    Unary,
+    Inner([usize; 2]),
+}
+
 #[derive(Debug)]
 pub(super) struct Usage {
+    pub inner: Option<[usize; 2]>,
     pub name: String,
     pub start: usize,
     pub end: usize,
@@ -32,7 +43,7 @@ pub(super) struct Usage {
 pub(super) fn translate(
     s: &str,
     parameter: bool,
-    lookup: &mut dyn FnMut(&str) -> Result<Option<u8>, String>,
+    lookup: &mut dyn FnMut(&str) -> Result<Option<Target>, String>,
 ) -> Result<Translation, String> {
     if s.len() > 4096 {
         return Err("math limit".into());
@@ -52,7 +63,7 @@ struct Formula<'s, 'f> {
     s: &'s str,
     at: usize,
     parameter: bool,
-    lookup: &'f mut dyn FnMut(&str) -> Result<Option<u8>, String>,
+    lookup: &'f mut dyn FnMut(&str) -> Result<Option<Target>, String>,
     out: Translation,
 }
 
@@ -67,6 +78,7 @@ enum End {
         prefix: Option<&'static str>,
     },
     Array,
+    Aligned,
 }
 
 const UNSUPPORTED: &str = "unsupported syntax";
@@ -98,7 +110,8 @@ impl<'s> Formula<'s, '_> {
     fn emit(&mut self, text: &str) {
         let out = &mut self.out.text;
         if out.ends_with(char::is_alphanumeric) && text.starts_with(char::is_alphanumeric)
-            || out.ends_with(['<', '>', '!']) && text == "="
+            || out.ends_with(['<', '>', '!', ':']) && text.starts_with('=')
+            || out.ends_with('=') && text.starts_with(':')
             || out.ends_with(['-', '=']) && text == ">"
             || out.ends_with('|') && text == "|"
         {
@@ -134,6 +147,7 @@ impl<'s> Formula<'s, '_> {
             self.space();
             let done = match end {
                 End::Formula => self.rest().is_empty(),
+                End::Aligned => self.rest().is_empty() || self.rest().starts_with(r"\\"),
                 End::Argument | End::Brace => self.consume("}"),
                 End::Dollar => self.consume("$"),
                 End::Fence { close, prefix } => self.close_fence(close, prefix, comma)?,
@@ -143,6 +157,26 @@ impl<'s> Formula<'s, '_> {
                 return (self.out.text.len() > start)
                     .then_some(())
                     .ok_or_else(|| UNSUPPORTED.into());
+            }
+            if end == End::Aligned && self.consume("&") {
+                self.alignment_point(start)?;
+                continue;
+            }
+            if matches!(
+                end,
+                End::Fence {
+                    prefix: Some("right"),
+                    ..
+                }
+            ) && self.take_command("middle")?
+            {
+                self.space();
+                if !(self.consume("|") || self.take_command("vert")?) {
+                    return Err("unsupported middle delimiter".into());
+                }
+                self.emit("mid");
+                self.out.normalized_size = true;
+                continue;
             }
             if self.consume(",") {
                 if end == End::Argument {
@@ -221,6 +255,8 @@ impl<'s> Formula<'s, '_> {
                 self.row(End::Brace, depth + 1)?;
                 self.emit(")");
             }
+            ':' if !single && self.consume("=") => self.emit(":="),
+            '=' if !single && self.consume(":") => self.emit("=:"),
             '0'..='9' => {
                 if !single {
                     self.at += self.rest().bytes().take_while(u8::is_ascii_digit).count();
@@ -261,29 +297,47 @@ impl<'s> Formula<'s, '_> {
         let name = &s[..n];
         self.at += n;
         let command = &self.s[start..self.at];
-        if let Some(arity) = (self.lookup)(name)? {
-            if arity > 1 || single && arity != 0 {
+        if let Some(target) = (self.lookup)(name)? {
+            let (callee, arity, inner) = match target {
+                Target::Value => (format!("texm{name}"), 0, None),
+                Target::Unary | Target::Highlight => (format!("texm{name}"), 1, None),
+                Target::Inner(span) => ("inner".into(), 2, Some(span)),
+            };
+            if single && arity != 0 {
                 return Err(format!("invalid argument: {command}"));
+            }
+            if inner.is_some() {
+                self.out.ams.insert("inner");
             }
             if arity == 0 {
                 self.emit("\\");
             }
-            self.emit("texm");
-            let yu_start = self.out.text.len() - 4;
-            self.out.text.push_str(name);
+            self.emit(&callee);
+            let yu_end = self.out.text.len();
             self.out.uses.push(Usage {
                 name: name.into(),
                 start,
                 end: self.at,
-                yu_start,
-                yu_end: self.out.text.len(),
+                yu_start: yu_end - callee.len(),
+                yu_end,
+                inner,
             });
             if arity == 0 {
                 self.emit(";");
             } else {
-                self.emit("(");
-                self.argument(depth + 1, false, command)?;
-                self.emit(")");
+                if matches!(target, Target::Highlight)
+                    && super::scan::group(self.rest(), '{', '}')
+                        .is_some_and(|(s, _)| s.contains(','))
+                {
+                    // A comma inside the colored box is not an argument separator.
+                    self.emit("(lr(");
+                    self.space();
+                    self.at += 1;
+                    self.row(End::Brace, depth + 1)?;
+                    self.emit("))");
+                } else {
+                    self.arguments(arity, depth, command)?;
+                }
             }
             return Ok(());
         }
@@ -309,7 +363,12 @@ impl<'s> Formula<'s, '_> {
             "lvert" | "lVert" | "langle" | "lfloor" | "lceil" => {
                 self.fence(command, None, depth)?
             }
-            "left" | "bigl" | "Bigl" | "biggl" | "Biggl" => self.sized_fence(name, depth)?,
+            "xrightarrow" | "xleftarrow" | "underbrace" | "overbrace" => {
+                self.annotation(name, depth)?
+            }
+            "left" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl" | "Biggl" => {
+                self.sized_fence(name, depth)?
+            }
             "operatorname" | "mathrm" | "mathcal" | "mathbb" | "mathsf" | "mathfrak" | "mathbf"
             | "boldsymbol" | "mathscr" | "begin" => self.simple_argument(name, command, depth)?,
             _ => return Err(format!("unsupported command: {command}")),
@@ -325,6 +384,10 @@ impl<'s> Formula<'s, '_> {
         command: &str,
     ) -> Result<(), String> {
         self.emit(name);
+        self.arguments(arity, depth, command)
+    }
+
+    fn arguments(&mut self, arity: usize, depth: usize, command: &str) -> Result<(), String> {
         self.emit("(");
         for i in 0..arity {
             if i > 0 {

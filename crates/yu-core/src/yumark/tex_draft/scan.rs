@@ -10,6 +10,10 @@ pub(super) fn group(s: &str, open: char, close: char) -> Option<(&str, &str)> {
             it.next();
             continue;
         }
+        if c == '%' {
+            it.find(|(_, c)| *c == '\n');
+            continue;
+        }
         if c == close && depth == 0 {
             return Some((&s[..i], &s[i + 1..]));
         }
@@ -235,6 +239,9 @@ pub(super) fn blocks(s: &str) -> Vec<Block<'_>> {
                 && let Some((_, body)) = command(raw, r"\begin")
                 && let Some(mut text) = body.trim_end().strip_suffix(&closing)
             {
+                if name == "align*" && raw.trim_start().starts_with(r"\begin{align*}") {
+                    b.kind = name;
+                }
                 if name == "equation" || statement(name).is_some() {
                     b.kind = name;
                 }
@@ -254,14 +261,28 @@ pub(super) fn blocks(s: &str) -> Vec<Block<'_>> {
                     b.statement.is_some() && b.statement != Some("proof") && !name.ends_with('*');
             }
         } else {
+            // An environment at the start of a line can belong to a display
+            // inside this paragraph. Keep it in the same item so an array is
+            // either translated whole or indexed as one unconverted formula.
+            let mut previous = line;
+            let mut display_end = end;
             while let Some(next) = lines.peek() {
-                if next.trim().is_empty()
-                    || heading(next).is_some()
-                    || command(next, r"\begin").is_some()
-                {
+                if next.trim().is_empty() || heading(next).is_some() {
                     break;
                 }
-                end += lines.next().unwrap().len();
+                if end >= display_end && matches!(previous.trim(), r"\[" | "$$") {
+                    let tail = s[end - previous.len()..].trim_start();
+                    // Bound lookahead on unmatched openers to the formula budget.
+                    let limit = tail.floor_char_boundary(4100.min(tail.len()));
+                    if let Some(f) = super::math::delimited(&tail[..limit]) {
+                        display_end = s.len() - tail.len() + f.raw.len();
+                    }
+                }
+                if end >= display_end && command(next, r"\begin").is_some() {
+                    break;
+                }
+                previous = lines.next().unwrap();
+                end += previous.len();
             }
             b.text = s[start..end].trim();
         }

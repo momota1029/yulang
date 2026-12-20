@@ -34,6 +34,9 @@ pub(crate) struct Formula {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Usage {
+    /// Original declaration when the call was lowered directly to inner(a,b).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inner: Option<[usize; 2]>,
     pub name: String,
     #[serde(flatten)]
     pub span: Span,
@@ -127,12 +130,19 @@ pub(super) fn verify(
                         .is_some_and(|tail| !tail.starts_with(|c: char| c.is_ascii_alphabetic()))
                 })
             || !tex[span.start..span.end].ends_with('}')
-            || !yu[span.yu_start..span.yu_end].starts_with(&format!("my {}{param} = '$", d.yu_name))
-            || !yu[span.yu_start..span.yu_end].ends_with('$')
+            || !yu[span.yu_start..span.yu_end]
+                .strip_prefix(&format!("my {}{param} = ", d.yu_name))
+                .is_some_and(|body| {
+                    body.starts_with("'$") && body.ends_with('$')
+                        || d.arity == 1
+                            && body.starts_with("highlight {")
+                            && body.ends_with("} arg")
+                            && d.uses.is_empty()
+                })
         {
             return Err("invalid math declaration");
         }
-        verify_uses(span, &d.uses, &known, tex, yu)?;
+        verify_uses(span, &d.uses, &known, tex, yu, blocks[0].start)?;
         if !known.insert(d.name.as_str()) {
             return Err("duplicate math declaration");
         }
@@ -161,7 +171,9 @@ pub(super) fn verify(
         let pair = |a: &str, b: &str| original.starts_with(a) && original.ends_with(b);
         let markers = match f.kind.as_str() {
             "inline" => pair("$", "$") && !original.starts_with("$$") || pair(r"\(", r"\)"),
-            "display" => pair("$$", "$$") || pair(r"\[", r"\]"),
+            "display" => {
+                pair("$$", "$$") || pair(r"\[", r"\]") || pair(r"\begin{align*}", r"\end{align*}")
+            }
             "equation" => {
                 original
                     .strip_prefix(r"\begin")
@@ -181,7 +193,7 @@ pub(super) fn verify(
             {
                 return Err("invalid Yumark formula delimiters");
             }
-            verify_uses(span, &f.uses, &known, tex, yu)?;
+            verify_uses(span, &f.uses, &known, tex, yu, blocks[0].start)?;
         }
         prev = span.end;
         last = span.yu_end;
@@ -195,24 +207,52 @@ fn verify_uses(
     known: &BTreeSet<&str>,
     tex: &str,
     yu: &str,
+    preamble_end: usize,
 ) -> Result<(), &'static str> {
     let output = &yu[owner.yu_start..owner.yu_end];
-    let mut sites = output.match_indices("texm").filter_map(|(i, _)| {
-        let tail = output[i + 4..].trim_start_matches(|c: char| c.is_ascii_alphabetic());
-        (!output[..i].ends_with(char::is_alphanumeric) && tail.starts_with([';', '(']))
-            .then_some(owner.yu_start + i)
+    // Match generated names in formula order. A quoted text atom is
+    // opaque, even when its contents look exactly like a macro call.
+    let mut quoted = false;
+    let mut sites = output.char_indices().filter_map(|(i, ch)| {
+        if ch == '"' {
+            quoted = !quoted;
+        }
+        if quoted || !matches!(ch, 't' | 'i') || output[..i].ends_with(char::is_alphanumeric) {
+            return None;
+        }
+        let rest = &output[i..];
+        (rest.starts_with("inner(")
+            || rest.strip_prefix("texm").is_some_and(|tail| {
+                tail.trim_start_matches(|c: char| c.is_ascii_alphabetic())
+                    .starts_with([';', '('])
+            }))
+        .then_some(owner.yu_start + i)
     });
     let mut last = (owner.start, owner.yu_start);
     for u in uses {
         let s = &u.span;
-        if !known.contains(u.name.as_str())
+        let callee = if let Some([start, end]) = u.inner {
+            if end > preamble_end
+                || !tex
+                    .get(start..end)
+                    .is_some_and(|decl| super::super::tex_draft::inner_decl(decl, &u.name))
+            {
+                return Err("invalid inner product declaration");
+            }
+            "inner".to_string()
+        } else {
+            if !known.contains(u.name.as_str()) {
+                return Err("invalid math usage");
+            }
+            format!("texm{}", u.name)
+        };
+        if sites.next() != Some(s.yu_start)
             || !owner.contains(s)
             || !s.valid(tex, yu)
             || s.start < last.0
             || s.yu_start < last.1
-            || sites.next() != Some(s.yu_start)
             || tex[s.start..s.end] != format!("\\{}", u.name)
-            || yu[s.yu_start..s.yu_end] != format!("texm{}", u.name)
+            || yu[s.yu_start..s.yu_end] != callee
             || tex[s.end..].starts_with(|c: char| c.is_ascii_alphabetic())
             || yu[s.yu_end..].starts_with(char::is_alphanumeric)
         {

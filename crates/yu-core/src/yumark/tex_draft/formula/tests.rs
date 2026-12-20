@@ -11,6 +11,7 @@ fn translates_math_tokens_without_accidental_names() {
         ("{x+y}^{i+1}", "lr(x+y)^(i+1)"),
         (r"\mathcal{TB}", "lr(𝒯 ℬ)"),
         ("x'_i+y_1z_2", "x^′_i+y_1 z_2"),
+        ("x:=y=:z: =w= :v", "x:=y=:z: =w= :v"),
         ("x<=y->z!=>w||x", "x< =y- >z! = >w| |x"),
         (r"\frac{(a,b)}{x_{i,j}}", "frac((a,b),x_(i,j))"),
         (r"\frac{\frac{x}{y}}{z}", "frac(frac(x,y),z)"),
@@ -23,7 +24,8 @@ fn translates_math_tokens_without_accidental_names() {
             r"\sup_{i\in I}\operatorname{op}_1",
             r#"limits("sup")_(i∈I)op("op")_1"#,
         ),
-        (r"in\mu\varphi x\circ y\coloneqq\infty", "i n μ φ x∘y≔∞"),
+        (r"in\mu\varphi x\circ y\coloneqq\infty", "i n μ φ x∘y:=∞"),
+        (r"a\eqqcolon b: =c= :d", "a=:b: =c= :d"),
         (r"\{x\mid x\in A\}", "lr(brace.l x mid x∈A brace.r)"),
         ("a/b", "a slash b"),
         (
@@ -47,8 +49,8 @@ fn usage_ranges_track_control_words_and_identifiers_only() {
     let s = r"  \mu x\F{#1\A}+\A";
     let t = translate(s, true, &mut |name| {
         Ok(match name {
-            "F" => Some(1),
-            "A" => Some(0),
+            "F" => Some(super::Target::Unary),
+            "A" => Some(super::Target::Value),
             _ => None,
         })
     })
@@ -64,7 +66,7 @@ fn usage_ranges_track_control_words_and_identifiers_only() {
         Err("unsupported syntax".into())
     });
     assert_eq!(failure.unwrap_err(), "unsupported syntax");
-    let overridden = translate(r"\mu", false, &mut |_| Ok(Some(0))).unwrap();
+    let overridden = translate(r"\mu", false, &mut |_| Ok(Some(super::Target::Value))).unwrap();
     assert_eq!(overridden.text, r"\texmmu;");
     assert_eq!(
         translate(r"\in", false, &mut |_| Err("cycle".into())).unwrap_err(),
@@ -76,7 +78,7 @@ fn usage_ranges_track_control_words_and_identifiers_only() {
 fn nested_arguments_are_rendered_as_math_and_not_host_expressions() {
     let body = translate("{#1}^2", true, &mut |_| Ok(None)).unwrap();
     assert_eq!(body.text, r"lr(\arg;)^2");
-    let mut lookup = |name: &str| Ok((name == "sq").then_some(1));
+    let mut lookup = |name: &str| Ok((name == "sq").then_some(super::Target::Unary));
     let call = translate(r"x\sq{\sq{f(a,b)}}", false, &mut lookup).unwrap();
     assert_eq!(call.text, "x texmsq(texmsq(f(a,b)))");
     for invalid in [r"\sq{x,y}", r"\sq{x", r"\sq()", r#"\sq{"x"}"#, r"\sq{#1}"] {
@@ -158,7 +160,7 @@ fn operators_and_vertical_pairs_keep_scripts_and_delimiters() {
         assert!(simple(invalid).is_err(), "{invalid}");
     }
     let hidden = translate(r"\lVert x\rVert", false, &mut |name| {
-        Ok((name == "rVert").then_some(0))
+        Ok((name == "rVert").then_some(super::Target::Value))
     });
     assert!(hidden.is_err());
 }

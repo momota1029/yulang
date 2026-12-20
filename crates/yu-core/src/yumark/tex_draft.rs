@@ -9,6 +9,7 @@ mod beamer;
 mod formula;
 mod inline;
 mod macros;
+pub(super) use macros::inner_decl;
 mod math;
 mod scan;
 mod slides;
@@ -55,7 +56,7 @@ pub(super) fn render(
             if slides || b.kind != "equation" {
                 return None;
             }
-            let translated = render.catalog.translate(b.text);
+            let translated = render.catalog.equation(b.text);
             b.numbered = translated.is_ok();
             Some(translated)
         })
@@ -233,6 +234,19 @@ impl Renderer<'_> {
             if b.numbered || name == "proof" {
                 out.push_str("\n}");
             }
+        } else if b.kind == "align*" {
+            let raw = b.original.trim();
+            let result = self.catalog.alignment(raw, "align*");
+            self.write_formula(
+                out,
+                math::Delimited {
+                    raw,
+                    inner: raw,
+                    kind: "display",
+                },
+                result,
+                "",
+            );
         } else if let Some(result) = equation {
             self.write_formula(
                 out,

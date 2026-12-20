@@ -6,6 +6,10 @@ impl Formula<'_, '_> {
     pub(super) fn sized_fence(&mut self, name: &str, depth: usize) -> Result<(), String> {
         let prefix = match name {
             "left" => "right",
+            "big" => "big",
+            "Big" => "Big",
+            "bigg" => "bigg",
+            "Bigg" => "Bigg",
             "bigl" => "bigr",
             "Bigl" => "Bigr",
             "biggl" => "biggr",
@@ -86,6 +90,7 @@ impl Formula<'_, '_> {
         if self.rest().is_empty() {
             return Err(format!("missing delimiter: {close}"));
         }
+        let saved = self.at;
         if let Some(name) = prefix {
             if !self.take_command(name)? {
                 return Ok(false);
@@ -94,6 +99,11 @@ impl Formula<'_, '_> {
         }
         let closed = self.take_delimiter(close)?
             || comma && (close == ")" && self.consume("]") || close == "]" && self.consume(")"));
+        if !closed && matches!(prefix, Some("big" | "Big" | "bigg" | "Bigg")) {
+            // Symmetric sizing commands can open a nested pair as well.
+            self.at = saved;
+            return Ok(false);
+        }
         if prefix.is_some() && !closed {
             return Err(format!("expected delimiter: {close}"));
         }
@@ -108,7 +118,7 @@ impl Formula<'_, '_> {
         }
     }
 
-    fn take_command(&mut self, name: &str) -> Result<bool, String> {
+    pub(super) fn take_command(&mut self, name: &str) -> Result<bool, String> {
         if let Some(tail) = self
             .rest()
             .strip_prefix('\\')

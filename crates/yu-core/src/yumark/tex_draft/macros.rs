@@ -1,8 +1,9 @@
 //! Closed, literal declarations only. Resolve dependencies lazily and emit
 //! only the transitive closure of calls in successfully converted formulas.
+mod pattern;
 use super::super::tex_map::math::{Definition, Formula, Span, Usage};
 use super::{
-    formula::{self, Translation},
+    formula::{self, Target, Translation},
     scan::{group, literal_environment},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub(super) struct Catalog<'a> {
     declarations: BTreeMap<&'a str, Result<Decl<'a>, String>>,
+    colors: BTreeMap<&'a str, Option<[u8; 3]>>,
     cache: BTreeMap<String, Result<Translation, String>>,
     active: BTreeSet<String>,
     costs: BTreeMap<String, (usize, usize)>,
@@ -55,8 +57,25 @@ impl<'a> Catalog<'a> {
             }
             let global = scope.groups == 0 && scope.conditionals == 0;
             scope.observe(line);
-            while let Some((name, decl, tail)) = declaration(line, end) {
-                let decl = if global {
+            loop {
+                if let Some(tail) = catalog.read_color(line, global) {
+                    line = tail.trim_start();
+                    continue;
+                }
+                let Some((name, decl, tail)) = declaration(line, end) else {
+                    break;
+                };
+                // Keep observing each physical line for nested definitions.
+                // Only extend an incomplete, braced body, and borrow the
+                // source directly so usage offsets still include comments.
+                let decl = if global && decl.is_err() && scope.groups > 0 && tail.is_empty() {
+                    let start = end - line.len();
+                    let limit = preamble.floor_char_boundary((end + 4096).min(preamble.len()));
+                    match declaration(&preamble[start..limit], limit) {
+                        Some((key, Ok(d), _)) if key == name && d.at <= end && d.end > end => Ok(d),
+                        _ => decl,
+                    }
+                } else if global {
                     decl
                 } else {
                     Err(format!("unsupported macro: \\{name}"))
@@ -72,6 +91,23 @@ impl<'a> Catalog<'a> {
         catalog
     }
 
+    pub fn declared(&self, name: &str) -> bool {
+        self.declarations.contains_key(name)
+    }
+
+    pub fn equation(&mut self, s: &str) -> Result<Translation, String> {
+        if !s.starts_with(r"\begin{aligned}") {
+            return self.translate(s);
+        }
+        self.alignment(s, "aligned")
+    }
+
+    pub fn alignment(&mut self, s: &str, env: &str) -> Result<Translation, String> {
+        let mut body = formula::ams::aligned(s, env, &mut |name| self.lookup(name))?;
+        self.check_calls(s, &mut body)?;
+        Ok(body)
+    }
+
     pub fn translate(&mut self, s: &str) -> Result<Translation, String> {
         let mut body = formula::translate(s, false, &mut |name| self.lookup(name))?;
         self.check_calls(s, &mut body)?;
@@ -85,6 +121,9 @@ impl<'a> Catalog<'a> {
         let mut depth = 0;
         let mut bytes = out.text.len();
         for u in &out.uses {
+            if u.inner.is_some() {
+                continue;
+            }
             let body = self.cache[&u.name].as_ref().unwrap();
             out.ams.extend(&body.ams);
             out.normalized_size |= body.normalized_size;
@@ -108,16 +147,26 @@ impl<'a> Catalog<'a> {
         Ok((depth, bytes))
     }
 
-    fn lookup(&mut self, name: &str) -> Result<Option<u8>, String> {
+    fn lookup(&mut self, name: &str) -> Result<Option<Target>, String> {
         let Some(decl) = self.declarations.get(name) else {
             return Ok(None);
         };
         let decl = decl.clone()?;
+        let target = match decl.arity {
+            0 => Target::Value,
+            1 => Target::Unary,
+            2 if self.inner(decl.body) => return Ok(Some(Target::Inner([decl.start, decl.end]))),
+            _ => return Err(format!("unsupported macro: \\{name}")),
+        };
+        let resolved = |t: &Translation| {
+            Some(if t.highlight {
+                Target::Highlight
+            } else {
+                target
+            })
+        };
         if let Some(result) = self.cache.get(name) {
-            return result
-                .as_ref()
-                .map(|_| Some(decl.arity))
-                .map_err(Clone::clone);
+            return result.as_ref().map(resolved).map_err(Clone::clone);
         }
         if self.active.len() >= 16 {
             return Err("math limit".into());
@@ -125,7 +174,16 @@ impl<'a> Catalog<'a> {
         if !self.active.insert(name.to_owned()) {
             return Err(format!("cyclic macro: \\{name}"));
         }
-        let translated = if decl.operator {
+        let translated = if decl.arity == 1
+            && let Some(text) = self.highlight(decl.body)
+        {
+            Ok(Translation {
+                text,
+                highlight: true,
+                ams: ["highlight"].into(),
+                ..Translation::default()
+            })
+        } else if decl.operator {
             operator(decl.body).ok_or_else(|| format!("unsupported macro: \\{name}"))
         } else {
             formula::translate(decl.body, decl.arity == 1, &mut |n| self.lookup(n))
@@ -139,10 +197,7 @@ impl<'a> Catalog<'a> {
         if translated.is_ok() {
             self.order.push(name.to_owned());
         }
-        let result = translated
-            .as_ref()
-            .map(|_| Some(decl.arity))
-            .map_err(Clone::clone);
+        let result = translated.as_ref().map(resolved).map_err(Clone::clone);
         self.cache.insert(name.to_owned(), translated);
         result
     }
@@ -168,10 +223,15 @@ impl<'a> Catalog<'a> {
             let yu_start = out.len();
             let yu_name = format!("texm{name}");
             let arg = if d.arity == 1 { " arg" } else { "" };
-            out.push_str(&format!("my {yu_name}{arg} = '$"));
+            out.push_str(&format!("my {yu_name}{arg} = "));
+            if !body.highlight {
+                out.push_str("'$");
+            }
             let uses = usages(body, d.at, out.len());
             out.push_str(&body.text);
-            out.push('$');
+            if !body.highlight {
+                out.push('$');
+            }
             defs.push(Definition {
                 name: name.clone(),
                 yu_name,
@@ -195,6 +255,7 @@ pub(super) fn usages(body: &Translation, at: usize, yu: usize) -> Vec<Usage> {
         .iter()
         .map(|u| Usage {
             name: u.name.clone(),
+            inner: u.inner,
             span: Span {
                 start: at + u.start,
                 end: at + u.end,
@@ -246,12 +307,13 @@ impl Scope {
                     while let Some(c) = iter.next_if(char::is_ascii_alphabetic) {
                         name.push(c);
                     }
-                    if self.groups == 0 {
+                    if name == "begingroup" {
+                        self.groups += 1;
+                    } else if self.groups == 0 {
                         match name.as_str() {
                             "fi" => self.conditionals = self.conditionals.saturating_sub(1),
                             "if" | "iftrue" | "iffalse" | "ifx" | "ifnum" | "ifdim"
                             | "ifdefined" | "ifcase" | "ifcsname" => self.conditionals += 1,
-                            "begingroup" => self.groups += 1,
                             _ => {}
                         }
                     } else if name == "endgroup" {
@@ -265,7 +327,7 @@ impl Scope {
 }
 
 // A known but unsupported redefinition must shadow a built-in spelling.
-// The declaration and its body are slices of a single physical line.
+// The declaration and its body are slices of the original input.
 fn declaration(line: &str, end: usize) -> Option<(&str, Result<Decl<'_>, String>, &str)> {
     let s = line.strip_prefix('\\')?;
     let (cmd, tail) = s.split_at(s.bytes().take_while(u8::is_ascii_alphabetic).count());
@@ -313,7 +375,7 @@ fn declaration(line: &str, end: usize) -> Option<(&str, Result<Decl<'_>, String>
     let decl = if body.len() > 4096 || name.len() > 128 {
         Err("math limit".into())
     } else if symbol
-        || !matches!(count, "0" | "1")
+        || !matches!(count, "0" | "1" | "2")
         || !matches!(cmd, "newcommand" | "renewcommand" | "DeclareMathOperator")
         || operator && (count != "0" || s[cmd.len()..].starts_with('*'))
     {
@@ -324,9 +386,13 @@ fn declaration(line: &str, end: usize) -> Option<(&str, Result<Decl<'_>, String>
             end: end - after.len(),
             at: end - after.len() - 1 - body.len(),
             body,
-            arity: u8::from(count == "1"),
+            arity: count.as_bytes()[0] - b'0',
             operator,
         })
     };
     Some((name, decl, after))
+}
+
+pub(in super::super) fn inner_decl(tex: &str, name: &str) -> bool {
+    matches!(declaration(tex, tex.len()), Some((key, Ok(d), "")) if key == name && d.arity == 2 && Catalog::default().inner(d.body))
 }
