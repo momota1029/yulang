@@ -788,6 +788,37 @@ impl Driver<'_> {
                 Data::Function(definition)
             })
         } else {
+            // A direct module lambda is a published function value even
+            // though the declaration has no syntactic argument stages.
+            let owner = node.parent().and_then(|p| {
+                if p.kind() == K::Statement {
+                    p.parent()
+                } else {
+                    Some(p)
+                }
+            });
+            if position.is_some()
+                && owner.is_some_and(|p| {
+                    p.kind() == K::Root
+                        || (p.kind() == K::IndentedStatementBlock
+                            && p.parent().is_some_and(|m| m.kind() == K::ModDeclaration))
+                })
+                && let Some(lambda) = if body.kind() == K::LambdaExpression {
+                    Some(body.clone())
+                } else if body.kind() == K::OperatorChain {
+                    one(&body, K::LambdaExpression).ok()
+                } else {
+                    None
+                }
+            {
+                reads.case_choices = Some(dependencies::CaseChoices::default());
+                reads.scan(&lambda, &name, &|_| false);
+                if let Some(choices) = reads.case_choices.take() {
+                    for pattern in choices.patterns {
+                        self.check_ordinary_choice(&pattern)?;
+                    }
+                }
+            }
             Rhs::Initializer {
                 body,
                 result,

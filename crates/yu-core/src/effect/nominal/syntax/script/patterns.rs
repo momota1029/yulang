@@ -77,9 +77,30 @@ impl Driver<'_> {
     // §3b.6. A guard and its body have one lexical interface, even
     // when a particular subject can never match an alternative.
     pub(super) fn check_ordinary_choice(&self, pat: &Node) -> Check<()> {
-        self.ordinary_choice_names(pat, CHOICE_CHECK_DEPTH)
-            .and_then(|names| names.issue)
-            .map_or(Ok(()), Err)
+        let names = if pat
+            .first_child()
+            .is_some_and(|n| n.kind() == K::ListPattern)
+        {
+            self.ordinary_list_names(pat)
+        } else {
+            self.ordinary_choice_names(pat, CHOICE_CHECK_DEPTH)
+        };
+        names.and_then(|names| names.issue).map_or(Ok(()), Err)
+    }
+
+    // A list arm is recognized only at the root by the ordinary case
+    // dispatcher. Use the same front, rest, and back subpatterns as the
+    // runtime, without pretending that a list nested in a product works.
+    fn ordinary_list_names(&self, pat: &Node) -> Option<ChoiceNames> {
+        let plan = lists::pattern::Plan::read(pat).ok()?;
+        let mut names = ChoiceNames::default();
+        for (_, part) in plan.parts {
+            names.include(
+                self.ordinary_choice_names(&part, CHOICE_CHECK_DEPTH - 1)?,
+                &part,
+            );
+        }
+        Some(names)
     }
 
     // None leaves the entire pattern to its existing checker. In

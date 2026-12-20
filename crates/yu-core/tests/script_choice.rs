@@ -145,6 +145,49 @@ record_choice({point:7,z:5})"#;
 }
 
 #[test]
+fn list_choice_names_are_checked_without_invoking_the_function() {
+    let lib = Prelude::standard().unwrap();
+    for (arm, value) in [
+        ("[(y | z)]", "[7]"),
+        ("[..tail, (y | z)]", "[6,7]"),
+        ("[..(y | z)]", "[6,7]"),
+        ("[((y | z), _)]", "[(7,0)]"),
+    ] {
+        let body = format!("pub f x = case x:\n    {arm} -> 1\n    _ -> 9");
+        let start = body.find("y | z").unwrap();
+        for tail in ["0".to_owned(), format!("f({value})")] {
+            let source = format!("{body}\n{tail}");
+            for issue in [
+                compile(&source).err().unwrap(),
+                lib.inspect_script(source.clone().into()).err().unwrap(),
+            ] {
+                assert_eq!(issue.cause, Cause::AlternativeBindings, "{source}");
+                assert_eq!(issue.range, start..start + "y | z".len());
+            }
+        }
+    }
+
+    let source = r#"pub f x = case x:
+    [(y | y)] if {say y; y > 0} -> y
+    [y,..] -> 4
+    _ -> 9
+f([5])
+f([-1])
+f([1,2])"#;
+    let (roots, stdout) = run(source);
+    assert_eq!(roots, ["5", "4", "4"]);
+    assert_eq!(stdout, "5\n-1\n");
+
+    let nested = "pub f x = case x:\n    ([(y | z)], _) -> 1\n    _ -> 9\nf(([7],0))";
+    let issue = compile(nested).err().unwrap();
+    assert_eq!(
+        issue.cause,
+        Cause::Unsupported(yu_syntax::SyntaxKind::ListPattern)
+    );
+    assert_eq!(&nested[issue.range], "[(y | z)]");
+}
+
+#[test]
 fn ordinary_choice_checks_do_not_change_qualified_nominal_patterns() {
     let regular =
         "pub f x = case x:\n    opt::just y -> y\n    opt::nil -> 9\n(f(opt::just 5), f(opt::nil))";
@@ -157,6 +200,30 @@ fn ordinary_choice_checks_do_not_change_qualified_nominal_patterns() {
         Cause::Unsupported(yu_syntax::SyntaxKind::Pattern)
     );
     assert_eq!(&nested[issue.range], "(y, 0) | (0, y)");
+}
+
+#[test]
+fn directly_bound_lambdas_check_cases_without_an_invocation() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "pub f = \\x -> case x:\n    y | z -> 1\n    _ -> 9\n0",
+        "mod a:\n    pub f = \\x -> case x:\n        y | z -> 1\n        _ -> 9\n0",
+    ] {
+        let start = source.find("y | z").unwrap();
+        for issue in [
+            compile(source).err().unwrap(),
+            lib.inspect_script(source.into()).err().unwrap(),
+        ] {
+            assert_eq!(issue.cause, Cause::AlternativeBindings);
+            assert_eq!(issue.range, start..start + "y | z".len());
+        }
+    }
+    let valid = r#"pub f = \x -> case x:
+    (y, _) | (_, y) if {say y; y > 0} -> y
+    _ -> 9
+f((-1,2))
+f((3,0))"#;
+    assert_eq!(run(valid), (vec!["9".into(), "3".into()], "-1\n3\n".into()));
 }
 
 #[test]

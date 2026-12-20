@@ -57,8 +57,8 @@ pub(super) struct CaseChoices {
 
 impl CaseChoices {
     fn record(&mut self, alt: &Node) {
-        // Stay on the ordinary product grammar. In particular, never
-        // cross a default expression, constructor tail, or lambda.
+        // Stay on ordinary product and list pattern paths. Never cross
+        // a default expression, constructor tail, or lambda.
         let mut pattern = None;
         for node in alt.ancestors().skip(1).take(128) {
             match node.kind() {
@@ -66,7 +66,9 @@ impl CaseChoices {
                 K::PatternAlternationTail
                 | K::ParenthesizedPattern
                 | K::RecordPattern
-                | K::RecordPatternField => (),
+                | K::RecordPatternField
+                | K::ListPattern
+                | K::ListPatternSpreadItem => (),
                 K::CaseArm => {
                     if let Some(pat) = pattern
                         && node.first_child().as_ref() == Some(&pat)

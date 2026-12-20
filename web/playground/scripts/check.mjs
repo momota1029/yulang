@@ -321,6 +321,16 @@ for (const tail of ["0", "f((7,0))"]) {
     assert.equal(error.start, innerChoiceAt);
     assert.equal(error.end, innerChoiceAt + "y | z".length);
 }
+const directlyBoundChoice = String.raw`pub f = \x -> case x:
+    y | z -> 1
+    _ -> 9
+0`;
+const directlyBoundIssue = run(directlyBoundChoice).error;
+assert.equal(directlyBoundIssue.message, "AlternativeBindings");
+assert.equal(directlyBoundIssue.start, directlyBoundChoice.indexOf("y | z"));
+assert.equal(directlyBoundIssue.end, directlyBoundIssue.start + "y | z".length);
+assert.deepEqual(run(directlyBoundChoice.replace("y | z", "y | y").replace("\n0", "\nf 7")).roots, ["1"]);
+
 const nestedChoiceGuard = run(`pub f x = case x:
     (((y, 0) | (0, y)), n) if {say y; y > 0} -> y + n
     _ -> 9
@@ -329,6 +339,27 @@ f(((-1,0),2))`);
 assert.equal(nestedChoiceGuard.error, null);
 assert.deepEqual(nestedChoiceGuard.roots, ["7", "9"]);
 assert.equal(nestedChoiceGuard.stdout, "5\n-1\n");
+
+const dormantListChoice = `pub f x = case x:
+    [..tail, (y | z)] -> 1
+    _ -> 9`;
+const listChoiceAt = dormantListChoice.indexOf("y | z");
+for (const tail of ["0", "f([6,7])"]) {
+    const { error } = run(dormantListChoice + "\n" + tail);
+    assert.equal(error.message, "AlternativeBindings");
+    assert.equal(error.start, listChoiceAt);
+    assert.equal(error.end, listChoiceAt + "y | z".length);
+}
+const listChoiceGuard = run(`pub f x = case x:
+    [(y | y)] if {say y; y > 0} -> y
+    [y,..] -> 4
+    _ -> 9
+f([5])
+f([-1])
+f([1,2])`);
+assert.equal(listChoiceGuard.error, null);
+assert.deepEqual(listChoiceGuard.roots, ["5", "4", "4"]);
+assert.equal(listChoiceGuard.stdout, "5\n-1\n");
 
 const defaults = run(`act ask:
     our get: () -> int
