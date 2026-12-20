@@ -715,11 +715,12 @@ impl Driver<'_> {
                         let Cause::Duplicate(name) = &e.cause else {
                             return Err(e);
                         };
-                        if position.is_none()
-                            || reads.recursive
-                            || !result.as_ref().is_some_and(primitive_scalar_annotation)
-                            || !node
-                                .ancestors()
+                        let linked_declaration = self
+                            .link
+                            .zip(position)
+                            .is_some_and(|(link, i)| !link.flat && link.at(i).is_declaration(node));
+                        let root_declaration = || {
+                            node.ancestors()
                                 .skip(1)
                                 .find(|n| {
                                     matches!(
@@ -733,6 +734,13 @@ impl Driver<'_> {
                                     )
                                 })
                                 .is_some_and(|n| n.kind() == K::Root)
+                        };
+                        if position.is_none()
+                            || reads.recursive
+                            || !result.as_ref().is_some_and(primitive_scalar_annotation)
+                            // Local declarations can inherit a position,
+                            // but are not the linked item at that position.
+                            || !(linked_declaration || root_declaration())
                         {
                             return Err(e);
                         }

@@ -1024,6 +1024,10 @@ impl Link {
 }
 
 impl<'a> At<'a> {
+    pub fn is_declaration(self, site: &Node) -> bool {
+        self.link.items.get(self.position) == Some(site)
+    }
+
     pub fn has_module(self, name: &str) -> bool {
         self.scope().has_module(name)
     }

@@ -493,6 +493,40 @@ compact(3)(true)"#;
 }
 
 #[test]
+fn lambda_scalar_stages_shadow_like_nested_lambdas() {
+    let source = r#"pub f = \x x -> x
+pub typed = \(x:int) (x:bool) -> x
+pub explicit = \x -> \x -> x
+f ({say "first"; 1}) ({say "second"; true})
+typed 2 false
+explicit false 9"#;
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("f".into(), Some("any -> 'a -> 'a".into())),
+            ("typed".into(), Some("int -> bool -> bool".into())),
+            ("explicit".into(), Some("any -> 'a -> 'a".into())),
+        ]
+    );
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 32).unwrap(), ["true", "false", "9"]);
+    assert_eq!(out, b"first\nsecond\n");
+    for duplicate in [
+        r#"my f = \(x,x) -> x
+f (1,true)"#,
+        r#"pub f = \&r x x -> x
+0"#,
+    ] {
+        assert_eq!(
+            compile(duplicate).err().unwrap().cause,
+            Cause::Duplicate("x".into())
+        );
+    }
+}
+
+#[test]
 fn local_product_binders_must_be_distinct_before_specialization() {
     for source in [
         "our go p = {my (x,x) = p; x}\n0",

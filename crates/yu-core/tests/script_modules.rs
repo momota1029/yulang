@@ -59,6 +59,84 @@ fn lexical_parents_and_qualified_exports_are_distinct() {
 }
 
 #[test]
+fn linked_curried_scalar_results_are_checked_after_shadowing() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"mod child:
+    pub f (x:int) (x:bool): bool = x
+    pub alpha (x:int) (y:bool): bool = y
+child::f ({say "first"; 1}) ({say "second"; true})
+child::alpha 2 false"#;
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("child::f".into(), Some("int -> bool -> bool".into())),
+            ("child::alpha".into(), Some("int -> bool -> bool".into())),
+        ]
+    );
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 32).unwrap(), ["true", "false"]);
+    assert_eq!(out, b"first\nsecond\n");
+
+    let wrong = r#"mod child:
+    pub f (x:int) (x:bool): int = x
+0"#;
+    let issue = compile(wrong).err().unwrap();
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+    assert_eq!(issue.range.start, wrong.rfind("= x").unwrap() + 2);
+    for source in [
+        "mod child:\n    pub f(x:int,x:bool):bool=x\n0",
+        "mod child:\n    pub f (x:int) (x:bool):bool = if x: true else: f 0 true\n0",
+        "mod child:\n    pub f (x:int) (x:bool):bool = g 0\n    pub g (z:int):bool = f z true\n0",
+        "mod child:\n    pub f() = {my g (x:int) (x:bool):bool=x; g 1 true}\nchild::f()",
+    ] {
+        assert_eq!(
+            compile(source).err().unwrap().cause,
+            Cause::Duplicate("x".into()),
+            "{source}",
+        );
+    }
+}
+
+#[test]
+fn file_module_curried_scalar_results_use_the_original_binding() {
+    let dir = std::env::temp_dir().join(format!("yu-file-curried-scalar-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let file = dir.join("child.yu");
+    let entry = dir.join("main.yu");
+    let src = "mod child;\nchild::f 1 true";
+    fs::write(&entry, src).unwrap();
+    fs::write(&file, "pub f (x:int) (x:bool):bool = x").unwrap();
+    let lib = Prelude::standard().unwrap();
+    assert_eq!(
+        lib.compile_at(src.into(), Some(&entry), false)
+            .unwrap()
+            .run(&mut Vec::new(), 16)
+            .unwrap(),
+        ["true"]
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["check", "--types-full"])
+        .arg(&entry)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    assert_eq!(output.stdout, b"child::f: int -> bool -> bool\n");
+
+    let dormant = "mod child;\n0";
+    let wrong = "pub f (x:int) (x:bool):int = x";
+    fs::write(&file, wrong).unwrap();
+    let issue = lib
+        .compile_at(dormant.into(), Some(&entry), false)
+        .err()
+        .unwrap();
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+    assert_eq!(issue.source.as_deref(), Some(file.as_path()));
+    assert_eq!(&wrong[issue.range], "x");
+}
+
+#[test]
 fn transitive_initialization_across_modules_uses_the_ordinary_graph() {
     assert_eq!(run("my a=m::f 41\nmod m:\n    pub f x=x+1\na"), ["42"]);
     let src = "my answer=m::f 40\nmod m:\n    pub f x=x+offset\n    my offset=1+1\nanswer";

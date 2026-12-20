@@ -23,6 +23,57 @@ pub(super) fn parameters(lambda: &Node) -> impl Iterator<Item = Parameter> + use
 }
 
 pub(super) fn validate(lambda: &Node) -> Check<()> {
+    match distinct_parameters(lambda) {
+        Err(issue)
+            if matches!(issue.cause, Cause::Duplicate(_))
+                && lambda.kind() == K::LambdaExpression
+                && parameters(lambda).all(ordinary_scalar_stage) =>
+        {
+            // §3.4. These independent stages are nested lambdas:
+            // a later scalar binder may shadow an earlier one.
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+fn ordinary_scalar_stage(param: Parameter) -> bool {
+    match param {
+        Parameter::Name(token) => {
+            !token.text().starts_with('&') && !matches!(token.text(), "true" | "false")
+        }
+        Parameter::Pattern(pat) => {
+            let Some(pat) = bindings::parameter_pattern(pat) else {
+                return false;
+            };
+            let mut parts = pat.children();
+            let Some(head) = parts.next() else {
+                return false;
+            };
+            if head.kind() != K::IdentifierPattern
+                || !tokens(&head).map(|t| t.kind()).eq([K::Identifier])
+                || identifier(&head).is_ok_and(|name| {
+                    name.starts_with('&') || matches!(name.as_str(), "true" | "false")
+                })
+            {
+                return false;
+            }
+            match parts.next() {
+                None => true,
+                Some(ann) if ann.kind() == K::PatternTypeAnnotation && parts.next().is_none() => {
+                    one(&ann, K::TypeExpression).is_ok_and(|ty| {
+                        ty.first_child().is_none()
+                            && tokens(&ty).map(|t| t.kind()).eq([K::Identifier])
+                            && identifier(&ty).is_ok_and(|name| Base::from_name(&name).is_some())
+                    })
+                }
+                _ => false,
+            }
+        }
+    }
+}
+
+fn distinct_parameters(lambda: &Node) -> Check<()> {
     let mut bound = HashSet::new();
     let mut params = parameters(lambda).peekable();
     if params.peek().is_none() {

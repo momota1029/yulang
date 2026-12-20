@@ -267,6 +267,30 @@ assert.equal(
     'Duplicate("x")',
 );
 
+const linkedScalarStages = run(`mod child:
+    pub f (x:int) (x:bool): bool = x
+child::f ({say "first"; 1}) ({say "second"; true})`);
+assert.equal(linkedScalarStages.error, null);
+assert.deepEqual(linkedScalarStages.types, [["child::f", "int -> bool -> bool"]]);
+assert.deepEqual(linkedScalarStages.roots, ["true"]);
+assert.equal(linkedScalarStages.stdout, "first\nsecond\n");
+assert.equal(
+    run("mod child:\n    pub f (x:int) (x:bool): int = x\n0").error.message,
+    "InconsistentTypes",
+);
+
+const shadowingLambda = run(String.raw`pub f = \x x -> x
+pub typed = \(x:int) (x:bool) -> x
+f ({say "first"; 1}) ({say "second"; true})
+typed 2 false`);
+assert.equal(shadowingLambda.error, null);
+assert.deepEqual(shadowingLambda.types, [
+    ["f", "any -> 'a -> 'a"],
+    ["typed", "int -> bool -> bool"],
+]);
+assert.deepEqual(shadowingLambda.roots, ["true", "false"]);
+assert.equal(shadowingLambda.stdout, "first\nsecond\n");
+
 const dormantChoice = `pub pick x = case x:
     (y, 0) | (1, z) -> 1
     _ -> 9`;
