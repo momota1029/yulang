@@ -26,6 +26,17 @@ python3 -B tools/script-time/compare.py target/float-baseline target/release --c
 [分割読込みの検証記録](../../notes/verification/2026-12-20-file-fold.md) では
 同じバイナリを両方に指定し、読込み方法による差を測った。
 
+## グループ集計
+
+`--groups` では両方のビルドで [分割読込みと行数の集計](group-timing.yu)、
+[整数 2 列の集計](../../examples/16_grouped_file.yu) を 1 プロセスで順に実行する。
+入力は 100 万行。行数、文字数、1,000 組すべての件数と合計、全体の件数と合計を照合する。
+[検証記録](../../notes/verification/2026-12-20-file-groups.md) に測定範囲と結果を示す。
+
+```sh
+python3 -B tools/script-time/lines.py path/to/baseline/yulang target/release/yulang --groups --cpu 8
+```
+
 ## 2026-12-14 の結果
 
 `df547446b` と `f7da8e800` を同じ条件で再計測した。
