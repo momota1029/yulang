@@ -1,0 +1,19 @@
+--- run.sh
++++ run.sh
+@@ -11,3 +11,3 @@
+     [[ -s "$path" ]]
+-    ln -s "$path" "$YUMARK_FONTS/$font.otf"
++    [[ -e "$YUMARK_FONTS/$font.otf" ]] || ln -s "$path" "$YUMARK_FONTS/$font.otf"
+ done
+@@ -28,2 +28,4 @@
+ (out/'flat.yu').write_text((out/'record.yu').read_text().replace('if x > y: c+y else: c-x','c+y-x'))
++(out/'fields.yu').write_text("my cost row = row.a+row.b+row.c+row.d+row.e+row.f+row.g+row.h\n"
++                             + "cost {a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8,more:9}\n"*256)
+ PY
+@@ -31,4 +33,4 @@
+         examples/1[0-3]*.yu "$OUT/many.yu" "$OUT/record.yu"
+-        examples/21_streaming_fit.yu examples/22_variable_fit.yu "$OUT/flat.yu")
+-[[ ${#inputs[@]} == 20 ]]
++        examples/21_streaming_fit.yu examples/22_variable_fit.yu "$OUT/flat.yu" "$OUT/fields.yu")
++[[ ${#inputs[@]} == 21 ]]
+ [[ -x "$OUT/base" && -x "$OUT/timed" ]]
