@@ -5,7 +5,7 @@ use super::*;
 use super::super::branch::decision::pattern::{
     Atom, Pattern, alternatives, case_annotation, ungroup,
 };
-use lists::pattern::{LengthSet, Plan};
+use lists::pattern::{Coverage, Plan};
 use std::collections::{BTreeMap, BTreeSet};
 mod coverage;
 pub(super) use coverage::Candidates;
@@ -445,7 +445,7 @@ impl Driver<'_> {
         }
         let mut rows = Vec::new();
         let mut fallback = Data::Never(None);
-        let mut lengths = LengthSet::default();
+        let mut coverage = Coverage::default();
         let view = if let Data::ListView(xs) = &subject {
             Some(xs.as_ref())
         } else {
@@ -480,11 +480,23 @@ impl Driver<'_> {
                 if plans.len() > 1 {
                     self.check_list_choices(&pat, &plans)?;
                 }
+                if view.is_none() && guard.is_none() {
+                    for plan in &plans {
+                        coverage.add_bit(self, plan);
+                    }
+                }
                 let (mut found, _) = self.first_choice(&pat, plans, |d, plan, _| {
-                    d.list_choice(env, &subject, &plan, &pat, guard.is_none(), &mut lengths)
-                        .map(|m| (m, pat.clone()))
+                    d.list_choice(
+                        env,
+                        &subject,
+                        &plan,
+                        &pat,
+                        guard.is_none(),
+                        &mut coverage.lengths,
+                    )
+                    .map(|m| (m, pat.clone()))
                 })?;
-                found.total = lengths.full();
+                found.total = coverage.lengths.full();
                 covered |= found.total && guard.is_none();
                 found
             } else {
@@ -529,6 +541,9 @@ impl Driver<'_> {
             self.steps.push(Step::Jump(usize::MAX));
             self.patch(branch);
             rows.push((branch, skip, value));
+        }
+        if !covered && is_list && view.is_none() {
+            covered = coverage.full();
         }
         if !covered {
             if !matches!(subject, Data::Record(..) | Data::Tuple(_)) {
@@ -671,7 +686,7 @@ impl Driver<'_> {
         plan: &Plan,
         site: &Node,
         unguarded: bool,
-        lengths: &mut LengthSet,
+        lengths: &mut lists::pattern::LengthSet,
     ) -> Check<Match> {
         let inspected = if let Data::ListView(xs) = subject {
             xs.as_ref()

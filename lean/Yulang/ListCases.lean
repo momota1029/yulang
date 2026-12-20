@@ -21,6 +21,36 @@ def Test.width (p : Test) := p.front + p.back
 def Test.fits (p : Test) (k : Nat) :=
   if p.spread then decide (p.width ≤ k) else decide (p.width = k)
 
+/-- Front offsets are zero-based; back offsets count from one. -/
+inductive EndOffset where
+  | front : Nat → EndOffset
+  | back : Nat → EndOffset
+
+def EndOffset.index (q : EndOffset) (len : Nat) : Nat :=
+  match q with
+  | .front i => i
+  | .back i => len - i
+
+def EndOffset.inTest (q : EndOffset) (p : Test) : Prop :=
+  match q with
+  | .front i => i < p.front
+  | .back i => 0 < i ∧ i ≤ p.back
+
+/-- Opposite Boolean tests cover their common lengths when they use
+the same offset. The other components of these tests only bind values. -/
+theorem complementary_bits (no yes : Test) (q : EndOffset) (xs : List Bool)
+    (site : q.inTest no) (fitsNo : no.fits xs.length) (fitsYes : yes.fits xs.length) :
+    (no.fits xs.length ∧ xs[q.index xs.length]? = some false) ∨
+    (yes.fits xs.length ∧ xs[q.index xs.length]? = some true) := by
+  have len : no.width ≤ xs.length := by
+    unfold Test.fits at fitsNo
+    split at fitsNo <;> simp_all
+  have inside : q.index xs.length < xs.length := by
+    unfold Test.width at len
+    cases q <;> simp only [EndOffset.index, EndOffset.inTest] at * <;> omega
+  rw [List.getElem?_eq_getElem inside]
+  cases xs[q.index xs.length] <;> simp [fitsNo, fitsYes]
+
 variable {A Key α : Type} {n : Nat} {Γ : List Shape} {s : Shape}
 
 structure Parts (A : Type) where

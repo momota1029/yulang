@@ -1,6 +1,6 @@
 //! §3b.3. Read the same sequence of projections for inference and
-//! execution. Length coverage is independent of the list's element type.
-use super::super::super::branch::decision::pattern::{Atom, alternatives_with_sites};
+//! execution. Length-only coverage and checked Boolean partitions share the same widths.
+use super::super::super::branch::decision::pattern::{Atom, alternatives_with_sites, ungroup};
 use super::*;
 
 pub(in super::super) fn uses_list(block: &Node) -> bool {
@@ -47,7 +47,7 @@ pub(in super::super) struct Plan {
     pub aliases: Vec<(String, Node)>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in super::super) enum Projection {
     Front(usize),
     Rest,
@@ -209,6 +209,30 @@ impl Plan {
             1 => &[Projection::Front(0)],
             _ => &[Projection::Half(false), Projection::Half(true)],
         }
+    }
+
+    // One Bool test at a fixed position; all other parts must bind
+    // irrefutably. Comparing the two resolvers keeps nominal tests out.
+    fn single_bit(&self, d: &Driver<'_>) -> Option<(Projection, bool)> {
+        let mut condition = None;
+        for (position, part) in &self.parts {
+            let head = one(&ungroup(part), K::IdentifierPattern).ok()?;
+            match (
+                Atom::read(d.types_at(&head), &head).ok()?,
+                Atom::read(&d.lib.exports, &head).ok()?,
+            ) {
+                (Atom::Bind(a), Atom::Bind(b)) if a == b => (),
+                (Atom::Bit(a), Atom::Bit(b))
+                    if a == b
+                        && condition.is_none()
+                        && matches!(position, Projection::Front(_) | Projection::Back(_)) =>
+                {
+                    condition = Some((*position, a));
+                }
+                _ => return None,
+            }
+        }
+        condition
     }
 
     pub fn fits(&self, len: usize) -> bool {
@@ -396,6 +420,43 @@ impl Driver<'_> {
     }
 }
 
+// Complementary tests discharge only the lengths for which both
+// polarities inspect the same position. Front and back are different
+// keys: they need not coincide across the length interval.
+#[derive(Default)]
+pub(in super::super) struct Coverage {
+    pub lengths: LengthSet,
+    bits: std::collections::HashMap<Projection, [LengthSet; 2]>,
+}
+
+impl Coverage {
+    pub fn add_bit(&mut self, d: &Driver<'_>, plan: &Plan) {
+        if let Some((position, bit)) = plan.single_bit(d) {
+            self.bits.entry(position).or_default()[bit as usize].add(plan);
+        }
+    }
+
+    pub fn full(self) -> bool {
+        let Self { mut lengths, bits } = self;
+        if lengths.full() {
+            return true;
+        }
+        for [no, yes] in bits.values() {
+            if let (Some(a), Some(b)) = (no.open, yes.open) {
+                lengths.add_width(a.max(b), true);
+            }
+            for width in no
+                .fixed()
+                .filter(|&n| yes.contains(n))
+                .chain(yes.fixed().filter(|&n| no.contains(n)))
+            {
+                lengths.add_width(width, false);
+            }
+        }
+        lengths.full()
+    }
+}
+
 // The least spread width covers every larger length. Only
 // unguarded, irrefutable items can cover a length on their own.
 #[derive(Default)]
@@ -407,8 +468,11 @@ pub(in super::super) struct LengthSet {
 
 impl LengthSet {
     pub fn add(&mut self, plan: &Plan) {
-        let width = plan.front + plan.back;
-        if plan.spread {
+        self.add_width(plan.front + plan.back, plan.spread);
+    }
+
+    fn add_width(&mut self, width: usize, spread: bool) {
+        if spread {
             self.open = Some(self.open.map_or(width, |old| old.min(width)));
         } else {
             self.exact.insert(width);
@@ -418,6 +482,14 @@ impl LengthSet {
                 self.gap += 1;
             }
         }
+    }
+
+    fn fixed(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.gap).chain(self.exact.iter().copied())
+    }
+
+    fn contains(&self, width: usize) -> bool {
+        width < self.gap || self.exact.contains(&width) || self.open.is_some_and(|a| a <= width)
     }
 
     pub fn full(&self) -> bool {

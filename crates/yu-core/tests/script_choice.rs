@@ -290,6 +290,79 @@ fn list_alternatives_share_an_interface_even_at_disjoint_lengths() {
 }
 
 #[test]
+fn complementary_boolean_list_tests_cover_their_shared_lengths() {
+    let source = r#"pub choose_head(xs:list bool) = case xs:
+    [] -> 0
+    [true,..] -> 1
+    [false,..] -> 2
+pub choose_tail(xs:list bool) = case xs:
+    [] -> 0
+    [..,true] -> 1
+    [..,false] -> 2
+pub mixed_widths(xs:list bool) = case xs:
+    [] -> 0
+    [true] -> 1
+    [true,_,..] -> 3
+    [false,..] -> 2
+choose_head([])
+choose_head([true,false])
+choose_head([false,true])
+choose_tail([true,false])
+choose_tail([false,true])
+mixed_widths([true])
+mixed_widths([true,false])
+mixed_widths([false,true])"#;
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("choose_head".into(), Some("list bool -> int".into())),
+            ("choose_tail".into(), Some("list bool -> int".into())),
+            ("mixed_widths".into(), Some("list bool -> int".into())),
+        ]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        ["0", "1", "2", "2", "1", "1", "3", "2"]
+    );
+    assert_eq!(
+        run("case [false]: [] -> 0, [true,..] | [false,..] -> 1").0,
+        ["1"]
+    );
+}
+
+#[test]
+fn boolean_list_coverage_requires_both_tests_on_one_position_without_guards() {
+    for source in [
+        "case [true,false]: [] -> 0, [true,..] -> 1, [..,false] -> 2",
+        "case [true]: [] -> 0, [true,..] if true -> 1, [false,..] -> 2",
+        "case [true]: [] -> 0, [true,..] -> 1, [true,..] -> 2",
+        "case [true,true]: [] -> 0, [true,true,..] -> 1, [false,true,..] -> 2",
+        "case [true,true]: [] -> 0, [true,_,..] -> 1, [false,_,..] -> 2",
+        "case [true,true]: [] -> 0, [true,false,..] -> 1, [false,false,..] -> 2, [_] -> 3",
+    ] {
+        assert_eq!(
+            compile(source).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{source}"
+        );
+    }
+    for source in [
+        "case [1]: [] -> 0, [true,..] -> 1, [false,..] -> 2",
+        "case [true,1]: [] -> 0, [true,..] -> 1, [false,..] -> 2",
+        "case [1]: [] -> 0, [_] -> 1, [true,_,..] -> 2, [false,_,..] -> 3",
+        "pub bad(xs:list int) = case xs: [] -> 0, [_] -> 1, [true,_,..] -> 2, [false,_,..] -> 3\n7",
+    ] {
+        assert_eq!(
+            compile(source).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn whole_list_aliases_cannot_rebind_an_item() {
     for source in [
         "pub f n = case n: [x,_] as x -> x, _ -> 0\n42",

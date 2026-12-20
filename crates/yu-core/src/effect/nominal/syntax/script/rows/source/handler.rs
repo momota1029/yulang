@@ -372,11 +372,11 @@ impl<'lib> Source<'_, 'lib> {
     // §3b.3. A single element center is shared by every length
     // alternative, including the rest bound to any spread.
     fn list_arms(&mut self, value: Id, block: &Node, now: Id) -> Option<Id> {
-        use lists::pattern::{LengthSet, Plan, Projection};
+        use lists::pattern::{Coverage, Plan, Projection};
         let item = self.g.port();
         let demand = self.g.list(item, false);
         self.g.flow(value, demand);
-        let mut lengths = LengthSet::default();
+        let mut coverage = Coverage::default();
         let mut result = None;
         let mut join = None;
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
@@ -407,7 +407,9 @@ impl<'lib> Source<'_, 'lib> {
                     self.bind_payload(&mut frame, alias.clone(), value, site)?;
                 }
                 if total {
-                    lengths.add(&plan);
+                    coverage.lengths.add(&plan);
+                } else if guard.is_none() {
+                    coverage.add_bit(self.d, &plan);
                 }
                 if let Some(previous) = &mut joined {
                     self.join_case_choices(previous, frame, &pat)?;
@@ -426,7 +428,7 @@ impl<'lib> Source<'_, 'lib> {
                 Some(previous) => self.g.join_values(previous, current),
             });
         }
-        if !lengths.full() {
+        if !coverage.full() {
             self.schedule.invalid =
                 Some(self.d.locate(block, error(block, Cause::NonExhaustiveCase)));
             return None;

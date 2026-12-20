@@ -515,6 +515,18 @@ assert.deepEqual(recordConstructorSpacing.roots, [
 ]);
 assert.equal(recordConstructorSpacing.stdout, "ok point(3, 4)\n");
 
+
+const booleanListCoverage = run(`pub pick(xs:list bool) = case xs:
+    [] -> 0
+    [true,..] -> 1
+    [false,..] -> 2
+pick([])
+pick([true,false])
+pick([false,true])`);
+assert.equal(booleanListCoverage.error, null);
+assert.deepEqual(booleanListCoverage.roots, ["0", "1", "2"]);
+assert.equal(run("case [true,false]: [] -> 0, [true,..] -> 1, [..,false] -> 2").error.message, "NonExhaustiveCase");
+assert.equal(run("case [true]: [] -> 0, [true,..] if true -> 1, [false,..] -> 2").error.message, "NonExhaustiveCase");
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99
