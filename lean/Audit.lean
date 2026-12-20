@@ -2560,6 +2560,11 @@ run_cmd do
 #print axioms Yulang.RowRotation.emit_eq
 #print axioms Yulang.RowRotation.mix_eq
 #print axioms Yulang.RowRotation.residual_eq
+#print axioms Yulang.FieldBoundary.first_eq
+#print axioms Yulang.FieldBoundary.all_eq
+#print axioms Yulang.FieldBoundary.trim_eq
+#print axioms Yulang.FieldBoundary.clusters_eq
+#print axioms Yulang.FieldBoundary.separator_eq
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact
