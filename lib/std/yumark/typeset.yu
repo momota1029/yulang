@@ -1840,10 +1840,17 @@ my write_panel kind content =
         my id = drawing::store command
         ()
 
-my write_part(english: bool, leading: int, body_em: int, part: span) = {
-    my font = part.font
+my write_ink(font: style) =
     my c = font.ink
     print_job::line: "ink " + at c.red c.green c.blue
+
+my outline_style(font: style) =
+    write_ink font
+    print_job::line: "style " + xy(text_face font, font.size)
+
+my write_part(english: bool, leading: int, body_em: int, part: span) = {
+    my font = part.font
+    write_ink font
     my formula = part.kind == "inline" or part.kind == "display"
     my slot = if formula:
         my (with_text,_,_) = builtin::str_partition part.content "<mtext>"
@@ -1928,10 +1935,15 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int) =
         write_para: opening row $before
         &before = 0
         print_job::line "paragraph"
-        write_part false 0 0:span {font:item.font,kind:"ref",content:"",target:h.target}
+        // These three commands have known kinds. Keep their style boundaries
+        // without compiling the general math and drawing handlers for each.
+        outline_style item.font
+        print_job::line: "ref " + key h.target
         if not web:
-            write_part false 0 0:plain item.font "text" "　"
-            write_part false 0 0:span {font:item.font,kind:kind,content:item.content,target:h.target}
+            outline_style item.font
+            print_job::line "text 　"
+            outline_style item.font
+            page_command kind:span {font:item.font,kind:kind,content:item.content,target:h.target}
 }
 // A paragraph opens before the source sites around its first item.
 // Only that item identifies a heading, statement or caption.
@@ -2051,12 +2063,12 @@ my article(english: bool, document: rows, format_block, defaults: opt rows, lead
             write_outline part document.items $headings $after
             &previous_front = ""
             &after = if builtin::length $headings > 0: 0 else: $after
-        else if print_article and part.kind == "work":
-            write_para: opening part.font.paragraph $after
-            &after = 0
-            write_part english leading body_em part
         else if part.kind == "statement-end": ()
-        else: write_part english leading body_em part
+        else:
+            if print_article and part.kind == "work":
+                write_para: opening part.font.paragraph $after
+                &after = 0
+            write_part english leading body_em part
     if $listing: print_job::line "list-end"
     else: ()
 }
