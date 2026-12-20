@@ -270,6 +270,12 @@ impl Driver<'_> {
                         if self.shapes.get(name).is_some_and(|s| s.ordered.is_empty()) {
                             return self.construct_shape(env, name.to_owned(), &mut &[][..], n);
                         }
+                        if self.lib.standard_entry
+                            && let Some(f) = dense::Function::lookup(name)
+                            && self.types.resolve(n, None)?.is_none()
+                        {
+                            return Ok(Data::Numeric(f));
+                        }
                         let key = self
                             .types
                             .resolve(n, None)?
@@ -434,6 +440,9 @@ impl Driver<'_> {
         site: &Node,
         selected: Option<Base>,
     ) -> Check<Data> {
+        if let (Data::Dense(a), Data::Dense(b)) = (&l, &r) {
+            return self.dense_binary(*a, op, *b, site);
+        }
         if op == Infix::Eq
             && matches!(l, Data::Symbol(..) | Data::Variant(..))
             && matches!(r, Data::Symbol(..) | Data::Variant(..))

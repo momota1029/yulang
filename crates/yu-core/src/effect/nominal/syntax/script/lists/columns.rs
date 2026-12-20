@@ -326,7 +326,7 @@ fn annotation(
         return Ok(RowShape::Tuple(items));
     }
     let label = identifier(ty)?;
-    if label == "list" {
+    if label == "list" || label == "array" {
         fields.push(None);
         let arg = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
         let child = annotation(d, &arg, fields, seen)?;

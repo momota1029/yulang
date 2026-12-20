@@ -192,7 +192,7 @@ pub elements b = choose b [true]"#,
             ("choose", "bool -> 'a -> ('a | opt int)"),
             ("record", "bool -> ({x: int} | opt int)"),
             ("identity", "bool -> (('a -> 'a) | opt int)"),
-            ("elements", "bool -> (list bool | opt int)"),
+            ("elements", "bool -> (array bool | opt int)"),
         ],
     );
 }

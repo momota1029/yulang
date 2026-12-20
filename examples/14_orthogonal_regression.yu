@@ -1,0 +1,19 @@
+// The intercept, u and v are mutually orthogonal in this 16-row design.
+my a = [1, -1, -1]
+my b = [1, -1,  1]
+my c = [1,  1, -1]
+my d = [1,  1,  1]
+my rows = [a,a,a,a, b,b,b,b, c,c,c,c, d,d,d,d]
+my design: mat rat = mat rows
+my response: vec rat = vec [-1, 1, -1, 1, -3, -1, -3, -1, 5, 7, 5, 7, 3, 5, 3, 5]
+
+// Only in an orthogonal design can we fit each coefficient independently.
+my coefficient j =
+    my x = vec (rows.map(\row -> row[j]))
+    (dot x response) / (dot x x)
+
+my beta = vec [coefficient 0, coefficient 1, coefficient 2]
+my residual = response - design * beta
+// Coefficients in column order, then the in-sample mean squared error.
+say beta
+say ((dot residual residual) / (builtin::length rows))

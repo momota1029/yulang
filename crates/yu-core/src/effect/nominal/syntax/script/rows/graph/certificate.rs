@@ -56,7 +56,7 @@ impl Graph {
         };
         let a = self.ports[root].arrow?;
         let (item, element): (_, &Ty) = match &**output {
-            Ty::List(item, element, None) if self.lists.get(&a.output) == Some(item) => {
+            Ty::List(item, element, None, _) if self.lists.get(&a.output) == Some(item) => {
                 (item, element)
             }
             Ty::Enum(head, element) => {

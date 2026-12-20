@@ -194,7 +194,7 @@ work (copy [3])";
     check(
         src,
         &[
-            ("copy", "'a -> list ('b | int) where 'a: Fold(item = 'b)"),
+            ("copy", "'a -> array ('b | int) where 'a: Fold(item = 'b)"),
             ("work", "list int -> list float"),
         ],
     );

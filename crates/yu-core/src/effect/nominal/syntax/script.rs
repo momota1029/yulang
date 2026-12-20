@@ -39,6 +39,8 @@ pub use host::Host;
 pub(super) mod exports;
 mod expression;
 pub use exports::Types;
+mod arrays;
+mod dense;
 mod flow;
 mod fold;
 mod junction;
@@ -1036,6 +1038,7 @@ impl Prelude {
         d.effects.closed()?;
         let flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;
+        d.arrays.validate(&d.steps)?;
         d.resolve_centers(&root)?;
         let checked = d
             .globals
@@ -1167,6 +1170,8 @@ enum Data {
     ViewLeft(crate::effect::nominal::Key, Rc<Data>),
     Packed(Rc<lists::Packed>),
     Sequence(usize),
+    Dense(dense::Operand),
+    Numeric(dense::Function),
     // A nonempty, statically known product of equal-length list registers.
     Columns(lists::Columns),
     Pending(usize),
@@ -1281,6 +1286,7 @@ struct Driver<'a> {
     list_writers: rustc_hash::FxHashMap<usize, lists::Writer>,
     list_tags: rustc_hash::FxHashMap<usize, Base>,
     list_links: Vec<(usize, usize)>,
+    arrays: arrays::Uses,
     junction: Option<junction::Family>,
     loops: Option<flow::Family>,
     conditions: Vec<junction::Boundary>,

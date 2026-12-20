@@ -379,6 +379,7 @@ impl Driver<'_> {
                     ),
                 };
             }
+            Data::Numeric(f) => return self.numeric(f, arg, site),
             Data::Arithmetic(op, left, selected) => {
                 return self.binary(Rc::unwrap_or_clone(left), op.infix(), arg, site, selected);
             }

@@ -158,10 +158,14 @@ impl Program {
         mask: &impl Fn(usize) -> Option<Union>,
         kind: &impl Fn(usize) -> Kind,
     ) -> bool {
-        let Step::Defer(body) = &steps[pc] else {
+        let (prefix, tail) = steps.split_at_mut(pc + 1);
+        let Step::Defer(body) = &prefix[pc] else {
             return false;
         };
-        let Some(region) = steps.get(pc + 1..body.end) else {
+        let Some(region) = tail
+            .get_mut(..body.end.saturating_sub(pc + 1))
+            .filter(|_| body.end > pc)
+        else {
             return false;
         };
         if self.relocation.is_some()

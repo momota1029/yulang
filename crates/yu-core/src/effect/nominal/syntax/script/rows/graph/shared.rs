@@ -16,6 +16,7 @@ pub(super) struct Limit<T> {
 pub(in super::super) struct Captures {
     limits: Vec<Limit<Vec<Atom>>>,
     roots: stored::Slots,
+    literal_centers: Box<[Id]>,
     shapes: Vec<(Id, Shape)>,
     values: Vec<(Id, Ty, Option<Bound>)>,
     tails: Vec<(Id, Option<Grant>, Vec<Atom>)>,
@@ -39,7 +40,7 @@ enum Shape {
         actions: Box<[Id]>,
         called: bool,
     },
-    List(Id),
+    List(Id, Container),
     Variant(Head, Id),
     Product(Product<Id>, BTreeSet<Field>, BTreeSet<Field>),
 }
@@ -75,7 +76,7 @@ impl Ports {
                 }
             } else if let Some(&center) = g.lists.get(&i) {
                 pending.push(center);
-                Shape::List(center)
+                Shape::List(center, g.family(i))
             } else if let Some((head, item)) = g.variants.get(&i) {
                 pending.push(*item);
                 Shape::Variant(head.clone(), *item)
@@ -341,8 +342,21 @@ impl Boundary {
                 })
             })
             .collect();
+        let centers: PortSet = g
+            .lists
+            .iter()
+            .filter_map(|(&id, &center)| (g.family(id) == Container::Literal).then_some(center))
+            .collect();
+        let literal_centers = g
+            .shared
+            .values
+            .values()
+            .copied()
+            .filter(|i| centers.contains(i))
+            .collect();
         Box::new(Captures {
             limits,
+            literal_centers,
             roots: g.shared.clone(),
             shapes: ports.shapes,
             repeated,
@@ -374,6 +388,11 @@ impl Captures {
         for (&slot, &local) in &self.roots.values {
             instance.values.insert(local, g.shared_value(slot));
         }
+        // Reopening the same nonempty array twice must preserve its
+        // captured element center. Bare [] still receives fresh slots.
+        for &local in &self.literal_centers {
+            instance.lists.insert(local, instance.values[&local]);
+        }
         for (&slot, &local) in &self.roots.tails {
             instance.tails.insert(local, g.shared_tail(slot));
         }
@@ -383,7 +402,9 @@ impl Captures {
             // equation. Never install two heads on the same port.
             let compatible = match shape {
                 Shape::Arrow { .. } => g.is_arrow(target),
-                Shape::List(_) => g.lists.contains_key(&target),
+                Shape::List(_, kind) => {
+                    g.lists.contains_key(&target) && g.family(target).join(*kind).is_some()
+                }
                 Shape::Variant(head, _) => g
                     .variants
                     .get(&target)
@@ -415,10 +436,16 @@ impl Captures {
                         g.add_action(a.input, row);
                     }
                 }
-                Shape::List(center) => {
+                Shape::List(center, kind) => {
                     let item = g.lists.get(&target).copied().unwrap_or_else(|| g.port());
                     g.lists.insert(target, item);
                     g.list_sites.insert(target, true);
+                    g.containers
+                        .entry(target)
+                        .and_modify(|old| {
+                            *old = old.join(*kind).expect("compatible sequence heads");
+                        })
+                        .or_insert(*kind);
                     instance.bind_child(g, *center, item);
                     instance.lists.insert(*center, item);
                 }

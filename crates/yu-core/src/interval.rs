@@ -15,6 +15,7 @@ pub(crate) mod projection;
 mod rational;
 pub use rational::Rational;
 mod rows;
+pub mod variance;
 mod walk;
 
 #[derive(Debug, Default, Deserialize)]

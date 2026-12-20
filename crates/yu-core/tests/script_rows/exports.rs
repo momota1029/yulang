@@ -72,8 +72,8 @@ our w = z
 our first () = z[0]
 my f:list float = w",
         &[
-            ("z", "list float"),
-            ("w", "list float"),
+            ("z", "array float"),
+            ("w", "array float"),
             ("first", "() -> float"),
         ],
     );
@@ -83,8 +83,8 @@ our b = a
 our n:list int = b
 our t:list str = b",
         &[
-            ("a", "list 'a"),
-            ("b", "list 'a"),
+            ("a", "array 'a"),
+            ("b", "array 'a"),
             ("n", "list int"),
             ("t", "list str"),
         ],

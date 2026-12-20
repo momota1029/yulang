@@ -171,6 +171,19 @@ impl Driver<'_> {
                     self.merge(branch, Rc::unwrap_or_clone(a), Rc::unwrap_or_clone(b), site)?;
                 Ok(Data::ListView(Rc::new(items)))
             }
+            (Data::Dense(a), Data::Dense(b)) => {
+                let Step::Unless { test, .. } = self.steps[branch] else {
+                    unreachable!()
+                };
+                let rows = match (a.rows, b.rows) {
+                    (Some(x), Some(y)) => Some(self.select_list(test, x, y)),
+                    (None, None) => None,
+                    _ => return Err(mismatch(site)),
+                };
+                let data = self.select_list(test, a.data, b.data);
+                self.weak.ties.extend([(data, a.data), (data, b.data)]);
+                Ok(Data::Dense(dense::Operand { data, rows }))
+            }
             (Data::Columns(a), Data::Columns(b)) => {
                 if a.shape != b.shape {
                     return Err(mismatch(site));
@@ -285,6 +298,14 @@ impl Driver<'_> {
                     .collect::<Check<Fields>>()?;
                 Ok(Data::Record(owner.clone(), Rc::new(copy)))
             }
+            Data::Dense(v) => {
+                let data = self.copy_list(v.data);
+                self.weak.ties.push((data, v.data));
+                Ok(Data::Dense(dense::Operand {
+                    data,
+                    rows: v.rows.map(|i| self.copy_list(i)),
+                }))
+            }
             Data::Sequence(i) => Ok(Data::Sequence(self.copy_list(*i))),
             Data::Columns(xs) => Ok(Data::Columns(lists::Columns {
                 shape: xs.shape.clone(),
@@ -336,6 +357,16 @@ impl Driver<'_> {
                 for (&to, &from) in to.iter().zip(from.iter()) {
                     self.write(&Data::Sequence(to), Data::Sequence(from), site)?;
                 }
+            }
+            (Data::Dense(to), Data::Dense(from)) => {
+                match (to.rows, from.rows) {
+                    (Some(a), Some(b)) => {
+                        self.write(&Data::Sequence(a), Data::Sequence(b), site)?
+                    }
+                    (None, None) => (),
+                    _ => return Err(mismatch(site)),
+                }
+                self.write(&Data::Sequence(to.data), Data::Sequence(from.data), site)?;
             }
             (Data::Sequence(to), Data::Sequence(from)) => {
                 self.weak.ties.push((*to, from));

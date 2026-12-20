@@ -1,0 +1,323 @@
+#![cfg(feature = "syntax")]
+//! §4b. Check the public types and the VM through the same standard entry.
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{RunError, Script},
+};
+
+fn compile(source: &str) -> Script {
+    Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .unwrap_or_else(|e| panic!("{source}\n{e:?}"))
+}
+
+fn roots(source: &str) -> Vec<String> {
+    compile(source)
+        .run(&mut Vec::new(), 32)
+        .unwrap_or_else(|e| panic!("{source}\n{e:?}"))
+}
+
+fn rejects(sources: &[&str]) {
+    let lib = Prelude::standard().unwrap();
+    for &source in sources {
+        assert!(lib.compile_script(source.into()).is_err(), "{source}");
+    }
+}
+
+fn types(source: &str, want: &[(&str, &str)]) {
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+    let expected: Vec<_> = want
+        .iter()
+        .map(|(k, v)| (k.to_string(), Some(v.to_string())))
+        .collect();
+    assert_eq!(types, expected, "{source}");
+    let schemes: Vec<_> = script
+        .schemes()
+        .iter()
+        .map(|(n, s)| (n.to_string(), Some(s.to_string())))
+        .collect();
+    assert_eq!(schemes, expected, "{source}");
+}
+
+#[test]
+fn two_open_positions_and_a_generalized_empty_element() {
+    types(
+        "our xs=[1,2,3]\nour empty=[]",
+        &[("xs", "(array | '_a)(int | '_b)"), ("empty", "array 'a")],
+    );
+    assert_eq!(
+        roots("my xs=[]\nmy a:array int=xs\nmy b:list bool=xs\n(a,b)"),
+        ["([], [])"]
+    );
+    types(
+        "our xs=[1,2]\nour v:list float=xs\nour w:array float=xs",
+        &[
+            ("xs", "array float"),
+            ("v", "list float"),
+            ("w", "array float"),
+        ],
+    );
+}
+
+#[test]
+fn append_forgets_the_array_interface_but_preserves_its_inputs() {
+    types(
+        "our f (xs:array int)=xs+[1]\nour h (xs:list int)=xs[0]",
+        &[("f", "array int -> list int"), ("h", "list int -> int")],
+    );
+    assert_eq!(
+        roots(
+            "my xs=[1,2]\nmy ys:list int=xs\nmy zs:array int=[..(ys+[3]),4]\n(xs[0],zs[2],zs[3])"
+        ),
+        ["(1, 3, 4)"]
+    );
+    rejects(&[
+        "our x:array int=[1]+[2]",
+        "my x:list int=[1]\nmy y:array int=x\ny",
+        "our f(x:array int)=x\nour g(x:list int)=f x",
+        "our xs:array int=[1]\nour ys:list float=xs",
+        "our a=if true: [1] else: [2]+[3]\nour b:array int=a",
+    ]);
+}
+
+#[test]
+fn numeric_operators_use_their_ordered_operands() {
+    let src = "my x=vec [1,2,3]\nmy y=vec [4,5,6]\nmy a=mat [[1,2,3],[4,5,6]]\nmy b=mat [[1,2],[3,4],[5,6]]\nx+y\ny-x\ndot x y\na*b\na*x\na+a\na-a";
+    assert_eq!(
+        roots(src),
+        [
+            "vec [5, 7, 9]",
+            "vec [3, 3, 3]",
+            "32",
+            "mat [[22, 28], [49, 64]]",
+            "vec [14, 32]",
+            "mat [[2, 4, 6], [8, 10, 12]]",
+            "mat [[0, 0, 0], [0, 0, 0]]"
+        ]
+    );
+    types(
+        "our apply (a:mat int) (x:vec int)=a*x\nour x=vec [1]\nour y=dot x x",
+        &[
+            ("apply", "mat int -> vec int -> vec int"),
+            ("x", "vec int"),
+            ("y", "int"),
+        ],
+    );
+    assert_eq!(
+        roots("my f (x:list int)=vec x\nmy g=dot (f ([1]+[2]))\ng (vec [2,3])"),
+        ["8"]
+    );
+}
+
+#[test]
+fn common_numeric_representation_is_selected_before_execution() {
+    assert_eq!(
+        roots("my v=vec [1,2]\nmy w=vec [1.0,2.0]\nv+w\nv\ndot v w"),
+        ["vec [2.0, 4.0]", "vec [1.0, 2.0]", "5.0"]
+    );
+    assert_eq!(
+        roots("vec [1,2.0]\ndot (vec [1/2,2/3]) (vec [1/3,1/2])"),
+        ["vec [1.0, 2.0]", "1/2"]
+    );
+    rejects(&[
+        "my a:vec int=vec [1]\nmy b:vec float=vec [1.0]\na+b",
+        "our v:vec int=vec [1]\nour w=v+vec [1.0]",
+        "vec [true]",
+        "mat [[1, false]]",
+        "mat [1,2]",
+        "our f (x:vec bool)=x",
+        "our f (x:list bool)=vec x",
+    ]);
+}
+
+#[test]
+fn empty_shapes_and_typed_zero() {
+    assert_eq!(
+        roots(
+            "mat []\nmat [[],[]]\nvec []\ndot (vec []) (vec [])\n(mat [[],[]])*(vec [])\n(mat [[],[]])*(mat [])"
+        ),
+        [
+            "mat []",
+            "mat [[], []]",
+            "vec []",
+            "0",
+            "vec [0, 0]",
+            "mat [[], []]"
+        ]
+    );
+    assert_eq!(
+        roots("my a:vec float=vec []\nmy b:vec rat=vec []\ndot a a\ndot b b"),
+        ["0.0", "0/1"]
+    );
+    types(
+        "our z=dot (vec []) (vec [])\nour x=(mat [[],[]])*(vec [])",
+        &[("z", "int"), ("x", "vec int")],
+    );
+}
+
+#[test]
+fn dimensions_abort_in_the_vm() {
+    for (source, message) in [
+        ("mat [[1],[2,3]]", "matrix rows have different lengths"),
+        ("(vec [1])+(vec [1,2])", "incompatible dimensions"),
+        ("(mat [[1,2]])-(mat [[1],[2]])", "incompatible dimensions"),
+        ("dot (vec []) (vec [1])", "incompatible dimensions"),
+        ("(mat [[1]])*(mat [[1],[2]])", "incompatible dimensions"),
+        ("(mat [])*(vec [1])", "incompatible dimensions"),
+        ("(mat [[],[]])+(mat [])", "incompatible dimensions"),
+    ] {
+        let result = compile(source).run(&mut Vec::new(), 32);
+        assert!(
+            matches!(&result,Err(RunError::Abort(s)) if s.as_ref()==message),
+            "{source} {result:?}"
+        );
+    }
+}
+
+#[test]
+fn constructors_can_be_shadowed_and_math_is_separate_from_sequences() {
+    assert_eq!(
+        roots("my vec x=x\nmy mat x=x\nmy dot x=x\ndot (vec (mat [1]))"),
+        ["[1]"]
+    );
+    rejects(&[
+        "our f (x:array int)=x\nf (vec [1])",
+        "our f (x:vec int)=x\nf [1]",
+        "our bad:list int=vec [1]",
+        "our bad:vec int=[1]",
+        "our f (x:vec int)=x*x",
+        "(vec [1]) + [1]",
+        "(mat [[1]]) + (vec [1])",
+        "(vec [1]) * (mat [[1]])",
+    ]);
+}
+
+#[test]
+fn demands_on_a_mutable_array_check_every_write() {
+    assert_eq!(
+        roots("my f(x:array int)=x\nmy $xs=[1,2]\n&xs[0]=3\nf $xs"),
+        ["()", "[3, 2]"]
+    );
+    assert_eq!(roots("my $xs=[1,2]\n&xs=$xs+[3]\n$xs"), ["()", "[1, 2, 3]"]);
+    rejects(&[
+        "my $xs:array int=[1]\n&xs=[1]+[3]\n$xs",
+        "my f(x:array int)=x\nmy $xs=[1,2]\n&xs=$xs+[3]\nf $xs",
+        "my f(x:array int)=x\nmy a:list int=[1]\nmy $b=a\nf $b",
+        "my f(x:vec int)=x\nmy $xs=[1]\nf $xs",
+    ]);
+}
+
+#[test]
+fn a_literal_in_one_arm_does_not_narrow_an_open_list_parameter() {
+    let src = "our f x = if true: x else: [1]\nmy xs:list int=[2]\nf xs";
+    types(src, &[("f", "list ('a | int) -> list ('a | int)")]);
+    assert_eq!(roots(src), ["[2]"]);
+}
+
+#[test]
+fn reopening_a_product_preserves_order_and_repeated_arguments() {
+    assert_eq!(
+        roots(
+            "my reverse x a=a*x\nmy square a=a*a\nmy a=mat [[1,2],[3,4]]\nreverse (vec [1,2]) a\nsquare a"
+        ),
+        ["vec [5, 11]", "mat [[7, 10], [15, 22]]"]
+    );
+    rejects(&["my times a b=a*b\ntimes (vec [2]) (mat [[3]])"]);
+}
+
+#[test]
+fn branch_and_reference_transfers_preserve_dense_shape_and_element_type() {
+    assert_eq!(
+        roots("my m=if true: mat [[1,2]] else: mat [[2],[3]]\nm*vec [1,2]"),
+        ["vec [5]"]
+    );
+    assert_eq!(roots("my $v=vec [1]\nmy w=vec [1.0]\n$v+w"), ["vec [2.0]"]);
+    assert_eq!(
+        roots("my $v=vec [1,2]\n&v=$v + vec [2,3]\n$v"),
+        ["()", "vec [3, 5]"]
+    );
+}
+
+#[test]
+fn matrix_reads_array_rows_without_a_nested_covariant_cast() {
+    let src = "our f (xs:array (array int))=mat xs\nf [[1,2],[3,4]]";
+    types(src, &[("f", "array (array int) -> mat int")]);
+    assert_eq!(roots(src), ["mat [[1, 2], [3, 4]]"]);
+    rejects(&["our a:array (array int)=[[1,2],[3,4]]\nour b:list (list int)=a"]);
+}
+
+#[test]
+fn matrix_product_can_be_constrained_by_the_right_operand_or_result() {
+    assert_eq!(roots("my f a=a*(vec [1,2])\nf (mat [[3,4]])"), ["vec [11]"]);
+    types(
+        "our f (a:mat int) x:vec int=a*x",
+        &[("f", "mat int -> vec int -> vec int")],
+    );
+}
+
+#[test]
+fn orthogonal_regression_fits_the_planned_sixteen_rows_exactly() {
+    let script = compile(include_str!(
+        "../../../examples/14_orthogonal_regression.yu"
+    ));
+    let mut output = Vec::new();
+    script.run(&mut output, 32).unwrap();
+    assert_eq!(output, b"vec [2/1, 3/1, -1/1]\n1/1\n");
+}
+
+#[test]
+fn aliases_share_both_literal_names_but_separate_literals_do_not() {
+    const OPEN: &str = "(array | '_a)(int | '_b)";
+    types(
+        "our a=[1]\nour b=a\nour pair=(a,b)",
+        &[
+            ("a", OPEN),
+            ("b", OPEN),
+            (
+                "pair",
+                "((array | '_a)(int | '_b), (array | '_a)(int | '_b))",
+            ),
+        ],
+    );
+    types(
+        "our a=[1]\nour b=[1]\nour pair=(a,b)",
+        &[
+            ("a", OPEN),
+            ("b", OPEN),
+            (
+                "pair",
+                "((array | '_a)(int | '_b), (array | '_c)(int | '_d))",
+            ),
+        ],
+    );
+    types(
+        "our a=[1]\nour pair=(a,a)\nour x:list float=a",
+        &[
+            ("a", "array float"),
+            ("pair", "(array float, array float)"),
+            ("x", "list float"),
+        ],
+    );
+}
+
+#[test]
+fn a_stored_function_joins_heads_independently_of_use_order() {
+    let lib = Prelude::standard().unwrap();
+    for (x, y) in [("[1]", "([1]+[2])"), ("([1]+[2])", "[1]")] {
+        let source = format!("my id x=x\nour p=id id\nour a ()=p {x}\nour b ()=p {y}");
+        let (_, public) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(
+            public[0].1.as_deref(),
+            Some("list ('_a | int) -> list ('_a | int)")
+        );
+    }
+    rejects(&[
+        "my id x=x\nour p=id id\nour a ()=p (vec [1])\nour b ()=p [2]",
+        "my id x=x\nour p=id id\nour a ()=p [1]\nour b ()=p (vec [2])",
+        "my id x=x\nour p=id id\nour a ()=p (vec [1])\nour b ()=p (mat [[2]])",
+    ]);
+}

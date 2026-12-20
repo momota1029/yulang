@@ -252,17 +252,17 @@ fn unsolved_arithmetic_is_generalized_until_a_concrete_use() {
         (
             "our bad () = [1].sub [2]",
             "()",
-            "() -> ('a | list int) where ('a | list int): Sub",
+            "() -> ('a | array int) where ('a | array int): Sub",
         ),
         (
             "our ratio x y = x/y\nour bad () = ratio [1] [2]",
             "()",
-            "() -> 'a where list int: Div(out = 'a)",
+            "() -> 'a where array int: Div(out = 'a)",
         ),
         (
             "our f x = [x].sub [x]\nour bad x = f x",
             "1",
-            "'a -> ('b | list 'a) where ('b | list 'a): Sub",
+            "'a -> ('b | array 'a) where ('b | array 'a): Sub",
         ),
     ] {
         let script = compile(src);

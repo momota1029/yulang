@@ -11,6 +11,8 @@ use num_bigint::BigInt;
 use std::{cell::OnceCell, fmt::Write, rc::Rc};
 
 mod column;
+mod dense;
+pub(crate) use dense::{Dense, Linear, Operand};
 mod equality;
 mod memo;
 pub(crate) use memo::Memo;
@@ -123,6 +125,8 @@ impl RowShape {
 
 #[derive(Clone)]
 pub(crate) enum Op {
+    Dense(Box<dense::Kernel>),
+    Flatten(usize),
     Pack(Vec<usize>),
     // A checked, variable-length column of private string inputs.
     Texts(Rc<[std::sync::Arc<str>]>),
@@ -169,7 +173,7 @@ pub(crate) enum Op {
 
 impl Instruction {
     pub(super) fn valid(
-        &self,
+        &mut self,
         mask: &impl Fn(usize) -> Option<Union>,
         list: &impl Fn(usize) -> bool,
     ) -> bool {
@@ -193,7 +197,9 @@ impl Instruction {
         let int = Union::atom(Base::Int);
         let input = |i, ty| !list(i) && mask(i).is_some_and(|m| m.subset(ty));
         let sequence = |i| list(i) && mask(i).is_some();
-        match &self.op {
+        match &mut self.op {
+            Op::Dense(d) => d.prepare(out, list(self.to), mask, list),
+            Op::Flatten(i) => list(self.to) && feeds(*i, true),
             Op::Read(xs, key) | Op::Walk(xs, key) => {
                 !list(self.to) && feeds(*xs, true) && input(*key, int)
             }
@@ -303,6 +309,15 @@ impl Instruction {
             _ => None,
         };
         let result = match &self.op {
+            Op::Dense(d) => match d.run(list)? {
+                Exit::Return(v) => v,
+                Exit::Abort(e) => return Some(Exit::Abort(e)),
+            },
+            Op::Flatten(i) => {
+                let xs = list(*i)?;
+                xs.slice();
+                Slot::List(xs.clone())
+            }
             Op::Alias(xs) => Slot::List(list(*xs)?.clone()),
             Op::Trim {
                 source,

@@ -62,7 +62,9 @@ impl Driver<'_> {
     // Resolve only the installed declaration; a lexical std module
     // always takes precedence, even when it has the same path.
     pub(super) fn is_list_annotation(&self, ty: &Node) -> bool {
-        if identifier(ty).as_deref() == Ok("list") {
+        if identifier(ty).as_deref() == Ok("list")
+            || self.lib.standard_entry && matches!(identifier(ty).as_deref(), Ok("array"))
+        {
             return tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
         }
         if !self.lib.standard_entry
@@ -82,7 +84,10 @@ impl Driver<'_> {
     }
 
     pub(super) fn annotation_list_argument(&self, ty: &Node) -> Check<Node> {
-        if !self.is_list_annotation(ty) {
+        let numeric = self.lib.standard_entry
+            && matches!(identifier(ty).as_deref(), Ok("vec" | "mat"))
+            && tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
+        if !numeric && !self.is_list_annotation(ty) {
             return Err(unsupported(ty));
         }
         let mut parts = ty.children().peekable();
@@ -126,7 +131,7 @@ impl Driver<'_> {
         self.emit_list(ListOp::Texts(texts), product::text(""))
     }
 
-    fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
+    pub(super) fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
         let to = self.list_slot(ty);
         if self.attached.list_keys || !self.attached.list_eq.is_empty() {
             let tag = |id| {
@@ -160,7 +165,7 @@ impl Driver<'_> {
         to
     }
 
-    fn element(&mut self, op: ListOp, ty: Expr) -> Expr {
+    pub(super) fn element(&mut self, op: ListOp, ty: Expr) -> Expr {
         let to = self.transfer_cell(ty);
         self.steps
             .push(Step::List(Box::new(Instruction { to, op, cast: None })));
@@ -181,11 +186,6 @@ impl Driver<'_> {
             }
             let spread = self.expr(env, &one(&item, K::OperatorChain)?)?;
             let seq = match self.list_input(spread) {
-                // Even [..xs] has a fresh result center. Its initial
-                // contents may still share the immutable backing storage.
-                Data::Sequence(i) if result.is_none() && item.next_sibling().is_none() => {
-                    self.emit_list(ListOp::Alias(i), Expr::Read(i + 1))
-                }
                 Data::Sequence(i) => i,
                 Data::Range(range) => {
                     let flow::Range {
@@ -221,11 +221,18 @@ impl Driver<'_> {
         {
             return Ok(Data::List(Items::new(pending, None)));
         }
+        let spread = result.is_some();
         if !pending.is_empty() || result.is_none() {
             let seq = self.pack(pending, site)?;
             result = Some(self.extend_list(result, seq));
         }
-        Ok(Data::Sequence(result.ok_or_else(|| unsupported(site))?))
+        let mut result = result.ok_or_else(|| unsupported(site))?;
+        // The fresh array has a distinct invariant center even for [..xs].
+        // A cached flat chunk can still be shared with the source.
+        if spread {
+            result = self.emit_list(ListOp::Flatten(result), Expr::Read(result + 1));
+        }
+        Ok(Data::Sequence(result))
     }
 
     pub(super) fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {

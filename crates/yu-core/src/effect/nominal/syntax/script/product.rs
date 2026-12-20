@@ -472,6 +472,7 @@ impl Driver<'_> {
                 self.show_constructor(value, site, mode, &mut Vec::new())
             }
             Data::Columns(cols) => Ok(self.show_columns(cols, quoted)),
+            Data::Dense(value) => Ok(self.show_dense(*value, quoted)),
             Data::Sequence(i) => Ok(self.list_show(*i, quoted)),
             Data::Pending(i) => {
                 // Layout resolution may still select a scalar. In that case
@@ -959,11 +960,18 @@ impl Driver<'_> {
         {
             return self.annotated_record(arg, &group, site);
         }
+        if let Data::Dense(value) = arg {
+            if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
+                return self.expect_group(Data::Dense(value), &group, site);
+            }
+            return self.expect_dense(value, ty, site);
+        }
         let arg = if matches!(arg, Data::Pending(_)) && self.is_list_annotation(ty) {
             self.list_input(arg)
         } else {
             self.scalar_input(arg, site)
         };
+        self.arrays.annotation(&arg, ty, site, false);
         if matches!(
             arg,
             Data::List(_) | Data::Packed(_) | Data::Sequence(_) | Data::Columns(_)

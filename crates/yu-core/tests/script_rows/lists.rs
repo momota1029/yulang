@@ -22,7 +22,7 @@ fn recursive_empty_results_are_fresh_per_call_and_weak_per_binding() {
     my b: list str = ys
     []"
         );
-        check(&fresh, &[("f", "int -> list 'a")]);
+        check(&fresh, &[("f", "int -> array 'a")]);
         for wrong in [
             fresh.replace(&format!("my ys = {call}"), "my ys = xs"),
             fresh.replace("(n:int) =", "(n:int): list int ="),
@@ -375,7 +375,10 @@ add()";
 fn constraints_reach_list_elements_and_reject_inconsistent_unused_definitions() {
     check(
         "our mix x = [1,x]\nour empty () = []",
-        &[("mix", "'a -> list ('a | int)"), ("empty", "() -> list 'a")],
+        &[
+            ("mix", "'a -> array ('a | int)"),
+            ("empty", "() -> array 'a"),
+        ],
     );
     let src = "my want (x:list int) = x
 my also (x:list bool) = x
@@ -386,7 +389,7 @@ split()";
         "our bad () = [true] + 1",
         &[(
             "bad",
-            "() -> (('a | int) | list bool) where (('a | int) | list bool): Add",
+            "() -> (('a | int) | array bool) where (('a | int) | array bool): Add",
         )],
     );
     for bad in [
