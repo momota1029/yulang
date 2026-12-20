@@ -2550,6 +2550,11 @@ run_cmd do
 #print axioms Yulang.SelectedRows.fold_eq
 #print axioms Yulang.SelectedRows.measure_spec
 #print axioms Yulang.SelectedRows.summary_spec
+#print axioms Yulang.StreamingFit.pair_eq
+#print axioms Yulang.StreamingFit.insert_eq
+#print axioms Yulang.StreamingFit.weighted_eq
+#print axioms Yulang.StreamingFit.pass_eq
+#print axioms Yulang.StreamingFit.holdout_eq
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact
