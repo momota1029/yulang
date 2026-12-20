@@ -34,4 +34,36 @@ theorem reject_eq (convert : List Nat → A) (digits : List Nat)
   · have bounds := valid.2 b inside
     omega
 
+section Coordinates
+
+-- One entry for each predictor, excluding the intercept. The same
+-- identity applies to a logit, a linear prediction, or a score change.
+variable {R : Type} [Lean.Grind.CommRing R]
+
+structure Term (R : Type) where
+  value : R
+  origin : R
+  inverseScale : R
+  coefficient : R
+
+def normalized (t : Term R) :=
+  (t.value - t.origin) * t.inverseScale * t.coefficient
+
+def slope (t : Term R) := t.inverseScale * t.coefficient
+
+def restore (a : R) (terms : List (Term R)) :=
+  terms.foldl (fun b t => b - t.origin * slope t) a
+
+theorem restore_eq (a : R) (terms : List (Term R)) :
+    restore a terms + (terms.map (fun t => t.value * slope t)).sum =
+      a + (terms.map normalized).sum := by
+  induction terms generalizing a with
+  | nil => simp [restore]
+  | cons t ts ih =>
+    have tail := ih (a - t.origin * slope t)
+    simp only [restore, List.foldl_cons, List.map_cons, List.sum_cons] at tail ⊢
+    unfold normalized slope at tail ⊢
+    grind
+
+end Coordinates
 end Yulang.FitSteps
