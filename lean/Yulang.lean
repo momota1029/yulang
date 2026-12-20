@@ -220,6 +220,7 @@ import Yulang.ScaleMap
 import Yulang.FitSteps
 import Yulang.GroupHoldout
 import Yulang.FitReport
+import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit
 import Yulang.RowRotation

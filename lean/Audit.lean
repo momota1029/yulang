@@ -2558,6 +2558,9 @@ run_cmd do
 #print axioms Yulang.FitReport.contrast
 #print axioms Yulang.FitReport.residual
 #print axioms Yulang.FitReport.threshold
+#print axioms Yulang.ProfileCluster.fixed
+#print axioms Yulang.ProfileCluster.cross
+#print axioms Yulang.ProfileCluster.collect
 #print axioms Yulang.OrderedLoops.answers_eq
 #print axioms Yulang.OrderedLoops.pass_eq
 #print axioms Yulang.OrderedLoops.fill_eq
