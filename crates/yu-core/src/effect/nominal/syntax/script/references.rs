@@ -563,7 +563,17 @@ impl Driver<'_> {
                 dst = items.get(i).ok_or_else(|| unsupported(site))?;
             }
             let center = if index.is_none() {
-                loc.numeric_center
+                loc.numeric_center.or_else(|| match (dst, &rhs) {
+                    // This location already has a concrete scalar register.
+                    // Use the ordinary widening crossing on a narrower
+                    // scalar write, without changing the cell or its reads.
+                    (Data::Scalar(base @ (Base::Rat | Base::Float), _), Data::Scalar(from, _))
+                        if from != base && from.below(*base) =>
+                    {
+                        Some(*base)
+                    }
+                    _ => None,
+                })
             } else {
                 None
             };

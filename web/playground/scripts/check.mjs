@@ -874,6 +874,18 @@ for (const value of ["2.0", "2"]) {
     assert.deepEqual(result.roots, ["2.0"]);
     assert.equal(result.stdout, "before\nwrite\nafter\n");
 }
+const inferredNumericSource = localNumericWrite.replace("$x:float", "$x");
+const inferredNumeric = run(inferredNumericSource);
+assert.equal(inferredNumeric.error, null);
+assert.deepEqual(inferredNumeric.types, [["sample", "() -> [out] float"]]);
+assert.deepEqual(inferredNumeric.roots, ["2.0"]);
+assert.equal(inferredNumeric.stdout, "before\nwrite\nafter\n");
+const inferredNumericSnapshot = run(`{my $r = 1/2; my before = $r; &r = 2; (before, $r)}`);
+assert.equal(inferredNumericSnapshot.error, null);
+assert.deepEqual(inferredNumericSnapshot.roots, ["(1/2, 2/1)"]);
+const nonNumeric = run(inferredNumericSource.replace("; 2}", "; false}"));
+assert.equal(nonNumeric.error.message, "InconsistentTypes");
+assert.equal(nonNumeric.stdout, "");
 const wrongNumericWrite = run(localNumericWrite.replace("; 2}", "; false}"));
 assert.equal(wrongNumericWrite.error.message, "InconsistentTypes");
 assert.equal(wrongNumericWrite.stdout, "");

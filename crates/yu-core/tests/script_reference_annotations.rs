@@ -809,6 +809,49 @@ fn local_numeric_references_store_the_declared_representation() {
 }
 
 #[test]
+fn whole_numeric_writes_keep_the_existing_scalar_location() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"pub update() = {
+    my $x = 1.5
+    my &alias = &x
+    my before = $x
+    &alias = {say "rhs"; 2}
+    (before, $x)
+}
+pub pick flag = {
+    my $x = 1.5
+    my $y = 0.5
+    my &z = if flag: &x else: &y
+    &z = {say "selected"; 2}
+    ($x, $y)
+}
+update()
+pick true
+pick false
+{my $r=1/2; &r=2; $r}
+{my $r=1.5; &r=1/2; $r}"#;
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("update".into(), Some("() -> [out] (float, float)".into())),
+            ("pick".into(), Some("bool -> [out] (float, float)".into())),
+        ]
+    );
+    let mut stdout = Vec::new();
+    assert_eq!(
+        script.run(&mut stdout, 128).unwrap(),
+        ["(1.5, 2.0)", "(2.0, 0.5)", "(1.5, 2.0)", "2/1", "0.5"]
+    );
+    assert_eq!(stdout, b"rhs\nselected\nselected\n");
+    let not_numeric = "{my $x = 1.5; &x = false; $x}";
+    assert_eq!(
+        lib.inspect_script(not_numeric.into()).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
 fn numeric_write_selects_one_location_without_replaying_the_operand() {
     let lib = Prelude::standard().unwrap();
     let source = r#"pub choose flag = {
