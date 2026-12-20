@@ -149,8 +149,15 @@ my decay (x: float) =
             &t = $t*0.5
             &halves = $halves+1
         my t = $t
-        my a = (0..<12).fold 1.0 (\r k -> 1.0-t*r/(12-k))
-        (0..<$halves).fold a (\r k -> r*r)
+        // Keep the order of the 12 stages. Each divisor is exact.
+        my step(r: float, n: float) = 1.0-t*r/n
+        my a = step (step 1.0 12.0) 11.0
+        my b = step (step a 10.0) 9.0
+        my c = step (step b 8.0) 7.0
+        my d = step (step c 6.0) 5.0
+        my e = step (step d 4.0) 3.0
+        my approx = step (step e 2.0) 1.0
+        (0..<$halves).fold approx (\r k -> r*r)
 
 // log(1+x) for 0 <= x <= 1 via the odd powers of x/(2+x).
 my log_one_plus (x: float) =
