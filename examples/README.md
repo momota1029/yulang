@@ -151,6 +151,7 @@ QR 分解を更新し、ロジスティック回帰は反復ごとに同じ訓�
 ```sh
 target/release/yulang run examples/22_variable_fit.yu
 target/release/yulang run examples/22_variable_fit.yu -- examples/fit-train.csv examples/fit-test.csv
+target/release/yulang run examples/22_variable_fit.yu -- examples/fit-train.csv examples/fit-test.csv --reread
 ```
 
 [例 22](22_variable_fit.yu) は例 21 と同じ数値形式を使い、右端の 2 列を
@@ -166,9 +167,18 @@ target/release/yulang run examples/22_variable_fit.yu -- examples/fit-train.csv 
 係数は切片、説明変数の順にリストで出力する。同梱の 2 列のデータでは例 21 と同じ値を
 丸め誤差の範囲で得る。ランク不足や反復上限での停止も例 21 と同様である。
 
-全行を保存せずに、切片を含む列数の二乗に比例する作業領域を使う。
-ロジスティック回帰は反復のたびに訓練ファイルを再読する。
-[検証記録](../notes/verification/2026-12-20-variable-fit.md)に列数と読込み量の関係を示す。
+既定では訓練ファイルを 1 回だけ読み、[float_rows](../lib/std/io/float_rows.yu) に
+ラベル、切片、説明変数の値を保存する。2 回目以降は同じ順に保存した行を使う。
+`logistic passes` はモデルの更新回数を表す。評価用のファイルは最後に 1 回読む。
+
+ネイティブ実行では、まとまった行を一時ファイルに移し、学習の終了時に破棄する。
+保存量の目安は 1 行につき 8 ×（説明変数の数 + 2）バイト。
+16 列の説明変数がある 1 億行では約 14.4 GB の一時領域を見込む。
+一時ファイルを使えない場合や訓練データの一時コピーを避けたい場合は、
+二つのパスの後に `--reread` を付ける。反復ごとに同じ訓練ファイルを読み直す。
+どちらも QR 分解の作業領域は切片を含む列数の二乗に比例する。
+[ブロック再利用の比較](../notes/verification/2026-12-20-training-blocks.md)と
+[回帰の検証記録](../notes/verification/2026-12-20-variable-fit.md)を参照。
 
 ## ファイルを読み、集計と編集を試す
 

@@ -19,6 +19,23 @@ python3 -B tools/script-time/compare.py path/to/baseline/release target/release 
 毎回同じであること、両版がバイト単位で一致すること、係数・評価値が既知解に合うことを検査する。
 [データの構成と結果](../../notes/verification/2026-12-20-variable-fit.md)も参照。
 
+現在の例 22 は両ビルドに `std::io::float_rows` を必要とする。
+追加前の比較を再現する場合は上記の検証記録の版を使う。
+
+## 反復学習で訓練行を再利用する
+
+[比較スクリプト](training-blocks.sh) は同じ CLI で例 22 の既定動作と `--reread` を比べる。
+起動から終了までの時間とピーク RSS を GNU time で測る。予熱 1 組と計測 3 組すべてで
+結果の文字列を照合し、係数・評価値も検査する。Linux の論理 CPU 番号を指定する。
+
+```sh
+cargo build --locked --release -p yu-core --features syntax --lib --bin yulang
+bash tools/script-time/training-blocks.sh 8
+```
+
+[数値行の再利用の記録](../../notes/verification/2026-12-20-training-blocks.md)に
+入力の作り方、測定結果、保存量の計算を示す。
+
 ## 表を読み数値に変換する
 
 [入力生成と比較](fields.py) は [例 22](../../examples/22_variable_fit.yu) の旧版と現行版から
