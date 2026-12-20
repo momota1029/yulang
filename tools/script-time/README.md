@@ -37,6 +37,17 @@ python3 -B tools/script-time/compare.py target/float-baseline target/release --c
 python3 -B tools/script-time/lines.py path/to/baseline/yulang target/release/yulang --groups --cpu 8
 ```
 
+## 整数列の構築と総和
+
+`--columns` ではグループ集計の後に [100 万要素の整数列](column-timing.yu) を一度作り、
+同じ列を `fold` と `for` で順に読む。どちらも和が 499,999,500,000 になることを検査する。
+時間は構築、`fold`、`for` を別々に、ピーク RSS はファイル処理を含むプロセス全体で測る。
+[検証記録](../../notes/verification/2026-12-20-column-sums.md) に対象となるループと結果を示す。
+
+```sh
+python3 -B tools/script-time/lines.py path/to/baseline/yulang target/release/yulang --columns --cpu 8
+```
+
 ## 2026-12-14 の結果
 
 `df547446b` と `f7da8e800` を同じ条件で再計測した。
