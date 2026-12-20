@@ -7,7 +7,7 @@ Status: Draft
 変更を差分で提案し、選んだものを一度に反映する。以下のデータ形式と照合手順は実装案である。
 
 [TeX 移行の設計](2026-12-19-yumark-tex.md)のうち、Yumark から書き出した TeX の往復を扱う。
-既存の試作は `36394f9bb5` の `notes/verification/2026-12-19-yumark-tex-return/` にある。
+[既存の試作](../verification/2026-12-19-yumark-tex-return/README.md)の原版は `36394f9bb5` にある。
 試作では手元の原稿を再実行して元の TeX を復元する。執筆を続けながら校正を頼むには、
 渡した時点の原稿と出力を固定する必要がある。
 
