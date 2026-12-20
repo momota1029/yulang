@@ -1014,13 +1014,15 @@ impl Domain {
 // once, preserving source order for both checking and execution.
 pub(super) struct Arguments {
     pub named_end: usize,
-    pub items: Vec<(Option<String>, Node)>,
+    // The same argument reader serves inference and emission. Keep
+    // ordinary unary and binary tails inline in both phases.
+    pub items: smallvec::SmallVec<[(Option<String>, Node); 2]>,
 }
 
 impl Arguments {
     pub fn read(tail: &Node) -> Check<Self> {
         let mut named_end = 0;
-        let mut items = Vec::new();
+        let mut items = smallvec::SmallVec::new();
         for arg in tail.children() {
             if let Some((key, rhs)) = named_argument(&arg)? {
                 named_end = items.len() + 1;
