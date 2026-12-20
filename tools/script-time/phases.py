@@ -5,6 +5,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 
 from compare import RUNS, check_fit, compile_worker, training_files
@@ -20,6 +21,13 @@ def marker(stage):
 
 
 def instrument(source):
+    header, body = source.split("my run_fit() =\n")
+    body, call = body.rsplit("\nrun_fit()", 1)
+    marked = instrument_body(textwrap.dedent(body))
+    return header + "my run_fit() =\n" + textwrap.indent(marked, "    ") + "\nrun_fit()" + call
+
+
+def instrument_body(source):
     # Keep the real example as the only implementation. Fail on edited
     # boundaries instead of silently attributing work to the wrong block.
     def before(line, stage, condition=""):

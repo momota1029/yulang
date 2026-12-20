@@ -6,14 +6,15 @@ use yu_core::effect::nominal::syntax::{Prelude, script::Host};
 
 fn main() {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
-    let source = match args.len() {
-        2 => include_str!("../../examples/22_variable_fit.yu").into(),
-        3 => std::fs::read_to_string(args.pop().unwrap()).unwrap(),
+    let file = match args.len() {
+        2 => "examples/22_variable_fit.yu".to_owned(),
+        3 => args.pop().unwrap(),
         _ => panic!("expected train and test paths, optionally followed by a script"),
     };
+    let source = std::fs::read_to_string(&file).unwrap();
     let image = Prelude::standard()
         .unwrap()
-        .compile_script(source.into())
+        .compile_at(source.into(), Some(std::path::Path::new(&file)), false)
         .unwrap();
     let mut stdout = io::stdout().lock();
     writeln!(stdout, "ready").unwrap();

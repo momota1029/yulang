@@ -51,11 +51,20 @@ fn main() {
     let args = [train.clone(), test.clone()];
     let count: usize = count.parse().unwrap();
     let prelude = Prelude::standard().unwrap();
+    let entry = Some(std::path::Path::new("examples/22_variable_fit.yu"));
     let original = prelude
-        .compile_script(include_str!("../../examples/22_variable_fit.yu").into())
+        .compile_at(
+            include_str!("../../examples/22_variable_fit.yu").into(),
+            entry,
+            false,
+        )
         .unwrap();
     let marked = prelude
-        .compile_script(std::fs::read_to_string(source).unwrap().into())
+        .compile_at(
+            std::fs::read_to_string(source).unwrap().into(),
+            entry,
+            false,
+        )
         .unwrap();
     let mut reference = None;
     for sample in 0..=repeats.parse::<usize>().unwrap() {

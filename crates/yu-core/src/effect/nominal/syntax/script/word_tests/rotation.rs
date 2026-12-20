@@ -84,12 +84,20 @@ fn initial_and_weighted_file_passes_match_the_original_vm() {
             // Keep the original, full-column VM loop as the reference.
             // Compare both its specialized and ordinary instruction paths
             // with the blocked implementation in the actual example.
+            let scalar = format!("{TURN}{INSERT}").replace('\n', "\n    ");
             let source = example.replace("qr_update", "scalar_update").replacen(
                 "my empty_rows:",
-                &format!("{TURN}{INSERT}my empty_rows:"),
+                &format!("{scalar}my empty_rows:"),
                 1,
             );
-            let mut script = compile(&source);
+            let file = std::path::Path::new(dir).join("22_variable_fit.yu");
+            let compile_fit = |src: &str| {
+                Prelude::standard()
+                    .unwrap()
+                    .compile_at(src.into(), Some(&file), false)
+                    .unwrap()
+            };
+            let mut script = compile_fit(&source);
             let paths = [format!("{dir}fit-train.csv"), format!("{dir}fit-test.csv")];
             let run = |image: &Script| {
                 let mut out = Vec::new();
@@ -99,7 +107,7 @@ fn initial_and_weighted_file_passes_match_the_original_vm() {
                 out
             };
             let accelerated = run(&script);
-            let mut blocked = compile(example);
+            let mut blocked = compile_fit(example);
             let (actual, runs) = Step::test_scale_runs(|| run(&blocked));
             assert_eq!(runs, 4 * 16, "one scale per replayed training row");
             assert_eq!(accelerated, actual);

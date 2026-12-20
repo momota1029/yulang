@@ -2,6 +2,7 @@
 import argparse
 import json
 import tempfile
+import textwrap
 from pathlib import Path
 
 from compare import collect, compile_worker, summarize
@@ -46,11 +47,14 @@ def fixtures(directory, previous=None, crlf=False):
         args.extend([script, path, check, str(arity)])
 
     # Exercise the actual reader without running any of the QR iterations.
-    current = READER.read_text()
+    def body(source):
+        return textwrap.dedent(source.split("my run_fit() =\n", 1)[-1].split("\nrun_fit()", 1)[0])
+
+    current = body(READER.read_text())
     setup = current[:current.index("my test = path test_name")]
     readers = [("new", current)]
     if previous is not None:
-        readers.insert(0, ("old", previous.read_text()))
+        readers.insert(0, ("old", body(previous.read_text())))
     n = 8192
     for kind, fraction in [("decimal", ".125"), ("integer", "")]:
         path = directory / f"{kind}.csv"

@@ -3,6 +3,7 @@ import argparse
 import ast
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import tempfile
 
@@ -87,17 +88,20 @@ def distributions(binary, directory):
     # on any particular table. df = 0 is the example's normal limit.
     dfs = [0, 1, 2, 3, 13, 500, 4000, 100000000]
     values = [0., 1e-6, 0.1, 1., 2., 4., 8., 12., 20., 30., 35.]
-    source = EXAMPLE.read_text().split("my inference name ", 1)[0]
+    shutil.copyfile(EXAMPLE.with_name("fit_stats.yu"), directory / "fit_stats.yu")
+    source = "use mod fit_stats::*\n"
     probe = directory / "tails.yu"
     probe.write_text(source + f"""
-for df in {dfs}:
-    my mass = area df 0.0
-    say: critical df mass
-    for t in {values}:
-        say: tail df mass t
+my probe() =
+    for df in {dfs}:
+        my mass = area df 0.0
+        say: critical df mass
+        for t in {values}:
+            say: tail df mass t
+probe()
 """)
     out = subprocess.check_output([binary, "run", probe], text=True, timeout=120)
-    actual = np.array([float(s) for s in out.splitlines()[7:]]).reshape(len(dfs), -1)
+    actual = np.array([float(s) for s in out.splitlines()]).reshape(len(dfs), -1)
     expected = []
     for df in dfs:
         dist = stats.t(df) if df else stats.norm

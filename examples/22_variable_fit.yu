@@ -1,673 +1,540 @@
 // Variable predictor count. Each row ends with a continuous response and binary label.
 // Use train and test paths, or --group-split followed by one table.
 // Optional --drop-missing, --reread, --report and --firth follow the paths.
-my (train_name, test_name, grouped, options) = case args::get():
-    [] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,[])
-    ["--firth", ..rest] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,["--firth"]+rest)
-    ["--report", ..rest] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,["--report"]+rest)
-    ["--group-split", name, ..flags] -> (name,name,true,flags)
-    [train,test,..flags] -> (train,test,false,flags)
-    _ -> builtin::abort "expected train and test paths or --group-split path"
-my option name = options.fold 0 (\n flag -> if name == flag: n+1 else: n)
-my reread = option "--reread"
-my drops = option "--drop-missing"
-my reports = option "--report"
-my corrections = option "--firth"
-if reread > 1 or drops > 1 or reports > 1 or corrections > 1 or not (reread+drops+reports+corrections == builtin::length options):
-    builtin::abort "unexpected fit option"
-my reuse = reread == 0
-my drop_missing = drops == 1
-my report = reports == 1
-my firth = corrections == 1
-my path s = std::text::path::of_bytes:std::text::str::to_bytes s
-my train = path train_name
-my test = path test_name
+use mod fit_stats::*
 
-// Simple, unquoted decimals. Bound both integer paths identically.
-my missing (s: str) = s == "" or s == "NA"
-my bounded (x: int) =
-    if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
-    else: x
-my decimal (s: str) = case s.to_int:
-    just x -> bounded x
-    nil -> builtin::abort "expected decimal"
+my run_fit() =
+    my (train_name, test_name, grouped, options) = case args::get():
+        [] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,[])
+        ["--firth", ..rest] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,["--firth"]+rest)
+        ["--report", ..rest] -> ("examples/fit-train.csv", "examples/fit-test.csv",false,["--report"]+rest)
+        ["--group-split", name, ..flags] -> (name,name,true,flags)
+        [train,test,..flags] -> (train,test,false,flags)
+        _ -> builtin::abort "expected train and test paths or --group-split path"
+    my option name = options.fold 0 (\n flag -> if name == flag: n+1 else: n)
+    my reread = option "--reread"
+    my drops = option "--drop-missing"
+    my reports = option "--report"
+    my corrections = option "--firth"
+    if reread > 1 or drops > 1 or reports > 1 or corrections > 1 or not (reread+drops+reports+corrections == builtin::length options):
+        builtin::abort "unexpected fit option"
+    my reuse = reread == 0
+    my drop_missing = drops == 1
+    my report = reports == 1
+    my firth = corrections == 1
+    my path s = std::text::path::of_bytes:std::text::str::to_bytes s
+    my train = path train_name
+    my test = path test_name
 
-// All powers through 10^12 are exact binary64 integers.
-my scales = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6,
-              1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12]
+    // Simple, unquoted decimals. Bound both integer paths identically.
+    my missing (s: str) = s == "" or s == "NA"
+    my bounded (x: int) =
+        if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
+        else: x
+    my decimal (s: str) = case s.to_int:
+        just x -> bounded x
+        nil -> builtin::abort "expected decimal"
 
-// The example accepts a signed exponent up to 12 in magnitude.
-my mantissa (x: str) = case x.split_once ".":
-    nil -> 1.0 * decimal x
-    just (a,b) ->
-        my digits = b.len
-        if digits > 12 or b.starts_with "-" or b.starts_with "+": builtin::abort "invalid decimal"
-        else:
-            my whole = decimal a
-            my part = decimal b
-            my scale = scales[digits]
-            if a.starts_with "-": whole - part/scale
-            else: whole + part/scale
+    // All powers through 10^12 are exact binary64 integers.
+    my scales = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6,
+                  1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12]
 
-my scientific (a,b) =
-    my value = mantissa a
-    my exponent = decimal b
-    if exponent > 12 or exponent < (-12): builtin::abort "exponent out of range"
-    my result = if exponent < 0: value/scales[0-exponent] else: value*scales[exponent]
-    if result > 1.0e12 or result < (-1.0e12): builtin::abort "number out of range"
-    else: result
-
-my parse (s: str) = case s.to_int:
-    just n -> 1.0 * bounded n
-    nil ->
-        my x = s.trim
-        if missing x: builtin::abort "missing numeric field"
-        case x.split_once "e":
-            just parts -> scientific parts
-            nil -> case x.split_once "E":
-                just parts -> scientific parts
-                nil -> mantissa x
-
-// The first number in x is the intercept. Width includes it.
-my columns width (line: str) =
-    my fields = line.split ","
-    my n = builtin::length fields
-    if n < 2 or (width > 0 and not (n == width+1)): builtin::abort "inconsistent number of fields"
-    fields
-
-my check_label (s: str) =
-    if missing s: builtin::abort "missing label"
-    my label = decimal s
-    if not (label == 0 or label == 1): builtin::abort "expected label 0 or 1"
-    label
-
-my numbers (fields: list str) =
-    my n = builtin::length fields
-    my label = check_label fields[n-1].trim
-    my x = (0..<(n-2)).fold [1.0] (\xs j -> xs + [parse fields[j]])
-    (x, parse fields[n-2], label)
-
-my read width line = numbers: columns width line
-
-// Select a side using only the trimmed ID bytes. A collision always
-// puts the two groups on the same side. No per-ID table is needed.
-my held_out (key: str) =
-    my bytes = std::text::str::to_bytes key
-    my mix h i = std::int::mod (257*h + std::text::bytes::index_raw bytes i) 2147483647
-    my bucket = (0..<bytes.len).fold 0 mix
-    std::int::mod bucket 5 == 0
-
-my select_row testing (line: str) =
-    if line == "" or not grouped: line
-    else: case line.split_once ",":
-        nil -> builtin::abort "expected group ID and fields"
-        just (first,rest) ->
-            my key = first.trim
-            if missing key: builtin::abort "missing group ID"
-            if rest == "": builtin::abort "inconsistent number of fields"
-            if held_out key == testing: rest else: ""
-
-// A missing field never conceals another malformed field.
-my incomplete (fields: list str) =
-    my n = builtin::length fields
-    my $skip = false
-    for field in fields:
-        if missing field.trim:
-            &skip = true
-            last
-    if $skip:
-        for j in 0..<n:
-            my field = fields[j].trim
-            if not (missing field):
-                if j == n-1:
-                    check_label field
-                else: parse field
-    $skip
-
-// Keep the first selected row's width even when that row is omitted.
-// Each scan owns its count, so repeated training passes do not add to it.
-my scan source testing width start consume =
-    my $expected = width
-    my $omitted = 0
-    my step acc (line: str) =
-        my row = select_row testing line
-        if row == "": acc
-        else:
-            if drop_missing:
-                my fields = columns $expected row
-                if $expected == 0: &expected = builtin::length fields - 1
-                if incomplete fields:
-                    &omitted = $omitted + 1
-                    acc
-                else: consume acc (numbers fields)
+    // The example accepts a signed exponent up to 12 in magnitude.
+    my mantissa (x: str) = case x.split_once ".":
+        nil -> 1.0 * decimal x
+        just (a,b) ->
+            my digits = b.len
+            if digits > 12 or b.starts_with "-" or b.starts_with "+": builtin::abort "invalid decimal"
             else:
-                my (x,y,label) = read $expected row
-                if $expected == 0: &expected = builtin::length x
-                consume acc (x,y,label)
-    my result = std::io::file::fold_lines source start step
-    (result, $omitted)
+                my whole = decimal a
+                my part = decimal b
+                my scale = scales[digits]
+                if a.starts_with "-": whole - part/scale
+                else: whole + part/scale
 
-my magnitude (x: float) = if x < 0.0: 0.0-x else: x
-my larger(x: float, y: float) = if x > y: x else: y
+    my scientific (a,b) =
+        my value = mantissa a
+        my exponent = decimal b
+        if exponent > 12 or exponent < (-12): builtin::abort "exponent out of range"
+        my result = if exponent < 0: value/scales[0-exponent] else: value*scales[exponent]
+        if result > 1.0e12 or result < (-1.0e12): builtin::abort "number out of range"
+        else: result
 
-// Newton iterations for a square root restricted to [1,4].
-my root_small (x: float) =
-    my step r = (r + x/r)*0.5
-    my a = step 1.5
-    my b = step a
-    my c = step b
-    my d = step c
-    my e = step d
-    step e
+    my parse (s: str) = case s.to_int:
+        just n -> 1.0 * bounded n
+        nil ->
+            my x = s.trim
+            if missing x: builtin::abort "missing numeric field"
+            case x.split_once "e":
+                just parts -> scientific parts
+                nil -> case x.split_once "E":
+                    just parts -> scientific parts
+                    nil -> mantissa x
 
-my norm(x: float, y: float) =
-    my scale = larger (magnitude x) (magnitude y)
-    if scale == 0.0: 0.0
-    else:
-        my a = x/scale
-        my b = y/scale
-        scale * root_small(a*a + b*b)
+    // The first number in x is the intercept. Width includes it.
+    my columns width (line: str) =
+        my fields = line.split ","
+        my n = builtin::length fields
+        if n < 2 or (width > 0 and not (n == width+1)): builtin::abort "inconsistent number of fields"
+        fields
 
-my zeros n =
-    my empty: list float = []
-    (0..<n).fold empty (\xs _ -> xs + [0.0])
-my blank n extra =
-    my row = zeros (n + extra)
-    my empty: list (list float) = []
-    (0..<n).fold empty (\rs _ -> rs + [row])
+    my check_label (s: str) =
+        if missing s: builtin::abort "missing label"
+        my label = decimal s
+        if not (label == 0 or label == 1): builtin::abort "expected label 0 or 1"
+        label
 
-// Keep one triangular state and at most one batch of new rows.
-// The last batch of each pass may be short.
-my empty_rows: list (list float) = []
-my add_row (factor, pending) (row: list float) =
-    my rows = pending + [row]
-    if builtin::length rows == 128: (qr_update factor rows, empty_rows)
-    else: (factor, rows)
-my finish (factor, pending) =
-    if builtin::length pending == 0: factor
-    else: qr_update factor pending
+    my numbers (fields: list str) =
+        my n = builtin::length fields
+        my label = check_label fields[n-1].trim
+        my x = (0..<(n-2)).fold [1.0] (\xs j -> xs + [parse fields[j]])
+        (x, parse fields[n-2], label)
 
-// Subtract one training observation, leaving the intercept unchanged.
-// This also works with a single pass over the original training file.
-my centered(origin: list float, raw: list float) =
-    my n = builtin::length raw
-    (1..<n).fold [1.0] (\xs j -> xs + [raw[j] - origin[j]])
+    my read width line = numbers: columns width line
 
-// Store only the fields used by every weighted pass. Labels have
-// already been checked and both 0 and 1 are exact binary64 values.
-my table = if reuse: std::io::float_rows::create() else: 0
-my $count = 0
+    // Select a side using only the trimmed ID bytes. A collision always
+    // puts the two groups on the same side. No per-ID table is needed.
+    my held_out (key: str) =
+        my bytes = std::text::str::to_bytes key
+        my mix h i = std::int::mod (257*h + std::text::bytes::index_raw bytes i) 2147483647
+        my bucket = (0..<bytes.len).fold 0 mix
+        std::int::mod bucket 5 == 0
 
-// At zero log odds the first weighted problem can be doubled to
-// share the design and all rotations with the linear fit.
-my initial ((rows, pending), anchor, bounds) (raw,y,label) =
-    my width = builtin::length rows
-    my origin = if width == 0: raw else: anchor
-    my x = centered origin raw
-    if reuse:
-        std::io::float_rows::push (table, [label*1.0] + x)
-    &count = $count+1
-    my n = builtin::length x
-    my r =
-        if width > 0: rows
-        else if report: blank (n+1) 1
-        else: blank n 2
-    my old = if width == 0: zeros n else: bounds
-    my measure acc j = acc + [larger old[j] (magnitude x[j])]
-    my next = (0..<n).fold [] measure
-    my b = if label == 0: -2.0 else: 2.0
-    (add_row (r,pending) (x + [y,b]), origin, next)
+    my select_row testing (line: str) =
+        if line == "" or not grouped: line
+        else: case line.split_once ",":
+            nil -> builtin::abort "expected group ID and fields"
+            just (first,rest) ->
+                my key = first.trim
+                if missing key: builtin::abort "missing group ID"
+                if rest == "": builtin::abort "inconsistent number of fields"
+                if held_out key == testing: rest else: ""
 
-my empty_bounds: list float = []
-my start = ((empty_rows,empty_rows),empty_bounds,empty_bounds)
-my ((initial_rows,origin,bounds),omitted_train) = scan train false 0 start initial
-my r = finish initial_rows
-my p = builtin::length bounds
-if p == 0:
-    if omitted_train > 0: builtin::abort "no training rows after omitting %{omitted_train}"
-    builtin::abort "empty training file"
-for j in 0..<p:
-    if not (bounds[j] > 0.0): builtin::abort "rank deficient or ill-conditioned design"
+    // A missing field never conceals another malformed field.
+    my incomplete (fields: list str) =
+        my n = builtin::length fields
+        my $skip = false
+        for field in fields:
+            if missing field.trim:
+                &skip = true
+                last
+        if $skip:
+            for j in 0..<n:
+                my field = fields[j].trim
+                if not (missing field):
+                    if j == n-1:
+                        check_label field
+                    else: parse field
+        $skip
 
-// Dividing the columns of R scales the predictors without another pass.
-// Each normalized predictor is bounded by 1 on the training rows, so
-// the (weighted) intercept norm bounds all the column norms.
-my solve (rows: list (list float)) col =
-    my small = 1.0e-12 * rows[0][0]
-    my $scaled = zeros p
-    for k in 0..<p:
-        my i = p-1-k
-        my row = rows[i]
-        my pivot = row[i]/bounds[i]
-        if not (pivot > small): builtin::abort "rank deficient or ill-conditioned design"
-        my y = ((i+1)..<p).fold row[col] (\n j -> n - (row[j]/bounds[j])*$scaled[j])
-        &scaled[i] = y/pivot
-    (0..<p).fold [] (\xs j -> xs + [$scaled[j]/bounds[j]])
+    // Keep the first selected row's width even when that row is omitted.
+    // Each scan owns its count, so repeated training passes do not add to it.
+    my scan source testing width start consume =
+        my $expected = width
+        my $omitted = 0
+        my step acc (line: str) =
+            my row = select_row testing line
+            if row == "": acc
+            else:
+                if drop_missing:
+                    my fields = columns $expected row
+                    if $expected == 0: &expected = builtin::length fields - 1
+                    if incomplete fields:
+                        &omitted = $omitted + 1
+                        acc
+                    else: consume acc (numbers fields)
+                else:
+                    my (x,y,label) = read $expected row
+                    if $expected == 0: &expected = builtin::length x
+                    consume acc (x,y,label)
+        my result = std::io::file::fold_lines source start step
+        (result, $omitted)
 
-my linear = solve r p
-my first = solve r (p+1)
+    my magnitude (x: float) = if x < 0.0: 0.0-x else: x
+    my larger(x: float, y: float) = if x > y: x else: y
 
-// exp(-x) for x >= 0. Evaluate the series on [0, 1/4], then square.
-my decay (x: float) =
-    if x > 750.0: 0.0
-    else:
-        my $t = x
-        my $halves = 0
-        for _ in 0..<12:
-            if not ($t > 0.25): last
-            &t = $t*0.5
-            &halves = $halves+1
-        my t = $t
-        // Keep the order of the 12 stages. Each divisor is exact.
-        my step(r: float, n: float) = 1.0-t*r/n
-        my a = step (step 1.0 12.0) 11.0
-        my b = step (step a 10.0) 9.0
-        my c = step (step b 8.0) 7.0
-        my d = step (step c 6.0) 5.0
-        my e = step (step d 4.0) 3.0
-        my approx = step (step e 2.0) 1.0
-        (0..<$halves).fold approx (\r k -> r*r)
 
-// log(1+x) for 0 <= x <= 1 via the odd powers of x/(2+x).
-my log_one_plus (x: float) =
-    my t = x/(2.0+x)
-    my odd a k = 1.0/(31-2*k)+t*t*a
-    2.0*t*((0..<16).fold 0.0 odd)
-
-my predict(beta: list float, x: list float) = dot (vec beta) (vec x)
-
-// Solve for the change in log odds. q = exp(-abs(score)/2) keeps
-// sqrt(p*(1-p)) and (label-p)/sqrt(p*(1-p)) away from cancellation.
-my weighted beta r x positive =
-    my score = predict beta x
-    my q = decay: 0.5*magnitude score
-    my w = q/(1.0+q*q)
-    my rhs =
-        if score > 0.0:
-            if positive: q else: 0.0-1.0/q
+    my norm(x: float, y: float) =
+        my scale = larger (magnitude x) (magnitude y)
+        if scale == 0.0: 0.0
         else:
-            if not positive: 0.0-q else: 1.0/q
+            my a = x/scale
+            my b = y/scale
+            scale * root_small(a*a + b*b)
 
-    my row = x.map (\a -> w*a)
-    add_row r (row + [rhs])
+    my zeros n =
+        my empty: list float = []
+        (0..<n).fold empty (\xs _ -> xs + [0.0])
+    my blank n extra =
+        my row = zeros (n + extra)
+        my empty: list (list float) = []
+        (0..<n).fold empty (\rs _ -> rs + [row])
 
-// Both QR updates and loss checks use the same training coordinates.
-my revisit start f =
-    my from_text acc (raw,_,label) = f acc (centered origin raw) (label == 1)
-    if reuse:
-        my $r = start
-        for i in 0..<$count:
-            case std::io::float_rows::get (table,i):
-                [label, ..x] -> &r = f $r x (label == 1.0)
-                _ -> builtin::abort "empty training row"
-        $r
-    else:
-        my (result,_) = scan train false p start from_text
-        result
+    // Keep one triangular state and at most one batch of new rows.
+    // The last batch of each pass may be short.
+    my empty_rows: list (list float) = []
+    my add_row (factor, pending) (row: list float) =
+        my rows = pending + [row]
+        if builtin::length rows == 128: (qr_update factor rows, empty_rows)
+        else: (factor, rows)
+    my finish (factor, pending) =
+        if builtin::length pending == 0: factor
+        else: qr_update factor pending
 
-my direction beta =
-    my rows = revisit (blank p 1,empty_rows) (weighted beta)
-    solve (finish rows) p
+    // Subtract one training observation, leaving the intercept unchanged.
+    // This also works with a single pass over the original training file.
+    my centered(origin: list float, raw: list float) =
+        my n = builtin::length raw
+        (1..<n).fold [1.0] (\xs j -> xs + [raw[j] - origin[j]])
 
-// Write the large part of a wrong prediction separately.
-my loss_at score positive =
-    my size = magnitude score
-    my extra = if (score < 0.0) == positive: size else: 0.0
-    extra + log_one_plus(decay size)
+    // Store only the fields used by every weighted pass. Labels have
+    // already been checked and both 0 and 1 are exact binary64 values.
+    my table = if reuse: std::io::float_rows::create() else: 0
+    my $count = 0
 
-my loss_change beta trial =
-    my add total x positive =
-        my old = loss_at (predict beta x) positive
-        my next = loss_at (predict trial x) positive
-        total + (next - old)
-    revisit 0.0 add
+    // At zero log odds the first weighted problem can be doubled to
+    // share the design and all rotations with the linear fit.
+    my initial ((rows, pending), anchor, bounds) (raw,y,label) =
+        my width = builtin::length rows
+        my origin = if width == 0: raw else: anchor
+        my x = centered origin raw
+        if reuse:
+            std::io::float_rows::push (table, [label*1.0] + x)
+        &count = $count+1
+        my n = builtin::length x
+        my r =
+            if width > 0: rows
+            else if report: blank (n+1) 1
+            else: blank n 2
+        my old = if width == 0: zeros n else: bounds
+        my measure acc j = acc + [larger old[j] (magnitude x[j])]
+        my next = (0..<n).fold [] measure
+        my b = if label == 0: -2.0 else: 2.0
+        (add_row (r,pending) (x + [y,b]), origin, next)
 
-my advance beta delta check =
-    my update step = (0..<p).fold [] (\acc j -> acc + [beta[j] + step*delta[j]])
-    my $trial = update 1.0
-    if check:
-        my $step = 1.0
-        for attempt in 0..<32:
-            my diff = loss_change beta $trial
-            if diff < 0.0 or diff == 0.0: last
-            if attempt == 31: builtin::abort "logistic step did not decrease loss"
-            &step = $step*0.5
-            &trial = update $step
-    $trial
+    my empty_bounds: list float = []
+    my start = ((empty_rows,empty_rows),empty_bounds,empty_bounds)
+    my ((initial_rows,origin,bounds),omitted_train) = scan train false 0 start initial
+    my r = finish initial_rows
+    my p = builtin::length bounds
+    if p == 0:
+        if omitted_train > 0: builtin::abort "no training rows after omitting %{omitted_train}"
+        builtin::abort "empty training file"
+    for j in 0..<p:
+        if not (bounds[j] > 0.0): builtin::abort "rank deficient or ill-conditioned design"
 
-// Solve R^T u = c. The squared length gives both variance factors
-// (coefficient contrasts) and leverages (weighted observations).
-my dual(rows: list (list float), c: list float) =
-    my $u = zeros p
-    for i in 0..<p:
-        my rhs = (0..<i).fold c[i] (\a j -> a - rows[j][i]*$u[j])
-        my pivot = rows[i][i]
-        if not (pivot/bounds[i] > 1.0e-12*rows[0][0]): builtin::abort "singular information"
-        &u[i] = rhs/pivot
-    $u
+    // Dividing the columns of R scales the predictors without another pass.
+    // Each normalized predictor is bounded by 1 on the training rows, so
+    // the (weighted) intercept norm bounds all the column norms.
+    my solve (rows: list (list float)) col =
+        my small = 1.0e-12 * rows[0][0]
+        my $scaled = zeros p
+        for k in 0..<p:
+            my i = p-1-k
+            my row = rows[i]
+            my pivot = row[i]/bounds[i]
+            if not (pivot > small): builtin::abort "rank deficient or ill-conditioned design"
+            my y = ((i+1)..<p).fold row[col] (\n j -> n - (row[j]/bounds[j])*$scaled[j])
+            &scaled[i] = y/pivot
+        (0..<p).fold [] (\xs j -> xs + [$scaled[j]/bounds[j]])
 
-my probability (score: float) =
-    my e = decay: magnitude score
-    if score < 0.0: e/(1.0+e) else: 1.0/(1.0+e)
+    my linear = solve r p
+    my first = solve r (p+1)
 
-my log_positive (x: float) =
-    if not (x > 0.0): builtin::abort "expected positive logarithm argument"
-    my $v = x
-    my $k = 0
-    for _ in 0..<1076:
-        if $v < 1.0:
-            &v = 2.0*$v
-            &k = $k-1
-        else if $v > 2.0:
-            &v = 0.5*$v
-            &k = $k+1
-        else: last
-    $k*0.6931471805599453 + log_one_plus($v-1.0)
+    my predict(beta: list float, x: list float) = dot (vec beta) (vec x)
 
-// The determinant contribution to the penalized log likelihood is
-// sum(log(diag(R))). No response or n by n hat matrix is needed.
-my information beta =
-    my accumulate state x positive =
-        my q = decay: 0.5*magnitude(predict beta x)
-        my weight = q/(1.0+q*q)
-        add_row state (x.map (\a -> weight*a))
-    finish: revisit (blank p 0,empty_rows) accumulate
-
-my adjusted beta info =
-    my accumulate state x positive =
-        my eta = predict beta x
-        my q = decay: 0.5*magnitude eta
+    // Solve for the change in log odds. q = exp(-abs(score)/2) keeps
+    // sqrt(p*(1-p)) and (label-p)/sqrt(p*(1-p)) away from cancellation.
+    my weighted beta r x positive =
+        my score = predict beta x
+        my q = decay: 0.5*magnitude score
         my w = q/(1.0+q*q)
-        if w == 0.0: builtin::abort "Firth weight underflow"
-        my obs = x.map (\a -> w*a)
-        my u = dual info obs
-        my h = predict u u
-        my raw =
-            if eta > 0.0:
+        my rhs =
+            if score > 0.0:
                 if positive: q else: 0.0-1.0/q
             else:
-                if positive: 1.0/q else: 0.0-q
-        my rhs = raw + h*(0.5-probability eta)/w
-        add_row state (obs + [rhs])
-    my state = revisit (blank p 1,empty_rows) accumulate
-    solve (finish state) p
+                if not positive: 0.0-q else: 1.0/q
 
-my penalized_step beta info delta =
-    my $step = 1.0
-    my $accepted = beta
-    my $next_info = info
-    for attempt in 0..<32:
-        my trial = (0..<p).fold [] (\acc j -> acc + [beta[j] + $step*delta[j]])
-        my next = information trial
-        my $valid = true
-        my $gain = 0.0
-        for i in 0..<p:
-            if not (next[i][i]/bounds[i] > 1.0e-12*next[0][0]):
-                &valid = false
-                last
-            &gain = $gain + log_positive(next[i][i]/info[i][i])
-        if $valid:
-            my diff = loss_change beta trial - $gain
-            if diff < 0.0 or diff == 0.0:
-                &accepted = trial
-                &next_info = next
-                last
-        if attempt == 31: builtin::abort "Firth step did not decrease penalized loss"
-        &step = 0.5*$step
-    ($accepted,$next_info)
+        my row = x.map (\a -> w*a)
+        add_row r (row + [rhs])
 
-my $beta = zeros p
-my $converged = false
-my $passes = 0
-my $info = if firth: information $beta else: empty_rows
-my limit = if firth: 100 else: 25
-for k in 0..<limit:
-    my beta = $beta
-    my delta =
-        if firth: adjusted beta $info
-        else if k == 0: first
-        else: direction beta
-    // Test the unshortened update. At zero the curvature is maximal.
-    // For score changes <= 1 the ordinary Newton step decreases loss.
-    my change = (0..<p).fold 0.0 (\total j -> total + bounds[j]*magnitude delta[j])
-    my (candidate,next) =
-        if not firth: (advance beta delta (k > 0 and change > 1.0),$info)
-        else if change < 1.0e-8: (beta,$info)
-        else: penalized_step beta $info delta
-    &beta = candidate
-    &info = next
-    &passes = k+1
-    if change < (if firth: 1.0e-8 else: 1.0e-9):
-        &converged = true
-        last
-if not $converged:
-    if firth: builtin::abort "Firth fit did not converge after 100 passes"
-    builtin::abort "logistic fit did not converge after 25 passes"
-my (logistic, passes) = ($beta, $passes)
-my final_info = if report and not firth: information logistic else: empty_rows
-if reuse: std::io::float_rows::close table
-
-// One cell per 0.01 threshold. The last cell contains probability 1.
-// Preserve the sign test at the classifier's 0.5 boundary.
-my empty_cells: list (int,int) = []
-my empty_bins: list (int,int,float) = []
-my $cells = (0..<101).fold empty_cells (\xs i -> xs + [(0,0)])
-my $bins = (0..<10).fold empty_bins (\xs i -> xs + [(0,0,0.0)])
-my $brier = 0.0
-my bucket score prob =
-    my step (lo,hi) k =
-        my mid = std::int::div (lo+hi) 2
-        if prob < mid/100.0: (lo,mid) else: (mid,hi)
-    my (idx,_) = (0..<7).fold (0,101) step
-    if idx == 50 and score < 0.0: 49 else: idx
-
-my record score label =
-    my prob = probability score
-    my i = bucket score prob
-    my b = if i == 100: 9 else: std::int::div i 10
-    my (size,pos) = $cells[i]
-    &cells[i] = (size+1,pos+label)
-    my (total,yes,sum) = $bins[b]
-    &bins[b] = (total+1,yes+label,sum+prob)
-    my err = prob-label
-    &brier = $brier + err*err
-
-// Keep only the norm of the residuals, the total loss and four counts.
-// For a wrong prediction the large score enters the loss linearly.
-my evaluate (error,loss,tn,fp,fn,tp) (raw,y,label) =
-    my x = centered origin raw
-    my residual = y - predict linear x
-    my score = predict logistic x
-    if report: record score label
-    my predicted = if score < 0.0: 0 else: 1
-    my next_loss = loss + loss_at score (label == 1)
-    my next_error = norm error residual
-    if label == 0:
-        if predicted == 0: (next_error,next_loss,tn+1,fp,fn,tp)
-        else: (next_error,next_loss,tn,fp+1,fn,tp)
-    else:
-        if predicted == 0: (next_error,next_loss,tn,fp,fn+1,tp)
-        else: (next_error,next_loss,tn,fp,fn,tp+1)
-
-my ((error,loss,tn,fp,fn,tp),omitted_test) = scan test true p (0.0,0.0,0,0,0,0) evaluate
-my n = tn+fp+fn+tp
-if n == 0:
-    if omitted_test > 0: builtin::abort "no evaluation rows after omitting %{omitted_test}"
-    builtin::abort "empty evaluation file"
-my $size = n*1.0
-my $scale = 1.0
-for _ in 0..:
-    if $size < 4.0: last
-    &size = $size*0.25
-    &scale = $scale*2.0
-my rmse = error/($scale * root_small $size)
-
-// Keep predictions in centered coordinates. Only the reported
-// intercept needs to be converted back to the original origin.
-my restore (beta: list float) =
-    my intercept = (1..<p).fold beta[0] (\b j -> b - origin[j]*beta[j])
-    (1..<p).fold [intercept] (\xs j -> xs + [beta[j]])
-say "linear %{restore linear}"
-say "logistic %{restore logistic}"
-say "logistic passes %{passes}"
-say "test rows %{n}"
-say "RMSE %{rmse}"
-say "mean log loss %{loss/n}"
-say "TN FP FN TP %{(tn,fp,fn,tp)}"
-if grouped: say "train rows %{$count}"
-if drop_missing:
-    say "omitted train rows %{omitted_train}"
-    say "omitted test rows %{omitted_test}"
-
-
-// Integrate both tails without subtracting a rounded CDF from one.
-// Student: u^2 = df * log(1 + t^2/df). The transformed density is
-// proportional to exp(-u^2/2) * sqrt(v/(1-exp(-v))), v = u^2/df.
-// Passing df = 0 selects the normal limit (factor 1).
-my root (x: float) =
-    if x == 0.0: 0.0
-    else:
-        my $s = x
-        my $factor = 1.0
-        for _ in 0..<540:
-            if $s < 1.0:
-                &s = 4.0*$s
-                &factor = $factor*0.5
-            else if $s > 4.0:
-                &s = $s*0.25
-                &factor = $factor*2.0
-            else: last
-        $factor * root_small $s
-
-my density(df: int, u: float) =
-    my z = u*u
-    my bell = decay: z*0.5
-    if df == 0: bell
-    else:
-        my v = z/df
-        my t = v*v
-        my ratio =
-            if v < 0.125:
-                my a = 1.0/30240.0 + t*(t/47900160.0 - 1.0/1209600.0)
-                my b = t*a - 1.0/720.0
-                my c = 1.0/12.0 + t*b
-                1.0 + 0.5*v + t*c
-            else: v/(1.0-decay v)
-        bell*root ratio
-
-// Left half of the 16-point Gauss-Legendre rule, shifted to [0,2].
-my nodes = [(0.01059906500835006,0.02715245941175418),
-            (0.05542497692676740,0.06225352393864746),
-            (0.13436879761216824,0.09515851168249261),
-            (0.24459559164499700,0.12462897125553407),
-            (0.38212375559735623,0.14959598881657671),
-            (0.54198322234277263,0.16915651939500265),
-            (0.71839644922074108,0.18260341504492364),
-            (0.90498749016236257,0.18945061045506864)]
-
-my area df start =
-    // Shorter panels resolve rapidly decaying tails at large u.
-    my width = if start > 4.0: 4.0/start else: 1.0
-    my panel total j =
-        my left = start + 2.0*j*width
-        my pair acc (a,w) =
-            my right = left+width*2.0
-            my offset = width*a
-            my low = density df (left+offset)
-            my high = density df (right-offset)
-            acc + (w*width)*(low+high)
-        nodes.fold total pair
-    (0..<5).fold 0.0 panel
-
-my tail df mass t =
-    my u =
-        if df == 0: t
-        else if t > 1.0e140:
-            my log_ratio = 2.0*log_positive t - log_positive(1.0*df)
-            root: df*log_ratio
+    // Both QR updates and loss checks use the same training coordinates.
+    my revisit start f =
+        my from_text acc (raw,_,label) = f acc (centered origin raw) (label == 1)
+        if reuse:
+            my $r = start
+            for i in 0..<$count:
+                case std::io::float_rows::get (table,i):
+                    [label, ..x] -> &r = f $r x (label == 1.0)
+                    _ -> builtin::abort "empty training row"
+            $r
         else:
-            my x = t*t/df
-            my l = if x > 1.0: log_positive(1.0+x) else: log_one_plus x
-            root: df*l
-    if u > 39.0: 0.0
-    else:
-        my ratio = (area df u)/mass
-        if ratio > 1.0: 1.0 else: ratio
+            my (result,_) = scan train false p start from_text
+            result
 
-// 0.975 quantiles for every positive integer df lie in [1,13].
-my critical df mass =
-    if df == 0: 1.959963984540054
-    else:
-        my bisect (lo,hi) step =
-            my mid = (lo+hi)*0.5
-            if tail df mass mid > 0.05: (mid,hi) else: (lo,mid)
-        my (lo,hi) = (0..<48).fold (1.0,13.0) bisect
-        (lo+hi)*0.5
+    my direction beta =
+        my rows = revisit (blank p 1,empty_rows) (weighted beta)
+        solve (finish rows) p
 
-my inference name rows estimates sigma df =
-    my mass = area df 0.0
-    my multiplier = critical df mass
-    for j in 0..<p:
-        // A contrast for the original intercept has entries (1,-origin).
-        my entry i =
-            if j == i: 1.0
-            else if j == 0: 0.0-origin[i]
-            else: 0.0
-        my c = (0..<p).fold [] (\a i -> a + [entry i])
-        my u = dual rows c
-        my se = sigma*u.fold 0.0 norm
-        if not (se > 0.0): builtin::abort "invalid standard error"
-        my estimate = estimates[j]
-        my stat = estimate/se
-        my prob = tail df mass (magnitude stat)
-        my radius = multiplier*se
-        my interval = (estimate-radius, estimate+radius)
-        my printed = if prob < 1.0e-280: "<1e-280" else: prob.show
-        say "%{name}[%{j}] SE %{se} CI95 %{interval} statistic %{stat} p %{printed}"
+    // Write the large part of a wrong prediction separately.
+    my loss_at score positive =
+        my size = magnitude score
+        my extra = if (score < 0.0) == positive: size else: 0.0
+        extra + log_one_plus(decay size)
 
-if report:
-    my df = $count-p
-    say "linear t df %{df}"
-    if df > 0:
-        my residual = r[p][p]
-        my response = (0..<p).fold residual (\a i -> norm a r[i][p])
-        if residual > 1.0e-12*response:
-            my sigma = residual/root(1.0*df)
-            inference "linear" r (restore linear) sigma df
-        else: say "linear inference NA (negligible residual)"
-    else: say "linear inference NA (no residual degrees of freedom)"
-    if firth: say "logistic inference NA (Firth)"
-    else:
-        say "logistic Wald z"
-        inference "logistic" final_info (restore logistic) 1.0 0
+    my loss_change beta trial =
+        my add total x positive =
+            my old = loss_at (predict beta x) positive
+            my next = loss_at (predict trial x) positive
+            total + (next - old)
+        revisit 0.0 add
 
-my fraction events total =
-    if total == 0: "NA" else: (1.0*events/total).show
-if firth: say "logistic method Firth"
-if report:
-    my acc = 1.0*(tn+tp)/n
-    say "accuracy %{acc}"
-    say "prevalence %{fraction (tp+fn) n}"
-    say "precision %{fraction tp (tp+fp)} recall %{fraction tp (tp+fn)}"
-    say "Brier %{$brier/n}"
-    if grouped: say "accuracy bound NA (grouped rows)"
-    else:
-        // 2*exp(-2*1.36^2) < 0.05 for independent holdout rows.
-        my radius = 1.36/root(1.0*n)
-        my lower = larger 0.0 (acc-radius)
-        my upper = if acc+radius > 1.0: 1.0 else: acc+radius
-        say "accuracy Hoeffding95 independent rows %{(lower,upper)}"
-    for b in 0..<10:
-        my (total,yes,sum) = $bins[b]
-        if total > 0:
-            say "calibration bin %{b} n %{total} predicted %{sum/total} observed %{fraction yes total}"
-    my $predicted = 0
-    my $found = 0
-    for k in 0..<101:
-        my i = 100-k
+    my advance beta delta check =
+        my update step = (0..<p).fold [] (\acc j -> acc + [beta[j] + step*delta[j]])
+        my $trial = update 1.0
+        if check:
+            my $step = 1.0
+            for attempt in 0..<32:
+                my diff = loss_change beta $trial
+                if diff < 0.0 or diff == 0.0: last
+                if attempt == 31: builtin::abort "logistic step did not decrease loss"
+                &step = $step*0.5
+                &trial = update $step
+        $trial
+
+    // Solve R^T u = c. The squared length gives both variance factors
+    // (coefficient contrasts) and leverages (weighted observations).
+    my dual(rows: list (list float), c: list float) =
+        my $u = zeros p
+        for i in 0..<p:
+            my rhs = (0..<i).fold c[i] (\a j -> a - rows[j][i]*$u[j])
+            my pivot = rows[i][i]
+            if not (pivot/bounds[i] > 1.0e-12*rows[0][0]): builtin::abort "singular information"
+            &u[i] = rhs/pivot
+        $u
+
+    // The determinant contribution to the penalized log likelihood is
+    // sum(log(diag(R))). No response or n by n hat matrix is needed.
+    my information beta =
+        my accumulate state x positive =
+            my q = decay: 0.5*magnitude(predict beta x)
+            my weight = q/(1.0+q*q)
+            add_row state (x.map (\a -> weight*a))
+        finish: revisit (blank p 0,empty_rows) accumulate
+
+    my adjusted beta info =
+        my accumulate state x positive =
+            my eta = predict beta x
+            my q = decay: 0.5*magnitude eta
+            my w = q/(1.0+q*q)
+            if w == 0.0: builtin::abort "Firth weight underflow"
+            my obs = x.map (\a -> w*a)
+            my u = dual info obs
+            my h = predict u u
+            my raw =
+                if eta > 0.0:
+                    if positive: q else: 0.0-1.0/q
+                else:
+                    if positive: 1.0/q else: 0.0-q
+            my rhs = raw + h*(0.5-probability eta)/w
+            add_row state (obs + [rhs])
+        my state = revisit (blank p 1,empty_rows) accumulate
+        solve (finish state) p
+
+    my penalized_step beta info delta =
+        my $step = 1.0
+        my $accepted = beta
+        my $next_info = info
+        for attempt in 0..<32:
+            my trial = (0..<p).fold [] (\acc j -> acc + [beta[j] + $step*delta[j]])
+            my next = information trial
+            my $valid = true
+            my $gain = 0.0
+            for i in 0..<p:
+                if not (next[i][i]/bounds[i] > 1.0e-12*next[0][0]):
+                    &valid = false
+                    last
+                &gain = $gain + log_positive(next[i][i]/info[i][i])
+            if $valid:
+                my diff = loss_change beta trial - $gain
+                if diff < 0.0 or diff == 0.0:
+                    &accepted = trial
+                    &next_info = next
+                    last
+            if attempt == 31: builtin::abort "Firth step did not decrease penalized loss"
+            &step = 0.5*$step
+        ($accepted,$next_info)
+
+    my $beta = zeros p
+    my $converged = false
+    my $passes = 0
+    my $info = if firth: information $beta else: empty_rows
+    my limit = if firth: 100 else: 25
+    for k in 0..<limit:
+        my beta = $beta
+        my delta =
+            if firth: adjusted beta $info
+            else if k == 0: first
+            else: direction beta
+        // Test the unshortened update. At zero the curvature is maximal.
+        // For score changes <= 1 the ordinary Newton step decreases loss.
+        my change = (0..<p).fold 0.0 (\total j -> total + bounds[j]*magnitude delta[j])
+        my (candidate,next) =
+            if not firth: (advance beta delta (k > 0 and change > 1.0),$info)
+            else if change < 1.0e-8: (beta,$info)
+            else: penalized_step beta $info delta
+        &beta = candidate
+        &info = next
+        &passes = k+1
+        if change < (if firth: 1.0e-8 else: 1.0e-9):
+            &converged = true
+            last
+    if not $converged:
+        if firth: builtin::abort "Firth fit did not converge after 100 passes"
+        builtin::abort "logistic fit did not converge after 25 passes"
+    my (logistic, passes) = ($beta, $passes)
+    my final_info = if report and not firth: information logistic else: empty_rows
+    if reuse: std::io::float_rows::close table
+
+    // One cell per 0.01 threshold. The last cell contains probability 1.
+    // Preserve the sign test at the classifier's 0.5 boundary.
+    my empty_cells: list (int,int) = []
+    my empty_bins: list (int,int,float) = []
+    my $cells = (0..<101).fold empty_cells (\xs i -> xs + [(0,0)])
+    my $bins = (0..<10).fold empty_bins (\xs i -> xs + [(0,0,0.0)])
+    my $brier = 0.0
+    my bucket score prob =
+        my step (lo,hi) k =
+            my mid = std::int::div (lo+hi) 2
+            if prob < mid/100.0: (lo,mid) else: (mid,hi)
+        my (idx,_) = (0..<7).fold (0,101) step
+        if idx == 50 and score < 0.0: 49 else: idx
+
+    my record score label =
+        my prob = probability score
+        my i = bucket score prob
+        my b = if i == 100: 9 else: std::int::div i 10
         my (size,pos) = $cells[i]
-        &predicted = $predicted+size
-        &found = $found+pos
-        my precision = fraction $found $predicted
-        my recall = fraction $found (tp+fn)
-        say "PR threshold_pct %{i} selected %{$predicted} TP %{$found} precision %{precision} recall %{recall}"
+        &cells[i] = (size+1,pos+label)
+        my (total,yes,sum) = $bins[b]
+        &bins[b] = (total+1,yes+label,sum+prob)
+        my err = prob-label
+        &brier = $brier + err*err
+
+    // Keep only the norm of the residuals, the total loss and four counts.
+    // For a wrong prediction the large score enters the loss linearly.
+    my evaluate (error,loss,tn,fp,fn,tp) (raw,y,label) =
+        my x = centered origin raw
+        my residual = y - predict linear x
+        my score = predict logistic x
+        if report: record score label
+        my predicted = if score < 0.0: 0 else: 1
+        my next_loss = loss + loss_at score (label == 1)
+        my next_error = norm error residual
+        if label == 0:
+            if predicted == 0: (next_error,next_loss,tn+1,fp,fn,tp)
+            else: (next_error,next_loss,tn,fp+1,fn,tp)
+        else:
+            if predicted == 0: (next_error,next_loss,tn,fp,fn+1,tp)
+            else: (next_error,next_loss,tn,fp,fn,tp+1)
+
+    my ((error,loss,tn,fp,fn,tp),omitted_test) = scan test true p (0.0,0.0,0,0,0,0) evaluate
+    my n = tn+fp+fn+tp
+    if n == 0:
+        if omitted_test > 0: builtin::abort "no evaluation rows after omitting %{omitted_test}"
+        builtin::abort "empty evaluation file"
+    my $size = n*1.0
+    my $scale = 1.0
+    for _ in 0..:
+        if $size < 4.0: last
+        &size = $size*0.25
+        &scale = $scale*2.0
+    my rmse = error/($scale * root_small $size)
+
+    // Keep predictions in centered coordinates. Only the reported
+    // intercept needs to be converted back to the original origin.
+    my restore (beta: list float) =
+        my intercept = (1..<p).fold beta[0] (\b j -> b - origin[j]*beta[j])
+        (1..<p).fold [intercept] (\xs j -> xs + [beta[j]])
+    say "linear %{restore linear}"
+    say "logistic %{restore logistic}"
+    say "logistic passes %{passes}"
+    say "test rows %{n}"
+    say "RMSE %{rmse}"
+    say "mean log loss %{loss/n}"
+    say "TN FP FN TP %{(tn,fp,fn,tp)}"
+    if grouped: say "train rows %{$count}"
+    if drop_missing:
+        say "omitted train rows %{omitted_train}"
+        say "omitted test rows %{omitted_test}"
+
+
+    my inference name rows estimates sigma df =
+        my mass = area df 0.0
+        my multiplier = critical df mass
+        for j in 0..<p:
+            // A contrast for the original intercept has entries (1,-origin).
+            my entry i =
+                if j == i: 1.0
+                else if j == 0: 0.0-origin[i]
+                else: 0.0
+            my c = (0..<p).fold [] (\a i -> a + [entry i])
+            my u = dual rows c
+            my se = sigma*u.fold 0.0 norm
+            if not (se > 0.0): builtin::abort "invalid standard error"
+            my estimate = estimates[j]
+            my stat = estimate/se
+            my prob = tail df mass (magnitude stat)
+            my radius = multiplier*se
+            my interval = (estimate-radius, estimate+radius)
+            my printed = if prob < 1.0e-280: "<1e-280" else: prob.show
+            say "%{name}[%{j}] SE %{se} CI95 %{interval} statistic %{stat} p %{printed}"
+
+    if report:
+        my df = $count-p
+        say "linear t df %{df}"
+        if df > 0:
+            my residual = r[p][p]
+            my response = (0..<p).fold residual (\a i -> norm a r[i][p])
+            if residual > 1.0e-12*response:
+                my sigma = residual/root(1.0*df)
+                inference "linear" r (restore linear) sigma df
+            else: say "linear inference NA (negligible residual)"
+        else: say "linear inference NA (no residual degrees of freedom)"
+        if firth: say "logistic inference NA (Firth)"
+        else:
+            say "logistic Wald z"
+            inference "logistic" final_info (restore logistic) 1.0 0
+
+    my fraction events total =
+        if total == 0: "NA" else: (1.0*events/total).show
+    if firth: say "logistic method Firth"
+    if report:
+        my acc = 1.0*(tn+tp)/n
+        say "accuracy %{acc}"
+        say "prevalence %{fraction (tp+fn) n}"
+        say "precision %{fraction tp (tp+fp)} recall %{fraction tp (tp+fn)}"
+        say "Brier %{$brier/n}"
+        if grouped: say "accuracy bound NA (grouped rows)"
+        else:
+            // 2*exp(-2*1.36^2) < 0.05 for independent holdout rows.
+            my radius = 1.36/root(1.0*n)
+            my lower = larger 0.0 (acc-radius)
+            my upper = if acc+radius > 1.0: 1.0 else: acc+radius
+            say "accuracy Hoeffding95 independent rows %{(lower,upper)}"
+        for b in 0..<10:
+            my (total,yes,sum) = $bins[b]
+            if total > 0:
+                say "calibration bin %{b} n %{total} predicted %{sum/total} observed %{fraction yes total}"
+        my $predicted = 0
+        my $found = 0
+        for k in 0..<101:
+            my i = 100-k
+            my (size,pos) = $cells[i]
+            &predicted = $predicted+size
+            &found = $found+pos
+            my precision = fraction $found $predicted
+            my recall = fraction $found (tp+fn)
+            say "PR threshold_pct %{i} selected %{$predicted} TP %{$found} precision %{precision} recall %{recall}"
+
+run_fit()

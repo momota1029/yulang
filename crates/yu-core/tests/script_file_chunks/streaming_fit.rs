@@ -8,6 +8,10 @@ const TEST: &str = include_str!("../../../../examples/fit-test.csv");
 
 const FIXED: &str = include_str!("../../../../examples/21_streaming_fit.yu");
 const VARIABLE: &str = include_str!("../../../../examples/22_variable_fit.yu");
+const ENTRY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../examples/22_variable_fit.yu"
+);
 
 // Debug builds recursively lower the nested file callbacks. The script
 // owns Rc values, so both compilation and inspection run on this stack.
@@ -17,7 +21,7 @@ fn with_fit(source: &'static str, test: fn(&Script)) {
         .spawn(move || {
             let image = Prelude::standard()
                 .unwrap()
-                .compile_script(source.into())
+                .compile_at(source.into(), Some(std::path::Path::new(ENTRY)), false)
                 .unwrap();
             test(&image)
         })
@@ -328,10 +332,7 @@ fn numeric_fields_preserve_fractional_places_signs_and_errors() {
 
 #[test]
 fn expanded_decay_agrees_with_the_ordered_fold_at_range_boundaries() {
-    let decay = &VARIABLE
-        [VARIABLE.find("my decay (").unwrap()..VARIABLE.find("my log_one_plus (").unwrap()];
-    let source = format!(
-        r#"{decay}
+    let source = r#"use mod fit_stats::decay
 my reference (x: float) =
     if x > 750.0: 0.0
     else:
@@ -345,16 +346,17 @@ my reference (x: float) =
         my a = (0..<12).fold 1.0 (\r k -> 1.0-t*r/(12-k))
         (0..<$halves).fold a (\r k -> r*r)
 my check (x: float) =
-    if not (decay x == reference x): builtin::abort "different decay at %{{x}}"
-for x in [0.0,1.0e-12,0.25,0.25000000000000006,0.5,1.0,10.0,500.0,740.0,745.0,750.0,751.0]:
-    check x
-for i in 0..<257:
-    check (i/1024.0)
-"#
-    );
+    if not (decay x == reference x): builtin::abort "different decay at %{x}"
+my probe() =
+    for x in [0.0,1.0e-12,0.25,0.25000000000000006,0.5,1.0,10.0,500.0,740.0,745.0,750.0,751.0]:
+        check x
+    for i in 0..<257:
+        check (i/1024.0)
+probe()
+"#;
     let script = Prelude::standard()
         .unwrap()
-        .compile_script(source.into())
+        .compile_at(source.into(), Some(std::path::Path::new(ENTRY)), false)
         .unwrap();
     script.run(&mut Vec::new(), 1000).unwrap();
 }
