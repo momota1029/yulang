@@ -704,14 +704,13 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
         if text.len == 0: builtin::abort: "empty " + tag
         my atom = if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
-        my slot = if op:
+        my leaf = if op:
             my i = find_slot text
             // A text integral can already exceed DisplayOperatorMinHeight.
             my large = maximum(height f size i + 1, metric f size 28)
-            if level == 0: variant f size i large else: i
-        else if tag == "mi" and text.len == 1: find_slot:math_italic text
-        else: -1
-        my leaf = if op: recenter(metric f size 0, glyph f size slot) else: token f level tag text
+            my slot = if level == 0: variant f size i large else: i
+            recenter(metric f size 0, glyph f size slot)
+        else: token f level tag text
         frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}
     else:
         if text.len > 0: builtin::abort: "unexpected text in " + tag
@@ -782,11 +781,13 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int) = {
         else: push parent body "ord"
     else: add_child f parent p
 }
-my close_tag(f: metrics, stack: list frame, cells: list int) = case stack:
-    [p,parent,..rest] ->
-        my next = reduce_frame f parent p cells
-        [next] + rest
+my closes(tag: str, word: str) =
+    my limits = (word == "/munder>" and tag == "msub") or (word == "/mover>" and tag == "msup") or (word == "/munderover>" and tag == "msubsup")
+    word == "/" + tag + ">" or limits
+my pop_frame(parents: list frame) = case parents:
+    [ancestor,..rest] -> (ancestor,rest)
     _ -> builtin::abort "unmatched MathML close"
+my closes_next(tag: str, words: list str, i, count) = i+1 < count and closes tag words[i+1]
 my pop_cells(xs: list int, count) = {
     my $out = xs
     for i in 0..<count:
@@ -797,7 +798,7 @@ my pop_cells(xs: list int, count) = {
         &out = left
     $out
 }
-my open_element(f: metrics, frames: list frame, p: frame, word: str) = case word.split ">":
+my open_element(f: metrics, p: frame, word: str) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
             "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
@@ -830,38 +831,36 @@ my open_element(f: metrics, frames: list frame, p: frame, word: str) = case word
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
         else: open_tag f level cramped(p) tag value
         if raw == "mfrac linethickness='0'":
-            [frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}] + frames
+            frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}
         else if raw == "mtable columnalign='left'":
-            [frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"cases",cols:0,rows:0}] + frames
+            frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"cases",cols:0,rows:0}
         else if raw == "mover accent='false'" or raw == "munder accentunder='false'":
-            [frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"note",cols:0,rows:0}] + frames
-        else: [q] + frames
+            frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"note",cols:0,rows:0}
+        else: q
     }
     _ -> builtin::abort: "invalid MathML " + word
 // A self-closing space consumes a child slot, even when it is the
 // entire numerator or script. In a row keep the actual preceding atom
 // for automatic spacing, unary classification and break opportunities.
-my add_space(f: metrics, frames: list frame, units: int) = case frames:
-    [p,..rest] ->
-        if p.tag == "mtable": builtin::abort "expected matrix row"
-        if p.tag == "mtr": builtin::abort "expected matrix cell"
-        my width = units * em_at(f, next_level p)
-        my id = drawing::store "blank"
-        my b = box {id:id,width:width,up:0,down:0,slot:(-1)}
-        my updated = if p.tag == "mrow":
-            my row = if p.a.id < 0: b else: beside p.a 0 b
-            frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
-        else: push p b "ord"
-        [updated] + rest
-    _ -> builtin::abort "missing MathML parent"
+my add_space(f: metrics, p: frame, units: int) =
+    if p.tag == "mtable": builtin::abort "expected matrix row"
+    if p.tag == "mtr": builtin::abort "expected matrix cell"
+    my width = units * em_at(f, next_level p)
+    my id = drawing::store "blank"
+    my b = box {id:id,width:width,up:0,down:0,slot:(-1)}
+    if p.tag == "mrow":
+        my row = if p.a.id < 0: b else: beside p.a 0 b
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+    else: push p b "ord"
 
+my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > (-1)
 // A combining accent and the preceding '>' form one grapheme.
 // Match the complete token instead of splitting that grapheme.
-my open_child(f: metrics, frames: list frame, p: frame, word: str) = {
+my open_child(f: metrics, p: frame, word: str) =
     if p.tag == "mover" and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←"):
         my mark = if word == "mo stretchy='true'>→": "→" else: "←"
-        [frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}] + frames
-    else if is_annotation p and not (has_note p) and p.a.id > (-1):
+        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
+    else if expects_accent p:
         my mark = case word:
             "mo class='brace' stretchy='true'>⏟" -> "⏟"
             "mo class='brace' stretchy='true'>⏞" -> "⏞"
@@ -873,28 +872,22 @@ my open_child(f: metrics, frames: list frame, p: frame, word: str) = {
             _ -> builtin::abort "unsupported math accent"
         my below = mark == "_" or mark == "⏟"
         if not (p.mark == "" and ((p.tag == "munder") == below)): builtin::abort "unexpected math accent"
-        my stub = frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
-        [stub] + frames
-    else if word == "mspace width='1em'/>": add_space f frames 1
-    else if word == "mspace width='2em'/>": add_space f frames 2
-    else: open_element f frames p word
-}
+        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
+    else: open_element f p word
 my cell(p: frame) = {
     if p.a.id < 0: builtin::abort "empty mtd"
     if p.b.id > (-1): builtin::abort "extra child in mtd"
     p.a
 }
 my dimensions(b: box) = at b.id b.width b.up + " " + b.down.show
-my blank_case(p: frame, frames: list frame) = p.a.id < 0 and frames[1].cols == 1 and frames[2].mark == "cases"
-my break_kind(frames: list frame, p: frame, wrap) = {
-    my split = wrap and builtin::length frames == 3 and frames[1].tag == "mrow" and frames[1].a.id > (-1) and frames[1].mark == "" and not (frames[1].atom == "")
-    if not split: "" else if is_arrow p: "rel" else if p.tag == "mo": normalize_atom frames[1].atom p.atom else: ""
-}
-my resume_row(level, prev: frame, p: frame, root: frame) = {
+my blank_case(p: frame, row: frame, ancestors: list frame) =
+    p.a.id < 0 and row.cols == 1 and ancestors[0].mark == "cases"
+my break_kind(parent: frame, p: frame, wrap, ancestors: list frame) =
+    my split = wrap and builtin::length ancestors == 1 and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
+    if not split: "" else if is_arrow p: "rel" else if p.tag == "mo": normalize_atom parent.atom p.atom else: ""
+my resume_row(level, prev: frame) =
     // Keep the left context for binary/unary classification.
-    my fresh = frame {tag:"mrow",level:level,tight:false,a:empty,b:empty,c:empty,atom:prev.atom,mark:"",cols:0,rows:0}
-    [p,fresh,root]
-}
+    frame {tag:"mrow",level:level,tight:false,a:empty,b:empty,c:empty,atom:prev.atom,mark:"",cols:0,rows:0}
 my prefix_box(prefix: box, gap, prev: frame) = if prefix.id < 0: prev.a else: beside prefix gap prev.a
 // A strut reserves space above and below the baseline without adding ink.
 // Apply it to every break candidate too, since a row takes component maxima.
@@ -906,49 +899,69 @@ my strut(height: int, b: box) =
 my break_info(height, prev: frame, kind, gap) = dimensions(strut height prev.a) + " " + kind + " " + gap.show + " "
 // Only a direct child of the outer mrow can start a continuation.
 // Keep its left space separate so the line breaker can discard it.
-my math_parts(f: metrics, level, m: math, wrap, height) = {
+// Keep the current frame in scalar slots. An element immediately followed
+// by its matching close reduces in place, without packing either frame
+// into a list of columns. Only nested elements need the ancestor stack.
+my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
     my $whole = empty
     my $space = 0
-    my $stack = [start "mrow" level false]
+    my $top = start "mrow" level false
+    my $parents: list frame = []
     my $cells = []
-    for word in (m.mathml.split "<"):
-        if word.len > 0:
-            my frames = $stack
-            my p = frames[0]
-            my limit_end = (word == "/munder>" and p.tag == "msub") or (word == "/mover>" and p.tag == "msup") or (word == "/munderover>" and p.tag == "msubsup")
-            if word == "/" + p.tag + ">" or limit_end:
-                my kind = break_kind frames p wrap
-                my pending = if kind == "rel" or kind == "bin":
-                    my prev = frames[1]
-                    my gap = atom_gap level prev.atom kind
-                    &whole = prefix_box $whole $space prev
-                    &space = gap
-                    my part = break_info height prev kind gap
-                    &parts = $parts + part
-                    my root = frames[2]
-                    resume_row level prev p root
-                else: frames
-                my next = close_tag f pending $cells
-                if p.tag == "mtd":
-                    my blank = blank_case p frames
-                    my b = if blank: empty else: cell p
-                    &cells = $cells + [b.id,b.width,b.up,b.down]
-                if p.tag == "mtable":
-                    my count = p.rows * p.cols
-                    &cells = pop_cells $cells count
-                &stack = next
-            else: &stack = open_child f frames p word
-    my stack = $stack
-    case stack:
-        [p] ->
-            // The initial mrow has no closing tag in the input.
-            my last = finish_row f p
-            my head = $whole
-            if head.id < 0: (last,"")
-            else: (beside head $space last, $parts + dimensions(strut height last))
-        _ -> builtin::abort "unclosed MathML"
-}
+    my words = m.mathml.split "<"
+    my count = builtin::length words
+    my $skip = false
+    for i in 0..<count:
+        my word = words[i]
+        my skip = $skip
+        &skip = false
+        if not skip and word.len > 0:
+            my parent = $top
+            my units = case word:
+                "mspace width='1em'/>" -> 1
+                "mspace width='2em'/>" -> 2
+                _ -> 0
+            if units > 0 and not (expects_accent parent):
+                &top = add_space f parent units
+            else:
+                my closing = closes parent.tag word
+                my p = if closing: parent else: open_child f parent word
+                if not closing and not closes_next(p.tag, words, i, count):
+                    &parents = [parent] + $parents
+                    &top = p
+                else:
+                    my prev = if closing:
+                        my (ancestor,rest) = pop_frame $parents
+                        &parents = rest
+                        ancestor
+                    else:
+                        &skip = true
+                        parent
+                    my kind = break_kind prev p wrap $parents
+                    my pending = if kind == "rel" or kind == "bin":
+                        my gap = atom_gap level prev.atom kind
+                        &whole = prefix_box $whole $space prev
+                        &space = gap
+                        my part = break_info height prev kind gap
+                        &parts = $parts + part
+                        resume_row level prev
+                    else: prev
+                    my next = reduce_frame f pending p $cells
+                    if p.tag == "mtd":
+                        my blank = blank_case p prev $parents
+                        my b = if blank: empty else: cell p
+                        &cells = $cells + [b.id,b.width,b.up,b.down]
+                    if p.tag == "mtable":
+                        my area = p.rows * p.cols
+                        &cells = pop_cells $cells area
+                    &top = next
+    if builtin::length $parents > 0: builtin::abort "unclosed MathML"
+    // The initial mrow has no closing tag in the input.
+    my last = finish_row f $top
+    my head = $whole
+    if head.id < 0: (last,"")
+    else: (beside head $space last, $parts + dimensions(strut height last))
 // One copy of the MathML interpreter for all sites in an article.
 // Only the code is shared. Each request runs under the current drawing
 // handler and allocates its own nodes, including for identical formulas.

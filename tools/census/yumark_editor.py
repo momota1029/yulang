@@ -216,6 +216,37 @@ write_article manuscript::get()
     assert send("draft", 10, page=0, text=edit) == {"error": "outdated preview"}
 
 
+def check_math_frames(send):
+    # A literal fragment exercises the compositor directly. Keep failures
+    # at the same boundary whether the next word closes the new frame or not.
+    template = r"""use std::mark::format::*
+use std::mark::article::*
+
+my fragment = math {mathml:"FRAGMENT",}
+write_article manuscript::get()
+
+...
+
+\fragment;
+"""
+    cases = [
+        ("<mrow><mi>x</mi>", "unclosed MathML"),
+        ("</mrow>", "unmatched MathML close"),
+        ("<mfrac><mi>x</mi></mfrac>", "missing child in mfrac"),
+        ("<mrow><mi>x</mn></mrow>", "unsupported MathML element /mn"),
+        ("<mover accent='true'><mi>x</mi><mspace width='1em'/></mover>", "unsupported math accent"),
+        ("<mrow><mi>x</mi></mrow>", None),
+    ]
+    for rev, (fragment, error) in enumerate(cases, 1):
+        source = template.replace("FRAGMENT", fragment)
+        reply = send("build", rev, changes={"main.yu": source}, english=False)
+        if error is None:
+            assert "error" not in reply, reply
+            assert text(send("pdf", rev)).startswith("𝑥")
+        else:
+            assert reply.get("error") == f'run: Abort("{error}")', reply
+
+
 def check_protocol(send):
     hello = send("hello")
     assert hello["version"] == 1
@@ -273,5 +304,7 @@ if __name__ == "__main__":
             check_draft(send)
         with editor(Path(sys.argv[1]).resolve(), tmp) as send:
             check_protocol(send)
+        with editor(Path(sys.argv[1]).resolve(), tmp) as send:
+            check_math_frames(send)
         assert not any(Path(tmp).iterdir())
     print("Unsaved manuscript, formula spelling, canonical PDF and TeX, recovery and deferred drafts OK")
