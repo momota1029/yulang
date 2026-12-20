@@ -272,3 +272,58 @@ say noisy"#;
         "1\n2\n[(1, 4), (2, 3), (2, 4)]\njust (2, 3)\n[1, 4]\n"
     );
 }
+
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+#[test]
+fn large_maps_report_native_execution_or_retry_after_late_overflow() {
+    for (term, success) in [("x*x+3", 1), ("x*200000000000000", 0)] {
+        let src = format!(
+            "my xs = [..(0..<66000)]\nmy ys = xs.map (\\x -> {term})\nys.fold 0 (\\s x -> s+x)"
+        );
+        let (result, runs) = Step::test_map_backend(true, || compare_sums(&src, 2));
+        assert_eq!(runs, success);
+        assert_eq!(result.1.len(), 1);
+    }
+}
+
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+#[test]
+#[ignore = "release performance comparison, see tools/script-time/README.md"]
+fn compare_row_backends() {
+    let mut script = compile(
+        "my xs = [..(0..<1000000)]\nmy ys = xs.map (\\x -> x*x+3)\nys.fold 0 (\\s x -> s+x)",
+    );
+    let fast = script.steps.clone();
+    let mut ordinary = fast.clone();
+    let mut restored = 0;
+    for step in &mut ordinary {
+        if let Step::Sum(plan) = step {
+            *step = Step::Eval(plan.test);
+            restored += 1;
+        }
+    }
+    assert_eq!(restored, 2);
+    let n = 1_000_000i64;
+    let expected = (n * (n - 1) * (2 * n - 1) / 6 + 3 * n).to_string();
+    for (sample, order) in [[0, 1, 2], [2, 1, 0], [1, 0, 2], [0, 2, 1]]
+        .iter()
+        .enumerate()
+    {
+        for &backend in order {
+            script
+                .steps
+                .clone_from(if backend == 0 { &ordinary } else { &fast });
+            let ((output, elapsed), runs) = Step::test_map_backend(backend == 2, || {
+                let start = std::time::Instant::now();
+                let result = observe(&script, 64);
+                (result, start.elapsed())
+            });
+            assert_eq!(runs, usize::from(backend == 2));
+            assert_eq!(output, (vec![], Ok(vec![expected.clone()])));
+            println!(
+                "sample={sample} backend={backend} ns={}",
+                elapsed.as_nanos()
+            );
+        }
+    }
+}

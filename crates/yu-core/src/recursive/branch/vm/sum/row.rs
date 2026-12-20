@@ -195,3 +195,13 @@ impl Element for f64 {
         Some(if z.is_nan() { f64::NAN } else { z })
     }
 }
+
+#[cfg(all(test, feature = "jit", target_pointer_width = "64"))]
+impl Expr<i64> {
+    pub(super) fn test(code: Vec<Instruction<i64>>) -> Self {
+        Self {
+            depth: code.len(),
+            code: code.into(),
+        }
+    }
+}

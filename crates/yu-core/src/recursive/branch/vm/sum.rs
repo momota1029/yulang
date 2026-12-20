@@ -7,6 +7,8 @@ use num_traits::{One, Zero};
 mod collect;
 pub(super) use collect::Collect;
 mod filtered;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod native;
 mod project;
 mod row;
 use filtered::Filtered;

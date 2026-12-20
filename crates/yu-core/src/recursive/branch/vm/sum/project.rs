@@ -218,6 +218,16 @@ impl Projection {
                 if let Some(seed) = seed {
                     words.push(i64::literal(seed)?);
                 }
+                #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                if filter.is_none() && xs.len() >= 65_536 && super::native::enabled() {
+                    words.resize(xs.len(), 0);
+                    if super::native::map(expr, &xs[start..], &mut words[start..]) {
+                        return Some(List::ints(words));
+                    }
+                    // The kernel may have written part of the output.
+                    // Keep only the seed, then run the checked VM.
+                    words.truncate(start);
+                }
                 let mut wide = Vec::new();
                 for (i, &x) in xs.iter().enumerate().skip(start) {
                     if filter.is_some_and(|f| !f.keep(x)) {
