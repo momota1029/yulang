@@ -62,7 +62,7 @@ pub(super) fn literal_environment(name: &str) -> bool {
     )
 }
 
-pub(super) fn sections(s: &str) -> (&str, Vec<Section<'_>>) {
+pub(super) fn sections(s: &str) -> (&str, Section<'_>, Vec<Section<'_>>) {
     let mut preamble = None;
     let mut body = 0;
     let mut end = s.len();
@@ -123,17 +123,19 @@ pub(super) fn sections(s: &str) -> (&str, Vec<Section<'_>>) {
     for i in active {
         result[i].end = end;
     }
+    // Fragments without a document environment keep all their text, even
+    // before the first heading. The original section picker stays unchanged.
+    let all = Section {
+        title: "全文",
+        start: body,
+        end,
+        level: 1,
+    };
     if result.is_empty() && body < end {
-        result.push(Section {
-            title: "全文",
-            start: body,
-            end,
-            level: 1,
-        });
+        result.push(all.clone());
     }
-    // Standalone excerpts may omit the document environment.
     let before = result.first().map_or(0, |s| s.start);
-    (preamble.unwrap_or(&s[..before]), result)
+    (preamble.unwrap_or(&s[..before]), all, result)
 }
 
 pub(super) struct Block<'a> {

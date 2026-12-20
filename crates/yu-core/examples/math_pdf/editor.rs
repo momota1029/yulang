@@ -30,7 +30,11 @@ fn main() -> Result<(), String> {
 fn serve() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let name = args.next().ok_or("missing entry file")?;
-    if matches!(name.as_str(), "--tex-draft" | "--check-map") && args.len() == 0 {
+    if matches!(
+        name.as_str(),
+        "--tex-draft" | "--tex-document" | "--check-map"
+    ) && args.len() == 0
+    {
         let mut line = String::new();
         io::stdin()
             .lock()
@@ -55,7 +59,14 @@ fn serve() -> Result<(), String> {
         } else {
             serde_json::from_str::<tex_map::Request>(&line)
                 .map_err(|e| e.to_string())
-                .and_then(|request| request.convert().map_err(str::to_owned))
+                .and_then(|request| {
+                    if name == "--tex-document" {
+                        request.convert_document()
+                    } else {
+                        request.convert()
+                    }
+                    .map_err(str::to_owned)
+                })
         }
         .unwrap_or_else(|error| json!({"error":error}));
         return writeln!(io::stdout().lock(), "{result}").map_err(|e| e.to_string());

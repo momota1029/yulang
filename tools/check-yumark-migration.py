@@ -53,6 +53,14 @@ def check(root):
     origin, draft = "source.tex", "part/intro.yu"
     (root / origin).write_bytes(tex.encode())
     (root / "part").mkdir()
+    whole = json.loads(run("yumark_canvas", "--tex-document", request={
+        "source": tex, "path": origin, "draft_path": draft,
+    }))
+    assert "Skipped" in whole["source"] and "準備" in whole["source"]
+    check = json.loads(run("yumark_canvas", "--check-map", request={
+        "tex": tex, "yu": whole["source"], "map": whole["map"],
+    }))
+    assert check["review"] == "pending" and check["items"] == len(whole["map"]["items"])
     selected = next(s for s in convert(None)["sections"] if s["title"] == "準備")
     result = convert(selected["start"])
     mapping, yu = result["map"], result["source"]

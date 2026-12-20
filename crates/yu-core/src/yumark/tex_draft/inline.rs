@@ -15,7 +15,7 @@ pub(super) fn plain(s: &str) -> bool {
 // A citation locator always follows a fullwidth parenthesis or a formula,
 // so neither an opening parenthesis nor a list marker can start a block.
 fn plain_fragment(s: &str) -> bool {
-    !s.contains(['\\', '$', '{', '}', '[', ']', '#', '/', '%', '\x60'])
+    !s.contains(['\\', '$', '{', '}', '[', ']', '#', '/', '%', '*', '\x60'])
         && !s.contains(char::is_control)
 }
 

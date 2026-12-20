@@ -137,3 +137,52 @@ $\frac{a,b}{c}$ and $x^^2$ but $\frac{\frac{x}{y}}{z}$.";
     assert!(yu.contains(r#"\tex_literal("$x^^2$")"#));
     assert!(yu.contains("$ frac(frac(x,y),z) $"));
 }
+
+#[test]
+fn document_resolves_labels_across_sections_and_keeps_the_lead() {
+    let tex = concat!(
+        "\\newcommand{\\R}{\\mathbb{R}}\r\n",
+        "\\begin{document}\r\n",
+        "導入 $\\R$ and \\ref{second}.\r\n\r\n",
+        "\\section{One}\r\n\\label{first}\r\n",
+        "One.\r\n\r\n\\section{Two}\r\n\\label{second}\r\n",
+        "See \\ref{first}.\r\n",
+        "\\end{document}\r\nignored",
+    );
+    let result = request(tex, None).convert_document().unwrap();
+    let map = &result["map"];
+    let yu = result["source"].as_str().unwrap();
+    assert_eq!(map["section"]["start"], tex.find("導入").unwrap());
+    assert_eq!(map["section"]["end"], tex.find("\\end").unwrap());
+    assert!(yu.contains("導入") && !yu.contains("ignored"));
+    assert_eq!(map["math"]["definitions"][0]["name"], "R");
+    for key in ["first", "second"] {
+        let items = map["items"].as_array().unwrap();
+        let item = items.iter().find(|v| v["label"] == key).unwrap();
+        assert_eq!(yu.matches(item["target"].as_str().unwrap()).count(), 2);
+    }
+    yu_core::yumark::tex_map::verify(map, tex, yu).unwrap();
+    assert!(request(tex, Some(0)).convert_document().is_err());
+}
+
+#[test]
+fn document_keeps_unheaded_fragments_and_does_not_follow_input_files() {
+    let tex = "Before.\n\\section{One}\n\\input{outside}\n\\section{Two}\nAfter.\n";
+    let result = request(tex, None).convert_document().unwrap();
+    let yu = result["source"].as_str().unwrap();
+    assert!(yu.contains("Before.") && yu.contains("After.") && yu.contains("outside"));
+    assert_eq!(result["map"]["section"]["start"], 0);
+    assert_eq!(result["map"]["section"]["end"], tex.len());
+    assert!(request("", None).convert_document().is_err());
+}
+
+#[test]
+fn stars_in_prose_do_not_start_emphasis_or_swallow_the_rest_of_a_draft() {
+    let result = request("\\section{A*}\na*b\n\n\\section{B}\nMore.", None)
+        .convert_document()
+        .unwrap();
+    let draft = result["source"].as_str().unwrap();
+    assert!(draft.contains(r#"\tex_literal("a*b ")"#) || draft.contains(r#"\tex_literal("a*b")"#));
+    assert!(draft.contains("# B"));
+    assert!(draft.contains(r"\page_setup("));
+}

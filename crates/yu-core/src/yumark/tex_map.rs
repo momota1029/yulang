@@ -17,9 +17,25 @@ pub struct Request {
 
 impl Request {
     pub fn convert(self) -> Result<Value, &'static str> {
-        let revision = self.section.map(|_| digest(&self.source));
-        let mut result = tex_draft::render(&self.source, self.section)?;
-        if let Some(start) = self.section {
+        self.render(false)
+    }
+
+    /// Translate one entire document body, resolving labels across sections.
+    /// The host supplies a single buffer. Input commands never open files.
+    pub fn convert_document(self) -> Result<Value, &'static str> {
+        if self.section.is_some() {
+            return Err("document cannot select a section");
+        }
+        self.render(true)
+    }
+
+    fn render(self, whole: bool) -> Result<Value, &'static str> {
+        let mut result = tex_draft::render(&self.source, self.section, whole)?;
+        if whole || self.section.is_some() {
+            let start = result["map"]["section"]["start"]
+                .as_u64()
+                .ok_or("missing section")?;
+            let revision = digest(&self.source);
             let path = self.path.as_deref().unwrap_or("source.tex");
             let draft_path = self.draft_path.as_deref().unwrap_or("main.yu");
             valid_path(path)?;

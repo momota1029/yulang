@@ -11,7 +11,7 @@ mod macros;
 mod math;
 mod scan;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Section<'a> {
     title: &'a str,
     start: usize,
@@ -19,15 +19,23 @@ struct Section<'a> {
     level: usize,
 }
 
-pub(super) fn render(tex: &str, selected: Option<usize>) -> Result<Value, &'static str> {
-    let (preamble, sections) = scan::sections(tex);
-    let Some(at) = selected else {
-        return Ok(json!({"sections":sections}));
+pub(super) fn render(
+    tex: &str,
+    selected: Option<usize>,
+    whole: bool,
+) -> Result<Value, &'static str> {
+    let (preamble, document, sections) = scan::sections(tex);
+    let section = if whole {
+        document
+    } else if let Some(at) = selected {
+        sections
+            .into_iter()
+            .find(|s| s.start == at)
+            .ok_or("unknown section offset")?
+    } else {
+        return Ok(json!({"sections": sections}));
     };
-    let section = sections
-        .into_iter()
-        .find(|s| s.start == at)
-        .ok_or("unknown section offset")?;
+    let at = section.start;
     let mut blocks = scan::blocks(&tex[at..section.end]);
     if blocks.is_empty() {
         return Err("empty section");
@@ -97,7 +105,17 @@ pub(super) fn render(tex: &str, selected: Option<usize>) -> Result<Value, &'stat
         source.push_str("]\n");
         body.push_str("\\bibliography(tex_books)\n");
     }
+    if whole {
+        // A long section title is valid body text but may not fit in a
+        // single running head. Keep the article grid and only print folios.
+        source.push_str("my tex_grid = a4 {} 42 1\n");
+    }
     source.push_str("write_article manuscript::get()\n\n...\n\n");
+    if whole {
+        source.push_str(
+            "\\page_setup(area=measure_grid tex_grid, position=\"center\", stock tex_grid {})\n\n",
+        );
+    }
     for item in &mut items {
         for key in ["yu_start", "yu_end"] {
             item[key] = json!(source.len() + item[key].as_u64().unwrap() as usize);
