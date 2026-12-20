@@ -2565,6 +2565,11 @@ run_cmd do
 #print axioms Yulang.FieldBoundary.trim_eq
 #print axioms Yulang.FieldBoundary.clusters_eq
 #print axioms Yulang.FieldBoundary.separator_eq
+#print axioms Yulang.TrainingBlocks.rows_push
+#print axioms Yulang.TrainingBlocks.tail_bound
+#print axioms Yulang.TrainingBlocks.saved_rows
+#print axioms Yulang.TrainingBlocks.read_eq
+#print axioms Yulang.TrainingBlocks.pass_eq
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact

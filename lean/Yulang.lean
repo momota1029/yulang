@@ -220,6 +220,7 @@ import Yulang.SelectedRows
 import Yulang.StreamingFit
 import Yulang.RowRotation
 import Yulang.FieldBoundary
+import Yulang.TrainingBlocks
 import Yulang.ScriptBatches
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
