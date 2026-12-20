@@ -270,6 +270,37 @@ fn orthogonal_regression_fits_the_planned_sixteen_rows_exactly() {
 }
 
 #[test]
+fn grouped_moments_carry_the_same_state_across_row_boundaries() {
+    let source = include_str!("../../../examples/15_grouped_moments.yu");
+    let check = r#"
+my (a, b) = add_rows (empty, empty) (first + second + third)
+say (finish a)
+say (finish b)
+my (c, d) = add_rows (add_rows after_first []) (second + third)
+say (finish c)
+say (finish d)
+"#;
+    let mut output = Vec::new();
+    compile(&format!("{source}{check}"))
+        .run(&mut output, 32)
+        .unwrap();
+    let text = String::from_utf8(output).unwrap();
+    let rows = text.lines().collect::<Vec<_>>();
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[..2], rows[2..4]);
+    assert_eq!(rows[..2], rows[4..]);
+    assert_eq!(rows[0], "(8, -8.0, -1.0, 2.0)");
+    let stats = rows[1]
+        .strip_prefix("(8, 40.0, ")
+        .unwrap()
+        .strip_suffix(')')
+        .unwrap();
+    let (mean, variance) = stats.split_once(", ").unwrap();
+    assert!((mean.parse::<f64>().unwrap() - 5.0).abs() <= 1e-15);
+    assert!((variance.parse::<f64>().unwrap() - 2.0).abs() <= 1e-15);
+}
+
+#[test]
 fn aliases_share_both_literal_names_but_separate_literals_do_not() {
     const OPEN: &str = "(array | '_a)(int | '_b)";
     types(

@@ -1,0 +1,27 @@
+// Columns (u, response) from example 14, split even within groups.
+my first = [(-1, -1.0), (-1, 1.0), (-1, -1.0), (-1, 1.0),
+            (-1, -3.0), (-1, -1.0)]
+my second = [(-1, -3.0), (-1, -1.0), (1, 5.0), (1, 7.0), (1, 5.0)]
+my third = [(1, 7.0), (1, 3.0), (1, 5.0), (1, 3.0), (1, 5.0)]
+
+// Keep the count, sum, running mean and sum of squared deviations.
+my empty = (0, 0.0, 0.0, 0.0)
+my update (n, total, mean, m2) (x: float) =
+    my next_n = n + 1
+    my delta = x - mean
+    my next_mean = mean + delta / next_n
+    (next_n, total + x, next_mean, m2 + delta * (x - next_mean))
+
+my step (low, high) (u, y) =
+    if u < 0: (update low y, high)
+    else: (low, update high y)
+
+my add_rows state (rows: list (int, float)) = rows.fold state step
+my after_first = add_rows (empty, empty) first
+my after_second = add_rows after_first second
+my (low, high) = add_rows after_second third
+
+// Both groups are nonempty. Use population variance in this example.
+my finish (n, total, mean, m2) = (n, total, mean, m2 / n)
+say (finish low)
+say (finish high)
