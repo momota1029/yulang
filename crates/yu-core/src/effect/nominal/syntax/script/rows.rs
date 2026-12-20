@@ -1165,11 +1165,14 @@ impl Driver<'_> {
                     component.iter().map(|&i| group[i].as_ref()).collect();
                 // The emitter must close a back edge even when it goes
                 // through a peer and no body mentions its own name.
-                if schedule.preview.is_none()
-                    && (members.len() > 1 || schedule.edges[component[0]].contains(&component[0]))
-                {
+                if members.len() > 1 || schedule.edges[component[0]].contains(&component[0]) {
                     for f in &members {
-                        f.recursive.set(true);
+                        if let Some(issue) = f.scalar_duplicate() {
+                            return Err(self.locate(&f.body, issue));
+                        }
+                        if schedule.preview.is_none() {
+                            f.recursive.set(true);
+                        }
                     }
                 }
                 let mut pending = None;
@@ -1216,6 +1219,13 @@ impl Driver<'_> {
                 .find(|f| !f.clauses.is_empty() && schedule.scheme(f).is_none())
         {
             return Err(self.locate(&f.body, unsupported(&f.clauses[0])));
+        }
+        for f in group.iter() {
+            if let Some(issue) = f.scalar_duplicate()
+                && schedule.scheme(f).is_none()
+            {
+                return Err(self.locate(&f.body, issue));
+            }
         }
         if let Some(missing) = schedule.missing.take() {
             return Err(missing);

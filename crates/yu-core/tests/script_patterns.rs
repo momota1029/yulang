@@ -443,6 +443,56 @@ compact(2)(true)"#;
 }
 
 #[test]
+fn a_written_result_is_checked_after_separate_scalar_shadowing() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"our keep (x:bool): bool = x
+pub pick (x:int) (x:bool): bool = if x: keep x else: false
+pub alpha (x:int) (y:bool): bool = if y: keep y else: false
+pub compact(x:int)(x:bool): bool = x
+pick ({say "first"; 1}) ({say "second"; true})
+alpha 2 false
+compact(3)(true)"#;
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    for name in ["pick", "alpha", "compact"] {
+        assert!(
+            types.contains(&(name.into(), Some("int -> bool -> bool".into()))),
+            "{types:?}"
+        );
+    }
+    let mut out = Vec::new();
+    assert_eq!(
+        script.run(&mut out, 100).unwrap(),
+        ["true", "false", "true"]
+    );
+    assert_eq!(out, b"first\nsecond\n");
+
+    for (source, body) in [
+        ("pub f (x:int) (x:bool): int = x\nf 1 true", "x"),
+        ("pub f (x:int) (y:bool): int = y\nf 1 true", "y"),
+        ("pub f (x:int) (x:bool): int = x\n0", "x"),
+    ] {
+        let issue = compile(source).err().unwrap();
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{issue:?}");
+        assert_eq!(source[issue.range].trim(), body);
+    }
+    for source in [
+        "pub f(x:int, x:bool): bool = x\nf(1,true)",
+        "pub f ((x,x)): bool = x\nf (1,true)",
+        "{my f (x:int) (x:bool): bool = x; f 1 true}",
+        "pub f (x:int) (x:bool): bool = if x: true else: f 0 true\nf 1 false",
+        "pub f (x:int) (x:bool): bool = g 0\npub g (z:int): bool = f z true\nf 1 false",
+    ] {
+        let issue = compile(source).err().unwrap();
+        assert_eq!(
+            issue.cause,
+            Cause::Duplicate("x".into()),
+            "{source}: {issue:?}"
+        );
+        assert_eq!(source[issue.range].trim(), "x");
+    }
+}
+
+#[test]
 fn local_product_binders_must_be_distinct_before_specialization() {
     for source in [
         "our go p = {my (x,x) = p; x}\n0",

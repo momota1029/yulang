@@ -54,6 +54,11 @@ pub(super) struct Receiver {
 }
 
 impl Definition {
+    pub(super) fn scalar_duplicate(&self) -> Option<Diagnostic> {
+        let (site, name) = self.scalar_duplicate.as_ref()?;
+        Some(error(site, Cause::Duplicate(name.clone())))
+    }
+
     // §2.2. A private companion method is selectable only inside that
     // companion, including nested expressions and delayed calls.
     pub(super) fn visible_at(&self, site: &Node) -> bool {
@@ -70,6 +75,7 @@ pub(super) struct Definition {
     // Its dictionary sites still belong to this body, its arity does not.
     pub lifted: std::cell::OnceCell<Arc<rows::Scheme>>,
     pub scheme: Option<Rc<poly::Scheme>>,
+    scalar_duplicate: Option<(Node, String)>,
     pub recursive: std::cell::Cell<bool>,
     pub references: Vec<yu_syntax::SyntaxToken>,
     pub position: Option<usize>,
@@ -107,7 +113,50 @@ pub(in super::super) fn parameter_pattern(mut node: Node) -> Option<Node> {
     Some(node)
 }
 
+fn primitive_scalar_annotation(ty: &Node) -> bool {
+    ty.first_child().is_none()
+        && tokens(ty).map(|t| t.kind()).eq([K::Identifier])
+        && identifier(ty).is_ok_and(|name| Base::from_name(&name).is_some())
+}
+
 impl Param {
+    // §2.1. Independently written scalar stages are lambda binders;
+    // two names in a product or a shared call tail are not separate stages.
+    fn scalar_stage(&self) -> Option<(Node, bool)> {
+        let Self::Pattern {
+            node,
+            optional_record: false,
+            computation: false,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let mut parts = node.children();
+        let head = parts.next()?;
+        if head.kind() != K::IdentifierPattern
+            || !tokens(&head).map(|t| t.kind()).eq([K::Identifier])
+        {
+            return None;
+        }
+        let annotation = parts.next();
+        if let Some(ann) = &annotation
+            && (ann.kind() != K::PatternTypeAnnotation
+                || parts.next().is_some()
+                || !one(ann, K::TypeExpression).is_ok_and(|ty| primitive_scalar_annotation(&ty)))
+        {
+            return None;
+        }
+        node.ancestors()
+            .find(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail))
+            .filter(|stage| stage.children().count() == 1)?;
+        Some((head, annotation.is_some()))
+    }
+
+    pub(super) fn is_single_scalar_stage(&self) -> bool {
+        self.scalar_stage().is_some()
+    }
+
     pub(super) fn read(node: Node) -> Self {
         let Some(node) = parameter_pattern(node) else {
             return Self::Unit;
@@ -648,8 +697,53 @@ impl Driver<'_> {
                 .children()
                 .take_while(|n| n.kind() == K::WhereClause)
                 .collect();
+            let mut scalar_duplicate = None;
             let scheme = if receiver.is_none() && handler.is_none() && clauses.is_empty() {
-                poly::Scheme::read(&params, result.as_ref(), &self.types)?.map(Rc::new)
+                match poly::Scheme::read(&params, result.as_ref(), &self.types) {
+                    Ok(scheme) => scheme.map(Rc::new),
+                    Err(e) => {
+                        let Cause::Duplicate(name) = &e.cause else {
+                            return Err(e);
+                        };
+                        if position.is_none()
+                            || reads.recursive
+                            || !result.as_ref().is_some_and(primitive_scalar_annotation)
+                            || !node
+                                .ancestors()
+                                .skip(1)
+                                .find(|n| {
+                                    matches!(
+                                        n.kind(),
+                                        K::Root
+                                            | K::ModDeclaration
+                                            | K::BracedStatementBlockExpression
+                                            | K::IndentedStatementBlock
+                                            | K::YmDoc
+                                            | K::DeclarationCompanion
+                                    )
+                                })
+                                .is_some_and(|n| n.kind() == K::Root)
+                        {
+                            return Err(e);
+                        }
+                        // Concrete scalar signatures have no erased variable.
+                        // Let the actual SCC and ordinary result check decide.
+                        let mut duplicate_site = None;
+                        for param in &params {
+                            let Some((site, true)) = param.scalar_stage() else {
+                                return Err(e);
+                            };
+                            if error(&site, Cause::Duplicate(name.clone())).range == e.range {
+                                duplicate_site = Some(site);
+                            }
+                        }
+                        let Some(site) = duplicate_site else {
+                            return Err(e);
+                        };
+                        scalar_duplicate = Some((site, name.clone()));
+                        None
+                    }
+                }
             } else {
                 None
             };
@@ -658,6 +752,7 @@ impl Driver<'_> {
                 inferred: Default::default(),
                 lifted: Default::default(),
                 scheme,
+                scalar_duplicate,
                 recursive: std::cell::Cell::new(reads.recursive),
                 references: reads.references,
                 position,

@@ -450,7 +450,7 @@ fn solve_component(
                                 && f.local_loop.is_none()
                                 && !f.recursive.get()
                                 && f.clauses.is_empty()
-                                && f.params.iter().all(is_single_scalar_stage)
+                                && f.params.iter().all(Param::is_single_scalar_stage)
                         })
                     }),
                 )? {
@@ -642,41 +642,6 @@ fn solve_component(
     #[cfg(test)]
     let schemes = state::attach(schemes, fs, d);
     Some(Ok(schemes))
-}
-
-// §2.1. Each independently written scalar argument is one lambda
-// binder, not another name in a product pattern or a shared call tail.
-fn is_single_scalar_stage(param: &Param) -> bool {
-    let Param::Pattern {
-        node,
-        optional_record: false,
-        computation: false,
-        ..
-    } = param
-    else {
-        return false;
-    };
-    let mut parts = node.children();
-    let Some(head) = parts.next() else {
-        return false;
-    };
-    if head.kind() != K::IdentifierPattern || !tokens(&head).map(|t| t.kind()).eq([K::Identifier]) {
-        return false;
-    }
-    if let Some(ann) = parts.next()
-        && (ann.kind() != K::PatternTypeAnnotation
-            || parts.next().is_some()
-            || !one(&ann, K::TypeExpression).is_ok_and(|ty| {
-                ty.first_child().is_none()
-                    && tokens(&ty).map(|t| t.kind()).eq([K::Identifier])
-                    && identifier(&ty).is_ok_and(|name| Base::from_name(&name).is_some())
-            }))
-    {
-        return false;
-    }
-    node.ancestors()
-        .find(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail))
-        .is_some_and(|stage| stage.children().count() == 1)
 }
 
 // Lambda scope starts with the captured environment. Its header has

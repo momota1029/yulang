@@ -245,6 +245,28 @@ assert.deepEqual(scalarStages.roots, ["true", "false", "9"]);
 assert.equal(scalarStages.stdout, "first\nsecond\n");
 assert.equal(run("pub f ((x,x)) = x\nf (1,true)").error.message, 'Duplicate("x")');
 
+const annotatedScalarStages = `our keep (y:bool): bool = y
+pub pick (x:int) (x:bool): bool = if x: keep x else: false
+pick ({say "first"; 1}) ({say "second"; true})`;
+const annotatedScalar = run(annotatedScalarStages);
+assert.equal(annotatedScalar.error, null);
+assert.deepEqual(annotatedScalar.types, [["keep", "bool -> bool"], ["pick", "int -> bool -> bool"]]);
+assert.deepEqual(annotatedScalar.roots, ["true"]);
+assert.equal(annotatedScalar.stdout, "first\nsecond\n");
+const dormantScalarStages = "pub f (x:int) (x:bool): bool = x\n0";
+assert.equal(run(dormantScalarStages).error, null);
+const scalarResultStart = dormantScalarStages.indexOf(": bool") + 2;
+const scalarWrongResult = dormantScalarStages.replace(": bool", ": int");
+const editedScalarResult = JSON.parse(
+    playground.run_edit(scalarResultStart, scalarResultStart + 4, "int"),
+);
+assert.equal(run(scalarWrongResult).error.message, "InconsistentTypes");
+assert.deepEqual(editedScalarResult.error, run(scalarWrongResult).error);
+assert.equal(
+    run("pub f(x:int, x:bool): bool = x\nf(1,true)").error.message,
+    'Duplicate("x")',
+);
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99
