@@ -19,7 +19,7 @@ python3 -B tools/script-time/compare.py path/to/baseline/release target/release 
 毎回同じであること、両版がバイト単位で一致すること、係数・評価値が既知解に合うことを検査する。
 [データの構成と結果](../../notes/verification/2026-12-20-variable-fit.md)も参照。
 
-現在の例 22 は両ビルドに `std::io::float_rows` を必要とする。
+現在の例 22 は両ビルドに `std::io::float_rows` と `qr_update` を必要とする。
 追加前の比較を再現する場合は上記の検証記録の版を使う。
 
 ## 反復学習で訓練行を再利用する
@@ -35,6 +35,18 @@ bash tools/script-time/training-blocks.sh 8
 
 [数値行の再利用の記録](../../notes/verification/2026-12-20-training-blocks.md)に
 入力の作り方、測定結果、保存量の計算を示す。
+
+## QR 更新の変更前後で学習全体を比べる
+
+同じ [比較スクリプト](training-blocks.sh) に旧 CLI と旧スクリプトのパスも渡すと、
+両版とも既定の設定で数値行を再利用する。旧版は `58363bf666` のソースから上と同じ
+ビルドコマンドで用意し、`old` にそのリポジトリのルートを指定する。
+
+```sh
+bash tools/script-time/training-blocks.sh 8 "$old/target/release/yulang" "$old/examples/22_variable_fit.yu"
+```
+
+[新旧比較の記録](../../notes/verification/2026-12-20-block-qr.md) に測定条件と結果を示す。
 
 ## 表を読み数値に変換する
 
