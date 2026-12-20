@@ -377,3 +377,52 @@ fn gathered_equations_center_each_row_without_splitting_relations() {
             .is_err()
     );
 }
+
+#[test]
+fn interval_fences_survive_scripts_fractions_and_application() {
+    let out = output(
+        r#"my ident x = x
+say ('$frac([a,b), (c,d])$).mathml
+say ('$x_[a,b)/[c,d]$).mathml
+say ('$ident((c,d])$).mathml
+say ('$lr(bracket.l a,b paren.r)$).mathml
+say ('$lr(paren.l c,d bracket.r)$).mathml"#,
+    );
+    let left = "<mrow><mo>[</mo><mrow><mi>a</mi><mo>,</mo><mi>b</mi></mrow><mo>)</mo></mrow>";
+    let right = "<mrow><mo>(</mo><mrow><mi>c</mi><mo>,</mo><mi>d</mi></mrow><mo>]</mo></mrow>";
+    let lines = out.lines().collect::<Vec<_>>();
+    assert!(lines[0].contains(left) && lines[0].contains(right), "{out}");
+    assert!(
+        lines[1].contains(left) && lines[1].contains("<mo>]</mo>"),
+        "{out}"
+    );
+    assert!(lines[2].contains(right), "{out}");
+    assert!(lines[3].contains("<mo>[</mo>") && lines[3].contains("<mo>)</mo>"));
+    assert!(lines[4].contains("<mo>(</mo>") && lines[4].contains("<mo>]</mo>"));
+}
+
+#[test]
+fn fixed_spaces_and_left_aligned_stack_keep_their_role_in_sets() {
+    let out = output(
+        r#"say ('$lr(brace.l x mid stack(x mapsto x slash 2,; x in RR) brace.r) quad a/b wide y$).mathml"#,
+    );
+    assert!(out.contains("<mo>{</mo><mi>x</mi><mo>∣</mo>"), "{out}");
+    assert!(out.contains("<mtable columnalign='left'>"));
+    assert_eq!(out.matches("<mtr><mtd>").count(), 2);
+    assert!(out.contains("<mo>↦</mo><mi>x</mi><mo>/</mo><mn>2</mn><mo>,</mo>"));
+    assert!(out.contains("<mo>}</mo>"));
+    assert!(out.contains("<mspace width='1em'/><mfrac>"));
+    assert!(out.contains("</mfrac><mspace width='2em'/>"));
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "stack()",
+        "stack(x;;y)",
+        "stack(a&b;c)",
+        "frac[a,b]",
+        "frac(a,b]",
+        "frac (a,b]",
+    ] {
+        let src = format!("say ('${body}$).mathml");
+        assert!(lib.compile_script(src.into()).is_err(), "{body}");
+    }
+}

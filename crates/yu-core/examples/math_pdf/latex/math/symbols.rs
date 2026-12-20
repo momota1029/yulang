@@ -122,6 +122,7 @@ pub(super) fn symbol(c: char) -> Tex {
         '∨' => "vee",
         '¬' => "neg",
         '→' => "to",
+        '↦' => "mapsto",
         '←' => "leftarrow",
         '↔' => "leftrightarrow",
         '⇒' => "Rightarrow",

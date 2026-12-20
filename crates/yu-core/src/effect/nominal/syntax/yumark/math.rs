@@ -5,7 +5,7 @@ use rowan::NodeOrToken::{self, Node as N, Token as T};
 
 const RIGHT_CELL: &str = "<mtd style='text-align:left;padding-inline:0'>";
 
-// Same set as the print template's rel class, including source aliases.
+// Only these relations are automatic alignment points in multiline displays.
 fn relation(s: &str) -> Option<&str> {
     Some(match s {
         "in" => "∈",
@@ -70,10 +70,39 @@ fn items(n: &Node) -> Vec<Item> {
         .filter(|t| {
             !matches!(
                 t.kind(),
-                K::Whitespace | K::LineComment | K::BlockComment | K::LParen | K::RParen
+                K::Whitespace
+                    | K::LineComment
+                    | K::BlockComment
+                    | K::LParen
+                    | K::RParen
+                    | K::LBracket
+                    | K::RBracket
             )
         })
         .collect()
+}
+
+// Delimiters belong to the group, not its first or last argument. Only
+// round parentheses may be elided around a script or a fraction operand.
+fn delimiters(g: &Node) -> Option<(&'static str, &'static str)> {
+    if g.kind() != K::MathGroup {
+        return None;
+    }
+    let left = match g.first_token()?.kind() {
+        K::LParen => "(",
+        K::LBracket => "[",
+        _ => return None,
+    };
+    let right = match g.last_token()?.kind() {
+        K::RParen => ")",
+        K::RBracket => "]",
+        _ => return None,
+    };
+    Some((left, right))
+}
+
+fn arguments(g: &Node) -> bool {
+    delimiters(g) == Some(("(", ")"))
 }
 
 pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
@@ -94,8 +123,7 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
     let split = n.children_with_tokens().any(|t| t.kind() == K::Colon);
     // A gather uses ordinary display numbering, with one unaligned
     // cell per row. Nested groups and embedded calls own their commas.
-    let gather =
-        matches!(xs.as_slice(), [T(t), N(g)] if t.text() == "gather" && g.kind() == K::MathGroup);
+    let gather = matches!(xs.as_slice(), [T(t), N(g)] if t.text() == "gather" && arguments(g));
     if split
         || branches
         || (n.kind() == K::BlockMathExpression
@@ -110,7 +138,7 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
         let key = (split || branches).then(|| name.as_ref().map_or("", |t| t.text()));
         if let [T(t), N(g)] = xs.as_slice()
             && matches!(t.text(), "multline" | "gather")
-            && g.kind() == K::MathGroup
+            && arguments(g)
         {
             let inner = items(g);
             if inner.iter().any(|x| matches!(symbol(x), "&" | "\\"))
@@ -194,14 +222,22 @@ impl Output {
         Ok(())
     }
 
-    fn cases(&mut self, n: &Node, xs: &[Item]) -> Check<()> {
+    fn left_aligned(&mut self, n: &Node, xs: &[Item], cases: bool) -> Check<()> {
         let xs = match xs {
-            [rest @ .., t] if symbol(t) == "," => rest,
+            [rest @ .., t] if cases && symbol(t) == "," => rest,
             _ => xs,
         };
         let two = xs.iter().any(|x| symbol(x) == "&");
-        self.push("<mrow><mo>{</mo><mtable columnalign='left'>");
-        for line in xs.split(|x| symbol(x) == ",") {
+        if two && !cases {
+            return Err(error(n, Cause::Arity));
+        }
+        self.push("<mrow>");
+        if cases {
+            self.push("<mo>{</mo>");
+        }
+        self.push("<mtable columnalign='left'>");
+        let separator = if cases { "," } else { ";" };
+        for line in xs.split(|x| symbol(x) == separator) {
             let mut cells = line.split(|x| symbol(x) == "&");
             let value = cells.next().unwrap();
             let test = cells.next();
@@ -421,12 +457,13 @@ impl Output {
                         });
                         self.push(if below { "</munder>" } else { "</mover>" });
                     }
-                    "cases" => self.cases(g, &inner)?,
+                    "cases" | "stack" => self.left_aligned(g, &inner, op == "cases")?,
                     "matrix" => self.table(g, &inner, ";", ",", None)?,
                     "lr" => self.row(g, &inner)?,
-                    "" if strip => self.row(g, &inner)?,
+                    "" if strip && arguments(g) => self.row(g, &inner)?,
                     _ => {
                         let (l, r) = match op {
+                            "" => delimiters(g).ok_or_else(|| unsupported(g))?,
                             "abs" | "vmat" => ("|", "|"),
                             "Vmat" => ("‖", "‖"),
                             "Bmat" => ("{", "}"),
@@ -455,6 +492,23 @@ impl Output {
             return Ok(());
         }
         let (tag, value) = match s {
+            "quad" | "wide" => {
+                self.push(if s == "quad" {
+                    "<mspace width='1em'/>"
+                } else {
+                    "<mspace width='2em'/>"
+                });
+                return Ok(());
+            }
+            "mapsto" => ("mo", "↦"),
+            "slash" => ("mo", "/"),
+            "mid" => ("mo", "∣"),
+            "bracket.l" => ("mo", "["),
+            "bracket.r" => ("mo", "]"),
+            "paren.l" => ("mo", "("),
+            "paren.r" => ("mo", ")"),
+            "brace.l" => ("mo", "{"),
+            "brace.r" => ("mo", "}"),
             "alpha" => ("mi", "α"),
             "beta" => ("mi", "β"),
             "gamma" => ("mi", "γ"),
@@ -513,11 +567,12 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         T(t) => match t.text() {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "op" | "limits"
             | "sqrt" | "frac" | "abs" | "lr" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat"
-            | "matrix" | "cases" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
+            | "matrix" | "cases" | "stack" | "hat" | "tilde" | "arrow" | "overline"
+            | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };
-                if g.kind() != K::MathGroup {
+                if !arguments(g) {
                     return Err(unsupported(n));
                 }
                 *xs = rest;

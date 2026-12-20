@@ -79,6 +79,8 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     let (l, r, env) = match (fence(*left), fence(*right)) {
         ("(", ")") => ("(", ")", "pmatrix"),
         ("[", "]") => ("[", "]", "bmatrix"),
+        ("[", ")") => ("[", ")", ""),
+        ("(", "]") => ("(", "]", ""),
         ("{", "}") => ("\\{", "\\}", "Bmatrix"),
         ("|", "|") => ("|", "|", "vmatrix"),
         ("‖", "‖") => ("\\Vert", "\\Vert", "Vmatrix"),

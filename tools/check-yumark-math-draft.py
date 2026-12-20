@@ -23,6 +23,13 @@ Set $\L\subset\R$. Compare $\supp(x)$ and $\kf(x,y)$.
 \[
 \dinf{p}(x,y)\leq\haus{\kf}(x,y)
 \]
+
+An interval $[0,1)$ and another $(a,b]$.
+
+\[
+\left\{x\mid\begin{array}{l}x\in[0,1),\\x\mapsto x/2\end{array}\right\}
+\quad (x\in\R)\qquad\text{at $1$}
+\]
 \end{document}
 """
 
@@ -45,6 +52,10 @@ write_article manuscript::get()
 Set $\family;⊂\reals;$. Compare $\support;(x)$ and $\first;(x,y)$.
 
 $$indexed(p)(x,y)≤second(\first;)(x,y)$$
+
+An interval $[0,1)$ and another $(a,b]$.
+
+$$lr(brace.l x mid stack(x in [0,1),; x mapsto x slash 2) brace.r) quad (x in \reals;) wide lr("at "1)$$
 """
 
 
@@ -73,7 +84,8 @@ def draft(root):
     names = {"L", "R", "supp", "kf", "dinf", "haus"}
     assert {d["name"] for d in math["definitions"]} == names
     assert {u["name"] for f in math["formulas"] for u in f["uses"]} == names
-    assert len(math["formulas"]) == 4
+    assert len(math["formulas"]) == 7
+    assert all("reason" not in f for f in math["formulas"])
     return result["source"]
 
 
@@ -105,7 +117,7 @@ def check(root):
     a, b = root / "draft", root / "hand"
     markup, latex = render(a, draft(root))
     expected_markup, expected_latex = render(b, HAND)
-    assert markup.count(b"<math ") == 4 and markup == expected_markup, "MathML differs"
+    assert markup.count(b"<math ") == 7 and markup == expected_markup, "MathML differs"
     assert b"\\begin{equation*}" in latex and latex == expected_latex, "LaTeX differs"
     pdf = (a / "main.pdf").read_bytes()
     assert pdf.startswith(b"%PDF-")
@@ -125,4 +137,4 @@ def check(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         comparison = check(Path(directory))
-    print(f"Six macros, four formulas, identical MathML and LaTeX, {comparison}")
+    print(f"Six macros, seven formulas, identical MathML and LaTeX, {comparison}")

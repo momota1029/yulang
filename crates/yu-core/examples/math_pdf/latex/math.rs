@@ -33,9 +33,18 @@ pub(super) fn formula(xml: &str) -> Result<String, String> {
     render(root)
 }
 
+fn space(n: Element<'_>) -> Result<&'static str, String> {
+    match (n.attribute("width"), n.attributes().len(), n.has_children()) {
+        (Some("1em"), 1, false) => Ok(r"\quad"),
+        (Some("2em"), 1, false) => Ok(r"\qquad"),
+        _ => Err("expected an empty <mspace> of width 1em or 2em".into()),
+    }
+}
+
 fn validate(n: Element<'_>) -> Result<(), String> {
     let tag = n.tag_name().name();
     let arity = match tag {
+        "mspace" => return space(n).map(|_| ()),
         "mi" | "mn" | "mo" | "mtext" => Some(0),
         "mfrac" | "mroot" | "msup" | "msub" | "mover" | "munder" => Some(2),
         "msubsup" | "munderover" => Some(3),
@@ -78,6 +87,7 @@ fn render(n: Element<'_>) -> Tex {
     let text = n.text().unwrap_or("");
     match tag {
         "mi" | "mn" | "mo" => symbols::token(n, text),
+        "mspace" => space(n).map(str::to_owned),
         "mtext" => Ok(format!("\\text{{{}}}", human_text(text)?)),
         "formula" | "mrow" => row::typeset(n, &children(n)),
         "mfrac" => row::fraction(n, "", false),

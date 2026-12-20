@@ -79,8 +79,9 @@ fn generated_functions_are_ordered_and_every_call_maps_to_the_exact_token() {
     assert_eq!(f[2]["reason"], r"unsupported command: \unknown");
     assert!(part(yu, &f[2], "yu_").starts_with(r"\tex_literal("));
     for x in &f[3..5] {
-        assert_eq!(x["reason"], "citation locator");
-        assert_eq!(part(yu, x, "yu_"), "$x$");
+        assert!(x.get("reason").is_none());
+        assert_eq!(part(&tex, x, ""), "$x$");
+        assert_eq!(part(yu, x, "yu_"), "$ x $");
     }
     assert_eq!(f[5]["kind"], "equation");
     assert_eq!(f[6]["kind"], "equation");
@@ -94,6 +95,65 @@ fn generated_functions_are_ordered_and_every_call_maps_to_the_exact_token() {
             assert_eq!(part(yu, u, "yu_"), format!("texm{name}"));
         }
     }
+}
+
+#[test]
+fn locators_render_only_plain_text_and_inline_formulas() {
+    let tex = r"\newcommand{\R}{\mathbb{R}}
+\begin{document}
+\section{Test}
+See \cite[Definition~3$\frac12$.1, p.~113]{abc,xyz} and \cite[p.~113]{abc}.
+Also \cite[(補足~\(\R\))]{xyz}.";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(
+        yu.contains(
+            "\\bib(\"abc\")\\bib(\"xyz\")（Definition\u{a0}3$ frac(1,2) $.1, p.\u{a0}113）"
+        )
+    );
+    assert!(yu.contains("\\bib(\"abc\")（p.\u{a0}113）"));
+    assert!(yu.contains("\\bib(\"xyz\")（(補足\u{a0}$ \\texmR; $)）"));
+    let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 2);
+    assert_eq!(part(tex, &formulas[0], ""), r"$\frac12$");
+    assert_eq!(part(yu, &formulas[0], "yu_"), "$ frac(1,2) $");
+    assert_eq!(part(tex, &formulas[1], ""), r"\(\R\)");
+    assert_eq!(part(yu, &formulas[1], "yu_"), r"$ \texmR; $");
+    let u = &formulas[1]["uses"][0];
+    assert_eq!(part(tex, u, ""), r"\R");
+    assert_eq!(part(yu, u, "yu_"), "texmR");
+}
+
+#[test]
+fn unsupported_locator_stays_literal_with_each_original_formula_mapped() {
+    let tex = r"\newcommand{\unused}{X}
+\begin{document}
+\section{Test}
+See \cite[\unknown{$x$ and $x$}]{abc}.
+Also \cite[$\unused$ and $\unknown$]{abc}, \cite[$$x$$]{abc}.";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r#"\bib("abc")（\tex_literal("\\unknown{$x$ and $x$}")）"#));
+    assert!(yu.contains(r#"\bib("abc")（\tex_literal("$\\unused$ and $\\unknown$")）"#));
+    assert!(yu.contains(r#"\bib("abc")（\tex_literal("$$x$$")）"#));
+    assert!(
+        d["map"]["math"]["definitions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let f = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(f.len(), 5);
+    for x in f {
+        assert_eq!(x["reason"], "citation locator");
+        assert_eq!(x["uses"], json!([]));
+    }
+    for x in &f[..2] {
+        assert_eq!(part(tex, x, ""), "$x$");
+        assert_eq!(part(yu, x, "yu_"), "$x$");
+    }
+    assert_ne!(f[0]["start"], f[1]["start"]);
+    assert_ne!(f[0]["yu_start"], f[1]["yu_start"]);
 }
 
 #[test]

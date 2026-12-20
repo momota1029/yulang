@@ -20,19 +20,27 @@ pub(super) fn delimited(s: &str) -> Option<Delimited<'_>> {
     .find(|(start, _, _)| s.starts_with(start))?;
     let inner = &s[open.len()..];
     let mut it = inner.char_indices();
+    // An inline formula may itself contain \text{... $x$ ...}.
+    // Only a dollar at the outer level terminates the surrounding formula.
+    let mut braces = 0_usize;
     while let Some((i, c)) = it.next() {
-        if inner[i..].starts_with(close) {
+        if (close != "$" || braces == 0) && inner[i..].starts_with(close) {
             return Some(Delimited {
                 raw: &s[..open.len() + i + close.len()],
                 inner: &inner[..i],
                 kind,
             });
         }
-        if c == '\\' {
-            it.next();
-        }
-        if c == '%' {
-            it.find(|(_, c)| *c == '\n');
+        match c {
+            '\\' => {
+                it.next();
+            }
+            '%' => {
+                it.find(|(_, c)| *c == '\n');
+            }
+            '{' => braces += 1,
+            '}' => braces = braces.saturating_sub(1),
+            _ => (),
         }
     }
     None

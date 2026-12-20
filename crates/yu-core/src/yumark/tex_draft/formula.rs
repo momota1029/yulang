@@ -4,6 +4,7 @@
 mod symbols;
 #[cfg(test)]
 mod tests;
+mod text;
 
 #[derive(Debug, Default)]
 pub(super) struct Translation {
@@ -55,8 +56,9 @@ enum End {
     Formula,
     Brace,
     Argument,
-    Paren,
-    Right,
+    Dollar,
+    Fence { open: char, scalable: bool },
+    Array,
 }
 
 const UNSUPPORTED: &str = "unsupported syntax";
@@ -97,28 +99,97 @@ impl<'s> Formula<'s, '_> {
         out.push_str(text);
     }
 
+    fn fence(&mut self, open: char, scalable: bool, depth: usize) -> Result<(), String> {
+        // A literal parenthesis after a named symbol must not turn that
+        // symbol into a function call. Generated calls emit their own '('.
+        if open == '('
+            && self
+                .out
+                .text
+                .chars()
+                .rev()
+                .take_while(|c| c.is_alphabetic())
+                .take(2)
+                .count()
+                > 1
+        {
+            self.emit(" ");
+        }
+        self.emit(match open {
+            '{' => "lr(brace.l ",
+            '[' => "[",
+            _ => "(",
+        });
+        self.row(End::Fence { open, scalable }, depth + 1)?;
+        self.emit(if open == '{' {
+            " brace.r)"
+        } else if self.s[..self.at].ends_with(']') {
+            "]"
+        } else {
+            ")"
+        });
+        Ok(())
+    }
+
+    fn close_fence(&mut self, open: char, scalable: bool, comma: bool) -> Result<bool, String> {
+        if scalable {
+            if !self
+                .rest()
+                .strip_prefix(r"\right")
+                .is_some_and(|s| !s.starts_with(|ch: char| ch.is_ascii_alphabetic()))
+            {
+                return Ok(false);
+            }
+            if (self.lookup)("right")?.is_some() {
+                return Err(UNSUPPORTED.into());
+            }
+            self.at += r"\right".len();
+            self.space();
+        }
+        let closed = match open {
+            '{' => self.consume(r"\}"),
+            _ => {
+                (open == '(' || comma) && self.consume(")")
+                    || (open == '[' || comma) && self.consume("]")
+            }
+        };
+        if scalable && !closed {
+            return Err(UNSUPPORTED.into());
+        }
+        Ok(closed)
+    }
+
+    fn array(&mut self, depth: usize) -> Result<(), String> {
+        self.space();
+        if !self.consume("{l}") || (self.lookup)("end")?.is_some() {
+            return Err("unsupported environment: array".into());
+        }
+        self.emit("stack(");
+        loop {
+            self.row(End::Array, depth + 1)?;
+            if self.s[..self.at].ends_with(r"\end{array}") {
+                self.emit(")");
+                return Ok(());
+            }
+            self.space();
+            if self.rest().starts_with(['[', '*']) {
+                return Err("unsupported array row option".into());
+            }
+            self.emit("; ");
+        }
+    }
+
     fn row(&mut self, end: End, depth: usize) -> Result<(), String> {
         let start = self.out.text.len();
+        let mut comma = false;
         loop {
             self.space();
             let done = match end {
                 End::Formula => self.rest().is_empty(),
                 End::Argument | End::Brace => self.consume("}"),
-                End::Paren => self.consume(")"),
-                End::Right
-                    if self
-                        .rest()
-                        .strip_prefix(r"\right")
-                        .is_some_and(|s| s.trim_start().starts_with(')')) =>
-                {
-                    if (self.lookup)("right")?.is_some() {
-                        return Err(UNSUPPORTED.into());
-                    }
-                    self.at += r"\right".len();
-                    self.space();
-                    self.consume(")")
-                }
-                End::Right => false,
+                End::Dollar => self.consume("$"),
+                End::Fence { open, scalable } => self.close_fence(open, scalable, comma)?,
+                End::Array => self.consume(r"\\") || self.consume(r"\end{array}"),
             };
             if done {
                 return (self.out.text.len() > start)
@@ -129,8 +200,12 @@ impl<'s> Formula<'s, '_> {
                 if end == End::Argument {
                     return Err(UNSUPPORTED.into());
                 }
+                comma = true;
                 self.emit(",");
                 continue;
+            }
+            if end == End::Array && self.rest().starts_with(';') {
+                return Err("unsupported array separator".into());
             }
             self.atom(depth, false)?;
             let (mut lower, mut upper) = (false, false);
@@ -185,9 +260,10 @@ impl<'s> Formula<'s, '_> {
         match c {
             '\\' => return self.command(depth, single),
             '#' if self.parameter && self.consume("1") => self.emit(r"\arg;"),
-            '(' | '{' if !single => {
-                self.emit(if c == '(' { "(" } else { "lr(" });
-                self.row(if c == '(' { End::Paren } else { End::Brace }, depth + 1)?;
+            '(' | '[' if !single => return self.fence(c, false, depth),
+            '{' if !single => {
+                self.emit("lr(");
+                self.row(End::Brace, depth + 1)?;
                 self.emit(")");
             }
             '0'..='9' => {
@@ -200,7 +276,8 @@ impl<'s> Formula<'s, '_> {
                 self.emit(&s[..1])
             }
             '*' => self.emit("∗"),
-            '[' | ']' | '/' => return Err(format!("unsupported syntax: {c}")),
+            '/' => self.emit("slash"),
+            '，' => self.emit("\"，\""),
             _ => return Err(UNSUPPORTED.into()),
         }
         Ok(())
@@ -211,11 +288,10 @@ impl<'s> Formula<'s, '_> {
         let s = self.rest();
         let n = s.bytes().take_while(u8::is_ascii_alphabetic).count();
         if n == 0 {
-            // A raw closing brace would close the surrounding Yumark document.
-            if self.consume("{") {
-                self.emit("\"{\"");
-            } else if self.consume("}") {
-                self.emit("\"}\"");
+            if !single && self.consume("{") {
+                return self.fence('{', false, depth);
+            } else if self.consume(" ") || self.consume("\n") || self.consume("\r\n") {
+                self.emit("\" \"");
             } else {
                 return Err(UNSUPPORTED.into());
             }
@@ -268,18 +344,19 @@ impl<'s> Formula<'s, '_> {
                 }
                 self.emit(")");
             }
+            "text" => self.text(depth)?,
             "left" => {
                 self.space();
-                if !self.consume("(") {
-                    return Err(if self.rest().starts_with(r"\{") {
-                        r"unsupported syntax: \left\{".into()
-                    } else {
-                        format!("unsupported syntax: {command}")
-                    });
-                }
-                self.emit("(");
-                self.row(End::Right, depth + 1)?;
-                self.emit(")");
+                let open = if self.consume("(") {
+                    '('
+                } else if self.consume("[") {
+                    '['
+                } else if self.consume(r"\{") {
+                    '{'
+                } else {
+                    return Err(format!("unsupported syntax: {command}"));
+                };
+                self.fence(open, true, depth)?;
             }
             "operatorname" | "mathrm" | "mathcal" | "mathbb" | "mathsf" | "begin" => {
                 self.space();
@@ -297,6 +374,7 @@ impl<'s> Formula<'s, '_> {
                     return Err(format!("invalid argument: {command}"));
                 }
                 match name {
+                    "begin" if arg == "array" => self.array(depth)?,
                     "begin" => return Err(format!("unsupported environment: {arg}")),
                     "operatorname" => self.emit(&format!("op(\"{arg}\")")),
                     "mathrm" => self.emit(&format!("\"{arg}\"")),

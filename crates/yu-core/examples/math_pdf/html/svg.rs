@@ -247,10 +247,18 @@ impl Image {
             return Err(format!("missing outline for glyph {id}"));
         }
         let height = up.checked_add(down).ok_or("SVG height overflow")?;
-        if height == 0 || width == 0 {
+        if width == 0 || (height == 0 && !self.marks.is_empty()) {
             return Err("empty SVG formula".into());
         }
         let em = |n| f64::from(n) / 1000.;
+        if height == 0 {
+            // A standalone mspace has an advance but no ink. A viewBox
+            // with zero height would be invalid, so only size the viewport.
+            return Ok(format!(
+                "<svg aria-hidden='true' focusable='false' xmlns='http://www.w3.org/2000/svg' style='width:{}em;height:0'></svg>",
+                em(width)
+            ));
+        }
         Ok(format!(
             "<svg aria-hidden='true' focusable='false' xmlns='http://www.w3.org/2000/svg' viewBox='0 -{up} {width} {height}' style='width:{}em;height:{}em;vertical-align:-{}em' fill='currentColor'><defs>{}</defs>{}</svg>",
             em(width),
@@ -334,4 +342,66 @@ fn fixed_program_keeps_each_formula_face_and_point_size() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn math_spaces_scale_with_script_style_and_keep_their_advance_without_ink() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            // No glyphs or installed fonts. A single MATH header sets the
+            // script scale to 70%, with zero extra space after a script.
+            let mut metrics = [0; 34];
+            metrics[6] = 700;
+            metrics[18] = 34;
+            metrics[19] = 34;
+            let mut args = vec!["--flow".into(), String::new()];
+            args.extend(metrics.map(|x| x.to_string()));
+            let cells = [
+                "<mspace width='1em'/>",
+                "<mrow><mspace width='1em'/><mspace width='2em'/></mrow>",
+                "<msup><mspace width='1em'/><mspace width='2em'/></msup>",
+            ]
+            .map(|content| Formula {
+                content,
+                display: false,
+                face: 0,
+                points: 12,
+            });
+            let commands = Renderer::commands(&cells, &args, &[]).unwrap();
+            let mut objects = vec![];
+            let (scene, _, _) = Scene::flow_with_objects(
+                std::str::from_utf8(&commands).unwrap(),
+                &[],
+                5,
+                None,
+                &Texts::default(),
+                &[] as &[&[u8]],
+                |object| objects.push(object),
+            )
+            .unwrap();
+            assert_eq!(objects.len(), 3);
+            for (object, width) in objects.into_iter().zip([1000, 3000, 2400]) {
+                assert_eq!((object.width, object.up, object.down), (width, 0, 0));
+                scene.visit_box(object.id, |_, _, _| panic!("space painted a mark"));
+                let svg = Image::default()
+                    .finish(object.width, object.up, object.down)
+                    .unwrap();
+                assert!(svg.contains(&format!("width:{}em;height:0", f64::from(width) / 1000.)));
+                assert!(!svg.contains("viewBox"));
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn width_only_svg_requires_positive_advance_and_no_ink() {
+    assert!(Image::default().finish(0, 0, 0).is_err());
+    let ink = Image {
+        marks: "<path/>".into(),
+        ..Image::default()
+    };
+    assert!(ink.finish(1000, 0, 0).is_err());
 }

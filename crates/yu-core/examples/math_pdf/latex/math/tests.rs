@@ -18,6 +18,34 @@ fn all_measured_symbols_have_a_tex_spelling() {
 }
 
 #[test]
+fn fixed_spaces_and_mapsto_use_delimited_tex_commands() {
+    let row =
+        "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi></mrow>";
+    assert_eq!(formula(row).unwrap(), r"x \quad \mapsto \qquad y");
+    for bad in [
+        "<mspace/>",
+        "<mspace width='3em'/>",
+        "<mspace width='1em' style='bad'/>",
+        "<mspace width='1em'><mi>x</mi></mspace>",
+        "<mspace width='2em'> </mspace>",
+    ] {
+        assert!(formula(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn half_open_intervals_keep_both_fences() {
+    for (left, right) in [("[", ")"), ("(", "]")] {
+        let row =
+            format!("<mrow><mo>{left}</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>{right}</mo></mrow>");
+        assert_eq!(
+            formula(&row).unwrap(),
+            format!(r"\left{left} 0 , 1 \right{right}")
+        );
+    }
+}
+
+#[test]
 fn named_limits_and_upper_first_scripts_share_the_same_base() {
     let op = "<mo form='prefix' movablelimits='true'>max</mo>";
     let upper = format!("<munder><mover>{op}<mi>n</mi></mover><mi>i</mi></munder>");
@@ -81,6 +109,27 @@ fn accents_and_notes_use_tex_argument_order() {
     assert_eq!(
         formula("<mover accent='false'><mo>=</mo><mi>i</mi></mover>").unwrap(),
         r"\overset{i}{=}"
+    );
+}
+
+#[test]
+fn left_aligned_stack_exports_as_an_array_and_only_a_bare_table_forms_cases() {
+    let table = concat!(
+        "<mtable columnalign='left'>",
+        "<mtr><mtd><mrow><mi>a</mi></mrow></mtd></mtr>",
+        "<mtr><mtd><mrow><mi>b</mi></mrow></mtd></mtr>",
+        "</mtable>"
+    );
+    let stack = format!("<mrow>{table}</mrow>");
+    let array = r"\begin{array}{l}{a} \\ {b}\end{array}";
+    assert_eq!(formula(&stack).unwrap(), array);
+    assert_eq!(
+        formula(&format!("<mrow><mo>{{</mo>{stack}</mrow>")).unwrap(),
+        format!(r"\{{ {array}")
+    );
+    assert_eq!(
+        formula(&format!("<mrow><mo>{{</mo>{table}</mrow>")).unwrap(),
+        r"\begin{cases}{a} \\ {b}\end{cases}"
     );
 }
 

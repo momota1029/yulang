@@ -656,3 +656,157 @@ fn a_title_declares_a_reference_only_with_its_following_block() {
         ]
     );
 }
+
+#[test]
+fn math_interval_groups_keep_the_written_delimiters_inside_inline_documents() {
+    let file = parse("'[前$[x] [a,b] (a,b] frac([a,b), x) myfun((c,d], y)$後]");
+    let tree = file.source_root();
+    let root = tree.syntax();
+    assert!(file.structural_recoveries().is_empty(), "{root:#?}");
+    let groups: Vec<_> = root
+        .descendants()
+        .filter(|n| n.kind() == K::MathGroup)
+        .map(|n| {
+            let mut children = n.children_with_tokens();
+            let first = children.next().unwrap().kind();
+            let last = children.last().unwrap().kind();
+            (n.to_string(), first, last)
+        })
+        .collect();
+    let expected = [
+        ("[x]", K::LBracket, K::RBracket),
+        ("[a,b]", K::LBracket, K::RBracket),
+        ("(a,b]", K::LParen, K::RBracket),
+        ("([a,b), x)", K::LParen, K::RParen),
+        ("[a,b)", K::LBracket, K::RParen),
+        ("(c,d]", K::LParen, K::RBracket),
+    ];
+    assert_eq!(
+        groups,
+        expected.map(|(s, l, r)| (s.to_owned(), l, r)),
+        "{root:#?}"
+    );
+    assert_eq!(
+        root.descendants_with_tokens()
+            .filter(|t| t.kind() == K::Comma)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn math_interval_mixing_needs_a_direct_comma_and_never_closes_calls() {
+    for expr in [
+        "[a)",
+        "(b]",
+        "[(a,b))",
+        "(myfun(a,b)]",
+        r#"[",")"#,
+        "(x /* , */]",
+        "frac(a,b]",
+        "frac (a,b]",
+        "lr(x,y]",
+        "stack(x,y]",
+        "myfun(a,b]",
+    ] {
+        let file = parse(&format!("'${expr}$"));
+        assert!(!file.structural_recoveries().is_empty(), "{expr}");
+    }
+}
+
+#[test]
+fn math_interval_failure_keeps_the_outer_document_closer() {
+    for head in ["[x", "(a,b", "frac(a,b", "myfun(a,b"] {
+        let src = format!("my d = '[前${head}]\nmy next = 1");
+        let file = parse(&src);
+        let tree = file.source_root();
+        let root = tree.syntax();
+        let at = src.find(']').unwrap();
+        assert!(!file.structural_recoveries().is_empty(), "{root:#?}");
+        assert!(
+            file.structural_recoveries()
+                .iter()
+                .all(|r| r.range() == &(at..at)),
+            "{root:#?}"
+        );
+        assert_eq!(
+            root.children()
+                .filter(|n| n.kind() == K::BindingStatement)
+                .count(),
+            2,
+            "{root:#?}"
+        );
+        let doc = root
+            .descendants()
+            .find(|n| n.kind() == K::InlineDocumentExpression)
+            .unwrap();
+        assert_eq!(
+            doc.children_with_tokens().last().unwrap().kind(),
+            K::RBracket,
+            "{root:#?}"
+        );
+    }
+}
+
+#[test]
+fn math_interval_named_symbols_end_at_word_boundaries_and_preserve_calls() {
+    let src = "'$bracket.l bracket.r brace.l brace.r paren.l paren.r mid quad wide mapsto slash bracket.larger quad(x)$";
+    let file = parse(src);
+    let tree = file.source_root();
+    let root = tree.syntax();
+    assert!(file.structural_recoveries().is_empty(), "{root:#?}");
+    let symbols: Vec<_> = root
+        .descendants_with_tokens()
+        .filter(|t| t.kind() == K::MathSymbol)
+        .map(|t| t.to_string())
+        .collect();
+    assert_eq!(
+        symbols,
+        [
+            "bracket.l",
+            "bracket.r",
+            "brace.l",
+            "brace.r",
+            "paren.l",
+            "paren.r",
+            "mid",
+            "quad",
+            "wide",
+            "mapsto",
+            "slash",
+            "bracket",
+            ".",
+            "larger",
+            "x"
+        ],
+        "{root:#?}"
+    );
+    assert!(
+        root.descendants()
+            .any(|n| n.kind() == K::YmInlineRef && n.to_string() == "quad(x)")
+    );
+}
+
+#[test]
+fn math_interval_argument_lists_keep_nested_commas_in_groups() {
+    let file = parse("'[前$frac([a,b],(c,d]) + myfun([a,b),z)$後]");
+    let tree = file.source_root();
+    let root = tree.syntax();
+    assert!(file.structural_recoveries().is_empty(), "{root:#?}");
+    let groups: Vec<_> = root
+        .descendants()
+        .filter(|node| node.kind() == K::MathGroup)
+        .map(|node| node.to_string())
+        .collect();
+    assert_eq!(groups, ["([a,b],(c,d])", "[a,b]", "(c,d]", "[a,b)"]);
+    let args = root
+        .descendants()
+        .find(|node| node.kind() == K::YmYulangArgs)
+        .unwrap();
+    let arguments: Vec<_> = args
+        .children()
+        .filter(|n| n.kind() == K::OperatorChain)
+        .map(|n| n.to_string())
+        .collect();
+    assert_eq!(arguments, ["[a,b)", "z"]);
+}

@@ -56,6 +56,7 @@ pub fn valid_image_name(name: &str) -> bool {
 }
 
 enum Item {
+    Blank,
     Image(usize, Box<Image>),
     Sketch(super::panels::Sketch),
     Drawing {
@@ -790,6 +791,12 @@ impl Scene {
             self.roots.push(root);
         } else {
             let node = match op {
+                // Width belongs to the layout box. Count even inkless leaves
+                // against the expansion budget for repeated subtrees.
+                "blank" => Node {
+                    item: Item::Blank,
+                    leaves: 1,
+                },
                 "shift" => {
                     let p = placed()?;
                     Node {
@@ -896,6 +903,7 @@ impl Scene {
         let mut stack = vec![(id, 0i64, 0i64)];
         while let Some((id, x, y)) = stack.pop() {
             match self.nodes[id].item {
+                Item::Blank => {}
                 Item::Leaf(mark) => draw(x as f64, y as f64, mark),
                 Item::Image(_, ref image) => draw(0., 0., Mark::Image(image)),
                 Item::Drawing { up, ref parts } => {
@@ -1075,6 +1083,18 @@ mod tests {
             format!("{prefix}paragraph\ntext put 0 0 0\ninline 0 1 1 1\ndisplay 0 1 1 1");
         let (scene, paras) = Scene::flow(&commands, &[], 2).unwrap();
         assert_eq!((paras.len(), scene.leaves), (2, 2));
+    }
+
+    #[test]
+    fn math_space_advances_without_painting_or_evading_the_leaf_limit() {
+        let input = "blank\nstroke 10 0 1\npair 0 0 0 1 2000 0\nput 2 0 0";
+        assert!(Scene::parse(input, &[], 1).is_err());
+        let scene = Scene::parse(input, &[], 2).unwrap();
+        let mut points = Vec::new();
+        scene.visit(|x, y, _| points.push((x, y)));
+        assert_eq!(points, [(2000., 0.)]);
+        let (standalone, _) = Scene::flow("blank\nparagraph\ninline 0 1000 0 0", &[], 1).unwrap();
+        standalone.visit_box(0, |_, _, _| panic!("a blank has no ink"));
     }
 
     #[test]

@@ -70,12 +70,16 @@ where
         }
     }
 
-    fn math_items(&mut self, b: Bounds, group: bool, argument: bool) {
+    // Report commas only at this level. An argument separator, a quoted
+    // comma and the contents of a nested group do not make an interval.
+    fn math_items(&mut self, b: Bounds, group: bool, argument: bool) -> bool {
         let guard = crate::nesting::Guard::enter();
         if guard.exhausted() {
             self.recover_nesting_until(b.end);
-            return;
+            return false;
         }
+        let mut comma = false;
+        let mut builtin = false;
         while self.position < b.end {
             let start = self.position;
             let s = &self.source[start..b.end];
@@ -83,7 +87,7 @@ where
             if ch == '$'
                 || Some(s.as_bytes()[0]) == b.outer
                 || !b.display && matches!(ch, '\n' | '\r')
-                || group && ch == ')'
+                || group && matches!(ch, ')' | ']')
                 || argument && ch == ','
             {
                 break;
@@ -91,11 +95,22 @@ where
             if ch == '/' && self.comment(b.end, true) {
                 continue;
             }
-            if ch == '(' {
+            let follows_builtin = builtin;
+            if !ch.is_whitespace() {
+                builtin = false;
+            }
+            comma |= ch == ',';
+            if matches!(ch, '(' | '[') {
                 self.sink.enter(K::MathGroup);
-                self.emit_token(K::LParen, start..start + 1);
-                self.math_items(b, true, false);
-                self.math_close(b);
+                let (open, close) = if ch == '[' {
+                    (K::LBracket, b']')
+                } else {
+                    (K::LParen, b')')
+                };
+                self.emit_token(open, start..start + 1);
+                let direct_comma = self.math_items(b, true, false);
+                let call = ch == '(' && follows_builtin;
+                self.math_close(b, close, direct_comma && !call);
                 self.sink.exit();
                 continue;
             }
@@ -116,44 +131,50 @@ where
             } else if ch.is_alphabetic() {
                 len = s.find(|c: char| !c.is_alphanumeric()).unwrap_or(s.len());
                 let name = &s[..len];
-                if len > ch.len_utf8()
-                    && s[len..].starts_with('(')
-                    && !matches!(
-                        name,
-                        "frac"
-                            | "sqrt"
-                            | "hat"
-                            | "tilde"
-                            | "arrow"
-                            | "overline"
-                            | "underline"
-                            | "abs"
-                            | "lr"
-                            | "mat"
-                            | "bmat"
-                            | "Bmat"
-                            | "vmat"
-                            | "Vmat"
-                            | "matrix"
-                            | "cases"
-                            | "multline"
-                            | "gather"
-                            | "underbrace"
-                            | "overbrace"
-                            | "xrightarrow"
-                            | "xleftarrow"
-                            | "op"
-                            | "limits"
-                            | "sin"
-                            | "cos"
-                            | "tan"
-                            | "log"
-                            | "lim"
-                            | "exp"
-                            | "max"
-                            | "min"
-                    )
+                if matches!(name, "bracket" | "brace" | "paren")
+                    && (s[len..].starts_with(".l") || s[len..].starts_with(".r"))
+                    && !s[len + 2..].starts_with(char::is_alphanumeric)
                 {
+                    self.emit_token(K::MathSymbol, start..start + len + 2);
+                    continue;
+                }
+                builtin = matches!(
+                    name,
+                    "frac"
+                        | "sqrt"
+                        | "hat"
+                        | "tilde"
+                        | "arrow"
+                        | "overline"
+                        | "underline"
+                        | "abs"
+                        | "lr"
+                        | "mat"
+                        | "bmat"
+                        | "Bmat"
+                        | "vmat"
+                        | "Vmat"
+                        | "matrix"
+                        | "cases"
+                        | "stack"
+                        | "multline"
+                        | "gather"
+                        | "underbrace"
+                        | "overbrace"
+                        | "xrightarrow"
+                        | "xleftarrow"
+                        | "op"
+                        | "limits"
+                        | "sin"
+                        | "cos"
+                        | "tan"
+                        | "log"
+                        | "lim"
+                        | "exp"
+                        | "max"
+                        | "min"
+                );
+                if len > ch.len_utf8() && s[len..].starts_with('(') && !builtin {
                     self.math_call(b, len);
                     continue;
                 }
@@ -167,7 +188,7 @@ where
             {
                 len = 2;
             }
-            if ch == ')' || kind == K::Error {
+            if matches!(ch, ')' | ']') || kind == K::Error {
                 self.sink.enter(K::Error);
                 self.emit_token(K::MathSymbol, start..start + len);
                 self.sink.exit();
@@ -175,11 +196,23 @@ where
                 self.emit_token(kind, start..start + len);
             }
         }
+        comma
     }
 
-    fn math_close(&mut self, b: Bounds) {
-        if self.source[self.position..b.end].starts_with(')') {
-            self.emit_token(K::RParen, self.position..self.position + 1);
+    fn math_close(&mut self, b: Bounds, expected: u8, mixed: bool) {
+        let tail = &self.source[self.position..b.end];
+        let kind = match tail.as_bytes().first() {
+            Some(b')') if expected == b')' || mixed => Some(K::RParen),
+            Some(b']')
+                if (expected == b']' || mixed)
+                    && (b.outer != Some(b']') || math_continues(&tail[1..], b.display)) =>
+            {
+                Some(K::RBracket)
+            }
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            self.emit_token(kind, self.position..self.position + 1);
         } else {
             self.missing(
                 RecoveryOwner::InlineReference,
@@ -211,8 +244,27 @@ where
                 self.emit_token(K::Comma, self.position..self.position + 1);
             }
         }
-        self.math_close(b);
+        self.math_close(b, b')', false);
         self.sink.exit();
         self.sink.exit();
     }
+}
+
+// Inside an inline document, preserve its ] if the math has no closing
+// delimiter. Stop at the next ] too, so consecutive groups only scan the
+// intervening text once. An escaped dollar does not close math.
+fn math_continues(tail: &str, display: bool) -> bool {
+    let mut bytes = tail.bytes().peekable();
+    while let Some(ch) = bytes.next() {
+        match ch {
+            b']' => return true,
+            b'\\' if bytes.peek() == Some(&b'$') => {
+                bytes.next();
+            }
+            b'$' => return !display || bytes.peek() == Some(&b'$'),
+            b'\n' | b'\r' if !display => return false,
+            _ => {}
+        }
+    }
+    false
 }

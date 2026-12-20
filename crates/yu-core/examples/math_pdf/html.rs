@@ -600,6 +600,17 @@ fn validate(fragment: &str) -> Result<(), String> {
     // Only nested math tables remain after splitting display alignment rows.
     let mut tables = Vec::<(Option<usize>, usize)>::new();
     for part in fragment.split('<').skip(1) {
+        // The two fixed spaces are empty elements. Consume their complete
+        // spelling so no extra attributes or text enter the fragment.
+        if matches!(part, "mspace width='1em'/>" | "mspace width='2em'/>") {
+            if matches!(
+                stack.last().copied(),
+                Some("mtable" | "mtr" | "mi" | "mo" | "mn" | "mtext")
+            ) {
+                return Err("unexpected MathML space".into());
+            }
+            continue;
+        }
         let (tag, _) = part.split_once('>').ok_or("unclosed MathML element")?;
         if let Some(end) = tag.strip_prefix('/') {
             if stack.pop() != Some(end) {
@@ -670,6 +681,30 @@ fn validate(fragment: &str) -> Result<(), String> {
 }
 
 #[test]
+fn only_fixed_empty_math_spaces_cross_into_html() {
+    let content =
+        "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi></mrow>";
+    let mut cells = Formulas::default();
+    let mut page = String::new();
+    cells
+        .insert(&mut page, content, false, String::new())
+        .unwrap();
+    let page = cells.finish(page, |_| vec![Some("<svg/>".into())]);
+    assert!(page.contains(&format!("<math display='inline'>{content}</math>")));
+    for fragment in [
+        "<mspace/>",
+        "<mspace width='3em'/>",
+        "<mspace width='1em' onclick='x'/>",
+        "<mspace width='2em'></mspace>",
+        "<mspace width='1em'/>extra",
+        "<mspace width='1em'/></mspace>",
+        "<mi><mspace width='1em'/></mi>",
+    ] {
+        assert!(validate(fragment).is_err(), "{fragment}");
+    }
+}
+
+#[test]
 fn accept_only_known_math_accent_attributes() {
     assert!(
         validate("<mover accent='true'><mi>x</mi><mo stretchy='false'>\u{302}</mo></mover>")
@@ -681,6 +716,31 @@ fn accept_only_known_math_accent_attributes() {
     );
     assert!(validate("<mover accent='true' title='x'></mover>").is_err());
     assert!(validate("<mo stretchy='true' onclick='x'></mo>").is_err());
+}
+
+#[test]
+fn left_aligned_stack_stays_in_one_display_cell() {
+    let stack = concat!(
+        "<mrow><mtable columnalign='left'>",
+        "<mtr><mtd><mrow><mi>a</mi></mrow></mtd></mtr>",
+        "<mtr><mtd><mrow><mi>b</mi></mrow></mtd></mtr>",
+        "</mtable></mrow>"
+    );
+    let row = format!("{stack}</mtd>");
+    let mut page = String::new();
+    let mut formulas = Formulas::default();
+    formulas
+        .alignment_row(&mut page, &row, 2, "", "", "")
+        .unwrap();
+    let page = formulas.finish(page, |cells| {
+        assert_eq!(cells.len(), 1);
+        assert_eq!(cells[0].content, stack);
+        vec![None]
+    });
+    assert_eq!(
+        page,
+        format!("<math display='block' style=''>{stack}</math>")
+    );
 }
 
 #[test]

@@ -9,10 +9,14 @@ pub(super) fn plain(s: &str) -> bool {
     if start.len() != marker.len() && marker.starts_with(". ") {
         return false;
     }
+    plain_fragment(s) && !start.starts_with("- ") && !s.starts_with('(')
+}
+
+// A citation locator always follows a fullwidth parenthesis or a formula,
+// so neither an opening parenthesis nor a list marker can start a block.
+fn plain_fragment(s: &str) -> bool {
     !s.contains(['\\', '$', '{', '}', '[', ']', '#', '/', '%', '\x60'])
         && !s.contains(char::is_control)
-        && !start.starts_with("- ")
-        && !s.starts_with('(')
 }
 
 impl Renderer<'_> {
@@ -39,6 +43,31 @@ impl Renderer<'_> {
 
     pub(super) fn inline(&mut self, out: &mut String, text: &str) {
         self.inline_at(out, text, 0);
+    }
+
+    // Stage the whole locator before emitting anything. If even one command
+    // is unknown, keep the original locator with all of its formula spans.
+    fn simple_locator(&mut self, out: &mut String, mut text: &str) -> Option<()> {
+        let mut parts = Vec::new();
+        while let Some(at) = text.find(['\\', '$']) {
+            let (prefix, rest) = text.split_at(at);
+            let f = delimited(rest)?;
+            if !plain_fragment(prefix) || f.kind != "inline" {
+                return None;
+            }
+            let translated = self.catalog.translate(f.inner).ok()?;
+            text = &rest[f.raw.len()..];
+            parts.push((prefix, f, translated));
+        }
+        if !plain_fragment(text) {
+            return None;
+        }
+        for (prefix, f, translated) in parts {
+            out.push_str(&prefix.replace('~', "\u{a0}"));
+            self.write_formula(out, f, Ok(translated), "");
+        }
+        out.push_str(&text.replace('~', "\u{a0}"));
+        Some(())
     }
 
     fn inline_at(&mut self, out: &mut String, text: &str, depth: u8) {
@@ -110,7 +139,9 @@ impl Renderer<'_> {
                         }
                         if let Some(extra) = locator {
                             out.push('（');
-                            self.literal_with_math(out, extra, "citation locator");
+                            if self.simple_locator(out, extra).is_none() {
+                                self.literal_with_math(out, extra, "citation locator");
+                            }
                             out.push('）');
                         }
                         self.review.insert("bibliography placeholder");
