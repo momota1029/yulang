@@ -48,6 +48,17 @@ python3 -B tools/script-time/lines.py path/to/baseline/yulang target/release/yul
 python3 -B tools/script-time/lines.py path/to/baseline/yulang target/release/yulang --columns --cpu 8
 ```
 
+## 2 列の絞り込みと同時集計
+
+`--filtered` は [整数 2 列の例](filtered.yu) を両ビルドで実行する。ファイル入力は使わない。
+100 万行のうち第 1 列が 499,999 より大きい行について、件数と両列の和を求める。
+各起動で `fold` と `for` の結果をそれぞれ `(500000, 374999750000, 874999750000)` と照合し、
+構築・各走査・全体の時間とプロセス全体のピーク RSS を報告する。
+
+```sh
+python3 -B tools/script-time/lines.py path/to/baseline/yulang target/release/yulang --filtered --cpu 8
+```
+
 ## 2026-12-14 の結果
 
 `df547446b` と `f7da8e800` を同じ条件で再計測した。
