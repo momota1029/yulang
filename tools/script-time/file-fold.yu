@@ -1,0 +1,3 @@
+my p = std::text::path::of_bytes:std::text::str::to_bytes "line-input.csv"
+my visit (n, chars) (line: str) = (n + 1, chars + line.len)
+say (std::io::file::fold_lines p (0, 0) visit)

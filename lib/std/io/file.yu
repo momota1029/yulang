@@ -15,6 +15,7 @@ pub host act file:
     pub ambient_touch: path -> result unit io_err
     pub ambient_get: path -> str
     pub ambient_set: (path, str) -> unit
+    pub read_chunk: (path, int, int) -> result (str, int) io_err
     pub read_at: (path, range) -> result (str, range) io_err
     pub write_at: (path, range, str) -> result unit io_err
 
@@ -33,6 +34,31 @@ pub is_file(path: std::text::path::path): bool = case (std::io::file::meta path)
 pub is_dir(path: std::text::path::path): bool = case (std::io::file::meta path).kind:
     file_kind::dir -> true
     _ -> false
+
+pub read_chunk(path: std::text::path::path, start: int, size: int) =
+    case std::io::file::file::read_chunk (path, start, size):
+        result::ok pair -> pair
+        result::err failure -> failure.throw
+
+// Only EOF finishes an unterminated line. Fragments of a long line
+// are joined once, even if the line spans many chunks.
+pub fold_lines(path: std::text::path::path, z, f) =
+    my $pos = 0
+    my empty: list str = []
+    my $current = (z, empty)
+    my step = \(state, pending) (part: str) ->
+        if builtin::str_line_count part == 2:
+            my line = if builtin::length pending == 0: part else: builtin::str_join (pending + [part]) ""
+            (f state line, empty)
+        else:
+            (state, if part == "": pending else: pending + [part])
+    for _ in 0..:
+        my (block, next_pos) = std::io::file::read_chunk path $pos 65536
+        if block == "": last
+        &pos = next_pos
+        &current = (builtin::str_lines block).fold $current step
+    my (answer, rest) = $current
+    f answer (builtin::str_join rest "")
 
 pub read_at(path: std::text::path::path, r) =
     case std::io::file::file::read_at (path, r):

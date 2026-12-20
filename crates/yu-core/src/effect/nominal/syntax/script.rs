@@ -609,7 +609,11 @@ impl Prelude {
         }
         d.link = link.as_ref();
         d.entry = Some(entry);
-        if (self.standard_flow || imports("std::control::flow")) && (link.is_some() || flow) {
+        // The bundled file module (also loaded by config) uses a loop
+        // inside fold_lines even when the importing script has none.
+        if (self.standard_flow || imports("std::control::flow"))
+            && (link.is_some() || flow || files || config)
+        {
             d.load_flow()?;
         }
         // Row annotations and handler patterns need the same nominal

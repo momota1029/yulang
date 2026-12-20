@@ -98,7 +98,8 @@ target/debug/yulang run examples/config-file-text/file_edit.yu
 
 - [設定の読み取り](config-file-text/config_read.yu)はコメントと空行を除き、
   キーと値の組を出現順に残す。`port` は 8080、コメントと空行は各 2 行になる。
-- [ログ集計](config-file-text/log_stats.yu)は `GET /api` で始まり、
+- [ログ集計](config-file-text/log_stats.yu)は `std::io::file::fold_lines` でファイルを分割して読む。
+  `GET /api` で始まり、
   応答時間を読み取れた 3 件の合計 120 ms と最大 72 ms を出力する。
 - [ファイル編集](config-file-text/file_edit.yu)は実行のたびに
   `examples/config-file-text/todo.txt.tmp` を上書きする。

@@ -26,9 +26,13 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--cpu", type=int, default=8)
+    parser.add_argument("--file-fold", action="store_true",
+                        help="use file::fold_lines in the candidate (same binary allowed)")
     args = parser.parse_args()
     binaries = [str(path.resolve(strict=True)) for path in (args.baseline, args.candidate)]
-    source = str(Path(__file__).resolve().with_name("lines.yu"))
+    source = Path(__file__).resolve().with_name("lines.yu")
+    candidate = source.with_name("file-fold.yu") if args.file_fold else source
+    sources = [str(source), str(candidate)]
     os.sched_setaffinity(0, {args.cpu})
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         # 100 periods of the integer table from the data plan.
@@ -40,7 +44,7 @@ def main():
         start = time.monotonic()
         for sample in range(4):
             for build in (sample % 2, 1 - sample % 2):
-                elapsed, rss = measure(binaries[build], source)
+                elapsed, rss = measure(binaries[build], sources[build])
                 print(f"{sample=} {build=} {elapsed:.6f} s {rss} KiB", flush=True)
                 if sample:
                     results[build].append((elapsed, rss))

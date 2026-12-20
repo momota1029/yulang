@@ -197,7 +197,7 @@ pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) 
         | Payload::Record(_)
         | Payload::Enum(_)
         | Payload::IoResult(_)
-        | Payload::IoReadAt
+        | Payload::IoPair(_)
         | Payload::NetResult(_)
         | Payload::Local(_)
         | Payload::Parameter(_) => {
@@ -225,7 +225,7 @@ pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
         | Payload::Record(_)
         | Payload::Enum(_)
         | Payload::IoResult(_)
-        | Payload::IoReadAt
+        | Payload::IoPair(_)
         | Payload::NetResult(_)
         | Payload::Local(_)
         | Payload::Parameter(_) => None,

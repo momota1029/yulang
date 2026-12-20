@@ -21,11 +21,14 @@ pub(super) fn signature(ty: &Node) -> Check<FileOp> {
     if let Ok(pair) = one(&item, K::ParenthesizedTypeGroup) {
         let [left, right] = children(&pair, [K::TypeExpression, K::TypeExpression])?;
         if identifier(&left)? == "str"
-            && identifier(&right)? == "range"
             && left.first_child().is_none()
             && right.first_child().is_none()
         {
-            return Ok(FileOp::ReadAt);
+            return match identifier(&right)?.as_str() {
+                "range" => Ok(FileOp::ReadAt),
+                "int" => Ok(FileOp::ReadChunk),
+                _ => Err(unsupported(ty)),
+            };
         }
         return Err(unsupported(ty));
     }
@@ -117,6 +120,7 @@ impl Driver<'_> {
         let get = id("std::io::file::file", "ambient_get")?;
         let set = id("std::io::file::file", "ambient_set")?;
         let read = id("std::io::file::file", "read_at")?;
+        let chunk = id("std::io::file::file", "read_chunk")?;
         let write = id("std::io::file::file", "write_at")?;
         let errors = IO_ERRORS
             .iter()
@@ -124,6 +128,7 @@ impl Driver<'_> {
             .collect::<Check<Vec<_>>>()?;
         let path_ty = self.effects.catalog.ops[load].input;
         if !matches!(path_ty, Ty::Path(_))
+            || !self.effects.catalog.signature(chunk).path_chunk(path_ty)
             || !self.effects.catalog.signature(store).path_text(path_ty)
             || !self.effects.catalog.signature(set).path_text(path_ty)
             || !self
@@ -163,6 +168,7 @@ impl Driver<'_> {
             (load, FileOp::Load),
             (store, FileOp::Store),
             (read, FileOp::ReadAt),
+            (chunk, FileOp::ReadChunk),
         ] {
             if self.effects.catalog.ops[operation].output != Ty::IoResult(op) {
                 return Err(unsupported(site));
@@ -172,9 +178,15 @@ impl Driver<'_> {
             let mut tags = [0; 5];
             for (idx, tag) in tags.iter_mut().enumerate() {
                 let text = Ty::Scalar(Base::Str);
-                let mut body = if idx == 0 && op == FileOp::ReadAt {
+                let mut body = if idx == 0 && matches!(op, FileOp::ReadAt | FileOp::ReadChunk) {
                     let contents = self.fresh_port(text).data(Some(text));
-                    Tag::Ok(None).build(Data::Tuple(vec![contents, self.range_template()].into()))
+                    let position = if op == FileOp::ReadAt {
+                        self.range_template()
+                    } else {
+                        let int = Ty::Scalar(Base::Int);
+                        self.fresh_port(int).data(Some(int))
+                    };
+                    Tag::Ok(None).build(Data::Tuple(vec![contents, position].into()))
                 } else if idx == 0 {
                     let ty = if op == FileOp::Load { text } else { Ty::Unit };
                     Tag::Ok(None).build(self.fresh_port(ty).data(Some(ty)))
@@ -251,11 +263,13 @@ impl Driver<'_> {
                 })?;
                 return self.port(data, site);
             }
-            Data::Symbol(Tag::Ok(_), Some(v)) if op == FileOp::ReadAt => {
+            Data::Symbol(Tag::Ok(_), Some(v))
+                if matches!(op, FileOp::ReadAt | FileOp::ReadChunk) =>
+            {
                 let Data::Tuple(pair) = v.as_ref() else {
                     return Err(mismatch(site));
                 };
-                let [s, Data::Range(r)] = pair.as_ref() else {
+                let [s, position] = pair.as_ref() else {
                     return Err(mismatch(site));
                 };
                 fields.push(
@@ -263,8 +277,19 @@ impl Driver<'_> {
                         .slot()
                         .ok_or_else(|| mismatch(site))?,
                 );
-                for field in self.range_fields((**r).clone()) {
-                    fields.push(self.slot(field));
+                if op == FileOp::ReadAt {
+                    let Data::Range(r) = position else {
+                        return Err(mismatch(site));
+                    };
+                    for field in self.range_fields((**r).clone()) {
+                        fields.push(self.slot(field));
+                    }
+                } else {
+                    fields.push(
+                        self.typed_port(position.clone(), Ty::Scalar(Base::Int), site)?
+                            .slot()
+                            .ok_or_else(|| mismatch(site))?,
+                    );
                 }
                 0
             }

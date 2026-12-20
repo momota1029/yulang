@@ -487,7 +487,7 @@ pub(super) enum Payload {
     Record(usize),
     Enum(usize),
     IoResult(Bound),
-    IoReadAt,
+    IoPair(Bound),
     NetResult(Option<usize>),
     Local(usize),
     Parameter(usize),

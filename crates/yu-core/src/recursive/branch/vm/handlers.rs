@@ -119,6 +119,7 @@ pub(crate) enum HostOp {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum FileOp {
+    ReadChunk,
     ReadAt,
     WriteAt,
     Load,
@@ -170,6 +171,11 @@ pub(crate) enum RequestKind<'a> {
     },
     NetRaise(&'static str),
     Metadata(&'a [super::Value]),
+    ReadChunk {
+        path: &'a [super::Value],
+        start: &'a num_bigint::BigInt,
+        size: &'a num_bigint::BigInt,
+    },
     File {
         op: FileOp,
         path: &'a [super::Value],
@@ -410,6 +416,7 @@ impl Op {
                             q.payload.is_some_and(|i| match op {
                                 FileOp::Store
                                 | FileOp::AmbientSet
+                                | FileOp::ReadChunk
                                 | FileOp::ReadAt
                                 | FileOp::WriteAt => kind(i) == Kind::Closure,
                                 _ => {
@@ -426,6 +433,7 @@ impl Op {
                                     FileOp::Load
                                     | FileOp::Store
                                     | FileOp::AmbientTouch
+                                    | FileOp::ReadChunk
                                     | FileOp::ReadAt
                                     | FileOp::WriteAt,
                                     Some(tags),

@@ -53,4 +53,27 @@ theorem advance (line rest : Bytes) (h : 10 ∉ line) :
 theorem last_line (line : Bytes) (h : 10 ∉ line) : rows [] line = [line] := by
   simpa [rows] using scan [] line [] h
 
+-- A block boundary is not an end of file. Keep the unfinished line
+-- with the state and deliver it only after the final block.
+def feed {σ : Type} (step : σ → Bytes → σ) (state : σ × Bytes) (b : UInt8) :
+    σ × Bytes :=
+  if b = 10 then (step state.1 (b :: state.2).reverse, [])
+  else (state.1, b :: state.2)
+
+def finish {σ : Type} (step : σ → Bytes → σ) (state : σ × Bytes) : σ :=
+  step state.1 state.2.reverse
+
+theorem feed_eq {σ : Type} (step : σ → Bytes → σ) (state : σ × Bytes) (bs : Bytes) :
+    finish step (bs.foldl (feed step) state) = walk step state.1 state.2 bs := by
+  induction bs generalizing state with
+  | nil => rfl
+  | cons b bs ih =>
+    rw [List.foldl_cons, ih]
+    by_cases h : b = 10 <;> simp [walk, feed, h]
+
+theorem blocks_eq {σ : Type} (step : σ → Bytes → σ) (s : σ) (blocks : List Bytes) :
+    finish step (blocks.foldl (fun acc block => block.foldl (feed step) acc) (s, [])) =
+      (rows [] blocks.flatten).foldl step s := by
+  rw [← List.foldl_flatten, feed_eq, fold_eq]
+
 end Yulang.LineWalk

@@ -41,6 +41,12 @@ impl FileOp {
                                 && kind(*flag) == Kind::Scalar
                                 && mask(*flag) == Some(Union::atom(Base::Bool))
                         }
+                        (0, Some([Source::Cell(s), Source::Cell(pos)])) => {
+                            self == Self::ReadChunk
+                                && text(*s)
+                                && kind(*pos) == Kind::Scalar
+                                && mask(*pos) == Some(Union::atom(Base::Int))
+                        }
                         (0, Some([Source::Cell(s)])) => self == FileOp::Load && text(*s),
                         (1..=3, Some([Source::Cell(p)])) => path(*p),
                         (4, Some([Source::Cell(p), Source::Cell(s)])) => path(*p) && text(*s),
@@ -56,8 +62,21 @@ impl FileOp {
         provider: impl FnOnce(RequestKind<'_>) -> Option<Response>,
     ) -> Option<Option<Slot>> {
         let mut range = None;
+        let mut chunk = None;
         let (path, text) = match (self, payload) {
             (Self::Load | Self::AmbientGet | Self::AmbientTouch, Slot::List(_)) => (payload, None),
+            (Self::ReadChunk, Slot::Closure(packet)) => {
+                let [path, start, size] = packet.fields.as_ref() else {
+                    return None;
+                };
+                let (Value::Num(start), Value::Num(size)) =
+                    (&start.atom()?.value, &size.atom()?.value)
+                else {
+                    return None;
+                };
+                chunk = Some((start, size));
+                (path, None)
+            }
             (Self::ReadAt | Self::WriteAt, Slot::Closure(packet)) => {
                 let [path, a, flag, b, tail @ ..] = packet.fields.as_ref() else {
                     return None;
@@ -93,16 +112,30 @@ impl FileOp {
             _ => return None,
         };
         let Slot::List(bytes) = path else { return None };
-        let Response::File(result) = provider(RequestKind::File {
-            op: self,
-            path: bytes.slice(),
-            text,
-        })?
-        else {
+        let request = match chunk {
+            Some((start, size)) => RequestKind::ReadChunk {
+                path: bytes.slice(),
+                start,
+                size,
+            },
+            None => RequestKind::File {
+                op: self,
+                path: bytes.slice(),
+                text,
+            },
+        };
+        let Response::File(result) = provider(request)? else {
             return None;
         };
         use std::io::ErrorKind;
         let (i, fields) = match result {
+            Ok(Some(s)) if self == Self::ReadChunk => {
+                let next = chunk?.0 + s.len();
+                (
+                    0,
+                    vec![Slot::scalar(Value::Text(s)), Slot::scalar(Value::Num(next))],
+                )
+            }
             Ok(Some(s)) if self == Self::ReadAt => {
                 let [a, flag, b] = range?;
                 (

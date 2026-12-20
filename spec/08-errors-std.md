@@ -100,6 +100,26 @@ my read_and_parse path =
 
 出典は `main:lib/std/time.yu`、`main:spec/2026-07-02-instant.md`、`main:tests/yulang/cases.toml` の `clock_now_native`、`clock_now_unsupported_host`、`clock_mock_now_handler`、`std_time_clock_now_public_signature`。
 
+### `std::io::file` の分割読込み　〔確定、2026-12-20〕
+
+`std::io::file::read_chunk path start size` は UTF-8 のテキストファイルを読み、
+`(文字列, 次のバイト位置)` を返す。開始位置は先頭を 0 とするバイト数で、
+次の位置は開始位置に返した文字列のバイト数を足した値である。
+正の `size` はバイト数の目安である。文字の途中で区切らず、先頭の 1 文字が収まらないときは
+その文字まで読む。末尾以降では `("", start)` を返す。負の位置、0 以下のサイズ、
+UTF-8 文字の途中からの開始、読めないデータは `io_err` で扱う。
+後ろに不正なバイトがあるときは正常な部分を先に返し、続きの読込みでエラーを伝えられる。
+
+`std::io::file::fold_lines path z f` は `read_chunk` で分割して読み、
+各行に `f 状態 行` を順番に適用する。正常な入力での行の区切りと順序は
+`(std::io::file::read_text path).lines.fold z f` と同じである。
+LF は直前の行に含め、最後の断片は空でも 1 回渡す。読めない行では `io_err` が起こり、
+それまでに処理した行の効果は残る。途中で終了した場合は以降の行を処理しない。
+継続を再開すると同じ読取り位置から続ける。実行中に対象ファイルが変化した場合は保証しない。
+
+出典は 2026-12-20 の持ち主の決定（両 API、位置とサイズ、UTF-8、途中終了と再開）と
+[文字列の行](../lib/std/text/str.yu)の既存の規則。
+
 ## 確認してほしい点
 
 なし（K1・K2 は反映済み）。
