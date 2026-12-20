@@ -7,6 +7,7 @@ fn code() -> Code {
         body_end: 3,
         limit: 4,
         extent: 4,
+        collect: None,
         snapshot: true,
         initial: Box::new([]),
         after: 0,

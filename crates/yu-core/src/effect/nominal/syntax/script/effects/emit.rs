@@ -439,6 +439,7 @@ impl Driver<'_> {
         self.complete_thunks(owner, &families, &action, site)?;
         self.effects.parents.remove(&owner);
         let mut code = Code {
+            collect: None,
             snapshot: true,
             first,
             body_end,

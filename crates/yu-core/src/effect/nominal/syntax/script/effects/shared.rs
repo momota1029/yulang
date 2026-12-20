@@ -72,6 +72,7 @@ impl Driver<'_> {
         self.emit_control(Control::Yield(owner));
         let limit = self.cells.len();
         self.steps[owner] = Step::Handler(Box::new(Control::Procedure(Code {
+            collect: None,
             snapshot: true,
             first,
             body_end: limit,

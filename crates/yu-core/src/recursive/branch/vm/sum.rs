@@ -4,7 +4,10 @@ use super::{I, Program, Slot, Step, Value, choices::Choices, handlers::Op as Con
 use crate::recursive::branch::{Arithmetic, Base, Image, Op, Union};
 use num_traits::{One, Zero};
 
+mod collect;
+pub(super) use collect::Collect;
 mod filtered;
+mod project;
 mod row;
 use filtered::Filtered;
 
@@ -27,6 +30,7 @@ enum Bound {
 enum Reduction {
     Column { column: usize, state: usize },
     Filtered(Filtered),
+    Map(project::Map),
 }
 
 impl Program {
@@ -40,8 +44,17 @@ impl Program {
             image: &self.executable.0,
             private: &private,
         };
-        for pc in 3..steps.len() {
-            if matches!(steps[pc - 2], Step::Unless { .. })
+        for pc in 0..steps.len() {
+            if let Step::Handler(op) = &steps[pc]
+                && let Control::Enter(h) = op.as_ref()
+                && let Some(plan) = check.collector(steps, pc, h)
+                && let Step::Handler(op) = &mut steps[pc]
+                && let Control::Enter(h) = op.as_mut()
+            {
+                h.collect = Some(Box::new(plan));
+            }
+            if pc >= 3
+                && matches!(steps[pc - 2], Step::Unless { .. })
                 && matches!(steps[pc - 1], Step::Jump(_))
                 && let Some(plan) = check.recognize(steps, pc - 3)
             {
@@ -59,11 +72,11 @@ impl Sum {
         if !i.is_zero() {
             return Some(());
         }
-        let Some(end) = self.bound.last(cells).filter(|&i| i > 0) else {
+        let Some(mut end) = self.bound.last(cells).filter(|&i| i > 0) else {
             return Some(());
         };
-        // The last iteration produces the actual loop result, including
-        // the branch value, and takes the original exit. A miss writes nothing.
+        // Sums leave the last row to the VM. A map produces the entire
+        // list, then returns directly to the ordinary exit test.
         match &self.reduction {
             Reduction::Column { column, state } => {
                 let Slot::List(xs) = cells.get(*column)? else {
@@ -73,6 +86,12 @@ impl Sum {
                     return Some(());
                 };
                 *choices.destination(cells, *state)? = Slot::scalar(sum);
+            }
+            Reduction::Map(plan) => {
+                if !plan.run(cells, choices, end)? {
+                    return Some(());
+                }
+                end += 1;
             }
             Reduction::Filtered(plan) => {
                 let Some(totals) = plan.prefix(cells, end) else {
@@ -240,6 +259,10 @@ impl Check<'_> {
                 column: *column,
                 state,
             }
+        } else if handler_value.is_none()
+            && let Some(plan) = self.map(start, rest, &row, index, bound, *next)
+        {
+            Reduction::Map(plan)
         } else {
             Reduction::Filtered(self.filtered(
                 start,

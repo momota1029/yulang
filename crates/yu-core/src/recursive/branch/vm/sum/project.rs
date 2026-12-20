@@ -1,0 +1,261 @@
+//! A list-producing loop over one packed column. Keep the already
+//! evaluated seed of list.map, including any effects that produced it.
+use super::*;
+use lists::{List, Op as L, sum::Column};
+use row::{Element, Expr};
+
+#[derive(Clone)]
+pub(super) struct Map {
+    column: usize,
+    first: usize,
+    out: usize,
+    body: Projection,
+}
+
+#[derive(Clone)]
+pub(super) enum Projection {
+    Int(Expr<i64>),
+    Float(Expr<f64>),
+}
+
+impl Check<'_> {
+    pub(super) fn map(
+        &self,
+        pc: usize,
+        steps: &[Step],
+        row: &[(usize, usize)],
+        index: usize,
+        bound: Bound,
+        next: usize,
+    ) -> Option<Map> {
+        let [(item, column)] = *row else { return None };
+        let [
+            Step::Eval(flag),
+            Step::Unless { test, target },
+            Step::Eval(clear),
+            Step::Set { to: first, from },
+            Step::Jump(join),
+            Step::List(old),
+            expr @ ..,
+            Step::List(pack),
+            Step::List(append),
+            Step::Set {
+                to: out,
+                from: output,
+            },
+        ] = steps
+        else {
+            return None;
+        };
+        if *target != pc + 5
+            || *join != pc + steps.len()
+            || test != flag
+            || from != clear
+            || !matches!(self.code(*flag)?, [I::Capture(i),I::Return] if i==first)
+            || !matches!(self.code(*clear)?, [I::Push(Value::Bit(false)), I::Return])
+            || !(self.private)(*flag)
+            || !(self.private)(*clear)
+            || ![first, flag, clear]
+                .iter()
+                .all(|i| self.typed(**i, Base::Bool))
+            || !matches!(old.op,L::Alias(i) if i==*out)
+            || !matches!(append.op,L::Append(a,b) if a==old.to && b==pack.to)
+            || append.to != *output
+            || [old, pack, append].iter().any(|i| i.cast.is_some())
+            || *out >= index
+            || *first >= index
+            || *first == *out
+            || column == *out
+            || bound.depends_on(*first)
+            || bound.depends_on(*out)
+            || !(item < *flag
+                && flag < clear
+                && *clear < old.to
+                && old.to < pack.to
+                && pack.to < append.to
+                && append.to < next)
+        {
+            return None;
+        }
+        let result = singleton(&pack.op)?;
+        let body = self.projection(expr, item, column, result, old.to, pack.to)?;
+        if ![old.to, pack.to, append.to, *out]
+            .iter()
+            .all(|&i| self.typed(i, body.base()))
+        {
+            return None;
+        }
+        Some(Map {
+            column,
+            first: *first,
+            out: *out,
+            body,
+        })
+    }
+
+    // Only the given row can be referenced. Verify each temporary,
+    // including its publication mode, before erasing the bindings.
+    pub(super) fn projection(
+        &self,
+        expr: &[Step],
+        item: usize,
+        column: usize,
+        result: usize,
+        mut lower: usize,
+        upper: usize,
+    ) -> Option<Projection> {
+        for step in expr {
+            let Step::Eval(id) = step else { return None };
+            if *id <= lower || *id >= upper || !(self.private)(*id) {
+                return None;
+            }
+            lower = *id;
+        }
+        let source = |slot| (slot == item).then_some(0);
+        let (temps, code) = if expr.is_empty() && result == item {
+            (&[][..], &[I::Capture(item)][..])
+        } else {
+            let [temps @ .., Step::Eval(last)] = expr else {
+                return None;
+            };
+            if result != *last {
+                return None;
+            }
+            let [code @ .., I::Return] = self.code(result)? else {
+                return None;
+            };
+            (temps, code)
+        };
+        let same = |base| [column, item, result].iter().all(|&i| self.typed(i, base));
+        if same(Base::Int) {
+            Some(Projection::Int(Expr::lower(self, temps, code, source)?))
+        } else if same(Base::Float) {
+            Some(Projection::Float(Expr::lower(self, temps, code, source)?))
+        } else {
+            None
+        }
+    }
+}
+
+pub(super) fn singleton(op: &L) -> Option<usize> {
+    let (L::Pack(ids) | L::PackInts(ids) | L::PackFloats(ids)) = op else {
+        return None;
+    };
+    let [item] = ids[..] else { return None };
+    Some(item)
+}
+
+impl Map {
+    pub(super) fn run(
+        &self,
+        cells: &mut [Slot],
+        choices: &mut Choices,
+        end: usize,
+    ) -> Option<bool> {
+        let (Slot::List(xs), Slot::List(out)) = (&cells[self.column], &cells[self.out]) else {
+            return Some(false);
+        };
+        if xs.len().checked_sub(1) != Some(end)
+            || out.len() != 1
+            || !matches!(cells[self.first].atom()?.value, Value::Bit(true))
+        {
+            return Some(false);
+        }
+        let Some(input) = xs.column(end) else {
+            return Some(false);
+        };
+        let Some(result) = self.body.collect(input, Some(&out.slice()[0]), None) else {
+            return Some(false);
+        };
+        *choices.destination(cells, self.out)? = Slot::List(result);
+        *choices.destination(cells, self.first)? = Slot::scalar(Value::Bit(false));
+        Some(true)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Filter {
+    Greater(i64),
+    Less(i64),
+    Equal(i64),
+}
+
+impl Filter {
+    fn keep(self, x: i64) -> bool {
+        match self {
+            Self::Greater(k) => x > k,
+            Self::Less(k) => x < k,
+            Self::Equal(k) => x == k,
+        }
+    }
+}
+
+impl Projection {
+    fn base(&self) -> Base {
+        match self {
+            Self::Int(_) => Base::Int,
+            Self::Float(_) => Base::Float,
+        }
+    }
+
+    pub(super) fn collect(
+        &self,
+        input: Column<'_>,
+        seed: Option<&Value>,
+        filter: Option<Filter>,
+    ) -> Option<List> {
+        let columns = [input];
+        let start = usize::from(seed.is_some());
+        match (self, input) {
+            (Self::Int(expr), Column::Int(xs)) => {
+                let mut kernel = expr.bind(&columns)?;
+                let mut values = Vec::new();
+                let mut words = if filter.is_some() {
+                    Vec::new()
+                } else {
+                    Vec::with_capacity(xs.len())
+                };
+                if let Some(seed) = seed {
+                    words.push(i64::literal(seed)?);
+                }
+                let mut wide = Vec::new();
+                for (i, &x) in xs.iter().enumerate().skip(start) {
+                    if filter.is_some_and(|f| !f.keep(x)) {
+                        continue;
+                    }
+                    match kernel.eval(i, &columns) {
+                        Some(n) if values.is_empty() => words.push(n),
+                        Some(n) => values.push(Value::Num(n.into())),
+                        None => {
+                            if values.is_empty() {
+                                values.extend(
+                                    std::mem::take(&mut words)
+                                        .into_iter()
+                                        .map(|n| Value::Num(n.into())),
+                                );
+                            }
+                            values.push(Value::Num(kernel.wide(i, &columns, &mut wide)?));
+                        }
+                    }
+                }
+                Some(if values.is_empty() {
+                    List::ints(words)
+                } else {
+                    List::leaf(values)
+                })
+            }
+            (Self::Float(expr), Column::Float(xs)) if filter.is_none() => {
+                let mut kernel = expr.bind(&columns)?;
+                let mut values = Vec::with_capacity(xs.len());
+                if let Some(seed) = seed {
+                    values.push(f64::literal(seed)?);
+                }
+                for i in start..xs.len() {
+                    values.push(kernel.eval(i, &columns)?);
+                }
+                Some(List::floats(values))
+            }
+            _ => None,
+        }
+    }
+}

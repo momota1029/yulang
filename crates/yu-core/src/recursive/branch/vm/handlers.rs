@@ -72,6 +72,7 @@ pub(crate) enum Op {
 /// inferred register masks before the image becomes executable.
 #[derive(Clone)]
 pub(crate) struct Code {
+    pub(crate) collect: Option<Box<super::sum::Collect>>,
     pub snapshot: bool,
     pub first: usize,
     pub body_end: usize,
@@ -770,6 +771,12 @@ impl<'a> Runtime<'a> {
                 Some(pc)
             }
             Op::Enter(h) => {
+                if let Some(plan) = &h.collect
+                    && let Some(xs) = plan.run(cells)
+                {
+                    *choices.destination(cells, h.out?)? = Slot::List(xs);
+                    return Some(h.after);
+                }
                 h.install(h.initial.iter().copied(), cells, choices)?;
                 self.frames.delimiter(Frame {
                     owner: pc - 1,

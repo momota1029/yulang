@@ -2,7 +2,7 @@
 use super::*;
 
 impl List {
-    pub(super) fn floats(data: Vec<f64>) -> Self {
+    pub(in super::super) fn floats(data: Vec<f64>) -> Self {
         Self((!data.is_empty()).then(|| Rc::new(Node::Floats(Packed::new(data)))))
     }
 

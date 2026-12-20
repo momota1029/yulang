@@ -181,6 +181,11 @@ fn compare_reductions(source: &str, plans: usize) -> (Vec<u8>, Result<Vec<String
         if let Step::Sum(plan) = step {
             *step = Step::Eval(plan.test);
             count += 1;
+        } else if let Step::Handler(op) = step
+            && let crate::recursive::branch::handlers::Op::Enter(code) = op.as_mut()
+            && code.collect.take().is_some()
+        {
+            count += 1;
         }
     }
     assert_eq!(count, plans, "{source}");

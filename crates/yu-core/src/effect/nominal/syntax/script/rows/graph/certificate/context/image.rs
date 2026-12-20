@@ -138,6 +138,7 @@ impl Image {
             value: Some(raw),
             out: Some(out),
             after: image.steps.len(),
+            collect: None,
             snapshot: true,
             initial: Box::new([]),
             clauses: vec![Clause {

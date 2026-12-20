@@ -601,7 +601,7 @@ impl List {
         }))
     }
 
-    fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         match self.0.as_deref() {
             None => 0,
             Some(Node::One(_)) => 1,

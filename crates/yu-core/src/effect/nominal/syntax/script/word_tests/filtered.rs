@@ -197,3 +197,78 @@ my show x =
 xs.fold 0 (\s x -> s + show x)"#;
     assert_eq!(compare_sums(src, 0).0, b"0\n1\n2\n3\n");
 }
+
+#[test]
+fn numeric_map_preserves_the_seed_views_and_late_overflow() {
+    for (xs, term, result) in [
+        ("[..(0..<6)]", "x*x+3", "[3, 4, 7, 12, 19, 28]"),
+        (
+            "[1,2,4294967296,4]",
+            "x*x",
+            "[1, 4, 18446744073709551616, 16]",
+        ),
+        ("[..(0..<0)]", "x+1", "[]"),
+        ("[1]", "x+1", "[2]"),
+        ("[1.0,2.0,3.0]", "x*x", "[1.0, 4.0, 9.0]"),
+        ("[1,2]+[3,4]", "x*x", "[1, 4, 9, 16]"),
+    ] {
+        let src = format!("my xs={xs}\nxs.map (\\x -> {term})");
+        assert_eq!(compare_sums(&src, 1).1, [result], "{src}");
+    }
+}
+
+#[test]
+fn finite_nondeterminism_keeps_order_multiplicity_and_rejection() {
+    for (xs, guard, term, expected) in [
+        ("[4,7,2,7,6]", "x > 4", "x*x", "[49, 49, 36]"),
+        ("[..(0..<10)]", "x < 3", "x", "[0, 1, 2]"),
+        ("[..(0..<10)]", "x == 42", "x+1", "[]"),
+        ("[..(0..<0)]", "x == 42", "x+1", "[]"),
+        ("[4,7]+[7,6]", "x > 4", "x*x", "[49, 49, 36]"),
+        (
+            "[4294967296,2,3]",
+            "x > 0",
+            "x*x",
+            "[18446744073709551616, 4, 9]",
+        ),
+    ] {
+        let src = format!(
+            "use std::control::nondet::*
+my xs={xs}
+nondet::list:
+    my x = each xs
+    guard ({guard})
+    {term}"
+        );
+        assert_eq!(compare_sums(&src, 1).1, [expected], "{src}");
+    }
+}
+
+#[test]
+fn nested_choices_once_and_effectful_search_stay_on_handlers() {
+    let src = r#"use std::control::nondet::*
+my xs=[1,2]
+my replies = nondet::list:
+    my x=each xs
+    my y=each [3,4]
+    guard (x+y > 4)
+    (x,y)
+my first = once:
+    my x=each xs
+    my y=each [3,4]
+    guard (x+y > 4)
+    (x,y)
+my noisy = nondet::list:
+    my x=each xs
+    guard (x > 0)
+    say x
+    x*x
+say replies
+say first
+say noisy"#;
+    let (out, _) = compare_sums(src, 0);
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "1\n2\n[(1, 4), (2, 3), (2, 4)]\njust (2, 3)\n[1, 4]\n"
+    );
+}

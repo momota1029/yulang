@@ -57,6 +57,7 @@ fn accept(hidden: bool, slots: &[u32]) -> (usize, Vec<u32>) {
             value: None,
             out: None,
             after: 10,
+            collect: None,
             snapshot: true,
             initial: Box::new([]),
             clauses: vec![Clause {

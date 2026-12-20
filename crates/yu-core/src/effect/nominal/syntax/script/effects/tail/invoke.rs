@@ -132,6 +132,7 @@ impl Driver<'_> {
         });
         let limit = self.cells.len();
         let code = Code {
+            collect: None,
             snapshot: true,
             first: frame.first,
             body_end: limit,

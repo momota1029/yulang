@@ -8,7 +8,7 @@ pub(super) fn word(value: &Value) -> Option<i64> {
 }
 
 impl List {
-    pub(super) fn ints(data: Vec<i64>) -> Self {
+    pub(in super::super) fn ints(data: Vec<i64>) -> Self {
         Self((!data.is_empty()).then(|| Rc::new(Node::Ints(Packed::new(data)))))
     }
 
