@@ -4,11 +4,11 @@ mod allocator;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
-    env, fs,
+    env,
     io::{self, BufRead, Write},
     path::PathBuf,
 };
-use yu_core::yumark::{Draft, Fonts, Item, Problem, Reveal, Session};
+use yu_core::yumark::{Draft, Item, Problem, Reveal, Session};
 use yumark_editor::protocol::{FEATURES, Header, Hello, Request, Tagged};
 
 #[derive(Default)]
@@ -61,14 +61,9 @@ fn serve() -> Result<(), String> {
         return writeln!(io::stdout().lock(), "{result}").map_err(|e| e.to_string());
     }
     let dir = PathBuf::from(args.next().ok_or("missing font directory")?);
-    let font = |name: &str| fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
-    let fonts = Fonts {
-        math: font("latinmodern-math.otf")?,
-        regular: font("HaranoAjiMincho-Regular.otf")?,
-        bold: font("HaranoAjiGothic-Medium.otf")?,
-    };
     let symbols = args.next().ok_or("missing math symbols")?;
-    let mut session = Session::new(&name, fonts, &symbols).map_err(|e| e.to_string())?;
+    let mut session =
+        Session::from_font_directory(&name, &dir, &symbols).map_err(|e| e.to_string())?;
     let mut connection = Connection::default();
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {

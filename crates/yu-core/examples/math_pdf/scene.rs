@@ -1,4 +1,5 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
+mod article;
 pub(super) mod language;
 pub(super) mod list;
 mod paper;
@@ -192,6 +193,8 @@ impl Scene {
         mut observe: impl FnMut(Object),
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
         let mut scene = Self::default();
+        let mut article =
+            super::texts::english_article(commands).then(|| article::Article::new(bodies));
         let labels = references::Index::read(commands)?;
         let mut tag = None;
         let mut notes = vec![];
@@ -220,7 +223,14 @@ impl Scene {
                 )
             });
             let mut literal = None;
-            if let Some(spec) = line.strip_prefix("enter ") {
+            if i == 0 && article.is_some() {
+                continue;
+            } else if let Some(role) = line.strip_prefix("article-part ") {
+                article
+                    .as_mut()
+                    .ok_or_else(|| fail("article role outside English article"))?
+                    .part(role);
+            } else if let Some(spec) = line.strip_prefix("enter ") {
                 if let Some((source, origins)) = &mut mapping {
                     origins.enter(spec, source).map_err(|e| fail(&e))?;
                 }
@@ -377,6 +387,9 @@ impl Scene {
                 p.spacing = spacing;
                 p.english = languages.current().cloned();
                 p.block = block;
+                if let Some(class) = &mut article {
+                    class.start(paragraphs.len(), &mut p);
+                }
                 if let Some(item) = pending_item.take() {
                     if item.child {
                         paragraphs
@@ -388,6 +401,9 @@ impl Scene {
                 }
                 paragraphs.push(p);
                 open = true;
+                // A generated paragraph prefix (e.g. Abstract.) has no source.
+                // Map the following runs starting at their actual byte offset.
+                continue;
             } else if line.starts_with("ref-text ")
                 || line.starts_with("parent-tag ")
                 || line.starts_with("parent-anchor ")
@@ -563,7 +579,11 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("reference outside paragraph"))?;
                 p.set_ink(ink);
-                p.reference(&text, face, size, target.paragraph);
+                if let Some(class) = &article {
+                    class.text(p, &text, face, size, Some(target.paragraph));
+                } else {
+                    p.reference(&text, face, size, target.paragraph);
+                }
             } else if let Some(text) = line
                 .strip_prefix("text ")
                 .or_else(|| line.strip_prefix("heading "))
@@ -573,7 +593,11 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("text outside paragraph"))?;
                 p.set_ink(ink);
-                p.styled_text(text, face, size);
+                if let Some(class) = &article {
+                    class.text(p, text, face, size, None);
+                } else {
+                    p.styled_text(text, face, size);
+                }
                 literal = Some(text);
             } else if line == "newline" {
                 literal = Some("\n");
@@ -744,6 +768,12 @@ impl Scene {
             && last.keep_whole
         {
             last.keep_next = false;
+        }
+        if let Some(class) = article {
+            class.finish(scene.book.as_mut(), &paragraphs);
+            if let Some(last) = paragraphs.last_mut() {
+                last.keep_next = false;
+            }
         }
         paragraphs.extend(notes);
         Ok((scene, paragraphs, labels))

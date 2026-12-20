@@ -12,11 +12,17 @@ use yu_core::typeset::pdf::{
     mixed::{self, BookTarget, Page},
 };
 
+#[derive(Clone)]
+pub struct Faces {
+    pub bodies: Vec<Data>,
+    pub math: Data,
+}
+
 pub struct Edition {
     pub pages: Pages,
     pub texts: Rc<Texts>,
     pub scene: Scene,
-    pub fonts: [Data; 3],
+    pub fonts: Faces,
     pub tables: Rc<[Table; 1]>,
 }
 
@@ -147,8 +153,10 @@ impl Edition {
                 image.name
             ));
         }
-        let fonts = self
+        let math = Font::new(self.fonts.math.clone(), 0).ok_or("invalid math font")?;
+        let bodies = self
             .fonts
+            .bodies
             .iter()
             .map(|f| Font::new(f.clone(), 0).ok_or("invalid font"))
             .collect::<Result<Vec<_>, _>>()?;
@@ -156,8 +164,8 @@ impl Edition {
             #[cfg(not(target_family = "wasm"))]
             images: None,
             texts: &self.texts,
-            bodies: &fonts[..2],
-            fonts: &fonts[2..],
+            bodies: &bodies,
+            fonts: std::slice::from_ref(&math),
             tables: &self.tables[..],
         };
         let mut invalid = false;
@@ -169,7 +177,7 @@ impl Edition {
         });
         let bytes = self
             .pages
-            .render(target, &self.fonts[..2])
+            .render(target, &self.fonts.bodies)
             .map_err(|e| format!("PDF: {e:?}"))?;
         if invalid {
             return Err("invalid line segment".into());

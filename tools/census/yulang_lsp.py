@@ -314,7 +314,8 @@ def standard_library(client, root):
         return [item["label"] for item in result["items"]]
 
     assert "div" in complete(2, "say: std::int::")
-    assert {"amsmath", "jlreq", "article"} <= set(complete(3, "use std::mark::"))
+    modules = set(complete(3, "use std::mark::"))
+    assert {"ams", "jlreq", "article"} <= modules and "amsmath" not in modules
     assert complete(4, "use std::int::div as quotient\nsay: quo") == ["quotient"]
     complete(5, "use std::int::div as quotient\nsay: quotient 4 2")
     assert "pub div x y" in client.query(uri, "hover", 1, 7)["contents"]["value"]
@@ -323,6 +324,7 @@ def standard_library(client, root):
     assert not client.query(uri, "completion", 0, 17)["items"]
     complete(8, "my say x = x\nmy result = say 2")
     assert client.query(uri, "hover", 1, 13)["contents"]["value"].startswith("say: ")
+    assert {"article", "math"} <= set(complete(9, "use std::mark::ams::"))
     client.close(uri)
 
 

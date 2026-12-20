@@ -56,11 +56,13 @@ bin="$(find "$tmp/unpack" -type f \( -name yulang -o -name yulang.exe \) -path '
 [[ "$bin" == *.exe ]] || chmod 755 "$bin"
 check_binary "$bin"
 if [[ -n "${YUMARK_FONTS:-}" ]]; then
-  "$bin" "$repo_root/examples/yumark_blog/main.yu" -o "$tmp/blog.pdf"
-  [[ "$(head -c 5 "$tmp/blog.pdf")" == "%PDF-" ]] || {
-    echo "release smoke: missing or invalid PDF" >&2
-    exit 1
-  }
+  for sample in yumark_blog yumark_article/en; do
+    "$bin" "$repo_root/examples/$sample/main.yu" -o "$tmp/${sample##*/}.pdf"
+    [[ "$(head -c 5 "$tmp/${sample##*/}.pdf")" == "%PDF-" ]] || {
+      echo "release smoke: missing or invalid PDF for $sample" >&2
+      exit 1
+    }
+  done
 fi
 echo "release smoke: archive ok"
 

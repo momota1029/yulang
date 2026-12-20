@@ -2,7 +2,7 @@ use std::control::nondet::*
 use std::text::str::*
 use std::mark::format::*
 use std::mark::article::*
-use std::mark::amsmath::*
+use std::mark::ams::math::*
 use std::mark::latex::*
 
 my opening(): [nondet] str = each ["言語を作っていたら、", "気がついたら、", "なぜか、"]

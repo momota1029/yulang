@@ -1,0 +1,27 @@
+use std::mark::typeset::*
+use std::mark::article::{*, center, small, article_block, list_item, note, contents}
+
+pub use list_item
+pub use note
+pub use contents
+
+// Keep the same front-matter tags for the semantic exporters. Display
+// capitals and the abstract label belong to the print rendering.
+pub title(d: _ -> [typography] _) = with_body(center "title" d 10 0, 1)
+pub author(d: _ -> [typography] _) = center "author" d 8 18
+pub affiliation(d: _ -> [typography] _) = center "affiliation" d 8 2
+pub abstract(d: _ -> [typography] _) = small "abstract" d 8 15
+pub keywords(d: _ -> [typography] _) = small "keywords" d 8 4
+pub heading level key title =
+    my align = if level == 1: "center" else: "left"
+    paragraph(article_heading level key title, para {align:align,indent:0,before:0})
+
+// US Letter. The integral print grid approximates the 360 x 584 TeX pt
+// text area. Its first baseline includes the topskip.
+pub write_article manuscript =
+    my base = change standard {size:10,paragraph:para {align:"auto",indent:12,before:0}}
+    my sheet = page_format {width:612.0,height:792.0,inner:126.5,outer:126.5,top:117.6,bottom:92.4,leading:11.955}
+    my pages() = page_setup(
+        area=just (10,840,359,582,false), position="running", hide_head=true, sheet
+    )
+    article_output_as("english-article", output_path(), manuscript, base, article_block, just:with_style pages() base, 12)

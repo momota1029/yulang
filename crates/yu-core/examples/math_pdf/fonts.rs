@@ -1,4 +1,4 @@
-//! Native tools use the same three files as the two preview bundles.
+//! Native and browser previews share three required fonts and an optional Roman family.
 use std::{env, path::PathBuf, process::Command};
 
 pub const MATH: &str = "latinmodern-math.otf";
@@ -35,4 +35,22 @@ pub fn locate(name: &str) -> Result<PathBuf, String> {
     ))
 }
 
+// Never return a partial family. An explicitly selected editor directory
+// may contain all the fonts even when TeX is not installed.
+pub fn roman(directory: Option<&std::path::Path>) -> Option<[Vec<u8>; 5]> {
+    let mut family = Vec::new();
+    for (name, _) in super::texts::ROMAN {
+        let path = directory
+            .map(|dir| dir.join(name))
+            .filter(|path| path.is_file())
+            .or_else(|| locate(name).ok())?;
+        family.push(std::fs::read(path).ok()?);
+    }
+    if !super::texts::roman_faces(&family) {
+        return None;
+    }
+    family.try_into().ok()
+}
+
+#[allow(unused_imports)]
 pub use super::measure::SYMBOLS;

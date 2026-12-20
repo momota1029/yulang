@@ -141,6 +141,13 @@ pub struct Paragraph {
     pub end_label: Option<String>,
     pub heading: Option<Heading>,
     pub block: Block,
+    /// Inset on each side, in PDF points. It also applies on continuation lines.
+    pub side_inset: u32,
+    /// Space retained above the first line even at a page start, in millipoints.
+    pub top_space: u32,
+    /// Baseline distance between lines of this paragraph, in millipoints.
+    /// Ink clearance and taller inline objects may increase this distance.
+    pub line_pitch: Option<NonZeroU32>,
     pub spacing: Spacing,
     /// Forbid page breaks inside this paragraph or immediately after it.
     pub keep_whole: bool,
@@ -352,6 +359,7 @@ struct Row {
     down: u64,
     baseline: u64,
     before: u64,
+    pitch: Option<NonZeroU32>,
     inset: f32,
     right: bool,
     // Absolute left edge in points and line measure in body font units.
@@ -856,7 +864,48 @@ pub fn layout_book_deferred<T: BookTarget>(
                 .map(|(_, mark)| mark)
         }));
         let mut paint = |canvas: &mut dyn Page, page: usize, step: usize| {
-            if let Some(text) = shown.pick(book.head(index)) {
+            let running = if let book::Folio::Running(face) = book.position {
+                let width = book.width() as f32;
+                let y = s.margin_y - 15.5;
+                let size = 7. * (72. / 72.27);
+                let mut label = |text: &str, align: f32, y: f32, room: f32| -> Result<f32, Error> {
+                    let shaper = shapers.get(face).ok_or(Error::Font)?;
+                    let id = if text.chars().all(|c| shaper.face.glyph_index(c).is_some()) {
+                        face
+                    } else {
+                        0
+                    };
+                    let (glyphs, advance) = shapers[id].label(text)?;
+                    let len = advance as f32 * size / shapers[id].face.units_per_em() as f32;
+                    // An overlong running title must not collide with the folio.
+                    if len <= room && !glyphs.is_empty() {
+                        canvas.text(
+                            Point::from_xy(origin + align * (width - len), y),
+                            &glyphs,
+                            id,
+                            text,
+                            size,
+                            [0; 3],
+                        );
+                    }
+                    Ok(len)
+                };
+                let mut room = width;
+                if let Some((folio, align)) = book.folio(index) {
+                    if index == 0 {
+                        label(&folio, 0.5, s.margin_y + book.height() + 10.2, width)?;
+                    } else {
+                        room -= 2. * (label(&folio, align, y, width)? + size);
+                    }
+                }
+                if let Some(text) = shown.pick(book.head(index)) {
+                    label(text, 0.5, y, room)?;
+                }
+                true
+            } else {
+                false
+            };
+            if !running && let Some(text) = shown.pick(book.head(index)) {
                 draw::Margin {
                     left: origin,
                     width: book.width() as f32,
@@ -1125,7 +1174,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     }
                 }
             }
-            if let Some((folio, align)) = book.folio(index) {
+            if !running && let Some((folio, align)) = book.folio(index) {
                 draw::Margin {
                     left: origin,
                     width: book.width() as f32,
@@ -1165,6 +1214,7 @@ mod tests {
             down,
             baseline: 0,
             before: 0,
+            pitch: None,
             inset: 0.,
             right: false,
             area: None,

@@ -749,7 +749,7 @@ LaTeX の `\left` と `\right` で囲む場合に合わせて大きさを選び�
 
 ### 分数と二項係数〔確定〕
 
-`use std::mark::amsmath::*` で次の五つを使える。引数は二つとも数式である。
+`use std::mark::ams::math::*` で次の五つを使える。引数は二つとも数式である。
 
 | 組み方 | 分数 | 丸括弧で囲む二項係数 |
 | --- | --- | --- |
@@ -1223,17 +1223,32 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
 出典　2026-12-19 のユーザー決定（伸縮の配分、単位、公開関数、証明末尾と折り返し）。
 [配分の例と検査範囲](../notes/design/2026-12-19-yumark-glue.md)を参照。
 
+## AMS の数式と英語論文〔確定、2026-12-20〕
+
+- `std::mark::ams::math` は数式、`std::mark::ams::article` は英語論文を提供する。
+  両方使うときは `use std::mark::ams::*` でまとめて開く。
+- 旧 `std::mark::amsmath` は廃止した。和文で数式だけを使う場合は
+  `use std::mark::ams::math::*` に替え、既存の文書クラスを残す。
+  英語論文で `use std::mark::article::*` と `use std::mark::amsmath::{*, write_article}`
+  を併用していた場合は、その二行を `use std::mark::ams::*` に替える。
+  `format` と `typeset` の読み込みは変わらない。
+- 英語論文の既定は標準の `amsart` を基準に、レター判、本文 10 pt、行送り 12 pt とする。
+  旧版の A4 判とは行末や改ページが変わる。本文用の Latin Modern Roman は別置きとし、
+  Playground にも収録する。追加書体がそろわないときは従来の本文書体を用いる。
+
+出典　2026-12-20 のユーザー決定（モジュールの分割と旧名の廃止、標準版面と書体）。
+[比較原稿と実測範囲](../notes/verification/2026-12-20-ams-article.md)を参照。
+
 ## 英語の段落とハイフネーション〔確定、2026-12-19〕
 
-`std::mark::amsmath::write_article` は既定で原稿全体を英語として組む。
+`std::mark::ams::article::write_article` は既定で原稿全体を英語として組む。
 `std::mark::typeset` の `\language("en"){…}` は一つ以上の段落に英語の組版を指定する。
 他のクラスでも使える。次の例は原稿全体に例外を指定し、途中の一段落だけ別の設定で組む。
 
 ```yu
 use std::mark::format::*
 use std::mark::typeset::*
-use std::mark::article::*
-use std::mark::amsmath::{*, write_article}
+use std::mark::ams::*
 
 write_article: language("en", exceptions=["Yu-mark", "Yulang"], \p -> p.render manuscript::get())
 

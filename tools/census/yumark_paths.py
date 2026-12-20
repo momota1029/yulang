@@ -123,7 +123,7 @@ $$
     for module, writer, leading in [
         ("article", "write_article manuscript::get()", 17),
         ("jlreq", "write_japanese(leading=19, manuscript::get())", 19),
-        ("amsmath", "write_article manuscript::get()", 15),
+        ("ams::article", "write_article manuscript::get()", 12),
         ("", "output manuscript::get()", None),
     ]:
         use = f"use std::mark::{module}::*\n" if module else ""
@@ -141,6 +141,12 @@ $$
             close(ys[i+1] - ys[i], leading + 3)
             close(ys[i+2] - ys[i+1], leading + 3)
         before, after = [y for c, _, _, y in data if c in "後次"][:2]
+        if module == "ams::article":
+            # 12 TeX points between text baselines. A 12 bp display strut
+            # has depth 3.6, followed by 1 bp of clearance and 8.4 of ascent.
+            close(ys[3] - before, 12 * 72 / 72.27 + 9)
+            close(after - ys[5], 3.6 + 1 + 8.4 + 7)
+            continue
         close(ys[3] - before, leading + 9)
         # A text glyph extending below the grid may raise the minimum.
         assert leading + 6.99 <= after - ys[5] < leading + 8
@@ -241,10 +247,18 @@ $$
     close(marks["左"][1], marks["右"][1])
     close(marks["甲"][1], marks["丙"][1])
 
-    # Keep the two papers with a long table and a diagram at two pages.
-    for path in ("main.yu", "en/main.yu"):
+    # The table stays on page 2. With the narrower AMS text block, the figure
+    # moves to page 3, while both fit on the second Japanese page.
+    for path, count, table, figure in [
+        ("main.yu", 2, "各ページの行数と余白の二乗和", "余白の数え方による最適配置の違い"),
+        ("en/main.yu", 3, "Line counts and costs", "Optimal breaks under the two rules"),
+    ]:
         render_pdf(binary, ROOT / "examples/yumark_article" / path, pdf)
-        assert len(PdfReader(pdf).pages) == 2, path
+        pages = PdfReader(pdf).pages
+        assert len(pages) == count, (path, len(pages))
+        for index, caption in [(1, table), (count - 1, figure)]:
+            text = "".join(pages[index].extract_text().split())
+            assert caption.replace(" ", "") in text, (path, index + 1, caption)
 
 
 def inspect(pdf):

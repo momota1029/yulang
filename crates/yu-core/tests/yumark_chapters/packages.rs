@@ -112,8 +112,7 @@ write_article manuscript::get()
 fn language_scopes_the_manuscript_and_nested_paragraphs_in_render_order() {
     let src = r#"use std::mark::format::*
 use std::mark::typeset::*
-use std::mark::article::*
-use std::mark::amsmath::{*, write_article}
+use std::mark::ams::*
 
 write_article: language("en", exceptions=["Yu-Mark", "Yulang"], \p -> p.render manuscript::get())
 
@@ -171,5 +170,39 @@ write_article manuscript::get()
                 "{entry:?}: {result:?}"
             );
         }
+    });
+}
+
+#[test]
+fn ams_combines_the_same_article_and_math_declarations_without_leaking_either_way() {
+    with_book("ams-modules", |book| {
+        let common = "use std::mark::format::*\nuse std::mark::typeset::*\n";
+        let article = "use std::mark::ams::article::*\n";
+        let math = "use std::mark::ams::math::*\n";
+        let both = "use std::mark::ams::*\n";
+        let manuscript = "write_article manuscript::get()\n\n...\n\n\\title: A note\n\n# Counting\n\n$binom(n,k)$";
+        let render = |imports: &str| {
+            let src = format!("{common}{imports}{manuscript}");
+            output(&book.compile(&src).unwrap(), &["--html".into()])
+        };
+        let combined = render(both);
+        assert!(combined.contains("language-start en"));
+        assert!(combined.contains("<mfrac linethickness='0'>"));
+        assert_eq!(combined, render(&format!("{article}{math}")));
+        assert_eq!(combined, render(&format!("{both}{article}{math}")));
+        assert!(
+            book.compile(&format!("{common}{article}{manuscript}"))
+                .is_err()
+        );
+        assert!(
+            book.compile(&format!(
+                "{common}{math}write_article manuscript::get()\n\n...\n\nTest"
+            ))
+            .is_err()
+        );
+        let ordinary = format!("{common}use std::mark::article::*\n{math}{manuscript}");
+        let commands = output(&book.compile(&ordinary).unwrap(), &["--html".into()]);
+        assert!(!commands.contains("language-start en"));
+        assert!(commands.contains("<mfrac linethickness='0'>"));
     });
 }

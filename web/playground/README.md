@@ -46,9 +46,9 @@ Yumark で言語を選ぶと、操作画面と一緒に
 [日本語の論文](../../examples/yumark_article/main.yu)と
 [英語の論文](../../examples/yumark_article/en/main.yu)が切り替わる。
 どちらも改ページの例で、計算、図表、参考文献まで含む。
-英語版は `use std::mark::article::*` で共通の論文用コマンドを開き、
-`use std::mark::amsmath::{*, write_article}` で数式と英語の版面を選ぶ。
-両方が提供する `write_article` は、名前を指定した `amsmath` のものを使う。
+日本語は A4 判の 2 ページ、英語はレター判の 3 ページになる。
+英語版は `use std::mark::ams::*` で論文の見出し、数式と英語の版面を開く。
+数式だけなら `std::mark::ams::math::*`、英語の版面だけなら `std::mark::ams::article::*` を使う。
 
 下書きと添付資料は言語ごとに分けて保存する。以前の下書きは「日本語」で開く。
 保存が無効な環境でも、画面を閉じるまでは両方の編集を保持する。
@@ -198,7 +198,11 @@ Wizer がインストールされていれば、標準ライブラリと日本�
 
 Rust、Node.js、npm とシェルのほか、上記の書体を使用する。
 `kpsewhich` の代わりに三つの .otf があるディレクトリを環境変数 `YUMARK_FONTS` に
-指定してもよい。配布用の `npm run build` は個別ファイルを `dist/yumark/` に置く。
+指定してもよい。英語論文には Latin Modern Roman の
+`lmroman10-regular`、`lmroman10-bold`、`lmroman8-regular`、
+`lmromancaps10-regular`、`lmroman7-regular` の各 .otf も使う。
+5 書体をすべて取得できる場合に同梱し、欠ける場合は原ノ味に戻す。
+配布用の `npm run build` は個別ファイルを `dist/yumark/` に置く。
 [書体のライセンス](fonts/)も同梱する。以下はリポジトリ直下から実行する。
 
 ```sh

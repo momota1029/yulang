@@ -27,11 +27,19 @@ pub(super) fn flow_pdf(
     layout: &mut Layout,
     fonts: &[Font],
     tables: &[Table],
-    bodies: Vec<Vec<u8>>,
+    mut bodies: Vec<Vec<u8>>,
     source: Document,
     entries: Option<&mut Vec<origins::Entry>>,
     timing: &mut Timing,
 ) -> Result<(Scene, Vec<u8>), String> {
+    // Keep all explicit body slots and the numbering of existing mtext
+    // entries. Only a two-face set has the extension slots available.
+    if bodies.len() == 2
+        && super::texts::english_article(&layout.commands)
+        && let Some(roman) = super::fonts::roman(None)
+    {
+        bodies.extend(roman);
+    }
     let texts = &layout.texts;
     let mut sites = origins::Origins::new(entries.is_some(), layout.files.clone());
     let (mut scene, paragraphs, labels) = Scene::flow_observed(
@@ -92,7 +100,7 @@ pub(super) fn flow_pdf(
         &paragraphs,
         bodies,
         &book,
-        2.,
+        book.line_clearance(),
         1_000_000,
         |surface, id, x, y, size, ink| {
             let scale = size / 1000.;

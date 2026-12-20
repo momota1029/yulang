@@ -1,6 +1,6 @@
 use std::mark::format::*
 use std::mark::typeset::*
-use std::mark::amsmath::*
+use std::mark::ams::math::*
 
 my large(d: _ -> [typography] _) = with_size(fragment d, 20)
 my base = change standard {size:10,}

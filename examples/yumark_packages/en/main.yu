@@ -3,7 +3,7 @@ use std::mark::typeset::* without figure
 use std::mark::*
 use std::mark::table::*
 use std::mark::article::*
-use std::mark::amsmath::*
+use std::mark::ams::math::*
 use std::mark::jlreq::*
 
 write_japanese(lines=34, running = "Distance on a grid", manuscript::get())

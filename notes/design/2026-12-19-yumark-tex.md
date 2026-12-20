@@ -96,8 +96,7 @@ See \eqref{eq:ratio}.
 ```yulang
 use std::mark::format::*
 use std::mark::typeset::*
-use std::mark::article::*
-use std::mark::amsmath::{*, write_article}
+use std::mark::ams::*
 
 write_article manuscript::get()
 

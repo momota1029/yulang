@@ -127,7 +127,7 @@ use std::yumark::format::*
 use std::mark::typeset::*
 use std::yumark::typeset::*
 use std::mark::jlreq::*
-use std::mark::amsmath::*
+use std::mark::ams::math::*
 use std::mark::theorem::*
 output manuscript::get()
 ...
@@ -154,7 +154,7 @@ fn other_document_packages_do_not_open_statement_commands() {
 use std::mark::typeset::*
 use std::mark::article::*
 use std::mark::jlreq::*
-use std::mark::amsmath::*
+use std::mark::ams::math::*
 use std::mark::table::*
 use std::mark::bibliography::*
 "#;

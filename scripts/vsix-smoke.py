@@ -1,6 +1,7 @@
 """Check the VSIX identity, language, binaries, fonts and webview."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -20,6 +21,13 @@ binaries = {"yulang-lsp" + exe, "yumark_canvas" + exe}
 required = binaries | {"extension.cjs", "panel.js", "panel.css", "fonts/HaranoAji-LICENSE.txt",
                        "fonts/LatinModernMath-LICENSE.txt", "fonts/latinmodern-math.otf",
                        "fonts/HaranoAjiMincho-Regular.otf", "fonts/HaranoAjiGothic-Medium.otf"}
+roman = {"lmroman10-regular.otf", "lmroman10-bold.otf", "lmroman8-regular.otf",
+         "lmromancaps10-regular.otf", "lmroman7-regular.otf"}
+source = os.environ.get("YUMARK_FONTS")
+if (source and all((Path(source) / name).is_file() for name in roman)
+        or any((Path("apps/vscode/dist/fonts") / name).exists() for name in roman)):
+    required.add("fonts/LatinModern-LICENSE.txt")
+    required.update("fonts/" + name for name in roman)
 with zipfile.ZipFile(bundle) as archive:
     package = json.loads(archive.read("extension/package.json"))
     identity = ET.fromstring(archive.read("extension.vsixmanifest")).find(".//{*}Identity")

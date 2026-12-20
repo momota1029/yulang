@@ -349,6 +349,9 @@ function start() {
                 fallbackFont = new FontFace("YuBody", data.heading);
                 document.fonts.add(fallbackFont);
                 document.fonts.add(new FontFace("YuMincho", data.body));
+                for (const [i, bytes] of (data.roman ?? []).entries()) {
+                    document.fonts.add(new FontFace("YuRoman" + (3 + i), bytes));
+                }
             }
             ready = true;
             send();

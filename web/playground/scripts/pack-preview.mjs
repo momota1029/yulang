@@ -1,12 +1,14 @@
 // Pack the local demo for file://. Keep fonts, sources and generated Wasm in
 // the build directory, outside the site bundle and outside version control.
-import {readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {gzipSync} from "node:zlib";
+import {romanFaces} from "./yumark-fonts.mjs";
 
 const dir = process.argv[2];
 const read = (file, encoding = "utf8") => readFileSync(join(dir, file), encoding);
 const assets = {
+    "./roman-fonts.js": "text/javascript", "LatinModern-LICENSE.txt": "text/plain",
     "HaranoAji-LICENSE.txt": "text/plain", "LatinModernMath-LICENSE.txt": "text/plain",
     "./slides.js": "text/javascript", "./paper-motion.js": "text/javascript",
     "./paper-draft.js": "text/javascript", "yumark-editor-LICENSE.txt": "text/plain",
@@ -17,7 +19,10 @@ const assets = {
     "HaranoAjiMincho-Regular.otf": "font/otf", "HaranoAjiGothic-Medium.otf": "font/otf",
     "latinmodern-math.otf": "font/otf",
 };
-for (const file of readdirSync("examples/yumark_article")) {
+if (romanFaces.every(face => existsSync(join(dir, face + ".otf")))) {
+    for (const face of romanFaces) assets[face + ".otf"] = "font/otf";
+}
+for (const file of readdirSync(new URL("../../../examples/yumark_article/", import.meta.url))) {
     if (file.endsWith(".yu")) assets[file] = assets["en/" + file] = "text/plain";
 }
 const payload = Object.entries(assets).map(([name, type]) => {

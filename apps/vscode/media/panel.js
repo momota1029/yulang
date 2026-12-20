@@ -187,7 +187,9 @@ $("edit").onclick = () => {
     editing = !editing;
     $("book").classList.toggle("editing",editing);
     if (editing) {
-        for (const font of ["YuMincho","YuBody"]) void document.fonts.load("16px "+font);
+        for (const font of ["YuMincho","YuBody","YuRoman3","YuRoman4","YuRoman5","YuRoman6","YuRoman7"]) {
+            void document.fonts.load("16px "+font);
+        }
     }
     window.getSelection().removeAllRanges();
     $("edit").setAttribute("aria-pressed", String(editing));

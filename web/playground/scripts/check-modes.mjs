@@ -6,6 +6,8 @@ import {checkCommandFix, checkInspection} from "./check-inspection.mjs";
 import {chromium} from "playwright-core";
 import {preview} from "vite";
 
+const roman = (await import("../dist/yumark/roman-fonts.js")).default;
+assert.ok(roman.length === 0 || roman.length === 5);
 const server = await preview({preview: {host:"127.0.0.1", port:0}});
 let browser;
 try {
@@ -38,7 +40,7 @@ try {
     await mark.press("Enter");
     const preview = page.frameLocator("#yumark");
     await preview.locator("#pdf:enabled").waitFor();
-    assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3);
+    assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3 + roman.length);
     assert.ok(requests.some(url => url.endsWith("/latinmodern-math.otf")));
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length,1);
     assert.equal(requests.filter(url => url.endsWith("yumark_editor_wasm_bg.wasm")).length,1);
@@ -146,8 +148,8 @@ try {
     await lang("en");
     await preview.locator('html[lang="en"] #pdf:enabled').waitFor();
     assert.equal(await preview.locator("#state").textContent(), "Ready");
-    assert.equal(await preview.locator("#count").textContent(), "2 pages");
-    assert.match(await src.inputValue(), /use std::mark::amsmath::\{\*, write_article\}/);
+    assert.equal(await preview.locator("#count").textContent(), "3 pages");
+    assert.match(await src.inputValue(), /use std::mark::ams::\*/);
     assert.match(await src.inputValue(), /\\author: Temi Narita/);
     assert.match(await src.inputValue(), /\n\n\.\.\.\n\n\\title: Where should a page end\?/);
     assert.equal(await preview.locator("#download").getAttribute("href"), null);
@@ -180,7 +182,7 @@ try {
     assert.equal(await preview.locator("#filename").textContent(), "method.yu");
     assert.equal(requests.filter(url => url.endsWith("yumark_preview_bg.wasm")).length, 1);
     assert.equal(requests.filter(url => url.endsWith("yumark_editor_wasm_bg.wasm")).length, 1);
-    assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3);
+    assert.equal(requests.filter(url => url.endsWith(".otf")).length, 3 + roman.length);
     await lang("ja");
     await preview.locator('html[lang="ja"] #pdf:enabled').waitFor();
     await page.setViewportSize({width:320,height:845});

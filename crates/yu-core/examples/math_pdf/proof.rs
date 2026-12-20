@@ -5,7 +5,6 @@ mod reveal;
 use super::{bibliography, canvas, measure, now, origins, print, scene, texts};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::effect::nominal::syntax::script::FrozenBoxes;
-use krilla::Data;
 use serde::Serialize;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -32,7 +31,7 @@ pub struct Preview {
     pub(super) compiler: ManuscriptSession,
     pub(super) citations: bibliography::index::Index,
     pub(super) lines: LineCache,
-    fonts: [Data; 3],
+    fonts: print::Faces,
     tables: Rc<[measure::Table; 1]>,
     arguments: Vec<String>,
     editing: bool,
@@ -291,6 +290,25 @@ impl Proof {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl Preview {
+    /// Install the complete optional family once, before building a proof
+    /// or an editing session. An absent or invalid set keeps the base pair.
+    pub fn add_roman(
+        &mut self,
+        regular: Vec<u8>,
+        bold: Vec<u8>,
+        footnote: Vec<u8>,
+        caps: Vec<u8>,
+        script: Vec<u8>,
+    ) -> bool {
+        let extra = [regular, bold, footnote, caps, script];
+        if self.fonts.bodies.len() != 2 || !texts::roman_faces(&extra) {
+            return false;
+        }
+        self.fonts.bodies.extend(extra.map(krilla::Data::from));
+        self.lines = LineCache::default();
+        true
+    }
+
     /// Isolate the transient editing view from the compiled paper, its
     /// citations and line cache. Only immutable font data is shared.
     pub fn editing_session(&self) -> Preview {
@@ -333,7 +351,10 @@ impl Preview {
             compiler,
             citations: Default::default(),
             lines: LineCache::default(),
-            fonts: [regular.into(), bold.into(), math.into()],
+            fonts: print::Faces {
+                bodies: vec![regular.into(), bold.into()],
+                math: math.into(),
+            },
             tables: Rc::new([table]),
             arguments,
             editing: false,
@@ -391,8 +412,9 @@ impl Preview {
                 diagnostic(&message, path, file, e.range)
             })?;
         let compiled = now();
-        let bodies = &self.fonts[..2];
-        // The font table is fixed. Only literal math text needs a per-build prefix.
+        // As in native publication, automatic Roman faces are for prose.
+        // Formula text keeps its original slots and per-build prefix.
+        let bodies = &self.fonts.bodies[..2];
         let mut args = std::borrow::Cow::Borrowed(&self.arguments);
         let texts = if literals.is_empty() {
             texts::Texts::default()
@@ -592,7 +614,7 @@ impl Preview {
 
 struct Layout<'a> {
     entry: &'a str,
-    fonts: &'a [Data; 3],
+    fonts: &'a print::Faces,
     tables: &'a Rc<[measure::Table; 1]>,
     lines: &'a mut LineCache,
 }
@@ -643,7 +665,11 @@ impl Layout<'_> {
         let tables = self.tables;
         let entry = self.entry;
         let lines = &mut *self.lines;
-        let bodies = &fonts[..2];
+        let bodies = if texts::english_article(commands) {
+            &fonts.bodies[..]
+        } else {
+            &fonts.bodies[..2]
+        };
         let mut sites = origins::Origins::new(true, files.to_vec());
         let (mut scene, paragraphs, labels) = scene::Scene::flow_observed(
             commands,
@@ -711,7 +737,7 @@ impl Layout<'_> {
             &paragraphs,
             bodies,
             &book,
-            2.,
+            book.line_clearance(),
             1_000_000,
             canvas::Sheets::new(&scene, &tables[0], &texts, &mut print),
             BookTrace {

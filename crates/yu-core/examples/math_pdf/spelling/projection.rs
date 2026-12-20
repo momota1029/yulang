@@ -76,7 +76,7 @@ fn write_site<'a>(
                 return Some(());
             }
             "ink" | "style" | "block" | "shift" | "pair" | "glyph" | "sized" | "mtext"
-            | "stroke" => out.push_str(line),
+            | "stroke" | "blank" => out.push_str(line),
             "text" | "inline" | "ref" | "auto-ref" | "prefix-ref" | "display" => {
                 let block = op == "display";
                 if let Some(previous) = display {
@@ -113,6 +113,14 @@ mod tests {
         let view = projected(&commands, enter, "$π+x$").unwrap();
         let expanded = site.replace("inline 0 1 1 1", "text $π+x$");
         assert_eq!(view, format!("{expanded}{child}{expanded}{tail}"));
+    }
+
+    #[test]
+    fn expanding_math_keeps_the_inkless_box_in_the_scene() {
+        let site =
+            "enter embed:0:8\nblank\ninline 0 1000 0 0\nleave\nglyph 0 2\ninline 1 100 1 1\n";
+        let view = projected(site, "enter embed:0:8", "$quad()$").unwrap();
+        assert_eq!(view, site.replace("inline 0 1000 0 0", "text $quad()$"));
     }
 
     #[test]

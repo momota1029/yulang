@@ -218,8 +218,10 @@ pub(super) fn reflow<'a>(
         .zip(p.slide.as_deref())
         .map(|(flow, s)| flow.begin(*s, geo.scale, p.block.before));
     let full = area.as_ref().map_or(geo.width.get(), |a| a.units(geo));
+    let side = (f64::from(p.side_inset) / f64::from(geo.scale)).round() as u32;
     let text_width = full
-        .checked_sub(marker.map_or(0, |m| m.inset))
+        .checked_sub(side.checked_mul(2).ok_or(Error::Geometry)?)
+        .and_then(|w| w.checked_sub(marker.map_or(0, |m| m.inset)))
         .filter(|w| *w > 0)
         .ok_or_else(|| {
             Error::Furniture(format!("paragraph {}: no room for list text", index + 1))
@@ -357,6 +359,8 @@ pub(super) fn reflow<'a>(
     };
     let mut height = |g: &Glyphs, a: usize, b: usize, first: bool| {
         let (mut up, mut down) = match geo.frame.map(|f| f.ascent) {
+            // A custom pitch uses the runs' own cells, including small type.
+            Some(_) if p.line_pitch.is_some() => (0, 0),
             Some(ascent) => {
                 let (u, d) = cell(geo.settings.size, ascent);
                 (u.ceil() as u64, d.ceil() as u64)
@@ -382,6 +386,9 @@ pub(super) fn reflow<'a>(
                 up = up.max(u);
                 down = down.max(d);
             }
+        }
+        if first {
+            up += u64::from(p.top_space);
         }
         (up, down)
     };
@@ -443,7 +450,7 @@ pub(super) fn reflow<'a>(
     for (line_no, line) in para.lines.iter().enumerate() {
         let room = available(line_no);
         let slack = (room - line.columns) as f32;
-        let inset = inset(line_no) as f32
+        let inset = (inset(line_no) - side) as f32
             + if shaped.wrapped.is_some() {
                 0.
             } else if let Some((last, _)) = p.multline.last() {
@@ -489,6 +496,7 @@ pub(super) fn reflow<'a>(
             down,
             baseline: band.map_or(0, |b| b.baseline),
             area: band.map(|b| (b.left, b.units)),
+            pitch: if line_no > 0 { p.line_pitch } else { None },
             before: if line_no == 0 {
                 1000 * u64::from(p.block.before)
             } else {

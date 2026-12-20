@@ -151,7 +151,8 @@ pub(super) fn chain(
             return Err(typeset::Error::NoPagination.into());
         }
         if let Some(prev) = previous {
-            let step = u64::from(leading.get()).max(prev.down + u64::from(gap) + row.up);
+            let step = u64::from(row.pitch.unwrap_or(leading).get())
+                .max(prev.down + u64::from(gap) + row.up);
             row.baseline = prev
                 .baseline
                 .checked_add(step)
@@ -186,7 +187,11 @@ pub(super) fn pages(
         }
         a.up + (b.baseline - a.baseline) + b.down + (b.extra - prefix(rows, i))
     };
-    let max_rows = (height.get() / leading).saturating_add(1);
+    let shortest = rows
+        .iter()
+        .filter_map(|row| row.pitch)
+        .fold(leading, NonZeroU32::min);
+    let max_rows = (height.get() / shortest).saturating_add(1);
     pagination::paginate_by(height, lengths, rows.len(), max_rows, used)
         .map_err(typeset::Error::Resource)?
         .ok_or(typeset::Error::NoPagination.into())

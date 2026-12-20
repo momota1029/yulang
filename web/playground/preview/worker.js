@@ -76,7 +76,7 @@ function diagnostic(error) {
     return {error: String(error), fatal: error instanceof Error};
 }
 
-function serve(session, region, body, heading, editorVersion) {
+function serve(session, region, body, heading, roman, editorVersion) {
     // The previous book is still scrollable until the editor accepts a
     // replacement. A newer edit may supersede even a successful build.
     let current, pending, indexed, editing, canonical;
@@ -290,7 +290,8 @@ function serve(session, region, body, heading, editorVersion) {
             self.postMessage({revision, scroll, ...diagnostic(e)});
         }
     };
-    self.postMessage({ready: true, body, heading, editorVersion}, [body.buffer, heading.buffer]);
+    self.postMessage({ready: true, body, heading, roman, editorVersion},
+        [body.buffer, heading.buffer, ...roman.map(face => face.buffer)]);
 }
 
 // A file:// worker needs object URLs in its own origin. A served build
@@ -302,11 +303,15 @@ self.onmessage = async ({data: {blobs, lang}}) => {
             urls[name] = data instanceof WebAssembly.Module ? data : URL.createObjectURL(data);
         }
         const {default: init, Preview, editor_version} = await import(asset("./yumark_preview.js"));
-        const [, math, body, heading, {region}] = await Promise.all([
+        const [, math, body, heading, {region}, roman] = await Promise.all([
             init({module_or_path: asset("yumark_preview_bg.wasm")}), font("latinmodern-math"),
             font("HaranoAjiMincho-Regular"), font("HaranoAjiGothic-Medium"), import(asset("./paper.js")),
+            import(asset("./roman-fonts.js")).then(({default: faces}) => Promise.all(faces.map(font)))
+                .catch(() => []),
         ]);
-        serve(new Preview(symbols, math, body, heading), region, body, heading, editor_version());
+        const session = new Preview(symbols, math, body, heading);
+        const added = roman.length && session.add_roman(...roman);
+        serve(session, region, body, heading, added ? roman : [], editor_version());
     } catch (e) {
         self.postMessage({error: String(e), fatal: true});
     }

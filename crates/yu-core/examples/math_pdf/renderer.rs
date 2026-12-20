@@ -3,6 +3,7 @@
 mod bibliography;
 mod canvas;
 mod export;
+pub(super) mod fonts;
 mod latex;
 mod measure;
 mod origins;

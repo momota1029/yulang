@@ -51,6 +51,8 @@ pub enum Folio {
     Right,
     Inside,
     Outside,
+    /// Center the first folio below the text, then use outer running folios.
+    Running(usize),
 }
 
 #[derive(Clone, PartialEq)]
@@ -152,6 +154,15 @@ impl Book {
         }
     }
 
+    /// Default ink clearance used by both native and preview publishers.
+    pub fn line_clearance(&self) -> f32 {
+        if matches!(self.position, Folio::Running(_)) {
+            1.
+        } else {
+            2.
+        }
+    }
+
     pub(super) fn head(&self, index: usize) -> &Head {
         if index == 0 && self.hide_first_head {
             &Head::Off
@@ -171,7 +182,8 @@ impl Book {
             Folio::Left => 0.,
             Folio::Center => 0.5,
             Folio::Right => 1.,
-            Folio::Outside => (n % 2) as f32,
+            Folio::Running(_) if index == 0 => 0.5,
+            Folio::Outside | Folio::Running(_) => (n % 2) as f32,
             Folio::Inside => 1. - (n % 2) as f32,
         };
         Some((format!("{}{n}{}", self.prefix, self.suffix), align))

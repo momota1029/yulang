@@ -1485,12 +1485,13 @@ my write_para(p: para) = print_job::line: "block " + p.align + " " + xy p.indent
 // Only the standard article classes supply a leading. Box dimensions
 // are in thousandths of the formula em, block spacing is in PDF points.
 struct math_spacing {height:int,gap:int,between:int,align:str}
-my display_spacing(leading: int, font: style) =
+my display_spacing(english: bool, leading: int, font: style) =
     my size = maximum 1 font.size
     my height = std::int::div(leading*1000, size)
     my gap = if leading == 0: 400 else: 300
-    // Separately paginated rows already have a two-point minimum gap.
-    my between = maximum(0, scaled(size, gap) - 2)
+    // Account for the clearance already supplied by the page layout.
+    my minimum = if english: 1 else: 2
+    my between = maximum(0, scaled(size, gap) - minimum)
     math_spacing {height:height,gap:gap,between:between,align:font.paragraph.align}
 my put_display(b: box) = {
     print_job::line: "display " + dimensions b
@@ -1752,7 +1753,7 @@ my write_panel kind content =
         my id = drawing::store command
         ()
 
-my write_part(leading: int, body_em: int, part: span) = {
+my write_part(english: bool, leading: int, body_em: int, part: span) = {
     my font = part.font
     my c = font.ink
     print_job::line: "ink " + at c.red c.green c.blue
@@ -1807,9 +1808,11 @@ my write_part(leading: int, body_em: int, part: span) = {
             print_command: "running " + part.target.family + " " + field part.content
             my unit = if part.target.family == "chapter": "章" else: "節"
             if not (part.target.name == ""):
-                print_job::line: "ref-text 第" + n + unit
+                my reference = if english: "Section " + n else: "第" + n + unit
+                print_job::line: "ref-text " + reference
                 print_job::line: "anchor " + key part.target
-            print_job::line: "heading " + n + "　" + field part.content
+            my separator = if english: ". " else: "　"
+            print_job::line: "heading " + n + separator + field part.content
         "section" ->
             print_command: "running section " + field part.content
             if not (part.target.name == ""): print_job::line: "anchor " + key part.target
@@ -1818,7 +1821,7 @@ my write_part(leading: int, body_em: int, part: span) = {
             my n = numbering::statement part.target.family
             if not (part.target.name == ""): print_job::line: "anchor " + key part.target
             print_job::line: "heading " + field part.content + n
-        "display" -> write_display(font.formula, slot, font.fonts.regular, size, part.content, display_spacing leading font)
+        "display" -> write_display(font.formula, slot, font.fonts.regular, size, part.content, display_spacing english leading font)
         "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content
         _ -> builtin::abort "unknown span"
 }
@@ -1838,10 +1841,10 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int) =
         write_para: opening row $before
         &before = 0
         print_job::line "paragraph"
-        write_part 0 0:span {font:item.font,kind:"ref",content:"",target:h.target}
+        write_part false 0 0:span {font:item.font,kind:"ref",content:"",target:h.target}
         if not web:
-            write_part 0 0:plain item.font "text" "　"
-            write_part 0 0:span {font:item.font,kind:kind,content:item.content,target:h.target}
+            write_part false 0 0:plain item.font "text" "　"
+            write_part false 0 0:span {font:item.font,kind:kind,content:item.content,target:h.target}
 }
 // A paragraph opens before the source sites around its first item.
 // Only that item identifies a heading, statement or caption.
@@ -1873,7 +1876,15 @@ my boundary kind = case kind:
     _ -> false
 
 // Gather final occurrences, including reused fragments and embedded chapters.
-my article(document: rows, format_block, defaults: opt rows, leading: int, em: int) = {
+my article_role(part: span, first: span) =
+    if part.kind == "paragraph" and part.content == "front":
+        print_job::line: "article-part " + part.target.family
+    else if first.kind == "division":
+        my name = if first.target.level == 1: "section" else: "subsection"
+        print_job::line: "article-part " + name
+    else: ()
+
+my article(english: bool, document: rows, format_block, defaults: opt rows, leading: int, em: int) = {
     my $has_paper = false
     my $has_columns = false
     my $headings = []
@@ -1893,7 +1904,7 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             just settings ->
                 for item in settings.items:
                     if item.kind == "columns": &columns = item.content
-                    else: write_part leading 0 item
+                    else: write_part english leading 0 item
     if $has_columns: &columns = ""
     // The next block owns the larger of the two adjoining spaces.
     // Pagination discards it at a column or page start.
@@ -1901,6 +1912,7 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
     my body_em = if print_article: em else: 0
     my $after = 0
     my $listing = false
+    my $previous_front = ""
     for i in 0..<(builtin::length document.items):
         my part = document.items[i]
         my edge = boundary part.kind
@@ -1917,9 +1929,22 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
             &listing = false
         if block or item:
             my first = if part.kind == "paragraph": first_item document.items i else: part
-            my (before, closing) = if print_article: article_gaps first.kind part.font.size else: (0, 0)
+            my ams = english and print_article
+            my division = first.kind == "division"
+            my front = part.kind == "paragraph" and part.content == "front"
+            my start_body = ams and not front and not ($previous_front == "")
+            my (before, closing) = if ams and division: (8, 6)
+                else if print_article: article_gaps first.kind part.font.size else: (0, 0)
+            my gap = if start_body:
+                if $previous_front == "abstract": if division: 34 else: 25
+                else: if division: 32 else: 24
+            else: maximum $after before
             my p: para = format_block part
-            write_para: opening p: maximum $after before
+            if start_body and not division: write_para: para {align:p.align,indent:0,before:gap}
+            else: write_para: opening p gap
+            if ams:
+                &previous_front = if front: part.target.family else: ""
+                article_role part first
             &after = closing
             if web and (first.kind == "section" or first.kind == "division"):
                 print_job::line: "section-level " + first.target.level.show
@@ -1937,13 +1962,14 @@ my article(document: rows, format_block, defaults: opt rows, leading: int, em: i
         else if part.kind == "leave" or part.kind == "language-end": print_job::line part.kind
         else if part.kind == "outline" or part.kind == "auto-outline":
             write_outline part document.items $headings $after
+            &previous_front = ""
             &after = if builtin::length $headings > 0: 0 else: $after
         else if print_article and part.kind == "work":
             write_para: opening part.font.paragraph $after
             &after = 0
-            write_part leading body_em part
+            write_part english leading body_em part
         else if part.kind == "statement-end": ()
-        else: write_part leading body_em part
+        else: write_part english leading body_em part
     if $listing: print_job::line "list-end"
     else: ()
 }
@@ -1971,8 +1997,9 @@ our article_output_as(kind: str, path: str, manuscript, base: style, format_bloc
         if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
         my doc = with_style((paper {site:"",}).render manuscript, base)
         my english = kind == "english-article" and (flow or web)
+        if english and flow: print_job::line "english-article"
         if english: print_job::line "language-start en"
-        draw_boxes(compose_math(if flow or web: numbered(article doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
+        draw_boxes(compose_math(if flow or web: numbered(article english doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
         if english: print_job::line "language-end" else: ()
 our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading

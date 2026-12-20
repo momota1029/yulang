@@ -39,14 +39,7 @@ wasm-bindgen --target web --remove-name-section --out-dir "$dest" \
 cp crates/yumark-editor/LICENSE-MIT "$dest/yumark-editor-LICENSE.txt"
 # Vite copies the entire staging directory, including previous builds.
 rm -f "$dest/STIXTwoMath-Regular.otf" "$dest/STIXTwoMath-OFL.txt"
-for face in latinmodern-math HaranoAjiMincho-Regular HaranoAjiGothic-Medium; do
-    if [ -n "${YUMARK_FONTS:-}" ]; then
-        path="$YUMARK_FONTS/$face.otf"
-    else
-        path=$(kpsewhich "$face.otf") || { echo "Missing $face.otf" >&2; exit 1; }
-    fi
-    cp "$path" "$dest/$face.otf"
-done
+node web/playground/scripts/yumark-fonts.mjs "$dest"
 # Preserve the same five editor slots and archive format in the demos.
 mkdir -p "$dest/en"
 if [ "$example" != article ]; then
@@ -57,7 +50,6 @@ if [ "$example" != article ]; then
 fi
 cp examples/yumark_"$example"/*.yu web/playground/preview/* "$dest/"
 cp examples/yumark_"$example"/en/*.yu "$dest/en/"
-cp web/playground/fonts/LatinModernMath-LICENSE.txt web/playground/fonts/HaranoAji-LICENSE.txt "$dest/"
 if [ "${1:-}" = --playground ]; then exit 0; fi
 node web/playground/scripts/pack-preview.mjs "$dest"
 printf "Open %s.html\n" "$dest"

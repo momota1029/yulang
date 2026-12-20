@@ -57,8 +57,9 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         let nearest, best = Infinity;
         for (const item of frame.pages[p.page - frame.first]) {
             const [key, x, baseline] = item;
-            // Canvas face indices 0 and 1 are regular and heading text.
-            if (key < 0 || (key >>> 16) > 1 || baseline < p.top || baseline > p.bottom) continue;
+            // 0 and 1 are the Japanese pair, 2 is math, 3–7 are Latin Modern text.
+            const face = key >>> 16;
+            if (face === 2 || face > 7 || baseline < p.top || baseline > p.bottom) continue;
             const distance = Math.abs(x - p.left);
             if (distance >= best) continue;
             best = distance;
@@ -67,7 +68,9 @@ export function paperEditor({source, desk, button, layer, current, active, go, u
         }
         if (!nearest) return;
         const [key, , baseline, size, ink] = nearest;
-        return {font: (key >>> 16) === 1 ? "YuBody" : "YuMincho",
+        const face = key >>> 16;
+        const font = face < 2 ? (face === 1 ? "YuBody" : "YuMincho") : "YuRoman" + face + ", YuMincho";
+        return {font,
             size: size * sy, baseline: (baseline - p.top) * sy,
             ink: "#" + ink.toString(16).padStart(6, "0")};
     }

@@ -1,6 +1,6 @@
 use std::mark::format::*
 use std::mark::typeset::*
-use std::mark::amsmath::*
+use std::mark::ams::math::*
 
 my base = change standard {size:10,}
 output_as manuscript::get() base: \part -> part.font.paragraph

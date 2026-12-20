@@ -1,17 +1,4 @@
 use std::mark::typeset::*
-use std::mark::article::* without write_article
-
-// Use the shared article commands with a text measure in ems and an
-// English running head. The first page starts directly with the title.
-pub write_article manuscript =
-    my area = a4(leading=15, lines=46, trim_open=false, 42, 1)
-    my base = body_style area area.em
-    my sheet = stock area {}
-    my pages() = page_setup(
-        area=measure_grid area, left=fixed_head "Typesetting Notes", right="section",
-        position="center", hide_head=true, sheet
-    )
-    article_output_as("english-article", output_path(), manuscript, base, article_block, just:with_style pages() base, area.leading)
 
 // Restrict the target to equations, including a parent or a single row.
 pub equation_ref(target: reference) = eqref target.name

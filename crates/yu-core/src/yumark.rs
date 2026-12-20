@@ -72,6 +72,44 @@ impl Session {
         })
     }
 
+    /// Keep the three mandatory buffers of `new` and supply the optional
+    /// Roman family in body order (10pt, bold, 8pt, caps, 7pt). An invalid
+    /// or incomplete family never partially replaces the base fonts.
+    pub fn new_with_roman(
+        entry: &str,
+        fonts: Fonts,
+        symbols: &str,
+        roman: [Vec<u8>; 5],
+    ) -> Result<Self, Problem> {
+        let mut session = Self::new(entry, fonts, symbols)?;
+        let [regular, bold, footnote, caps, script] = roman;
+        session
+            .preview
+            .add_roman(regular, bold, footnote, caps, script);
+        Ok(session)
+    }
+
+    /// Open the native editor's font bundle. Only the explicit directory
+    /// and the normal optional font locations are read, never the entry.
+    pub fn from_font_directory(
+        entry: &str,
+        directory: &Path,
+        symbols: &str,
+    ) -> Result<Self, Problem> {
+        use renderer::fonts::{BODY, MATH, roman};
+        let read = |name| std::fs::read(directory.join(name)).map_err(|e| format!("{name}: {e}"));
+        let fonts = Fonts {
+            math: read(MATH)?,
+            regular: read(BODY[0])?,
+            bold: read(BODY[1])?,
+        };
+        if let Some(extra) = roman(Some(directory)) {
+            Self::new_with_roman(entry, fonts, symbols, extra)
+        } else {
+            Self::new(entry, fonts, symbols)
+        }
+    }
+
     pub fn entry(&self) -> &Path {
         &self.entry
     }

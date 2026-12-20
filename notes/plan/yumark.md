@@ -86,7 +86,7 @@ LaTeX の環境名を一つずつコマンドに追加することは到達条�
 1. 式全体、枝番号の親、各行を参照値で指す。題付きのコマンドは最初に渡した
    行内文書を描くときに名前を登録する。[仕様](../../spec/yumark.md#参照値の宣言確定末尾原稿)と
    [核での扱い](../design/yumark-typesetting.md#数式と題付き文書の参照値2026-12-19ユーザー決定と実装範囲)を参照。
-2. [amsmath](../../lib/std/mark/amsmath.yu) と [jlreq](../../lib/std/mark/jlreq.yu) を
+2. [ams::math](../../lib/std/mark/ams/math.yu) と [jlreq](../../lib/std/mark/jlreq.yu) を
    `std::mark` の下に置く。[親原稿](../../examples/yumark_packages/main.yu)から
    [子原稿](../../examples/yumark_packages/method.yu)の式と図表を参照する。
 3. 同じ原稿で HTML と PDF のリンク、Wasm の起動、数式の編集と取り消しを調べる。
@@ -107,7 +107,7 @@ use std::mark::format::*
 use std::mark::typeset::* without figure
 use std::mark::table::*
 use std::mark::article::*
-use std::mark::amsmath::*
+use std::mark::ams::math::*
 use std::mark::jlreq::*
 
 write_japanese(lines=34, running = "道のりと距離", manuscript::get())
@@ -122,15 +122,15 @@ write_japanese(lines=34, running = "道のりと距離", manuscript::get())
 
 | `std::mark` のモジュール | 使い方 | 役割 |
 |---|---|---|
-| `amsmath` | `\equation_ref(step)`、`\equation_text(step)[式]` | 参照値を受け取り、式番号だけ、または前に語を添えて出す。式以外を指すと解決時に診断する |
-| `amsmath` | `overset(3,a)`、`underset(3,a)` | 数式の第2引数の上または下に第1引数を置く |
+| `ams::math` | `\equation_ref(step)`、`\equation_text(step)[式]` | 参照値を受け取り、式番号だけ、または前に語を添えて出す。式以外を指すと解決時に診断する |
+| `ams::math` | `overset(3,a)`、`underset(3,a)` | 数式の第2引数の上または下に第1引数を置く |
 | `theorem` | `\lemma:odd{本文}`、`\proof{本文}` | 定理・補題・定義・命題・系で番号を共有する。証明には見出しと末尾の印を付ける |
 | `table` | `\table:values[題]{本文}`、`table_rows`、`table_columns` | 行または列から表を作る。題付きの表には図と別に番号を付ける |
 | `bibliography` | `\bib("rules")`、`\bibliography("refs.bib")`、`read_many`、`cite_many` | 書誌を読み込み、本文の初出順に引用番号を付ける |
 | `jlreq` | `\figure:routes[題]{本文}` | 図に番号を付け、題と本文を中央に置く |
 | `jlreq` | `write_japanese` | 横書き A4 一段。字数 `chars`、行数 `lines`、文字サイズ `em`、行送り `leading`、字下げの字数 `indent`、柱 `running` を指定できる |
 
-`amsmath`、`jlreq` は Yumark 向けに Yulang で書いた部品である。LaTeX の同名パッケージとの
+`ams::math`、`jlreq` は Yumark 向けに Yulang で書いた部品である。LaTeX の同名パッケージとの
 互換性や和文組版要件全体への適合は検証の対象外とする。
 
 [移行表](../../examples/yumark_packages/README.md)と[奇数の和の原稿](../../examples/yumark_packages/notes/main.yu)に、

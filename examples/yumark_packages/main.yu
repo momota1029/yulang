@@ -2,7 +2,7 @@ use std::mark::format::*
 use std::mark::typeset::* without figure
 use std::mark::table::*
 use std::mark::article::*
-use std::mark::amsmath::*
+use std::mark::ams::math::*
 use std::mark::jlreq::*
 
 write_japanese(lines=34, running = "道のりと距離", manuscript::get())

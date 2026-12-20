@@ -1,8 +1,9 @@
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stageFonts } from "../../web/playground/scripts/yumark-fonts.mjs";
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 const root = resolve("../..");
@@ -19,15 +20,7 @@ for (const args of [["-p","yu-core","--features","syntax,pdf","--example","yumar
 }
 
 rmSync("dist", {force:true,recursive:true});
-mkdirSync("dist/fonts", {recursive:true});
-for (const name of ["latinmodern-math.otf","HaranoAjiMincho-Regular.otf","HaranoAjiGothic-Medium.otf"]) {
-    const path = process.env.YUMARK_FONTS ? join(process.env.YUMARK_FONTS,name)
-        : execFileSync("kpsewhich", [name], {encoding:"utf8"}).trim();
-    copyFileSync(path, join("dist/fonts",name));
-}
-for (const license of ["LatinModernMath-LICENSE.txt","HaranoAji-LICENSE.txt"]) {
-    copyFileSync(join(root,"web/playground/fonts", license), join("dist/fonts",license));
-}
+const roman = stageFonts("dist/fonts");
 for (const file of ["yulang-lsp","examples/yumark_canvas"]) {
     copyFileSync(join(release,file+suffix), join("dist",file.split("/").pop()+suffix));
 }
@@ -42,6 +35,10 @@ await build({absWorkingDir:process.cwd(),entryPoints:["media/panel.js"],outfile:
     define:{"import.meta.url":"undefined"},loader:{".wasm":"binary"}});
 copyFileSync(join(root,"crates/yumark-editor/LICENSE-MIT"), "dist/yumark-editor-LICENSE.txt");
 copyFileSync("media/panel.css","dist/panel.css");
+for (const [i, face] of roman.entries()) {
+    appendFileSync("dist/panel.css", '\n@font-face { font-family: YuRoman' + (3 + i)
+        + '; src: url("./fonts/' + face + '.otf"); }\n');
+}
 if (process.argv.includes("--package")) {
     execFileSync(process.execPath,["node_modules/@vscode/vsce/vsce","package","--pre-release","--no-dependencies",
         "--target",platform+"-"+arch], {stdio:"inherit"});

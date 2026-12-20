@@ -3,12 +3,11 @@
 use super::outline::Path;
 use super::{
     measure::Table,
-    print::Pages,
+    print::{Faces, Pages},
     scene::{Mark, Scene},
     texts::Texts,
 };
 use krilla::{
-    Data,
     geom::{Point, Rect},
     text::KrillaGlyph,
 };
@@ -97,11 +96,18 @@ fn key(face: usize, id: u32) -> u32 {
     (face as u32) << 16 | id
 }
 
+// Canvas key 2 has always meant the single math font. Leave that key
+// stable and shift only the new body slots across it.
+const MATH: usize = 2;
+fn body_face(slot: usize) -> usize {
+    if slot < MATH { slot } else { slot + 1 }
+}
+
 fn glyphs(dst: &mut Vec<Item>, at: Point, run: &[KrillaGlyph], face: usize, size: f32, ink: u32) {
     let mut pen = at.x;
     for g in run {
         dst.push(Item::Glyph(
-            key(face, g.glyph_id.to_u32()),
+            key(body_face(face), g.glyph_id.to_u32()),
             pen + g.x_offset * size,
             at.y - g.y_offset * size,
             size,
@@ -181,7 +187,7 @@ impl Page for Sheets<'_> {
                     );
                 }
                 Mark::Glyph(f, i, n) => self.items.push(Item::Glyph(
-                    key(2 + f, self.table.glyphs[i].id.into()),
+                    key(MATH + f, self.table.glyphs[i].id.into()),
                     x,
                     y,
                     n as f32 * s,
@@ -201,8 +207,15 @@ impl Page for Sheets<'_> {
 }
 
 // Paths are in font units. Include the vertical extent for partial redraws.
-pub fn outline(fonts: &[Data], key: u32) -> Result<String, String> {
-    let bytes = fonts.get((key >> 16) as usize).ok_or("unknown face")?;
+pub fn outline(fonts: &Faces, key: u32) -> Result<String, String> {
+    let face = (key >> 16) as usize;
+    let bytes = match face {
+        MATH => &fonts.math,
+        _ => fonts
+            .bodies
+            .get(if face < MATH { face } else { face - 1 })
+            .ok_or("unknown face")?,
+    };
     let face = Face::parse(bytes.as_ref(), 0).map_err(|e| e.to_string())?;
     let mut path = Path(String::new());
     let bounds = face.outline_glyph(GlyphId(key as u16), &mut path);
@@ -214,4 +227,15 @@ pub fn outline(fonts: &[Data], key: u32) -> Result<String, String> {
         None => u32::MAX,
     };
     Ok(format!("{},{} {}", face.units_per_em(), radius, path.0))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn roman_body_keys_skip_the_math_font() {
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5, 6].map(super::body_face),
+            [0, 1, 3, 4, 5, 6, 7]
+        );
+    }
 }

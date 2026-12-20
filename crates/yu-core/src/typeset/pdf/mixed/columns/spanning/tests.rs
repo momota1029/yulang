@@ -18,6 +18,7 @@ fn body(n: usize) -> Vec<Row> {
             down: 1,
             baseline: 0,
             before: 0,
+            pitch: None,
             inset: 0.,
             right: false,
             area: None,

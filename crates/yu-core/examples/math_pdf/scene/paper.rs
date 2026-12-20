@@ -49,6 +49,7 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
         Some("center") => Folio::Center,
         Some("inside") => Folio::Inside,
         Some("outside") => Folio::Outside,
+        Some("running") => Folio::Running(0),
         _ => return Err("invalid folio position"),
     };
     if let Some(mode) = numbers.next() {

@@ -51,13 +51,13 @@ my front(tag, value: rows) = case value.items:
         my head = span {font:first.font, kind:first.kind, content:"front", target:cite tag ""}
         if first.kind == "paragraph": rows {items:[head] + rest,} else: value
     _ -> value
-my center(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"center",indent:0,before:gap})
+our center(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"center",indent:0,before:gap})
 pub title(d: _ -> [typography] _) = color with_body(center "title" d headline 0, 1) navy
 pub author(d: _ -> [typography] _) = center "author" d 12 8
 pub affiliation(d: _ -> [typography] _) = center "affiliation" d 9 2
-my small(tag, d: _ -> [typography] _, gap) = front tag: paragraph(with_size fragment(d) 9, para {align:"left",indent:0,before:gap})
-pub abstract(d: _ -> [typography] _) = small "abstract" d 11
-pub keywords(d: _ -> [typography] _) = color(small "keywords" d 4, teal)
+our small(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"left",indent:0,before:gap})
+pub abstract(d: _ -> [typography] _) = small "abstract" d 9 11
+pub keywords(d: _ -> [typography] _) = color(small "keywords" d 9 4, teal)
 // Existing documents may still mark the body explicitly.
 pub begin_body() = body_columns layout 16 setup()
 pub heading level key title = {
