@@ -1967,6 +1967,21 @@ run(9, go(4, z, z))`);
 assert.equal(wildcardRotation.error, null);
 assert.deepEqual(wildcardRotation.roots, ["99", "91", "29", "93", "49"]);
 
+const namedRotationSource = callbackOuter + String.raw`pub go(n: int, f: () -> [ask] _, g) = case n > 0:
+    false -> f() * 10 + g()
+    other -> if other: run(n, go(n - 1, g, f)) else: 888
+our z() = ask::get()
+run(9, go(0, z, z))
+run(9, go(1, z, z))
+run(9, go(2, z, z))
+run(9, go(3, z, z))
+run(9, go(4, z, z))`;
+const namedRotation = run(namedRotationSource);
+assert.equal(namedRotation.error, null);
+assert.deepEqual(namedRotation.roots, wildcardRotation.roots);
+assert.deepEqual(namedRotation.types, wildcardRotation.types);
+
+
 for (const [body, output] of [
     [String.raw`our go(n: int, f: () -> int, g: () -> int): (int, int) =
     if n == 0: (f(), g()) else: go(n-1, g, f)

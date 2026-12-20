@@ -195,6 +195,22 @@ impl Driver<'_> {
             self.patch(skip);
             return self.merge(test, yes, no, n);
         }
+        // A known Boolean can use caller-frame pattern matching without
+        // converting the catch-all into the other Boolean literal. In
+        // particular, preserve the lexical binding of the evaluated subject.
+        if case.label.is_none()
+            && self.has_routed_tail()
+            && let Data::Scalar(Base::Bool, expr) = &subject
+            && let Some((_, binding)) = boolean_binding_arm(&case.block, self.types_at(&case.block))
+            && boolean_binding_arm(&case.block, &self.lib.exports)
+                .is_some_and(|(_, other)| other == binding)
+        {
+            let subject = match expr {
+                Expr::Read(_) | Expr::Literal(_) => subject,
+                _ => self.store(Base::Bool, expr.clone()),
+            };
+            return self.caller_case(env, subject, &case.block, false);
+        }
         if matches!(
             subject,
             Data::Scalar(..) | Data::Inferred(..) | Data::Never(_)
@@ -425,6 +441,36 @@ impl Driver<'_> {
         }
         Ok(Data::unit())
     }
+}
+
+// Recognize an unguarded Boolean literal and a final ordinary name.
+// Resolve the name in the supplied scope: a visible constructor is not
+// a binding, even when it has the same syntactic form.
+pub(super) fn boolean_binding_arm(
+    block: &Node,
+    types: &super::super::declarations::Scope,
+) -> Option<(Node, String)> {
+    use super::super::branch::decision::pattern::Atom;
+    let mut arms = block.children().filter(|n| n.kind() != K::CaseArmSeparator);
+    let (first, None, _) = case_arm(&arms.next()?).ok()? else {
+        return None;
+    };
+    let last = arms.next()?;
+    let (pattern, None, _) = case_arm(&last).ok()? else {
+        return None;
+    };
+    if arms.next().is_some() {
+        return None;
+    }
+    let head = one(&first, K::IdentifierPattern).ok()?;
+    if !matches!(Atom::read(types, &head).ok()?, Atom::Bit(_)) {
+        return None;
+    }
+    let head = one(&pattern, K::IdentifierPattern).ok()?;
+    let Atom::Bind(binding) = Atom::read(types, &head).ok()? else {
+        return None;
+    };
+    (!binding.is_empty()).then_some((last, binding))
 }
 
 pub(super) fn boolean_arms(block: &Node) -> Option<[Node; 2]> {

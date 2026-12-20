@@ -44,6 +44,13 @@ pub(super) struct Loop {
 }
 
 impl Driver<'_> {
+    pub(in super::super) fn has_routed_tail(&self) -> bool {
+        self.effects
+            .tails
+            .last()
+            .is_some_and(|frame| !frame.routed_callbacks.is_empty() && frame.depth == self.depth)
+    }
+
     pub(in super::super) fn function_body(
         &mut self,
         f: &Definition,
@@ -552,6 +559,10 @@ impl Driver<'_> {
             K::CaseArm => {
                 !scalar_case_arm(&n, &scalars)
                     && !boolean_case_arm(&n)
+                    && !enclosing_case(&n).is_some_and(|case| {
+                        super::super::control::boolean_binding_arm(&case.block, self.types_at(&n))
+                            .is_some_and(|(last, _)| last != n)
+                    })
                     && !scalar_route_binding_arm(&n, &scalars, self.types_at(&n), |binding| {
                         binding == name
                             || f.params.iter().any(|param| {
@@ -889,6 +900,11 @@ fn scalar_route_binding_arm(
     let Some(case) = enclosing_case(arm) else {
         return false;
     };
+    if super::super::control::boolean_binding_arm(&case.block, types)
+        .is_some_and(|(last, resolved)| last == *arm && resolved == binding)
+    {
+        return true;
+    }
     if !grouped_identifier(&case.subject).is_some_and(|name| scalars.contains(&name)) {
         return false;
     }

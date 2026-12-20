@@ -837,6 +837,50 @@ clock(run(9, go(3, \() -> ask::get())))"#
 }
 
 #[test]
+fn a_final_boolean_name_binds_the_evaluated_subject_during_recursive_routing() {
+    let lib = Prelude::standard().unwrap();
+    let literal = format!(
+        r#"{NUMBERED}pub go(n: int, f: () -> [ask] _, g) = case n == 0:
+    true -> f() * 10 + g()
+    false -> run(n, go(n - 1, g, f))
+our z() = ask::get()
+run(9, go(0, z, z))
+run(9, go(1, z, z))
+run(9, go(2, z, z))
+run(9, go(3, z, z))
+run(9, go(4, z, z))"#
+    );
+    let (_, types) = lib.inspect_script(literal.clone().into()).unwrap();
+    let false_binding = literal
+        .replace("case n == 0:", "case {say n; n == 0}:")
+        .replace("false -> run", "other -> if other: 888 else: run");
+    let positive_binding = literal
+        .replace("case n == 0:", "case n > 0:")
+        .replace("true -> f()", "false -> f()")
+        .replace(
+            "false -> run(n, go(n - 1, g, f))",
+            "other -> if other: run(n, go(n - 1, g, f)) else: 888",
+        );
+
+    let mut stdout = Vec::new();
+    let expected = ["99", "91", "29", "93", "49"];
+    assert_eq!(
+        compile(&false_binding).run(&mut stdout, 256).unwrap(),
+        expected
+    );
+    assert_eq!(stdout, b"0\n1\n0\n2\n1\n0\n3\n2\n1\n0\n4\n3\n2\n1\n0\n");
+    let (script, actual) = lib.inspect_script(positive_binding.into()).unwrap();
+    assert_eq!(actual, types);
+    assert_eq!(script.run(&mut vec![], 256).unwrap(), expected);
+
+    let error = lib
+        .inspect_script("case 7: true -> 1, other -> other".into())
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn recursion_from_inside_a_callback_restores_each_saved_argument() {
     let src = format!(
         r#"{NUMBERED}our a(n: int, h) = run(n, h (\() -> ask::get()))
