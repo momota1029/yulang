@@ -421,16 +421,23 @@ impl Driver<'_> {
         node: &Node,
         value: Data,
     ) -> Data {
-        if self.representations.is_empty() && env.representations.is_none() {
+        self.represented_value(env.representations.as_deref(), node, value)
+    }
+
+    pub(in super::super::super) fn represented_value(
+        &self,
+        local: Option<&Instance>,
+        node: &Node,
+        value: Data,
+    ) -> Data {
+        if self.representations.is_empty() && local.is_none() {
             return value;
         }
         let tag = value.scalar_tag();
         let (Data::Scalar(_, e) | Data::Inferred(e, _)) = value else {
             return value;
         };
-        let selected = env
-            .representations
-            .as_ref()
+        let selected = local
             .and_then(|p| p.lookup(node))
             // A direct method's non-widening key can refer to its first
             // argument, not the receiver at this dot. Only fixed_input

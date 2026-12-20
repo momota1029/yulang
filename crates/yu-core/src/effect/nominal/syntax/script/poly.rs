@@ -173,7 +173,7 @@ impl Driver<'_> {
                 }
             }
         }
-        let value = self.function_body(f, &mut local, bound_at, site)?;
+        let value = self.function_body(f, local, bound_at, site)?;
         match (origin, value) {
             (_, v @ Data::Never(_)) => Ok(v),
             (Some((i, x)), Data::Abstract(j)) if i == j => Ok(x),

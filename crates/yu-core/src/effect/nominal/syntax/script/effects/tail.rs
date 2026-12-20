@@ -54,14 +54,14 @@ impl Driver<'_> {
     pub(in super::super) fn function_body(
         &mut self,
         f: &Definition,
-        local: &mut Env,
+        mut local: Env,
         bound_at: Option<usize>,
         site: &Node,
     ) -> Check<Data> {
         if !f.recursive.get() {
-            return self.call_body(local, &f.body);
+            return self.with_call(&f.body, |d| d.scoped_expr(local, &f.body));
         }
-        self.recursive_body(Origin::Function(f), local, bound_at, site)
+        self.recursive_body(Origin::Function(f), &mut local, bound_at, site)
     }
 
     pub(in super::super) fn dictionary_body(

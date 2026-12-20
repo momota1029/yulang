@@ -83,7 +83,7 @@ impl Driver<'_> {
             self.begin_choice(env, bit, n, &body)
         })?;
         let (just, mut value) = match fallback {
-            Some(other) => (None, self.expr(&mut env.clone(), &other)?),
+            Some(other) => (None, self.scoped_expr(env.clone(), &other)?),
             None => {
                 let [just, nil] = self.lib.option_tags().ok_or_else(|| unsupported(n))?;
                 (Some(just), Data::Symbol(Tag::Enum(nil), None))
@@ -133,7 +133,7 @@ impl Driver<'_> {
         yes: &Node,
     ) -> Check<(usize, usize, Data)> {
         let test = self.unless(bit, n)?;
-        let yes = self.expr(&mut env.clone(), yes)?;
+        let yes = self.scoped_expr(env.clone(), yes)?;
         if let Data::Tuple(fields) = &yes {
             self.recursive_product(n, fields)?;
         }
@@ -149,7 +149,7 @@ impl Driver<'_> {
         if let Some((name, body)) = labels::unit_arm(&case) {
             let mut local = env.clone();
             local.insert(name, Data::Label(labels::Label::Retry(self.steps.len())));
-            return self.expr(&mut local, &body);
+            return self.scoped_expr(local, &body);
         }
         let subject = self.expr(env, &case.subject)?;
         if case.label.is_none() && lists::pattern::uses_list(&case.block) {
@@ -191,7 +191,7 @@ impl Driver<'_> {
             && let Some([no, yes]) = boolean_arms(&case.block)
         {
             let (test, skip, yes) = self.begin_choice(env, subject, n, &yes)?;
-            let no = self.expr(&mut env.clone(), &no)?;
+            let no = self.scoped_expr(env.clone(), &no)?;
             self.patch(skip);
             return self.merge(test, yes, no, n);
         }
@@ -369,8 +369,8 @@ impl Driver<'_> {
             let bit = self.condition_expr(&mut local, &test)?;
             pending.push(self.begin_choice(&local, bit, &test, &body)?);
         }
-        let mut local = bind(self, fallback.0, payload)?;
-        let mut value = self.expr(&mut local, &fallback.1)?;
+        let local = bind(self, fallback.0, payload)?;
+        let mut value = self.scoped_expr(local, &fallback.1)?;
         for (test, skip, yes) in pending.into_iter().rev() {
             self.patch(skip);
             value = self.merge(test, yes, value, site)?;

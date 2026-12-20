@@ -72,6 +72,20 @@ impl Driver<'_> {
         Ok(self.at_representation(env, n, value))
     }
 
+    // An arm or a complete call owns a private scope. Its outer block can
+    // consume that scope directly. Keep the original representation table
+    // for the result, just as expr does when the block gets a fresh copy.
+    pub(super) fn scoped_expr(&mut self, mut local: Env, n: &Node) -> Check<Data> {
+        if n.kind() == K::IndentedStatementBlock
+            || (n.kind() == K::BracedStatementBlockExpression && !product::record_literal(n))
+        {
+            let representations = local.representations.clone();
+            let value = self.block(local, n)?;
+            return Ok(self.represented_value(representations.as_deref(), n, value));
+        }
+        self.expr(&mut local, n)
+    }
+
     fn emit_expression(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         // Grouping and ML argument wrappers have no runtime work of their own.
         // Strip them before entering the recursive compiler. Otherwise a nested
@@ -222,7 +236,9 @@ impl Driver<'_> {
                 Ok(Data::Tuple(xs.into()))
             }
             K::BracedStatementBlockExpression if product::record_literal(n) => self.record(env, n),
-            K::BracedStatementBlockExpression | K::IndentedStatementBlock => self.block(env, n),
+            K::BracedStatementBlockExpression | K::IndentedStatementBlock => {
+                self.block(env.clone(), n)
+            }
             _ => Err(unsupported(n)),
         }
     }

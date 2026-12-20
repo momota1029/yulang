@@ -108,3 +108,26 @@ fn semicolons_keep_locals_in_the_indented_continuation() {
         ["7", "3"]
     );
 }
+
+#[test]
+fn branch_bindings_do_not_overwrite_the_enclosing_call_scope() {
+    let src = r#"my offset = 10
+my choose x =
+    my local = offset + x
+    my value = if x > 0:
+        my local = local + 1
+        local
+    else { my local = local - 1; local }
+    (value, local)
+choose 4
+choose (-1)
+offset"#;
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 32).unwrap(),
+        ["(15, 14)", "(8, 9)", "10"]
+    );
+}

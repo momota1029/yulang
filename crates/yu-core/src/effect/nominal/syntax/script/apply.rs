@@ -433,7 +433,9 @@ impl Driver<'_> {
                     return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
                 }
                 let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
-                return self.call_body(&mut local, &body).map(release);
+                return self
+                    .with_call(&body, |d| d.scoped_expr(local, &body))
+                    .map(release);
             }
             Data::Function(f) => Partial::new(f),
             Data::Partial(p) => Rc::unwrap_or_clone(p),
@@ -608,10 +610,10 @@ impl Driver<'_> {
                 local.clone(),
                 handler.template(),
                 site,
-                |driver, inside| driver.function_body(f, inside, bound_at, site),
+                |driver, inside| driver.function_body(f, std::mem::take(inside), bound_at, site),
             )
         } else {
-            self.function_body(f, &mut local, bound_at, site)
+            self.function_body(f, local, bound_at, site)
         }
         .map_err(|mut diagnostic| {
             // Only an error relative to the imported body moves to the call.

@@ -866,7 +866,7 @@ impl Driver<'_> {
         result
     }
 
-    pub(super) fn block(&mut self, env: &mut Env, site: &Node) -> Check<Data> {
+    pub(super) fn block(&mut self, env: Env, site: &Node) -> Check<Data> {
         let mut start = site.first_child();
         if start.as_ref().is_some_and(|n| n.kind() == K::WhereClause) {
             if !site.parent().and_then(|n| n.parent()).is_some_and(|n| {
@@ -876,7 +876,7 @@ impl Driver<'_> {
             }
             start = site.children().find(|n| n.kind() != K::WhereClause);
         }
-        self.statements(env.clone(), start)
+        self.statements(env, start)
     }
 
     // A continuation stores the cursor just before the suffix. All
