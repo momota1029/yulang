@@ -34,11 +34,17 @@ impl List {
     }
 
     pub(super) fn chunks(&self) -> impl Iterator<Item = &[Value]> {
-        self.leaves().map(|node| match node {
+        self.leaves().map(Node::chunk)
+    }
+}
+
+impl Node {
+    pub(super) fn chunk(&self) -> &[Value] {
+        match self {
             Node::One(v) => std::slice::from_ref(v),
             Node::Leaf(items) => items.as_ref(),
             Node::Floats(xs) => xs.view(),
             Node::Link { .. } => unreachable!("only leaves are visited"),
-        })
+        }
     }
 }
