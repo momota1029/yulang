@@ -74,17 +74,56 @@ def summarize(records, cases):
         print(" | ".join(row), file=sys.stderr)
 
 
+def fit_files(directory):
+    # Signed unit vectors. Odds are 2 or 1/2, alternating by column.
+    block = []
+    for j in range(16):
+        for sign in (-1, 1):
+            row = [0] * 16
+            row[j] = sign
+            yes = 2 if (sign > 0) == (j % 2 == 0) else 1
+            for i in range(3):
+                fields = [*row, 2.5 + sign * (j + 1), int(i < yes)]
+                block.append(",".join(map(str, fields)) + "\n")
+    train, test = directory / "train.csv", directory / "test.csv"
+    train.write_text("".join(block * 16))
+    test.write_text("".join(reversed(block)))
+    return [train, test]
+
+
+def check_fit(binaries):
+    import ast
+    import math
+
+    baseline, candidate = (p.with_suffix(".out").read_bytes() for p in binaries.values())
+    if baseline != candidate:
+        raise ValueError("different fit outputs")
+    linear, logistic, passes, rows, rmse, loss, counts = candidate.decode().splitlines()
+    if (passes, rows, counts) != ("logistic passes 5", "test rows 96", "TN FP FN TP (32, 16, 16, 32)"):
+        raise ValueError("unexpected pass count or classification")
+    actual = [*ast.literal_eval(linear.removeprefix("linear ")),
+              *ast.literal_eval(logistic.removeprefix("logistic ")),
+              float(rmse.removeprefix("RMSE ")), float(loss.removeprefix("mean log loss "))]
+    expected = [2.5, *range(1, 17), 0, *([math.log(2), -math.log(2)] * 8),
+                0, math.log(3) - 2 * math.log(2) / 3]
+    if len(actual) != len(expected) or not all(abs(x-y) < 1e-9 for x, y in zip(actual, expected)):
+        raise ValueError("unexpected coefficients or loss")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--cpu", type=int, default=8)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--fit", action="store_true", help="time two streaming fits with 16 predictors")
     modes.add_argument("--dense", action="store_true", help="time a binary64 matrix regression residual")
     modes.add_argument("--compile", action="store_true", help="time Program::compile")
     args = parser.parse_args()
     if args.dense:
         source, cases, count = "worker.rs", ("dense",), 4
+    elif args.fit:
+        source, cases, count = "fit.rs", ("fit",), 1
     elif args.compile:
         source, cases, count = "compile.rs", COMPILE_CASES, 32
     else:
@@ -94,7 +133,10 @@ def main():
         for name in ("baseline", "candidate"):
             binaries[name] = Path(tmp) / name
             compile_worker(getattr(args, name), binaries[name], source)
-        records = collect(binaries, args.cpu, cases, count, ["--dense"] if args.dense else [])
+        options = fit_files(Path(tmp)) if args.fit else ["--dense"] if args.dense else []
+        records = collect(binaries, args.cpu, cases, count, options)
+        if args.fit:
+            check_fit(binaries)
     for record in records:
         print(json.dumps(record))
     summarize(records, cases)

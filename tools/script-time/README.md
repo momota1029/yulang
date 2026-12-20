@@ -5,6 +5,20 @@
 呼び出し深さの予算は 65536。各組で標準出力が空であることも確かめる。
 起動、コンパイル、型推論、通信は計測区間に含めない。
 
+## ファイルから 16 列で学習する
+
+```sh
+python3 -B tools/script-time/compare.py path/to/baseline/release target/release --fit --cpu 8
+```
+
+両ビルドとも `cargo build --locked --release -p yu-core --features syntax --lib` で用意する。
+[実行側](fit.rs)は共通の[例 22](../../examples/22_variable_fit.yu)を各版で一度コンパイルする。
+[比較側](compare.py)が 16 個の説明変数を持つ合成データを一時ディレクトリに作り、
+各組で訓練 1,536 行の反復学習と 96 行の評価を 1 回実行する。計測にファイルの読込み、
+数値の変換、係数推定、評価、出力のバッファへの書込みを含める。計測外で出力が
+毎回同じであること、両版がバイト単位で一致すること、係数・評価値が既知解に合うことを検査する。
+[データの構成と結果](../../notes/verification/2026-12-20-variable-fit.md)も参照。
+
 ## binary64 の行列積
 
 `--dense` では [128 行 128 列の例](dense.yu) だけを 1 組につき 4 回実行し、
