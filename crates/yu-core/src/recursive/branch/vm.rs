@@ -460,7 +460,9 @@ impl Program {
                     }
                 }
                 Step::List(ref op) => {
-                    if op.read_flat(&mut machine.stack, &mut choices) {
+                    if op.read_flat(&mut machine.stack, &mut choices)
+                        || op.write_range(&mut machine.stack, &mut choices)
+                    {
                         continue;
                     }
                     let slot = match op.execute(

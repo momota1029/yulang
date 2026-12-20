@@ -53,6 +53,23 @@ impl Packed<f64> {
 }
 
 impl Packed<i64> {
+    // Only replace a whole, equally long, unshared allocation. A trim
+    // can share the data even after its parent node becomes unique.
+    pub(super) fn refill(&mut self, a: i64, b: i64) -> bool {
+        if self.range != (0..self.data.len())
+            || i128::from(b) - i128::from(a) + 1 != self.data.len() as i128
+        {
+            return false;
+        }
+        let Some(data) = Rc::get_mut(&mut self.data) else {
+            return false;
+        };
+        self.values.take();
+        data.clear();
+        data.extend(a..=b);
+        true
+    }
+
     pub(super) fn view(&self) -> &[Value] {
         self.values
             .get_or_init(|| self.iter().map(|&x| Value::Num(x.into())).collect())

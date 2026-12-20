@@ -1,6 +1,36 @@
 //! ColumnSum.pack_eq. Only pack a whole leaf when every conversion
 //! succeeds. A late wide integer keeps the original values available.
-use super::{BigInt, List, Node, Packed, Rc, Value};
+use super::super::choices::Choices;
+use super::{BigInt, Instruction, List, Node, Op, Packed, Rc, Slot, Value};
+
+impl Instruction {
+    #[inline]
+    pub(in super::super) fn write_range(&self, cells: &mut [Slot], choices: &mut Choices) -> bool {
+        let Op::Range(a, b) = self.op else {
+            return false;
+        };
+        if self.cast.is_some() {
+            return false;
+        }
+        let read = |i: usize| word(&cells.get(i)?.atom()?.value);
+        let (Some(a), Some(b)) = (read(a), read(b)) else {
+            return false;
+        };
+        // OrderedLoops.recycle_eq. Save every watch and choice before
+        // checking ownership. A saved old value itself precludes reuse.
+        let Some(dst) = choices.destination(cells, self.to) else {
+            return false;
+        };
+        if let Slot::List(List(Some(root))) = dst
+            && let Some(Node::Ints(xs)) = Rc::get_mut(root)
+            && xs.refill(a, b)
+        {
+            return true;
+        }
+        *dst = Slot::List(List::word_range(a, b));
+        true
+    }
+}
 
 pub(super) fn word(value: &Value) -> Option<i64> {
     let Value::Num(n) = value else { return None };
@@ -12,9 +42,13 @@ impl List {
         Self((!data.is_empty()).then(|| Rc::new(Node::Ints(Packed::new(data)))))
     }
 
+    fn word_range(a: i64, b: i64) -> Self {
+        Self::ints((a..=b).collect())
+    }
+
     pub(super) fn range(start: &BigInt, end: &BigInt) -> Self {
         if let (Ok(a), Ok(b)) = (i64::try_from(start), i64::try_from(end)) {
-            return Self::ints((a..=b).collect());
+            return Self::word_range(a, b);
         }
         let mut x = start.clone();
         let mut out = Vec::new();
@@ -64,6 +98,75 @@ mod tests {
             panic!("expected packed integers")
         };
         data
+    }
+
+    fn list(slot: &Slot) -> &List {
+        let Slot::List(xs) = slot else {
+            panic!("expected list")
+        };
+        xs
+    }
+
+    fn replace_range(cells: &mut [Slot], choices: &mut Choices) {
+        let op = Instruction {
+            to: 2,
+            cast: None,
+            op: Op::Range(0, 1),
+        };
+        assert!(op.write_range(cells, choices));
+        let new = list(&cells[2]);
+        assert_eq!(&**words(new), &[7, 8, 9]);
+        assert!(!words(new).expanded());
+        assert_eq!(new.slice()[0], Value::Num(7.into()));
+    }
+
+    fn initial() -> [Slot; 4] {
+        [
+            Slot::scalar(Value::Num(7.into())),
+            Slot::scalar(Value::Num(9.into())),
+            Slot::List(List::word_range(1, 3)),
+            Slot::scalar(Value::Bit(true)),
+        ]
+    }
+
+    #[test]
+    fn last_owner_reuses_the_buffer_and_invalidates_the_old_view() {
+        let mut cells = initial();
+        let old = list(&cells[2]);
+        assert_eq!(old.slice()[0], Value::Num(1.into()));
+        let addr = words(old).as_ptr();
+        replace_range(&mut cells, &mut Choices::default());
+        assert_eq!(addr, words(list(&cells[2])).as_ptr());
+    }
+
+    #[test]
+    fn aliases_subranges_and_weak_cursors_prevent_reuse() {
+        for trim in [false, true] {
+            let mut cells = initial();
+            let old = list(&cells[2]);
+            let alias = if trim {
+                old.trim(0, 1).unwrap()
+            } else {
+                old.clone()
+            };
+            replace_range(&mut cells, &mut Choices::default());
+            assert_eq!(words(&alias)[0], 1);
+            assert!(!words(&alias).shares(words(list(&cells[2]))));
+        }
+        let mut cells = initial();
+        let weak = Rc::downgrade(list(&cells[2]).0.as_ref().unwrap());
+        replace_range(&mut cells, &mut Choices::default());
+        assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn choice_snapshot_is_saved_before_testing_uniqueness() {
+        let mut cells = initial();
+        let mut choices = Choices::default();
+        choices.offer(2..6, 2, 3, true, 7, Default::default());
+        replace_range(&mut cells, &mut choices);
+        assert_eq!(choices.resolve(6, false, &mut cells).unwrap().0, 7);
+        assert_eq!(&**words(list(&cells[2])), &[1, 2, 3]);
     }
 
     #[test]
