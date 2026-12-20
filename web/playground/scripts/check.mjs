@@ -267,6 +267,26 @@ assert.equal(
     'Duplicate("x")',
 );
 
+const dormantChoice = `pub pick x = case x:
+    (y, 0) | (1, z) -> 1
+    _ -> 9`;
+const choiceAt = dormantChoice.indexOf("(y, 0)");
+const choiceEnd = dormantChoice.indexOf(" -> 1");
+for (const tail of ["0", "pick((7,0))"]) {
+    const { error } = run(dormantChoice + "\n" + tail);
+    assert.equal(error.message, "AlternativeBindings");
+    assert.equal(error.start, choiceAt);
+    assert.equal(error.end, choiceEnd);
+}
+const checkedChoiceGuard = run(`pub pick x = case x:
+    (y, _) | (_, y) if {say y; y > 0} -> y
+    _ -> 9
+pick((-1,2))
+pick((3,0))`);
+assert.equal(checkedChoiceGuard.error, null);
+assert.deepEqual(checkedChoiceGuard.roots, ["9", "3"]);
+assert.equal(checkedChoiceGuard.stdout, "-1\n3\n");
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99

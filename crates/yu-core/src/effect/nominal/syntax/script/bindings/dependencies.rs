@@ -46,6 +46,7 @@ impl Driver<'_> {
 pub(super) struct Reads {
     pub references: Vec<SyntaxToken>,
     pub recursive: bool,
+    pub case_choices: Option<Vec<Node>>,
 }
 
 impl Reads {
@@ -255,6 +256,12 @@ impl Scope<'_> {
         let mut start = None;
         for pat in arm.children().take_while(|n| n.kind() == K::Pattern) {
             start = Some(pat.text_range().end().into());
+            if arm.kind() == K::CaseArm
+                && let Some(choices) = &mut self.reads.case_choices
+                && super::super::patterns::has_ordinary_choice(&pat)
+            {
+                choices.push(pat.clone());
+            }
             // Leave malformed patterns to the pattern checker.
             if binders::arm_names(&pat, &mut bound).is_err() {
                 return;

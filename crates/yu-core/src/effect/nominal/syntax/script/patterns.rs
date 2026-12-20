@@ -5,7 +5,7 @@ use super::*;
 use super::super::branch::decision::pattern::{
     Atom, Pattern, alternatives, case_annotation, ungroup,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 mod coverage;
 pub(super) use coverage::Candidates;
 
@@ -44,6 +44,115 @@ impl Match {
             return Err(error(site, Cause::Duplicate(id)));
         }
         Ok(())
+    }
+}
+
+// Only a disjunction at the arm head starts this check. A nested or
+// inside a non-or outer pattern keeps its existing checking path.
+pub(super) fn has_ordinary_choice(pat: &Node) -> bool {
+    ungroup(pat)
+        .children()
+        .any(|part| part.kind() == K::PatternAlternationTail)
+}
+
+#[derive(Default)]
+struct ChoiceNames {
+    names: BTreeSet<String>,
+    issue: Option<Diagnostic>,
+}
+
+impl ChoiceNames {
+    fn bind(&mut self, name: String, site: &Node) {
+        if name != "_" && !name.is_empty() && !self.names.insert(name.clone()) {
+            self.issue
+                .get_or_insert_with(|| error(site, Cause::Duplicate(name)));
+        }
+    }
+
+    fn include(&mut self, other: Self, site: &Node) {
+        if self.issue.is_none() {
+            self.issue = other.issue;
+        }
+        for name in other.names {
+            self.bind(name, site);
+        }
+    }
+}
+
+impl Driver<'_> {
+    // §3b.6. A guard and its body have one lexical interface, even
+    // when a particular subject can never match an alternative.
+    pub(super) fn check_ordinary_choice(&self, pat: &Node) -> Check<()> {
+        self.ordinary_choice_names(pat, 128)
+            .and_then(|names| names.issue)
+            .map_or(Ok(()), Err)
+    }
+
+    // None leaves the entire pattern to its existing checker. In
+    // particular this path does not guess bindings for constructors,
+    // parser captures, record defaults, or spread patterns.
+    fn ordinary_choice_names(&self, pat: &Node, depth: usize) -> Option<ChoiceNames> {
+        let depth = depth.checked_sub(1)?;
+        let mut first: Option<ChoiceNames> = None;
+        for (head, aliases) in alternatives(pat).ok()? {
+            let mut current = self.ordinary_head_names(&head, depth)?;
+            for alias in aliases {
+                current.bind(alias, &head);
+            }
+            if let Some(first) = &mut first {
+                if first.issue.is_none() {
+                    first.issue = current.issue.or_else(|| {
+                        (first.names != current.names)
+                            .then(|| error(pat, Cause::AlternativeBindings))
+                    });
+                }
+            } else {
+                first = Some(current);
+            }
+        }
+        first
+    }
+
+    fn ordinary_head_names(&self, head: &Node, depth: usize) -> Option<ChoiceNames> {
+        let mut names = ChoiceNames::default();
+        match head.kind() {
+            K::ParenthesizedPattern => {
+                for part in head.children() {
+                    if part.kind() != K::Pattern {
+                        return None;
+                    }
+                    names.include(self.ordinary_choice_names(&part, depth)?, &part);
+                }
+            }
+            K::RecordPattern => {
+                for field in head.children() {
+                    if field.kind() != K::RecordPatternField {
+                        return None;
+                    }
+                    let mut parts = field.children();
+                    match (parts.next(), parts.next()) {
+                        (Some(part), None) if part.kind() == K::Pattern => {
+                            names.include(self.ordinary_choice_names(&part, depth)?, &part);
+                        }
+                        (None, None) => names.bind(identifier(&field).ok()?, &field),
+                        _ => return None,
+                    }
+                }
+            }
+            _ => {
+                // The runtime scalar matcher uses the prelude after
+                // declaration lookup. Only accept a common meaning.
+                let atom = Atom::read(self.types_at(head), head).ok()?;
+                match (atom, Atom::read(&self.lib.exports, head).ok()?) {
+                    (Atom::Bind(name), Atom::Bind(other)) if name == other => {
+                        names.bind(name, head)
+                    }
+                    (Atom::Bit(_), Atom::Bit(_)) | (Atom::Int { .. }, Atom::Int { .. }) => (),
+                    _ => return None,
+                }
+            }
+        }
+        Some(names)
     }
 }
 

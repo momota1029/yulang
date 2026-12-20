@@ -55,6 +55,73 @@ fn scalar_choices_share_the_input_and_keep_range_coverage() {
 }
 
 #[test]
+fn ordinary_case_choice_names_are_checked_before_a_function_is_called() {
+    let lib = Prelude::standard().unwrap();
+    for (pattern, call) in [
+        ("(y, _) | (_, z)", "pick((1,2))"),
+        ("(y, 0) | (1, z)", "pick((7,0))"),
+        ("{y} | {z}", "pick({y:7,})"),
+        ("y | z", "pick(7)"),
+    ] {
+        for tail in ["0", call] {
+            let source = format!("pub pick x = case x:\n    {pattern} -> 1\n    _ -> 9\n{tail}");
+            let start = source.find(pattern).unwrap();
+            for issue in [
+                compile(&source).err().unwrap(),
+                lib.inspect_script(source.clone().into()).err().unwrap(),
+            ] {
+                assert_eq!(issue.cause, Cause::AlternativeBindings, "{source}");
+                assert_eq!(issue.range, start..start + pattern.len());
+            }
+        }
+    }
+    for pattern in ["(y,y) | (_,y)", "(y,_) | (y,y)", "((y,_) as y) | (y,_)"] {
+        let source = format!("pub pick x = case x:\n    {pattern} -> 1\n    _ -> 9\n0");
+        assert_eq!(
+            compile(&source).err().unwrap().cause,
+            Cause::Duplicate("y".into()),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn checking_a_choice_keeps_the_first_bindings_in_its_guard() {
+    let src = r#"pub pick x = case x:
+    (y, _) | (_, y) if {say y; y > 0} -> y
+    _ -> 9
+pick((-1,2))
+pick((3,0))"#;
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["9", "3"]);
+    assert_eq!(out, "-1\n3\n");
+
+    let src = r#"pub record x = case x:
+    {y} | {other:y} -> y
+    _ -> 9
+pub wildcard x = case x:
+    (_, 0) | (0, _) -> 1
+    _ -> 9
+(record({other:2,}), wildcard((3,4)))"#;
+    assert_eq!(run(src).0, ["(2, 9)"]);
+}
+
+#[test]
+fn ordinary_choice_checks_do_not_change_qualified_nominal_patterns() {
+    let regular =
+        "pub f x = case x:\n    opt::just y -> y\n    opt::nil -> 9\n(f(opt::just 5), f(opt::nil))";
+    assert_eq!(run(regular).0, ["(5, 9)"]);
+    let nested =
+        "pub f x = case x:\n    opt::just ((y, 0) | (0, y)) -> y\n    _ -> 9\nf(opt::just (0, 5))";
+    let issue = compile(nested).err().unwrap();
+    assert_eq!(
+        issue.cause,
+        Cause::Unsupported(yu_syntax::SyntaxKind::Pattern)
+    );
+    assert_eq!(&nested[issue.range], "(y, 0) | (0, y)");
+}
+
+#[test]
 fn incompatible_environments_fail_even_in_dead_arms() {
     for src in [
         "case 1: x | y -> 42",
