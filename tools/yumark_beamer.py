@@ -97,7 +97,9 @@ def split_point(raw, begin, end, formulas):
     """Prefer paragraph boundaries. Reopen any active size wrapper."""
     candidates = []
     active = b""
-    par = re.compile(rb'\\tex_fit\(\d+\)\{|\n\}|\n\n+|\\[a-z_]+\("(?:\\.|[^"\\])*"\)|[ \t]+|[.,;!?]|\xe3\x80\x82')
+    # A paragraph match may consume every newline before a size wrapper
+    # ends. Recognize the closing brace itself at the beginning of the line.
+    par = re.compile(rb'(?m)\\tex_fit\(\d+\)\{|^\}|\n\n+|\\[a-z_]+\("(?:\\.|[^"\\])*"\)|[ \t]+|[.,;!?]|\xe3\x80\x82')
     cuts = [(f["yu_start"], f["yu_end"]) for f in formulas]
     j = 0
     for match in par.finditer(raw, begin, end):
@@ -110,7 +112,7 @@ def split_point(raw, begin, end, formulas):
         if token.startswith(b"\\tex_fit("):
             active = token
             continue
-        if token == b"\n}":
+        if token == b"}":
             active = b""
             continue
         if token.startswith(b"\\"):

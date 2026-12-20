@@ -9,7 +9,21 @@ import tempfile
 from zipfile import ZipFile
 from xml.etree.ElementTree import fromstring
 
-from yumark_beamer import migrate
+from yumark_beamer import migrate, split_point
+
+
+def check_wrapper_boundary():
+    # Blank lines after a displayed formula must not carry a finished
+    # size change over to the continuation, or add a second closing brace.
+    first = b"\\tex_fit(9){\n\n$$ x $$\n\n\n}"
+    second = b"\\tex_fit(8){\n\nAfter.\n}"
+    body = first + b"\n\n" + second
+    pos, insertion = split_point(body, 0, len(body), [])
+    assert pos == len(first) and insertion == "\n\n}\n\n\\slide[続き]{\n\n".encode()
+    inside = b"\\tex_fit(9){\n\nBefore\n\nAfter\n}"
+    _, insertion = split_point(inside, 0, len(inside), [])
+    assert insertion.startswith(b"\n}\n\n}") and insertion.endswith(b"\\tex_fit(9){\n\n")
+
 
 
 def check(canvas, yulang, fonts):
@@ -98,5 +112,6 @@ if __name__ == "__main__":
     fonts = Path(os.environ["YUMARK_FONTS"]).resolve()
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
+        check_wrapper_boundary()
         check(canvas, yulang, fonts)
         check_width(canvas, fonts)
