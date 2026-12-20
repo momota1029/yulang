@@ -61,7 +61,21 @@ fn quote_delimiter_is_owned_through_eof() {
 #[test]
 fn block_syntax_is_not_silently_rendered_as_text() {
     for src in ["'{first\n  - item}", "'{1. item}"] {
-        assert!(!parse(src).structural_recoveries().is_empty(), "{src}");
+        let file = parse(src);
+        assert!(file.structural_recoveries().is_empty(), "{src}");
+        let root = file.source_root().syntax().clone();
+        let item = root
+            .descendants()
+            .find(|n| n.kind() == K::YmListItem)
+            .unwrap_or_else(|| panic!("{root:#?}"));
+        assert_eq!(
+            item.children()
+                .find(|n| n.kind() == K::YmListItemBody)
+                .expect("list body")
+                .to_string()
+                .trim(),
+            "item"
+        );
     }
     let row = parse("type effects = '[ask]");
     assert!(
