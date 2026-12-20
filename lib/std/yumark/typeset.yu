@@ -2050,6 +2050,9 @@ my article(english: bool, document: rows, format_block, defaults: opt rows, lead
         if item:
             print_job::line: "item " + field part.content
             &listing = true
+        if print_article and part.kind == "work":
+            write_para: opening part.font.paragraph $after
+            &after = 0
         if edge or item or part.kind == "paragraph":
             if edge:
                 &after = 0
@@ -2064,11 +2067,7 @@ my article(english: bool, document: rows, format_block, defaults: opt rows, lead
             &previous_front = ""
             &after = if builtin::length $headings > 0: 0 else: $after
         else if part.kind == "statement-end": ()
-        else:
-            if print_article and part.kind == "work":
-                write_para: opening part.font.paragraph $after
-                &after = 0
-            write_part english leading body_em part
+        else: write_part english leading body_em part
     if $listing: print_job::line "list-end"
     else: ()
 }
