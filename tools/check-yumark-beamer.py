@@ -63,6 +63,32 @@ A short conclusion.
         assert all(f'sz="{pt}00"'.encode() in content for pt in (8, 10, 11, 14))
 
 
+def check_width(canvas, fonts):
+    # The multi-byte prefix and following formula exercise both byte ranges.
+    formula = "\\[\n" + " ".join(["x"] * 92) + "\n\\]"
+    tex = (r"""\documentclass[aspectratio=169,11pt]{beamer}
+\begin{document}
+\begin{frame}{Width}
+あ $x$.
+""" + formula + r"""
+After $y$.
+\end{frame}
+\end{document}
+""")
+    source, output = Path("wide.tex"), Path("wide.yu")
+    source.write_bytes(tex.encode())
+    m = migrate(canvas, fonts, source, output)
+    before, wide, after = m["math"]["formulas"]
+    assert wide["reason"] == "formula exceeds Beamer width"
+    assert tex.encode()[wide["start"]:wide["end"]] == formula.encode()
+    data = output.read_bytes()
+    assert data[wide["yu_start"]:wide["yu_end"]].startswith(b'\\tex_literal("')
+    assert data.count(b"\\slide[") == 1
+    for row, body in [(before, b"$ x $"), (after, b"$ y $")]:
+        assert "reason" not in row
+        assert data[row["yu_start"]:row["yu_end"]] == body
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("canvas", type=Path)
@@ -73,3 +99,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
         check(canvas, yulang, fonts)
+        check_width(canvas, fonts)
