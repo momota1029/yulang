@@ -127,7 +127,7 @@ impl Driver<'_> {
                 }
                 self.types_at(&component)
                     .aliases
-                    .primitive(&identifier(&component).ok()?)
+                    .primitive_at(&component, &identifier(&component).ok()?)
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Some((value, bases.into())))
@@ -146,7 +146,7 @@ impl Driver<'_> {
         let center = self
             .types_at(&value)
             .aliases
-            .primitive(&identifier(&value).ok()?)?;
+            .primitive_at(&value, &identifier(&value).ok()?)?;
         Some((key, center))
     }
 
@@ -898,6 +898,10 @@ impl Driver<'_> {
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
             return self.expect(arg, &inner, site);
         }
+        if self.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
+            let arg = self.scalar_input(arg, site);
+            return self.expect_named(arg, NameSource::Named(ty), site);
+        }
         if let Some(link) = self.link
             && let Some(owner) = link.structure_annotation(ty)
         {
@@ -1093,6 +1097,10 @@ impl Driver<'_> {
         if let Some(inner) = transparent_type_group(ty, true) {
             return self.expect(arg, &inner, site);
         }
+        if self.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
+            let arg = self.scalar_input(arg, site);
+            return self.expect_named(arg, NameSource::Named(ty), site);
+        }
         if let Some(record) =
             named_record_after_row(ty).or_else(|| self.types_at(ty).aliases.record(ty, true))
         {
@@ -1143,7 +1151,7 @@ impl Driver<'_> {
                     owned = identifier(ty)?;
                     &owned
                 };
-                self.bundled.annotation(aliases.canonical(name), ty)
+                self.bundled.annotation(aliases.canonical_at(ty, name), ty)
             }
         };
         if to == "range" && matches!(arg, Data::Range(_)) {

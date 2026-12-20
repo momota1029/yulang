@@ -527,7 +527,7 @@ impl Catalog {
             if output.is_none() && projection.is_none() {
                 declared.value = Some(
                     self.aliases
-                        .primitive(&value)
+                        .primitive_at(&result, &value)
                         .ok_or_else(|| unsupported(&result))?,
                 );
             }
@@ -912,6 +912,6 @@ fn primitive(aliases: &super::super::aliases::Aliases, ty: &Node) -> Check<Base>
         return Err(unsupported(ty));
     }
     aliases
-        .primitive(&identifier(ty)?)
+        .primitive_at(ty, &identifier(ty)?)
         .ok_or_else(|| unsupported(ty))
 }

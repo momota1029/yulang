@@ -294,7 +294,7 @@ impl Driver<'_> {
             let target = self
                 .types
                 .aliases
-                .primitive(&identifier(&ty)?)
+                .primitive_at(&ty, &identifier(&ty)?)
                 .ok_or_else(|| unsupported(&ty))?;
             result.push(self.pin_list(i, target, site)?);
         }

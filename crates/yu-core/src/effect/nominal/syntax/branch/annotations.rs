@@ -87,8 +87,9 @@ pub(super) fn nominal(scope: &Scope, node: &Node) -> Result<String, Diagnostic> 
         return Err(unsupported(node));
     }
     let name = identifier(node)?;
-    if scope.declared_type(&name) {
+    let target = scope.aliases.canonical_at(node, &name);
+    if target == name && scope.declared_type(&name) {
         return Err(unsupported(node));
     }
-    Ok(scope.aliases.canonical(&name).to_owned())
+    Ok(target.to_owned())
 }

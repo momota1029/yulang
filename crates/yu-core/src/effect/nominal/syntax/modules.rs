@@ -72,6 +72,8 @@ pub(super) struct Link {
     structures: HashMap<String, StructureDeclaration>,
     annotations: HashMap<Node, StructureAnnotation>,
     imported_reference: bool,
+    scalar_alias_names: HashSet<String>,
+    pub scalar_aliases: super::aliases::Aliases,
     // Keep this lexical choice at the annotation, not at the site that
     // later specializes a function carrying the annotation.
     shadowed_std_types: HashSet<Node>,
@@ -153,6 +155,7 @@ pub enum ModuleError {
 
 #[derive(Default)]
 struct Scope {
+    type_scope_root: Option<Node>,
     parent: Option<usize>,
     segment: Option<(String, bool)>,
     manuscript: Option<usize>,
@@ -323,6 +326,9 @@ impl Link {
         }
         link.resolve_imports(lib, pending)?;
         link.resolve_chapters()?;
+        if !link.scalar_alias_names.is_empty() {
+            link.scalar_aliases = link.collect_scalar_aliases()?;
+        }
         for frame in &link.scopes {
             if frame.imports.has_named()
                 && let Some((id, name)) = frame
@@ -340,6 +346,7 @@ impl Link {
         // names first so a private or ambiguous annotation cannot disappear
         // on that path, even in an unused declaration.
         if link.imported_reference
+            || !link.scalar_alias_names.is_empty()
             || !link.structures.is_empty()
             || link.scopes.iter().any(|scope| !scope.children.is_empty())
         {
@@ -373,7 +380,7 @@ impl Link {
                         continue;
                     }
                     let (annotation, shadows_std) = link
-                        .resolve_annotation(i, &ty, row_depth != 0)
+                        .resolve_annotation(lib, i, &ty, row_depth != 0)
                         .map_err(|e| link.locate(&ty, e))?;
                     if shadows_std {
                         link.shadowed_std_types.insert(ty.clone());
@@ -451,6 +458,55 @@ impl Link {
             return Ok(None);
         };
         Ok(self.structure(&key))
+    }
+
+    fn collect_scalar_aliases(&self) -> Result<super::aliases::Aliases, Diagnostic> {
+        use super::aliases::Aliases;
+        let mut frames = Vec::with_capacity(self.scopes.len());
+        let mut by_root = Vec::new();
+        for scope in &self.scopes {
+            let Some(root) = &scope.type_scope_root else {
+                frames.push(Aliases::default());
+                continue;
+            };
+            let parent = scope.parent.and_then(|i| frames.get(i));
+            if scope.imports.has_named() {
+                for decl in root
+                    .children()
+                    .filter_map(|node| {
+                        if node.kind() == K::Statement {
+                            node.first_child()
+                        } else {
+                            Some(node)
+                        }
+                    })
+                    .filter(super::aliases::declaration)
+                {
+                    let name = identifier(&decl)?;
+                    if scope.imports.conflicts(&name) {
+                        return Err(self.locate(&decl, error(&decl, Cause::Duplicate(name))));
+                    }
+                }
+            }
+            let nominal_imports = scope
+                .imports
+                .spellings()
+                .filter(|name| match scope.imports.lookup(name, root) {
+                    Ok(Some(key)) => {
+                        self.structures.contains_key(key) || key == super::prelude::REFERENCE_KEY
+                    }
+                    Ok(None) => false,
+                    // A parent alias cannot erase an ambiguity here.
+                    Err(_) => true,
+                })
+                .map(str::to_owned)
+                .collect();
+            let aliases = Aliases::collect_linked(root, parent, nominal_imports)
+                .map_err(|e| self.locate(root, e))?;
+            by_root.push((root.clone(), aliases.clone()));
+            frames.push(aliases);
+        }
+        Aliases::scoped(by_root)
     }
 
     // Type annotations may be revisited at a call site in a different
@@ -581,6 +637,7 @@ impl Link {
 
     fn resolve_annotation(
         &self,
+        lib: &Prelude,
         i: usize,
         ty: &Node,
         in_row: bool,
@@ -588,16 +645,60 @@ impl Link {
         let mut parts = ty.children().peekable();
         parts.next_if(|n| n.kind() == K::BracketRow);
         let qualified = parts.peek().is_some_and(|n| n.kind() == K::TypePathTail);
-        if !qualified && self.structures.is_empty() && !self.imported_reference {
+        if !qualified
+            && self.structures.is_empty()
+            && !self.imported_reference
+            && self.scalar_alias_names.is_empty()
+        {
             return Ok((None, false));
         }
         let Ok(name) = identifier(ty) else {
             return Ok((None, false));
         };
+        let bare = !qualified
+            && !in_row
+            && parts.peek().is_none()
+            && tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
+        if bare && self.scalar_aliases.canonical_at(ty, &name) != name {
+            // The nearer transparent declaration hides an outer
+            // nominal declaration. It owns no constructor slot.
+            return Ok((None, false));
+        }
+        let hidden_alias = bare
+            && self.scalar_alias_names.contains(&name)
+            && !lib.exports.declared_type(&name)
+            && !matches!(
+                name.as_str(),
+                "_" | "any"
+                    | "never"
+                    | "unit"
+                    | "ref"
+                    | "list"
+                    | "array"
+                    | "range"
+                    | "path"
+                    | "char"
+            );
+        let missing = || {
+            // Dormant functions must not turn an out-of-scope alias
+            // into an unreported open type. Other unknown spellings
+            // retain the existing linked inference behavior.
+            if hidden_alias {
+                let mut issue = error(ty, Cause::Unknown(name.clone()));
+                if super::yumark::command_site(ty).is_none()
+                    && let Some(token) = tokens(ty).next()
+                {
+                    issue.range = token.text_range().into();
+                }
+                Err(issue)
+            } else {
+                Ok((None, false))
+            }
+        };
         let at = self.at(i);
         let key = if !qualified {
             let Some(key) = at.lookup(&name, ty)? else {
-                return Ok((None, false));
+                return missing();
             };
             key
         } else {
@@ -617,7 +718,11 @@ impl Link {
             }
             at.resolved(origin.key)
         };
-        self.type_for_key(ty, parts, &key, qualified && name == "std")
+        let annotation = self.type_for_key(ty, parts, &key, qualified && name == "std")?;
+        if hidden_alias && annotation.0.is_none() && !key.starts_with("std::") {
+            return missing();
+        }
+        Ok(annotation)
     }
 
     fn check_type_origin(&self, origin: &Origin, leaf: Option<&Node>) -> Result<(), Diagnostic> {
@@ -1094,6 +1199,7 @@ impl Loader<'_> {
         let id = self.link.scopes.len();
         self.link.scopes.push(Scope {
             parent,
+            type_scope_root: Some(root.clone()),
             ..Default::default()
         });
         self.collect_chapters(id, root, folder, &sites.embeds)?;
@@ -1170,7 +1276,15 @@ impl Loader<'_> {
                 }
                 K::BindingStatement | K::StructDeclaration | K::TypeDeclaration => {
                     if super::aliases::declaration(&node) {
-                        return Err(unsupported(&node));
+                        if tokens(&node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw))
+                            || node
+                                .children()
+                                .any(|n| n.kind() == K::DeclarationTypeParameterList)
+                        {
+                            return Err(unsupported(&node));
+                        }
+                        self.link.scalar_alias_names.insert(identifier(&node)?);
+                        continue;
                     }
                     let (head, binder) = if node.kind() != K::BindingStatement {
                         (node.clone(), node.clone())

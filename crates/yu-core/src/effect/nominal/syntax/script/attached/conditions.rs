@@ -16,6 +16,9 @@ pub(in super::super) enum PremiseKey {
 
 impl Catalog {
     pub(super) fn nominal_key(&self, ty: &Node) -> Check<Option<usize>> {
+        if self.aliases.linked_scalar_at(ty).is_some() {
+            return Ok(None);
+        }
         if ty.first_child().is_none()
             && let Ok(label) = identifier(ty)
             && let Some(layout) = self.layouts.get(&label)

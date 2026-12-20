@@ -54,7 +54,7 @@ impl Driver<'_> {
                 if actual == name {
                     Field::Child
                 } else {
-                    Field::Scalar(self.types.aliases.primitive(&actual)?)
+                    Field::Scalar(self.types_at(ty).aliases.primitive_at(ty, &actual)?)
                 }
             } else if identifier(ty).as_deref() == Ok("list") {
                 let element = one(&one(ty, K::TypeApplyArgument).ok()?, K::TypeExpression).ok()?;

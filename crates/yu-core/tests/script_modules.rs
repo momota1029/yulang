@@ -1141,6 +1141,193 @@ use b::point as right
 }
 
 #[test]
+fn transparent_scalar_aliases_follow_the_declaring_module() {
+    let lib = Prelude::standard().unwrap();
+    for module in ["", "mod unused:\n    pub sample = false\n"] {
+        let src = format!("type meters = int\n{module}my d: meters = 42\nsay: d");
+        let mut out = Vec::new();
+        compile(&src).unwrap().run(&mut out, 10).unwrap();
+        assert_eq!(out, b"42\n");
+    }
+    let src = r#"type meters = distance
+type distance = int
+mod child:
+    type step = meters
+    pub keep (x:step): step = x
+mod sibling:
+    type meters = bool
+    pub keep (x:meters): meters = x
+pub top (x:meters): meters = x
+(top 41, child::keep 42, sibling::keep true)"#;
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 16).unwrap(), ["(41, 42, true)"]);
+    for (name, ty) in [
+        ("top", "int -> int"),
+        ("child::keep", "int -> int"),
+        ("sibling::keep", "bool -> bool"),
+    ] {
+        assert!(types.contains(&(name.into(), Some(ty.into()))), "{types:?}");
+    }
+    assert_eq!(
+        run(&src.replace("sibling::keep true", "sibling::keep false")),
+        ["(41, 42, false)"]
+    );
+}
+
+#[test]
+fn linked_scalar_aliases_do_not_escape_or_hide_nearer_nominal_types() {
+    for src in [
+        "mod owner:\n    type hidden = int\n    pub value = 42\nmy d: hidden = 42\nd",
+        "mod owner:\n    type hidden = int\n    pub value = 42\nmod other:\n    pub d: hidden = 42\nother::d",
+        "mod owner:\n    type hidden = int\n    pub value = 42\nmy d: owner::hidden = 42\nd",
+        "mod owner:\n    type hidden = int\n    pub value = 42\nuse owner::hidden\n42",
+        "mod owner:\n    type first = second\n    type second = first\n    pub value = 42\nowner::value",
+        "mod owner:\n    type missing = absent\n    pub value = 42\nowner::value",
+        "mod owner:\n    type generic 'a = int\n    pub value = 42\nowner::value",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+    let collision = r#"mod owner:
+    type distance = int
+    pub struct distance {v:int}
+    pub value = 42
+owner::value"#;
+    assert_eq!(
+        compile(collision).err().unwrap().cause,
+        Cause::Duplicate("distance".into())
+    );
+
+    let nominal_child = r#"type meters = int
+mod owner:
+    pub struct meters {value:int}
+    pub read (x:meters): int = x.value
+owner::read (owner::meters {value:42})"#;
+    assert_eq!(run(nominal_child), ["42"]);
+    let alias_child = r#"struct meters {value:int}
+mod owner:
+    type meters = int
+    pub read (x:meters): meters = x
+    pub input (x:meters) = x
+    pub output (x:int): meters = x
+    pub value: meters = 41
+(owner::read 42, owner::input 43, owner::output 44, owner::value)"#;
+    assert_eq!(run(alias_child), ["(42, 43, 44, 41)"]);
+
+    let imported_nominal = r#"type meters = int
+mod shape:
+    pub struct meters {value:int}
+mod reader:
+    use shape::meters
+    pub read (x:meters): int = x.value
+reader::read (shape::meters {value:42})"#;
+    assert_eq!(run(imported_nominal), ["42"]);
+    let import_collision = imported_nominal.replace(
+        "    use shape::meters",
+        "    use shape::meters\n    type meters = int",
+    );
+    assert_eq!(
+        compile(&import_collision).err().unwrap().cause,
+        Cause::Duplicate("meters".into())
+    );
+}
+
+#[test]
+fn a_private_scalar_alias_is_unavailable_even_in_dormant_functions() {
+    let lib = Prelude::standard().unwrap();
+    let declaration = "mod owner:\n    type scalar = int\n    pub value = 42\n";
+    for tail in [
+        "pub dormant (x:scalar) = x\n0",
+        "mod other:\n    pub dormant (x:scalar) = x\n0",
+    ] {
+        let source = format!("{declaration}{tail}");
+        let offset = source.rfind("scalar").unwrap();
+        for issue in [
+            compile(&source).err().unwrap(),
+            lib.inspect_script(source.clone().into()).err().unwrap(),
+        ] {
+            assert_eq!(issue.cause, Cause::Unknown("scalar".into()));
+            assert_eq!(issue.range, offset..offset + "scalar".len());
+        }
+    }
+    let qualified = r#"type scalar = int
+mod scalar:
+    pub struct point {value:int}
+pub read (x:scalar::point): int = x.value
+read (scalar::point {value:42})"#;
+    assert_eq!(run(qualified), ["42"]);
+    let unknown = qualified.replace("x:scalar::point", "x:scalar::absent");
+    let issue = compile(&unknown).err().unwrap();
+    assert_eq!(issue.cause, Cause::Unknown("absent".into()));
+    assert_eq!(&unknown[issue.range], "::absent");
+    let not_a_path = r#"type scalar = int
+mod unused:
+    pub value = 0
+pub dormant (x:scalar::absent) = x
+0"#;
+    assert!(compile(not_a_path).is_err());
+}
+
+#[test]
+fn scalar_aliases_in_operation_domains_keep_their_declaring_scope() {
+    let body = r#"act some:
+    our send: meters -> meters
+catch some::send 42:
+    some::send x, k -> k x
+    v -> v"#;
+    for module in ["", "mod unused:\n    pub k=0\n"] {
+        assert_eq!(run(&format!("{module}type meters=int\n{body}")), ["42"]);
+    }
+    let scoped = r#"type meters = int
+mod owner:
+    act some:
+        our send: meters -> meters
+    pub get() = catch some::send 42:
+        some::send x, k -> k x
+        v -> v
+owner::get()"#;
+    assert_eq!(run(scoped), ["42"]);
+    let wrong_input = body.replace("some::send 42", "some::send true");
+    assert!(
+        compile(&format!(
+            "mod unused:\n    pub k=0\ntype meters=int\n{wrong_input}"
+        ))
+        .is_err()
+    );
+    let wrong_reply = body.replace("k -> k x", "k -> k true");
+    assert!(
+        compile(&format!(
+            "mod unused:\n    pub k=0\ntype meters=int\n{wrong_reply}"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn file_module_aliases_retain_parents_and_original_error_spans() {
+    let dir = std::env::temp_dir().join(format!("yu-file-scalar-alias-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let entry = dir.join("entry.yu");
+    let child = dir.join("child.yu");
+    let source = "type meters = int\nmod child;\nchild::keep 42";
+    let imported = "type step = meters\npub keep (x:step): step = x";
+    fs::write(&entry, source).unwrap();
+    fs::write(&child, imported).unwrap();
+    let lib = Prelude::standard().unwrap();
+    let script = lib.compile_at(source.into(), Some(&entry), false).unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 16).unwrap(), ["42"]);
+
+    let bad = "type step = absent\npub keep (x:int): int = x";
+    fs::write(&child, bad).unwrap();
+    let issue = lib
+        .compile_at(source.into(), Some(&entry), false)
+        .err()
+        .unwrap();
+    assert_eq!(issue.source.as_deref(), Some(child.as_path()));
+    assert_eq!(&bad[issue.range], "absent");
+}
+
+#[test]
 fn a_private_operator_method_is_not_a_visible_override_outside_the_companion() {
     let declarations =
         "struct point {x:int} with:\n    my p.add n = p.x + n\n    pub p.expose n = p + n\n";

@@ -1786,6 +1786,46 @@ assert.deepEqual(
 assert.deepEqual(run("(std::time::nanos 42).nanos").roots, ["42"]);
 
 const optAnnotation = "pub f (x: std::data::opt::opt int): std::data::opt::opt int = x\nf (opt::just 42)\nf opt::nil";
+const scopedAlias = run(`type meters = int
+mod one:
+    pub keep (x:meters): meters = x
+mod two:
+    type meters = bool
+    pub keep (x:meters): meters = x
+(one::keep 42, two::keep true)`);
+assert.equal(scopedAlias.error, null);
+assert.deepEqual(scopedAlias.types, [
+    ["one::keep", "int -> int"],
+    ["two::keep", "bool -> bool"],
+]);
+assert.deepEqual(scopedAlias.roots, ["(42, true)"]);
+assert.ok(run(`mod child:
+    type hidden = int
+    pub sample = false
+my d: hidden = 42
+d`).error);
+
+const aliasedOperation = run(`mod unused:
+    pub k = 0
+type meters = int
+act some:
+    our send: meters -> meters
+catch some::send 42:
+    some::send x, k -> k x
+    v -> v`);
+assert.equal(aliasedOperation.error, null);
+assert.deepEqual(aliasedOperation.roots, ["42"]);
+
+const hiddenAlias = `mod child:
+    type hidden = int
+    pub value = 0
+pub dormant (x:hidden) = x
+0`;
+const invisibleAlias = run(hiddenAlias).error;
+assert.equal(invisibleAlias.message, 'Unknown("hidden")');
+assert.equal(invisibleAlias.start, hiddenAlias.lastIndexOf("hidden"));
+assert.equal(invisibleAlias.end, invisibleAlias.start + "hidden".length);
+
 const annotatedOpt = run(optAnnotation);
 assert.equal(annotatedOpt.error, null);
 assert.deepEqual(annotatedOpt.types, [["f", "opt int -> opt int"]]);

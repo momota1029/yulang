@@ -277,10 +277,11 @@ impl Head {
 
     fn read(types: &declarations::Scope, node: &Node) -> Result<Self, Diagnostic> {
         let name = plain_type(node)?;
-        if types.declared_type(&name) {
+        let target = types.aliases.canonical_at(node, &name);
+        if target == name && types.declared_type(&name) {
             return Err(unsupported(node));
         }
-        match types.aliases.canonical(&name) {
+        match target {
             "int" => Ok(Self::Int),
             "bool" => Ok(Self::Bool),
             _ => Err(unsupported(node)),

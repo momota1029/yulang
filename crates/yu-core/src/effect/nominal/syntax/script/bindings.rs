@@ -255,7 +255,11 @@ impl Driver<'_> {
         let input = one(&ty, K::TypeExpression)?;
         let output = one(&target, K::TypeExpression)?;
         let name = |ty: &Node| -> Check<String> {
-            Ok(self.types.aliases.canonical(&identifier(ty)?).to_owned())
+            Ok(self
+                .types_at(ty)
+                .aliases
+                .canonical_at(ty, &identifier(ty)?)
+                .to_owned())
         };
         let from = name(&input)?;
         let to = name(&output)?;

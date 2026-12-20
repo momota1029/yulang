@@ -119,7 +119,7 @@ impl Scheme {
                 }
                 Slot::Variable(*variables.entry(key).or_insert(index))
             } else if let Ok(key) = identifier(&ty)
-                && let Some(b) = types.aliases.primitive(&key)
+                && let Some(b) = types.aliases.primitive_at(&ty, &key)
             {
                 Slot::Live(b)
             } else {
@@ -133,7 +133,7 @@ impl Scheme {
         let result = if variable.is_some() {
             Slot::Variable(projection.ok_or_else(|| mismatch(result))?)
         } else if let Ok(name) = identifier(result)
-            && let Some(b) = types.aliases.primitive(&name)
+            && let Some(b) = types.aliases.primitive_at(result, &name)
         {
             Slot::Live(b)
         } else {

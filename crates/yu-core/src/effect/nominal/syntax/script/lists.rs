@@ -54,7 +54,7 @@ fn scalar_element(types: &super::super::declarations::Scope, arg: &Node) -> Chec
     }
     types
         .aliases
-        .primitive(&identifier(arg)?)
+        .primitive_at(arg, &identifier(arg)?)
         .ok_or_else(|| unsupported(arg))
 }
 

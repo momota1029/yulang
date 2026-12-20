@@ -444,7 +444,10 @@ impl Driver<'_> {
             if ty.first_child().is_some() || !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) {
                 return None;
             }
-            let base = self.types_at(ty).aliases.primitive(&identifier(ty).ok()?)?;
+            let base = self
+                .types_at(ty)
+                .aliases
+                .primitive_at(ty, &identifier(ty).ok()?)?;
             (matches!(base, Base::Rat | Base::Float) && slots.upper_tag() == Some(base))
                 .then_some(base)
         });

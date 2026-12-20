@@ -15,12 +15,39 @@ pub(super) struct Aliases(Arc<Table>);
 struct Table {
     names: HashMap<String, Resolved>,
     has_records: bool,
+    scopes: HashMap<ScopeKey, Aliases>,
+    // Own every green root used by a key for the table's lifetime.
+    _roots: Vec<rowan::GreenNode>,
+    parent: Option<Aliases>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct ScopeKey {
+    source: usize,
+    body: usize,
+    offset: rowan::TextSize,
+}
+
+impl ScopeKey {
+    fn green_address(node: &Node) -> usize {
+        let green = node.green();
+        (&*green as *const rowan::GreenNodeData).addr()
+    }
+
+    fn new(source: usize, node: &Node) -> Self {
+        Self {
+            source,
+            body: Self::green_address(node),
+            offset: node.text_range().start(),
+        }
+    }
 }
 
 #[derive(Clone)]
 enum Resolved {
     Scalar(&'static str),
     Record(RecordShape),
+    Hidden,
 }
 
 #[derive(Clone)]
@@ -151,9 +178,81 @@ impl Aliases {
     }
 
     fn collect_in(root: &Node, records: bool) -> Result<(Self, Vec<Node>), Diagnostic> {
+        Self::collect_nodes(root.children(), records, None, HashSet::new())
+    }
+
+    pub fn collect_linked(
+        root: &Node,
+        parent: Option<&Self>,
+        nominal_imports: HashSet<String>,
+    ) -> Result<Self, Diagnostic> {
+        let items = root.children().filter_map(|node| {
+            if node.kind() == K::Statement {
+                node.first_child()
+            } else {
+                Some(node)
+            }
+        });
+        Self::collect_nodes(items, false, parent, nominal_imports).map(|(aliases, _)| aliases)
+    }
+
+    pub fn scoped(frames: Vec<(Node, Self)>) -> Result<Self, Diagnostic> {
+        let mut table = Table::default();
+        for (body, aliases) in frames {
+            let root = body.ancestors().last().unwrap();
+            let key = ScopeKey::new(ScopeKey::green_address(&root), &body);
+            match table.scopes.entry(key) {
+                std::collections::hash_map::Entry::Occupied(entry) => {
+                    // Reused source is harmless only if lexical aliases
+                    // have the same meaning in both mounts.
+                    if !aliases.same_scalar_frame(entry.get()) {
+                        return Err(unsupported(&body));
+                    }
+                    continue;
+                }
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(aliases);
+                }
+            }
+            table._roots.push(root.green().into_owned());
+        }
+        Ok(Self(Arc::new(table)))
+    }
+
+    fn same_scalar_frame(&self, other: &Self) -> bool {
+        let (mut left, mut right) = (self, other);
+        loop {
+            if Arc::ptr_eq(&left.0, &right.0) {
+                return true;
+            }
+            if left.0.names.len() != right.0.names.len()
+                || !left.0.names.iter().all(|(name, value)| {
+                    match (value, right.0.names.get(name)) {
+                        (Resolved::Scalar(a), Some(Resolved::Scalar(b))) => a == b,
+                        (Resolved::Hidden, Some(Resolved::Hidden)) => true,
+                        _ => false,
+                    }
+                })
+            {
+                return false;
+            }
+            match (&left.0.parent, &right.0.parent) {
+                (Some(a), Some(b)) => (left, right) = (a, b),
+                (None, None) => return true,
+                _ => return false,
+            }
+        }
+    }
+
+    fn collect_nodes(
+        items: impl Iterator<Item = Node> + Clone,
+        records: bool,
+        parent: Option<&Self>,
+        mut shadowed: HashSet<String>,
+    ) -> Result<(Self, Vec<Node>), Diagnostic> {
         let mut names = HashSet::new();
         let mut edges = Vec::new();
-        for decl in root.children().filter(declaration) {
+        for decl in items.clone().filter(declaration) {
             let name = identifier(&decl)?;
             let ty = one(&decl, K::TypeExpression)?;
             let rhs = ungroup_source(ty.clone());
@@ -176,10 +275,13 @@ impl Aliases {
             }
             edges.push((source, name, ty, decl));
         }
-        if edges.is_empty() {
+        if edges.is_empty() && parent.is_none() {
             return Ok((Self::default(), Vec::new()));
         }
-        for decl in root.children().filter(|n| {
+        shadowed.retain(|name| {
+            !names.contains(name) && parent.is_some_and(|p| p.resolved(name).is_some())
+        });
+        for decl in items.filter(|n| {
             matches!(
                 n.kind(),
                 K::EnumDeclaration | K::StructDeclaration | K::ActDeclaration | K::TypeDeclaration
@@ -193,10 +295,22 @@ impl Aliases {
             if names.contains(&name) {
                 return Err(error(&decl, Cause::Duplicate(name)));
             }
-            if builtin(&name).is_some() {
+            if !edges.is_empty() && builtin(&name).is_some() {
                 return Err(unsupported(&decl));
             }
+            if parent.is_some_and(|p| p.resolved(&name).is_some()) {
+                shadowed.insert(name);
+            }
         }
+        if edges.is_empty() && shadowed.is_empty() {
+            return Ok((parent.cloned().unwrap_or_default(), Vec::new()));
+        }
+        let inherited = |name: &str| {
+            if names.contains(name) || shadowed.contains(name) {
+                return None;
+            }
+            parent.and_then(|p| p.resolved(name))
+        };
 
         let mut users: HashMap<String, Vec<usize>> = HashMap::new();
         let mut missing = vec![0; edges.len()];
@@ -207,7 +321,9 @@ impl Aliases {
                 missing[index] += 1;
             };
             match source {
-                Source::Name(name) if builtin(name).is_none() => add(name),
+                Source::Name(name) if builtin(name).is_none() && inherited(name).is_none() => {
+                    add(name)
+                }
                 Source::Name(_) => {}
                 Source::Record { depends_on, .. } => {
                     for (name, _) in depends_on {
@@ -222,16 +338,22 @@ impl Aliases {
         // Reject cycles even when they pass through a field and even
         // when no value annotation refers to the declaration.
         let mut table = Table {
-            names: HashMap::with_capacity(names.len()),
+            names: HashMap::with_capacity(names.len() + shadowed.len()),
+            parent: parent.cloned(),
             ..Table::default()
         };
         let mut record_sources = Vec::new();
         while let Some(index) = todo.pop() {
             let (source, name, _, decl) = &edges[index];
             let value = match source {
-                Source::Name(from) => builtin(from)
-                    .map(Resolved::Scalar)
-                    .unwrap_or_else(|| table.names[from].clone()),
+                Source::Name(from) => builtin(from).map(Resolved::Scalar).unwrap_or_else(|| {
+                    table
+                        .names
+                        .get(from)
+                        .or_else(|| inherited(from))
+                        .unwrap()
+                        .clone()
+                }),
                 Source::Record {
                     shape,
                     depends_on,
@@ -277,14 +399,82 @@ impl Aliases {
         {
             return Err(unsupported(ty));
         }
+        table
+            .names
+            .extend(shadowed.into_iter().map(|name| (name, Resolved::Hidden)));
         Ok((Self(Arc::new(table)), record_sources))
     }
 
-    pub fn canonical<'a>(&self, name: &'a str) -> &'a str {
-        match self.0.names.get(name) {
+    fn resolved(&self, name: &str) -> Option<&Resolved> {
+        let mut aliases = self;
+        loop {
+            match aliases.0.names.get(name) {
+                Some(Resolved::Hidden) => return None,
+                Some(value) => return Some(value),
+                None => aliases = aliases.0.parent.as_ref()?,
+            }
+        }
+    }
+
+    fn canonical<'a>(&self, name: &'a str) -> &'a str {
+        match self.resolved(name) {
             Some(Resolved::Scalar(base)) => base,
             _ => name,
         }
+    }
+
+    pub fn canonical_at<'a>(&self, site: &Node, name: &'a str) -> &'a str {
+        if self.0.scopes.is_empty() {
+            return self.canonical(name);
+        }
+        self.linked_scalar(site, name).unwrap_or(name)
+    }
+
+    pub fn linked_scalar_at(&self, site: &Node) -> Option<&'static str> {
+        if self.0.scopes.is_empty() {
+            return None;
+        }
+        self.linked_scalar(site, &identifier(site).ok()?)
+    }
+
+    fn linked_scalar(&self, site: &Node, name: &str) -> Option<&'static str> {
+        // Alias expansion supplies the resolved scalar to the existing
+        // §6 checker; it is not a path resolver or a type application.
+        if !tokens(site).map(|t| t.kind()).eq([K::Identifier])
+            || site.children().any(|n| n.kind() != K::BracketRow)
+        {
+            return None;
+        }
+        self.linked_scalar_name(site, name)
+    }
+
+    // Operation syntax attaches its one validated result arrow to the
+    // original scalar domain node. Preserve that node's lexical scope.
+    pub fn operation_domain(&self, sig: &Node) -> Option<&'static str> {
+        if self.0.scopes.is_empty() || !tokens(sig).map(|t| t.kind()).eq([K::Identifier]) {
+            return None;
+        }
+        let arrow = one(sig, K::TypeArrowTail).ok()?;
+        if !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow]) {
+            return None;
+        }
+        self.linked_scalar_name(sig, &identifier(sig).ok()?)
+    }
+
+    fn linked_scalar_name(&self, site: &Node, name: &str) -> Option<&'static str> {
+        let root = site.ancestors().last().unwrap();
+        let source = ScopeKey::green_address(&root);
+        let scope = site
+            .ancestors()
+            .find_map(|node| self.0.scopes.get(&ScopeKey::new(source, &node)))?;
+        let Resolved::Scalar(name) = scope.resolved(name)? else {
+            return None;
+        };
+        Some(*name)
+    }
+
+    pub fn primitive_at(&self, site: &Node, name: &str) -> Option<Base> {
+        Base::from_name(self.canonical_at(site, name))
     }
 
     pub fn has_records(&self) -> bool {
@@ -316,10 +506,6 @@ impl Aliases {
         empty_tuple(ty)
             || (ty.first_child().is_none()
                 && tokens(ty).map(|t| t.kind()).eq([K::Identifier])
-                && identifier(ty).is_ok_and(|name| self.canonical(&name) == "unit"))
-    }
-
-    pub fn primitive(&self, name: &str) -> Option<Base> {
-        Base::from_name(self.canonical(name))
+                && identifier(ty).is_ok_and(|name| self.canonical_at(ty, &name) == "unit"))
     }
 }

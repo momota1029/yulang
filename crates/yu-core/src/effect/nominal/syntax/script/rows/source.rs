@@ -822,6 +822,11 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             });
             g.product(id, items, false);
         }
+    } else if let Some(bound) = linked_alias_bound(d, ty) {
+        // A nearer alias already resolved this annotation. Do not pick an
+        // outer nominal layout merely because its spelling is identical.
+        g.annotate(id, bound);
+        g.demand_site(d, id, bound, ty, OriginKind::TypeAnnotation);
     } else if d.standard_str_annotation(ty) {
         let bound = Bound::scalar(Base::Str);
         g.annotate(id, bound);
@@ -1075,17 +1080,29 @@ fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
     if name == "_" {
         return Some(None);
     }
-    if d.types.aliases.canonical(&name) == "unit" {
+    if d.types_at(ty).aliases.canonical_at(ty, &name) == "unit" {
         return Some(Some(Bound::UNIT));
     }
-    Some(Some(Bound::scalar(d.types.aliases.primitive(&name)?)))
+    Some(Some(Bound::scalar(
+        d.types_at(ty).aliases.primitive_at(ty, &name)?,
+    )))
 }
 
 fn list_item(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     Some(Bound::scalar(d.annotation_scalar_element(ty).ok()?))
 }
 
+fn linked_alias_bound(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
+    match d.types_at(ty).aliases.linked_scalar_at(ty)? {
+        "unit" => Some(Bound::UNIT),
+        name => Base::from_name(name).map(Bound::scalar),
+    }
+}
+
 fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
+    if let Some(bound) = linked_alias_bound(d, ty) {
+        return Some(bound);
+    }
     if ty.first_child().is_some()
         && super::super::lists::ungroup_element(ty.clone()).is_ok_and(|item| {
             !item
@@ -1096,7 +1113,7 @@ fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     {
         return Some(Bound::scalar(Base::Str));
     }
-    if d.types.aliases.unit(ty) {
+    if d.types_at(ty).aliases.unit(ty) {
         return Some(Bound::UNIT);
     }
     if ty.first_child().is_some() || tokens(ty).count() != 1 {
@@ -1109,7 +1126,9 @@ fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     {
         return Some(Bound::RANGE);
     }
-    Some(Bound::scalar(d.types.aliases.primitive(&name)?))
+    Some(Bound::scalar(
+        d.types_at(ty).aliases.primitive_at(ty, &name)?,
+    ))
 }
 
 enum Reference<'a> {

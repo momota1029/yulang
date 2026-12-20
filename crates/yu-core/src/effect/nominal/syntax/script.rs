@@ -542,7 +542,10 @@ impl Prelude {
             math,
             math_type,
         } = surface;
-        let (aliases, record_sources) = super::aliases::Aliases::collect_script(&root)?;
+        let (aliases, record_sources) = match link {
+            Some(link) => (link.scalar_aliases.clone(), Vec::new()),
+            None => super::aliases::Aliases::collect_script(&root)?,
+        };
         let imports = |path: &str| {
             // A local glob cannot also activate bundled helpers or roles.
             !link

@@ -490,6 +490,16 @@ impl Catalog {
                 && let Some(input) = arg.as_ref().and_then(|g| Ty::grouped_atom(types, g))
             {
                 (input, Payload::Single)
+            } else if ordinary_script
+                && arg.is_none()
+                && let Some(name) = types.aliases.operation_domain(&sig)
+            {
+                let input = if name == "unit" {
+                    Ty::Unit
+                } else {
+                    Ty::Scalar(Base::from_name(name).ok_or_else(|| unsupported(&sig))?)
+                };
+                (input, Payload::Single)
             } else if let Some(group) = &arg
                 && (group.kind() == K::NamedRecordType
                     || (group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some()))
@@ -1213,7 +1223,7 @@ impl Ty {
             {
                 return types
                     .aliases
-                    .primitive(&identifier(&item).ok()?)
+                    .primitive_at(&item, &identifier(&item).ok()?)
                     .map(Self::Scalar);
             } else {
                 break;
@@ -1256,7 +1266,7 @@ impl Ty {
             return Err(unsupported(ty));
         }
         let name = identifier(ty)?;
-        if types.aliases.canonical(&name) == "unit" {
+        if types.aliases.canonical_at(ty, &name) == "unit" {
             return Ok(Ty::Unit);
         }
         if name == "path"
@@ -1269,7 +1279,7 @@ impl Ty {
         }
         types
             .aliases
-            .primitive(&name)
+            .primitive_at(ty, &name)
             .map(Ty::Scalar)
             .ok_or_else(|| unsupported(ty))
     }

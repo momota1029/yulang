@@ -32,12 +32,15 @@ def instrument(src, original):
     after("lib", "pub mod effect;", "pub mod census_probe;")
     script = src / (SCRIPT + ".rs")
     source = script.read_text()
-    # Both forms collect aliases at the same entry point before timing starts.
+    # Start after the alias table is installed in each supported frontend.
+    # A linked entry takes its already resolved table, while the unlinked
+    # arm collects its own aliases. The match must end before timing starts.
     starts = ("super::aliases::Aliases::collect(&root)?;",
-              "super::aliases::Aliases::collect_script(&root)?;")
+              "super::aliases::Aliases::collect_script(&root)?;",
+              "None => super::aliases::Aliases::collect_script(&root)?,\n        };")
     markers = [marker for marker in starts for _ in range(source.count(marker))]
     if len(markers) != 1:
-        raise ValueError((script, "expected exactly one alias collection statement", starts))
+        raise ValueError((script, "expected exactly one completed alias setup", starts))
     start, = markers
     if "self.ordered_program(" in source:
         timer(SCRIPT, start, "Ordered")
