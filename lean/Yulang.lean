@@ -211,6 +211,7 @@ import Yulang.LocatedSpans
 import Yulang.ManuscriptEdits
 import Yulang.PrimitiveMemo
 import Yulang.LineWalk
+import Yulang.IndexedUpdate
 import Yulang.ScriptBatches
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue

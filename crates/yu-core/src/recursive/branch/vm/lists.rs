@@ -17,6 +17,7 @@ mod equality;
 mod floats;
 mod lines;
 mod memo;
+mod replace;
 pub(crate) use memo::Memo;
 mod walk;
 pub(super) use walk::Walks;
@@ -529,9 +530,8 @@ impl Instruction {
                 if let Exit::Abort(msg) = fatal::checked_index(xs, key) {
                     return Some(Exit::Abort(msg));
                 }
-                let mut copy = xs.slice().to_vec();
-                copy[usize::try_from(key).ok()?] = values(*item)?.clone();
-                Slot::List(List::leaf(copy))
+                let i = usize::try_from(key).ok()?;
+                Slot::List(xs.replace(i, values(*item)?)?)
             }
         };
         let result = match (self.cast, result) {
