@@ -6,6 +6,7 @@ use std::cmp::Reverse;
 /// Space before the next operator in thousandths of an em, dropped at a cut.
 #[derive(Clone, Copy, PartialEq)]
 pub enum MathBreak {
+    Wide(u32),
     Relation(u32),
     Binary(u32),
 }
@@ -13,7 +14,7 @@ pub enum MathBreak {
 impl MathBreak {
     fn space(self) -> u32 {
         match self {
-            Self::Relation(g) | Self::Binary(g) => g,
+            Self::Wide(g) | Self::Relation(g) | Self::Binary(g) => g,
         }
     }
 }
@@ -108,7 +109,7 @@ impl Equation {
             // One optimal suffix per cut. Removing a prefix cannot
             // increase the minimum line count. Stop as soon as a shorter
             // first row would require another line.
-            let mut best = vec![(0usize, 0usize, 0u128, Reverse(n)); n + 1];
+            let mut best = vec![(0usize, 0usize, 0usize, 0u128, Reverse(n)); n + 1];
             let mut right = n;
             for i in (0..n).rev() {
                 let width = |j: usize| advance(ends[j - 1] - starts[i]);
@@ -117,10 +118,12 @@ impl Equation {
                     right -= 1;
                 }
                 let score = |j: usize| {
-                    let (rows, binary, cost, _) = best[j];
+                    let (rows, ordinary, binary, cost, _) = best[j];
+                    let normal = j < n && !matches!(self.parts[j].0, MathBreak::Wide(_));
                     let bin = j < n && matches!(self.parts[j].0, MathBreak::Binary(_));
                     (
                         rows + 1,
+                        ordinary + usize::from(normal),
                         binary + usize::from(bin),
                         cost + u128::from(available(j) - width(j)).pow(2),
                         Reverse(j),
@@ -137,7 +140,7 @@ impl Equation {
             }
             let mut i = 0;
             while i < n {
-                i = best[i].3.0;
+                i = best[i].4.0;
                 cuts.push(i);
             }
         }
@@ -217,6 +220,21 @@ mod tests {
             })
             .collect();
         Equation { parts, gap: 2 }
+    }
+
+    #[test]
+    fn prefer_a_wide_gap_over_a_better_balanced_operator_break() {
+        let mut eq = example(0);
+        eq.parts.truncate(3);
+        eq.parts[1].0 = MathBreak::Wide(2);
+        eq.parts[2].1.width = 4;
+        // 2, 3, 4 with spaces 2 and 1. At width 8 either cut is possible.
+        let result = eq.layout(8, 0, 1000., 0).unwrap();
+        assert_eq!(result.offsets, [vec![(0, 0)], vec![(1, 0), (2, 4)]]);
+        assert_eq!(
+            eq.layout(12, 0, 1000., 0).unwrap().offsets,
+            [vec![(0, 0), (1, 4), (2, 8)]]
+        );
     }
 
     #[test]

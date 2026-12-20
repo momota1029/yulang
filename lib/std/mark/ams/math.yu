@@ -25,3 +25,22 @@ pub tfrac a b = fraction compact false a b
 pub binom a b = fraction "" true a b
 pub dbinom a b = fraction display true a b
 pub tbinom a b = fraction compact true a b
+
+// Keep both operands as math values so scripts and fractions determine the
+// size of the angle brackets together.
+pub inner(a: math, b: math) =
+    math {mathml:"<mrow><mo>⟨</mo><mrow>" + a.mathml + "</mrow><mo>,</mo><mrow>" + b.mathml + "</mrow><mo>⟩</mo></mrow>",}
+
+my channel(n: int) =
+    if n < 0 or n > 255: builtin::abort "invalid highlight color"
+    n.show
+my channels(c: rgb) = channel c.red + " " + channel c.green + " " + channel c.blue
+
+// Pad is in thousandths of a point, independent of the surrounding size.
+// The inner row selects the same text/display style as tfrac/dfrac.
+my inset(n: int) = if n < 0: builtin::abort "negative highlight padding" else: n.show
+pub highlight {ink=rgb {red:0, green:0, blue:0}, fill=rgb {red:255, green:246, blue:198}, pad=2000, heavy=false, display=false} (a: math) =
+    my style = if display: " displaystyle='true' scriptlevel='0'" else: compact
+    my weight = if heavy: "1" else: "0"
+    my settings = inset pad + " " + channels ink + " " + channels fill + " " + weight
+    math {mathml:"<mpadded data-yu='" + settings + "'><mrow" + style + ">" + a.mathml + "</mrow></mpadded>",}

@@ -450,3 +450,35 @@ say ('$hat(x) widehat(x+y) tilde(x) widetilde(x+y) bar(x)$).mathml"#,
         assert!(lib.compile_script(src.into()).is_err(), "{body}");
     }
 }
+
+#[test]
+fn definition_relations_are_adjacent_in_math_only_and_keep_the_display_label() {
+    let src = r#"say ('$$:step
+x := y \
+z =: w
+$$).mathml"#;
+    let marked = src.replace(":=", "&≔").replace("=:", "&≕");
+    let rendered = output(src);
+    assert_eq!(rendered, output(&marked));
+    assert!(rendered.contains("<mo>≔</mo>") && rendered.contains("<mo>≕</mo>"));
+    let separate = output("say ('$x: =y= :z$).mathml");
+    assert!(separate.contains("<mo>:</mo><mo>=</mo>"));
+    assert!(separate.contains("<mo>=</mo><mo>:</mo>"));
+}
+
+#[test]
+fn named_partial_math_function_keeps_the_nominal_result_and_string_constraint() {
+    let src = r#"use std::mark::ams::math::{*, highlight, inner}
+my focus = highlight {pad:2500, heavy:true, display:true}
+say ('$focus(inner(x_i,y))$).mathml"#;
+    let html = output(src);
+    assert!(
+        html.contains("<mpadded data-yu='2500 0 0 0 255 246 198 1'>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("displaystyle='true'")
+            && html.contains("<mo>⟨</mo>")
+            && html.contains("<msub>")
+    );
+}

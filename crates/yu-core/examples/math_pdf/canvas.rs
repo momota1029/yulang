@@ -144,8 +144,9 @@ impl Page for Sheets<'_> {
         self.print.object(id, x, y, size, ink);
         let s = size / 1000.;
         let ink = color(ink);
-        self.scene
-            .visit_placed(id, [x, y], s, |x, y, mark| match mark {
+        self.scene.visit_placed(id, [x, y], s, |x, y, mark, tint| {
+            let ink = tint.map(color).unwrap_or(ink);
+            match mark {
                 Mark::Image(img) => self.items.push(Item::Image(Box::new(Raster(
                     -4,
                     img.x,
@@ -211,7 +212,8 @@ impl Page for Sheets<'_> {
                     w as f32 * s,
                     ink,
                 )),
-            })
+            }
+        })
     }
 }
 

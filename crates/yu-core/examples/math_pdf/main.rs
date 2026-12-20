@@ -54,10 +54,10 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
         bodies: &[],
     };
     let mut invalid = false;
-    scene.visit(|x, y, mark| {
+    scene.visit(|x, y, mark, ink| {
         let x = x as f32 * SCALE;
         let y = y as f32 * SCALE;
-        invalid |= !painter.draw(&mut surface, x, y, SCALE, mark, [0; 3]);
+        invalid |= !painter.draw(&mut surface, x, y, SCALE, mark, ink.unwrap_or_default());
     });
     surface.finish();
     page.finish();

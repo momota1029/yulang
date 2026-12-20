@@ -179,7 +179,10 @@ impl Renderer {
                 index: start + out.len(),
                 ..Image::default()
             };
-            scene.visit_box(object.id, |x, y, mark| {
+            scene.visit_box(object.id, |x, y, mark, ink| {
+                if let Some([r,g,b]) = ink {
+                    write!(image.marks, "<g color='rgb({r},{g},{b})' fill='currentColor'>").unwrap();
+                }
                 let (x, y) = (x as f32, y as f32);
                 match mark {
                     Mark::Path(_) | Mark::Label(_) | Mark::Image(_) => unreachable!("formula boxes have no drawings"),
@@ -201,6 +204,7 @@ impl Renderer {
                         write!(image.marks, "<path stroke='currentColor' stroke-width='{w}' d='M{x} {y}l{dx} {dy}'/>").unwrap();
                     }
                 }
+                if ink.is_some() { image.marks.push_str("</g>"); }
             });
             out.push(image.finish(object.width, object.up, object.down)?);
         }
@@ -390,7 +394,7 @@ fn math_spaces_scale_with_script_style_and_keep_their_advance_without_ink() {
             assert_eq!(objects.len(), 3);
             for (object, width) in objects.into_iter().zip([1000, 3000, 2400]) {
                 assert_eq!((object.width, object.up, object.down), (width, 0, 0));
-                scene.visit_box(object.id, |_, _, _| panic!("space painted a mark"));
+                scene.visit_box(object.id, |_, _, _, _| panic!("space painted a mark"));
                 let svg = Image::default()
                     .finish(object.width, object.up, object.down)
                     .unwrap();
@@ -411,4 +415,44 @@ fn width_only_svg_requires_positive_advance_and_no_ink() {
         ..Image::default()
     };
     assert!(ink.finish(1000, 0, 0).is_err());
+}
+
+#[test]
+fn nested_highlights_restore_the_outer_weight_then_the_surrounding_math() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            // Two slots for the ordinary and bold italic x. Inspect the
+            // actual glyph selection, including the sibling after the box.
+            let mut metrics = [0; 44];
+            metrics[18] = 36;
+            metrics[19] = 44;
+            metrics[36..].copy_from_slice(&[400, 700, 0, 0, 500, 700, 0, 0]);
+            let mut args = vec!["--flow".into(), "𝑥𝒙".into()];
+            args.extend(metrics.map(|x| x.to_string()));
+            let open = "<mpadded data-yu='2000 0 0 0 1 2 3 1'><mrow>";
+            let close = "</mrow></mpadded>";
+            let x = "<mi>x</mi>";
+            let content = format!("<mrow>{x}{open}{x}{open}{x}{close}{x}{close}{x}</mrow>");
+            let cell = Formula {
+                content: &content,
+                display: false,
+                face: 0,
+                points: 10,
+            };
+            let lines =
+                String::from_utf8(Renderer::commands(&[cell], &args, &[]).unwrap()).unwrap();
+            let slots: Vec<_> = lines
+                .lines()
+                .filter_map(|s| s.strip_prefix("sized 0 "))
+                .collect();
+            assert_eq!(
+                slots,
+                ["0 1000", "1 1000", "1 1000", "1 1000", "0 1000"],
+                "{lines}"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }

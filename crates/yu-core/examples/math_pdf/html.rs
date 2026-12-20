@@ -517,7 +517,7 @@ impl<'a> Formulas<'a> {
             } else {
                 " display='inline'"
             };
-            let content = cell.content;
+            let content = accessible_math(cell.content);
             if let Some(image) = image {
                 write!(
                     out,
@@ -579,6 +579,33 @@ impl<'a> Formulas<'a> {
             format!("{marker}{site}{class} style='{style}'"),
         )
     }
+}
+
+// The screen reader and the no-SVG fallback receive standard MathML.
+// Only numeric values from the validated attribute enter the markup.
+fn accessible_math(fragment: &str) -> std::borrow::Cow<'_, str> {
+    const OPEN: &str = "<mpadded data-yu='";
+    if !fragment.contains(OPEN) {
+        return fragment.into();
+    }
+    let mut out = String::new();
+    let mut rest = fragment;
+    while let Some((before, tail)) = rest.split_once(OPEN) {
+        let Some((raw, next)) = tail.split_once("'>") else {
+            return fragment.into();
+        };
+        let Some(style) = super::scene::Highlight::parse(raw) else {
+            return fragment.into();
+        };
+        let [r, g, b] = style.ink;
+        let [i, j, k] = style.fill;
+        let pad = f64::from(style.pad) / 1000.;
+        let weight = if style.heavy { ";font-weight:bold" } else { "" };
+        write!(out, "{before}<mpadded width='+{w}pt' height='+{pad}pt' depth='+{pad}pt' lspace='{pad}pt' style='color:rgb({r},{g},{b});background-color:rgb({i},{j},{k}){weight}'>", w=2.*pad).unwrap();
+        rest = next;
+    }
+    out.push_str(rest);
+    out.into()
 }
 
 fn cells(row: &str) -> Result<(&str, Option<&str>), String> {
@@ -661,7 +688,12 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mtable columnalign='left'"
                 | "mtr"
                 | "mtd"
-        ) {
+        ) || tag
+            .strip_prefix("mpadded data-yu='")
+            .and_then(|s| s.strip_suffix('\''))
+            .and_then(super::scene::Highlight::parse)
+            .is_some()
+        {
             let name = tag.split_once(' ').map_or(tag, |(name, _)| name);
             match name {
                 "mtable" => tables.push((None, 0)),
@@ -794,3 +826,16 @@ fn alignment_tracks_are_shared_and_validate_every_cell() {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn math_highlights_have_bounded_colors_and_accessible_padding() {
+    let fragment = "<mpadded data-yu='2500 1 2 3 4 5 6 1'><mi>x</mi></mpadded>";
+    validate(fragment).unwrap();
+    let html = accessible_math(fragment);
+    assert!(html.contains("lspace='2.5pt'") && html.contains("width='+5pt'"));
+    assert!(html.contains("color:rgb(1,2,3);background-color:rgb(4,5,6);font-weight:bold"));
+    assert!(!html.contains("data-yu"));
+    for value in ["-1", "256", "1 1", "red", "0' id='x"] {
+        assert!(validate(&fragment.replace(" 3 ", &format!(" {value} "))).is_err());
+    }
+}

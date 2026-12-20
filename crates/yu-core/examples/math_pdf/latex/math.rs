@@ -45,6 +45,7 @@ fn space(n: Element<'_>) -> Result<&'static str, String> {
 fn validate(n: Element<'_>) -> Result<(), String> {
     let tag = n.tag_name().name();
     let arity = match tag {
+        "mpadded" => Some(1),
         "mspace" => return space(n).map(|_| ()),
         "mi" | "mn" | "mo" | "mtext" => Some(0),
         "mfrac" | "mroot" | "msup" | "msub" | "mover" | "munder" => Some(2),
@@ -59,6 +60,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     }
     for attr in n.attributes() {
         match (tag, attr.name(), attr.value()) {
+            ("mpadded", "data-yu", _) => (),
             ("mo", "form", "prefix")
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
             | ("mo", "class", "brace" | "wide")
@@ -98,6 +100,22 @@ fn render(n: Element<'_>) -> Tex {
         "mspace" => space(n).map(str::to_owned),
         "mtext" => Ok(format!("\\text{{{}}}", human_text(text)?)),
         "formula" | "mrow" => row::typeset(n, &children(n)),
+        "mpadded" => {
+            let style = n
+                .attribute("data-yu")
+                .and_then(super::super::scene::Highlight::parse)
+                .ok_or("invalid math highlight")?;
+            let [r, g, b] = style.ink;
+            let [i, j, k] = style.fill;
+            let pad = f64::from(style.pad) / 1000.;
+            let mut body = render(children(n)[0])?;
+            if style.heavy {
+                body = format!(r"\bm{{{body}}}");
+            }
+            Ok(format!(
+                r"{{\setlength{{\fboxsep}}{{{pad}pt}}\colorbox[RGB]{{{i},{j},{k}}}{{\color[RGB]{{{r},{g},{b}}}${body}$}}}}"
+            ))
+        }
         "mfrac" => row::fraction(n, "", false),
         "mtable" => row::matrix(n, "matrix", None),
         "msqrt" => Ok(format!("\\sqrt{{{}}}", row::sequence(&children(n))?)),

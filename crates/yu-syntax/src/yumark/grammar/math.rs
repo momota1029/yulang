@@ -188,7 +188,7 @@ where
                 len = s.bytes().take_while(u8::is_ascii_digit).count();
             } else if ch.is_whitespace() {
                 kind = K::Whitespace;
-            } else if ["<=", ">=", "!=", "->", "=>", "||", "\\$"]
+            } else if [":=", "=:", "<=", ">=", "!=", "->", "=>", "||", "\\$"]
                 .iter()
                 .any(|op| s.starts_with(op))
             {

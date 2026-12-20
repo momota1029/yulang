@@ -104,7 +104,8 @@ pub(super) fn flow_pdf(
         1_000_000,
         |surface, id, x, y, size, ink| {
             let scale = size / 1000.;
-            scene.visit_placed(id, [x, y], scale, |x, y, mark| {
+            scene.visit_placed(id, [x, y], scale, |x, y, mark, tint| {
+                let ink = tint.unwrap_or(ink);
                 invalid |= !painter.draw(surface, x, y, scale, mark, ink);
             });
         },

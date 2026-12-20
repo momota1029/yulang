@@ -152,7 +152,9 @@ impl Page for Slide<'_> {
         let deck = self.deck;
         let scale = size / 1000.;
         let mut object = self.shapes.child();
-        deck.scene.visit_placed(id, [x, y], scale, |x, y, mark| {
+        let scene = &deck.scene;
+        scene.visit_placed(id, [x, y], scale, |x, y, mark, tint| {
+            let ink = tint.unwrap_or(ink);
             if self.error.is_some() {
                 return;
             }

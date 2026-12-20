@@ -65,6 +65,7 @@ enum Item {
         parts: Box<[Part<PlacedLabel>]>,
     },
     Leaf(Mark<'static>),
+    Paint(usize, [u8; 3]),
     Shift(Placement),
     Pair(Placement, Placement),
 }
@@ -652,6 +653,7 @@ impl Scene {
                         .and_then(|s| s.parse().ok())
                         .ok_or_else(|| fail("invalid operator space"))?;
                     let cut = match kind {
+                        "wide" => MathBreak::Wide(space),
                         "rel" => MathBreak::Relation(space),
                         "bin" => MathBreak::Binary(space),
                         _ => return Err(fail("invalid math break")),
@@ -848,6 +850,15 @@ impl Scene {
                     item: Item::Blank,
                     leaves: 1,
                 },
+                "paint" => {
+                    let id = index(number()?)?;
+                    let child = self.nodes.get(id).ok_or("box must already exist")?;
+                    let mut channel = || u8::try_from(number()?).map_err(|_| "invalid box color");
+                    Node {
+                        item: Item::Paint(id, [channel()?, channel()?, channel()?]),
+                        leaves: child.leaves,
+                    }
+                }
                 "shift" => {
                     let p = placed()?;
                     Node {
@@ -921,10 +932,10 @@ impl Scene {
     }
 
     // No recursion, and no duplicated arrays of marks for intermediate boxes.
-    pub fn visit(&self, mut draw: impl FnMut(f64, f64, Mark)) {
+    pub fn visit(&self, mut draw: impl FnMut(f64, f64, Mark, Option<[u8; 3]>)) {
         for root in &self.roots {
-            self.visit_box(root.id, |x, y, m| {
-                draw(x + f64::from(root.x), y + f64::from(root.y), m)
+            self.visit_box(root.id, |x, y, m, ink| {
+                draw(x + f64::from(root.x), y + f64::from(root.y), m, ink)
             });
         }
     }
@@ -937,35 +948,36 @@ impl Scene {
         id: usize,
         origin: [f32; 2],
         scale: f32,
-        mut draw: impl FnMut(f32, f32, Mark),
+        mut draw: impl FnMut(f32, f32, Mark, Option<[u8; 3]>),
     ) {
-        self.visit_box(id, |dx, dy, mark| {
+        self.visit_box(id, |dx, dy, mark, ink| {
             let point = |start: f32, offset: f64| match mark {
                 Mark::Label(_) | Mark::Path(_) => {
                     (f64::from(start) + offset * f64::from(scale)) as f32
                 }
                 _ => start + offset as f32 * scale,
             };
-            draw(point(origin[0], dx), point(origin[1], dy), mark)
+            draw(point(origin[0], dx), point(origin[1], dy), mark, ink)
         });
     }
 
-    pub fn visit_box(&self, id: usize, mut draw: impl FnMut(f64, f64, Mark)) {
-        let mut stack = vec![(id, 0i64, 0i64)];
-        while let Some((id, x, y)) = stack.pop() {
+    pub fn visit_box(&self, id: usize, mut draw: impl FnMut(f64, f64, Mark, Option<[u8; 3]>)) {
+        let mut stack = vec![(id, 0i64, 0i64, None)];
+        while let Some((id, x, y, ink)) = stack.pop() {
             match self.nodes[id].item {
                 Item::Blank => {}
-                Item::Leaf(mark) => draw(x as f64, y as f64, mark),
-                Item::Image(_, ref image) => draw(0., 0., Mark::Image(image)),
+                Item::Paint(child, color) => stack.push((child, x, y, Some(color))),
+                Item::Leaf(mark) => draw(x as f64, y as f64, mark, ink),
+                Item::Image(_, ref image) => draw(0., 0., Mark::Image(image), None),
                 Item::Drawing { up, ref parts } => {
                     let x = x as f64;
                     let top = (y - i64::from(up)) as f64;
                     for part in parts {
                         match part {
-                            Part::Path(path) => draw(x, top, Mark::Path(path)),
+                            Part::Path(path) => draw(x, top, Mark::Path(path), None),
                             Part::Label(label) => {
                                 let [left, baseline] = label.baseline;
-                                draw(x + left, top + baseline, Mark::Label(label));
+                                draw(x + left, top + baseline, Mark::Label(label), None);
                             }
                         }
                     }
@@ -976,13 +988,14 @@ impl Scene {
                             (x + i64::from(a)) as f64,
                             (y + i64::from(b - figure.h)) as f64,
                             Mark::Stroke(u - a, v - b, figure.stroke),
+                            ink,
                         );
                     }
                 }
-                Item::Shift(p) => stack.push((p.id, x + i64::from(p.x), y + i64::from(p.y))),
+                Item::Shift(p) => stack.push((p.id, x + i64::from(p.x), y + i64::from(p.y), ink)),
                 Item::Pair(left, right) => {
                     for p in [right, left] {
-                        stack.push((p.id, x + i64::from(p.x), y + i64::from(p.y)));
+                        stack.push((p.id, x + i64::from(p.x), y + i64::from(p.y), ink));
                     }
                 }
             }
@@ -1001,7 +1014,7 @@ mod tests {
         let index = references::Index::read(input).unwrap();
         assert_eq!(index.lookup("figure f").unwrap().paragraph, 1);
         let mut marks = vec![];
-        scene.visit_box(0, |x, y, mark| {
+        scene.visit_box(0, |x, y, mark, _| {
             assert!(matches!(mark, Mark::Path(_)));
             marks.push((x, y));
         });
@@ -1016,7 +1029,7 @@ mod tests {
         let input = "drawing 500.25 400.125\tP 0.25 0 0 0 -1 -1 -1 0 0 M 5 5 L 500.125 400";
         let (scene, _) = Scene::flow(input, &[], 1).unwrap();
         let mut paths = Vec::new();
-        scene.visit_box(0, |x, y, mark| {
+        scene.visit_box(0, |x, y, mark, _| {
             let Mark::Path(path) = mark else { panic!() };
             paths.push((x, y, path.to_string()));
         });
@@ -1142,10 +1155,10 @@ mod tests {
         assert!(Scene::parse(input, &[], 1).is_err());
         let scene = Scene::parse(input, &[], 2).unwrap();
         let mut points = Vec::new();
-        scene.visit(|x, y, _| points.push((x, y)));
+        scene.visit(|x, y, _, _| points.push((x, y)));
         assert_eq!(points, [(2000., 0.)]);
         let (standalone, _) = Scene::flow("blank\nparagraph\ninline 0 1000 0 0", &[], 1).unwrap();
-        standalone.visit_box(0, |_, _, _| panic!("a blank has no ink"));
+        standalone.visit_box(0, |_, _, _, _| panic!("a blank has no ink"));
     }
 
     #[test]
@@ -1157,7 +1170,7 @@ mod tests {
         )
         .unwrap();
         let mut at = vec![];
-        s.visit(|x, y, _| at.push((x, y)));
+        s.visit(|x, y, _, _| at.push((x, y)));
         assert_eq!(at, [(111., 108.), (113., 114.), (121., 118.), (123., 124.)]);
         assert_eq!((s.node_count(), s.leaves), (3, 4));
     }
@@ -1167,7 +1180,7 @@ mod tests {
         assert!(Scene::parse(input, &[], 1).is_err());
         let s = Scene::parse(input, &[], 2).unwrap();
         let mut at = vec![];
-        s.visit(|x, y, _| at.push((x, y)));
+        s.visit(|x, y, _, _| at.push((x, y)));
         assert_eq!(at, [(-1., 5.), (0., 7.)]);
     }
 
@@ -1178,6 +1191,22 @@ mod tests {
             assert!(
                 matches!(Scene::parse(&input,&[],1),Err(e) if e.ends_with("invalid glyph size"))
             );
+        }
+    }
+
+    #[test]
+    fn a_painted_branch_preserves_geometry_and_never_tints_its_sibling() {
+        let scene = Scene::parse(
+            "stroke 3 0 1\npaint 0 19 71 63\npair 1 2 4 0 8 6\nput 2 0 0",
+            &[],
+            4,
+        )
+        .unwrap();
+        let mut seen = vec![];
+        scene.visit(|x, y, _, color| seen.push((x, y, color)));
+        assert_eq!(seen, vec![(2., 4., Some([19, 71, 63])), (8., 6., None)]);
+        for bad in ["paint 1 0 0 0", "paint 0 0 0 -1", "paint 0 0 256 0"] {
+            assert!(Scene::parse(&format!("stroke 3 0 1\n{bad}\nput 1 0 0"), &[], 4).is_err());
         }
     }
 
@@ -1198,5 +1227,43 @@ mod tests {
         }
         s.push_str("put 80 0 0");
         assert!(matches!(Scene::parse(&s,&[],1_000_000),Err(e) if e.contains("too many")));
+    }
+}
+
+// The same eight decimal fields are written by highlight in the standard
+// library. Only their numeric values cross into HTML or LaTeX.
+pub(super) struct Highlight {
+    pub pad: u32,
+    pub ink: [u8; 3],
+    pub fill: [u8; 3],
+    pub heavy: bool,
+}
+impl Highlight {
+    pub fn parse(raw: &str) -> Option<Self> {
+        if !raw.bytes().all(|b| b == b' ' || b.is_ascii_digit()) {
+            return None;
+        }
+        let mut fields = raw.split(' ');
+        let pad = fields.next()?.parse().ok()?;
+        let mut rgb = || {
+            Some([
+                fields.next()?.parse().ok()?,
+                fields.next()?.parse().ok()?,
+                fields.next()?.parse().ok()?,
+            ])
+        };
+        let ink = rgb()?;
+        let fill = rgb()?;
+        let heavy = match fields.next()? {
+            "1" => true,
+            "0" => false,
+            _ => return None,
+        };
+        fields.next().is_none().then_some(Self {
+            pad,
+            ink,
+            fill,
+            heavy,
+        })
     }
 }

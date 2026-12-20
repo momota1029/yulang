@@ -561,6 +561,8 @@ my atom_class(s: str) = case s:
     "⋄" -> "bin"
     "=" -> "rel"
     "≠" -> "rel"
+    "≔" -> "rel"
+    "≕" -> "rel"
     "<" -> "rel"
     ">" -> "rel"
     "≤" -> "rel"
@@ -705,6 +707,27 @@ my finish_row(f: metrics, p: frame) = {
     else: p.a
 }
 my is_annotation(p: frame) = p.tag == "mover" or p.tag == "munder"
+// The formula job works in 1/1000 em. Convert the physical inset once,
+// then give the background and its contents the same baseline as the row.
+my colored id r g b = drawing::store: "paint " + at id r g + " " + b.show
+my padded(f: metrics, p: frame) =
+    if p.a.id < 0 or p.b.id > (-1): builtin::abort "expected one highlight child"
+    my a = p.a
+    case builtin::str_decimals(p.mark.split " "):
+        [pad,r,g,b,x,y,z,weight] ->
+            if pad < 0 or f.pt < 1 or weight < 0 or weight > 1: builtin::abort "invalid highlight"
+            my gap = std::int::div(pad + half f.pt, f.pt)
+            my w = a.width + 2*gap
+            my u = a.up + gap
+            my d = a.down + gap
+            my front = colored a.id r g b
+            my id = if w > 0 and u+d > 0:
+                my back = colored(stroke(w, 0, u+d), x, y, z)
+                pair(back, 0, half(u+d)-u, front, gap, 0)
+            else: front
+            box {id:id,width:w,up:u,down:d,slot:(-1)}
+        _ -> builtin::abort "invalid highlight"
+
 my finish(f: metrics, p: frame) = {
     my a = p.a
     my b = p.b
@@ -784,7 +807,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         my kind = if is_arrow p: "rel" else if p.tag == "mo" or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom else: "ord"
         // A binomial consumes the same finished fraction as an ordinary
         // atom. Keep its mark until the closing parenthesis arrives.
-        my child = finish f p
+        my child = if p.tag == "mpadded": padded f p else: finish f p
         if parent.mark == "(" and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
             frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"binom",cols:0,rows:0}
         else: push parent child kind
@@ -850,7 +873,26 @@ my script_capital(f: metrics, level, text: str) =
     if not found or not(text.len == 1): builtin::abort "expected one script capital"
     my b = glyph f em_at(f,level): first+before.len
     box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-1)}
-my open_element(f: metrics, p: frame, word: str) = case word.split ">":
+// Select actual heavy glyphs before measuring, including in scripts.
+my heavy_token(text: str) =
+    my plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ"
+    my bold = "𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁𝒂𝒃𝒄𝒅𝒆𝒇𝒈𝒉𝒊𝒋𝒌𝒍𝒎𝒏𝒐𝒑𝒒𝒓𝒔𝒕𝒖𝒗𝒘𝒙𝒚𝒛𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗𝜞𝜟𝜣𝜦𝜩𝜫𝜮𝜰𝜱𝜳𝜴𝜶𝜷𝜸𝜹𝜺𝜻𝜼𝜽𝜾𝜿𝝀𝝁𝝂𝝃𝝄𝝅𝝆𝝇𝝈𝝉𝝊𝝋𝝌𝝍𝝎𝝐𝝑𝝓𝝔𝝕"
+    my $out = ""
+    for i in 0..<text.len:
+        my ch = std::text::str::index_range_raw text i: i+1
+        my (found, before, _) = builtin::str_partition plain ch
+        my glyph = if found:
+            std::text::str::index_range_raw bold before.len: before.len+1
+        else: ch
+        &out = $out + glyph
+    $out
+my highlight_frame(p: frame, raw: str, text: str) =
+    case raw.split "'":
+        ["mpadded data-yu=",mark,""] ->
+            if text.len > 0: builtin::abort "unexpected highlight text"
+            frame {tag:"mpadded",level:next_level p,tight:false,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
+        _ -> builtin::abort "invalid highlight"
+my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
             "mi" -> raw
@@ -871,12 +913,15 @@ my open_element(f: metrics, p: frame, word: str) = case word.split ">":
             "mo form='prefix' movablelimits='false'" -> "mo"
             "mover accent='true'" -> "mover"
             "munder accentunder='true'" -> "munder"
-            _ -> raw
+            _ -> if raw.len > 20 and (std::text::str::index_range_raw raw 0 8) == "mpadded ": "mpadded" else: raw
         if p.tag == "mtable" and not (tag == "mtr"): builtin::abort "expected matrix row"
         if p.tag == "mtr" and not (tag == "mtd"): builtin::abort "expected matrix cell"
         if tag == "mtd" and not (p.tag == "mtr"): builtin::abort "unexpected matrix cell"
         if tag == "mtr" and not (p.tag == "mtable"): builtin::abort "unexpected matrix row"
-        my value = if tag == "mo": operator_glyph text else: text
+        my value =
+            if tag == "mo": operator_glyph text
+            else if heavy and (raw == "mi" or raw == "mn"): heavy_token text
+            else: text
         my level = case raw:
             "mrow displaystyle='true' scriptlevel='0'" -> 0
             "mrow displaystyle='false' scriptlevel='0'" -> 1
@@ -889,6 +934,7 @@ my open_element(f: metrics, p: frame, word: str) = case word.split ">":
             my b = text_box(f.roman, em_at f level, text)
             my atom = if raw == "mo form='prefix' movablelimits='true'": "limits" else: "op"
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
+        else if tag == "mpadded": highlight_frame p raw text
         else: open_tag f level cramped(p) tag value
         if raw == "mfrac linethickness='0'":
             frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}
@@ -916,7 +962,7 @@ my add_space(f: metrics, p: frame, units: int) =
 my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > (-1)
 // A combining accent and the preceding '>' form one grapheme.
 // Match the complete token instead of splitting that grapheme.
-my open_child(f: metrics, p: frame, word: str) =
+my open_child(f: metrics, p: frame, word: str, heavy) =
     if p.tag == "mover" and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←"):
         my mark = if word == "mo stretchy='true'>→": "→" else: "←"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
@@ -936,7 +982,7 @@ my open_child(f: metrics, p: frame, word: str) =
         my below = mark == "_" or mark == "⏟"
         if not (p.mark == "" and ((p.tag == "munder") == below)): builtin::abort "unexpected math accent"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
-    else: open_element f p word
+    else: open_element f p word heavy
 my cell(p: frame) = {
     if p.a.id < 0: builtin::abort "empty mtd"
     if p.b.id > (-1): builtin::abort "extra child in mtd"
@@ -945,9 +991,10 @@ my cell(p: frame) = {
 my dimensions(b: box) = at b.id b.width b.up + " " + b.down.show
 my blank_case(p: frame, row: frame, ancestors: list frame) =
     p.a.id < 0 and row.cols == 1 and ancestors[0].mark == "cases"
+my can_break(parent: frame, wrap, ancestors: list frame, implicit) =
+    wrap and builtin::length ancestors == (if implicit: 0 else: 1) and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
 my break_kind(parent: frame, p: frame, wrap, ancestors: list frame, implicit) =
-    my split = wrap and builtin::length ancestors == (if implicit: 0 else: 1) and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
-    if not split: "" else if is_arrow p: "rel" else if p.tag == "mo": normalize_atom parent.atom p.atom else: ""
+    if not can_break(parent, wrap, ancestors, implicit): "" else if is_arrow p: "rel" else if p.tag == "mo": normalize_atom parent.atom p.atom else: ""
 my resume_row(level, prev: frame) =
     // Keep the left context for binary/unary classification.
     frame {tag:"mrow",level:level,tight:false,a:empty,b:empty,c:empty,atom:prev.atom,mark:"",cols:0,rows:0}
@@ -969,6 +1016,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
     my $whole = empty
     my $space = 0
+    my $heavy = 0
     my $top = start "mrow" level false
     my $parents: list frame = []
     my $cells = []
@@ -993,10 +1041,22 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             "mspace width='2em'/>" -> 12
             _ -> 0
         if units > 0 and not (expects_accent parent):
-            &top = add_space f parent units
+            // A wide gap belongs to the following part. Leading, trailing
+            // and nested spaces stay inside their original box.
+            if units == 12 and can_break(parent, wrap, $parents, $implicit) and i+1 < count and not closes_next(parent.tag, words, i, count):
+                &whole = prefix_box $whole $space parent
+                &parts = $parts + break_info height parent "wide" 2000
+                &space = 2000
+                &top = resume_row level parent
+            else: &top = add_space f parent units
             next
         my closing = closes parent.tag word
-        my p = if closing: parent else: open_child f parent word
+        my p = if closing: parent else: open_child(f, parent, word, $heavy > 0)
+        if p.tag == "mpadded":
+            // Only the mark survives reducing the child into its frame.
+            case p.mark.split " ":
+                [_,_,_,_,_,_,_,"1"] -> &heavy = if closing: $heavy-1 else: $heavy+1
+                _ -> ()
         if not closing and not closes_next(p.tag, words, i, count):
             &parents = [parent] + $parents
             &top = p

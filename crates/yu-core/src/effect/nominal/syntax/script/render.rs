@@ -698,13 +698,16 @@ impl Driver<'_> {
                     let Data::Record(Some(name), fields) = self.expr(env, &expr)? else {
                         return Err(mismatch(&expr));
                     };
-                    let Some(Data::Scalar(Base::Str, value)) = fields.get("mathml") else {
-                        return Err(mismatch(&expr));
-                    };
                     if name != "math" {
                         return Err(mismatch(&expr));
                     }
-                    value.clone()
+                    // A partially applied function can return an inferred
+                    // field. Constrain it just like a direct string operand.
+                    fields
+                        .get("mathml")
+                        .ok_or_else(|| mismatch(&expr))?
+                        .clone()
+                        .require(Base::Str, &expr)?
                 }
             });
         }

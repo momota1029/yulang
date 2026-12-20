@@ -62,7 +62,7 @@ impl Edition {
                 Draw::Object(id, x, y, size, _) => {
                     let scale = size / 1000.;
                     self.scene
-                        .visit_placed(*id, [*x, *y], scale, |x, y, mark| match mark {
+                        .visit_placed(*id, [*x, *y], scale, |x, y, mark, _| match mark {
                             Mark::Text(i, n) => {
                                 let (_, text, run) = &self.texts.runs[i];
                                 layer.text(x, y, n as f32 * scale, &run.glyphs, text);
