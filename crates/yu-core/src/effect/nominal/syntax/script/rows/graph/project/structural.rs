@@ -239,7 +239,7 @@ impl Symbols {
                     self.packets(rows, &mut children)
                 )
             }
-            Ty::List(center, item, b) => {
+            Ty::List(center, item, b, _) => {
                 children.push(self.ty(item));
                 format!("(.list {center} {})", upper(b))
             }

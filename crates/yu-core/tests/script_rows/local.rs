@@ -34,7 +34,7 @@ run 7"#;
     let schemes = [
         ("branch", "list int [relay, 'r] -> ['r] list int"),
         ("send", "'a -> [relay] 'a"),
-        ("work", "int -> [relay] list int"),
+        ("work", "int -> [relay] array int"),
         ("run", "int -> list int"),
     ];
     check(source.strip_suffix("\nrun 7").unwrap(), &schemes);

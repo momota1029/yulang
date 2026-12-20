@@ -214,7 +214,7 @@ impl Plan {
 
 impl Ty {
     fn formals<'a>(&'a self, vars: &mut HashMap<Id, (usize, &'a Permission)>) {
-        if let Self::List(_, item, _) | Self::Enum(_, item) = self {
+        if let Self::List(_, item, _, _) | Self::Enum(_, item) = self {
             item.formals(vars);
         }
         if let Self::Union(parts) = self {

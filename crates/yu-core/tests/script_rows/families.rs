@@ -46,7 +46,7 @@ our run n x = h n (work x)"
         ),
         ("put", "'a -> [state 'a] ()"),
         ("get", "() -> [state 'a] 'a"),
-        ("work", "'a -> [state('a | 'b)] list 'b"),
+        ("work", "'a -> [state('a | 'b)] array 'b"),
         ("run", "'a -> 'b -> list ('a | 'b)"),
     ];
     check(&src, &expected);
@@ -216,7 +216,7 @@ say vals()"#
         &[
             ("through", "() -> [esc int] str"),
             ("bad", "() -> int | str"),
-            ("vals", "() -> list (int | str)"),
+            ("vals", "() -> array (int | str)"),
         ],
     );
     let mut output = Vec::new();

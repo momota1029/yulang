@@ -859,10 +859,12 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         }
     } else if let Some(item) = list_item(d, ty) {
         g.pin_list(id, item, input);
+        g.set_container(id, ty);
     } else if let Ok(arg) = d.annotation_list_argument(ty) {
         let center = g.port();
         annotate_value(d, g, center, &one(&arg, K::TypeExpression).ok()?, input)?;
         g.bind_list(id, center, input);
+        g.set_container(id, ty);
     } else if let Some(closed) = d.attached.closed_structure(ty, d.link) {
         let tuple = g.port();
         let mut fields = Product::new();
@@ -999,6 +1001,7 @@ fn annotate_parameter(
             None => g.port(),
         };
         g.bind_list(id, center, true);
+        g.set_container(id, ty);
     } else if let Some((row, base)) = d.reference_annotation(ty) {
         let (_, latent) = g.annotate_reference(id, Some(base));
         if let Some(row) = row {
@@ -1131,6 +1134,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 if let Some(key) = key {
                     return self.constructor(key).map(Reference::Port);
                 }
+                if self.d.lib.standard_entry
+                    && let Some(f) = super::super::dense::Function::lookup(name)
+                {
+                    return Some(Reference::Port(self.g.numeric(f)));
+                }
                 if !self.d.lib.exports.opens_constructor(name)
                     && !self.d.lib.escapes.handlers.contains_key(name)
                     && !self.d.shapes.contains_key(name)
@@ -1192,7 +1200,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     };
                     self.g.flow(value, center);
                 }
-                Some(self.g.list(center, true))
+                Some(self.g.sequence(center, true, Container::Literal))
             }
             K::LambdaExpression => {
                 if let Err(e) = lambda::validate(n) {

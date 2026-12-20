@@ -421,7 +421,7 @@ impl Boundary {
             match t {
                 Ty::Packed(_) => false,
                 Ty::Output(ids, _) => !ids.is_empty(),
-                Ty::List(_, item, _) | Ty::Enum(_, item) => open(item),
+                Ty::List(_, item, _, _) | Ty::Enum(_, item) => open(item),
                 Ty::Union(parts) => parts.iter().any(open),
                 Ty::Product(fields, _) => fields.values().any(open),
                 Ty::Arrow(..) | Ty::Input(..) => true,
@@ -502,6 +502,11 @@ impl Boundary {
                     .push(carrier);
             }
         }
+        let order: PortMap<_> = g
+            .dense_ops
+            .iter()
+            .map(|&(a, b, c, _)| (c, (a, b)))
+            .collect();
         let roles = g
             .operators
             .iter()
@@ -523,7 +528,18 @@ impl Boundary {
                 {
                     return None;
                 }
+                let operands = order.get(&carrier).and_then(|&(a, b)| {
+                    if lower != Bound::NEVER || !structures.is_empty() || inputs.len() > 2 {
+                        return None;
+                    }
+                    let parameter = |i| match self.scalar(g, i).0.as_slice() {
+                        [x] if inputs.contains(x) => Some(*x),
+                        _ => None,
+                    };
+                    Some((parameter(a)?, parameter(b)?))
+                });
                 Some(Requirement {
+                    operands,
                     sites: g.operator_sites.get(&carrier).cloned().unwrap_or_default(),
                     carrier,
                     op,
@@ -1077,7 +1093,7 @@ impl Boundary {
                     vars.push(center);
                 }
             }
-            Ty::List(center, Box::new(item), upper)
+            Ty::List(center, Box::new(item), upper, g.family(i))
         } else if let Some(fields) = g.products.get(&i) {
             if pos && let Some(source) = self.shared.record_source(g, i) {
                 let ty = Ty::Output(vec![source], Bound::default());

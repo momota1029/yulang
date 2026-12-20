@@ -97,7 +97,7 @@ impl Graph {
             return None;
         }
         let (out, item) = match &**result {
-            Ty::List(id, t, None) if self.lists.get(&b.output) == Some(id) => (*id, &**t),
+            Ty::List(id, t, None, _) if self.lists.get(&b.output) == Some(id) => (*id, &**t),
             t => (b.output, t),
         };
         let Ty::Output(vars, Bound::NEVER) = item else {

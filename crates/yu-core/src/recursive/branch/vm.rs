@@ -290,7 +290,7 @@ impl Program {
                 }
                 true
             }
-            Step::List(ref op) => op.valid(&mask, &list),
+            Step::List(ref mut op) => op.valid(&mask, &list),
             Step::Primitive(ref call) => call.valid(&mask, &kind),
             Step::Match {
                 input,

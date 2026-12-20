@@ -403,7 +403,13 @@ impl Driver<'_> {
         }
     }
 
-    pub(super) fn cell(&mut self, value: &Data, site: &Node, initializer: &Node) -> Check<Data> {
+    pub(super) fn cell(
+        &mut self,
+        value: &Data,
+        site: &Node,
+        initializer: &Node,
+        annotation: Option<&Node>,
+    ) -> Check<Data> {
         let owner = Rc::downgrade(&self.region);
         // Allocate the solved row width before the first read, even
         // when no iteration executes. A computed list keeps its slots.
@@ -416,6 +422,9 @@ impl Driver<'_> {
         } else {
             self.cell_snapshot(value, site)?
         };
+        if let Some(ty) = annotation {
+            self.arrays.annotation(&slots, ty, site, true);
+        }
         let id = self.next_cell;
         self.next_cell += 1;
         Ok(Data::Cell(Rc::new(Reference {

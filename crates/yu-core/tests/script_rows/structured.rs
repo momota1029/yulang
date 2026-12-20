@@ -118,7 +118,7 @@ our g ()=q {{v:rb,}}"
 fn weak_structure_preserves_positions_centers_and_enum_payloads() {
     for (x, y, ty) in [
         ("(1,true)", "(false,false)", "() -> (int | bool, bool)"),
-        ("[[1]]", "[[true]]", "() -> list (list (int | bool))"),
+        ("[[1]]", "[[true]]", "() -> array (array (int | bool))"),
     ] {
         let src = format!("{TWO}our f ()=p {x}\nour g ()=q {y}");
         check(&src, &[("f", ty), ("g", ty)]);

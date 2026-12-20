@@ -487,9 +487,9 @@ impl Driver<'_> {
                 let mut v = self.error_constructor(env, &body, result.as_ref())?;
                 v = self.restrict_binding(v, &body, env);
                 self.stored.bind(node, &v, &self.weak);
-                if let Some(t) = result {
-                    if self.reference_checks.contains(&t)
-                        && let Some(contents) = self.local_reference_contents(&t)
+                if let Some(ref t) = result {
+                    if self.reference_checks.contains(t)
+                        && let Some(contents) = self.local_reference_contents(t)
                     {
                         if !matches!(v, Data::Never(_)) {
                             if let Some((annotation, bases)) = contents {
@@ -503,7 +503,7 @@ impl Driver<'_> {
                             }
                         }
                     } else {
-                        v = self.expect(v, &t, &body)?;
+                        v = self.expect(v, t, &body)?;
                     }
                 }
                 if alias {
@@ -511,7 +511,16 @@ impl Driver<'_> {
                         return Err(mismatch(&id));
                     }
                 } else if name.starts_with('$') {
-                    v = self.cell(&v, &id, &body)?;
+                    v = self.cell(&v, &id, &body, result.as_ref())?;
+                } else if let Some(ty) = result.as_ref()
+                    && self.is_list_annotation(ty)
+                    && identifier(ty).as_deref() != Ok("array")
+                    && matches!(v, Data::Sequence(_) | Data::Columns(_))
+                {
+                    // A widening binding must not erase an alias's array
+                    // interface. Give this name its own register only.
+                    v = self.snapshot(&v, &id)?;
+                    self.arrays.annotation(&v, ty, &id, true);
                 }
                 v
             }

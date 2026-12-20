@@ -173,7 +173,7 @@ fn tokens(ty: &Ty, out: &mut Vec<String>) {
             tokens(x, out);
             tokens(y, out);
         }
-        Ty::List(i, x, b) => {
+        Ty::List(i, x, b, _) => {
             out.push(format!("(.list {i},{})", cap(*b)));
             tokens(x, out);
         }

@@ -93,7 +93,7 @@ impl Uses {
             }
             Ty::Output(ids, _) => self.position(ids),
             Ty::Input(id, _) => self.position(&[*id]),
-            Ty::List(center, item, _) => {
+            Ty::List(center, item, _, _) => {
                 self.position(&[*center]);
                 self.visit(item);
             }

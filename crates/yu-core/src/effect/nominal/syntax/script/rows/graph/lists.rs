@@ -72,7 +72,7 @@ impl Graph {
 
     pub fn empty_literal(&mut self) -> Id {
         let center = self.port();
-        let id = self.list(center, true);
+        let id = self.sequence(center, true, Container::Array);
         self.general_empty(id);
         id
     }
@@ -162,6 +162,7 @@ impl Graph {
                         #[cfg(test)]
                         self.reads.push((source, key.port, item));
                     }
+                    self.sequence_consumers.insert(source);
                     equations.push_back((element, item));
                     // The skeleton only determines the shape. Attach
                     // the demand at this particular receiver, so width
@@ -303,6 +304,7 @@ impl Graph {
     }
 
     pub fn bind_list(&mut self, id: Id, center: Id, provided: bool) {
+        self.containers.entry(id).or_insert(Container::List);
         self.lists.insert(id, center);
         self.list_sites.insert(id, provided);
     }
@@ -347,8 +349,14 @@ impl Centers {
                     self.parent.insert(x.max(y), x.min(y));
                     // ListFlow.invariant. Upper bounds travel backwards
                     // through both endpoints, even after reopening.
-                    g.flow(x, y);
-                    g.flow(y, x);
+                    let (forward, backward) =
+                        super::super::super::arrays::Variance::directions(g.family(from).mode());
+                    if forward {
+                        g.flow(x, y);
+                    }
+                    if backward {
+                        g.flow(y, x);
+                    }
                 }
                 return Some(());
             }

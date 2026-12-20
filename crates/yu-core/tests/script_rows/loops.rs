@@ -80,7 +80,7 @@ catch go():
     _ -> 2"#;
     check(
         src,
-        &[("src", "() -> [loop] list int"), ("go", "() -> [loop] ()")],
+        &[("src", "() -> [loop] array int"), ("go", "() -> [loop] ()")],
     );
     assert_eq!(compile(src).run(&mut Vec::new(), 32).unwrap(), ["1"]);
 }
@@ -271,7 +271,7 @@ fn local_column_plans_share_one_center_across_writes() {
     my pairs t = {my empty=[]; my $v=empty; &v=[(t,())]; $v}
     pairs x
 run 1"#;
-    check(src, &[("run", "'a -> list ('a, ())")]);
+    check(src, &[("run", "'a -> array ('a, ())")]);
     assert_eq!(
         compile(src).run(&mut Vec::new(), 128).unwrap(),
         ["[(1, ())]"]

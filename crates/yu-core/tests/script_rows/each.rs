@@ -171,7 +171,7 @@ b()";
                 "inside",
                 "(() -> ['e[nondet]] 'a) -> ['e] list 'b where 'a: Fold(item = 'b)",
             ),
-            ("choose", "() -> [nondet] list int"),
+            ("choose", "() -> [nondet] array int"),
             ("a", "() -> [nondet] list int"),
             ("b", "() -> list int"),
             (

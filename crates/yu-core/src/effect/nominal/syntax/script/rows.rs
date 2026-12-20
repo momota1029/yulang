@@ -1,6 +1,7 @@
 //! §4.7, §5.5c, §10.24. Infer open functions before specialization.
 //! In an SCC all references use the same monomorphic ports. References
 //! from later components open a fresh copy of the solved interface.
+use super::arrays::Container;
 use super::{
     bindings::{Definition, Param},
     *,
@@ -277,6 +278,9 @@ impl Selector {
 
 #[derive(Debug)]
 struct Requirement {
+    // Scalar bounds are sets. A reopened matrix multiplication still
+    // needs the original left and right parameter, including repeats.
+    operands: Option<(Id, Id)>,
     sites: Vec<arithmetic::Site>,
     carrier: Id,
     op: Arithmetic,
@@ -300,7 +304,7 @@ enum Ty {
     Input(Id, Option<Bound>),
     Output(Vec<Id>, Bound),
     Union(Vec<Ty>),
-    List(Id, Box<Ty>, Option<Bound>),
+    List(Id, Box<Ty>, Option<Bound>, Container),
     Enum(Head, Box<Ty>),
     Packed(graph::Packed),
     Arrow(Arc<Ty>, Arc<ArrowRows>, Arc<Ty>),
@@ -594,7 +598,7 @@ impl Scheme {
         let value = self.open(g, false, site);
         g.instantiated(value);
         if self.captures.is_none()
-            && let Ty::List(i, item, None) = &self.ty
+            && let Ty::List(i, item, None, _) = &self.ty
             && matches!(item.as_ref(),Ty::Output(vars,Bound::NEVER) if vars == &[*i])
         {
             g.general_empty(value);
@@ -637,6 +641,11 @@ impl Scheme {
             } else {
                 carrier
             };
+            if let Some((a, b)) = demand.operands {
+                let left = instance.value(g, a);
+                let right = instance.value(g, b);
+                g.dense_ops.push((left, right, carrier, demand.op));
+            }
             g.request(carrier, result, demand.op);
         }
         let first_slot = g.elements.len();
@@ -866,7 +875,7 @@ impl Instance<'_> {
                 };
                 g.variant(head.clone(), value, pos)
             }
-            Ty::List(i, item, upper) => {
+            Ty::List(i, item, upper, kind) => {
                 let center = if let Some(&id) = self.lists.get(i) {
                     id
                 } else {
@@ -898,7 +907,7 @@ impl Instance<'_> {
                     let required = self.open(g, item, false);
                     g.flow(center, required);
                 }
-                g.list(center, pos)
+                g.sequence(center, pos, *kind)
             }
             Ty::Union(parts) => {
                 let result = g.port();

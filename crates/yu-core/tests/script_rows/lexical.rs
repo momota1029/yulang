@@ -83,7 +83,7 @@ our total_amount(action: [amount] _) =
         amount::coin(), k -> loop(n, k n)
         v -> v
     [loop(1, action), loop(2, action)]",
-        &[("total_amount", "'a [amount, 'r] -> ['r] list 'a")],
+        &[("total_amount", "'a [amount, 'r] -> ['r] array 'a")],
     );
 }
 

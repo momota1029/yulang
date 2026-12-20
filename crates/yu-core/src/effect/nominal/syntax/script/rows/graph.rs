@@ -176,6 +176,8 @@ pub(super) struct Graph {
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.
     lists: PortMap<Id>,
+    containers: PortMap<Container>,
+    pub(super) dense_ops: Vec<(Id, Id, Id, Arithmetic)>,
     variants: PortMap<(Head, Id)>,
     // Receivers.construct_valid. A projected constructor whose entire
     // argument tuple consists of closed nominal types has no scalar,
@@ -200,6 +202,7 @@ pub(super) struct Graph {
     pub display_sites: Vec<Node>,
     pub keyed_sites: Vec<Node>,
     list_sites: PortMap<bool>,
+    sequence_consumers: PortSet,
     pub general_empty: HashSet<Id>,
     pub locals: HashMap<Id, Rc<stored::Local>>,
     early_results: Vec<(Id, Id)>,
@@ -501,6 +504,7 @@ impl Graph {
         };
         self.operator_sites
             .insert(carrier, vec![arithmetic::Site::Operation(site)]);
+        self.dense_ops.push((a, b, carrier, op));
         self.request(carrier, out, op);
         Some(if op == Arithmetic::Eq {
             self.literal(Bound::scalar(Base::Bool))
@@ -985,7 +989,7 @@ impl Graph {
         if !self.resolve_operators()? {
             return Some(false);
         }
-        let ok = self.solve_bounds()?;
+        let ok = self.solve_bounds()? && self.numeric_elements();
         // Another default may have introduced a demand since the cut.
         if ok && self.product_bounds.keys().any(|&to| !self.free_leaf(to)) {
             return None;
@@ -1012,6 +1016,9 @@ impl Graph {
         // First close the *shape* equations. Do not unfold a recursive
         // arrow, and never equate its two endpoints' effect rows.
         self.split_join_bounds();
+        if !self.prepare_dense() {
+            return Some(false);
+        }
         self.split_operator_bounds()?;
         let mut shapes = shape::Classes::new(
             self.ports.iter().map(|p| p.arrow),
@@ -1035,6 +1042,7 @@ impl Graph {
         self.operators.retain(|&(_, out, op)| {
             if op == Arithmetic::Add && shapes.list(out).is_some() {
                 self.list_sites.entry(out).or_insert(false);
+                self.containers.insert(out, Container::List);
                 false
             } else {
                 true
@@ -1046,6 +1054,7 @@ impl Graph {
         }
         let mut incoming = Incoming::new(self.ports.len());
         let mut centers = lists::Centers::default();
+        let mut sequence_edges = Vec::new();
         let mut enum_sources = PortMap::<Vec<Id>>::default();
         let mut reference_payloads = PortSet::default();
         while let Some((s, t)) = self.pending.pop_front() {
@@ -1076,6 +1085,7 @@ impl Graph {
                 self.flow(a.output, b.output);
                 self.forward(a.latent, b.latent);
             } else if let Some(element) = shapes.list(class[s]) {
+                sequence_edges.push((s, t));
                 centers.align(self, s, t, element, &mut class, shapes.len())?;
             } else if let Some((head, item)) = shapes.variant(class[s]) {
                 // A closed nominal payload can flow unchanged. The target
@@ -1110,6 +1120,9 @@ impl Graph {
             }
         }
         centers.finish(self);
+        if !self.resolve_families(sequence_edges) {
+            return Some(false);
+        }
         // An input is forced to be an enum only by a demand downstream.
         // A sibling alternative sharing its shape supplies no such proof.
         if !enum_sources.is_empty() {
@@ -1277,6 +1290,7 @@ impl Graph {
         Some(true)
     }
 }
+mod arrays;
 mod casts;
 #[cfg(test)]
 mod certificate;

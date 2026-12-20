@@ -25,6 +25,7 @@ impl Scheme {
     fn display_names(&self) -> Names {
         let mut names = Names {
             weak: self.stored.is_some(),
+            binding: !matches!(self.ty, Ty::Arrow(..)),
             weak_names: self.weak_names.clone(),
             parameters: self.has_origins.then(HashSet::new),
             ..Names::default()
@@ -93,7 +94,7 @@ impl Scheme {
             if let Some(key) = &demand.key {
                 for (actual, invariant) in &key.consumed {
                     let actual = match actual.as_ref() {
-                        Ty::List(_, element, _) if *invariant => element.as_ref(),
+                        Ty::List(_, element, _, _) if *invariant => element.as_ref(),
                         ty => ty,
                     };
                     if let Ty::Output(vars, Bound::NEVER) = actual {
@@ -283,6 +284,7 @@ fn together(ids: &[Id], inputs: &[Id]) -> bool {
 
 #[derive(Default)]
 struct Names {
+    binding: bool,
     weak: bool,
     weak_names: Box<[Id]>,
     multiple_replies: bool,
@@ -291,6 +293,7 @@ struct Names {
     derived: HashSet<Id>,
     live: HashSet<Id>,
     parameters: Option<HashSet<Id>>,
+    heads: HashMap<Id, String>,
     values: HashMap<Id, String>,
     tails: HashMap<Id, String>,
     consumers: HashSet<Id>,
@@ -366,7 +369,7 @@ impl Names {
             Ty::Output(ids, _) => self.live.extend(ids),
             Ty::Packed(_) => (),
             Ty::Enum(_, item) => self.observe(item),
-            Ty::List(center, item, _) => {
+            Ty::List(center, item, _, _) => {
                 if let Some(public) = &mut self.parameters {
                     public.insert(*center);
                 }
@@ -391,33 +394,36 @@ impl Names {
     }
 
     fn value(&mut self, i: Id) -> String {
+        self.value_name(i, false)
+    }
+    fn value_name(&mut self, i: Id, suspended: bool) -> String {
         let i = self.aliases.get(&i).copied().unwrap_or(i);
         if let Some(name) = self.nominals.get(&i) {
             return name.to_string();
         }
-        let n = self.values.len();
-        self.values
-            .entry(i)
-            .or_insert_with(|| {
-                let letters: &[u8] = match (self.consumers.is_empty(), self.arguments.is_empty()) {
-                    (true, true) => b"abcdfghijklmnopqrstuvwxyz",
-                    (false, true) => b"abcfghijklmnopqrstuvwxyz",
-                    (true, false) => b"abcdfghijklmnopqstuvwxyz",
-                    (false, false) => b"abcfghijklmnopqstuvwxyz",
-                };
-                let letter = letters[n % letters.len()] as char;
-                let mark = if self.weak || self.weak_names.binary_search(&i).is_ok() {
-                    "_"
-                } else {
-                    ""
-                };
-                if n < letters.len() {
-                    format!("'{mark}{letter}")
-                } else {
-                    format!("'{mark}{letter}{}", n / letters.len())
-                }
-            })
-            .clone()
+        if let Some(name) = self.values.get(&i) {
+            return name.clone();
+        }
+        let name = self.fresh(suspended || self.weak || self.weak_names.binary_search(&i).is_ok());
+        self.values.insert(i, name.clone());
+        name
+    }
+
+    fn fresh(&self, weak: bool) -> String {
+        let n = self.heads.len() + self.values.len();
+        let letters: &[u8] = match (self.consumers.is_empty(), self.arguments.is_empty()) {
+            (true, true) => b"abcdfghijklmnopqrstuvwxyz",
+            (false, true) => b"abcfghijklmnopqrstuvwxyz",
+            (true, false) => b"abcdfghijklmnopqstuvwxyz",
+            (false, false) => b"abcfghijklmnopqstuvwxyz",
+        };
+        let letter = letters[n % letters.len()] as char;
+        let mark = if weak { "_" } else { "" };
+        if n < letters.len() {
+            format!("'{mark}{letter}")
+        } else {
+            format!("'{mark}{letter}{}", n / letters.len())
+        }
     }
 
     fn tail(&mut self, i: Id) -> String {
@@ -659,7 +665,7 @@ impl Names {
                     let mut params = Vec::new();
                     for (slot, arg) in items.values().enumerate() {
                         if layout.in_list(slot)
-                            && let Ty::List(_, item, _) = arg
+                            && let Ty::List(_, item, _, _) = arg
                         {
                             params.push(self.ty(item));
                         } else if layout.rows.get(slot) == Some(&true)
@@ -714,10 +720,22 @@ impl Names {
             {
                 head.name.to_string()
             }
-            Ty::List(_, item, _) | Ty::Enum(_, item) => {
+            Ty::List(center, item, None, Container::Literal) if self.binding => {
+                // The constructor and its argument are separate unknowns (§4b.1).
+                let fresh = self.fresh(true);
+                let head = self.heads.entry(*center).or_insert(fresh).clone();
+                let mut element = self.ty(item);
+                if matches!(item.as_ref(),Ty::Output(vars,lower) if vars.is_empty() && *lower!=Bound::NEVER)
+                {
+                    element = format!("{element} | {}", self.value_name(*center, true));
+                }
+                format!("(array | {head})({element})")
+            }
+            Ty::List(_, item, _, _) | Ty::Enum(_, item) => {
                 let name = match t {
                     Ty::Enum(head, _) => &*head.name,
-                    _ => "list",
+                    Ty::List(_, _, _, kind) => kind.name(),
+                    _ => unreachable!(),
                 };
                 let text = self.ty(item);
                 if matches!(

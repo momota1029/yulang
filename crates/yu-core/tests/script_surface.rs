@@ -103,8 +103,8 @@ our forced() = {my x = [give(do)]; say x; x*2}
     assert_eq!(
         types,
         [
-            ("ignored".into(), Some("() -> list int".into())),
-            ("forced".into(), Some("() -> [out] list int".into())),
+            ("ignored".into(), Some("() -> array int".into())),
+            ("forced".into(), Some("() -> [out] array int".into())),
         ]
     );
     let mut out = Vec::new();

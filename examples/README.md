@@ -46,6 +46,25 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
 
+## 直交する説明変数で回帰係数を求める
+
+```sh
+target/debug/yulang run examples/14_orthogonal_regression.yu
+```
+
+[16 行の例](14_orthogonal_regression.yu) は、切片、説明変数 `u`、`v` の順に
+列を並べる。列はどの二つを選んでも内積が 0 で、各列の二乗和は 16 になる。
+そのため各列 `x` の係数は `(dot x response) / (dot x x)` で個別に求められる。
+列が直交しない表では、この計算で一般の最小二乗解は求まらない。
+
+`design * beta` が予測値のベクトルになる。観測値との差をとり、残差同士の内積を
+行数で割ると、学習に使った行での平均二乗誤差が得られる。出力はどちらも有理数である。
+
+```text
+vec [2/1, 3/1, -1/1]
+1/1
+```
+
 ## ファイルを読み、集計と編集を試す
 
 ```sh
