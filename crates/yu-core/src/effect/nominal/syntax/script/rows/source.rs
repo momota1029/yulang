@@ -284,6 +284,7 @@ impl Driver<'_> {
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, mut g: Graph) {
         self.representations.extend(g.take_representations());
+        super::graph::merge_float_cells(&mut self.float_cells, g.float_cells.drain());
         self.column_plans.extend(g.take_column_plans());
         self.representation_calls.extend(g.inner_calls);
         self.stored.lambdas.extend(g.lambda_slots);

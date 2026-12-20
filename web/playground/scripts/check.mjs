@@ -770,6 +770,19 @@ assert.ok(Buffer.from(removedType).subarray(removedEdit.error.start, removedEdit
 assert.deepEqual(edit(refStart, refStart + "ref".length, "ref").types, referenceControl.types);
 
 // A dormant read still resolves its sigil against the checked lexical scope.
+const inferredFloatReference = run(String.raw`pub example(flag: bool) = {
+    my $r = {say "init"; 9007199254740993}
+    my &alias = &r
+    my before = $r.show
+    if flag: &alias = {say "write"; 2.5}
+    (before, $r)
+}
+example(false)
+example(true)`);
+assert.equal(inferredFloatReference.error, null);
+assert.deepEqual(inferredFloatReference.roots, ['("9007199254740992.0", 9007199254740992.0)', '("9007199254740992.0", 2.5)']);
+assert.equal(inferredFloatReference.stdout, "init\ninit\nwrite\n");
+
 const dormantReference = "// 編集 🦋\nmy $x = 7\nour dormant() = &x\n7";
 const dormantValid = run(dormantReference);
 assert.equal(dormantValid.error, null);

@@ -893,3 +893,32 @@ sample 4"#;
         );
     }
 }
+
+#[test]
+fn inferred_float_reference_rounds_once_at_initialization() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"pub example(flag: bool) = {
+    my $r = {say "init"; 9007199254740993}
+    my &alias = &r
+    my before = $r.show
+    if flag: &alias = {say "write"; 2.5}
+    (before, $r)
+}
+example(false)
+example(true)"#;
+    for source in [
+        source.to_owned(),
+        source.replace("my $r =", "my $r: float ="),
+    ] {
+        let script = lib.compile_script(source.into()).unwrap();
+        let mut stdout = Vec::new();
+        assert_eq!(
+            script.run(&mut stdout, 128).unwrap(),
+            [
+                r#"("9007199254740992.0", 9007199254740992.0)"#,
+                r#"("9007199254740992.0", 2.5)"#,
+            ]
+        );
+        assert_eq!(stdout, b"init\ninit\nwrite\n");
+    }
+}

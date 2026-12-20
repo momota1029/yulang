@@ -198,6 +198,7 @@ pub(super) struct Graph {
     pub field_checks: Vec<Node>,
     pub field_uses: HashMap<Id, Vec<Id>>,
     pub reference_checks: Vec<Node>,
+    pub float_cells: rustc_hash::FxHashMap<Node, bool>,
     pub column_plans: Vec<(Node, RowShape)>,
     assumed: prerequisites::Assumptions,
     pub product_error: Option<ProductError>,
@@ -1379,5 +1380,17 @@ mod alignment_tests {
             assert!(!incoming.insert(s, t));
         }
         assert_eq!(incoming.edges().collect::<HashSet<_>>(), edges.into());
+    }
+}
+
+pub(in super::super) fn merge_float_cells(
+    plans: &mut rustc_hash::FxHashMap<Node, bool>,
+    incoming: impl IntoIterator<Item = (Node, bool)>,
+) {
+    for (site, float) in incoming {
+        plans
+            .entry(site)
+            .and_modify(|old| *old &= float)
+            .or_insert(float);
     }
 }

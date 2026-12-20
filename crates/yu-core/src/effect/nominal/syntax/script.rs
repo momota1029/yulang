@@ -1278,6 +1278,7 @@ struct Driver<'a> {
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
     field_checks: rustc_hash::FxHashSet<Node>,
     reference_checks: rustc_hash::FxHashSet<Node>,
+    float_cells: rustc_hash::FxHashMap<Node, bool>,
     column_plans: rustc_hash::FxHashMap<Node, lists::RowShape>,
     buffered_plans: rustc_hash::FxHashMap<Node, bool>,
     method_plans: rustc_hash::FxHashMap<Node, usize>,

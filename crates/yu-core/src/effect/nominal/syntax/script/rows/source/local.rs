@@ -341,6 +341,7 @@ impl Graph {
     fn take_plans(&mut self, mut source: Self) {
         self.inner_representations
             .extend(source.take_representations());
+        super::super::graph::merge_float_cells(&mut self.float_cells, source.float_cells.drain());
         self.column_plans.extend(source.take_column_plans());
         self.inner_calls.extend(source.inner_calls);
         self.lambda_slots.extend(source.lambda_slots);

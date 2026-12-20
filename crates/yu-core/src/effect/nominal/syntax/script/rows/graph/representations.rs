@@ -92,7 +92,9 @@ impl Graph {
     pub(in super::super) fn prepare_dispatch(&mut self, open: bool) -> Option<Arc<Cache>> {
         let sites = std::mem::take(&mut self.representation_sites);
         let links = std::mem::take(&mut self.representation_links);
-        if sites.is_empty() && links.is_empty() {
+        let dispatch = !sites.is_empty() || !links.is_empty();
+        let cells = !open && !self.reference_centers.is_empty();
+        if !dispatch && !cells {
             return None;
         }
         let has_wide = self
@@ -102,6 +104,22 @@ impl Graph {
         // DispatchTransport.Cold.skip is local. Keep exclusion bits
         // when a later body can add a hit of its own.
         let active = has_wide || links.iter().any(|(_, l)| l.downstream());
+        let float_cells = cells
+            && self
+                .ports
+                .iter()
+                .any(|p| p.lower.scalars.contains(Base::Float));
+        if cells && !float_cells {
+            merge_float_cells(
+                &mut self.float_cells,
+                self.reference_centers
+                    .iter()
+                    .map(|(site, _)| (site.clone(), false)),
+            );
+        }
+        if !dispatch && !float_cells {
+            return None;
+        }
         if !open && !active {
             #[cfg(test)]
             observations::record(self, None);
@@ -110,7 +128,12 @@ impl Graph {
         let after = transpose(self);
         let base = Table::build(self, &after);
         #[cfg(test)]
-        let snapshot = observations::record(self, Some(&base));
+        let snapshot = dispatch
+            .then(|| observations::record(self, Some(&base)))
+            .flatten();
+        if float_cells {
+            self.plan_float_references(&after, &base);
+        }
         if has_wide {
             self.inner_representations.extend(
                 sites
@@ -151,6 +174,72 @@ impl Graph {
                     .collect(),
             })
         })
+    }
+
+    // A local reference owns one storage layout.
+    // Do not choose it from the initializer alone, or from an open result with
+    // only one currently visible alternative.
+    fn plan_float_references(&mut self, after: &[Vec<Id>], base: &Table) {
+        let mut blocked = vec![false; self.ports.len()];
+        let mut todo = Vec::new();
+        let mut forbid = |i| {
+            if !std::mem::replace(&mut blocked[i], true) {
+                todo.push(i);
+            }
+        };
+        self.mark_interface(
+            self.members.iter().chain(&self.projections).copied(),
+            |i, pos| {
+                if !pos && !self.ports[i].annotated {
+                    forbid(i);
+                }
+            },
+        );
+        for (i, port) in self.ports.iter().enumerate() {
+            if !self.leaf(i)
+                || self.product_bounds.contains_key(&i)
+                || (port.before.is_empty() && port.lower == Bound::NEVER)
+            {
+                forbid(i);
+            }
+        }
+        while let Some(i) = todo.pop() {
+            for &to in &after[i] {
+                if !std::mem::replace(&mut blocked[to], true) {
+                    todo.push(to);
+                }
+            }
+        }
+
+        // The dispatch hit can come from an assumed alternative. A cell
+        // additionally needs an actual float producer. Dispatch's exclusion
+        // bits have already ruled out every incompatible actual lower bound.
+        let mut actual_float = vec![false; self.ports.len()];
+        for (i, port) in self.ports.iter().enumerate() {
+            if !blocked[i] && port.lower == Bound::scalar(Base::Float) {
+                actual_float[i] = true;
+                todo.push(i);
+            }
+        }
+        while let Some(i) = todo.pop() {
+            for &to in &after[i] {
+                if !blocked[to] && !std::mem::replace(&mut actual_float[to], true) {
+                    todo.push(to);
+                }
+            }
+        }
+        let plans = self
+            .reference_centers
+            .iter()
+            .map(|(site, i)| {
+                let center = self.value_root(*i);
+                (
+                    site.clone(),
+                    !blocked[*i] && actual_float[center] && base.get(center) == Some(Base::Float),
+                )
+            })
+            .collect::<Vec<_>>();
+        merge_float_cells(&mut self.float_cells, plans);
     }
 
     pub(in super::super) fn take_representations(&mut self) -> Vec<(Node, Base)> {

@@ -28,6 +28,7 @@ impl Prelude {
             statements: Default::default(),
             field_checks: Default::default(),
             reference_checks: Default::default(),
+            float_cells: Default::default(),
             column_plans: Default::default(),
             buffered_plans: Default::default(),
             method_plans: Default::default(),
@@ -203,6 +204,7 @@ impl Driver<'_> {
             && self.call_plans.is_empty()
             && self.field_checks.is_empty()
             && self.reference_checks.is_empty()
+            && self.float_cells.is_empty()
             && self.column_plans.is_empty()
             && self.buffered_plans.is_empty()
             && self.method_plans.is_empty()

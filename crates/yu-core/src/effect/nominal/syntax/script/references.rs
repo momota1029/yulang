@@ -414,6 +414,16 @@ impl Driver<'_> {
         annotation: Option<&Node>,
     ) -> Check<Data> {
         let owner = Rc::downgrade(&self.region);
+        let planned = annotation.is_none()
+            && self.float_cells.get(site) == Some(&true)
+            && matches!(value, Data::Scalar(from, _) if from.below(Base::Float));
+        let storage;
+        let value = if planned {
+            storage = self.reference_value(value.clone(), Base::Float, initializer)?;
+            &storage
+        } else {
+            value
+        };
         // Allocate the solved row width before the first read, even
         // when no iteration executes. A computed list keeps its slots.
         let slots = if let Data::Sequence(i) = value

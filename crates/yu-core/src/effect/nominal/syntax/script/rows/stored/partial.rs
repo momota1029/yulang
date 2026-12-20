@@ -202,6 +202,7 @@ impl Store {
 impl Graph {
     fn independent_prefix(&self) -> bool {
         self.shared.is_empty()
+            && self.float_cells.is_empty()
             && self.column_plans.is_empty()
             && self.reference_centers.is_empty()
             && self.operator_sites.is_empty()
