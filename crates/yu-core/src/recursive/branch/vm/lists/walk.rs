@@ -32,11 +32,11 @@ struct Offsets {
 
 impl Walks {
     pub(super) fn read(&mut self, slot: usize, xs: &List, i: usize) -> Option<Value> {
-        use crate::fatal::Indexed;
         const SIZE: usize = 256;
         let root = xs.0.as_ref()?;
         if !matches!(root.as_ref(), Node::Link { len: 32.., flat, .. } if flat.get().is_none()) {
-            return xs.get(i).cloned();
+            let (leaf, offset) = xs.seek(i)?;
+            return leaf.read(offset);
         }
         if self.seeks.is_empty() {
             self.seeks.resize_with(SIZE, Seek::default);
@@ -63,7 +63,7 @@ impl Walks {
         let entry = &mut self.seeks[bucket(i)];
         if entry.index == i && entry.root.as_ptr() == address {
             // The live root still owns the path we followed.
-            return entry.leaf.upgrade()?.item(entry.offset).cloned();
+            return entry.leaf.upgrade()?.read(entry.offset);
         }
         let (leaf, offset) = xs.seek(i)?;
         *entry = Seek {
@@ -73,7 +73,7 @@ impl Walks {
             leaf: Rc::downgrade(leaf),
             offset,
         };
-        leaf.item(offset).cloned()
+        leaf.read(offset)
     }
 
     // Length columns are immutable. On a jump or a resumed snapshot
@@ -123,6 +123,15 @@ struct Cursor {
 }
 
 impl Cursor {
+    fn advance(&mut self, i: usize, node: &Rc<Node>, offset: usize, len: usize) {
+        self.next = i + 1;
+        self.offset = 0;
+        if offset + 1 < len {
+            self.pending.push(Rc::downgrade(node));
+            self.offset = offset + 1;
+        }
+    }
+
     fn at(&mut self, xs: &List, i: usize) -> Option<Value> {
         let root = xs.0.as_ref()?;
         let (mut node, mut offset) = if self.next == i && self.root.as_ptr() == Rc::as_ptr(root) {
@@ -141,12 +150,12 @@ impl Cursor {
                 }
                 Node::Leaf(items) => {
                     let v = items.get(offset)?.clone();
-                    self.next = i + 1;
-                    self.offset = 0;
-                    if offset + 1 < items.len() {
-                        self.pending.push(Rc::downgrade(&node));
-                        self.offset = offset + 1;
-                    }
+                    self.advance(i, &node, offset, items.len());
+                    return Some(v);
+                }
+                Node::Floats(items) => {
+                    let v = Value::float(*items.get(offset)?);
+                    self.advance(i, &node, offset, items.len());
                     return Some(v);
                 }
                 Node::Link { left, right, .. } => {

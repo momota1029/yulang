@@ -19,9 +19,12 @@ pub(super) fn concat<'a>(
     list: impl Fn(usize) -> Option<&'a List>,
     memo: Option<&mut Memo>,
 ) -> Option<List> {
-    let len = rows
-        .iter()
-        .try_fold(0usize, |n, &i| n.checked_add(list(i)?.len()))?;
+    let mut packed = false;
+    let len = rows.iter().try_fold(0usize, |n, &i| {
+        let xs = list(i)?;
+        packed |= matches!(xs.0.as_deref(), Some(super::Node::Floats(_)));
+        n.checked_add(xs.len())
+    })?;
     // Preserve sharing for wide rows, large numbers and unbounded data.
     // In particular, never flatten a large list for each occurrence of it.
     let join = || {
@@ -31,7 +34,7 @@ pub(super) fn concat<'a>(
     if len == 0 {
         return Some(List::default());
     }
-    if len > MAX_ITEMS || len > rows.len().saturating_mul(32) {
+    if packed || len > MAX_ITEMS || len > rows.len().saturating_mul(32) {
         return join();
     }
     // The length pass checked every source. A hit still reads this run's

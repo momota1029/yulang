@@ -14,6 +14,7 @@ mod column;
 mod dense;
 pub(crate) use dense::{Dense, Linear, Operand};
 mod equality;
+mod floats;
 mod memo;
 pub(crate) use memo::Memo;
 mod walk;
@@ -60,10 +61,10 @@ impl RowShape {
         }
     }
 
-    fn show(
+    fn show<'a>(
         &self,
         out: &mut String,
-        columns: &mut [std::slice::Iter<'_, Value>],
+        columns: &mut [impl ExactSizeIterator<Item = std::borrow::Cow<'a, Value>>],
         debug: bool,
     ) -> Option<()> {
         let mut row = columns;
@@ -73,10 +74,11 @@ impl RowShape {
                 out.push_str("()");
                 Some(())
             }
-            Self::Leaf => show(out, row.first_mut()?.next()?, debug),
+            Self::Leaf => show(out, row.first_mut()?.next()?.as_ref(), debug),
             Self::List(child) => {
                 let (lengths, items) = row.split_first_mut()?;
-                let Value::Num(n) = lengths.next()? else {
+                let size = lengths.next()?;
+                let Value::Num(n) = size.as_ref() else {
                     return None;
                 };
                 out.push('[');
@@ -128,6 +130,9 @@ pub(crate) enum Op {
     Dense(Box<dense::Kernel>),
     Flatten(usize),
     Pack(Vec<usize>),
+    // Chosen only after checking the final representation mask.
+    PackFloats(Vec<usize>),
+    FlattenFloats(usize),
     // A checked, variable-length column of private string inputs.
     Texts(Rc<[std::sync::Arc<str>]>),
     Alias(usize),
@@ -199,7 +204,16 @@ impl Instruction {
         let sequence = |i| list(i) && mask(i).is_some();
         match &mut self.op {
             Op::Dense(d) => d.prepare(out, list(self.to), mask, list),
-            Op::Flatten(i) => list(self.to) && feeds(*i, true),
+            Op::PackFloats(_) | Op::FlattenFloats(_) if out != Union::atom(Base::Float) => false,
+            Op::Flatten(i) | Op::FlattenFloats(i) => {
+                if !list(self.to) || !feeds(*i, true) {
+                    return false;
+                }
+                if out == Union::atom(Base::Float) {
+                    self.op = Op::FlattenFloats(*i);
+                }
+                true
+            }
             Op::Read(xs, key) | Op::Walk(xs, key) => {
                 !list(self.to) && feeds(*xs, true) && input(*key, int)
             }
@@ -240,7 +254,15 @@ impl Instruction {
             }
             Op::Range(a, b) => fits(int) && input(*a, int) && input(*b, int),
             Op::Texts(_) => fits(Union::atom(Base::Str)),
-            Op::Pack(xs) => xs.iter().all(|&i| feeds(i, false)),
+            Op::Pack(xs) | Op::PackFloats(xs) => {
+                if !xs.iter().all(|&i| feeds(i, false)) {
+                    return false;
+                }
+                if out == Union::atom(Base::Float) && xs.len() > 1 {
+                    self.op = Op::PackFloats(std::mem::take(xs));
+                }
+                true
+            }
             Op::Append(a, b) => feeds(*a, true) && feeds(*b, true),
             Op::Concat(ids) => ids.iter().all(|&i| feeds(i, true)),
             Op::Lengths(ids) => fits(int) && ids.iter().copied().all(sequence),
@@ -279,6 +301,12 @@ impl Instruction {
         if xs >= self.to || self.to >= cells.len() {
             return false;
         }
+        if let Node::Floats(xs) = root.as_ref() {
+            let Some(&x) = xs.get(i) else { return false };
+            choices.before_write(cells, self.to).unwrap();
+            cells[self.to] = Slot::scalar(Value::float(x));
+            return true;
+        }
         if root.item(i).is_none() {
             return false;
         }
@@ -313,6 +341,14 @@ impl Instruction {
                 Exit::Return(v) => v,
                 Exit::Abort(e) => return Some(Exit::Abort(e)),
             },
+            Op::FlattenFloats(i) => Slot::List(list(*i)?.packed()?),
+            Op::PackFloats(xs) => {
+                let mut data = Vec::with_capacity(xs.len());
+                for &i in xs {
+                    data.push(values(i)?.real()?);
+                }
+                Slot::List(List::floats(data))
+            }
             Op::Flatten(i) => {
                 let xs = list(*i)?;
                 xs.slice();
@@ -420,7 +456,13 @@ impl Instruction {
                 }
                 let pos = usize::try_from(key).ok()?;
                 let (start, end) = walks.segment(self.to, sizes, pos)?;
-                let items = list(*values)?.slice().get(start..end)?;
+                let source = list(*values)?;
+                if matches!(source.0.as_deref(), Some(Node::Floats(_))) {
+                    return Some(Exit::Return(Slot::List(
+                        source.trim(start, source.len().checked_sub(end)?)?,
+                    )));
+                }
+                let items = source.slice().get(start..end)?;
                 Slot::List(match memo {
                     Some(m) => m.chunk(items.iter()),
                     None => List::leaf(items.to_vec()),
@@ -436,7 +478,7 @@ impl Instruction {
             Op::ShowRows(columns, shape, debug) => {
                 let mut fields = columns
                     .iter()
-                    .map(|&i| Some(list(i)?.slice().iter()))
+                    .map(|&i| Some(list(i)?.display_values()))
                     .collect::<Option<Vec<_>>>()?;
                 let rows = fields.first()?.len();
                 let mut out = String::from("[");
@@ -454,11 +496,11 @@ impl Instruction {
             }
             Op::Show(xs, debug) => {
                 let mut out = String::from("[");
-                for (i, x) in list(*xs)?.slice().iter().enumerate() {
+                for (i, x) in list(*xs)?.display_values().enumerate() {
                     if i > 0 {
                         out.push_str(", ")
                     }
-                    show(&mut out, x, *debug)?;
+                    show(&mut out, &x, *debug)?;
                 }
                 out.push(']');
                 Slot::scalar(Value::Text(out.into()))
@@ -470,6 +512,15 @@ impl Instruction {
             } => {
                 let xs = list(*source)?;
                 let key = number(*index)?;
+                if let Some(Node::Floats(data)) = xs.0.as_deref()
+                    && let Ok(i) = usize::try_from(key)
+                    && i < data.len()
+                    && let Value::Float(bits) = values(*item)?
+                {
+                    let mut copy = data.to_vec();
+                    copy[i] = f64::from_bits(*bits);
+                    return Some(Exit::Return(Slot::List(List::floats(copy))));
+                }
                 if let Exit::Abort(msg) = fatal::checked_index(xs, key) {
                     return Some(Exit::Abort(msg));
                 }
@@ -514,6 +565,7 @@ enum Node {
     // A singleton (in particular [x] + xs) needs only the node allocation.
     One(Value),
     Leaf(Chunk),
+    Floats(floats::Floats),
     Link {
         len: usize,
         left: List,
@@ -544,6 +596,7 @@ impl List {
             None => 0,
             Some(Node::One(_)) => 1,
             Some(Node::Leaf(xs)) => xs.len(),
+            Some(Node::Floats(xs)) => xs.len(),
             Some(Node::Link { len, .. }) => *len,
         }
     }
@@ -584,6 +637,10 @@ impl List {
             }
             match xs.0.as_deref()? {
                 Node::One(_) => unreachable!("nonempty proper subrange of one item"),
+                Node::Floats(xs) => {
+                    let part = Node::Floats(xs.part(start..end));
+                    out = out.append(&Self(Some(Rc::new(part))))?;
+                }
                 Node::Leaf(chunk) => {
                     let start = chunk.range.start + start;
                     let end = chunk.range.start + end;
@@ -613,6 +670,9 @@ impl List {
         if !matches!(target, Base::Rat | Base::Float) {
             return Some(self);
         }
+        if target == Base::Float {
+            return self.packed();
+        }
         let items = self.slice();
         if items.iter().all(|x| x.kind() == target) {
             return Some(self);
@@ -625,11 +685,27 @@ impl List {
         ))
     }
 
+    // Printing a numeric result must not expand the entire column into
+    // tagged values. Borrow ordinary values and box one scalar at a time.
+    fn display_values(&self) -> impl ExactSizeIterator<Item = std::borrow::Cow<'_, Value>> {
+        use std::borrow::Cow;
+        let packed = match self.0.as_deref() {
+            Some(Node::Floats(xs)) => Some(xs),
+            _ => None,
+        };
+        let values = if packed.is_none() { self.slice() } else { &[] };
+        (0..self.len()).map(move |i| match packed {
+            Some(xs) => Cow::Owned(Value::float(xs[i])),
+            None => Cow::Borrowed(&values[i]),
+        })
+    }
+
     pub(super) fn slice(&self) -> &[Value] {
         match self.0.as_deref() {
             None => &[],
             Some(Node::One(v)) => std::slice::from_ref(v),
             Some(Node::Leaf(xs)) => xs,
+            Some(Node::Floats(xs)) => xs.view(),
             Some(Node::Link { len, flat, .. }) => flat.get_or_init(|| {
                 let mut out = Vec::with_capacity(*len);
                 for items in self.chunks() {
@@ -660,6 +736,7 @@ impl Node {
         match self {
             Self::One(v) => (i == 0).then_some(v),
             Self::Leaf(xs) => xs.get(i),
+            Self::Floats(xs) => (i < xs.len()).then(|| &xs.view()[i]),
             Self::Link { flat, .. } => flat.get()?.get(i),
         }
     }

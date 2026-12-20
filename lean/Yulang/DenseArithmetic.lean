@@ -147,4 +147,35 @@ theorem mm_entries (s : Scalar α) (a b c : Matrix α) (h : mm s a b = some c) :
     simp
   · contradiction
 
+/-- Broadcast a left coefficient across one row of the right matrix.
+Coordinates may be evaluated together. Each still sees the factors
+in the order used by inner. -/
+def accumulate (s : Scalar α) {n : Nat} (init : Fin n → α)
+    (xs : List α) (ys : List (Fin n → α)) : Fin n → α :=
+  (xs.zip ys).foldl (fun acc p j => s.add (acc j) (s.mul p.1 (p.2 j))) init
+
+theorem accumulate_entry (s : Scalar α) {n : Nat}
+    (xs : List α) (ys : List (Fin n → α)) (init : Fin n → α) (j : Fin n) :
+    accumulate s init xs ys j =
+      (List.zipWith s.mul xs (ys.map fun r => r j)).foldl s.add (init j) := by
+  induction xs generalizing ys init with
+  | nil => simp [accumulate]
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp [accumulate]
+    | cons y ys =>
+      simp only [accumulate, List.zip_cons_cons, List.foldl_cons,
+        List.map_cons, List.zipWith_cons_cons]
+      exact ih ys (fun k => s.add (init k) (s.mul x (y k)))
+
+def rowsAt (b : Matrix α) : List (Fin b.cols → α) :=
+  b.rows.attach.map fun r j => r.val[j.val]'(by rw [b.rectangular _ r.property]; exact j.isLt)
+
+theorem row_product_exact (s : Scalar α) (xs : List α) (b : Matrix α) :
+    accumulate s (fun _ => s.zero) xs (rowsAt b) =
+      fun j => inner s xs (column b j) := by
+  funext j
+  rw [accumulate_entry]
+  simp [rowsAt, inner, column, List.map_map, Function.comp_def]
+
 end Yulang.DenseArithmetic
