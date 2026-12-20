@@ -7,6 +7,13 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.4
+
+Open [the slide example](https://github.com/momota1029/yulang/tree/main/examples/yumark_slides)
+and run **Yumark: Open Live Preview**. Turn on **Edit pages**, click the text
+to change a sentence or drag a placement handle to move the diagram.
+You can review each change in the source editor before saving.
+
 ## New in 0.3.3
 
 Try the [drawing example](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/main.yu).
