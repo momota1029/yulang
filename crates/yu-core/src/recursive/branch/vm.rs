@@ -210,7 +210,7 @@ pub(crate) enum Step {
     // Prepared only after validating the original steps.
     Select(Box<select::Selection>),
     Sum(Box<sum::Sum>),
-    // Produced only for adjacent private appends of a closed sibling.
+    // Adjacent initializers of a render chunk or a closed scalar call.
     // No intermediate cell is a control target.
     EvalRange {
         start: usize,

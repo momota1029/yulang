@@ -23,6 +23,7 @@ impl Prelude {
             local_groups: Default::default(),
             call_plans: Default::default(),
             parameters: Default::default(),
+            scalar_calls: Default::default(),
             chains: Default::default(),
             strings: Default::default(),
             statements: Default::default(),

@@ -592,6 +592,10 @@ impl Driver<'_> {
         if let Some(s) = &f.scheme {
             return self.abstract_body(s, f, local, bound_at, site);
         }
+        let pending = match self.scalar_call(f, &mut local) {
+            scalar_calls::Action::Reuse(result) => return Ok(result),
+            scalar_calls::Action::Compile(pending) => pending,
+        };
         if let Some(s) = f.inferred.get() {
             s.specialize_operators(f, &mut local);
             s.specialize_dispatch(f, &mut local);
@@ -624,7 +628,7 @@ impl Driver<'_> {
             diagnostic
         })?;
         self.effects.locate_sends(first, &f.body, site);
-        match &f.result {
+        let result = match &f.result {
             Some(t) if f.inferred.get().is_some() && product::value_variable(t).is_some() => Ok(v),
             Some(t) if f.inferred.get().is_some() && rows::annotation(t).is_some() => {
                 self.checked_result(v, t, site)
@@ -640,7 +644,11 @@ impl Driver<'_> {
             }
             Some(t) => self.expect(v, t, site),
             None => Ok(v),
-        }
+        }?;
+        Ok(match pending {
+            Some(start) => start.finish(self, f, result),
+            None => result,
+        })
     }
 
     pub(super) fn argument(

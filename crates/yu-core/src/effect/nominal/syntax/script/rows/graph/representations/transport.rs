@@ -38,6 +38,14 @@ pub(in super::super::super::super) struct Arguments {
     pub(super) prior: Option<observations::Sent>,
 }
 
+impl PartialEq for Arguments {
+    fn eq(&self, other: &Self) -> bool {
+        self.callee.ptr_eq(&other.callee) && self.values == other.values
+    }
+}
+
+impl Eq for Arguments {}
+
 impl Links {
     pub(super) fn downstream(&self) -> bool {
         self.callee.upgrade().is_some_and(|c| c.has_wide)

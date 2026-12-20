@@ -80,6 +80,7 @@ pub(super) struct Definition {
     pub references: Vec<yu_syntax::SyntaxToken>,
     pub position: Option<usize>,
     pub entry: Option<usize>,
+    pub module_binding: bool,
     pub params: Vec<Param>,
     pub clauses: Vec<Node>,
     pub body: Node,
@@ -789,6 +790,7 @@ impl Driver<'_> {
             };
             let definition = Rc::new(Definition {
                 local_loop,
+                module_binding,
                 inferred: Default::default(),
                 lifted: Default::default(),
                 scheme,

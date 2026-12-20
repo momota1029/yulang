@@ -39,7 +39,7 @@ impl Cells {
         self.omitted += len;
     }
 
-    pub(super) fn tail(&self, start: usize) -> Option<&[Expr]> {
+    pub(in super::super) fn tail(&self, start: usize) -> Option<&[Expr]> {
         if self.spans.last().is_some_and(|s| start < s.start + s.len) {
             return None;
         }

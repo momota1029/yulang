@@ -14,7 +14,11 @@ impl WordPlan {
         if steps.iter().any(|op| {
             !matches!(
                 op,
-                Step::Eval(_) | Step::Set { .. } | Step::Unless { .. } | Step::Jump(_)
+                Step::Eval(_)
+                    | Step::EvalRange { .. }
+                    | Step::Set { .. }
+                    | Step::Unless { .. }
+                    | Step::Jump(_)
             )
         }) {
             return None;

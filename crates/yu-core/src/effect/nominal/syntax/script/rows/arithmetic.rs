@@ -8,7 +8,7 @@ pub(super) enum Site {
     Call(u32, usize),
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(in super::super) struct Selection {
     pub(in super::super) operations: HashMap<u32, Base>,
     pub(in super::super) calls: HashMap<u32, Rc<Selection>>,

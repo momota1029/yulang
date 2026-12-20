@@ -196,10 +196,17 @@ impl Machine<'_> {
             run::replay::visit(pc);
             pc += 1;
             match *step {
-                Step::Eval(i) => {
-                    let v = self.eval(first + i, depth)?;
-                    emit(i, &v).ok_or(Fault::Invalid)?;
-                    self.cells[i] = v;
+                Step::Eval(_) | Step::EvalRange { .. } => {
+                    let range = match *step {
+                        Step::Eval(i) => i..i + 1,
+                        Step::EvalRange { start, end } => start..end,
+                        _ => unreachable!(),
+                    };
+                    for i in range {
+                        let v = self.eval(first + i, depth)?;
+                        emit(i, &v).ok_or(Fault::Invalid)?;
+                        self.cells[i] = v;
+                    }
                 }
                 Step::Set { to, from } => {
                     let v = &self.cells[from];

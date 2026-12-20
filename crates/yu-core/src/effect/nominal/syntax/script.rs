@@ -67,6 +67,7 @@ mod rows;
 pub(super) use rows::LibrarySchemes;
 pub use rows::{Activation, EditError, Incremental, InferenceStats, Scheme};
 mod rule;
+mod scalar_calls;
 mod test_runner;
 pub use test_runner::{TestBinding, TestSuite};
 pub(super) mod text;
@@ -1104,8 +1105,8 @@ impl Prelude {
         let shared = if d.library.functions.is_empty()
             && links.equal.is_empty() && links.flow.is_empty()
             && d.cells.has_spans()
-            // Resumption and capture preparation inspect absolute operands.
-            && !d.steps.iter().any(|step| matches!(step, Step::Handler(_) | Step::Defer(_)))
+            // Resumption, capture preparation and Set inspect absolute operands.
+            && !d.steps.iter().any(|step| matches!(step, Step::Handler(_) | Step::Defer(_) | Step::Set { .. }))
         {
             revision
                 .as_deref_mut()
@@ -1281,6 +1282,7 @@ struct Driver<'a> {
     local_groups: rustc_hash::FxHashMap<Node, Rc<bindings::Group>>,
     call_plans: rustc_hash::FxHashMap<Node, bool>,
     parameters: rustc_hash::FxHashMap<Node, effects::Parameter>,
+    scalar_calls: scalar_calls::Cache,
     chains: rustc_hash::FxHashMap<Node, Rc<super::branch::condition::SavedGroup>>,
     strings: rustc_hash::FxHashMap<Node, Rc<[super::format::Chunk]>>,
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
