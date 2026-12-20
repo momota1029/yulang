@@ -7,7 +7,8 @@ const t = (ja,en) => document.documentElement.lang === "ja" ? ja : en;
 const send = message => host.postMessage(message);
 let info, revision, shown, zoom, serial = 0, requested, valid = false, reset = true;
 function area() {
-    return region(info, {width:desk.clientWidth,height:desk.clientHeight,top:desk.scrollTop,zoom});
+    // Use the continuous page view for every overlay of a presentation.
+    return region({...info,slides:undefined}, {width:desk.clientWidth,height:desk.clientHeight,top:desk.scrollTop,zoom});
 }
 function refresh() {
     if (!info || !desk.clientWidth) return;
@@ -39,12 +40,11 @@ function frame(msg) {
         view.map = {file:shown.map.file,entries:splice(shown.map.entries,view.entries)};
     }
     const text = msg.selection.map((runs, i) => runs ?? shown.text[i]);
-    shown = {...info,...view,revision,links:msg.links,text};
+    shown = {...info,...view,revision,frameId:msg.serial,links:msg.links,text};
     const a = area();
     paint(a);
     if (valid) {
-        $("pdf").disabled = false;
-        status.textContent = t("ドラッグで文字を選択 · クリックで原稿へ · リンク上では Alt＋クリック","Drag to select · Click to edit · Alt+click on links to edit");
+        help();
     }
     if (a.first !== view.first || a.end - a.first !== view.pages.length) refresh();
 }
@@ -72,6 +72,7 @@ function paint(a) {
         }
     }
     for (const sheet of pages.values()) sheet.remove();
+    editLayer();
 }
 
 // Use one inline flow per baseline so copying a line does not add
@@ -125,14 +126,166 @@ $("book").onmousemove = event => {
     if (contains) event.target.style.cursor = !event.altKey && shown.links.some(contains) ? "pointer" : "text";
 };
 $("book").onclick = event => {
-    if (!window.getSelection().isCollapsed) return;
+    if (event.target.closest(".replace,.handle") || !window.getSelection().isCollapsed || draft || pending) return;
     const contains = under(event);
     if (!contains) return;
+    if (editing && !event.altKey) {
+        const index = shown.map.entries.findIndex(e => e.kind === "literal" && contains(e.placement));
+        if (index < 0) {
+            status.textContent = t("この部分は自動生成。Alt＋クリックで原稿へ","Generated content. Alt+click to show its source.");
+            return;
+        }
+        const p = shown.map.entries[index].placement;
+        const right = contains({...p,left:(p.left+p.right)/2});
+        pending = ++token;
+        send({kind:"begin",index,right,revision,frameId:shown.frameId,token});
+        return;
+    }
     const link = !event.altKey && shown.links.find(contains);
     if (link) return move({page:link.to,left:link.x,top:link.y});
     const match = shown.map.entries.find(item => contains(item.placement));
     if (match) send({kind:"jump",revision,file:match.file || shown.map.file,...match.source});
 };
+let editing = false, draft, pending, token = 0, drag;
+const handles = document.createElement("div");
+$("book").append(handles);
+function help() {
+    $("pdf").disabled = !valid || !!draft || !!pending;
+    if (!valid || draft) return;
+    status.textContent = editing
+        ? t("本文をクリックして編集 · 枠の ✥ をドラッグして移動 · Alt＋クリックで原稿へ",
+            "Click text to edit · Drag ✥ to move a panel · Alt+click for source")
+        : t("ドラッグで文字を選択 · クリックで原稿へ · リンク上では Alt＋クリック",
+            "Drag to select · Click for source · Alt+click on links for source");
+}
+$("edit").onclick = () => {
+    if (pending || draft || drag) return;
+    editing = !editing;
+    $("edit").setAttribute("aria-pressed", String(editing));
+    editLayer();
+    help();
+};
+function pageAt(page) { return paper.querySelector('canvas[data-page="'+page+'"]'); }
+function align(el, canvas, x, y) {
+    const scale = canvas.getBoundingClientRect().width / shown.width;
+    el.style.left = parseFloat(canvas.style.left) + x*scale + "px";
+    el.style.top = parseFloat(canvas.style.top) + y*scale + "px";
+    return scale;
+}
+function editLayer() {
+    if (drag) return;
+    handles.replaceChildren();
+    if (!editing || !shown) return;
+    if (draft) {
+        const {el,box:p} = draft;
+        const canvas = pageAt(p.page);
+        if (!canvas) return;
+        const scale = align(el,canvas,p.left,p.top);
+        el.style.fontSize = Math.max(12, (p.bottom-p.top)*scale)+"px";
+        el.style.width = Math.min(shown.width-p.left,Math.max(120,p.right-p.left+10))*scale+"px";
+        el.style.height = "auto";
+        el.style.height = el.scrollHeight+2+"px";
+        return;
+    }
+    if (!valid || shown.revision !== revision || pending) return;
+    for (const [index,p] of (shown.area?.panels || []).entries()) {
+        const canvas = pageAt(p.page);
+        if (!canvas || !p.source?.x || !p.source?.y) continue;
+        const handle = document.createElement("button");
+        handle.className = "handle";
+        handle.title = t("ドラッグで移動","Drag to move");
+        handle.textContent = "✥";
+        const scale = align(handle,canvas,p.x,p.y);
+        handle.onpointerdown = e => {
+            if (e.button || draft || drag || pending) return;
+            e.preventDefault();
+            handle.setPointerCapture(e.pointerId);
+            const ghost = document.createElement("canvas");
+            ghost.className = "ghost";
+            const pixel = canvas.width / shown.width;
+            ghost.width = p.width * pixel;
+            ghost.height = p.height * pixel;
+            ghost.style.width = p.width*scale+"px";
+            ghost.style.height = p.height*scale+"px";
+            ghost.getContext("2d").drawImage(canvas,p.x*pixel,p.y*pixel,ghost.width,ghost.height,0,0,ghost.width,ghost.height);
+            handles.prepend(ghost);
+            let x = p.x, y = p.y;
+            align(ghost,canvas,x,y);
+            handle.onpointermove = event => {
+                x = Math.max(0, Math.min(shown.width-p.width, p.x+Math.round((event.clientX-e.clientX)/scale)));
+                y = Math.max(0, Math.min(shown.height-p.height, p.y+Math.round((event.clientY-e.clientY)/scale)));
+                align(ghost,canvas,x,y);
+                align(handle,canvas,x,y);
+            };
+            drag = commit => {
+                drag = handle.onpointermove = handle.onpointerup = handle.onlostpointercapture = null;
+                if (commit && (x !== p.x || y !== p.y)) {
+                    pending = ++token;
+                    send({kind:"place",revision,token,index,x,y});
+                }
+                editLayer();
+                help();
+            };
+            handle.onpointerup = () => drag(true);
+            handle.onlostpointercapture = () => drag(false);
+        };
+        handles.append(handle);
+    }
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") drag?.(false); });
+function finish() {
+    const el = draft.el;
+    draft = undefined;
+    el.onblur = null;
+    el.remove();
+    editLayer();
+    help();
+}
+function openRun(msg) {
+    if (msg.token !== pending) return;
+    pending = undefined;
+    if (!valid || msg.revision !== revision) return;
+    const el = document.createElement("textarea");
+    draft = {...msg,el};
+    el.className = "replace";
+    el.rows = 1;
+    el.spellcheck = false;
+    el.setAttribute("aria-label", t("紙面の本文","Page text"));
+    el.value = msg.text;
+    let composing = false;
+    function apply() {
+        if (pending || composing || !draft) return;
+        if (el.value === msg.text) return finish();
+        if (!valid || revision !== msg.revision) return conflict();
+        el.readOnly = true;
+        pending = msg.token;
+        send({kind:"replace",token:msg.token,revision,text:el.value});
+    }
+    el.oncompositionstart = () => { composing = true; };
+    el.oncompositionend = () => { composing = false; if (document.activeElement !== el) apply(); };
+    el.onblur = apply;
+    el.oninput = editLayer;
+    el.onkeydown = e => {
+        if (composing || e.isComposing || pending || e.keyCode === 229) return;
+        if (e.key === "Escape") { e.preventDefault(); finish(); }
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); apply(); }
+    };
+    $("book").append(el);
+    editLayer();
+    $("pdf").disabled = true;
+    el.focus({preventScroll:true});
+    el.setSelectionRange(msg.caret,msg.caret);
+    status.textContent = t("Enter で反映 · Shift＋Enter で改行 · Esc で取り消し",
+        "Enter to apply · Shift+Enter for a line break · Esc to cancel");
+}
+function conflict() {
+    if (draft) {
+        draft.el.readOnly = false;
+        draft.el.focus();
+    }
+    status.textContent = t("原稿の変更を反映できません。入力中の文字をコピーして Esc で閉じ、もう一度編集してください。",
+        "The edit could not be applied. Copy any draft text, press Esc and edit the current page again.");
+}
 function scale(step) {
     if (!info) return;
     const a = area(), anchor = desk.scrollTop / a.stride;
@@ -148,6 +301,17 @@ desk.onscroll = refresh;
 new ResizeObserver(refresh).observe(desk);
 window.addEventListener("message", ({data:msg}) => {
     switch (msg.kind) {
+        case "draft": openRun(msg); break;
+        case "edited":
+            if (pending !== msg.token) break;
+            pending = undefined;
+            if (msg.ok && draft) finish();
+            else {
+                editLayer();
+                help();
+                if (!msg.ok) conflict();
+            }
+            break;
         case "book":
             revision = msg.revision;
             info = msg.info;
@@ -163,10 +327,13 @@ window.addEventListener("message", ({data:msg}) => {
         case "error":
         case "editing":
             valid = false;
+            drag?.(false);
+            handles.replaceChildren();
             $("pdf").disabled = true;
             status.className = msg.kind;
             status.textContent = msg.message || t("組版中…","Typesetting…");
-            if (msg.kind === "error" && shown) status.textContent += t("（前の紙面を表示中）"," (showing previous pages)");
+            if (draft && !pending) conflict();
+            else if (msg.kind === "error" && shown) status.textContent += t("（前の紙面を表示中）"," (showing previous pages)");
             break;
     }
 });

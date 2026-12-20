@@ -4,6 +4,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { delta, normalize, position, startEngine } from "../src/engine.mjs";
 
+import { frameMap, literal, panelEdits } from "../src/paper.mjs";
+
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const book = new URL("../../../examples/yumark_article/", import.meta.url);
 function inputs() {
@@ -45,6 +47,12 @@ test("the live book shares the PDF layout and recovers after an invalid edit", a
     assert.equal(hit.file, name);
     assert.equal(hit.source.start, offset);
     assert.ok(original.map.entries.some(x => x.file === name && x.source.start === offset));
+    const index = original.map.entries.findIndex(e => e.file === name && e.kind === "literal" && e.source.start === offset);
+    const run = literal(frameMap(null,frame),files,index,true);
+    assert.equal(run.file,name);
+    assert.equal(run.text[run.caret-1],"一");
+    assert.equal(Buffer.from(chapter).subarray(run.start,run.end).toString(),run.text);
+    assert.equal(literal(original.map,files,original.map.entries.findIndex(e => e.kind === "embedding"),false),undefined);
     const bytes = await pdf(1);
     assert.equal(bytes.subarray(0,5).toString(), "%PDF-");
     assert.ok(bytes.includes("LatinModernMath-Regular"));
@@ -65,6 +73,7 @@ test("the live book shares the PDF layout and recovers after an invalid edit", a
     assert.notDeepEqual(latest.pages, original.pages);
     assert.deepEqual(original.pages.map((a,i) => splice(a,patch.pages[i])), latest.pages);
     assert.deepEqual(splice(original.map.entries,patch.entries), latest.map.entries);
+    assert.deepEqual(frameMap(original.map,diff).entries,latest.map.entries);
     assert.ok((await pdf(1)).error);
 
     const invalid = await build(3, {[name]:changed + "\n\\unknown_command()\n"});
@@ -125,4 +134,32 @@ test("the preview selects drawing labels and measures scalable fences and relati
     assert.match(relations.selection.flat().map(run => run.at(-1)).join(""), /比較/);
     const pdf = await request({op:"pdf", revision:3});
     assert.equal(pdf.subarray(0,5).toString(), "%PDF-");
+});
+
+test("edit slide text and a panel from the native frame in UTF-8 byte positions", async t => {
+    const {request, dispose} = startEngine(dist, "main.yu", assert.fail);
+    t.after(dispose);
+    const source = normalize(readFileSync(new URL("../../../examples/yumark_slides/main.yu",import.meta.url),"utf8"));
+    const build = (revision,text) => request({op:"build",revision,changes:{"main.yu":text},english:false});
+    const info = JSON.parse((await build(1,source)).info);
+    const map = frameMap(null,await request({op:"view",revision:1,first:0,end:2,reset:true}));
+    const title = literal(map,new Map([["main.yu",source]]),0,false);
+    assert.equal(title.text,info.slides[0].title);
+    assert.equal(title.caret,0);
+    const moved = panelEdits(info,source,0,350,110);
+    assert.equal(moved.length,2);
+    assert.equal(panelEdits(info,source,0,650,110),undefined);
+    assert.equal(panelEdits(info,source,0,350,NaN),undefined);
+    assert.equal(panelEdits(info,source,9,350,110),undefined);
+    const titleText = "曲線の描き方";
+    let bytes = Buffer.from(source);
+    for (const {start,end,text} of moved.concat({...title,text:titleText}).sort((a,b) => b.start-a.start)) {
+        bytes = Buffer.concat([bytes.subarray(0,start),Buffer.from(text),bytes.subarray(end)]);
+    }
+    const next = JSON.parse((await build(2,bytes.toString())).info);
+    assert.equal(next.slides[0].title,titleText);
+    assert.equal(next.area.panels[0].x,350);
+    assert.equal(next.area.panels[0].y,110);
+    const computed = JSON.parse((await build(3,source.replace("x=420","x=210+210"))).info);
+    assert.equal(panelEdits(computed,source,0,350,110),undefined);
 });

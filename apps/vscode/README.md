@@ -74,6 +74,16 @@ reload, install the old VSIX and restore your previous settings.
    PDF generation runs only on request and is disabled during edits and errors.
    The PDF embeds font subsets and Unicode mappings for text selection and search.
 
+**Edit pages** lets you edit a paper or a slide in the preview. Click a stretch
+of literal text to edit it on the page. Enter or moving focus applies the edit
+to the open buffer. Shift+Enter inserts a line break. Escape cancels before
+applying. Use Undo in the source editor to revert a change. If the source
+changed while you were typing, copy the draft before closing it with Escape.
+For formulas and generated text, use the corresponding source when available.
+
+Drag a slide placement by its handle to change literal `\place` coordinates.
+Computed positions stay in the source. Each move is a single edit.
+
 One preview can be open at a time. Opening another parent replaces it. The preview
 loads sibling UTF-8 files ending in `.yu`, `.bib`, `.toml`, `.txt` or `.csv`.
 Keep chapters and resources beside the parent. New files need a path on disk.

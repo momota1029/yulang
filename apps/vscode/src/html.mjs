@@ -9,6 +9,7 @@ export function panelHtml(web, dir, nonce, t) {
         '<button id="minus" title="'+t("縮小","Zoom out")+'">−</button><output id="zoom"></output>',
         '<button id="plus" title="'+t("拡大","Zoom in")+'">+</button>',
         '<button id="fit">'+t("幅に合わせる","Fit width")+'</button>',
+        '<button id="edit" aria-pressed="false">'+t("紙面を編集","Edit pages")+'</button>',
         '<button id="pdf" disabled>'+t("PDF 保存","Export PDF")+'</button></header>',
         '<main id="desk" tabindex="0" aria-label="'+t("紙面","Pages")+'"><div id="book"><div id="paper"></div><div id="selection"></div></div></main>',
         '<footer role="status">'+t("組版エンジンを起動中…","Starting typesetter…")+'</footer>',

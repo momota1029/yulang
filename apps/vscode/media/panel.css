@@ -23,3 +23,9 @@ output { font-variant-numeric: tabular-nums; text-align: center; }
 canvas { position: absolute; background: white; color-scheme: light; box-shadow: 0 2px 10px #0003; cursor: text; }
 footer { border-top: 1px solid var(--vscode-panel-border); font-size: 12px; color: var(--vscode-descriptionForeground); max-height: 25vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 footer.error { color: var(--vscode-errorForeground); }
+
+#edit[aria-pressed="true"] { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.replace { position: absolute; resize: none; overflow: hidden; margin: -2px; padding: 1px; border: 1px solid #2275b5; border-radius: 2px; outline: none; background: white; color: #17252e; font: 16px/1.15 serif; box-shadow: 0 0 0 2px #378af635; }
+.handle { position: absolute; transform: translate(-50%,-50%); width: 24px; height: 24px; cursor: grab; touch-action: none; font: 16px/1 sans-serif; padding: 0; border: 1px solid #fff; background: #226797; color: white; }
+.handle:hover, .handle:active { background: #12496d; }
+.ghost { pointer-events: none; opacity: .86; outline: 1px solid #2275b5; }

@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { basename, dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { delta, normalize, position, startEngine } from "./engine.mjs";
+import { frameMap, literal, panelEdits } from "./paper.mjs";
 import { panelHtml } from "./html.mjs";
 
 const {window, workspace, Uri} = vscode;
@@ -18,6 +19,7 @@ export function openPreview(dir, root, column, onClose) {
     const diagnostics = vscode.languages.createDiagnosticCollection("Yumark");
     const disposables = [diagnostics];
     let revision = 0, rendered = -1, ready = false, closed = false;
+    let info, map, frameId, draft, applying = false;
     let timer, building = false, cursorId = 0;
     let sent = new Map(), inputs = new Map();
     const post = msg => { if (!closed) void web.postMessage(msg); };
@@ -113,7 +115,9 @@ export function openPreview(dir, root, column, onClose) {
             }
             inputs = files;
             rendered = id;
-            post({kind:"book",revision:id,info:JSON.parse(reply.info)});
+            info = JSON.parse(reply.info);
+            frameId = undefined;
+            post({kind:"book",revision:id,info});
         } catch (error) {
             if (id === revision) fail(error.message);
         } finally {
@@ -172,10 +176,49 @@ export function openPreview(dir, root, column, onClose) {
         } catch (error) { window.showErrorMessage(error.message); }
     }
 
+    async function edit(msg) {
+        const id = msg.revision;
+        if (!info || closed || applying || rendered !== id || revision !== id || !Number.isSafeInteger(msg.token)) return false;
+        if (msg.kind === "begin") {
+            if (!map || frameId !== msg.frameId || frameId === undefined) return false;
+            const run = literal(map, inputs, msg.index, msg.right);
+            if (!run) return false;
+            draft = {...run,id,token:msg.token};
+            post({kind:"draft",revision:id,token:msg.token,text:run.text,caret:run.caret,box:run.box});
+            return true;
+        }
+        let edits, file = name;
+        if (msg.kind === "replace") {
+            if (!draft || draft.id !== id || draft.token !== msg.token || typeof msg.text !== "string" ||
+                Buffer.byteLength(msg.text) > 1024*1024) return false;
+            file = draft.file;
+            edits = [{start:draft.start,end:draft.end,text:msg.text}];
+        } else {
+            edits = panelEdits(info,inputs.get(name),msg.index,msg.x,msg.y);
+        }
+        if (!edits?.length) return false;
+        applying = true;
+        try {
+            const doc = await workspace.openTextDocument(path(file));
+            if (closed || revision !== id || doc.isClosed || normalize(doc.getText()) !== inputs.get(file)) return false;
+            const change = new vscode.WorkspaceEdit();
+            for (const {start,end,text} of edits) change.replace(doc.uri, range(inputs.get(file),start,end), text);
+            const ok = await workspace.applyEdit(change);
+            if (ok) draft = undefined;
+            return ok;
+        } finally { applying = false; }
+    }
+
     async function receive(msg) {
         if (msg.kind === "ready") {
             ready = true;
             change(root);
+        } else if (["begin","replace","place"].includes(msg.kind)) {
+            let ok = false;
+            try { ok = await edit(msg); }
+            finally {
+                if (!ok || msg.kind !== "begin") post({kind:"edited",token:msg.token,ok});
+            }
         } else if (msg.kind === "jump") {
             await jump(msg);
         } else if (msg.kind === "export") {
@@ -183,7 +226,11 @@ export function openPreview(dir, root, column, onClose) {
         } else if (msg.kind === "view" && msg.revision === rendered) {
             const {revision,first,end,base,reset,serial} = msg;
             const result = await engine.request({op:"view",revision,first,end,base,reset});
-            if (!result.error) post({kind:"frame",revision,serial,...result});
+            if (!result.error) {
+                map = frameMap(map,result);
+                frameId = serial;
+                post({kind:"frame",revision,serial,...result});
+            }
         }
     }
     const watcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(folder,"*"));
