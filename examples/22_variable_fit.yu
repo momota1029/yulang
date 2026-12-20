@@ -1,0 +1,246 @@
+// Variable predictor count. Each row ends with a continuous response and binary label.
+// Run from the repository root. Optional arguments are train and test paths.
+my (train_name, test_name) = case args::get():
+    [] -> ("examples/fit-train.csv", "examples/fit-test.csv")
+    [train, test] -> (train, test)
+    _ -> builtin::abort "expected train and test paths"
+my path s = std::text::path::of_bytes:std::text::str::to_bytes s
+my train = path train_name
+my test = path test_name
+
+// Simple, unquoted decimals. Bound the inputs before conversion to binary64.
+my decimal (s: str) = case s.to_int:
+    just x ->
+        if x > 1000000000000 or x < (-1000000000000): builtin::abort "number out of range"
+        else: x
+    nil -> builtin::abort "expected decimal"
+my parse (s: str) =
+    my x = s.trim
+    case x.split_once ".":
+        nil -> 1.0 * decimal x
+        just (a,b) ->
+            if b.len > 12 or b.starts_with "-" or b.starts_with "+": builtin::abort "invalid decimal"
+            else:
+                my whole = decimal a
+                my part = decimal b
+                my scale = (0..<b.len).fold 1.0 (\n i -> n*10.0)
+                if a.starts_with "-": whole - part/scale
+                else: whole + part/scale
+// Parse the last two fields as response and binary label.
+// The leading 1 is the intercept. A zero width is used only at startup.
+my read width (line: str) =
+    my fields = line.split ","
+    my n = builtin::length fields
+    if n < 2 or (width > 0 and not (n == width+1)): builtin::abort "inconsistent number of fields"
+    my label = decimal fields[n-1].trim
+    if not (label == 0 or label == 1): builtin::abort "expected label 0 or 1"
+    my x = (0..<(n-2)).fold [1.0] (\xs j -> xs + [parse fields[j]])
+    (x, parse fields[n-2], label)
+
+my magnitude (x: float) = if x < 0.0: 0.0-x else: x
+my larger(x: float, y: float) = if x > y: x else: y
+
+// Newton iterations for a square root restricted to [1,4].
+my root_small (x: float) =
+    my step r = (r + x/r)*0.5
+    my a = step 1.5
+    my b = step a
+    my c = step b
+    my d = step c
+    my e = step d
+    step e
+
+my norm(x: float, y: float) =
+    my scale = larger (magnitude x) (magnitude y)
+    if scale == 0.0: 0.0
+    else:
+        my a = x/scale
+        my b = y/scale
+        scale * root_small(a*a + b*b)
+
+my rotation x y =
+    my r = norm x y
+    if r == 0.0: (1.0, 0.0)
+    else: (x/r, y/r)
+
+// Both design rows include their right-hand sides. Columns to the
+// left of the pivot are no longer read by the triangular solve.
+my rotate(c: float, s: float, x: list float, y: list float) =
+    my $top: list float = []
+    my $bottom: list float = []
+    my n = builtin::length x
+    for j in 0..<n:
+        my a = x[j]
+        my b = y[j]
+        &top = $top + [c*a + s*b]
+        &bottom = $bottom + [c*b - s*a]
+    ($top, $bottom)
+
+my zeros n =
+    my empty: list float = []
+    (0..<n).fold empty (\xs _ -> xs + [0.0])
+my blank n extra =
+    my row = zeros (n + extra)
+    my empty: list (list float) = []
+    (0..<n).fold empty (\rs _ -> rs + [row])
+
+my insert(rs: list (list float), input: list float) =
+    my $out: list (list float) = []
+    my $row = input
+    my p = builtin::length rs
+    for i in 0..<p:
+        my pivot = rs[i]
+        my row = $row
+        my (c,s) = rotation pivot[i] row[i]
+        my (top,bottom) = rotate c s pivot row
+        &out = $out + [top]
+        &row = bottom
+    $out
+
+// Check pivots relative to the largest column sum of the upper triangle.
+my solve (rows: list (list float)) col =
+    my p = builtin::length rows
+    my $scale = 0.0
+    for j in 0..<p:
+        my sum = (0..j).fold 0.0 (\n i -> n + magnitude rows[i][j])
+        &scale = larger $scale sum
+    my small = 1.0e-12 * $scale
+    my $beta = zeros p
+    for k in 0..<p:
+        my i = p-1-k
+        my row = rows[i]
+        if not (row[i] > small): builtin::abort "rank deficient or ill-conditioned design"
+        my y = ((i+1)..<p).fold row[col] (\n j -> n - row[j]*$beta[j])
+        &beta[i] = y/row[i]
+    $beta
+
+// At zero log odds the first weighted problem can be doubled to
+// share the design and all rotations with the linear fit.
+my initial (rows, bounds, max_norm) (line: str) =
+    if line == "": (rows, bounds, max_norm)
+    else:
+        my width = builtin::length rows
+        my (x,y,label) = read width line
+        my n = builtin::length x
+        my r = if width == 0: blank n 2 else: rows
+        my old = if width == 0: zeros n else: bounds
+        my measure (acc, total) j =
+            my a = magnitude x[j]
+            (acc + [larger old[j] a], total+a)
+        my (next,size) = (0..<n).fold ([],0.0) measure
+        my b = if label == 0: -2.0 else: 2.0
+        (insert r (x + [y,b]), next, larger max_norm size)
+
+my empty_rows: list (list float) = []
+my empty_bounds: list float = []
+my (r,bounds,max_norm) = std::io::file::fold_lines train (empty_rows,empty_bounds,0.0) initial
+my p = builtin::length r
+if p == 0: builtin::abort "empty training file"
+my linear = solve r p
+my first = solve r (p+1)
+
+// exp(-x) for x >= 0. Evaluate the series on [0, 1/4], then square.
+my decay (x: float) =
+    if x > 750.0: 0.0
+    else:
+        my $t = x
+        my $halves = 0
+        for _ in 0..<12:
+            if not ($t > 0.25): last
+            &t = $t*0.5
+            &halves = $halves+1
+        my t = $t
+        my a = (0..<12).fold 1.0 (\r k -> 1.0-t*r/(12-k))
+        (0..<$halves).fold a (\r k -> r*r)
+
+// log(1+x) for 0 <= x <= 1 via the odd powers of x/(2+x).
+my log_one_plus (x: float) =
+    my t = x/(2.0+x)
+    my odd a k = 1.0/(31-2*k)+t*t*a
+    2.0*t*((0..<16).fold 0.0 odd)
+
+my predict(beta: list float, x: list float) = dot (vec beta) (vec x)
+
+// Solve for the change in log odds. q = exp(-abs(score)/2) keeps
+// sqrt(p*(1-p)) and (label-p)/sqrt(p*(1-p)) away from cancellation.
+my weighted beta r (line: str) =
+    if line == "": r
+    else:
+        my (x,y,label) = read p line
+        my score = predict beta x
+        my q = decay: 0.5*magnitude score
+        my w = q/(1.0+q*q)
+        my rhs =
+            if score > 0.0:
+                if label == 1: q else: 0.0-1.0/q
+            else:
+                if label == 0: 0.0-q else: 1.0/q
+
+        my row = x.map (\a -> w*a)
+        insert r (row + [rhs])
+
+my direction beta =
+    my rows = std::io::file::fold_lines train (blank p 1) (weighted beta)
+    solve rows p
+
+my $beta = zeros p
+my $converged = false
+my $passes = 0
+for k in 0..<25:
+    my beta = $beta
+    my delta = if k == 0: first else: direction beta
+    // Two upper bounds on the largest score change. Sparse rows
+    // need not attain every column maximum at the same time.
+    my limits (total, biggest) j =
+        my a = magnitude delta[j]
+        (total + bounds[j]*a, larger biggest a)
+    my (by_column, biggest) = (0..<p).fold (0.0,0.0) limits
+    my by_row = max_norm*biggest
+    my change = if by_column < by_row: by_column else: by_row
+    my step = if change > 4.0: 4.0/change else: 1.0
+    &beta = (0..<p).fold [] (\acc j -> acc + [beta[j] + step*delta[j]])
+    &passes = k+1
+    if change < 1.0e-9:
+        &converged = true
+        last
+if not $converged: builtin::abort "logistic fit did not converge after 25 passes"
+my (logistic, passes) = ($beta, $passes)
+
+// Keep only the norm of the residuals, the total loss and four counts.
+// For a wrong prediction the large score enters the loss linearly.
+my evaluate (error,loss,tn,fp,fn,tp) (line: str) =
+    if line == "": (error,loss,tn,fp,fn,tp)
+    else:
+        my (x,y,label) = read p line
+        my residual = y - predict linear x
+        my score = predict logistic x
+        my predicted = if score < 0.0: 0 else: 1
+        my size = magnitude score
+        my extra = if predicted == label: 0.0 else: size
+        my next_loss = loss + (extra + log_one_plus(decay size))
+        my next_error = norm error residual
+        if label == 0:
+            if predicted == 0: (next_error,next_loss,tn+1,fp,fn,tp)
+            else: (next_error,next_loss,tn,fp+1,fn,tp)
+        else:
+            if predicted == 0: (next_error,next_loss,tn,fp,fn+1,tp)
+            else: (next_error,next_loss,tn,fp,fn,tp+1)
+
+my (error,loss,tn,fp,fn,tp) = std::io::file::fold_lines test (0.0,0.0,0,0,0,0) evaluate
+my n = tn+fp+fn+tp
+if n == 0: builtin::abort "empty evaluation file"
+my $size = n*1.0
+my $scale = 1.0
+for _ in 0..:
+    if $size < 4.0: last
+    &size = $size*0.25
+    &scale = $scale*2.0
+my rmse = error/($scale * root_small $size)
+
+say "linear %{linear}"
+say "logistic %{logistic}"
+say "logistic passes %{passes}"
+say "test rows %{n}"
+say "RMSE %{rmse}"
+say "mean log loss %{loss/n}"
+say "TN FP FN TP %{(tn,fp,fn,tp)}"

@@ -1,4 +1,4 @@
-//! Example 21. Known coefficients and predictions are independent of
+//! Examples 21 and 22. Known coefficients and predictions are independent of
 //! the script's update steps and elementary function approximations.
 use super::{Prelude, RunError, native::run_files};
 use yu_core::effect::nominal::syntax::script::Script;
@@ -6,11 +6,24 @@ use yu_core::effect::nominal::syntax::script::Script;
 const TRAIN: &str = include_str!("../../../../examples/fit-train.csv");
 const TEST: &str = include_str!("../../../../examples/fit-test.csv");
 
-fn compile() -> Script {
-    Prelude::standard()
+const FIXED: &str = include_str!("../../../../examples/21_streaming_fit.yu");
+const VARIABLE: &str = include_str!("../../../../examples/22_variable_fit.yu");
+
+// Debug builds recursively lower the nested file callbacks. The script
+// owns Rc values, so both compilation and inspection run on this stack.
+fn with_fit(source: &'static str, test: fn(&Script)) {
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(move || {
+            let image = Prelude::standard()
+                .unwrap()
+                .compile_script(source.into())
+                .unwrap();
+            test(&image)
+        })
         .unwrap()
-        .compile_script(include_str!("../../../../examples/21_streaming_fit.yu").into())
-        .unwrap()
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e));
 }
 
 fn fit(script: &Script, train: &str, test: &str) -> Result<String, RunError> {
@@ -25,110 +38,206 @@ fn value(line: &str, name: &str) -> f64 {
     line.strip_prefix(name).unwrap().parse().unwrap()
 }
 
-fn coefficients(line: &str, name: &str, expected: [f64; 3]) {
+fn coefficients(line: &str, name: &str, expected: impl AsRef<[f64]>) {
+    let expected = expected.as_ref();
     let values = line
         .strip_prefix(name)
         .unwrap()
-        .strip_suffix(')')
+        .strip_suffix(if name.ends_with('[') { ']' } else { ')' })
         .unwrap()
         .split(", ")
         .map(|x| x.parse().unwrap())
         .collect::<Vec<f64>>();
-    assert_eq!(values.len(), 3);
-    for (x, y) in values.into_iter().zip(expected) {
+    assert_eq!(values.len(), expected.len());
+    for (x, &y) in values.into_iter().zip(expected) {
         near(x, y)
     }
 }
 
 #[test]
 fn known_models_survive_a_chunk_boundary_and_holdout_changes() {
-    let script = compile();
-    let summary = fit(&script, TRAIN, TEST).unwrap();
-    let lines: Vec<_> = summary.lines().collect();
-    assert_eq!(lines.len(), 7);
-    coefficients(lines[0], "linear (", [2., 3., -1.]);
-    coefficients(lines[1], "logistic (", [0., 3f64.ln(), 0.]);
-    assert_eq!(lines[2], "logistic passes 5");
-    assert_eq!(lines[3], "test rows 8");
-    near(value(lines[4], "RMSE "), 1.);
-    near(
-        value(lines[5], "mean log loss "),
-        -(0.75 * 0.75f64.ln() + 0.25 * 0.25f64.ln()),
-    );
-    assert_eq!(lines[6], "TN FP FN TP (3, 1, 1, 3)");
+    with_fit(FIXED, |script| {
+        let summary = fit(script, TRAIN, TEST).unwrap();
+        let lines: Vec<_> = summary.lines().collect();
+        assert_eq!(lines.len(), 7);
+        coefficients(lines[0], "linear (", [2., 3., -1.]);
+        coefficients(lines[1], "logistic (", [0., 3f64.ln(), 0.]);
+        assert_eq!(lines[2], "logistic passes 5");
+        assert_eq!(lines[3], "test rows 8");
+        near(value(lines[4], "RMSE "), 1.);
+        near(
+            value(lines[5], "mean log loss "),
+            -(0.75 * 0.75f64.ln() + 0.25 * 0.25f64.ln()),
+        );
+        assert_eq!(lines[6], "TN FP FN TP (3, 1, 1, 3)");
 
-    // Split a valid numeric field across read_chunk calls. The test
-    // file uses CRLF and has no final newline.
-    let padded = " ".repeat(65535) + TRAIN;
-    let crlf = TEST.trim_end().replace('\n', "\r\n");
-    assert_eq!(fit(&script, &padded, &crlf).unwrap(), summary);
+        // Split a valid numeric field across read_chunk calls. The test
+        // file uses CRLF and has no final newline.
+        let padded = " ".repeat(65535) + TRAIN;
+        let crlf = TEST.trim_end().replace('\n', "\r\n");
+        assert_eq!(fit(script, &padded, &crlf).unwrap(), summary);
 
-    // Both labels are wrong by more than 1,000 log odds. Computing
-    // loss from rounded probabilities would produce infinities.
-    let changed = fit(&script, TRAIN, "1000,0,3002,0\n-1000,0,-2998,1").unwrap();
-    let other: Vec<_> = changed.lines().collect();
-    assert_eq!(lines[..3], other[..3]);
-    near(value(other[4], "RMSE "), 0.);
-    near(value(other[5], "mean log loss "), 1000. * 3f64.ln());
-    assert_eq!(other[6], "TN FP FN TP (0, 1, 1, 0)");
+        // Both labels are wrong by more than 1,000 log odds. Computing
+        // loss from rounded probabilities would produce infinities.
+        let changed = fit(script, TRAIN, "1000,0,3002,0\n-1000,0,-2998,1").unwrap();
+        let other: Vec<_> = changed.lines().collect();
+        assert_eq!(lines[..3], other[..3]);
+        near(value(other[4], "RMSE "), 0.);
+        near(value(other[5], "mean log loss "), 1000. * 3f64.ln());
+        assert_eq!(other[6], "TN FP FN TP (0, 1, 1, 0)");
+    });
 }
 
 #[test]
 fn correlated_features_with_known_empirical_log_odds() {
-    // Odds 1, 1/3, 2, 2/3 are exactly (3/2) * 2^u * 3^(-v).
-    let mut train = String::new();
-    for (u, v, yes, no) in [(1, 1, 1, 1), (1, 2, 1, 3), (2, 1, 2, 1), (2, 2, 2, 3)] {
-        let y = 2.5 - 1.25 * u as f64 + 0.75 * v as f64;
-        for i in 0..yes + no {
-            train.push_str(&format!("{u},{v},{y:.2},{}\n", u8::from(i < yes)));
+    with_fit(FIXED, |script| {
+        // Odds 1, 1/3, 2, 2/3 are exactly (3/2) * 2^u * 3^(-v).
+        let mut train = String::new();
+        for (u, v, yes, no) in [(1, 1, 1, 1), (1, 2, 1, 3), (2, 1, 2, 1), (2, 2, 2, 3)] {
+            let y = 2.5 - 1.25 * u as f64 + 0.75 * v as f64;
+            for i in 0..yes + no {
+                train.push_str(&format!("{u},{v},{y:.2},{}\n", u8::from(i < yes)));
+            }
         }
-    }
-    let summary = fit(&compile(), &train, "0.5,0.75,2.4375,1\n-0.5,-0.25,2.9375,0").unwrap();
-    let lines: Vec<_> = summary.lines().collect();
-    coefficients(lines[0], "linear (", [2.5, -1.25, 0.75]);
-    coefficients(lines[1], "logistic (", [1.5f64.ln(), 2f64.ln(), -3f64.ln()]);
-    near(value(lines[4], "RMSE "), 0.);
-    let z = |u: f64, v: f64| 1.5f64.ln() + u * 2f64.ln() - v * 3f64.ln();
-    let loss = ((-z(0.5, 0.75)).exp().ln_1p() + z(-0.5, -0.25).exp().ln_1p()) / 2.;
-    near(value(lines[5], "mean log loss "), loss);
-    assert_eq!(lines[6], "TN FP FN TP (0, 1, 1, 0)");
+        let summary = fit(script, &train, "0.5,0.75,2.4375,1\n-0.5,-0.25,2.9375,0").unwrap();
+        let lines: Vec<_> = summary.lines().collect();
+        coefficients(lines[0], "linear (", [2.5, -1.25, 0.75]);
+        coefficients(lines[1], "logistic (", [1.5f64.ln(), 2f64.ln(), -3f64.ln()]);
+        near(value(lines[4], "RMSE "), 0.);
+        let z = |u: f64, v: f64| 1.5f64.ln() + u * 2f64.ln() - v * 3f64.ln();
+        let loss = ((-z(0.5, 0.75)).exp().ln_1p() + z(-0.5, -0.25).exp().ln_1p()) / 2.;
+        near(value(lines[5], "mean log loss "), loss);
+        assert_eq!(lines[6], "TN FP FN TP (0, 1, 1, 0)");
+    });
 }
 
 #[test]
 fn bad_inputs_rank_loss_and_iteration_limit_are_distinct() {
-    let script = compile();
-    let separated = "-1,-1,-1,0\n-1,1,-2,0\n1,-1,1,1\n1,1,2,1";
-    for (train, test, why) in [
-        (
-            "1,2,1,1\n2,4,2,0\n3,6,1,0\n4,8,2,1",
-            TEST,
-            "rank deficient or ill-conditioned design",
-        ),
-        // Full rank in exact arithmetic. The final pivot is too small
-        // compared with the design scale for this example's solver.
-        (
-            "1,2,1,1\n2,4,2,0\n3,6.000000000001,1,0\n4,8,2,1",
-            TEST,
-            "rank deficient or ill-conditioned design",
-        ),
-        ("", TEST, "rank deficient or ill-conditioned design"),
-        (
-            separated,
-            TEST,
-            "logistic fit did not converge after 25 passes",
-        ),
-        (TRAIN, "", "empty evaluation file"),
-        ("x,1,2,0", TEST, "expected decimal"),
-        ("3.14.1,1,2,0", TEST, "expected decimal"),
-        ("1.0000000000001,1,2,0", TEST, "invalid decimal"),
-        ("-1000000000001,1,2,0", TEST, "number out of range"),
-        ("1,0,2,2", TEST, "expected label 0 or 1"),
-        (TRAIN, "1,1,3", "expected u,v,y,label"),
-    ] {
-        let error = fit(&script, train, test).unwrap_err();
-        assert!(
-            matches!(&error, RunError::Abort(s) if s.as_ref() == why),
-            "{error:?} vs {why}"
+    with_fit(FIXED, |script| {
+        let separated = "-1,-1,-1,0\n-1,1,-2,0\n1,-1,1,1\n1,1,2,1";
+        for (train, test, why) in [
+            (
+                "1,2,1,1\n2,4,2,0\n3,6,1,0\n4,8,2,1",
+                TEST,
+                "rank deficient or ill-conditioned design",
+            ),
+            // Full rank in exact arithmetic. The final pivot is too small
+            // compared with the design scale for this example's solver.
+            (
+                "1,2,1,1\n2,4,2,0\n3,6.000000000001,1,0\n4,8,2,1",
+                TEST,
+                "rank deficient or ill-conditioned design",
+            ),
+            ("", TEST, "rank deficient or ill-conditioned design"),
+            (
+                separated,
+                TEST,
+                "logistic fit did not converge after 25 passes",
+            ),
+            (TRAIN, "", "empty evaluation file"),
+            ("x,1,2,0", TEST, "expected decimal"),
+            ("3.14.1,1,2,0", TEST, "expected decimal"),
+            ("1.0000000000001,1,2,0", TEST, "invalid decimal"),
+            ("-1000000000001,1,2,0", TEST, "number out of range"),
+            ("1,0,2,2", TEST, "expected label 0 or 1"),
+            (TRAIN, "1,1,3", "expected u,v,y,label"),
+        ] {
+            let error = fit(script, train, test).unwrap_err();
+            assert!(
+                matches!(&error, RunError::Abort(s) if s.as_ref() == why),
+                "{error:?} vs {why}"
+            );
+        }
+    });
+}
+
+#[test]
+fn same_script_accepts_an_intercept_alone_and_more_than_two_predictors() {
+    with_fit(VARIABLE, |script| {
+        let summary = fit(script, "2,1\n3,1\n2,1\n3,0\n", "2.5,0\n2.5,1").unwrap();
+        let lines: Vec<_> = summary.lines().collect();
+        coefficients(lines[0], "linear [", &[2.5]);
+        coefficients(lines[1], "logistic [", &[3f64.ln()]);
+        near(value(lines[4], "RMSE "), 0.);
+        assert_eq!(lines[6], "TN FP FN TP (0, 1, 0, 1)");
+
+        let summary = fit(script, TRAIN, TEST).unwrap();
+        let lines: Vec<_> = summary.lines().collect();
+        coefficients(lines[0], "linear [", &[2., 3., -1.]);
+        coefficients(lines[1], "logistic [", &[0., 3f64.ln(), 0.]);
+        near(value(lines[4], "RMSE "), 1.);
+        near(
+            value(lines[5], "mean log loss "),
+            -(0.75 * 0.75f64.ln() + 0.25 * 0.25f64.ln()),
         );
-    }
+        assert_eq!(lines[6], "TN FP FN TP (3, 1, 1, 3)");
+
+        // The signed coordinate rows have odds 2 and 1/2, switching
+        // signs between columns. At evaluation all features are active.
+        for n in [1, 3, 12] {
+            let mut train = String::new();
+            let mut linear = vec![2.5];
+            let mut logistic = vec![0.];
+            let mut test = String::new();
+            let mut prediction = 2.5;
+            for i in 0..n {
+                let sign = if i % 2 == 0 { 1 } else { -1 };
+                linear.push((i + 1) as f64);
+                logistic.push(sign as f64 * 2f64.ln());
+                test.push_str(&format!("{sign},"));
+                prediction += (i + 1) as f64 * sign as f64;
+                for a in [-1, 1] {
+                    let mut row = vec!["0"; n];
+                    row[i] = if a == 1 { "1" } else { "-1" };
+                    let y = 2.5 + a as f64 * (i + 1) as f64;
+                    let yes = if a == sign { 2 } else { 1 };
+                    for j in 0..3 {
+                        train.push_str(&format!("{},{y},{}\n", row.join(","), u8::from(j < yes)));
+                    }
+                }
+            }
+            test.push_str(&format!("{prediction},1"));
+            let summary = fit(script, &train, &test).unwrap();
+            let lines: Vec<_> = summary.lines().collect();
+            coefficients(lines[0], "linear [", &linear);
+            coefficients(lines[1], "logistic [", &logistic);
+            assert_eq!(lines[2], "logistic passes 5");
+            near(value(lines[4], "RMSE "), 0.);
+            near(
+                value(lines[5], "mean log loss "),
+                2f64.powi(-(n as i32)).ln_1p(),
+            );
+            assert_eq!(lines[6], "TN FP FN TP (0, 0, 0, 1)");
+        }
+    });
+}
+
+#[test]
+fn variable_width_is_fixed_by_training_and_checked_in_both_files() {
+    with_fit(VARIABLE, |script| {
+        let malformed = format!("{TRAIN}1,2,3,4,0");
+        for (train, test, why) in [
+            ("", TEST, "empty training file"),
+            ("0", TEST, "inconsistent number of fields"),
+            (malformed.as_str(), TEST, "inconsistent number of fields"),
+            (TRAIN, "0,1,0", "inconsistent number of fields"),
+            (TRAIN, "0,1,2,3,1", "inconsistent number of fields"),
+            (
+                "0,0,1,0\n1,2,0,1\n2,4,1,1",
+                TEST,
+                "rank deficient or ill-conditioned design",
+            ),
+            (
+                "-1,1,0\n1,2,1",
+                TEST,
+                "logistic fit did not converge after 25 passes",
+            ),
+        ] {
+            let error = fit(script, train, test).unwrap_err();
+            assert!(
+                matches!(&error, RunError::Abort(s) if s.as_ref() == why),
+                "{error:?} vs {why}"
+            );
+        }
+    });
 }
