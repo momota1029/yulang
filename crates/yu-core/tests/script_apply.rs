@@ -157,9 +157,11 @@ g 2
 g 5
 f(({say 3; 2}))
 f(x=4,5)"#;
-    let (roots, out) = run(src);
+    let explicit = src.replace("f(({say 3; 2}))", "f({}, ({say 3; 2}))");
+    let (roots, out) = run(&explicit);
     assert_eq!(roots, ["()", "5", "8", "5", "10"]);
-    assert_eq!(out, "1\n9\n3\n1\n");
+    assert_eq!(out, "1\n9\n1\n3\n");
+    assert_eq!(run(src), (roots, out));
 }
 
 #[test]
