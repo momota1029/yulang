@@ -54,19 +54,24 @@ bash tools/script-time/training-blocks.sh 8 "$old/target/release/yulang" "$old/e
 
 [区間別の計測](phases.py) は上と同じ訓練 12,288 行と評価 96 行を使う。
 Linux で Python 3.10 以上と `taskset` を使い、論理 CPU 番号を指定する。
-`--check` は訓練 96 行だけで、128 行に届かない最後の更新を検査する。
+`--check` は訓練 96 行で最後の短い更新を検査する。続いて 105 行で歩幅の縮小を起こし、
+損失比較の走査数と行ごとの処理回数を照合する。`--compare` は両方の入力で、
+数値行を保存する既定版と `--reread` 版を同一プロセスで交互に実行し、全出力を照合する。
 
 ```sh
 cargo build --locked --release -p yu-core --features syntax --lib
-python3 -B tools/script-time/phases.py target/release --cpu 8 --check
-python3 -B tools/script-time/phases.py target/release --cpu 8
+python3 -B tools/script-time/phases.py target/release --cpu 8 --compare --check
+python3 -B tools/script-time/phases.py target/release --cpu 8 --compare
 ```
 
 [実行側](phases.rs) は元の例と区間の目印を挿入した例を各 1 回コンパイルし、
 予熱 1 組と計測 3 組を先行側を交替して実行する。出力、既知解、区間の訪問回数、
 時間の総和を照合する。標準出力は JSON Lines で、`sample` が 0 の行は予熱である。
 `ns` は全体の経過ナノ秒、計測版の `phase_ns` と `visits` は区間別の経過ナノ秒と訪問回数を表す。
-現行版では訓練行の原点を引く時間を `center` に分ける。
+`storage` は `cache` または `reread`。`scans` は訓練表の読込み `csv`、数値行の取出し
+`get`、重み付け `weighted`、損失比較 `loss` の全行走査数を表す。後二つは前二つの
+走査の用途で、合計してはならない。原点を引く時間は `center` に分ける。
+[反復の計測結果](../../notes/verification/2026-12-20-fit-revisit.md)も参照。
 標準エラーに予熱を除いた中央値、範囲、割合を出す。最後の 2 行は複数区間の合計である。
 [測定結果と区間の定義](../../notes/verification/2026-12-20-fit-phases.md) を参照。
 

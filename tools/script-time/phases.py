@@ -12,7 +12,7 @@ from compare import RUNS, check_fit, compile_worker, training_files
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples/22_variable_fit.yu"
 WEIGHTED = ("score", "decay", "rhs", "scale")
-STAGES = ("other", "csv", "center", "store", "bounds", "batch", "qr", "get", *WEIGHTED, "evaluate", "empty")
+STAGES = ("other", "csv", "center", "store", "bounds", "batch", "qr", "get", *WEIGHTED, "loss", "revisit", "evaluate", "empty")
 
 
 def marker(stage):
@@ -44,6 +44,12 @@ def instrument_body(source):
     before("    my n = builtin::length x", "bounds")
     before("    (add_row (r,pending) (x + [y,b]), origin, next)", "batch")
     before("            case std::io::float_rows::get (table,i):", "get")
+    before("        my old = loss_at (predict beta x) positive", "loss")
+    from_text = "    my from_text acc (raw,_,label) ="
+    call = "f acc (centered origin raw) (label == 1)"
+    before(f"{from_text} {call}", "revisit")
+    source = source.replace(f"{from_text} {call}",
+                            f'{from_text}\n        {marker("center")}\n        {call}')
     before("    my score = predict beta x", "score")
     before("    my q = decay: 0.5*magnitude score", "decay")
     before("    my w = q/(1.0+q*q)", "rhs")
@@ -68,22 +74,36 @@ def instrument_body(source):
     return source.replace("qr_update factor ", "measured_qr factor ").replace(anchor, helper + anchor)
 
 
-def parse(lines, repeats, n):
-    weighted = 4 * n
-    blocks = 5 * ((n + 127) // 128)
-    expected = dict(other=n + weighted + blocks, csv=n, center=n, store=n, bounds=n,
-                    batch=n + weighted, qr=blocks, get=weighted, score=weighted,
-                    decay=weighted, rhs=weighted, scale=weighted, evaluate=1, empty=n + weighted)
+def parse(lines, repeats, n, storage, *, backtrack=False):
+    updates = 11 if backtrack else 4
+    weighted = updates * n
+    blocks = (1 + updates) * ((n + 127) // 128)
     records = []
     for line in lines:
         sample, mode, total, *fields = line.split()
-        record = dict(sample=int(sample), mode=mode, ns=int(total))
+        record = dict(sample=int(sample), mode=mode, ns=int(total), storage=storage)
         if mode == "marked":
             parts = dict(zip(STAGES, map(int, fields[::2]), strict=True))
             counts = dict(zip(STAGES, map(int, fields[1::2]), strict=True))
+            # Loss backtracking makes a data-dependent number of full passes.
+            # Count each independently at revisit and at the per-row loss.
+            loss_scans = counts["revisit"] - updates
+            if (backtrack and loss_scans < 2) or (not backtrack and loss_scans):
+                raise ValueError(f"unexpected loss passes: {line}")
+            revisit = (updates + loss_scans) * n
+            cache = storage == "cache"
+            text_rows = n if cache else n + revisit
+            expected = dict(other=n + weighted + blocks, csv=text_rows, center=text_rows,
+                            store=n if cache else 0, bounds=n,
+                            batch=n + weighted, qr=blocks, get=revisit if cache else 0,
+                            score=weighted, decay=weighted, rhs=weighted, scale=weighted,
+                            loss=loss_scans * n, revisit=updates + loss_scans,
+                            evaluate=1, empty=n + weighted)
             if counts != expected or sum(parts.values()) != record["ns"]:
                 raise ValueError(f"inconsistent trace: {line}")
-            record.update(phase_ns=parts, visits=counts)
+            record.update(phase_ns=parts, visits=counts,
+                          scans=dict(csv=text_rows // n, get=counts["get"] // n,
+                                     weighted=updates, loss=loss_scans))
         records.append(record)
     order = [(i, mode) for i in range(repeats + 1) for mode in
              (("marked", "original") if i % 2 else ("original", "marked"))]
@@ -122,8 +142,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
     parser.add_argument("--cpu", type=int, default=8)
+    parser.add_argument("--compare", action="store_true",
+                        help="interleave reuse and --reread and compare their complete output")
     parser.add_argument("--check", action="store_true",
-                        help="validate one partial batch without reporting times")
+                        help="validate partial batches and loss backtracking without reporting times")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
@@ -136,16 +158,33 @@ def main():
         worker = directory / "phases"
         compile_worker(args.release, worker, "phases.rs")
         command = ["taskset", "-c", str(args.cpu), worker, script,
-                   str(len(STAGES)), str(repeats), train, test]
-        output = subprocess.check_output(command, text=True, timeout=540)
-        check_fit({name: directory / name for name in ("original", "marked")})
-        records = parse(output.splitlines(), repeats, 96 if args.check else 12288)
+                   str(len(STAGES)), str(repeats), str(args.compare).lower(), train, test]
+        datasets = [96 if args.check else 12288]
         if args.check:
-            print("partial batch, visit counts and known fit verified")
-            return
-        for record in records:
-            print(json.dumps(dict(cpu=args.cpu, **record)))
-        report(records)
+            # Same loss-increasing full step as streaming_fit.rs.
+            extreme = directory / "extreme.csv"
+            rows = [f"{x},{2*x+1},{int(i < yes)}\n"
+                    for x, yes, no in [(-99, 1, 0), (-3, 94, 1), (-2, 7, 1), (27, 0, 1)]
+                    for i in range(yes + no)]
+            extreme.write_text("".join(rows))
+            datasets.append(len(rows))
+            command.extend([extreme, extreme])
+        output = subprocess.check_output(command, text=True, timeout=480)
+        check_fit({name: directory / name for name in ("original", "marked")})
+        storage_modes = ["cache", "reread"] if args.compare else ["cache"]
+        groups = {(i, mode): [] for i in range(len(datasets)) for mode in storage_modes}
+        for line in output.splitlines():
+            dataset, storage, fields = line.split(maxsplit=2)
+            groups[int(dataset), storage].append(fields)
+        for (dataset, storage), lines in groups.items():
+            records = parse(lines, repeats, datasets[dataset], storage, backtrack=dataset == 1)
+            if args.check:
+                print(storage, "verified", records[-1]["scans"])
+                continue
+            print(storage, file=sys.stderr)
+            for record in records:
+                print(json.dumps(dict(cpu=args.cpu, **record)))
+            report(records)
 
 
 if __name__ == "__main__":

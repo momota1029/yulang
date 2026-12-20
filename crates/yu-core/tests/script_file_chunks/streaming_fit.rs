@@ -304,6 +304,21 @@ fn numeric_fields_preserve_fractional_places_signs_and_errors() {
             fit(script, &padded, TEST).unwrap(),
             fit(script, TRAIN, TEST).unwrap()
         );
+        // Identical predictors reuse only a previously validated field.
+        // The response still has its own conversion and both cases of
+        // exponent marker may occur in the same record.
+        let mixed = TRAIN
+            .replace("-1,-1,", "-10E-1,-10E-1,")
+            .replace("\n1,1,", "\n1e0,1e0,");
+        assert_eq!(
+            fit(script, &mixed, "1.0,1.0,3E0,1\n1e0,-1E0,5.0,0").unwrap(),
+            fit(script, TRAIN, "1,1,3,1\n1,-1,5,0").unwrap()
+        );
+        for bad in ["bad,bad,0,1", "1,bad,bad,1"] {
+            assert!(
+                matches!(fit(script, bad, TEST), Err(RunError::Abort(s)) if s.as_ref() == "expected decimal")
+            );
+        }
         for (field, message) in [
             ("-1000000000001", "number out of range"),
             ("+1000000000001.0", "number out of range"),
@@ -350,6 +365,13 @@ my check (x: float) =
 my probe() =
     for x in [0.0,1.0e-12,0.25,0.25000000000000006,0.5,1.0,10.0,500.0,740.0,745.0,750.0,751.0]:
         check x
+    // Test both sides of every change in the required halving count.
+    my $edge = 0.25
+    for _ in 0..<12:
+        check($edge * 0.9999999999999999)
+        check $edge
+        check($edge * 1.0000000000000002)
+        &edge = $edge * 2.0
     for i in 0..<257:
         check (i/1024.0)
 probe()

@@ -70,12 +70,13 @@ my run_fit() =
         if result > 1.0e12 or result < (-1.0e12): builtin::abort "number out of range"
         else: result
 
-    my parse (s: str) = case s.to_int:
+    my parse exponents (s: str) = case s.to_int:
         just n -> 1.0 * bounded n
         nil ->
             my x = s.trim
             if missing x: builtin::abort "missing numeric field"
-            case x.split_once "e":
+            if not exponents: mantissa x
+            else: case x.split_once "e":
                 just parts -> scientific parts
                 nil -> case x.split_once "E":
                     just parts -> scientific parts
@@ -94,13 +95,22 @@ my run_fit() =
         if not (label == 0 or label == 1): builtin::abort "expected label 0 or 1"
         label
 
-    my numbers (fields: list str) =
+    // A single negative check on the whole row rules out both exponent
+    // separators in every field. Group IDs have already been removed.
+    my numbers(line: str, fields: list str) =
         my n = builtin::length fields
         my label = check_label fields[n-1].trim
-        my x = (0..<(n-2)).fold [1.0] (\xs j -> xs + [parse fields[j]])
-        (x, parse fields[n-2], label)
+        my exponents = line.contains "e" or line.contains "E"
+        // Adjacent indicators often have identical spellings. xs starts
+        // with the intercept, so xs[j] holds the previous checked value.
+        my append xs j =
+            my field = fields[j]
+            my value = if j > 0 and field == fields[j-1]: xs[j] else: parse exponents field
+            xs + [value]
+        my x = (0..<(n-2)).fold [1.0] append
+        (x, parse exponents fields[n-2], label)
 
-    my read width line = numbers: columns width line
+    my read width line = numbers line: columns width line
 
     // Select a side using only the trimmed ID bytes. A collision always
     // puts the two groups on the same side. No per-ID table is needed.
@@ -139,7 +149,7 @@ my run_fit() =
                 if not (missing field):
                     if j == n-1:
                         check_label field
-                    else: parse field
+                    else: parse true field
         $skip
 
     // Keep the first selected row's width even when that row is omitted.
@@ -157,7 +167,7 @@ my run_fit() =
                     if incomplete fields:
                         &omitted = $omitted + 1
                         acc
-                    else: consume acc (numbers fields)
+                    else: consume acc (numbers row fields)
                 else:
                     my (x,y,label) = read $expected row
                     if $expected == 0: &expected = builtin::length x

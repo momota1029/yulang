@@ -13,13 +13,17 @@ pub root_small (x: float) =
 pub decay (x: float) =
     if x > 750.0: 0.0
     else:
-        my $t = x
-        my $halves = 0
-        for _ in 0..<12:
-            if not ($t > 0.25): last
-            &t = $t*0.5
-            &halves = $halves+1
-        my t = $t
+        // At most 12 halvings. Test the count in blocks of 8, 4, 2, 1.
+        // Each selected factor is an exact power of two, and its product
+        // is above 1/8, so the reductions incur no rounding or underflow.
+        my eight = x > 32.0
+        my u = if eight: x * 0.00390625 else: x
+        my four = u > 2.0
+        my v = if four: u * 0.0625 else: u
+        my two = v > 0.5
+        my z = if two: v * 0.25 else: v
+        my one = z > 0.25
+        my t = if one: z * 0.5 else: z
         // Keep the order of the 12 stages. Each divisor is exact.
         my step(r: float, n: float) = 1.0-t*r/n
         my a = step (step 1.0 12.0) 11.0
@@ -28,7 +32,14 @@ pub decay (x: float) =
         my d = step (step c 6.0) 5.0
         my e = step (step d 4.0) 3.0
         my approx = step (step e 2.0) 1.0
-        (0..<$halves).fold approx (\r k -> r*r)
+        // The reverse direction still squares one step at a time.
+        my sq r = r*r
+        my twice r = sq:sq r
+        my quartet r = twice:twice r
+        my p = if one: sq approx else: approx
+        my q = if two: twice p else: p
+        my r = if four: quartet q else: q
+        if eight: quartet:quartet r else: r
 
 // log(1+x) for 0 <= x <= 1 via the odd powers of x/(2+x).
 pub log_one_plus (x: float) =
