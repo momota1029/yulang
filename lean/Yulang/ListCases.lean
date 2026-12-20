@@ -49,6 +49,38 @@ theorem cut_exact (p : Test) (xs : List A) (ok : p.fits xs.length) :
   have same := of_decide_eq_true ok
   rw [same, Nat.sub_self, List.take_zero]
 
+/-- An alternative tests the length before reading its components.
+Its result is the chosen lexical interface, not the result of the guard. -/
+def attempt (xs : List A) (alternative : Test × (Parts A → Option α)) : Option α :=
+  if alternative.1.fits xs.length then alternative.2 (cut alternative.1 xs) else none
+
+/-- All alternatives of one arm share one guard. -/
+def guardedChoice (xs : List A) (alternatives : List (Test × (Parts A → Option α)))
+    (guard : α → Bool) : Option α :=
+  (alternatives.findSome? (attempt xs)).filter guard
+
+theorem attempt_bad_length (xs : List A) (alternative : Test × (Parts A → Option α))
+    (bad : alternative.1.fits xs.length = false) : attempt xs alternative = none := by
+  simp [attempt, bad]
+
+/-- Failed choices are skipped. Once the first successful binding is
+selected, a false guard rejects the whole arm, not just that choice. -/
+theorem guardedChoice_commits (xs : List A)
+    (before after : List (Test × (Parts A → Option α)))
+    (chosen : Test × (Parts A → Option α)) (value : α) (guard : α → Bool)
+    (miss : ∀ alternative ∈ before, attempt xs alternative = none)
+    (hit : attempt xs chosen = some value) :
+    guardedChoice xs (before ++ chosen :: after) guard = (some value).filter guard := by
+  unfold guardedChoice
+  congr 1
+  induction before with
+  | nil => simp [hit]
+  | cons a before ih =>
+    have head := miss a (by simp)
+    have tail : ∀ alternative ∈ before, attempt xs alternative = none :=
+      fun alternative member => miss alternative (List.mem_cons_of_mem _ member)
+    simp [head, ih tail]
+
 /-- Lengths through one beyond every explicit width suffice. -/
 def bound : List Test → Nat
   | [] => 0

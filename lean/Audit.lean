@@ -3287,6 +3287,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.FieldInference.Slot.eval_update
 #print axioms Yulang.UnifiedInference.FieldInference.Slot.update_sound
 #print axioms Yulang.UnifiedInference.ListCases.cut_exact
+#print axioms Yulang.UnifiedInference.ListCases.attempt_bad_length
+#print axioms Yulang.UnifiedInference.ListCases.guardedChoice_commits
 #print axioms Yulang.UnifiedInference.ListCases.covers_exact
 #print axioms Yulang.UnifiedInference.ListCases.minimum_exact
 #print axioms Yulang.UnifiedInference.ListCases.first_exact

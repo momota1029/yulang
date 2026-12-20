@@ -409,6 +409,22 @@ const wholeListIssue = run(badWholeList).error;
 assert.equal(wholeListIssue.message, 'Duplicate("x")');
 assert.equal(badWholeList.slice(wholeListIssue.start, wholeListIssue.end).trim(), "as x");
 
+const listAlternatives = run(
+    "pub pick(n: list int) = case n:\n" +
+    "    [x,_] | [_,x] if {say x; x==2} -> x\n" +
+    "    _ -> 0\n" +
+    "pub same n = case n: ([] | [_,..]) as whole -> whole\n" +
+    "pub items(n: list int) = case n: [0,x] | [x,0] -> x, _ -> 9\n" +
+    "pick [1,2]\npick [2,1]\npick []\nsame []\nsame [3,4]\nitems [1,0]\nitems [0,8]\nitems [1,2]",
+);
+assert.equal(listAlternatives.error, null);
+assert.deepEqual(listAlternatives.roots, ["0", "2", "0", "[]", "[3, 4]", "1", "8", "9"]);
+assert.equal(listAlternatives.stdout, "1\n2\n");
+const badListAlternatives = "pub f n=case n: [x] | [_,y] -> 1, _ -> 0\n42";
+const listAlternativesIssue = run(badListAlternatives).error;
+assert.equal(listAlternativesIssue.message, "AlternativeBindings");
+assert.equal(badListAlternatives.slice(listAlternativesIssue.start, listAlternativesIssue.end), "[x] | [_,y]");
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99

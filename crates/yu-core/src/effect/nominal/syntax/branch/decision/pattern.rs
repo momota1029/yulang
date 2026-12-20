@@ -14,6 +14,19 @@ pub(in super::super::super) struct Pattern {
 // Keep tuple components intact; distributing their choices would
 // generate a Cartesian product even before checking a guard.
 pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> {
+    alternatives_by(pat, |name, _| name)
+}
+
+pub(crate) type SpannedAlternatives = Vec<(Node, Vec<(String, Node)>)>;
+
+pub fn alternatives_with_sites(pat: &Node) -> Result<SpannedAlternatives, Diagnostic> {
+    alternatives_by(pat, |name, site| (name, site))
+}
+
+fn alternatives_by<T: Clone>(
+    pat: &Node,
+    alias: impl Fn(String, Node) -> T,
+) -> Result<Vec<(Node, Vec<T>)>, Diagnostic> {
     let mut todo = vec![(pat.clone(), Vec::new())];
     let mut out = Vec::new();
     while let Some((part, mut names)) = todo.pop() {
@@ -26,7 +39,7 @@ pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> 
             }
             let id = identifier(&tail)?;
             if id != "_" {
-                names.push(id);
+                names.push(alias(id, tail));
             }
         }
         if let Some(tail) = right {

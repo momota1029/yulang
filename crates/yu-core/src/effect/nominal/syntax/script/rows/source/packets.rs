@@ -633,6 +633,33 @@ impl Source<'_, '_> {
         Some(total)
     }
 
+    // Join only the bindings introduced by these choices. An outer
+    // local with a matching spelling cannot repair a missing binder.
+    pub(super) fn join_case_choices(
+        &mut self,
+        into: &mut Frame,
+        from: Frame,
+        site: &Node,
+    ) -> Option<()> {
+        if into.bound != from.bound {
+            self.schedule.invalid =
+                Some(self.d.locate(site, error(site, Cause::AlternativeBindings)));
+            return None;
+        }
+        // Use the deterministic spelling order across independently
+        // allocated frames so schemes do not depend on hash iteration.
+        let mut names = into.bound.iter().collect::<Vec<_>>();
+        names.sort_unstable();
+        for name in names {
+            let port = into.scope.get_mut(name)?;
+            let other = from.scope.get(name).copied()?;
+            if *port != other {
+                *port = self.g.join_values(*port, other);
+            }
+        }
+        Some(())
+    }
+
     pub(super) fn bind_payload(
         &mut self,
         frame: &mut Frame,

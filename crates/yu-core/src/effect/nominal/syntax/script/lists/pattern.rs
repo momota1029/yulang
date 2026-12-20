@@ -1,5 +1,6 @@
 //! §3b.3. Read the same sequence of projections for inference and
 //! execution. Length coverage is independent of the list's element type.
+use super::super::super::branch::decision::pattern::{Atom, alternatives_with_sites};
 use super::*;
 
 pub(in super::super) fn uses_list(block: &Node) -> bool {
@@ -13,17 +14,29 @@ pub(in super::super) fn uses_list(block: &Node) -> bool {
 // Transparent grouping does not change which value the list pattern
 // scrutinizes. Do not descend through a tuple or a field projection.
 pub(in super::super) fn root_list(pat: &Node) -> Option<Node> {
-    let mut pat = pat.clone();
-    loop {
-        let head = pat.first_child()?;
+    let mut pending = vec![pat.clone()];
+    while let Some(pat) = pending.pop() {
+        let Some(head) = pat.first_child() else {
+            continue;
+        };
         if head.kind() == K::ListPattern {
             return Some(pat);
         }
-        if head.kind() != K::ParenthesizedPattern || product::comma(&head) {
-            return None;
+        if let Some(tail) = head
+            .next_sibling()
+            .filter(|n| n.kind() == K::PatternAlternationTail)
+            && let Ok(right) = one(&tail, K::Pattern)
+        {
+            pending.push(right);
         }
-        pat = one(&head, K::Pattern).ok()?;
+        if head.kind() == K::ParenthesizedPattern
+            && !product::comma(&head)
+            && let Ok(inner) = one(&head, K::Pattern)
+        {
+            pending.push(inner);
+        }
     }
+    None
 }
 
 pub(in super::super) struct Plan {
@@ -44,6 +57,44 @@ pub(in super::super) enum Projection {
 }
 
 impl Plan {
+    // §3b.6. Keep the alternatives in source order. A bare binder in a
+    // list choice covers every length and uses the original subject.
+    pub fn choices(d: &Driver<'_>, pat: &Node) -> Check<Vec<Self>> {
+        if root_list(pat).is_none() {
+            return Self::read(pat).map(|p| vec![p]);
+        }
+        let choices = alternatives_with_sites(pat).map_err(|_| unsupported(pat))?;
+        if choices.len() == 1 {
+            return Self::read(pat).map(|p| vec![p]);
+        }
+        choices
+            .into_iter()
+            .map(|(head, mut aliases)| {
+                aliases.sort_by_key(|(_, site)| site.text_range().start());
+                if head.kind() == K::ListPattern {
+                    Self::from_list(&head, aliases)
+                } else if let (Ok(Atom::Bind(name)), Ok(Atom::Bind(runtime))) = (
+                    Atom::read(d.types_at(&head), &head),
+                    Atom::read(&d.lib.exports, &head),
+                ) && name == runtime
+                {
+                    if !name.is_empty() {
+                        aliases.insert(0, (name, head));
+                    }
+                    Ok(Self {
+                        front: 0,
+                        back: 0,
+                        spread: true,
+                        parts: Vec::new(),
+                        aliases,
+                    })
+                } else {
+                    Err(mismatch(&head))
+                }
+            })
+            .collect()
+    }
+
     pub fn read(pat: &Node) -> Check<Self> {
         Self::read_with_aliases(pat, true)
     }
@@ -83,6 +134,10 @@ impl Plan {
                 aliases,
             });
         }
+        Self::from_list(&head, aliases)
+    }
+
+    fn from_list(head: &Node, aliases: Vec<(String, Node)>) -> Check<Self> {
         let mut parts = Vec::new();
         let mut spread = None;
         for item in head.children() {

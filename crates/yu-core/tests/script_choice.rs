@@ -238,6 +238,58 @@ pick [-1,2]"#;
 }
 
 #[test]
+fn list_alternatives_commit_before_the_guard() {
+    let source = r#"pub pick(n: list int) = case n:
+    [x,_] | [_,x] if {say x; x==2} -> x
+    _ -> 0
+pub widths(n: list int) = case n:
+    [x] | [_,x] -> x
+    _ -> 9
+pub items(n: list int) = case n:
+    [0,x] | [x,0] -> x
+    _ -> 9
+pub same n = case n:
+    ([] | [_,..]) as whole -> whole
+pub mixed n = case n:
+    ([_,..] as whole) | whole -> whole
+case [1,2]: [x,_] | [_,x] if {say x; x==2} -> x, _ -> 0
+pick [1,2]
+pick [2,1]
+pick []
+widths [7]
+widths [0,8]
+widths []
+items [1,0]
+items [0,8]
+items [1,2]
+same []
+same [3,4]
+mixed []
+mixed [5,6]"#;
+    let (roots, out) = run(source);
+    assert_eq!(
+        roots,
+        [
+            "0", "0", "2", "0", "7", "8", "9", "1", "8", "9", "[]", "[3, 4]", "[]", "[5, 6]"
+        ]
+    );
+    assert_eq!(out, "1\n1\n2\n");
+}
+
+#[test]
+fn list_alternatives_share_an_interface_even_at_disjoint_lengths() {
+    let head = "[x] | [_,y]";
+    for source in [
+        format!("pub f n=case n: {head} -> 1, _ -> 0\n42"),
+        format!("case []: {head} -> 1, _ -> 0"),
+    ] {
+        let issue = compile(&source).err().unwrap();
+        assert_eq!(issue.cause, Cause::AlternativeBindings);
+        assert_eq!(&source[issue.range], head);
+    }
+}
+
+#[test]
 fn whole_list_aliases_cannot_rebind_an_item() {
     for source in [
         "pub f n = case n: [x,_] as x -> x, _ -> 0\n42",

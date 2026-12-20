@@ -5,6 +5,7 @@ use super::*;
 use super::super::branch::decision::pattern::{
     Atom, Pattern, alternatives, case_annotation, ungroup,
 };
+use lists::pattern::{LengthSet, Plan};
 use std::collections::{BTreeMap, BTreeSet};
 mod coverage;
 pub(super) use coverage::Candidates;
@@ -78,7 +79,10 @@ impl Driver<'_> {
     // when a particular subject can never match an alternative.
     pub(super) fn check_ordinary_choice(&self, pat: &Node) -> Check<()> {
         let names = if lists::pattern::root_list(pat).is_some() {
-            self.ordinary_list_names(pat)
+            let Ok(plans) = Plan::choices(self, pat) else {
+                return Ok(());
+            };
+            return self.check_list_choices(pat, &plans);
         } else {
             self.ordinary_choice_names(pat, CHOICE_CHECK_DEPTH)
         };
@@ -88,19 +92,35 @@ impl Driver<'_> {
     // A list arm is recognized only at the root by the ordinary case
     // dispatcher. Use the same front, rest, and back subpatterns as the
     // runtime, without pretending that a list nested in a product works.
-    fn ordinary_list_names(&self, pat: &Node) -> Option<ChoiceNames> {
-        let plan = lists::pattern::Plan::read(pat).ok()?;
+    fn ordinary_list_names(&self, plan: &Plan) -> Option<ChoiceNames> {
         let mut names = ChoiceNames::default();
-        for (_, part) in plan.parts {
+        for (_, part) in &plan.parts {
             names.include(
-                self.ordinary_choice_names(&part, CHOICE_CHECK_DEPTH - 1)?,
-                &part,
+                self.ordinary_choice_names(part, CHOICE_CHECK_DEPTH - 1)?,
+                part,
             );
         }
-        for (alias, site) in plan.aliases {
-            names.bind(alias, &site);
+        for (alias, site) in &plan.aliases {
+            names.bind(alias.clone(), site);
         }
         Some(names)
+    }
+
+    fn check_list_choices(&self, pat: &Node, plans: &[Plan]) -> Check<()> {
+        let mut first = None;
+        for plan in plans {
+            let Some(names) = self.ordinary_list_names(plan) else {
+                return Ok(());
+            };
+            if let Some(issue) = names.issue {
+                return Err(issue);
+            }
+            if first.as_ref().is_some_and(|start| start != &names.names) {
+                return Err(error(pat, Cause::AlternativeBindings));
+            }
+            first.get_or_insert(names.names);
+        }
+        Ok(())
     }
 
     // None leaves the entire pattern to its existing checker. In
@@ -403,7 +423,7 @@ impl Driver<'_> {
         }
         let mut rows = Vec::new();
         let mut fallback = Data::Never(None);
-        let mut lengths = lists::pattern::LengthSet::default();
+        let mut lengths = LengthSet::default();
         let view = if let Data::ListView(xs) = &subject {
             Some(xs.as_ref())
         } else {
@@ -430,35 +450,20 @@ impl Driver<'_> {
                     missing: false,
                 }
             } else if is_list || view.is_some() {
-                let plan = if view.is_some() {
-                    lists::pattern::Plan::view(self, &pat)?
+                let plans = if view.is_some() {
+                    vec![Plan::view(self, &pat)?]
                 } else {
-                    lists::pattern::Plan::read(&pat)?
+                    Plan::choices(self, &pat)?
                 };
-                if let Data::List(xs) = view.unwrap_or(&subject)
-                    && !plan.fits(xs.len())
-                {
-                    // Keep length coverage independent of this concrete
-                    // value. A skipped refutable pattern proves nothing.
-                    if guard.is_none()
-                        && plan.parts.iter().all(|(_, item)| {
-                            one(item, K::IdentifierPattern).is_ok_and(|head| {
-                                identifier(&head)
-                                    .is_ok_and(|s| !matches!(s.as_str(), "true" | "false"))
-                                    && matches!(self.nested_constructor(item), Ok(None))
-                            })
-                        })
-                    {
-                        lengths.add(&plan);
-                        covered |= lengths.full();
-                    }
-                    continue;
+                if plans.len() > 1 {
+                    self.check_list_choices(&pat, &plans)?;
                 }
-                let mut found = self.match_list(env, &subject, &plan, &pat)?;
-                if found.total && guard.is_none() {
-                    lengths.add(&plan);
-                }
+                let (mut found, _) = self.first_choice(&pat, plans, |d, plan, _| {
+                    d.list_choice(env, &subject, &plan, &pat, guard.is_none(), &mut lengths)
+                        .map(|m| (m, pat.clone()))
+                })?;
                 found.total = lengths.full();
+                covered |= found.total && guard.is_none();
                 found
             } else {
                 self.match_pattern(env, &subject, &pat)?
@@ -560,19 +565,47 @@ impl Driver<'_> {
                 missing: !matched,
             });
         }
+        let (mut result, disjunction) =
+            self.first_choice(pat, alternatives(pat)?, |d, (head, aliases), more| {
+                let mut found = d.match_head(env, subject, &head)?;
+                if !found.impossible() || !more {
+                    for name in aliases {
+                        found.bind(name, subject.clone(), &head)?;
+                    }
+                }
+                Ok((found, head))
+            })?;
+        // Keep the tests for binding and control flow. Coverage of
+        // this single arm also controls forwarding at the handler.
+        if disjunction
+            && !result.total
+            && !result.impossible()
+            && let Ok(p) = Pattern::read(&self.lib.exports, pat)
+        {
+            result.total = p.covers_alternatives(pat);
+        }
+        Ok(result)
+    }
+
+    // Guard and body are outside the selection. After a choice succeeds
+    // even a false guard must not revisit later choices in this arm.
+    fn first_choice<T>(
+        &mut self,
+        pat: &Node,
+        choices: impl IntoIterator<Item = T>,
+        mut visit: impl FnMut(&mut Self, T, bool) -> Check<(Match, Node)>,
+    ) -> Check<(Match, bool)> {
         let mut pending = Vec::new();
-        let mut choices = alternatives(pat)?.into_iter().peekable();
+        let mut choices = choices.into_iter().peekable();
         let mut result = loop {
-            let (head, aliases) = choices.next().ok_or_else(|| unsupported(pat))?;
-            let mut found = self.match_head(env, subject, &head)?;
-            if found.impossible() && choices.peek().is_some() {
-                continue;
-            }
-            for name in aliases {
-                found.bind(name, subject.clone(), &head)?;
-            }
-            if choices.peek().is_none() {
+            let choice = choices.next().ok_or_else(|| unsupported(pat))?;
+            let more = choices.peek().is_some();
+            let (found, head) = visit(self, choice, more)?;
+            if !more {
                 break found;
+            }
+            if found.impossible() {
+                continue;
             }
             let test = self.unless(found.test, &head)?;
             let skip = self.steps.len();
@@ -606,16 +639,51 @@ impl Driver<'_> {
             result.total |= total;
             result.optional.extend(optional);
         }
-        // Keep the tests for binding and control flow. Coverage of
-        // this single arm also controls forwarding at the handler.
-        if disjunction
-            && !result.total
-            && !result.impossible()
-            && let Ok(p) = Pattern::read(&self.lib.exports, pat)
+        Ok((result, disjunction))
+    }
+
+    fn list_choice(
+        &mut self,
+        env: &Env,
+        subject: &Data,
+        plan: &Plan,
+        site: &Node,
+        unguarded: bool,
+        lengths: &mut LengthSet,
+    ) -> Check<Match> {
+        let inspected = if let Data::ListView(xs) = subject {
+            xs.as_ref()
+        } else {
+            subject
+        };
+        if let Data::List(xs) = inspected
+            && !plan.fits(xs.len())
         {
-            result.total = p.covers_alternatives(pat);
+            // A concrete failure must not emit payload reads. An
+            // unguarded irrefutable choice still covers its own length.
+            if unguarded
+                && plan.parts.iter().all(|(_, item)| {
+                    one(item, K::IdentifierPattern).is_ok_and(|head| {
+                        identifier(&head).is_ok_and(|s| !matches!(s.as_str(), "true" | "false"))
+                            && matches!(self.nested_constructor(item), Ok(None))
+                    })
+                })
+            {
+                lengths.add(plan);
+            }
+            return Ok(Match {
+                test: bit(false),
+                bindings: BTreeMap::new(),
+                total: false,
+                optional: Vec::new(),
+                missing: true,
+            });
         }
-        Ok(result)
+        let found = self.match_list(env, subject, plan, site)?;
+        if found.total && unguarded {
+            lengths.add(plan);
+        }
+        Ok(found)
     }
 
     // ScriptFieldMatch.run. Each failed test skips the remaining

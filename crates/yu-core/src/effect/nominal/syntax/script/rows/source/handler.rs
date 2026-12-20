@@ -381,32 +381,41 @@ impl<'lib> Source<'_, 'lib> {
         let mut join = None;
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
             let (pat, guard, body) = control::case_arm(&arm).ok()?;
-            let plan = Plan::read(&pat)
+            let plans = Plan::choices(self.d, &pat)
                 .map_err(|e| self.schedule.invalid = Some(self.d.locate(&pat, e)))
                 .ok()?;
-            let mut frame = packets::Frame::new(
-                self.params.clone(),
-                now,
-                self.position,
-                packets::Mode::Collective,
-            );
-            let mut total = guard.is_none();
-            for (projection, node) in &plan.parts {
-                let id = match projection {
-                    Projection::Whole => value,
-                    Projection::Rest | Projection::Half(_) => demand,
-                    Projection::Front(_) | Projection::Back(_) => item,
-                };
-                total &= self.payload_part(node, id, &mut frame)?;
+            let mut joined = None;
+            for plan in plans {
+                let mut frame = packets::Frame::new(
+                    self.params.clone(),
+                    now,
+                    self.position,
+                    packets::Mode::Collective,
+                );
+                let mut total = guard.is_none();
+                for (projection, node) in &plan.parts {
+                    let id = match projection {
+                        Projection::Whole => value,
+                        Projection::Rest | Projection::Half(_) => demand,
+                        Projection::Front(_) | Projection::Back(_) => item,
+                    };
+                    total &= self.payload_part(node, id, &mut frame)?;
+                }
+                // Every spelling of the whole value uses the original input
+                // port, not the list demand or any of its projections.
+                for (alias, site) in &plan.aliases {
+                    self.bind_payload(&mut frame, alias.clone(), value, site)?;
+                }
+                if total {
+                    lengths.add(&plan);
+                }
+                if let Some(previous) = &mut joined {
+                    self.join_case_choices(previous, frame, &pat)?;
+                } else {
+                    joined = Some(frame);
+                }
             }
-            // Every spelling of the whole value uses the original input
-            // port, not the list demand or any of its projections.
-            for (alias, site) in &plan.aliases {
-                self.bind_payload(&mut frame, alias.clone(), value, site)?;
-            }
-            if total {
-                lengths.add(&plan);
-            }
+            let frame = joined?;
             let mut scoped = self.scoped(&frame.scope);
             if let Some(guard) = guard {
                 scoped.test_expression(now, &guard)?;
