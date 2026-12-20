@@ -82,7 +82,7 @@ impl Symbols {
             .products
             .values()
             .flat_map(|fields| fields.keys())
-            .chain(g.required.values().flatten())
+            .chain(g.required.values().flat_map(|keys| keys.iter()))
             .chain(g.optional.values().flatten())
             .chain(g.spreads.values().flat_map(|s| &s.fixed))
             .collect();

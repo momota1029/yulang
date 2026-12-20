@@ -256,7 +256,7 @@ pub(super) struct Graph {
     pub buffered: Vec<(Node, Id)>,
     pub settled_buffers: Vec<(Node, bool)>,
     pub methods: Vec<(Node, usize)>,
-    required: PortMap<HashSet<Field>>,
+    required: PortMap<width::Required>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
     rows: Vec<Vec<Id>>,
@@ -1393,6 +1393,26 @@ mod alignment_tests {
         assert_ne!(actual.latent, latent);
         assert_eq!(g.rows[actual.latent], [latent]);
         assert!(g.rows[latent].is_empty());
+    }
+
+    #[test]
+    fn an_empty_record_demand_travels_through_aliases_without_demanding_their_fields() {
+        let mut g = Graph::default();
+        let field = g.port();
+        let source = g.port();
+        let alias = g.port();
+        let demand = g.port();
+        let key = Field::Name("extra".into());
+        g.product(source, [(key.clone(), field)].into(), true);
+        g.product(demand, Product::new(), false);
+        g.flow(source, alias);
+        g.flow(alias, demand);
+        assert_eq!(g.prepare_shapes(), Some(true));
+        assert_eq!(g.accepts_empty(source), Some(true));
+        assert_eq!(g.accepts_empty(alias), Some(true));
+        assert_eq!(g.accepts_empty(field), None);
+        assert!(!g.requires(source, &key));
+        assert!(g.products[&source].contains_key(&key));
     }
 
     #[test]

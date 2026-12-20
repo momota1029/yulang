@@ -3,7 +3,10 @@
 //! towards users and rules out a projection on any path from there.
 use super::*;
 
+mod required;
 mod spreads;
+
+pub(super) use required::Required;
 
 #[derive(Default)]
 pub(super) struct Width {
@@ -14,16 +17,13 @@ pub(super) struct Width {
 
 impl Width {
     pub(super) fn new(g: &mut Graph) -> Self {
+        // Every non-producer gets an entry, even for an empty pattern.
+        let seeds = g.products.len().saturating_sub(g.provided.len());
+        g.required.reserve(seeds.saturating_sub(g.required.len()));
         for (&i, fields) in &g.products {
             if !g.provided.contains(&i) {
-                g.required.insert(
-                    i,
-                    fields
-                        .keys()
-                        .filter(|k| !g.is_optional(i, k))
-                        .cloned()
-                        .collect(),
-                );
+                g.required
+                    .insert(i, Required::new(fields, g.optional.get(&i)));
             }
         }
         Self::default()
@@ -54,11 +54,17 @@ impl Width {
             g.product(id, items, false);
         }
         self.before.entry(to).or_default().push(from);
+        // Forward field checks only visit targets containing the key.
+        // Spreads also propagate openness, even through an empty layout.
+        let target = &g.products[&to];
+        if target.is_empty() && g.spreads.is_empty() {
+            return Some(());
+        }
         self.after.entry(from).or_default().push(to);
         // Products.linked. Do not send effects from a sibling or from
         // a field hidden by a wider record to this requirement.
         let supplied = &g.products[&from];
-        for (key, &b) in &g.products[&to] {
+        for (key, &b) in target {
             if let Some(&a) = supplied.get(key) {
                 if a != b {
                     g.pending.push_back((a, b));
@@ -92,32 +98,36 @@ impl Width {
             }
         }
         // A pattern {} still requires a record, even without any keys.
-        let mut ports: Vec<_> = g.required.keys().copied().collect();
+        // This first walk only adds empty sets, so snapshot the initial
+        // nonempty demands here, before following any incoming edges.
+        let mut ports = Vec::with_capacity(g.required.len());
+        let mut demands = Vec::new();
+        for (&id, keys) in &g.required {
+            ports.push(id);
+            if !keys.is_empty() {
+                demands.push((id, keys.clone()));
+            }
+        }
         while let Some(id) = ports.pop() {
             for &p in self.before.get(&id).into_iter().flatten() {
                 if let std::collections::hash_map::Entry::Vacant(slot) = g.required.entry(p) {
-                    slot.insert(HashSet::new());
+                    slot.insert(Required::default());
                     ports.push(p);
                 }
             }
         }
-        // FieldStack.equivalent. Each edge keeps its key. Drain its
-        // descendants before the next seed, using the now empty port
-        // stack. This is the same LIFO order as pushing (port, key).
-        let demands: Vec<_> = g
-            .required
-            .iter()
-            .flat_map(|(&id, keys)| keys.iter().map(move |k| (id, k.clone())))
-            .collect();
-        for (start, k) in demands.into_iter().rev() {
-            ports.push(start);
-            while let Some(id) = ports.pop() {
-                if g.shadows(id, &k) {
-                    continue;
-                }
-                for &p in self.before.get(&id).into_iter().flatten() {
-                    if g.required.entry(p).or_default().insert(k.clone()) {
-                        ports.push(p);
+        // FieldStack.equivalent. Drain one field before the next seed.
+        for (start, keys) in demands.into_iter().rev() {
+            for k in keys.iter() {
+                ports.push(start);
+                while let Some(id) = ports.pop() {
+                    if g.shadows(id, k) {
+                        continue;
+                    }
+                    for &p in self.before.get(&id).into_iter().flatten() {
+                        if g.required.entry(p).or_default().insert(k.clone()) {
+                            ports.push(p);
+                        }
                     }
                 }
             }

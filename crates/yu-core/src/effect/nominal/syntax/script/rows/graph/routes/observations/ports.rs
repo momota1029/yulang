@@ -81,7 +81,7 @@ pub(in super::super::super) fn full(g: &Graph) -> String {
         .products
         .values()
         .flat_map(|fs| fs.keys())
-        .chain(g.required.values().flatten())
+        .chain(g.required.values().flat_map(|keys| keys.iter()))
         .chain(g.optional.values().flatten())
         .collect();
     let ids: HashMap<_, _> = names.into_iter().enumerate().map(|(i, f)| (f, i)).collect();
