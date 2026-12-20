@@ -84,7 +84,13 @@ textarea {
 
 .modes {
   display: flex;
-  gap: 20px;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.modes span {
+  color: var(--muted-text);
+  font-weight: 400;
 }
 
 .modes button {

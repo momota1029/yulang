@@ -248,6 +248,26 @@ try {
     await preview.locator("#slide-list button").last().click();
     await preview.locator('#paper canvas[data-page="3"]:not([hidden])').waitFor();
     await exportPDF();
+    await code.click();
+    await input.fill('say "手元の入力"');
+    await mark.click();
+    // A broken draft must remain recoverable even if the PDF is disabled.
+    await src.fill("my broken =");
+    await preview.locator("#error:not([hidden])").waitFor();
+    await src.evaluate(() => localStorage.setItem("yumark:language","en"));
+    page.once("dialog", d => d.dismiss());
+    await preview.locator("#reset").click();
+    assert.equal(await src.inputValue(), "my broken =");
+    page.once("dialog", d => d.accept());
+    await preview.locator("#reset").click();
+    await page.waitForFunction(() => {
+        const doc = document.querySelector("#yumark").contentDocument;
+        return doc?.querySelector("#pdf:enabled") && doc.querySelector("#source").value.includes("manuscript::get()");
+    });
+    assert.equal(await src.evaluate(() => ["yumark:language","yumark:theme","yumark:draft:1:"+location.pathname,
+        "yumark:draft:1:en:"+location.pathname].every(key => localStorage.getItem(key) === null)), true);
+    await code.click();
+    assert.equal(await input.inputValue(), 'say "手元の入力"');
     assert.deepEqual(errors,[]);
     console.log("Header tabs, shared editor typography, file list, lazy resources, bilingual drafts, theme changes, drawings, slide navigation and PDF download OK");
 } finally {

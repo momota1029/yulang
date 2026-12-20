@@ -54,6 +54,26 @@ export function archive(files, active, replace, samples, addFile) {
         timer = setTimeout(flush, 300);
     }
 
+    // This must also work when the current (possibly obsolete) manuscript
+    // cannot be typeset. Reload just this frame, leaving the code tab intact.
+    $("reset").onclick = () => {
+        if (!confirm(message(
+            "この Playground の日英両方の Yumark 下書きと設定を消し、見本に戻します。未保存の編集は失われます。初期化しますか？",
+            "Erase both Japanese and English Yumark drafts and settings in this Playground? Unsaved changes will be lost."))) return;
+        try {
+            for (const key of [draftKey("ja"), draftKey("en"), "yumark:theme", "yumark:language"]) {
+                localStorage.removeItem(key);
+            }
+        } catch {
+            draft.textContent = message("保存領域にアクセスできません", "Storage is unavailable");
+            return;
+        }
+        generation++;
+        clearTimeout(timer);
+        pending = false; // pagehide must not write the broken draft back
+        books.clear();
+        location.reload();
+    };
     addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
     open.onclick = () => picker.click();
