@@ -294,6 +294,8 @@ assert.equal(shadowingLambda.stdout, "first\nsecond\n");
 for (const signature of [
     "pub f(x: missing)=x",
     "pub f(x): missing=x",
+    "pub f(x: list (missing))=x",
+    "pub f(x): array missing=x",
     String.raw`pub f=\(x: missing) -> x`,
 ]) {
     for (const source of [signature, "mod nested:\n    " + signature]) {

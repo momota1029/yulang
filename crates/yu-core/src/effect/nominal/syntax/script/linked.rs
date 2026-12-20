@@ -153,11 +153,28 @@ impl Driver<'_> {
         Ok(())
     }
 
+    // §4.1: list and array arguments are ordinary type expressions.
+    // Walk the same applications as element inference, retaining the
+    // written node (and its lexical scope) even through parentheses.
+    pub(super) fn check_ordinary_signature_name(&self, ty: &Node) -> Check<()> {
+        let mut item = ty.clone();
+        while self.is_list_annotation(&item)
+            && let Ok(argument) = self.annotation_list_argument(&item)
+        {
+            let Ok(element) = one(&argument, K::TypeExpression).and_then(lists::ungroup_element)
+            else {
+                return Ok(());
+            };
+            item = element;
+        }
+        self.check_bare_signature_name(&item)
+    }
+
     // §§2.1, 4.2. A bare type name in an ordinary signature cannot
     // become an inference variable just because the function is unused.
     // Only check fully bare names here: row contents and composite
     // annotations are checked by their own elaboration paths.
-    pub(super) fn check_bare_signature_name(&self, ty: &Node) -> Check<()> {
+    fn check_bare_signature_name(&self, ty: &Node) -> Check<()> {
         let mut words = tokens(ty);
         let Some(name) = words.next().filter(|t| t.kind() == K::Identifier) else {
             return Ok(());

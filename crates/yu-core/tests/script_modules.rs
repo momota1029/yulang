@@ -17,6 +17,9 @@ fn unused_ordinary_signatures_reject_undeclared_type_names() {
         "pub f(x: missing)=x",
         "pub f(x): missing=x",
         r"pub f=\(x: missing) -> x",
+        "pub f(x: list (missing))=x",
+        "pub f(x): array missing=x",
+        r"pub f=\(x: list (list missing)) -> x",
     ] {
         for header in [header.to_owned(), format!("mod nested:\n    {header}")] {
             let src = format!("my missing=10\n{header}\n42");
@@ -37,6 +40,10 @@ fn ordinary_signature_names_preserve_type_variables_and_declarations() {
     for src in [
         "pub f(x:_)=x\npub id(x:'a):'a=x\nf 42\nid 42",
         "type scalar=int\npub f(x:scalar):scalar=x\nf 42\nf 42",
+        "type scalar=int\npub f(x:list (scalar)):list scalar=x\n(f [42])[0]\n42",
+        "pub f(x:list 'a):list 'a=x\n42\n42",
+        "pub f(x:list _)=x\n(f [42])[0]\n42",
+        "pub f(x:list ()):list ()=x\n42\n42",
         "mod child:\n    my type scalar=int\n    pub f(x:scalar):scalar=x\nchild::f 42\nchild::f 42",
         "mod geometry:\n    pub struct point { n:int }\nuse geometry::point as p\npub f(x:p):p=x\n(f (p {n:42,})).n\n42",
         "type packet={number:int}\npub f(p:packet):packet=p\n(f {number:42,}).number\n42",

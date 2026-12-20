@@ -670,7 +670,7 @@ impl Driver<'_> {
                             let ty = one(&annotation, K::TypeExpression)?;
                             self.check_signature_namespace(position, &ty)?;
                             if module_binding && owner.is_none() {
-                                self.check_bare_signature_name(&ty)?;
+                                self.check_ordinary_signature_name(&ty)?;
                             }
                         }
                         params.push(param);
@@ -721,7 +721,7 @@ impl Driver<'_> {
                 && owner.is_none()
                 && let Some(result) = &result
             {
-                self.check_bare_signature_name(result)?;
+                self.check_ordinary_signature_name(result)?;
             }
             // Qualified functions need their actual dictionary at specialization.
             // Erasing a fully annotated argument would erase the receiver too.
@@ -827,7 +827,7 @@ impl Driver<'_> {
                         && let Ok([_, annotation]) =
                             children(&node, [K::IdentifierPattern, K::PatternTypeAnnotation])
                     {
-                        self.check_bare_signature_name(&one(&annotation, K::TypeExpression)?)?;
+                        self.check_ordinary_signature_name(&one(&annotation, K::TypeExpression)?)?;
                     }
                 }
                 reads.case_choices = Some(dependencies::CaseChoices::default());
