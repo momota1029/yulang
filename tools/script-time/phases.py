@@ -38,7 +38,7 @@ def instrument_body(source):
         indent = line[:len(line) - len(line.lstrip())]
         source = source.replace(key, f"\n{indent}{condition}{marker(stage)}{key}")
 
-    before("                my (x,y,label) = read $expected row", "csv", "if not testing: ")
+    before("            my fields = columns $expected row", "csv", "if not testing: ")
     before("    my origin = if width == 0: raw else: anchor", "center")
     before("        std::io::float_rows::push (table, [label*1.0] + x)", "store")
     before("    my n = builtin::length x", "bounds")

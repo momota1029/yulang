@@ -71,6 +71,8 @@ def fixtures(directory, previous=None, crlf=False):
         total = 13*n*(n-1)//2 + 118*n + (13*n//8 if fraction else 0)
         for label, source in readers:
             reader = source[:source.index("my magnitude ")]
+            if "my read " not in reader:
+                reader += "my read width line = numbers line: columns width line\n"
             add(f"{kind}-{label}", reader + CHECK, path, f"({n}, {total}.0, {n//2})\n")
 
     if previous is None:

@@ -62,8 +62,7 @@ my run_fit() =
                 if a.starts_with "-": whole - part/scale
                 else: whole + part/scale
 
-    my scientific (a,b) =
-        my value = mantissa a
+    my scientific value b =
         my exponent = decimal b
         if exponent > 12 or exponent < (-12): builtin::abort "exponent out of range"
         my result = if exponent < 0: value/scales[0-exponent] else: value*scales[exponent]
@@ -75,12 +74,13 @@ my run_fit() =
         nil ->
             my x = s.trim
             if missing x: builtin::abort "missing numeric field"
-            if not exponents: mantissa x
-            else: case x.split_once "e":
-                just parts -> scientific parts
-                nil -> case x.split_once "E":
-                    just parts -> scientific parts
-                    nil -> mantissa x
+            // Prefer a lowercase separator even in a malformed mixed field.
+            my (found,base,power) = if exponents:
+                my (lower,a,b) = builtin::str_partition x "e"
+                if lower: (true,a,b) else: builtin::str_partition x "E"
+            else: (false,x,"")
+            my value = mantissa (if found: base else: x)
+            if found: scientific value power else: value
 
     // The first number in x is the intercept. Width includes it.
     my columns width (line: str) =
@@ -109,8 +109,6 @@ my run_fit() =
             xs + [value]
         my x = (0..<(n-2)).fold [1.0] append
         (x, parse exponents fields[n-2], label)
-
-    my read width line = numbers line: columns width line
 
     // Select a side using only the trimmed ID bytes. A collision always
     // puts the two groups on the same side. No per-ID table is needed.
@@ -161,17 +159,12 @@ my run_fit() =
             my row = select_row testing line
             if row == "": acc
             else:
-                if drop_missing:
-                    my fields = columns $expected row
-                    if $expected == 0: &expected = builtin::length fields - 1
-                    if incomplete fields:
-                        &omitted = $omitted + 1
-                        acc
-                    else: consume acc (numbers row fields)
-                else:
-                    my (x,y,label) = read $expected row
-                    if $expected == 0: &expected = builtin::length x
-                    consume acc (x,y,label)
+                my fields = columns $expected row
+                if $expected == 0: &expected = builtin::length fields - 1
+                if drop_missing and incomplete fields:
+                    &omitted = $omitted + 1
+                    acc
+                else: consume acc (numbers row fields)
         my result = std::io::file::fold_lines source start step
         (result, $omitted)
 
@@ -258,7 +251,8 @@ my run_fit() =
             my row = rows[i]
             my pivot = row[i]/bounds[i]
             if not (pivot > small): builtin::abort "rank deficient or ill-conditioned design"
-            my y = ((i+1)..<p).fold row[col] (\n j -> n - (row[j]/bounds[j])*$scaled[j])
+            my subtract n j = n - (row[j]/bounds[j])*$scaled[j]
+            my y = ((i+1)..<p).fold row[col] subtract
             &scaled[i] = y/pivot
         (0..<p).fold [] (\xs j -> xs + [$scaled[j]/bounds[j]])
 
@@ -380,7 +374,8 @@ my run_fit() =
                 if not (next[i][i]/bounds[i] > small):
                     &valid = false
                     last
-                &gain = $gain + log_positive(next[i][i]/info[i][i])
+                my ratio = next[i][i]/info[i][i]
+                &gain = $gain + log_positive ratio
             if $valid:
                 my diff = loss_change beta trial - $gain
                 if diff < 0.0 or diff == 0.0:
@@ -501,9 +496,9 @@ my run_fit() =
         my (b,info,_) = restricted c (zeros p)
         my lr = profile_lr best b info
         my prob = tail 0 (area 0 0.0) (root lr)
-        my low = endpoint best c (-1.0)
-        my high = endpoint best c 1.0
-        (low,high,lr,prob)
+        // Keep a single copy of the restricted fit for the two tails.
+        my limits = [-1.0,1.0].fold [] (\xs side -> xs + [endpoint best c side])
+        (limits[0],limits[1],lr,prob)
 
     my profile_results =
         my empty: list (float,float,float,float) = []
@@ -665,8 +660,9 @@ my run_fit() =
                     my u = dual rows (contrast origin j)
                     my v = backward rows u
                     my include_score size idx =
+                        my first_col = idx*p
                         my add total col =
-                            my (a,b) = scores[idx*p+col]
+                            my (a,b) = scores[first_col+col]
                             my score = if binary: b else: a
                             total + v[col]*score
                         norm size: (0..<p).fold 0.0 add

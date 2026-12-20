@@ -330,6 +330,10 @@ fn numeric_fields_preserve_fractional_places_signs_and_errors() {
             ("1e", "expected decimal"),
             ("1e--2", "expected decimal"),
             ("1e2E3", "expected decimal"),
+            // Lowercase e takes precedence, so the fractional part of
+            // the mantissa is too long before we reach the exponent.
+            ("1.12E3456789012e1", "invalid decimal"),
+            ("1.-2E13", "invalid decimal"),
             ("1e 2", "expected decimal"),
             ("1.e2", "expected decimal"),
             ("1e-13", "exponent out of range"),
