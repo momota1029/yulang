@@ -2546,6 +2546,10 @@ run_cmd do
 #print axioms Yulang.OrderedLoops.pass_eq
 #print axioms Yulang.OrderedLoops.fill_eq
 #print axioms Yulang.OrderedLoops.recycle_eq
+#print axioms Yulang.SelectedRows.materialize_eq
+#print axioms Yulang.SelectedRows.fold_eq
+#print axioms Yulang.SelectedRows.measure_spec
+#print axioms Yulang.SelectedRows.summary_spec
 #print axioms Yulang.ScriptBatches.select_exact
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact

@@ -216,6 +216,7 @@ import Yulang.ColumnSum
 import Yulang.FilteredColumns
 import Yulang.RowExpression
 import Yulang.OrderedLoops
+import Yulang.SelectedRows
 import Yulang.ScriptBatches
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
