@@ -6,12 +6,13 @@ use crate::{Primitive, Value, Word, lower::Join};
 
 mod selection;
 use selection::Table;
-pub use selection::Target;
+pub use selection::{Path, Target};
 
 #[derive(Default)]
 pub struct Plan {
     sites: Vec<Site>,
     tables: Vec<Table>,
+    positions: Vec<usize>,
     pub nodes: Vec<Node>,
 }
 
@@ -75,12 +76,13 @@ impl Plan {
         blocks: &[Block],
         refs: &[Binding],
         summaries: &[Option<Summary>],
-        choices: Option<(&mut [Join], bool)>,
+        choices: Option<(&mut [Join], crate::lower::Analysis)>,
     ) -> Self {
         let n = source.len();
         let mut plan = Self {
             sites: vec![Site::Ordinary; n],
             tables: Vec::new(),
+            positions: Vec::new(),
             nodes: Vec::new(),
         };
         let mut compiler = Compiler {
@@ -93,7 +95,7 @@ impl Plan {
         };
         let mut closed = Vec::with_capacity(n);
         let mut pending =
-            choices.map(|(joins, effects)| (selection::Pending::new(n, effects), joins));
+            choices.map(|(joins, analysis)| (selection::Pending::new(n, analysis), joins));
         for (pc, op) in source.iter().enumerate() {
             // Collapse chains of already evaluated aliases once. A branch
             // selecting a function is a dynamic value even if both arms are pure.

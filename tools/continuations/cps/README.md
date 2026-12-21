@@ -22,6 +22,7 @@ tools/continuations/cps/run.sh direct-bench
 tools/continuations/cps/run.sh known-bench
 tools/continuations/cps/run.sh choice-bench
 tools/continuations/cps/run.sh effect-bench
+tools/continuations/cps/run.sh multi-bench
 ```
 
 [差分検査](differential.rs)の比較対象には、未処理の要求が持つ符号付きの保護状態も含む。
@@ -116,7 +117,7 @@ CPS の復帰先で表に一致した回数を数える。直接評価中の選�
 
 ## 要求を送れる特殊化と evidence passing
 
-選択的 CPS のソース変換 `Code::from_input(input, true)` は `effectful` を使う。
+一種類の操作を送れる特殊化までの段階を `effectful` と呼ぶ。
 静的に決まるコールバックと条件式で選ぶ候補の両方を扱う。
 [候補表](elide/known/selection.rs)では、組ごとに送る可能性がある操作が一種類に定まり、
 ハンドラの設置がなく、環境を省ける深さ 32 以内の計算に専用の入口を付ける。
@@ -132,6 +133,23 @@ CPS の復帰先で表に一致した回数を数える。直接評価中の選�
 `effect-bench` は `selected` と `effectful` の変換・実行時間、原版の実行時間を比較する。
 `effect_entries` は要求を送れる入口に入った回数、`effect_sends` はそこで実際に送った回数を数える。
 [差分検査](effectful_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-effectful.md)を参照。
+
+## 複数の操作と継続の再捕捉
+
+選択的 CPS のソース変換 `Code::from_input(input, true)` は `multi` を使う。
+[候補表](elide/known/selection.rs)の行ごとに、送る可能性のある操作の宛先を並べる。
+[二つの操作](examples/multi.yu)では、外側の A が要求を受けた時点で
+内側の B が継続に残る。再開後の B には同じ距離で届く。
+[再び A を呼ぶ例](examples/alternating.yu)では、前の A を使わず、
+今回の呼出側にある A を選んで 148 と 254 を得る。
+
+[保留した演算](execute/effectful/registers.rs)は取り出す順に四件ずつまとめる。
+各再開がそれぞれ読取位置を持ち、再捕捉では新しい演算の後ろに未読の部分をつなぐ。
+`multi-bench` は `selected`、`effectful`、`multi` と原版を比較する。
+`copies` は再開時にスタックへ複製したフレーム数、
+`writes` と `reads` は保留した演算の書込みと読取りの件数、
+`shared_tails` は再捕捉で残りの列を共有した回数である。
+[差分検査](multi_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-multi.md)を参照。
 
 ## 呼出規約
 
@@ -173,6 +191,7 @@ CPS の復帰先で表に一致した回数を数える。直接評価中の選�
 - [KnownCalls](../../../lean/Yulang/KnownCalls.lean) はスカラー計算での呼出し先の特殊化と通常の入口との併用を扱う。
 - [SelectedCalls](../../../lean/Yulang/SelectedCalls.lean) は候補表の各行が妥当なとき、再開ごとに異なる値が返っても通常の呼出しと結果が一致することを扱う。
 - [EffectfulCalls](../../../lean/Yulang/EffectfulCalls.lean) は要求時の保存順序、呼出地点からの相対位置の補正、再開時に呼出側を入れ替えた探索を扱う。
+- [MultiEvidence](../../../lean/Yulang/MultiEvidence.lean) は浅い捕捉で残る宛先、再捕捉時の未読部分の順序、呼出側を替えた後の探索を扱う。
 - [Fresh.WordScalar](../../../lean/Fresh/WordScalar.lean) は小さい整数の表現と桁あふれ時の演算を扱う。
 
 Rust の変換器が全ての入力で正しい形状を生成すること、参照カウントによる実装全体との対応は未証明。

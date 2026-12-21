@@ -128,6 +128,31 @@ impl<'a> Context<'a> {
         }
     }
 
+    pub fn capture(
+        &mut self,
+        at: usize,
+        registers: Option<std::rc::Rc<super::execute::Registers>>,
+        stats: &mut Stats,
+    ) -> (Frame, Saved) {
+        if let Some(bank) = registers {
+            if self.views.len(&self.stack) == at + 1 {
+                return (self.pop(stats).unwrap(), Saved::Registers(bank));
+            }
+            // Other frames (possibly handlers) remain below the bank.
+            // A private suffix can move straight into the published array.
+            if self.index.is_none() && !self.views.installed() {
+                let frames = self
+                    .stack
+                    .drain(at + 1..)
+                    .chain(std::iter::once(Frame::Registers(bank)))
+                    .collect();
+                return (self.stack.pop().unwrap(), Saved::Flat(frames));
+            }
+            self.push(Frame::Registers(bank), stats);
+        }
+        self.split(at, stats)
+    }
+
     pub fn split(&mut self, at: usize, stats: &mut Stats) -> (Frame, Saved) {
         if self.views.installed() {
             let inner = self
@@ -154,23 +179,36 @@ impl<'a> Context<'a> {
     pub fn invoke(&mut self, saved: &Saved, answer: V, stats: &mut Stats) -> Job {
         stats.resumes += 1;
         stats.restored += saved.len();
+        if let Saved::Registers(bank) = saved {
+            return Job::Replay(bank.clone(), answer);
+        }
         if self.mode == Mode::Slices
             || (self.mode == Mode::Adaptive && saved.prefer_views(self.joins))
         {
             self.views.install(&self.stack, saved, stats);
         } else {
-            stats.copied += saved.len();
-            saved.visit(|frames, range| {
-                if matches!(self.mode, Mode::Bulk | Mode::Slices | Mode::Adaptive) {
-                    self.stack.extend_from_slice(&frames[range]);
-                } else {
-                    for f in &frames[range] {
-                        self.push(f.clone(), stats);
-                    }
-                }
-            });
+            // A register return is the next instruction. Install only
+            // the context underneath it, including any skipped handlers.
+            if let Saved::Flat(frames) = saved
+                && let Some((Frame::Registers(bank), outer)) = frames.split_last()
+            {
+                self.restore(outer, stats);
+                return Job::Replay(bank.clone(), answer);
+            }
+            saved.visit(|frames, range| self.restore(&frames[range], stats));
         }
         Job::Ready(answer)
+    }
+
+    fn restore(&mut self, frames: &[Frame], stats: &mut Stats) {
+        stats.copied += frames.len();
+        if self.index.is_none() {
+            self.stack.extend_from_slice(frames);
+        } else {
+            for f in frames {
+                self.push(f.clone(), stats);
+            }
+        }
     }
 
     // Each source execution starts closed. A callable argument carries

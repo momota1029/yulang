@@ -79,6 +79,25 @@ pub fn effectful() -> Result<(), String> {
     )
 }
 
+pub fn multi() -> Result<(), String> {
+    run::<5, 3>(
+        [Selected, Effectful, Multi],
+        &[
+            ("multi", include_str!("examples/multi.yu")),
+            ("alternating", include_str!("examples/alternating.yu")),
+            ("multi-fold", include_str!("examples/multi-fold.yu")),
+            ("rebind", include_str!("examples/rebind.yu")),
+            ("partial", include_str!("examples/partial.yu")),
+            (
+                "conditional-send",
+                include_str!("examples/conditional-send.yu"),
+            ),
+            ("selected", include_str!("examples/selected.yu")),
+            ("protected", include_str!("examples/protected.yu")),
+        ],
+    )
+}
+
 fn run<const SAMPLES: usize, const N: usize>(
     passes: [Analysis; N],
     cases: &[(&str, &str)],
@@ -93,6 +112,7 @@ fn run<const SAMPLES: usize, const N: usize>(
         Known => "known",
         Selected => "selected",
         Effectful => "effectful",
+        Multi => "multi",
     });
     let with_script = passes.contains(&Packed) || passes.contains(&Selected);
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
@@ -114,7 +134,7 @@ fn run<const SAMPLES: usize, const N: usize>(
             println!("  known nodes={}", code[i].known.nodes.len());
         }
         for (i, pass) in passes.iter().enumerate() {
-            if matches!(pass, Selected | Effectful) {
+            if matches!(pass, Selected | Effectful | Multi) {
                 let (tables, rows) = code[i].known.choice_counts();
                 println!(
                     "  {} nodes={} tables={tables} rows={rows}",
@@ -147,7 +167,7 @@ fn run<const SAMPLES: usize, const N: usize>(
                     times[i][round - 1] = ns;
                 } else {
                     println!(
-                        "  {} activations={} crossings={} elided={} probes={} joins={} captures={} resumes={} cps_selections={} effect_entries={} effect_sends={} jumps={}",
+                        "  {} activations={} crossings={} elided={} probes={} joins={} captures={} resumes={} cps_selections={} effect_entries={} effect_sends={} jumps={} copies={} writes={} reads={} shared_tails={}",
                         names[i],
                         last.activations,
                         last.crossings,
@@ -159,7 +179,11 @@ fn run<const SAMPLES: usize, const N: usize>(
                         last.selected,
                         last.effectful,
                         last.effect_sends,
-                        last.jumps
+                        last.jumps,
+                        last.copied,
+                        last.register_writes,
+                        last.register_reads,
+                        last.shared_tails
                     );
                 }
             }

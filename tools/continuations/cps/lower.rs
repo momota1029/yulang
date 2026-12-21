@@ -25,6 +25,7 @@ pub enum Analysis {
     Known,
     Selected,
     Effectful,
+    Multi,
 }
 
 pub struct Block {
@@ -130,7 +131,7 @@ impl<'a> Code<'a> {
     }
 
     pub fn from_input(input: &'a Input, selective: bool) -> Self {
-        Self::with_analysis(input, selective, Analysis::Effectful)
+        Self::with_analysis(input, selective, Analysis::Multi)
     }
 
     pub fn with_analysis(input: &'a Input, selective: bool, analysis: Analysis) -> Self {
@@ -260,7 +261,11 @@ impl<'a> Code<'a> {
             small_ints: selective
                 && matches!(
                     analysis,
-                    Analysis::Packed | Analysis::Known | Analysis::Selected | Analysis::Effectful
+                    Analysis::Packed
+                        | Analysis::Known
+                        | Analysis::Selected
+                        | Analysis::Effectful
+                        | Analysis::Multi
                 ),
             source,
             blocks,

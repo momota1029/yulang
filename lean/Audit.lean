@@ -1756,6 +1756,11 @@ run_cmd do
 #print axioms Yulang.EffectfulCalls.initial_jump
 #print axioms Yulang.EffectfulCalls.initial_outer
 #print axioms Yulang.EffectfulCalls.resume_dispatch
+#print axioms Yulang.MultiEvidence.recapture_order
+#print axioms Yulang.MultiEvidence.next_cut
+#print axioms Yulang.MultiEvidence.target_take
+#print axioms Yulang.MultiEvidence.retained_jump
+#print axioms Yulang.MultiEvidence.shared_dispatch
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside

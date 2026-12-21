@@ -7,7 +7,7 @@ use super::route::Route;
 use super::{Code, Env, Frame, Job, Op, Stats, Stop, V, Value, Word};
 use Job::{Eval, Ready};
 use effectful::Region;
-pub(crate) use effectful::Return;
+pub(crate) use effectful::{Registers, Return};
 pub(crate) use scalar::Scalar;
 use std::rc::Rc;
 
@@ -73,6 +73,14 @@ impl Finish {
                             Target::Direct(body) => {
                                 stats.selected += 1;
                                 Ok(Ready(code.specialized(body, y.specialized_arg(), fuel)?))
+                            }
+                            Target::Multi { body, path } => {
+                                stats.effectful += 1;
+                                Region::new(code, ctx, stats, fuel).multi(
+                                    body,
+                                    y.specialized_arg(),
+                                    path,
+                                )
                             }
                             Target::Effectful { body, route, .. } => {
                                 stats.effectful += 1;
@@ -238,6 +246,10 @@ impl Code<'_> {
         loop {
             tick(&mut fuel)?;
             let (label, env, value) = match focus {
+                Job::Replay(bank, v) => {
+                    focus = Region::new(self, &mut ctx, stats, &mut fuel).replay(bank, v)?;
+                    continue;
+                }
                 Eval(pc, env) => match self.blocks[pc].entry {
                     Entry::Direct | Entry::Value => {
                         stats.direct += usize::from(matches!(self.blocks[pc].entry, Entry::Direct));
@@ -311,6 +323,10 @@ impl Code<'_> {
                         focus = tag.apply(self, x, v, &mut fuel, &mut ctx, stats)?;
                         continue;
                     }
+                    Some(Frame::Registers(bank)) => {
+                        focus = Region::new(self, &mut ctx, stats, &mut fuel).replay(bank, v)?;
+                        continue;
+                    }
                     Some(Frame::Scalar(ret, saved)) => {
                         // The old caller's certificate expired at suspension.
                         focus =
@@ -366,7 +382,9 @@ impl Code<'_> {
                 Action::Project(right) => Ready(value.project(right)?),
                 Action::Field(i) => Ready(value.field(i)?),
                 Action::Tag(i) => Ready(V::Variant(i, Rc::new(value))),
-                Action::Send { slot, route } => self.send(&mut ctx, slot, route, value, stats)?,
+                Action::Send { slot, route } => {
+                    self.send(&mut ctx, slot, route, value, None, stats)?
+                }
             };
         }
     }
@@ -377,12 +395,16 @@ impl Code<'_> {
         slot: usize,
         route: Route,
         value: V,
+        registers: Option<Rc<Registers>>,
         stats: &mut Stats,
     ) -> Result<Job, Stop> {
         stats.captures += 1;
         let at = match ctx.find(self, slot, route, stats) {
             Ok(i) => i,
             Err(weights) => {
+                if let Some(bank) = registers {
+                    ctx.push(Frame::Registers(bank), stats);
+                }
                 return Err(Stop::Request(
                     self.keys[slot],
                     value,
@@ -400,7 +422,7 @@ impl Code<'_> {
                 ..
             },
             inner,
-        ) = ctx.split(at, stats)
+        ) = ctx.capture(at, registers, stats)
         else {
             unreachable!("evidence selected a non-handler")
         };

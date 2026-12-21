@@ -14,6 +14,7 @@ fn check(text: &str, expected: &[u8], captures: usize, resumes: usize) {
     for selective in [false, true] {
         for code in [
             Code::from_input(&input, selective),
+            Code::with_analysis(&input, selective, Analysis::Effectful),
             Code::with_analysis(&input, selective, Analysis::Selected),
             Code::with_analysis(&input, selective, Analysis::Known),
             Code::with_analysis(&input, selective, Analysis::Calls),

@@ -7,6 +7,7 @@ use std::{ops::Range, rc::Rc};
 #[derive(Clone)]
 pub enum Saved {
     Flat(Rc<[Frame]>),
+    Registers(Rc<super::execute::Registers>),
     Parts(Rc<[Span]>, usize),
 }
 
@@ -14,6 +15,7 @@ impl Saved {
     pub fn len(&self) -> usize {
         match self {
             Self::Flat(frames) => frames.len(),
+            Self::Registers(_) => 1,
             Self::Parts(_, len) => *len,
         }
     }
@@ -24,6 +26,7 @@ impl Saved {
     pub fn prefer_views(&self, joins: &[super::lower::Join]) -> bool {
         let (n, top) = match self {
             Self::Flat(frames) => (1, frames.last()),
+            Self::Registers(_) => return false,
             Self::Parts(parts, _) => (
                 parts.len(),
                 parts.last().and_then(|p| p.frames[p.range.clone()].last()),
@@ -55,6 +58,7 @@ impl Saved {
     pub fn visit(&self, mut f: impl FnMut(&Rc<[Frame]>, Range<usize>)) {
         match self {
             Self::Flat(fs) => f(fs, 0..fs.len()),
+            Self::Registers(bank) => f(&Rc::from([Frame::Registers(bank.clone())]), 0..1),
             Self::Parts(parts, _) => {
                 for span in parts.iter() {
                     f(&span.frames, span.range.clone());

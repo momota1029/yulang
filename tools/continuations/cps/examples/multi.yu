@@ -1,0 +1,8 @@
+act a:
+    our read: () -> int
+act b:
+    our read: () -> int
+our run f = f 4 + 1
+my both n = a::read() * 100 + b::read() + n
+say (catch (catch (run both): b::read(), j -> j 7):
+    a::read(), k -> k 1 * 1000 + k 2)

@@ -1,0 +1,9 @@
+act io:
+    our left: int -> int
+    our right: int -> int
+our fold f = f 1 + f 2 + f 3 + f 4 + f 5 + f 6 + f 7 + f 8
+my read n = if n == 2: io::left(n) else: (if n == 5: io::right(n) else: n)
+say (catch (catch (catch (catch (fold read):
+    io::right(x), r -> r (x * 10)):
+    io::left(y), k -> k y * 100 + k (y + 1)):
+    io::left(z), u -> 0): io::right(z), v -> 0)

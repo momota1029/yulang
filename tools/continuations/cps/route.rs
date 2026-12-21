@@ -84,7 +84,7 @@ pub fn plan(
                                 // Finish has been popped. Either operand may
                                 // already have consumed a nearby handler.
                                 let ready = next.after(effects[*right], &head);
-                                known.link(*table, |slot| {
+                                known.link(*table, ready.depth - ready.floor, |slot| {
                                     // Even a local first send may be followed
                                     // by a dynamic send after shallow capture.
                                     directory.register(slot);

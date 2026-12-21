@@ -9,6 +9,16 @@ fn check(
     hits: (usize, usize),
     counts: (usize, usize),
 ) -> (Stats, Stats) {
+    check_passes(text, expected, hits, hits, counts)
+}
+
+fn check_passes(
+    text: &str,
+    expected: &[u8],
+    hits: (usize, usize),
+    new_hits: (usize, usize),
+    counts: (usize, usize),
+) -> (Stats, Stats) {
     let (script, input) = Prelude::standard()
         .unwrap()
         .compile_cps_input(text.into())
@@ -16,7 +26,8 @@ fn check(
     assert_eq!(source::original(&script).unwrap(), expected);
     let guarded = Code::with_analysis(&input, false, Analysis::Guarded);
     let previous = Code::with_analysis(&input, true, Analysis::Selected);
-    let next = Code::from_input(&input, true);
+    let next = Code::with_analysis(&input, true, Analysis::Effectful);
+    let multi = Code::from_input(&input, true);
     let mut last = None;
     for mode in Mode::ALL {
         let run = |code: &Code<'_>| {
@@ -31,11 +42,18 @@ fn check(
         let reference = run(&guarded);
         let before = run(&previous);
         let after = run(&next);
+        let integrated = run(&multi);
+        assert_eq!(reference.chosen, integrated.chosen);
         assert_eq!(reference.chosen, before.chosen);
         assert_eq!(reference.chosen, after.chosen);
         assert_eq!((before.effectful, before.effect_sends), (0, 0));
         assert_eq!((after.effectful, after.effect_sends), hits, "{mode:?}");
-        last = Some((before, after));
+        assert_eq!(
+            (integrated.effectful, integrated.effect_sends),
+            new_hits,
+            "{mode:?}"
+        );
+        last = Some((before, integrated));
     }
     last.unwrap()
 }
@@ -133,7 +151,7 @@ say (catch (catch (run choice): a::read(), k -> k 1): b::read(), k -> k 7)";
 }
 
 #[test]
-fn conflicting_handlers_and_multiple_operations_keep_the_ordinary_call() {
+fn conflicting_handlers_stay_dynamic_but_distinct_operations_can_specialize() {
     // The inner handler cannot see the callback. Its two resumptions
     // and exact trace are checked against the other passes in source_tests.
     let (_, input) = Prelude::standard()
@@ -159,7 +177,7 @@ act b:
 our run f = f 4
 my both n = a::read() + n + b::read()
 say (catch (catch (run both): a::read(), k -> k 1): b::read(), k -> k 7)";
-    check(text, b"12\n", (0, 0), (2, 2));
+    check_passes(text, b"12\n", (0, 0), (1, 2), (2, 2));
 }
 
 #[test]

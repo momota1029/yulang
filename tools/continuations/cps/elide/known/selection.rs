@@ -3,7 +3,7 @@
 use super::{Compiler, Entry, Join, Op, Operand, Plan, Site, Summary, VERSIONS_PER_LAMBDA};
 use crate::{
     V,
-    lower::{Action, DIRECT_LIMIT, Finish},
+    lower::{Action, Analysis, DIRECT_LIMIT, Finish},
     route::Route,
 };
 
@@ -18,6 +18,10 @@ struct Row {
 #[derive(Clone, Copy)]
 pub enum Target {
     Direct(Operand),
+    Multi {
+        body: Operand,
+        path: Path,
+    },
     Effectful {
         body: Operand,
         slot: usize,
@@ -25,7 +29,34 @@ pub enum Target {
     },
 }
 
+// Only this prefix of the call site's original evidence is still valid.
+// Positions in the shared table count caller frames, never registers.
+#[derive(Clone, Copy)]
+pub struct Path {
+    keys: u64,
+    base: usize,
+    live: usize,
+}
+
 impl Plan {
+    pub fn cut(&self, path: &mut Path, slot: usize) -> Route {
+        // The old target itself is consumed. Even another request of
+        // the same key must now consult the new caller.
+        if path.live == 0 {
+            return Route::Outer(0);
+        }
+        let bit = 1u64 << slot;
+        debug_assert_ne!(bit & path.keys, 0);
+        let rank = (path.keys & (bit - 1)).count_ones() as usize;
+        let pos = self.positions[path.base + rank];
+        if pos < path.live {
+            path.live = pos;
+            Route::Local(pos)
+        } else {
+            Route::Outer(path.live)
+        }
+    }
+
     pub fn choice_counts(&self) -> (usize, usize) {
         (
             self.tables.len(),
@@ -33,12 +64,26 @@ impl Plan {
         )
     }
 
-    // Link the first send at the call site. Different callers can share
+    // Link each potential operation at the call site. Callers can share
     // the instruction graph, but not the caller's evidence.
-    pub fn link(&mut self, table: usize, mut resolve: impl FnMut(usize) -> Route) {
+    pub fn link(&mut self, table: usize, live: usize, mut resolve: impl FnMut(usize) -> Route) {
         for row in &mut self.tables[table].0 {
-            if let Target::Effectful { slot, route, .. } = &mut row.entry {
-                *route = resolve(*slot);
+            match &mut row.entry {
+                Target::Direct(_) => (),
+                Target::Effectful { slot, route, .. } => *route = resolve(*slot),
+                Target::Multi { path, .. } => {
+                    path.base = self.positions.len();
+                    path.live = live;
+                    let mut keys = path.keys;
+                    while keys != 0 {
+                        let slot = keys.trailing_zeros() as usize;
+                        self.positions.push(match resolve(slot) {
+                            Route::Local(pos) => pos,
+                            Route::Outer(_) => live,
+                        });
+                        keys &= keys - 1;
+                    }
+                }
             }
         }
     }
@@ -66,16 +111,16 @@ pub(super) struct Pending {
     ranges: Vec<std::ops::Range<usize>>,
     targets: Vec<usize>,
     calls: Vec<usize>,
-    effects: bool,
+    analysis: Analysis,
 }
 
 impl Pending {
-    pub(super) fn new(len: usize, effects: bool) -> Self {
+    pub(super) fn new(len: usize, analysis: Analysis) -> Self {
         Self {
             ranges: vec![0..0; len],
             targets: Vec::new(),
             calls: Vec::new(),
-            effects,
+            analysis,
         }
     }
 
@@ -97,7 +142,7 @@ impl Pending {
             Op::App(f, x)
                 if !self.ranges[c.origins[f]].is_empty()
                     || !self.ranges[c.origins[x]].is_empty()
-                    || (self.effects
+                    || (self.analysis != Analysis::Selected
                         && matches!(c.blocks[pc].entry, Entry::Then { .. })
                         && c.lambda(f).is_some()
                         && c.lambda(x).is_some()) =>
@@ -143,7 +188,11 @@ impl Compiler<'_> {
             let Op::App(f, x) = self.source[pc] else {
                 unreachable!()
             };
-            let allow_send = pending.effects && matches!(self.blocks[pc].entry, Entry::Then { .. });
+            let pass = if matches!(self.blocks[pc].entry, Entry::Then { .. }) {
+                pending.analysis
+            } else {
+                Analysis::Selected
+            };
             let scalar = summaries[x].is_some_and(Summary::is_scalar);
             let mut rows = Vec::new();
             let mut attempts = 0;
@@ -154,7 +203,7 @@ impl Compiler<'_> {
                         break 'pairs;
                     }
                     attempts += 1;
-                    if let Some(row) = self.row(summaries, id, cb, allow_send) {
+                    if let Some(row) = self.row(summaries, id, cb, pass) {
                         rows.push(row);
                     }
                 }
@@ -187,7 +236,7 @@ impl Compiler<'_> {
         summaries: &[Option<Summary>],
         id: usize,
         cb: Option<usize>,
-        allow_send: bool,
+        pass: Analysis,
     ) -> Option<Row> {
         let callback = match cb {
             Some(i) => Some(summaries[i]?),
@@ -201,14 +250,24 @@ impl Compiler<'_> {
             Target::Direct(self.body(id, cb)?)
         } else {
             // The last bit aliases all larger keys. It cannot name an operation.
-            let slot = sends.trailing_zeros() as usize;
-            if !allow_send || sends.count_ones() != 1 || slot >= super::super::OVERFLOW {
+            if sends >> super::super::OVERFLOW != 0 {
                 return None;
             }
-            Target::Effectful {
-                body: self.body(id, cb)?,
-                slot,
-                route: Route::Outer(0),
+            match pass {
+                Analysis::Multi => Target::Multi {
+                    body: self.body(id, cb)?,
+                    path: Path {
+                        keys: sends,
+                        base: 0,
+                        live: 0,
+                    },
+                },
+                Analysis::Effectful if sends.is_power_of_two() => Target::Effectful {
+                    body: self.body(id, cb)?,
+                    slot: sends.trailing_zeros() as usize,
+                    route: Route::Outer(0),
+                },
+                _ => return None,
             }
         };
         let body = |i: usize| match self.source[i] {

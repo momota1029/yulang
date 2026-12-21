@@ -1,14 +1,20 @@
 //! Borrow pending instructions until an actual send. Only a suspension
-//! materializes return frames. No saved frame carries the caller's route.
+//! materializes return frames. Saved evidence names relative positions
+//! inside the retained prefix, never a handler from the old caller.
+mod registers;
 use super::{
     Action, Code, Context, Frame, Job, Stats, Stop, V,
     scalar::{Fault, Scalar},
 };
+use crate::elide::known::Path;
 use crate::{
     Primitive,
     elide::known::{Node, Operand},
     route::Route,
 };
+use registers::Reader;
+pub(crate) use registers::Registers;
+use std::rc::Rc;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Return {
@@ -23,6 +29,8 @@ pub(super) struct Region<'a, 'b> {
     ctx: &'a mut Context<'b>,
     stats: &'a mut Stats,
     fuel: &'a mut usize,
+    reader: Option<Reader>,
+    route: Route,
 }
 
 impl<'a, 'b> Region<'a, 'b> {
@@ -37,13 +45,28 @@ impl<'a, 'b> Region<'a, 'b> {
             ctx,
             stats,
             fuel,
+            reader: None,
+            route: Route::Outer(0),
         }
     }
 
+    pub(super) fn multi(mut self, body: Operand, param: V, path: Path) -> Result<Job, Stop> {
+        self.reader = Some(Reader::new(path));
+        self.enter(body, param, Route::Outer(0))
+    }
+
+    pub(super) fn replay(mut self, bank: Rc<Registers>, answer: V) -> Result<Job, Stop> {
+        let mut reader = Reader::open(bank);
+        let (ret, saved) = reader.pop(self.stats).expect("empty register continuation");
+        self.reader = Some(reader);
+        self.resume(ret, saved, answer)
+    }
+
     pub(super) fn enter(mut self, body: Operand, param: V, route: Route) -> Result<Job, Stop> {
+        self.route = route;
         let arg = Scalar::pack(param).ok_or(Stop::Stuck)?;
         let result = self.eval(body, &arg, &Pending::Base(0));
-        self.finish(result, route)
+        self.finish(result)
     }
 
     pub(super) fn resume(
@@ -73,19 +96,27 @@ impl<'a, 'b> Region<'a, 'b> {
             };
             // A successful return can consume the next pending instruction
             // without unpacking a scalar and re-entering the trampoline.
-            match result {
-                Ok(value) if ret.depth > 0 => {
-                    super::tick(self.fuel)?;
-                    let Some(Frame::Scalar(next, live)) = self.ctx.pop(self.stats) else {
-                        unreachable!("broken scalar return prefix")
-                    };
-                    debug_assert_eq!(next.depth + 1, ret.depth);
-                    ret = next;
-                    saved = live;
-                    answer = value;
-                }
-                result => return self.finish(result, Route::Outer(0)),
-            }
+            let Ok(value) = result else {
+                return self.finish(result);
+            };
+            let next = if let Some(reader) = &mut self.reader {
+                reader.pop(self.stats)
+            } else if ret.depth > 0 {
+                let Some(Frame::Scalar(next, live)) = self.ctx.pop(self.stats) else {
+                    unreachable!("broken scalar return prefix")
+                };
+                debug_assert_eq!(next.depth + 1, ret.depth);
+                Some((next, live))
+            } else {
+                None
+            };
+            let Some((next, live)) = next else {
+                return Ok(Job::Ready(value.unpack()));
+            };
+            super::tick(self.fuel)?;
+            ret = next;
+            saved = live;
+            answer = value;
         }
     }
 
@@ -150,34 +181,47 @@ impl<'a, 'b> Region<'a, 'b> {
     }
 
     fn suspend(&mut self, join: usize, payload: Scalar, pending: &Pending) -> Result<Scalar, Exit> {
-        let depth = pending.spill(self.ctx, self.stats);
-        Err(Exit::Send {
-            join,
-            depth,
-            payload,
-        })
-    }
-
-    fn finish(self, result: Result<Scalar, Exit>, route: Route) -> Result<Job, Stop> {
-        let (join, depth, payload) = match result {
-            Ok(v) => return Ok(Job::Ready(v.unpack())),
-            Err(Exit::Fault(f)) => return Err(f.into()),
-            Err(Exit::Send {
-                join,
-                depth,
-                payload,
-            }) => (join, usize::from(depth), payload),
-        };
         let Action::Send { slot, .. } = self.code.joins[join].action else {
             unreachable!()
         };
-        let route = match route {
-            Route::Local(i) => Route::Local(i + depth),
-            Route::Outer(i) => Route::Outer(i + depth),
+        let registers = if let Some(reader) = &mut self.reader {
+            self.route = self.code.known.cut(&mut reader.path, slot);
+            reader.capture(pending, self.stats)
+        } else {
+            let depth = usize::from(pending.spill(self.ctx, self.stats));
+            self.route = match self.route {
+                Route::Local(i) => Route::Local(i + depth),
+                Route::Outer(i) => Route::Outer(i + depth),
+            };
+            None
         };
-        self.stats.effect_sends += 1;
-        self.code
-            .send(self.ctx, slot, route, payload.unpack(), self.stats)
+        Err(Exit::Send {
+            slot,
+            payload,
+            registers,
+        })
+    }
+
+    fn finish(self, result: Result<Scalar, Exit>) -> Result<Job, Stop> {
+        match result {
+            Ok(v) => Ok(Job::Ready(v.unpack())),
+            Err(Exit::Fault(f)) => Err(f.into()),
+            Err(Exit::Send {
+                slot,
+                payload,
+                registers,
+            }) => {
+                self.stats.effect_sends += 1;
+                self.code.send(
+                    self.ctx,
+                    slot,
+                    self.route,
+                    payload.unpack(),
+                    registers,
+                    self.stats,
+                )
+            }
+        }
     }
 }
 
@@ -215,8 +259,8 @@ impl Pending<'_> {
 
 enum Exit {
     Send {
-        join: usize,
-        depth: u8,
+        slot: usize,
+        registers: Option<Rc<Registers>>,
         payload: Scalar,
     },
     Fault(Fault),

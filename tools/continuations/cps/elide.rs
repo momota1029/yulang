@@ -47,7 +47,7 @@ pub fn plan(
                 &mut kept,
                 summary.and_then(direct::Summary::direct_height),
             );
-            has_sending_call |= analysis == Analysis::Effectful
+            has_sending_call |= matches!(analysis, Analysis::Effectful | Analysis::Multi)
                 && matches!(*op, Op::App(_, arg) if matches!(facts[arg].value, Value::Function{..}))
                 && summary.is_some_and(direct::Summary::may_send);
             has_choice |=
@@ -59,14 +59,14 @@ pub fn plan(
     }
     if let Some(summaries) = summaries {
         joins.truncate(kept);
-        let effects = analysis == Analysis::Effectful;
+        let effects = matches!(analysis, Analysis::Effectful | Analysis::Multi);
         let choices =
             has_sending_call || (has_choice && (effects || analysis == Analysis::Selected));
         if choices
             || (has_direct_call
                 && matches!(
                     analysis,
-                    Analysis::Known | Analysis::Selected | Analysis::Effectful
+                    Analysis::Known | Analysis::Selected | Analysis::Effectful | Analysis::Multi
                 ))
         {
             return known::Plan::build(
@@ -74,7 +74,7 @@ pub fn plan(
                 blocks,
                 &refs,
                 &summaries,
-                choices.then_some((joins, effects)),
+                choices.then_some((joins, analysis)),
             );
         }
     }

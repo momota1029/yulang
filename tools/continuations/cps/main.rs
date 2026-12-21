@@ -22,6 +22,8 @@ mod known_tests;
 mod lower;
 #[cfg(not(test))]
 mod measure;
+#[cfg(test)]
+mod multi_tests;
 mod route;
 #[cfg(test)]
 mod selection_tests;
@@ -86,6 +88,7 @@ impl Env {
 
 #[derive(Clone)]
 enum Job {
+    Replay(Rc<execute::Registers>, V),
     Ready(V),
     Eval(usize, Env),
 }
@@ -110,6 +113,7 @@ enum Frame {
     Join(usize, Env),
     Finish(Finish, V),
     Scalar(execute::Return, execute::Scalar),
+    Registers(Rc<execute::Registers>),
     Restore(Saved),
     Mask(usize),
     Activation(usize),
@@ -148,6 +152,9 @@ struct Stats {
     selected: usize, // pure selections on the CPS path
     effectful: usize,
     effect_sends: usize,
+    register_reads: usize,
+    register_writes: usize,
+    shared_tails: usize,
     captures: usize,
     resumes: usize,
     restored: usize,  // logical frames
@@ -168,10 +175,11 @@ fn main() {
         [mode] if mode == "direct-bench" => elision_bench::direct(),
         [mode] if mode == "known-bench" => elision_bench::known(),
         [mode] if mode == "effect-bench" => elision_bench::effectful(),
+        [mode] if mode == "multi-bench" => elision_bench::multi(),
         [mode] if mode == "choice-bench" => elision_bench::choice(),
         [mode, file] if mode == "run" => source::run(file.as_ref()),
         _ => {
-            Err("expected bench, source-bench, boundary-bench, direct-bench, known-bench, choice-bench, effect-bench or run FILE.yu".into())
+            Err("expected bench, source-bench, boundary-bench, direct-bench, known-bench, choice-bench, effect-bench, multi-bench or run FILE.yu".into())
         }
     };
     if let Err(message) = result {

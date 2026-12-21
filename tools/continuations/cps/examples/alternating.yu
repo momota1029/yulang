@@ -1,0 +1,11 @@
+act a:
+    our read: () -> int
+act b:
+    our read: () -> int
+our run f = f 5
+my both n = a::read() * 100 + b::read() * 10 + a::read() + n
+my saved = catch (catch (run both): b::read(), j -> j 4):
+    a::read(), k -> k
+    v -> \_ -> v
+say (catch (saved 1): a::read(), j -> j 3)
+say (catch (saved 2): a::read(), j -> j 9)
