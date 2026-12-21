@@ -1073,7 +1073,7 @@ impl Graph {
         let mut incoming = Incoming::new(self.ports.len());
         let mut centers = lists::Centers::default();
         let mut sequence_edges = Vec::new();
-        let mut enum_sources = PortMap::<Vec<Id>>::default();
+        let mut enum_sources = PortMap::<smallvec::SmallVec<[Id; 2]>>::default();
         let mut reference_payloads = PortSet::default();
         while let Some((s, t)) = self.pending.pop_front() {
             if !incoming.insert(s, t) {
@@ -1118,24 +1118,28 @@ impl Graph {
                     self.variants.insert(t, self.variants[&s].clone());
                     self.closed_nominals.insert(t);
                 }
-                for i in [s, t] {
-                    if !self.variants.contains_key(&i) {
-                        if expanded.len() >= TREE_LIMIT {
-                            return None;
-                        }
-                        let child = self.port();
-                        expanded.push(*item);
-                        if head.owner == Nominal::Reference {
-                            reference_payloads.insert(child);
-                        }
-                        self.variants.insert(i, (head.clone(), child));
+                let mut payload = |i| {
+                    if let Some(&(_, child)) = self.variants.get(&i) {
+                        return Some(child);
                     }
-                }
+                    if expanded.len() >= TREE_LIMIT {
+                        return None;
+                    }
+                    let child = self.port();
+                    expanded.push(*item);
+                    if head.owner == Nominal::Reference {
+                        reference_payloads.insert(child);
+                    }
+                    self.variants.insert(i, (head.clone(), child));
+                    Some(child)
+                };
+                let from = payload(s)?;
+                let to = payload(t)?;
                 // Only an undecided site can inherit a downstream demand.
                 if !self.enum_sites.contains_key(&s) {
                     enum_sources.entry(t).or_default().push(s);
                 }
-                self.flow(self.variants[&s].1, self.variants[&t].1);
+                self.flow(from, to);
             } else if let Some(fields) = shapes.product(source) {
                 width.align(self, s, t, fields, &mut expanded)?;
             } else {
@@ -1168,11 +1172,20 @@ impl Graph {
         }
         // Reject concrete shape conflicts in this fragment. An arbitrary
         // unknown value still accepts any lower, including an arrow.
-        for (i, p) in self.ports.iter().enumerate() {
-            if (p.lower != Bound::default() || p.upper.is_some()) && !self.leaf(i) {
-                self.product_error = self.product_conflict(incoming.edges());
-                return self.product_error.as_ref().map(|_| false);
-            }
+        // Only existence matters here. Visit the materialized heads
+        // directly instead of probing three maps per bounded scalar.
+        // Keep the original edge order for the diagnostic walk.
+        let bounded = |p: &Port| p.lower != Bound::default() || p.upper.is_some();
+        if self.ports.iter().any(|p| p.arrow.is_some() && bounded(p))
+            || self
+                .products
+                .keys()
+                .chain(self.lists.keys())
+                .chain(self.variants.keys())
+                .any(|&i| bounded(&self.ports[i]))
+        {
+            self.product_error = self.product_conflict(incoming.edges());
+            return self.product_error.as_ref().map(|_| false);
         }
         Some(true)
     }
@@ -1413,6 +1426,60 @@ mod alignment_tests {
         assert_eq!(g.accepts_empty(field), None);
         assert!(!g.requires(source, &key));
         assert!(g.products[&source].contains_key(&key));
+    }
+
+    #[test]
+    fn only_the_arrow_result_equation_reveals_the_enum_at_the_join() {
+        let mut g = Graph::default();
+        let item = g.port();
+        let variant = g.variant(
+            Head {
+                owner: Nominal::Enum(0),
+                name: "choice".into(),
+                layout: None,
+            },
+            item,
+            true,
+        );
+        let input = g.port();
+        let row = g.row();
+        let producer = g.arrow(input, variant, row);
+        let alias = g.port();
+        let receiver = g.arrow(input, alias, row);
+        let scalar = g.literal(Bound::scalar(Base::Int));
+        let output = g.port();
+        g.flow(alias, output);
+        g.flow(scalar, output);
+
+        // A declaration elsewhere in the graph does not affect the join.
+        let mut unrelated = g.clone();
+        unrelated.split_join_bounds();
+        assert_eq!(unrelated.pending, g.pending);
+        assert!(unrelated.product_bounds.is_empty());
+
+        g.flow(producer, receiver);
+        g.split_join_bounds();
+        assert_eq!(g.product_bounds[&output], [alias]);
+        assert_eq!(g.pending, [(scalar, output), (producer, receiver)]);
+    }
+
+    #[test]
+    fn a_mixed_list_addition_only_defers_its_own_structured_operand() {
+        let mut g = Graph::default();
+        let item = g.port();
+        let xs = g.list(item, true);
+        let scalar = g.literal(Bound::scalar(Base::Int));
+        let mixed = g.port();
+        let append = g.port();
+        g.request(mixed, mixed, Arithmetic::Add);
+        g.request(append, append, Arithmetic::Add);
+        g.flow(xs, mixed);
+        g.flow(xs, append);
+        g.flow(scalar, mixed);
+        g.split_operator_bounds().unwrap();
+        assert_eq!(g.product_bounds[&mixed], [xs]);
+        assert!(!g.product_bounds.contains_key(&append));
+        assert_eq!(g.pending, [(xs, append), (scalar, mixed)]);
     }
 
     #[test]

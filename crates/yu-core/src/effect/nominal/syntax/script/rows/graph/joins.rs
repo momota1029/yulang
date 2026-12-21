@@ -25,12 +25,8 @@ impl Heads {
 
 impl Graph {
     pub(super) fn split_join_bounds(&mut self) {
-        if self.pending.len() < 2
-            || !self
-                .variants
-                .values()
-                .any(|(h, _)| matches!(h.owner, Nominal::Enum(_) | Nominal::MultiEnum(_)))
-        {
+        let is_enum = |head: &Head| matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_));
+        if self.pending.len() < 2 || !self.variants.values().any(|(head, _)| is_enum(head)) {
             return;
         }
         // Edges and their representatives use the original dense port
@@ -60,6 +56,17 @@ impl Graph {
         let rest = self.pending.iter().copied().filter(|(_, t)| !joins[*t]);
         if shapes.close_stream(rest, &self.spreads).is_none() {
             // Preserve the original obligations for the diagnostic pass.
+            return;
+        }
+        // Every enum seed is itself demanded. A nominal lower bound
+        // can reach an undemanded join only by a first edge out of a
+        // seed class. Check after closure: even an unannotated source
+        // can acquire its head through an arrow's child equations.
+        if !self
+            .pending
+            .iter()
+            .any(|&(s, t)| joins[t] && shapes.variant(s).is_some_and(|(head, _)| is_enum(head)))
+        {
             return;
         }
         let root = |id| shapes.representative(id);
@@ -95,7 +102,7 @@ impl Graph {
         work.extend(
             self.variants
                 .iter()
-                .filter(|(_, (h, _))| matches!(h.owner, Nominal::Enum(_) | Nominal::MultiEnum(_)))
+                .filter(|(_, (head, _))| is_enum(head))
                 .map(|(&s, _)| root(s)),
         );
         while let Some(t) = work.pop() {

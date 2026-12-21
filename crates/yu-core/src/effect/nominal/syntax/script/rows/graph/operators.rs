@@ -54,10 +54,10 @@ fn incompatible_order(lower: Bound) -> bool {
 impl Graph {
     // §6.2. Use the premises inferred from the implementation body.
     // Both operands share the same nominal head and parameter ports.
-    fn expand_equality(&mut self, shapes: &shape::Classes, carriers: &mut PortMap<Arithmetic>) {
+    fn expand_equality(&mut self, shapes: &shape::Classes, carriers: &mut [Option<Arithmetic>]) {
         let mut derived = std::collections::BTreeMap::new();
         for &(source, target) in &self.pending {
-            if carriers.get(&target) == Some(&Arithmetic::Eq)
+            if carriers[target] == Some(Arithmetic::Eq)
                 && let Some((head, _)) = shapes.variant(source)
                 && head
                     .layout
@@ -73,7 +73,7 @@ impl Graph {
         self.operators
             .retain(|(id, _, _)| !derived.contains_key(id));
         for (target, head) in derived {
-            carriers.remove(&target);
+            carriers[target] = None;
             let layout = head.layout.as_ref().unwrap();
             let mut columns = Product::new();
             for index in 0..layout.arity {
@@ -136,11 +136,16 @@ impl Graph {
         {
             return Some(());
         }
-        let mut carriers: PortMap<_> = self.operators.iter().map(|&(i, _, op)| (i, op)).collect();
+        // All edges in this pass refer to the existing dense ports.
+        // Derived equality adds premises but no new pending edges.
+        let mut carriers = vec![None; self.ports.len()];
+        for &(i, _, op) in &self.operators {
+            carriers[i] = Some(op);
+        }
         let mut mixed = PortSet::default();
         if !self.lists.is_empty() {
             for &(s, t) in &self.pending {
-                if carriers.contains_key(&t)
+                if carriers[t].is_some()
                     && (self.ports[s].lower != Bound::NEVER || self.ports[t].lower != Bound::NEVER)
                 {
                     mixed.insert(t);
@@ -164,13 +169,13 @@ impl Graph {
             .pending
             .iter()
             .copied()
-            .filter(|(_, t)| !carriers.contains_key(t));
+            .filter(|(_, t)| carriers[*t].is_none());
         shapes.close_stream(edges, &self.spreads)?;
         if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {
             self.expand_equality(&shapes, &mut carriers);
         }
         self.pending.retain(|&(s, t)| {
-            if let Some(&op) = carriers.get(&t)
+            if let Some(op) = carriers[t]
                 && (shapes.product(s).is_some()
                     || shapes.variant(s).is_some()
                     || ((op != Arithmetic::Add || mixed.contains(&t)) && shapes.list(s).is_some()))
