@@ -114,10 +114,12 @@ theorem bounded_successor {w : Witness} {pc dest : Nat} (ok : bounded w pc = tru
 
 /-- A continuing outer dispatch records this next PC. Terminal failure
 makes no further move. At the scope endpoint the activation ends. -/
-inductive Seen (w : Witness) : Nat → Nat → Prop where
-  | entry : Seen w 0 w.entry
-  | step {count pc dest : Nat} : Seen w count pc → pc ≠ w.target →
-      dest ∈ successors w.prepared pc → Seen w (count + 1) dest
+inductive Execution (tape : List Op) (start finish : Nat) : Nat → Nat → Prop where
+  | entry : Execution tape start finish 0 start
+  | step {count pc dest : Nat} : Execution tape start finish count pc → pc ≠ finish →
+      dest ∈ successors tape pc → Execution tape start finish (count + 1) dest
+
+abbrev Seen (w : Witness) := Execution w.prepared w.entry w.target
 
 /-- Every continuing dispatch strictly advances the lower bound on the
 PC, even if batching has changed the actual number of dispatches.
@@ -159,5 +161,106 @@ theorem continuing {w : Witness} (checked : check w = true) (pc : Nat)
   rcases Nat.lt_or_eq_of_le notPast with beforeLeave | atLeave
   · exact Or.inl (bounded_next ((check_exact checked).2 pc start beforeLeave).2)
   · exact Or.inr ⟨atLeave, by simp [next, atLeave, (check_exact checked).1.2.2.2.2.1]⟩
+
+namespace Cut
+
+/-- A sparse cut for an exhaustive choice with several owned returns.
+Live positions need not be contiguous: the skip emitted after a
+returning arm can never be reached on that arm. -/
+structure Witness where
+  entry : Nat
+  last : Nat
+  target : Nat
+  owner : Nat
+  exits : List Nat
+  live : List Nat
+  labels : List (List Nat)
+  original : List Op
+  prepared : List Op
+
+def ownsAt (w : Witness) (pc : Nat) : Bool :=
+  decide (w.entry ≤ pc ∧ pc ≤ w.last ∧ w.original[pc]? = some .pending ∧
+    w.prepared[pc]? = some (.jump w.target)) &&
+  (List.range w.labels.length).all (fun label =>
+    label == w.owner || !((w.labels[label]?).any (·.contains pc)))
+
+/-- Only straight lanes can be batched. An optimized step therefore
+cannot batch across an owned exit even if it lands in the live cut. -/
+def preserves (w : Witness) (pc : Nat) : Bool :=
+  match w.original[pc]?, w.prepared[pc]? with
+  | some .advance, some .advance => true
+  | some .advance, some (.select width) =>
+    decide (0 < width) &&
+    (List.range width).all (fun i => w.original[pc+i]? == some .advance)
+  | some (.unless before), some (.unless after)
+  | some (.jump before), some (.jump after) => before == after
+  | _, _ => false
+
+def admitted (w : Witness) (pc : Nat) : Bool :=
+  decide (w.entry ≤ pc ∧ pc ≤ w.last) &&
+  if w.exits.contains pc then true else
+    preserves w pc && !(successors w.prepared pc).isEmpty &&
+      (successors w.prepared pc).all (fun dest => decide (pc < dest ∧ dest ∈ w.live))
+
+def check (w : Witness) : Bool :=
+  decide (w.last < w.target ∧ w.target ≤ w.prepared.length ∧
+    w.target = w.original.length ∧ w.labels[w.owner]? = some w.exits ∧
+    w.exits.getLast? = some w.last ∧ w.entry ∈ w.live) &&
+  w.exits.all (ownsAt w) && w.live.all (admitted w)
+
+private theorem checked_entry {w : Witness} (ok : check w = true) : w.entry ∈ w.live := by
+  simp only [check, Bool.and_eq_true_iff, decide_eq_true_eq] at ok
+  exact ok.1.1.2.2.2.2.2
+
+private theorem live_bounds {w : Witness} (ok : check w = true)
+    {pc : Nat} (active : pc ∈ w.live) : w.entry ≤ pc ∧ pc ≤ w.last := by
+  simp only [check, Bool.and_eq_true_iff, List.all_eq_true] at ok
+  exact decide_eq_true_eq.mp (Bool.and_eq_true_iff.mp (ok.2 pc active)).1
+
+theorem step {w : Witness} (ok : check w = true) {pc dest : Nat}
+    (active : pc ∈ w.live) (move : dest ∈ successors w.prepared pc) :
+    (pc < dest ∧ dest ∈ w.live) ∨ (pc ∈ w.exits ∧ dest = w.target) := by
+  simp only [check, Bool.and_eq_true_iff, List.all_eq_true] at ok
+  by_cases terminal : pc ∈ w.exits
+  · have checked := ok.1.2 pc terminal
+    simp only [ownsAt, Bool.and_eq_true_iff, decide_eq_true_eq] at checked
+    have jump := checked.1.2.2.2
+    exact Or.inr ⟨terminal, by simpa [successors, next, jump] using move⟩
+  · have admissible := ok.2 pc active
+    simp only [admitted, List.contains_iff_mem, ite_eq_right terminal,
+      Bool.and_eq_true_iff, List.all_eq_true, decide_eq_true_eq] at admissible
+    exact Or.inl (admissible.2.2 dest move)
+
+/-- Every continuing outer dispatch lies in the cut until an actual
+owned exit jumps to the common endpoint. Earlier failure is allowed. -/
+theorem ranked {w : Witness} (checked : check w = true) {count pc : Nat}
+    (execution : Execution w.prepared w.entry w.target count pc) :
+    (w.entry + count ≤ pc ∧ pc ∈ w.live) ∨
+      (pc = w.target ∧ w.entry + count ≤ w.last + 1) := by
+  induction execution with
+  | entry => exact Or.inl ⟨by omega, checked_entry checked⟩
+  | @step count pc dest _ notDone move ih =>
+    obtain ⟨lower, active⟩ := ih.resolve_right (fun done => notDone done.1)
+    rcases step checked active move with ⟨forward, nextLive⟩ | ⟨_, exactTarget⟩
+    · exact Or.inl ⟨by omega, nextLive⟩
+    · have bound := (live_bounds checked active).2
+      exact Or.inr ⟨exactTarget, by omega⟩
+
+theorem no_fallthrough {w : Witness} (checked : check w = true) {count pc : Nat}
+    (execution : Execution w.prepared w.entry w.target count pc) :
+    (w.entry ≤ pc ∧ pc ≤ w.last) ∨ pc = w.target := by
+  rcases ranked checked execution with ⟨_, active⟩ | ⟨done, _⟩
+  · exact Or.inl (live_bounds checked active)
+  · exact Or.inr done
+
+theorem dispatch_bound {w : Witness} (checked : check w = true) {count pc : Nat}
+    (execution : Execution w.prepared w.entry w.target count pc) :
+    count ≤ w.last - w.entry + 1 := by
+  rcases ranked checked execution with ⟨lower, active⟩ | ⟨_, lower⟩
+  · have bound := (live_bounds checked active).2
+    omega
+  · omega
+
+end Cut
 
 end Yulang.UnifiedInference.SubHandler.StrictExitPrefix

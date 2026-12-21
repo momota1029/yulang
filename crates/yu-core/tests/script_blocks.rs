@@ -253,3 +253,45 @@ fn forward_choices_before_return_preserve_both_paths() {
         yu_core::effect::nominal::syntax::Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn exhaustive_choices_in_products_return_to_the_same_sub() {
+    let lib = Prelude::standard().unwrap();
+    for product in [
+        "((if flag: return 1 else: return 5), {say 99; 9})",
+        "{first: (if flag: return 1 else: return 5), second: {say 99; 9}}",
+        "[(if flag: return 1 else: return 5), {say 99; 9}]",
+    ] {
+        let source = format!(
+            "pub pick(flag:bool) = sub:\n    say 8\n    {product}\n(pick true, pick false)"
+        );
+        let (script, types) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(types, [("pick".into(), Some("bool -> [out] int".into()))]);
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 128).unwrap(), ["(1, 5)"]);
+        assert_eq!(out, b"8\n8\n");
+    }
+    for (source, result) in [
+        (
+            "pub picks(x:int) = sub:\n    ((if x < 0: return 1 elsif x == 0: return 5 else: return 9), 9)\n(picks (-1), picks 0, picks 1)",
+            "(1, 5, 9)",
+        ),
+        (
+            "pub leaves(flag:bool) = sub:\n    ((if flag: return (7,9) else: (sub: return 5)), 2)\n(leaves true, leaves false)",
+            "((7, 9), (5, 2))",
+        ),
+    ] {
+        let script = lib.compile_script(source.into()).unwrap();
+        assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), [result]);
+    }
+    let invalid =
+        "pub pick(flag:bool) = sub:\n    ((if flag: return 1 else: return 5), true + 2)\npick true";
+    let got = lib
+        .compile_script(invalid.into())
+        .err()
+        .expect("ill-typed dormant expression accepted");
+    assert_eq!(
+        got.cause,
+        yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+    );
+}

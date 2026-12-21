@@ -1954,6 +1954,15 @@ assert.deepEqual(forwardChoice.roots, ["(1, 5)"]);
 assert.equal(forwardChoice.stdout, "11\n22\n");
 assert.equal(run(forwardChoiceSource.replace("{say 99; 9}", "true + 2")).error?.message, "InconsistentTypes");
 
+const exhaustiveExit = run(`pub pick(flag:bool) = sub:
+    say 8
+    ((if flag: return 1 else: return 5), {say 99; 9})
+(pick true, pick false)`);
+assert.equal(exhaustiveExit.error, null);
+assert.deepEqual(exhaustiveExit.types, [["pick", "bool -> [out] int"]]);
+assert.deepEqual(exhaustiveExit.roots, ["(1, 5)"]);
+assert.equal(exhaustiveExit.stdout, "8\n8\n");
+
 // A bare return sends the same unit to the same sub as return ().
 const unitReturn = `pub first() = sub:
     RETURN

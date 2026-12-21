@@ -1263,6 +1263,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         matches!(
                             operand.kind(),
                             K::ParenthesizedExpression
+                                | K::IfExpression
                                 | K::ListExpression
                                 | K::BracedStatementBlockExpression
                                 | K::IndentedStatementBlock

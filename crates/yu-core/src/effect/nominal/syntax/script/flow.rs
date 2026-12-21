@@ -419,7 +419,43 @@ impl Driver<'_> {
             strict_exit_replay::observe(self, entry, leave, label);
             return Ok(self.finish_label(label));
         }
+        if check_completion && let Some(_safe) = self.owned_exit_cut(entry, label) {
+            #[cfg(test)]
+            strict_exit_replay::observe_cut(self, entry, label, &_safe);
+            return Ok(self.finish_label(label));
+        }
         self.close(label, value, site)
+    }
+
+    /// Compute a backwards-safe cut containing entry without requiring dead
+    /// branch skips to lead back to an exit. All continuing edges checked
+    /// here move forward; an unowned pending jump never proves completion.
+    fn owned_exit_cut(&self, entry: usize, label: usize) -> Option<Vec<bool>> {
+        let exits = &self.labels[label].exits;
+        let (&first, &last) = (exits.first()?, exits.last()?);
+        if exits.len() < 2 || first < entry {
+            return None;
+        }
+        let mut safe = vec![false; last - entry + 1];
+        let mut owned = exits.iter().rev().peekable();
+        for pc in (entry..=last).rev() {
+            let advances_to = |next: usize| pc < next && next <= last && safe[next - entry];
+            safe[pc - entry] = if owned.peek() == Some(&&pc) {
+                owned.next();
+                matches!(self.steps[pc], Step::Jump(usize::MAX))
+            } else {
+                match self.steps[pc] {
+                    Step::Eval(_)
+                    | Step::EvalRange { .. }
+                    | Step::Set { .. }
+                    | Step::Primitive(_) => advances_to(pc + 1),
+                    Step::Unless { target, .. } => advances_to(pc + 1) && advances_to(target),
+                    Step::Jump(target) => advances_to(target),
+                    _ => false,
+                }
+            };
+        }
+        safe[0].then_some(safe)
     }
 
     pub(super) fn for_in(&mut self, env: &mut Env, site: &Node) -> Check<Data> {

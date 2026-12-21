@@ -59,28 +59,32 @@ struct Witness {
 pub(super) fn observe(driver: &Driver<'_>, entry: usize, leave: usize, owner: usize) {
     WITNESSES.with_borrow_mut(|trace| {
         if let Some(trace) = trace {
-            trace.push(Witness {
-                entry,
-                leave,
-                target: driver.steps.len(),
-                owner,
-                labels: driver
-                    .labels
-                    .iter()
-                    .map(|label| label.exits.clone())
-                    .collect(),
-                original: driver
-                    .steps
-                    .iter()
-                    .map(|op| Op::observe(op, false))
-                    .collect(),
-                prepared: Vec::new(),
-            });
+            trace.push(Witness::capture(driver, entry, leave, owner));
         }
-    })
+    });
 }
 
 impl Witness {
+    fn capture(driver: &Driver<'_>, entry: usize, leave: usize, owner: usize) -> Self {
+        Self {
+            entry,
+            leave,
+            target: driver.steps.len(),
+            owner,
+            labels: driver
+                .labels
+                .iter()
+                .map(|label| label.exits.clone())
+                .collect(),
+            original: driver
+                .steps
+                .iter()
+                .map(|op| Op::observe(op, false))
+                .collect(),
+            prepared: Vec::new(),
+        }
+    }
+
     fn emit(&self, proof: &mut String, accepted: bool) {
         let list = |ops: &[Op]| ops.iter().map(Op::lean).collect::<Vec<_>>().join(", ");
         writeln!(
@@ -220,7 +224,126 @@ fn check_strict_exit_replay() {
         conditional.run(&mut Vec::new(), 128).unwrap(),
         ["((7, 9), (5, 2))"]
     );
+    check_owned_exit_cuts(&prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_STRICT_EXIT_REPORT") {
         std::fs::write(path, proof).unwrap();
+    }
+}
+
+#[derive(Clone)]
+struct CutWitness {
+    code: Witness,
+    exits: Vec<usize>,
+    live: Vec<usize>,
+}
+
+thread_local! {
+    static CUTS: RefCell<Option<Vec<CutWitness>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn observe_cut(driver: &Driver<'_>, entry: usize, owner: usize, safe: &[bool]) {
+    CUTS.with_borrow_mut(|trace| {
+        if let Some(trace) = trace {
+            let exits = driver.labels[owner].exits.clone();
+            let last = *exits.last().expect("cut has an owned exit");
+            trace.push(CutWitness {
+                code: Witness::capture(driver, entry, last, owner),
+                exits,
+                live: safe
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, ok)| ok.then_some(entry + i))
+                    .collect(),
+            });
+        }
+    });
+}
+
+impl CutWitness {
+    fn emit(&self, proof: &mut String, accepted: bool) {
+        let list = |ops: &[Op]| ops.iter().map(Op::lean).collect::<Vec<_>>().join(", ");
+        let code = &self.code;
+        writeln!(
+            proof,
+            "example : Cut.check ⟨{}, {}, {}, {}, {:?}, {:?}, {:?}, [{}], [{}]⟩ = {accepted} := by decide +kernel",
+            code.entry,
+            code.leave,
+            code.target,
+            code.owner,
+            self.exits,
+            self.live,
+            code.labels,
+            list(&code.original),
+            list(&code.prepared),
+        )
+        .unwrap();
+    }
+}
+
+fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
+    for (test, value) in [("1 < 2", "1"), ("2 < 1", "5")] {
+        let source = format!(
+            "my flag = {test}\nsub:\n    say 8\n    ((if flag: return 1 else: return 5), {{say 99; 9}})"
+        );
+        CUTS.set(Some(Vec::new()));
+        let script = prelude
+            .compile_script(source.clone().into())
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 128).unwrap(), [value]);
+        assert_eq!(out, b"8\n");
+        let traces = CUTS.take().unwrap();
+        assert_eq!(traces.len(), 1);
+        let mut trace = traces.into_iter().next().unwrap();
+        assert_eq!(trace.exits.len(), 2);
+        assert!(
+            (trace.code.entry..trace.code.leave).any(|pc| !trace.live.contains(&pc)),
+            "the unreachable skip after the first return is outside the cut",
+        );
+        trace.code.prepared = script
+            .steps
+            .iter()
+            .map(|op| Op::observe(op, true))
+            .collect();
+        let branch = trace
+            .live
+            .iter()
+            .find_map(|&pc| match trace.code.original[pc] {
+                Op::Unless(dest) => Some((pc, dest)),
+                _ => None,
+            })
+            .expect("the conditional edge is observed");
+        trace.emit(proof, true);
+
+        let mut missing = trace.clone();
+        missing.live.retain(|&pc| pc != branch.1);
+        missing.emit(proof, false);
+
+        let mut wrong_target = trace.clone();
+        wrong_target.code.prepared[trace.exits[1]] = Op::Jump(trace.exits[1]);
+        wrong_target.emit(proof, false);
+
+        let mut foreign = trace.clone();
+        let foreign_exit = foreign.exits.remove(0);
+        foreign.code.labels[trace.code.owner].retain(|&pc| pc != foreign_exit);
+        foreign.code.labels.push(vec![foreign_exit]);
+        foreign.emit(proof, false);
+
+        let mut retargeted = trace.clone();
+        retargeted.code.prepared[branch.0] = Op::Unless(if branch.1 == trace.exits[1] {
+            branch.0 + 1
+        } else {
+            trace.exits[1]
+        });
+        retargeted.emit(proof, false);
+
+        let mut crossing = trace.clone();
+        let pc = *trace
+            .live
+            .iter()
+            .find(|&&pc| pc < trace.exits[0] && matches!(trace.code.original[pc], Op::Advance))
+            .expect("straight instruction before first leave");
+        crossing.code.prepared[pc] = Op::Select(trace.exits[1] - pc);
+        crossing.emit(proof, false);
     }
 }

@@ -20,12 +20,32 @@ impl Source<'_, '_> {
     // Only the selected body runs. Allocate the common join lazily,
     // keeping a pure decision free of incoming row edges.
     pub(super) fn branch(&mut self, body: &Node, now: Id, join: &mut Option<Id>) -> Option<Id> {
-        let (value, row) = self.computation(|s, r| s.expr(body, r))?;
+        self.branch_value(body, now, join, false)
+            .map(|(value, _)| value)
+    }
+
+    fn branch_value(
+        &mut self,
+        body: &Node,
+        now: Id,
+        join: &mut Option<Id>,
+        completion: bool,
+    ) -> Option<(Id, Option<Key>)> {
+        let mut exit = None;
+        let (value, row) = self.computation(|s, r| {
+            if completion {
+                let (value, key) = s.completed_expression(body, r)?;
+                exit = key;
+                Some(value)
+            } else {
+                s.expr(body, r)
+            }
+        })?;
         if let Some(row) = row {
             let target = *join.get_or_insert_with(|| self.g.choice(now));
             self.g.include(row, target);
         }
-        Some(value)
+        Some((value, exit))
     }
 
     // §5.9. Only a test is inside this delimiter. Use the ordinary
@@ -69,17 +89,20 @@ impl Source<'_, '_> {
         let (values, fallback) = control::branches(n, |test, body| {
             self.test_expression(now, &test)
                 .ok_or_else(|| unsupported(&test))?;
-            self.branch(&body, now, &mut join)
+            self.branch_value(&body, now, &mut join, true)
                 .ok_or_else(|| unsupported(&body))
         })
         .ok()?;
         let mut values = values.rev();
-        let mut result = match &fallback {
-            Some(other) => self.branch(other, now, &mut join)?,
-            None => values.next()?,
+        let (mut result, mut exit) = match &fallback {
+            Some(other) => self.branch_value(other, now, &mut join, true)?,
+            None => (values.next()?.0, None),
         };
-        for v in values {
+        for (v, arm_exit) in values {
             result = self.g.join_values(v, result);
+            if exit != arm_exit {
+                exit = None;
+            }
             #[cfg(test)]
             events::join(self.g);
         }
@@ -93,6 +116,8 @@ impl Source<'_, '_> {
             };
             result = self.g.variant(head, result, true);
         }
+        // Only exhaustive arms with the same resolved key prove completion.
+        self.note_strict_exit(result, n, exit);
         Some(result)
     }
 }
