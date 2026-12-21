@@ -493,7 +493,7 @@ impl Compiler<'_> {
             })
         } else {
             self.function_code(id, params, local_name, ty, d, |c| {
-                c.numbers(body, params.len())?;
+                c.numbers(body)?;
                 c.lifted_body(body, d + 1)
             })
         }

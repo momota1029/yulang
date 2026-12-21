@@ -259,6 +259,33 @@ say: mixed 4 5"##,
 }
 
 #[test]
+fn numeric_demands_follow_argument_positions_through_partial_patterns() {
+    check(
+        r#"our mixed x (a,b) y = (x+y,x+1,y+1,x,y,a,b)
+my partial = mixed 1 (3,4)
+say: partial 2.0
+say: partial 2
+say: mixed (1/2) (3,4) 3"#,
+        "(3.0, 2.0, 3.0, 1, 2.0, 3, 4)\n(3, 2, 3, 1, 2, 3, 4)\n(7/2, 3/2, 4/1, 1/2, 3, 3, 4)\n",
+    );
+    check(
+        r#"my mix (a,b) (c,d) x y=(x+y, x+1, y+1, x, y)
+say: mix (0,1) (2,3) 1 2.0"#,
+        "(3.0, 2.0, 3.0, 1, 2.0)\n",
+    );
+}
+
+#[test]
+fn a_later_stage_reads_the_dictionary_of_the_called_function() {
+    check(
+        r#"my ratio x (a,b) y=x/y
+my divide x = (ratio x (1,2) 0,x/3.0,x)
+say: divide 3"#,
+        "(inf, 1.0, 3)\n",
+    );
+}
+
+#[test]
 fn representation_precedes_a_callee_division() {
     check(
         r##"my ratio x y=x/y

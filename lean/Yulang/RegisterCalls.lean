@@ -574,6 +574,15 @@ theorem move_accumulator (pre post : List A) (acc empty : A)
 
 end Callbacks
 
+-- A solved operand index ranges over the whole parameter list.
+-- Split off one partial application. Repeating the equality handles
+-- any number of earlier pattern stages, including absent inputs.
+theorem stage_input (here rest : List α) (i : Nat) :
+    (here ++ rest)[i]? = if i < here.length then here[i]? else rest[i - here.length]? := by
+  split
+  · exact List.getElem?_append_left (by omega)
+  · exact List.getElem?_append_right (by omega)
+
 -- The chain int ≤ rat ≤ float can be indexed by natural numbers.
 -- Replacing a prefix of the demand with a single witness at the
 -- call boundary commutes with all remaining joins.

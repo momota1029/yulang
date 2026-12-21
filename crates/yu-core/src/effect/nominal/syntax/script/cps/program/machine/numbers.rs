@@ -3,7 +3,14 @@ use super::*;
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn width(&self, rule: &Width) -> Run<V> {
         let mut bound = rule.lower;
-        let incoming = match &self.regs[self.base] {
+        let owner;
+        let called = if rule.owner == Src::Local(0) {
+            &self.regs[self.base]
+        } else {
+            owner = self.read(rule.owner)?;
+            &owner
+        };
+        let incoming = match called {
             V::Closure(_, f) => match f.captures.get(rule.slot) {
                 Some(V::Width(_, w)) => *w,
                 _ => None,

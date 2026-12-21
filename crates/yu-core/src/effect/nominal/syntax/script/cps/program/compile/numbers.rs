@@ -10,17 +10,48 @@ pub(super) struct Numbers {
 }
 
 impl Compiler<'_> {
-    pub(super) fn numbers(&mut self, body: &Node, arity: usize) -> Check<()> {
+    pub(super) fn numbers(&mut self, body: &Node) -> Check<()> {
         let Some(demands) = self.facts.numeric.get(body) else {
             return Ok(());
         };
+        if demands.is_empty() {
+            return Ok(());
+        }
+        // Walk only the stages of this definition. A surrounding
+        // lambda, even one with the same arity, owns distinct facts.
+        let mut first = self.scopes.len() - 1;
+        while first > 0
+            && let Some(parent) = self.scopes[first - 1].function
+            && let Some(next) = self.p.functions[parent].next
+            && self.scopes[first].function == Some(next as usize)
+        {
+            first -= 1;
+        }
+        let owner = self.capture(Src::Local(0), first);
         let mut slots = Vec::with_capacity(demands.len());
         let mut numbers = Numbers::default();
         for (slot, demand) in demands.iter().enumerate() {
             let mut sources = Vec::with_capacity(demand.inputs.len());
             for &input in &demand.inputs {
                 sources.push(match input {
-                    Operand::Argument(i) if i < arity => Src::Local(i as u32 + 1),
+                    Operand::Argument(mut i) => {
+                        // RegisterCalls.stage_input. The index belongs to
+                        // the unsplit parameter list of the solved scheme.
+                        let mut stage = first;
+                        loop {
+                            let id = self
+                                .scopes
+                                .get(stage)
+                                .and_then(|s| s.function)
+                                .ok_or_else(|| unsupported(body))?;
+                            let arity = self.p.functions[id].arity;
+                            if i < arity {
+                                break self.capture(Src::Local(i as u32 + 1), stage);
+                            }
+                            i -= arity;
+                            stage += 1;
+                        }
+                    }
                     Operand::Quotient(j) if j < slot => slots[j],
                     _ => return Err(unsupported(body)),
                 });
@@ -28,6 +59,7 @@ impl Compiler<'_> {
             let inputs = self.args(&sources);
             let id = self.p.widths.len() as u32;
             self.p.widths.push(Width {
+                owner,
                 inputs,
                 lower: demand.lower,
                 slot,

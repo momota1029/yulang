@@ -283,6 +283,40 @@ say out"#;
     }
 
     #[test]
+    fn file_folds_run_the_grouped_and_streaming_examples() {
+        std::thread::Builder::new()
+            .stack_size(32 << 20)
+            .spawn(check_file_examples)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn check_file_examples() {
+        let fixture = |file: &str| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples")
+                .join(file)
+                .to_str()
+                .unwrap()
+                .to_owned()
+        };
+        let grouped = same_host(
+            include_str!("../../../../examples/16_grouped_file.yu"),
+            Host::Native,
+            &[fixture("grouped-input.csv")],
+        );
+        assert!(!grouped.is_empty());
+        let fit = same_host(
+            include_str!("../../../../examples/21_streaming_fit.yu"),
+            Host::Native,
+            &[fixture("fit-train.csv"), fixture("fit-test.csv")],
+        );
+        assert!(fit.starts_with(b"linear "), "{fit:?}");
+        assert!(fit.windows(11).any(|s| s == b"TN FP FN TP"));
+    }
+
+    #[test]
     fn long_lines_multi_byte_boundaries_and_partial_failures_match() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("rows");

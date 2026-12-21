@@ -192,6 +192,7 @@ struct Args {
 }
 
 struct Width {
+    owner: Src,
     inputs: Args,
     lower: Union,
     slot: usize,
