@@ -483,6 +483,37 @@ pub(super) fn boolean_binding_arm(
     (!binding.is_empty()).then_some((last, binding))
 }
 
+// A guarded arm can match at runtime but cannot contribute to coverage.
+pub(super) fn plain_boolean_pattern(pat: &Node) -> Option<bool> {
+    match identifier(&one(pat, K::IdentifierPattern).ok()?)
+        .ok()?
+        .as_str()
+    {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+pub(super) fn guarded_boolean_fallback(
+    patterns: impl IntoIterator<Item = (Option<bool>, bool)>,
+) -> bool {
+    let mut patterns = patterns.into_iter().peekable();
+    let mut guarded = false;
+    let mut seen = [false; 2];
+    while let Some((bit, has_guard)) = patterns.next() {
+        let Some(bit) = bit else { return false };
+        if patterns.peek().is_none() {
+            return guarded && !has_guard && seen[usize::from(!bit)] && !seen[usize::from(bit)];
+        }
+        guarded |= has_guard;
+        if !has_guard {
+            seen[usize::from(bit)] = true;
+        }
+    }
+    false
+}
+
 pub(super) fn boolean_arms(block: &Node) -> Option<[Node; 2]> {
     let arms = boolean_arm_bodies(block)?;
     arms.iter()

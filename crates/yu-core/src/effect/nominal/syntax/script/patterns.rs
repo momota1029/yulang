@@ -453,6 +453,17 @@ impl Driver<'_> {
         };
         let is_list = lists::pattern::uses_list(block);
         let mut candidates = Candidates::caller_case(matches!(subject, Data::Tuple(_)));
+        let boolean_fallback = matches!(subject, Data::Scalar(Base::Bool, _))
+            && control::guarded_boolean_fallback(
+                block
+                    .children()
+                    .filter(|n| n.kind() == K::CaseArm)
+                    .map(|arm| {
+                        control::case_arm(&arm).map_or((None, false), |(pat, guard, _)| {
+                            (control::plain_boolean_pattern(&pat), guard.is_some())
+                        })
+                    }),
+            );
         let mut arms = block
             .children()
             .filter(|n| n.kind() == K::CaseArm)
@@ -546,6 +557,13 @@ impl Driver<'_> {
                 break;
             }
             covered |= total && guard.is_none();
+            if boolean_fallback && arms.peek().is_none() {
+                // The opposite bit had an unguarded arm; on this path only
+                // the final bit can remain. No guard or binding is skipped.
+                covered = true;
+                fallback = self.expr(&mut local, &body)?;
+                break;
+            }
             if arms.peek().is_none()
                 && total
                 && guard.is_none()

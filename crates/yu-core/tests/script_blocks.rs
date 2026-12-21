@@ -499,3 +499,49 @@ fn list_case_returns_from_each_arm_inside_strict_products() {
         assert_eq!(got.cause, cause);
     }
 }
+
+#[test]
+fn guarded_boolean_case_returns_from_each_arm_inside_strict_products() {
+    let lib = Prelude::standard().unwrap();
+    let decision =
+        "(case b: true if ({say 8; false}) -> return 3, true -> return 1, false -> return 5)";
+    for product in [
+        format!("({decision}, {{say 99; 9}})"),
+        format!("{{first: {decision}, second: {{say 99; 9}}}}"),
+        format!("[{decision}, {{say 99; 9}}]"),
+    ] {
+        let source = format!("pub pick(b:bool) = sub:\n    {product}\n(pick true, pick false)");
+        let (script, types) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(types, [("pick".into(), Some("bool -> [out] int".into()))]);
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 128).unwrap(), ["(1, 5)"]);
+        assert_eq!(out, b"8\n");
+    }
+
+    let reverse = "pub pick(b:bool) = sub:\n    ((case b: false if ({say 8; true}) -> return 3, false -> return 1, true -> return 5), 9)\n(pick true, pick false)";
+    let script = lib.compile_script(reverse.into()).unwrap();
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 128).unwrap(), ["(5, 3)"]);
+    assert_eq!(out, b"8\n");
+
+    let mixed = "pub pick(b:bool) = sub:\n    ((case b: true if false -> return (3,9), true -> return (1,9), false -> 5), 9)\n(pick true, pick false)";
+    let script = lib.compile_script(mixed.into()).unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["((1, 9), (5, 9))"]
+    );
+
+    for (source, cause) in [
+        (
+            "pub pick(b:bool) = sub:\n    ((case b: true if false -> return 3, false -> return 5), 9)\npick true".into(),
+            yu_core::effect::nominal::syntax::Cause::NonExhaustiveCase,
+        ),
+        (
+            format!("pub pick(b:bool) = sub:\n    ({decision}, true+2)\npick true"),
+            yu_core::effect::nominal::syntax::Cause::InconsistentTypes,
+        ),
+    ] {
+        let got = lib.compile_script(source.into()).err().expect("invalid case accepted");
+        assert_eq!(got.cause, cause);
+    }
+}

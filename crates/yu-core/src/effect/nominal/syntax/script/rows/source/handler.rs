@@ -470,6 +470,15 @@ impl<'lib> Source<'_, 'lib> {
             .then_some(fields.len())
         });
         let mut tuple_completion = fixed_arity.is_some();
+        let boolean_completion = typed
+            && control::guarded_boolean_fallback(arms.iter().map(|arm| {
+                (
+                    arm.pattern
+                        .as_ref()
+                        .and_then(control::plain_boolean_pattern),
+                    arm.guard.is_some(),
+                )
+            }));
         let fixed_record = self
             .g
             .products
@@ -661,7 +670,10 @@ impl<'lib> Source<'_, 'lib> {
             }
         }
         Some(
-            if typed && (!structured || tuple_completion || record_completion) && final_binder {
+            if typed
+                && (!structured || tuple_completion || record_completion)
+                && (final_binder || boolean_completion)
+            {
                 exit
             } else {
                 None

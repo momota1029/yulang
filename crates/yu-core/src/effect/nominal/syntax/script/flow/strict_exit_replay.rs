@@ -329,12 +329,22 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
             2,
         )
     });
+    let boolean_cases = [("1 < 2", "1"), ("2 < 1", "5")].map(|(test, value)| {
+        (
+            format!(
+                "my b = {test}\nsub:\n    say 8\n    ((case b: true if (2 < 1) -> return 3, true -> return 1, false -> return 5), {{say 99; 9}})"
+            ),
+            value,
+            3,
+        )
+    });
     for (source, value, exits) in conditional
         .into_iter()
         .chain(cases)
         .chain(tuple_cases)
         .chain(record_cases)
         .chain(list_cases)
+        .chain(boolean_cases)
     {
         CUTS.set(Some(Vec::new()));
         let script = prelude

@@ -2000,6 +2000,12 @@ assert.deepEqual(listCaseExit.roots, ["(1, 5)"]);
 assert.equal(listCaseExit.stdout, "8\n8\n");
 
 
+const booleanCaseExit = run('pub pick(b:bool) = sub:\n    ((case b: true if ({say 8; false}) -> return 3, true -> return 1, false -> return 5), {say 99; 9})\n(pick true, pick false)');
+assert.equal(booleanCaseExit.error, null);
+assert.deepEqual(booleanCaseExit.types, [["pick", "bool -> [out] int"]]);
+assert.deepEqual(booleanCaseExit.roots, ["(1, 5)"]);
+assert.equal(booleanCaseExit.stdout, "8\n");
+
 // A bare return sends the same unit to the same sub as return ().
 const unitReturn = `pub first() = sub:
     RETURN
