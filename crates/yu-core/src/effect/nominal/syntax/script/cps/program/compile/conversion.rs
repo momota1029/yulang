@@ -2,59 +2,6 @@
 //! for an unchosen conditional or a default is not a demand.
 use super::*;
 
-pub(super) fn shape(facts: &Facts, ty: &Node) -> Option<Shape> {
-    if ty
-        .children()
-        .any(|n| matches!(n.kind(), K::TypeArrowTail | K::BracketRow))
-    {
-        return None;
-    }
-    domain(facts, ty)
-}
-
-pub(super) fn domain(facts: &Facts, ty: &Node) -> Option<Shape> {
-    let mut parts = ty.children().filter(|n| n.kind() != K::TypeArrowTail);
-    if let Some(child) = parts.next() {
-        if parts.next().is_some() {
-            return None;
-        }
-        return match child.kind() {
-            K::TypeApplyArgument if matches!(plain_identifier(ty), Some("array" | "list")) => {
-                Some(Shape::List(Arc::new(shape(
-                    facts,
-                    &one(&child, K::TypeExpression).ok()?,
-                )?)))
-            }
-            K::TypeApplyArgument if matches!(plain_identifier(ty), Some("vec" | "mat")) => {
-                let Shape::Number(t) = shape(facts, &one(&child, K::TypeExpression).ok()?)? else {
-                    return None;
-                };
-                Some(Shape::Dense(t))
-            }
-            K::ParenthesizedTypeGroup => {
-                let fields = child
-                    .children()
-                    .map(|f| shape(facts, &f))
-                    .collect::<Vec<_>>();
-                if fields.len() == 1 && !tokens(&child).any(|t| t.kind() == K::Comma) {
-                    fields.into_iter().next()?
-                } else {
-                    fields
-                        .iter()
-                        .any(Option::is_some)
-                        .then(|| Shape::Tuple(fields.into()))
-                }
-            }
-            _ => None,
-        };
-    }
-    facts
-        .aliases
-        .primitive_at(ty, plain_identifier(ty)?)
-        .filter(|t| matches!(t, Base::Rat | Base::Float))
-        .map(Shape::Number)
-}
-
 impl Compiler<'_> {
     pub(super) fn cast(&mut self, x: Src, ty: Option<Shape>) -> Src {
         let Some(shape) = ty else { return x };
@@ -62,9 +9,14 @@ impl Compiler<'_> {
             self.views.demand(x, &shape, &self.p.code);
             return x;
         }
+        let id = self.conversion(shape);
+        self.produce(self.top, Instr::Cast(self.top, x, id))
+    }
+
+    pub(super) fn conversion(&mut self, shape: Shape) -> u32 {
         let id = self.p.conversions.len() as u32;
         self.p.conversions.push(shape);
-        self.produce(self.top, Instr::Cast(self.top, x, id))
+        id
     }
 }
 
@@ -116,5 +68,106 @@ impl Views {
                 }
             }
         }
+    }
+}
+
+// An operation or a stored field can have a function type anywhere in
+// its product shape. Strict callback views reuse the ordinary closure
+// and return machinery. They introduce no handler or permission.
+impl Compiler<'_> {
+    pub(super) fn argument_domain(&mut self, ty: &Node, depth: usize) -> Check<Option<Shape>> {
+        if depth >= 96 {
+            return Err(unsupported(ty));
+        }
+        let mut parts = ty
+            .children()
+            .filter(|n| !matches!(n.kind(), K::TypeArrowTail | K::BracketRow));
+        let Some(group) = parts.next() else {
+            return Ok(plain_identifier(ty)
+                .and_then(|name| self.facts.aliases.primitive_at(ty, name))
+                .filter(|t| matches!(t, Base::Rat | Base::Float))
+                .map(Shape::Number));
+        };
+        if parts.next().is_some() {
+            return Ok(None);
+        }
+        if group.kind() == K::TypeApplyArgument {
+            let arg = one(&group, K::TypeExpression)?;
+            return Ok(match plain_identifier(ty) {
+                Some("array" | "list") => self
+                    .argument_shape(&arg, depth + 1)?
+                    .map(|s| Shape::List(Arc::new(s))),
+                Some("vec" | "mat") => match self.argument_shape(&arg, depth + 1)? {
+                    Some(Shape::Number(t)) => Some(Shape::Dense(t)),
+                    _ => None,
+                },
+                _ => None,
+            });
+        }
+        if group.kind() != K::ParenthesizedTypeGroup {
+            return Ok(None);
+        }
+        let mut fields = group
+            .children()
+            .map(|f| self.argument_shape(&f, depth + 1))
+            .collect::<Check<Vec<_>>>()?;
+        if fields.len() == 1 && !tokens(&group).any(|t| t.kind() == K::Comma) {
+            return Ok(fields.pop().flatten());
+        }
+        Ok(fields
+            .iter()
+            .any(Option::is_some)
+            .then(|| Shape::Tuple(fields.into())))
+    }
+
+    pub(super) fn argument_shape(&mut self, ty: &Node, depth: usize) -> Check<Option<Shape>> {
+        let input = self.argument_domain(ty, depth)?;
+        let Some(arrow) = ty.children().find(|n| n.kind() == K::TypeArrowTail) else {
+            return Ok(input);
+        };
+        let output = self.argument_shape(&one(&arrow, K::TypeExpression)?, depth + 1)?;
+        if input.is_none() && output.is_none() {
+            return Ok(None);
+        }
+        if !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
+            || ty.first_child().is_some_and(|t| t.kind() == K::BracketRow)
+        {
+            return Err(unsupported(ty));
+        }
+        let params = [bindings::Param::transparent()];
+        let id = self.reserve(&params);
+        self.function_code(id, &params, None, output, 0, |c| {
+            let dst = c.top;
+            let x = c.cast(Src::Local(1), input);
+            // A callback view has exactly one free variable, installed
+            // by V::widen when the original function becomes available.
+            Ok(c.call(dst, Src::Up(0), &[x]))
+        })?;
+        Ok(Some(Shape::Callback(id)))
+    }
+
+    // Read the row of the field's own codomain. A callback passed
+    // *to* that field can have a completely different permission.
+    pub(super) fn field_grant(&mut self, ty: Option<&Node>) -> Check<Option<usize>> {
+        let Some(mut ty) = ty.cloned() else {
+            return Ok(None);
+        };
+        while let Ok(group) = one(&ty, K::ParenthesizedTypeGroup)
+            && !tokens(&group).any(|t| t.kind() == K::Comma)
+            && let Ok(inner) = one(&group, K::TypeExpression)
+        {
+            ty = inner
+        }
+        let Some(row) = ty
+            .children()
+            .find(|n| n.kind() == K::TypeArrowTail)
+            .and_then(|n| n.first_child())
+            .and_then(|n| n.first_child())
+            .filter(|n| n.kind() == K::BracketRow)
+        else {
+            return Ok(None);
+        };
+        let names = bindings::visible(&row)?;
+        Ok(Some(self.permission(&names)))
     }
 }

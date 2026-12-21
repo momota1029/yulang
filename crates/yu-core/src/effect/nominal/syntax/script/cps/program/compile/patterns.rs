@@ -95,14 +95,14 @@ impl Compiler<'_> {
                             if alias.kind() != K::PatternAliasTail {
                                 return Err(unsupported(&alias));
                             }
-                            self.bind(&identifier(&alias)?, x, false);
+                            self.bind(&identifier(&alias)?, x);
                         }
                         return Ok(());
                     }
                     if ty.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
                         return Err(unsupported(p));
                     }
-                    let tag = conversion::shape(self.facts, &one(&ty, K::TypeExpression)?);
+                    let tag = self.argument_shape(&one(&ty, K::TypeExpression)?, 0)?;
                     let y = self.cast(x, tag);
                     return self.pattern(&first, y, fail, d + 1);
                 }
@@ -114,7 +114,7 @@ impl Compiler<'_> {
                     "true" | "false" => {
                         self.test(x, Arithmetic::Eq, Src::Bit(name == "true"), fail)
                     }
-                    _ => self.bind(&name, x, false),
+                    _ => self.bind(&name, x),
                 }
             }
             K::IntegerPattern | K::RangePattern => self.interval(p, x, fail)?,
@@ -192,7 +192,7 @@ impl Compiler<'_> {
             match parts.as_slice() {
                 [] => {
                     let v = self.project(dst, x, Projection::Named(key.clone()));
-                    self.bind(&name, v, false);
+                    self.bind(&name, v);
                 }
                 [pat] if pat.kind() == K::Pattern => {
                     let v = self.project(dst, x, Projection::Named(key.clone()));
@@ -213,7 +213,7 @@ impl Compiler<'_> {
                     if let [pat] = pattern {
                         self.pattern(pat, v, fail, d + 1)?;
                     } else {
-                        self.bind(&name, v, false);
+                        self.bind(&name, v);
                     }
                 }
                 _ => return Err(unsupported(&field)),

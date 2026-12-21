@@ -29,11 +29,11 @@ impl Compiler<'_> {
     pub(super) fn declare_struct(&mut self, n: &Node) -> Check<()> {
         let name = identifier(n)?;
         let id = self.structure(n, &name)?;
-        self.bind(&name, Src::Function(id), false);
+        self.bind(&name, Src::Function(id));
         Ok(())
     }
 
-    pub(super) fn layout(&self, n: &Node, name: &str) -> Check<Arc<Structure>> {
+    pub(super) fn layout(&mut self, n: &Node, name: &str) -> Check<Arc<Structure>> {
         let facts = self.facts;
         let shape = facts.shapes.get(name).ok_or_else(|| unsupported(n))?;
         let layout = facts.layouts.get(name).ok_or_else(|| unsupported(n))?;
@@ -45,6 +45,11 @@ impl Compiler<'_> {
                 .map(|(key, _)| Arc::from(key.as_str()))
                 .collect(),
             positional: shape.positional,
+            grants: shape
+                .ordered
+                .iter()
+                .map(|(_, ty)| self.field_grant(ty.as_ref()))
+                .collect::<Check<_>>()?,
             debug_via: None,
             equality: None,
         };
@@ -83,12 +88,11 @@ impl Compiler<'_> {
             let mut items = Vec::new();
 
             for (i, (key, ty)) in shape.ordered.iter().enumerate() {
-                if let Some(ty) = ty
-                    && ty.descendants().any(|n| n.kind() == K::TypeArrowTail)
-                {
-                    return Err(unsupported(ty));
-                }
-                let tag = ty.as_ref().and_then(|ty| conversion::shape(facts, ty));
+                let tag = ty
+                    .as_ref()
+                    .map(|ty| c.argument_shape(ty, 0))
+                    .transpose()?
+                    .flatten();
                 if shape.positional {
                     items.push(c.cast(Src::Local(i as u32 + 1), tag));
                 } else {
@@ -143,7 +147,7 @@ impl Compiler<'_> {
                 .ok_or_else(|| unsupported(body))?;
             let (params, ty) = match item.kind() {
                 K::BindingStatement => {
-                    let def = Definition::header(facts, &item, true)?;
+                    let def = Definition::header(self, &item, true)?;
                     if &def.body != body {
                         return Err(unsupported(body));
                     }
@@ -154,7 +158,7 @@ impl Compiler<'_> {
                         .first_child()
                         .filter(|c| c.kind() == K::CastPattern)
                         .ok_or_else(|| unsupported(&item))?;
-                    (vec![Param::read(facts, one(&pat, K::Pattern)?)?], None)
+                    (vec![Param::read(self, one(&pat, K::Pattern)?)?], None)
                 }
                 _ => return Err(unsupported(body)),
             };

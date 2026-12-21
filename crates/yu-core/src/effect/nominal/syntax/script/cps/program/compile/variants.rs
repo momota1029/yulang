@@ -20,29 +20,27 @@ impl Compiler<'_> {
                 K::DeclarationTypeParameterList => continue,
                 K::EnumVariant => {
                     let name = identifier(&part)?;
-                    let unary = part.first_child().is_some();
-                    if let Some(ty) = part.first_child()
-                        && let Some(row) = ty.descendants().find(|n| n.kind() == K::BracketRow)
-                    {
-                        let names = bindings::visible(&row)?;
-                        let id = self.permission(&names);
-                        self.variant_rows.insert(qualified(Some(&owner), &name), id);
+                    let mut fields = Vec::new();
+                    let mut grants = Vec::new();
+                    for item in part.children() {
+                        let ty = match item.kind() {
+                            K::TypeExpression => item,
+                            K::StructField if tokens(&item).next().is_none() => {
+                                one(&item, K::TypeExpression)?
+                            }
+                            _ => return Err(unsupported(&item)),
+                        };
+                        fields.push(self.argument_shape(&ty, 0)?);
+                        grants.push(self.field_grant(Some(&ty))?);
                     }
-                    let types = part.children().collect::<Vec<_>>();
-                    if types.len() > 1
-                        || types
-                            .first()
-                            .is_some_and(|ty| conversion::shape(self.facts, ty).is_some())
-                    {
-                        if types.len() > 64
-                            || types.iter().any(|ty| {
-                                ty.kind() != K::TypeExpression
-                                    || ty.descendants().any(|n| n.kind() == K::TypeArrowTail)
-                            })
-                        {
-                            return Err(unsupported(&part));
-                        }
-                        self.product_constructor(qualified(Some(&owner), &name), &types)?;
+                    let unary = !fields.is_empty();
+                    let key = qualified(Some(&owner), &name);
+                    if fields.len() > 64 {
+                        return Err(unsupported(&part));
+                    }
+                    let tag = self.tag(&key, grants);
+                    if fields.len() > 1 || fields.iter().any(Option::is_some) {
+                        self.product_constructor(key, tag, fields)?;
                     }
                     self.variants
                         .entry(owner.clone())
@@ -72,28 +70,34 @@ impl Compiler<'_> {
         }
     }
 
-    fn product_constructor(&mut self, name: String, types: &[Node]) -> Check<()> {
-        let params = types
+    fn tag(&mut self, name: &str, grants: Vec<Option<usize>>) -> u32 {
+        let id = self.p.tags.len() as u32;
+        self.p.tags.push(Arc::new(Tag {
+            name: name.into(),
+            grants: grants.into_boxed_slice(),
+        }));
+        self.labels.insert(name.to_string(), id);
+        id
+    }
+
+    fn product_constructor(
+        &mut self,
+        name: String,
+        tag: u32,
+        fields: Vec<Option<Shape>>,
+    ) -> Check<()> {
+        let params = fields
             .iter()
             .map(|_| bindings::Param::transparent())
             .collect::<Vec<_>>();
         let id = self.reserve(&params);
-        let tag = self.p.tags.len() as u32;
-        self.p.tags.push(Tag {
-            name: name.as_str().into(),
-            columns: types.len() > 1,
-            permission: None,
-        });
         self.constructors.insert(name, id);
         self.function_code(id, &params, None, None, 0, |c| {
             let dst = c.top;
-            let xs = types
-                .iter()
+            let xs = fields
+                .into_iter()
                 .enumerate()
-                .map(|(i, ty)| {
-                    let target = conversion::shape(c.facts, ty);
-                    c.cast(Src::Local(i as u32 + 1), target)
-                })
+                .map(|(i, ty)| c.cast(Src::Local(i as u32 + 1), ty))
                 .collect::<Vec<_>>();
             let x = if let &[x] = xs.as_slice() {
                 x
@@ -110,12 +114,11 @@ impl Compiler<'_> {
         if let Some(&id) = self.constructors.get(name) {
             return Src::Function(id);
         }
-        let id = self.p.tags.len() as u32;
-        self.p.tags.push(Tag {
-            name: name.into(),
-            permission: self.variant_rows.get(name).copied(),
-            columns: false,
-        });
+        let id = self
+            .labels
+            .get(name)
+            .copied()
+            .unwrap_or_else(|| self.tag(name, Vec::new()));
         if unary {
             Src::Constructor(id)
         } else {

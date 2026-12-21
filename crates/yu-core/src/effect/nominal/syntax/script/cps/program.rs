@@ -35,7 +35,7 @@ pub struct Program {
     operands: Vec<Src>,
     formats: Vec<Format>,
     products: Vec<Product>,
-    tags: Vec<Tag>,
+    tags: Vec<Arc<Tag>>,
     family_count: usize,
     updates: Vec<Vec<PathItem>>,
     projections: Vec<Projection>,
@@ -205,15 +205,14 @@ struct Arm {
     transfer: Option<u32>,
 }
 
-#[derive(Clone)]
 struct Tag {
     name: Arc<str>,
-    columns: bool,
-    permission: Option<usize>,
+    grants: Box<[Option<usize>]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Shape {
+    Callback(u32),
     Number(Base),
     Dense(Base),
     List(Arc<Shape>),
@@ -235,6 +234,7 @@ struct Structure {
     name: Arc<str>,
     keys: Vec<Arc<str>>,
     positional: bool,
+    grants: Vec<Option<usize>>,
     debug_via: Option<usize>,
     equality: Option<Vec<usize>>,
 }

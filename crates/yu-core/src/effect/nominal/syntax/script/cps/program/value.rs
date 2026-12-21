@@ -28,7 +28,7 @@ pub(super) enum V {
     Range(Rc<Interval>),
     Function(u32),
     Constructor(u32),
-    Variant(Rc<(Tag, Option<V>)>, bool),
+    Variant(Rc<(Arc<Tag>, Option<V>)>, bool),
     Operation(u32),
     Closure(Rc<Closure>),
     Partial(Rc<Partial>),
@@ -184,6 +184,16 @@ impl V {
         match target {
             None => Ok(self),
             Some(Shape::Number(t)) => Ok(Self::pack(self.scalar()?.convert(*t).ok_or(Invalid)?)),
+            Some(Shape::Callback(id)) => {
+                if !self.mobile() {
+                    return Err(Invalid);
+                }
+                Ok(Self::Closure(Rc::new(Closure {
+                    function: *id,
+                    captures: smallvec::smallvec![self],
+                    guard: None,
+                })))
+            }
             Some(Shape::Dense(t)) => {
                 let Self::Dense(a) = self else {
                     return Err(Invalid);
@@ -246,7 +256,7 @@ impl V {
         Self::Record(Rc::new(items), has)
     }
 
-    pub fn tagged(label: Tag, x: Option<V>) -> Self {
+    pub fn tagged(label: Arc<Tag>, x: Option<V>) -> Self {
         let has = x.as_ref().is_some_and(Self::mobile);
         Self::Variant(Rc::new((label, x)), has)
     }
@@ -285,10 +295,25 @@ impl V {
             return self;
         }
         let step = |v: &mut V| *v = std::mem::replace(v, Self::Unit).cross(t, entering);
+        let enter = |v: Self, grant: Option<usize>| {
+            let grant = if entering {
+                grant.unwrap_or(t.grant)
+            } else {
+                t.grant
+            };
+            v.cross(Transport { grant, ..t }, entering)
+        };
+        let fields = |xs: &mut [Self], grants: &[Option<usize>]| {
+            debug_assert_eq!(xs.len(), grants.len());
+            for (v, &grant) in xs.iter_mut().zip(grants) {
+                *v = enter(std::mem::replace(v, Self::Unit), grant);
+            }
+        };
         match self {
             Self::Crossed(pair) if pair.0 == t.inverse() => Rc::unwrap_or_clone(pair).1,
             Self::Struct(mut data, _) => {
-                Rc::make_mut(&mut data).fields.iter_mut().for_each(step);
+                let item = Rc::make_mut(&mut data);
+                fields(&mut item.fields, &item.layout.grants);
                 Self::Struct(data, true)
             }
             Self::Tuple(mut xs, _) => {
@@ -315,12 +340,18 @@ impl V {
             }
             Self::Variant(pair, _) => {
                 let (tag, x) = Rc::unwrap_or_clone(pair);
-                let grant = if entering {
-                    tag.permission.unwrap_or(t.grant)
-                } else {
-                    t.grant
-                };
-                Self::tagged(tag, x.map(|v| v.cross(Transport { grant, ..t }, entering)))
+                let x = x.map(|v| match tag.grants.as_ref() {
+                    [] => v.cross(t, entering),
+                    [grant] => enter(v, *grant),
+                    grants => {
+                        let Self::Tuple(mut xs, mobile) = v else {
+                            unreachable!("positional payload")
+                        };
+                        fields(Rc::make_mut(&mut xs).as_mut_slice(), grants);
+                        Self::Tuple(xs, mobile)
+                    }
+                });
+                Self::tagged(tag, x)
             }
             f => Self::Crossed(Rc::new((t, f))),
         }

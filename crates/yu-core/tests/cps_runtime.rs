@@ -685,3 +685,6 @@ mod standard;
 
 #[path = "cps_runtime/patterns.rs"]
 mod patterns;
+
+#[path = "cps_runtime/callbacks.rs"]
+mod callbacks;

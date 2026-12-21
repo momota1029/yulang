@@ -20,7 +20,7 @@ impl Compiler<'_> {
             self.top = start;
             self.pattern(&head, x, &mut miss, d + 1)?;
             for name in aliases {
-                self.bind(&name, x, false)
+                self.bind(&name, x)
             }
             let mut bound = self.bound[old..].to_vec();
             bound.sort_unstable();
@@ -51,7 +51,7 @@ impl Compiler<'_> {
         }
         self.top = start;
         for name in names.ok_or_else(|| unsupported(p))? {
-            self.bind(&name, Src::Local(self.top), false);
+            self.bind(&name, Src::Local(self.top));
             self.top += 1;
         }
         Ok(())
@@ -91,7 +91,7 @@ impl Compiler<'_> {
         let hit = self.produce(self.top, Instr::Recognize(self.top, x, id));
         fail.push(self.emit(Instr::Unless(hit, 0)));
         for name in &rule.names {
-            self.bind(name, Src::Local(self.top), false);
+            self.bind(name, Src::Local(self.top));
             self.top += 1;
         }
         Ok(())

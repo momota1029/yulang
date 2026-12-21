@@ -36,7 +36,7 @@ impl Param {
         }
     }
 
-    pub(super) fn read(facts: &Facts, node: Node) -> Check<Self> {
+    pub(super) fn read(c: &mut Compiler<'_>, node: Node) -> Check<Self> {
         if let Ok(g) = one(&node, K::ParenthesizedPattern)
             && acts::empty_call(&g).is_ok()
         {
@@ -63,7 +63,7 @@ impl Param {
                 return Err(unsupported(&ann));
             }
             let ty = one(&ann, K::TypeExpression)?;
-            param.ty = conversion::shape(facts, &ty);
+            param.ty = c.argument_shape(&ty, 0)?;
             // The evaluation row of a computation and the codomain
             // row of a callback are the two sites that grant access.
             let row = ty
@@ -86,11 +86,11 @@ impl Param {
 }
 
 impl Definition {
-    pub(super) fn read(facts: &Facts, item: &Node) -> Check<Self> {
-        Self::header(facts, item, false)
+    pub(super) fn read(c: &mut Compiler<'_>, item: &Node) -> Check<Self> {
+        Self::header(c, item, false)
     }
 
-    pub(super) fn header(facts: &Facts, item: &Node, method: bool) -> Check<Self> {
+    pub(super) fn header(c: &mut Compiler<'_>, item: &Node, method: bool) -> Check<Self> {
         let [header, rhs] = children(item, [K::BindingHeader, K::BindingBody])?;
         let pattern = one(&header, K::Pattern)?;
         let mut parts = pattern.children();
@@ -124,7 +124,7 @@ impl Definition {
                             if arg.kind() != K::Pattern {
                                 return Err(unsupported(&arg));
                             }
-                            params.push(Param::read(facts, arg)?);
+                            params.push(Param::read(c, arg)?);
                         }
                     }
                 }
@@ -132,7 +132,7 @@ impl Definition {
                     aliases.push(identifier(&part)?)
                 }
                 K::PatternTypeAnnotation => {
-                    ty = conversion::shape(facts, &one(&part, K::TypeExpression)?)
+                    ty = c.argument_shape(&one(&part, K::TypeExpression)?, 0)?
                 }
                 _ => return Err(unsupported(&part)),
             }
@@ -216,7 +216,7 @@ impl Compiler<'_> {
                 | K::ImplDeclaration
                 | K::CastDeclaration => (),
                 K::BindingStatement => {
-                    let def = Definition::read(self.facts, &n)?;
+                    let def = Definition::read(self, &n)?;
                     if let Some(p) = def.pattern {
                         items.push(Item::Pattern(p, def.body));
                         continue;
@@ -255,7 +255,7 @@ impl Compiler<'_> {
         for item in &items {
             match item {
                 Item::Function(id, def) if counts[&def.name] == 1 => {
-                    self.bind(&def.name, Src::Function(*id), false)
+                    self.bind(&def.name, Src::Function(*id))
                 }
                 Item::Value(slot, def) if def.name != "_" && counts[&def.name] == 1 => {
                     let src = if def.ty.is_none() {
@@ -264,12 +264,12 @@ impl Compiler<'_> {
                         None
                     }
                     .unwrap_or(Src::Global(*slot));
-                    self.bind(&def.name, src, false);
+                    self.bind(&def.name, src);
                     for name in &def.aliases {
                         if counts[name] != 1 {
                             return Err(unsupported(&def.body));
                         }
-                        self.bind(name, src, false);
+                        self.bind(name, src);
                     }
                 }
                 Item::Value(_, def) if !def.aliases.is_empty() => {
@@ -290,7 +290,7 @@ impl Compiler<'_> {
                     let slot = self.p.globals as u32;
                     self.p.globals += 1;
                     self.emit(Instr::Publish(slot, Src::Local(fixed + 1)));
-                    self.bind(&name, Src::Global(slot), false);
+                    self.bind(&name, Src::Global(slot));
                     fixed += 1;
                     self.top = fixed;
                 }
@@ -308,13 +308,13 @@ impl Compiler<'_> {
                     }
                     self.close(old);
                     for (name, slot) in globals {
-                        self.bind(&name, Src::Global(slot), false);
+                        self.bind(&name, Src::Global(slot));
                     }
                     self.top = fixed;
                 }
                 Item::Function(id, def) => {
                     if counts[&def.name] > 1 {
-                        self.bind(&def.name, Src::Function(id), false);
+                        self.bind(&def.name, Src::Function(id));
                     }
                     let f = self.function(id, &def.params, &def.body, None, def.ty, 0)?;
                     debug_assert_eq!(f, Src::Function(id));
@@ -335,7 +335,7 @@ impl Compiler<'_> {
                     self.emit(Instr::Publish(slot, src));
                     self.top = fixed;
                     if !unique {
-                        self.bind(&def.name, Src::Global(slot), false);
+                        self.bind(&def.name, Src::Global(slot));
                     }
                 }
                 Item::Expr(n) => {
@@ -392,7 +392,7 @@ impl Compiler<'_> {
             .enumerate()
             .filter_map(|(i, param)| {
                 let shape = param.ty.as_ref()?;
-                matches!(shape, Shape::List(_)).then(|| (i, shape.clone()))
+                (!param.delayed && matches!(shape, Shape::List(_))).then(|| (i, shape.clone()))
             })
             .collect();
         self.edges.push(Vec::new());
@@ -466,14 +466,25 @@ impl Compiler<'_> {
             ..Scope::default()
         });
         if let Some(name) = local_name {
-            self.bind(name, Src::Local(0), false);
+            self.bind(name, Src::Local(0));
         }
         for (i, param) in params.iter().enumerate() {
-            let slot = self.cast(Src::Local(i as u32 + 1), param.ty.clone());
+            let arg = Src::Local(i as u32 + 1);
+            if param.delayed {
+                if let Some(pattern) = &param.pattern {
+                    return Err(unsupported(pattern));
+                }
+                // The row annotates evaluation of the argument. Convert
+                // its result once per force, including after a resume.
+                let view = param.ty.clone().map(|shape| self.conversion(shape));
+                self.bind_with(&param.name, arg, Access::Force(view));
+                continue;
+            }
+            let slot = self.cast(arg, param.ty.clone());
             if let Some(pattern) = &param.pattern {
                 self.destructure(pattern, slot, d + 1)?;
             } else {
-                self.bind(&param.name, slot, param.delayed);
+                self.bind(&param.name, slot);
             }
         }
         let answer = body(self)?;
@@ -502,10 +513,10 @@ impl Compiler<'_> {
         for param in lambda::parameters(node) {
             params.push(match param {
                 lambda::Parameter::Name(token) => Param::name(token.text()),
-                lambda::Parameter::Pattern(n) => Param::read(self.facts, n)?,
+                lambda::Parameter::Pattern(n) => Param::read(self, n)?,
             });
         }
-        if params.is_empty() || params.len() > 64 || params.iter().any(|p| p.delayed) {
+        if params.is_empty() || params.len() > 64 {
             return Err(unsupported(node));
         }
         let body = node.last_child().ok_or_else(|| unsupported(node))?;
@@ -545,7 +556,7 @@ impl Compiler<'_> {
                     let binding = Binding {
                         src,
                         level: self.scopes.len() - 1,
-                        delayed: false,
+                        access: Access::Value,
                     };
                     let outer = self.marker.replace((marker, binding));
                     value = self.expr(&rhs, d + 1)?;
@@ -555,7 +566,7 @@ impl Compiler<'_> {
                 LocalStep::Value(item) | LocalStep::Functions(item) | LocalStep::Expr(item) => item,
             };
             if item.kind() == K::BindingStatement {
-                let def = Definition::read(self.facts, &item)?;
+                let def = Definition::read(self, &item)?;
                 let src = if def.params.is_empty() {
                     let x = self.expr(&def.body, d + 1)?;
                     self.cast(x, def.ty)
@@ -568,15 +579,15 @@ impl Compiler<'_> {
                         return Err(unsupported(&item));
                     }
                     self.emit(Instr::Open(fixed, src));
-                    self.bind(&format!("&{key}"), Src::Local(fixed + 1), false);
+                    self.bind(&format!("&{key}"), Src::Local(fixed + 1));
                     self.top = fixed + 2;
                     opened += 1;
                 } else if let Some(p) = def.pattern {
                     self.destructure(&p, src, d + 1)?;
                 } else {
-                    self.bind(&def.name, src, false);
+                    self.bind(&def.name, src);
                     for name in def.aliases {
-                        self.bind(&name, src, false)
+                        self.bind(&name, src)
                     }
                 }
                 fixed = self.top;

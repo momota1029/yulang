@@ -144,7 +144,7 @@ impl V {
             && let Some(x) = &tag.1
         {
             odd = !odd;
-            if tag.0.columns
+            if tag.0.grants.len() > 1
                 && let Self::Tuple(fields, _) = x
             {
                 return odd ^ fields.iter().any(Self::spaced);
@@ -167,7 +167,7 @@ impl V {
         {
             names.push(tag.0.spelling(mode));
             core = x.shown();
-            if tag.0.columns {
+            if tag.0.grants.len() > 1 {
                 let Self::Tuple(fields, _) = core else {
                     return Err(Invalid);
                 };

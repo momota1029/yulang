@@ -204,7 +204,7 @@ fn immediate(c: &Compiler<'_>, n: &Node) -> bool {
                 .get(name)
                 .and_then(|xs| xs.last())
                 .map_or(matches!(name, "true" | "false"), |b| {
-                    !b.delayed && !matches!(b.src, Src::Global(_))
+                    matches!(b.access, Access::Value) && !matches!(b.src, Src::Global(_))
                 })
         }),
         _ => false,

@@ -40,7 +40,7 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
         scopes: vec![Scope::default()],
         operations: FxHashMap::default(),
         families: FxHashMap::default(),
-        variant_rows: FxHashMap::default(),
+        labels: FxHashMap::default(),
         constructors: FxHashMap::default(),
         variants: FxHashMap::default(),
         control: FxHashMap::default(),
@@ -110,7 +110,7 @@ struct Compiler<'a> {
     scopes: Vec<Scope>,
     operations: FxHashMap<String, FxHashMap<String, usize>>,
     families: FxHashMap<String, u64>,
-    variant_rows: FxHashMap<String, usize>,
+    labels: FxHashMap<String, u32>,
     constructors: FxHashMap<String, u32>,
     variants: FxHashMap<String, FxHashMap<String, bool>>,
     control: FxHashMap<Control, usize>,
@@ -130,10 +130,16 @@ struct Scope {
 }
 
 #[derive(Clone, Copy)]
+enum Access {
+    Value,
+    Force(Option<u32>),
+}
+
+#[derive(Clone, Copy)]
 struct Binding {
     src: Src,
     level: usize,
-    delayed: bool,
+    access: Access,
 }
 
 impl Compiler<'_> {
@@ -193,7 +199,11 @@ impl Compiler<'_> {
         Src::Const(i as u32)
     }
 
-    fn bind(&mut self, name: &str, src: Src, delayed: bool) {
+    fn bind(&mut self, name: &str, src: Src) {
+        self.bind_with(name, src, Access::Value)
+    }
+
+    fn bind_with(&mut self, name: &str, src: Src, access: Access) {
         if name == "_" {
             return;
         }
@@ -201,7 +211,7 @@ impl Compiler<'_> {
         self.names.entry(name.into()).or_default().push(Binding {
             src,
             level: self.scopes.len() - 1,
-            delayed,
+            access,
         });
     }
 
@@ -231,7 +241,7 @@ impl Compiler<'_> {
         let Some(&Binding {
             mut src,
             level,
-            delayed,
+            access,
         }) = marker.or_else(|| self.names.get(name).and_then(|xs| xs.last()))
         else {
             return match name {
@@ -264,9 +274,13 @@ impl Compiler<'_> {
                 };
             }
         }
-        if delayed {
+        if let Access::Force(conversion) = access {
             self.scopes[level].forces += 1;
-            src = self.call(self.top, src, &[]);
+            let dst = self.top;
+            src = self.call(dst, src, &[]);
+            if let Some(id) = conversion {
+                src = self.produce(dst, Instr::Cast(dst, src, id));
+            }
         }
         Ok(src)
     }

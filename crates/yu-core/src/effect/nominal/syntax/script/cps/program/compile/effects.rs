@@ -32,23 +32,16 @@ impl Compiler<'_> {
                 .last_child()
                 .filter(|a| a.kind() == K::TypeArrowTail)
                 .ok_or_else(|| unsupported(&sig))?;
-            if !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
-                || sig
-                    .descendants()
-                    .filter(|t| t.kind() == K::TypeArrowTail)
-                    .count()
-                    != 1
-            {
+            if !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow]) {
                 return Err(unsupported(&sig));
             }
             if family.insert(binder(&id)?, self.p.parents.len()).is_some() {
                 return Err(unsupported(&id));
             }
             self.p.parents.push(parent);
-            self.p.ports.push(Port {
-                argument: conversion::domain(self.facts, &sig),
-                reply: conversion::shape(self.facts, &one(&arrow, K::TypeExpression)?),
-            });
+            let argument = self.argument_domain(&sig, 0)?;
+            let reply = self.argument_shape(&one(&arrow, K::TypeExpression)?, 0)?;
+            self.p.ports.push(Port { argument, reply });
         }
         self.operations.insert(name.to_string(), family);
         Ok(())
@@ -111,7 +104,7 @@ impl Compiler<'_> {
                 if let Some(name) = clause.k {
                     self.top += 1;
                     keep |= name != "_";
-                    self.bind(&name, Src::Shot(dst + 1), false);
+                    self.bind(&name, Src::Shot(dst + 1));
                 }
                 if let Some(pat) = clause.pattern {
                     self.pattern(&pat, Src::Local(dst), &mut failed, d)?;

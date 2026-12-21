@@ -74,7 +74,7 @@ impl Compiler<'_> {
     }
 
     pub(super) fn import_definition(&mut self, owner: Option<&str>, n: &Node) -> Check<()> {
-        let def = Definition::read(self.facts, n)?;
+        let def = Definition::read(self, n)?;
         let name = match owner {
             Some(family) => format!("{family}::{}", def.name),
             None => def.name.clone(),
@@ -225,7 +225,7 @@ impl Compiler<'_> {
             .parent()
             .and_then(|n| n.parent())
             .ok_or_else(|| unsupported(body))?;
-        let def = Definition::header(self.facts, &item, true)?;
+        let def = Definition::header(self, &item, true)?;
         if &def.body != body {
             return Err(unsupported(body));
         }
@@ -249,7 +249,7 @@ impl Compiler<'_> {
     pub(super) fn with_scope(&mut self, defs: &Node, d: usize) -> Check<()> {
         let block = one(defs, K::IndentedStatementBlock)?;
         for stmt in acts::statements(&block) {
-            let def = Definition::read(self.facts, &one(&stmt, K::BindingStatement)?)?;
+            let def = Definition::read(self, &one(&stmt, K::BindingStatement)?)?;
             let v = if def.params.is_empty() {
                 let src = self.expr(&def.body, d + 1)?;
                 self.cast(src, def.ty)
@@ -257,7 +257,7 @@ impl Compiler<'_> {
                 let id = self.reserve(&def.params);
                 self.function(id, &def.params, &def.body, Some(&def.name), def.ty, d + 1)?
             };
-            self.bind(&def.name, v, false);
+            self.bind(&def.name, v);
         }
         Ok(())
     }
