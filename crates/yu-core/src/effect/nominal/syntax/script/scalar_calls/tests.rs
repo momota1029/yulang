@@ -259,3 +259,31 @@ fn a_local_helper_keeps_the_capture_of_each_enclosing_call() {
     );
     assert_eq!(s.run(&mut vec![], 1).unwrap(), ["((4, 5), (13, 14))"]);
 }
+
+#[test]
+fn fixed_arguments_match_by_name_and_value_without_occupying_registers() {
+    let s = compile(
+        "my curve x k =
+    my a = x*x
+    my b = a*a
+    my c = b+x
+    my d = c+x
+    d+k
+my a = 1+1
+my b = 2+1
+(curve a 10, curve b 10, curve a 20, curve b a, curve a b, curve b 10)",
+    );
+    // Two replays with one variable, one with two variables.
+    assert_eq!(input_transfers(&s), 4);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(30, 97, 40, 89, 23, 97)"]);
+}
+
+#[test]
+fn fixed_float_arguments_preserve_negative_zero() {
+    let s = compile(
+        "my mul x k = x*k
+my a = 1.0+1.0
+(mul a 0.0, mul a (-0.0), mul a 0.0)",
+    );
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(0.0, -0.0, 0.0)"]);
+}

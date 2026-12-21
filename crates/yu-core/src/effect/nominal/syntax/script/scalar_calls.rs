@@ -8,14 +8,14 @@ use super::{
 
 mod inline;
 mod inputs;
-use inputs::Inputs;
+use inputs::{Inputs, Layout};
 
 #[derive(Default)]
 pub(super) struct Cache {
-    // Preserve the unary scalar specializations. For a group keep one
-    // checked layout per body and numeric mode. A mismatch falls back
-    // without accumulating entries for arbitrary caller record shapes.
-    bodies: rustc_hash::FxHashMap<(Node, Option<Base>, bool), Option<Rc<Body>>>,
+    // A fixed argument never evicts the layout for all-variable calls.
+    // Keep just one literal layout per body and numeric mode, regardless
+    // of the number or size of the different values seen at call sites.
+    bodies: rustc_hash::FxHashMap<(Node, Layout, bool), Option<Rc<Body>>>,
 }
 
 pub(super) enum Action {
@@ -24,6 +24,7 @@ pub(super) enum Action {
 }
 
 pub(super) struct Start {
+    layout: Layout,
     inputs: Inputs,
     first_body: usize,
     input: usize,
@@ -78,16 +79,10 @@ impl Driver<'_> {
         {
             return ordinary;
         }
-        let single = if f.params.len() == 1 {
-            match local.names.values().next() {
-                Some(Data::Scalar(base, Expr::Read(_))) => Some(*base),
-                Some(Data::Record(..)) => None,
-                _ => return ordinary,
-            }
-        } else {
-            None
+        let Some(layout) = Layout::classify(local) else {
+            return ordinary;
         };
-        let key = (f.body.clone(), single, local.numeric.is_some());
+        let key = (f.body.clone(), layout, local.numeric.is_some());
         if let Some(cached) = self.scalar_calls.bodies.get(&key) {
             let Some(b) = cached else {
                 return ordinary;
@@ -105,12 +100,13 @@ impl Driver<'_> {
             }
         }
 
-        let Some(inputs) = Inputs::new(local, single) else {
+        let Some(inputs) = Inputs::new(local, layout) else {
             return ordinary;
         };
         let input = self.cells.len();
         inputs.bind(self, local);
         Action::Compile(Some(Start {
+            layout,
             inputs,
             first_body: self.cells.len(),
             input,
@@ -123,7 +119,7 @@ impl Driver<'_> {
 
 impl Start {
     pub(super) fn finish(self, d: &mut Driver<'_>, f: &Definition, result: Data) -> Data {
-        let key = (f.body.clone(), self.inputs.single(), self.numeric.is_some());
+        let key = (f.body.clone(), self.layout, self.numeric.is_some());
         let body = self.closed(d, &result);
         let value = match &body {
             Some(b) if matches!(b.code, Code::Shared(_)) => b.copy_out(d),

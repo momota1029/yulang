@@ -3,6 +3,34 @@
 //! independent of field order, map iteration order or partial application.
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Layout {
+    Single(Base),
+    Group,
+    Fixed,
+}
+
+impl Layout {
+    pub(super) fn classify(local: &Env) -> Option<Self> {
+        if local.names.len() == 1 {
+            return match local.names.values().next()? {
+                Data::Scalar(base, Expr::Read(_)) => Some(Self::Single(*base)),
+                Data::Record(..) => Some(Self::Group),
+                _ => None,
+            };
+        }
+        if local
+            .names
+            .values()
+            .any(|v| matches!(v, Data::Scalar(_, Expr::Literal(_))))
+        {
+            Some(Self::Fixed)
+        } else {
+            Some(Self::Group)
+        }
+    }
+}
+
 pub(super) enum Inputs {
     Single(Base),
     Group(Box<[(String, Argument)]>),
@@ -10,6 +38,9 @@ pub(super) enum Inputs {
 
 pub(super) enum Argument {
     Scalar(Base),
+    // Literals remain in the original expressions. Exact equality includes
+    // the raw bits of floating-point values, including signed zero.
+    Fixed(Base, Box<Value>),
     Record(Option<String>, Box<[(String, Base)]>),
 }
 
@@ -21,8 +52,8 @@ fn scalar(v: &Data) -> Option<(Base, usize)> {
 }
 
 impl Inputs {
-    pub(super) fn new(local: &Env, single: Option<Base>) -> Option<Self> {
-        if let Some(base) = single {
+    pub(super) fn new(local: &Env, layout: Layout) -> Option<Self> {
+        if let Layout::Single(base) = layout {
             return Some(Self::Single(base));
         }
         let mut args = Vec::with_capacity(local.names.len());
@@ -36,19 +67,15 @@ impl Inputs {
                     layout.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                     Argument::Record(owner.clone(), layout.into_boxed_slice())
                 }
+                Data::Scalar(base, Expr::Literal(value)) => {
+                    Argument::Fixed(*base, Box::new(value.clone()))
+                }
                 _ => Argument::Scalar(scalar(v)?.0),
             };
             args.push((name.clone(), shape));
         }
         args.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         Some(Self::Group(args.into_boxed_slice()))
-    }
-
-    pub(super) fn single(&self) -> Option<Base> {
-        match self {
-            Self::Single(base) => Some(*base),
-            Self::Group(_) => None,
-        }
     }
 
     pub(super) fn sources(&self, local: &Env) -> Option<smallvec::SmallVec<[usize; 4]>> {
@@ -65,6 +92,10 @@ impl Inputs {
                     let v = local.names.get(name)?;
                     match (shape, v) {
                         (Argument::Scalar(base), _) => read(v, *base)?,
+                        (
+                            Argument::Fixed(base, expected),
+                            Data::Scalar(actual, Expr::Literal(value)),
+                        ) if base == actual && expected.as_ref() == value => {}
                         (Argument::Record(owner, layout), Data::Record(actual, fields))
                             if owner == actual && layout.len() == fields.len() =>
                         {
@@ -97,6 +128,7 @@ impl Inputs {
                     let v = local.names.get_mut(name).unwrap();
                     match (shape, v) {
                         (Argument::Scalar(_), v) => bind(v),
+                        (Argument::Fixed(..), _) => {}
                         (Argument::Record(_, layout), Data::Record(_, fields)) => {
                             let fields = Rc::make_mut(fields);
                             for (key, _) in layout {
