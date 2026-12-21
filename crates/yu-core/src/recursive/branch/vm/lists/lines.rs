@@ -4,6 +4,33 @@
 use super::{List, Node, OnceCell, Rc, Value};
 use std::sync::Arc;
 
+// A read-only text list shared by the source interpreter and the VM.
+// Only the immutable fragments cross this interface. In particular a
+// partial line does not copy its prefix each time a block is received.
+#[cfg(feature = "syntax")]
+#[derive(Clone, Default)]
+pub(crate) struct TextBlock(List);
+
+#[cfg(feature = "syntax")]
+impl TextBlock {
+    pub(crate) fn from_fragments(parts: Vec<Value>) -> Self {
+        Self(List::leaf(parts))
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(crate) fn get(&self, i: usize) -> Option<&Value> {
+        self.0.slice().get(i)
+    }
+
+    pub(crate) fn advance(&self, text: &Arc<str>) -> Option<(Self, Self)> {
+        let (rows, rest) = self.0.line_block(text)?;
+        Some((Self(rows), Self(rest)))
+    }
+}
+
 pub(super) struct Lines {
     text: Arc<str>,
     // A file block stops at its last LF. Its suffix is passed separately.

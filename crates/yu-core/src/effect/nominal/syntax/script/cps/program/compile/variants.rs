@@ -14,7 +14,10 @@ pub(super) fn qualified(owner: Option<&str>, name: &str) -> String {
 
 impl Compiler<'_> {
     pub(super) fn declare_enum(&mut self, n: &Node) -> Check<()> {
-        let owner = identifier(n)?;
+        self.declare_enum_as(n, identifier(n)?)
+    }
+
+    pub(super) fn declare_enum_as(&mut self, n: &Node, owner: String) -> Check<()> {
         for part in n.children() {
             match part.kind() {
                 K::DeclarationTypeParameterList | K::DerivesClause => continue,
@@ -208,12 +211,20 @@ impl Compiler<'_> {
                 let Some(name) = plain_identifier(&head) else {
                     return Ok(false);
                 };
-                let (owner, name) =
-                    if let Some(path) = parts.next_if(|part| part.kind() == K::PatternPathTail) {
-                        (Some(name), identifier(&path)?)
-                    } else {
-                        (None, name.to_string())
-                    };
+                let full;
+                let (owner, name) = if let Some(path) =
+                    parts.next_if(|part| part.kind() == K::PatternPathTail)
+                {
+                    let (owner, leaf) = crate::effect::nominal::syntax::script::linked::member(
+                        name.into(),
+                        path,
+                        std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::PatternPathTail)),
+                    )?;
+                    full = owner;
+                    (Some(self.variant_owner(&full)), identifier(&leaf)?)
+                } else {
+                    (None, name.to_string())
+                };
                 // A bare binding under e.g. 'err err' can have the
                 // spelling of a unary prelude constructor.
                 if self

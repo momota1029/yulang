@@ -133,3 +133,169 @@ say (run (args::get()))"#;
         b"[first, second]\n"
     );
 }
+
+fn path(p: &std::path::Path) -> String {
+    format!("my p = std::text::path::of_bytes (std::text::str::to_bytes {p:?})\n")
+}
+
+#[test]
+fn a_file_request_can_resume_twice_or_return_a_typed_error_without_io() {
+    let p = path(std::path::Path::new("virtual"));
+    let both = r#"my both(x: [_] _) = catch x:
+    std::io::file::file::load path, k -> k (result::ok "x") + k (result::ok path.show)
+    v -> v
+say (both (std::io::file::read_text p))"#;
+    assert_eq!(
+        same_host(&format!("{p}{both}"), Host::Preview, &[]),
+        b"xvirtual\n"
+    );
+    let error = r#"my v = std::io::file::io_err::wrap:
+    catch std::io::file::read_text p:
+        std::io::file::file::load path, k -> k (result::err (std::io::file::io_err::not_found path))
+        value -> value
+say: case v:
+    result::err err -> case err:
+        std::io::file::io_err::not_found path -> path.show
+        _ -> "other"
+    result::ok _ -> "success""#;
+    assert_eq!(
+        same_host(&format!("{p}{error}"), Host::Preview, &[]),
+        b"virtual\n"
+    );
+    let load = format!("{p}say 1\nsay (std::io::file::read_text p)");
+    assert_eq!(same_host(&load, Host::Preview, &[]), b"1\n");
+    assert!(
+        matches!(run_host(&load, Host::Preview, &[]).1, Err(ScriptError::Runtime(RunError::Abort(m))) if m.contains("std::io::file::file") && m.contains("application occurs here"))
+    );
+}
+
+#[test]
+fn metadata_in_a_resumption_keeps_the_bundled_enum_owner() {
+    let mock = r#"enum file_kind = file | dir
+my p = std::text::path::of_bytes (std::text::str::to_bytes "virtual")
+my t = std::time::instant { epoch_nanos: 42 }
+my f = catch std::io::file::meta p:
+    std::io::file::file::meta path, k ->
+        k (std::io::file::file_meta {
+            kind: std::io::file::file_kind::dir,
+            size: 5, readonly: true,
+            modified: just t,
+        })
+    value -> value
+say (f.kind.debug, f.size, f.readonly)
+say: case f.modified:
+    opt::just time -> time.epoch_nanos
+    opt::nil -> 0"#;
+    assert_eq!(
+        same_host(mock, Host::Preview, &[]),
+        b"(file_kind::dir, 5, true)\n42\n"
+    );
+}
+
+#[cfg(not(target_family = "wasm"))]
+mod native {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn terminal_error_paths_keep_quoting_tags_and_failure_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("missing 猫.txt");
+        let p = path(&file);
+        let code = format!(
+            "{p}say (std::io::file::file::load p)\nsay (std::io::file::file::load p).debug\nsay (std::io::file::read_text p)\nsay 2"
+        );
+        let expected = format!(
+            "err(not_found {file:?})\nresult::err(std::io::file::io_err::not_found {file:?})\n"
+        );
+        assert_eq!(same_host(&code, Host::Native, &[]), expected.as_bytes());
+        assert!(
+            matches!(run_host(&code,Host::Native,&[]).1, Err(ScriptError::Runtime(RunError::Abort(m))) if &*m=="unhandled std::io::file::io_err::not_found")
+        );
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_forwarded_chunk_reads_once_and_returns_the_utf8_byte_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("例.txt");
+        fs::write(&file, "猫\n").unwrap();
+        let p = path(&file);
+        let code = r#"my run(x: [_] _) = catch x:
+    std::io::file::file::read_chunk (path, 1, 1), k -> k (result::ok ("mock", 2))
+    value -> value
+say: run: std::io::file::read_chunk p 0 1
+say: run: std::io::file::read_chunk p 1 1
+say ((std::io::file::meta p).size, std::io::file::is_file p, std::io::file::is_dir p)"#;
+        assert_eq!(
+            same_host(&format!("{p}{code}"), Host::Native, &[]),
+            "(猫, 3)\n(mock, 2)\n(4, true, false)\n".as_bytes()
+        );
+    }
+
+    #[test]
+    fn whole_file_range_and_immediate_writes_survive_abort_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("edit");
+        fs::write(&file, "before").unwrap();
+        let p = path(&file);
+        let code = r#"my (before,r) = std::io::file::read_at p (2..<5)
+for x in r: say x
+my _ = std::io::file::write_at p r (before + "!")
+say (std::io::file::read_text p)
+builtin::abort "stop""#;
+        let (out, answer) = run_host(&format!("{p}{code}"), Host::Native, &[]);
+        assert!(matches!(answer,Err(ScriptError::Runtime(RunError::Abort(m))) if &*m=="stop"));
+        assert_eq!(out, b"2\n3\n4\nbefore!\n");
+        assert_eq!(fs::read(&file).unwrap(), b"before!");
+    }
+
+    #[test]
+    fn shots_share_the_buffer_but_only_success_flushes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("buffer");
+        fs::write(&file, "start").unwrap();
+        let p = path(&file);
+        let code = r#"pub act split:
+    pub pick: () -> str
+my pair (x: [_] _) = catch x:
+    split::pick(), k -> (k "a", k "b")
+    v -> (v,v)
+my _ = std::io::file::file::ambient_touch p
+my out = pair:
+    my suffix = split::pick()
+    my s = std::io::file::file::ambient_get p
+    std::io::file::file::ambient_set (p,s + suffix)
+    std::io::file::file::ambient_get p
+say out"#;
+        let (out, answer) = run_host(
+            &format!("{p}{code}\nbuiltin::abort \"stop\""),
+            Host::Native,
+            &[],
+        );
+        assert_eq!(out, b"(starta, startab)\n");
+        assert!(matches!(answer,Err(ScriptError::Runtime(RunError::Abort(m))) if &*m=="stop"));
+        assert_eq!(fs::read(&file).unwrap(), b"start");
+        let (out, result) = run_host(&format!("{p}{code}"), Host::Native, &[]);
+        result.unwrap();
+        assert_eq!(out, b"(starta, startab)\n");
+        assert_eq!(fs::read(&file).unwrap(), b"startab");
+    }
+
+    #[test]
+    fn long_lines_multi_byte_boundaries_and_partial_failures_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("rows");
+        let p = path(&file);
+        let code = format!(
+            "{p}say: std::io::file::fold_lines p 0: \\n line ->\n    say line.len\n    n + 1"
+        );
+        fs::write(&file, format!("{}猫\r\nb\n", "x".repeat(3 * 65536 - 1))).unwrap();
+        let out = same_host(&code, Host::Native, &[]);
+        assert!(out.ends_with(b"2\n0\n3\n"), "{out:?}");
+        fs::write(&file, b"first\nsecond\n\xff").unwrap();
+        assert_eq!(same_host(&code, Host::Native, &[]), b"6\n7\n");
+        fs::write(&file, b"").unwrap();
+        assert_eq!(same_host(&code, Host::Native, &[]), b"0\n1\n");
+    }
+}

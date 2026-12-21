@@ -79,6 +79,20 @@ impl Host {
                 let _ = op;
                 Err(unavailable("std::io::float_rows", site))
             }
+            RequestKind::Metadata(_)
+            | RequestKind::ReadChunk { .. }
+            | RequestKind::File { .. }
+            | RequestKind::Raise(_) => self.serve_file(request, site, files),
+        }
+    }
+
+    pub(super) fn serve_file(
+        self,
+        request: RequestKind<'_>,
+        site: Option<&Location>,
+        files: &mut Files,
+    ) -> Result<Response, RunError> {
+        match request {
             RequestKind::Metadata(path) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if self == Host::Native {
@@ -113,6 +127,7 @@ impl Host {
             RequestKind::Raise(label) => Err(RunError::Abort(
                 format!("unhandled std::io::file::io_err::{label}").into(),
             )),
+            _ => Err(RunError::InvalidImage),
         }
     }
 

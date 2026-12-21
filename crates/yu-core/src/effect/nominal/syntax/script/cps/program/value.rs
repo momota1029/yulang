@@ -49,6 +49,7 @@ pub(super) enum Sequence {
     One(V, Elements),
     Flat(VecDeque<V>, Elements),
     Words(Vec<i64>),
+    Block(crate::recursive::branch::lists::TextBlock),
     Range { first: BigInt, len: usize },
 }
 
@@ -471,7 +472,9 @@ impl V {
                         *kind = Elements::Mixed;
                         step(v);
                     }
-                    Sequence::Words(_) | Sequence::Range { .. } => unreachable!("numeric sequence"),
+                    Sequence::Block(_) | Sequence::Words(_) | Sequence::Range { .. } => {
+                        unreachable!("non-mobile sequence")
+                    }
                 }
                 Self::List(offset, xs)
             }

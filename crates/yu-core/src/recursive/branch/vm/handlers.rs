@@ -163,6 +163,18 @@ impl FileKind {
 
 pub(crate) const IO_ERRORS: [&str; 4] = ["not_found", "denied", "invalid_path", "failed"];
 
+// Zero-based index into IO_ERRORS, followed by the additional
+// payload of 'failed'. Both execution representations use this order.
+pub(crate) fn file_error(error: std::io::Error) -> (usize, Option<Arc<str>>) {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::NotFound => (0, None),
+        ErrorKind::PermissionDenied => (1, None),
+        ErrorKind::InvalidInput | ErrorKind::InvalidData => (2, None),
+        _ => (3, Some(error.to_string().into())),
+    }
+}
+
 pub(crate) enum RequestKind<'a> {
     Rows(RowRequest<'a>),
     Resource(&'a str),

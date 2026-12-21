@@ -17,6 +17,8 @@ mod equality;
 mod floats;
 mod integers;
 mod lines;
+#[cfg(feature = "syntax")]
+pub(crate) use lines::TextBlock;
 mod memo;
 mod packed;
 use packed::Packed;

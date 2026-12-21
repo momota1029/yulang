@@ -48,6 +48,7 @@ pub(super) fn script(
         facts,
         catalog,
         terminals: FxHashMap::default(),
+        answers: None,
         sites: Default::default(),
         marker: None,
         library: library::Imports::default(),
@@ -73,6 +74,7 @@ pub(super) fn script(
         views: conversion::Views::default(),
         top: 0,
     };
+    c.file_declarations()?;
     c.module(root, items)?;
     c.emit(Instr::End);
     c.library_bodies()?;
@@ -130,6 +132,7 @@ struct Compiler<'a> {
     facts: &'a Facts,
     catalog: Option<&'a Catalog>,
     terminals: FxHashMap<usize, usize>,
+    answers: Option<Arc<terminal::Answers>>,
     sites: rustc_hash::FxHashSet<Node>,
     marker: Option<(Node, Binding)>,
     members: members::Members,

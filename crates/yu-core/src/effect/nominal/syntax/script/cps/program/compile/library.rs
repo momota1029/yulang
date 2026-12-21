@@ -152,6 +152,9 @@ impl Compiler<'_> {
         if let Some(leaf) = name.strip_prefix("builtin::") {
             let op = match leaf {
                 "length" => Builtin::Length,
+                "str_line_block" if self.library.owner.as_deref() == Some("std::io::file") => {
+                    Builtin::Native(Op::LineBlock)
+                }
                 "abort" => Builtin::Abort,
                 _ if let Some(op) = Op::resolve(leaf) => {
                     if op == Op::Encode && self.p.bytes.is_none() {
@@ -339,7 +342,7 @@ pub(super) fn standard_import(site: &Node, hosts: bool) -> bool {
 }
 
 fn supported(path: &str, hosts: bool) -> bool {
-    (hosts && path == "std::time")
+    (hosts && matches!(path, "std::time" | "std::io::file"))
         || matches!(
             path,
             "std::text::str"

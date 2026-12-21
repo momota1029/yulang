@@ -2,6 +2,7 @@
 //! Parentheses belong to the constructor tree, never to a search for
 //! spaces in the formatted text. Unary chains are walked iteratively.
 use super::*;
+use crate::effect::nominal::syntax::script::text::PATH;
 use crate::recursive::branch::format::Kind;
 use smallvec::SmallVec;
 use std::fmt::Write;
@@ -86,6 +87,16 @@ impl V {
                 }
                 out.push('}');
             }
+            value @ Self::Struct(data, _)
+                if data.layout.name.as_ref() == PATH && mode != Rendering::Display =>
+            {
+                let bytes = value.path_data()?;
+                Self::native(
+                    crate::recursive::branch::primitive::Op::DecodeLossy,
+                    std::slice::from_ref(bytes),
+                )?
+                .render(out, mode)?;
+            }
             Self::Struct(data, _) => {
                 let l = &data.layout;
                 out.push_str(l.name.rsplit("::").next().ok_or(Invalid)?);
@@ -154,7 +165,7 @@ impl V {
             value = x.shown();
         }
         odd ^ match value {
-            Self::Struct(data, _) => !data.layout.positional,
+            Self::Struct(data, _) => !data.layout.positional && data.layout.name.as_ref() != PATH,
             Self::Range(_) | Self::Dense(_) => true,
             _ => false,
         }
@@ -228,6 +239,14 @@ impl V {
 impl Tag {
     fn spelling(&self, mode: Rendering) -> &str {
         if mode == Rendering::Debug {
+            // Bundled enums print their declared name. Qualified keys still
+            // distinguish them from an unrelated local enum during matching.
+            if self.error.is_none() {
+                return self
+                    .name
+                    .strip_prefix("std::io::file::")
+                    .unwrap_or(&self.name);
+            }
             &self.name
         } else {
             self.name.rsplit("::").next().unwrap()

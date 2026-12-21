@@ -23,8 +23,11 @@ type Route = (Variant, Option<Variant>);
 
 impl Compiler<'_> {
     pub(super) fn declare_error(&mut self, n: &Node) -> Check<()> {
-        self.declare_enum(n)?;
-        let owner = identifier(n)?;
+        self.declare_error_as(n, identifier(n)?)
+    }
+
+    pub(super) fn declare_error_as(&mut self, n: &Node, owner: String) -> Check<()> {
+        self.declare_enum_as(n, owner.clone())?;
         let parent = self.parent(&owner);
         let mut ops = FxHashMap::default();
         for part in n.children().filter(|x| x.kind() == K::EnumVariant) {

@@ -2,6 +2,9 @@
 //! Forwarding restores the return PC, including the original call site.
 //! No host state or permission is saved in a continuation.
 use super::*;
+use crate::recursive::branch::handlers::{FileOp, RequestKind, Response};
+mod file;
+pub(super) use file::{Answers, Metadata};
 use std::{io::Write, rc::Rc};
 use value::{Elements, Instance, V};
 
@@ -14,6 +17,9 @@ pub(super) struct Table {
 pub(super) enum Action {
     Arguments,
     Clock(Arc<Structure>),
+    File(FileOp, Arc<Answers>),
+    Metadata(Box<Metadata>),
+    Raise(&'static str),
 }
 
 pub(super) trait Provider {
@@ -27,6 +33,7 @@ pub(super) struct Invocation<'a> {
     arguments: &'a [String],
     argv: Option<V>,
     failure: Option<RunError>,
+    files: Option<Box<host::Files>>,
 }
 
 impl<'a> Invocation<'a> {
@@ -37,6 +44,7 @@ impl<'a> Invocation<'a> {
             arguments,
             argv: None,
             failure: None,
+            files: None,
         }
     }
 
@@ -53,11 +61,15 @@ impl<'a> Invocation<'a> {
         if let Some(error) = self.failure {
             return Err(error);
         }
-        result.map(|_| ()).map_err(|e| match e {
+        result.map_err(|e| match e {
             RuntimeError::Abort(s) => RunError::Abort(s),
             RuntimeError::Depth => RunError::Timeout,
             RuntimeError::Invalid | RuntimeError::Unhandled(_) => RunError::InvalidImage,
-        })
+        })?;
+        if let Some(files) = self.files {
+            files.flush()?;
+        }
+        Ok(())
     }
 }
 
@@ -95,6 +107,12 @@ impl Provider for Invocation<'_> {
                     }),
                     false,
                 ))
+            }
+            (Action::File(op, tags), value) => self.file(*op, tags, site, value),
+            (Action::Metadata(meta), value) => self.metadata(meta, site, value),
+            (Action::Raise(label), _) => {
+                self.provide(RequestKind::Raise(label), site)?;
+                Err(Invalid)
             }
             _ => Err(Invalid),
         }

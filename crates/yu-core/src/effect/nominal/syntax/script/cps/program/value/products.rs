@@ -266,7 +266,7 @@ impl Sequence {
     pub(super) fn kind(&self) -> Elements {
         match self {
             Self::One(_, kind) | Self::Flat(_, kind) => *kind,
-            Self::Words(_) | Self::Range { .. } => Elements::Plain,
+            Self::Block(_) | Self::Words(_) | Self::Range { .. } => Elements::Plain,
         }
     }
 
@@ -274,6 +274,7 @@ impl Sequence {
         match self {
             Self::One(..) => 1,
             Self::Flat(xs, _) => xs.len(),
+            Self::Block(xs) => xs.len(),
             Self::Words(xs) => xs.len(),
             Self::Range { len, .. } => *len,
         }
@@ -283,6 +284,7 @@ impl Sequence {
         match self {
             Self::One(x, _) if i == 0 => Ok(x.clone()),
             Self::Flat(xs, _) => xs.get(i).cloned().ok_or(Invalid),
+            Self::Block(xs) => xs.get(i).cloned().map(V::pack).ok_or(Invalid),
             Self::Words(xs) => xs.get(i).copied().map(V::Small).ok_or(Invalid),
             Self::Range { first, len } if i < *len => {
                 if let Ok(x) = i64::try_from(first)

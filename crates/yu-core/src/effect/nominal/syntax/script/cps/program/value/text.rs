@@ -23,6 +23,22 @@ impl Interval {
 }
 
 impl V {
+    pub(in super::super) fn path_data(&self) -> Run<&V> {
+        fn field<'a>(value: &'a V, ty: &str, name: &str) -> Run<&'a V> {
+            if let V::Struct(item, _) = value
+                && item.layout.name.as_ref() == ty
+                && let [key] = item.layout.keys.as_slice()
+                && key.as_ref() == name
+                && let [v] = item.fields.as_slice()
+            {
+                Ok(v)
+            } else {
+                Err(Invalid)
+            }
+        }
+        use crate::effect::nominal::syntax::script::text::{BYTES, PATH};
+        field(field(self, PATH, "raw")?, BYTES, "data")
+    }
     pub(in super::super) fn native(op: primitive::Op, args: &[V]) -> Run<Self> {
         use primitive::Op;
         let text = |s: &str| Self::pack(Value::Text(s.into()));
@@ -32,6 +48,30 @@ impl V {
                 let s = s.text()?;
                 let (i, j) = span.bounds(s)?;
                 text(&s[i..j])
+            }
+            (Op::LineBlock, [pending, Self::Scalar(block)]) => {
+                use crate::recursive::branch::lists::TextBlock;
+                let Value::Text(text) = block.as_ref() else {
+                    return Err(Invalid);
+                };
+                let pending = match pending {
+                    Self::List(0, data) if let Sequence::Block(parts) = &**data => parts.clone(),
+                    xs if xs.len()? == 0 => TextBlock::default(),
+                    xs => TextBlock::from_fragments(
+                        (0..xs.len()?)
+                            .map(|i| xs.at(i)?.scalar())
+                            .collect::<Run<Vec<_>>>()?,
+                    ),
+                };
+                let (rows, rest) = pending.advance(text).ok_or(Invalid)?;
+                let view = |xs: TextBlock| {
+                    if xs.len() == 0 {
+                        Self::Empty
+                    } else {
+                        Self::List(0, Rc::new(Sequence::Block(xs)))
+                    }
+                };
+                Self::tuple(vec![view(rows), view(rest)])
             }
             (Op::Lines, [x]) => {
                 let s = x.text()?;

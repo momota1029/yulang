@@ -127,7 +127,6 @@ impl FileOp {
         let Response::File(result) = provider(request)? else {
             return None;
         };
-        use std::io::ErrorKind;
         let (i, fields) = match result {
             Ok(Some(s)) if self == Self::ReadChunk => {
                 let next = chunk?.0 + s.len();
@@ -157,18 +156,14 @@ impl FileOp {
             }
             Ok(None) if self == Self::AmbientSet => return Some(None),
             Ok(_) => return None,
-            Err(e) => match e.kind() {
-                ErrorKind::NotFound => (1, vec![path.clone()]),
-                ErrorKind::PermissionDenied => (2, vec![path.clone()]),
-                ErrorKind::InvalidInput | ErrorKind::InvalidData => (3, vec![path.clone()]),
-                _ => (
-                    4,
-                    vec![
-                        path.clone(),
-                        Slot::scalar(Value::Text(e.to_string().into())),
-                    ],
-                ),
-            },
+            Err(error) => {
+                let (index, detail) = file_error(error);
+                let mut fields = vec![path.clone()];
+                if let Some(message) = detail {
+                    fields.push(Slot::scalar(Value::Text(message)));
+                }
+                (index + 1, fields)
+            }
         };
         Some(Some(Slot::Closure(Rc::new(Closure {
             tag: tags?[i],

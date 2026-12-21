@@ -330,7 +330,7 @@ impl Compiler<'_> {
                     rest[..count].iter().cloned(),
                 )?;
                 let path = &leaf;
-                let name = owner.as_str();
+                let name = self.variant_owner(&owner);
                 tails = &rest[count..];
                 let path_name = identifier(path)?;
                 if let Some(x) = self.error_member(name, &path_name, head, &mut tails, d)? {
@@ -342,8 +342,8 @@ impl Compiler<'_> {
                     self.library_function(&format!("{name}::{path_name}"), path)?
                 {
                     f
-                } else if let Some(unary) = self.variant(Some(name), &identifier(path)?) {
-                    self.constructor(&format!("{}::{}", name, identifier(path)?), unary)
+                } else if let Some(unary) = self.variant(Some(name), &path_name) {
+                    self.constructor(&format!("{name}::{path_name}"), unary)
                 } else if let Some(request) = self.request(name, &path_name, head)? {
                     request
                 } else if plain_identifier(head) == Some(name) {
