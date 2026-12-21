@@ -30,6 +30,7 @@ pub(in super::super) struct Facts {
     pub(super) selections: FxHashMap<Node, Selection>,
     pub(super) casts: FxHashMap<Node, Option<Node>>,
     pub(super) types: declarations::Scope,
+    pub(super) numeric: FxHashMap<Node, Vec<super::super::rows::arithmetic::Demand>>,
     pub(super) float_cells: FxHashMap<Node, bool>,
     pub(super) assignments: FxHashMap<Node, Result<Option<Base>, ()>>,
     pub(super) traversals: FxHashMap<String, std::rc::Rc<[String]>>,
@@ -78,6 +79,17 @@ impl Capture {
             _ => return,
         };
         self.columns.push((node.clone(), id, kind))
+    }
+
+    pub(in super::super) fn numeric(
+        &mut self,
+        f: &bindings::Definition,
+        s: &super::super::rows::Scheme,
+    ) {
+        self.facts
+            .numeric
+            .entry(f.body.clone())
+            .or_insert_with(|| s.numeric_demands(f));
     }
 
     pub(in super::super) fn assignment(&mut self, site: &Node, base: Option<Base>) {

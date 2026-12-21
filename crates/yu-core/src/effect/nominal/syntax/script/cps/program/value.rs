@@ -19,6 +19,7 @@ pub(super) enum V {
     Unit,
     Small(i64),
     Bit(bool),
+    Width(Union, Option<Base>),
     Scalar(Rc<Value>),
     Dense(Rc<dense::Array>),
     Tuple(Rc<Vec<V>>, bool),

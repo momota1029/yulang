@@ -23,6 +23,7 @@ mod effects;
 mod expr;
 mod library;
 mod members;
+mod numbers;
 mod patterns;
 use patterns::Miss;
 mod products;
@@ -128,6 +129,7 @@ struct Scope {
     up: Vec<Src>,
     function: Option<usize>,
     forces: usize,
+    numbers: Option<Box<numbers::Numbers>>,
 }
 
 #[derive(Clone, Copy)]
@@ -259,6 +261,22 @@ impl Compiler<'_> {
         {
             self.dependency(id as u32)
         }
+        src = self.capture(src, level);
+        if let Src::Function(id) = src {
+            src = self.specialize(id, site);
+        }
+        if let Access::Force(conversion) = access {
+            self.scopes[level].forces += 1;
+            let dst = self.top;
+            src = self.call(dst, src, &[]);
+            if let Some(id) = conversion {
+                src = self.produce(dst, Instr::Cast(dst, src, id));
+            }
+        }
+        Ok(src)
+    }
+
+    fn capture(&mut self, mut src: Src, level: usize) -> Src {
         if matches!(
             src,
             Src::Local(_) | Src::Up(_) | Src::Shot(_) | Src::CapturedShot(_)
@@ -275,15 +293,7 @@ impl Compiler<'_> {
                 };
             }
         }
-        if let Access::Force(conversion) = access {
-            self.scopes[level].forces += 1;
-            let dst = self.top;
-            src = self.call(dst, src, &[]);
-            if let Some(id) = conversion {
-                src = self.produce(dst, Instr::Cast(dst, src, id));
-            }
-        }
-        Ok(src)
+        src
     }
 
     fn call(&mut self, dest: u32, function: Src, xs: &[Src]) -> Src {

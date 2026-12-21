@@ -202,9 +202,11 @@ impl Compiler<'_> {
         args: &[Node],
         d: usize,
     ) -> Check<Option<(Src, usize)>> {
+        let mut x = x;
         let id = match self.facts.selections.get(site) {
             Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
             Some(Selection::Arithmetic(op)) => {
+                x = self.operand_width(x, site.text_range().start().into());
                 if let Some(&entry) = self.members.arithmetic.get(op) {
                     entry
                 } else {

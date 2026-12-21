@@ -1,0 +1,93 @@
+//! §3.1, §6.3. Dictionary slots are local to the function that owns
+//! a solved demand. Thunks relay a slot just like any other free variable.
+use super::*;
+use crate::effect::nominal::syntax::script::rows::arithmetic::{Operand, Site};
+
+#[derive(Default)]
+pub(super) struct Numbers {
+    operations: FxHashMap<u32, Src>,
+    calls: FxHashMap<u32, Vec<Src>>,
+}
+
+impl Compiler<'_> {
+    pub(super) fn numbers(&mut self, body: &Node, arity: usize) -> Check<()> {
+        let Some(demands) = self.facts.numeric.get(body) else {
+            return Ok(());
+        };
+        let mut slots = Vec::with_capacity(demands.len());
+        let mut numbers = Numbers::default();
+        for (slot, demand) in demands.iter().enumerate() {
+            let mut sources = Vec::with_capacity(demand.inputs.len());
+            for &input in &demand.inputs {
+                sources.push(match input {
+                    Operand::Argument(i) if i < arity => Src::Local(i as u32 + 1),
+                    Operand::Quotient(j) if j < slot => slots[j],
+                    _ => return Err(unsupported(body)),
+                });
+            }
+            let inputs = self.args(&sources);
+            let id = self.p.widths.len() as u32;
+            self.p.widths.push(Width {
+                inputs,
+                lower: demand.lower,
+                slot,
+                shared: demand.sites.len() > 1,
+            });
+            let dst = self.top;
+            let src = self.produce(dst, Instr::Width(dst, id));
+            slots.push(src);
+            for &site in &demand.sites {
+                match site {
+                    Site::Operation(pos) => {
+                        numbers.operations.insert(pos, src);
+                    }
+                    Site::Call(pos, i) => {
+                        let args = numbers.calls.entry(pos).or_default();
+                        if i >= args.len() {
+                            args.resize(i + 1, Src::Unit);
+                        }
+                        args[i] = src;
+                    }
+                }
+            }
+        }
+        self.scopes.last_mut().unwrap().numbers = Some(Box::new(numbers));
+        Ok(())
+    }
+
+    pub(super) fn operand_width(&mut self, x: Src, pos: u32) -> Src {
+        let Some((level, slot)) = self
+            .scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(level, s)| Some((level, *s.numbers.as_ref()?.operations.get(&pos)?)))
+        else {
+            return x;
+        };
+        let slot = self.capture(slot, level);
+        let dst = self.top;
+        self.produce(dst, Instr::Widen(dst, x, slot))
+    }
+
+    // Closed definitions have no lexical environment. A use site may
+    // supply one containing its own array of incoming numeric widths.
+    pub(super) fn specialize(&mut self, id: u32, site: &Node) -> Src {
+        let pos = u32::from(site.text_range().start());
+        let Some((level, mut args)) = self
+            .scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(level, s)| Some((level, s.numbers.as_ref()?.calls.get(&pos)?.clone())))
+        else {
+            return Src::Function(id);
+        };
+        for x in &mut args {
+            *x = self.capture(*x, level);
+        }
+        let dst = self.top;
+        let up = self.args(&args);
+        self.produce(dst, Instr::Closure(dst, id, up))
+    }
+}

@@ -628,6 +628,15 @@ impl Driver<'_> {
         };
         if let Some(s) = f.inferred.get() {
             s.specialize_operators(f, &mut local);
+            #[cfg(feature = "cps-experiment")]
+            if let Some(capture) = &mut self.cps
+                && local
+                    .numeric
+                    .as_ref()
+                    .is_some_and(|n| !n.operations.is_empty() || !n.calls.is_empty())
+            {
+                capture.numeric(f, s);
+            }
             s.specialize_dispatch(f, &mut local);
         } else if let Some(s) = f.lifted.get() {
             s.specialize_dispatch(f, &mut local);

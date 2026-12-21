@@ -246,3 +246,61 @@ say: (before.a.x, before.a.y, $p.a.x, $p.a.y)"##,
         "once\n(1.0, 0, 2.0, 5)\n",
     );
 }
+
+#[test]
+fn shared_numeric_demand_converts_only_operands() {
+    check(
+        r##"our mixed x y = (x+y, x+1, y+1, x, y)
+say: mixed 1 2.0
+say: mixed (1/2) 3
+say: mixed 4 5"##,
+        "(3.0, 2.0, 3.0, 1, 2.0)\n(7/2, 3/2, 4/1, 1/2, 3)\n(9, 5, 6, 4, 5)\n",
+    );
+}
+
+#[test]
+fn representation_precedes_a_callee_division() {
+    check(
+        r##"my ratio x y=x/y
+my divide x = (ratio x 0,x/3.0,x)
+say: divide 3"##,
+        "(inf, 1.0, 3)\n",
+    );
+}
+
+#[test]
+fn unary_method_and_indirect_site_share_the_same_demand() {
+    check(
+        r##"my inc x=x+1
+my relay x=inc x
+my mixed x y=(inc y,relay x,x.add 1,x+1.0,x)
+say: mixed 3 4
+say: inc 5"##,
+        "(5, 4.0, 4.0, 4.0, 3)\n6\n",
+    );
+}
+
+#[test]
+fn a_width_slot_is_local_to_the_application() {
+    check(
+        r##"my inc x=x+1
+my f x y=(inc x,x+y,inc y)
+say: f 1 2.0
+say: f (1/2) 2
+say: f 3 4
+say: inc 2"##,
+        "(2.0, 3.0, 3.0)\n(3/2, 5/2, 3/1)\n(4, 7, 5)\n3\n",
+    );
+}
+
+#[test]
+fn each_resume_restores_its_width_evidence() {
+    check(
+        r##"act ask:
+    our pick: () -> int
+my mixed x y = (x+y, x+ask::pick(), y)
+say: catch mixed 1 2.5:
+    ask::pick(), k -> {say (k 3); k 4}"##,
+        "(3.5, 4.0, 2.5)\n(3.5, 5.0, 2.5)\n",
+    );
+}

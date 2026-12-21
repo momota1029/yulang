@@ -165,6 +165,7 @@ impl Compiler<'_> {
                 let op = arithmetic(*op).ok_or_else(|| unsupported(site))?;
                 let x = self.group(a, site, d + 1)?;
                 let y = self.group(b, site, d + 1)?;
+                let x = self.operand_width(x, b.start());
                 Ok(self.produce(dst, Instr::Binary(dst, op, x, y)))
             }
             _ => Err(unsupported(site)),

@@ -10,6 +10,7 @@ mod batch;
 mod calls;
 mod direct;
 mod evidence;
+mod numbers;
 mod products;
 mod reply;
 mod state;
@@ -332,6 +333,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         .read(x)?
                         .display(fmt.map(|i| &self.p.formats[i as usize]))?;
                     self.write(dst, v);
+                }
+                Width(dst, id) => self.write(dst, self.width(&self.p.widths[id as usize])?),
+                Widen(dst, x, slot) => {
+                    let V::Width(_, tag) = self.read(slot)? else {
+                        return Err(Invalid);
+                    };
+                    let value = self.read(x)?;
+                    let widened = match (tag, &value) {
+                        (Some(b), V::Small(_)) => value.widen(Some(&Shape::Number(b)))?,
+                        (Some(b), V::Scalar(v)) if v.kind() != b && v.kind().below(b) => {
+                            value.widen(Some(&Shape::Number(b)))?
+                        }
+                        _ => value,
+                    };
+                    self.write(dst, widened);
                 }
                 Cast(dst, x, ty) => {
                     let x = self

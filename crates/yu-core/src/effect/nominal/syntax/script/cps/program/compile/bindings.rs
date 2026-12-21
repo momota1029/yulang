@@ -439,7 +439,10 @@ impl Compiler<'_> {
                 c.function(next, rest, body, None, ty, d + 1)
             })
         } else {
-            self.function_code(id, params, local_name, ty, d, |c| c.expr(body, d + 1))
+            self.function_code(id, params, local_name, ty, d, |c| {
+                c.numbers(body, params.len())?;
+                c.expr(body, d + 1)
+            })
         }
     }
 

@@ -2,7 +2,7 @@
 //! holds its closure. Parameter i lives at i+1. A destination also names
 //! the height to which evaluation temporaries can be discarded.
 use super::{Check, Facts, Node, Prelude};
-use crate::recursive::branch::{Arithmetic, Value, format::Format};
+use crate::recursive::branch::{Arithmetic, Union, Value, format::Format};
 use crate::{effect::call::Permission, interval::Base};
 use std::sync::Arc;
 
@@ -22,6 +22,7 @@ pub struct Program {
     rules: Vec<Arc<crate::recursive::branch::recognizer::Rule>>,
     bytes: Option<Arc<Structure>>,
     conversions: Vec<Shape>,
+    widths: Vec<Width>,
     initial: Vec<Option<Shape>>,
     ports: Vec<Port>,
     plans: Vec<columns::Plan>,
@@ -143,6 +144,13 @@ enum Src {
 struct Args {
     first: u32,
     count: u32,
+}
+
+struct Width {
+    inputs: Args,
+    lower: Union,
+    slot: usize,
+    shared: bool,
 }
 
 impl Args {
@@ -305,6 +313,8 @@ enum Instr {
     Write(Src, bool),
     Format(u32, Src, Option<u32>),
     Cast(u32, Src, u32),
+    Width(u32, u32),
+    Widen(u32, Src, Src),
     Build(u32, u32),
     Tag(u32, u32, Option<Src>),
     Project(u32, Src, u32),

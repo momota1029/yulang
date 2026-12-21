@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Site {
+pub(in super::super) enum Site {
     Operation(u32),
     Call(u32, usize),
 }
@@ -17,18 +17,14 @@ pub(in super::super) struct Selection {
 }
 
 impl Scheme {
-    pub(in super::super) fn specialize_operators(&self, f: &Definition, local: &mut Env) {
-        if local.numeric.is_none() && !self.arithmetic.iter().any(|d| d.sites.len() > 1) {
-            return;
-        }
-        let mut actual = HashMap::new();
+    fn operator_parameters(&self, f: &Definition, mut visit: impl FnMut(Id, usize, &str)) {
         let mut ty = &self.ty;
         if f.receiver.is_some()
             && let Ty::Arrow(_, _, rest) = ty
         {
             ty = rest;
         }
-        for param in &f.params {
+        for (index, param) in f.params.iter().enumerate() {
             let Ty::Arrow(input, _, rest) = ty else { break };
             if let Ty::Input(i, _) = &**input
                 && let Param::Pattern { node, .. } = param
@@ -36,12 +32,23 @@ impl Scheme {
                     .first_child()
                     .filter(|h| h.kind() == K::IdentifierPattern)
                 && let Ok(name) = identifier(&head)
-                && let Some(base) = local.get(&name).and_then(Data::upper_tag)
             {
-                actual.insert(*i, Bound::scalar(base));
+                visit(*i, index + usize::from(f.receiver.is_some()), &name);
             }
             ty = rest;
         }
+    }
+
+    pub(in super::super) fn specialize_operators(&self, f: &Definition, local: &mut Env) {
+        if local.numeric.is_none() && !self.arithmetic.iter().any(|d| d.sites.len() > 1) {
+            return;
+        }
+        let mut actual = HashMap::new();
+        self.operator_parameters(f, |id, _, name| {
+            if let Some(base) = local.get(name).and_then(Data::upper_tag) {
+                actual.insert(id, Bound::scalar(base));
+            }
+        });
         for (slot, demand) in self.arithmetic.iter().enumerate() {
             let incoming = local
                 .numeric
@@ -76,5 +83,51 @@ impl Scheme {
                 }
             }
         }
+    }
+}
+
+// The independent backend receives the solved incidence relation.
+// No inference variable, argument value or runtime register escapes.
+#[cfg(feature = "cps-experiment")]
+#[derive(Clone, Copy, Debug)]
+pub(in super::super) enum Operand {
+    Argument(usize),
+    Quotient(usize),
+}
+
+#[cfg(feature = "cps-experiment")]
+#[derive(Debug)]
+pub(in super::super) struct Demand {
+    pub inputs: Vec<Operand>,
+    pub lower: Union,
+    pub sites: Vec<Site>,
+}
+
+#[cfg(feature = "cps-experiment")]
+impl Scheme {
+    pub(in super::super) fn numeric_demands(&self, f: &Definition) -> Vec<Demand> {
+        let mut names = HashMap::new();
+        self.operator_parameters(f, |id, i, _| {
+            names.insert(id, Operand::Argument(i));
+        });
+        self.arithmetic
+            .iter()
+            .enumerate()
+            .map(|(slot, d)| {
+                let inputs = d
+                    .inputs
+                    .iter()
+                    .filter_map(|i| names.get(i).copied())
+                    .collect();
+                if let Some((out, _)) = d.output {
+                    names.insert(out, Operand::Quotient(slot));
+                }
+                Demand {
+                    inputs,
+                    lower: d.lower.scalars,
+                    sites: d.sites.clone(),
+                }
+            })
+            .collect()
     }
 }
