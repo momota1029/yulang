@@ -2,6 +2,7 @@
 //! per catch. Guards, bodies and bare resumptions bypass this edge.
 use super::super::super::super::branch::decision::pattern::{self, Atom, Pattern};
 use super::*;
+mod fields;
 mod roles;
 
 #[derive(Clone, Copy)]
@@ -1091,6 +1092,15 @@ pub(super) fn resolve(
             }
             break;
         }
+        if positions.is_empty()
+            && g.pending_infix.is_empty()
+            && let Some(fields) = fields::wave(d, g, &dots, schedule)
+        {
+            for (dot, field) in dots.iter().zip(fields) {
+                field.connect(d, g, dot, false)?;
+            }
+            break;
+        }
         #[cfg(test)]
         roles::tests::probe(&dots);
         let mut solved = g.probe();
@@ -1256,61 +1266,8 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
-            if let Some(owner) = solved.declared_owner(dot.value)
-                && let Some(layout) = d.attached.layouts.get(owner)
-                && !layout.positional
-                && (layout.arity == 0 || layout.nested())
-                && (layout.fields.is_none() || text::opaque(owner).is_some())
-                && d.bundled.visible(owner, &dot.node)
-                && let Some(ty) = d.shapes.get(owner).and_then(|shape| shape.types.get(name))
-            {
-                let field = if layout.arity == 0 && !layout.arrows {
-                    let receiver = products::nominal(d, g, layout.id, false)?;
-                    g.flow(dot.value, receiver);
-                    if write {
-                        let target = products::closed_field(d, g, ty, false)?;
-                        g.flow(dot.result, target);
-                    }
-                    products::closed_field(d, g, ty, true)?
-                } else {
-                    let write_target = write.then_some(dot.result);
-                    data_fields::project(d, g, dot.value, owner, layout, ty, write_target)?
-                };
-                if !write {
-                    if d.shapes.get(owner)?.quantified(ty) {
-                        if let Some(uses) = g.field_uses.remove(&dot.result) {
-                            for target in uses {
-                                let opened =
-                                    data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
-                                g.flow(opened, target);
-                            }
-                        }
-                    } else {
-                        dot.share_field_uses(g);
-                    }
-                }
-                g.flow(field, dot.result);
-                g.include(dot.action, dot.now);
-                projected = true;
-                continue;
-            }
-            if let Some((head, column)) = solved.declared_field(dot.value, name)
-                && (!matches!(head.owner, Nominal::Opaque(_))
-                    || d.bundled.has_structure(&head.name))
-                && d.bundled.visible(&head.name, &dot.node)
-            {
-                if let Some((index, row)) = dot.index {
-                    let field = g.port();
-                    g.project_field(dot.value, head, column, field)?;
-                    let value = g.call(field, index, row, dot.now);
-                    g.flow(value, dot.result);
-                } else {
-                    g.project_field(dot.value, head, column, dot.result)?;
-                    if !write {
-                        dot.share_field_uses(g);
-                    }
-                    g.include(dot.action, dot.now);
-                }
+            if let Some(field) = fields::Declared::read(d, &solved, &dot, name) {
+                field.connect(d, g, &dot, write)?;
                 projected = true;
                 continue;
             }

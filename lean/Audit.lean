@@ -12829,3 +12829,4 @@ run_cmd do
 #print axioms Yulang.DirectDictionary.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.closed
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.uniform
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.declared_fields

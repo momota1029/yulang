@@ -39,4 +39,26 @@ theorem uniform {α : Type} (scope : Scope) (name role decl : Nat)
   intro site mem
   simp only [clear site mem, (unknown_role_iff scope name role decl).mpr unique]
 
+/-- A successful probe can extend a table of declared owners. It
+cannot change a previously fixed owner or the visibility of its
+declarations. This concerns field selection, not the payload types. -/
+theorem declared_fields {Site Field : Type} (before after : Site → Option Nat)
+    (lookup : Site → Nat → Option Field)
+    (stable : ∀ s i, before s = some i → after s = some i)
+    (sites : List Site) (fields : List Field)
+    (ready : sites.mapM (fun s => (before s).bind (lookup s)) = some fields) :
+    sites.mapM (fun s => (after s).bind (lookup s)) = some fields := by
+  induction sites generalizing fields with
+  | nil => exact ready
+  | cons s ss ih =>
+    simp only [List.mapM_cons] at ready ⊢
+    cases h : before s with
+    | none => simp [h] at ready
+    | some i =>
+      rw [stable s i h]
+      rw [h] at ready
+      cases e : ss.mapM (fun s => (before s).bind (lookup s)) with
+      | none => simp [e] at ready
+      | some tail => rw [ih tail e, ← e]; exact ready
+
 end Yulang.UnifiedInference.QualifiedExecution.RoleAtUse

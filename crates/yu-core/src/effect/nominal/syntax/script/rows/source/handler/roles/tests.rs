@@ -117,3 +117,20 @@ twice 4
     assert!(INFIX.take() > 0);
     assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["8", "7"]);
 }
+
+#[test]
+fn visible_declared_fields_can_be_selected_before_the_probe() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"struct point {abscissa:int, ordinate:int}
+our shift (p:point) = p.abscissa + p.ordinate
+say: shift (point {abscissa:7, ordinate:4})"#;
+    WATCH.set(Some("abscissa"));
+    let (script, _) = lib.inspect_script(source.into()).unwrap();
+    WATCH.set(None);
+    let mut output = Vec::new();
+    script.run(&mut output, 30).unwrap();
+    assert_eq!(output, b"11\n");
+
+    let bad = source.replace("p.abscissa + p.ordinate", "p.abscissa + false");
+    assert!(lib.inspect_script(bad.into()).is_err());
+}
