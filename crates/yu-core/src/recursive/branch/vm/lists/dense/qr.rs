@@ -1,6 +1,6 @@
 //! §4b.3. BlockQR.blocks_eq permits batching across input rows but
 //! keeps their order. The first p columns carry the triangular factor.
-use super::{Exit, List, Slot, float::canonical, size, width};
+use super::{Exit, List, Slot, size, width};
 
 pub(super) fn run(
     state_widths: &List,
@@ -29,63 +29,14 @@ pub(super) fn run(
     // Take one private factor per block, even when the input is an
     // alias of the factor or a continuation can still observe it.
     let mut factor = state.as_floats()?.into_owned();
-    for (i, row) in factor.chunks_exact_mut(w).enumerate() {
-        row[..i].fill(0.0);
-    }
-    // Flattening a batch of concatenated rows already produced private
-    // scratch space. An existing packed slice may still have live aliases.
-    match input.as_floats()? {
-        std::borrow::Cow::Owned(mut values) => {
-            for row in values.chunks_exact_mut(w) {
-                insert(&mut factor, row);
-            }
-        }
-        std::borrow::Cow::Borrowed(values) => {
-            let mut scratch = vec![0.0; w];
-            for row in values.chunks_exact(w) {
-                scratch.copy_from_slice(row);
-                insert(&mut factor, &mut scratch);
-            }
-        }
-    }
+    crate::recursive::branch::dense::update(&mut factor, w, input.as_floats()?);
     Some(Exit::Return(Slot::List(List::floats(factor))))
-}
-
-fn insert(factor: &mut [f64], row: &mut [f64]) {
-    for (i, pivot) in factor.chunks_exact_mut(row.len()).enumerate() {
-        let (c, s) = rotation(pivot[i], row[i]);
-        // BlockQR.update_eq. Only the pivot's top result remains live.
-        pivot[i] = canonical(c * pivot[i] + s * row[i]);
-        for (x, y) in pivot[i + 1..].iter_mut().zip(&mut row[i + 1..]) {
-            let (a, b) = (*x, *y);
-            *x = canonical(c * a + s * b);
-            *y = canonical(c * b - s * a);
-        }
-    }
-}
-
-fn rotation(x: f64, y: f64) -> (f64, f64) {
-    // Keep the comparisons, six Newton steps and rounded operations
-    // of the scalar script. In particular, max and hypot differ on NaNs.
-    let magnitude = |a: f64| if a < 0.0 { 0.0 - a } else { a };
-    let (ax, ay) = (magnitude(x), magnitude(y));
-    let scale = if ax > ay { ax } else { ay };
-    if scale == 0.0 {
-        return (1.0, 0.0);
-    }
-    let (a, b) = (x / scale, y / scale);
-    let t = a * a + b * b;
-    let mut h = 1.5;
-    for _ in 0..6 {
-        h = (h + t / h) * 0.5;
-    }
-    let r = scale * h;
-    if r == 0.0 { (1.0, 0.0) } else { (x / r, y / r) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recursive::branch::dense::rotation;
 
     fn update(p: usize, w: usize, state: &List, rows: &[f64]) -> List {
         let shape = |n| List::ints(vec![w as i64; n]);

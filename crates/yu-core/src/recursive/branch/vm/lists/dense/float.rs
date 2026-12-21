@@ -2,61 +2,29 @@
 //! output columns. Never contract a multiply and add or reorder a sum.
 use super::{Linear, List, Value};
 
-#[inline]
-pub(super) fn canonical(x: f64) -> f64 {
-    if x.is_nan() { f64::NAN } else { x }
-}
-
-#[inline]
-fn inner(xs: &[f64], ys: &[f64]) -> f64 {
-    debug_assert_eq!(xs.len(), ys.len());
-    // With only + and *, a NaN propagates until the final write.
-    canonical(xs.iter().zip(ys).fold(0.0, |sum, (&x, &y)| sum + x * y))
-}
+use crate::recursive::branch::dense;
+pub(super) use dense::product;
 
 pub(super) fn dot(a: &List, b: &List) -> Option<Value> {
-    Some(Value::float(inner(&a.as_floats()?, &b.as_floats()?)))
+    Some(Value::float(dense::dot(&a.as_floats()?, &b.as_floats()?)))
 }
 
 pub(super) fn pointwise(op: Linear, a: &List, b: &List) -> Option<List> {
-    let (xs, ys) = (a.as_floats()?, b.as_floats()?);
-    let pairs = xs.iter().zip(ys.iter());
-    Some(List::floats(match op {
-        Linear::Add => pairs.map(|(&x, &y)| canonical(x + y)).collect(),
-        Linear::Sub => pairs.map(|(&x, &y)| canonical(x - y)).collect(),
-        Linear::Mul => unreachable!("matrix product has separate shape checks"),
-    }))
-}
-
-// DenseArithmetic.row_product_exact. Each row receives terms at
-// increasing inner index. Unit-stride reads replace a strided column
-// walk, without a transpose or an allocation per row.
-pub(super) fn product(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize) {
-    if out.is_empty() || k == 0 {
-        return;
-    }
-    if n == 1 {
-        for (y, xs) in out.iter_mut().zip(a.chunks_exact(k)) {
-            *y = inner(xs, b);
-        }
-        return;
-    }
-    for (row, xs) in out.chunks_exact_mut(n).zip(a.chunks_exact(k)) {
-        for (&x, ys) in xs.iter().zip(b.chunks_exact(n)) {
-            for (y, &v) in row.iter_mut().zip(ys) {
-                *y += x * v;
-            }
-        }
-        for y in row {
-            *y = canonical(*y)
-        }
-    }
+    Some(List::floats(dense::pointwise(
+        op,
+        &a.as_floats()?,
+        &b.as_floats()?,
+    )))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Arithmetic, Base, Scalar, binary, inner as reference};
     use super::*;
+    use crate::interval::Base;
+    use crate::recursive::branch::{
+        Arithmetic, Op as Scalar,
+        dense::{binary, inner as reference},
+    };
 
     fn cases() -> Vec<f64> {
         vec![

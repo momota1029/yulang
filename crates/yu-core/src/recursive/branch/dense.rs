@@ -1,0 +1,149 @@
+//! §4b.2–3. Pure arithmetic on validated rectangular columns.
+//! The execution engines own shape checks, storage and control flow.
+use super::{Arithmetic, Base, Op as Scalar, Value};
+use crate::fatal::Exit;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Linear {
+    Add,
+    Sub,
+    Mul,
+}
+
+pub(crate) fn operator(base: Base, op: Arithmetic) -> Option<Scalar> {
+    Some(match base {
+        Base::Int => match op {
+            Arithmetic::Add => Scalar::Add,
+            Arithmetic::Sub => Scalar::Sub,
+            Arithmetic::Mul => Scalar::Mul,
+            _ => return None,
+        },
+        Base::Rat => Scalar::Rational(op),
+        Base::Float => Scalar::Real(op),
+        _ => return None,
+    })
+}
+
+pub(crate) fn binary(op: Scalar, x: &Value, y: &Value) -> Option<Value> {
+    let Exit::Return(v) = op.borrowed(x, y)? else {
+        return None;
+    };
+    Some(v)
+}
+
+pub(crate) fn inner<'a>(
+    base: Base,
+    row: &[Value],
+    other: impl Iterator<Item = &'a Value>,
+) -> Option<Value> {
+    let mut sum = Value::Num(0.into()).convert(base)?;
+    let add = operator(base, Arithmetic::Add)?;
+    let mul = operator(base, Arithmetic::Mul)?;
+    for (x, y) in row.iter().zip(other) {
+        sum = binary(add, &sum, &binary(mul, x, y)?)?;
+    }
+    Some(sum)
+}
+
+// Binary64 operations in row-major order. Keep sums in source order.
+#[inline]
+fn canonical(x: f64) -> f64 {
+    if x.is_nan() { f64::NAN } else { x }
+}
+
+#[inline]
+pub(crate) fn dot(xs: &[f64], ys: &[f64]) -> f64 {
+    debug_assert_eq!(xs.len(), ys.len());
+    // With only + and *, a NaN propagates until the final write.
+    canonical(xs.iter().zip(ys).fold(0.0, |sum, (&x, &y)| sum + x * y))
+}
+
+pub(crate) fn pointwise(op: Linear, xs: &[f64], ys: &[f64]) -> Vec<f64> {
+    let pairs = xs.iter().zip(ys.iter());
+    match op {
+        Linear::Add => pairs.map(|(&x, &y)| canonical(x + y)).collect(),
+        Linear::Sub => pairs.map(|(&x, &y)| canonical(x - y)).collect(),
+        Linear::Mul => unreachable!("matrix product has separate shape checks"),
+    }
+}
+
+// DenseArithmetic.row_product_exact. Each row receives terms at
+// increasing inner index. Unit-stride reads replace a strided column
+// walk, without a transpose or an allocation per row.
+pub(crate) fn product(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize) {
+    if out.is_empty() || k == 0 {
+        return;
+    }
+    if n == 1 {
+        for (y, xs) in out.iter_mut().zip(a.chunks_exact(k)) {
+            *y = dot(xs, b);
+        }
+        return;
+    }
+    for (row, xs) in out.chunks_exact_mut(n).zip(a.chunks_exact(k)) {
+        for (&x, ys) in xs.iter().zip(b.chunks_exact(n)) {
+            for (y, &v) in row.iter_mut().zip(ys) {
+                *y += x * v;
+            }
+        }
+        for y in row {
+            *y = canonical(*y)
+        }
+    }
+}
+
+// §4b.3. The caller checks p > 0, w >= p and the rectangular shapes.
+// The state is private. Reuse a private input block, copying shared rows.
+pub(crate) fn update(factor: &mut [f64], w: usize, input: std::borrow::Cow<'_, [f64]>) {
+    for (i, row) in factor.chunks_exact_mut(w).enumerate() {
+        row[..i].fill(0.0);
+    }
+    // Flattening a batch of concatenated rows already produced private
+    // scratch space. An existing packed slice may still have live aliases.
+    match input {
+        std::borrow::Cow::Owned(mut values) => {
+            for row in values.chunks_exact_mut(w) {
+                insert(factor, row);
+            }
+        }
+        std::borrow::Cow::Borrowed(values) => {
+            let mut scratch = vec![0.0; w];
+            for row in values.chunks_exact(w) {
+                scratch.copy_from_slice(row);
+                insert(factor, &mut scratch);
+            }
+        }
+    }
+}
+
+fn insert(factor: &mut [f64], row: &mut [f64]) {
+    for (i, pivot) in factor.chunks_exact_mut(row.len()).enumerate() {
+        let (c, s) = rotation(pivot[i], row[i]);
+        // BlockQR.update_eq. Only the pivot's top result remains live.
+        pivot[i] = canonical(c * pivot[i] + s * row[i]);
+        for (x, y) in pivot[i + 1..].iter_mut().zip(&mut row[i + 1..]) {
+            let (a, b) = (*x, *y);
+            *x = canonical(c * a + s * b);
+            *y = canonical(c * b - s * a);
+        }
+    }
+}
+
+pub(crate) fn rotation(x: f64, y: f64) -> (f64, f64) {
+    // Keep the comparisons, six Newton steps and rounded operations
+    // of the scalar script. In particular, max and hypot differ on NaNs.
+    let magnitude = |a: f64| if a < 0.0 { 0.0 - a } else { a };
+    let (ax, ay) = (magnitude(x), magnitude(y));
+    let scale = if ax > ay { ax } else { ay };
+    if scale == 0.0 {
+        return (1.0, 0.0);
+    }
+    let (a, b) = (x / scale, y / scale);
+    let t = a * a + b * b;
+    let mut h = 1.5;
+    for _ in 0..6 {
+        h = (h + t / h) * 0.5;
+    }
+    let r = scale * h;
+    if r == 0.0 { (1.0, 0.0) } else { (x / r, y / r) }
+}

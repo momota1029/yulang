@@ -3,19 +3,16 @@
 use super::*;
 mod float;
 mod qr;
-use crate::recursive::branch::{Arithmetic, Op as Scalar};
+pub(crate) use crate::recursive::branch::dense::Linear;
+use crate::recursive::branch::{
+    Arithmetic,
+    dense::{binary, inner, operator},
+};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Operand {
     pub data: usize,
     pub rows: Option<usize>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum Linear {
-    Add,
-    Sub,
-    Mul,
 }
 
 #[derive(Clone, Copy)]
@@ -208,35 +205,4 @@ fn size(x: &Value) -> Option<usize> {
 
 fn width(rows: &List) -> Option<usize> {
     rows.slice().first().map_or(Some(0), size)
-}
-
-fn operator(base: Base, op: Arithmetic) -> Option<Scalar> {
-    Some(match base {
-        Base::Int => match op {
-            Arithmetic::Add => Scalar::Add,
-            Arithmetic::Sub => Scalar::Sub,
-            Arithmetic::Mul => Scalar::Mul,
-            _ => return None,
-        },
-        Base::Rat => Scalar::Rational(op),
-        Base::Float => Scalar::Real(op),
-        _ => return None,
-    })
-}
-
-fn binary(op: Scalar, x: &Value, y: &Value) -> Option<Value> {
-    let Exit::Return(v) = op.borrowed(x, y)? else {
-        return None;
-    };
-    Some(v)
-}
-
-fn inner<'a>(base: Base, row: &[Value], other: impl Iterator<Item = &'a Value>) -> Option<Value> {
-    let mut sum = Value::Num(0.into()).convert(base)?;
-    let add = operator(base, Arithmetic::Add)?;
-    let mul = operator(base, Arithmetic::Mul)?;
-    for (x, y) in row.iter().zip(other) {
-        sum = binary(add, &sum, &binary(mul, x, y)?)?;
-    }
-    Some(sum)
 }

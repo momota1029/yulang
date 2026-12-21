@@ -268,3 +268,17 @@ Debug で他のフィールドへ委譲する場合は検査器が解決した�
 値の形に従って決める。表示済みの文字列を再解釈しない。
 [ScriptFormat](../../lean/Fresh/ScriptFormat.lean)が扱うスカラーの書式と
 上記のフィールドの読出しを使う。入れ子の表示処理全体は未証明である。
+
+## 密な配列の呼出し
+
+[配列](../../spec/04b-arrays.md) §4b.2–3 で定める `vec`、`mat`、`dot`、
+`qr_update` は通常の関数と同じ引数の規約を使い、部分適用も同じ値で表す。
+演算の入口で次元を照合する。平坦な配列が空でも、空行の数は保持する。
+[DenseArithmetic](../../lean/Yulang/DenseArithmetic.lean) の `matrix_iff`、
+`dot_iff`、`mv_iff`、`mm_entries` を参照。浮動小数点の積和では各出力の項の
+順序を固定し、別の出力列だけを並行して進める（`row_product_exact`）。
+QR の行の順序は [BlockQR](../../lean/Yulang/BlockQR.lean) の
+`blocks_eq` に従う。捕捉済みの引数を変更しないように、三角因子と各行を
+専用の作業域に展開する。両実行系が共有するのは列に対する算術である。
+上の定理の対象は数学的な演算とその順序であり、Rust の格納形式や
+浮動小数点命令の正しさまでは含まない。

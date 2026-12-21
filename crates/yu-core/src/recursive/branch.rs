@@ -13,6 +13,8 @@ mod compile;
 
 mod consumer;
 pub mod demands;
+#[cfg(feature = "syntax")]
+pub(crate) mod dense;
 pub mod format;
 mod image;
 mod infer;
