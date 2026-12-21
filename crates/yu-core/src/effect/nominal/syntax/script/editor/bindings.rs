@@ -136,7 +136,7 @@ impl Bindings<'_> {
         };
         for node in pattern
             .descendants()
-            .filter(|n| n.kind() == K::IdentifierPattern)
+            .filter(|n| matches!(n.kind(), K::IdentifierPattern | K::PatternAliasTail))
         {
             let Some(token) = tokens(&node).find(is_name) else {
                 continue;

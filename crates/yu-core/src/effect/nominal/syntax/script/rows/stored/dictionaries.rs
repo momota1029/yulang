@@ -273,8 +273,12 @@ impl Store {
     }
 
     pub(super) fn bind_slots(&mut self, item: &Node, value: &Data) {
-        if let Some(held) = self.slots.take_if(|h| &h.item == item) {
-            // An ascribed name can have a projected port too.
+        // A multi-name initializer publishes its projections together
+        // after the checked binding view has been applied.
+        if let Some(held) = self
+            .slots
+            .take_if(|h| &h.item == item && h.projections.len() <= 1)
+        {
             held.bind(value, held.projections.first());
         }
     }

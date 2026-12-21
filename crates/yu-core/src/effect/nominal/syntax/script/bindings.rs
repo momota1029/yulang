@@ -100,6 +100,70 @@ pub(super) enum Param {
     },
 }
 
+/// A single irrefutable input is shared by the checked head and every alias.
+/// Choice and constructor tails still belong to case matching, not binding.
+pub(super) struct BindingShape {
+    pub head: Node,
+    pub annotation: Option<Node>,
+    pub aliases: Vec<(String, Node)>,
+}
+
+impl BindingShape {
+    pub fn read(pat: &Node) -> Check<Self> {
+        let mut parts = pat.children();
+        let head = parts.next().ok_or_else(|| unsupported(pat))?;
+        let mut annotation = None;
+        let mut aliases = Vec::new();
+        for tail in parts {
+            match tail.kind() {
+                K::PatternTypeAnnotation if annotation.is_none() => {
+                    annotation = Some(one(&tail, K::TypeExpression)?);
+                }
+                K::PatternAliasTail => {
+                    let name = identifier(&tail)?;
+                    if name != "_" {
+                        aliases.push((name, tail));
+                    }
+                }
+                _ => return Err(unsupported(pat)),
+            }
+        }
+        Ok(Self {
+            head,
+            annotation,
+            aliases,
+        })
+    }
+
+    pub fn read_parameter(pat: &Node) -> Check<Self> {
+        let mut shape = Self::read(pat)?;
+        while shape.head.kind() == K::ParenthesizedPattern && !product::comma(&shape.head) {
+            let Ok(inner) = one(&shape.head, K::Pattern) else {
+                break;
+            };
+            let mut inside = Self::read(&inner)?;
+            if shape.annotation.is_some() && inside.annotation.is_some() {
+                break;
+            }
+            inside.annotation = inside.annotation.or(shape.annotation);
+            inside.aliases.extend(shape.aliases);
+            shape = inside;
+        }
+        Ok(shape)
+    }
+}
+
+pub(super) fn scalar_initializer_alias(pat: &Node) -> Option<BindingShape> {
+    let shape = super::scalar_alias_shape(pat)?;
+    // A grouped annotation checks only its subpattern. Flattening that
+    // view into the initializer would also convert an outer alias.
+    (shape.annotation.is_none()
+        || pat
+            .first_child()
+            .is_some_and(|head| head.kind() == K::IdentifierPattern))
+    .then_some(shape)
+}
+
 pub(in super::super) fn parameter_pattern(mut node: Node) -> Option<Node> {
     while let Ok(group) = one(&node, K::ParenthesizedPattern) {
         group.first_child()?;
@@ -162,8 +226,11 @@ impl Param {
         let Some(node) = parameter_pattern(node) else {
             return Self::Unit;
         };
-        let optional_record = node
-            .first_child()
+        let effective = BindingShape::read_parameter(&node).ok();
+        let optional_record = effective
+            .as_ref()
+            .map(|shape| shape.head.clone())
+            .or_else(|| node.first_child())
             .filter(|n| n.kind() == K::RecordPattern)
             .is_some_and(|pat| {
                 pat.children().all(|field| {
@@ -173,10 +240,8 @@ impl Param {
                             .is_some_and(|rhs| rhs.kind() == K::OperatorChain)
                 })
             });
-        let computation = node
-            .last_child()
-            .filter(|ann| ann.kind() == K::PatternTypeAnnotation)
-            .and_then(|ann| ann.first_child())
+        let computation = effective
+            .and_then(|shape| shape.annotation)
             .is_some_and(|ty| rows::annotation(&ty).is_some());
         Self::Pattern {
             node,
@@ -496,6 +561,27 @@ impl Driver<'_> {
     pub(super) fn statement(&mut self, env: &mut Env, node: &Node) -> Check<()> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
         let pat = one(&head, K::Pattern)?;
+        if !super::super::modules::function(node)
+            && let Some(shape) = scalar_initializer_alias(&pat)
+        {
+            // An alias on a scalar binding uses the same initial value,
+            // type view and value restriction as its ordinary spelling.
+            // Declaring a sigil cell is not an irrefutable value pattern.
+            if !tokens(&shape.head).map(|t| t.kind()).eq([K::Identifier]) {
+                return Err(unsupported(&shape.head));
+            }
+            self.binding_name(&shape.head)?;
+            binders::distinct(&pat)?;
+            let (name, value) = self.binding(env, node, None)?;
+            for (alias, _) in shape.aliases {
+                env.insert(alias, value.clone());
+            }
+            if name != "_" {
+                env.insert(name, value);
+            }
+            self.stored.bind_projections(node, env);
+            return Ok(());
+        }
         if pat
             .first_child()
             .is_some_and(|x| matches!(x.kind(), K::ParenthesizedPattern | K::RecordPattern))
@@ -607,9 +693,16 @@ impl Driver<'_> {
         let pattern = one(&head, K::Pattern)?;
         let mut parts = pattern.children().peekable();
         let mut id = parts.next().ok_or_else(|| unsupported(&pattern))?;
-        // Parentheses allow keyword spellings in a function head, e.g. (mod).
-        while id.kind() == K::ParenthesizedPattern && !product::comma(&id) {
-            id = single(&one(&id, K::Pattern)?)?;
+        if owner.is_none()
+            && !super::super::modules::function(node)
+            && let Some(shape) = scalar_initializer_alias(&pattern)
+        {
+            id = shape.head;
+        } else {
+            // Parentheses allow keyword spellings in a function head, e.g. (mod).
+            while id.kind() == K::ParenthesizedPattern && !product::comma(&id) {
+                id = single(&one(&id, K::Pattern)?)?;
+            }
         }
         if id.kind() != K::IdentifierPattern {
             return Err(unsupported(&pattern));
@@ -641,6 +734,7 @@ impl Driver<'_> {
         } else {
             None
         };
+        let initializer_aliases = receiver.is_none() && !super::super::modules::function(node);
         let mut params = Vec::new();
         let mut bound = std::collections::HashSet::new();
         if let Some(r) = &receiver {
@@ -661,14 +755,10 @@ impl Driver<'_> {
                         bound.extend(names);
                         let param = Param::read(pat);
                         if let Param::Pattern { node, .. } = &param
-                            && node
-                                .first_child()
-                                .is_some_and(|n| n.kind() == K::IdentifierPattern)
-                            && let Some(annotation) = node
-                                .last_child()
-                                .filter(|n| n.kind() == K::PatternTypeAnnotation)
+                            && let Ok(shape) = BindingShape::read_parameter(node)
+                            && shape.head.kind() == K::IdentifierPattern
+                            && let Some(ty) = shape.annotation
                         {
-                            let ty = one(&annotation, K::TypeExpression)?;
                             self.check_signature_namespace(position, &ty)?;
                             if module_binding && owner.is_none() {
                                 self.check_ordinary_signature_name(&ty)?;
@@ -677,6 +767,7 @@ impl Driver<'_> {
                         params.push(param);
                     }
                 }
+                K::PatternAliasTail if initializer_aliases => (),
                 K::PatternTypeAnnotation => {
                     let ty = one(&part, K::TypeExpression)?;
                     self.check_signature_namespace(position, &ty)?;

@@ -413,6 +413,39 @@ impl Script {
     }
 }
 
+// Named module declarations have one value slot. A simple alias may
+// publish several spellings for that slot, but not distinct projections.
+pub(super) fn scalar_alias_names(pat: &Node) -> Option<Vec<Node>> {
+    let shape = bindings::scalar_initializer_alias(pat)?;
+    let mut names = Vec::with_capacity(1 + shape.aliases.len());
+    if !identifier(&shape.head).is_ok_and(|name| name == "_") {
+        names.push(shape.head);
+    }
+    names.extend(shape.aliases.into_iter().map(|(_, site)| site));
+    Some(names)
+}
+
+fn scalar_alias_shape(pat: &Node) -> Option<bindings::BindingShape> {
+    let shape = bindings::BindingShape::read_parameter(pat).ok()?;
+    if shape.head.kind() != K::IdentifierPattern {
+        return None;
+    }
+    let mut path = pat.clone();
+    loop {
+        if path
+            .children()
+            .any(|part| part.kind() == K::PatternAliasTail)
+        {
+            return Some(shape);
+        }
+        let head = path.first_child()?;
+        if head.kind() != K::ParenthesizedPattern || product::comma(&head) {
+            return None;
+        }
+        path = one(&head, K::Pattern).ok()?;
+    }
+}
+
 impl Prelude {
     pub fn compile_script(&self, text: Arc<str>) -> Result<Script, Diagnostic> {
         self.compile_at(text, None, false)
@@ -960,7 +993,7 @@ impl Prelude {
                 continue;
             }
             let position = Some(i);
-            if let Some((label, value)) = headers.get_mut(i).and_then(Option::take) {
+            if let Some((labels, value)) = headers.get_mut(i).and_then(Option::take) {
                 if let Some(f) = value.row_definition()
                     && f.inferred.get().is_none()
                 {
@@ -971,7 +1004,7 @@ impl Prelude {
                 {
                     group.push(f.clone());
                 }
-                if let Some((label, key)) = label {
+                for (label, key) in labels {
                     if scope.external_value(i) {
                         external.insert(label.clone());
                     }

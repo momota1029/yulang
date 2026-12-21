@@ -5,7 +5,9 @@
 use super::super::{children, expressions::strip, modules};
 use super::*;
 
-pub(super) type Headers = Vec<Option<(Option<(String, String)>, Data)>>;
+type Names = smallvec::SmallVec<[String; 1]>;
+type Published = smallvec::SmallVec<[(String, String); 1]>;
+pub(super) type Headers = Vec<Option<(Published, Data)>>;
 
 // Expression and operation patterns use distinct path-tail nodes.
 // Split both at the final member, preserving the full companion path.
@@ -250,7 +252,7 @@ impl Driver<'_> {
                     item,
                 )?;
                 self.globals.insert(key, value.clone());
-                headers.push(Some((label, value)));
+                headers.push(Some((label.into_iter().collect(), value)));
                 continue;
             }
             if item.kind() != K::BindingStatement {
@@ -258,9 +260,11 @@ impl Driver<'_> {
                 continue;
             }
             let at = link.at(i);
-            let (name, value) = if modules::function(item) {
-                self.binding(&mut Env::at(Some(i)), item, None)
-                    .map_err(|e| link.locate(item, e))?
+            let (names, value) = if modules::function(item) {
+                let (name, value) = self
+                    .binding(&mut Env::at(Some(i)), item, None)
+                    .map_err(|e| link.locate(item, e))?;
+                (smallvec::smallvec![name], value)
             } else if let Some(literal) = self
                 .linked_literal(item)
                 .map_err(|e| link.locate(item, e))?
@@ -272,14 +276,18 @@ impl Driver<'_> {
                 headers.push(None);
                 continue;
             };
-            let key = at.binding_key(&name);
-            let label =
-                exports::public_name(item, &name, Some(at)).map(|label| (label, key.clone()));
+            let mut published = Published::new();
             if let Some(f) = value.row_definition() {
                 open.push(f.clone());
             }
-            self.globals.insert(key, value.clone());
-            headers.push(Some((label, value)));
+            for name in names {
+                let key = at.binding_key(&name);
+                if let Some(label) = exports::public_name(item, &name, Some(at)) {
+                    published.push((label, key.clone()));
+                }
+                self.globals.insert(key, value.clone());
+            }
+            headers.push(Some((published, value)));
         }
         // Local methods can call these functions and vice versa. The
         // receiver decides the method edge during the ordinary SCC solve.
@@ -307,21 +315,37 @@ impl Driver<'_> {
 
     // Use the same scalar literal classification as the ordered path.
     // Keep annotated and nontrivial bindings on the ordinary checker.
-    fn linked_literal(&self, item: &Node) -> Check<Option<(String, Data)>> {
+    fn linked_literal(&self, item: &Node) -> Check<Option<(Names, Data)>> {
         let [head, body] = children(item, [K::BindingHeader, K::BindingBody])?;
         let pattern = one(&head, K::Pattern)?;
-        let Ok(binder) = single(&pattern) else {
-            return Ok(None);
-        };
-        if binder.kind() != K::IdentifierPattern || tokens(&binder).count() != 1 {
-            return Ok(None);
-        }
-        let Ok(name) = identifier(&binder) else {
-            return Ok(None);
+        let mut names = if let Ok(binder) = single(&pattern)
+            && binder.kind() == K::IdentifierPattern
+            && tokens(&binder).count() == 1
+            && let Ok(name) = identifier(&binder)
+        {
+            smallvec::smallvec![name]
+        } else {
+            let Some(shape) = super::scalar_alias_shape(&pattern) else {
+                return Ok(None);
+            };
+            if shape.annotation.is_some()
+                || !tokens(&shape.head).map(|t| t.kind()).eq([K::Identifier])
+            {
+                return Ok(None);
+            }
+            super::super::binders::distinct(&pattern)?;
+            let name = self.binding_name(&shape.head)?;
+            let mut names = Names::with_capacity(1 + shape.aliases.len());
+            if name != "_" {
+                names.push(name);
+            }
+            names.extend(shape.aliases.into_iter().map(|(name, _)| name));
+            names
         };
         let Ok(rhs) = strip(&single(&body)?) else {
             return Ok(None);
         };
-        Ok(self.lib.forward(&rhs)?.map(|v| (name, Data::literal(v))))
+        names.sort_unstable();
+        Ok(self.lib.forward(&rhs)?.map(|v| (names, Data::literal(v))))
     }
 }

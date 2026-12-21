@@ -229,7 +229,7 @@ impl Driver<'_> {
         if valid == Some(true) {
             g.mark_weak_projections();
             let mut retained = false;
-            let mut arrow = None;
+            let mut arrow_names = Vec::new();
             if let Some(at) = position.and_then(|i| self.link.map(|l| l.at(i))) {
                 // Each projection uses IDs from the same initializer
                 // graph. Pair each ID with one initializer key, not
@@ -246,7 +246,7 @@ impl Driver<'_> {
                     .flatten();
                 for (name, port) in bindings {
                     if g.is_arrow(port) && port == result {
-                        arrow = Some(at.binding_key(&name));
+                        arrow_names.push(at.binding_key(&name));
                         continue;
                     }
                     g.share_binding(port, &mut self.weak);
@@ -263,12 +263,12 @@ impl Driver<'_> {
                     }
                 }
             }
-            if !retained
+            if (!retained || !arrow_names.is_empty())
                 && (!g.shared.is_empty()
                     || (item.kind() == K::BindingStatement && g.is_arrow(result)))
                 && let Some(scheme) = self.stored.project(&mut g, result, item, &root, None, None)
             {
-                self.stored.initializer(item, arrow, scheme);
+                self.stored.initializer(item, arrow_names, scheme);
                 if let Some(key) = prefix {
                     self.stored.remember_prefix(item, key, &g);
                 }
@@ -669,36 +669,48 @@ fn bind_parameter(
             node,
             optional_record,
             ..
-        } if node.first_child()?.kind() != K::IdentifierPattern => {
-            let id = g.port();
-            if *optional_record {
-                g.automatic.insert(id);
+        } => {
+            let bindings::BindingShape {
+                head,
+                annotation: written,
+                aliases,
+            } = bindings::BindingShape::read_parameter(node).ok()?;
+            if head.kind() != K::IdentifierPattern {
+                let id = g.port();
+                if let Some(ty) = &written {
+                    // A product annotation checks the input rather than a
+                    // projection. It does not open a new permission boundary.
+                    if annotation(ty).is_some() {
+                        return None;
+                    }
+                    annotate_value(d, g, id, ty, true)?;
+                }
+                if *optional_record {
+                    g.automatic.insert(id);
+                }
+                products::bind_parameter_head(d, g, params, &head, id, stage, defaults)?;
+                products::bind_aliases(g, params, aliases, id, None);
+                return Some(Ok(id));
             }
-            products::bind(g, params, node, id, stage, defaults)?;
-            id
-        }
-        Param::Pattern { node, .. } => {
-            let mut parts = node.children();
-            let head = parts.next().filter(|h| h.kind() == K::IdentifierPattern)?;
             if let Some(name) = references::key(&head) {
-                if parts.next().is_some() {
+                if written.is_some() {
                     return None;
                 }
                 let input = g.reference_parameter();
                 if params.insert(name, input).is_some() && !shadow {
                     return None;
                 }
+                if !shadow && aliases.iter().any(|(name, _)| params.contains_key(name)) {
+                    return None;
+                }
+                products::bind_aliases(g, params, aliases, input, None);
                 return Some(Ok(input));
             }
             let name = identifier(&head).ok()?;
             if matches!(name.as_str(), "true" | "false") || tokens(&head).count() != 1 {
                 return None;
             }
-            let id = if let Some(ann) = parts.next() {
-                let ty = one(&ann, K::TypeExpression).ok()?;
-                if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
-                    return None;
-                }
+            let id = if let Some(ty) = written {
                 // §4.2. Reuse the input itself, including when the first
                 // occurrence was inside another parameter's nominal head.
                 if let Some(key) = syntax::parameter_variable(&ty) {
@@ -747,6 +759,10 @@ fn bind_parameter(
                     }
                 }
             }
+            if !shadow && aliases.iter().any(|(name, _)| params.contains_key(name)) {
+                return None;
+            }
+            products::bind_aliases(g, params, aliases, id, None);
             id
         }
     };

@@ -988,6 +988,7 @@ enum Endpoint {
 #[derive(Clone)]
 pub(in super::super) struct Parameter {
     name: String,
+    aliases: Vec<String>,
     mode: ParameterMode,
 }
 
@@ -1102,6 +1103,9 @@ impl Driver<'_> {
                 value => return Err(value.incompatible(site, "function")),
             },
         };
+        for name in plan.aliases {
+            env.insert(name, value.clone());
+        }
         if plan.name != "_" {
             env.insert(plan.name, value);
         }
@@ -1109,19 +1113,21 @@ impl Driver<'_> {
     }
 
     fn prepare_parameter(&self, pat: &Node) -> Check<Option<Parameter>> {
-        if let Ok(id) = one(pat, K::IdentifierPattern)
-            && references::key(&id).is_none()
-        {
-            return Ok(Some(Parameter {
-                name: self.binding_name(&id)?,
-                mode: ParameterMode::Plain,
-            }));
+        let Ok(bindings::BindingShape {
+            head: id,
+            annotation,
+            aliases,
+        }) = bindings::BindingShape::read_parameter(pat)
+        else {
+            return Ok(None);
+        };
+        if id.kind() != K::IdentifierPattern {
+            return Ok(None);
         }
-        if let Ok([id, ann]) = children(pat, [K::IdentifierPattern, K::PatternTypeAnnotation])
-            && let Ok(ty) = one(&ann, K::TypeExpression)
-        {
+        let aliases = aliases.into_iter().map(|(name, _)| name).collect();
+        if let Some(ty) = annotation {
             let mode = if rows::annotation(&ty).is_some() {
-                ParameterMode::Computation(ann)
+                ParameterMode::Computation(ty.parent().ok_or_else(|| unsupported(pat))?)
             } else if let Some(arrow) = ty.last_child().filter(|n| n.kind() == K::TypeArrowTail) {
                 let Signature {
                     input,
@@ -1141,13 +1147,25 @@ impl Driver<'_> {
                 } else {
                     ParameterMode::Annotated(ty)
                 };
-                return Ok(Some(Parameter { name, mode }));
+                return Ok(Some(Parameter {
+                    name,
+                    aliases,
+                    mode,
+                }));
             } else {
                 return Ok(None);
             };
             return Ok(Some(Parameter {
                 name: identifier(&id)?,
+                aliases,
                 mode,
+            }));
+        }
+        if references::key(&id).is_none() {
+            return Ok(Some(Parameter {
+                name: self.binding_name(&id)?,
+                aliases,
+                mode: ParameterMode::Plain,
             }));
         }
         Ok(None)

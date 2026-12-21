@@ -87,6 +87,21 @@ def run (floatCheck : F → F → Bool)
 theorem andThen_constant (first : Observation F E R) (last : Unit → Observation F E R) :
     andThen first (fun _ => last ()) = CasePatterns.andThen first last := rfl
 
+/-- An alias changes only the successful binding view, retaining the exact
+subject and the observations of the underlying pattern, even on failure. -/
+theorem run_alias (floatCheck : F → F → Bool)
+    (defaultEval : Bindings F → D → Logged E R (Value F)) (environment : Bindings F)
+    (pattern : Pattern F D) (name : Nat) (subject : Value F) :
+    let child := run floatCheck defaultEval environment pattern subject
+    run floatCheck defaultEval environment (.as pattern name) subject =
+      ⟨child.trace, child.result.map (Option.map (fun bindings => (name, subject) :: bindings))⟩ := by
+  dsimp only
+  cases h : run floatCheck defaultEval environment pattern subject with
+  | mk trace result =>
+    cases result with
+    | error err => simp [run, h, Logged.bind, Except.map]
+    | ok selected => cases selected <;> simp [run, h, Logged.bind, Except.map, success, miss, Logged.ofResult]
+
 /-- The previous evaluator is exactly the environment-independent special
 case, including traces on misses and errors. -/
 theorem run_constant_defaults (floatCheck : F → F → Bool)

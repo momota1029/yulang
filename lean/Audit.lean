@@ -3998,6 +3998,7 @@ run_cmd do
 #print axioms Yulang.MultiOperationPayloadExamples.denied_partial_rejected
 
 #print axioms Yulang.ScopedCasePatterns.run_constant_defaults
+#print axioms Yulang.ScopedCasePatterns.run_alias
 #print axioms Yulang.ScopedCasePatterns.default_present
 #print axioms Yulang.ScopedCasePatterns.default_absent
 #print axioms Yulang.ScopedCasePatterns.andThen_miss

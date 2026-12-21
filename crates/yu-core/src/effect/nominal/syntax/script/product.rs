@@ -822,13 +822,12 @@ impl Driver<'_> {
         site: &Node,
         parameter: bool,
     ) -> Check<()> {
-        let mut parts = pat.children();
-        let first = parts.next().ok_or_else(|| unsupported(pat))?;
-        if let Some(ann) = parts.next() {
-            if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
-                return Err(unsupported(pat));
-            }
-            let ty = one(&ann, K::TypeExpression)?;
+        let bindings::BindingShape {
+            head: first,
+            annotation,
+            aliases,
+        } = bindings::BindingShape::read(pat)?;
+        if let Some(ty) = annotation {
             // An opened parameter variable already has its type from
             // the arrow. A value binding cannot introduce this binder.
             if parameter
@@ -859,6 +858,7 @@ impl Driver<'_> {
                 arg = self.expect(arg, &ty, site)?;
             }
         }
+        let whole = (!aliases.is_empty()).then(|| arg.clone());
         match first.kind() {
             K::IdentifierPattern => {
                 if let Some(name) = references::key(&first) {
@@ -866,35 +866,34 @@ impl Driver<'_> {
                         return Err(mismatch(&first));
                     }
                     env.insert(name, arg);
-                    return Ok(());
-                }
-                let name = self.binding_name(&first)?;
-                if name != "_" {
-                    env.insert(name, arg);
+                } else {
+                    let name = self.binding_name(&first)?;
+                    if name != "_" {
+                        env.insert(name, arg);
+                    }
                 }
             }
             K::ParenthesizedPattern => {
                 if !comma(&first)
                     && let Ok(inner) = one(&first, K::Pattern)
                 {
-                    return self.bind(env, &inner, arg, site);
-                }
-                // A non-returning RHS is below every tuple type. Keep
-                // checking the suffix with bottom at each projection.
-                if matches!(arg, Data::Never(_)) {
+                    self.bind(env, &inner, arg, site)?;
+                } else if matches!(arg, Data::Never(_)) {
+                    // A non-returning RHS is below every tuple type. Keep
+                    // checking the suffix with bottom at each projection.
                     for child in first.children() {
                         self.bind(env, &child, arg.clone(), site)?;
                     }
-                    return Ok(());
-                }
-                let Data::Tuple(items) = arg else {
-                    return Err(mismatch(site));
-                };
-                if first.children().count() != items.len() {
-                    return Err(error(site, Cause::Arity));
-                }
-                for (child, item) in first.children().zip(items.iter()) {
-                    self.bind(env, &child, item.clone(), site)?;
+                } else {
+                    let Data::Tuple(items) = arg else {
+                        return Err(mismatch(site));
+                    };
+                    if first.children().count() != items.len() {
+                        return Err(error(site, Cause::Arity));
+                    }
+                    for (child, item) in first.children().zip(items.iter()) {
+                        self.bind(env, &child, item.clone(), site)?;
+                    }
                 }
             }
             K::RecordPattern => {
@@ -930,6 +929,11 @@ impl Driver<'_> {
                 }
             }
             _ => return Err(unsupported(&first)),
+        }
+        if let Some(whole) = whole {
+            for (name, _) in aliases {
+                env.insert(name, whole.clone());
+            }
         }
         Ok(())
     }

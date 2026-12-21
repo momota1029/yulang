@@ -557,6 +557,16 @@ assert.equal(run("pub bad(x:int) = case x: () -> 7\n0").error.message, "Inconsis
 assert.equal(run("pub bad(x:int) = case x: _ -> 0, () -> 7\n0").error.message, "InconsistentTypes");
 assert.equal(run("pub bad(x:unit) = case x: () if false -> 1, 2 -> 3, _ -> 4\n0").error.message, "InconsistentTypes");
 assert.equal(run("pub bad(x:unit) = case x: () if true -> 7\n0").error.message, "NonExhaustiveCase");
+const irrefutableAliases = run(`pub x as y = {say 1; 3}
+pub ((first, _) as pair) = (x,y + 1)
+(first,pair,x,y)
+{my {a:(p as q), b = {say q; q + 1}} as whole = {a:2,}; (p,q,b,whole)}`);
+assert.equal(irrefutableAliases.error, null);
+assert.deepEqual(irrefutableAliases.roots, ["(3, (3, 4), 3, 3)", "(2, 2, 3, {a: 2})"]);
+assert.equal(irrefutableAliases.stdout, "1\n2\n");
+assert.equal(run("my ((x:int) as y) = true\n(x,y)").error.message, "InconsistentTypes");
+assert.deepEqual(run("our obtain() = saved\npub early = obtain()\npub value as saved = 7\n(early,value,saved)").roots, ["(7, 7, 7)"]);
+
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99

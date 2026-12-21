@@ -475,19 +475,18 @@ fn bind_value(
     stage: Id,
     defaults: &mut Vec<Fallback>,
     actual: Option<Id>,
-    declaration: Option<&Driver<'_>>,
+    declaration: Option<(&Driver<'_>, bool)>,
     mut view: Option<Rc<defaults::BindingPath>>,
 ) -> Option<()> {
-    let mut parts = pat.children();
-    let head = parts.next()?;
+    let bindings::BindingShape {
+        head,
+        annotation,
+        aliases,
+    } = bindings::BindingShape::read(pat).ok()?;
     let mut value = value;
     let mut actual = actual;
-    if let Some(ann) = parts.next() {
-        if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
-            return None;
-        }
-        let d = declaration?;
-        let ty = one(&ann, K::TypeExpression).ok()?;
+    if let Some(ty) = annotation {
+        let (d, _) = declaration?;
         let declared = g.port();
         annotate_value(d, g, declared, &ty, false)?;
         g.note_strict_binding_view(declared, &ty);
@@ -497,10 +496,71 @@ fn bind_value(
         actual = None;
         view = None;
     }
+    bind_head(
+        g,
+        names,
+        &head,
+        value,
+        stage,
+        defaults,
+        actual,
+        declaration,
+        view,
+    )?;
+    bind_aliases(g, names, aliases, value, actual);
+    Some(())
+}
+
+pub(super) fn bind_aliases(
+    g: &mut Graph,
+    names: &mut HashMap<String, Id>,
+    aliases: Vec<(String, Node)>,
+    value: Id,
+    actual: Option<Id>,
+) {
+    for (name, _) in aliases {
+        g.name_projection(value, actual);
+        names.insert(name, value);
+    }
+}
+
+pub(super) fn bind_parameter_head(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    names: &mut HashMap<String, Id>,
+    head: &Node,
+    value: Id,
+    stage: Id,
+    defaults: &mut Vec<Fallback>,
+) -> Option<()> {
+    bind_head(
+        g,
+        names,
+        head,
+        value,
+        stage,
+        defaults,
+        None,
+        Some((d, false)),
+        None,
+    )
+}
+
+fn bind_head(
+    g: &mut Graph,
+    names: &mut HashMap<String, Id>,
+    head: &Node,
+    value: Id,
+    stage: Id,
+    defaults: &mut Vec<Fallback>,
+    actual: Option<Id>,
+    declaration: Option<(&Driver<'_>, bool)>,
+    view: Option<Rc<defaults::BindingPath>>,
+) -> Option<()> {
     let mut fields = Product::new();
     match head.kind() {
-        K::IdentifierPattern if tokens(&head).count() == 1 => {
-            let name = identifier(&head).ok()?;
+        K::IdentifierPattern if tokens(head).count() == 1 => {
+            let name = identifier(head).ok()?;
             if matches!(name.as_str(), "true" | "false") {
                 return None;
             }
@@ -515,8 +575,8 @@ fn bind_value(
                 g.require(value, Bound::UNIT);
                 return Some(());
             }
-            if !syntax::comma(&head)
-                && let Ok(p) = one(&head, K::Pattern)
+            if !syntax::comma(head)
+                && let Ok(p) = one(head, K::Pattern)
             {
                 return bind_value(
                     g,
@@ -580,7 +640,7 @@ fn bind_value(
                 let (bound, field, child) = if let Some(body) =
                     parts.next_if(|n| n.kind() == K::OperatorChain)
                 {
-                    if declaration.is_some() {
+                    if declaration.is_some_and(|(_, track_defaults)| track_defaults) {
                         g.binding_defaults.push(defaults::BindingDefault {
                             value,
                             key: column.clone(),
@@ -703,7 +763,7 @@ impl Source<'_, '_> {
             stage,
             defaults,
             actual,
-            Some(self.d),
+            Some((self.d, true)),
             view,
         )
     }

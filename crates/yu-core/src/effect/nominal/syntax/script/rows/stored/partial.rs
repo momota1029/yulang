@@ -162,7 +162,7 @@ impl Driver<'_> {
         }
         self.stored.pending = Some((
             item.clone(),
-            Some(prefix.name.clone()),
+            vec![prefix.name.clone()],
             cached.scheme.clone(),
         ));
         true
@@ -171,7 +171,8 @@ impl Driver<'_> {
 
 impl Store {
     pub(in super::super) fn remember_prefix(&mut self, item: &Node, prefix: Prefix, graph: &Graph) {
-        if let Some((site, Some(binder), s)) = &mut self.pending
+        if let Some((site, names, s)) = &mut self.pending
+            && let [binder] = names.as_slice()
             && site == item
             && binder == &prefix.name
             && s.captures.is_none()

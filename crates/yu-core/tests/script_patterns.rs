@@ -596,6 +596,115 @@ f(6)"#,
 }
 
 #[test]
+fn irrefutable_aliases_share_the_whole_input_and_the_binding_scope() {
+    let (values, stdout) = run(r#"pub x as y = {say 1; 3}
+pub ((first, _) as pair) = (x, y + 1)
+(first, pair, x, y)
+{my {a:(p as q), b = {say q; q + 1}} as whole = {a:2,}; (p,q,b,whole)}
+(\(n as saved) -> n+saved) 3"#);
+    assert_eq!(values, ["(3, (3, 4), 3, 3)", "(2, 2, 3, {a: 2})", "6"]);
+    assert_eq!(stdout, "1\n2\n");
+
+    let (typed, _) = run(r#"my ((x:float) as y) = 3
+(x, y)
+pub pair (((x,_): (int,int)) as whole) = (x,whole)
+pair (3,4)"#);
+    assert_eq!(typed, ["(3.0, 3)", "(3, (3, 4))"]);
+    for source in [
+        "my ((x:int) as y) = true\n(x,y)",
+        "pub pair (((x,_): (int,int)) as whole) = (x,whole)\npair (true,4)",
+    ] {
+        assert_eq!(
+            compile(source).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn aliases_preserve_scalar_calls_and_width_polymorphism() {
+    let source = r#"our twice((n as saved):int) = n + saved
+our project({a:(first as same)} as whole) = (first + same, whole)
+twice(2)
+twice(5)
+project({a:4,})
+project({a:6,b:true})"#;
+    assert_eq!(
+        run(source).0,
+        ["4", "10", "(8, {a: 4})", "(12, {a: 6, b: true})"]
+    );
+}
+
+#[test]
+fn aliases_of_formals_keep_the_existing_callback_permission() {
+    let setup = r#"act ask:
+    our get: () -> int
+our run(n:int, action:[ask] _) = catch action:
+    ask::get(), k -> k n
+    v -> v
+"#;
+    let exposed = format!(
+        r#"{setup}our invoke(((f: () -> [ask] _) as g)) = run(2, g())
+our z() = ask::get()
+invoke(z)"#
+    );
+    assert_eq!(run(&exposed).0, ["2"]);
+    let protected = format!(
+        r#"{setup}our invoke(f as g) = run(2, g())
+our z() = ask::get()
+run(9, invoke(z))"#
+    );
+    assert_eq!(run(&protected).0, ["9"]);
+}
+
+#[test]
+fn both_names_of_an_alias_are_available_after_initialization() {
+    let early = r#"our obtain() = saved
+pub early = obtain()
+pub value as saved = 7
+(early, value, saved)"#;
+    assert_eq!(run(early).0, ["(7, 7, 7)"]);
+    let stored = r#"our maker(n:int) = \() -> n
+pub original as copy = maker(4)
+(original(), copy())"#;
+    for spelling in [
+        stored.to_owned(),
+        stored.replace("original as copy", "(original as copy)"),
+    ] {
+        let (script, types) = Prelude::standard()
+            .unwrap()
+            .inspect_script(spelling.into())
+            .unwrap();
+        assert_eq!(
+            types,
+            [
+                ("maker".into(), Some("int -> () -> int".into())),
+                ("copy".into(), Some("() -> int".into())),
+                ("original".into(), Some("() -> int".into())),
+            ]
+        );
+        assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["(4, 4)"]);
+    }
+    let linked = r#"mod child:
+    pub x as y = 3
+(child::x, child::y)"#;
+    assert_eq!(run(linked).0, ["(3, 3)"]);
+    let wildcard = r#"mod child:
+    pub _ as _ = 2
+    pub _ as kept = 3
+child::kept"#;
+    assert_eq!(run(wildcard).0, ["3"]);
+    assert!(compile(&format!("{wildcard}\nchild::_")).is_err());
+    let unequal_views = r#"mod child:
+    pub ((x:float) as y) = 3
+(child::x, child::y)"#;
+    assert!(matches!(
+        compile(unequal_views).err().unwrap().cause,
+        Cause::Unsupported(_)
+    ));
+}
+
+#[test]
 fn scalar_annotation_is_a_constraint_not_an_arm_test() {
     assert_eq!(run("case 41:\n    n: int -> n\n    _ -> 0").0, ["41"]);
     assert_eq!(

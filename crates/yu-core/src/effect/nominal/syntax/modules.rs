@@ -1296,28 +1296,40 @@ impl Loader<'_> {
                         self.link.type_alias_names.insert(identifier(&node)?);
                         continue;
                     }
-                    let (head, binder) = if node.kind() != K::BindingStatement {
-                        (node.clone(), node.clone())
+                    let (head, names) = if node.kind() != K::BindingStatement {
+                        (node.clone(), vec![node.clone()])
                     } else {
                         let head = node.first_child().ok_or_else(|| unsupported(&node))?;
                         let pat = one(&head, K::Pattern)?;
-                        let binder = pat
-                            .first_child()
-                            .filter(|n| n.kind() == K::IdentifierPattern)
-                            .ok_or_else(|| unsupported(&pat))?;
-                        (head, binder)
+                        let names = if !function(&node)
+                            && let Some(names) = super::script::scalar_alias_names(&pat)
+                        {
+                            super::binders::distinct(&pat)?;
+                            names
+                        } else {
+                            vec![
+                                pat.first_child()
+                                    .filter(|n| n.kind() == K::IdentifierPattern)
+                                    .ok_or_else(|| unsupported(&pat))?,
+                            ]
+                        };
+                        (head, names)
                     };
-                    let name = identifier(&binder)?;
                     let index = self.link.items.len();
+                    let public = tokens(&head).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
                     let scope = &mut self.link.scopes[id];
-                    Rc::make_mut(&mut scope.local)
-                        .entry(name.clone())
-                        .or_default()
-                        .push(index);
-                    if tokens(&head).any(|t| matches!(t.kind(), K::PubKw | K::OurKw))
-                        && scope.exported.insert(name.clone(), index).is_some()
-                    {
-                        return Err(error(&binder, Cause::Duplicate(name)));
+                    for binder in names {
+                        let name = identifier(&binder)?;
+                        if binder.kind() == K::PatternAliasTail && name == "_" {
+                            continue;
+                        }
+                        Rc::make_mut(&mut scope.local)
+                            .entry(name.clone())
+                            .or_default()
+                            .push(index);
+                        if public && scope.exported.insert(name.clone(), index).is_some() {
+                            return Err(error(&binder, Cause::Duplicate(name)));
+                        }
                     }
                 }
                 K::Manuscript => {

@@ -41,7 +41,7 @@ pub(in super::super) struct Store {
     pub(in super::super) constant_hits: usize,
     bindings: HashMap<usize, Arc<Scheme>>,
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
-    pending: Option<(Node, Option<String>, Arc<Scheme>)>,
+    pending: Option<(Node, Vec<String>, Arc<Scheme>)>,
     slots: Option<dictionaries::Pending>,
     pub(super) lambdas: HashMap<Node, Arc<graph::representations::Bindings>>,
     prefixes: HashMap<partial::PrefixKey, partial::CachedPrefix>,
@@ -76,7 +76,8 @@ fn intern(interfaces: &mut HashMap<flat::Interface, Arc<Scheme>>, s: &mut Arc<Sc
 
 impl Store {
     pub(super) fn quote(&self, item: &Node) -> Option<(&String, &Arc<Scheme>)> {
-        let (site, Some(name), s) = self.pending.as_ref()? else {
+        let (site, names, s) = self.pending.as_ref()?;
+        let [name] = names.as_slice() else {
             return None;
         };
         if site != item || s.elements.is_empty() {
@@ -87,16 +88,16 @@ impl Store {
     }
 
     pub(super) fn reuse_quote(&mut self, item: &Node, name: String, scheme: Arc<Scheme>) {
-        self.pending = Some((item.clone(), Some(name), scheme));
+        self.pending = Some((item.clone(), vec![name], scheme));
     }
 
     pub(in super::super) fn active(&self) -> bool {
         !self.bindings.is_empty()
     }
 
-    pub(super) fn initializer(&mut self, item: &Node, name: Option<String>, scheme: Scheme) {
+    pub(super) fn initializer(&mut self, item: &Node, names: Vec<String>, scheme: Scheme) {
         if item.kind() == K::BindingStatement && matches!(scheme.ty, Ty::Arrow(..)) {
-            self.pending = Some((item.clone(), name, Arc::new(scheme)));
+            self.pending = Some((item.clone(), names, Arc::new(scheme)));
         } else if scheme.captures.is_some() {
             self.uses.push(Arc::new(scheme));
         }
@@ -107,12 +108,12 @@ impl Store {
         if self.pending.as_ref().is_none_or(|(site, ..)| site != node) {
             return;
         }
-        let (_, name, mut scheme) = self.pending.take().unwrap();
-        if value.stored_key().is_none()
-            && let Some(name) = name
-        {
+        let (_, names, mut scheme) = self.pending.take().unwrap();
+        if value.stored_key().is_none() && !names.is_empty() {
             self.note(&scheme);
-            self.values.insert(name, scheme);
+            for name in names {
+                self.values.insert(name, scheme.clone());
+            }
             return;
         }
         if let Some(key) = value.stored_key()
