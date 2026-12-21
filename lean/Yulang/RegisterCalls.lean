@@ -85,6 +85,19 @@ theorem install (key : κ) (inner outer : List (Event κ)) :
     | delimiter id keys =>
       by_cases h : key ∈ keys <;> simp [column, h, ih]
 
+-- Operation columns hold handler ranks. Inserting a boundary moves
+-- the positions at and after the insertion by one. Their ranks and
+-- the values that can be observed at those positions do not change.
+theorem insert_boundary (before after : List α) (edge : α) (i : Nat) :
+    (before ++ [edge] ++ after)[if i < before.length then i else i + 1]? =
+      (before ++ after)[i]? := by
+  by_cases h : i < before.length
+  · rw [ite_eq_left h, List.append_assoc, List.getElem?_append_left h,
+        List.getElem?_append_left h]
+  · rw [ite_eq_right h, List.getElem?_append_right (by simp; omega),
+        List.getElem?_append_right (by omega), List.length_append]
+    simp
+
 -- A shallow cut consumes the whole matching installation. Resuming in
 -- a fresh caller keeps every younger column, even for a different key.
 theorem rebound (key other : κ) (younger caller : List (Event κ))

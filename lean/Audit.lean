@@ -1765,6 +1765,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.label_search
 #print axioms Yulang.RegisterCalls.label_resume
 #print axioms Yulang.RegisterCalls.install
+#print axioms Yulang.RegisterCalls.insert_boundary
 #print axioms Yulang.RegisterCalls.rebound
 #print axioms Yulang.RegisterCalls.refresh
 #print axioms Yulang.RegisterCalls.linear_transfer
