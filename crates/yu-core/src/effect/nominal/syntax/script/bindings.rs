@@ -646,6 +646,11 @@ impl Driver<'_> {
                         v = self.expect(v, t, &body)?;
                     }
                 }
+                // An initializer that does not return creates no location.
+                // Keep its bottom value in scope while checking the suffix.
+                if matches!(v, Data::Never(_)) {
+                    return Ok((name, v));
+                }
                 if alias {
                     if !v.is_reference() {
                         return Err(mismatch(&id));

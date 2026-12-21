@@ -1013,3 +1013,49 @@ fn a_missing_reference_read_is_not_a_literal_or_a_value_name() {
         }
     }
 }
+
+#[test]
+fn a_reference_initializer_that_does_not_return_does_not_create_a_cell() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let lib = Prelude::standard().unwrap();
+    let aborts = r#"pub go() = {
+    my $r = {say "before"; builtin::abort "initializer stopped"}
+    my &alias = &r
+    &alias = {say "after"; 1}
+    $alias
+}
+go()"#;
+    let script = lib.compile_script(aborts.into()).unwrap();
+    let mut stdout = Vec::new();
+    assert!(
+        matches!(script.run(&mut stdout, 128), Err(RunError::Abort(m)) if &*m == "initializer stopped")
+    );
+    assert_eq!(stdout, b"before\n");
+
+    let returns = r#"pub go() = sub:
+    my $r = return 7
+    say "after"
+    $r
+go()"#;
+    let script = lib.compile_script(returns.into()).unwrap();
+    let mut stdout = Vec::new();
+    assert_eq!(script.run(&mut stdout, 128).unwrap(), ["7"]);
+    assert!(stdout.is_empty());
+
+    let live = r#"pub go(aborts:bool) = {
+    my $r:int = if aborts: builtin::abort "initializer stopped" else: 1
+    &r = 2
+    $r
+}
+go(false)"#;
+    let script = lib.compile_script(live.into()).unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["2"]);
+
+    let bad = r#"pub go() = {my $r:int = builtin::abort "initializer stopped"; &r = false; $r}
+0"#;
+    let err = lib.inspect_script(bad.into()).err().unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    let origins = err.origins.unwrap();
+    assert_eq!(&bad[origins.expected.range], "int");
+    assert_eq!(&bad[origins.actual.range], "false");
+}

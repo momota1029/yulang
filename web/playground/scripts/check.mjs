@@ -1329,6 +1329,25 @@ assert.equal(orderedRead.error.message, 'BeforeInitialization("$state")');
 assert.equal(orderedRead.error.start, orderedStart);
 assert.equal(orderedRead.error.end, orderedStart + "$state".length);
 
+const abortingReference = run(`pub go() = {
+    my $r = {say "before"; builtin::abort "initializer stopped"}
+    my &alias = &r
+    &alias = {say "after"; 1}
+    $alias
+}
+go()`);
+assert.equal(abortingReference.error.message, "initializer stopped");
+assert.equal(abortingReference.error.start, null);
+assert.equal(abortingReference.stdout, "before\n");
+const returningReference = run(`pub go() = sub:
+    my $r = return 7
+    say "after"
+    $r
+go()`);
+assert.equal(returningReference.error, null);
+assert.deepEqual(returningReference.roots, ["7"]);
+assert.equal(returningReference.stdout, "");
+
 // Each reinstallation captures a new handler payload. Writing it to a float
 // location converts the value already evaluated by the right-hand side.
 const capturedNumericWrite = String.raw`act feed:

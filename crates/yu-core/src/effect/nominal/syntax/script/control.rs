@@ -388,6 +388,9 @@ impl Driver<'_> {
         if !between.is_empty() && between.iter().all(|t| t.kind() == K::FieldTail) {
             let path = between.iter().map(identifier).collect::<Check<Vec<_>>>()?;
             let value = self.expr(env, &single(tail)?)?;
+            if matches!(target, Data::Never(_)) {
+                return Ok(target);
+            }
             if matches!(value, Data::Never(_)) {
                 return Ok(value);
             }
@@ -415,6 +418,9 @@ impl Driver<'_> {
             _ => return Err(unsupported(site)),
         };
         let new = self.expr(env, &single(tail)?)?;
+        if matches!(target, Data::Never(_)) {
+            return Ok(target);
+        }
         if matches!(new, Data::Never(_)) {
             return Ok(new);
         }

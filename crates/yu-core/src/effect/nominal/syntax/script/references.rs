@@ -382,6 +382,9 @@ impl Driver<'_> {
     }
 
     pub(super) fn read_reference(&mut self, env: &Env, v: &Data, site: &Node) -> Check<Data> {
+        if matches!(v, Data::Never(_)) {
+            return Ok(v.clone());
+        }
         if let Data::Cell(cell) = v {
             return self.read_cell(cell, site);
         }
