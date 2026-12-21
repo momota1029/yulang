@@ -4,6 +4,21 @@ use std::collections::{BTreeMap, VecDeque};
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn build(&mut self, dst: u32, shape: &Product) -> Run<V> {
         match shape {
+            Product::Struct(layout, xs) => {
+                let fields = xs
+                    .slice(self.p)
+                    .iter()
+                    .map(|&x| self.read(x))
+                    .collect::<Run<Vec<_>>>()?;
+                let mobile = fields.iter().any(V::mobile);
+                Ok(V::Struct(
+                    Rc::new(value::Instance {
+                        layout: layout.clone(),
+                        fields,
+                    }),
+                    mobile,
+                ))
+            }
             Product::Tuple(xs) => {
                 let items = xs
                     .slice(self.p)

@@ -78,6 +78,18 @@ impl Driver<'_> {
                 let tag = self.collection_element(&key);
                 let (entry, rule, role, base) =
                     self.attached.select_with(owner, label, &key, site, tag)?;
+                #[cfg(feature = "cps-experiment")]
+                if delegate.is_none()
+                    && let Some(facts) = &mut self.cps
+                {
+                    let selection = match entry {
+                        Method::Field(field) => cps::Selection::Key(field.clone()),
+                        Method::Computed(id) => {
+                            cps::Selection::Method(self.attached.bodies[*id].expr.clone())
+                        }
+                    };
+                    facts.select(site, selection);
+                }
                 let has_needs = !rule.needs.is_empty();
                 // Validate every premise once at the root, even if the
                 // selected member is a constant or a field projection.
@@ -242,6 +254,10 @@ impl Driver<'_> {
             .find(|(label, _)| label.name == method)
             .ok_or_else(|| unsupported(site))?;
         let body = self.attached.bodies[*id].clone();
+        #[cfg(feature = "cps-experiment")]
+        if let Some(facts) = &mut self.cps {
+            facts.select(site, cps::Selection::Method(body.expr.clone()));
+        }
         let height = if body.needs.is_empty() {
             0
         } else {

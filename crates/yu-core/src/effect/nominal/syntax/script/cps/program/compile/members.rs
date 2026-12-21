@@ -1,0 +1,206 @@
+//! §4.4 and §6.4. Use the declaration selected at a source occurrence.
+//! A method entry takes the receiver first. A keyed projection still
+//! takes a second, strict argument even when the body never uses it.
+use super::super::super::Selection;
+use super::*;
+use crate::effect::nominal::syntax::script::attached::DebugPlan;
+use bindings::{Definition, Param};
+use rustc_hash::FxHashSet;
+
+#[derive(Default)]
+pub(super) struct Members {
+    entries: FxHashMap<Node, u32>,
+    keys: FxHashMap<String, u32>,
+    applied: FxHashSet<Node>,
+}
+
+impl Members {
+    pub(super) fn validate(&self, root: &Node, facts: &Facts) -> Check<()> {
+        for site in facts.casts.keys() {
+            if !self.applied.contains(site) && site.ancestors().last().as_ref() == Some(root) {
+                return Err(unsupported(site));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Compiler<'_> {
+    pub(super) fn declare_struct(&mut self, n: &Node) -> Check<()> {
+        let name = identifier(n)?;
+        let facts = self.facts;
+        let shape = facts.shapes.get(&name).ok_or_else(|| unsupported(n))?;
+        let layout = facts.layouts.get(&name).ok_or_else(|| unsupported(n))?;
+        let mut structure = Structure {
+            name: name.as_str().into(),
+            keys: shape
+                .ordered
+                .iter()
+                .map(|(key, _)| Arc::from(key.as_str()))
+                .collect(),
+            positional: shape.positional,
+            debug_via: None,
+            equality: None,
+        };
+        let index = |key: &String| structure.field(key).map_err(|_| unsupported(n));
+        let equality = layout
+            .equality_fields()
+            .map(|keys| keys.iter().map(index).collect::<Check<Vec<_>>>())
+            .transpose()?;
+        if let Some(DebugPlan::Via(key)) = &layout.debug {
+            structure.debug_via = Some(index(key)?);
+        }
+        structure.equality = equality;
+        let arity = if shape.positional {
+            shape.ordered.len()
+        } else {
+            1
+        };
+        if arity == 0 || arity > 64 {
+            return Err(unsupported(n));
+        }
+        let params = (0..arity).map(|_| Param::transparent()).collect::<Vec<_>>();
+        let id = self.reserve(&params);
+        // A single named field can also parse as a colon application.
+        // The constructor's domain, like a record pattern, disambiguates.
+        if !shape.positional {
+            self.p.functions[id as usize].records = 1;
+        }
+        self.bind(&name, Src::Function(id), false);
+        self.function_code(id, &params, None, None, 0, |c| {
+            let dst = c.top;
+            let mut items = Vec::new();
+
+            for (i, (key, ty)) in shape.ordered.iter().enumerate() {
+                if let Some(ty) = ty
+                    && ty.descendants().any(|n| n.kind() == K::TypeArrowTail)
+                {
+                    return Err(unsupported(ty));
+                }
+                let tag = ty.as_ref().and_then(|ty| conversion::shape(facts, ty));
+                if shape.positional {
+                    items.push(c.cast(Src::Local(i as u32 + 1), tag));
+                } else {
+                    c.fields.insert(key.clone());
+                    let value =
+                        c.project(c.top, Src::Local(1), Projection::Named(key.as_str().into()));
+                    let value = c.cast(value, tag);
+                    items.push(value);
+                }
+            }
+            let args = c.args(&items);
+            Ok(c.build(dst, Product::Struct(Arc::new(structure), args)))
+        })?;
+        Ok(())
+    }
+
+    pub(super) fn member_bodies(&mut self, root: &Node) -> Check<()> {
+        let facts = self.facts;
+        let mut keys = Vec::new();
+        let mut bodies = Vec::new();
+        for (site, s) in &facts.selections {
+            match s {
+                Selection::Key(key) if site.ancestors().last().as_ref() == Some(root) => {
+                    keys.push(key.as_str())
+                }
+                Selection::Method(body) => bodies.push(body),
+                _ => (),
+            }
+        }
+        bodies.extend(facts.casts.values().flatten());
+        bodies.sort_by_key(|n| n.text_range().start());
+        keys.sort_unstable();
+        keys.dedup();
+        for key in keys {
+            let params = [Param::name("_"), Param::name("_")];
+            let id = self.reserve(&params);
+            self.members.keys.insert(key.to_string(), id);
+            self.function_code(id, &params, None, None, 0, |c| {
+                Ok(c.project(c.top, Src::Local(1), Projection::Named(key.into())))
+            })?;
+        }
+        let mut pending = Vec::new();
+        for body in bodies {
+            if self.members.entries.contains_key(body)
+                || body.ancestors().last().as_ref() != Some(root)
+            {
+                continue;
+            }
+            let item = body
+                .parent()
+                .and_then(|n| n.parent())
+                .ok_or_else(|| unsupported(body))?;
+            let (params, ty) = match item.kind() {
+                K::BindingStatement => {
+                    let def = Definition::header(facts, &item, true)?;
+                    if &def.body != body {
+                        return Err(unsupported(body));
+                    }
+                    (def.params, def.ty)
+                }
+                K::CastDeclaration => {
+                    let pat = item
+                        .first_child()
+                        .filter(|c| c.kind() == K::CastPattern)
+                        .ok_or_else(|| unsupported(&item))?;
+                    (vec![Param::read(facts, one(&pat, K::Pattern)?)?], None)
+                }
+                _ => return Err(unsupported(body)),
+            };
+            let id = self.reserve(&params);
+            self.members.entries.insert(body.clone(), id);
+            pending.push((id, params, body, ty));
+        }
+        for (id, params, body, ty) in pending {
+            self.function(id, &params, body, None, ty, 0)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn convert(&mut self, site: &Node, dst: u32, x: Src) -> Check<Src> {
+        let Some(body) = self.facts.casts.get(site) else {
+            return Ok(x);
+        };
+        let id = body
+            .as_ref()
+            .and_then(|n| self.members.entries.get(n))
+            .copied()
+            .ok_or_else(|| unsupported(site))?;
+        self.members.applied.insert(site.clone());
+        self.dependency(id);
+        Ok(self.call(dst, Src::Function(id), &[x]))
+    }
+
+    pub(super) fn selected(
+        &mut self,
+        dst: u32,
+        x: Src,
+        site: &Node,
+        args: &[Node],
+        d: usize,
+    ) -> Check<Option<(Src, usize)>> {
+        let id = match self.facts.selections.get(site) {
+            Some(Selection::Mixed) => return Err(unsupported(site)),
+            Some(Selection::Field) => {
+                let projection = Projection::Named(identifier(site)?.into());
+                return Ok(Some((self.project(dst, x, projection), 0)));
+            }
+            Some(Selection::Key(key)) => *self
+                .members
+                .keys
+                .get(key)
+                .ok_or_else(|| unsupported(site))?,
+            Some(Selection::Method(body)) => {
+                let Some(&id) = self.members.entries.get(body) else {
+                    return Ok(None);
+                };
+                id
+            }
+            _ => return Ok(None),
+        };
+        self.dependency(id);
+        let count = expr::application_length(args);
+        let value = self.apply_with(dst, Src::Function(id), Some(x), &args[..count], d)?;
+        Ok(Some((value, count)))
+    }
+}

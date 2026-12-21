@@ -56,7 +56,7 @@ impl Compiler<'_> {
     }
 
     pub(super) fn import_definition(&mut self, owner: Option<&str>, n: &Node) -> Check<()> {
-        let def = Definition::read(n)?;
+        let def = Definition::read(self.facts, n)?;
         let name = match owner {
             Some(family) => format!("{family}::{}", def.name),
             None => def.name.clone(),
@@ -134,7 +134,7 @@ impl Compiler<'_> {
     pub(super) fn with_scope(&mut self, defs: &Node, d: usize) -> Check<()> {
         let block = one(defs, K::IndentedStatementBlock)?;
         for stmt in acts::statements(&block) {
-            let def = Definition::read(&one(&stmt, K::BindingStatement)?)?;
+            let def = Definition::read(self.facts, &one(&stmt, K::BindingStatement)?)?;
             let v = if def.params.is_empty() {
                 let src = self.expr(&def.body, d + 1)?;
                 self.cast(src, def.ty)

@@ -203,6 +203,7 @@ struct Arm {
 #[derive(Clone)]
 struct Tag {
     name: Arc<str>,
+    columns: bool,
     permission: Option<usize>,
 }
 
@@ -224,7 +225,25 @@ enum PathItem {
     Index(Src),
 }
 
+struct Structure {
+    name: Arc<str>,
+    keys: Vec<Arc<str>>,
+    positional: bool,
+    debug_via: Option<usize>,
+    equality: Option<Vec<usize>>,
+}
+
+impl Structure {
+    fn field(&self, name: &str) -> Run<usize> {
+        self.keys
+            .iter()
+            .position(|s| s.as_ref() == name)
+            .ok_or(Invalid)
+    }
+}
+
 enum Product {
+    Struct(Arc<Structure>, Args),
     Tuple(Args),
     List(Vec<(Src, bool)>),
     Record(Vec<(Option<Arc<str>>, Src)>),

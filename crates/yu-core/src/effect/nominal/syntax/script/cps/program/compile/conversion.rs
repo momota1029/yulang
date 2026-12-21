@@ -2,28 +2,34 @@
 //! for an unchosen conditional or a default is not a demand.
 use super::*;
 
-pub(super) fn shape(ty: &Node) -> Option<Shape> {
+pub(super) fn shape(facts: &Facts, ty: &Node) -> Option<Shape> {
     if ty
         .children()
         .any(|n| matches!(n.kind(), K::TypeArrowTail | K::BracketRow))
     {
         return None;
     }
-    domain(ty)
+    domain(facts, ty)
 }
 
-pub(super) fn domain(ty: &Node) -> Option<Shape> {
+pub(super) fn domain(facts: &Facts, ty: &Node) -> Option<Shape> {
     let mut parts = ty.children().filter(|n| n.kind() != K::TypeArrowTail);
     if let Some(child) = parts.next() {
         if parts.next().is_some() {
             return None;
         }
         return match child.kind() {
-            K::TypeApplyArgument if matches!(plain_identifier(ty), Some("array" | "list")) => Some(
-                Shape::List(Arc::new(shape(&one(&child, K::TypeExpression).ok()?)?)),
-            ),
+            K::TypeApplyArgument if matches!(plain_identifier(ty), Some("array" | "list")) => {
+                Some(Shape::List(Arc::new(shape(
+                    facts,
+                    &one(&child, K::TypeExpression).ok()?,
+                )?)))
+            }
             K::ParenthesizedTypeGroup => {
-                let fields = child.children().map(|f| shape(&f)).collect::<Vec<_>>();
+                let fields = child
+                    .children()
+                    .map(|f| shape(facts, &f))
+                    .collect::<Vec<_>>();
                 if fields.len() == 1 && !tokens(&child).any(|t| t.kind() == K::Comma) {
                     fields.into_iter().next()?
                 } else {
@@ -36,7 +42,9 @@ pub(super) fn domain(ty: &Node) -> Option<Shape> {
             _ => None,
         };
     }
-    Base::from_name(plain_identifier(ty)?)
+    facts
+        .aliases
+        .primitive_at(ty, plain_identifier(ty)?)
         .filter(|t| matches!(t, Base::Rat | Base::Float))
         .map(Shape::Number)
 }

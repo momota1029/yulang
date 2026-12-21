@@ -46,8 +46,8 @@ impl Compiler<'_> {
             }
             self.p.parents.push(parent);
             self.p.ports.push(Port {
-                argument: conversion::domain(&sig),
-                reply: conversion::shape(&one(&arrow, K::TypeExpression)?),
+                argument: conversion::domain(self.facts, &sig),
+                reply: conversion::shape(self.facts, &one(&arrow, K::TypeExpression)?),
             });
         }
         self.operations.insert(name.to_string(), family);

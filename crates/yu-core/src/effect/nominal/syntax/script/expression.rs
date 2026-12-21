@@ -1273,6 +1273,18 @@ impl Driver<'_> {
                 return Ok(v);
             }
         }
+        #[cfg(feature = "cps-experiment")]
+        if let Some(facts) = &mut self.cps {
+            let target = match &member {
+                Some(Member::Field(_)) => Some(cps::Selection::Field),
+                Some(Member::Function(f)) => Some(cps::Selection::Method(f.body.clone())),
+                Some(Member::Attached) | None => None,
+                _ => Some(cps::Selection::Other),
+            };
+            if let Some(target) = target {
+                facts.select(t, target);
+            }
+        }
         match member.ok_or_else(|| {
             let scalar = match &v {
                 Data::Scalar(base, _) => Some(*base),

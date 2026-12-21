@@ -63,6 +63,14 @@ impl Compiler<'_> {
         }
         let name = identifier(tail)?;
         match name.as_str() {
+            "debug" => {
+                let idx = self.p.formats.len() as u32;
+                self.p.formats.push(Format {
+                    kind: crate::recursive::branch::format::Kind::Debug,
+                    ..Default::default()
+                });
+                Ok(self.produce(dst, Instr::Format(dst, x, Some(idx))))
+            }
             "show" => Ok(self.produce(dst, Instr::Format(dst, x, None))),
             "say" | "print" | "println" => {
                 self.emit(Instr::Write(x, name != "print"));

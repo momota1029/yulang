@@ -7,6 +7,17 @@ use smallvec::SmallVec;
 
 impl Compiler<'_> {
     pub(super) fn apply(&mut self, dst: u32, f: Src, tails: &[Node], d: usize) -> Check<Src> {
+        self.apply_with(dst, f, None, tails, d)
+    }
+
+    pub(super) fn apply_with(
+        &mut self,
+        dst: u32,
+        f: Src,
+        receiver: Option<Src>,
+        tails: &[Node],
+        d: usize,
+    ) -> Check<Src> {
         let known = match f {
             Src::Function(id) => Some(id as usize),
             Src::Local(0) => self.scopes.last().and_then(|s| s.function),
@@ -17,6 +28,9 @@ impl Compiler<'_> {
             known,
             args: SmallVec::new(),
         };
+        if let Some(x) = receiver {
+            call.push(self, dst, x);
+        }
         for tail in tails {
             if tail.kind() != K::CallTail {
                 for node in expr::arguments(tail)? {
@@ -145,7 +159,18 @@ impl Call {
                 {
                     c.record(&r, d)?
                 }
-                Some(n) => c.expr(&n, d)?,
+                Some(n) => {
+                    let slot = c.top;
+                    let x = c.expr(&n, d)?;
+                    if let Some(site) = n
+                        .parent()
+                        .filter(|p| matches!(p.kind(), K::MlArgument | K::ColonApplicationTail))
+                    {
+                        c.convert(&site, slot, x)?
+                    } else {
+                        x
+                    }
+                }
                 None => Src::Unit,
             }
         } else {

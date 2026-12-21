@@ -15,15 +15,8 @@ pub use program::{Program, Report, RuntimeError};
 #[doc(hidden)]
 pub mod visibility;
 
-// Solved source decisions, keyed by nodes in this surface. No
-// register number, VM instruction or live value crosses this boundary.
-#[derive(Default)]
-pub(super) struct Facts {
-    pub(super) erased: rustc_hash::FxHashMap<Node, u64>,
-    pub(super) calls: rustc_hash::FxHashMap<Node, bool>,
-    pub(super) buffered: rustc_hash::FxHashMap<Node, bool>,
-    pub(super) statements: rustc_hash::FxHashMap<Node, super::bindings::LocalStep>,
-}
+mod facts;
+pub(super) use facts::{Facts, Selection};
 
 pub struct Input {
     /// Checked expression graph. In this dialect every application is

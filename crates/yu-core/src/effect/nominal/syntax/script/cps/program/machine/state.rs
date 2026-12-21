@@ -31,6 +31,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let mut slot = &mut root;
         for (n, step) in steps.iter().enumerate() {
             slot = match step {
+                PathItem::Key(name) if matches!(slot, V::Struct(..)) => {
+                    let V::Struct(data, has) = slot else {
+                        unreachable!()
+                    };
+                    let i = data.layout.field(name)?;
+                    *has |= value.mobile();
+                    &mut Rc::make_mut(data).fields[i]
+                }
                 PathItem::Key(name) => {
                     let V::Record(fields, has) = slot else {
                         return Err(Invalid);

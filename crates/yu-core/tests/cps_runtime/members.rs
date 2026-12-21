@@ -1,0 +1,190 @@
+//! §4 and §6. Resolution belongs to an occurrence. Argument order
+//! and method effects are still part of execution.
+use super::*;
+
+#[test]
+fn the_tour_and_declaration_examples_execute_from_their_sources() {
+    examples(&[
+        "01_struct_with",
+        "11_attached_impl",
+        "12_cast",
+        "playground/data-methods",
+        "playground/tour",
+    ]);
+}
+
+#[test]
+fn fields_can_be_named_like_standard_output_methods() {
+    check(
+        r#"my x={show:7, say:8}
+say: x.show
+say: x.say"#,
+        "7\n8\n",
+    );
+}
+
+#[test]
+fn a_companion_precedes_a_shared_output_method() {
+    check(
+        r#"struct p {a:int} with:
+    our s.say = s.a+1
+say: p {a:3} .say"#,
+        "4\n",
+    );
+}
+
+#[test]
+fn select_the_body_by_receiver_at_each_site() {
+    check(
+        r#"struct x {a:int} with:
+    our p.f = p.a+1
+struct y {a:int} with:
+    our p.f = p.a-1
+my a = x {a:10}
+my b = y {a:10}
+say: (a.f,b.f)"#,
+        "(11, 9)\n",
+    );
+}
+
+#[test]
+fn a_suspended_method_keeps_its_receiver() {
+    check(
+        r#"act ask:
+    our get: () -> int
+struct one {a:int} with:
+    our p.take = p.a + ask::get()
+my p=one {a:2}
+say: catch p.take:
+    ask::get(), k -> k 4 + k 5"#,
+        "13\n",
+    );
+}
+
+#[test]
+fn discarding_a_wider_field_still_evaluates_it() {
+    check(
+        r#"struct p {a:int}
+my b = p {a:1, other: {say 99; 3}}
+say: b.a"#,
+        "99\n1\n",
+    );
+}
+
+#[test]
+fn use_the_solved_destination_of_an_implicit_conversion() {
+    check(
+        r#"struct id {raw:int}
+cast(x: int): id = id {raw:x}
+my f (a:id) = a.raw
+say: f 9"#,
+        "9\n",
+    );
+}
+
+#[test]
+fn aliases_select_the_argument_representation() {
+    check(
+        r#"type t = float
+type point = t
+my f (x:point) = x
+say: f 3"#,
+        "3.0\n",
+    );
+}
+
+#[test]
+fn a_keyed_projection_evaluates_both_keys() {
+    check(
+        r#"role Pick 'container 'key:
+    type value
+    our container.pick: 'key -> value
+
+struct pair 'left 'right { left: 'left, right: 'right } with:
+    impl Pick int:
+        type value = 'left
+        our p.pick _ = p.left
+    impl Pick bool:
+        type value = 'right
+        our p.pick _ = p.right
+my p = pair { left: 10, right: false }
+say: (p.pick ({say 1; 0}), p.pick ({say 2; true}))"#,
+        "1\n2\n(10, false)\n",
+    );
+}
+
+#[test]
+fn method_values_preserve_partial_application() {
+    check(
+        r#"struct p {x:int} with:
+    our a.plus n = a.x+n
+my k = p {x:2} .plus
+say: k 3"#,
+        "5\n",
+    );
+}
+
+#[test]
+fn tuple_constructors_preserve_positional_fields() {
+    check(
+        r#"struct pair(int,str)
+my p=pair(3,"four")
+say p.0
+say p.1"#,
+        "3\nfour\n",
+    );
+}
+
+#[test]
+fn multiple_columns_are_distinct_from_one_tuple_argument() {
+    check(
+        r#"enum packet:
+    pair int int
+say: case packet::pair 3 4:
+    packet::pair(x,y) -> x+y
+say: packet::pair 1 2
+say: ok (1,2)"#,
+        "7\npair 1 2\nok (1, 2)\n",
+    );
+}
+
+#[test]
+fn nested_constructors_observe_only_exposed_spaces() {
+    check(
+        r#"say: just (just 3)
+say: just (ok (just 3))"#,
+        "just(just 3)\njust ok(just 3)\n",
+    );
+}
+
+#[test]
+fn only_the_selected_participating_fields_are_compared() {
+    check(
+        r#"struct point { x:int, y:int } derives Eq
+say: point {x:1, y:2} == point {x:1, y:3}"#,
+        "false\n",
+    );
+}
+
+#[test]
+fn structural_debug_keeps_the_declaration_order() {
+    check(
+        r#"struct point { z: str, a: int } derives Debug
+my p = point { a: 2, z: "hi" }
+say p.debug
+say: just p
+say: (just 1).debug"#,
+        "point { z: \"hi\", a: 2 }\njust(point { z: \"hi\", a: 2 })\nopt::just 1\n",
+    );
+}
+
+#[test]
+fn debug_can_delegate_to_another_constructor() {
+    check(
+        r#"struct box { value:opt int, ignored:int } derives Debug via value
+my wrap b = box {value:(if b: opt::just 7 else: opt::nil),ignored:0}
+say: ok (wrap true)
+say: ok (wrap false)"#,
+        "ok(just 7)\nok nil\n",
+    );
+}

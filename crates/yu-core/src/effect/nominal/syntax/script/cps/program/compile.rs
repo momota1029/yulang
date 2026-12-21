@@ -22,6 +22,7 @@ mod conversion;
 mod effects;
 mod expr;
 mod library;
+mod members;
 mod patterns;
 mod products;
 mod variants;
@@ -33,12 +34,14 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
         marker: None,
         library: library::Imports::default(),
         p: Program::default(),
+        members: members::Members::default(),
         names: FxHashMap::default(),
         bound: Vec::new(),
         scopes: vec![Scope::default()],
         operations: FxHashMap::default(),
         families: FxHashMap::default(),
         variant_rows: FxHashMap::default(),
+        constructors: FxHashMap::default(),
         variants: FxHashMap::default(),
         control: FxHashMap::default(),
         fields: rustc_hash::FxHashSet::default(),
@@ -51,6 +54,7 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
     c.module(root)?;
     c.emit(Instr::End);
     c.library_bodies()?;
+    c.members.validate(root, facts)?;
     c.views.solve(&mut c.p);
     for (key, site) in c.projections {
         if !c.fields.contains(&key) {
@@ -98,6 +102,7 @@ struct Compiler<'a> {
     lib: &'a Prelude,
     facts: &'a Facts,
     marker: Option<(Node, Binding)>,
+    members: members::Members,
     library: library::Imports,
     p: Program,
     names: FxHashMap<String, Vec<Binding>>,
@@ -106,6 +111,7 @@ struct Compiler<'a> {
     operations: FxHashMap<String, FxHashMap<String, usize>>,
     families: FxHashMap<String, u64>,
     variant_rows: FxHashMap<String, usize>,
+    constructors: FxHashMap<String, u32>,
     variants: FxHashMap<String, FxHashMap<String, bool>>,
     control: FxHashMap<Control, usize>,
     top: u32,

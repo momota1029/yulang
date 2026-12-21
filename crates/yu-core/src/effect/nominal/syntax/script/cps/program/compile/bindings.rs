@@ -19,7 +19,13 @@ pub(super) struct Param {
 }
 
 impl Param {
-    fn name(name: &str) -> Self {
+    pub(super) fn transparent() -> Self {
+        let mut p = Self::name("_");
+        p.visible.push("_".into());
+        p
+    }
+
+    pub(super) fn name(name: &str) -> Self {
         Self {
             name: name.into(),
             delayed: false,
@@ -29,7 +35,7 @@ impl Param {
         }
     }
 
-    fn read(node: Node) -> Check<Self> {
+    pub(super) fn read(facts: &Facts, node: Node) -> Check<Self> {
         if let Ok(g) = one(&node, K::ParenthesizedPattern)
             && acts::empty_call(&g).is_ok()
         {
@@ -52,7 +58,7 @@ impl Param {
                 return Err(unsupported(&ann));
             }
             let ty = one(&ann, K::TypeExpression)?;
-            param.ty = conversion::shape(&ty);
+            param.ty = conversion::shape(facts, &ty);
             // The evaluation row of a computation and the codomain
             // row of a callback are the two sites that grant access.
             let row = ty
@@ -75,7 +81,11 @@ impl Param {
 }
 
 impl Definition {
-    pub(super) fn read(item: &Node) -> Check<Self> {
+    pub(super) fn read(facts: &Facts, item: &Node) -> Check<Self> {
+        Self::header(facts, item, false)
+    }
+
+    pub(super) fn header(facts: &Facts, item: &Node, method: bool) -> Check<Self> {
         let [header, rhs] = children(item, [K::BindingHeader, K::BindingBody])?;
         let pattern = one(&header, K::Pattern)?;
         let mut parts = pattern.children();
@@ -87,6 +97,16 @@ impl Definition {
         };
         let mut ty = None;
         let mut params = Vec::new();
+        if method {
+            if pattern.is_some()
+                || !parts
+                    .next()
+                    .is_some_and(|n| n.kind() == K::PatternFieldTail)
+            {
+                return Err(unsupported(&header));
+            }
+            params.push(Param::name(&name));
+        }
         for part in parts {
             match part.kind() {
                 K::PatternMlApplicationTail | K::PatternCallTail => {
@@ -97,11 +117,13 @@ impl Definition {
                             if arg.kind() != K::Pattern {
                                 return Err(unsupported(&arg));
                             }
-                            params.push(Param::read(arg)?);
+                            params.push(Param::read(facts, arg)?);
                         }
                     }
                 }
-                K::PatternTypeAnnotation => ty = conversion::shape(&one(&part, K::TypeExpression)?),
+                K::PatternTypeAnnotation => {
+                    ty = conversion::shape(facts, &one(&part, K::TypeExpression)?)
+                }
                 _ => return Err(unsupported(&part)),
             }
         }
@@ -173,8 +195,13 @@ impl Compiler<'_> {
             match n.kind() {
                 K::ActDeclaration => self.declare(&n)?,
                 K::EnumDeclaration => self.declare_enum(&n)?,
+                K::StructDeclaration => self.declare_struct(&n)?,
+                K::TypeDeclaration
+                | K::RoleDeclaration
+                | K::ImplDeclaration
+                | K::CastDeclaration => (),
                 K::BindingStatement => {
-                    let def = Definition::read(&n)?;
+                    let def = Definition::read(self.facts, &n)?;
                     if let Some(p) = def.pattern {
                         items.push(Item::Pattern(p, def.body));
                         continue;
@@ -225,6 +252,7 @@ impl Compiler<'_> {
             }
         }
         self.link_conditions(root)?;
+        self.member_bodies(root)?;
         let mut fixed = 0;
         for item in items {
             match item {
@@ -391,7 +419,7 @@ impl Compiler<'_> {
         self.function_code(id, &[], None, None, d, body)
     }
 
-    fn function_code(
+    pub(super) fn function_code(
         &mut self,
         id: u32,
         params: &[Param],
@@ -447,7 +475,7 @@ impl Compiler<'_> {
         for param in lambda::parameters(node) {
             params.push(match param {
                 lambda::Parameter::Name(token) => Param::name(token.text()),
-                lambda::Parameter::Pattern(n) => Param::read(n)?,
+                lambda::Parameter::Pattern(n) => Param::read(self.facts, n)?,
             });
         }
         if params.is_empty() || params.len() > 64 || params.iter().any(|p| p.delayed) {
@@ -500,7 +528,7 @@ impl Compiler<'_> {
                 LocalStep::Value(item) | LocalStep::Functions(item) | LocalStep::Expr(item) => item,
             };
             if item.kind() == K::BindingStatement {
-                let def = Definition::read(&item)?;
+                let def = Definition::read(self.facts, &item)?;
                 let src = if def.params.is_empty() {
                     let x = self.expr(&def.body, d + 1)?;
                     self.cast(x, def.ty)

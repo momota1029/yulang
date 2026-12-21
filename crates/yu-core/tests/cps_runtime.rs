@@ -673,3 +673,6 @@ say: rec (ask::get()+10)"#,
     );
     assert_eq!((t.resumes, t.forced_resumes), (2, 1));
 }
+
+#[path = "cps_runtime/members.rs"]
+mod members;

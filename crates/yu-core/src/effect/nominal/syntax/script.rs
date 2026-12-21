@@ -595,6 +595,10 @@ impl Prelude {
                 })
         };
         let mut d = self.script_driver(imports)?;
+        #[cfg(feature = "cps-experiment")]
+        if matches!(report, Some(Inspection::Cps(_))) {
+            d.cps = Some(Box::default());
+        }
         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
         if imports("std::text::parse") {
             d.load_parse()?;
@@ -1134,24 +1138,7 @@ impl Prelude {
             }
             #[cfg(feature = "cps-experiment")]
             Some(Inspection::Cps(facts)) => {
-                for f in d.globals.names.values().filter_map(Data::row_definition) {
-                    if let Some(scheme) = &f.scheme
-                        && scheme.args.len() <= 64
-                    {
-                        let mut erased = 0;
-                        for (i, arg) in scheme.args.iter().enumerate() {
-                            if arg.live().is_none()
-                                && !matches!(scheme.result,poly::Slot::Variable(j) if j==i)
-                            {
-                                erased |= 1u64 << i;
-                            }
-                        }
-                        facts.erased.insert(f.body.clone(), erased);
-                    }
-                }
-                facts.calls = std::mem::take(&mut d.call_plans);
-                facts.buffered = std::mem::take(&mut d.buffered_plans);
-                facts.statements = std::mem::take(&mut d.statements);
+                *facts = cps::Facts::finish(&mut d);
                 None
             }
             Some(Inspection::Public(types)) => Some(types),
@@ -1319,6 +1306,8 @@ enum Event {
 type Casts = HashMap<String, HashMap<String, (String, Node)>>;
 
 struct Driver<'a> {
+    #[cfg(feature = "cps-experiment")]
+    cps: Option<Box<cps::Facts>>,
     #[cfg(test)]
     prerequisite_reports: Vec<String>,
     #[cfg(test)]

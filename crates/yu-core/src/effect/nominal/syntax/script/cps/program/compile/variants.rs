@@ -28,6 +28,22 @@ impl Compiler<'_> {
                         let id = self.permission(&names);
                         self.variant_rows.insert(qualified(Some(&owner), &name), id);
                     }
+                    let types = part.children().collect::<Vec<_>>();
+                    if types.len() > 1
+                        || types
+                            .first()
+                            .is_some_and(|ty| conversion::shape(self.facts, ty).is_some())
+                    {
+                        if types.len() > 64
+                            || types.iter().any(|ty| {
+                                ty.kind() != K::TypeExpression
+                                    || ty.descendants().any(|n| n.kind() == K::TypeArrowTail)
+                            })
+                        {
+                            return Err(unsupported(&part));
+                        }
+                        self.product_constructor(qualified(Some(&owner), &name), &types)?;
+                    }
                     self.variants
                         .entry(owner.clone())
                         .or_default()
@@ -56,11 +72,49 @@ impl Compiler<'_> {
         }
     }
 
+    fn product_constructor(&mut self, name: String, types: &[Node]) -> Check<()> {
+        let params = types
+            .iter()
+            .map(|_| bindings::Param::transparent())
+            .collect::<Vec<_>>();
+        let id = self.reserve(&params);
+        let tag = self.p.tags.len() as u32;
+        self.p.tags.push(Tag {
+            name: name.as_str().into(),
+            columns: types.len() > 1,
+            permission: None,
+        });
+        self.constructors.insert(name, id);
+        self.function_code(id, &params, None, None, 0, |c| {
+            let dst = c.top;
+            let xs = types
+                .iter()
+                .enumerate()
+                .map(|(i, ty)| {
+                    let target = conversion::shape(c.facts, ty);
+                    c.cast(Src::Local(i as u32 + 1), target)
+                })
+                .collect::<Vec<_>>();
+            let x = if let &[x] = xs.as_slice() {
+                x
+            } else {
+                let args = c.args(&xs);
+                c.build(dst, Product::Tuple(args))
+            };
+            Ok(c.produce(dst, Instr::Tag(dst, tag, Some(x))))
+        })?;
+        Ok(())
+    }
+
     pub(super) fn constructor(&mut self, name: &str, unary: bool) -> Src {
+        if let Some(&id) = self.constructors.get(name) {
+            return Src::Function(id);
+        }
         let id = self.p.tags.len() as u32;
         self.p.tags.push(Tag {
             name: name.into(),
             permission: self.variant_rows.get(name).copied(),
+            columns: false,
         });
         if unary {
             Src::Constructor(id)
@@ -103,18 +157,30 @@ impl Compiler<'_> {
         let test = self.project(top, x, Projection::Tag(name.into()));
         fail.push(self.emit(Instr::Unless(test, 0)));
         self.top = top;
-        if let Some(tail) = parts.next() {
+        let mut patterns = Vec::new();
+        for tail in parts {
             if !matches!(
                 tail.kind(),
                 K::PatternCallTail | K::PatternMlApplicationTail
-            ) || parts.next().is_some()
-            {
+            ) {
                 return Err(unsupported(&tail));
             }
+            for pat in tail.children() {
+                if pat.kind() != K::Pattern {
+                    return Err(unsupported(&pat));
+                }
+                patterns.push(pat);
+            }
+        }
+        if !patterns.is_empty() {
             let payload = self.project(self.top, x, Projection::Payload);
-            if acts::empty_call(&tail).is_err() {
-                let pat = one(&tail, K::Pattern)?;
-                self.pattern(&pat, payload, fail, d + 1)?;
+            for (i, pat) in patterns.iter().enumerate() {
+                let value = if patterns.len() == 1 {
+                    payload
+                } else {
+                    self.project(self.top, payload, Projection::Item(i))
+                };
+                self.pattern(pat, value, fail, d + 1)?;
             }
         }
         Ok(true)

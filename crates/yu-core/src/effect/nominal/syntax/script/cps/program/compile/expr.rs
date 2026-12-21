@@ -4,8 +4,26 @@ use super::*;
 use crate::effect::nominal::syntax::script::record_literal;
 use condition::{Group, Tree};
 
+pub(super) fn application_length(tails: &[Node]) -> usize {
+    tails
+        .iter()
+        .take_while(|t| {
+            matches!(
+                t.kind(),
+                K::MlArgument | K::ColonApplicationTail | K::CallTail
+            )
+        })
+        .count()
+}
+
 impl Compiler<'_> {
     pub(super) fn expr(&mut self, n: &Node, d: usize) -> Check<Src> {
+        let dst = self.top;
+        let x = self.unconverted(n, d)?;
+        self.convert(n, dst, x)
+    }
+
+    fn unconverted(&mut self, n: &Node, d: usize) -> Check<Src> {
         if d >= 96 {
             return Err(unsupported(n));
         }
@@ -252,6 +270,11 @@ impl Compiler<'_> {
                 f = self.produce(dst, Instr::Index(dst, f, i));
                 tails = rest;
             } else if tail.kind() == K::FieldTail {
+                if let Some((value, count)) = self.selected(dst, f, tail, rest, d)? {
+                    f = value;
+                    tails = &rest[count..];
+                    continue;
+                }
                 match identifier(tail).ok().as_deref() {
                     Some(method @ ("fold" | "map")) if !rest.is_empty() => {
                         let (value, n) = self.traverse(dst, f, method, rest, d)?;
@@ -264,15 +287,7 @@ impl Compiler<'_> {
                     }
                 }
             } else {
-                let count = tails
-                    .iter()
-                    .take_while(|t| {
-                        matches!(
-                            t.kind(),
-                            K::MlArgument | K::ColonApplicationTail | K::CallTail
-                        )
-                    })
-                    .count();
+                let count = application_length(tails);
                 if count == 0 {
                     return Err(unsupported(tail));
                 }
@@ -284,7 +299,7 @@ impl Compiler<'_> {
     }
 
     pub(super) fn literal(&mut self, chain: &Node) -> Check<Option<Src>> {
-        if chain.kind() != K::OperatorChain {
+        if chain.kind() != K::OperatorChain || self.facts.casts.contains_key(chain) {
             return Ok(None);
         }
         let Some(n) = chain.first_child().filter(|n| n.next_sibling().is_none()) else {

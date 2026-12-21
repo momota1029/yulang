@@ -31,6 +31,7 @@ impl V {
 
     pub(in super::super) fn len(&self) -> Run<usize> {
         match self {
+            Self::Struct(data, _) => Ok(data.fields.len()),
             Self::Tuple(xs, _) => Ok(xs.len()),
             Self::List(skip, data) => Ok(data.len() - *skip as usize),
             _ => Err(Invalid),
@@ -39,6 +40,7 @@ impl V {
 
     pub(in super::super) fn at(&self, pos: usize) -> Run<V> {
         match self {
+            Self::Struct(data, _) => data.fields.get(pos).cloned().ok_or(Invalid),
             Self::Tuple(xs, _) => xs.get(pos).cloned().ok_or(Invalid),
             Self::List(skip, data) => data.get((*skip as usize).checked_add(pos).ok_or(Invalid)?),
             _ => Err(Invalid),
@@ -85,6 +87,12 @@ impl V {
                 }
                 let items = (start..end).map(|i| xs.get(i)).collect::<Run<_>>()?;
                 Ok(Self::flat(items))
+            }
+            (Projection::Named(name), Self::Struct(data, _)) => {
+                Ok(data.fields[data.layout.field(name)?].clone())
+            }
+            (Projection::Has(name), Self::Struct(data, _)) => {
+                Ok(Self::Bit(data.layout.field(name).is_ok()))
             }
             (Projection::Named(name), Self::Record(r, _)) => r.get(name).cloned().ok_or(Invalid),
             (Projection::Has(name), Self::Record(r, _)) => Ok(Self::Bit(r.contains_key(name))),
@@ -170,6 +178,16 @@ impl V {
     pub(super) fn equal(&self, other: &Self) -> Run<bool> {
         let same = |x: &V, y: &V| binary(Arithmetic::Eq, x.clone(), y.clone())?.bit();
         match (self, other) {
+            (Self::Struct(a, _), Self::Struct(b, _)) => {
+                if !Arc::ptr_eq(&a.layout, &b.layout) {
+                    return Ok(false);
+                }
+                for &i in a.layout.equality.as_ref().ok_or(Invalid)? {
+                    if !same(&a.fields[i], &b.fields[i])? {
+                        return Ok(false);
+                    }
+                }
+            }
             (Self::Record(a, _), Self::Record(b, _)) => {
                 if a.len() != b.len() {
                     return Ok(false);
@@ -196,70 +214,6 @@ impl V {
             }
         }
         Ok(true)
-    }
-
-    pub(super) fn render_product(&self, out: &mut impl std::fmt::Write, quoted: bool) -> Run<()> {
-        let put = |r: std::fmt::Result| r.map_err(|_| Invalid);
-        match self {
-            Self::Tuple(..) | Self::List(..) => {
-                let tuple = matches!(self, Self::Tuple(..));
-                let n = self.len()?;
-                put(out.write_char(if tuple { '(' } else { '[' }))?;
-                for i in 0..n {
-                    if i != 0 {
-                        put(out.write_str(", "))?;
-                    }
-                    self.at(i)?.render(out, quoted)?;
-                }
-                if tuple && n == 1 {
-                    put(out.write_char(','))?;
-                }
-                put(out.write_char(if tuple { ')' } else { ']' }))
-            }
-            Self::Variant(tag, _) => {
-                put(out.write_str(tag.0.name.rsplit("::").next().ok_or(Invalid)?))?;
-                if let Some(x) = &tag.1 {
-                    put(out.write_char(' '))?;
-                    x.render(out, true)?;
-                }
-                Ok(())
-            }
-            Self::Record(fields, _) => {
-                put(out.write_char('{'))?;
-                for (i, (key, x)) in fields.iter().enumerate() {
-                    if i != 0 {
-                        put(out.write_str(", "))?;
-                    }
-                    put(write!(out, "{key}: "))?;
-                    x.render(out, true)?;
-                }
-                put(out.write_char('}'))
-            }
-            Self::Range(span) => {
-                let Some(end) = &span.end else {
-                    return if span.exclude {
-                        put(write!(
-                            out,
-                            "within (excluded {}, unbounded)",
-                            &span.first - 1
-                        ))
-                    } else {
-                        put(write!(out, "within (included {}, unbounded)", span.first))
-                    };
-                };
-                let limit = if span.inclusive {
-                    "included"
-                } else {
-                    "excluded"
-                };
-                put(write!(
-                    out,
-                    "within (included {}, {limit} {end})",
-                    span.first
-                ))
-            }
-            _ => Err(Invalid),
-        }
     }
 }
 

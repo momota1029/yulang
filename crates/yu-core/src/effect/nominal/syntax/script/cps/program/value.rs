@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 mod products;
+mod render;
+use crate::effect::nominal::syntax::script::product::Rendering;
 mod text;
 
 #[derive(Clone)]
@@ -18,6 +20,7 @@ pub(super) enum V {
     Bit(bool),
     Scalar(Rc<Value>),
     Tuple(Rc<Vec<V>>, bool),
+    Struct(Rc<Instance>, bool),
     List(u32, Rc<Sequence>),
     Record(Rc<BTreeMap<Arc<str>, V>>, bool),
     Range(Rc<Interval>),
@@ -98,6 +101,12 @@ pub(super) struct Interval {
     pub inclusive: bool,
 }
 
+#[derive(Clone)]
+pub(super) struct Instance {
+    pub layout: Arc<Structure>,
+    pub fields: Vec<V>,
+}
+
 pub(super) struct Closure {
     pub function: u32,
     pub captures: smallvec::SmallVec<[V; 2]>,
@@ -148,36 +157,6 @@ impl V {
             Self::Bit(b) => Ok(b),
             _ => Err(Invalid),
         }
-    }
-
-    pub fn show(&self, out: &mut impl std::fmt::Write) -> Run<()> {
-        self.render(out, false)
-    }
-
-    fn render(&self, out: &mut impl std::fmt::Write, quoted: bool) -> Run<()> {
-        match self {
-            Self::Small(i) => write!(out, "{i}"),
-            Self::Bit(b) => write!(out, "{b}"),
-            Self::Scalar(v) if quoted && matches!(v.as_ref(), Value::Text(_)) => {
-                let Value::Text(s) = v.as_ref() else {
-                    return Err(Invalid);
-                };
-                write!(out, "{s:?}")
-            }
-            Self::Scalar(v) => write!(out, "{v}"),
-            Self::Unit => out.write_str("()"),
-            _ => return self.render_product(out, quoted),
-        }
-        .map_err(|_| Invalid)
-    }
-
-    pub fn display(self, spec: Option<&Format>) -> Run<Self> {
-        if let Some(spec) = spec {
-            return Ok(Self::pack(spec.render(&self.scalar()?).ok_or(Invalid)?));
-        }
-        let mut s = String::new();
-        self.show(&mut s)?;
-        Ok(Self::pack(Value::Text(s.into())))
     }
 
     pub fn delayed(&self, p: &Program) -> bool {
@@ -276,7 +255,10 @@ impl V {
             | Self::Crossed(_)
             | Self::Partial(_)
             | Self::Operation(_) => true,
-            Self::Tuple(_, has) | Self::Record(_, has) | Self::Variant(_, has) => *has,
+            Self::Struct(_, has)
+            | Self::Tuple(_, has)
+            | Self::Record(_, has)
+            | Self::Variant(_, has) => *has,
             Self::List(skip, xs) => !xs.kind().plain() && xs.len() > *skip as usize,
             _ => false,
         }
@@ -297,6 +279,10 @@ impl V {
         let step = |v: &mut V| *v = std::mem::replace(v, Self::Unit).cross(t, entering);
         match self {
             Self::Crossed(pair) if pair.0 == t.inverse() => Rc::unwrap_or_clone(pair).1,
+            Self::Struct(mut data, _) => {
+                Rc::make_mut(&mut data).fields.iter_mut().for_each(step);
+                Self::Struct(data, true)
+            }
             Self::Tuple(mut xs, _) => {
                 Rc::make_mut(&mut xs).iter_mut().for_each(step);
                 Self::Tuple(xs, true)
@@ -355,6 +341,7 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
         (V::Unit, V::Unit, Eq) => Ok(V::Bit(true)),
         (V::List(..), V::List(..), Add) => x.append(y),
         (V::List(..), V::List(..), Eq)
+        | (V::Struct(..), V::Struct(..), Eq)
         | (V::Tuple(..), V::Tuple(..), Eq)
         | (V::Record(..), V::Record(..), Eq) => x.equal(&y).map(V::Bit),
         _ => wide(op, x.scalar()?, y.scalar()?),
