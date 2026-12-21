@@ -401,6 +401,10 @@ impl Driver<'_> {
                 .get(tail)
                 .copied()
                 .or_else(|| self.written_field_center(&target, between));
+            #[cfg(feature = "cps-experiment")]
+            if let Some(capture) = &mut self.cps {
+                capture.assignment(tail,base);
+            }
             let value = if let Some(base @ (Base::Rat | Base::Float)) = base {
                 self.reference_value(value, base, site)?
             } else {

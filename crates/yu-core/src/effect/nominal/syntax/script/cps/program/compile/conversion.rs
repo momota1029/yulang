@@ -83,26 +83,33 @@ impl Compiler<'_> {
             .children()
             .filter(|n| !matches!(n.kind(), K::TypeArrowTail | K::BracketRow));
         let Some(group) = parts.next() else {
+            let row = ty.first_child().is_some_and(|x| x.kind() == K::BracketRow);
+            if let Some(record) = self.facts.types.aliases.record(ty, row) {
+                return self.record_view(&record, depth);
+            }
             return Ok(plain_identifier(ty)
-                .and_then(|name| self.facts.aliases.primitive_at(ty, name))
+                .and_then(|name| self.facts.types.aliases.primitive_at(ty, name))
                 .filter(|t| matches!(t, Base::Rat | Base::Float))
                 .map(Shape::Number));
         };
+        if group.kind() == K::TypeApplyArgument {
+            let Some(name) = plain_identifier(ty) else {
+                return Ok(None);
+            };
+            let mut args = Vec::new();
+            for arg in std::iter::once(group).chain(parts) {
+                if arg.kind() != K::TypeApplyArgument {
+                    return Ok(None);
+                }
+                args.push(self.argument_shape(&one(&arg, K::TypeExpression)?, depth + 1)?);
+            }
+            return Ok(self.applied(name, args));
+        }
         if parts.next().is_some() {
             return Ok(None);
         }
-        if group.kind() == K::TypeApplyArgument {
-            let arg = one(&group, K::TypeExpression)?;
-            return Ok(match plain_identifier(ty) {
-                Some("array" | "list") => self
-                    .argument_shape(&arg, depth + 1)?
-                    .map(|s| Shape::List(Arc::new(s))),
-                Some("vec" | "mat") => match self.argument_shape(&arg, depth + 1)? {
-                    Some(Shape::Number(t)) => Some(Shape::Dense(t)),
-                    _ => None,
-                },
-                _ => None,
-            });
+        if group.kind() == K::NamedRecordType {
+            return self.record_view(&group, depth);
         }
         if group.kind() != K::ParenthesizedTypeGroup {
             return Ok(None);
@@ -169,5 +176,75 @@ impl Compiler<'_> {
         };
         let names = bindings::visible(&row)?;
         Ok(Some(self.permission(&names)))
+    }
+}
+
+impl Compiler<'_> {
+    fn record_view(&mut self, group: &Node, depth: usize) -> Check<Option<Shape>> {
+        use crate::effect::nominal::syntax::script::product::field_name;
+        let mut fields = Vec::new();
+        for field in group.children() {
+            if field.kind() == K::NamedRecordTypeClose {
+                break;
+            }
+            if field.kind() != K::TypeRecordField {
+                return Err(unsupported(&field));
+            }
+            let (name, optional) = field_name(&field)?;
+            let ty = one(&field, K::TypeExpression)?;
+            fields.push(Field {
+                name: name.into(),
+                optional,
+                shape: self.argument_shape(&ty, depth + 1)?,
+            });
+        }
+        // The annotation can also narrow the set of visible keys.
+        Ok(Some(Shape::Record(fields.into())))
+    }
+
+    fn applied(&self, name: &str, args: Vec<Option<Shape>>) -> Option<Shape> {
+        if args.iter().all(Option::is_none) {
+            return None;
+        }
+        if let Some(shape) = self.facts.shapes.get(name) {
+            let fields = shape
+                .ordered
+                .iter()
+                .map(|(key, ty)| {
+                    if ty.is_some() {
+                        return None;
+                    }
+                    args.get(shape.parameter_index(key).ok()?)?.clone()
+                })
+                .collect::<Vec<_>>();
+            return fields
+                .iter()
+                .any(Option::is_some)
+                .then(|| Shape::Structure(fields.into()));
+        }
+        let mut tags = Vec::new();
+        let mut add = |label: &str, index: usize| {
+            if let Some(Some(shape)) = args.get(index) {
+                tags.push((Arc::from(format!("{name}::{label}")), shape.clone()));
+            }
+        };
+        match (name, args.as_slice()) {
+            ("array" | "list", [Some(item)]) => return Some(Shape::List(Arc::new(item.clone()))),
+            ("vec" | "mat", [Some(Shape::Number(t))]) => return Some(Shape::Dense(*t)),
+            ("result", [_, _]) if !self.variants.contains_key(name) => {
+                add("ok", 0);
+                add("err", 1);
+            }
+            ("opt", [_]) if !self.variants.contains_key(name) => add("just", 0),
+            _ => {
+                let scope = &self.facts.types;
+                for (label, column) in scope.result_layout(scope.owner(name)?).variants {
+                    if let Some(i) = column.checked_sub(1) {
+                        add(&label, i);
+                    }
+                }
+            }
+        }
+        (!tags.is_empty()).then(|| Shape::Variant(tags.into()))
     }
 }

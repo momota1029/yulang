@@ -212,11 +212,21 @@ struct Tag {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Shape {
+    Record(Arc<[Field]>),
+    Variant(Arc<[(Arc<str>, Shape)]>),
+    Structure(Arc<[Option<Shape>]>),
     Callback(u32),
     Number(Base),
     Dense(Base),
     List(Arc<Shape>),
     Tuple(Arc<[Option<Shape>]>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Field {
+    name: Arc<str>,
+    optional: bool,
+    shape: Option<Shape>,
 }
 
 #[derive(Default)]

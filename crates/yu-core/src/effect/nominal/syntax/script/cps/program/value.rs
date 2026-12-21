@@ -184,6 +184,49 @@ impl V {
         match target {
             None => Ok(self),
             Some(Shape::Number(t)) => Ok(Self::pack(self.scalar()?.convert(*t).ok_or(Invalid)?)),
+            Some(Shape::Record(view)) => {
+                let Self::Record(fields, _) = self else {
+                    return Err(Invalid);
+                };
+                let mut from = Rc::unwrap_or_clone(fields);
+                let mut out = BTreeMap::new();
+                let mut mobile = false;
+                for field in view.iter() {
+                    if let Some(item) = from.remove(&field.name) {
+                        let v = item.widen(field.shape.as_ref())?;
+                        mobile |= v.mobile();
+                        out.insert(field.name.clone(), v);
+                    } else if !field.optional {
+                        return Err(Invalid);
+                    }
+                }
+                Ok(Self::Record(Rc::new(out), mobile))
+            }
+            Some(Shape::Structure(fields)) => {
+                let Self::Struct(mut data, has) = self else {
+                    return Err(Invalid);
+                };
+                if data.fields.len() != fields.len() {
+                    return Err(Invalid);
+                }
+                for (v, ty) in Rc::make_mut(&mut data).fields.iter_mut().zip(fields.iter()) {
+                    *v = std::mem::replace(v, Self::Unit).widen(ty.as_ref())?;
+                }
+                Ok(Self::Struct(data, has))
+            }
+            Some(Shape::Variant(tags)) => {
+                let Self::Variant(pair, has) = self else {
+                    return Err(Invalid);
+                };
+                let Some((_, shape)) = tags.iter().find(|(tag, _)| *tag == pair.0.name) else {
+                    return Ok(Self::Variant(pair, has));
+                };
+                let (tag, value) = Rc::unwrap_or_clone(pair);
+                Ok(Self::tagged(
+                    tag,
+                    Some(value.ok_or(Invalid)?.widen(Some(shape))?),
+                ))
+            }
             Some(Shape::Callback(id)) => {
                 if !self.mobile() {
                     return Err(Invalid);

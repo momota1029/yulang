@@ -22,7 +22,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let value = self.read(x)?;
         let steps = &self.p.updates[path as usize];
         if steps.is_empty() {
-            self.regs[i] = value;
+            // A scalar cell has a fixed numeric representation. For
+            // a reference chosen at runtime use the selected location.
+            let center = match &self.regs[i] {
+                V::Scalar(old) => match old.as_ref() {
+                    Value::Float(_) => Some(Shape::Number(Base::Float)),
+                    Value::Rat(_) => Some(Shape::Number(Base::Rat)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            self.regs[i] = value.widen(center.as_ref())?;
             return Ok(());
         }
         // The path follows the value at the store, after RHS effects.

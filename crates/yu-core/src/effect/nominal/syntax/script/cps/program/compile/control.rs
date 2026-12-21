@@ -186,6 +186,11 @@ impl Compiler<'_> {
             });
         }
         let val = self.expr(&one(assign, K::OperatorChain)?, d)?;
+        let val = match self.facts.assignments.get(assign) {
+            Some(Ok(Some(base))) => self.cast(val, Some(Shape::Number(*base))),
+            Some(Err(())) => return Err(unsupported(assign)),
+            _ => val,
+        };
         let id = self.p.updates.len() as u32;
         self.p.updates.push(steps);
         self.emit(Instr::Store(r, val, id));

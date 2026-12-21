@@ -98,10 +98,14 @@ impl Definition {
         let (name, pattern) = match id.kind() {
             K::IdentifierPattern => (binding_name(&id)?, None),
             K::ParenthesizedPattern if let Ok(name) = binding_name(&id) => (name, None),
-            K::ParenthesizedPattern | K::RecordPattern => ("_".to_string(), Some(id)),
+            K::ParenthesizedPattern | K::RecordPattern => ("_".to_string(), Some(id.clone())),
             _ => return Err(unsupported(&id)),
         };
-        let mut ty = None;
+        let mut ty = if c.facts.float_cells.get(&id) == Some(&true) {
+            Some(Shape::Number(Base::Float))
+        } else {
+            None
+        };
         let mut params = Vec::new();
         let mut aliases = Vec::new();
         if method {

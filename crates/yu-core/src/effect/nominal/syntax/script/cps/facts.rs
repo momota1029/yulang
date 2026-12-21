@@ -1,7 +1,7 @@
 //! Source decisions already made by the checker. A single site can
 //! occur at several instantiations. Retain a static target only when
 //! they agree. No slot or VM instruction escapes in Facts.
-use super::super::super::aliases::Aliases;
+use super::super::super::declarations;
 use super::super::{Data, Driver, Node, bindings, poly};
 use super::program::Shape;
 use crate::{interval::Base, recursive::branch::recognizer::Rule};
@@ -29,7 +29,9 @@ pub(in super::super) struct Facts {
     pub(super) statements: FxHashMap<Node, bindings::LocalStep>,
     pub(super) selections: FxHashMap<Node, Selection>,
     pub(super) casts: FxHashMap<Node, Option<Node>>,
-    pub(super) aliases: Aliases,
+    pub(super) types: declarations::Scope,
+    pub(super) float_cells: FxHashMap<Node, bool>,
+    pub(super) assignments: FxHashMap<Node, Result<Option<Base>, ()>>,
     pub(super) layouts:
         std::collections::HashMap<String, std::sync::Arc<super::super::attached::Layout>>,
     pub(super) shapes:
@@ -72,6 +74,18 @@ impl Capture {
             _ => return,
         };
         self.columns.push((node.clone(), id, kind))
+    }
+
+    pub(in super::super) fn assignment(&mut self, site: &Node, base: Option<Base>) {
+        let value = base.filter(|b| matches!(b, Base::Float | Base::Rat));
+        let old = self
+            .facts
+            .assignments
+            .entry(site.clone())
+            .or_insert(Ok(value));
+        if *old != Ok(value) {
+            *old = Err(());
+        }
     }
 
     pub(in super::super) fn rule(&mut self, site: &Node, parser: &Data) {
@@ -140,7 +154,8 @@ impl Capture {
         facts.statements = std::mem::take(&mut d.statements);
         facts.modules = std::mem::take(&mut d.bundled.loaded);
         facts.imports = std::mem::take(&mut d.bundled.imports);
-        facts.aliases = d.types.aliases.clone();
+        facts.types = std::mem::take(&mut d.types);
+        facts.float_cells = std::mem::take(&mut d.float_cells);
         facts.layouts = std::mem::take(&mut d.attached.layouts);
         facts.shapes = std::mem::take(&mut d.shapes);
         capture

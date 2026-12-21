@@ -188,3 +188,61 @@ say: ok (wrap false)"#,
         "ok(just 7)\nok nil\n",
     );
 }
+
+#[test]
+fn structural_views_project_and_convert_at_the_same_boundary() {
+    check(
+        r##"my f (x:{u:int,y:float})=x
+say: f {x:true,y:2,u:4}"##,
+        "{u: 4, y: 2.0}\n",
+    );
+}
+
+#[test]
+fn the_active_constructor_selects_the_converted_column() {
+    check(
+        r##"my f (x:result float rat) = x
+say: (f (ok 1), f (err 2))
+enum box 'a = single 'a | empty
+my pick (x:box float)=x
+say: pick (box::single 2)"##,
+        "(ok 1.0, err 2/1)\nsingle 2.0\n",
+    );
+}
+
+#[test]
+fn a_direct_struct_variable_uses_its_declaration_slot() {
+    check(
+        r##"struct xy 'a {x:'a}
+my f (x:xy float) = x.x
+say: f (xy {x:1})"##,
+        "1.0\n",
+    );
+}
+
+#[test]
+fn scalar_cells_keep_the_representation_of_the_selected_location() {
+    check(
+        r##"my $x:float=1
+say $x
+&x=2
+say $x
+my $q:rat=1
+&q=2
+say $q"##,
+        "1.0\n2.0\n2/1\n",
+    );
+}
+
+#[test]
+fn field_writes_keep_the_other_updates_made_by_the_rhs() {
+    check(
+        r##"type reading = {x:float,y:int}
+my $p:{a:reading}={a:{x:1,y:0},}
+my &alias = &p
+my before = $p
+&alias.a.x={say "once"; &p.a.y=5; 2}
+say: (before.a.x, before.a.y, $p.a.x, $p.a.y)"##,
+        "once\n(1.0, 0, 2.0, 5)\n",
+    );
+}
