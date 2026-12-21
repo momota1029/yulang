@@ -72,9 +72,9 @@ impl Driver<'_> {
         Ok(self.at_representation(env, n, value))
     }
 
-    // An arm or a complete call owns a private scope. Its outer block can
-    // consume that scope directly. Keep the original representation table
-    // for the result, just as expr does when the block gets a fresh copy.
+    // Calls and pattern bindings already own a private scope. Let an
+    // outer block consume it directly. Keep the original representation
+    // table for the result, just as expr does when it copies the scope.
     pub(super) fn scoped_expr(&mut self, mut local: Env, n: &Node) -> Check<Data> {
         if n.kind() == K::IndentedStatementBlock
             || (n.kind() == K::BracedStatementBlockExpression && !product::record_literal(n))

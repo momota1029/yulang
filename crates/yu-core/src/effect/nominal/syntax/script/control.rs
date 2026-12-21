@@ -78,12 +78,14 @@ impl Driver<'_> {
     pub(super) fn conditional(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         // Keep a flat sequence even for a long elsif chain. A taken
         // arm skips all the remaining tests and their merge code.
+        // Borrow the caller's names for a plain arm. Blocks, closures
+        // and with clauses already copy the scope in expr.
         let (pending, fallback) = branches(n, |condition, body| {
             let bit = self.condition_expr(env, &condition)?;
-            self.begin_choice(env, bit, n, &body)
+            self.begin_choice(bit, n, |d| d.expr(env, &body))
         })?;
         let (just, mut value) = match fallback {
-            Some(other) => (None, self.scoped_expr(env.clone(), &other)?),
+            Some(other) => (None, self.expr(env, &other)?),
             None => {
                 let [just, nil] = self.lib.option_tags().ok_or_else(|| unsupported(n))?;
                 (Some(just), Data::Symbol(Tag::Enum(nil), None))
@@ -127,13 +129,12 @@ impl Driver<'_> {
 
     fn begin_choice(
         &mut self,
-        env: &Env,
         bit: Data,
         n: &Node,
-        yes: &Node,
+        arm: impl FnOnce(&mut Self) -> Check<Data>,
     ) -> Check<(usize, usize, Data)> {
         let test = self.unless(bit, n)?;
-        let yes = self.scoped_expr(env.clone(), yes)?;
+        let yes = arm(self)?;
         if let Data::Tuple(fields) = &yes {
             self.recursive_product(n, fields)?;
         }
@@ -190,8 +191,8 @@ impl Driver<'_> {
         if case.label.is_none()
             && let Some([no, yes]) = boolean_arms(&case.block)
         {
-            let (test, skip, yes) = self.begin_choice(env, subject, n, &yes)?;
-            let no = self.scoped_expr(env.clone(), &no)?;
+            let (test, skip, yes) = self.begin_choice(subject, n, |d| d.expr(env, &yes))?;
+            let no = self.expr(env, &no)?;
             self.patch(skip);
             return self.merge(test, yes, no, n);
         }
@@ -367,7 +368,7 @@ impl Driver<'_> {
         for (arg, test, body) in guarded {
             let mut local = bind(self, arg, payload.clone())?;
             let bit = self.condition_expr(&mut local, &test)?;
-            pending.push(self.begin_choice(&local, bit, &test, &body)?);
+            pending.push(self.begin_choice(bit, &test, |d| d.scoped_expr(local, &body))?);
         }
         let local = bind(self, fallback.0, payload)?;
         let mut value = self.scoped_expr(local, &fallback.1)?;

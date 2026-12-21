@@ -131,3 +131,44 @@ offset"#;
         ["(15, 14)", "(8, 9)", "10"]
     );
 }
+
+#[test]
+fn nested_if_and_boolean_case_keep_the_input_scope() {
+    let src = r#"my choose b x =
+    my local = x + 1
+    my offset = if b: (if local > 0: local + 10 else: local - 10) else: local
+    my result = case b: true -> { my local = offset + 1; local }, false -> local + 2
+    (result, local)
+choose true 4
+choose true (-3)
+choose false 4"#;
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 32).unwrap(),
+        ["(16, 5)", "(-11, -2)", "(7, 5)"]
+    );
+}
+
+#[test]
+fn guarded_payload_bindings_are_private_to_each_arm() {
+    let src = r#"my choose x =
+    my a = x + 10
+    my out = case just x:
+        just a if a > 0 -> { my a = a + 1; a }
+        just z -> a - z
+        nil -> a
+    (out, a)
+choose 4
+choose (-3)"#;
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 32).unwrap(),
+        ["(5, 14)", "(10, 7)"]
+    );
+}
