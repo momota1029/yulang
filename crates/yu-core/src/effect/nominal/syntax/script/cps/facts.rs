@@ -1,6 +1,6 @@
 //! Source decisions already made by the checker. A single site can
 //! occur at several instantiations. Retain a static target only when
-//! they agree. No slot or VM instruction escapes in Facts.
+//! they agree, or collect a dictionary per call. No slot or VM instruction escapes in Facts.
 use super::super::super::declarations;
 use super::super::{Data, Driver, Node, bindings, poly};
 use super::program::Shape;
@@ -12,13 +12,20 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(in super::super) struct Capture {
     facts: Facts,
+    pub(in super::super) active: Option<(Node, Node)>,
     pub(in super::super) target: Option<Node>,
     columns: Vec<(Node, usize, Container)>,
     pub(in super::super) pins: FxHashMap<usize, Base>,
 }
 
+pub(super) struct MethodUses {
+    pub owner: Node,
+    pub calls: FxHashMap<Node, Node>,
+}
+
 #[derive(Default)]
 pub(in super::super) struct Facts {
+    pub(super) methods: FxHashMap<Node, MethodUses>,
     pub(super) flow: bool,
     pub(super) custom_reads: rustc_hash::FxHashSet<Node>,
     pub(super) custom_writes: rustc_hash::FxHashSet<Node>,
@@ -228,6 +235,34 @@ impl Capture {
     }
 
     pub(in super::super) fn select(&mut self, site: &Node, selection: Selection) {
+        // A dictionary is usable only if every visit identifies the same
+        // enclosing definition and each call selects a unique method.
+        // Never re-enable a site that has lost that information.
+        if !self.facts.selections.contains_key(site) || self.facts.methods.contains_key(site) {
+            if let (Some((owner, call)), Selection::Method(body)) = (&self.active, &selection)
+                && site.ancestors().any(|n| &n == owner)
+            {
+                let uses = self
+                    .facts
+                    .methods
+                    .entry(site.clone())
+                    .or_insert_with(|| MethodUses {
+                        owner: owner.clone(),
+                        calls: FxHashMap::default(),
+                    });
+                if uses.owner != *owner
+                    || uses
+                        .calls
+                        .entry(call.clone())
+                        .or_insert_with(|| body.clone())
+                        != body
+                {
+                    self.facts.methods.remove(site);
+                }
+            } else {
+                self.facts.methods.remove(site);
+            }
+        }
         let old = self
             .facts
             .selections
@@ -253,6 +288,9 @@ impl Capture {
         let mut capture = *d.cps.take().expect("checked source inspection");
         let facts = &mut capture.facts;
         facts.flow = d.loops.is_some();
+        facts
+            .methods
+            .retain(|site, _| facts.selections.get(site) == Some(&Selection::Mixed));
         for f in d.globals.names.values().filter_map(Data::row_definition) {
             if let Some(scheme) = &f.scheme
                 && scheme.args.len() <= 64

@@ -19,6 +19,7 @@ mod consume;
 mod control;
 use control::Control;
 mod conversion;
+mod dictionaries;
 mod effects;
 mod errors;
 mod exits;
@@ -40,6 +41,7 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
         library: library::Imports::default(),
         p: Program::default(),
         members: members::Members::default(),
+        dictionaries: dictionaries::Dictionaries::default(),
         references: references::Methods::default(),
         names: FxHashMap::default(),
         bound: Vec::new(),
@@ -111,6 +113,7 @@ struct Compiler<'a> {
     facts: &'a Facts,
     marker: Option<(Node, Binding)>,
     members: members::Members,
+    dictionaries: dictionaries::Dictionaries,
     references: references::Methods,
     library: library::Imports,
     p: Program,
@@ -273,6 +276,12 @@ impl Compiler<'_> {
         src = self.capture(src, level);
         if let Src::Function(id) = src {
             src = self.specialize(id, site);
+            if self.dictionaries.required.contains(&id) {
+                if src != Src::Function(id) {
+                    return Err(unsupported(site));
+                }
+                src = self.dictionaries.bound(id, site)?;
+            }
         }
         if let Access::Force(conversion) = access {
             self.scopes[level].forces += 1;

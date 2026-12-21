@@ -464,3 +464,85 @@ say: record.{x:one,y:two}"##,
         "(3, 2)\n{x: 2, y: 3}\n",
     );
 }
+
+#[test]
+fn two_environments_serve_all_direct_calls_of_one_body() {
+    let t = check(
+        r#"role Measure 'a:
+    our a.score: int
+    our a.active: bool
+impl int: Measure:
+    our x.score = x + 2
+    our x.active = x == 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+    our x.active = x
+our measure x = (x.score, x.active)
+say: (measure 2, measure false, measure 2, measure true, measure 1)"#,
+        "((4, true), (5, false), (4, true), (4, true), (3, false))\n",
+    );
+    assert_eq!(t.closures, 2);
+}
+
+#[test]
+fn each_resume_keeps_the_original_second_method() {
+    let t = check(
+        r#"act ask:
+    our get: () -> int
+role Read 'a:
+    type effects
+    our a.read: [effects] int
+    our a.score: int
+impl int: Read:
+    type effects = [ask]
+    our x.read = ask::get()
+    our x.score = x+5
+impl Read bool:
+    type effects = []
+    our x.read = if x: 3 else: 4
+    our x.score = if x: 2 else: 1
+our read x = x.read+x.score
+our once () = read 1
+say: catch once(): ask::get(), k -> read true + k 2 + k 1"#,
+        "20\n",
+    );
+    assert_eq!((t.requests, t.resumes), (1, 2));
+}
+
+#[test]
+fn empty_lists_select_methods_by_checked_element_type() {
+    check(
+        r##"role Read 'a:
+    our a.read: int
+impl Read (list int):
+    our ns.read = 1
+impl Read (list str):
+    our ws.read = 2
+our read x = x.read
+our n(x:list int)=read x
+our w(x:list str)=read x
+say: (n [],w [], n [1],w ["a"])"##,
+        "(1, 2, 1, 2)\n",
+    );
+}
+
+#[test]
+fn the_second_argument_can_select_the_result_type() {
+    check(
+        r##"struct backend {label:str}
+struct command 'key { format:'key, value:str }
+role Render 'backend 'key:
+    type repr
+    our backend.render: command 'key -> repr
+impl backend: Render int:
+    type repr = str
+    our b.render req = b.label + req.value
+impl Render backend bool:
+    type repr = bool
+    our b.render req = req.format
+our run b req = b.render req
+my b = backend {label:"Hi "}
+say: (run b (command {format:true, value:"ok"}), run b (command {format:1, value:"there"}))"##,
+        "(true, Hi there)\n",
+    );
+}

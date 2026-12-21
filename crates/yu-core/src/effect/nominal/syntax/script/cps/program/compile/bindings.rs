@@ -252,6 +252,9 @@ impl Compiler<'_> {
                             f.poly = Some(id as usize);
                             f.erased = mask;
                         }
+                        if !self.facts.methods.is_empty() {
+                            self.dictionaries.definitions.insert(def.body.clone(), id);
+                        }
                         items.push(Item::Function(id, def));
                     }
                 }
@@ -544,7 +547,10 @@ impl Compiler<'_> {
     }
 
     pub(super) fn block(&mut self, node: &Node, d: usize) -> Check<Src> {
-        self.statements(&mut acts::statements(node), d)
+        self.statements(
+            &mut acts::statements(node).skip_while(|n| n.kind() == K::WhereClause),
+            d,
+        )
     }
 
     fn statements(&mut self, remaining: &mut dyn Iterator<Item = Node>, d: usize) -> Check<Src> {

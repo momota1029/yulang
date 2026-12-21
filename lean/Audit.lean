@@ -1804,6 +1804,8 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.optional_request
 #print axioms Yulang.RegisterCalls.project_receiver
 #print axioms Yulang.RegisterCalls.project_request
+#print axioms Yulang.RegisterCalls.resume_dictionary
+#print axioms Yulang.RegisterCalls.relay_dictionary
 #print axioms Yulang.RegisterCalls.width_raise
 #print axioms Yulang.RegisterCalls.pass_width
 #print axioms Yulang.RegisterCalls.share_width

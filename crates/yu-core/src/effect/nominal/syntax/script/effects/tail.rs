@@ -58,10 +58,21 @@ impl Driver<'_> {
         bound_at: Option<usize>,
         site: &Node,
     ) -> Check<Data> {
-        if !f.recursive.get() {
-            return self.with_call(&f.body, |d| d.scoped_expr(local, &f.body));
+        #[cfg(feature = "cps-experiment")]
+        let previous = self
+            .cps
+            .as_mut()
+            .and_then(|c| c.active.replace((f.body.clone(), site.clone())));
+        let result = if !f.recursive.get() {
+            self.with_call(&f.body, |d| d.scoped_expr(local, &f.body))
+        } else {
+            self.recursive_body(Origin::Function(f), &mut local, bound_at, site)
+        };
+        #[cfg(feature = "cps-experiment")]
+        if let Some(c) = &mut self.cps {
+            c.active = previous;
         }
-        self.recursive_body(Origin::Function(f), &mut local, bound_at, site)
+        result
     }
 
     pub(in super::super) fn dictionary_body(

@@ -518,4 +518,19 @@ theorem first_actual (step : β → Argument α → β) (callee : β)
         | _ => step callee (.record [])) first) := by
   cases first <;> rfl
 
+-- §6.1–3. An entry carries the methods selected at its application
+-- site. A suspended callee keeps its dictionary across rebasing.
+-- Two equal selectors can have different entries in two environments.
+theorem resume_dictionary (caller saved : List (List α)) (row : List α)
+    (base slot : Nat) (bound : saved[base]? = some row) :
+    ((caller ++ saved)[caller.length + base]?.bind fun env => env[slot]?) = row[slot]? := by
+  rw [read_saved, bound]
+  rfl
+
+theorem relay_dictionary (caller saved : List (List α)) (row : List α)
+    (base slot : Nat) (entry : α) (bound : saved[base]? = some row)
+    (selected : row[slot]? = some entry) :
+    ((caller ++ saved)[caller.length + base]?.bind fun env => env[slot]?) = some entry := by
+  rw [resume_dictionary caller saved row base slot bound, selected]
+
 end Yulang.RegisterCalls

@@ -9,7 +9,7 @@ use rustc_hash::FxHashSet;
 
 #[derive(Default)]
 pub(super) struct Members {
-    entries: FxHashMap<Node, u32>,
+    pub(super) entries: FxHashMap<Node, u32>,
     arithmetic: FxHashMap<crate::effect::nominal::syntax::script::Arithmetic, u32>,
     keys: FxHashMap<String, u32>,
     applied: FxHashSet<Node>,
@@ -177,6 +177,7 @@ impl Compiler<'_> {
             }
         }
         bodies.extend(facts.casts.values().flatten());
+        bodies.extend(facts.methods.values().flat_map(|m| m.calls.values()));
         // Derived bodies are checked syntax trees with their own root.
         // Their individual comparisons can select more Eq members.
         let operators = facts
@@ -251,6 +252,7 @@ impl Compiler<'_> {
                 Arc::get_mut(&mut self.p.tags[tag as usize]).ok_or_else(|| unsupported(body))?;
             info.comparison = Some(Box::new(TagComparison { function, fields }));
         }
+        self.bind_dictionaries()?;
         for (id, params, body, ty) in pending {
             self.function(id, &params, body, None, ty, 0)?;
         }
@@ -295,7 +297,13 @@ impl Compiler<'_> {
     ) -> Check<Option<(Src, usize)>> {
         let mut x = x;
         let id = match self.facts.selections.get(site) {
-            Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
+            Some(Selection::Mixed) => {
+                let method = self.dictionary_method(site)?;
+                let count = expr::application_length(args);
+                let value = self.apply_with(dst, method, Some(x), &args[..count], d)?;
+                return Ok(Some((value, count)));
+            }
+            Some(Selection::Effect(_)) => return Err(unsupported(site)),
             Some(Selection::ReadReference) => {
                 if !args
                     .first()
