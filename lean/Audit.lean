@@ -1768,6 +1768,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.rebound
 #print axioms Yulang.RegisterCalls.refresh
 #print axioms Yulang.RegisterCalls.linear_transfer
+#print axioms Yulang.RegisterCalls.fork_transfer
 #print axioms Yulang.RegisterCalls.read_saved
 #print axioms Yulang.RegisterCalls.rebase
 #print axioms Yulang.RegisterCalls.recut

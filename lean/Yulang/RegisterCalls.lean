@@ -118,6 +118,25 @@ theorem linear_transfer (outer old new active : List α) (reply : α)
   refine ⟨rfl, ?_⟩
   rw [List.length_append, ← same, ← List.length_append, List.append_assoc, List.drop_left]
 
+-- An arm can both keep its continuation as data and choose an
+-- immediate reply. Snapshot before changing the active prefix. The
+-- other readers can install completely unrelated callers and handlers.
+theorem fork_transfer (outer old new active : List α) (reply : α)
+    (younger later : List (Event κ)) (key : κ) (keys : List κ) (fresh : Nat)
+    (caller : List α) (other : α) (same : new.length = old.length) :
+    let saved := (outer ++ old ++ active).drop (outer.length + old.length)
+    (outer ++ new ++ active ++ [reply]).drop (outer.length + old.length) = saved ++ [reply] ∧
+    (caller ++ saved ++ [other]).drop caller.length = active ++ [other] ∧
+    column key (younger ++ .delimiter fresh keys :: later) =
+      column key younger ++ (if key ∈ keys then fresh :: column key later else column key later) ∧
+    column key (younger ++ later) = column key younger ++ column key later := by
+  dsimp
+  rw [← List.length_append, List.drop_left]
+  refine ⟨?_, ?_, refresh key keys younger later fresh, install key younger later⟩
+  · rw [List.length_append, ← same, ← List.length_append,
+        List.append_assoc, List.drop_left]
+  · rw [List.append_assoc, List.drop_left]
+
 -- Base offsets in a suspended action are relative to the first saved
 -- register. Different callers may have unrelated layouts and values.
 theorem read_saved (caller saved : List α) (i : Nat) :
