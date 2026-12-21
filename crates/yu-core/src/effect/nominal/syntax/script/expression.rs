@@ -1281,6 +1281,11 @@ impl Driver<'_> {
         if let Some(facts) = &mut self.cps {
             let target = match &member {
                 Some(Member::Field(_)) => Some(cps::Selection::Field),
+                Some(Member::Arithmetic(op)) => Some(cps::Selection::Arithmetic(*op)),
+                Some(Member::Default(_)) => self
+                    .lib
+                    .fold_default(&key)
+                    .map(|key| cps::Selection::Default(key.to_owned())),
                 Some(Member::Function(f)) => Some(cps::Selection::Method(f.body.clone())),
                 Some(Member::Attached) | None => None,
                 _ => Some(cps::Selection::Other),

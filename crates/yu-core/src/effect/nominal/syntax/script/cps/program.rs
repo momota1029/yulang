@@ -247,6 +247,7 @@ struct Structure {
     grants: Vec<Option<usize>>,
     debug_via: Option<usize>,
     equality: Option<Vec<usize>>,
+    traversal: Option<Vec<usize>>,
 }
 
 impl Structure {

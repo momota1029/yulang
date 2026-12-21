@@ -14,6 +14,12 @@ impl V {
     pub(in super::super) fn sequence(self) -> Run<V> {
         match self {
             Self::List(..) => Ok(self),
+            Self::Struct(data, _) => {
+                let fields = data.layout.traversal.as_ref().ok_or(Invalid)?;
+                Ok(Self::flat(
+                    fields.iter().map(|&i| data.fields[i].clone()).collect(),
+                ))
+            }
             Self::Range(span) => {
                 let end = span.end.as_ref().ok_or(Invalid)?;
                 let len = (end - &span.first + usize::from(span.inclusive)).max(0.into());
@@ -266,6 +272,10 @@ impl Sequence {
 impl V {
     pub(in super::super) fn step(&self, i: usize) -> Run<Option<V>> {
         match self {
+            Self::Struct(data, _) => {
+                let fields = data.layout.traversal.as_ref().ok_or(Invalid)?;
+                Ok(fields.get(i).map(|&j| data.fields[j].clone()))
+            }
             Self::List(..) if i < self.len()? => self.at(i).map(Some),
             Self::List(..) => Ok(None),
             Self::Range(span) => {

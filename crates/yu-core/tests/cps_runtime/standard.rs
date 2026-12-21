@@ -169,3 +169,115 @@ fn a_primitive_abort_survives_an_unfinished_call() {
         assert_eq!(p.run(32), Err(RuntimeError::Abort(reason.into())), "{src}");
     }
 }
+
+#[test]
+fn a_fold_preserves_every_occurrence_in_the_declared_order() {
+    check(
+        r##"struct duo 'a { left: 'a, right: 'a } with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = f (f (f z p.right) p.left) p.right
+my xs = duo {left:1,right:2}
+say: (each xs).list"##,
+        "[2, 1, 2]\n",
+    );
+}
+
+#[test]
+fn a_fold_can_branch_at_each_of_three_projections() {
+    check(
+        r##"struct duo 'a { left: 'a, right: 'a } with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = f (f (f z p.right) p.left) p.right
+my xs = duo {left:1,right:2}
+my step s x = if nondet::branch(): s+x else: s-x
+say: (xs.fold 0 step).list"##,
+        "[5, 1, 3, -1, 1, -3, -1, -5]\n",
+    );
+}
+
+#[test]
+fn fold_defaults_and_local_fields_are_selected_per_occurrence() {
+    check(
+        r##"my each x = x+100
+say: ([1,2].each.list, (3..5).each.list, each 1, {each:true,}.each)"##,
+        "([1, 2], [3, 4, 5], 101, true)\n",
+    );
+}
+
+#[test]
+fn a_local_operation_parent_can_also_define_list() {
+    check(
+        r##"act nd:
+    our pick: () -> bool
+    our list(x:[nd] _) = catch x:
+        pick(), k -> nd::list(k false) + nd::list(k true)
+        v -> [v]
+say: (nd::pick()).list"##,
+        "[false, true]\n",
+    );
+}
+
+#[test]
+fn a_chained_effect_method_receives_forwarded_requests() {
+    check(
+        r##"act ask:
+    our run(x:[ask] _) = catch x:
+        choose true, k -> k 7
+    our finish(x:[_] _) = catch x:
+        choose b, _ -> 8
+    our choose: bool -> int
+say: (ask::choose true).run.finish
+say: (ask::choose false).run.finish"##,
+        "7\n8\n",
+    );
+}
+
+#[test]
+fn an_index_role_controls_recursive_brackets() {
+    check(
+        r##"role Index 'c 'k:
+    type value
+    our c.index: 'k -> value
+struct counter {n:int} with:
+    impl Index int:
+        type value=int
+        our p.index i=if i == 0: p.n else: p[i-1]
+my go c i=c.index i
+say: go (counter {n:7}) 10000"##,
+        "7\n",
+    );
+}
+
+#[test]
+fn postfix_and_prefix_conditionals_use_the_prelude_tags() {
+    check(
+        r##"my after b x = x if b
+my before b x = if b: x
+say: (before false 9, after true 2)
+say: (after false 9, before true 2)"##,
+        "(nil, just 2)\n(nil, just 2)\n",
+    );
+}
+
+#[test]
+fn select_the_body_separately_after_each_resumption() {
+    check(
+        r##"act ask:
+    our pick: () -> bool
+my f () = {say 42; 1} if ask::pick()
+say: catch f():
+    ask::pick(), k -> {say(k false); k true}"##,
+        "nil\n42\njust 1\n",
+    );
+}
+
+#[test]
+fn arithmetic_methods_can_be_passed_partially() {
+    check(
+        r##"my partial x=x.add
+say: (partial 2 3, 9.sub 2, 4.mul 3, 1.div 2)"##,
+        "(5, 7, 12, 1/2)\n",
+    );
+}

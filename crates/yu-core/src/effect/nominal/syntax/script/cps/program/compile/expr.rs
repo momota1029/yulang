@@ -1,8 +1,22 @@
 //! Operators and control flow. Each branch writes the same register at
 //! its join, so the unselected branch cannot evaluate an argument.
+use super::super::super::Selection;
 use super::*;
 use crate::effect::nominal::syntax::script::record_literal;
 use condition::{Group, Tree};
+
+pub(super) fn arithmetic(op: Infix) -> Option<Arithmetic> {
+    Some(match op {
+        Infix::Add => Arithmetic::Add,
+        Infix::Sub => Arithmetic::Sub,
+        Infix::Mul => Arithmetic::Mul,
+        Infix::Div => Arithmetic::Div,
+        Infix::Less => Arithmetic::Less,
+        Infix::Greater => Arithmetic::Greater,
+        Infix::Eq => Arithmetic::Eq,
+        _ => return None,
+    })
+}
 
 pub(super) fn application_length(tails: &[Node]) -> usize {
     tails
@@ -48,6 +62,7 @@ impl Compiler<'_> {
             }
             K::IndentedStatementBlock => self.block(n, d),
             K::ForStatement => self.for_loop(n, d),
+            K::PostfixIfExpression => self.conditional(n, d),
             K::BracedStatementBlockExpression if !record_literal(n) => self.block(n, d),
             K::BracedStatementBlockExpression => self.record(n, d),
             _ => Err(unsupported(n)),
@@ -147,16 +162,7 @@ impl Compiler<'_> {
                 Ok(self.produce(dst, Instr::Range(dst, x, y, *op == Infix::Inclusive)))
             }
             Tree::Binary(op, a, b) => {
-                let op = match op {
-                    Infix::Add => Arithmetic::Add,
-                    Infix::Sub => Arithmetic::Sub,
-                    Infix::Mul => Arithmetic::Mul,
-                    Infix::Div => Arithmetic::Div,
-                    Infix::Less => Arithmetic::Less,
-                    Infix::Greater => Arithmetic::Greater,
-                    Infix::Eq => Arithmetic::Eq,
-                    _ => return Err(unsupported(site)),
-                };
+                let op = arithmetic(*op).ok_or_else(|| unsupported(site))?;
                 let x = self.group(a, site, d + 1)?;
                 let y = self.group(b, site, d + 1)?;
                 Ok(self.produce(dst, Instr::Binary(dst, op, x, y)))
@@ -170,25 +176,23 @@ impl Compiler<'_> {
         if d >= 96 {
             return Err(unsupported(site));
         }
-        if nodes.len() > 1 {
-            if self.lib.standard_nondet
-                && let Some(i) = nodes.iter().rposition(|part| {
-                    part.kind() == K::FieldTail
-                        && identifier(part).is_ok_and(|s| {
-                            matches!(s.as_str(), "list" | "once") && !self.fields.contains(&s)
-                        })
-                })
-            {
-                let tail = &nodes[i];
-                let receiver = &nodes[..i];
-                let label = identifier(tail)?;
-                let f = self
-                    .library_function(&format!("nondet::{label}"), tail)?
-                    .ok_or_else(|| unsupported(tail))?;
-                let body = self.defer(d, |c| c.operand(receiver, site, d + 1))?;
-                let result = self.call(dst, f, &[body]);
-                return self.tails(dst, result, &nodes[i + 1..], d);
-            }
+        // An effect method encloses its entire receiver. Direct fields,
+        // companion methods and roles are selected at a different stage.
+        if let Some(i) = nodes.iter().rposition(|part| {
+            part.kind() == K::FieldTail
+                && matches!(self.facts.selections.get(part), Some(Selection::Effect(_)))
+        }) {
+            let tail = &nodes[i];
+            let Some(Selection::Effect(owner)) = self.facts.selections.get(tail) else {
+                unreachable!()
+            };
+            let key = format!("{owner}::{}", identifier(tail)?);
+            let f = self
+                .library_function(&key, tail)?
+                .ok_or_else(|| unsupported(tail))?;
+            let body = self.defer(d, |c| c.operand(&nodes[..i], site, d + 1))?;
+            let result = self.call(dst, f, &[body]);
+            return self.tails(dst, result, &nodes[i + 1..], d);
         }
         let (head, mut tails) = nodes.split_first().ok_or_else(|| unsupported(site))?;
         if head.kind() == K::NullfixOperatorUse {
@@ -280,8 +284,13 @@ impl Compiler<'_> {
     fn tails(&mut self, dst: u32, mut f: Src, mut tails: &[Node], d: usize) -> Check<Src> {
         while let Some((tail, rest)) = tails.split_first() {
             if tail.kind() == K::IndexTail {
+                let method = self.selected(dst, f, tail, &[], d)?;
                 let i = self.expr(&one(&one(tail, K::IndexItem)?, K::OperatorChain)?, d)?;
-                f = self.produce(dst, Instr::Index(dst, f, i));
+                f = if let Some((call, _)) = method {
+                    self.call(dst, call, &[i])
+                } else {
+                    self.produce(dst, Instr::Index(dst, f, i))
+                };
                 tails = rest;
             } else if tail.kind() == K::FieldTail {
                 if let Some((value, count)) = self.selected(dst, f, tail, rest, d)? {
@@ -390,37 +399,32 @@ impl Compiler<'_> {
 
     fn conditional(&mut self, n: &Node, d: usize) -> Check<Src> {
         let dst = self.top;
+        let (arms, fallback) =
+            crate::effect::nominal::syntax::script::control::branches(n, |test, body| {
+                Ok((test, body))
+            })?;
         let mut joins = Vec::new();
-        let mut complete = false;
-        for arm in n.children() {
+        for (test, body) in arms {
             self.top = dst;
-            if complete {
-                return Err(unsupported(&arm));
-            }
-            let ns = arm.children().collect::<Vec<_>>();
-            match ns.as_slice() {
-                [test, body] if test.kind() == K::Condition && matches!(arm.kind(), K::IfArm) => {
-                    let cond =
-                        self.predicate(d, |c| c.expr(&one(test, K::OperatorChain)?, d + 1))?;
-                    let gate = self.emit(Instr::Unless(cond, 0));
-                    self.top = dst;
-                    let yes = self.expr(body, d)?;
-                    self.place(dst, yes);
-                    joins.push(self.emit(Instr::Jump(0)));
-                    self.patch(gate);
-                }
-                [body] if arm.kind() == K::ElseArm => {
-                    complete = true;
-                    let no = self.expr(body, d)?;
-                    self.place(dst, no);
-                }
-                _ => return Err(unsupported(&arm)),
-            }
-        }
-        if !complete {
+            let cond = self.predicate(d, |c| c.expr(&test, d + 1))?;
+            let gate = self.emit(Instr::Unless(cond, 0));
             self.top = dst;
-            self.place(dst, Src::Unit);
+            let yes = self.expr(&body, d + 1)?;
+            if fallback.is_some() {
+                self.place(dst, yes);
+            } else {
+                let wrap = self.constructor("opt::just", true);
+                self.call(dst, wrap, &[yes]);
+            }
+            joins.push(self.emit(Instr::Jump(0)));
+            self.patch(gate);
         }
+        self.top = dst;
+        let no = match fallback {
+            Some(body) => self.expr(&body, d + 1)?,
+            None => self.constructor("opt::nil", false),
+        };
+        self.place(dst, no);
         for join in joins {
             self.patch(join);
         }

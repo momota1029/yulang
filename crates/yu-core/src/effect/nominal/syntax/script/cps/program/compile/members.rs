@@ -10,6 +10,7 @@ use rustc_hash::FxHashSet;
 #[derive(Default)]
 pub(super) struct Members {
     entries: FxHashMap<Node, u32>,
+    arithmetic: FxHashMap<crate::effect::nominal::syntax::script::Arithmetic, u32>,
     keys: FxHashMap<String, u32>,
     applied: FxHashSet<Node>,
 }
@@ -52,16 +53,23 @@ impl Compiler<'_> {
                 .collect::<Check<_>>()?,
             debug_via: None,
             equality: None,
+            traversal: None,
         };
         let index = |key: &String| structure.field(key).map_err(|_| unsupported(n));
         let equality = layout
             .equality_fields()
             .map(|keys| keys.iter().map(index).collect::<Check<Vec<_>>>())
             .transpose()?;
+        let traversal = facts
+            .traversals
+            .get(name)
+            .map(|keys| keys.iter().map(index).collect::<Check<Vec<_>>>())
+            .transpose()?;
         if let Some(DebugPlan::Via(key)) = &layout.debug {
             structure.debug_via = Some(index(key)?);
         }
         structure.equality = equality;
+        structure.traversal = traversal;
         Ok(Arc::new(structure))
     }
     pub(super) fn structure(&mut self, n: &Node, name: &str) -> Check<u32> {
@@ -195,7 +203,33 @@ impl Compiler<'_> {
         d: usize,
     ) -> Check<Option<(Src, usize)>> {
         let id = match self.facts.selections.get(site) {
-            Some(Selection::Mixed) => return Err(unsupported(site)),
+            Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
+            Some(Selection::Arithmetic(op)) => {
+                if let Some(&entry) = self.members.arithmetic.get(op) {
+                    entry
+                } else {
+                    let params = [Param::transparent(), Param::transparent()];
+                    let entry = self.reserve(&params);
+                    let operation =
+                        expr::arithmetic(op.infix()).ok_or_else(|| unsupported(site))?;
+                    self.function_code(entry, &params, None, None, d, |c| {
+                        let dst = c.top;
+                        Ok(c.produce(
+                            dst,
+                            Instr::Binary(dst, operation, Src::Local(1), Src::Local(2)),
+                        ))
+                    })?;
+                    self.members.arithmetic.insert(*op, entry);
+                    entry
+                }
+            }
+            Some(Selection::Default(key)) => {
+                let target = key.strip_prefix("std::control::nondet::").unwrap_or(key);
+                let f = self
+                    .library_function(target, site)?
+                    .ok_or_else(|| unsupported(site))?;
+                return Ok(Some((self.call(dst, f, &[x]), 0)));
+            }
             Some(Selection::Field) => {
                 let projection = Projection::Named(identifier(site)?.into());
                 return Ok(Some((self.project(dst, x, projection), 0)));

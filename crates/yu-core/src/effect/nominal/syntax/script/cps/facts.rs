@@ -32,6 +32,7 @@ pub(in super::super) struct Facts {
     pub(super) types: declarations::Scope,
     pub(super) float_cells: FxHashMap<Node, bool>,
     pub(super) assignments: FxHashMap<Node, Result<Option<Base>, ()>>,
+    pub(super) traversals: FxHashMap<String, std::rc::Rc<[String]>>,
     pub(super) layouts:
         std::collections::HashMap<String, std::sync::Arc<super::super::attached::Layout>>,
     pub(super) shapes:
@@ -41,6 +42,9 @@ pub(in super::super) struct Facts {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(in super::super) enum Selection {
     Field,
+    Effect(String),
+    Default(String),
+    Arithmetic(super::super::Arithmetic),
     Method(Node),
     Key(String),
     Other,
@@ -156,6 +160,11 @@ impl Capture {
         facts.imports = std::mem::take(&mut d.bundled.imports);
         facts.types = std::mem::take(&mut d.types);
         facts.float_cells = std::mem::take(&mut d.float_cells);
+        for name in d.shapes.keys() {
+            if let Some(fields) = d.attached.traversal_fields(name) {
+                facts.traversals.insert(name.clone(), fields);
+            }
+        }
         facts.layouts = std::mem::take(&mut d.attached.layouts);
         facts.shapes = std::mem::take(&mut d.shapes);
         capture

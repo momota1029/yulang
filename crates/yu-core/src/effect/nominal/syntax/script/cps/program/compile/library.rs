@@ -158,7 +158,13 @@ impl Compiler<'_> {
         }
         if matches!(
             name,
-            "each" | "guard" | "once" | "nondet::once" | "nondet::list"
+            "each"
+                | "guard"
+                | "once"
+                | "nondet::once"
+                | "nondet::list"
+                | "nondet::branch"
+                | "nondet::reject"
         ) {
             self.load_control("nondet", site)?;
         }

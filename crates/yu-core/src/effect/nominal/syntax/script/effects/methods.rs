@@ -25,6 +25,8 @@ pub(super) struct Methods {
     // the correct visibility mask if that handler is subsequently chosen.
     watched: Vec<Rc<Vec<u64>>>,
     bodies: Vec<Rc<Template>>,
+    #[cfg(feature = "cps-experiment")]
+    owners: Vec<String>,
 }
 
 pub(in super::super) struct Receiver {
@@ -170,6 +172,8 @@ impl Catalog {
             m.scope
                 .effect_methods
                 .insert((parent, name), m.bodies.len() as u64);
+            #[cfg(feature = "cps-experiment")]
+            m.owners.push(owner);
             m.bodies.push(Rc::new(spec));
         }
         for parents in &mut self.methods.watched {
@@ -280,13 +284,11 @@ impl Driver<'_> {
             .map(|q| catalog.ops[q.operation].mark.parent);
         // A default that can request the operation need not run in
         // this particular instance. Keep the SCC's chosen method.
-        let spec = if let Some(&id) = self.method_plans.get(site) {
-            catalog.methods.bodies[id].clone()
+        let selected = if let Some(&id) = self.method_plans.get(site) {
+            id
         } else {
             match catalog.methods.scope.resolve(name, Some(&[]), visible) {
-                Selection::Unique(Target::Effect(_, id)) => {
-                    catalog.methods.bodies[id as usize].clone()
-                }
+                Selection::Unique(Target::Effect(_, id)) => id as usize,
                 Selection::Ambiguous => {
                     return Err(error(site, Cause::Ambiguous(identifier(site)?)));
                 }
@@ -296,6 +298,14 @@ impl Driver<'_> {
         if self.depth >= 64 {
             return Err(unsupported(site));
         }
+        #[cfg(feature = "cps-experiment")]
+        if let Some(facts) = &mut self.cps {
+            facts.select(
+                site,
+                cps::Selection::Effect(catalog.methods.owners[selected].clone()),
+            );
+        }
+        let spec = catalog.methods.bodies[selected].clone();
         let mut local = Env::at(spec.position);
         local.inherit(env);
         self.depth += 1;

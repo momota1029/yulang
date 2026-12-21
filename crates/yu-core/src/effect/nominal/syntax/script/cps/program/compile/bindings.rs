@@ -251,7 +251,9 @@ impl Compiler<'_> {
                     }
                 }
                 K::UseDeclaration if control::standard(&n) || library::standard_import(&n) => (),
-                K::OperatorChain | K::ForStatement => items.push(Item::Expr(n)),
+                K::OperatorChain | K::ForStatement | K::PostfixIfExpression => {
+                    items.push(Item::Expr(n))
+                }
                 _ => return Err(unsupported(&n)),
             }
         }
