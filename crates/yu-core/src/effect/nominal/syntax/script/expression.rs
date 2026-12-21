@@ -382,8 +382,9 @@ impl Driver<'_> {
                     && env.get(&name).is_none()
                     && self.lookup_global(env, &name, head)?.is_none()
                 {
-                    return self
-                        .handle(env, mark.clone(), None, site, |d, e| d.group(e, arg, site));
+                    return self.handle(env, mark.clone(), None, site, false, |d, e| {
+                        d.group(e, arg, site)
+                    });
                 }
                 let f = self.group(env, callee, site)?;
                 self.pipe_call(env, f, arg.as_ref(), site)

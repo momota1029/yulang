@@ -347,11 +347,15 @@ impl Driver<'_> {
 
     pub(super) fn close(&mut self, id: usize, fall: Data, site: &Node) -> Check<Data> {
         self.join(id, fall, site)?;
+        Ok(self.finish_label(id))
+    }
+
+    fn finish_label(&mut self, id: usize) -> Data {
         for at in std::mem::take(&mut self.labels[id].exits) {
             self.patch(at);
         }
         self.labels[id].closed = true;
-        Ok(self.labels[id].result.take().unwrap_or(Data::Never(None)))
+        self.labels[id].result.take().unwrap_or(Data::Never(None))
     }
 
     pub(super) fn sub(
@@ -361,7 +365,7 @@ impl Driver<'_> {
         binder: Option<String>,
         body: &Node,
     ) -> Check<Data> {
-        self.handle(env, mark, binder, body, |d, e| d.expr(e, body))
+        self.handle(env, mark, binder, body, true, |d, e| d.expr(e, body))
     }
 
     pub(super) fn handle(
@@ -370,6 +374,7 @@ impl Driver<'_> {
         mark: crate::effect::Mark,
         binder: Option<String>,
         site: &Node,
+        check_completion: bool,
         argument: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
     ) -> Check<Data> {
         let mut local = env.clone();
@@ -384,7 +389,24 @@ impl Driver<'_> {
             );
         }
         local.visible.enter_exit(label, &mark);
+        let entry = self.steps.len();
         let value = argument(self, &mut local)?;
+        // Products still have their checked shape, even when building
+        // them cannot finish. Only suppress the normal edge when this
+        // instruction prefix must reach a leave for this very label.
+        if check_completion
+            && let Some(&leave) = self.labels[label].exits.first()
+            && leave >= entry
+            && matches!(self.steps.get(leave), Some(Step::Jump(usize::MAX)))
+            && self.steps[entry..leave].iter().all(|step| {
+                matches!(
+                    step,
+                    Step::Eval(_) | Step::EvalRange { .. } | Step::Set { .. } | Step::Primitive(_)
+                )
+            })
+        {
+            return Ok(self.finish_label(label));
+        }
         self.close(label, value, site)
     }
 

@@ -1240,6 +1240,43 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
     }
 
+    fn note_strict_exit(&mut self, id: Id, site: &Node, key: Option<Key>) {
+        if let Some(key) = key {
+            self.g
+                .strict_exit
+                .get_or_insert_with(Default::default)
+                .insert(id, (site.clone(), key));
+        }
+    }
+
+    fn completed_expression(&mut self, site: &Node, now: Id) -> Option<(Id, Option<Key>)> {
+        let first = self.g.next_port();
+        let id = self.expr(site, now)?;
+        let exit = self.g.strict_exit.as_ref().and_then(|exits| {
+            if id < first {
+                return None;
+            }
+            let (origin, key) = exits.get(&id)?;
+            if origin == site
+                || site.kind() == K::OperatorChain
+                    && single(site).is_ok_and(|operand| {
+                        matches!(
+                            operand.kind(),
+                            K::ParenthesizedExpression
+                                | K::ListExpression
+                                | K::BracedStatementBlockExpression
+                                | K::IndentedStatementBlock
+                        ) && &operand == origin
+                    })
+            {
+                Some(*key)
+            } else {
+                None
+            }
+        });
+        Some((id, exit))
+    }
+
     fn expr(&mut self, n: &Node, now: Id) -> Option<Id> {
         let id = self.expression(n, now)?;
         #[cfg(test)]
@@ -1267,18 +1304,25 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     return Some(self.g.empty_literal());
                 }
                 let center = self.g.port();
+                let mut exit = None;
                 for item in n.children() {
                     // §3.2. Fold contributes a lower bound to a fresh
                     // center, never an equality with the source list.
                     let value = if item.kind() == K::ListExpressionSpreadItem {
-                        let source = self.expr(&one(&item, K::OperatorChain).ok()?, now)?;
+                        let (source, leaves) =
+                            self.completed_expression(&one(&item, K::OperatorChain).ok()?, now)?;
+                        exit = exit.or(leaves);
                         self.g.fold_item(source)
                     } else {
-                        self.expr(&item, now)?
+                        let (value, leaves) = self.completed_expression(&item, now)?;
+                        exit = exit.or(leaves);
+                        value
                     };
                     self.g.flow(value, center);
                 }
-                Some(self.g.sequence(center, true, Container::Literal))
+                let id = self.g.sequence(center, true, Container::Literal);
+                self.note_strict_exit(id, n, exit);
+                Some(id)
             }
             K::LambdaExpression => {
                 if let Err(e) = lambda::validate(n) {
@@ -1397,13 +1441,22 @@ impl<'a, 'lib> Source<'a, 'lib> {
             .children()
             .filter(|s| s.kind() != K::BlockStatementSeparator)
             .peekable();
-        self.statements(&mut statements, now)
+        self.block_statements(&mut statements, now, Some(block))
     }
 
     fn statements(
         &mut self,
         statements: &mut std::iter::Peekable<impl Iterator<Item = Node>>,
         now: Id,
+    ) -> Option<Id> {
+        self.block_statements(statements, now, None)
+    }
+
+    fn block_statements(
+        &mut self,
+        statements: &mut std::iter::Peekable<impl Iterator<Item = Node>>,
+        now: Id,
+        block: Option<&Node>,
     ) -> Option<Id> {
         let mut env = self.params.clone();
         let mut result = None;
@@ -1472,7 +1525,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
             } else if !self.schedule.shape_only || statements.peek().is_none() {
                 // Discarded statements can have opaque effects, e.g. host
                 // output. Only the shape query can ignore their values.
-                result = Some(self.scoped(&env).ordered(now, |s, r| s.expr(&item, r))?);
+                let id = if let Some(block) = block
+                    && statements.peek().is_none()
+                {
+                    let mut exit = None;
+                    let id = self.scoped(&env).ordered(now, |s, r| {
+                        let (value, leaves) = s.completed_expression(&item, r)?;
+                        exit = leaves;
+                        Some(value)
+                    })?;
+                    self.note_strict_exit(id, block, exit);
+                    id
+                } else {
+                    self.scoped(&env).ordered(now, |s, r| s.expr(&item, r))?
+                };
+                result = Some(id);
             }
         }
         // Like Driver::sequence, an empty block or a final binding
@@ -1755,7 +1822,15 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return None;
             }
             let value = self.group(condition::parse(self.d.lib, rest, n).ok()?, now)?;
-            return self.leave((mark.parent, mark.op), value, now);
+            let key = (mark.parent, mark.op);
+            let id = self.leave(key, value, now)?;
+            if !n
+                .last_child()
+                .is_some_and(|tail| tail.kind() == K::WithBodyTail)
+            {
+                self.note_strict_exit(id, n, Some(key));
+            }
+            return Some(id);
         }
         // All operator roles, including unary signs without an infix,
         // must use the same grouping as the evaluator.

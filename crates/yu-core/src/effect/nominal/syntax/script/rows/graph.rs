@@ -132,6 +132,9 @@ pub(super) struct InfixCall {
 
 #[derive(Clone, Default)]
 pub(super) struct Graph {
+    // Evidence tied to a newly produced value and its evaluation site,
+    // not to the value's type or to a later read of an alias.
+    pub(super) strict_exit: Option<Box<PortMap<(Node, Key)>>>,
     pub(super) selections: Option<Arc<source::Selection>>,
     casts: Option<Box<casts::Boundaries>>,
     evidence: Option<Rc<Evidence>>,
@@ -460,6 +463,10 @@ impl Graph {
         #[cfg(test)]
         upper_probe::sparse::inputs(self, &inputs);
         inputs
+    }
+
+    pub(super) fn next_port(&self) -> Id {
+        self.ports.len()
     }
 
     pub fn port(&mut self) -> Id {

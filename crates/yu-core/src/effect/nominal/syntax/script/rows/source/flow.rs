@@ -73,8 +73,10 @@ impl Source<'_, '_> {
         }
         let result = self.g.port();
         let action = self.g.row();
-        let normal = self.expr(&body, action)?;
-        self.g.flow(normal, result);
+        let (normal, exit) = self.completed_expression(&body, action)?;
+        if exit != Some(key) {
+            self.g.flow(normal, result);
+        }
         self.g
             .exchange(action, self.exit_site(key, result, Some(action))?);
         self.g.residual(action, vec![key], now);

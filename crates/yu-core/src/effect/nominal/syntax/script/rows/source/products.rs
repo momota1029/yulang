@@ -804,26 +804,34 @@ impl Source<'_, '_> {
         if !syntax::comma(n)
             && let Ok(inner) = single(n)
         {
-            return self.expr(&inner, now);
+            let (id, exit) = self.completed_expression(&inner, now)?;
+            self.note_strict_exit(id, n, exit);
+            return Some(id);
         }
         let mut items = Product::new();
+        let mut exit = None;
         for (i, field) in n.children().enumerate() {
-            items.insert(Field::Index(i), self.expr(&field, now)?);
+            let (item, leaves) = self.completed_expression(&field, now)?;
+            exit = exit.or(leaves);
+            items.insert(Field::Index(i), item);
         }
         let id = self.g.port();
         self.g.product(id, items, true);
+        self.note_strict_exit(id, n, exit);
         Some(id)
     }
 
     pub(super) fn record(&mut self, n: &Node, now: Id) -> Option<Id> {
         let mut record = product::Record::default();
+        let mut exit = None;
         for stmt in n
             .children()
             .filter(|s| s.kind() != K::BlockStatementSeparator)
         {
             let (key, rhs) = syntax::entry(&stmt).ok()?;
             // Evaluate every RHS, including hidden fields, in source order.
-            let item = self.expr(&rhs, now)?;
+            let (item, leaves) = self.completed_expression(&rhs, now)?;
+            exit = exit.or(leaves);
             if let Some(name) = key {
                 record.field(Field::Name(name), item);
             } else {
@@ -832,6 +840,7 @@ impl Source<'_, '_> {
         }
         let id = self.g.port();
         record.finish(self.g, id)?;
+        self.note_strict_exit(id, n, exit);
         Some(id)
     }
 

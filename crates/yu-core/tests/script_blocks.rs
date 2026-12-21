@@ -172,3 +172,55 @@ choose (-3)"#;
         ["(5, 14)", "(10, 7)"]
     );
 }
+
+#[test]
+fn return_in_a_strict_product_joins_only_the_escape_value() {
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "(return 7, {say 88; 9})",
+        "{first: return 7, second: {say 88; 9}}",
+        "[return 7, {say 88; 9}]",
+    ] {
+        let source = format!("pub sample() = sub:\n    say 1\n    {body}\nsample()");
+        let (script, types) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(types, [("sample".into(), Some("() -> [out] int".into()))]);
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 128).unwrap(), ["7"]);
+        assert_eq!(out, b"1\n");
+    }
+}
+
+#[test]
+fn strict_product_keeps_shapes_and_checks_dormant_elements() {
+    let lib = Prelude::standard().unwrap();
+    for (source, expected) in [
+        (
+            "pub sample() = sub:\n    (sub: return 7, 9)\nsample()",
+            "(7, 9)",
+        ),
+        (
+            "pub sample(flag:bool) = sub:\n    ((if flag: return (7,9) else: 5), 2)\n(sample true, sample false)",
+            "((7, 9), (5, 2))",
+        ),
+        (
+            "struct point {x:int}\npub sample() = sub:\n    my r = {x:return 7,}\n    my p = point r\n    42\nsample()",
+            "7",
+        ),
+    ] {
+        let script = lib.compile_script(source.into()).unwrap();
+        assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), [expected]);
+    }
+    for source in [
+        "pub sample() = sub:\n    (return 7, true + 2)\nsample()",
+        "struct point {x:int}\npub sample() = sub:\n    my r = {y:return 7,}\n    my p = point r\n    42\nsample()",
+    ] {
+        let got = lib
+            .compile_script(source.into())
+            .err()
+            .expect("ill-typed expression accepted");
+        assert_eq!(
+            got.cause,
+            yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+        );
+    }
+}

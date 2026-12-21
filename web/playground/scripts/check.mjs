@@ -1919,6 +1919,25 @@ assert.deepEqual(crossedTuple.roots, ["(2, 1)"]);
 const guardedTuple = crossedTupleCoverage.replace("(false,false) -> 1", "(false,false) if true -> 1");
 assert.equal(run(guardedTuple).error?.message, "NonExhaustiveCase");
 
+// A strict product neither adds a result alternative nor evaluates past return.
+for (const product of [
+    "(return 7, {say 88; 9})",
+    "{first: return 7, second: {say 88; 9}}",
+    "[return 7, {say 88; 9}]",
+]) {
+    const strictExit = run(`pub sample() = sub:
+    say 1
+    ${product}
+sample()`);
+    assert.equal(strictExit.error, null);
+    assert.deepEqual(strictExit.types, [["sample", "() -> [out] int"]]);
+    assert.deepEqual(strictExit.roots, ["7"]);
+    assert.equal(strictExit.stdout, "1\n");
+}
+assert.equal(run(`pub sample() = sub:
+    (return 7, true + 2)
+sample()`).error?.message, "InconsistentTypes");
+
 // A bare return sends the same unit to the same sub as return ().
 const unitReturn = `pub first() = sub:
     RETURN
