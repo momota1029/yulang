@@ -22,6 +22,7 @@ pub(super) fn link(
     mut cache: Option<(&Cache, &mut Cache)>,
 ) -> Result<Executable, super::Diagnostic> {
     let mut check = Check::default();
+    check.globals.reserve(signatures.len() - public);
     for (i, sig) in signatures.iter().enumerate().skip(public) {
         check.globals.push(
             sig.apply(Union::atom(Base::Bool))

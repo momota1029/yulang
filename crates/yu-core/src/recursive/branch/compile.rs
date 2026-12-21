@@ -93,8 +93,7 @@ pub(super) fn compile(
             precision: widen.then(Vec::new),
             calls: Vec::new(),
             constraints: Vec::new(),
-            // A constant or a capture needs just one opcode and Return.
-            code: Vec::with_capacity(2),
+            code: Vec::with_capacity(initial_capacity(&body)),
         };
         let diagnostic = |error| Diagnostic { function: i, error };
         for rhs in function.bindings {
@@ -146,6 +145,28 @@ pub(super) fn compile(
         relocation: None,
         signatures,
     })
+}
+
+// Count the outer expression and Return, assuming one opcode per
+// operand. Look through one annotation without traversing the tree.
+fn initial_capacity(body: &Expr) -> usize {
+    let (expr, cast) = match body {
+        Expr::Ascribe(ty, inner) => (&**inner, usize::from(ty.widening().is_some())),
+        _ => (body, 0),
+    };
+    cast + match expr {
+        Expr::Binary(..) => 4,
+        Expr::Branch(..) => 6,
+        // Each arm adds a test, two jumps and the branch value.
+        Expr::Select(arms, _) => 4 * arms.len() + 2,
+        Expr::Call(..)
+        | Expr::CapturedIndex(..)
+        | Expr::Index(..)
+        | Expr::Format(..)
+        | Expr::Display(..)
+        | Expr::Abort(..) => 3,
+        _ => 2,
+    }
 }
 
 struct Frame<'a> {
