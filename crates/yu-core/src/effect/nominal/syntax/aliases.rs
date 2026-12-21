@@ -127,9 +127,10 @@ fn record_source(group: Node) -> Result<Source, Diagnostic> {
             .filter(|n| n.kind() == K::TypeExpression)
             .count();
         depth = depth.max(nesting);
-        if bare_name(&ty).as_deref() == Some("list") && one(&ty, K::TypeApplyArgument).is_ok() {
-            // Visit the element below for dependencies. The ordinary
-            // column descriptor still requires a scalar list element.
+        if matches!(bare_name(&ty).as_deref(), Some("list" | "array"))
+            && one(&ty, K::TypeApplyArgument).is_ok()
+        {
+            // Visit the scalar element below in its declaring scope.
             continue;
         }
         if ty.first_child().is_none()

@@ -21,6 +21,11 @@ impl Graph {
         self.containers.insert(id, kind);
     }
 
+    pub(in super::super) fn pin_array(&mut self, id: Id, item: Bound, provided: bool) {
+        self.pin_list(id, item, provided);
+        self.containers.insert(id, Container::Array);
+    }
+
     pub(super) fn family(&self, id: Id) -> Container {
         self.containers.get(&id).copied().unwrap_or(Container::List)
     }

@@ -287,6 +287,9 @@ impl Ports {
             return None;
         }
         for _ in 0..=g.product_inputs.len() {
+            if g.sealed_record_views.contains(&id) {
+                return None;
+            }
             if self.products.contains(&id) {
                 return Some(id);
             }

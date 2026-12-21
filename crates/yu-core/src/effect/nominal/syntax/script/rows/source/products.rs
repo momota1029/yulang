@@ -409,6 +409,11 @@ fn columns(
             let port = g.port();
             columns(d, g, port, nested, mode, callbacks)?;
             port
+        } else if let Some(item) = col.array_element() {
+            // The declared field and its input witness carry the same head.
+            let port = g.port();
+            g.pin_array(port, Bound::scalar(item), provided);
+            port
         } else if matches!(mode, Mode::Annotation) {
             let port = g.port();
             annotate_leaf(g, port, col.leaf()?, false)?;

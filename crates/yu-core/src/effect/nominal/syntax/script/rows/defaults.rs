@@ -9,6 +9,9 @@ pub(super) struct Layout {
     pub optional: std::collections::BTreeSet<Field>,
     pub auto: bool,
     pub sources: Vec<Origin>,
+    // An explicit sequence field is a checked view of the producer, not
+    // a request to expose the producer's more specific container head.
+    pub retain_field_view: bool,
     pub spread: Option<Box<product::Spread<Ty>>>,
     pub open: bool,
 }

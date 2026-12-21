@@ -1709,6 +1709,86 @@ for (const source of [
     assert.equal(Buffer.from(source).subarray(error.start, error.end).toString(), "(int,)");
 }
 
+const arrayFieldSource = `type item=int
+type payload={data:(array (item))}
+pub read(p:payload):payload=p
+my xs:array int=[41,42]
+read({data:xs,}).data[1]`;
+const arrayField = run(arrayFieldSource);
+assert.equal(arrayField.error, null);
+assert.deepEqual(arrayField.types, [["read", "{data: array int} -> {data: array int}"]]);
+assert.deepEqual(arrayField.roots, ["42"]);
+const arrayFieldProducer = arrayFieldSource.indexOf("array int");
+const badArrayField = arrayFieldSource.replace("array int", "list int");
+const editedArrayField = JSON.parse(playground.run_edit(arrayFieldProducer, arrayFieldProducer + 5, "list"));
+const freshArrayField = JSON.parse(new Playground().run(badArrayField));
+assert.equal(freshArrayField.error.message, "InconsistentTypes");
+assert.deepEqual(editedArrayField.error, freshArrayField.error);
+
+const optionalArrayField = run(`pub pass(p:{data?:array int}):{data?:array int}=p
+pub pick(p:{data?:array int}) =
+    case p:
+        {data} -> data[0]
+        _ -> 0
+(pick(pass({})),pick(pass({data:[41,42],})))`);
+assert.equal(optionalArrayField.error, null);
+assert.deepEqual(optionalArrayField.roots, ["(0, 41)"]);
+assert.deepEqual(run("pub read(p:(array int,int))=(p.0[1],p.1)\nread(([41,42],5))").roots, ["(42, 5)"]);
+
+const returnedListField = `pub hide(p:{data:array int}):{data:list int}=p
+pub demand(p:{data:array int})=p.data[1]
+my xs:array int=[41,42]
+demand(hide({data:xs,}))`;
+assert.equal(run(returnedListField).error.message, "InconsistentTypes");
+for (const [wrapper, args] of [
+    ["pub wrap(p)=hide(p)", "{data:[41,42],}"],
+    ["pub wrap(b:bool,p,q)=if b: hide(p) else: hide(q)", "true,{data:[41,42],},{data:[5,6],}"],
+]) {
+    const source = `pub hide(p):{data:list int}=p
+${wrapper}
+pub demand(a:array int)=a[1]
+demand(wrap(${args}).data)`;
+    assert.equal(run(source).error.message, "InconsistentTypes");
+}
+const returnedListFieldRead = returnedListField.replace(
+    "demand(hide({data:xs,}))",
+    "pub read(p:{data:list int})=p.data[1]\n(read(hide({data:xs,})),demand({data:xs,}))",
+);
+assert.equal(run(returnedListFieldRead).error, null);
+assert.deepEqual(run(returnedListFieldRead).roots, ["(42, 42)"]);
+
+const mixedListField = `pub hide(p):{data:(list int)}=p
+pub wrap(b:bool,p,q)=if b: hide(p) else: q
+pub array_item(a:array int)=a[1]
+my xs:array int=[41,42]
+my ys:array int=[5,6]
+`;
+assert.equal(run(mixedListField + "array_item(wrap(true,{data:xs,},{data:ys,}).data)").error.message, "InconsistentTypes");
+const mixedListReads = run(mixedListField + `my left=wrap(true,{data:xs,},{data:ys,})
+my right=wrap(false,{data:xs,},{data:ys,})
+(left.data[1],right.data[1],array_item(xs),array_item(ys))`);
+assert.equal(mixedListReads.error, null);
+assert.deepEqual(mixedListReads.roots, ["(42, 6, 42, 6)"]);
+
+for (const head of ["list", "array"]) {
+    const record = `{data?: ${head} int}`;
+    const source = `pub pass(p:${record}):${record}=p
+pub wrap(p:${record})=pass(p)
+pub pick(p:${record}) =
+    case p:
+        {data} -> data[0]
+        _ -> 0
+(pick(wrap({})),pick(wrap({data:[41,42],})))`;
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["pass", `${record} -> ${record}`],
+        ["wrap", `${record} -> ${record}`],
+        ["pick", `${record} -> int`],
+    ]);
+    assert.deepEqual(result.roots, ["(0, 41)"]);
+}
+
 // A bare return sends the same unit to the same sub as return ().
 const unitReturn = `pub first() = sub:
     RETURN

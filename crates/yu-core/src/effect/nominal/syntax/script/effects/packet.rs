@@ -23,6 +23,8 @@ enum ProductContext {
 
 enum ColumnType {
     Range,
+    Array(Base),
+    ListView(Ty),
     Leaf(Ty),
     Nested(Rc<Payload>),
 }
@@ -43,6 +45,13 @@ impl Column {
         let shape = inner.as_ref().unwrap_or(&node);
         let ty = if shape.first_child().is_none() && identifier(shape).is_ok_and(|s| s == "range") {
             ColumnType::Range
+        } else if ordinary
+            && tokens(shape).map(|t| t.kind()).eq([K::Identifier])
+            && identifier(shape).as_deref() == Ok("array")
+        {
+            let apply = one(shape, K::TypeApplyArgument)?;
+            let element = lists::ungroup_element(one(&apply, K::TypeExpression)?)?;
+            ColumnType::Array(lists::scalar_element(types, &element)?)
         } else if ordinary && let Some(group) = types.aliases.record(shape, false) {
             ColumnType::Nested(Rc::new(Payload::product_in(&group, types, context)?))
         } else if tokens(shape).next().is_none()
@@ -52,7 +61,12 @@ impl Column {
         {
             ColumnType::Nested(Rc::new(Payload::product_in(&group, types, context)?))
         } else {
-            ColumnType::Leaf(Payload::plain(shape, types)?)
+            let ty = Payload::plain(shape, types)?;
+            if ordinary && matches!(ty, Ty::List(_)) {
+                ColumnType::ListView(ty)
+            } else {
+                ColumnType::Leaf(ty)
+            }
         };
         Ok(Self { node, ty, optional })
     }
@@ -64,9 +78,16 @@ impl Column {
         }
     }
 
+    pub(in super::super) fn array_element(&self) -> Option<Base> {
+        match self.ty {
+            ColumnType::Array(item) => Some(item),
+            _ => None,
+        }
+    }
+
     pub(in super::super) fn leaf(&self) -> Option<rows::Payload> {
         match self.ty {
-            ColumnType::Leaf(ty) => ty.payload(),
+            ColumnType::Leaf(ty) | ColumnType::ListView(ty) => ty.payload(),
             ColumnType::Range => Some(rows::Payload::Scalar(rows::Bound::RANGE)),
             _ => None,
         }
@@ -83,7 +104,19 @@ impl Column {
             ColumnType::Leaf(ty @ (Ty::Path(_) | Ty::Handle(..) | Ty::Bytes(_))) => {
                 Ok(d.typed_port(value, *ty, site)?.data(Some(*ty)))
             }
-            ColumnType::Leaf(_) => d.expect(value, &self.node, site),
+            ColumnType::ListView(_) => {
+                let value = d.expect(value, &self.node, site)?;
+                if !matches!(value, Data::Sequence(_) | Data::Columns(_)) {
+                    return Ok(value);
+                }
+                // An inlined call may have no reopened source scheme.
+                // Carry the written list view on a separate register;
+                // the caller can still use its original array directly.
+                let view = d.snapshot(&value, site)?;
+                d.arrays.retain_list_view(&view);
+                Ok(view)
+            }
+            ColumnType::Array(_) | ColumnType::Leaf(_) => d.expect(value, &self.node, site),
             ColumnType::Nested(p) => p.view(d, value, site),
         }
     }
@@ -92,9 +125,16 @@ impl Column {
         match &self.ty {
             ColumnType::Range => Ok(d.range_template()),
             ColumnType::Nested(p) => p.filler(d, absent_arm, &self.node),
+            ColumnType::Array(_) => {
+                // The missing field has an inert, correctly typed payload.
+                let empty = Data::Sequence(d.pack(Vec::new(), &self.node)?);
+                d.expect(empty, &self.node, &self.node)
+            }
             ColumnType::Leaf(ty) if absent_arm => Ok(d.fresh_port(*ty).data(Some(*ty))),
             ColumnType::Leaf(Ty::Scalar(b)) => Ok(Data::literal(Driver::filler(*b))),
-            ColumnType::Leaf(Ty::List(_)) => Ok(Data::Sequence(d.pack(Vec::new(), &self.node)?)),
+            ColumnType::ListView(_) | ColumnType::Leaf(Ty::List(_)) => {
+                Ok(Data::Sequence(d.pack(Vec::new(), &self.node)?))
+            }
             ColumnType::Leaf(Ty::Unit) => Ok(Data::unit()),
             _ => Err(unsupported(&self.node)),
         }

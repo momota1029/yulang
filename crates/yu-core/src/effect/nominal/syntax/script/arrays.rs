@@ -98,11 +98,23 @@ pub(super) struct Uses {
 }
 
 impl Uses {
+    fn sequence_register(data: &Data) -> Option<usize> {
+        match data {
+            Data::Sequence(i) => Some(*i),
+            Data::Columns(cols) if !cols.is_empty() => Some(cols[0]),
+            _ => None,
+        }
+    }
+
+    pub(super) fn retain_list_view(&mut self, data: &Data) {
+        if let Some(id) = Self::sequence_register(data) {
+            self.lists.insert(id);
+        }
+    }
+
     pub(super) fn annotation(&mut self, data: &Data, ty: &Node, site: &Node, binding: bool) {
-        let id = match data {
-            Data::Sequence(i) => *i,
-            Data::Columns(cols) if !cols.is_empty() => cols[0],
-            _ => return,
+        let Some(id) = Self::sequence_register(data) else {
+            return;
         };
         match identifier(ty).as_deref() {
             Ok("array") => self.arrays.push((id, site.clone())),

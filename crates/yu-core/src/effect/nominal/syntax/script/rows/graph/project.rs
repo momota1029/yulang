@@ -805,27 +805,42 @@ impl Boundary {
             if !pos && !g.required.contains_key(&i) {
                 return None;
             }
-            if pos && !product::tuple(fields) && !g.provided.contains(&i) {
+            if pos
+                && !product::tuple(fields)
+                && !g.provided.contains(&i)
+                && !g.sealed_record_views.contains(&i)
+            {
                 // Width forgets non-common keys. Keep the actual sources
-                // internally: a later default distinguishes absence from
-                // a present field that was omitted from the public type.
+                // for presence, stopping at a view that already checked
+                // the declared field heads.
                 let mut origins = Vec::new();
                 visit(
                     i,
-                    |j| g.product_inputs.get(&j).map_or(&[], ProductLinks::as_slice),
                     |j| {
-                        if g.provided.contains(&j) || self.records.contains(&j) {
+                        if g.sealed_record_views.contains(&j) {
+                            &[]
+                        } else {
+                            g.product_inputs.get(&j).map_or(&[], ProductLinks::as_slice)
+                        }
+                    },
+                    |j| {
+                        if g.provided.contains(&j)
+                            || self.records.contains(&j)
+                            || g.sealed_record_views.contains(&j)
+                        {
                             origins.push(j);
                         }
                     },
                 );
                 if origins.len() > 1
-                    || origins
-                        .first()
-                        .is_some_and(|j| self.records.contains(j) || g.spreads.contains_key(j))
+                    || origins.first().is_some_and(|j| {
+                        self.records.contains(j)
+                            || g.spreads.contains_key(j)
+                            || g.sealed_record_views.contains(j)
+                    })
                 {
                     for &j in &origins {
-                        if g.provided.contains(&j) {
+                        if g.provided.contains(&j) || g.sealed_record_views.contains(&j) {
                             self.scan(g, j, true, left, depth + 1)?;
                         }
                     }
@@ -1005,6 +1020,33 @@ impl Boundary {
         }
     }
 
+    fn written_contains_sequences(g: &Graph, id: Id) -> bool {
+        let mut pending = vec![id];
+        let mut seen = PortSet::default();
+        while let Some(record) = pending.pop() {
+            if !seen.insert(record) {
+                continue;
+            }
+            let (Some(written), Some(fields)) = (
+                g.declared_record_presence.get(&record),
+                g.products.get(&record),
+            ) else {
+                continue;
+            };
+            for key in written.written.keys() {
+                if let Some(&field) = fields.get(key) {
+                    if g.lists.contains_key(&field) {
+                        return true;
+                    }
+                    if g.declared_record_presence.contains_key(&field) {
+                        pending.push(field);
+                    }
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
         #[cfg(test)]
         self.reading.enter(g);
@@ -1095,7 +1137,13 @@ impl Boundary {
             }
             Ty::List(center, Box::new(item), upper, g.family(i))
         } else if let Some(fields) = g.products.get(&i) {
-            if pos && let Some(source) = self.shared.record_source(g, i) {
+            let retain_field_view = pos
+                && g.declared_record_presence.contains_key(&i)
+                && Self::written_contains_sequences(g, i);
+            if pos
+                && !retain_field_view
+                && let Some(source) = self.shared.record_source(g, i)
+            {
                 let ty = Ty::Output(vec![source], Bound::default());
                 #[cfg(test)]
                 self.reading.returned(self, g, i, pos, &ty);
@@ -1109,6 +1157,7 @@ impl Boundary {
                     .collect(),
                 Box::new(Layout {
                     id: i,
+                    retain_field_view,
                     open: g.open_records.contains(&i),
                     spread: g.spreads.get(&i).filter(|_| pos).map(|s| {
                         Box::new(product::Spread {
@@ -1122,7 +1171,7 @@ impl Boundary {
                         .into_iter()
                         .flatten()
                         .map(|&j| {
-                            if g.provided.contains(&j) {
+                            if g.provided.contains(&j) || g.sealed_record_views.contains(&j) {
                                 defaults::Origin::Literal(self.read(g, j, true))
                             } else {
                                 defaults::Origin::Parameter(j)

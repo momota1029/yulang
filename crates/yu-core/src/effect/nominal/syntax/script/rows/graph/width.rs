@@ -188,7 +188,10 @@ impl Width {
         // A plain width projection only advertises guaranteed fields.
         let mut forwarded = Vec::new();
         for (&id, keys) in &g.optional {
-            if inputs.contains(&id) || (g.provided.contains(&id) && !g.spreads.contains_key(&id)) {
+            if inputs.contains(&id)
+                || g.sealed_record_views.contains(&id)
+                || (g.provided.contains(&id) && !g.spreads.contains_key(&id))
+            {
                 forwarded.extend(keys.iter().map(|key| (id, key.clone())));
             }
         }

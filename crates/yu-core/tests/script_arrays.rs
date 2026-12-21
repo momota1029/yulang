@@ -64,6 +64,154 @@ fn two_open_positions_and_a_generalized_empty_element() {
 }
 
 #[test]
+fn array_fields_keep_their_type_in_value_annotations() {
+    let source = r#"type item = int
+type bundle = {data:(array (item))}
+pub read(p:bundle):bundle=p
+my xs:array int=[41,42]
+read({data:xs,}).data[1]"#;
+    assert_eq!(roots(source), ["42"]);
+    types(
+        source,
+        &[("read", "{data: array int} -> {data: array int}")],
+    );
+
+    assert_eq!(
+        roots("pub read(p:(array int,int))=(p.0[1],p.1)\nread(([41,42],5))"),
+        ["(42, 5)"]
+    );
+    let optional = r#"pub pass(p:{data?:array int}):{data?:array int}=p
+pub pick(p:{data?:array int}) =
+    case p:
+        {data} -> data[0]
+        _ -> 0
+(pick(pass({})),pick(pass({data:[41,42],})))"#;
+    assert_eq!(roots(optional), ["(0, 41)"]);
+
+    let scoped = r#"type item=bool
+mod child:
+    type item=int
+    type bundle={data:array item}
+    pub read(p:bundle)=p.data[1]
+my xs:array int=[41,42]
+child::read({data:xs,})"#;
+    assert_eq!(roots(scoped), ["42"]);
+}
+
+#[test]
+fn array_fields_use_the_existing_one_way_sequence_conversion() {
+    let source = r#"pub list_item(p:{data:list int})=p.data[1]
+pub array_item(p:{data:array int})=p.data[1]
+my xs:array int=[41,42]
+(list_item({data:xs,}),array_item({data:xs,}))"#;
+    assert_eq!(roots(source), ["(42, 42)"]);
+    rejects(&[
+        &source.replace("my xs:array int", "my xs:list int"),
+        &source.replace("p:{data:array int}", "p:{data:array float}"),
+        &source.replace("p:{data:list int}", "p:{data:list float}"),
+        "pub array_item(p:{data:array int})=p.data[1]
+array_item({data:[41]+[42],})",
+        "act sink:
+    our put: {data:array int} -> int
+0",
+    ]);
+}
+
+#[test]
+fn a_returned_record_uses_the_declared_sequence_view() {
+    let hide = r#"pub hide(p:{data:array int}):{data:list int}=p
+pub demand(p:{data:array int})=p.data[1]
+my xs:array int=[41,42]
+"#;
+    rejects(&[
+        &format!("{hide}demand(hide({{data:xs,}}))"),
+        "pub hide(p):{data:list int}=p
+pub demand(a:array int)=a[1]
+demand(hide({data:[41,42],}).data)",
+        r#"pub hide(p:{data?:array int}):{data?:list int}=p
+pub demand(a:array int)=a[1]
+case hide({data:[41,42],}):
+    {data} -> demand(data)
+    _ -> 0"#,
+    ]);
+    let hide_open = "pub hide(p):{data:list int}=p";
+    for (wrapper, arg) in [
+        ("pub wrap(p)=hide(p)", "{data:[41,42],}"),
+        (
+            "pub wrap(b:bool,p,q)=if b: hide(p) else: hide(q)",
+            "true,{data:[41,42],},{data:[5,6],}",
+        ),
+    ] {
+        rejects(&[&format!(
+            "{hide_open}\n{wrapper}\npub demand(a:array int)=a[1]\ndemand(wrap({arg}).data)"
+        )]);
+    }
+    rejects(&[r#"pub hide(p):{child:{data:list int}}=p
+pub wrap(p)=hide(p).child
+pub demand(a:array int)=a[1]
+demand(wrap({child:{data:[41,42],},}).data)"#]);
+    assert_eq!(
+        roots(&format!(
+            "{hide}pub read(p:{{data:list int}})=p.data[1]\n(read(hide({{data:xs,}})),demand({{data:xs,}}))"
+        )),
+        ["(42, 42)"]
+    );
+}
+
+#[test]
+fn mixed_record_branches_preserve_a_checked_list_view() {
+    let join = r#"pub hide(p):{data:(list int)}=p
+pub wrap(b:bool,p,q)=if b: hide(p) else: q
+pub array_item(a:array int)=a[1]
+my xs:array int=[41,42]
+my ys:array int=[5,6]
+"#;
+    rejects(&[&format!(
+        "{join}array_item(wrap(true,{{data:xs,}},{{data:ys,}}).data)"
+    )]);
+    assert_eq!(
+        roots(&format!(
+            "{join}my left=wrap(true,{{data:xs,}},{{data:ys,}})\nmy right=wrap(false,{{data:xs,}},{{data:ys,}})\n(left.data[1],right.data[1],array_item(xs),array_item(ys))"
+        )),
+        ["(42, 6, 42, 6)"]
+    );
+    assert_eq!(
+        roots(
+            r#"pub hide(p):{data?:list int}=p
+pub wrap(b:bool,p,q)=if b: hide(p) else: q
+pub read(p)=case p:
+    {data} -> data[0]
+    _ -> 0
+(read(wrap(true,{},{})),read(wrap(true,{data:[41,42],},{})))"#
+        ),
+        ["(0, 41)"]
+    );
+}
+
+#[test]
+fn a_forwarded_view_keeps_its_optional_sequence_field() {
+    for head in ["list", "array"] {
+        let source = format!(
+            r#"pub pass(p:{{data?:{head} int}}):{{data?:{head} int}}=p
+pub wrap(p:{{data?:{head} int}})=pass(p)
+pub pick(p:{{data?:{head} int}}) =
+    case p:
+        {{data}} -> data[0]
+        _ -> 0
+(pick(wrap({{}})),pick(wrap({{data:[41,42],}})))"#
+        );
+        let record = format!("{{data?: {head} int}}");
+        let wrapped = format!("{record} -> {record}");
+        let picked = format!("{record} -> int");
+        types(
+            &source,
+            &[("pass", &wrapped), ("wrap", &wrapped), ("pick", &picked)],
+        );
+        assert_eq!(roots(&source), ["(0, 41)"]);
+    }
+}
+
+#[test]
 fn append_forgets_the_array_interface_but_preserves_its_inputs() {
     types(
         "our f (xs:array int)=xs+[1]\nour h (xs:list int)=xs[0]",

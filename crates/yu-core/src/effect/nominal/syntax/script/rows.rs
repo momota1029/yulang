@@ -942,7 +942,20 @@ impl Instance<'_> {
             }
             Ty::Product(fields, layout) => {
                 let id = g.port();
+                if pos && layout.retain_field_view {
+                    g.sealed_record_views.insert(id);
+                }
                 if pos && !layout.sources.is_empty() {
+                    if layout.retain_field_view {
+                        if !layout.optional.is_empty() {
+                            g.optional.insert(id, layout.optional.clone());
+                        }
+                        let view = fields
+                            .iter()
+                            .map(|(key, ty)| (key.clone(), self.open(g, ty, true)))
+                            .collect();
+                        g.product(id, view, false);
+                    }
                     for src in &layout.sources {
                         let item = match src {
                             defaults::Origin::Parameter(i) => {
