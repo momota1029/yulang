@@ -21,6 +21,12 @@ on:
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/cps.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/cps/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/demand.rs'
+      - 'crates/yu-core/tests/cli_cps.rs'
+      - 'crates/yu-core/tests/cps_runtime.rs'
+      - 'crates/yu-core/tests/cps_runtime/**'
       - 'crates/yu-core/src/effect/nominal/syntax/modules.rs'
       - 'crates/yu-core/src/effect/nominal/syntax/script/attached.rs'
       - 'crates/yu-core/src/effect/nominal/syntax/script/attached/**'
@@ -62,6 +68,12 @@ on:
       - 'crates/yu-core/src/effect/nominal/syntax/script/effects/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script/rows/**'
       - 'crates/yu-core/src/effect/nominal/syntax/script.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/cps.rs'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/cps/**'
+      - 'crates/yu-core/src/effect/nominal/syntax/script/demand.rs'
+      - 'crates/yu-core/tests/cli_cps.rs'
+      - 'crates/yu-core/tests/cps_runtime.rs'
+      - 'crates/yu-core/tests/cps_runtime/**'
       - 'crates/yu-core/src/effect/nominal/syntax/modules.rs'
       - 'crates/yu-core/src/effect/nominal/syntax/script/attached.rs'
       - 'crates/yu-core/src/effect/nominal/syntax/script/attached/**'
@@ -119,7 +131,7 @@ jobs:
       - name: Check mixed grants and nested callbacks
         if: matrix.group == 'signed-callbacks'
         run: |
-          cargo test --locked -p yu-core --features syntax --test script_resumed_hygiene
+          cargo test --locked -p yu-core --features syntax --test script_resumed_hygiene --test cps_runtime --test cli_cps
           cargo test --locked -p yu-core --features syntax --test script_rows two_arrow_inputs
       - name: Compare recursive programs with unfoldings and independent handler semantics
         if: matrix.group == 'deep-callbacks'
