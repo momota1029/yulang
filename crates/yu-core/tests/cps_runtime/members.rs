@@ -424,3 +424,43 @@ say: point(1,2) == point(1,3)"##,
         "true\nfalse\n",
     );
 }
+
+#[test]
+fn a_group_of_projections_evaluates_the_receiver_once() {
+    check(
+        r##"struct point {x:int,y:int} with:
+    our p.add n = {say "method"; p.y+n}
+my take() = {say "receiver"; point {x:2,y:3}}
+say: take().(x, add({say "argument";4}))
+say: take().{first:x, first:add({say "argument";4})}
+say: take().()
+say: take().{}"##,
+        "receiver\nargument\nmethod\n(2, 7)\nreceiver\nargument\nmethod\n{first: 2}\nreceiver\n()\nreceiver\n{}\n",
+    );
+}
+
+#[test]
+fn the_previous_projection_survives_each_argument_resumption() {
+    check(
+        r##"act ask:
+    our get: () -> int
+struct point {x:int,y:int} with:
+    our p.add n = {say "method"; p.y+n}
+my take() = {say "receiver"; point {x:2,y:3}}
+my collect (x:[ask] _) = catch x:
+    ask::get(), k -> {say: k 1; k 4}
+    v -> v
+say: collect: take().(x,add(ask::get()),y)"##,
+        "receiver\nmethod\n(2, 4, 3)\nmethod\n(2, 7, 3)\n",
+    );
+}
+
+#[test]
+fn fields_follow_the_selected_order_and_labels() {
+    check(
+        r##"my record = {one:2, two:3}
+say: record.(two,one)
+say: record.{x:one,y:two}"##,
+        "(3, 2)\n{x: 2, y: 3}\n",
+    );
+}

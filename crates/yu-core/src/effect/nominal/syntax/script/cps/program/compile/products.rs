@@ -57,7 +57,65 @@ impl Compiler<'_> {
         Ok(self.build(dst, Product::Record(fields)))
     }
 
-    pub(super) fn field(&mut self, dst: u32, x: Src, tail: &Node) -> Check<Src> {
+    pub(super) fn project_all(
+        &mut self,
+        dst: u32,
+        receiver: Src,
+        tail: &Node,
+        d: usize,
+    ) -> Check<Src> {
+        // Keep the receiver below the results of every earlier selector.
+        // A request in a method argument must retain that whole prefix.
+        let receiver = self.place(dst, receiver);
+        let mut tuple = Vec::new();
+        let mut fields = Vec::new();
+        for entry in product::projection_entries(tail)? {
+            let args = entry.call.as_slice();
+            let slot = self.top;
+            let (value, n) = self.select_member(slot, receiver, &entry.site, args, d)?;
+            let result = if n == args.len() {
+                value
+            } else {
+                self.apply(slot, value, &args[n..], d)?
+            };
+            if let Some(label) = entry.label {
+                self.fields.insert(label.clone());
+                fields.push((Some(Arc::from(label)), result));
+            } else {
+                tuple.push(result);
+            }
+        }
+        if tail.kind() == K::ProjectionRecordTail {
+            Ok(self.build(dst, Product::Record(fields)))
+        } else if tuple.is_empty() {
+            self.top = dst;
+            Ok(Src::Unit)
+        } else {
+            let args = self.args(&tuple);
+            Ok(self.build(dst, Product::Tuple(args)))
+        }
+    }
+
+    pub(super) fn select_member(
+        &mut self,
+        dst: u32,
+        x: Src,
+        site: &Node,
+        rest: &[Node],
+        d: usize,
+    ) -> Check<(Src, usize)> {
+        if let Some(selected) = self.selected(dst, x, site, rest, d)? {
+            return Ok(selected);
+        }
+        match identifier(site).ok().as_deref() {
+            Some(method @ ("fold" | "map")) if !rest.is_empty() => {
+                self.traverse(dst, x, method, rest, d)
+            }
+            _ => Ok((self.field(dst, x, site)?, 0)),
+        }
+    }
+
+    fn field(&mut self, dst: u32, x: Src, tail: &Node) -> Check<Src> {
         if let Some(i) = tokens(tail).find_map(|t| t.text().parse::<usize>().ok()) {
             return Ok(self.project(dst, x, Projection::Item(i)));
         }

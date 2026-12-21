@@ -397,22 +397,12 @@ impl Compiler<'_> {
                 if matches!(self.facts.selections.get(tail), Some(Selection::Label)) {
                     return self.label_call(dst, f, &identifier(tail)?, rest, tail, d);
                 }
-                if let Some((value, count)) = self.selected(dst, f, tail, rest, d)? {
-                    f = value;
-                    tails = &rest[count..];
-                    continue;
-                }
-                match identifier(tail).ok().as_deref() {
-                    Some(method @ ("fold" | "map")) if !rest.is_empty() => {
-                        let (value, n) = self.traverse(dst, f, method, rest, d)?;
-                        f = value;
-                        tails = &rest[n..];
-                    }
-                    _ => {
-                        f = self.field(dst, f, tail)?;
-                        tails = rest;
-                    }
-                }
+                let (value, n) = self.select_member(dst, f, tail, rest, d)?;
+                f = value;
+                tails = &rest[n..];
+            } else if crate::effect::nominal::syntax::script::product::structural_projection(tail) {
+                f = self.project_all(dst, f, tail, d)?;
+                tails = rest;
             } else {
                 let count = application_length(tails);
                 if count == 0 {
