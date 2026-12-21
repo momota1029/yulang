@@ -297,13 +297,13 @@ impl Compiler<'_> {
     ) -> Check<Option<(Src, usize)>> {
         let mut x = x;
         let id = match self.facts.selections.get(site) {
-            Some(Selection::Mixed) => {
-                let method = self.dictionary_method(site)?;
+            Some(Selection::Mixed | Selection::Method(_)) if self.dictionaries.contains(site) => {
+                let method = self.dictionary_entry(site, None)?;
                 let count = expr::application_length(args);
                 let value = self.apply_with(dst, method, Some(x), &args[..count], d)?;
                 return Ok(Some((value, count)));
             }
-            Some(Selection::Effect(_)) => return Err(unsupported(site)),
+            Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
             Some(Selection::ReadReference) => {
                 if !args
                     .first()
@@ -369,6 +369,9 @@ impl Compiler<'_> {
             }
             _ => return Ok(None),
         };
+        if self.dictionaries.required.contains(&id) {
+            return Err(unsupported(site));
+        }
         self.dependency(id);
         let count = expr::application_length(args);
         let value = self.apply_with(dst, Src::Function(id), Some(x), &args[..count], d)?;

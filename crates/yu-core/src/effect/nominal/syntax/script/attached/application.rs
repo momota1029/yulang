@@ -65,6 +65,12 @@ impl Driver<'_> {
         key = self.fixed_input(site, key);
         let mut current = value;
         let mut delegate: Option<Rc<Delegate>> = None;
+        // Delegation elides a checker frame, but the selected source
+        // call remains part of the enclosing method's environment.
+        #[cfg(feature = "cps-experiment")]
+        let mut parent = self.cps.as_ref().and_then(|c| c.active);
+        #[cfg(feature = "cps-experiment")]
+        let mut parents = Vec::new();
         // Each pending pair is a strict binary operation on two verified
         // premises. Keep the right input until the left result is available.
         let mut pending = Vec::new();
@@ -79,16 +85,23 @@ impl Driver<'_> {
                 let (entry, rule, role, base) =
                     self.attached.select_with(owner, label, &key, site, tag)?;
                 #[cfg(feature = "cps-experiment")]
-                if delegate.is_none()
-                    && let Some(facts) = &mut self.cps
-                {
+                let child = if let Some(facts) = &mut self.cps {
+                    let site = delegate.as_ref().map_or(site, |d| &d.site);
+                    let old = std::mem::replace(&mut facts.active, parent);
                     match entry {
                         Method::Field(field) => {
                             facts.select(site, cps::Selection::Key(field.clone()))
                         }
-                        Method::Computed(id) => facts.method(site, &self.attached.bodies[*id]),
+                        Method::Computed(id) => {
+                            let body = &self.attached.bodies[*id];
+                            facts.method(site, body);
+                            facts.enter(&body.expr, site, true);
+                        }
                     }
-                }
+                    std::mem::replace(&mut facts.active, old)
+                } else {
+                    None
+                };
                 let has_needs = !rule.needs.is_empty();
                 // Validate every premise once at the root, even if the
                 // selected member is a constant or a field projection.
@@ -132,6 +145,10 @@ impl Driver<'_> {
                             .get(&plan.field)
                             .ok_or_else(|| unsupported(site))?
                             .clone();
+                        #[cfg(feature = "cps-experiment")]
+                        {
+                            parent = child;
+                        }
                         delegate = Some(plan);
                         continue;
                     }
@@ -146,6 +163,11 @@ impl Driver<'_> {
                             .clone();
                         pending.push(Pending::Right(plan.clone(), right, key.clone()));
                         current = left;
+                        #[cfg(feature = "cps-experiment")]
+                        {
+                            parents.push(child);
+                            parent = child;
+                        }
                         delegate = Some(plan.left.clone());
                         continue;
                     }
@@ -174,13 +196,18 @@ impl Driver<'_> {
                 if body.argument != "_" {
                     local.insert(body.argument.clone(), key);
                 }
-                break self.run_member(
-                    &body,
-                    &mut local,
-                    reenter.then_some(height),
-                    site,
-                    call_end,
-                )?;
+                #[cfg(feature = "cps-experiment")]
+                let old = self
+                    .cps
+                    .as_mut()
+                    .and_then(|c| std::mem::replace(&mut c.active, child));
+                let result =
+                    self.run_member(&body, &mut local, reenter.then_some(height), site, call_end);
+                #[cfg(feature = "cps-experiment")]
+                if let Some(c) = &mut self.cps {
+                    c.active = old;
+                }
+                break result?;
             };
             loop {
                 match pending.pop() {
@@ -188,6 +215,10 @@ impl Driver<'_> {
                         pending.push(Pending::Apply(plan.op, result));
                         current = right;
                         key = saved;
+                        #[cfg(feature = "cps-experiment")]
+                        {
+                            parent = parents.pop().expect("pending right branch");
+                        }
                         delegate = Some(plan.right.clone());
                         break;
                     }
@@ -296,7 +327,16 @@ impl Driver<'_> {
             }
             _ => return Err(unsupported(site)),
         }
-        self.run_member(&body, &mut local, reenter.then_some(height), site, call_end)
+        #[cfg(feature = "cps-experiment")]
+        if let Some(c) = &mut self.cps {
+            c.enter(&body.expr, site, true);
+        }
+        let result = self.run_member(&body, &mut local, reenter.then_some(height), site, call_end);
+        #[cfg(feature = "cps-experiment")]
+        if let Some(c) = &mut self.cps {
+            c.leave();
+        }
+        result
     }
 
     fn run_member(
@@ -342,6 +382,8 @@ impl Driver<'_> {
 // checked the invocation. Eliminate the forwarding frame only for a
 // direct projection of the child inputs and the same associated result.
 pub(in super::super) struct Delegate {
+    #[cfg(feature = "cps-experiment")]
+    site: Node,
     pub field: String,
     pub method: String,
     pub key_field: Option<String>,
@@ -473,6 +515,8 @@ impl Catalog {
             return None;
         }
         Some(Rc::new(Delegate {
+            #[cfg(feature = "cps-experiment")]
+            site: site.clone(),
             field,
             method,
             key_field,

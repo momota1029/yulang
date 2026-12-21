@@ -1,5 +1,6 @@
-//! §6.1–3. Keep one code body and pass an immutable vector of method
-//! entries in its environment. No runtime type test or global coherence.
+//! §6.1–3. Keep one code body and pass a vector of resolved entries
+//! in its environment. A slot can be another already bound function.
+//! No runtime type test or global coherence.
 use super::*;
 use rustc_hash::FxHashSet;
 
@@ -7,16 +8,25 @@ use rustc_hash::FxHashSet;
 pub(super) struct Dictionaries {
     pub definitions: FxHashMap<Node, u32>,
     pub required: FxHashSet<u32>,
-    slots: FxHashMap<Node, (u32, u32)>,
-    bindings: FxHashMap<(u32, Node), Src>,
+    bindings: FxHashMap<Node, Binding>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    Static(u32, Src),
+    Slot(u32, u32),
 }
 
 impl Dictionaries {
-    pub fn bound(&self, id: u32, site: &Node) -> Check<Src> {
-        self.bindings
-            .get(&(id, site.clone()))
-            .copied()
-            .ok_or_else(|| unsupported(site))
+    pub fn contains(&self, site: &Node) -> bool {
+        self.bindings.contains_key(site)
+    }
+
+    fn bind(&mut self, site: &Node, entry: Binding) -> Check<()> {
+        if *self.bindings.entry(site.clone()).or_insert(entry) != entry {
+            return Err(unsupported(site));
+        }
+        Ok(())
     }
 }
 
@@ -34,83 +44,125 @@ fn direct_head(tail: &Node) -> Check<Node> {
     Ok(head)
 }
 
+// One checked invocation. A target may acquire its own environment
+// when a nested prerequisite has been processed.
+type Row = FxHashMap<Node, (u32, Src)>;
+
 impl Compiler<'_> {
     pub(super) fn bind_dictionaries(&mut self) -> Check<()> {
-        let mut sites = self.facts.methods.iter().collect::<Vec<_>>();
-        sites.sort_by_key(|(site, _)| site.text_range().start());
-        let mut widths = FxHashMap::default();
-        let mut calls = FxHashMap::default();
-        for (site, uses) in sites {
-            let &id = self
-                .dictionaries
-                .definitions
-                .get(&uses.owner)
-                .ok_or_else(|| unsupported(site))?;
-            self.dictionaries.required.insert(id);
-            let width = widths.entry(id).or_insert(0);
-            self.dictionaries.slots.insert(site.clone(), (id, *width));
-            *width += 1;
-            for (call, body) in &uses.calls {
-                let &method = self
+        let facts = self.facts;
+        if facts.methods.is_empty() {
+            return Ok(());
+        }
+        let mut rows = FxHashMap::<usize, Row>::default();
+        for (site, uses) in &facts.methods {
+            for (&v, body) in &uses.calls {
+                let &id = self
                     .members
                     .entries
                     .get(body)
                     .ok_or_else(|| unsupported(site))?;
-                self.edges[id as usize].push(method as usize);
-                calls
-                    .entry((id, call.clone()))
-                    .or_insert_with(Vec::new)
-                    .push(method);
+                rows.entry(v)
+                    .or_default()
+                    .insert(site.clone(), (id, Src::Function(id)));
             }
         }
-        let mut calls = calls.into_iter().collect::<Vec<_>>();
-        calls.sort_by_key(|((id, call), _)| (*id, call.text_range().start()));
-        let mut rows = FxHashMap::default();
-        for ((id, call), entries) in calls {
-            if entries.len() != widths[&id] as usize {
-                return Err(unsupported(&call));
+        // A unique use can refer directly to a published closure. Only
+        // relay when a source site occurs in multiple instantiations.
+        let mut seen = FxHashSet::default();
+        let mut repeated = FxHashSet::default();
+        for visit in &facts.visits {
+            if !seen.insert(&visit.call) {
+                repeated.insert(&visit.call);
             }
-            let head = direct_head(&call)?;
-            let source = *rows
+        }
+        let mut layouts = FxHashMap::default();
+        let mut cache = FxHashMap::default();
+        let mut unbound = Vec::new();
+        // Children have larger indices. A shared row is initialized once,
+        // after its dependencies and before the first source initializer.
+        for (v, visit) in facts.visits.iter().enumerate().rev() {
+            let Some(row) = rows.remove(&v) else { continue };
+            let &id = self
+                .dictionaries
+                .definitions
+                .get(&visit.owner)
+                .or_else(|| self.members.entries.get(&visit.owner))
+                .ok_or_else(|| unsupported(&visit.owner))?;
+            self.dictionaries.required.insert(id);
+            let mut keys = row.keys().cloned().collect::<Vec<_>>();
+            keys.sort_by_key(|n| n.text_range().start());
+            let layout = layouts.entry(id).or_insert_with(|| keys.clone());
+            if *layout != keys {
+                return Err(unsupported(&visit.owner));
+            }
+            let mut entries = Vec::with_capacity(keys.len());
+            for (i, key) in keys.iter().enumerate() {
+                self.dictionaries.bind(key, Binding::Slot(id, i as u32))?;
+                let (target, entry) = row[key];
+                if entry == Src::Function(target) {
+                    unbound.push((key.clone(), target));
+                }
+                self.edges[id as usize].push(target as usize);
+                entries.push(entry);
+            }
+            let source = *cache
                 .entry((id, entries))
                 .or_insert_with_key(|(_, entries)| {
-                    // Build once, before any source initializers run.
-                    let captures = self.args(
-                        &entries
-                            .iter()
-                            .copied()
-                            .map(Src::Function)
-                            .collect::<Vec<_>>(),
-                    );
+                    let captures = self.args(entries);
                     let slot = self.p.globals as u32;
                     self.p.globals += 1;
                     self.emit(Instr::Closure(0, id, captures));
                     self.emit(Instr::Publish(slot, Src::Local(0)));
                     Src::Global(slot)
                 });
-            let old = self
-                .dictionaries
-                .bindings
-                .entry((id, head))
-                .or_insert(source);
-            if *old != source {
-                return Err(unsupported(&call));
+
+            let head = if visit.method {
+                visit.call.clone()
+            } else {
+                direct_head(&visit.call)?
+            };
+            if let Some(parent) = visit.parent
+                && (repeated.contains(&visit.call) || facts.methods.contains_key(&head))
+                && head.ancestors().any(|n| n == facts.visits[parent].owner)
+            {
+                let old = rows
+                    .entry(parent)
+                    .or_default()
+                    .entry(head.clone())
+                    .or_insert((id, source));
+                if old.0 != id || !(old.1 == Src::Function(id) || old.1 == source) {
+                    return Err(unsupported(&head));
+                }
+                old.1 = source;
+            } else {
+                self.dictionaries.bind(&head, Binding::Static(id, source))?;
+            }
+        }
+        // Never enter a body without the dictionary it will project.
+        for (key, target) in unbound {
+            if self.dictionaries.required.contains(&target) {
+                return Err(unsupported(&key));
             }
         }
         Ok(())
     }
 
-    pub(super) fn dictionary_method(&mut self, site: &Node) -> Check<Src> {
-        let &(id, slot) = self
-            .dictionaries
-            .slots
-            .get(site)
-            .ok_or_else(|| unsupported(site))?;
-        let level = self
-            .scopes
-            .iter()
-            .rposition(|s| s.function == Some(id as usize))
-            .ok_or_else(|| unsupported(site))?;
-        Ok(self.capture(Src::Up(slot), level))
+    pub(super) fn dictionary_entry(&mut self, site: &Node, direct: Option<u32>) -> Check<Src> {
+        match self.dictionaries.bindings.get(site) {
+            Some(&Binding::Static(id, src)) if direct.is_none_or(|d| d == id) => {
+                self.dependency(id);
+                Ok(src)
+            }
+            Some(&Binding::Slot(id, slot)) => {
+                let level = self
+                    .scopes
+                    .iter()
+                    .rposition(|s| s.function == Some(id as usize))
+                    .ok_or_else(|| unsupported(site))?;
+                Ok(self.capture(Src::Up(slot), level))
+            }
+            _ => Err(unsupported(site)),
+        }
     }
 }

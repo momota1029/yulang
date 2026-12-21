@@ -533,4 +533,14 @@ theorem relay_dictionary (caller saved : List (List α)) (row : List α)
     ((caller ++ saved)[caller.length + base]?.bind fun env => env[slot]?) = some entry := by
   rw [resume_dictionary caller saved row base slot bound, selected]
 
+-- A wrapper may pass the already bound dictionary as one of its own
+-- slots. Neither offset depends on the registers of the resumer.
+theorem relay_nested_dictionary (caller saved : List (List (List α)))
+    (outer : List (List α)) (inner : List α) (base via slot : Nat)
+    (bound : saved[base]? = some outer) (link : outer[via]? = some inner) :
+    (((caller ++ saved)[caller.length + base]?.bind fun env => env[via]?).bind
+      fun env => env[slot]?) = inner[slot]? := by
+  rw [relay_dictionary caller saved outer base via inner bound link]
+  rfl
+
 end Yulang.RegisterCalls

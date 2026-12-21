@@ -280,7 +280,7 @@ impl Compiler<'_> {
                 if src != Src::Function(id) {
                     return Err(unsupported(site));
                 }
-                src = self.dictionaries.bound(id, site)?;
+                src = self.dictionary_entry(site, Some(id))?;
             }
         }
         if let Access::Force(conversion) = access {

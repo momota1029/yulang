@@ -59,10 +59,9 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         #[cfg(feature = "cps-experiment")]
-        let previous = self
-            .cps
-            .as_mut()
-            .and_then(|c| c.active.replace((f.body.clone(), site.clone())));
+        if let Some(c) = &mut self.cps {
+            c.enter(&f.body, site, false);
+        }
         let result = if !f.recursive.get() {
             self.with_call(&f.body, |d| d.scoped_expr(local, &f.body))
         } else {
@@ -70,7 +69,7 @@ impl Driver<'_> {
         };
         #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
-            c.active = previous;
+            c.leave();
         }
         result
     }

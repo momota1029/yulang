@@ -546,3 +546,66 @@ say: (run b (command {format:true, value:"ok"}), run b (command {format:1, value
         "(true, Hi there)\n",
     );
 }
+
+#[test]
+fn pass_evidence_through_a_polymorphic_wrapper() {
+    check(
+        r##"role Measure 'a:
+    our a.score: int
+    our a.active: bool
+impl int: Measure:
+    our x.score = x + 2
+    our x.active = x == 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+    our x.active = x
+our measure x = (x.score, x.active)
+our via x = measure x
+say: (via 1,via false)"##,
+        "((3, false), (5, false))\n",
+    );
+}
+
+#[test]
+fn descending_prerequisites_reuse_one_method_body() {
+    check(
+        r##"role Read 'c:
+    type value
+    our c.read: value
+struct wrapper 'a {x:'a} with:
+    impl Read where 'a: Read(value='b):
+        type value='b
+        our p.read=p.x.read
+impl Read int:
+    type value=int
+    our n.read=n+1
+our probe ()=(wrapper {x:wrapper {x:4}}).read
+say: probe()"##,
+        "5\n",
+    );
+}
+
+#[test]
+fn the_selected_premise_can_request_an_effect() {
+    check(
+        r##"act ask:
+    our get: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct leaf {v:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[ask]
+        our x.pick k=x.v + ask::get()
+struct pair 'a {one:'a,two:'a}
+impl Pick (pair 'a) int where 'a: Pick(int,value=int,effects='e):
+    type value=int
+    type effects='e
+    our x.pick k=x.two.pick k
+our read n=(pair {one:leaf {v:0},two:leaf {v:n}}).pick 1
+say: catch read 7: ask::get(), k -> k 9"##,
+        "16\n",
+    );
+}

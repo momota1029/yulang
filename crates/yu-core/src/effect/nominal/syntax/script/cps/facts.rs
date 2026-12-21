@@ -12,19 +12,27 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(in super::super) struct Capture {
     facts: Facts,
-    pub(in super::super) active: Option<(Node, Node)>,
+    pub(in super::super) active: Option<usize>,
     pub(in super::super) target: Option<Node>,
     columns: Vec<(Node, usize, Container)>,
     pub(in super::super) pins: FxHashMap<usize, Base>,
 }
 
+pub(super) struct Visit {
+    pub owner: Node,
+    pub call: Node,
+    pub parent: Option<usize>,
+    pub method: bool,
+}
+
 pub(super) struct MethodUses {
     pub owner: Node,
-    pub calls: FxHashMap<Node, Node>,
+    pub calls: FxHashMap<usize, Node>,
 }
 
 #[derive(Default)]
 pub(in super::super) struct Facts {
+    pub(super) visits: Vec<Visit>,
     pub(super) methods: FxHashMap<Node, MethodUses>,
     pub(super) flow: bool,
     pub(super) custom_reads: rustc_hash::FxHashSet<Node>,
@@ -94,6 +102,22 @@ enum Container {
 }
 
 impl Capture {
+    // Parent indices precede children, including descending instances
+    // of a prerequisite that call the very same method body.
+    pub(in super::super) fn enter(&mut self, owner: &Node, call: &Node, method: bool) {
+        let parent = self.active.replace(self.facts.visits.len());
+        self.facts.visits.push(Visit {
+            owner: owner.clone(),
+            call: call.clone(),
+            parent,
+            method,
+        });
+    }
+
+    pub(in super::super) fn leave(&mut self) {
+        self.active = self.facts.visits[self.active.expect("entered call")].parent;
+    }
+
     pub(in super::super) fn equal_tag(&mut self, key: &str, body: &Node) {
         self.facts.equal_tags.insert(key.into(), body.clone());
     }
@@ -239,7 +263,8 @@ impl Capture {
         // enclosing definition and each call selects a unique method.
         // Never re-enable a site that has lost that information.
         if !self.facts.selections.contains_key(site) || self.facts.methods.contains_key(site) {
-            if let (Some((owner, call)), Selection::Method(body)) = (&self.active, &selection)
+            if let (Some(call), Selection::Method(body)) = (self.active, &selection)
+                && let Some(owner) = self.facts.visits.get(call).map(|v| &v.owner)
                 && site.ancestors().any(|n| &n == owner)
             {
                 let uses = self
@@ -251,11 +276,7 @@ impl Capture {
                         calls: FxHashMap::default(),
                     });
                 if uses.owner != *owner
-                    || uses
-                        .calls
-                        .entry(call.clone())
-                        .or_insert_with(|| body.clone())
-                        != body
+                    || uses.calls.entry(call).or_insert_with(|| body.clone()) != body
                 {
                     self.facts.methods.remove(site);
                 }

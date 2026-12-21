@@ -126,7 +126,7 @@ impl std::fmt::Display for RuntimeError {
 type Run<T> = Result<T, RuntimeError>;
 use RuntimeError::Invalid;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Src {
     Local(u32),
     // The remaining instructions on this path cannot read this slot.
