@@ -15,6 +15,18 @@ impl Compiler<'_> {
     // invocations, in which case runtime entry information decides.
     pub(super) fn mark_edge(&mut self, site: &Node) {
         let next = self.p.code.len();
+        // Index by the PC after the call. A forwarded packet already
+        // saves this PC, even when the operation arrived in a callback.
+        if !self.facts.hosts.is_empty()
+            && let Some(location) = self.facts.hosts.get(site)
+            && matches!(
+                self.p.code.last(),
+                Some(Instr::Call { .. } | Instr::Send(..))
+            )
+        {
+            self.sites.insert(site.clone());
+            self.p.terminals.sites.insert(next, location.clone());
+        }
         if let Some(Instr::Call { edge, .. }) = self.p.code.last_mut() {
             if self.facts.returning.contains(site) {
                 *edge = if self.facts.opening.contains(site) {

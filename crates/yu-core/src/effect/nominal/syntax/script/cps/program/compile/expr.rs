@@ -344,8 +344,12 @@ impl Compiler<'_> {
                     f
                 } else if let Some(unary) = self.variant(Some(name), &identifier(path)?) {
                     self.constructor(&format!("{}::{}", name, identifier(path)?), unary)
-                } else {
+                } else if let Some(request) = self.request(name, &path_name, head)? {
+                    request
+                } else if plain_identifier(head) == Some(name) {
                     Src::Operation(self.operation(head, path)? as u32)
+                } else {
+                    return Err(unsupported(path));
                 }
             } else if !self.names.contains_key(name)
                 && let Some(unary) = self.variant(None, name)

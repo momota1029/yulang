@@ -107,13 +107,10 @@ impl Prelude {
         };
         let result = {
             let mut program = None;
-            // Skip source capture altogether when host services are
-            // already required. These flags belong to the shared surface.
+            // Skip source capture for services with no register implementation.
+            // The operation catalogue decides eligibility for remaining requests.
             let eligible = prefer_registers
                 && literals.is_none()
-                && !surface.args
-                && !surface.files
-                && !surface.time
                 && !surface.net
                 && !surface.float_rows
                 && !surface.math

@@ -554,9 +554,14 @@ impl Driver<'_> {
                     | HostOp::Respond(_)
             )
         ) {
-            self.effects
-                .host_sites
-                .insert(self.steps.len(), host::Location::at(site));
+            let (location, application) = host::Location::application(site);
+            if let Some(capture) = &mut self.cps {
+                capture.host_call(
+                    application.unwrap_or_else(|| site.clone()),
+                    location.clone(),
+                );
+            }
+            self.effects.host_sites.insert(self.steps.len(), location);
         }
         self.emit_control(Control::Perform(Send {
             evidence: None,

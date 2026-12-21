@@ -209,7 +209,7 @@ impl Compiler<'_> {
         let Some(root) = self.facts.modules.get(owner) else {
             return Ok(None);
         };
-        if !pure_module(owner) {
+        if !supported(owner, self.catalog.is_some()) {
             return Ok(None);
         }
         let id = if let Some(&id) = self.library.functions.get(name) {
@@ -249,7 +249,7 @@ impl Compiler<'_> {
         else {
             return Ok(None);
         };
-        if !pure_module(owner) {
+        if !supported(owner, self.catalog.is_some()) {
             return Ok(None);
         }
         let item = body
@@ -320,7 +320,7 @@ impl Compiler<'_> {
     }
 }
 
-pub(super) fn standard_import(site: &Node) -> bool {
+pub(super) fn standard_import(site: &Node, hosts: bool) -> bool {
     let Ok(tree) = one(site, K::UseTree) else {
         return false;
     };
@@ -332,23 +332,24 @@ pub(super) fn standard_import(site: &Node) -> bool {
         .map(|t| t.text().to_string())
         .collect::<Vec<_>>()
         .join("::");
-    pure_module(&name)
+    supported(&name, hosts)
         || name
             .rsplit_once("::")
-            .is_some_and(|(prefix, _)| pure_module(prefix))
+            .is_some_and(|(prefix, _)| supported(prefix, hosts))
 }
 
-fn pure_module(path: &str) -> bool {
-    matches!(
-        path,
-        "std::text::str"
-            | "std::text::bytes"
-            | "std::text::config"
-            | "std::text::path"
-            | "std::int"
-            | "std::data::list"
-            | "std::data::opt"
-            | "std::data::result"
-            | "std::data::range"
-    )
+fn supported(path: &str, hosts: bool) -> bool {
+    (hosts && path == "std::time")
+        || matches!(
+            path,
+            "std::text::str"
+                | "std::text::bytes"
+                | "std::text::config"
+                | "std::text::path"
+                | "std::int"
+                | "std::data::list"
+                | "std::data::opt"
+                | "std::data::result"
+                | "std::data::range"
+        )
 }

@@ -5,6 +5,17 @@ use super::*;
 
 impl Compiler<'_> {
     pub(super) fn parent(&mut self, name: &str) -> u64 {
+        // The catalogue checks short-name collisions before a
+        // terminal port is issued. Grants can spell either alias.
+        let name = if let Some(catalog) = self.catalog
+            && let Some((_, short)) = name.rsplit_once("::")
+            && let Some(id) = catalog.family(name, self.root)
+            && catalog.family(short, self.root) == Some(id)
+        {
+            short
+        } else {
+            name
+        };
         let next = self.families.len() as u64;
         *self.families.entry(name.to_string()).or_insert(next)
     }
@@ -52,6 +63,9 @@ impl Compiler<'_> {
             .filter(|n| !self.names.contains_key(*n))
             .ok_or_else(|| unsupported(head))?;
         let label = identifier(path)?;
+        if let Some((key, _)) = self.terminal(owner, &label, head)? {
+            return Ok(key);
+        }
         // A catch pattern may be the first mention of a bundled
         // family. Resolve it even when the action is a parameter.
         if !self.operations.contains_key(owner) && matches!(owner, "nondet" | "junction") {
@@ -185,6 +199,21 @@ impl Compiler<'_> {
         let (key, arg) = match ns.as_slice() {
             [head, path, arg] if path.kind() == K::PatternPathTail => {
                 (self.operation(head, path)?, arg)
+            }
+            [head, first, path @ .., arg]
+                if !path.is_empty()
+                    && first.kind() == K::PatternPathTail
+                    && path.iter().all(|n| n.kind() == K::PatternPathTail) =>
+            {
+                let (owner, label) = crate::effect::nominal::syntax::script::linked::member(
+                    identifier(head)?,
+                    first.clone(),
+                    path.iter().cloned(),
+                )?;
+                let (key, _) = self
+                    .terminal(&owner, &identifier(&label)?, head)?
+                    .ok_or_else(|| unsupported(&label))?;
+                (key, arg)
             }
             [head, arg] if self.library.owner.is_some() => {
                 let label = identifier(head)?;

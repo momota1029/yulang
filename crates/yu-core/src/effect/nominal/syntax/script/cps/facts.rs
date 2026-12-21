@@ -39,6 +39,7 @@ pub(super) struct MethodUses {
 
 #[derive(Default)]
 pub(in super::super) struct Facts {
+    pub(super) hosts: FxHashMap<Node, super::super::host::Location>,
     pub(super) visits: Vec<Visit>,
     pub(super) opening: rustc_hash::FxHashSet<Node>,
     pub(super) targets: FxHashMap<Node, rustc_hash::FxHashSet<Node>>,
@@ -126,6 +127,14 @@ enum Container {
 impl Capture {
     // Parent indices precede children, including descending instances
     // of a prerequisite that call the very same method body.
+    pub(in super::super) fn host_call(
+        &mut self,
+        application: Node,
+        location: super::super::host::Location,
+    ) {
+        self.facts.hosts.insert(application, location);
+    }
+
     pub(in super::super) fn enter(&mut self, owner: &Node, call: &Node, method: bool) {
         self.facts.open.entry(owner.clone()).or_default();
         let parent = self.active.replace(self.facts.visits.len());

@@ -369,13 +369,13 @@ fn run() -> Result<ExitCode, String> {
     }
     let depth = depth.unwrap_or(65_536);
     let native_file = host == Host::Native && file.is_some();
-    let registers = host == Host::Native && !print && output.is_none() && script_args.is_empty();
+    let registers = host == Host::Native && !print && output.is_none();
     let result = prelude
         .run_selected(text.clone(), file, native_file, registers, |target| {
             let mut out = io::stdout().lock();
             let (script, literals) = match target {
                 RunTarget::Registers(program) => {
-                    program.run_to(&mut out, depth)?;
+                    program.run_with_args(&mut out, depth, host, &script_args)?;
                     return Ok(Vec::new());
                 }
                 RunTarget::Script(script, literals) => (script, literals),

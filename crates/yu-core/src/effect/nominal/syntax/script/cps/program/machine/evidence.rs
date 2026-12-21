@@ -215,8 +215,30 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     pub(super) fn send(&mut self, dest: u32, key: usize, payload: V, boundaries: usize) -> Run<()> {
         let payload = payload.widen(self.p.ports[key].argument.as_ref())?;
-        let i = self.find(key)?;
-        self.cut(i, dest, key, payload, boundaries)
+        match self.find(key) {
+            Ok(i) => self.cut(i, dest, key, payload, boundaries),
+            Err(RuntimeError::Unhandled(_)) => self.terminal(dest, key, payload, boundaries),
+            Err(e) => Err(e),
+        }
+    }
+
+    // RegisterCalls.terminal_miss. Only an unlabelled request which
+    // exhausted the visible arms can reach the host. Returning through
+    // a crossed callback closes exactly the edges opened by that call.
+    fn terminal(&mut self, dest: u32, key: usize, payload: V, boundaries: usize) -> Run<()> {
+        let links = &self.p.terminals;
+        let action = links
+            .actions
+            .get(&key)
+            .ok_or(RuntimeError::Unhandled(key))?;
+        let value = self.invocation.as_mut().ok_or(Invalid)?.serve(
+            action,
+            links.sites.get(&self.pc),
+            payload,
+        )?;
+        let value = self.unwind(value, boundaries)?;
+        self.write(dest, value);
+        Ok(())
     }
 
     fn cut(&mut self, i: usize, dest: u32, key: usize, payload: V, boundaries: usize) -> Run<()> {
@@ -372,8 +394,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.pc = k.pc;
         self.base += k.base;
         let dest = u32::try_from(k.skip + k.regs.len() - k.base).map_err(|_| Invalid)?;
-        let i = self.scan(key, limit).ok_or(RuntimeError::Unhandled(key))?;
-        self.cut(i, dest, key, payload, k.boundaries)
+        match self.scan(key, limit) {
+            Some(i) => self.cut(i, dest, key, payload, k.boundaries),
+            None => self.terminal(dest, key, payload, k.boundaries),
+        }
     }
 
     // All intervening marks must be owned by these calls. A state

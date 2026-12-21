@@ -379,7 +379,11 @@ impl Catalog {
         Err(unsupported(node))
     }
 
-    pub(super) fn terminal(&self, operation: usize) -> Option<HostOp> {
+    pub(in super::super) fn host_catalog(&self) -> Option<&Self> {
+        (self.clock.is_some() || !self.hosts.is_empty()).then_some(self)
+    }
+
+    pub(in super::super) fn terminal(&self, operation: usize) -> Option<HostOp> {
         if self.writer == Some(operation) {
             Some(HostOp::Write)
         } else if self.clock == Some(operation) {

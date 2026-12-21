@@ -76,10 +76,8 @@ pub(super) struct Packet {
     marks: SmallVec<[Mark; 4]>,
 }
 
-type Writer<'a> = &'a mut dyn FnMut(&[u8]) -> bool;
-
 struct Machine<'a, const TRACE: bool> {
-    writer: Option<Writer<'a>>,
+    invocation: Option<&'a mut dyn terminal::Provider>,
     p: &'a Program,
     report: &'a mut Report,
     globals: Vec<Option<V>>,
@@ -109,7 +107,7 @@ pub(super) fn execute<'a, const TRACE: bool>(
     p: &'a Program,
     depth: usize,
     report: &'a mut Report,
-    writer: Option<Writer<'a>>,
+    invocation: Option<&'a mut dyn terminal::Provider>,
 ) -> Run<Vec<u8>> {
     if depth == 0 {
         return Err(RuntimeError::Depth);
@@ -120,7 +118,7 @@ pub(super) fn execute<'a, const TRACE: bool>(
         globals: vec![None; p.globals],
         constants: p.constants.iter().cloned().map(V::pack).collect(),
         output: String::new(),
-        writer,
+        invocation,
         pc: 0,
         regs: Vec::new(),
         spare: None,
@@ -422,11 +420,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     if newline {
                         self.output.push('\n')
                     }
-                    if let Some(write) = &mut self.writer {
-                        if !write(self.output.as_bytes()) {
-                            // The caller owns the original io::Error.
-                            return Ok(());
-                        }
+                    if let Some(host) = &mut self.invocation {
+                        host.write(&self.output)?;
                         self.output.clear();
                     }
                 }

@@ -75,7 +75,8 @@ impl Prelude {
     ) -> Result<(Script, Program), Error> {
         let mut facts = Facts::default();
         let (script, root) = self.cps_root(text, file, Some(Target::Compare(&mut facts)))?;
-        let program = Program::compile(self, &root, None, &facts).map_err(Error::OutsideSubset)?;
+        let program =
+            Program::compile(self, &root, None, &facts, None).map_err(Error::OutsideSubset)?;
         Ok((script.expect("comparison image"), program))
     }
 
@@ -88,7 +89,7 @@ impl Prelude {
     ) -> Result<Program, Error> {
         let mut facts = Facts::default();
         let (_, root) = self.cps_root(text, file, Some(Target::Execute(&mut facts)))?;
-        Program::compile(self, &root, None, &facts).map_err(Error::OutsideSubset)
+        Program::compile(self, &root, None, &facts, None).map_err(Error::OutsideSubset)
     }
 
     fn cps_root(
@@ -126,6 +127,7 @@ impl Target<'_> {
         root: &Node,
         items: Option<&[Node]>,
         facts: Facts,
+        catalog: &super::effects::Catalog,
     ) -> bool {
         match self {
             Self::Compare(out) => {
@@ -137,7 +139,7 @@ impl Target<'_> {
                 false
             }
             Self::Prefer(out) => {
-                *out = Program::compile(lib, root, items, &facts).ok();
+                *out = Program::compile(lib, root, items, &facts, catalog.host_catalog()).ok();
                 out.is_none()
             }
         }

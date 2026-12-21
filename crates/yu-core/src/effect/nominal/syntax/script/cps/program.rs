@@ -1,6 +1,7 @@
 //! A checked source program in register form. Register zero of a function
 //! holds its closure. Parameter i lives at i+1. A destination also names
 //! the height to which evaluation temporaries can be discarded.
+use super::super::{Host, RunError, effects::Catalog, host};
 use super::{Check, Facts, Node, Prelude};
 use crate::recursive::branch::{Arithmetic, Union, Value, format::Format};
 use crate::{effect::call::Permission, interval::Base};
@@ -12,6 +13,7 @@ mod columns;
 mod compile;
 mod linear;
 mod machine;
+mod terminal;
 mod value;
 
 /// Owned code and constants, with no stack, handler or host state. Safe
@@ -25,6 +27,7 @@ pub struct Program {
     widths: Vec<Width>,
     initial: Vec<Option<Shape>>,
     ports: Vec<Port>,
+    terminals: terminal::Table,
     plans: Vec<columns::Plan>,
     transfers: Vec<linear::Transfer>,
     constants: Vec<Value>,
@@ -49,8 +52,9 @@ impl Program {
         root: &Node,
         items: Option<&[Node]>,
         facts: &Facts,
+        catalog: Option<&Catalog>,
     ) -> Check<Self> {
-        compile::script(lib, root, items, facts)
+        compile::script(lib, root, items, facts, catalog)
     }
 
     /// Execute from a fresh root without evaluating a reference Script.
@@ -65,20 +69,22 @@ impl Program {
         out: &mut impl std::io::Write,
         depth: usize,
     ) -> Result<(), super::super::RunError> {
-        use super::super::RunError;
-        let mut status = Ok(());
-        let mut send = |bytes: &[u8]| {
-            status = out.write_all(bytes);
-            status.is_ok()
-        };
-        let answer =
-            machine::execute::<false>(self, depth, &mut Report::default(), Some(&mut send));
-        status.map_err(RunError::Io)?;
-        answer.map(|_| ()).map_err(|e| match e {
-            RuntimeError::Abort(s) => RunError::Abort(s),
-            RuntimeError::Depth => RunError::Timeout,
-            RuntimeError::Invalid | RuntimeError::Unhandled(_) => RunError::InvalidImage,
-        })
+        self.run_with_args(out, depth, Host::Preview, &[])
+    }
+
+    /// Only an explicit host may grant ambient capabilities. Each
+    /// invocation owns fresh resources, even when the image is shared.
+    pub fn run_with_args(
+        &self,
+        out: &mut impl std::io::Write,
+        depth: usize,
+        host: Host,
+        args: &[String],
+    ) -> Result<(), RunError> {
+        let mut invocation = terminal::Invocation::new(out, host, args);
+        let result =
+            machine::execute::<false>(self, depth, &mut Report::default(), Some(&mut invocation));
+        invocation.finish(result)
     }
 
     /// Collect counters separately so normal dispatch does not update them.

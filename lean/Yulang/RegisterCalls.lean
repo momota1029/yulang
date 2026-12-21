@@ -61,6 +61,62 @@ theorem label_search (key : κ) (label : Nat) (frames : List (Event κ)) :
       · by_cases same : id = label <;> simp [column, addressed, has, same, ih]
       · simp [column, addressed, has, ih]
 
+-- §5.2–5.4, §8. The frames here are already filtered for visibility.
+-- The operation key is a resolved identity. A skipped pattern forwards
+-- to the next candidate, carrying the same request and source location.
+-- The host transition includes either a reply or a failure. Its state
+-- (e.g. buffered files) belongs to this run and is outside the packet.
+section Terminal
+
+variable {σ ρ : Type}
+
+inductive Choice (ρ : Type) where
+  | handler (installation : Nat)
+  | terminal (answer : ρ)
+  | unhandled
+
+def dispatch (serve : Option (σ → ρ × σ)) (s : σ) :
+    Option Nat → Choice ρ × σ
+  | some i => (.handler i, s)
+  | none =>
+    match serve with
+    | some run => let (r, next) := run s; (.terminal r, next)
+    | none => (.unhandled, s)
+
+def walk (key : κ) (matchesArm : Nat → Bool) (serve : Option (σ → ρ × σ)) (s : σ) :
+    List (Event κ) → Choice ρ × σ
+  | [] => dispatch serve s none
+  | .call _ :: es => walk key matchesArm serve s es
+  | .delimiter i keys :: es =>
+    if key ∈ keys ∧ matchesArm i then (.handler i, s)
+    else walk key matchesArm serve s es
+
+theorem terminal_search (key : κ) (matchesArm : Nat → Bool)
+    (serve : Option (σ → ρ × σ)) (s : σ) (frames : List (Event κ)) :
+    dispatch serve s ((column key frames).find? matchesArm) =
+      walk key matchesArm serve s frames := by
+  induction frames with
+  | nil => rfl
+  | cons e es ih =>
+    cases e with
+    | call => exact ih
+    | delimiter i keys =>
+      by_cases has : key ∈ keys
+      · cases h : matchesArm i
+        · simp [column, walk, has, h, ih]
+        · simp [column, walk, has, h, dispatch]
+      · simp [column, walk, has, ih]
+
+theorem terminal_miss (key : κ) (matchesArm : Nat → Bool)
+    (serve : σ → ρ × σ) (s : σ) (frames : List (Event κ))
+    (miss : (column key frames).find? matchesArm = none) :
+    walk key matchesArm (some serve) s frames =
+      (.terminal (serve s).1, (serve s).2) := by
+  rw [← terminal_search, miss]
+  rfl
+
+end Terminal
+
 theorem label_resume (key : κ) (label : Nat) (saved caller : List (Event κ))
     (present : addressed key label saved = some label) :
     addressed key label (saved ++ caller) = some label := by

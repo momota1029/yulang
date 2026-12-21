@@ -66,15 +66,10 @@ impl Host {
                 .map(Response::Resource)
                 .map_err(|message| RunError::Abort(message.into())),
             RequestKind::Arguments(source) => {
-                if self == Host::Unsupported {
-                    return Err(unavailable("std::io::args", site));
-                }
+                self.allow_arguments(site)?;
                 Ok(Response::Arguments(args(source)))
             }
-            RequestKind::Clock => self
-                .now()
-                .map(Response::Clock)
-                .ok_or_else(|| unavailable("std::time::clock", site)),
+            RequestKind::Clock => self.clock(site).map(Response::Clock),
             RequestKind::Rows(op) => {
                 #[cfg(not(target_family = "wasm"))]
                 if self == Host::Native {
@@ -121,12 +116,19 @@ impl Host {
         }
     }
 
-    fn now(self) -> Option<BigInt> {
+    pub(super) fn allow_arguments(self, site: Option<&Location>) -> Result<(), RunError> {
+        if self == Host::Unsupported {
+            return Err(unavailable("std::io::args", site));
+        }
+        Ok(())
+    }
+
+    pub(super) fn clock(self, site: Option<&Location>) -> Result<BigInt, RunError> {
         #[cfg(not(target_arch = "wasm32"))]
         if self == Host::Native {
-            return Some(epoch_nanos(std::time::SystemTime::now()));
+            return Ok(epoch_nanos(std::time::SystemTime::now()));
         }
-        None
+        Err(unavailable("std::time::clock", site))
     }
 }
 
@@ -188,6 +190,7 @@ impl Server {
 }
 
 // Share the immutable source tree. Only a diagnostic renders the line.
+#[derive(Clone)]
 pub(super) struct Location {
     tree: rowan::GreenNode,
     start: usize,
@@ -206,7 +209,7 @@ impl Location {
             })
     }
 
-    pub(super) fn at(head: &Node) -> Self {
+    pub(super) fn application(head: &Node) -> (Self, Option<Node>) {
         let mut tail = head.siblings(rowan::Direction::Next).skip(1).peekable();
         let mut end = head.text_range().end();
         while let Some(part) = tail.next_if(|n| n.kind() == K::PathTail) {
@@ -218,12 +221,16 @@ impl Location {
                 K::MlArgument | K::CallTail | K::ColonApplicationTail
             )
         });
-        Self {
+        let location = Self {
             tree: head.ancestors().last().unwrap().green().into_owned(),
             start: head.text_range().start().into(),
             name_end: end.into(),
-            call_end: call.map_or(end, |n| n.text_range().end()).into(),
-        }
+            call_end: call.as_ref().map_or(end, |n| n.text_range().end()).into(),
+        };
+        (
+            location,
+            call.filter(|_| head.kind() == K::IdentifierExpression),
+        )
     }
 
     fn render(&self) -> (String, String) {

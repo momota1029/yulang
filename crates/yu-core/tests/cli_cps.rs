@@ -209,11 +209,14 @@ say: row {value:2} .sum 3"#;
     }
 }
 
+#[path = "cli_cps/host.rs"]
+mod host;
+
 mod ordinary {
     use super::*;
     use yu_core::effect::nominal::syntax::{
         Prelude,
-        script::{Host, RunError, RunTarget, ScriptError},
+        script::{RunError, RunTarget, ScriptError},
     };
 
     #[test]
@@ -290,26 +293,6 @@ mod ordinary {
         assert!(
             matches!(answer, Err(ScriptError::Runtime(RunError::Io(e))) if e.kind() == std::io::ErrorKind::WriteZero)
         );
-    }
-
-    #[test]
-    fn host_requests_keep_the_original_script() {
-        let lib = Prelude::standard().unwrap();
-        let mut output = Vec::new();
-        lib.run_selected(
-            "say 1\nsay (args::get())".into(),
-            None,
-            false,
-            true,
-            |target| {
-                let RunTarget::Script(script, None) = target else {
-                    panic!("expected a host script")
-                };
-                script.run_with_args(&mut output, 20, Host::Preview, &["--x".into()])
-            },
-        )
-        .unwrap();
-        assert_eq!(output, b"1\n[--x]\n");
     }
 
     #[cfg(not(target_family = "wasm"))]

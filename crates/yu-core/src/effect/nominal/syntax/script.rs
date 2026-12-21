@@ -1190,7 +1190,13 @@ impl Prelude {
             return Err(mismatch(&root));
         }
         if let Some((target, source)) = captured
-            && !target.needs_script(self, &root, items, source.resolve(code.solved_types()))
+            && !target.needs_script(
+                self,
+                &root,
+                items,
+                source.resolve(code.solved_types()),
+                &d.effects.catalog,
+            )
         {
             return Ok(None);
         }

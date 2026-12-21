@@ -181,9 +181,29 @@ pub(super) fn binding_name(node: &Node) -> Check<String> {
 pub(super) fn visible(row: &Node) -> Check<Vec<String>> {
     let mut names = Vec::new();
     for effect in row.children() {
-        if effect.kind() != K::TypeExpression
-            || effect.children().any(|n| n.kind() != K::TypeApplyArgument)
+        if effect.kind() != K::TypeExpression {
+            return Err(unsupported(&effect));
+        }
+        if effect
+            .first_child()
+            .is_some_and(|n| n.kind() == K::TypePathTail)
         {
+            let (name, arity) = Catalog::row_name(&effect)?;
+            if arity == 0
+                && matches!(
+                    name.as_str(),
+                    "std::io::args"
+                        | "std::time::clock"
+                        | "std::io::file::file"
+                        | "std::io::file::io_err"
+                )
+            {
+                names.push(name);
+                continue;
+            }
+            return Err(unsupported(&effect));
+        }
+        if effect.children().any(|n| n.kind() != K::TypeApplyArgument) {
             return Err(unsupported(&effect));
         }
         if let Some(name) = plain_identifier(&effect) {
@@ -263,7 +283,12 @@ impl Compiler<'_> {
                         items.push(Item::Function(id, def));
                     }
                 }
-                K::UseDeclaration if control::standard(&n) || library::standard_import(&n) => (),
+                K::UseDeclaration
+                    if control::standard(&n)
+                        || library::standard_import(&n, self.catalog.is_some()) =>
+                {
+                    ()
+                }
                 K::OperatorChain | K::ForStatement | K::PostfixIfExpression => {
                     items.push(Item::Expr(n))
                 }

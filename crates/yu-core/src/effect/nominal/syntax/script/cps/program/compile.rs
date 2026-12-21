@@ -32,6 +32,7 @@ use patterns::Miss;
 mod primitives;
 mod products;
 mod references;
+mod requests;
 mod variants;
 
 pub(super) fn script(
@@ -39,10 +40,15 @@ pub(super) fn script(
     root: &Node,
     items: Option<&[Node]>,
     facts: &Facts,
+    catalog: Option<&Catalog>,
 ) -> Check<Program> {
     let mut c = Compiler {
         lib,
+        root,
         facts,
+        catalog,
+        terminals: FxHashMap::default(),
+        sites: Default::default(),
         marker: None,
         library: library::Imports::default(),
         p: Program::default(),
@@ -71,6 +77,11 @@ pub(super) fn script(
     c.emit(Instr::End);
     c.library_bodies()?;
     c.members.validate(root, facts)?;
+    if c.sites.len() != facts.hosts.len() {
+        // A synthetic or otherwise unaccounted application could
+        // produce a diagnostic at the wrong site. Decline before I/O.
+        return Err(unsupported(root));
+    }
     c.views.solve(&mut c.p);
     for (key, site) in c.projections {
         if !c.fields.contains(&key) {
@@ -115,7 +126,11 @@ pub(super) fn script(
 
 struct Compiler<'a> {
     lib: &'a Prelude,
+    root: &'a Node,
     facts: &'a Facts,
+    catalog: Option<&'a Catalog>,
+    terminals: FxHashMap<usize, usize>,
+    sites: rustc_hash::FxHashSet<Node>,
     marker: Option<(Node, Binding)>,
     members: members::Members,
     dictionaries: dictionaries::Dictionaries,
