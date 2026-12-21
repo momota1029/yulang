@@ -56,6 +56,7 @@ impl V {
             {
                 write!(out, "{t:?}").map_err(|_| Invalid)?;
             }
+            Self::Dense(x) => x.render(out)?,
             Self::Scalar(x) => write!(out, "{x}").map_err(|_| Invalid)?,
             Self::Unit => out.push_str("()"),
             x @ (Self::Tuple(..) | Self::List(..)) => {
@@ -152,7 +153,7 @@ impl V {
         }
         odd ^ match value {
             Self::Struct(data, _) => !data.layout.positional,
-            Self::Range(_) => true,
+            Self::Range(_) | Self::Dense(_) => true,
             _ => false,
         }
     }

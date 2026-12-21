@@ -249,6 +249,24 @@ impl Program {
         self.image().initializers
     }
 
+    /// The scalar solution is shared with source representation decisions.
+    pub(crate) fn solved_types(&self) -> impl Fn(usize) -> Option<super::Union> + '_ {
+        // Step validation reads masks. Only the export API needs
+        // absolute instruction operands for a relocated script.
+        let image = &self.executable.0;
+        let cursor = std::cell::Cell::new(0);
+        move |slot: usize| {
+            let i = image.public().checked_add(slot)?;
+            let entry = match &self.relocation {
+                Some(map) => {
+                    map.lookup(i, &cursor)?.0.entries[super::Base::Bool as usize].as_ref()?
+                }
+                None => image.entry(i, super::Base::Bool)?,
+            };
+            entry.nominal.is_none().then_some(entry.returns)
+        }
+    }
+
     /// Transfers are outside the scalar graph. Check the representation
     /// masks after inference, including the edges of unexecuted branches,
     /// and mark continuations that can run without their arm registers.
@@ -259,20 +277,8 @@ impl Program {
     ) -> bool {
         #[cfg(test)]
         Self::trace_steps(steps);
-        // Step validation reads masks. Only the export API needs
-        // absolute instruction operands for a relocated script.
         let image = &self.executable.0;
-        let cursor = std::cell::Cell::new(0);
-        let mask = |slot: usize| {
-            let i = image.public().checked_add(slot)?;
-            let entry = match &self.relocation {
-                Some(map) => {
-                    map.lookup(i, &cursor)?.0.entries[super::Base::Bool as usize].as_ref()?
-                }
-                None => image.entry(i, super::Base::Bool)?,
-            };
-            entry.nominal.is_none().then_some(entry.returns)
-        };
+        let mask = self.solved_types();
         let list = |i| kind(i) == handlers::Kind::List;
         let bit = |i| {
             kind(i) == handlers::Kind::Scalar

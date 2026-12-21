@@ -237,6 +237,7 @@ impl Compiler<'_> {
             return match name {
                 "true" => Ok(Src::Bit(true)),
                 "false" => Ok(Src::Bit(false)),
+                _ if let Some(op) = Builtin::lookup(name) => self.builtin(op),
                 _ => Err(unsupported(site)),
             };
         };

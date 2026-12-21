@@ -6,6 +6,8 @@ use crate::recursive::branch::{Arithmetic, Value, format::Format};
 use crate::{effect::call::Permission, interval::Base};
 use std::sync::Arc;
 
+mod builtin;
+use builtin::Builtin;
 mod columns;
 mod compile;
 mod linear;
@@ -208,8 +210,9 @@ struct Tag {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Shape {
+pub(super) enum Shape {
     Number(Base),
+    Dense(Base),
     List(Arc<Shape>),
     Tuple(Arc<[Option<Shape>]>),
 }
@@ -269,6 +272,7 @@ enum Instr {
     Unless(Src, usize),
     Jump(usize),
     Binary(u32, Arithmetic, Src, Src),
+    Builtin(u32, Builtin),
     Not(u32, Src),
     Closure(u32, u32, Args),
     Argument(u32, Src, Src, bool),

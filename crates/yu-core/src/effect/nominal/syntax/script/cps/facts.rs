@@ -1,12 +1,23 @@
 //! Source decisions already made by the checker. A single site can
 //! occur at several instantiations. Retain a static target only when
-//! they agree. Nothing here refers to slots or VM instructions.
+//! they agree. No slot or VM instruction escapes in Facts.
 use super::super::super::aliases::Aliases;
 use super::super::{Data, Driver, Node, bindings, poly};
+use super::program::Shape;
+use crate::interval::Base;
 use rustc_hash::FxHashMap;
+
+// During checking only. Discard type variables at the phase boundary.
+#[derive(Default)]
+pub(in super::super) struct Capture {
+    facts: Facts,
+    columns: Vec<(Node, usize, Container)>,
+    pub(in super::super) pins: FxHashMap<usize, Base>,
+}
 
 #[derive(Default)]
 pub(in super::super) struct Facts {
+    pub(super) representations: FxHashMap<Node, Option<Shape>>,
     pub(super) erased: FxHashMap<Node, u64>,
     pub(super) calls: FxHashMap<Node, bool>,
     pub(super) buffered: FxHashMap<Node, bool>,
@@ -29,9 +40,38 @@ pub(in super::super) enum Selection {
     Mixed,
 }
 
-impl Facts {
+enum Container {
+    Dense,
+    List(usize),
+}
+
+impl Capture {
+    pub(in super::super) fn expression(&mut self, node: &Node, value: &Data) {
+        use super::super::lists::RowShape;
+        let (id, kind) = match value {
+            Data::Dense(v) => (v.data, Container::Dense),
+            Data::Sequence(id) => (*id, Container::List(1)),
+            Data::Columns(xs) => {
+                let mut shape = &xs.shape;
+                let mut depth = 1;
+                while let RowShape::List(element) = shape {
+                    depth += 1;
+                    shape = element;
+                }
+                if *shape != RowShape::Leaf {
+                    return;
+                }
+                let Some(&slot) = xs.last() else { return };
+                (slot, Container::List(depth))
+            }
+            _ => return,
+        };
+        self.columns.push((node.clone(), id, kind))
+    }
+
     pub(in super::super) fn select(&mut self, site: &Node, selection: Selection) {
         let old = self
+            .facts
             .selections
             .entry(site.clone())
             .or_insert_with(|| selection.clone());
@@ -42,6 +82,7 @@ impl Facts {
 
     pub(in super::super) fn cast(&mut self, site: &Node, body: &Node) {
         let old = self
+            .facts
             .casts
             .entry(site.clone())
             .or_insert_with(|| Some(body.clone()));
@@ -51,7 +92,8 @@ impl Facts {
     }
 
     pub(in super::super) fn finish(d: &mut Driver<'_>) -> Self {
-        let mut facts = *d.cps.take().expect("checked source inspection");
+        let mut capture = *d.cps.take().expect("checked source inspection");
+        let facts = &mut capture.facts;
         for f in d.globals.names.values().filter_map(Data::row_definition) {
             if let Some(scheme) = &f.scheme
                 && scheme.args.len() <= 64
@@ -73,6 +115,36 @@ impl Facts {
         facts.aliases = d.types.aliases.clone();
         facts.layouts = std::mem::take(&mut d.attached.layouts);
         facts.shapes = std::mem::take(&mut d.shapes);
-        facts
+        capture
+    }
+
+    pub(in super::super) fn resolve(
+        mut self,
+        mask: impl Fn(usize) -> Option<crate::recursive::branch::Union>,
+    ) -> Facts {
+        for (site, id, kind) in self.columns {
+            // A dense kernel needs one common domain. A general list
+            // keeps its per-element tags until its parameter is fixed.
+            let tag = match kind {
+                Container::Dense => mask(id).and_then(|u| u.canonical().sole_atom()),
+                Container::List(_) => self.pins.get(&id).copied(),
+            }
+            .filter(|t| matches!(t, Base::Rat | Base::Float))
+            .map(|t| match kind {
+                Container::Dense => Shape::Dense(t),
+                Container::List(n) => (0..n).fold(Shape::Number(t), |item, _| {
+                    Shape::List(std::sync::Arc::new(item))
+                }),
+            });
+            let old = self
+                .facts
+                .representations
+                .entry(site)
+                .or_insert_with(|| tag.clone());
+            if *old != tag {
+                *old = None;
+            }
+        }
+        self.facts
     }
 }

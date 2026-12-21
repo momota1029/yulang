@@ -8,6 +8,7 @@ use num_bigint::BigInt;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
+pub(super) mod dense;
 mod products;
 mod render;
 use crate::effect::nominal::syntax::script::product::Rendering;
@@ -19,6 +20,7 @@ pub(super) enum V {
     Small(i64),
     Bit(bool),
     Scalar(Rc<Value>),
+    Dense(Rc<dense::Array>),
     Tuple(Rc<Vec<V>>, bool),
     Struct(Rc<Instance>, bool),
     List(u32, Rc<Sequence>),
@@ -182,6 +184,12 @@ impl V {
         match target {
             None => Ok(self),
             Some(Shape::Number(t)) => Ok(Self::pack(self.scalar()?.convert(*t).ok_or(Invalid)?)),
+            Some(Shape::Dense(t)) => {
+                let Self::Dense(a) = self else {
+                    return Err(Invalid);
+                };
+                a.widen(*t)
+            }
             Some(Shape::Tuple(pattern)) => {
                 let Self::Tuple(mut tuple, has) = self else {
                     return Err(Invalid);
@@ -337,6 +345,7 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
         }
     }
     match (&x, &y, op) {
+        (V::Dense(a), V::Dense(b), _) => a.binary(op, b),
         (V::Bit(a), V::Bit(b), Eq) => Ok(V::Bit(a == b)),
         (V::Unit, V::Unit, Eq) => Ok(V::Bit(true)),
         (V::List(..), V::List(..), Add) => x.append(y),

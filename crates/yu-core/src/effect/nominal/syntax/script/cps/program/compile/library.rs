@@ -8,6 +8,7 @@ use bindings::Definition;
 #[derive(Default)]
 pub(super) struct Imports {
     functions: FxHashMap<String, u32>,
+    builtins: FxHashMap<Builtin, u32>,
     definitions: Vec<(Option<String>, u32, Definition)>,
     pub(super) owner: Option<String>,
     pub(super) junction: Option<u32>,
@@ -15,6 +16,21 @@ pub(super) struct Imports {
 }
 
 impl Compiler<'_> {
+    pub(super) fn builtin(&mut self, op: Builtin) -> Check<Src> {
+        if let Some(&id) = self.library.builtins.get(&op) {
+            self.dependency(id);
+            return Ok(Src::Function(id));
+        }
+        let params = (0..op.arity())
+            .map(|_| bindings::Param::transparent())
+            .collect::<Vec<_>>();
+        let id = self.reserve(&params);
+        self.library.builtins.insert(op, id);
+        self.function_code(id, &params, None, None, 0, |c| {
+            Ok(c.produce(c.top, Instr::Builtin(c.top, op)))
+        })
+    }
+
     pub(super) fn link_conditions(&mut self, root: &Node) -> Check<()> {
         // A later function can be called in an earlier condition. Resolve
         // implicit junction dependencies before emitting either body.

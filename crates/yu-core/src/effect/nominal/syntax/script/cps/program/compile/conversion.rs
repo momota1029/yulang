@@ -25,6 +25,12 @@ pub(super) fn domain(facts: &Facts, ty: &Node) -> Option<Shape> {
                     &one(&child, K::TypeExpression).ok()?,
                 )?)))
             }
+            K::TypeApplyArgument if matches!(plain_identifier(ty), Some("vec" | "mat")) => {
+                let Shape::Number(t) = shape(facts, &one(&child, K::TypeExpression).ok()?)? else {
+                    return None;
+                };
+                Some(Shape::Dense(t))
+            }
             K::ParenthesizedTypeGroup => {
                 let fields = child
                     .children()

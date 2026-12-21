@@ -676,3 +676,6 @@ say: rec (ask::get()+10)"#,
 
 #[path = "cps_runtime/members.rs"]
 mod members;
+
+#[path = "cps_runtime/dense.rs"]
+mod dense;

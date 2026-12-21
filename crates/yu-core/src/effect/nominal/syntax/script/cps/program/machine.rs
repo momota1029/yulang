@@ -228,6 +228,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     }
                 }
                 Jump(to) => self.pc = to,
+                Builtin(dst, op) => {
+                    let first = self.base + 1;
+                    let result = op.run(&self.regs[first..first + op.arity()])?;
+                    self.write(dst, result);
+                }
                 Not(dst, x) => self.write(dst, V::Bit(!self.read(x)?.bit()?)),
                 Binary(dst, op, x, y) => {
                     let right = self.read(y)?;

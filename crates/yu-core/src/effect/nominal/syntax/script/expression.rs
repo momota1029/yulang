@@ -113,6 +113,10 @@ impl Driver<'_> {
 
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         let value = self.emit_expression(env, n)?;
+        #[cfg(feature = "cps-experiment")]
+        if let Some(capture) = &mut self.cps {
+            capture.expression(n, &value);
+        }
         Ok(self.at_representation(env, n, value))
     }
 

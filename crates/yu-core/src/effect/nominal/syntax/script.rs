@@ -1129,6 +1129,8 @@ impl Prelude {
             })
             .collect();
         d.stored.finish(&root, &public, &d.attached)?;
+        #[cfg(feature = "cps-experiment")]
+        let mut captured = None;
         let report = match report {
             Some(Inspection::Completion(_)) => None,
             Some(Inspection::Editor(index, members)) => {
@@ -1138,7 +1140,7 @@ impl Prelude {
             }
             #[cfg(feature = "cps-experiment")]
             Some(Inspection::Cps(facts)) => {
-                *facts = cps::Facts::finish(&mut d);
+                captured = Some((facts, cps::Capture::finish(&mut d)));
                 None
             }
             Some(Inspection::Public(types)) => Some(types),
@@ -1186,6 +1188,10 @@ impl Prelude {
         };
         if !code.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
+        }
+        #[cfg(feature = "cps-experiment")]
+        if let Some((facts, source)) = captured {
+            *facts = source.resolve(code.solved_types());
         }
         if let (Some(plan), Some(link)) = (tests, link) {
             plan.finish(link);
@@ -1307,7 +1313,7 @@ type Casts = HashMap<String, HashMap<String, (String, Node)>>;
 
 struct Driver<'a> {
     #[cfg(feature = "cps-experiment")]
-    cps: Option<Box<cps::Facts>>,
+    cps: Option<Box<cps::Capture>>,
     #[cfg(test)]
     prerequisite_reports: Vec<String>,
     #[cfg(test)]

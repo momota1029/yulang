@@ -16,7 +16,7 @@ pub use program::{Program, Report, RuntimeError};
 pub mod visibility;
 
 mod facts;
-pub(super) use facts::{Facts, Selection};
+pub(super) use facts::{Capture, Facts, Selection};
 
 pub struct Input {
     /// Checked expression graph. In this dialect every application is

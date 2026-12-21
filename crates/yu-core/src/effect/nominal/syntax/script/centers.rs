@@ -103,6 +103,10 @@ impl Driver<'_> {
                 Head::Seen(old) if old == target => continue,
                 Head::Seen(_) => return Err(mismatch(site)),
             };
+            #[cfg(feature = "cps-experiment")]
+            if let Some(capture) = &mut self.cps {
+                capture.pins.insert(i, target);
+            }
             let start = todo.len();
             todo.extend(neighbors(&links, first).map(|j| (j, target)));
             let linked = |src| todo[start..].iter().any(|&(j, _)| src == j);

@@ -20,7 +20,9 @@ impl Compiler<'_> {
     pub(super) fn expr(&mut self, n: &Node, d: usize) -> Check<Src> {
         let dst = self.top;
         let x = self.unconverted(n, d)?;
-        self.convert(n, dst, x)
+        let x = self.convert(n, dst, x)?;
+        let tag = self.facts.representations.get(n).cloned().flatten();
+        Ok(self.cast(x, tag))
     }
 
     fn unconverted(&mut self, n: &Node, d: usize) -> Check<Src> {

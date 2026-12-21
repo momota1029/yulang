@@ -344,6 +344,10 @@ impl Driver<'_> {
         let Step::List(writer) = &mut self.steps[pc] else {
             unreachable!("list writer")
         };
+        #[cfg(feature = "cps-experiment")]
+        if let Some(capture) = &mut self.cps {
+            capture.pins.insert(i, target);
+        }
         writer.cast = Some(target);
         let init = std::mem::replace(&mut self.cells[i], Expr::Read(0));
         self.cells[i] = ascribe(init, writer.cast);
