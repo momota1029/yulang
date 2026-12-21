@@ -275,6 +275,7 @@ enum Product {
 }
 
 enum Projection {
+    IsRecord,
     Item(usize),
     FromEnd(usize),
     Rest(usize, usize),

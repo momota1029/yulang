@@ -73,6 +73,7 @@ impl V {
 
     pub(in super::super) fn project(self, key: &Projection) -> Run<V> {
         match (key, self) {
+            (Projection::IsRecord, x) => Ok(Self::Bit(matches!(x, Self::Record(..)))),
             (Projection::Tag(key), Self::Variant(tag, _)) => Ok(Self::Bit(&tag.0.name == key)),
             (Projection::Payload, Self::Variant(tag, _)) => tag.1.clone().ok_or(Invalid),
             (Projection::Length, x) => {

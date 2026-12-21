@@ -93,6 +93,13 @@ impl Driver<'_> {
             // when an alternative also accepts arbitrary first arguments.
             let plan = self.call_plans.get(tail).copied();
             let optional = plan.unwrap_or_else(|| callee.optional_head());
+            #[cfg(feature = "cps-experiment")]
+            if plan.is_none()
+                && (!optional || args.len() == 0)
+                && let Some(capture) = &mut self.cps
+            {
+                capture.first_actual(tail, optional, Some(false));
+            }
             if args.len() == 0 {
                 // Unit is a known non-record first argument.
                 if optional {
@@ -111,6 +118,12 @@ impl Driver<'_> {
                 } else {
                     self.record_argument(env, &first)
                 };
+                #[cfg(feature = "cps-experiment")]
+                if plan.is_none()
+                    && let Some(capture) = &mut self.cps
+                {
+                    capture.first_actual(tail, true, record);
+                }
                 let omit = record == Some(false);
                 if omit {
                     // The solved insertion is an application, not just an

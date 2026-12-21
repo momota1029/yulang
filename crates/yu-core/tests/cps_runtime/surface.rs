@@ -163,3 +163,52 @@ say: catch g (): ask::next_value(), j -> j 42"#;
     assert!(reference.run(&mut vec![], 128).is_err());
     assert_eq!(p.run(8192), Err(RuntimeError::Depth));
 }
+
+#[test]
+fn an_optional_record_can_change_shape_between_calls() {
+    check(
+        r##"my get {x={say 1; 2}} y = x
+my either a = get(a)
+say: either {say 3; 4}
+say: either {x:true,} 3"##,
+        "3\n1\n2\ntrue\n",
+    );
+}
+
+#[test]
+fn inserting_a_record_preserves_the_actual_across_resumed_defaults() {
+    check(
+        r##"act ask:
+    our get: () -> int
+my take {x=ask::get()} y = x+y
+my either a = take(a)
+say: catch either 3:
+    ask::get(), k -> k 5 + k 8"##,
+        "19\n",
+    );
+}
+
+#[test]
+fn known_omissions_commit_before_the_actual() {
+    check(
+        r##"my get {x={say 1; 2}} y = x
+say: get()
+say: get(())
+say: get(({say 3; 4}))"##,
+        "1\n2\n1\n2\n1\n3\n2\n",
+    );
+}
+
+#[test]
+fn deciding_an_omission_must_not_force_an_effect() {
+    let source = r#"my get {x={say 1; 2}} y = x
+my either a = get(({say 3; a}))
+say: either 3
+say: either {x:4,} 3"#;
+    assert!(matches!(
+        Prelude::standard()
+            .unwrap()
+            .compile_cps_at(source.into(), None),
+        Err(yu_core::effect::nominal::syntax::script::cps::Error::OutsideSubset(_))
+    ));
+}

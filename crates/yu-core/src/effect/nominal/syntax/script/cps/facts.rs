@@ -23,7 +23,7 @@ pub(in super::super) struct Facts {
     pub(super) imports: super::super::super::modules::Imports,
     pub(super) representations: FxHashMap<Node, Option<Shape>>,
     pub(super) erased: FxHashMap<Node, u64>,
-    pub(super) calls: FxHashMap<Node, bool>,
+    pub(super) calls: FxHashMap<Node, Insertion>,
     pub(super) buffered: FxHashMap<Node, bool>,
     pub(super) scopes: FxHashMap<Node, Vec<Node>>,
     pub(super) statements: FxHashMap<Node, bindings::LocalStep>,
@@ -50,6 +50,16 @@ pub(in super::super) enum Selection {
     Method(Node),
     Key(String),
     Other,
+    Mixed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Insertion {
+    Ordinary,
+    Explicit,
+    Empty,
+    Strict,
+    ByValue,
     Mixed,
 }
 
@@ -86,6 +96,27 @@ impl Capture {
             _ => return,
         };
         self.columns.push((node.clone(), id, kind))
+    }
+
+    pub(in super::super) fn first_actual(
+        &mut self,
+        site: &Node,
+        optional: bool,
+        record: Option<bool>,
+    ) {
+        use Insertion::*;
+        let next = match (optional, record) {
+            (false, _) => Ordinary,
+            (true, Some(false)) => Empty,
+            (true, Some(true)) => Explicit,
+            (true, None) => Strict,
+        };
+        let old = self.facts.calls.entry(site.clone()).or_insert(next);
+        *old = match (*old, next) {
+            (a, b) if a == b => a,
+            (Ordinary | Mixed, _) | (_, Ordinary | Mixed) => Mixed,
+            _ => ByValue,
+        };
     }
 
     pub(in super::super) fn numeric(
@@ -183,7 +214,16 @@ impl Capture {
                 facts.erased.insert(f.body.clone(), erased);
             }
         }
-        facts.calls = std::mem::take(&mut d.call_plans);
+        for (site, insert) in std::mem::take(&mut d.call_plans) {
+            facts.calls.insert(
+                site,
+                if insert {
+                    Insertion::Empty
+                } else {
+                    Insertion::Ordinary
+                },
+            );
+        }
         facts.buffered = std::mem::take(&mut d.buffered_plans);
         for (tail, plan) in d.with_plans.get_mut().iter() {
             if let Some(order) = plan.source_order(tail) {

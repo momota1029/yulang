@@ -73,9 +73,25 @@ impl Compiler<'_> {
                     }
                 }
             } else {
-                if self.facts.calls.get(tail) == Some(&true) {
-                    let record = self.build(self.top, Product::Record(Vec::new()));
-                    call.push(self, dst, record);
+                use super::super::super::facts::Insertion;
+                match self.facts.calls.get(tail).copied() {
+                    Some(Insertion::Empty) => {
+                        let record = self.build(self.top, Product::Record(Vec::new()));
+                        call.push(self, dst, record);
+                    }
+                    Some(plan @ (Insertion::Strict | Insertion::ByValue)) => {
+                        let (_, n) = args.next().ok_or_else(|| unsupported(tail))?;
+                        if plan == Insertion::ByValue && !immediate(self, &n) {
+                            return Err(unsupported(&n));
+                        }
+                        call.first_actual(self, dst, &n, d)?;
+                        for (_, node) in args {
+                            call.supply(self, dst, Some(node), d)?;
+                        }
+                        continue;
+                    }
+                    Some(Insertion::Mixed) => return Err(unsupported(tail)),
+                    _ => (),
                 }
                 if args.len() == 0 {
                     acts::empty_call(tail)?;
@@ -140,6 +156,35 @@ impl Call {
             self.f = c.call(dst, self.f, &self.args);
             self.args.clear();
         }
+    }
+
+    // UnitCall.plan after evaluating a strict first argument (or
+    // reading an immutable binding). A pattern stage can suspend on
+    // either edge. Keep the actual live across any default computation.
+    fn first_actual(&mut self, c: &mut Compiler<'_>, dst: u32, n: &Node, d: usize) -> Check<()> {
+        if !self.args.is_empty() {
+            self.f = c.call(c.top, self.f, &self.args);
+            self.args.clear();
+        }
+        let x = if let Some(r) = product::argument_record(n) {
+            c.record(&r, d)?
+        } else {
+            c.expr(n, d)?
+        };
+        let scratch = c.top;
+        let test = c.project(scratch, x, Projection::IsRecord);
+        let insert = c.emit(Instr::Unless(test, 0));
+        c.call(dst, self.f, &[x]);
+        let done = c.emit(Instr::Jump(0));
+        c.patch(insert);
+        c.top = scratch;
+        let empty = c.build(scratch, Product::Record(Vec::new()));
+        let next = c.call(scratch, self.f, &[empty]);
+        let value = c.produce(c.top, Instr::Argument(c.top, next, x, true));
+        self.f = c.call(dst, next, &[value]);
+        c.patch(done);
+        self.known = None;
+        Ok(())
     }
 
     fn supply(
