@@ -89,6 +89,44 @@ impl Graph {
         }
     }
 
+    // Before adding the infix edges, this probe would have no nominal
+    // head to select and no constraint that could fail. Checking absence
+    // of variants alone misses e.g. associated outputs and early errors.
+    pub(in super::super) fn trivial_infix_probe(&self) -> bool {
+        if self.has_structured_bounds()
+            || !self.elements.is_empty()
+            || !self.pending_calls.is_empty()
+            || !self.comparisons.is_empty()
+            || !self.defaults.is_empty()
+            || !self.spreads.is_empty()
+            || !self.indexed_writes.is_empty()
+            || self.casts.is_some()
+            || self.families.is_some()
+            || !self.rigid.is_empty()
+            || !self.local_rows.is_empty()
+            || !self.pure_rows.is_empty()
+            || !self.displays.is_empty()
+            || !self.product_bounds.is_empty()
+            || !self.containers.is_empty()
+        {
+            return false;
+        }
+        // Isolated arrows point strictly backwards. All pending edges
+        // join leaves without a cap at the destination, so no upper
+        // bound can travel. The real solve still checks every operation.
+        self.ports.iter().enumerate().all(|(i, p)| {
+            p.before.is_empty()
+                && p.accepts_lower()
+                && p.arrow.is_none_or(|a| {
+                    a.input < i && a.output < i && p.upper.is_none() && p.lower == Bound::NEVER
+                })
+        }) && self.pending.iter().all(|&(s, t)| {
+            self.ports[s].arrow.is_none()
+                && self.ports[t].arrow.is_none()
+                && self.ports[t].upper.is_none()
+        })
+    }
+
     // A literal can select the comparison domain immediately. A Fold
     // item (e.g. any xs) can supply the same evidence after shape closure.
     pub(in super::super) fn comparison(&mut self, a: Id, b: Id, order_site: Option<Node>) -> Id {

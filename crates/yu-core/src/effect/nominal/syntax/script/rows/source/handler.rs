@@ -869,6 +869,23 @@ pub(super) fn operator(
     }
 }
 
+fn ordinary_infix(d: &Driver<'_>, g: &mut Graph) -> Option<bool> {
+    let changed = !g.pending_infix.is_empty();
+    for call in std::mem::take(&mut g.pending_infix) {
+        let output = operator(
+            d,
+            g,
+            call.left,
+            call.right,
+            call.op,
+            call.site,
+            Some(call.node),
+        )?;
+        g.flow(output, call.result);
+    }
+    Some(changed)
+}
+
 // Select only after the receiver's value and row have settled. Every
 // selection in a wave sees the same graph and none can justify itself.
 pub(super) fn resolve(
@@ -940,8 +957,16 @@ pub(super) fn resolve(
             }
             true
         });
-        if dots.is_empty() && g.pending_infix.is_empty() && positions.is_empty() {
-            break;
+        if dots.is_empty() && positions.is_empty() {
+            if g.pending_infix.is_empty() {
+                break;
+            }
+            if g.trivial_infix_probe() {
+                #[cfg(test)]
+                roles::tests::INFIX.update(|n| n + g.pending_infix.len());
+                ordinary_infix(d, g)?;
+                break;
+            }
         }
         if positions.is_empty()
             && g.pending_infix.is_empty()
@@ -1372,19 +1397,7 @@ pub(super) fn resolve(
             }
             // No other selection can expose another receiver. Generate
             // the same requirements as for the unambiguous operator.
-            for call in std::mem::take(&mut g.pending_infix) {
-                let output = operator(
-                    d,
-                    g,
-                    call.left,
-                    call.right,
-                    call.op,
-                    call.site,
-                    Some(call.node),
-                )?;
-                g.flow(output, call.result);
-                projected = true;
-            }
+            projected |= ordinary_infix(d, g)?;
         }
         if !projected && selected.is_empty() {
             // A plain value has no receiver computation to supply a

@@ -2,6 +2,7 @@ use super::*;
 use std::cell::Cell;
 
 thread_local! {
+    pub(in super::super) static INFIX: Cell<usize> = const { Cell::new(0) };
     pub(super) static CLOSED: Cell<usize> = const { Cell::new(0) };
     pub(super) static OPEN: Cell<usize> = const { Cell::new(0) };
     static WATCH: Cell<Option<&'static str>> = const { Cell::new(None) };
@@ -101,4 +102,18 @@ impl Unpack inner:
     let (script, _) = lib.inspect_script(src.into()).unwrap();
     assert!(CLOSED.take() >= 2);
     assert_eq!(script.run(&mut Vec::new(), 20).unwrap(), ["7"]);
+}
+
+#[test]
+fn unrelated_infix_method_keeps_the_scalar_path_and_the_declared_receiver() {
+    let lib = Prelude::standard().unwrap();
+    let src = "struct counter {value:int} with:
+    our c.add n = c.value - n
+our twice x = x + x
+twice 4
+(counter {value:9}) + 2";
+    INFIX.take();
+    let (script, _) = lib.inspect_script(src.into()).unwrap();
+    assert!(INFIX.take() > 0);
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["8", "7"]);
 }
