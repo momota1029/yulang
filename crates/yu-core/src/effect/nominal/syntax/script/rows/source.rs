@@ -1422,7 +1422,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
                 Some(self.g.literal(Bound::scalar(Base::Str)))
             }
-            K::IdentifierExpression if tokens(n).count() == 1 => {
+            K::IdentifierExpression => {
+                if let Some(name) = plain_identifier(n) {
+                    return self.name(name, n, now);
+                }
+                if tokens(n).count() != 1 {
+                    return None;
+                }
                 if tokens(n).next()?.kind() == K::SigilIdentifier {
                     return self.reference_use(n, now);
                 }
@@ -1776,18 +1782,20 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
-        let mut nodes: Vec<_> = n.children().collect();
-        if let Some(tail) = nodes.pop_if(|t| t.kind() == K::WithBodyTail) {
+        let nodes: smallvec::SmallVec<[Node; 3]> = n.children().collect();
+        if let [operand @ .., tail] = nodes.as_slice()
+            && tail.kind() == K::WithBodyTail
+        {
             use bindings::with_scope::Step;
             let plan = self
                 .d
-                .with_plan(self.position, &tail, &|key| {
+                .with_plan(self.position, tail, &|key| {
                     !self
                         .params
                         .get(key)
                         .is_some_and(|id| self.g.computations.contains_key(id))
                 })
-                .map_err(|e| self.schedule.invalid = Some(self.d.locate(&tail, e)))
+                .map_err(|e| self.schedule.invalid = Some(self.d.locate(tail, e)))
                 .ok()?;
             let mut env = self.params.clone();
             let mut now = now;
@@ -1798,23 +1806,23 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
             }
             plan.restore(self.params, &mut env);
-            return self.scoped(&env).chain_parts(n, nodes, now);
+            return self.scoped(&env).chain_parts(n, operand, now);
         }
-        self.chain_parts(n, nodes, now)
+        self.chain_parts(n, &nodes, now)
     }
 
-    fn chain_parts(&mut self, n: &Node, mut nodes: Vec<Node>, now: Id) -> Option<Id> {
-        if let Some(ty) = expression::take_ascription(&mut nodes).ok()? {
-            let value = self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now)?;
+    fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id) -> Option<Id> {
+        if let Some((operand, ty)) = expression::ascription(nodes).ok()? {
+            let value = self.group(condition::parse(self.d.lib, operand, n).ok()?, now)?;
             return self.ascribe(value, &ty);
         }
         if nodes.last().is_some_and(|t| t.kind() == K::AssignmentTail) {
-            return self.reference_assignment(&nodes, now);
+            return self.reference_assignment(nodes, now);
         }
-        if let Some(label) = labels::retry(n, &nodes) {
+        if let Some(label) = labels::retry(n, nodes) {
             return self.params.get(&label).copied();
         }
-        if let [op, rest @ ..] = nodes.as_slice()
+        if let [op, rest @ ..] = nodes
             && op.kind() == K::PrefixOperatorUse
             && let Some(mark) = self.d.lib.escapes.operations.get(tokens(op).next()?.text())
         {
@@ -1838,14 +1846,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
             .iter()
             .any(|n| matches!(n.kind(), K::InfixOperatorUse | K::PrefixOperatorUse))
         {
-            return self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now);
+            return self.group(condition::parse(self.d.lib, nodes, n).ok()?, now);
         }
         self.operand(nodes, now)
     }
 
     fn group(&mut self, group: Group<'_>, now: Id) -> Option<Id> {
         match group {
-            Group::Operand(nodes) => self.operand(nodes.to_vec(), now),
+            Group::Operand(nodes) => self.operand(nodes, now),
             Group::Projection(op, arg) => {
                 let token = tokens(op).next()?;
                 let name = token.text();
@@ -1959,9 +1967,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
     }
 
-    fn operand(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
+    fn operand(&mut self, nodes: &[Node], now: Id) -> Option<Id> {
         // Check the whole operand before dots divide it into receiver arms.
-        if let [head] = nodes.as_slice()
+        if let [head] = nodes
             && let Some(mark) = self.d.bare_return(self.position, head, |name| {
                 self.params.contains_key(name)
                     || self.marker.as_ref().is_some_and(|(node, _)| node == head)
@@ -1973,25 +1981,26 @@ impl<'a, 'lib> Source<'a, 'lib> {
         // Each dot delimits exactly its receiver. In r.run(x).stop the
         // invocation contributes to the second receiver, never the first.
         let dot = |n: &Node| n.kind() == K::FieldTail || syntax::structural_projection(n);
-        let mut actions: Vec<_> = nodes
+        let Some(first) = nodes.iter().position(dot) else {
+            return self.apply(nodes, now);
+        };
+        let (head, tails) = nodes.split_at(first);
+        let mut actions: smallvec::SmallVec<[Id; 2]> = tails[1..]
             .iter()
             .filter(|n| dot(n))
             .map(|_| self.g.row())
             .collect();
-        let Some(mut action) = actions.pop() else {
-            return self.apply(nodes, now);
-        };
-        let mut parts = nodes.into_iter().peekable();
-        let head: Vec<_> = std::iter::from_fn(|| parts.next_if(|n| !dot(n))).collect();
+        let mut action = self.g.row();
+        let mut parts = tails.iter().cloned().peekable();
         let catalog = &self.d.effects.catalog;
         let mut value = if !self.d.attached.sums.is_empty()
             && let Some(field) = parts.peek().filter(|n| n.kind() == K::FieldTail)
             && let Some((tag, args)) = self
                 .d
-                .derived_error(&head, &identifier(field).unwrap_or_default())
+                .derived_error(head, &identifier(field).unwrap_or_default())
         {
             self.closed_variant(tag, args, action)?
-        } else if let Some((id, args)) = catalog.projected_error(&head).ok()?
+        } else if let Some((id, args)) = catalog.projected_error(head).ok()?
             && catalog.nullary(id)
             && effects::Catalog::error_args(&args).is_empty()
         {
@@ -2218,61 +2227,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.arguments(reference, parts, now)
     }
 
-    fn apply(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
-        let mut parts = nodes.into_iter();
-        let head = parts.next()?;
+    fn apply(&mut self, nodes: &[Node], now: Id) -> Option<Id> {
+        let (head, rest) = nodes.split_first()?;
         if let Some(editor::Members::Argument { site, choices, .. }) = self.d.selections
-            && site == &head
-            && parts.len() == 0
+            && site == head
+            && rest.is_empty()
         {
             return Some(self.argument_hole(choices));
         }
-        if head.kind() == K::IdentifierExpression
-            && tokens(&head).count() == 1
-            && parts
-                .as_slice()
-                .first()
-                .is_some_and(|p| p.kind() == K::PathTail)
-        {
-            let name = identifier(&head).ok()?;
-            let n = parts
-                .as_slice()
-                .iter()
-                .take_while(|p| p.kind() == K::PathTail)
-                .count();
-            if let Some(key) = self
-                .d
-                .linked_path_key(self.position, &name, &head, &parts.as_slice()[..n])
-                .map_err(|e| {
-                    self.schedule.invalid = Some(self.d.locate(&head, e));
-                })
-                .ok()?
-            {
-                let parts = parts.skip(n);
-                if key == super::super::super::prelude::REFERENCE_KEY {
-                    return self.reference_call(parts, now);
-                }
-                if let Some(owner) = self.d.link.and_then(|link| link.structure(&key)) {
-                    return self.linked_shape_call(owner, parts, &head, now);
-                }
-                if let Some(s) = self.d.stored.values.get(&key) {
-                    let f = s.instantiate_at(self.g, Some(&head));
-                    return self.arguments(f, parts, now);
-                }
-                return self.global_call(self.d.linked_value(&key)?, &head, parts, now);
-            }
-        }
-        let mut parts = parts.peekable();
+        let mut parts = rest.iter().cloned().peekable();
         if head.kind() == K::NullfixOperatorUse {
-            let name = identifier(&head).ok()?;
+            let name = identifier(head).ok()?;
             if self.params.contains_key(&name)
-                || self
-                    .d
-                    .global_at(self.position, &name, &head)
-                    .ok()?
-                    .is_some()
+                || self.d.global_at(self.position, &name, head).ok()?.is_some()
             {
-                let f = self.name(&name, &head, now)?;
+                let f = self.name(&name, head, now)?;
                 return self.arguments(f, parts, now);
             }
             if parts.len() != 0 {
@@ -2282,58 +2251,83 @@ impl<'a, 'lib> Source<'a, 'lib> {
             self.g.emit(op.clone(), now);
             return Some(self.g.literal(Bound::default()));
         }
-        if head.kind() == K::IdentifierExpression && tokens(&head).count() == 1 {
-            if tokens(&head).next()?.kind() == K::SigilIdentifier {
-                let value = self.expr(&head, now)?;
+        let plain = (head.kind() == K::IdentifierExpression)
+            .then(|| plain_identifier(head))
+            .flatten();
+        let single_name = head.kind() == K::IdentifierExpression
+            && (plain.is_some() || tokens(head).count() == 1);
+        if single_name {
+            let path = rest.first().is_some_and(|p| p.kind() == K::PathTail);
+            if !path && plain.is_none() && tokens(head).next()?.kind() == K::SigilIdentifier {
+                let value = self.expr(head, now)?;
                 return self.arguments(value, parts, now);
             }
-            let name = identifier(&head).ok()?;
-            if !parts.peek().is_some_and(|p| p.kind() == K::PathTail)
-                && !self.params.contains_key(&name)
-                && !matches!(name.as_str(), "true" | "false")
-                && self.marker.as_ref().is_none_or(|(m, _)| m != &head)
+            let owned;
+            let name = if let Some(name) = plain {
+                name
+            } else {
+                owned = identifier(head).ok()?;
+                &owned
+            };
+            if path {
+                let n = rest.iter().take_while(|p| p.kind() == K::PathTail).count();
+                if let Some(key) = self
+                    .d
+                    .linked_path_key(self.position, name, head, &rest[..n])
+                    .map_err(|e| {
+                        self.schedule.invalid = Some(self.d.locate(head, e));
+                    })
+                    .ok()?
+                {
+                    let parts = rest[n..].iter().cloned();
+                    if key == super::super::super::prelude::REFERENCE_KEY {
+                        return self.reference_call(parts, now);
+                    }
+                    if let Some(owner) = self.d.link.and_then(|link| link.structure(&key)) {
+                        return self.linked_shape_call(owner, parts, head, now);
+                    }
+                    if let Some(s) = self.d.stored.values.get(&key) {
+                        let f = s.instantiate_at(self.g, Some(head));
+                        return self.arguments(f, parts, now);
+                    }
+                    return self.global_call(self.d.linked_value(&key)?, head, parts, now);
+                }
+            } else if !self.params.contains_key(name)
+                && !matches!(name, "true" | "false")
+                && self.marker.as_ref().is_none_or(|(m, _)| m != head)
             {
                 if let Some(link) = self.d.link
-                    && link.imports_reference(self.position, &name, &head).ok()?
+                    && link.imports_reference(self.position, name, head).ok()?
                 {
                     return self.reference_call(parts, now);
                 }
                 if let Some(link) = self.d.link
-                    && let Some(owner) = link.local_structure(self.position, &name, &head).ok()?
+                    && let Some(owner) = link.local_structure(self.position, name, head).ok()?
                 {
-                    return self.linked_shape_call(owner, parts, &head, now);
+                    return self.linked_shape_call(owner, parts, head, now);
                 }
-                if let Some(mark) = self.d.lib.escapes.handlers.get(&name)
-                    && self
-                        .d
-                        .global_at(self.position, &name, &head)
-                        .ok()?
-                        .is_none()
+                if let Some(mark) = self.d.lib.escapes.handlers.get(name)
+                    && self.d.global_at(self.position, name, head).ok()?.is_none()
                 {
                     return self.sub((mark.parent, mark.op), parts, now);
                 }
                 if name == "ref"
                     && self.d.lib.standard_entry
-                    && !self.d.shapes.contains_key(&name)
-                    && self
-                        .d
-                        .global_at(self.position, &name, &head)
-                        .ok()?
-                        .is_none()
+                    && !self.d.shapes.contains_key(name)
+                    && self.d.global_at(self.position, name, head).ok()?.is_none()
                 {
                     return self.reference_call(parts, now);
                 }
-                if let Some(layout) = self.d.attached.layouts.get(&name)
-                    && self.d.attached.fold_item(&name).is_none()
-                    && matches!(self.d.global_at(self.position, &name, &head), Ok(None))
+                if let Some(layout) = self.d.attached.layouts.get(name)
+                    && self.d.attached.fold_item(name).is_none()
+                    && matches!(self.d.global_at(self.position, name, head), Ok(None))
                 {
-                    let args = parts.collect::<Vec<_>>();
-                    let mut rest = args.as_slice();
-                    let receiver = self.shape_call(&name, layout, &mut rest, &head, now)?;
+                    let mut rest = rest;
+                    let receiver = self.shape_call(name, layout, &mut rest, head, now)?;
                     return self.arguments(receiver, rest.iter().cloned(), now);
                 }
-                if let Some((id, item)) = self.d.attached.fold_item(&name)
-                    && matches!(self.d.global_at(self.position, &name, &head), Ok(None))
+                if let Some((id, item)) = self.d.attached.fold_item(name)
+                    && matches!(self.d.global_at(self.position, name, head), Ok(None))
                 {
                     let arg = parts.next()?;
                     if !matches!(
@@ -2355,19 +2349,19 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             out
                         }
                     };
-                    let receiver = self.g.fold_receiver(&name, id, item, payload);
+                    let receiver = self.g.fold_receiver(name, id, item, payload);
                     return self.arguments(receiver, parts, now);
                 }
                 if !self.d.attached.variants.is_empty()
-                    && self.d.types_at(&head).opens_constructor(&name)
-                    && matches!(self.d.global_at(self.position, &name, &head), Ok(None))
-                    && let Ok(Some(key)) = self.d.types_at(&head).resolve(&head, None)
+                    && self.d.types_at(head).opens_constructor(name)
+                    && matches!(self.d.global_at(self.position, name, head), Ok(None))
+                    && let Ok(Some(key)) = self.d.types_at(head).resolve(head, None)
                     && self.d.attached.variants.contains_key(&Tag::Enum(key))
                 {
                     return self.closed_variant(Tag::Enum(key), parts.collect(), now);
                 }
-                return match self.resolve(&name, &head)? {
-                    Reference::Global(value) => self.global_call(value, &head, parts, now),
+                return match self.resolve(name, head)? {
+                    Reference::Global(value) => self.global_call(value, head, parts, now),
                     Reference::Port(ctor) => self.arguments(ctor, parts, now),
                 };
             }
@@ -2377,7 +2371,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if head.kind() != K::IdentifierExpression {
                 return None;
             }
-            let root = identifier(&head).ok()?;
+            let root = identifier(head).ok()?;
             let tails = std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail));
             let (owner, path) = linked::member(root, path, tails).ok()?;
             let name = identifier(&path).ok()?;
@@ -2425,12 +2419,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.arguments(callee, parts, now);
             }
             if owner == "builtin"
-                && let Some(op) = self.d.resolve_primitive(&name, &head)
+                && let Some(op) = self.d.resolve_primitive(&name, head)
             {
                 let callee = self.g.primitive(op);
                 return self.arguments(callee, parts, now);
             }
-            if let Some(key) = self.d.library_structure(&owner, &name, &head) {
+            if let Some(key) = self.d.library_structure(&owner, &name, head) {
                 let layout = self.d.attached.layouts.get(&key)?;
                 let arg = parts.next()?;
                 if !matches!(
@@ -2466,10 +2460,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let callee = scheme.instantiate(self.g);
                 return self.arguments(callee, parts, now);
             }
-            if let Some(value) = self.d.qualified(&owner, &name, &head) {
-                return self.global_call(value, &head, parts, now);
+            if let Some(value) = self.d.qualified(&owner, &name, head) {
+                return self.global_call(value, head, parts, now);
             }
-            if let Some(id) = self.d.types_at(&head).owner(&owner) {
+            if let Some(id) = self.d.types_at(head).owner(&owner) {
                 let key = self.d.types.constructor(id, &name)?;
                 if self.d.attached.variants.contains_key(&Tag::Enum(key)) {
                     return self.closed_variant(Tag::Enum(key), parts.collect(), now);
@@ -2477,18 +2471,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let ctor = self.constructor(key)?;
                 return self.arguments(ctor, parts, now);
             }
-            if let Some(method) = self.d.effects.catalog.method(&owner, &name, &head) {
-                return self.global_call(&method, &head, parts, now);
+            if let Some(method) = self.d.effects.catalog.method(&owner, &name, head) {
+                return self.global_call(&method, head, parts, now);
             }
             let catalog = &self.d.effects.catalog;
             if let Some(handler) = catalog.error_handler(&owner, &name) {
-                let callee = self.error_helper(handler, &head)?;
+                let callee = self.error_helper(handler, head)?;
                 return self.arguments(callee, parts, now);
             }
-            let Some(id) = catalog.operation(&owner, &name, &head).ok()? else {
+            let Some(id) = catalog.operation(&owner, &name, head).ok()? else {
                 return self.escape_path(&owner, &name, parts, now);
             };
-            let (op, input, output) = catalog.strict_operation(id, &owner, &head)?;
+            let (op, input, output) = catalog.strict_operation(id, &owner, head)?;
             let x = match parts.next() {
                 Some(arg) if arg.kind() == K::CallTail && arg.first_child().is_none() => {
                     #[cfg(test)]
@@ -2541,11 +2535,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 );
             }
             #[cfg(test)]
-            events::send(self.g, &head, &op, input, output);
+            events::send(self.g, head, &op, input, output);
             self.emit_operation(id, op, now);
             reply
         } else {
-            self.expr(&head, now)?
+            self.expr(head, now)?
         };
         self.arguments(f, parts, now)
     }

@@ -34,11 +34,13 @@ fn application_name(node: &Node) -> Check<Option<std::borrow::Cow<'_, str>>> {
 
 // §4.2. The last tail annotates the entire operator chain. Keep its
 // operand intact for both constraint generation and value conversion.
-pub(super) fn take_ascription(nodes: &mut Vec<Node>) -> Check<Option<Node>> {
-    nodes
-        .pop_if(|t| t.kind() == K::TypeAnnotationTail)
-        .map(|tail| one(&tail, K::TypeExpression))
-        .transpose()
+pub(super) fn ascription(nodes: &[Node]) -> Check<Option<(&[Node], Node)>> {
+    if let [operand @ .., tail] = nodes
+        && tail.kind() == K::TypeAnnotationTail
+    {
+        return Ok(Some((operand, one(tail, K::TypeExpression)?)));
+    }
+    Ok(None)
 }
 
 impl Driver<'_> {
@@ -158,8 +160,8 @@ impl Driver<'_> {
                 } else {
                     env
                 };
-                if let Some(ty) = take_ascription(&mut nodes)? {
-                    let group = condition::parse(self.lib, &nodes, n)?;
+                if let Some((operand, ty)) = ascription(&nodes)? {
+                    let group = condition::parse(self.lib, operand, n)?;
                     let value = self.group(env, &group, n)?;
                     return self.expect(value, &ty, n);
                 }
