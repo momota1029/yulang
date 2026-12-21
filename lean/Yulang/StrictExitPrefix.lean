@@ -13,6 +13,7 @@ inductive Op where
   | advance
   | select (width : Nat)
   | jump (target : Nat)
+  | unless (target : Nat)
   | pending
   | opaque
   deriving DecidableEq
@@ -22,7 +23,15 @@ def next (tape : List Op) (pc : Nat) : Option Nat :=
   | some .advance => some (pc + 1)
   | some (.select width) => some (pc + width)
   | some (.jump target) => some target
+  | some (.unless _) => some (pc + 1)
   | _ => none
+
+/-- An unless can either fall through or take its forward edge.
+Other opcodes have at most one continuing outer successor. -/
+def successors (tape : List Op) (pc : Nat) : List Nat :=
+  match tape[pc]? with
+  | some (.unless target) => [pc + 1, target]
+  | _ => (next tape pc).toList
 
 structure Witness where
   entry : Nat
@@ -44,6 +53,21 @@ def bounded (w : Witness) (pc : Nat) : Bool :=
   match w.prepared[pc]? with
   | some .advance => decide (pc + 1 ≤ w.leave)
   | some (.select size) => decide (0 < size ∧ pc + size ≤ w.leave)
+  | some (.jump target) | some (.unless target) => decide (pc < target ∧ target ≤ w.leave)
+  | _ => false
+
+/-- Preparation may batch straight instructions but does not rewrite the
+explicit branches of the original prefix. -/
+def originalBounded (w : Witness) (pc : Nat) : Bool :=
+  match w.original[pc]? with
+  | some .advance =>
+    match w.prepared[pc]? with
+    | some .advance | some (.select _) => true
+    | _ => false
+  | some (.jump target) =>
+    decide (pc < target ∧ target ≤ w.leave ∧ w.prepared[pc]? = some (.jump target))
+  | some (.unless target) =>
+    decide (pc < target ∧ target ≤ w.leave ∧ w.prepared[pc]? = some (.unless target))
   | _ => false
 
 def before (w : Witness) := (List.range (w.leave - w.entry)).map (w.entry + ·)
@@ -52,13 +76,13 @@ def check (w : Witness) : Bool :=
   decide (w.entry ≤ w.leave ∧ w.leave < w.target ∧ w.target ≤ w.prepared.length ∧
     w.original[w.leave]? = some .pending ∧
     w.prepared[w.leave]? = some (.jump w.target) ∧ owns w = true ∧ w.target = w.original.length) &&
-  (before w).all (fun pc => decide (w.original[pc]? = some .advance) && bounded w pc)
+  (before w).all (fun pc => originalBounded w pc && bounded w pc)
 
 theorem check_exact {w : Witness} (ok : check w = true) :
     (w.entry ≤ w.leave ∧ w.leave < w.target ∧ w.target ≤ w.prepared.length ∧
       w.original[w.leave]? = some .pending ∧ w.prepared[w.leave]? = some (.jump w.target) ∧ owns w = true ∧ w.target = w.original.length) ∧
     ∀ pc, w.entry ≤ pc → pc < w.leave →
-      w.original[pc]? = some .advance ∧ bounded w pc = true := by
+      originalBounded w pc = true ∧ bounded w pc = true := by
   simp only [check, Bool.and_eq_true_iff, decide_eq_true_eq, List.all_eq_true] at ok
   refine ⟨ok.1, ?_⟩
   intro pc lower beforeLeave
@@ -75,14 +99,25 @@ theorem bounded_next {w : Witness} {pc : Nat} (ok : bounded w pc = true) :
     exact ⟨pc+1, by simp [next, hint], by omega, ok⟩
   · simp only [decide_eq_true_eq] at ok
     exact ⟨_, by simp [next, hint], by omega, ok.2⟩
+  · simp only [decide_eq_true_eq] at ok
+    exact ⟨_, by simp [next, hint], ok.1, ok.2⟩
+  · simp only [decide_eq_true_eq] at ok
+    exact ⟨pc+1, by simp [next, hint], by omega, by omega⟩
   · contradiction
+
+/-- Every branch, not just the fallthrough, is bounded by the owned exit. -/
+theorem bounded_successor {w : Witness} {pc dest : Nat} (ok : bounded w pc = true)
+    (move : dest ∈ successors w.prepared pc) : pc < dest ∧ dest ≤ w.leave := by
+  unfold bounded at ok
+  split at ok <;> rename_i hint <;>
+    simp [successors, next, hint] at move <;> simp at ok <;> omega
 
 /-- A continuing outer dispatch records this next PC. Terminal failure
 makes no further move. At the scope endpoint the activation ends. -/
 inductive Seen (w : Witness) : Nat → Nat → Prop where
   | entry : Seen w 0 w.entry
   | step {count pc dest : Nat} : Seen w count pc → pc ≠ w.target →
-      next w.prepared pc = some dest → Seen w (count + 1) dest
+      dest ∈ successors w.prepared pc → Seen w (count + 1) dest
 
 /-- Every continuing dispatch strictly advances the lower bound on the
 PC, even if batching has changed the actual number of dispatches.
@@ -97,13 +132,12 @@ theorem ranked {w : Witness} (checked : check w = true) {count pc : Nat}
   | @step count pc dest _ notDone move ih =>
     obtain ⟨lower, leave⟩ := ih.resolve_right (fun done => notDone done.1)
     rcases Nat.lt_or_eq_of_le leave with beforeLeave | atLeave
-    · obtain ⟨j, trueMove, growing, bounded⟩ :=
-        bounded_next (beforeRule pc (by omega) beforeLeave).2
-      cases Option.some.inj (trueMove.symm.trans move)
-      exact Or.inl ⟨by omega, bounded⟩
-    · have last : next w.prepared pc = some w.target := by
-        simp [next, atLeave, facts.2.2.2.2.1]
-      exact Or.inr ⟨Option.some.inj (move.symm.trans last), by omega⟩
+    · obtain ⟨growing, bound⟩ :=
+        bounded_successor (beforeRule pc (by omega) beforeLeave).2 move
+      exact Or.inl ⟨by omega, bound⟩
+    · have last : dest = w.target := by
+        simpa [successors, next, atLeave, facts.2.2.2.2.1] using move
+      exact Or.inr ⟨last, by omega⟩
 
 theorem no_fallthrough {w : Witness} (checked : check w = true) {count pc : Nat}
     (execution : Seen w count pc) : (w.entry ≤ pc ∧ pc ≤ w.leave) ∨ pc = w.target := by

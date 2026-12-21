@@ -3195,6 +3195,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SubHandler.nested_least
 #print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.check_exact
 #print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.bounded_next
+#print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.bounded_successor
 #print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.no_fallthrough
 #print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.ranked
 #print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.dispatch_bound

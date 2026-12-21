@@ -224,3 +224,32 @@ fn strict_product_keeps_shapes_and_checks_dormant_elements() {
         );
     }
 }
+
+#[test]
+fn forward_choices_before_return_preserve_both_paths() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"pub pick(flag:bool) = sub:
+    my a = if flag:
+        say 11
+        1
+    else:
+        say 22
+        5
+    (return a, {say 99; 9})
+(pick true, pick false)"#;
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(types, [("pick".into(), Some("bool -> [out] int".into()))]);
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 128).unwrap(), ["(1, 5)"]);
+    assert_eq!(out, b"11\n22\n");
+
+    let invalid = source.replace("{say 99; 9}", "true + 2");
+    let got = lib
+        .compile_script(invalid.into())
+        .err()
+        .expect("ill-typed expression accepted");
+    assert_eq!(
+        got.cause,
+        yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+    );
+}

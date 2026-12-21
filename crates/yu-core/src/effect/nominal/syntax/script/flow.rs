@@ -394,19 +394,26 @@ impl Driver<'_> {
         local.visible.enter_exit(label, &mark);
         let entry = self.steps.len();
         let value = argument(self, &mut local)?;
-        // Products still have their checked shape, even when building
-        // them cannot finish. Only suppress the normal edge when this
-        // instruction prefix must reach a leave for this very label.
+        // Products keep their checked shape even when construction cannot
+        // finish. Every continuing path in this prefix must advance toward
+        // this label's leave; neither branch may enter the dormant suffix.
         if check_completion
             && let Some(&leave) = self.labels[label].exits.first()
             && leave >= entry
             && matches!(self.steps.get(leave), Some(Step::Jump(usize::MAX)))
-            && self.steps[entry..leave].iter().all(|step| {
-                matches!(
-                    step,
-                    Step::Eval(_) | Step::EvalRange { .. } | Step::Set { .. } | Step::Primitive(_)
-                )
-            })
+            && self.steps[entry..leave]
+                .iter()
+                .enumerate()
+                .all(|(offset, step)| match step {
+                    Step::Eval(_)
+                    | Step::EvalRange { .. }
+                    | Step::Set { .. }
+                    | Step::Primitive(_) => true,
+                    Step::Unless { target, .. } | Step::Jump(target) => {
+                        entry + offset < *target && *target <= leave
+                    }
+                    _ => false,
+                })
         {
             #[cfg(test)]
             strict_exit_replay::observe(self, entry, leave, label);
