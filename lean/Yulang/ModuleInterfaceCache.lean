@@ -200,6 +200,18 @@ theorem exact [DecidableEq Key] (make : Key → Value) (client : Client Key Valu
           · contradiction
           · exact miss
 
+-- The index can include private names and extra groups. The final
+-- membership test remains a lookup in the original interface.
+theorem candidate_search (keys : List Key) (candidate present : Key → Bool)
+    (covers : ∀ k, present k = true → candidate k = true) :
+    keys.any (fun k => candidate k && present k) = keys.any present := by
+  have eq : (fun k => candidate k && present k) = present := by
+    funext k
+    cases h : present k with
+    | false => simp
+    | true => simp [covers k h]
+  rw [eq]
+
 end Demand
 
 namespace Examples

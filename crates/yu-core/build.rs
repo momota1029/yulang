@@ -25,13 +25,12 @@ fn main() {
     let source = std::fs::read_to_string(LIST).expect(LIST);
     let body = index::compile(&prelude, &source).unwrap_or_else(|e| panic!("{LIST}: {e}"));
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    if std::env::var_os("CARGO_FEATURE_SYNTAX").is_some()
-        && !std::env::var("CARGO_CFG_TARGET_FAMILY")
+    if std::env::var_os("CARGO_FEATURE_SYNTAX").is_some() {
+        let native = !std::env::var("CARGO_CFG_TARGET_FAMILY")
             .unwrap_or_default()
             .split(',')
-            .any(|family| family == "wasm")
-    {
-        mark::prepare(&out, &prelude);
+            .any(|family| family == "wasm");
+        mark::prepare(&out, &prelude, native);
     }
     std::fs::write(out.join("list_index.rs"), body).expect("write list index expression");
 }

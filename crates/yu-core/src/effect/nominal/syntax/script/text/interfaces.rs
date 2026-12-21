@@ -16,6 +16,18 @@ const GROUPS: &[Group] = &[
     &[("std::text::bytes", BYTES), ("std::text::path", PATH)],
 ];
 
+// A conservative name index, built from the same standard sources.
+// A hit still needs the declaration's actual method table.
+fn candidates(name: &str) -> &'static [Module] {
+    include!(concat!(env!("OUT_DIR"), "/method_sources.rs"))
+}
+
+fn mentions(group: Group, modules: &[Module]) -> bool {
+    group
+        .iter()
+        .any(|&(path, _)| Module::values(path).is_some_and(|(_, m)| modules.contains(&m)))
+}
+
 type Exports = HashMap<&'static str, Interface>;
 
 #[derive(Default)]
@@ -63,11 +75,14 @@ impl<'a> Lookup<'a> {
     }
 
     pub(in super::super) fn has_method(&self, name: &str) -> bool {
-        // An unrequested group may still reserve a method name.
-        (0..GROUPS.len()).any(|i| {
-            self.group(i)
-                .is_some_and(|exports| exports.values().any(|ts| ts.methods.contains_key(name)))
-        })
+        let modules = candidates(name);
+        !modules.is_empty()
+            && GROUPS.iter().enumerate().any(|(i, &group)| {
+                mentions(group, modules)
+                    && self.group(i).is_some_and(|exports| {
+                        exports.values().any(|ts| ts.methods.contains_key(name))
+                    })
+            })
     }
 
     fn group(&self, index: usize) -> Option<&'a Exports> {
@@ -149,7 +164,19 @@ mod tests {
         assert!(q.get(LINES).is_some());
         assert!(!q.has_method("no_such_companion_method"));
         q.finish().unwrap();
-        assert_eq!(loaded(&lib), GROUPS.len());
+        assert_eq!(loaded(&lib), 3);
+    }
+
+    #[test]
+    fn a_record_field_does_not_solve_unrelated_companions() {
+        let lib = Prelude::load_standard().unwrap();
+        let script = lib
+            .compile_script("my read x=x.hello\nsay (read {hello:1,})".into())
+            .unwrap();
+        let mut out = Vec::new();
+        script.run(&mut out, 32).unwrap();
+        assert_eq!(out, b"1\n");
+        assert_eq!(loaded(&lib), 0);
     }
 
     #[test]
@@ -160,7 +187,11 @@ mod tests {
             let q = Lookup::new(lib).unwrap();
             for i in 0..GROUPS.len() {
                 let i = if backwards { GROUPS.len() - 1 - i } else { i };
-                assert!(q.group(i).is_some());
+                for interface in q.group(i).unwrap().values() {
+                    for name in interface.methods.keys() {
+                        assert!(mentions(GROUPS[i], candidates(name)), "{name}");
+                    }
+                }
             }
             q.finish().unwrap();
         }

@@ -4995,6 +4995,7 @@ run_cmd do
 #print axioms Yulang.ProducerContextualNormalForm.normalize_not_complete
 #print axioms Yulang.ModuleInterfaceCache.rebuild_exact
 #print axioms Yulang.ModuleInterfaceCache.Demand.exact
+#print axioms Yulang.ModuleInterfaceCache.Demand.candidate_search
 #print axioms Yulang.ModuleInterfaceCache.rebuild_valid_cache
 #print axioms Yulang.ModuleInterfaceCache.rebuild_trace
 #print axioms Yulang.ModuleInterfaceCache.rebuild_called_iff
