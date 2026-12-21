@@ -58,6 +58,30 @@ theorem rebound (key other : κ) (younger caller : List (Event κ))
       (column other younger ++ column other caller).head? := by
   simp only [← head_eq, install, clear, List.nil_append, and_self]
 
+-- Refreshing a delimiter in place changes the identity seen by
+-- each of its keys. The other keys see exactly the old outer suffix.
+theorem refresh (key : κ) (keys : List κ) (younger outer : List (Event κ))
+    (fresh : Nat) :
+    column key (younger ++ .delimiter fresh keys :: outer) =
+      column key younger ++
+        (if key ∈ keys then fresh :: column key outer else column key outer) := by
+  rw [install, column]
+
+-- Only a tail transfer with no other consumer of the continuation
+-- may overwrite the installer's registers. The retained suffix and its
+-- coordinates then agree with spilling it and restoring it into new.
+theorem linear_transfer (outer old new active : List α) (reply : α)
+    (same : new.length = old.length) :
+    let stack := outer ++ old ++ active
+    let saved := stack.drop (outer.length + old.length)
+    let resumed := outer ++ new ++ saved ++ [reply]
+    resumed = outer ++ new ++ active ++ [reply] ∧
+      resumed.drop (outer.length + old.length) = active ++ [reply] := by
+  dsimp
+  rw [← List.length_append, List.drop_left]
+  refine ⟨rfl, ?_⟩
+  rw [List.length_append, ← same, ← List.length_append, List.append_assoc, List.drop_left]
+
 -- Base offsets in a suspended action are relative to the first saved
 -- register. Different callers may have unrelated layouts and values.
 theorem read_saved (caller saved : List α) (i : Nat) :
