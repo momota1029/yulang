@@ -41,27 +41,34 @@ pub(super) fn first(text: &str, sep: &str) -> Option<usize> {
 }
 
 pub(super) fn split(text: &Arc<str>, sep: &str) -> List {
-    let whole = || List::one(Value::Text(text.clone()));
+    match parts(text, sep) {
+        Some(parts) => List::leaf(parts),
+        None => List::one(Value::Text(text.clone())),
+    }
+}
+
+// None denotes the original, undivided string, including an empty separator.
+pub(crate) fn parts(text: &str, sep: &str) -> Option<Vec<Value>> {
     if sep.is_empty() {
-        return whole();
+        return None;
     }
     let part = |s: &str| Value::Text(s.into());
     if let [byte] = sep.as_bytes() {
         let delimiter = char::from(*byte);
         if !text.contains(delimiter) {
-            return whole();
+            return None;
         }
         if (*byte == b'\n' && !text.contains('\r'))
             || (text.is_ascii() && (!matches!(byte, b'\r' | b'\n') || !text.contains("\r\n")))
         {
-            return List::leaf(text.split(delimiter).map(part).collect());
+            return Some(text.split(delimiter).map(part).collect());
         }
     } else {
         if !text.contains(sep) {
-            return whole();
+            return None;
         }
         if text.is_ascii() && !text.contains('\r') {
-            return List::leaf(text.split(sep).map(part).collect());
+            return Some(text.split(sep).map(part).collect());
         }
     }
     let mut parts = Vec::new();
@@ -73,7 +80,7 @@ pub(super) fn split(text: &Arc<str>, sep: &str) -> List {
         }
     }
     parts.push(part(&text[start..]));
-    List::leaf(parts)
+    Some(parts)
 }
 
 pub(super) fn trim(text: &str, op: Op) -> &str {

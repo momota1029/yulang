@@ -9,6 +9,7 @@ use std::sync::Arc;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 mod fields;
+mod scalar;
 #[cfg(feature = "cps-experiment")]
 pub(crate) use fields::length;
 mod memo;
@@ -40,7 +41,7 @@ pub(crate) struct Call {
     pub result: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Op {
     Length,
     Slice,
@@ -252,25 +253,12 @@ impl Call {
             Value::Text(s) => Some(s),
             _ => None,
         };
-        let index = |k| match val(k)? {
-            Value::Num(n) => usize::try_from(n).ok(),
-            _ => None,
-        };
         let mut put = |i: usize, slot| {
             let cell = outputs.get_mut(i)?;
             *cell = slot;
             Some(())
         };
         let result = match self.op {
-            Op::IntDiv | Op::IntMod => {
-                let (Value::Num(x), Value::Num(y)) = (val(0)?, val(1)?) else {
-                    return None;
-                };
-                if y.is_zero() {
-                    return abort("division by zero");
-                }
-                Value::Num(if self.op == Op::IntDiv { x / y } else { x % y })
-            }
             Op::Encode => {
                 let bytes = text(0)?.bytes().map(|b| Value::Num(b.into())).collect();
                 put(0, Slot::List(List::leaf(bytes)))?;
@@ -293,58 +281,6 @@ impl Call {
                 }
                 Value::Text(String::from_utf8_lossy(&buf).as_ref().into())
             }
-            Op::Length => Value::Num(fields::length(text(0)?).into()),
-            Op::Starts => {
-                let (s, prefix) = (text(0)?, text(1)?);
-                Value::Bit(s.starts_with(&**prefix) && boundary(s, prefix.len()))
-            }
-            Op::Ends => {
-                let (s, suffix) = (text(0)?, text(1)?);
-                Value::Bit(s.ends_with(&**suffix) && boundary(s, s.len() - suffix.len()))
-            }
-            Op::WordPrefix => {
-                let s = text(0)?;
-                let Some(at) = index(1) else {
-                    return abort("string range out of bounds");
-                };
-                let suffix = s
-                    .grapheme_indices(true)
-                    .nth(at)
-                    .map_or("", |(i, _)| &s[i..]);
-                Value::Text(crate::recursive::branch::recognizer::word_prefix(suffix).into())
-            }
-            Op::LineExtent => {
-                let mut lines = 0usize;
-                let mut tail = 0usize;
-                for cluster in text(0)?.graphemes(true) {
-                    if matches!(cluster, "\n" | "\r" | "\r\n") {
-                        lines += 1;
-                        tail = 0;
-                    } else {
-                        tail += 1;
-                    }
-                }
-                put(1, Slot::scalar(Value::Num(tail.into())))?;
-                Value::Num(lines.into())
-            }
-            Op::Trim | Op::TrimStart | Op::TrimEnd => {
-                let s = text(0)?;
-                let t = fields::trim(s, self.op);
-                Value::Text(if t.len() == s.len() {
-                    s.clone()
-                } else {
-                    t.into()
-                })
-            }
-            Op::LineCount => Value::Num(List::line_count(text(0)?).into()),
-            Op::LineBounds => {
-                let s = text(0)?;
-                let Some((start, end)) = index(1).and_then(|line| line_bounds(s, line)) else {
-                    return abort("string range out of bounds");
-                };
-                put(1, Slot::scalar(Value::Num(end.into())))?;
-                Value::Num(start.into())
-            }
             Op::LineBlock => {
                 let Slot::List(pending) = inputs.get(self.args[0])? else {
                     return None;
@@ -357,39 +293,6 @@ impl Call {
             Op::Lines => {
                 put(0, Slot::List(List::lines(text(0)?.clone())))?;
                 return Some(Ok(()));
-            }
-            Op::Slice | Op::SliceRange | Op::SplitRange => {
-                let s = text(0)?;
-                let range = index(1).zip(index(2)).and_then(|(lo, hi)| slice(s, lo, hi));
-                let Some((start, stop)) = range else {
-                    return abort("string range out of bounds");
-                };
-                if self.op == Op::SplitRange {
-                    put(1, Slot::scalar(Value::Text(s[stop..].into())))?;
-                    Value::Text(s[..start].into())
-                } else {
-                    Value::Text(s[start..stop].into())
-                }
-            }
-            Op::Repeat => {
-                let s = text(0)?;
-                let Value::Num(count) = val(1)? else {
-                    return None;
-                };
-                let mut out = String::new();
-                if !s.is_empty() && count.sign() == num_bigint::Sign::Plus {
-                    let Some((n, size)) = index(1).and_then(|n| Some((n, n.checked_mul(s.len())?)))
-                    else {
-                        return abort("string too large");
-                    };
-                    if out.try_reserve_exact(size).is_err() {
-                        return abort("string too large");
-                    }
-                    for _ in 0..n {
-                        out.push_str(s);
-                    }
-                }
-                Value::Text(out.into())
             }
             Op::Join => {
                 let Slot::List(items) = inputs.get(self.args[0])? else {
@@ -427,17 +330,6 @@ impl Call {
                 put(0, Slot::List(fields::split(text(0)?, text(1)?)))?;
                 return Some(Ok(()));
             }
-            Op::Partition => {
-                let (s, sep) = (text(0)?, text(1)?);
-                let at = fields::first(s, sep);
-                let (left, right) = match at {
-                    Some(i) => (Arc::from(&s[..i]), Arc::from(&s[i + sep.len()..])),
-                    None => (Arc::default(), Arc::default()),
-                };
-                put(1, Slot::scalar(Value::Text(left)))?;
-                put(2, Slot::scalar(Value::Text(right)))?;
-                Value::Bit(at.is_some())
-            }
             Op::Decimals => {
                 let Slot::List(list) = inputs.get(self.args[0])? else {
                     return None;
@@ -445,12 +337,10 @@ impl Call {
                 put(0, Slot::List(decimals(list.slice())?))?;
                 return Some(Ok(()));
             }
-            Op::Decimal => {
-                let n = long_decimal(text(0)?);
-                let ok = n.is_some();
-                put(1, Slot::scalar(Value::Num(n.unwrap_or_default())))?;
-                Value::Bit(ok)
-            }
+            op => match op.scalar(val, |i, v| put(i, Slot::scalar(v)))? {
+                Ok(v) => v,
+                Err(message) => return abort(message),
+            },
         };
         put(0, Slot::scalar(result))?;
         Some(Ok(()))
