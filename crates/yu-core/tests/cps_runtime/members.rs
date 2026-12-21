@@ -689,3 +689,33 @@ say: both (1.0 / pick::n())"#,
     );
     assert_eq!(t.resumes, 2);
 }
+
+#[test]
+fn a_width_environment_keeps_its_entry_through_argument_evaluation() {
+    let t = check(
+        r#"my turn c s x y = (c*x+s*y, c*y-s*x)
+my rotate a b x y =
+    my (s,t) = turn a b x y
+    (s,t,a*1.0)
+say: rotate 0.5 2.0 1.0 2.0"#,
+        "(4.5, -1.0, 0.5)\n",
+    );
+    assert_eq!(t.numeric_calls, 1);
+    check(
+        r#"my ratio x y=x/y
+my divide x =
+    my g = ratio x
+    (g 2,x/3.0,x)
+say: divide 3"#,
+        "(3/2, 1.0, 3)\n",
+    );
+    let t = check(
+        r#"act coin:
+    our toss: () -> bool
+my ratio x y = x/y
+my divide x = (ratio x (if coin::toss(): 0 else: 2),x/3.0,x)
+say: catch divide 3: coin::toss(), k -> {say (k true); k false}"#,
+        "(inf, 1.0, 3)\n(1.5, 1.0, 3)\n",
+    );
+    assert_eq!((t.resumes, t.numeric_calls), (2, 2));
+}

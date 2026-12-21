@@ -166,15 +166,13 @@ struct Scope {
     siblings: Option<Vec<Src>>,
     function: Option<usize>,
     forces: usize,
-    // Binding depth, slot and entry. The same register can later be
-    // reused for a different closure in another arm.
-    functions: Vec<(usize, u32, usize)>,
     numbers: Option<Box<numbers::Numbers>>,
 }
 
 #[derive(Clone, Copy)]
 enum Access {
     Value,
+    LocalFunction(u32),
     Force(Option<u32>),
 }
 
@@ -265,27 +263,10 @@ impl Compiler<'_> {
     }
 
     fn bind_function(&mut self, name: &str, src: Src, id: u32) {
-        self.bind(name, src);
-        if let Src::Local(slot) = src
-            && name != "_"
-            && let f = &self.p.functions[id as usize]
-            && f.delayed | f.records == 0
-            && f.next.is_none()
-            && f.lists.is_empty()
-        {
-            self.scopes
-                .last_mut()
-                .unwrap()
-                .functions
-                .push((self.bound.len(), slot, id as usize));
-        }
+        self.bind_with(name, src, Access::LocalFunction(id));
     }
 
     fn close(&mut self, old: usize) {
-        let functions = &mut self.scopes.last_mut().unwrap().functions;
-        while functions.last().is_some_and(|&(level, _, _)| level > old) {
-            functions.pop();
-        }
         while self.bound.len() > old {
             let name = self.bound.pop().unwrap();
             let entries = self.names.get_mut(&name).unwrap();
@@ -303,6 +284,12 @@ impl Compiler<'_> {
     }
 
     fn read(&mut self, name: &str, site: &Node) -> Check<Src> {
+        Ok(self.named(name, site)?.0)
+    }
+
+    // Resolve the entry together with its immutable binding. A
+    // physical register may carry a different closure after a join.
+    fn named(&mut self, name: &str, site: &Node) -> Check<(Src, Option<usize>)> {
         let marker = self
             .marker
             .as_ref()
@@ -319,7 +306,8 @@ impl Compiler<'_> {
                 "false" => Ok(Src::Bit(false)),
                 _ if let Some(op) = Builtin::lookup(name) => self.builtin(op),
                 _ => Err(unsupported(site)),
-            };
+            }
+            .map(|x| (x, None));
         };
         if let Src::Function(id) | Src::Peer(id) = src {
             self.dependency(id)
@@ -328,6 +316,14 @@ impl Compiler<'_> {
         {
             self.dependency(id as u32)
         }
+        let mut known = match access {
+            Access::LocalFunction(id)
+                if level + 1 == self.scopes.len() && matches!(src, Src::Local(_)) =>
+            {
+                Some(id)
+            }
+            _ => None,
+        };
         src = self.capture(src, level);
         if let Src::Function(id) = src {
             src = self.specialize(id, site);
@@ -336,6 +332,9 @@ impl Compiler<'_> {
                     return Err(unsupported(site));
                 }
                 src = self.dictionary_entry(site, Some(id))?;
+            } else if matches!(src, Src::Local(_)) {
+                // Width evidence leaves the parameter list intact.
+                known = Some(id);
             }
         }
         if let Access::Force(conversion) = access {
@@ -346,7 +345,11 @@ impl Compiler<'_> {
                 src = self.produce(dst, Instr::Cast(dst, src, id));
             }
         }
-        Ok(src)
+        let known = known.filter(|&id| {
+            let f = &self.p.functions[id as usize];
+            f.delayed | f.records == 0 && f.next.is_none() && f.lists.is_empty()
+        });
+        Ok((src, known.map(|id| id as usize)))
     }
 
     fn capture(&mut self, mut src: Src, level: usize) -> Src {

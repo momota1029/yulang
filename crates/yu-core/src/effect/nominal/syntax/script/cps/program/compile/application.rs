@@ -65,14 +65,20 @@ impl Compiler<'_> {
         let known = match f {
             Src::Function(id) | Src::Peer(id) => Some(id as usize),
             Src::Local(0) => self.scopes.last().and_then(|s| s.function),
-            Src::Local(slot) => self.scopes.last().and_then(|s| {
-                s.functions
-                    .iter()
-                    .rev()
-                    .find_map(|&(_, i, id)| (slot == i).then_some(id))
-            }),
             _ => None,
         };
+        self.apply_entry(dst, f, known, receiver, tails, d)
+    }
+
+    pub(super) fn apply_entry(
+        &mut self,
+        dst: u32,
+        f: Src,
+        known: Option<usize>,
+        receiver: Option<Src>,
+        tails: &[Node],
+        d: usize,
+    ) -> Check<Src> {
         let mut call = Call {
             f,
             known,
@@ -300,12 +306,13 @@ fn immediate(c: &Compiler<'_>, n: &Node) -> bool {
     match head.kind() {
         K::IntegerLiteral | K::FloatLiteral => true,
         K::IdentifierExpression => plain_identifier(&head).is_some_and(|name| {
-            c.names
-                .get(name)
-                .and_then(|xs| xs.last())
-                .map_or(matches!(name, "true" | "false"), |b| {
-                    matches!(b.access, Access::Value) && !matches!(b.src, Src::Global(_))
-                })
+            c.names.get(name).and_then(|xs| xs.last()).map_or(
+                matches!(name, "true" | "false"),
+                |b| {
+                    matches!(b.access, Access::Value | Access::LocalFunction(_))
+                        && !matches!(b.src, Src::Global(_))
+                },
+            )
         }),
         _ => false,
     }

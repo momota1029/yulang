@@ -377,7 +377,15 @@ impl Compiler<'_> {
             {
                 f
             } else {
-                self.read(name, head)?
+                let (f, entry) = self.named(name, head)?;
+                if entry.is_some() {
+                    let count = application_length(tails);
+                    if count > 0 {
+                        let value = self.apply_entry(dst, f, entry, None, &tails[..count], d)?;
+                        return self.tails(dst, value, &tails[count..], d);
+                    }
+                }
+                f
             }
         } else {
             self.atom(head, d)?
