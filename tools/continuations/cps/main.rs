@@ -1,0 +1,122 @@
+//! Experimental lowering of a checked yu-core Term. No parser, Script
+//! specializations, host calls or operation-specific rewrites.
+#[cfg(test)]
+mod differential;
+mod evidence;
+mod execute;
+mod fixtures;
+mod lower;
+#[cfg(not(test))]
+mod measure;
+mod route;
+#[cfg(test)]
+mod slice_tests;
+mod slices;
+#[cfg(test)]
+mod tests;
+
+use evidence::{Mode, Weights};
+use lower::Code;
+use slices::Saved;
+use std::rc::Rc;
+use yu_core::effect::{
+    bytecode::{Boundary, Key, Op, Term, Word},
+    call::Permission,
+};
+use yu_core::recursive::branch::Value;
+
+#[derive(Clone, Default)]
+struct Env(Rc<[(usize, Job)]>);
+
+impl Env {
+    fn get(&self, i: usize) -> Result<Job, Stop> {
+        self.0
+            .binary_search_by_key(&i, |(d, _)| *d)
+            .map(|j| self.0[j].1.clone())
+            .map_err(|_| Stop::Stuck)
+    }
+
+    fn bind(&self, arg: Job) -> Self {
+        let rest = self
+            .0
+            .iter()
+            .filter_map(|(i, x)| Some((i.checked_add(1)?, x.clone())));
+        Self(std::iter::once((0, arg)).chain(rest).collect())
+    }
+
+    fn keep(&self, live: &[usize]) -> Self {
+        if live.is_empty() {
+            return Self::default();
+        }
+        if self.0.iter().map(|p| p.0).eq(live.iter().copied()) {
+            return self.clone();
+        }
+        Self(
+            live.iter()
+                .filter_map(|&i| self.get(i).ok().map(|x| (i, x)))
+                .collect(),
+        )
+    }
+}
+
+#[derive(Clone)]
+enum Job {
+    Ready(V),
+    Eval(usize, Env),
+}
+
+#[derive(Clone)]
+enum V {
+    Leaf(Word),
+    Closure(usize, Env),
+    Resume(Saved),
+    Pair(Rc<(V, V)>),
+    Record(usize, Rc<(V, V)>),
+    Empty,
+    Variant(usize, Rc<V>),
+}
+
+// A defunctionalized return block and its live arguments. The current
+// evidence directory is an input to execution, never part of a closure.
+#[derive(Clone)]
+enum Frame {
+    Join(usize, Env),
+    FinishPair(Option<usize>, V),
+    Restore(Saved),
+    Mask(usize),
+    Handler {
+        slot: usize,
+        ret: usize,
+        arm: usize,
+        env: Env,
+    },
+}
+
+enum Stop {
+    Stuck,
+    Fuel,
+    Request(Key, V, Weights, Saved),
+}
+
+#[derive(Default, Debug)]
+struct Stats {
+    direct: usize,
+    joins: usize,
+    slots: usize,
+    probes: usize,
+    jumps: usize,
+    registrations: usize,
+    captures: usize,
+    resumes: usize,
+    restored: usize,  // logical frames
+    copied: usize,    // frames cloned upon invocation
+    spans: usize,     // read-only spans installed
+    reads: usize,     // frames cloned on demand
+    recut: usize,     // borrowed frames in a new capture before compaction
+    compacted: usize, // frames copied to release excess backing storage
+}
+
+#[cfg(not(test))]
+fn main() {
+    measure::run();
+}

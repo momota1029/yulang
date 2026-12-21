@@ -152,6 +152,10 @@ import Yulang.PlanBypass
 import Yulang.BypassSearch
 import Yulang.ReceiverScope
 import Yulang.DispatchKernel
+import Yulang.CallingEvidence
+import Yulang.SelectiveCalls
+import Yulang.SelectiveEvidence
+import Yulang.ContinuationSlices
 import Yulang.ResumerRegisters
 import Yulang.DeferredRegisters
 import Yulang.QualifiedJudgmentExecution
