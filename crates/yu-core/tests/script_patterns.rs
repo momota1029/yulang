@@ -493,6 +493,43 @@ compact(3)(true)"#;
 }
 
 #[test]
+fn one_written_argument_group_rejects_duplicate_binders_without_a_result_annotation() {
+    for source in [
+        "our f(x,x)=x\nf(1,true)",
+        "pub f(x:int,x:bool)=x\n0",
+        "{my f(x:int,x:bool)=x; f(1,true)}",
+        "our f((a as x),x)=x\n0",
+        "our f({a:x},(x,_))=x\n0",
+    ] {
+        let issue = compile(source).err().unwrap();
+        assert_eq!(issue.cause, Cause::Duplicate("x".into()), "{source}");
+        let second = source.match_indices('x').nth(1).unwrap().0;
+        assert_eq!(issue.range, second..second + 1, "{source}");
+    }
+    let controls = r#"pub shadow(x:int)(x:bool) = x
+pub distinct(x:int,y:bool) = y
+our discard(_,_) = 7
+(shadow(1,true), distinct(1,false), discard(1,true))"#;
+    assert_eq!(run(controls).0, ["(true, false, 7)"]);
+
+    for params in ["(x:int,{a = {say x; x}})", "(x:int) ({a = {say x; x}})"] {
+        let source = format!("our f{params} = a\nf(5,{{}})\nf(8,{{a:9,}})");
+        let lib = Prelude::standard().unwrap();
+        let (script, types) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(
+            types,
+            [(
+                "f".into(),
+                Some("int -> {a?: 'a} -> [out] ('a | int)".into())
+            )]
+        );
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 100).unwrap(), ["5", "9"]);
+        assert_eq!(out, b"5\n");
+    }
+}
+
+#[test]
 fn lambda_scalar_stages_shadow_like_nested_lambdas() {
     let source = r#"pub f = \x x -> x
 pub typed = \(x:int) (x:bool) -> x

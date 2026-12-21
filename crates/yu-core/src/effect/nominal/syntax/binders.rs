@@ -33,11 +33,20 @@ pub(super) fn names(pat: &Node) -> Result<HashSet<String>, Diagnostic> {
 // before the subpattern on its own field binds anything.
 pub(super) fn with_defaults(
     pat: &Node,
-    mut default: impl FnMut(&Node, &HashSet<String>),
+    default: impl FnMut(&Node, &HashSet<String>),
 ) -> Result<HashSet<String>, Diagnostic> {
     let mut bound = HashSet::new();
-    collect::<false>(pat, &mut bound, &mut default)?;
+    extend_with_defaults(pat, &mut bound, default)?;
     Ok(bound)
+}
+
+/// Continue one pattern path, retaining names from earlier siblings.
+pub(super) fn extend_with_defaults(
+    pat: &Node,
+    seen: &mut HashSet<String>,
+    mut default: impl FnMut(&Node, &HashSet<String>),
+) -> Result<(), Diagnostic> {
+    collect::<false>(pat, seen, &mut default)
 }
 
 pub(super) fn extend(pat: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {

@@ -267,6 +267,23 @@ assert.equal(
     'Duplicate("x")',
 );
 
+// A failed edit does not replace the last successfully compiled source.
+const separateArgumentSource = "pub f(x:int)(x:bool)=x\n0";
+const separateArgumentStages = run(separateArgumentSource);
+assert.equal(separateArgumentStages.error, null);
+assert.deepEqual(separateArgumentStages.types, [["f", "int -> bool -> bool"]]);
+const groupJoin = separateArgumentSource.indexOf(")(");
+const groupedByEdit = JSON.parse(playground.run_edit(groupJoin, groupJoin + 2, ","));
+const groupedFresh = JSON.parse(new Playground().run("pub f(x:int,x:bool)=x\n0"));
+assert.equal(groupedFresh.error.message, 'Duplicate("x")');
+assert.equal(groupedFresh.error.start, groupJoin + 1);
+assert.equal(groupedFresh.error.end, groupJoin + 2);
+assert.deepEqual(groupedByEdit.error, groupedFresh.error);
+const separateByEdit = JSON.parse(playground.run_edit(groupJoin, groupJoin + 2, ") ("));
+assert.equal(separateByEdit.error, null);
+assert.deepEqual(separateByEdit.types, separateArgumentStages.types);
+assert.deepEqual(separateByEdit.roots, separateArgumentStages.roots);
+
 const linkedScalarStages = run(`mod child:
     pub f (x:int) (x:bool): bool = x
 child::f ({say "first"; 1}) ({say "second"; true})`);

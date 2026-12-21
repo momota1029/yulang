@@ -746,13 +746,15 @@ impl Driver<'_> {
             match part.kind() {
                 K::PatternCallTail if part.children().next().is_none() => params.push(Param::Unit),
                 K::PatternCallTail | K::PatternMlApplicationTail => {
+                    // A written argument group has a single binder path.
+                    // Separate stages retain lexical shadowing.
+                    let mut stage = std::collections::HashSet::new();
                     for pat in part.children() {
-                        let names = binders::with_defaults(&pat, |rhs, earlier| {
+                        binders::extend_with_defaults(&pat, &mut stage, |rhs, earlier| {
                             reads.scan(rhs, &name, &|key| {
                                 bound.contains(key) || earlier.contains(key)
                             });
                         })?;
-                        bound.extend(names);
                         let param = Param::read(pat);
                         if let Param::Pattern { node, .. } = &param
                             && let Ok(shape) = BindingShape::read_parameter(node)
@@ -766,6 +768,7 @@ impl Driver<'_> {
                         }
                         params.push(param);
                     }
+                    bound.extend(stage);
                 }
                 K::PatternAliasTail if initializer_aliases => (),
                 K::PatternTypeAnnotation => {
