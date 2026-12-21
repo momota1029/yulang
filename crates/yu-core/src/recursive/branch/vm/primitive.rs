@@ -11,7 +11,7 @@ use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 mod fields;
 mod scalar;
 #[cfg(feature = "syntax")]
-pub(crate) use fields::{length, parts};
+pub(crate) use fields::{length, parts, trim};
 mod memo;
 #[cfg(feature = "syntax")]
 mod references;
@@ -147,18 +147,22 @@ impl Op {
 // An invalid digit also rules out the arbitrary-precision parser.
 // Overflow says nothing about the remaining bytes (FitSteps.reject_eq).
 // Return the pair expected by str_decimal, or None to retry at full width.
-fn short_decimal(s: &str) -> Option<(bool, BigInt)> {
+pub(crate) fn decimal_word(s: &str) -> Option<(bool, i64)> {
     use std::num::IntErrorKind;
     if s.len() > 20 {
         return None;
     }
     match s.parse::<i64>() {
-        Ok(n) => Some((true, n.into())),
+        Ok(n) => Some((true, n)),
         Err(e) if matches!(e.kind(), IntErrorKind::InvalidDigit | IntErrorKind::Empty) => {
-            Some((false, BigInt::zero()))
+            Some((false, 0))
         }
         Err(_) => None,
     }
+}
+
+fn short_decimal(s: &str) -> Option<(bool, BigInt)> {
+    decimal_word(s).map(|(valid, n)| (valid, n.into()))
 }
 
 fn long_decimal(s: &str) -> Option<BigInt> {

@@ -83,7 +83,7 @@ pub(crate) fn parts(text: &str, sep: &str) -> Option<Vec<Value>> {
     Some(parts)
 }
 
-pub(super) fn trim(text: &str, op: Op) -> &str {
+pub(crate) fn trim(text: &str, op: Op) -> &str {
     let mut result = text;
     if op != Op::TrimEnd {
         let start = result.trim_start();

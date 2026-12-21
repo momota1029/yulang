@@ -44,6 +44,18 @@ impl V {
         let text = |s: &str| Self::pack(Value::Text(s.into()));
         let array = |xs| Self::list(xs, Elements::Plain);
         Ok(match (op, args) {
+            (Op::Length, [s]) => {
+                Self::Small(i64::try_from(primitive::length(s.text()?)).map_err(|_| Invalid)?)
+            }
+            (Op::Trim | Op::TrimStart | Op::TrimEnd, [x]) => {
+                let s = x.text()?;
+                let t = primitive::trim(s, op);
+                if t.len() == s.len() {
+                    x.clone()
+                } else {
+                    text(t)
+                }
+            }
             (Op::SliceRange, [s, Self::Range(span)]) => {
                 let s = s.text()?;
                 let (i, j) = span.bounds(s)?;
@@ -112,19 +124,19 @@ impl V {
                 text(&String::from_utf8_lossy(&bytes))
             }
             _ => {
-                let mut more = Vec::new();
+                let mut more = Components::new();
                 let result = Self::scalar_result(op, args, |i, v| {
                     if i != more.len() + 1 {
                         return None;
                     }
-                    more.push(Self::pack(v));
+                    more.push(v);
                     Some(())
                 })?;
                 if more.is_empty() {
                     result
                 } else {
                     more.insert(0, result);
-                    Self::tuple(more)
+                    Self::components(more)
                 }
             }
         })
@@ -133,8 +145,14 @@ impl V {
     pub(in super::super) fn scalar_result(
         op: primitive::Op,
         args: &[V],
-        put: impl FnMut(usize, Value) -> Option<()>,
+        mut put: impl FnMut(usize, V) -> Option<()>,
     ) -> Run<V> {
+        if let (primitive::Op::Decimal, [s]) = (op, args)
+            && let Some((valid, n)) = primitive::decimal_word(s.text()?)
+        {
+            put(1, V::Small(n)).ok_or(Invalid)?;
+            return Ok(V::Bit(valid));
+        }
         // Borrow shared strings and large numbers. Only materialize
         // the immediate machine words for the scalar interface.
         let mut words = [None, None, None];
@@ -149,7 +167,7 @@ impl V {
                     Self::Scalar(x) => Some(x.as_ref()),
                     _ => words.get(k)?.as_ref(),
                 },
-                put,
+                |i, v| put(i, Self::pack(v)),
             )
             .ok_or(Invalid)?
             .map_err(|s| RuntimeError::Abort(s.into()))?;

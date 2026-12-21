@@ -347,3 +347,22 @@ say: f 7 8"#,
         "(4, 5)\n(7, 8)\n",
     );
 }
+
+#[test]
+fn decimal_results_use_the_same_syntax_on_either_side_of_machine_width() {
+    check(
+        r#"my parse s = builtin::str_decimal s
+my print_num s =
+    my (ok,n) = parse s
+    say (ok,n)
+print_num "+00042"
+print_num "-9223372036854775808"
+print_num "9223372036854775808"
+print_num "123456789012345678901x"
+print_num "+-1"
+print_num "1_2"
+print_num "３"
+say (parse "00000000000000000000002")"#,
+        "(true, 42)\n(true, -9223372036854775808)\n(true, 9223372036854775808)\n(false, 0)\n(false, 0)\n(false, 0)\n(false, 0)\n(true, 2)\n",
+    );
+}

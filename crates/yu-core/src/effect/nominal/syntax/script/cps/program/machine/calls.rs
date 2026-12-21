@@ -4,14 +4,16 @@ use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn primitive(&self, op: Builtin, args: Args) -> Run<V> {
+        self.primitive_inputs(args, |values| op.run(self.p, values))
+    }
+
+    #[inline]
+    pub(super) fn primitive_inputs(&self, args: Args, run: impl FnOnce(&[V]) -> Run<V>) -> Run<V> {
         match *args.slice(self.p) {
-            [Src::Local(i)] => op.run(
-                self.p,
-                std::slice::from_ref(&self.regs[self.base + i as usize]),
-            ),
-            [x] => op.run(self.p, &[self.read(x)?]),
-            [x, y] => op.run(self.p, &[self.read(x)?, self.read(y)?]),
-            [x, y, z] => op.run(self.p, &[self.read(x)?, self.read(y)?, self.read(z)?]),
+            [Src::Local(i)] => run(std::slice::from_ref(&self.regs[self.base + i as usize])),
+            [x] => run(&[self.read(x)?]),
+            [x, y] => run(&[self.read(x)?, self.read(y)?]),
+            [x, y, z] => run(&[self.read(x)?, self.read(y)?, self.read(z)?]),
             _ => Err(Invalid),
         }
     }

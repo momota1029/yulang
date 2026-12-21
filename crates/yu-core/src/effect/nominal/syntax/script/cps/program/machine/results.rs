@@ -69,21 +69,23 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if width < 2 || op.list_result() || !self.receives(self.pc, dst, width as u32) {
             return Ok(false);
         }
-        let inputs = self.gather::<[V; 4]>(args)?;
-        let start = self.base + dst as usize;
-        self.regs.truncate(start);
-        self.regs.push(V::Unit);
-        let first = V::scalar_result(op, &inputs, |i, v| {
-            if start + i != self.regs.len() {
-                return None;
-            }
-            self.regs.push(V::pack(v));
-            Some(())
+        // Retain the operands until the primitive has read them all.
+        // Only the trailing components need temporary storage.
+        let mut more = SmallVec::<[V; 2]>::new();
+        let first = self.primitive_inputs(args, |inputs| {
+            V::scalar_result(op, inputs, |i, v| {
+                if i != more.len() + 1 {
+                    return None;
+                }
+                more.push(v);
+                Some(())
+            })
         })?;
-        if self.regs.len() != start + width {
+        if more.len() + 1 != width {
             return Err(Invalid);
         }
-        self.regs[start] = first;
+        self.write(dst, first);
+        self.regs.extend(more);
         self.pc += 1;
         if TRACE {
             self.report.tuple_windows += 1;
