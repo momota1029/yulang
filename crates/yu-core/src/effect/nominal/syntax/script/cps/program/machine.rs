@@ -214,9 +214,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(frame)
     }
 
-    fn returned(&mut self, v: V) -> Run<()> {
+    #[inline]
+    fn returned(&mut self, mut v: V) -> Run<()> {
         let frame = self.pop_return()?;
-        let v = self.unwind(v, frame.boundaries)?;
+        if frame.boundaries != 0 {
+            v = self.unwind(v, frame.boundaries)?;
+        }
         self.regs.push(v);
         Ok(())
     }
@@ -290,6 +293,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Not(dst, x) => self.write(dst, V::Bit(!self.read(x)?.bit()?)),
                 Binary(dst, op, x, y) => {
+                    if let Some(a) = self.number_operand(x)
+                        && let Some(b) = self.number_operand(y)
+                        && let Some(v) = a.binary(op, b)
+                    {
+                        self.write(dst, v.expand());
+                        continue;
+                    }
                     let right = self.read(y)?;
                     let left = self.consume(x)?;
                     if matches!(op, Arithmetic::Eq)
@@ -430,7 +440,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     let callee = self.read(function)?;
                     self.call(dest, callee, args, CallMode { tail, edge })?;
                 }
-                Return(x) => self.returned(self.read(x)?)?,
+                Return(x) => {
+                    // This window ends now. Removing a local changes
+                    // no caller slot, even for an aliased result.
+                    let value = match x {
+                        Src::Local(i) => self.regs.swap_remove(self.base + i as usize),
+                        _ => self.read(x)?,
+                    };
+                    self.returned(value)?;
+                }
                 Enter(table, width) => self.install(table, width),
                 Label(dst) => {
                     let Some(Mark::Handler { installation, .. }) = self.marks.last() else {

@@ -5,6 +5,27 @@ use super::*;
 use direct::Word;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
+    // Read immediate operands without cloning a general value. A
+    // Take operand can be left in place only on this path: a machine
+    // number owns no storage and cannot keep an alias alive.
+    #[inline]
+    pub(super) fn number_operand(&self, src: Src) -> Option<Word> {
+        match src {
+            Src::Local(i) | Src::Take(i) => Word::number(&self.regs[self.base + i as usize]),
+            Src::Up(i) => {
+                let V::Closure(_, f) = &self.regs[self.base] else {
+                    return None;
+                };
+                Word::number(&f.captures[i as usize])
+            }
+            Src::Const(i) => Word::number(&self.constants[i as usize]),
+            Src::Global(i) => Word::number(self.globals[i as usize].as_ref()?),
+            Src::Bit(b) => Some(Word::Bit(b)),
+            Src::Small(i) => Some(Word::Int(i.into())),
+            _ => None,
+        }
+    }
+
     // RegisterCalls.checked_block. The caller has excluded protected
     // and depth-counted calls, including the closed scalar convention.
     pub(super) fn numeric(
@@ -23,14 +44,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.words.clear();
         self.words.push(Word::Unit);
         for &x in args.slice(self.p) {
-            let arg = match x {
-                Src::Local(i) | Src::Take(i) => Word::number(&self.regs[self.base + i as usize])?,
-                Src::Const(i) => Word::number(&self.constants[i as usize])?,
-                Src::Bit(b) => Word::Bit(b),
-                Src::Small(i) => Word::Int(i.into()),
-                _ => Word::number(&self.read(x).ok()?)?,
-            };
-            self.words.push(arg);
+            self.words.push(self.number_operand(x)?);
         }
         let body = Body {
             p: self.p,
