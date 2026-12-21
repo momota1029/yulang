@@ -114,6 +114,11 @@ fn lane(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Option<
 }
 
 impl Selection {
+    #[cfg(test)]
+    pub(crate) fn replay_width(&self) -> usize {
+        self.fields.len()
+    }
+
     pub(super) fn execute(
         &self,
         image: &Image,

@@ -101,6 +101,7 @@ import Yulang.OperationalCorrespondence
 import Yulang.InfiniteOperationalCorrespondence
 import Yulang.UnifiedInference
 import Yulang.SubHandler
+import Yulang.StrictExitPrefix
 import Yulang.CallbackFold
 import Yulang.CommandRole
 import Yulang.ConstructorColumns

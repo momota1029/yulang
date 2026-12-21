@@ -161,6 +161,9 @@ pub(super) fn increment(x: Expr) -> Expr {
     )
 }
 
+#[cfg(test)]
+mod strict_exit_replay;
+
 impl Driver<'_> {
     pub(super) fn range_from_bounds(&self, arg: Data, site: &Node) -> Check<Data> {
         let Data::Tuple(parts) = arg else {
@@ -405,6 +408,8 @@ impl Driver<'_> {
                 )
             })
         {
+            #[cfg(test)]
+            strict_exit_replay::observe(self, entry, leave, label);
             return Ok(self.finish_label(label));
         }
         self.close(label, value, site)

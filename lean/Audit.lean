@@ -3193,6 +3193,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SubHandler.nested_tree
 #print axioms Yulang.UnifiedInference.SubHandler.invoke_exact
 #print axioms Yulang.UnifiedInference.SubHandler.nested_least
+#print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.check_exact
+#print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.bounded_next
+#print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.no_fallthrough
+#print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.ranked
+#print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.dispatch_bound
+#print axioms Yulang.UnifiedInference.SubHandler.StrictExitPrefix.continuing
 #print axioms Yulang.UnifiedInference.CallbackFold.visit_tree
 #print axioms Yulang.UnifiedInference.CallbackFold.helper_tree
 #print axioms Yulang.UnifiedInference.CallbackFold.call_head

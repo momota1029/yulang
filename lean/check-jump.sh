@@ -5,13 +5,15 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.JumpRust Yulang.JumpExprInput
+lake build --wfail Yulang.JumpRust Yulang.JumpExprInput Yulang.StrictExitPrefix
 lake env lean --trust=0 --run RunRustJump.lean
 file="$out/Jump.lean"
 script="$out/Scalar.lean"
+strict_exit="$out/StrictExit.lean"
 YULANG_JUMP_REPORT="$file" YULANG_JUMP_SCRIPT="$script" \
+YULANG_STRICT_EXIT_REPORT="$strict_exit" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 \
-  --locked -p yu-core --features syntax --lib -- check_jump_
+  --locked -p yu-core --features syntax --lib -- check_jump_ check_strict_exit_replay
 test "$(grep -c ' = true := by decide +kernel' "$file")" -eq 12
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 8
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$file"
@@ -32,3 +34,7 @@ test "$(grep -c '^example : Expr.verify ' "$script")" -eq 14
 test "$(grep -c ' = false := by decide +kernel' "$script")" -eq 38
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$script"
 echo "PASS 15 scalar images with checked resolved expressions, initialization, control flow and public signatures, $(grep -c '^example := @observed ' "$script") typed evaluations, 37 alterations rejected"
+test "$(grep -c ' = true := by decide +kernel' "$strict_exit")" -ge 4
+test "$(grep -c ' = false := by decide +kernel' "$strict_exit")" -ge 4
+LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$strict_exit"
+echo "PASS $(grep -c ' = true := by decide +kernel' "$strict_exit") lexical exit prefixes, $(grep -c ' = false := by decide +kernel' "$strict_exit") alterations rejected"
