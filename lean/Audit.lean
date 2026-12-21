@@ -1762,6 +1762,8 @@ run_cmd do
 #print axioms Yulang.MultiEvidence.retained_jump
 #print axioms Yulang.MultiEvidence.shared_dispatch
 #print axioms Yulang.RegisterCalls.head_eq
+#print axioms Yulang.RegisterCalls.label_search
+#print axioms Yulang.RegisterCalls.label_resume
 #print axioms Yulang.RegisterCalls.install
 #print axioms Yulang.RegisterCalls.rebound
 #print axioms Yulang.RegisterCalls.refresh

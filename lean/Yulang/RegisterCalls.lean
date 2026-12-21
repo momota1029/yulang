@@ -41,6 +41,40 @@ theorem head_eq (key : κ) (frames : List (Event κ)) :
     | delimiter id keys =>
       by_cases h : key ∈ keys <;> simp [column, scan, h, ih]
 
+-- §3c.3. An explicit label identifies an installation. A nearer
+-- handler for the same operation can only shadow an unlabelled call.
+def addressed (key : κ) (label : Nat) : List (Event κ) → Option Nat
+  | [] => none
+  | .call _ :: rest => addressed key label rest
+  | .delimiter id keys :: rest =>
+    if key ∈ keys ∧ id = label then some id else addressed key label rest
+
+theorem label_search (key : κ) (label : Nat) (frames : List (Event κ)) :
+    (column key frames).find? (· == label) = addressed key label frames := by
+  induction frames with
+  | nil => rfl
+  | cons e es ih =>
+    cases e with
+    | call => exact ih
+    | delimiter id keys =>
+      by_cases has : key ∈ keys
+      · by_cases same : id = label <;> simp [column, addressed, has, same, ih]
+      · simp [column, addressed, has, ih]
+
+theorem label_resume (key : κ) (label : Nat) (saved caller : List (Event κ))
+    (present : addressed key label saved = some label) :
+    addressed key label (saved ++ caller) = some label := by
+  induction saved with
+  | nil => cases present
+  | cons e es ih =>
+    cases e with
+    | call => exact ih present
+    | delimiter id keys =>
+      by_cases hit : key ∈ keys ∧ id = label
+      · simp [addressed, hit.1, hit.2]
+      · simp only [List.cons_append, addressed, ite_eq_right hit] at present ⊢
+        exact ih present
+
 theorem install (key : κ) (inner outer : List (Event κ)) :
     column key (inner ++ outer) = column key inner ++ column key outer := by
   induction inner with
