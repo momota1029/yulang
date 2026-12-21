@@ -256,6 +256,7 @@ import Yulang.RankedFields
 import Yulang.ReferenceRead
 import Yulang.RoleRowHeaders
 import Yulang.BindingClauses
+import Yulang.ResolvedMethodUses
 import Yulang.InheritedRoles
 import Yulang.FixedReceiver
 import Yulang.NominalRequirements

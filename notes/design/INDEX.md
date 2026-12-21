@@ -32,7 +32,7 @@ Navigation aid. Each document is authoritative only for its own text and scope; 
 
 - [スクリプトの実行と残りの型検査](2026-12-18-run-before-check.md) — Draft。単一ファイルの独立な関数群、実行済みの副作用、実行と検査の診断を扱う。
 
-- [型と符号付き effect 行を一つの制約グラフで解く](2026-12-15-unified-inference.md) — Draft。Simple-sub の境界伝播、符号付き重みと残余、一般化と辞書解決、健全性の目標、構造体と parser token の実装・核の照合。
+- [型と符号付き effect 行を一つの制約グラフで解く](2026-12-15-unified-inference.md) — Draft。Simple-sub の境界伝播、符号付き重みと残余、一般化と辞書解決、健全性の目標、解決済みメソッド参照からの辞書要求と配置、構造体と parser token の実装・核の照合。
 
 - [要求駆動計算と B2/B3/B5 の今回の結果](../handoff/2026-11-07-common-demand-and-foundations-results.md) — 全量化した主要 theorem、元 §7 の未閉契約、B/C の到達、実根一覧、最終検証と次の着手。
 

@@ -2749,6 +2749,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.BindingClauses.union_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.BindingClauses.index
 #print axioms Yulang.UnifiedInference.QualifiedExecution.BindingClauses.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.occurrence_reference
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.absent_member_rejected
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.requirements_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.emitted_body
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.lowered_site
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.converted_site
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InheritedRoles.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InheritedRoles.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.FixedReceiver.sound
