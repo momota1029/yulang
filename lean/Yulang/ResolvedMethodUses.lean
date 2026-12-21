@@ -59,18 +59,20 @@ def select (member : Option Nat) (slot : Nat) : FieldInference.Term n Key Atom :
   | none => .var slot
   | some name => .field (.var slot) name
 
-def emit (size first depth : Nat) : Client Atom → FieldInference.Term n Key Atom
+def emitUsing (slot : Nat → Nat) (size first depth : Nat) : Client Atom → FieldInference.Term n Key Atom
   | .var i => .var (if i < depth then i else i + size)
   | .head h => .head h
   | .lit x => .lit x
-  | .method u => select u.member (depth + first)
+  | .method u => select u.member (depth + slot first)
   | .pair l r =>
-      .pair (emit size first depth l) (emit size (first + (references l).length) depth r)
+      .pair (emitUsing slot size first depth l) (emitUsing slot size (first + (references l).length) depth r)
   | .app l r =>
-      .app (emit size first depth l) (emit size (first + (references l).length) depth r)
+      .app (emitUsing slot size first depth l) (emitUsing slot size (first + (references l).length) depth r)
   | .letE l r =>
-      .letE (emit size first depth l) (emit size (first + (references l).length) (depth + 1) r)
-  | .lam layout body => .lam layout (emit size first (depth + 1) body)
+      .letE (emitUsing slot size first depth l) (emitUsing slot size (first + (references l).length) (depth + 1) r)
+  | .lam layout body => .lam layout (emitUsing slot size first (depth + 1) body)
+
+abbrev emit := emitUsing (n := n) (Key := Key) (Atom := Atom) id
 
 inductive Step where
   | left | right | body
@@ -122,18 +124,18 @@ theorem occurrence_reference {t : Client Atom} {path : List Step} {i d : Nat} {u
           cases eq
           first | apply rightIndex; solve_by_elim | solve_by_elim
 
-theorem occurrence_emit {t : Client Atom} {path : List Step} {i d : Nat} {u : Use}
+theorem occurrence_emitUsing (slot : Nat → Nat) {t : Client Atom} {path : List Step} {i d : Nat} {u : Use}
     (hit : occurrence t path = some (i,d,u)) (size first depth : Nat) :
-    atPath (emit (n := n) (Key := Key) size first depth t) path =
-      some (select u.member (depth + d + first + i)) := by
+    atPath (emitUsing (n := n) (Key := Key) slot size first depth t) path =
+      some (select u.member (depth + d + slot (first + i))) := by
   induction t generalizing path i d u first depth <;> cases path with
   | nil =>
       simp only [occurrence] at hit
-      first | contradiction | (cases Option.some.inj hit; simp [emit, atPath])
+      first | contradiction | (cases Option.some.inj hit; simp [emitUsing, atPath])
   | cons step p =>
       cases step <;> simp only [occurrence] at hit
       all_goals try contradiction
-      all_goals simp only [emit, atPath]
+      all_goals simp only [emitUsing, atPath]
       all_goals first
         | solve_by_elim
         | obtain ⟨⟨j,e,v⟩, h, eq⟩ := Option.map_eq_some_iff.mp hit
@@ -149,7 +151,15 @@ theorem occurrence_emit {t : Client Atom} {path : List Step} {i d : Nat} {u : Us
               simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using
                 (ih h first (depth + 1))
 
-private theorem mappedAt {α β : Type} {f : α → Option β} {xs : List α} {ys : List β}
+
+theorem occurrence_emit {t : Client Atom} {path : List Step} {i d : Nat} {u : Use}
+    (hit : occurrence t path = some (i,d,u)) (size first depth : Nat) :
+    atPath (emit (n := n) (Key := Key) size first depth t) path =
+      some (select u.member (depth + d + first + i)) := by
+  simpa [Nat.add_assoc] using
+    (occurrence_emitUsing (n := n) (Key := Key) id hit size first depth)
+
+theorem mappedAt {α β : Type} {f : α → Option β} {xs : List α} {ys : List β}
     (mapped : xs.mapM f = some ys) {i : Nat} {x : α} (hit : xs[i]? = some x) :
     ∃ y, f x = some y ∧ ys[i]? = some y := by
   induction xs generalizing ys i with
@@ -165,7 +175,7 @@ private theorem mappedAt {α β : Type} {f : α → Option β} {xs : List α} {y
       exact ⟨_,hy,rfl⟩
     | succ i => exact ih ht hit
 
-private theorem mappedMem {A B : Type} {f : A → Option B} {xs : List A} {ys : List B}
+theorem mappedMem {A B : Type} {f : A → Option B} {xs : List A} {ys : List B}
     (mapped : xs.mapM f = some ys) (g : B) :
     g ∈ ys ↔ ∃ x ∈ xs, f x = some g := by
   induction xs generalizing ys with
@@ -239,7 +249,7 @@ open OperationalTyping (Env)
 open InfiniteOperationalCorrespondence (CoreComp)
 open Inference (Base)
 
-private theorem supplied_at (δ : Decls n Key Atom) (cache : Cache δ) (θ : Roles.Subst)
+theorem supplied_at (δ : Decls n Key Atom) (cache : Cache δ) (θ : Roles.Subst)
     {Γ : List Layout} (env : Env (Result n Key Atom) (shapes Γ)) (qs : List Goal)
     (actual : Env (Result n Key Atom) (shapes (extend δ qs Γ)))
     (linked : supply δ cache θ env qs = some actual)
@@ -283,35 +293,35 @@ private theorem local_fixes {s : ProductPackets.Scope} {m : Nat}
   · rw [fix (i - 1) (by omega)]
     omega
 
-private theorem converted_term (t : Client (Data Leaf)) (s : ProductPackets.Scope)
+private theorem converted_term (slot : Nat → Nat) (t : Client (Data Leaf)) (s : ProductPackets.Scope)
     (size first depth : Nat) :
-    ∃ lowered, ProductPackets.lower sig keys s (emit (n := n) size first depth t) =
+    ∃ lowered, ProductPackets.lower sig keys s (emitUsing (n := n) slot size first depth t) =
       some lowered := by
   induction t generalizing s first depth with
   | var | head | lit => exact ⟨_, rfl⟩
-  | method u => cases h : u.member <;> simp [emit, select, h, ProductPackets.lower]
+  | method u => cases h : u.member <;> simp [emitUsing, select, h, ProductPackets.lower]
   | pair l r hl hr | app l r hl hr =>
     obtain ⟨a, ha⟩ := hl s first depth
     obtain ⟨b, hb⟩ := hr s (first + (references l).length) depth
-    simp [emit, ProductPackets.lower, ha, hb]
+    simp [emitUsing, ProductPackets.lower, ha, hb]
   | letE l r hl hr =>
     obtain ⟨a, ha⟩ := hl s first depth
     obtain ⟨b, hb⟩ := hr s.local (first + (references l).length) (depth + 1)
-    simp [emit, ProductPackets.lower, ha, hb]
+    simp [emitUsing, ProductPackets.lower, ha, hb]
   | lam layout body ih =>
     obtain ⟨a, ha⟩ := ih s.local first (depth + 1)
-    simp [emit, ProductPackets.lower, ha]
+    simp [emitUsing, ProductPackets.lower, ha]
 
 /-- The adapter-lowering pass does not overwrite a dictionary read.
 A binder extends the protected prefix by one, and only positions
 outside that prefix can be moved by the adapter pass. -/
-theorem converted_site (s : ProductPackets.Scope) (size first depth : Nat)
+theorem converted_siteUsing (slot : Nat → Nat) (s : ProductPackets.Scope) (size first depth : Nat)
     {t : Client (Data Leaf)} {path : List Step} {i d : Nat} {u : Use}
     (hit : occurrence t path = some (i,d,u))
-    (within : first + i < size)
+    (within : slot (first + i) < size)
     (fix : ∀ j < depth + size, s.index j = j) :
-    ∃ term, ProductPackets.lower sig keys s (emit (n := n) size first depth t) = some term ∧
-      atPath term path = some (select u.member (depth + d + first + i)) := by
+    ∃ term, ProductPackets.lower sig keys s (emitUsing (n := n) slot size first depth t) = some term ∧
+      atPath term path = some (select u.member (depth + d + slot (first + i))) := by
   induction t generalizing s first depth path i d u <;> cases path with
   | nil =>
       simp only [occurrence] at hit
@@ -319,21 +329,21 @@ theorem converted_site (s : ProductPackets.Scope) (size first depth : Nat)
         | contradiction
         | cases Option.some.inj hit
           rename_i used
-          have shifted := fix (depth + first) (by omega)
-          cases h : used.member <;> simp [emit, select, h, ProductPackets.lower, shifted, atPath]
+          have shifted := fix (depth + slot first) (by simpa using within)
+          cases h : used.member <;> simp [emitUsing, select, h, ProductPackets.lower, shifted, atPath]
   | cons step p =>
       cases step <;> simp only [occurrence] at hit
       all_goals try contradiction
-      all_goals simp only [emit, ProductPackets.lower]
+      all_goals simp only [emitUsing, ProductPackets.lower]
       all_goals first
         | rename_i l r leftIH rightIH
           have ⟨a, ha, readA⟩ := leftIH s first depth hit within fix
           first
-            | obtain ⟨b, hb⟩ := converted_term (n := n) sig keys r s size
+            | obtain ⟨b, hb⟩ := converted_term (n := n) sig keys slot r s size
                 (first + (references l).length) depth
               simp [ha, hb, atPath, readA]
               done
-            | obtain ⟨b, hb⟩ := converted_term (n := n) sig keys r s.local size
+            | obtain ⟨b, hb⟩ := converted_term (n := n) sig keys slot r s.local size
                 (first + (references l).length) (depth + 1)
               simp [ha, hb, atPath, readA]
               done
@@ -341,15 +351,15 @@ theorem converted_site (s : ProductPackets.Scope) (size first depth : Nat)
           cases eq
           first
             | rename_i l r leftIH rightIH
-              obtain ⟨a, ha⟩ := converted_term (n := n) sig keys l s size first depth
+              obtain ⟨a, ha⟩ := converted_term (n := n) sig keys slot l s size first depth
               first
                 | obtain ⟨b, hb, readB⟩ := rightIH s
-                    (first + (references l).length) depth h (by omega) fix
+                    (first + (references l).length) depth h (by simpa [Nat.add_assoc] using within) fix
                   simp [ha, hb, atPath, readB, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
                   done
                 | have f := local_fixes fix
                   obtain ⟨b, hb, readB⟩ := rightIH s.local (first + (references l).length)
-                    (depth + 1) h (by omega) (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using f)
+                    (depth + 1) h (by simpa [Nat.add_assoc] using within) (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using f)
                   simp [ha, hb, atPath, readB, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
                   done
             | rename_i layout b ih
@@ -357,6 +367,15 @@ theorem converted_site (s : ProductPackets.Scope) (size first depth : Nat)
               obtain ⟨value, hv, read⟩ := ih s.local first (depth + 1) h within
                 (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using f)
               simp [hv, atPath, read, Nat.add_comm, Nat.add_left_comm]
+
+theorem converted_site (s : ProductPackets.Scope) (size first depth : Nat)
+    {t : Client (Data Leaf)} {path : List Step} {i d : Nat} {u : Use}
+    (hit : occurrence t path = some (i,d,u)) (within : first + i < size)
+    (fix : ∀ j < depth + size, s.index j = j) :
+    ∃ term, ProductPackets.lower sig keys s (emit (n := n) size first depth t) = some term ∧
+      atPath term path = some (select u.member (depth + d + first + i)) := by
+  simpa [Nat.add_assoc] using
+    (converted_siteUsing (n := n) sig keys id s size first depth hit within fix)
 
 /-- Method requests and their dictionary positions are not arguments. -/
 def compile : Option (Artifact δ (ProductPackets.layouts sig keys Γ) α) :=
