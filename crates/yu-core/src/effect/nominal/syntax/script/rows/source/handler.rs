@@ -470,6 +470,24 @@ impl<'lib> Source<'_, 'lib> {
             .then_some(fields.len())
         });
         let mut tuple_completion = fixed_arity.is_some();
+        let fixed_record = self
+            .g
+            .products
+            .get(&value)
+            .filter(|fields| {
+                typed
+                    && !fields.is_empty()
+                    && self.g.closed_product(value)
+                    && !self.g.opened_products.contains_key(&value)
+                    && fields.keys().all(|key| matches!(key, Field::Name(_)))
+            })
+            .map(|fields| {
+                fields
+                    .keys()
+                    .cloned()
+                    .collect::<std::collections::BTreeSet<_>>()
+            });
+        let mut record_completion = fixed_record.is_some();
         let mut covered = false;
         let mut final_binder = false;
         let mut exit = None;
@@ -494,6 +512,7 @@ impl<'lib> Source<'_, 'lib> {
             {
                 structured = true;
                 tuple_completion = false;
+                record_completion = false;
                 let mut joined = None;
                 let mut total = false;
                 for (tuple, aliases) in choices {
@@ -529,6 +548,28 @@ impl<'lib> Source<'_, 'lib> {
                                 .children()
                                 .all(|child| Pattern::read(self.d.types_at(&child), &child).is_ok())
                     });
+                record_completion = record_completion
+                    && one(&pattern::ungroup(node), K::RecordPattern)
+                        .ok()
+                        .and_then(|head| {
+                            let mut keys = std::collections::BTreeSet::new();
+                            for field in head.children() {
+                                if field.kind() != K::RecordPatternField {
+                                    return None;
+                                }
+                                let child = pattern::ungroup(&one(&field, K::Pattern).ok()?);
+                                if child.children().count() != 1 {
+                                    return None;
+                                }
+                                Pattern::read(self.d.types_at(&child), &child).ok()?;
+                                if !keys.insert(Field::Name(identifier(&field).ok()?)) {
+                                    return None;
+                                }
+                            }
+                            Some(keys)
+                        })
+                        .as_ref()
+                        .is_some_and(|keys| Some(keys) == fixed_record.as_ref());
                 let mode = if arms.len() == 1 && arm.guard.is_none() {
                     packets::Mode::Sole
                 } else {
@@ -544,6 +585,7 @@ impl<'lib> Source<'_, 'lib> {
                 };
                 if frame.impossible {
                     tuple_completion = false;
+                    record_completion = false;
                     continue;
                 }
                 covered |= total && arm.guard.is_none();
@@ -572,6 +614,9 @@ impl<'lib> Source<'_, 'lib> {
                     && total
                     && matches!(pat.choices.as_slice(), [Atom::Bind(_)])
                     && arm.guard.is_none();
+                if i + 1 == arms.len() {
+                    record_completion &= one(&pattern::ungroup(node), K::IdentifierPattern).is_ok();
+                }
                 for name in &pat.binders {
                     env.insert(name.clone(), bound);
                 }
@@ -581,7 +626,7 @@ impl<'lib> Source<'_, 'lib> {
             if let Some(guard) = &arm.guard {
                 nested.test_expression(now, guard)?;
             }
-            let collect_exit = typed && (!structured || tuple_completion);
+            let collect_exit = typed && (!structured || tuple_completion || record_completion);
             let (v, arm_exit) = if arms.len() > 1 {
                 nested.branch_value(&arm.body, now, &mut join, collect_exit)?
             } else if collect_exit {
@@ -616,7 +661,7 @@ impl<'lib> Source<'_, 'lib> {
             }
         }
         Some(
-            if typed && (!structured || tuple_completion) && final_binder {
+            if typed && (!structured || tuple_completion || record_completion) && final_binder {
                 exit
             } else {
                 None

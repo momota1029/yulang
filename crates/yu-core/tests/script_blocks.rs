@@ -406,6 +406,48 @@ fn tuple_case_returns_from_each_arm_inside_strict_products() {
 }
 
 #[test]
+fn closed_record_case_returns_inside_strict_products() {
+    let lib = Prelude::standard().unwrap();
+    let decision = "(case {x: n, y: 0}: {x: 0, y: _} -> return 1, _ -> return 5)";
+    for product in [
+        format!("({decision}, {{say 99; 9}})"),
+        format!("{{first: {decision}, second: {{say 99; 9}}}}"),
+        format!("[{decision}, {{say 99; 9}}]"),
+    ] {
+        let source = format!("pub pick(n:int) = sub:\n    say 8\n    {product}\n(pick 0, pick 2)");
+        let (script, types) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(types, [("pick".into(), Some("int -> [out] int".into()))]);
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 128).unwrap(), ["(1, 5)"]);
+        assert_eq!(out, b"8\n8\n");
+    }
+    let guarded = "pub pick(n:int) = sub:\n    ((case {x: n, y: 0}: {x: x, y: _} if ({say x; x<0}) -> return 1, {x: 0, y: _} -> return 2, _ -> return 5), {say 99; 9})\n(pick (-1), pick 0, pick 5)";
+    let script = lib.compile_script(guarded.into()).unwrap();
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 128).unwrap(), ["(1, 2, 5)"]);
+    assert_eq!(out, b"-1\n0\n5\n");
+
+    let whole = "pub pick(n:int) = sub:\n    ((case {x: n, y: 0}: {x: 0, y: _} -> return 1, args -> return args.x), 9)\n(pick 0, pick 2)";
+    let script = lib.compile_script(whole.into()).unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["(1, 2)"]);
+    let mixed = "pub pick(n:int) = sub:\n    ((case {x: n, y: 0}: {x: 0, y: _} -> return (1, 2), args -> args.x), 9)\n(pick 0, pick 2)";
+    let script = lib.compile_script(mixed.into()).unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["((1, 2), (2, 9))"]
+    );
+    let invalid = format!("pub pick(n:int) = sub:\n    ({decision}, true+2)\npick 0");
+    let got = lib
+        .compile_script(invalid.into())
+        .err()
+        .expect("ill-typed dormant element accepted");
+    assert_eq!(
+        got.cause,
+        yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+    );
+}
+
+#[test]
 fn list_case_returns_from_each_arm_inside_strict_products() {
     let lib = Prelude::standard().unwrap();
     let decision = "(case xs: [] -> return 1, _ -> return 5)";

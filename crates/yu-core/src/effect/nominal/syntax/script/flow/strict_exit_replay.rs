@@ -311,6 +311,15 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
             2,
         )
     });
+    let record_cases = [("0", "1"), ("2", "5")].map(|(n, value)| {
+        (
+            format!(
+                "my n = {n} + 0\nsub:\n    say 8\n    ((case {{x: n, y: 0}}: {{x: 0, y: _}} -> return 1, _ -> return 5), {{say 99; 9}})"
+            ),
+            value,
+            2,
+        )
+    });
     let list_cases = [("1 < 2", "1"), ("2 < 1", "5")].map(|(test, value)| {
         (
             format!(
@@ -324,6 +333,7 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
         .into_iter()
         .chain(cases)
         .chain(tuple_cases)
+        .chain(record_cases)
         .chain(list_cases)
     {
         CUTS.set(Some(Vec::new()));

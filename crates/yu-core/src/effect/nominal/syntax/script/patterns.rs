@@ -551,7 +551,9 @@ impl Driver<'_> {
                 && guard.is_none()
                 && (whole_list
                     || matches!(subject, Data::Scalar(..) | Data::Inferred(..))
-                    || matches!(subject, Data::Tuple(_))
+                    || (matches!(subject, Data::Tuple(_))
+                        || matches!(subject, Data::Record(None, _))
+                            && one(&ungroup(&pat), K::IdentifierPattern).is_ok())
                         && Pattern::read(self.types_at(&pat), &pat)
                             .is_ok_and(|p| matches!(p.choices.as_slice(), [Atom::Bind(_)])))
                 && matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(true))))

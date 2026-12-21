@@ -1981,6 +1981,15 @@ assert.deepEqual(tupleCaseExit.types, [["pick", "int -> [out] int"]]);
 assert.deepEqual(tupleCaseExit.roots, ["(1, 5)"]);
 assert.equal(tupleCaseExit.stdout, "8\n8\n");
 
+const recordCaseExit = run(`pub pick(n:int) = sub:
+    say 8
+    ((case {x: n, y: 0}: {x: 0, y: _} -> return 1, _ -> return 5), {say 99; 9})
+(pick 0, pick 2)`);
+assert.equal(recordCaseExit.error, null);
+assert.deepEqual(recordCaseExit.types, [["pick", "int -> [out] int"]]);
+assert.deepEqual(recordCaseExit.roots, ["(1, 5)"]);
+assert.equal(recordCaseExit.stdout, "8\n8\n");
+
 const listCaseExit = run(`pub pick(xs:list int) = sub:
     say 8
     ((case xs: [] -> return 1, _ -> return 5), {say 99; 9})
