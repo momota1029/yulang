@@ -1,4 +1,5 @@
 //! Keep both source translations available to check the proof boundary.
+use super::lower::Analysis;
 use super::{Code, Mode, Stats, source};
 use yu_core::effect::nominal::syntax::Prelude;
 
@@ -8,8 +9,9 @@ fn compare(text: &str, expected: &[u8], removed: usize) -> (Stats, Stats) {
     assert_eq!(source::original(&script).unwrap(), expected);
     let mut last = None;
     for selective in [true, false] {
-        let guarded = Code::guarded(&input, selective);
-        let planned = Code::from_input(&input, selective);
+        let guarded = Code::with_analysis(&input, selective, Analysis::Guarded);
+        let planned = Code::with_analysis(&input, selective, Analysis::Boundaries);
+        let current = Code::from_input(&input, selective);
         for mode in Mode::ALL {
             let run = |code: &Code<'_>| {
                 let mut stats = Stats::default();
@@ -18,6 +20,9 @@ fn compare(text: &str, expected: &[u8], removed: usize) -> (Stats, Stats) {
                 stats
             };
             let old = run(&guarded);
+            let current = run(&current);
+            assert_eq!(old.chosen, current.chosen);
+            assert_eq!(old.resumes, current.resumes);
             let new = run(&planned);
             assert_eq!(old.chosen, new.chosen);
             assert_eq!(old.resumes, new.resumes);
@@ -104,7 +109,7 @@ say (catch (f (\x -> ask::get() * 10)): ask::get(), j -> j 5)",
 }
 
 #[test]
-fn forwarding_the_formal_to_another_function_is_opaque() {
+fn boundary_analysis_alone_cannot_follow_a_forwarded_formal() {
     compare(
         r"act ask:
     our get: () -> int
@@ -167,10 +172,15 @@ fn wide_directories_work_but_ambiguous_scopes_stay_dynamic() {
             binaries: vec![],
             outputs: 0,
         };
-        let code = Code::from_input(&input, true);
-        code.joins
+        let previous = Code::with_analysis(&input, true, Analysis::Boundaries);
+        let old = previous
+            .joins
             .iter()
-            .any(|join| matches!(join.action, Action::Left(Finish::Unprotected, _)))
+            .any(|join| matches!(join.action, Action::Left(Finish::Unprotected, _)));
+        let code = Code::from_input(&input, true);
+        let new = matches!(code.blocks[6].entry, super::lower::Entry::Direct);
+        assert_eq!(old, new);
+        new
     };
     assert!(trial(64, false));
     assert!(trial(65, false));

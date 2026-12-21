@@ -1,3 +1,4 @@
+use super::lower::Analysis;
 use super::{
     Code, Mode, Stats,
     source::{execute, original},
@@ -13,7 +14,8 @@ fn check(text: &str, expected: &[u8], captures: usize, resumes: usize) {
     for selective in [false, true] {
         for code in [
             Code::from_input(&input, selective),
-            Code::guarded(&input, selective),
+            Code::with_analysis(&input, selective, Analysis::Calls),
+            Code::with_analysis(&input, selective, Analysis::Guarded),
         ] {
             for mode in Mode::ALL {
                 let mut stats = Stats::default();

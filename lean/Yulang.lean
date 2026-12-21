@@ -158,6 +158,7 @@ import Yulang.SelectiveEvidence
 import Yulang.ContinuationSlices
 import Yulang.SourceCalls
 import Yulang.BoundaryElision
+import Yulang.DirectCalls
 import Yulang.ResumerRegisters
 import Yulang.DeferredRegisters
 import Yulang.QualifiedJudgmentExecution

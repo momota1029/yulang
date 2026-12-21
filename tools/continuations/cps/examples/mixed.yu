@@ -1,0 +1,8 @@
+act ask:
+    our get: () -> int
+our eval f = f 1 + 2
+our forward h = eval h + 10
+my inc n = n + 1
+my read n = ask::get() + n
+say (forward inc)
+say (catch (forward read): ask::get(), k -> k 40 + k 50)

@@ -10,6 +10,17 @@ pub struct Code<'a> {
     pub joins: Vec<Join>,
     pub keys: Vec<Key>,
     pub directory: route::Directory,
+    pub small_ints: bool,
+}
+
+const DIRECT_LIMIT: u8 = 32;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Analysis {
+    Guarded,
+    Boundaries,
+    Calls,
+    Packed,
 }
 
 pub struct Block {
@@ -110,22 +121,22 @@ fn free(blocks: &[Block], edges: &[(usize, u32, u64)]) -> Vec<usize> {
 
 impl<'a> Code<'a> {
     pub fn lower(term: &'a Term, selective: bool) -> Self {
-        Self::build(term, selective, None, false)
+        Self::build(term, selective, None, Analysis::Guarded)
     }
 
     pub fn from_input(input: &'a Input, selective: bool) -> Self {
-        Self::build(&input.graph, selective, Some(&input.binaries), true)
+        Self::with_analysis(input, selective, Analysis::Packed)
     }
 
-    pub fn guarded(input: &'a Input, selective: bool) -> Self {
-        Self::build(&input.graph, selective, Some(&input.binaries), false)
+    pub fn with_analysis(input: &'a Input, selective: bool, analysis: Analysis) -> Self {
+        Self::build(&input.graph, selective, Some(&input.binaries), analysis)
     }
 
     fn build(
         term: &'a Term,
         selective: bool,
         annotations: Option<&[(usize, Primitive)]>,
-        elide: bool,
+        analysis: Analysis,
     ) -> Self {
         use Op::*;
         let strict = annotations.is_some();
@@ -166,7 +177,7 @@ impl<'a> Code<'a> {
                     _ => edges
                         .iter()
                         .try_fold(0u8, |h, &(i, _, _)| Some(h.max(blocks[i].height? + 1)))
-                        .filter(|&h| h <= 32),
+                        .filter(|&h| h <= DIRECT_LIMIT),
                 }
             };
             let entry = if height.is_some() {
@@ -229,16 +240,59 @@ impl<'a> Code<'a> {
             });
         }
         debug_assert!(binaries.next().is_none());
-        if elide {
-            super::elide::plan(source, &blocks, &mut joins, &parents);
+        if analysis != Analysis::Guarded {
+            super::elide::plan(
+                source,
+                &mut blocks,
+                &mut joins,
+                &parents,
+                selective && matches!(analysis, Analysis::Calls | Analysis::Packed),
+            );
         }
         let directory = route::plan(&blocks, &mut joins, keys.len(), &parents);
         Self {
             directory,
+            small_ints: selective && analysis == Analysis::Packed,
             source,
             blocks,
             joins,
             keys,
         }
     }
+}
+
+// Reassemble enclosing regions after a call has become direct. Compact
+// labels in source order before route inference assigns frame offsets.
+pub(super) fn promote(
+    pc: usize,
+    blocks: &mut [Block],
+    joins: &mut [Join],
+    kept: &mut usize,
+    call_height: Option<u8>,
+) {
+    let Entry::Then { input, join } = blocks[pc].entry else {
+        return;
+    };
+    let height = || {
+        let child = |i: usize| blocks[i].height;
+        let h = match joins[join].action {
+            Action::Left(Finish::Call | Finish::Unprotected, _) => return call_height,
+            Action::Bind(y) | Action::Left(_, y) => child(input)?.max(child(y)?),
+            Action::Choose(y, n) => child(input)?.max(child(y)?).max(child(n)?),
+            _ => return None,
+        };
+        Some(h + 1)
+    };
+    let block_entry = if let Some(h) = height().filter(|&h| h <= DIRECT_LIMIT) {
+        blocks[pc].height = Some(h);
+        Entry::Direct
+    } else {
+        let label = *kept;
+        *kept += 1;
+        if label != join {
+            joins.swap(label, join);
+        }
+        Entry::Then { input, join: label }
+    };
+    blocks[pc].entry = block_entry;
 }

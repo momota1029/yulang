@@ -1,0 +1,7 @@
+our inc n = n + 1
+our twice n = inc (inc n)
+our apply f = f 1 + f 2 + f 3 + f 4
+our forward h = apply h
+our relay g = forward g + forward g
+my alias = twice
+say (relay alias)

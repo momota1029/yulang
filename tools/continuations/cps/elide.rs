@@ -6,20 +6,46 @@ use super::Op;
 use super::lower::{Action, Block, Entry, Finish, Join};
 
 mod bindings;
+mod direct;
 use bindings::{Binding, resolve};
 
 type Keys = u64;
 
-pub fn plan(source: &[Op], blocks: &[Block], joins: &mut [Join], parents: &[u8]) {
+pub fn plan(
+    source: &[Op],
+    blocks: &mut [Block],
+    joins: &mut Vec<Join>,
+    parents: &[u8],
+    calls: bool,
+) {
     // One scope per use. Never pick one of several environments for a shared cell.
     if parents.iter().any(|&n| n > 1) {
         return;
     }
     let refs = resolve(source, blocks);
     let mut facts = Vec::with_capacity(source.len());
+    let mut summaries = calls.then(|| Vec::with_capacity(source.len()));
+    let mut kept = 0;
     for (pc, op) in source.iter().enumerate() {
-        let fact = analyze(pc, op, &refs, &facts, blocks, joins);
+        let mut fact = analyze(pc, op, &refs, &facts, blocks, joins);
+        if let Some(fs) = &mut summaries {
+            let summary = direct::infer(pc, op, &refs, fs, &blocks[pc], joins);
+            if let Some(s) = summary {
+                s.refine(&mut fact.value);
+            }
+            fs.push(summary);
+            super::lower::promote(
+                pc,
+                blocks,
+                joins,
+                &mut kept,
+                summary.and_then(direct::Summary::direct_height),
+            );
+        }
         facts.push(fact);
+    }
+    if calls {
+        joins.truncate(kept);
     }
 }
 

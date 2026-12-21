@@ -7,6 +7,7 @@ use std::rc::Rc;
 impl V {
     fn truth(&self) -> Result<bool, Stop> {
         match self {
+            V::Small(_) => Ok(false),
             V::Leaf(word) => Ok(matches!(word, Word::Scalar(Value::Bit(true)))),
             _ => Err(Stop::Stuck),
         }
@@ -55,13 +56,53 @@ fn tick(fuel: &mut usize) -> Result<(), Stop> {
     Ok(())
 }
 
+// The bounded evaluator borrows strict arguments and local values from
+// the Rust stack. Only a closure can carry those slots out of the region.
+// The base may also contain suspended arguments in the bytecode dialect.
+enum Locals<'a> {
+    Captured(&'a Env),
+    Bind(&'a V, &'a Locals<'a>),
+}
+
+impl Locals<'_> {
+    fn get(&self, mut i: usize) -> Result<Job, Stop> {
+        let mut here = self;
+        loop {
+            match here {
+                Self::Captured(env) => return env.get(i),
+                Self::Bind(v, _) if i == 0 => return Ok(Ready((*v).clone())),
+                Self::Bind(_, rest) => {
+                    i -= 1;
+                    here = rest;
+                }
+            }
+        }
+    }
+
+    fn keep(&self, live: &[usize]) -> Env {
+        match self {
+            Self::Captured(env) => env.keep(live),
+            Self::Bind(..) => Env::capture(live, |i| self.get(i)),
+        }
+    }
+}
+
 impl Code<'_> {
     // Only operands proven direct are entered here. The function has
     // neither a continuation parameter nor access to handler evidence.
-    fn direct(&self, pc: usize, env: &Env, fuel: &mut usize) -> Result<V, Stop> {
+    fn direct(&self, pc: usize, env: &Locals<'_>, fuel: &mut usize) -> Result<V, Stop> {
         tick(fuel)?;
         Ok(match self.source[pc] {
-            Op::Lit(ref w) => V::Leaf(w.clone()),
+            Op::Lit(ref w) => {
+                if self.small_ints
+                    && let Word::Scalar(Value::Num(n)) = w
+                    && let Ok(i) = i64::try_from(n)
+                {
+                    V::Small(i)
+                } else {
+                    V::Leaf(w.clone())
+                }
+            }
             Op::EmptyRecord => V::Empty,
             Op::Lam(body) => V::Closure(body, env.keep(&self.blocks[pc].free)),
             Op::Var(i) => {
@@ -70,9 +111,21 @@ impl Code<'_> {
                 };
                 v
             }
+            Op::App(f, arg) => {
+                let function = self.direct(f, env, fuel)?;
+                let value = self.direct(arg, env, fuel)?;
+                let V::Closure(body, closure) = function else {
+                    unreachable!("direct application of a certified bare closure")
+                };
+                self.direct(
+                    body,
+                    &Locals::Bind(&value, &Locals::Captured(&closure)),
+                    fuel,
+                )?
+            }
             Op::LetE(x, y) => {
                 let v = self.direct(x, env, fuel)?;
-                self.direct(y, &env.bind(Ready(v)), fuel)?
+                self.direct(y, &Locals::Bind(&v, env), fuel)?
             }
             Op::Branch(x, y, z) => {
                 let b = self.direct(x, env, fuel)?.truth()?;
@@ -122,7 +175,7 @@ impl Code<'_> {
                 Eval(pc, env) => match self.blocks[pc].entry {
                     Entry::Direct | Entry::Value => {
                         stats.direct += usize::from(matches!(self.blocks[pc].entry, Entry::Direct));
-                        focus = Ready(self.direct(pc, &env, &mut fuel)?);
+                        focus = Ready(self.direct(pc, &Locals::Captured(&env), &mut fuel)?);
                         continue;
                     }
                     Entry::Force(i) => {
@@ -161,7 +214,7 @@ impl Code<'_> {
                     Entry::Then { input, join } => {
                         if matches!(self.blocks[input].entry, Entry::Direct) {
                             stats.direct += 1;
-                            let v = self.direct(input, &env, &mut fuel)?;
+                            let v = self.direct(input, &Locals::Captured(&env), &mut fuel)?;
                             (join, env, v)
                         } else {
                             let live = env.keep(&self.joins[join].live);
@@ -209,7 +262,7 @@ impl Code<'_> {
                         // A second request here must save the transfer to k.
                         if matches!(self.blocks[arg].entry, Entry::Direct) {
                             stats.direct += 1;
-                            let answer = self.direct(arg, &env, &mut fuel)?;
+                            let answer = self.direct(arg, &Locals::Captured(&env), &mut fuel)?;
                             ctx.invoke(&k, answer, stats)
                         } else {
                             stats.joins += 1;
@@ -224,7 +277,12 @@ impl Code<'_> {
                 Action::Left(tag, right) => {
                     if matches!(self.blocks[right].entry, Entry::Direct) {
                         stats.direct += 1;
-                        tag.apply(value, self.direct(right, &env, &mut fuel)?, &mut ctx, stats)?
+                        tag.apply(
+                            value,
+                            self.direct(right, &Locals::Captured(&env), &mut fuel)?,
+                            &mut ctx,
+                            stats,
+                        )?
                     } else {
                         stats.joins += 1;
                         ctx.push(Frame::Finish(tag, value), stats);

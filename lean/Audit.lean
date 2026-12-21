@@ -1736,6 +1736,14 @@ run_cmd do
 #print axioms Yulang.BoundaryElision.bucket_apart
 #print axioms Yulang.BoundaryElision.watch_live
 #print axioms Yulang.BoundaryElision.select_eq
+#print axioms Yulang.DirectCalls.join_run
+#print axioms Yulang.DirectCalls.enter_run
+#print axioms Yulang.DirectCalls.plug_run
+#print axioms Yulang.DirectCalls.direct_app
+#print axioms Yulang.DirectCalls.depth_cap
+#print axioms Yulang.DirectCalls.read_shift
+#print axioms Yulang.DirectCalls.borrowed_eq
+#print axioms Yulang.DirectCalls.capture_eq
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside

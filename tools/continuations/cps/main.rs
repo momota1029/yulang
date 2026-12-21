@@ -5,6 +5,8 @@ mod crossing;
 mod crossing_tests;
 #[cfg(test)]
 mod differential;
+#[cfg(test)]
+mod direct_tests;
 mod elide;
 #[cfg(not(test))]
 mod elision_bench;
@@ -64,9 +66,13 @@ impl Env {
         if self.0.iter().map(|p| p.0).eq(live.iter().copied()) {
             return self.clone();
         }
+        Self::capture(live, |i| self.get(i))
+    }
+
+    fn capture(live: &[usize], get: impl Fn(usize) -> Result<Job, Stop>) -> Self {
         Self(
             live.iter()
-                .filter_map(|&i| self.get(i).ok().map(|x| (i, x)))
+                .filter_map(|&i| get(i).ok().map(|x| (i, x)))
                 .collect(),
         )
     }
@@ -80,6 +86,7 @@ enum Job {
 
 #[derive(Clone)]
 enum V {
+    Small(i64),
     Leaf(Word),
     Crossed(Crossing, Rc<V>),
     Closure(usize, Env),
@@ -147,9 +154,12 @@ fn main() {
     let result = match args.as_slice() {
         [mode] if mode == "bench" => return measure::run(),
         [mode] if mode == "source-bench" => source::bench(),
-        [mode] if mode == "boundary-bench" => elision_bench::run(),
+        [mode] if mode == "boundary-bench" => elision_bench::boundaries(),
+        [mode] if mode == "direct-bench" => elision_bench::direct(),
         [mode, file] if mode == "run" => source::run(file.as_ref()),
-        _ => Err("expected bench, source-bench, boundary-bench or run FILE.yu".into()),
+        _ => {
+            Err("expected bench, source-bench, boundary-bench, direct-bench or run FILE.yu".into())
+        }
     };
     if let Err(message) = result {
         eprintln!("{message}");

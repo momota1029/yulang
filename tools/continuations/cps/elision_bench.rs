@@ -1,42 +1,73 @@
-//! Same source and same backend. Only the boundary analysis changes.
-use super::{Code, Mode, Stats, source};
+//! Compare adjacent source lowering passes on the same input and runtime.
+use super::{
+    Code, Mode, Stats,
+    lower::Analysis::{self, *},
+    source,
+};
 use std::{hint::black_box, time::Instant};
 use yu_core::effect::nominal::syntax::Prelude;
 
-pub fn run() -> Result<(), String> {
+pub fn boundaries() -> Result<(), String> {
+    run::<5, 2>(
+        [Guarded, Boundaries],
+        &[
+            ("escape", include_str!("examples/escape.yu")),
+            ("forward", include_str!("examples/forward.yu")),
+            ("disjoint", include_str!("examples/disjoint.yu")),
+            ("repeated", include_str!("examples/repeated.yu")),
+            ("protected", include_str!("examples/protected.yu")),
+            ("reentry", include_str!("examples/reentry.yu")),
+        ],
+    )
+}
+
+pub fn direct() -> Result<(), String> {
+    run::<3, 3>(
+        [Boundaries, Calls, Packed],
+        &[
+            ("repeated", include_str!("examples/repeated.yu")),
+            ("relay", include_str!("examples/relay.yu")),
+            ("mixed", include_str!("examples/mixed.yu")),
+            ("protected", include_str!("examples/protected.yu")),
+            ("escape", include_str!("examples/escape.yu")),
+        ],
+    )
+}
+
+fn run<const SAMPLES: usize, const N: usize>(
+    passes: [Analysis; N],
+    cases: &[(&str, &str)],
+) -> Result<(), String> {
     const BATCH: usize = 5000;
     const BUILDS: usize = 1000;
-    const SAMPLES: usize = 5;
+    let names = passes.map(|p| match p {
+        Guarded => "guarded",
+        Boundaries => "elided",
+        Calls => "calls",
+        Packed => "packed",
+    });
+    let with_script = passes.contains(&Packed);
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
-    for (name, text) in [
-        ("escape", include_str!("examples/escape.yu")),
-        ("forward", include_str!("examples/forward.yu")),
-        ("disjoint", include_str!("examples/disjoint.yu")),
-        ("repeated", include_str!("examples/repeated.yu")),
-        ("protected", include_str!("examples/protected.yu")),
-        ("reentry", include_str!("examples/reentry.yu")),
-    ] {
+    for &(name, text) in cases {
         let (script, input) = lib
             .compile_cps_input(text.into())
             .map_err(|e| format!("{e:?}"))?;
         let expected = source::original(&script)?;
-        let code = [Code::guarded(&input, true), Code::from_input(&input, true)];
-        let mut times = [[0.0; SAMPLES]; 2];
-        let mut builds = [[0.0; SAMPLES]; 2];
+        let lower = |i| Code::with_analysis(black_box(&input), true, passes[i]);
+        let code: [_; N] = std::array::from_fn(lower);
+        let mut original = [0.0; SAMPLES];
+        let mut times = [[0.0; SAMPLES]; N];
+        let mut builds = [[0.0; SAMPLES]; N];
         println!(
-            "{name} cells={} batch={BATCH} builds={BUILDS}",
+            "{name} cells={} batch={BATCH} builds={BUILDS} samples={SAMPLES}",
             code[0].source.len()
         );
         for round in 0..=SAMPLES {
-            for i in [round % 2, 1 - round % 2] {
+            for j in 0..N {
+                let i = (round + j) % N;
                 let start = Instant::now();
                 for _ in 0..BUILDS {
-                    let program = if i == 0 {
-                        Code::guarded(black_box(&input), true)
-                    } else {
-                        Code::from_input(black_box(&input), true)
-                    };
-                    drop(black_box(program));
+                    drop(black_box(lower(i)));
                 }
                 if round > 0 {
                     builds[i][round - 1] = start.elapsed().as_secs_f64() * 1e9 / BUILDS as f64;
@@ -55,23 +86,42 @@ pub fn run() -> Result<(), String> {
                     times[i][round - 1] = ns;
                 } else {
                     println!(
-                        "  {} activations={} crossings={} elided={} probes={}",
-                        ["guarded", "planned"][i],
+                        "  {} activations={} crossings={} elided={} probes={} joins={} captures={} resumes={}",
+                        names[i],
                         last.activations,
                         last.crossings,
                         last.elided,
-                        last.probes
+                        last.probes,
+                        last.joins,
+                        last.captures,
+                        last.resumes
                     );
+                }
+            }
+            if with_script {
+                let start = Instant::now();
+                for _ in 0..BATCH {
+                    assert_eq!(black_box(source::original(black_box(&script))?), expected);
+                }
+                if round > 0 {
+                    original[round - 1] = start.elapsed().as_secs_f64() * 1e9 / BATCH as f64;
                 }
             }
         }
         for (step, series) in [("lower", builds), ("run", times)] {
-            for (name, mut values) in ["guarded", "planned"].into_iter().zip(series) {
-                values.sort_unstable_by(f64::total_cmp);
-                let (low, mid, high) = (values[0], values[SAMPLES / 2], values[SAMPLES - 1]);
-                println!("  {step} {name} {mid:.1} [{low:.1}, {high:.1}] ns");
+            for (name, values) in names.into_iter().zip(series) {
+                report(step, name, values);
             }
+        }
+        if with_script {
+            report("run", "script", original);
         }
     }
     Ok(())
+}
+
+fn report<const N: usize>(step: &str, name: &str, mut values: [f64; N]) {
+    values.sort_unstable_by(f64::total_cmp);
+    let (low, mid, high) = (values[0], values[N / 2], values[N - 1]);
+    println!("  {step} {name} {mid:.1} [{low:.1}, {high:.1}] ns");
 }

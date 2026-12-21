@@ -18,6 +18,7 @@ tools/continuations/cps/run.sh run tools/continuations/cps/examples/escape.yu
 tools/continuations/cps/run.sh run tools/continuations/cps/examples/reentry.yu
 tools/continuations/cps/run.sh source-bench
 tools/continuations/cps/run.sh boundary-bench
+tools/continuations/cps/run.sh direct-bench
 ```
 
 [差分検査](differential.rs)の比較対象には、未処理の要求が持つ符号付きの保護状態も含む。
@@ -58,11 +59,26 @@ tools/continuations/cps/run.sh boundary-bench
 その要求が届き得るハンドラの操作が交わらないとき、新しい保護境界を省く。
 [別の操作を扱う例](examples/disjoint.yu)のほか、shallow handler が呼出し前に
 必ず外れる [escape.yu](examples/escape.yu) にも適用できる。
-コールバックをさらに別の関数に渡す場合や、引数がどの継続か分からない場合は動的な処理を残す。
+呼出し先の性質を特定できない場合や、引数がどの継続か分からない場合は動的な処理を残す。
 
-`boundary-bench` は、同じ式のグラフから `Code::guarded` と `Code::from_input` の二通りで変換し、
+`boundary-bench` は、同じ式のグラフに `Analysis::Guarded` と `Analysis::Boundaries` を適用し、
 変換時間と実行時間を分けて測る。テストでは要求のたびに選ばれた腕と設置番号も照合する。
 [検査例](elision_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-elision.md)を参照。
+
+## 高階関数の直接呼出し
+
+[効果と深さの解析](elide/direct.rs)は、既知の関数を経由するコールバックの要求を呼出しごとに代入する。
+スカラーを返す呼出しで、関数式・引数式・本体がいずれも中断せず、直接評価の深さが 32 以下と
+判定できれば、呼出しからの復帰に Rust のスタックを使う。
+[多段の転送](examples/relay.yu)では一つの直接評価区間にまとまる。
+[二種類の呼出し](examples/mixed.yu)では同じ本体を直接実行する箇所と、継続を二回再開する箇所がある。
+局所変数と引数を直接評価中だけ借用し、クロージャが持ち出すスロットを保存する。
+
+`direct-bench` は境界の省略までの `elided`、直接呼出しを加えた `calls`、
+小さい整数を符号付き 64 ビットで渡す `packed` を比較する。
+選択的 CPS のソース変換 `Code::from_input(input, true)` は `packed` を使う。
+算術が範囲を超えたときは評価済みの引数から多倍長演算に移る。
+[差分検査](direct_tests.rs)と[原版を含む比較](../../../notes/verification/2026-12-21-cps-direct.md)を参照。
 
 ## 呼出規約
 
@@ -100,5 +116,7 @@ tools/continuations/cps/run.sh boundary-bench
 - [ContinuationSlices](../../../lean/Yulang/ContinuationSlices.lean) は分割した列からの読取り、捕捉と再接続、相対位置での選択、保存配列の大きさを扱う。
 - [SourceCalls](../../../lean/Yulang/SourceCalls.lean) は名前の参照、二つのオペランドの評価順と受渡し、保護区間の候補の絞り込みを扱う。
 - [BoundaryElision](../../../lean/Yulang/BoundaryElision.lean) は順次評価と分岐、浅いハンドラの有効区間、他の保護を残した候補選択を扱う。
+- [DirectCalls](../../../lean/Yulang/DirectCalls.lean) はコールバックの効果と深さの合成、直接呼出しの判定条件、借用した束縛と保存する値の一致を扱う。
+- [Fresh.WordScalar](../../../lean/Fresh/WordScalar.lean) は小さい整数の表現と桁あふれ時の演算を扱う。
 
 Rust の変換器が全ての入力で正しい形状を生成すること、参照カウントによる実装全体との対応は未証明。

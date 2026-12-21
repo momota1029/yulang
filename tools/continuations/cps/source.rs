@@ -30,10 +30,11 @@ pub fn execute(
         let V::Pair(p) = node else {
             return Err("missing output".into());
         };
-        let V::Leaf(Word::Scalar(x)) = &p.0 else {
-            return Err("expected scalar output".into());
-        };
-        writeln!(out, "{x}").unwrap();
+        match &p.0 {
+            V::Small(n) => writeln!(out, "{n}").unwrap(),
+            V::Leaf(Word::Scalar(x)) => writeln!(out, "{x}").unwrap(),
+            _ => return Err("expected scalar output".into()),
+        }
         node = &p.1;
     }
     if !matches!(node, V::Leaf(Word::Unit)) {
@@ -74,10 +75,28 @@ pub fn run(path: &std::path::Path) -> Result<(), String> {
 }
 
 pub fn binary(op: Primitive, left: V, right: V) -> Result<V, Stop> {
-    let (V::Leaf(Word::Scalar(x)), V::Leaf(Word::Scalar(y))) = (left, right) else {
-        return Err(Stop::Stuck);
+    // Same checked operations as Fresh.WordMachine.fast. Both arguments
+    // are already values. Overflow promotes them without replaying a call.
+    if let (V::Small(x), V::Small(y)) = (&left, &right) {
+        let bit = |b| Ok(V::Leaf(Word::Scalar(Value::Bit(b))));
+        let n = match op {
+            Primitive::Add => x.checked_add(*y),
+            Primitive::Sub => x.checked_sub(*y),
+            Primitive::Mul => x.checked_mul(*y),
+            Primitive::Less => return bit(x < y),
+            Primitive::Greater => return bit(x > y),
+            Primitive::Eq => return bit(x == y),
+        };
+        if let Some(n) = n {
+            return Ok(V::Small(n));
+        }
+    }
+    let unpack = |v| match v {
+        V::Small(n) => Ok(Value::Num(n.into())),
+        V::Leaf(Word::Scalar(x)) => Ok(x),
+        _ => Err(Stop::Stuck),
     };
-    let result = match (x, y) {
+    let result = match (unpack(left)?, unpack(right)?) {
         (Value::Num(x), Value::Num(y)) => match op {
             Primitive::Add => Value::Num(x + y),
             Primitive::Sub => Value::Num(x - y),
