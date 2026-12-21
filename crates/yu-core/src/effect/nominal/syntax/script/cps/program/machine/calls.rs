@@ -144,6 +144,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     pub(super) fn call(&mut self, dest: u32, mut f: V, args: Args, mode: CallMode) -> Run<()> {
         let tail = mode.tail;
+        if mode.edge == Edge::Ordinary
+            && let Some((id, up)) = match &f {
+                V::Function(id) => Some((*id, &[][..])),
+                V::Closure(id, c) if c.guard.is_none() => Some((*id, c.captures.as_slice())),
+                _ => None,
+            }
+            && let fun = &self.p.functions[id as usize]
+            && fun.numeric
+            && args.count as usize == fun.arity
+            && self.used <= self.depth
+            && self.calls.last().is_none_or(|r| r.root != SCALAR)
+            && self.numeric(dest, fun, up, args, tail).is_some()
+        {
+            return Ok(());
+        }
         let start = self.regs.len();
         self.regs.push(V::Unit);
         for &src in args.slice(self.p) {

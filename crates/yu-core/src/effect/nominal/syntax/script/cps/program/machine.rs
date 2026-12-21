@@ -11,6 +11,7 @@ mod calls;
 mod direct;
 mod evidence;
 mod numbers;
+mod numeric;
 mod products;
 mod reduce;
 mod reply;
@@ -393,6 +394,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         && self.used <= self.depth
                         && self.calls.last().is_none_or(|r| r.root != SCALAR)
                     {
+                        if f.numeric && self.numeric(dest, f, &[], args, tail).is_some() {
+                            if TRACE {
+                                self.report.strict_calls += 1;
+                            }
+                            continue;
+                        }
                         match *args.slice(self.p) {
                             [x] => {
                                 let x = self.consume(x)?;

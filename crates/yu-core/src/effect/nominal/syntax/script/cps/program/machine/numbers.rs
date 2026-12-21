@@ -2,7 +2,6 @@ use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn width(&self, rule: &Width) -> Run<V> {
-        let mut bound = rule.lower;
         let owner;
         let called = if rule.owner == Src::Local(0) {
             &self.regs[self.base]
@@ -10,32 +9,48 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             owner = self.read(rule.owner)?;
             &owner
         };
-        let incoming = match called {
-            V::Closure(_, f) => match f.captures.get(rule.slot) {
-                Some(V::Width(_, w)) => *w,
-                _ => None,
-            },
-            _ => None,
+        let up = match called {
+            V::Closure(_, f) => f.captures.as_slice(),
+            _ => &[],
         };
-        if let Some(tag) = incoming {
-            bound = bound.lub(Union::atom(tag));
-        }
-        for &x in rule.inputs.slice(self.p) {
-            let input = match self.read(x)? {
+        let (bound, selected) = rule.choose::<RuntimeError>(self.p, up, |x| {
+            Ok(match self.read(x)? {
                 V::Width(quotient, _) => quotient,
                 V::Small(_) => Union::atom(Base::Int),
                 V::Float(_) => Union::atom(Base::Float),
                 V::Scalar(v) => Union::atom(v.kind()),
                 V::Bit(_) => Union::atom(Base::Bool),
-                _ => continue,
-            };
-            bound = bound.lub(input);
+                _ => Union::NEVER,
+            })
+        })?;
+        Ok(V::Width(bound, selected))
+    }
+}
+
+impl Width {
+    #[inline]
+    pub(super) fn choose<E>(
+        &self,
+        p: &Program,
+        up: &[V],
+        mut input: impl FnMut(Src) -> Result<Union, E>,
+    ) -> Result<(Union, Option<Base>), E> {
+        let mut bound = self.lower;
+        let incoming = match up.get(self.slot) {
+            Some(V::Width(_, w)) => *w,
+            _ => None,
+        };
+        if let Some(tag) = incoming {
+            bound = bound.lub(Union::atom(tag));
+        }
+        for &x in self.inputs.slice(p) {
+            bound = bound.lub(input(x)?);
         }
         let selected = bound.sole_atom().filter(|b| {
-            (rule.shared || incoming.is_some()) && matches!(b, Base::Rat | Base::Float)
+            (self.shared || incoming.is_some()) && matches!(b, Base::Rat | Base::Float)
         });
         // A later demand can depend on this division's result. It is
         // at least rational even when both inputs are integral.
-        Ok(V::Width(bound.lub(Union::atom(Base::Rat)), selected))
+        Ok((bound.lub(Union::atom(Base::Rat)), selected))
     }
 }

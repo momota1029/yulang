@@ -110,6 +110,8 @@ pub struct Report {
     pub strict_calls: usize,
     /// Tuples delivered directly to their destructuring continuations.
     pub tuple_windows: usize,
+    /// Pure scalar calls which completed in a copyable register window.
+    pub numeric_calls: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
     /// Transfers at the first instruction requiring general values.
@@ -259,6 +261,7 @@ struct Function {
     records: u64,
     charged: bool,
     strict: Option<u32>,
+    numeric: bool,
     group: usize,
     depth: Depth,
     erased: u64,

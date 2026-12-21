@@ -1801,6 +1801,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.selected_once
 #print axioms Yulang.RegisterCalls.select_equivalent
 #print axioms Yulang.RegisterCalls.publish_stopped
+#print axioms Yulang.RegisterCalls.checked_block
 #print axioms Yulang.RegisterCalls.remaining
 #print axioms Yulang.RegisterCalls.expand_window
 #print axioms Yulang.RegisterCalls.consume

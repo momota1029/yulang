@@ -407,6 +407,32 @@ theorem remaining (expand : small → exact) (checked : small → instr → Opti
     | none => rfl
     | some t => simp only [interpret, valid _ _ _ h, ih]
 
+-- A pure call has an immutable entry window. Even a failed attempt
+-- after several successful reductions has no observable prefix. A
+-- state includes the PC, so each checked step also agrees on branches.
+def tryBlock (checked : small → instr → Option small)
+    (s : small) : List instr → Option small
+  | [] => some s
+  | i :: rest => (checked s i).bind fun t => tryBlock checked t rest
+
+theorem checked_block (expand : small → exact) (checked : small → instr → Option small)
+    (step : exact → instr → exact)
+    (valid : ∀ s i t, checked s i = some t → step (expand s) i = expand t)
+    (s : small) (trace : List instr) (next : exact → α) :
+    (match tryBlock checked s trace with
+     | some t => next (expand t)
+     | none => next (interpret step (expand s) trace)) =
+       next (interpret step (expand s) trace) := by
+  induction trace generalizing s with
+  | nil => rfl
+  | cons i rest ih =>
+    rw [tryBlock]
+    cases h : checked s i with
+    | none => rfl
+    | some t =>
+      rw [interpret, valid _ _ _ h]
+      exact ih t
+
 -- Renumbering local registers during expansion leaves the suspended
 -- caller below the active window untouched.
 theorem expand_window (expand : small → exact) (caller : List exact)

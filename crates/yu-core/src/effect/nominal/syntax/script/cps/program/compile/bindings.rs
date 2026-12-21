@@ -453,6 +453,7 @@ impl Compiler<'_> {
             grants,
             charged: false,
             strict: None,
+            numeric: false,
             depth: Depth::Closed,
             group: 0,
             erased: 0,

@@ -308,3 +308,62 @@ say: f 3"#,
         0
     );
 }
+
+#[test]
+fn scalar_calls_check_the_selected_arm_and_all_result_slots() {
+    let t = check(
+        r#"my scale x = (0..<7).fold 2.0 (\a i -> if i > 3: a-x else: a*x)
+say: scale 2.0"#,
+        "26.0\n",
+    );
+    assert_eq!(t.reduced, 7);
+    let t = check(
+        r#"my turn c s x y = (c*x + s*y, c*y - s*x)
+my (x,y) = turn 0.5 2.0 1.0 2.0
+say (x,y)
+say: turn 2 3 5 7"#,
+        "(4.5, -1.0)\n(31, -1)\n",
+    );
+    assert_eq!((t.numeric_calls, t.tuple_windows), (2, 1));
+    let t = check(
+        r#"my f x =
+    my step r = (r + x/r)*0.5
+    my a = step 2.0
+    step a
+say: f 4.0"#,
+        "2.0\n",
+    );
+    assert_eq!(t.numeric_calls, 2);
+    let t = check(
+        r#"my choose (x: float) = if x > 0.0: x*2.0 else: 0.0-x
+say (choose 3.0,choose (-9.0))"#,
+        "(6.0, 9.0)\n",
+    );
+    assert_eq!(t.numeric_calls, 2);
+}
+
+#[test]
+fn scalar_calls_keep_evaluated_actuals_through_overflow_and_repeated_resume() {
+    check(
+        r#"my twice x = (x+1)*2
+my get() = {say "once"; 4611686018427387903}
+say: twice(get())"#,
+        "once\n9223372036854775808\n",
+    );
+    check(
+        r#"my into_float(x: float) = x+0.5
+say: into_float 9007199254740993"#,
+        "9007199254740992.0\n",
+    );
+    let t = check(
+        r#"act ask:
+    our get: () -> int
+my calc x = (x*2,x*x)
+my test() =
+    my (x,y) = calc(ask::get())
+    x+y
+say: catch test(): ask::get(), k -> k 3 + k 4"#,
+        "39\n",
+    );
+    assert_eq!((t.resumes, t.numeric_calls, t.tuple_windows), (2, 2, 2));
+}

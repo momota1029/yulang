@@ -6,6 +6,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) enum Word {
     Int(i64),
+    Width(Union, Option<Base>),
     Float(u64),
     Bit(bool),
     Unit,
@@ -66,6 +67,7 @@ impl Word {
     pub(super) fn expand(self) -> V {
         match self {
             Self::Int(n) => V::Small(n),
+            Self::Width(bound, tag) => V::Width(bound, tag),
             Self::Float(bits) => V::Float(bits),
             Self::Bit(b) => V::Bit(b),
             Self::Unit => V::Unit,

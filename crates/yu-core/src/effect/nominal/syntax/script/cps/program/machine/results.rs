@@ -21,7 +21,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(())
     }
 
-    fn receives(&self, pc: usize, dst: u32, n: u32) -> bool {
+    pub(super) fn receives(&self, pc: usize, dst: u32, n: u32) -> bool {
         matches!(self.p.code.get(pc), Some(&Instr::Unpack(start, Src::Local(x), count))
             if start == dst && x == dst && count == n)
     }

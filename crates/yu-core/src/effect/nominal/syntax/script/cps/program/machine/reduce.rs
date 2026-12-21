@@ -5,40 +5,7 @@ use super::*;
 use batch::Source;
 use direct::Word;
 
-struct Body<'a> {
-    code: &'a [Instr],
-    constants: &'a [V],
-    up: &'a [V],
-}
-
-impl Body<'_> {
-    fn step(&self, words: &mut Vec<Word>, acc: Word, item: Word) -> Option<Word> {
-        words.clear();
-        words.extend([Word::Unit, acc, item]);
-        for &instr in self.code {
-            let read = |x| match x {
-                Src::Const(i) => Word::number(&self.constants[i as usize]),
-                Src::Up(i) => Word::number(self.up.get(i as usize)?),
-                Src::Local(0) => None,
-                _ => Word::get(words, 0, x),
-            };
-            let (dst, word) = match instr {
-                Instr::Return(x) => {
-                    return match read(x)? {
-                        x @ (Word::Int(_) | Word::Float(_) | Word::Bit(_)) => Some(x),
-                        _ => None,
-                    };
-                }
-                Instr::Copy(dst, x) => (dst, read(x)?),
-                Instr::Binary(dst, op, x, y) => (dst, read(x)?.binary(op, read(y)?)?),
-                _ => return None,
-            };
-            words.truncate(dst as usize);
-            words.push(word);
-        }
-        None
-    }
-}
+use numeric::Body;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     // The callback is tested after all argument expressions have run.
@@ -65,7 +32,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             _ => return Ok(()),
         };
         let f = &self.p.functions[id as usize];
-        if f.arity != 2 || f.strict != Some(id) || f.next.is_some() {
+        if f.arity != 2 || !f.numeric {
             return Ok(());
         }
         let sequence = self.read(sequence)?;
@@ -73,14 +40,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(());
         };
         let body = Body {
-            code: &self.p.code[f.pc..],
+            p: self.p,
             constants: &self.constants,
             up,
         };
         let mut done = 0;
         while done < length {
             let Some(item) = source.word(done) else { break };
-            let Some(next) = body.step(&mut self.words, value, item) else {
+            let Some(next) = body.step(&mut self.words, f.pc, value, item) else {
                 break;
             };
             value = next;
