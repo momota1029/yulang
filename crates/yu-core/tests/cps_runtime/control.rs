@@ -1,0 +1,155 @@
+//! §3c. Control labels identify a particular active delimiter.
+//! A recursive case, by contrast, takes a new argument at each call.
+use super::*;
+
+#[test]
+fn restoring_a_cut_keeps_the_address_of_the_outer_sub() {
+    let t = check(
+        r#"act ask:
+    our pick: () -> bool
+my both (x: [ask] _) = catch x:
+    ask::pick(), k -> k true + k false
+say: both (sub 'outer:
+    sub 'inner:
+        if ask::pick(): 'outer.return 8
+        2
+    7)"#,
+        "15\n",
+    );
+    assert_eq!(t.resumes, 2);
+    assert_eq!(t.requests, 2);
+}
+
+#[test]
+fn the_actual_flow_source_restarts_the_current_step_in_constant_space() {
+    let t = check(
+        r#"my $n = 0
+my run x =
+    &n = $n + 1
+    if $n < 10000: loop::redo()
+    if x == 2: loop::next()
+    if x == 4: loop::last()
+    say x
+loop::for_in (1..5) run
+say: $n"#,
+        "1\n3\n10003\n",
+    );
+    assert_eq!(t.requests, 10001);
+    assert!(t.max_returns < 10);
+    assert!(t.max_marks < 10);
+}
+
+#[test]
+fn case_recursion_charges_each_entry_even_without_a_return_frame() {
+    let lib = Prelude::standard().unwrap();
+    for (src, limit, answer, returns) in [
+        (
+            "say: case 'n 2000: 0 | 1 -> 42, x -> 'n.again (x-1)",
+            2001,
+            "42\n",
+            1,
+        ),
+        (
+            "say: case 'sum 30: 0 -> 0, x -> x + 'sum.again (x-1)",
+            32,
+            "465\n",
+            31,
+        ),
+    ] {
+        let (script, program) = lib.compile_cps_at(src.into(), None).unwrap();
+        let mut bytes = Vec::new();
+        assert!(matches!(
+            script.run_with_host(&mut bytes, limit - 1, Host::Preview),
+            Err(yu_core::effect::nominal::syntax::script::RunError::Timeout)
+        ));
+        assert_eq!(program.run(limit - 1), Err(RuntimeError::Depth));
+        script
+            .run_with_host(&mut bytes, limit, Host::Preview)
+            .unwrap();
+        let (out, stats) = program.observe(limit).unwrap();
+        assert_eq!(bytes, answer.as_bytes());
+        assert_eq!(out, bytes);
+        assert_eq!(stats.max_returns, returns);
+    }
+}
+
+#[test]
+fn a_label_targets_its_own_installation_even_when_shadowed() {
+    check(
+        r##"say: sub 'outer: { sub 'inner: 'outer.return 31; 32 }
+say: sub 'outer: { sub 'inner: return 'outer 20 + 3; 32 }
+say: sub \'done -> 'done.return 44
+say: sub \('done) -> 'done.return 45
+say: sub 'done: { sub 'done: 'done.return 1; 46 }"##,
+        "31\n23\n44\n45\n46\n",
+    );
+}
+
+#[test]
+fn a_captured_label_crosses_a_nested_sub() {
+    check(
+        r##"my run n= sub 'ok: { my done x='ok.return x; sub: done n; 0 }
+say: run 45"##,
+        "45\n",
+    );
+}
+
+#[test]
+fn a_label_remains_a_value_when_aliased() {
+    check(
+        r##"say: sub 'done: {my exit = 'done; sub: exit.return 3; 5}"##,
+        "3\n",
+    );
+}
+
+#[test]
+fn loop_labels_select_redo_next_and_last_without_rolling_back_state() {
+    check(
+        r##"my $n=0
+for 'outer i in 1..4:
+    for j in 0..3:
+        if i == 2: next 'outer
+        if i == 3: 'outer.last
+        say j
+        if $n<1:
+            &n=1
+            'outer.redo
+        last
+    say i
+say 9"##,
+        "0\n0\n1\n9\n",
+    );
+}
+
+#[test]
+fn the_loop_method_applies_the_callbacks_grant() {
+    check(
+        r##"our stop x = loop::last()
+our protected xs f = loop::for_in xs f
+our visible xs (f: _ -> [loop] _) = loop::for_in xs f
+our a () = protected [1] stop
+our b () = visible [1] stop
+our catch_it (x:[loop] _) = catch x:
+    loop::last(), _ -> 1
+    _ -> 2
+say: catch_it (a())
+say: catch_it (b())"##,
+        "1\n2\n",
+    );
+}
+
+#[test]
+fn a_catch_inside_a_for_can_intercept_last() {
+    check(
+        r##"for i in 1..4:
+    catch (if i==2: last else: ()):
+        loop::last(), _ -> say 9
+        _ -> say i"##,
+        "1\n9\n3\n4\n",
+    );
+}
+
+#[test]
+fn again_accepts_the_operator_spelling() {
+    check(r##"say: case 'n 10: 0 -> 3, x -> again 'n (x-1)"##, "3\n");
+}

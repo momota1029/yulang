@@ -1328,6 +1328,7 @@ impl Driver<'_> {
         if let Some(facts) = &mut self.cps {
             let target = match &member {
                 Some(Member::Field(_)) => Some(cps::Selection::Field),
+                Some(Member::Label(_)) => Some(cps::Selection::Label),
                 Some(Member::Arithmetic(op)) => Some(cps::Selection::Arithmetic(*op)),
                 Some(Member::Default(_)) => self
                     .lib

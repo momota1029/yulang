@@ -691,3 +691,6 @@ mod callbacks;
 
 #[path = "cps_runtime/errors.rs"]
 mod errors;
+
+#[path = "cps_runtime/control.rs"]
+mod control;

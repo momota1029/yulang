@@ -315,6 +315,8 @@ enum Instr {
     },
     Return(Src),
     Enter(usize, u32),
+    Label(u32),
+    Addressed(u32, usize, Src, Src),
     Leave(Src),
     Send(u32, usize, Src),
     Throw(u32, Src),

@@ -2,6 +2,7 @@
 //! its join, so the unselected branch cannot evaluate an argument.
 use super::super::super::Selection;
 use super::*;
+use crate::effect::nominal::syntax::script::labels;
 use crate::effect::nominal::syntax::script::record_literal;
 use condition::{Group, Tree};
 
@@ -70,6 +71,17 @@ impl Compiler<'_> {
     }
 
     fn chain(&mut self, n: &Node, ns: &[Node], d: usize) -> Check<Src> {
+        if !self.retries.is_empty()
+            && let Some(name) = labels::retry(n, ns)
+            && let Some((_, _, pc)) = self
+                .retries
+                .iter()
+                .rev()
+                .find(|(key, level, _)| key == &name && *level == self.scopes.len())
+        {
+            self.emit(Instr::Jump(*pc));
+            return Ok(Src::Unit);
+        }
         if let Some((operand, ty)) =
             crate::effect::nominal::syntax::script::expression::ascription(ns)?
         {
@@ -84,9 +96,23 @@ impl Compiler<'_> {
         {
             let dst = self.top;
             let key = self.control_key(Control::Return);
+            let (label, rest) = if let [id, arg, ..] = rest
+                && arg.kind() == K::MlArgument
+                && let Some(name) = labels::name(id)
+            {
+                (Some(self.read(&name, id)?), &rest[1..])
+            } else {
+                (None, rest)
+            };
             let tree = condition::parse(self.lib, rest, n)?;
             let x = self.group(&tree, n, d + 1)?;
-            return Ok(self.produce(dst, Instr::Send(dst, key, x)));
+            return Ok(self.produce(
+                dst,
+                match label {
+                    Some(to) => Instr::Addressed(dst, key, to, x),
+                    None => Instr::Send(dst, key, x),
+                },
+            ));
         }
         if let Some((suffix, head)) = ns
             .split_last()
@@ -219,6 +245,31 @@ impl Compiler<'_> {
             return self.tails(dst, result, &nodes[i + 1..], d);
         }
         let (head, mut tails) = nodes.split_first().ok_or_else(|| unsupported(site))?;
+        // A labelled prefix return leaves an ML argument at the
+        // head of its value expression. Preserve its following tails.
+        if head.kind() == K::MlArgument {
+            let x = self.expr(&one(head, K::OperatorChain)?, d + 1)?;
+            return self.tails(dst, x, tails, d);
+        }
+        if let [field, args @ ..] = tails {
+            let label = if field.kind() == K::FieldTail
+                && identifier(field).ok().as_deref() == Some("again")
+            {
+                labels::name(head)
+            } else if plain_identifier(head) == Some("again")
+                && !self.names.contains_key("again")
+                && field.kind() == K::MlArgument
+            {
+                let id = one(&one(field, K::OperatorChain)?, K::IdentifierExpression)?;
+                labels::name(&id)
+            } else {
+                None
+            };
+            if let Some(name) = label {
+                let f = self.read(&name, head)?;
+                return self.apply(dst, f, args, d);
+            }
+        }
         if head.kind() == K::NullfixOperatorUse {
             let name = identifier(head)?;
             if matches!(name.as_str(), "last" | "next" | "redo") && !self.names.contains_key(&name)
@@ -237,7 +288,11 @@ impl Compiler<'_> {
             });
             self.constructor(&format!(":{}", identifier(head)?), unary)
         } else if head.kind() == K::IdentifierExpression {
-            let spelling = bindings::binding_name(head)?;
+            let spelling = if let Some(label) = labels::name(head) {
+                label
+            } else {
+                bindings::binding_name(head)?
+            };
             let name = spelling.as_str();
             if let Some(key) = name.strip_prefix('$') {
                 let r = self.read(&format!("&{key}"), head)?;
@@ -320,6 +375,9 @@ impl Compiler<'_> {
                 };
                 tails = rest;
             } else if tail.kind() == K::FieldTail {
+                if matches!(self.facts.selections.get(tail), Some(Selection::Label)) {
+                    return self.label_call(dst, f, &identifier(tail)?, rest, tail, d);
+                }
                 if let Some((value, count)) = self.selected(dst, f, tail, rest, d)? {
                     f = value;
                     tails = &rest[count..];

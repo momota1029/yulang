@@ -330,6 +330,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Return(x) => self.returned(self.read(x)?)?,
                 Enter(table, width) => self.install(table, width),
+                Label(dst) => {
+                    let Some(Mark::Handler { installation, .. }) = self.marks.last() else {
+                        return Err(Invalid);
+                    };
+                    self.write(dst, V::Label(*installation));
+                }
+                Addressed(dst, key, target, x) => {
+                    let V::Label(label) = self.read(target)? else {
+                        return Err(Invalid);
+                    };
+                    self.addressed(dst, key, label, self.read(x)?)?;
+                }
                 Leave(x) => self.leave(self.read(x)?)?,
                 Forward(width, table, key) => self.forward(width, table, key)?,
                 Send(dst, key, x) => self.send(dst, key, self.read(x)?, 0)?,

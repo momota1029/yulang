@@ -19,6 +19,7 @@ pub(in super::super) struct Capture {
 
 #[derive(Default)]
 pub(in super::super) struct Facts {
+    pub(super) flow: bool,
     pub(super) rules: FxHashMap<Node, Option<Arc<Rule>>>,
     pub(super) modules: std::collections::HashMap<&'static str, Node>,
     pub(super) imports: super::super::super::modules::Imports,
@@ -49,6 +50,7 @@ pub(in super::super) struct Facts {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(in super::super) enum Selection {
     Field,
+    Label,
     Effect(String),
     Default(String),
     Arithmetic(super::super::Arithmetic),
@@ -233,6 +235,7 @@ impl Capture {
     pub(in super::super) fn finish(d: &mut Driver<'_>) -> Self {
         let mut capture = *d.cps.take().expect("checked source inspection");
         let facts = &mut capture.facts;
+        facts.flow = d.loops.is_some();
         for f in d.globals.names.values().filter_map(Data::row_definition) {
             if let Some(scheme) = &f.scheme
                 && scheme.args.len() <= 64

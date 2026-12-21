@@ -1,6 +1,7 @@
 //! Delimiters from §3c. Even a return across functions or a loop exit
 //! inside a callback passes through ordinary evidence selection.
 use super::*;
+use crate::effect::nominal::syntax::script::labels;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Control {
@@ -47,6 +48,42 @@ impl Compiler<'_> {
         i
     }
 
+    fn bind_label(&mut self, name: &str) {
+        let slot = self.produce(self.top, Instr::Label(self.top));
+        self.bind(name, slot);
+    }
+
+    pub(super) fn label_call(
+        &mut self,
+        dst: u32,
+        label: Src,
+        name: &str,
+        args: &[Node],
+        site: &Node,
+        d: usize,
+    ) -> Check<Src> {
+        let (op, x) = match (name, args) {
+            ("last", []) => (Control::Last, Src::Unit),
+            ("next", []) => (Control::Next, Src::Unit),
+            ("redo", []) => (Control::Redo, Src::Unit),
+            ("return", [tail]) => {
+                let value = if acts::empty_call(tail).is_ok() {
+                    Src::Unit
+                } else {
+                    let parts = expr::arguments(tail)?;
+                    let [n] = parts.as_slice() else {
+                        return Err(unsupported(site));
+                    };
+                    self.expr(n, d)?
+                };
+                (Control::Return, value)
+            }
+            _ => return Err(unsupported(site)),
+        };
+        let key = self.control_key(op);
+        Ok(self.produce(dst, Instr::Addressed(dst, key, label, x)))
+    }
+
     pub(super) fn control_call(
         &mut self,
         name: &str,
@@ -55,24 +92,40 @@ impl Compiler<'_> {
         d: usize,
     ) -> Check<Src> {
         let dst = self.top;
-        let arg = match tails {
-            [] if name != "sub" => None,
-            [t] if t.kind() == K::CallTail && acts::empty_call(t).is_ok() => None,
-            [t] if matches!(name, "sub" | "return") => {
-                let args = expr::arguments(t)?;
-                let [x] = args.as_slice() else {
-                    return Err(unsupported(t));
-                };
-                Some(x.clone())
+        let (binder, arg) = if name == "sub" && !tails.is_empty() {
+            let (name, body, used) = labels::receiver(tails)?;
+            if used != tails.len() {
+                return Err(unsupported(site));
             }
-            _ => return Err(unsupported(site)),
+            (name, Some(body))
+        } else {
+            (
+                None,
+                match tails {
+                    [] if name != "sub" => None,
+                    [t] if t.kind() == K::CallTail && acts::empty_call(t).is_ok() => None,
+                    [t] => {
+                        let args = expr::arguments(t)?;
+                        let [x] = args.as_slice() else {
+                            return Err(unsupported(t));
+                        };
+                        Some(x.clone())
+                    }
+                    _ => return Err(unsupported(site)),
+                },
+            )
         };
         if name == "sub" {
             let arg = arg.ok_or_else(|| unsupported(site))?;
             let table = self.p.handlers.len();
             self.p.handlers.push(Handler::default());
             self.emit(Instr::Enter(table, dst));
+            let old = self.bound.len();
+            if let Some(name) = binder {
+                self.bind_label(&name);
+            }
             let result = self.expr(&arg, d)?;
+            self.close(old);
             self.emit(Instr::Leave(result));
             let pc = self.p.code.len();
             let operation = self.control_key(Control::Return);
@@ -96,11 +149,14 @@ impl Compiler<'_> {
             "redo" => Control::Redo,
             _ => return Err(unsupported(site)),
         });
-        let x = if let Some(n) = arg {
-            self.expr(&n, d)?
+        let x = if let Some(n) = &arg {
+            self.expr(n, d)?
         } else {
             Src::Unit
         };
+        if name != "return" && arg.is_some() {
+            return Ok(self.produce(dst, Instr::Addressed(dst, operation, x, Src::Unit)));
+        }
         Ok(self.produce(dst, Instr::Send(dst, operation, x)))
     }
 
@@ -112,7 +168,14 @@ impl Compiler<'_> {
 
     pub(super) fn for_loop(&mut self, n: &Node, d: usize) -> Check<Src> {
         let parts = n.children().collect::<Vec<_>>();
-        let [pat, iter, body] = parts.as_slice() else {
+        let (label, parts) = match parts.as_slice() {
+            [label, rest @ ..] if label.kind() == K::ForLabel => (
+                Some(labels::name(label).ok_or_else(|| unsupported(label))?),
+                rest,
+            ),
+            parts => (None, parts),
+        };
+        let [pat, iter, body] = parts else {
             return Err(unsupported(n));
         };
         if pat.kind() != K::Pattern
@@ -133,6 +196,9 @@ impl Compiler<'_> {
         let table = self.p.handlers.len();
         self.p.handlers.push(Handler::default());
         let redo = self.emit(Instr::Enter(table, self.top));
+        if let Some(name) = label {
+            self.bind_label(&name);
+        }
         self.expr(body, d + 1)?;
         self.emit(Instr::Leave(Src::Unit));
         self.close(old);

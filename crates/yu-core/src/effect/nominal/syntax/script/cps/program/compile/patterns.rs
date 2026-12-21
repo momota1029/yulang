@@ -16,9 +16,31 @@ pub(super) struct Miss {
 
 impl Compiler<'_> {
     pub(super) fn case(&mut self, n: &Node, d: usize) -> Check<Src> {
-        let [input, block] = children(n, [K::CaseScrutinee, K::CaseBlock])?;
+        use crate::effect::nominal::syntax::{branch::decision::Case, script::labels};
+        let case = Case::read(n)?;
+        if let Some((name, body)) = labels::unit_arm(&case) {
+            self.retries
+                .push((name, self.scopes.len(), self.p.code.len()));
+            let value = self.expr(&body, d + 1)?;
+            self.retries.pop();
+            return Ok(value);
+        }
         let dst = self.top;
-        let x = self.expr(&one(&input, K::OperatorChain)?, d)?;
+        let x = self.expr(&case.subject, d)?;
+        if let Some(label) = case.label {
+            let name = labels::name(&label).ok_or_else(|| unsupported(&label))?;
+            let params = [bindings::Param::transparent()];
+            let id = self.reserve(&params);
+            let f = self.function_code(id, &params, Some(&name), None, d, |c| {
+                c.case_arms(&case.block, Src::Local(1), c.top, d + 1)
+            })?;
+            Ok(self.call(dst, f, &[x]))
+        } else {
+            self.case_arms(&case.block, x, dst, d)
+        }
+    }
+
+    fn case_arms(&mut self, block: &Node, x: Src, dst: u32, d: usize) -> Check<Src> {
         let fixed = self.top;
         let mut joins = Vec::new();
         for arm in block.children().filter(|a| a.kind() != K::CaseArmSeparator) {

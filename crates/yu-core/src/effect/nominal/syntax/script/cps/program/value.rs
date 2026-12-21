@@ -37,6 +37,7 @@ pub(super) enum V {
     Suspended(u32, Rc<Packet>),
     Ready(Rc<V>),
     Reference(usize),
+    Label(usize),
     Crossed(Rc<(Transport, V)>),
 }
 

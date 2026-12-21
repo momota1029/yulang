@@ -183,6 +183,29 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         target.ok_or(RuntimeError::Unhandled(key))
     }
 
+    // RegisterCalls.label_search. An explicit label is a capability
+    // for a particular installation, independent of nearer handlers.
+    pub(super) fn addressed(&mut self, dest: u32, key: usize, label: usize, payload: V) -> Run<()> {
+        let at = |i: usize| matches!(self.marks[i],Mark::Handler{installation,..} if installation==label);
+        let hit = self.columns[key].iter().rev().copied().find(|&i| at(i));
+        if TRACE {
+            self.report.requests += 1;
+            self.report.indexed += 1;
+            let scan=(0..self.marks.len()).rev().find(|&i|matches!(self.marks[i],
+                Mark::Handler{table,installation,..} if installation==label&&self.p.handlers[table].arms.iter().any(|a|a.operation==key)));
+            if hit != scan {
+                return Err(Invalid);
+            }
+        }
+        self.cut(
+            hit.ok_or(RuntimeError::Unhandled(key))?,
+            dest,
+            key,
+            payload,
+            0,
+        )
+    }
+
     pub(super) fn send(&mut self, dest: u32, key: usize, payload: V, boundaries: usize) -> Run<()> {
         let payload = payload.widen(self.p.ports[key].argument.as_ref())?;
         let i = self.find(key)?;

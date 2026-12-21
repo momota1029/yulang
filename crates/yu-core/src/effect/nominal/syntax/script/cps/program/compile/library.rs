@@ -34,6 +34,30 @@ impl Compiler<'_> {
     }
 
     pub(super) fn link_conditions(&mut self, root: &Node) -> Check<()> {
+        // Explicit uses and catch patterns share the same operations
+        // as a syntactic for. Ordinary for-loops need no library body.
+        if self.facts.flow
+            && root.descendants().any(|n| {
+                matches!(n.kind(), K::IdentifierExpression | K::IdentifierPattern)
+                    && plain_identifier(&n) == Some("loop")
+                    && n.next_sibling()
+                        .is_some_and(|t| matches!(t.kind(), K::PathTail | K::PatternPathTail))
+            })
+        {
+            self.load_control("loop", root)?;
+            for (name, op) in [
+                ("last", Control::Last),
+                ("next", Control::Next),
+                ("redo", Control::Redo),
+            ] {
+                let id = self
+                    .operations
+                    .get("loop")
+                    .and_then(|ops| ops.get(name))
+                    .ok_or_else(|| unsupported(root))?;
+                self.control.insert(op, *id);
+            }
+        }
         // A later function can be called in an earlier condition. Resolve
         // implicit junction dependencies before emitting either body.
         if !self.lib.standard_junction || self.operations.contains_key("junction") {
@@ -107,6 +131,7 @@ impl Compiler<'_> {
             return Ok(());
         }
         let module = match name {
+            "loop" if self.facts.flow => Module::Flow,
             "junction" if self.lib.standard_junction => Module::Junction,
             "nondet" if self.lib.standard_nondet => Module::Nondet,
             _ => return Err(unsupported(site)),
