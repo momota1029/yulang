@@ -6,7 +6,16 @@ use super::super::{
     operators::Infix,
 };
 use super::*;
+use crate::recursive::branch::primitive::Op as Primitive;
 use product::Rendering;
+
+pub(super) enum Chain {
+    Group(condition::SavedGroup),
+    Application {
+        nodes: Box<[Node]>,
+        primitive: std::cell::Cell<Option<(Option<usize>, Primitive)>>,
+    },
+}
 
 // The head may be a module or a constructor. Keep the spelling borrowed
 // until a path, a constructed value or a diagnostic needs its own copy.
@@ -113,15 +122,20 @@ impl Driver<'_> {
                 self.render_document(env, n)
             }
             K::OperatorChain => {
-                // The operator table is fixed within one driver. Keep
-                // only grouping and syntax, never resolved values.
+                // The operator table is fixed within one driver. The only
+                // resolved heads kept here are direct builtin operations.
                 if self.depth != 0
                     && let Some(chain) = self.chains.get(n).cloned()
                 {
-                    if let condition::SavedGroup::Operand(nodes) = &*chain {
-                        return self.apply(env, nodes, n);
-                    }
-                    return self.group(env, chain.as_ref(), n);
+                    return match &*chain {
+                        Chain::Group(group) => self.group(env, group, n),
+                        Chain::Application { nodes, primitive } => match primitive.get() {
+                            Some((position, op)) if position == env.position => {
+                                self.primitive_builtin(env, op, &mut &nodes[2..], n)
+                            }
+                            _ => self.apply(env, nodes, n),
+                        },
+                    };
                 }
                 let mut nodes = n.children().collect::<Vec<_>>();
                 let mut reusable = self.depth != 0;
@@ -195,19 +209,20 @@ impl Driver<'_> {
                 let group = condition::parse(self.lib, &nodes, n)?;
                 if reusable {
                     if matches!(group, Group::Operand(_)) {
-                        let chain =
-                            Rc::new(condition::SavedGroup::Operand(nodes.into_boxed_slice()));
+                        let chain = Rc::new(Chain::Application {
+                            nodes: nodes.into_boxed_slice(),
+                            primitive: Default::default(),
+                        });
                         self.chains.insert(n.clone(), chain.clone());
-                        // Bypass the recursive operator evaluator for the
-                        // common bare call, just as on a cache hit.
-                        let condition::SavedGroup::Operand(operands) = &*chain else {
+                        let Chain::Application { nodes, .. } = &*chain else {
                             unreachable!()
                         };
-                        return self.apply(env, operands, n);
+                        return self.apply(env, nodes, n);
                     }
                     // Bound the additional stack needed to save a left spine.
                     if nodes.len() <= 64 {
-                        self.chains.insert(n.clone(), Rc::new(group.save()));
+                        self.chains
+                            .insert(n.clone(), Rc::new(Chain::Group(group.save())));
                     }
                 }
                 self.group(env, &group, n)
@@ -708,7 +723,22 @@ impl Driver<'_> {
         } else if name == "builtin"
             && let Some(op) = self.resolve_primitive(&path, first)
         {
-            self.primitive_builtin(env, op, &mut rest, site)?
+            let value = self.primitive_builtin(env, op, &mut rest, site)?;
+            // Only after normal path resolution and full consumption.
+            // A subexpression, receiver selection or trailing application
+            // must still go through the whole application on its next use.
+            if n == 1
+                && rest.is_empty()
+                && self.depth != 0
+                && let Some(chain) = self.chains.get(site)
+                && let Chain::Application { nodes, primitive } = &**chain
+                && nodes.first() == Some(first)
+                && nodes.len() == tail.len() + 1
+                && tail[1..].iter().all(|n| n.kind() == K::MlArgument)
+            {
+                primitive.set(Some((env.position, op)));
+            }
+            value
         } else if let Some(spec) = self
             .effects
             .catalog

@@ -986,3 +986,22 @@ s.split ","
         ]
     );
 }
+
+#[test]
+fn repeated_primitive_calls_evaluate_current_arguments_in_order() {
+    let source = r#"my test x y = builtin::str_starts_with ({say x; x}) ({say y; y})
+my first = test "猫a" "猫"
+my second = test "犬b" "猫"
+(first, second)"#;
+    let (roots, output) = run(source);
+    assert_eq!(roots, ["(true, false)"]);
+    assert_eq!(output, "猫a\n猫\n犬b\n猫\n");
+}
+
+#[test]
+fn cached_primitive_heads_preserve_trailing_calls_and_binary_operands() {
+    let source = r#"my n s = builtin::str_len s + 4
+my leading s = (builtin::str_trim s).starts_with "猫"
+(n "x", n "猫a", leading " 猫", leading " 犬")"#;
+    assert_eq!(run(source).0, ["(5, 6, true, false)"]);
+}

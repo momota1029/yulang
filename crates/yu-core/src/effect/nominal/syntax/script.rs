@@ -1284,7 +1284,7 @@ struct Driver<'a> {
     parameters: rustc_hash::FxHashMap<Node, effects::Parameter>,
     scalar_calls: scalar_calls::Cache,
     records: rustc_hash::FxHashMap<Node, Rc<[product::Entry]>>,
-    chains: rustc_hash::FxHashMap<Node, Rc<super::branch::condition::SavedGroup>>,
+    chains: rustc_hash::FxHashMap<Node, Rc<expression::Chain>>,
     strings: rustc_hash::FxHashMap<Node, Rc<[super::format::Chunk]>>,
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
     field_checks: rustc_hash::FxHashSet<Node>,
