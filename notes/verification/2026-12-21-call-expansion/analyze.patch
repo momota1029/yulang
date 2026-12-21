@@ -1,0 +1,19 @@
+--- analyze.py
++++ analyze.py
+@@ -12 +12 @@
+-header = 'bytes compile_ns vm_ns control_words total_ns compile_cpu_ns front seed align split closure width values prepares'.split()
++header = 'bytes compile_ns vm_ns control_words total_ns compile_cpu_ns front specialize conditional case backend calls ifs cases'.split()
+@@ -23 +23 @@
+-        rows.append(times + phase['ns'] + [phase['calls'][1]])
++        rows.append(times + phase['ns'] + phase['calls'][1:4])
+@@ -38 +38,3 @@
+-        diff = [(y/x-1)*100 for x,y in zip(b,t)]
++        diff = [(y/x-1)*100 for x,y in zip(b,t) if x]
++        if not diff:
++            continue
+@@ -50 +52 @@
+-                assert all(row[k] == data['b0'][name][k] for k in ['bytes','control_words','prepares'])
++                assert all(row[k] == data['b0'][name][k] for k in ['bytes','control_words','calls','ifs','cases'])
+@@ -52 +54 @@
+-for file, key in [('seed-width','seed width'),('prepare','seed align split closure width'),('cpu','compile_cpu_ns'),('wall','compile_ns')]:
++for file, key in [('branch','conditional case'),('expand','specialize conditional case'),('cpu','compile_cpu_ns'),('wall','compile_ns')]:
