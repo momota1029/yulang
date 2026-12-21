@@ -25,8 +25,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             // A scalar cell has a fixed numeric representation. For
             // a reference chosen at runtime use the selected location.
             let center = match &self.regs[i] {
+                V::Float(_) => Some(Shape::Number(Base::Float)),
                 V::Scalar(old) => match old.as_ref() {
-                    Value::Float(_) => Some(Shape::Number(Base::Float)),
                     Value::Rat(_) => Some(Shape::Number(Base::Rat)),
                     _ => None,
                 },

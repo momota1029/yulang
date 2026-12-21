@@ -18,6 +18,7 @@ mod text;
 pub(super) enum V {
     Unit,
     Small(i64),
+    Float(u64),
     Bit(bool),
     Width(Union, Option<Base>),
     Scalar(Rc<Value>),
@@ -165,13 +166,26 @@ impl V {
         match x {
             Value::Num(ref n) if let Ok(i) = i64::try_from(n) => Self::Small(i),
             Value::Bit(b) => Self::Bit(b),
+            Value::Float(bits) => Self::Float(bits),
             other => Self::Scalar(Rc::new(other)),
+        }
+    }
+
+    // All integers through ±2^53 are exactly representable. Larger
+    // integers and rationals use the shared correctly rounded conversion.
+    #[inline]
+    fn exact_real(&self) -> Option<f64> {
+        match *self {
+            Self::Float(bits) => Some(f64::from_bits(bits)),
+            Self::Small(n) if n.unsigned_abs() <= 1 << 53 => Some(n as f64),
+            _ => None,
         }
     }
 
     pub fn scalar(self) -> Run<Value> {
         Ok(match self {
             Self::Small(i) => Value::Num(i.into()),
+            Self::Float(bits) => Value::Float(bits),
             Self::Bit(b) => Value::Bit(b),
             Self::Scalar(v) => Rc::unwrap_or_clone(v),
             _ => return Err(Invalid),
@@ -207,6 +221,9 @@ impl V {
     pub fn widen(self, target: Option<&Shape>) -> Run<Self> {
         match target {
             None => Ok(self),
+            Some(Shape::Number(Base::Float)) if let Some(x) = self.exact_real() => {
+                Ok(Self::Float(x.to_bits()))
+            }
             Some(Shape::Number(t)) => Ok(Self::pack(self.scalar()?.convert(*t).ok_or(Invalid)?)),
             Some(Shape::Record(view)) => {
                 let Self::Record(fields, _) = self else {
@@ -538,6 +555,15 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
         if let Some(n) = result {
             return Ok(V::Small(n));
         }
+    }
+    if (matches!(x, V::Float(_)) || matches!(y, V::Float(_)))
+        && let (Some(a), Some(b)) = (x.exact_real(), y.exact_real())
+    {
+        return Ok(match op.real(a, b) {
+            Value::Float(bits) => V::Float(bits),
+            Value::Bit(bit) => V::Bit(bit),
+            _ => unreachable!("real arithmetic result"),
+        });
     }
     match (&x, &y, op) {
         (V::Scalar(a), V::Scalar(b), Eq | Less | Greater)

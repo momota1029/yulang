@@ -115,7 +115,8 @@ impl Arithmetic {
         Exit::Return(Value::Rat(Rational(Arc::new(q))))
     }
 
-    fn real(self, x: f64, y: f64) -> Value {
+    #[inline]
+    pub(crate) fn real(self, x: f64, y: f64) -> Value {
         let z = match self {
             Self::Add => x + y,
             Self::Sub => x - y,

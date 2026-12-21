@@ -50,6 +50,7 @@ impl V {
         };
         match self.shown() {
             Self::Small(i) => write!(out, "{i}").map_err(|_| Invalid)?,
+            Self::Float(bits) => write!(out, "{}", Value::Float(*bits)).map_err(|_| Invalid)?,
             Self::Bit(v) => out.push_str(if *v { "true" } else { "false" }),
             Self::Scalar(x)
                 if mode != Rendering::Display

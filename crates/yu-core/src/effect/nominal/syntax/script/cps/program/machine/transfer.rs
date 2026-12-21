@@ -165,8 +165,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         a
                     } else {
                         // In particular, do not bypass a selected Eq body.
-                        if !matches!(a, V::Small(_) | V::Scalar(_) | V::Bit(_))
-                            || !matches!(b, V::Small(_) | V::Scalar(_) | V::Bit(_))
+                        if !matches!(a, V::Small(_) | V::Float(_) | V::Scalar(_) | V::Bit(_))
+                            || !matches!(b, V::Small(_) | V::Float(_) | V::Scalar(_) | V::Bit(_))
                         {
                             return None;
                         }

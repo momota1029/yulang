@@ -24,6 +24,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             let input = match self.read(x)? {
                 V::Width(quotient, _) => quotient,
                 V::Small(_) => Union::atom(Base::Int),
+                V::Float(_) => Union::atom(Base::Float),
                 V::Scalar(v) => Union::atom(v.kind()),
                 V::Bit(_) => Union::atom(Base::Bool),
                 _ => continue,
