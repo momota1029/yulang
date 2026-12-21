@@ -165,6 +165,12 @@ impl Driver<'_> {
                 a @ (Data::Symbol(..) | Data::Variant(..)),
                 b @ (Data::Symbol(..) | Data::Variant(..)),
             ) => self.join_boxed(branch, a, b, site),
+            (Data::Callback(a), Data::Callback(b)) if Rc::ptr_eq(&a, &b) => {
+                // Both branch bodies have already been lowered. Preserve
+                // their effects, but do not repack the same callable: its
+                // captured entry and handler window are already shared.
+                Ok(Data::Callback(a))
+            }
             (a, b) if a.dispatchable() && b.dispatchable() => self.join_boxed(branch, a, b, site),
             (Data::ListView(a), Data::ListView(b)) => {
                 let items =

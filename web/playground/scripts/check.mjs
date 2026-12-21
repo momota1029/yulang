@@ -2033,6 +2033,14 @@ assert.deepEqual(booleanCaseExit.types, [["pick", "bool -> [out] int"]]);
 assert.deepEqual(booleanCaseExit.roots, ["(1, 5)"]);
 assert.equal(booleanCaseExit.stdout, "8\n");
 
+const sameCallback = run(String.raw`pub go(n:int, f) = if n == 0: f() else:
+    go(n - 1, if ({say n; n == 1}): f else: f)
+go(3, \() -> 7)`);
+assert.equal(sameCallback.error, null);
+assert.deepEqual(sameCallback.types, [["go", "int -> (() -> ['e] 'a) -> ['e, out] 'a"]]);
+assert.deepEqual(sameCallback.roots, ["7"]);
+assert.equal(sameCallback.stdout, "3\n2\n1\n");
+
 // A bare return sends the same unit to the same sub as return ().
 const unitReturn = `pub first() = sub:
     RETURN

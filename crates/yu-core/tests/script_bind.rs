@@ -229,3 +229,44 @@ outer: \() -> bounce",
         assert!(matches!(err.cause, Cause::Unhandled(_)), "{err:?}");
     }
 }
+
+#[test]
+fn conditional_recursive_argument_preserves_the_original_callback() {
+    let source = r#"pub go(n:int, f) = if n == 0: f() else:
+    go(n - 1, if ({say n; n == 1}): f else: f)
+go(3, \() -> 7)"#;
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "go".into(),
+            Some("int -> (() -> ['e] 'a) -> ['e, out] 'a".into())
+        )]
+    );
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 128).unwrap(), ["7"]);
+    assert_eq!(out, b"3\n2\n1\n");
+
+    let protected = r#"act ask:
+    our get: () -> int
+our run(n:int, action:[ask] _) = catch action:
+    ask::get(), k -> run(n, k n)
+    v -> v
+our go(n:int, f) = if n == 0: run(1, f() * 10 + ask::get()) else:
+    go(n - 1, if ({say n; n == 1}): f else: f)
+run(9, go(3, \() -> ask::get()))"#;
+    let script = lib.compile_script(protected.into()).unwrap();
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 128).unwrap(), ["91"]);
+    assert_eq!(out, b"3\n2\n1\n");
+
+    let two_captures = r#"pub get(b:bool, n:int) = {
+    my first() = n
+    my second() = n + 1
+    (if b: first else: second)()
+}
+(get(true, 7), get(false, 7))"#;
+    let script = lib.compile_script(two_captures.into()).unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["(7, 8)"]);
+}
