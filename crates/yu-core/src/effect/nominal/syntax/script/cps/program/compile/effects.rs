@@ -47,11 +47,16 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(super) fn operation(&self, head: &Node, path: &Node) -> Check<usize> {
+    pub(super) fn operation(&mut self, head: &Node, path: &Node) -> Check<usize> {
         let owner = plain_identifier(head)
             .filter(|n| !self.names.contains_key(*n))
             .ok_or_else(|| unsupported(head))?;
         let label = identifier(path)?;
+        // A catch pattern may be the first mention of a bundled
+        // family. Resolve it even when the action is a parameter.
+        if !self.operations.contains_key(owner) && matches!(owner, "nondet" | "junction") {
+            self.load_control(owner, path)?;
+        }
         self.operations
             .get(owner)
             .and_then(|f| f.get(&label))
@@ -148,7 +153,7 @@ impl Compiler<'_> {
         Ok(Src::Local(dst))
     }
 
-    fn clause(&self, arm: &Node) -> Check<(Option<usize>, Clause)> {
+    fn clause(&mut self, arm: &Node) -> Check<(Option<usize>, Clause)> {
         let mut parts = arm.children().collect::<Vec<_>>().into_iter();
         let pat = parts
             .next()

@@ -200,7 +200,7 @@ pub(super) fn visible(row: &Node) -> Check<Vec<String>> {
 
 enum Item {
     Pattern(Node, Node),
-    State(String, Node, Option<Shape>),
+    State(u32, String, Node, Option<Shape>),
     Function(u32, Definition),
     Value(u32, Definition),
     Expr(Node),
@@ -230,7 +230,11 @@ impl Compiler<'_> {
                         if !def.params.is_empty() {
                             return Err(unsupported(&n));
                         }
-                        items.push(Item::State(format!("&{key}"), def.body, def.ty));
+                        let name = format!("&{key}");
+                        *counts.entry(name.clone()).or_insert(0u32) += 1;
+                        let slot = self.p.globals as u32;
+                        self.p.globals += 1;
+                        items.push(Item::State(slot, name, def.body, def.ty));
                         continue;
                     }
                     *counts.entry(def.name.clone()).or_insert(0u32) += 1;
@@ -261,6 +265,11 @@ impl Compiler<'_> {
         // Forward references to literal values need no runtime cell.
         for item in &items {
             match item {
+                // Functions may precede the cell, but initialization
+                // and publication still happen at the declaration.
+                Item::State(slot, name, ..) if counts[name] == 1 => {
+                    self.bind(name, Src::Global(*slot))
+                }
                 Item::Function(id, def) if counts[&def.name] == 1 => {
                     self.bind(&def.name, Src::Function(*id))
                 }
@@ -290,14 +299,14 @@ impl Compiler<'_> {
         let mut fixed = 0;
         for item in items {
             match item {
-                Item::State(name, body, ty) => {
+                Item::State(slot, name, body, ty) => {
                     let x = self.expr(&body, 0)?;
                     let x = self.cast(x, ty);
                     self.emit(Instr::Open(fixed, x));
-                    let slot = self.p.globals as u32;
-                    self.p.globals += 1;
                     self.emit(Instr::Publish(slot, Src::Local(fixed + 1)));
-                    self.bind(&name, Src::Global(slot));
+                    if counts[&name] > 1 {
+                        self.bind(&name, Src::Global(slot));
+                    }
                     fixed += 1;
                     self.top = fixed;
                 }

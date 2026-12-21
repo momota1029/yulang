@@ -185,3 +185,37 @@ say: collect:
         "enter\nnil\njust 7\n",
     );
 }
+
+#[test]
+fn forward_reads_and_writes_still_publish_the_cell_at_its_declaration() {
+    check(
+        r##"our put() = &x = {say 8; 9}
+our get() = $x
+my $x = {say 0; 1}
+say: get()
+put()
+say: get()"##,
+        "0\n1\n8\n9\n",
+    );
+}
+
+#[test]
+fn the_next_cell_can_read_its_shadowed_initializer() {
+    check(
+        r##"my $x = 2
+my $x = $x + 1
+say: $x"##,
+        "3\n",
+    );
+}
+
+#[test]
+fn an_arm_can_name_the_bundled_operation_before_the_first_send() {
+    check(
+        r##"my decide (x: [nondet] _) = catch x:
+    nondet::branch(), k -> k true + k false
+    v -> v
+say: decide (if nondet::branch(): 3 else: 4)"##,
+        "7\n",
+    );
+}

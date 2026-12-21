@@ -126,7 +126,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn load_control(&mut self, name: &str, site: &Node) -> Check<()> {
+    pub(super) fn load_control(&mut self, name: &str, site: &Node) -> Check<()> {
         if self.operations.contains_key(name) {
             return Ok(());
         }
