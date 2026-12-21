@@ -74,23 +74,39 @@ pub fn run(path: &std::path::Path) -> Result<(), String> {
     std::io::stdout().write_all(&output).map_err(fail)
 }
 
+pub enum Checked {
+    Num(i64),
+    Bit(bool),
+}
+
+// Same checked operations as Fresh.WordMachine.fast. Both arguments are
+// already values. Overflow promotes them without replaying a call.
+#[inline]
+pub fn checked(op: Primitive, x: i64, y: i64) -> Option<Checked> {
+    let n = match op {
+        Primitive::Add => x.checked_add(y),
+        Primitive::Sub => x.checked_sub(y),
+        Primitive::Mul => x.checked_mul(y),
+        Primitive::Less => return Some(Checked::Bit(x < y)),
+        Primitive::Greater => return Some(Checked::Bit(x > y)),
+        Primitive::Eq => return Some(Checked::Bit(x == y)),
+    };
+    n.map(Checked::Num)
+}
+
 pub fn binary(op: Primitive, left: V, right: V) -> Result<V, Stop> {
-    // Same checked operations as Fresh.WordMachine.fast. Both arguments
-    // are already values. Overflow promotes them without replaying a call.
-    if let (V::Small(x), V::Small(y)) = (&left, &right) {
-        let bit = |b| Ok(V::Leaf(Word::Scalar(Value::Bit(b))));
-        let n = match op {
-            Primitive::Add => x.checked_add(*y),
-            Primitive::Sub => x.checked_sub(*y),
-            Primitive::Mul => x.checked_mul(*y),
-            Primitive::Less => return bit(x < y),
-            Primitive::Greater => return bit(x > y),
-            Primitive::Eq => return bit(x == y),
-        };
-        if let Some(n) = n {
-            return Ok(V::Small(n));
-        }
+    if let (V::Small(x), V::Small(y)) = (&left, &right)
+        && let Some(result) = checked(op, *x, *y)
+    {
+        return Ok(match result {
+            Checked::Num(n) => V::Small(n),
+            Checked::Bit(b) => V::Leaf(Word::Scalar(Value::Bit(b))),
+        });
     }
+    general(op, left, right)
+}
+
+pub fn general(op: Primitive, left: V, right: V) -> Result<V, Stop> {
     let unpack = |v| match v {
         V::Small(n) => Ok(Value::Num(n.into())),
         V::Leaf(Word::Scalar(x)) => Ok(x),

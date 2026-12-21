@@ -1,0 +1,8 @@
+our sum f = f 1 + f 4
+our forward g = sum g
+my inc x = x + 1
+my square x = x * x
+my alias = inc
+say (forward inc)
+say (forward square)
+say (forward alias)

@@ -1,3 +1,5 @@
+mod scalar;
+use super::elide::known::Site;
 use super::evidence::{Context, Mode};
 use super::lower::{Action, Entry, Finish};
 use super::{Code, Env, Frame, Job, Op, Stats, Stop, V, Value, Word};
@@ -112,6 +114,14 @@ impl Code<'_> {
                 v
             }
             Op::App(f, arg) => {
+                if let Site::Call { body, scalar } = self.known.at(pc) {
+                    let arg = if scalar {
+                        self.direct(arg, env, fuel)?
+                    } else {
+                        V::Leaf(Word::Unit)
+                    };
+                    return self.specialized(body, arg, fuel);
+                }
                 let function = self.direct(f, env, fuel)?;
                 let value = self.direct(arg, env, fuel)?;
                 let V::Closure(body, closure) = function else {
@@ -124,6 +134,9 @@ impl Code<'_> {
                 )?
             }
             Op::LetE(x, y) => {
+                if let Site::Closed(end) = self.known.at(pc) {
+                    return self.direct(end, env, fuel);
+                }
                 let v = self.direct(x, env, fuel)?;
                 self.direct(y, &Locals::Bind(&v, env), fuel)?
             }

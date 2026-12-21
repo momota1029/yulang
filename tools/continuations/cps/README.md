@@ -19,6 +19,7 @@ tools/continuations/cps/run.sh run tools/continuations/cps/examples/reentry.yu
 tools/continuations/cps/run.sh source-bench
 tools/continuations/cps/run.sh boundary-bench
 tools/continuations/cps/run.sh direct-bench
+tools/continuations/cps/run.sh known-bench
 ```
 
 [差分検査](differential.rs)の比較対象には、未処理の要求が持つ符号付きの保護状態も含む。
@@ -76,9 +77,23 @@ tools/continuations/cps/run.sh direct-bench
 
 `direct-bench` は境界の省略までの `elided`、直接呼出しを加えた `calls`、
 小さい整数を符号付き 64 ビットで渡す `packed` を比較する。
-選択的 CPS のソース変換 `Code::from_input(input, true)` は `packed` を使う。
 算術が範囲を超えたときは評価済みの引数から多倍長演算に移る。
 [差分検査](direct_tests.rs)と[原版を含む比較](../../../notes/verification/2026-12-21-cps-direct.md)を参照。
+
+## 呼出し先の特殊化
+
+[変換器](elide/known.rs)は、直接呼出しと判定した適用のうち、関数と渡すコールバックの
+定義を特定できるものを、関数値を受け取らない命令列に変換する。
+[relay](examples/relay.yu) のようにコールバックを複数の関数へ転送しても、
+[実行器](execute/scalar.rs)は変換済みの命令をたどる。
+[variants](examples/variants.yu) では同じ関数の別名が一つの入口を共有し、
+異なるコールバックは別の入口を使う。実引数の整数値は実行時に渡す。
+
+選択的 CPS のソース変換 `Code::from_input(input, true)` はこの `known` を使う。
+特殊化は関数ごとに四通りまで試みる。条件式で選ばれた関数や、計算で得た値を捕捉する関数など、
+入口を決められないときは `packed` と同じ経路に戻る。
+`known-bench` はこの二方式と原版の実行時間、両方式の変換時間を比較する。
+[差分検査](known_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-known.md)を参照。
 
 ## 呼出規約
 
@@ -117,6 +132,7 @@ tools/continuations/cps/run.sh direct-bench
 - [SourceCalls](../../../lean/Yulang/SourceCalls.lean) は名前の参照、二つのオペランドの評価順と受渡し、保護区間の候補の絞り込みを扱う。
 - [BoundaryElision](../../../lean/Yulang/BoundaryElision.lean) は順次評価と分岐、浅いハンドラの有効区間、他の保護を残した候補選択を扱う。
 - [DirectCalls](../../../lean/Yulang/DirectCalls.lean) はコールバックの効果と深さの合成、直接呼出しの判定条件、借用した束縛と保存する値の一致を扱う。
+- [KnownCalls](../../../lean/Yulang/KnownCalls.lean) はスカラー計算での呼出し先の特殊化と通常の入口との併用を扱う。
 - [Fresh.WordScalar](../../../lean/Fresh/WordScalar.lean) は小さい整数の表現と桁あふれ時の演算を扱う。
 
 Rust の変換器が全ての入力で正しい形状を生成すること、参照カウントによる実装全体との対応は未証明。

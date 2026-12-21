@@ -9,6 +9,7 @@ fn compare(text: &str, expected: &[u8], direct_calls: usize) -> (Stats, Stats) {
     assert_eq!(source::original(&script).unwrap(), expected);
     let previous = Code::with_analysis(&input, true, Analysis::Boundaries);
     let calls = Code::with_analysis(&input, true, Analysis::Calls);
+    let packed = Code::with_analysis(&input, true, Analysis::Packed);
     let direct = Code::from_input(&input, true);
     let guarded = Code::with_analysis(&input, false, Analysis::Guarded);
     assert_eq!(
@@ -48,8 +49,9 @@ fn compare(text: &str, expected: &[u8], direct_calls: usize) -> (Stats, Stats) {
         let reference = run(&guarded);
         let before = run(&previous);
         let unpacked = run(&calls);
+        let baseline = run(&packed);
         let after = run(&direct);
-        for s in [&before, &unpacked, &after] {
+        for s in [&before, &unpacked, &baseline, &after] {
             assert_eq!(s.chosen, reference.chosen);
             assert_eq!(
                 (s.captures, s.resumes),

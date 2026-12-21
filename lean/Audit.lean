@@ -1744,6 +1744,9 @@ run_cmd do
 #print axioms Yulang.DirectCalls.read_shift
 #print axioms Yulang.DirectCalls.borrowed_eq
 #print axioms Yulang.DirectCalls.capture_eq
+#print axioms Yulang.KnownCalls.lower_eq
+#print axioms Yulang.KnownCalls.specialize_eq
+#print axioms Yulang.KnownCalls.mixed_eq
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside

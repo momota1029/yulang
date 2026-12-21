@@ -10,6 +10,10 @@ pub(super) struct Summary {
 }
 
 impl Summary {
+    pub(super) fn is_scalar(self) -> bool {
+        matches!(self.result, Shape::Scalar)
+    }
+
     // Only closed calls may replace an entry shared by all callers.
     // A direct caller can still evaluate a parameterized body directly.
     pub(super) fn direct_height(self) -> Option<u8> {

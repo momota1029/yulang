@@ -15,6 +15,8 @@ mod elision_tests;
 mod evidence;
 mod execute;
 mod fixtures;
+#[cfg(test)]
+mod known_tests;
 mod lower;
 #[cfg(not(test))]
 mod measure;
@@ -156,9 +158,10 @@ fn main() {
         [mode] if mode == "source-bench" => source::bench(),
         [mode] if mode == "boundary-bench" => elision_bench::boundaries(),
         [mode] if mode == "direct-bench" => elision_bench::direct(),
+        [mode] if mode == "known-bench" => elision_bench::known(),
         [mode, file] if mode == "run" => source::run(file.as_ref()),
         _ => {
-            Err("expected bench, source-bench, boundary-bench, direct-bench or run FILE.yu".into())
+            Err("expected bench, source-bench, boundary-bench, direct-bench, known-bench or run FILE.yu".into())
         }
     };
     if let Err(message) = result {

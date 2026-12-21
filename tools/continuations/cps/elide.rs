@@ -3,10 +3,11 @@
 //! a scalar. Its receiver can only invoke the formal on scalar inputs or
 //! resume its own local handlers. All other transfers stay dynamic.
 use super::Op;
-use super::lower::{Action, Block, Entry, Finish, Join};
+use super::lower::{Action, Analysis, Block, Entry, Finish, Join};
 
 mod bindings;
 mod direct;
+pub mod known;
 use bindings::{Binding, resolve};
 
 type Keys = u64;
@@ -16,12 +17,15 @@ pub fn plan(
     blocks: &mut [Block],
     joins: &mut Vec<Join>,
     parents: &[u8],
-    calls: bool,
-) {
+    analysis: Analysis,
+    selective: bool,
+) -> known::Plan {
     // One scope per use. Never pick one of several environments for a shared cell.
-    if parents.iter().any(|&n| n > 1) {
-        return;
+    if analysis == Analysis::Guarded || parents.iter().any(|&n| n > 1) {
+        return known::Plan::default();
     }
+    let calls = selective && analysis != Analysis::Boundaries;
+    let mut has_direct_call = false;
     let refs = resolve(source, blocks);
     let mut facts = Vec::with_capacity(source.len());
     let mut summaries = calls.then(|| Vec::with_capacity(source.len()));
@@ -41,12 +45,18 @@ pub fn plan(
                 &mut kept,
                 summary.and_then(direct::Summary::direct_height),
             );
+            has_direct_call |=
+                matches!(op, Op::App(..)) && matches!(blocks[pc].entry, Entry::Direct);
         }
         facts.push(fact);
     }
-    if calls {
+    if let Some(summaries) = summaries {
         joins.truncate(kept);
+        if analysis == Analysis::Known && has_direct_call {
+            return known::Plan::build(source, blocks, &refs, &summaries);
+        }
     }
+    known::Plan::default()
 }
 
 // May sets share their last bit. It must never certify a send to

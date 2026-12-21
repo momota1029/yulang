@@ -2,11 +2,11 @@
 set -eu
 case "${1:-test}" in
   test) flags=(--test); name=cps-tests; if (( $# )); then shift; fi ;;
-  bench|source-bench|boundary-bench|direct-bench) flags=(-O); name=cps-bench ;;
+  bench|source-bench|boundary-bench|known-bench|direct-bench) flags=(-O); name=cps-bench ;;
   run) flags=(-O); name=cps-run
        if (( $# != 2 )); then echo 'usage: run.sh run FILE.yu' >&2; exit 2; fi
        if [[ $2 != /* ]]; then set -- run "$PWD/$2"; fi ;;
-  *) echo 'usage: run.sh [test|bench|source-bench|boundary-bench|direct-bench|run FILE.yu]' >&2; exit 2 ;;
+  *) echo 'usage: run.sh [test|bench|source-bench|boundary-bench|known-bench|direct-bench|run FILE.yu]' >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/../../.."
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}

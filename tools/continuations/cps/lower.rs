@@ -11,6 +11,7 @@ pub struct Code<'a> {
     pub keys: Vec<Key>,
     pub directory: route::Directory,
     pub small_ints: bool,
+    pub known: super::elide::known::Plan,
 }
 
 const DIRECT_LIMIT: u8 = 32;
@@ -21,6 +22,7 @@ pub enum Analysis {
     Boundaries,
     Calls,
     Packed,
+    Known,
 }
 
 pub struct Block {
@@ -125,7 +127,7 @@ impl<'a> Code<'a> {
     }
 
     pub fn from_input(input: &'a Input, selective: bool) -> Self {
-        Self::with_analysis(input, selective, Analysis::Packed)
+        Self::with_analysis(input, selective, Analysis::Known)
     }
 
     pub fn with_analysis(input: &'a Input, selective: bool, analysis: Analysis) -> Self {
@@ -240,19 +242,19 @@ impl<'a> Code<'a> {
             });
         }
         debug_assert!(binaries.next().is_none());
-        if analysis != Analysis::Guarded {
-            super::elide::plan(
-                source,
-                &mut blocks,
-                &mut joins,
-                &parents,
-                selective && matches!(analysis, Analysis::Calls | Analysis::Packed),
-            );
-        }
+        let known = super::elide::plan(
+            source,
+            &mut blocks,
+            &mut joins,
+            &parents,
+            analysis,
+            selective,
+        );
         let directory = route::plan(&blocks, &mut joins, keys.len(), &parents);
         Self {
             directory,
-            small_ints: selective && analysis == Analysis::Packed,
+            known,
+            small_ints: selective && matches!(analysis, Analysis::Packed | Analysis::Known),
             source,
             blocks,
             joins,

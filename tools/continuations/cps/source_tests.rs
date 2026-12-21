@@ -15,6 +15,7 @@ fn check(text: &str, expected: &[u8], captures: usize, resumes: usize) {
         for code in [
             Code::from_input(&input, selective),
             Code::with_analysis(&input, selective, Analysis::Calls),
+            Code::with_analysis(&input, selective, Analysis::Packed),
             Code::with_analysis(&input, selective, Analysis::Guarded),
         ] {
             for mode in Mode::ALL {

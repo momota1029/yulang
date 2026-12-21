@@ -34,6 +34,20 @@ pub fn direct() -> Result<(), String> {
     )
 }
 
+pub fn known() -> Result<(), String> {
+    run::<3, 2>(
+        [Packed, Known],
+        &[
+            ("relay", include_str!("examples/relay.yu")),
+            ("variants", include_str!("examples/variants.yu")),
+            ("mixed", include_str!("examples/mixed.yu")),
+            ("payload", include_str!("examples/payload.yu")),
+            ("repeated", include_str!("examples/repeated.yu")),
+            ("escape", include_str!("examples/escape.yu")),
+        ],
+    )
+}
+
 fn run<const SAMPLES: usize, const N: usize>(
     passes: [Analysis; N],
     cases: &[(&str, &str)],
@@ -45,6 +59,7 @@ fn run<const SAMPLES: usize, const N: usize>(
         Boundaries => "elided",
         Calls => "calls",
         Packed => "packed",
+        Known => "known",
     });
     let with_script = passes.contains(&Packed);
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
@@ -62,6 +77,9 @@ fn run<const SAMPLES: usize, const N: usize>(
             "{name} cells={} batch={BATCH} builds={BUILDS} samples={SAMPLES}",
             code[0].source.len()
         );
+        if let Some(i) = passes.iter().position(|p| *p == Known) {
+            println!("  known nodes={}", code[i].known.nodes.len());
+        }
         for round in 0..=SAMPLES {
             for j in 0..N {
                 let i = (round + j) % N;
