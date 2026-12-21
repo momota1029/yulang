@@ -299,7 +299,16 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
             3,
         )
     });
-    for (source, value, exits) in conditional.into_iter().chain(cases) {
+    let tuple_cases = [("0", "1"), ("2", "5")].map(|(n, value)| {
+        (
+            format!(
+                "my n = {n} + 0\nsub:\n    say 8\n    ((case (n,0): (0,_) -> return 1, _ -> return 5), {{say 99; 9}})"
+            ),
+            value,
+            2,
+        )
+    });
+    for (source, value, exits) in conditional.into_iter().chain(cases).chain(tuple_cases) {
         CUTS.set(Some(Vec::new()));
         let script = prelude
             .compile_script(source.clone().into())

@@ -447,6 +447,13 @@ impl<'lib> Source<'_, 'lib> {
         context: Option<&HashMap<String, Id>>,
         typed: bool,
     ) -> Option<Option<Key>> {
+        let fixed_arity = self.g.products.get(&value).and_then(|fields| {
+            (typed
+                && !fields.is_empty()
+                && (0..fields.len()).all(|i| fields.contains_key(&Field::Index(i))))
+            .then_some(fields.len())
+        });
+        let mut tuple_completion = fixed_arity.is_some();
         let mut covered = false;
         let mut final_binder = false;
         let mut exit = None;
@@ -470,6 +477,7 @@ impl<'lib> Source<'_, 'lib> {
                 })
             {
                 structured = true;
+                tuple_completion = false;
                 let mut joined = None;
                 let mut total = false;
                 for (tuple, aliases) in choices {
@@ -495,6 +503,16 @@ impl<'lib> Source<'_, 'lib> {
                 || self.constructor_pattern(node)?.is_some()
             {
                 structured = true;
+                // Only the already known positional tuple and plain scalar
+                // tests use this completion path.
+                tuple_completion &= one(&pattern::ungroup(node), K::ParenthesizedPattern)
+                    .is_ok_and(|head| {
+                        syntax::comma(&head)
+                            && Some(head.children().count()) == fixed_arity
+                            && head
+                                .children()
+                                .all(|child| Pattern::read(self.d.types_at(&child), &child).is_ok())
+                    });
                 let mode = if arms.len() == 1 && arm.guard.is_none() {
                     packets::Mode::Sole
                 } else {
@@ -509,6 +527,7 @@ impl<'lib> Source<'_, 'lib> {
                     self.payload_part(node, value, &mut frame)?
                 };
                 if frame.impossible {
+                    tuple_completion = false;
                     continue;
                 }
                 covered |= total && arm.guard.is_none();
@@ -531,7 +550,7 @@ impl<'lib> Source<'_, 'lib> {
                 };
                 let total = self.constrain_pattern(&pat, value);
                 covered |= total && arm.guard.is_none();
-                // A final unguarded binder gives the scalar caller an
+                // A final unguarded binder gives the caller an
                 // actual fallback, not an unreachable unmatched edge.
                 final_binder = i + 1 == arms.len()
                     && total
@@ -546,7 +565,7 @@ impl<'lib> Source<'_, 'lib> {
             if let Some(guard) = &arm.guard {
                 nested.test_expression(now, guard)?;
             }
-            let collect_exit = typed && !structured;
+            let collect_exit = typed && (!structured || tuple_completion);
             let (v, arm_exit) = if arms.len() > 1 {
                 nested.branch_value(&arm.body, now, &mut join, collect_exit)?
             } else if collect_exit {
@@ -580,11 +599,13 @@ impl<'lib> Source<'_, 'lib> {
                 }
             }
         }
-        Some(if typed && !structured && final_binder {
-            exit
-        } else {
-            None
-        })
+        Some(
+            if typed && (!structured || tuple_completion) && final_binder {
+                exit
+            } else {
+                None
+            },
+        )
     }
 
     fn direct_catch_permission(&self, target: &Node) -> Option<&Permission> {

@@ -1972,6 +1972,15 @@ assert.deepEqual(caseExit.types, [["pick", "int -> [out] int"]]);
 assert.deepEqual(caseExit.roots, ["(1, 2, 5)"]);
 assert.equal(caseExit.stdout, "8\n8\n8\n");
 
+const tupleCaseExit = run(`pub pick(n:int) = sub:
+    say 8
+    ((case (n,0): (0,_) -> return 1, _ -> return 5), {say 99; 9})
+(pick 0, pick 2)`);
+assert.equal(tupleCaseExit.error, null);
+assert.deepEqual(tupleCaseExit.types, [["pick", "int -> [out] int"]]);
+assert.deepEqual(tupleCaseExit.roots, ["(1, 5)"]);
+assert.equal(tupleCaseExit.stdout, "8\n8\n");
+
 // A bare return sends the same unit to the same sub as return ().
 const unitReturn = `pub first() = sub:
     RETURN

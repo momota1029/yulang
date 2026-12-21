@@ -536,7 +536,10 @@ impl Driver<'_> {
             if arms.peek().is_none()
                 && total
                 && guard.is_none()
-                && matches!(subject, Data::Scalar(..) | Data::Inferred(..))
+                && (matches!(subject, Data::Scalar(..) | Data::Inferred(..))
+                    || matches!(subject, Data::Tuple(_))
+                        && Pattern::read(self.types_at(&pat), &pat)
+                            .is_ok_and(|p| matches!(p.choices.as_slice(), [Atom::Bind(_)])))
                 && matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(true))))
             {
                 // The caller has a real fallback. Do not emit a false
