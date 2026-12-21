@@ -456,7 +456,37 @@ impl<'lib> Source<'_, 'lib> {
             let node = arm.pattern.as_ref()?;
             let mut env = context.cloned().unwrap_or_default();
             let tuple_alias = tuple_with_alias(node);
-            if tuple_alias.is_some()
+            if let Some(choices) = typed
+                .then(|| self.d.scalar_tuple_choices(node))
+                .flatten()
+                .filter(|choices| {
+                    self.g.products.get(&value).is_none_or(|fields| {
+                        fields.len() == choices[0].0.children().count()
+                            && fields.keys().all(|field| matches!(field, Field::Index(_)))
+                    })
+                })
+            {
+                structured = true;
+                let mut joined = None;
+                let mut total = false;
+                for (tuple, aliases) in choices {
+                    let mut frame =
+                        packets::Frame::new(env.clone(), now, position, packets::Mode::Collective);
+                    total |= self.tuple_case_part(&tuple, aliases, node, value, &mut frame)?;
+                    if let Some(previous) = &mut joined {
+                        self.join_case_choices(previous, frame, node)?;
+                    } else {
+                        joined = Some(frame);
+                    }
+                }
+                covered |= total && arm.guard.is_none();
+                if !covered {
+                    candidates.add(node, Vec::new(), arm.guard.is_some());
+                }
+                // Only the selected alternative supplies bindings, but the
+                // same source guard and body must typecheck for all of them.
+                env = joined?.scope;
+            } else if tuple_alias.is_some()
                 || structured_pattern(node)
                 || typed && unit_value_pattern(node)
                 || self.constructor_pattern(node)?.is_some()

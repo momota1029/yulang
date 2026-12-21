@@ -25,6 +25,7 @@ pub(in super::super) struct Candidates {
     arms: Vec<(Node, bool)>,
     known_tags: bool,
     case_payload_annotations: bool,
+    scalar_tuple_choices: bool,
     // Offsets are local to one match. Specialization can supply a
     // record where a field is already known to be absent.
     optional: HashMap<u32, Missing>,
@@ -34,6 +35,7 @@ impl Candidates {
     pub(in super::super) fn value_arms(case_payload_annotations: bool) -> Self {
         Self {
             case_payload_annotations,
+            scalar_tuple_choices: case_payload_annotations,
             ..Self::default()
         }
     }
@@ -44,6 +46,13 @@ impl Candidates {
         Self {
             known_tags: true,
             ..Self::default()
+        }
+    }
+
+    pub(in super::super) fn caller_case(tuple_subject: bool) -> Self {
+        Self {
+            scalar_tuple_choices: tuple_subject,
+            ..Self::matching_tags()
         }
     }
 
@@ -84,6 +93,14 @@ impl Candidates {
                 &mut row,
                 self.case_payload_annotations,
             )? {
+                if self.scalar_tuple_choices
+                    && !guarded
+                    && let Some(alternatives) = collect::tuple_choice(d, &arm)?
+                {
+                    // Alternatives are rows of the same source arm,
+                    // not additional arms for inferring field presence.
+                    rows.extend(alternatives);
+                }
                 continue;
             }
             if self.known_tags {

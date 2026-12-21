@@ -1908,6 +1908,17 @@ pub pick(p:${record}) =
     assert.deepEqual(result.roots, ["(0, 41)"]);
 }
 
+const crossedTupleCoverage = `pub classify(a:bool,b:bool) = case (a,b):
+    (true,true)|(false,false) -> 1
+    (true,false)|(false,true) -> 2
+(classify(true,false),classify(false,false))`;
+const crossedTuple = run(crossedTupleCoverage);
+assert.equal(crossedTuple.error, null);
+assert.deepEqual(crossedTuple.types, [["classify", "bool -> bool -> int"]]);
+assert.deepEqual(crossedTuple.roots, ["(2, 1)"]);
+const guardedTuple = crossedTupleCoverage.replace("(false,false) -> 1", "(false,false) if true -> 1");
+assert.equal(run(guardedTuple).error?.message, "NonExhaustiveCase");
+
 // A bare return sends the same unit to the same sub as return ().
 const unitReturn = `pub first() = sub:
     RETURN

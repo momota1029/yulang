@@ -452,7 +452,7 @@ impl Driver<'_> {
             None
         };
         let is_list = lists::pattern::uses_list(block);
-        let mut candidates = Candidates::matching_tags();
+        let mut candidates = Candidates::caller_case(matches!(subject, Data::Tuple(_)));
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
             let (pat, guard, body) = control::case_arm(&arm)?;
             let mut local = env.clone();
@@ -622,6 +622,40 @@ impl Driver<'_> {
             result.total = p.covers_alternatives(pat);
         }
         Ok(result)
+    }
+
+    // Recognize the plain scalar-tuple fragment without changing the
+    // graph. Defaults, nested products, and nominal tags need their own
+    // choice-sensitive obligations and stay on the existing path.
+    pub(super) fn scalar_tuple_choices(&self, pat: &Node) -> Option<Vec<(Node, Vec<String>)>> {
+        let pattern = ungroup(pat);
+        if pattern.first_child()?.kind() != K::ParenthesizedPattern {
+            return None;
+        }
+        let choices = alternatives(&pattern).ok()?;
+        if choices.len() < 2 {
+            return None;
+        }
+        let arity = choices[0].0.children().count();
+        choices
+            .iter()
+            .all(|(head, _)| {
+                head.kind() == K::ParenthesizedPattern
+                    && product::comma(head)
+                    && head.children().count() == arity
+                    && head.children().all(|child| {
+                        let types = self.types_at(&child);
+                        // A visible constructor is not a binder. Agree
+                        // with both of the existing scalar readers before
+                        // choosing this path.
+                        Pattern::read(types, &child).is_ok()
+                            && (std::ptr::eq(types, &self.types)
+                                || Pattern::read(&self.types, &child).is_ok())
+                            && (std::ptr::eq(types, self.lib.exports.as_ref())
+                                || Pattern::read(&self.lib.exports, &child).is_ok())
+                    })
+            })
+            .then_some(choices)
     }
 
     // Guard and body are outside the selection. After a choice succeeds

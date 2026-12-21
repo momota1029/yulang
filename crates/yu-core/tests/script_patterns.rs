@@ -936,3 +936,106 @@ my g = make()
     );
     assert_eq!(run(src), (vec!["(0, 0)".into()], String::new()));
 }
+
+#[test]
+fn tuple_or_coverage_preserves_correlations_between_columns() {
+    let source = "my f(a:bool,b:bool) = case (a,b):
+    ((true,true)|(false,false)) -> 1
+    (true,false)|(false,true) -> 2
+(f(true,true),f(true,false),f(false,true),f(false,false))";
+    assert_eq!(run(source).0, ["(1, 2, 2, 1)"]);
+
+    let source = "my f(a:int,b:bool) = case (a,b):
+    (..-1,true)|(0..,false) -> 1
+    (..-1,false)|(0..,true) -> 2
+(f(-1,true),f(0,false),f(-1,false),f(0,true))";
+    assert_eq!(run(source).0, ["(1, 1, 2, 2)"]);
+
+    for source in [
+        "my f(a:bool,b:bool) = case (a,b): (true,true)|(false,false) -> 1
+f(true,true)",
+        "my f(a:bool,b:bool) = case (a,b):
+    (true,true)|(false,false) if true -> 1
+    (true,false)|(false,true) -> 2
+f(true,true)",
+    ] {
+        assert_eq!(
+            compile(source).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn tuple_or_coverage_does_not_retry_a_guard_or_rebind_its_names() {
+    let source = "my f(a:bool,b:bool) = case (a,b):
+    (true,x)|(x,true) if ({say x; false}) -> 1
+    (true,true)|(false,false) -> 2
+    (true,false)|(false,true) -> 3
+(f(true,false),f(false,true),f(false,false),f(true,true))";
+    assert_eq!(
+        run(source),
+        (vec!["(3, 3, 2, 2)".into()], "false\nfalse\ntrue\n".into())
+    );
+}
+
+#[test]
+fn tuple_or_publishes_the_scheme_for_the_joined_bindings() {
+    let source = "pub pick(a,b) = case (a,b):
+    (true,x)|(x,true) if x -> true
+    _ -> false
+(pick(true,false),pick(true,true))";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("pick".into(), Some("bool -> bool -> bool".into()))]
+    );
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["(false, true)"]);
+
+    let source = "pub classify(a,b) = case (a,b):
+    (true,true)|(false,false) -> 1
+    (true,false)|(false,true) -> 2
+(classify(true,false),classify(false,false))";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("classify".into(), Some("bool -> bool -> int".into()))]
+    );
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["(2, 1)"]);
+}
+
+#[test]
+fn tuple_or_joins_heterogeneous_binders_before_a_guard_or_body() {
+    let grouped = "pub pick(a,b) = case (a,b):
+    (true,x)|(x,0) -> x
+    _ -> false
+(pick(true,5),pick(false,0),pick(false,7))";
+    let separate = grouped.replace("(true,x)|(x,0) -> x", "(true,x) -> x\n    (x,0) -> x");
+    let prelude = Prelude::standard().unwrap();
+    let (script, grouped_types) = prelude.inspect_script(grouped.into()).unwrap();
+    let (_, separate_types) = prelude.inspect_script(separate.into()).unwrap();
+    assert_eq!(grouped_types, separate_types);
+    assert_eq!(
+        grouped_types,
+        [(
+            "pick".into(),
+            Some("('a & bool) -> ('b & int) -> ('a | 'b | bool)".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        ["(5, false, false)"]
+    );
+    let dead = "pub pick(a:bool,b:int) = case (a,b):
+    (true,x)|(x,0) if x -> true
+    _ -> false
+0";
+    assert_eq!(compile(dead).err().unwrap().cause, Cause::InconsistentTypes);
+}

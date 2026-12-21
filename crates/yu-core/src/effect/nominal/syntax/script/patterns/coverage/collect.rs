@@ -75,14 +75,7 @@ pub(super) fn tests(
                 return Ok(true);
             }
             K::ParenthesizedPattern if product::comma(&head) => {
-                for (i, child) in head.children().enumerate() {
-                    path.push(Field::Index(i));
-                    if !tests(d, &child, path, row, false)? {
-                        return Ok(false);
-                    }
-                    path.pop();
-                }
-                return Ok(true);
+                return tuple_tests(d, &head, path, row);
             }
             K::RecordPattern => {
                 for field in head.children() {
@@ -124,8 +117,8 @@ pub(super) fn tests(
             _ => {}
         }
     }
-    // Whole-product disjunctions and string rules cannot certify a
-    // column of scalar choices here.
+    // A tuple choice needs separate correlated rows; it is not a
+    // column of scalar choices. String rules are not scalar tests.
     let Ok(p) = Pattern::read(&d.types, pat) else {
         return Ok(false);
     };
@@ -133,6 +126,53 @@ pub(super) fn tests(
         row.push(Test::new(path, Some(p)));
     }
     Ok(true)
+}
+
+fn tuple_tests(
+    d: &Driver<'_>,
+    tuple: &Node,
+    path: &mut Vec<Field>,
+    row: &mut Vec<Test>,
+) -> Check<bool> {
+    for (i, child) in tuple.children().enumerate() {
+        path.push(Field::Index(i));
+        let success = tests(d, &child, path, row, false)?;
+        path.pop();
+        if !success {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+// Split an explicit choice of scalar tuples into one conjunction per
+// alternative. Scalar choices *within* a component stay in its column;
+// taking their Cartesian product would be both unnecessary and expensive.
+// Record presence and constructor tags require their own accounting.
+pub(super) fn tuple_choice(d: &Driver<'_>, pat: &Node) -> Check<Option<Vec<Vec<Test>>>> {
+    let Some(choices) = d.scalar_tuple_choices(pat) else {
+        return Ok(None);
+    };
+    let mut rows = Vec::with_capacity(choices.len());
+    for (head, _) in choices {
+        let mut row = Vec::new();
+        if !tuple_tests(d, &head, &mut Vec::new(), &mut row)?
+            || row.iter().any(|test| {
+                !test
+                    .path
+                    .iter()
+                    .all(|field| matches!(field, Field::Index(_)))
+            })
+        {
+            return Ok(None);
+        }
+        row.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        if row.windows(2).any(|pair| pair[0].path == pair[1].path) {
+            return Ok(None);
+        }
+        rows.push(row);
+    }
+    Ok(Some(rows))
 }
 
 impl Test {
