@@ -309,3 +309,41 @@ say (ends (note "ab") (note "b"))"##,
         "ab\nb\ntrue\n",
     );
 }
+
+#[test]
+fn a_saturated_strict_chain_passes_one_window_to_an_arbitrary_body() {
+    let t = check(
+        r#"my last x y = {say (x,y); x-y}
+my unwrap x y = last x y
+my relay x y = unwrap x y
+say (relay 7 3)"#,
+        "(7, 3)\n4\n",
+    );
+    assert_eq!((t.calls, t.strict_calls), (1, 1));
+    let t = check(
+        r#"act flip:
+    our next: () -> bool
+my run x y = if flip::next(): x else: y
+my relay x y = run x y
+say: catch relay "a" "b":
+    flip::next(), k -> k true + k false"#,
+        "ab\n",
+    );
+    assert_eq!(t.resumes, 2);
+    assert!(t.strict_calls > 0);
+    let t = check(
+        r#"my at x f = f x
+my wrap x f = at x f
+say: wrap 7 (\n -> n+1)"#,
+        "8\n",
+    );
+    assert_eq!(t.strict_calls, 0);
+    check(
+        r#"my body x y = (x,y)
+my f x y = body x y
+my pair = f 4
+say (pair 5)
+say: f 7 8"#,
+        "(4, 5)\n(7, 8)\n",
+    );
+}

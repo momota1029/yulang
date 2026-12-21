@@ -452,6 +452,7 @@ impl Compiler<'_> {
             records,
             grants,
             charged: false,
+            strict: None,
             depth: Depth::Closed,
             group: 0,
             erased: 0,

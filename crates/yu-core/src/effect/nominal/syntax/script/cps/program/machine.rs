@@ -383,6 +383,40 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     tail,
                     edge,
                 } => {
+                    if let Src::Function(id) = function
+                        && edge == Edge::Ordinary
+                        && let f = &self.p.functions[id as usize]
+                        && let Some(target) = f.strict
+                        && f.arity == args.count as usize
+                        && self.used <= self.depth
+                        && self.calls.last().is_none_or(|r| r.root != SCALAR)
+                    {
+                        match *args.slice(self.p) {
+                            [x] => {
+                                let x = self.consume(x)?;
+                                self.strict(dest, id, target, [x], tail)?;
+                            }
+                            [x, y] => {
+                                let xs = [self.consume(x)?, self.consume(y)?];
+                                self.strict(dest, id, target, xs, tail)?;
+                            }
+                            [x, y, z] => {
+                                let xs = [self.consume(x)?, self.consume(y)?, self.consume(z)?];
+                                self.strict(dest, id, target, xs, tail)?;
+                            }
+                            [x, y, z, w] => {
+                                let xs = [
+                                    self.consume(x)?,
+                                    self.consume(y)?,
+                                    self.consume(z)?,
+                                    self.consume(w)?,
+                                ];
+                                self.strict(dest, id, target, xs, tail)?;
+                            }
+                            _ => unreachable!("strict arity"),
+                        }
+                        continue;
+                    }
                     let callee = self.read(function)?;
                     self.call(dest, callee, args, CallMode { tail, edge })?;
                 }

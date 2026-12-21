@@ -85,6 +85,63 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
+    // An ordinary, saturated strict call with no protection or depth
+    // charge writes directly into the destination window. Snapshot
+    // every actual first, including those already inside that window.
+    pub(super) fn strict<const N: usize>(
+        &mut self,
+        dest: u32,
+        function: u32,
+        target: u32,
+        args: [V; N],
+        tail: bool,
+    ) -> Run<()> {
+        if args.iter().any(V::mobile) {
+            // The original function may install guards that would be
+            // lost by skipping even an identity forwarding stage.
+            let start = self.regs.len();
+            self.regs.push(V::Unit);
+            self.regs.extend(args);
+            return self.enter(
+                dest,
+                V::Function(function),
+                function,
+                start,
+                self.boundaries,
+                CallMode {
+                    tail,
+                    edge: Edge::Ordinary,
+                },
+            );
+        }
+        if TRACE {
+            self.report.calls += 1;
+            self.report.strict_calls += 1;
+            self.report.tails += usize::from(tail);
+        }
+        let local = (self.activation + 1, 0);
+        if tail {
+            let frame = self.calls.last_mut().ok_or(Invalid)?;
+            frame.root = target;
+            frame.local = local;
+        } else {
+            self.calls.push(Return {
+                pc: self.pc,
+                width: dest,
+                root: target,
+                cost: 0,
+                boundaries: 0,
+                local,
+            });
+            self.base += dest as usize;
+        }
+        self.regs.truncate(self.base);
+        self.regs.push(V::Function(target));
+        self.regs.extend(args);
+        self.pc = self.p.functions[target as usize].pc;
+        Ok(())
+    }
+
     pub(super) fn call(&mut self, dest: u32, mut f: V, args: Args, mode: CallMode) -> Run<()> {
         let tail = mode.tail;
         let start = self.regs.len();

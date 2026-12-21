@@ -106,6 +106,8 @@ pub struct Report {
     pub direct: usize,
     /// Saturated calls consuming their inputs in the caller's window.
     pub primitives: usize,
+    /// Strict calls writing an unprotected window directly.
+    pub strict_calls: usize,
     /// Transfers at the first instruction requiring general values.
     pub expansions: usize,
     pub tails: usize,
@@ -252,6 +254,7 @@ struct Function {
     delayed: u64,
     records: u64,
     charged: bool,
+    strict: Option<u32>,
     group: usize,
     depth: Depth,
     erased: u64,

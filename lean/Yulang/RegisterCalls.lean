@@ -682,6 +682,23 @@ theorem forward_primitive (caller args : List α) (wrapper callee : α)
     rw [size, List.drop_left]
   simp only [window]
 
+-- An arbitrary claim about the arguments, including the trace of
+-- the final body, is invariant under any number of strict forwarders.
+def throughWindows (live : List α) (args : List α) : List α → List α
+  | [] => args
+  | f :: fs => throughWindows live
+      (((live ++ [f]) ++ args).drop (live.length + 1)) fs
+
+theorem through_windows (live args wrappers : List α) (run : List α → β) :
+    run (throughWindows live args wrappers) = run args := by
+  induction wrappers with
+  | nil => rfl
+  | cons f fs ih =>
+    have slot : ((live ++ [f]) ++ args).drop (live.length + 1) = args := by
+      have size : live.length + 1 = (live ++ [f]).length := by simp
+      rw [size, List.drop_left]
+    rw [throughWindows, slot, ih]
+
 -- §2.1. A member of a recursive group is a code label and an
 -- environment. Appending free variables of later members preserves
 -- every earlier slot, even after changing labels and resuming it.

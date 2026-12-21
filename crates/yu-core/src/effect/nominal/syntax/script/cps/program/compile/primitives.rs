@@ -1,4 +1,4 @@
-//! Eliminate register windows for fully applied primitive calls. The
+//! Select strict calls and fully applied primitive operations. The
 //! forwarding relation has at most one successor per function. Removing
 //! each link on the first visit also ends a path that enters a cycle.
 use super::*;
@@ -43,12 +43,15 @@ fn transparent(p: &Program, f: &Function, op: Builtin) -> bool {
 }
 
 pub(super) fn select(p: &mut Program) {
-    if !p
-        .functions
-        .iter()
-        .any(|f| matches!(f.entry, Entry::Primitive(_)))
-    {
-        return;
+    for (id, f) in p.functions.iter_mut().enumerate() {
+        if (1..=4).contains(&f.arity)
+            && matches!(f.entry, Entry::Code)
+            && !f.charged
+            && f.delayed | f.erased == 0
+            && matches!(f.depth, Depth::Closed | Depth::Open(_))
+        {
+            f.strict = Some(id as u32);
+        }
     }
     let mut targets = p
         .functions
@@ -70,11 +73,18 @@ pub(super) fn select(p: &mut Program) {
             id = next;
         }
         let mut target = targets[id];
+        let mut strict = p.functions[id].strict;
         while let Some(i) = path.pop() {
             target = target
                 .filter(|&(op, _)| transparent(p, &p.functions[i], op))
                 .map(|(op, depth)| (op, depth + 1));
             targets[i] = target;
+            // RegisterCalls.through_windows. Keep the original entry
+            // for partial, protected and depth-counted applications.
+            if let Some(entry) = &mut p.functions[i].strict {
+                *entry = strict.unwrap_or(*entry);
+            }
+            strict = p.functions[i].strict;
         }
     }
     // Keep the original entries for partial applications and values
