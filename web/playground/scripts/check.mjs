@@ -1305,6 +1305,30 @@ const wrongNumericWrite = run(localNumericWrite.replace("; 2}", "; false}"));
 assert.equal(wrongNumericWrite.error.message, "InconsistentTypes");
 assert.equal(wrongNumericWrite.stdout, "");
 
+// The module prepass must not evaluate either reference sigil as a literal.
+const referenceInitializers = `my $state = 1
+my before = $state
+my location = &state
+&state = 42
+(before, location.get())`;
+const referenceRead = run(referenceInitializers);
+assert.equal(referenceRead.error, null);
+assert.deepEqual(referenceRead.roots, ["()", "(1, 42)"]);
+const nextValue = referenceInitializers.indexOf("42");
+const referenceEdit = JSON.parse(playground.run_edit(nextValue, nextValue + 2, "17"));
+const referenceFresh = JSON.parse(new Playground().run(referenceInitializers.replace("42", "17")));
+assert.equal(referenceEdit.error, null);
+assert.deepEqual(referenceEdit.roots, ["()", "(1, 17)"]);
+assert.deepEqual(referenceEdit.roots, referenceFresh.roots);
+assert.deepEqual(referenceEdit.types, referenceFresh.types);
+assert.equal(referenceEdit.stdout, referenceFresh.stdout);
+
+const orderedRead = run("my before = $state\nmy $state = 1\nbefore");
+const orderedStart = "my before = ".length;
+assert.equal(orderedRead.error.message, 'BeforeInitialization("$state")');
+assert.equal(orderedRead.error.start, orderedStart);
+assert.equal(orderedRead.error.end, orderedStart + "$state".length);
+
 // Each reinstallation captures a new handler payload. Writing it to a float
 // location converts the value already evaluated by the right-hand side.
 const capturedNumericWrite = String.raw`act feed:

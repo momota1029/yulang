@@ -345,6 +345,17 @@ impl Driver<'_> {
         let Ok(rhs) = strip(&single(&body)?) else {
             return Ok(None);
         };
+        // A reference expression is not a name-shaped literal. Leave
+        // its lookup and any read effect or snapshot to the ordered path.
+        if let Ok(reference) = one(&rhs, K::IdentifierExpression) {
+            let mut spelling = tokens(&reference);
+            if let (Some(token), None) = (spelling.next(), spelling.next())
+                && token.kind() == K::SigilIdentifier
+                && (token.text().starts_with('$') || references::key(&reference).is_some())
+            {
+                return Ok(None);
+            }
+        }
         names.sort_unstable();
         Ok(self.lib.forward(&rhs)?.map(|v| (names, Data::literal(v))))
     }

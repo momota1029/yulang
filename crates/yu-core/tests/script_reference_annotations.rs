@@ -922,3 +922,94 @@ example(true)"#;
         assert_eq!(stdout, b"init\ninit\nwrite\n");
     }
 }
+
+#[test]
+fn module_initializers_bind_reference_reads_as_ordered_values() {
+    let lib = Prelude::standard().unwrap();
+    for (source, expected) in [
+        (
+            "my $r = 1
+my old = $r
+&r = 42
+(old, $r)",
+            &["()", "(1, 42)"][..],
+        ),
+        (
+            "my $r = 1
+my snapshot = $r
+my alias = &r
+&r = 42
+(snapshot, alias.get())",
+            &["()", "(1, 42)"][..],
+        ),
+        (
+            "our read() = later
+our later = true
+read()",
+            &["true"][..],
+        ),
+        (
+            "my $r = {part:{x:1,y:2},}
+my old = ($r)
+&r.part.x = 42
+(old.part.x, $r.part.x, $r.part.y)",
+            &["()", "(1, 42, 2)"][..],
+        ),
+        (
+            "struct point {x:int,y:int}
+my $r = point {x:1,y:2}
+my old = $r
+&r.x = 42
+(old.x, $r.x, $r.y)",
+            &["()", "(1, 42, 2)"][..],
+        ),
+        (
+            "my $r = (1, 2)
+my old = $r
+&r = (42, 2)
+(old, $r)",
+            &["()", "((1, 2), (42, 2))"][..],
+        ),
+        (
+            "{
+    my $r = {x:1,}
+    my before = $r
+    &r.x = 42
+    (before.x, $r.x)
+}",
+            &["(1, 42)"][..],
+        ),
+    ] {
+        let (script, _) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(
+            script.run(&mut Vec::new(), 100).unwrap(),
+            expected,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_reference_read_is_not_a_literal_or_a_value_name() {
+    let lib = Prelude::standard().unwrap();
+    for (source, cause, reference) in [
+        (
+            "my old = $missing",
+            Cause::Unknown("$missing".into()),
+            "$missing",
+        ),
+        (
+            "my old = $x\nmy $x = 1",
+            Cause::BeforeInitialization("$x".into()),
+            "$x",
+        ),
+    ] {
+        for diagnostic in [
+            lib.compile_script(source.into()).err().unwrap(),
+            lib.inspect_script(source.into()).err().unwrap(),
+        ] {
+            assert_eq!(diagnostic.cause, cause);
+            assert_eq!(&source[diagnostic.range], reference);
+        }
+    }
+}
