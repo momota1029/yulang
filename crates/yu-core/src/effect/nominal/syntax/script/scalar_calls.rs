@@ -50,7 +50,15 @@ enum Code {
 impl Driver<'_> {
     pub(super) fn scalar_call(&mut self, f: &Definition, local: &mut Env) -> Action {
         let ordinary = Action::Compile(None);
-        if !f.module_binding
+        // A local helper can be instantiated in several outer calls.
+        // Admit only definitions with no free names or lifted dictionaries.
+        // The parameter layout, numeric selection and emitted reads are
+        // still checked exactly as for a module-level definition.
+        if (!f.module_binding
+            && (!f.references.is_empty()
+                || f.lifted.get().is_some()
+                || !f.clauses.is_empty()
+                || local.marker.is_some()))
             || f.params.is_empty()
             || f.receiver.is_some()
             || f.recursive.get()
@@ -133,7 +141,7 @@ impl Start {
         let mut next = self.first_body;
         // Reads are one-based, Eval slots zero-based.
         let steps = &d.steps[self.pc..];
-        if steps.len() < 2 || self.ties != d.weak.ties.len() || *slot <= self.input {
+        if steps.is_empty() || self.ties != d.weak.ties.len() || *slot <= self.input {
             return None;
         }
         let initializers = d.cells.tail(next)?;

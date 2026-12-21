@@ -233,3 +233,29 @@ my b = 3+2
     let s = compile(&src.replace("checked b b", "checked b a"));
     assert!(matches!(s.run(&mut vec![], 1), Err(RunError::Abort(s)) if s.as_ref() == "over limit"));
 }
+
+#[test]
+fn single_step_local_helpers_use_the_current_inputs_and_numeric_instance() {
+    let s = compile(
+        "my pair a b =
+    my sq x = x*x
+    (sq a, sq b)
+(pair (2+1) (3+1), pair (0.5+1.0) (1.5+1.0), pair (4+1) (5+1))",
+    );
+    assert_eq!(input_transfers(&s), 0);
+    assert_eq!(
+        s.run(&mut vec![], 1).unwrap(),
+        ["((9, 16), (2.25, 6.25), (25, 36))"]
+    );
+}
+
+#[test]
+fn a_local_helper_keeps_the_capture_of_each_enclosing_call() {
+    let s = compile(
+        "my pair offset x =
+    my shift y = y+offset
+    (shift x, shift (x+1))
+(pair 1 (2+1), pair 10 (2+1))",
+    );
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["((4, 5), (13, 14))"]);
+}
