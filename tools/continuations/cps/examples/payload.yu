@@ -1,0 +1,4 @@
+act echo:
+    our put: int -> int
+my f x = if x < 5: x * 3 else: x - 2
+say (catch (echo::put(4)): echo::put(n), k -> k (f n))

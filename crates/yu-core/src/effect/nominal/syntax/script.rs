@@ -25,6 +25,8 @@ mod bindings;
 mod centers;
 mod console;
 mod control;
+#[cfg(feature = "cps-experiment")]
+pub mod cps;
 mod deferred;
 mod demand;
 pub use deferred::DeferredBoxes;

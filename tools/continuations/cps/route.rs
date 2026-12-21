@@ -1,7 +1,7 @@
 //! Infer the handler positions still known when each CPS label runs.
 //! Heights count actual frames. A shallow capture can replace everything
 //! up to and including the handler, leaving the frames above it intact.
-use super::lower::{Action, Block, Entry, Join};
+use super::lower::{Action, Block, Entry, Finish, Join};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Route {
@@ -65,7 +65,7 @@ pub fn plan(blocks: &[Block], joins: &mut [Join], keys: usize, parents: &[u8]) -
                             todo.push(Task::Enter(*n, next));
                         }
                         Action::Left(_, right) => {
-                            // A suspending right operand sees FinishPair.
+                            // A suspending right operand sees Finish.
                             if !matches!(blocks[*right].entry, Entry::Direct) {
                                 todo.push(Task::Enter(*right, next.push()));
                             }
@@ -154,7 +154,7 @@ fn summarize(blocks: &[Block], joins: &mut [Join]) -> Vec<Effect> {
             Entry::Force(_) | Entry::Mask(_) | Entry::Install { .. } => Unknown,
             Entry::Then { input, join } => {
                 let next = match joins[join].action {
-                    Action::Apply(_) => Unknown,
+                    Action::Apply(_) | Action::Left(Finish::Call, _) => Unknown,
                     Action::Bind(y) | Action::Left(_, y) => effects[y],
                     Action::Choose(y, n) => effects[y].union(effects[n]),
                     Action::Project(_) | Action::Field(_) | Action::Tag(_) => Pure,

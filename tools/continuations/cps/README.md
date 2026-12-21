@@ -1,8 +1,8 @@
 # 選択的 CPS と継続の再開
 
-実験用の処理系。検査済みの [Term](../../../crates/yu-core/src/effect/bytecode.rs)
+実験用の処理系。ソースを読み取って標準の Script と比較する入口と、検査済みの [Term](../../../crates/yu-core/src/effect/bytecode.rs)
 一つから入口と復帰ラベルを作り、[既存 VM](../../../crates/yu-core/src/effect/bytecode/machine.rs)
-と同じ入力で比較する。通常の `yulang` コマンドからは呼び出さない。
+と同じ入力で比較する入口がある。通常の `yulang` コマンドからは呼び出さない。
 
 ## 実行
 
@@ -14,6 +14,8 @@
 rustfmt --edition 2024 --check tools/continuations/cps/main.rs
 tools/continuations/cps/run.sh test
 tools/continuations/cps/run.sh bench
+tools/continuations/cps/run.sh run tools/continuations/cps/examples/escape.yu
+tools/continuations/cps/run.sh source-bench
 ```
 
 [差分検査](differential.rs)の比較対象には、未処理の要求が持つ符号付きの保護状態も含む。
@@ -22,10 +24,30 @@ tools/continuations/cps/run.sh bench
 [計測器](measure.rs)は結果を照合し、暖機一回と続く三回の中央値・範囲を出す。
 変換時間は含まない。[比較記録](../../../notes/verification/2026-12-21-continuation-slices.md)を参照。
 
+## ソースの検査と実行
+
+`run FILE.yu` は [標準のフロントエンド](../../../crates/yu-core/src/effect/nominal/syntax/script/cps.rs)
+で検査し、同じ構文木から試作用の式のグラフを作る。`cps-experiment` feature を使う。
+[実行器](source.rs)は試作の結果と `Script` のメモリ内出力をバイト単位で照合し、
+一致したときだけ試作側の出力を返す。[escape.yu](examples/escape.yu) は `701`、`802` の二行になる。
+標準の診断と試作の範囲外は、段階とソースのバイト範囲で区別する。
+
+- 対象は閉じたスクリプト。局所的な `act` 宣言、非再帰の単引数関数、`my` 束縛、
+  単引数ラムダ、`if`、整数演算と比較、真偽値、修飾した操作、操作の腕一つと任意の通常終了の腕を持つ
+  `catch`、末尾に並べたスカラーの `say` を扱う。演算は `+`、`-`、`*`、`<`、`>`、`==`。
+- [ソースの式](../../../spec/03-expressions.md)の通常の呼出しは関数と引数を順番に一度ずつ評価する。
+  二項演算と同じ復帰フレームで左の値を保持する。式のグラフと演算の注記は一組で
+  `Code::from_input` に渡す。グラフ単体を既存 VM に入力することはできない。
+- [保護の例](examples/protected.yu)では呼出側のコールバックの要求を内側の腕が捕捉できない。
+  保護を付けた呼出しが現在の復帰経路に残っているかを探索中に判定する。
+- `source-bench` は検査と変換を先に済ませて両実行系を別々に計時する。
+  [ソースからの比較記録](../../../notes/verification/2026-12-21-cps-source.md)と
+  [差分テスト](source_tests.rs)に比較条件と対象範囲を示す。
+
 ## 呼出規約
 
 1. [変換器](lower.rs)がオペランドの評価を直接返せる区間と、中断し得る区間に分ける。
-   後者の復帰先にラベルと必要な環境だけを渡す。関数の引数は未評価のまま残す。
+   後者の復帰先にラベルと必要な環境だけを渡す。通常の `Term` では関数の引数を未評価のまま残す。
 2. [宛先の解析](route.rs)が、直近の設置までの相対位置、または必ず通過する段数を求める。
    A しか要求し得ない区間では、A の設置より内側で確実に保存されるフレームが再開後も使える。
    未知の適用、保護境界、共有命令の入口では外側の仮定を捨てる。
@@ -47,7 +69,7 @@ tools/continuations/cps/run.sh bench
 
 `bulk` と `slices` は同じプログラムに対して個別に選べる。保存方法の比較はこの二つを使う。
 既定の言語仕様は [§5.2–5.4](../../../spec/05-effects.md) に従う。
-Script からの自動変換、再帰グループ、外部のホスト呼出しやガード付きの腕は対象外。
+再帰グループ、効果注釈付きの引数、外部のホスト呼出しやガード付きの腕はソース変換の対象外。
 実行回数の制限は試験用で、両実行系の中断予算の一致は要求していない。
 
 ## 核
@@ -56,5 +78,6 @@ Script からの自動変換、再帰グループ、外部のホスト呼出し�
 - [SelectiveCalls](../../../lean/Yulang/SelectiveCalls.lean) は値・要求・ペアの変換に対する観測の一致を扱う。
 - [SelectiveEvidence](../../../lean/Yulang/SelectiveEvidence.lean) は既知の形状からの宛先選択を扱う。
 - [ContinuationSlices](../../../lean/Yulang/ContinuationSlices.lean) は分割した列からの読取り、捕捉と再接続、相対位置での選択、保存配列の大きさを扱う。
+- [SourceCalls](../../../lean/Yulang/SourceCalls.lean) は名前の参照、二つのオペランドの評価順と受渡し、保護区間の候補の絞り込みを扱う。
 
 Rust の変換器が全ての入力で正しい形状を生成すること、参照カウントによる実装全体との対応は未証明。

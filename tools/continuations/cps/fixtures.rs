@@ -162,7 +162,7 @@ pub fn reenter(next: Key) -> Term {
 
 // First capture a pair's return label and 'depth' unrelated handlers.
 // When called, k issues B. Its new continuation consists of the saved
-// handlers and a fresh FinishPair. B can discard or consume this suffix.
+// handlers and a fresh Finish(Pair). B can discard or consume this suffix.
 pub fn recapture(depth: usize, consume: bool) -> Term {
     let mut ops = vec![
         Lit(Word::Unit),

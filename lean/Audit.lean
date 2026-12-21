@@ -1714,6 +1714,15 @@ run_cmd do
 #print axioms Yulang.ContinuationSlices.jump_eq
 #print axioms Yulang.ContinuationSlices.local_eq
 #print axioms Yulang.ContinuationSlices.outer_eq
+#print axioms Yulang.SourceCalls.resolve_eq
+#print axioms Yulang.SourceCalls.temporary
+#print axioms Yulang.SourceCalls.arm
+#print axioms Yulang.SourceCalls.function_first
+#print axioms Yulang.SourceCalls.argument_next
+#print axioms Yulang.SourceCalls.finish_eq
+#print axioms Yulang.SourceCalls.strict_call
+#print axioms Yulang.SourceCalls.discharge_eq
+#print axioms Yulang.SourceCalls.absent_eq
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside

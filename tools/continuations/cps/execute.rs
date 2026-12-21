@@ -1,5 +1,5 @@
 use super::evidence::{Context, Mode};
-use super::lower::{Action, Entry};
+use super::lower::{Action, Entry, Finish};
 use super::{Code, Env, Frame, Job, Op, Stats, Stop, V, Value, Word};
 use Job::{Eval, Ready};
 use std::rc::Rc;
@@ -29,13 +29,16 @@ impl V {
         }
         Err(Stop::Stuck)
     }
+}
 
-    fn build(label: Option<usize>, left: Self, right: Self) -> Self {
-        let p = Rc::new((left, right));
-        match label {
-            None => Self::Pair(p),
-            Some(i) => Self::Record(i, p),
-        }
+impl Finish {
+    fn apply(self, x: V, y: V, ctx: &mut Context<'_>, stats: &mut Stats) -> Result<Job, Stop> {
+        Ok(match self {
+            Self::Pair => Ready(V::Pair(Rc::new((x, y)))),
+            Self::Record(i) => Ready(V::Record(i, Rc::new((x, y)))),
+            Self::Binary(op) => Ready(super::source::binary(op, x, y)?),
+            Self::Call => ctx.call(x, y, stats)?,
+        })
     }
 }
 
@@ -68,12 +71,16 @@ impl Code<'_> {
                 self.direct(if b { y } else { z }, env, fuel)?
             }
             Op::Pair(x, y) => {
-                V::build(None, self.direct(x, env, fuel)?, self.direct(y, env, fuel)?)
+                let left = self.direct(x, env, fuel)?;
+                let right = self.direct(y, env, fuel)?;
+                match self.blocks[pc].binary {
+                    Some(op) => super::source::binary(op, left, right)?,
+                    None => V::Pair(Rc::new((left, right))),
+                }
             }
-            Op::Record(i, x, y) => V::build(
-                Some(i),
-                self.direct(x, env, fuel)?,
-                self.direct(y, env, fuel)?,
+            Op::Record(i, x, y) => V::Record(
+                i,
+                Rc::new((self.direct(x, env, fuel)?, self.direct(y, env, fuel)?)),
             ),
             Op::Fst(x) => self.direct(x, env, fuel)?.project(false)?,
             Op::Snd(x) => self.direct(x, env, fuel)?.project(true)?,
@@ -156,7 +163,7 @@ impl Code<'_> {
                 Ready(v) => match ctx.pop(stats) {
                     None => return Ok(v),
                     Some(Frame::Join(label, env)) => (label, env, v),
-                    Some(Frame::Mask(_)) => {
+                    Some(Frame::Mask(_) | Frame::Activation(_) | Frame::Shield(_)) => {
                         focus = Ready(v);
                         continue;
                     }
@@ -164,8 +171,8 @@ impl Code<'_> {
                         focus = Eval(ret, env.bind(Ready(v)));
                         continue;
                     }
-                    Some(Frame::FinishPair(tag, x)) => {
-                        focus = Ready(V::build(tag, x, v));
+                    Some(Frame::Finish(tag, x)) => {
+                        focus = tag.apply(x, v, &mut ctx, stats)?;
                         continue;
                     }
                     Some(Frame::Restore(k)) => {
@@ -200,10 +207,10 @@ impl Code<'_> {
                 Action::Left(tag, right) => {
                     if matches!(self.blocks[right].entry, Entry::Direct) {
                         stats.direct += 1;
-                        Ready(V::build(tag, value, self.direct(right, &env, &mut fuel)?))
+                        tag.apply(value, self.direct(right, &env, &mut fuel)?, &mut ctx, stats)?
                     } else {
                         stats.joins += 1;
-                        ctx.push(Frame::FinishPair(tag, value), stats);
+                        ctx.push(Frame::Finish(tag, value), stats);
                         Eval(right, env)
                     }
                 }

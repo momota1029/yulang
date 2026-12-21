@@ -1,5 +1,5 @@
-//! Experimental lowering of a checked yu-core Term. No parser, Script
-//! specializations, host calls or operation-specific rewrites.
+//! Selective CPS for checked bytecode and a restricted source dialect.
+//! The latter uses the standard Yulang front end and a separate Script oracle.
 #[cfg(test)]
 mod differential;
 mod evidence;
@@ -12,16 +12,20 @@ mod route;
 #[cfg(test)]
 mod slice_tests;
 mod slices;
+mod source;
+#[cfg(test)]
+mod source_tests;
 #[cfg(test)]
 mod tests;
 
 use evidence::{Mode, Weights};
-use lower::Code;
+use lower::{Code, Finish};
 use slices::Saved;
 use std::rc::Rc;
 use yu_core::effect::{
     bytecode::{Boundary, Key, Op, Term, Word},
     call::Permission,
+    nominal::syntax::script::cps::Primitive,
 };
 use yu_core::recursive::branch::Value;
 
@@ -68,6 +72,7 @@ enum Job {
 #[derive(Clone)]
 enum V {
     Leaf(Word),
+    Protected(usize, Rc<V>),
     Closure(usize, Env),
     Resume(Saved),
     Pair(Rc<(V, V)>),
@@ -81,9 +86,11 @@ enum V {
 #[derive(Clone)]
 enum Frame {
     Join(usize, Env),
-    FinishPair(Option<usize>, V),
+    Finish(Finish, V),
     Restore(Saved),
     Mask(usize),
+    Activation(usize),
+    Shield(usize),
     Handler {
         slot: usize,
         ret: usize,
@@ -118,5 +125,15 @@ struct Stats {
 
 #[cfg(not(test))]
 fn main() {
-    measure::run();
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let result = match args.as_slice() {
+        [mode] if mode == "bench" => return measure::run(),
+        [mode] if mode == "source-bench" => source::bench(),
+        [mode, file] if mode == "run" => source::run(file.as_ref()),
+        _ => Err("expected bench, source-bench or run FILE.yu".into()),
+    };
+    if let Err(message) = result {
+        eprintln!("{message}");
+        std::process::exit(1);
+    }
 }

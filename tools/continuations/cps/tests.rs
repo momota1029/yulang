@@ -306,7 +306,7 @@ fn one_saved_value_accepts_distinct_outer_evidence_and_return_paths() {
         let lower::Entry::Install { slot, ret, arm, .. } = code.blocks[site].entry else {
             panic!()
         };
-        ctx.push(Frame::FinishPair(None, V::Leaf(int(i))), &mut stats);
+        ctx.push(Frame::Finish(Finish::Pair, V::Leaf(int(i))), &mut stats);
         ctx.push(
             Frame::Handler {
                 slot,
@@ -450,7 +450,7 @@ fn recapture_shares_skipped_handlers_and_preserves_the_new_frame() {
 fn unhandled_recapture_can_be_answered_under_every_caller_representation() {
     // Remove the first B handler and expose a pair under 16 borrowed
     // handlers. The second send has no local receiver. Both answers must
-    // return through the same saved handlers and a private FinishPair.
+    // return through the same saved handlers and a private Finish(Pair).
     let source = recapture(16, true);
     let mut ops = source.cells().to_vec();
     let LetE(first, both) = ops.pop().unwrap() else {
@@ -508,7 +508,7 @@ fn a_direct_jump_into_a_saved_span_publishes_only_one_borrowed_frame() {
 
 #[test]
 fn adaptive_switches_representation_between_two_captures() {
-    // The first return label can issue B. The second is FinishPair:
+    // The first return label can issue B. The second is Finish(Pair):
     // it has no request of its own and can use a flat copy.
     for (term, copied, reads, spans, recut) in [
         (recapture(256, true), 514, 2, 2, 512),

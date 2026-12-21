@@ -1,0 +1,5 @@
+act choose:
+    our get: () -> int
+my n = 10
+say (catch (choose::get() + n):
+    choose::get(), k -> k 3 + k 4)

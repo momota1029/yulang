@@ -65,14 +65,7 @@ fn all_four_frame_paths() {
 fn original_script_and_its_unhandled_variant() {
     use yu_core::effect::nominal::syntax::{Cause, Prelude};
     let lib = Prelude::standard().unwrap();
-    let input = r"act ask:
-    our get: () -> int
-our g h = catch (ask::get() + h 0):
-    ask::get(), k -> k
-    v -> \_ -> v
-my k = g (\i -> ask::get() * 100)
-say (catch (k 1): ask::get(), k2 -> k2 7)
-say (catch (k 2): ask::get(), k2 -> k2 8)";
+    let input = include_str!("examples/escape.yu");
     let script = lib.compile_script(input.into()).unwrap();
     let mut out = Vec::new();
     script.run(&mut out, 16).unwrap();

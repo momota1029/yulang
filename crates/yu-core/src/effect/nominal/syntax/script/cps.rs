@@ -1,0 +1,203 @@
+//! Feature-gated source adapter for tools/continuations/cps. Accept only
+//! checked, closed scripts with an observable suffix of scalar say calls.
+//! No execution or result inspection takes place during lowering.
+use super::super::{
+    acts, branch::condition, children, expressions, identifier, one, plain_identifier, tokens,
+};
+use super::{Diagnostic, Entry, K, Node, Prelude, Script, unsupported};
+use crate::effect::bytecode::{Key, Op, Term, Word};
+use crate::recursive::branch::Value;
+use std::{collections::HashMap, sync::Arc};
+
+mod expression;
+mod handlers;
+
+pub struct Input {
+    /// Checked expression graph. In this dialect every application is
+    /// strict, and an annotated pair immediately eliminates its operands
+    /// with the specified primitive. Never run the bare graph as bytecode.
+    pub graph: Term,
+    /// Pair cell and eliminator, in strictly increasing address order.
+    pub binaries: Vec<(usize, Primitive)>,
+    /// Result is a right-nested pair of outputs terminated by unit.
+    pub outputs: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Primitive {
+    Add,
+    Sub,
+    Mul,
+    Eq,
+    Less,
+    Greater,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Script(Diagnostic),
+    OutsideSubset(Diagnostic),
+}
+
+impl Prelude {
+    /// Run the standard front end once, then translate the very same tree.
+    /// Keep the Script as an independent oracle for the experimental tool.
+    pub fn compile_cps_input(&self, text: Arc<str>) -> Result<(Script, Input), Error> {
+        let surface = self.surface(text.clone()).map_err(Error::Script)?;
+        let root = surface.root.clone();
+        let script = self
+            .compile_reporting(
+                surface,
+                Entry::new(None, Some(&text)),
+                false,
+                None,
+                None,
+                None,
+            )
+            .map_err(Error::Script)?;
+        let input = Builder::new(self)
+            .script(&root)
+            .map_err(Error::OutsideSubset)?;
+        Ok((script, input))
+    }
+}
+
+type Check<T> = Result<T, Diagnostic>;
+
+struct Builder<'a> {
+    lib: &'a Prelude,
+    ops: Vec<Op>,
+    binaries: Vec<(usize, Primitive)>,
+    families: HashMap<String, HashMap<String, Key>>,
+    // Stack of lexical levels for each source name. Anonymous slots shift
+    // de Bruijn indices too, without introducing a name.
+    names: HashMap<String, Vec<usize>>,
+    depth: usize,
+}
+
+impl<'a> Builder<'a> {
+    fn new(lib: &'a Prelude) -> Self {
+        Self {
+            lib,
+            ops: vec![],
+            binaries: vec![],
+            families: HashMap::new(),
+            names: HashMap::new(),
+            depth: 0,
+        }
+    }
+
+    fn script(mut self, root: &Node) -> Check<Input> {
+        let mut bindings = Vec::new();
+        let mut outputs = Vec::new();
+        for item in root.children() {
+            match item.kind() {
+                K::ActDeclaration if outputs.is_empty() => self.declare(&item)?,
+                K::BindingStatement if outputs.is_empty() => {
+                    let (name, rhs) = self.definition(&item)?;
+                    bindings.push(rhs);
+                    self.push(&name);
+                }
+                K::OperatorChain => {
+                    let parts = item.children().collect::<Vec<_>>();
+                    let [head, arg] = parts.as_slice() else {
+                        return Err(unsupported(&item));
+                    };
+                    if head.kind() != K::IdentifierExpression
+                        || plain_identifier(head) != Some("say")
+                        || self.bound("say")
+                    {
+                        return Err(unsupported(&item));
+                    }
+                    outputs.push(self.argument(arg, 0)?);
+                }
+                _ => return Err(unsupported(&item)),
+            }
+        }
+        if outputs.is_empty() {
+            return Err(unsupported(root));
+        }
+        let n = outputs.len();
+        let mut body = self.emit(Op::Lit(Word::Unit));
+        for x in outputs.into_iter().rev() {
+            body = self.emit(Op::Pair(x, body));
+        }
+        for rhs in bindings.into_iter().rev() {
+            body = self.emit(Op::LetE(rhs, body));
+        }
+        debug_assert_eq!(body + 1, self.ops.len());
+        let term = Term::new(self.ops).map_err(|_| unsupported(root))?;
+        Ok(Input {
+            graph: term,
+            binaries: self.binaries,
+            outputs: n,
+        })
+    }
+
+    fn definition(&mut self, item: &Node) -> Check<(String, usize)> {
+        let [header, body] = children(item, [K::BindingHeader, K::BindingBody])?;
+        let pat = one(&header, K::Pattern)?;
+        let parts = pat.children().collect::<Vec<_>>();
+        let [head, rest @ ..] = parts.as_slice() else {
+            return Err(unsupported(&pat));
+        };
+        let name = binder(head)?;
+        if self.bound(&name) || self.families.contains_key(&name) || name == "say" {
+            return Err(unsupported(head));
+        }
+        // Only unary formals have a boundary in this experiment.
+        let param = if let [tail] = rest {
+            if tail.kind() != K::PatternMlApplicationTail {
+                return Err(unsupported(tail));
+            }
+            let name = binder(&one(&one(tail, K::Pattern)?, K::IdentifierPattern)?)?;
+            self.push(&name);
+            Some(name)
+        } else if rest.is_empty() && tokens(&header).any(|t| t.kind() == K::MyKw) {
+            None
+        } else {
+            return Err(unsupported(&header));
+        };
+        let mut rhs = self.expr(&one(&body, K::OperatorChain)?, 0)?;
+        if let Some(param) = param {
+            self.pop(&param);
+            rhs = self.emit(Op::Lam(rhs));
+        }
+        Ok((name, rhs))
+    }
+
+    fn emit(&mut self, op: Op) -> usize {
+        self.ops.push(op);
+        self.ops.len() - 1
+    }
+
+    fn push(&mut self, name: &str) {
+        if name != "_" {
+            self.names
+                .entry(name.to_owned())
+                .or_default()
+                .push(self.depth);
+        }
+        self.depth += 1;
+    }
+
+    fn pop(&mut self, name: &str) {
+        self.depth -= 1;
+        if name != "_" {
+            self.names.get_mut(name).unwrap().pop();
+        }
+    }
+
+    fn bound(&self, name: &str) -> bool {
+        self.names.get(name).is_some_and(|v| !v.is_empty())
+    }
+}
+
+fn binder(node: &Node) -> Check<String> {
+    if node.kind() != K::IdentifierPattern {
+        return Err(unsupported(node));
+    }
+    plain_identifier(node)
+        .map(str::to_owned)
+        .ok_or_else(|| unsupported(node))
+}

@@ -1,13 +1,16 @@
 #!/bin/bash
 set -eu
-cd "$(dirname "$0")/../../.."
 case "${1:-test}" in
-  test) flags=(--test); name=cps-tests ;;
-  bench) flags=(-O); name=cps-bench ;;
-  *) echo 'usage: run.sh [test|bench]' >&2; exit 2 ;;
+  test) flags=(--test); name=cps-tests; if (( $# )); then shift; fi ;;
+  bench|source-bench) flags=(-O); name=cps-bench ;;
+  run) flags=(-O); name=cps-run
+       if (( $# != 2 )); then echo 'usage: run.sh run FILE.yu' >&2; exit 2; fi
+       if [[ $2 != /* ]]; then set -- run "$PWD/$2"; fi ;;
+  *) echo 'usage: run.sh [test|bench|source-bench|run FILE.yu]' >&2; exit 2 ;;
 esac
+cd "$(dirname "$0")/../../.."
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
-cargo build --locked --offline --release --features syntax -p yu-core --lib
+cargo build --locked --offline --release --features cps-experiment -p yu-core --lib
 lib="$CARGO_TARGET_DIR/release"
 deps=(-L "dependency=$lib/deps")
 for dir in "$lib"/build/*/*/out; do
@@ -15,4 +18,4 @@ for dir in "$lib"/build/*/*/out; do
 done
 rustc --edition=2024 -Dwarnings "${flags[@]}" "${deps[@]}" \
     --extern "yu_core=$lib/libyu_core.rlib" tools/continuations/cps/main.rs -o "$lib/$name"
-exec "$lib/$name"
+exec "$lib/$name" "$@"

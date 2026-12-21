@@ -1,7 +1,8 @@
 //! Each source address has one entry. A potentially suspending operand
 //! gets an explicit return label with the slots used after that operand.
-use super::{Key, Op, Term, route};
+use super::{Key, Op, Primitive, Term, route};
 use std::collections::{BTreeMap, BTreeSet};
+use yu_core::effect::nominal::syntax::script::cps::Input;
 
 pub struct Code<'a> {
     pub source: &'a [Op],
@@ -16,6 +17,7 @@ pub struct Block {
     pub free: Vec<usize>,
     pub wall_live: Vec<usize>,
     height: Option<u8>,
+    pub binary: Option<Primitive>,
 }
 
 #[derive(Clone, Copy)]
@@ -43,11 +45,19 @@ pub struct Join {
 }
 
 #[derive(Clone, Copy)]
+pub enum Finish {
+    Pair,
+    Record(usize),
+    Binary(Primitive),
+    Call,
+}
+
+#[derive(Clone, Copy)]
 pub enum Action {
     Apply(usize),
     Bind(usize),
     Choose(usize, usize),
-    Left(Option<usize>, usize),
+    Left(Finish, usize),
     Project(bool),
     Field(usize),
     Tag(usize),
@@ -55,12 +65,12 @@ pub enum Action {
 }
 
 // Child, number of new bindings, mask of those that are already values.
-// In particular an application does not force its argument.
-fn children(op: &Op) -> Vec<(usize, u32, u64)> {
+// Only the source dialect guarantees evaluated lambda parameters.
+fn children(op: &Op, strict: bool) -> Vec<(usize, u32, u64)> {
     use Op::*;
     match *op {
         Lit(_) | EmptyRecord | Var(_) => vec![],
-        Lam(x) => vec![(x, 1, 0)],
+        Lam(x) => vec![(x, 1, u64::from(strict))],
         App(x, y) | Pair(x, y) | Record(_, x, y) => vec![(x, 0, 0), (y, 0, 0)],
         LetE(x, y) => vec![(x, 0, 0), (y, 1, 1)],
         Branch(x, y, z) => vec![(x, 0, 0), (y, 0, 0), (z, 0, 0)],
@@ -73,11 +83,11 @@ fn children(op: &Op) -> Vec<(usize, u32, u64)> {
 
 // A shared cell may have several parents. Only their intersection is safe.
 // Older bindings beyond this mask conservatively use the CPS entry.
-fn strictness(ops: &[Op]) -> Vec<u64> {
+fn strictness(ops: &[Op], strict_calls: bool) -> Vec<u64> {
     let mut known = vec![u64::MAX; ops.len()];
     *known.last_mut().unwrap() = 0;
     for (pc, op) in ops.iter().enumerate().rev() {
-        for (child, n, strict) in children(op) {
+        for (child, n, strict) in children(op, strict_calls) {
             known[child] &= (known[pc] << n) | strict;
         }
     }
@@ -99,9 +109,19 @@ fn free(blocks: &[Block], edges: &[(usize, u32, u64)]) -> Vec<usize> {
 
 impl<'a> Code<'a> {
     pub fn lower(term: &'a Term, selective: bool) -> Self {
+        Self::build(term, selective, None)
+    }
+
+    pub fn from_input(input: &'a Input, selective: bool) -> Self {
+        Self::build(&input.graph, selective, Some(&input.binaries))
+    }
+
+    fn build(term: &'a Term, selective: bool, annotations: Option<&[(usize, Primitive)]>) -> Self {
         use Op::*;
+        let strict = annotations.is_some();
+        let mut binaries = annotations.unwrap_or_default().iter().copied().peekable();
         let source = term.cells();
-        let known = strictness(source);
+        let known = strictness(source, strict);
         let mut blocks: Vec<Block> = Vec::with_capacity(source.len());
         let mut joins = Vec::new();
         let mut parents = vec![0u8; source.len()];
@@ -114,7 +134,9 @@ impl<'a> Code<'a> {
             })
         };
         for (pc, op) in source.iter().enumerate() {
-            let edges = children(op);
+            let edges = children(op, strict);
+            let binary = binaries.next_if(|&(i, _)| i == pc).map(|(_, op)| op);
+            debug_assert!(binary.is_none() || matches!(op, Pair(..)));
             for &(child, ..) in &edges {
                 parents[child] = parents[child].saturating_add(1);
             }
@@ -152,11 +174,14 @@ impl<'a> Code<'a> {
                     },
                     _ => {
                         let action = match *op {
+                            App(_, y) if strict => Action::Left(Finish::Call, y),
                             App(_, y) => Action::Apply(y),
                             LetE(_, y) => Action::Bind(y),
                             Branch(_, y, z) => Action::Choose(y, z),
-                            Pair(_, y) => Action::Left(None, y),
-                            Record(i, _, y) => Action::Left(Some(i), y),
+                            Pair(_, y) => {
+                                Action::Left(binary.map_or(Finish::Pair, Finish::Binary), y)
+                            }
+                            Record(i, _, y) => Action::Left(Finish::Record(i), y),
                             Fst(_) => Action::Project(false),
                             Snd(_) => Action::Project(true),
                             Field(i, _) => Action::Field(i),
@@ -189,9 +214,11 @@ impl<'a> Code<'a> {
                 entry,
                 free: vars,
                 height,
+                binary,
                 wall_live,
             });
         }
+        debug_assert!(binaries.next().is_none());
         let directory = route::plan(&blocks, &mut joins, keys.len(), &parents);
         Self {
             directory,

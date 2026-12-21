@@ -2,7 +2,7 @@
 //! protection boundaries, newest first. Positions belong to one caller.
 use super::route::Route;
 use super::slices::{Saved, Views};
-use super::{Boundary, Code, Frame, Job, Op, Permission, Stats, V};
+use super::{Boundary, Code, Frame, Job, Op, Permission, Stats, Stop, V};
 use std::collections::BTreeMap;
 
 pub type Weights = BTreeMap<usize, i128>;
@@ -59,7 +59,7 @@ impl Evidence<'_> {
                 let i = self.column(*slot)?;
                 Some(&mut self.handlers[i])
             }
-            Frame::Mask(_) => Some(&mut self.masks),
+            Frame::Mask(_) | Frame::Shield(_) | Frame::Activation(_) => Some(&mut self.masks),
             _ => None,
         }
     }
@@ -70,6 +70,7 @@ pub struct Context<'a> {
     views: Views,
     joins: &'a [super::lower::Join],
     mode: Mode,
+    next_activation: usize,
     index: Option<Evidence<'a>>,
 }
 
@@ -85,6 +86,7 @@ impl<'a> Context<'a> {
             views: Views::default(),
             joins: &code.joins,
             mode,
+            next_activation: 0,
             index: (width > 0).then(|| Evidence {
                 column,
                 handlers: vec![Vec::new(); width],
@@ -168,6 +170,29 @@ impl<'a> Context<'a> {
         Job::Ready(answer)
     }
 
+    // Each source execution starts closed. A callable argument carries
+    // its own dynamic activation, including when it is passed on again.
+    // Entering a resumption reinstalls the frames above the new shields.
+    pub fn call(&mut self, mut f: V, mut arg: V, stats: &mut Stats) -> Result<Job, Stop> {
+        while let V::Protected(id, inner) = f {
+            self.push(Frame::Shield(id), stats);
+            f = std::rc::Rc::unwrap_or_clone(inner);
+        }
+        match f {
+            V::Closure(body, closure) => {
+                if matches!(arg, V::Closure(..) | V::Resume(..) | V::Protected(..)) {
+                    let id = self.next_activation;
+                    self.next_activation += 1;
+                    self.push(Frame::Activation(id), stats);
+                    arg = V::Protected(id, std::rc::Rc::new(arg));
+                }
+                Ok(Job::Eval(body, closure.bind(Job::Ready(arg))))
+            }
+            V::Resume(k) => Ok(self.invoke(&k, arg, stats)),
+            _ => Err(Stop::Stuck),
+        }
+    }
+
     pub fn find(
         &self,
         code: &Code<'_>,
@@ -211,10 +236,28 @@ impl<'a> Context<'a> {
         end: usize,
     ) -> Result<usize, Weights> {
         let mut weights = Weights::new();
-        let mut visit = |frame: &Frame| {
+        // Shields in an escaped continuation may have no matching
+        // activation here. Keep the nearest candidate provisionally.
+        // Discharge only intervals actually closed by an activation.
+        let mut shields = BTreeMap::new();
+        let mut best = None;
+        let mut visit = |i: usize, frame: &Frame| {
             stats.probes += 1;
             match frame {
-                Frame::Handler { slot: k, .. } => *k == slot && weights.is_empty(),
+                Frame::Handler { slot: k, .. } if *k == slot && weights.is_empty() => {
+                    best.get_or_insert(i);
+                    shields.is_empty()
+                }
+                Frame::Shield(id) => {
+                    shields.entry(*id).or_insert(i);
+                    false
+                }
+                Frame::Activation(id) => {
+                    if let Some(upper) = shields.remove(id) {
+                        best = best.filter(|&pos| upper <= pos);
+                    }
+                    false
+                }
                 Frame::Mask(pc) => {
                     let Op::Boundary(b, _) = &code.source[*pc] else {
                         unreachable!()
@@ -258,13 +301,17 @@ impl<'a> Context<'a> {
                 };
                 let (&i, rest) = row.split_last().unwrap();
                 *row = rest;
-                if visit(&self.stack[i]) {
-                    return Ok(i);
+                if visit(i, &self.stack[i]) {
+                    break;
                 }
             }
-        } else if let Some(i) = self.views.find(&self.stack, end, visit) {
-            return Ok(i);
+        } else {
+            let mut i = end;
+            self.views.find(&self.stack, end, |frame| {
+                i -= 1;
+                visit(i, frame)
+            });
         }
-        Err(weights)
+        best.ok_or(weights)
     }
 }
