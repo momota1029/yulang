@@ -42,6 +42,11 @@ impl PhysicalLeadingTrivia {
     }
 
     pub(crate) fn push_ordinary(&mut self, trivia: Trivia) {
+        // One run of horizontal space usually completes the leading
+        // sequence. Its boxed slice can then keep the original allocation.
+        if self.0.is_empty() && trivia.kind == TriviaKind::Whitespace {
+            self.0.reserve_exact(1);
+        }
         self.0.push(trivia);
     }
 
