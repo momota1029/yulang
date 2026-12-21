@@ -1771,6 +1771,8 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.read_saved
 #print axioms Yulang.RegisterCalls.rebase
 #print axioms Yulang.RegisterCalls.recut
+#print axioms Yulang.RegisterCalls.drain_eq
+#print axioms Yulang.RegisterCalls.last_reference
 #print axioms Yulang.RegisterCalls.caller_unchanged
 #print axioms Yulang.RegisterCalls.unread_prefix
 #print axioms Yulang.RegisterCalls.merge_guards

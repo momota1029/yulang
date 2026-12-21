@@ -140,6 +140,45 @@ theorem caller_unchanged (caller saved : List α) (answer : α) :
     (caller ++ saved ++ [answer]).take caller.length = caller := by
   rw [List.append_assoc, List.take_left]
 
+-- A packet has as many readers as there are outstanding references.
+-- A shared read leaves its registers live. The last read may instead
+-- move the registers into the caller, leaving an empty buffer.
+def drain (caller : List α) : List α → List α × List α
+  | [] => (caller, [])
+  | x :: xs => drain (caller ++ [x]) xs
+
+theorem drain_eq (caller saved : List α) :
+    drain caller saved = (caller ++ saved, []) := by
+  induction saved generalizing caller with
+  | nil => simp [drain]
+  | cons x xs ih => simp [drain, ih]
+
+def deliver (saved : List α) (aliases : Nat) :
+    List (List α × α) → List (List α) × List α
+  | [] => ([], saved)
+  | (caller, reply) :: rest =>
+    if aliases = 0 ∧ rest = [] then
+      let (stack, spare) := drain caller saved
+      ([stack ++ [reply]], spare)
+    else
+      let (stacks, live) := deliver saved aliases rest
+      ((caller ++ saved ++ [reply]) :: stacks, live)
+
+theorem last_reference (saved : List α) (aliases : Nat) (requests : List (List α × α)) :
+    deliver saved aliases requests =
+      (requests.map (fun (caller, reply) => caller ++ saved ++ [reply]),
+       if aliases = 0 ∧ requests ≠ [] then [] else saved) := by
+  induction requests with
+  | nil => simp [deliver]
+  | cons x xs ih =>
+    obtain ⟨caller, reply⟩ := x
+    rw [deliver]
+    split
+    · rename_i last
+      simp [last.1, last.2, drain_eq]
+    · rw [ih]
+      cases xs <;> simp_all
+
 -- A callee returning straight to Leave reads no values from the
 -- delimiter's frame. We may reuse an equally wide prefix at reentry.
 theorem unread_prefix (old new live : List α) (same : new.length = old.length)
