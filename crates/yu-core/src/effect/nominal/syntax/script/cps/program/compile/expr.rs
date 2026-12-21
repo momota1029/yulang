@@ -31,40 +31,20 @@ impl Compiler<'_> {
         }
         match n.kind() {
             K::OperatorChain => {
-                let ns = n.children().collect::<Vec<_>>();
+                let mut ns = n.children().collect::<Vec<_>>();
                 if ns.len() > 192 {
                     return Err(unsupported(n));
                 }
-                if let Some((op, rest)) = ns.split_first()
-                    && op.kind() == K::PrefixOperatorUse
-                    && tokens(op).next().is_some_and(|t| t.text() == "return")
-                {
+                if let Some(scope) = ns.pop_if(|n| n.kind() == K::WithBodyTail) {
+                    let old = self.bound.len();
                     let dst = self.top;
-                    let key = self.control_key(Control::Return);
-                    let tree = condition::parse(self.lib, rest, n)?;
-                    let x = self.group(&tree, n, d + 1)?;
-                    return Ok(self.produce(dst, Instr::Send(dst, key, x)));
+                    self.with_scope(&scope, d)?;
+                    let x = self.chain(n, &ns, d + 1)?;
+                    self.close(old);
+                    Ok(self.place(dst, x))
+                } else {
+                    self.chain(n, &ns, d)
                 }
-                if let Some((suffix, head)) = ns
-                    .split_last()
-                    .filter(|(n, _)| n.kind() == K::SuffixOperatorUse)
-                {
-                    let dst = self.top;
-                    let tree = condition::parse(self.lib, head, n)?;
-                    let start = self.group(&tree, n, d + 1)?;
-                    let exclude = match tokens(suffix)
-                        .next()
-                        .map(|t| t.text().to_owned())
-                        .as_deref()
-                    {
-                        Some("<..") => true,
-                        Some("..") => false,
-                        _ => return Err(unsupported(suffix)),
-                    };
-                    return Ok(self.produce(dst, Instr::OpenRange(dst, start, exclude)));
-                }
-                let tree = condition::parse(self.lib, &ns, n)?;
-                self.group(&tree, n, d + 1)
             }
             K::IndentedStatementBlock => self.block(n, d),
             K::ForStatement => self.for_loop(n, d),
@@ -72,6 +52,47 @@ impl Compiler<'_> {
             K::BracedStatementBlockExpression => self.record(n, d),
             _ => Err(unsupported(n)),
         }
+    }
+
+    fn chain(&mut self, n: &Node, ns: &[Node], d: usize) -> Check<Src> {
+        if let Some((operand, ty)) =
+            crate::effect::nominal::syntax::script::expression::ascription(ns)?
+        {
+            let tree = condition::parse(self.lib, operand, n)?;
+            let x = self.group(&tree, n, d + 1)?;
+            let shape = self.argument_shape(&ty, 0)?;
+            return Ok(self.cast(x, shape));
+        }
+        if let Some((op, rest)) = ns.split_first()
+            && op.kind() == K::PrefixOperatorUse
+            && tokens(op).next().is_some_and(|t| t.text() == "return")
+        {
+            let dst = self.top;
+            let key = self.control_key(Control::Return);
+            let tree = condition::parse(self.lib, rest, n)?;
+            let x = self.group(&tree, n, d + 1)?;
+            return Ok(self.produce(dst, Instr::Send(dst, key, x)));
+        }
+        if let Some((suffix, head)) = ns
+            .split_last()
+            .filter(|(n, _)| n.kind() == K::SuffixOperatorUse)
+        {
+            let dst = self.top;
+            let tree = condition::parse(self.lib, head, n)?;
+            let start = self.group(&tree, n, d + 1)?;
+            let exclude = match tokens(suffix)
+                .next()
+                .map(|t| t.text().to_owned())
+                .as_deref()
+            {
+                Some("<..") => true,
+                Some("..") => false,
+                _ => return Err(unsupported(suffix)),
+            };
+            return Ok(self.produce(dst, Instr::OpenRange(dst, start, exclude)));
+        }
+        let tree = condition::parse(self.lib, ns, n)?;
+        self.group(&tree, n, d + 1)
     }
 
     fn group(&mut self, tree: &Group<'_>, site: &Node, d: usize) -> Check<Src> {
@@ -149,16 +170,7 @@ impl Compiler<'_> {
         if d >= 96 {
             return Err(unsupported(site));
         }
-        if let Some((tail, receiver)) = nodes.split_last()
-            && !receiver.is_empty()
-        {
-            if tail.kind() == K::WithBodyTail {
-                let old = self.bound.len();
-                self.with_scope(tail, d)?;
-                let x = self.operand(receiver, site, d + 1)?;
-                self.close(old);
-                return Ok(self.place(dst, x));
-            }
+        if nodes.len() > 1 {
             if self.lib.standard_nondet
                 && let Some(i) = nodes.iter().rposition(|part| {
                     part.kind() == K::FieldTail

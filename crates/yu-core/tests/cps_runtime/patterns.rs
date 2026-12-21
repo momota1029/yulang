@@ -106,3 +106,67 @@ say: both:
         assert_eq!((t.captures, t.resumes), (1, 2))
     }
 }
+
+#[test]
+fn missing_parents_precede_defaults_and_resume_each_payload_once() {
+    check(
+        r##"act q:
+    our take: {child?: {x?: int}} -> int
+act ask:
+    our get: () -> int
+my pick r = catch q::take r:
+    q::take {child:{x=ask::get()}}, k -> x
+    q::take _, k -> 31
+say: catch (pick {}): ask::get(), k -> 0
+say: catch (pick {child:{},}): ask::get(), k -> k 2 + k 4"##,
+        "31\n6\n",
+    );
+}
+
+#[test]
+fn missing_nested_field_forwards_the_original_request() {
+    check(
+        r##"act q:
+    our take: {child?: {x?:int}} -> int
+my pick r = catch q::take r:
+    q::take {child:{x}}, k -> k x
+say: catch (pick {child:{},}):
+    q::take _, k -> k 31
+say: catch (pick {child:{x:3,},}):
+    q::take _, k -> k 31"##,
+        "31\n3\n",
+    );
+}
+
+#[test]
+fn a_private_with_slot_is_visible_to_the_closure_only() {
+    check(
+        r##"my f x = add x with:
+    my x = 7
+    pub add y = x + y
+say: (f 10,f 2)"##,
+        "(17, 9)\n",
+    );
+}
+
+#[test]
+fn schedule_the_scope_before_the_entire_expression() {
+    check(
+        r##"my f x = c * x with:
+    our c = base * 2
+    my base = 3
+say: f 2"##,
+        "12\n",
+    );
+}
+
+#[test]
+fn an_expression_annotation_applies_to_the_result_of_a_resume() {
+    check(
+        r##"act ask:
+    our get: () -> int
+my read () = (ask::get() as float)
+say: catch read(): ask::get(), k -> k 8"##,
+        "8.0\n",
+    );
+}

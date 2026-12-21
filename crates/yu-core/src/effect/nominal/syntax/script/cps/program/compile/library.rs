@@ -247,9 +247,27 @@ impl Compiler<'_> {
     }
 
     pub(super) fn with_scope(&mut self, defs: &Node, d: usize) -> Check<()> {
-        let block = one(defs, K::IndentedStatementBlock)?;
-        for stmt in acts::statements(&block) {
-            let def = Definition::read(self, &one(&stmt, K::BindingStatement)?)?;
+        let base = self.bound.len();
+        let mut exports = Vec::new();
+        // Bundled code can be linked without visiting its body in
+        // the checker. A singleton has exactly one possible schedule.
+        let single;
+        let plan = if let Some(plan) = self.facts.scopes.get(defs) {
+            plan.as_slice()
+        } else {
+            let block = one(defs, K::IndentedStatementBlock)?;
+            let mut stmts = acts::statements(&block);
+            single = one(
+                &stmts.next().ok_or_else(|| unsupported(defs))?,
+                K::BindingStatement,
+            )?;
+            if stmts.next().is_some() {
+                return Err(unsupported(defs));
+            }
+            std::slice::from_ref(&single)
+        };
+        for stmt in plan {
+            let def = Definition::read(self, stmt)?;
             let v = if def.params.is_empty() {
                 let src = self.expr(&def.body, d + 1)?;
                 self.cast(src, def.ty)
@@ -258,6 +276,14 @@ impl Compiler<'_> {
                 self.function(id, &def.params, &def.body, Some(&def.name), def.ty, d + 1)?
             };
             self.bind(&def.name, v);
+            let head = stmt.first_child().ok_or_else(|| unsupported(stmt))?;
+            if tokens(&head).any(|t| matches!(t.kind(), K::OurKw | K::PubKw)) {
+                exports.push((def.name, v));
+            }
+        }
+        self.close(base);
+        for (name, value) in exports {
+            self.bind(&name, value);
         }
         Ok(())
     }

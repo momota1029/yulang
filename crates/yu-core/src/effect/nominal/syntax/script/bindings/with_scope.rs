@@ -14,6 +14,29 @@ pub(in super::super) enum Step {
 }
 
 impl Plan {
+    // Project the initializer schedule back to source. A mutually
+    // recursive local group needs joint closure conversion.
+    #[cfg(feature = "cps-experiment")]
+    pub(in super::super) fn source_order(&self, tail: &Node) -> Option<Vec<Node>> {
+        let mut functions = HashMap::new();
+        for entry in entries(tail).ok()? {
+            let (node, name, _) = entry.ok()?;
+            functions.insert(name, node);
+        }
+        self.steps
+            .iter()
+            .map(|step| match step {
+                Step::Value(node) => Some(node.clone()),
+                Step::Functions(group) => {
+                    let [(name, _)] = group.functions.as_slice() else {
+                        return None;
+                    };
+                    functions.remove(name)
+                }
+            })
+            .collect()
+    }
+
     pub(in super::super) fn restore<T: Clone>(
         &self,
         outer: &HashMap<String, T>,

@@ -8,6 +8,12 @@ use crate::effect::nominal::syntax::{
 };
 mod choices;
 
+#[derive(Default)]
+pub(super) struct Miss {
+    pub(super) sites: Vec<usize>,
+    irrefutable: bool,
+}
+
 impl Compiler<'_> {
     pub(super) fn case(&mut self, n: &Node, d: usize) -> Check<Src> {
         let [input, block] = children(n, [K::CaseScrutinee, K::CaseBlock])?;
@@ -21,7 +27,7 @@ impl Compiler<'_> {
             }
             self.top = fixed;
             let old = self.bound.len();
-            let mut failures = Vec::new();
+            let mut failures = Miss::default();
             let parts = arm.children().collect::<Vec<_>>();
             let (pat, guard, body) = match parts.as_slice() {
                 [p, rhs] => (p, None, rhs),
@@ -31,13 +37,13 @@ impl Compiler<'_> {
             self.pattern(pat, x, &mut failures, d)?;
             if let Some(g) = guard {
                 let cond = self.predicate(d, |c| c.expr(&one(g, K::OperatorChain)?, d + 1))?;
-                failures.push(self.emit(Instr::Unless(cond, 0)));
+                failures.sites.push(self.emit(Instr::Unless(cond, 0)));
             }
             let answer = self.expr(body, d)?;
             self.place(dst, answer);
             joins.push(self.emit(Instr::Jump(0)));
             self.close(old);
-            for site in failures {
+            for site in failures.sites {
                 self.patch(site);
             }
         }
@@ -51,28 +57,25 @@ impl Compiler<'_> {
     }
 
     pub(super) fn destructure(&mut self, p: &Node, x: Src, d: usize) -> Check<()> {
-        let mut failures = Vec::new();
+        let mut failures = Miss {
+            irrefutable: true,
+            ..Miss::default()
+        };
         self.pattern(p, x, &mut failures, d)?;
-        if !failures.is_empty() {
+        if !failures.sites.is_empty() {
             return Err(unsupported(p));
         }
         Ok(())
     }
 
-    fn test(&mut self, x: Src, op: Arithmetic, y: Src, fail: &mut Vec<usize>) {
+    fn test(&mut self, x: Src, op: Arithmetic, y: Src, fail: &mut Miss) {
         let i = self.top;
         let bit = self.produce(i, Instr::Binary(i, op, x, y));
-        fail.push(self.emit(Instr::Unless(bit, 0)));
+        fail.sites.push(self.emit(Instr::Unless(bit, 0)));
         self.top = i;
     }
 
-    pub(super) fn pattern(
-        &mut self,
-        p: &Node,
-        x: Src,
-        fail: &mut Vec<usize>,
-        d: usize,
-    ) -> Check<()> {
+    pub(super) fn pattern(&mut self, p: &Node, x: Src, fail: &mut Miss, d: usize) -> Check<()> {
         if d >= 96 {
             return Err(unsupported(p));
         }
@@ -140,7 +143,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn list_pattern(&mut self, p: &Node, x: Src, fail: &mut Vec<usize>, d: usize) -> Check<()> {
+    fn list_pattern(&mut self, p: &Node, x: Src, fail: &mut Miss, d: usize) -> Check<()> {
         let parts = p.children().collect::<Vec<_>>();
         let spread = parts
             .iter()
@@ -175,7 +178,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn record_pattern(&mut self, p: &Node, x: Src, fail: &mut Vec<usize>, d: usize) -> Check<()> {
+    fn record_pattern(&mut self, p: &Node, x: Src, fail: &mut Miss, d: usize) -> Check<()> {
         let mut rest = None;
         for field in p.children() {
             if field.kind() == K::RecordPatternSpreadItem && rest.is_none() {
@@ -189,6 +192,13 @@ impl Compiler<'_> {
             let key = Arc::<str>::from(name.as_str());
             let dst = self.top;
             let parts = field.children().collect::<Vec<_>>();
+            // §3b. A required pattern field can be optional in
+            // the input. Test the parent before reading any child.
+            if !fail.irrefutable && !parts.last().is_some_and(|p| p.kind() == K::OperatorChain) {
+                let has = self.project(dst, x, Projection::Has(key.clone()));
+                fail.sites.push(self.emit(Instr::Unless(has, 0)));
+                self.top = dst;
+            }
             match parts.as_slice() {
                 [] => {
                     let v = self.project(dst, x, Projection::Named(key.clone()));

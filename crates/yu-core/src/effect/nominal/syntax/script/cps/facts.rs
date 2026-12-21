@@ -25,6 +25,7 @@ pub(in super::super) struct Facts {
     pub(super) erased: FxHashMap<Node, u64>,
     pub(super) calls: FxHashMap<Node, bool>,
     pub(super) buffered: FxHashMap<Node, bool>,
+    pub(super) scopes: FxHashMap<Node, Vec<Node>>,
     pub(super) statements: FxHashMap<Node, bindings::LocalStep>,
     pub(super) selections: FxHashMap<Node, Selection>,
     pub(super) casts: FxHashMap<Node, Option<Node>>,
@@ -131,6 +132,11 @@ impl Capture {
         }
         facts.calls = std::mem::take(&mut d.call_plans);
         facts.buffered = std::mem::take(&mut d.buffered_plans);
+        for (tail, plan) in d.with_plans.get_mut().iter() {
+            if let Some(order) = plan.source_order(tail) {
+                facts.scopes.insert(tail.clone(), order);
+            }
+        }
         facts.statements = std::mem::take(&mut d.statements);
         facts.modules = std::mem::take(&mut d.bundled.loaded);
         facts.imports = std::mem::take(&mut d.bundled.imports);

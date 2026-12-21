@@ -3,20 +3,14 @@
 use super::*;
 
 impl Compiler<'_> {
-    pub(super) fn choices(
-        &mut self,
-        p: &Node,
-        x: Src,
-        fail: &mut Vec<usize>,
-        d: usize,
-    ) -> Check<()> {
+    pub(super) fn choices(&mut self, p: &Node, x: Src, fail: &mut Miss, d: usize) -> Check<()> {
         let mut choices = alternatives(p)?.into_iter().peekable();
         let start = self.top;
         let old = self.bound.len();
         let mut names = None;
         let mut done = Vec::new();
         while let Some((head, aliases)) = choices.next() {
-            let mut miss = Vec::new();
+            let mut miss = Miss::default();
             self.top = start;
             self.pattern(&head, x, &mut miss, d + 1)?;
             for name in aliases {
@@ -38,10 +32,10 @@ impl Compiler<'_> {
             }
             self.close(old);
             if choices.peek().is_none() {
-                fail.extend(miss);
+                fail.sites.extend(miss.sites);
             } else {
                 done.push(self.emit(Instr::Jump(0)));
-                for site in miss {
+                for site in miss.sites {
                     self.patch(site)
                 }
             }
@@ -57,7 +51,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(super) fn interval(&mut self, p: &Node, x: Src, fail: &mut Vec<usize>) -> Check<()> {
+    pub(super) fn interval(&mut self, p: &Node, x: Src, fail: &mut Miss) -> Check<()> {
         let Atom::Int { lo, hi } = Atom::read(&self.lib.exports, p)? else {
             return Err(unsupported(p));
         };
@@ -72,14 +66,14 @@ impl Compiler<'_> {
                 let slot = self.top;
                 let outside = self.produce(slot, Instr::Binary(slot, op, x, n));
                 let hit = self.produce(slot, Instr::Not(slot, outside));
-                fail.push(self.emit(Instr::Unless(hit, 0)));
+                fail.sites.push(self.emit(Instr::Unless(hit, 0)));
                 self.top = slot;
             }
         }
         Ok(())
     }
 
-    pub(super) fn recognize(&mut self, p: &Node, x: Src, fail: &mut Vec<usize>) -> Check<()> {
+    pub(super) fn recognize(&mut self, p: &Node, x: Src, fail: &mut Miss) -> Check<()> {
         let rule = self
             .facts
             .rules
@@ -89,7 +83,7 @@ impl Compiler<'_> {
         let id = self.p.rules.len() as u32;
         self.p.rules.push(rule.clone());
         let hit = self.produce(self.top, Instr::Recognize(self.top, x, id));
-        fail.push(self.emit(Instr::Unless(hit, 0)));
+        fail.sites.push(self.emit(Instr::Unless(hit, 0)));
         for name in &rule.names {
             self.bind(name, Src::Local(self.top));
             self.top += 1;

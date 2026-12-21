@@ -24,6 +24,7 @@ mod expr;
 mod library;
 mod members;
 mod patterns;
+use patterns::Miss;
 mod products;
 mod variants;
 

@@ -130,7 +130,7 @@ impl Compiler<'_> {
         &mut self,
         p: &Node,
         x: Src,
-        fail: &mut Vec<usize>,
+        fail: &mut Miss,
         d: usize,
     ) -> Check<bool> {
         let mut parts = p.children().peekable();
@@ -158,7 +158,7 @@ impl Compiler<'_> {
         };
         let top = self.top;
         let test = self.project(top, x, Projection::Tag(name.into()));
-        fail.push(self.emit(Instr::Unless(test, 0)));
+        fail.sites.push(self.emit(Instr::Unless(test, 0)));
         self.top = top;
         let mut patterns = Vec::new();
         for tail in parts {

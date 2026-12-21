@@ -93,10 +93,10 @@ impl Compiler<'_> {
         let mut normal = None;
         for (key, clauses) in groups {
             let pc = self.p.code.len();
-            let mut failed = Vec::new();
+            let mut failed = Miss::default();
             let mut keep = false;
             for clause in clauses {
-                for miss in failed.drain(..) {
+                for miss in failed.sites.drain(..) {
                     self.patch(miss)
                 }
                 let old = self.bound.len();
@@ -111,7 +111,7 @@ impl Compiler<'_> {
                 }
                 if let Some(guard) = clause.guard {
                     let test = self.predicate(d, |c| c.expr(&guard, d + 1))?;
-                    failed.push(self.emit(Instr::Unless(test, 0)));
+                    failed.sites.push(self.emit(Instr::Unless(test, 0)));
                 }
                 let result = self.expr(&clause.body, d)?;
                 self.place(dst, result);
@@ -120,8 +120,8 @@ impl Compiler<'_> {
             }
             match key {
                 Some(operation) => {
-                    if !failed.is_empty() {
-                        for miss in failed {
+                    if !failed.sites.is_empty() {
+                        for miss in failed.sites {
                             self.patch(miss)
                         }
                         self.emit(Instr::Forward(dst, table, operation));
@@ -136,7 +136,7 @@ impl Compiler<'_> {
                 }
                 None => {
                     normal = Some(pc);
-                    ends.extend(failed);
+                    ends.extend(failed.sites);
                 }
             }
         }
