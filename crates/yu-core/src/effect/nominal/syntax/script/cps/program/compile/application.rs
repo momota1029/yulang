@@ -178,7 +178,9 @@ fn immediate(c: &Compiler<'_>, n: &Node) -> bool {
             c.names
                 .get(name)
                 .and_then(|xs| xs.last())
-                .is_some_and(|b| !b.delayed && !matches!(b.src, Src::Global(_)))
+                .map_or(matches!(name, "true" | "false"), |b| {
+                    !b.delayed && !matches!(b.src, Src::Global(_))
+                })
         }),
         _ => false,
     }

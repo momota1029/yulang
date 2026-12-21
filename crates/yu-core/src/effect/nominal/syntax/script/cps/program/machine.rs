@@ -239,7 +239,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         && right.len()? > 0
                     {
                         if Rc::strong_count(items) == 1
-                            && matches!(&**items, value::Sequence::Flat(..))
+                            && matches!(
+                                &**items,
+                                value::Sequence::Flat(..) | value::Sequence::One(..)
+                            )
                         {
                             self.report.reused_lists += 1;
                         } else {
@@ -259,7 +262,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         .collect::<Run<_>>()?;
                     self.write(
                         dst,
-                        V::Closure(Rc::new(value::Closure { function, captures })),
+                        V::Closure(Rc::new(value::Closure {
+                            function,
+                            captures,
+                            guard: None,
+                        })),
                     );
                 }
                 Argument(dst, f, x, ready) => {

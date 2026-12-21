@@ -101,6 +101,11 @@ impl V {
         Self::list(items, kind)
     }
 
+    pub(in super::super) fn single(item: V) -> Self {
+        let kind = Elements::of(&item);
+        Self::List(0, Rc::new(Sequence::One(item, kind)))
+    }
+
     pub(in super::super) fn list(items: VecDeque<V>, kind: Elements) -> Self {
         Self::List(0, Rc::new(Sequence::Flat(items, kind)))
     }
@@ -122,17 +127,44 @@ impl V {
         }
     }
 
-    pub(in super::super) fn append(self, right: V) -> Run<V> {
+    pub(in super::super) fn append(mut self, right: V) -> Run<V> {
         if self.len()? == 0 {
             return Ok(right);
         }
         if right.len()? == 0 {
             return Ok(self);
         }
-        let (mut items, kind) = self.into_flat()?;
-        let (right, other) = right.into_flat()?;
-        items.extend(right);
-        Ok(Self::list(items, kind.join(other)))
+        if let Self::List(skip, xs) = &mut self
+            && let Some(data) = Rc::get_mut(xs)
+        {
+            if let Sequence::One(item, kind) = data {
+                let mut items = VecDeque::with_capacity(4);
+                items.push_back(std::mem::replace(item, V::Unit));
+                *data = Sequence::Flat(items, *kind);
+            }
+            if let Sequence::Flat(items, kind) = data {
+                items.drain(..*skip as usize);
+                *skip = 0;
+                Self::extend(items, kind, right)?;
+                return Ok(self);
+            }
+        }
+        let (mut items, mut kind) = self.into_flat()?;
+        Self::extend(&mut items, &mut kind, right)?;
+        Ok(Self::list(items, kind))
+    }
+
+    fn extend(items: &mut VecDeque<V>, kind: &mut Elements, right: V) -> Run<()> {
+        if right.len()? == 1 {
+            let v = right.at(0)?;
+            kind.add(&v, items.is_empty());
+            items.push_back(v);
+        } else {
+            let (right, other) = right.into_flat()?;
+            *kind = kind.join(other);
+            items.extend(right);
+        }
+        Ok(())
     }
 
     pub(super) fn equal(&self, other: &Self) -> Run<bool> {
@@ -232,8 +264,16 @@ impl V {
 }
 
 impl Sequence {
-    fn len(&self) -> usize {
+    pub(super) fn kind(&self) -> Elements {
         match self {
+            Self::One(_, kind) | Self::Flat(_, kind) => *kind,
+            Self::Words(_) | Self::Range { .. } => Elements::Plain,
+        }
+    }
+
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Self::One(..) => 1,
             Self::Flat(xs, _) => xs.len(),
             Self::Words(xs) => xs.len(),
             Self::Range { len, .. } => *len,
@@ -242,6 +282,7 @@ impl Sequence {
 
     fn get(&self, i: usize) -> Run<V> {
         match self {
+            Self::One(x, _) if i == 0 => Ok(x.clone()),
             Self::Flat(xs, _) => xs.get(i).cloned().ok_or(Invalid),
             Self::Words(xs) => xs.get(i).copied().map(V::Small).ok_or(Invalid),
             Self::Range { first, len } if i < *len => {
@@ -264,11 +305,7 @@ impl Sequence {
         for i in skip..self.len() {
             result.push_back(self.get(i)?)
         }
-        let kind = match self {
-            Self::Flat(_, kind) => *kind,
-            Self::Words(_) | Self::Range { .. } => Elements::Plain,
-        };
-        Ok((result, kind))
+        Ok((result, self.kind()))
     }
 }
 

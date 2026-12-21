@@ -35,6 +35,7 @@ pub(super) enum V {
 
 #[derive(Clone)]
 pub(super) enum Sequence {
+    One(V, Elements),
     Flat(VecDeque<V>, Elements),
     Words(Vec<i64>),
     Range { first: BigInt, len: usize },
@@ -99,6 +100,7 @@ pub(super) struct Interval {
 pub(super) struct Closure {
     pub function: u32,
     pub captures: smallvec::SmallVec<[V; 2]>,
+    pub guard: Option<Transport>,
 }
 
 #[derive(Clone)]
@@ -243,7 +245,7 @@ impl V {
         let Self::List(_, seq) = self else {
             return false;
         };
-        matches!(seq.as_ref(),Sequence::Flat(_,Elements::Shots((h,_))) if p.handlers[*h].owner==Some(id as usize))
+        matches!(seq.kind(),Elements::Shots((h,_)) if p.handlers[h].owner==Some(id as usize))
     }
 
     pub fn tuple(items: Vec<V>) -> Self {
@@ -273,9 +275,7 @@ impl V {
             | Self::Partial(_)
             | Self::Operation(_) => true,
             Self::Tuple(_, has) | Self::Record(_, has) | Self::Variant(_, has) => *has,
-            Self::List(skip, xs) => {
-                matches!(xs.as_ref(), Sequence::Flat(items,e) if !e.plain() && items.len() > *skip as usize)
-            }
+            Self::List(skip, xs) => !xs.kind().plain() && xs.len() > *skip as usize,
             _ => false,
         }
     }
@@ -304,9 +304,16 @@ impl V {
                 Self::Record(xs, true)
             }
             Self::List(offset, mut xs) => {
-                if let Sequence::Flat(items, kind) = Rc::make_mut(&mut xs) {
-                    *kind = Elements::Mixed;
-                    items.iter_mut().skip(offset as usize).for_each(step);
+                match Rc::make_mut(&mut xs) {
+                    Sequence::Flat(items, kind) => {
+                        *kind = Elements::Mixed;
+                        items.iter_mut().skip(offset as usize).for_each(step);
+                    }
+                    Sequence::One(v, kind) => {
+                        *kind = Elements::Mixed;
+                        step(v);
+                    }
+                    Sequence::Words(_) | Sequence::Range { .. } => unreachable!("numeric sequence"),
                 }
                 Self::List(offset, xs)
             }

@@ -154,6 +154,7 @@ impl<'a> Source<'a> {
             V::List(offset, seq) => {
                 let skip = *offset as usize;
                 match &**seq {
+                    Sequence::One(..) => None,
                     Sequence::Words(xs) => Some((Self::Words(&xs[skip..]), xs.len() - skip)),
                     Sequence::Flat(xs, _) => Some((Self::Flat(xs, skip), xs.len() - skip)),
                     Sequence::Range { first, len } => {

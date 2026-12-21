@@ -30,6 +30,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 Ok(V::record(map))
             }
             Product::List(xs) => {
+                if let &[(src, false)] = xs.as_slice() {
+                    return Ok(V::single(self.read(src)?));
+                }
                 if let &[(src, true)] = xs.as_slice() {
                     return self.read(src)?.sequence();
                 }

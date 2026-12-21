@@ -15,6 +15,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 V::Function(id) => return self.enter(dest, f, id, start, boundary, tail),
                 V::Closure(ref fun) => {
                     let id = fun.function;
+                    if let Some(edge) = fun.guard {
+                        debug_assert_eq!(args.count, 0);
+                        self.push(Mark::Cross(edge, 1, 1));
+                    }
                     return self.enter(dest, f, id, start, boundary, tail);
                 }
                 V::Ready(value) if args.count == 0 => {
@@ -86,8 +90,23 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if TRACE {
             self.report.calls += 1
         }
+        self.regs[start] = callee;
+        let base = if tail {
+            self.base
+        } else {
+            self.base + dest as usize
+        };
+        // Move before protecting the arguments. Releasing dead slots
+        // makes a freshly constructed closure unique again. Increasing
+        // addresses keep every unread argument intact when windows overlap.
+        if base != start {
+            for i in 0..=count {
+                self.regs.swap(base + i, start + i);
+            }
+            self.regs.truncate(base + count + 1);
+        }
         for i in 0..count {
-            let p = start + i + 1;
+            let p = base + i + 1;
             if fun.erased & (1 << i) != 0 {
                 self.regs[p] = V::Unit;
                 continue;
@@ -100,14 +119,26 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 self.activation += 1;
                 self.push(Mark::Activate(self.activation, 1));
-                let x = std::mem::replace(&mut self.regs[p], V::Unit);
-                self.regs[p] = x.protect(Transport {
+                let t = Transport {
                     edge: Crossing::Guard(self.activation),
                     grant,
-                });
+                };
+                // A suspended expression is a nullary closure. It has no
+                // inverse argument crossing when forced. A second (or
+                // shared) guard still uses the ordinary transport value.
+                if fun.delayed & (1 << i) != 0
+                    && let V::Closure(job) = &mut self.regs[p]
+                    && self.p.functions[job.function as usize].arity == 0
+                    && let Some(job) = Rc::get_mut(job)
+                    && job.guard.is_none()
+                {
+                    job.guard = Some(t);
+                } else {
+                    let x = std::mem::replace(&mut self.regs[p], V::Unit);
+                    self.regs[p] = x.protect(t);
+                }
             }
         }
-        self.regs[start] = callee;
         let boundaries = self.boundaries - boundary;
         if tail {
             let frame = self.calls.last_mut().ok_or(Invalid)?;
@@ -123,17 +154,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 cost,
                 boundaries,
             });
-            self.base += dest as usize;
         }
+        self.base = base;
         self.pc = fun.pc;
-        // Move left in increasing order. Even overlapping windows
-        // leave every unread operand intact.
-        if self.base != start {
-            for i in 0..=count {
-                self.regs.swap(self.base + i, start + i);
-            }
-            self.regs.truncate(self.base + count + 1);
-        }
         if fun.charged && fun.delayed == 0 {
             self.direct()?;
         }
