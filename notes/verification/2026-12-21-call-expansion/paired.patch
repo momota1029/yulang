@@ -1,0 +1,35 @@
+--- build.py
++++ build.py
+@@ -32,0 +33,32 @@
++
++files[timer] += """
++use std::sync::atomic::{AtomicBool, Ordering};
++pub static COPY: AtomicBool = AtomicBool::new(false);
++pub fn copy_scope() -> bool {
++    let copy = COPY.load(Ordering::Relaxed);
++    count(copy as usize);
++    copy
++}
++"""
++control = src / (probe.SCRIPT + '/control.rs')
++for driver, arm in [('d','body'), ('self','other'), ('d','yes'), ('self','no')]:
++    new = f'{driver}.expr(env, &{arm})'
++    old = f'{driver}.scoped_expr(env.clone(), &{arm})'
++    branch = f'if crate::census_probe::copy_scope() {{ {old} }} else {{ {new} }}'
++    files[control] = probe.replace(files[control], new, branch if driver == 'd' else f'({branch})')
++files[control] = probe.replace(files[control], 'd.scoped_expr(local, &body)',
++    'd.scoped_expr(if crate::census_probe::copy_scope() { local.clone() } else { local }, &body)')
++rust = probe.replace(files[runner], 'let lib = Prelude::standard().unwrap();',
++    'let libs = [Prelude::standard().unwrap(), Prelude::standard().unwrap()];')
++rust = probe.replace(rust, 'let mut out = Vec::new();', """
++        let reverse = env::var_os("REVERSE").is_some();
++        for copy in [!reverse, reverse] {
++        yu_core::census_probe::COPY.store(copy, std::sync::atomic::Ordering::Relaxed);
++        let lib = &libs[copy as usize];
++        let mut out = Vec::new();""")
++files[runner] = probe.replace(rust, 'String::from_utf8(out).unwrap());', """
++        String::from_utf8(out).unwrap());
++        if i == 0 {
++            fs::rename(&dest, format!("{dest}.{}", if copy { "b" } else { "t" })).unwrap();
++        }
++        }""")
