@@ -139,6 +139,8 @@ struct Compiler<'a> {
 #[derive(Default)]
 struct Scope {
     up: Vec<Src>,
+    // The next member inherits the prefix allocated for earlier members.
+    siblings: Option<Vec<Src>>,
     function: Option<usize>,
     forces: usize,
     numbers: Option<Box<numbers::Numbers>>,
@@ -219,15 +221,18 @@ impl Compiler<'_> {
     }
 
     fn bind_with(&mut self, name: &str, src: Src, access: Access) {
+        self.bind_at(name, src, access, self.scopes.len() - 1)
+    }
+
+    fn bind_at(&mut self, name: &str, src: Src, access: Access, level: usize) {
         if name == "_" {
             return;
         }
         self.bound.push(name.into());
-        self.names.entry(name.into()).or_default().push(Binding {
-            src,
-            level: self.scopes.len() - 1,
-            access,
-        });
+        self.names
+            .entry(name.into())
+            .or_default()
+            .push(Binding { src, level, access });
     }
 
     fn close(&mut self, old: usize) {
@@ -266,7 +271,7 @@ impl Compiler<'_> {
                 _ => Err(unsupported(site)),
             };
         };
-        if let Src::Function(id) = src {
+        if let Src::Function(id) | Src::Peer(id) = src {
             self.dependency(id)
         } else if src == Src::Local(0)
             && let Some(id) = self.scopes[level].function
@@ -297,7 +302,7 @@ impl Compiler<'_> {
     fn capture(&mut self, mut src: Src, level: usize) -> Src {
         if matches!(
             src,
-            Src::Local(_) | Src::Up(_) | Src::Shot(_) | Src::CapturedShot(_)
+            Src::Local(_) | Src::Up(_) | Src::Shot(_) | Src::CapturedShot(_) | Src::Peer(_)
         ) {
             for scope in &mut self.scopes[level + 1..] {
                 let i = scope.up.iter().position(|&x| x == src).unwrap_or_else(|| {

@@ -51,7 +51,7 @@ impl Compiler<'_> {
         d: usize,
     ) -> Check<Src> {
         let known = match f {
-            Src::Function(id) => Some(id as usize),
+            Src::Function(id) | Src::Peer(id) => Some(id as usize),
             Src::Local(0) => self.scopes.last().and_then(|s| s.function),
             _ => None,
         };

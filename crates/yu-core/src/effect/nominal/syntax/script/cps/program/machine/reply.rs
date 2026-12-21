@@ -4,10 +4,10 @@ use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn interrupted(&self, start: usize) -> Run<usize> {
-        let Some(V::Closure(job)) = self.regs.get(start) else {
+        let Some(V::Closure(id, job)) = self.regs.get(start) else {
             return Ok(0);
         };
-        if !matches!(self.p.functions[job.function as usize].depth, Depth::Reply) {
+        if !matches!(self.p.functions[*id as usize].depth, Depth::Reply) {
             return Ok(0);
         }
         let waiting = job
@@ -38,7 +38,7 @@ impl Drop for Packet {
         let mut pending = std::mem::take(&mut self.regs);
         while let Some(value) = pending.pop() {
             match value {
-                V::Closure(f) => {
+                V::Closure(_, f) => {
                     if let Ok(f) = Rc::try_unwrap(f) {
                         pending.extend(f.captures);
                     }

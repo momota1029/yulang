@@ -491,7 +491,10 @@ impl Compiler<'_> {
         let dest = self.top;
         self.top = 1 + params.len() as u32;
         self.dependency(id);
+        let prefix = self.scopes.last_mut().unwrap().siblings.take();
+        let sibling = prefix.is_some();
         self.scopes.push(Scope {
+            up: prefix.unwrap_or_default(),
             function: Some(id as usize),
             ..Scope::default()
         });
@@ -525,7 +528,10 @@ impl Compiler<'_> {
         let scope = self.scopes.pop().unwrap();
         self.p.functions[id as usize].single_force = scope.forces == 1;
         self.top = dest;
-        Ok(if scope.up.is_empty() {
+        Ok(if sibling {
+            self.scopes.last_mut().unwrap().siblings = Some(scope.up);
+            Src::Function(id)
+        } else if scope.up.is_empty() {
             Src::Function(id)
         } else {
             let up = self.args(&scope.up);
@@ -551,6 +557,10 @@ impl Compiler<'_> {
         }
         let body = node.last_child().ok_or_else(|| unsupported(node))?;
         let id = self.reserve(&params);
+        // A lambda on a recursive path does not by itself introduce
+        // another recursive definition. A checked invocation or a
+        // closed scalar caller can still charge this entry explicitly.
+        self.p.functions[id as usize].depth = Depth::Open(Default::default());
         self.function(id, &params, &body, None, None, d)
     }
 
@@ -559,6 +569,63 @@ impl Compiler<'_> {
             &mut acts::statements(node).skip_while(|n| n.kind() == K::WhereClause),
             d,
         )
+    }
+
+    // The checker has already partitioned the contiguous declarations.
+    // Reuse its order so forward references and rebinding agree.
+    fn local_group(
+        &mut self,
+        first: &Node,
+        remaining: &mut dyn Iterator<Item = Node>,
+        components: &[crate::recursive::graph::Group],
+        d: usize,
+    ) -> Check<()> {
+        let n = components.iter().map(|xs| xs.len()).sum();
+        let mut defs = Vec::with_capacity(n);
+        defs.push(Definition::read(self, first)?);
+        while defs.len() < n {
+            let next = remaining.next().ok_or_else(|| unsupported(first))?;
+            defs.push(Definition::read(self, &one(&next, K::BindingStatement)?)?);
+        }
+        for group in components {
+            if let &[i] = group.as_slice() {
+                let f = &defs[i];
+                let id = self.reserve(&f.params);
+                let x = self.function(id, &f.params, &f.body, Some(&f.name), f.ty.clone(), d)?;
+                self.bind(&f.name, x);
+                continue;
+            }
+            let old = self.bound.len();
+            let mut members = Vec::with_capacity(group.len());
+            for &i in group {
+                let f = &defs[i];
+                let id = self.reserve(&f.params);
+                // The name denotes a member of the next activation.
+                // Deeper lambdas capture it from that activation.
+                self.bind_at(&f.name, Src::Peer(id), Access::Value, self.scopes.len());
+                members.push((f, id));
+            }
+            self.scopes.last_mut().unwrap().siblings = Some(Vec::new());
+            for &(f, id) in &members {
+                self.function(id, &f.params, &f.body, Some(&f.name), f.ty.clone(), d)?;
+            }
+            self.close(old);
+            let captures = self.scopes.last_mut().unwrap().siblings.take().unwrap();
+            let start = self.top;
+            for (f, id) in members {
+                let dst = self.top;
+                let x = if captures.is_empty() {
+                    Src::Function(id)
+                } else if dst == start {
+                    let up = self.args(&captures);
+                    self.produce(dst, Instr::Closure(dst, id, up))
+                } else {
+                    self.produce(dst, Instr::Sibling(dst, Src::Local(start), id))
+                };
+                self.bind(&f.name, x);
+            }
+        }
+        Ok(())
     }
 
     fn statements(&mut self, remaining: &mut dyn Iterator<Item = Node>, d: usize) -> Check<Src> {
@@ -595,6 +662,12 @@ impl Compiler<'_> {
                     value = self.expr(&rhs, d + 1)?;
                     self.marker = outer;
                     break;
+                }
+                LocalStep::Functions(item) if self.facts.groups.contains_key(&item) => {
+                    self.local_group(&item, remaining, &self.facts.groups[&item], d + 1)?;
+                    fixed = self.top;
+                    value = Src::Unit;
+                    continue;
                 }
                 LocalStep::Value(item) | LocalStep::Functions(item) | LocalStep::Expr(item) => item,
             };

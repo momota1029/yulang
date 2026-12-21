@@ -131,3 +131,35 @@ say: catch read::sample ask::get:
 Err(Error::Script(d)) if matches!(d.cause,yu_core::effect::nominal::syntax::Cause::InconsistentTypes))
     );
 }
+
+#[test]
+fn local_recursive_definitions_keep_each_activation_separate() {
+    check(
+        r#"my build a b = {
+    my f n = if n == 0: a else: g(n-1)
+    my g n = if n == 0: b else: f(n-1)
+    \x -> f x
+}
+my one = build 1 2
+my two = build 3 4
+say (one 4, two 3, one 1, two 4)"#,
+        "(1, 4, 2, 3)\n",
+    );
+}
+
+#[test]
+fn the_saved_local_group_keeps_the_slots_of_both_members() {
+    let stats = check(
+        r#"act pick:
+    our choose: () -> bool
+my run a b = {
+    my left n = if n == 0: a else: right(n-1)
+    my right n = if n == 0: b else: left(n-1)
+    if pick::choose(): left 4 else: left 3
+}
+say: catch run 2 8: pick::choose(), k -> k true + k false"#,
+        "10\n",
+    );
+    assert_eq!(stats.resumes, 2);
+    assert_eq!(stats.closures, 1);
+}

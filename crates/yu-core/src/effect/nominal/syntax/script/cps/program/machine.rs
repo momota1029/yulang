@@ -146,11 +146,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(match src {
             Src::Local(i) | Src::Take(i) | Src::Shot(i) => self.regs[base + i as usize].clone(),
             Src::Up(i) | Src::CapturedShot(i) => {
-                let V::Closure(f) = &self.regs[base] else {
+                let V::Closure(_, f) = &self.regs[base] else {
                     return Err(Invalid);
                 };
                 f.captures[i as usize].clone()
             }
+            Src::Peer(id) => self.regs[base].sibling(id)?,
             Src::Global(i) => self.globals[i as usize].as_ref().ok_or(Invalid)?.clone(),
             Src::Const(i) => self.constants[i as usize].clone(),
             Src::Function(id) => V::Function(id),
@@ -325,12 +326,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         .collect::<Run<_>>()?;
                     self.write(
                         dst,
-                        V::Closure(Rc::new(value::Closure {
+                        V::Closure(
                             function,
-                            captures,
-                            guard: None,
-                        })),
+                            Rc::new(value::Closure {
+                                captures,
+                                guard: None,
+                            }),
+                        ),
                     );
+                }
+                Sibling(dst, leader, id) => {
+                    self.write(dst, self.read(leader)?.sibling(id)?);
                 }
                 Argument(dst, f, x, ready) => {
                     let delayed = self.read(f)?.delayed(self.p);

@@ -168,3 +168,23 @@ fn a_single_callback_site_can_also_select_a_nonrecursive_target() {
         "[0]\n[10]\n[1]\n[20]\n[2]\n[11]\n[3]\n[30]\n",
     );
 }
+
+#[test]
+fn calling_a_local_peer_via_a_lambda_spends_one_level_per_cycle() {
+    boundary(
+        r#"my run x = {
+    my g n = if n == 0: x else: (\j -> h j) (n-1)
+    my h n = if n == 0: x+1 else: g (n-1)
+    g 7
+}
+say (run 10)"#,
+        4,
+        "11\n",
+    );
+    boundary(
+        r#"my g n = if n == 0: 0 else: (\j -> 1 + g j) (n-1)
+say: g 7"#,
+        8,
+        "7\n",
+    );
+}

@@ -61,6 +61,7 @@ pub(in super::super) struct Facts {
     pub(super) calls: FxHashMap<Node, Insertion>,
     pub(super) buffered: FxHashMap<Node, bool>,
     pub(super) scopes: FxHashMap<Node, Vec<Node>>,
+    pub(super) groups: FxHashMap<Node, Vec<crate::recursive::graph::Group>>,
     pub(super) statements: FxHashMap<Node, bindings::LocalStep>,
     pub(super) operators: FxHashMap<(Node, u32), Selection>,
     pub(super) signatures: FxHashMap<Node, Signature>,
@@ -413,6 +414,11 @@ impl Capture {
         for (tail, plan) in d.with_plans.get_mut().iter() {
             if let Some(order) = plan.source_order(tail) {
                 facts.scopes.insert(tail.clone(), order);
+            }
+        }
+        for (item, group) in &d.local_groups {
+            if group.functions.len() > 1 {
+                facts.groups.insert(item.clone(), group.components.clone());
             }
         }
         facts.statements = std::mem::take(&mut d.statements);

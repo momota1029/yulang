@@ -34,7 +34,7 @@ pub(super) enum V {
     Constructor(u32),
     Variant(Rc<(Arc<Tag>, Option<V>)>, bool),
     Operation(u32),
-    Closure(Rc<Closure>),
+    Closure(u32, Rc<Closure>),
     Partial(Rc<Partial>),
     Resume(Rc<Packet>),
     Suspended(u32, Rc<Packet>),
@@ -115,7 +115,6 @@ pub(super) struct Instance {
 }
 
 pub(super) struct Closure {
-    pub function: u32,
     pub captures: smallvec::SmallVec<[V; 2]>,
     pub guard: Option<Transport>,
 }
@@ -247,11 +246,13 @@ impl V {
                 if !self.mobile() {
                     return Err(Invalid);
                 }
-                Ok(Self::Closure(Rc::new(Closure {
-                    function: *id,
-                    captures: smallvec::smallvec![self],
-                    guard: None,
-                })))
+                Ok(Self::Closure(
+                    *id,
+                    Rc::new(Closure {
+                        captures: smallvec::smallvec![self],
+                        guard: None,
+                    }),
+                ))
             }
             Some(Shape::Dense(t)) => {
                 let Self::Dense(a) = self else {
@@ -290,10 +291,18 @@ impl V {
         }
     }
 
+    pub fn sibling(&self, id: u32) -> Run<Self> {
+        match self {
+            Self::Closure(_, env) => Ok(Self::Closure(id, env.clone())),
+            Self::Function(_) => Ok(Self::Function(id)),
+            _ => Err(Invalid),
+        }
+    }
+
     pub fn function(&self) -> Option<u32> {
         match self {
             Self::Function(id) => Some(*id),
-            Self::Closure(c) => Some(c.function),
+            Self::Closure(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -337,7 +346,7 @@ impl V {
         match self {
             Self::Ready(inner) => inner.mobile(),
             Self::Function(_)
-            | Self::Closure(_)
+            | Self::Closure(..)
             | Self::Suspended(..)
             | Self::Resume(_)
             | Self::ShotList(_)

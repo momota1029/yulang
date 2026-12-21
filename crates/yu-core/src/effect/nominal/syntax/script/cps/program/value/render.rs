@@ -129,7 +129,9 @@ impl V {
             }
             Self::Variant(tag, _) if tag.1.is_none() => out.push_str(tag.0.spelling(arg)),
             x @ Self::Variant(..) => x.constructor(out, arg)?,
-            Self::Closure(_) | Self::Function(_) | Self::Partial(_) if mode == Rendering::Debug => {
+            Self::Closure(..) | Self::Function(_) | Self::Partial(_)
+                if mode == Rendering::Debug =>
+            {
                 out.push_str("<closure>")
             }
             _ => return Err(Invalid),

@@ -52,7 +52,7 @@ pub(super) fn propagate(p: &mut Program) {
 fn preserved(x: Src, dst: u32) -> bool {
     match x {
         Src::Local(i) | Src::Take(i) | Src::Shot(i) => i < dst,
-        Src::Up(_) | Src::CapturedShot(_) => dst > 0,
+        Src::Up(_) | Src::CapturedShot(_) | Src::Peer(_) => dst > 0,
         _ => true,
     }
 }

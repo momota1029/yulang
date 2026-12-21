@@ -19,7 +19,7 @@ impl Word {
             Src::Small(i) => Self::Int(i.into()),
             Src::Bit(b) => Self::Bit(b),
             Src::Unit => Self::Unit,
-            Src::Function(id) => Self::Function(id),
+            Src::Peer(id) | Src::Function(id) => Self::Function(id),
             _ => return None,
         })
     }

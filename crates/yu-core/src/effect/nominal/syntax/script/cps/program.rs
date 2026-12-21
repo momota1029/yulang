@@ -137,6 +137,8 @@ enum Src {
     Shot(u32),
     CapturedShot(u32),
     Up(u32),
+    // Reuse the current lexical environment with another label.
+    Peer(u32),
     Global(u32),
     Const(u32),
     Function(u32),
@@ -373,6 +375,7 @@ enum Instr {
     Binary(u32, Arithmetic, Src, Src),
     Not(u32, Src),
     Closure(u32, u32, Args),
+    Sibling(u32, Src, u32),
     Argument(u32, Src, Src, bool),
     Primitive(u32, Builtin, Args, u32),
     Call {

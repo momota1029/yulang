@@ -577,4 +577,15 @@ theorem forward_primitive (caller args : List α) (wrapper callee : α)
     rw [size, List.drop_left]
   simp only [window]
 
+-- §2.1. A member of a recursive group is a code label and an
+-- environment. Appending free variables of later members preserves
+-- every earlier slot, even after changing labels and resuming it.
+theorem sibling_environment (caller : List (Nat × List α))
+    (saved : List (Nat × List α)) (earlier later : List α) (entry slot : Nat)
+    (live : slot < earlier.length) :
+    (((caller ++ ((entry, earlier ++ later) :: saved))[caller.length]?).bind
+      fun c => c.2[slot]?) = earlier[slot]? := by
+  rw [List.getElem?_append_right (by omega), Nat.sub_self]
+  simp [List.getElem?_append_left live]
+
 end Yulang.RegisterCalls

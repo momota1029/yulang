@@ -27,8 +27,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         loop {
             match f {
                 V::Function(id) => return self.enter(dest, f, id, start, boundary, mode),
-                V::Closure(ref fun) => {
-                    let id = fun.function;
+                V::Closure(id, ref fun) => {
                     if let Some(edge) = fun.guard {
                         debug_assert_eq!(args.count, 0);
                         self.push(Mark::Cross(edge, 1, 1));
@@ -175,8 +174,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 // inverse argument crossing when forced. A second (or
                 // shared) guard still uses the ordinary transport value.
                 if fun.delayed & (1 << i) != 0
-                    && let V::Closure(job) = &mut self.regs[p]
-                    && self.p.functions[job.function as usize].arity == 0
+                    && let V::Closure(id, job) = &mut self.regs[p]
+                    && self.p.functions[*id as usize].arity == 0
                     && let Some(job) = Rc::get_mut(job)
                     && job.guard.is_none()
                 {

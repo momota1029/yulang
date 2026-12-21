@@ -4,7 +4,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn width(&self, rule: &Width) -> Run<V> {
         let mut bound = rule.lower;
         let incoming = match &self.regs[self.base] {
-            V::Closure(f) => match f.captures.get(rule.slot) {
+            V::Closure(_, f) => match f.captures.get(rule.slot) {
                 Some(V::Width(_, w)) => *w,
                 _ => None,
             },
