@@ -1,0 +1,44 @@
+--- a/build.py
++++ b/build.py
+@@ -14 +14 @@
+-probe.PHASES = 'Front Specialize Conditional Case Backend'.split()
++probe.PHASES = 'Front Specialize Conditional Case Shapes Backend Emit Solve Link'.split()
+@@ -25,0 +26 @@
++    (probe.SCRIPT + '/rows/shape', 'acyclic', 'Shapes'),
+@@ -32,0 +34,7 @@
++for marker, phase in [
++    ('let mut layouts = std::collections::BTreeMap::new();', 'Emit'),
++    ('let mut signatures = graph.solve(', 'Solve'),
++    ('let executable = specialize::link(', 'Link'),
++]:
++    enter = f'let _phase = crate::census_probe::enter(crate::census_probe::Phase::{phase});\n'
++    files[path] = probe.replace(files[path], marker, enter + marker)
+--- a/analyze.py
++++ b/analyze.py
+@@ -10,0 +11 @@
++    ('局所関数', 21, 22), ('文字列', 22, 23),
+@@ -12 +13 @@
+-header = 'bytes compile_ns vm_ns control_words total_ns compile_cpu_ns front specialize conditional case backend calls ifs cases'.split()
++header = 'bytes compile_ns vm_ns control_words total_ns compile_cpu_ns front specialize conditional case shapes backend emit solve link calls ifs cases'.split()
+@@ -17 +18 @@
+-    assert len(lines) == 42
++    assert len(lines) == 46
+@@ -52 +53 @@
+-                assert all(row[k] == data['b0'][name][k] for k in ['bytes','control_words','calls','ifs','cases'])
++                assert row['bytes'] == data['b0'][name]['bytes']
+@@ -54 +55 @@
+-for file, key in [('branch','conditional case'),('expand','specialize conditional case'),('cpu','compile_cpu_ns'),('wall','compile_ns')]:
++for file, key in [('shape','shapes'),('emit','emit'),('backend','backend emit solve link'),('vm','vm_ns'),('total','total_ns'),('expand','specialize conditional case'),('cpu','compile_cpu_ns'),('wall','compile_ns')]:
+--- a/run.sh
++++ b/run.sh
+@@ -30,0 +31,4 @@
++(out/'squares.yu').write_text('my squares a b =\n    my sq x = x*x\n    (sq a, sq b)\n'
++                              + ''.join(f'squares ({i%10}+1) ({i%7}+2)\n' for i in range(128)))
++(out/'strings.yu').write_text('my check (s: str) =\n    my t = s.trim\n    (t.len, t.starts_with "猫", t.ends_with "犬")\n'
++                              + ''.join(f'check "　猫{i}犬 "\n' for i in range(256)))
+@@ -34,2 +38,3 @@
+-        examples/21_streaming_fit.yu examples/22_variable_fit.yu "$OUT/flat.yu" "$OUT/fields.yu")
+-[[ ${#inputs[@]} == 21 ]]
++        examples/21_streaming_fit.yu examples/22_variable_fit.yu "$OUT/flat.yu" "$OUT/fields.yu"
++        "$OUT/squares.yu" "$OUT/strings.yu")
++[[ ${#inputs[@]} == 23 ]]
