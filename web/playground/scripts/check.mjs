@@ -503,6 +503,36 @@ assert.deepEqual(nestedConstructorPacket.roots, [
 ]);
 assert.equal(nestedConstructorPacket.stdout, "(duo(full 7, 3), duo empty 3)\npair::duo(box::full 7, 3)\n");
 
+const denseConstructorArgs = run(`enum packet:
+    vector (vec int, int)
+    matrix (mat int, int)
+my v=vec [1,2]
+my m=mat [[3,4]]
+v
+m
+opt::just(v)
+opt::just(m)
+result::ok(opt::just(v))
+packet::vector(v,9)
+packet::matrix(m,8)
+say (opt::just(v), opt::just(m))
+say (packet::vector(v,9)).debug
+say (result::ok(opt::just(v))).debug`);
+assert.equal(denseConstructorArgs.error, null);
+assert.deepEqual(denseConstructorArgs.roots, [
+  "vec [1, 2]",
+  "mat [[3, 4]]",
+  "opt::just(vec [1, 2])",
+  "opt::just(mat [[3, 4]])",
+  "result::ok opt::just(vec [1, 2])",
+  "packet::vector(vec [1, 2], 9)",
+  "packet::matrix(mat [[3, 4]], 8)",
+  "()",
+  "()",
+  "()",
+]);
+assert.equal(denseConstructorArgs.stdout, "(just(vec [1, 2]), just(mat [[3, 4]]))\npacket::vector(vec [1, 2], 9)\nresult::ok opt::just(vec [1, 2])\n");
+
 for (const badAlias of [
   "our f (x as x) = x\n0",
   "our f ((x,_) as x) = x\n0",

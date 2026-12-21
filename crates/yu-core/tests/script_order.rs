@@ -402,6 +402,45 @@ say full.debug"#;
 }
 
 #[test]
+fn dense_arguments_keep_the_space_between_name_and_payload() {
+    let source = r#"enum packet:
+    vector (vec int, int)
+    matrix (mat int, int)
+my v=vec [1,2]
+my m=mat [[3,4]]
+v
+m
+opt::just(v)
+opt::just(m)
+result::ok(opt::just(v))
+packet::vector(v,9)
+packet::matrix(m,8)
+say (opt::just(v), opt::just(m))
+say (packet::vector(v,9)).debug
+say (result::ok(opt::just(v))).debug"#;
+    let (roots, output) = run(source);
+    assert_eq!(
+        roots,
+        [
+            "vec [1, 2]",
+            "mat [[3, 4]]",
+            "opt::just(vec [1, 2])",
+            "opt::just(mat [[3, 4]])",
+            "result::ok opt::just(vec [1, 2])",
+            "packet::vector(vec [1, 2], 9)",
+            "packet::matrix(mat [[3, 4]], 8)",
+            "()",
+            "()",
+            "()",
+        ]
+    );
+    assert_eq!(
+        output,
+        "(just(vec [1, 2]), just(mat [[3, 4]]))\npacket::vector(vec [1, 2], 9)\nresult::ok opt::just(vec [1, 2])\n"
+    );
+}
+
+#[test]
 fn dynamic_view_observation_keeps_the_selected_constructor() {
     let source = r#"my choose b = std::data::list::view_raw (if b: [7,8] else: [])
 opt::just(choose true)

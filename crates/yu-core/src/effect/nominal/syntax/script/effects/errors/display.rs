@@ -45,6 +45,12 @@ impl Driver<'_> {
                 );
             }
             Data::Symbol(tag, arg) => (tag, arg.as_deref()),
+            Data::Dense(_) => {
+                // Both dense forms print their name, a space, and a
+                // bracketed payload. Only the first space is exposed.
+                let shown = self.render(value, site, mode)?;
+                return Ok(wrap_shown(parents, shown, bit(true), track));
+            }
             _ => {
                 return match self.quoted_record(value, site, mode)? {
                     Some(QuotedRecord::Via(field)) => {
