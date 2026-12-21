@@ -456,6 +456,26 @@ theorem optional_request (key : Directed.Occurrence n Key)
     optional (.request key v k) body =
       .request key v (fun reply => optional (k reply) body) := rfl
 
+-- §4.4. All selectors read the same evaluated receiver. A suspended
+-- selector has already run its prefix and retains the remaining order.
+def projectAll (receiver : A) :
+    List (A → Trace n Key Atom B) → Trace n Key Atom (List B)
+  | [] => done []
+  | f :: rest => thenDo (f receiver) fun y => onReturn (y :: ·) (projectAll receiver rest)
+
+theorem project_receiver (key : Directed.Occurrence n Key) (v : Atom)
+    (k : Atom → Trace n Key Atom A) (fs : List (A → Trace n Key Atom B)) :
+    thenDo (.request key v k) (fun r => projectAll r fs) =
+      .request key v (fun x => thenDo (k x) (fun r => projectAll r fs)) := rfl
+
+theorem project_request (receiver : A) (key : Directed.Occurrence n Key) (v : Atom)
+    (k : Atom → Trace n Key Atom B) (f : A → Trace n Key Atom B)
+    (fs : List (A → Trace n Key Atom B)) (h : f receiver = .request key v k) :
+    projectAll receiver (f :: fs) = .request key v (fun x =>
+      thenDo (k x) fun y => onReturn (y :: ·) (projectAll receiver fs)) := by
+  rw [projectAll, h]
+  rfl
+
 end Callbacks
 
 -- The chain int ≤ rat ≤ float can be indexed by natural numbers.
