@@ -46,7 +46,7 @@ struct Body {
     code: Code,
     numeric: Option<Rc<rows::arithmetic::Selection>>,
     result: usize,
-    output: Base,
+    output: registers::ScalarTag,
 }
 
 enum Code {
@@ -155,11 +155,15 @@ impl Start {
     }
 
     fn closed(self, d: &Driver<'_>, value: &Data) -> Option<Body> {
-        let Data::Scalar(output, Expr::Read(slot)) = value else {
+        let (Data::Scalar(_, Expr::Read(slot)) | Data::Inferred(Expr::Read(slot), _)) = value
+        else {
             return None;
         };
         let end = d.steps.len();
         let mut next = self.first_body;
+        // An inferred result needs its own constraints at every use. Keep
+        // mutable state and back edges in fresh storage as well.
+        let mut fresh = matches!(value, Data::Inferred(..));
         // Reads are one-based, Eval slots zero-based.
         let steps = &d.steps[self.pc..];
         if steps.is_empty() || self.ties != d.weak.ties.len() || *slot <= self.input {
@@ -168,7 +172,7 @@ impl Start {
         let initializers = d.cells.tail(next)?;
         let mut cells = initializers.iter().zip(&d.publish[next..]);
         for (pc, step) in d.steps.iter().enumerate().skip(self.pc) {
-            let forward = |target| pc < target && target <= end;
+            let local = |target| (self.pc..=end).contains(&target);
             match step {
                 Step::Eval(i)
                     if *i == next
@@ -192,12 +196,20 @@ impl Start {
                         next += 1;
                     }
                 }
-                Step::Unless { test, target }
-                    if (self.input..next).contains(test) && forward(*target) =>
+                // Never relocate a write onto a caller's argument, even
+                // if multiple arguments name the same register.
+                Step::Set { to, from }
+                    if (self.first_body..next).contains(to)
+                        && (self.input..next).contains(from) =>
                 {
-                    ()
+                    fresh = true;
                 }
-                Step::Jump(target) if forward(*target) => (),
+                Step::Unless { test, target }
+                    if (self.input..next).contains(test) && local(*target) =>
+                {
+                    fresh |= *target <= pc;
+                }
+                Step::Jump(target) if local(*target) => fresh |= *target <= pc,
                 _ => return None,
             }
         }
@@ -208,16 +220,16 @@ impl Start {
         // When transfers would dominate, reuse just the lowering, with
         // fresh destinations and direct reads of this call's arguments.
         let transfers = self.first_body - self.input + 1;
-        let shared = (steps.len() >= 4 && steps.len() > transfers)
+        let shared = (!fresh && steps.len() >= 4 && steps.len() > transfers)
             .then(|| compact(steps, self.pc))
             .filter(|control| {
                 matches!(self.inputs, Inputs::Single(_)) || control.len() + transfers < steps.len()
             });
         let code = match shared {
             Some(control) => Code::Shared(control),
-            // Bound snapshots to short calls. Large branch-heavy bodies
-            // that fail the transfer test still use ordinary lowering.
-            None if steps.len() <= 4 => {
+            // Bound the retained snapshot, including small scalar folds
+            // that cannot use shared registers.
+            None if steps.len() <= 4 || (fresh && steps.len() <= 32) => {
                 Code::Inline(inline::Template::new(self.pc, steps, initializers))
             }
             None => return None,
@@ -229,7 +241,7 @@ impl Start {
             numeric: self.numeric,
             code,
             result: *slot,
-            output: *output,
+            output: value.scalar_tag(),
         })
     }
 }
@@ -312,7 +324,8 @@ impl Body {
 
     // Nothing outside the body can retain a read of its scratch registers.
     fn copy_out(&self, d: &mut Driver<'_>) -> Data {
-        d.store(self.output, Expr::Read(self.result))
+        self.output
+            .data(d.push(Expr::Read(self.result), Event::Private))
     }
 }
 

@@ -309,3 +309,20 @@ my a = 1+1
     assert_eq!(s.code.initializer_count(), direct.code.initializer_count());
     assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(30, 40, 50)"]);
 }
+
+#[test]
+fn a_replayed_fold_keeps_its_accumulator_and_back_edge_local() {
+    let mut s = compile(
+        "my sum (x: int) =
+    my add a i = a+x+i
+    (0..<4).fold 0 add
+my a = 2+1
+my b = 5+2
+my skipped = if a > b: sum a else: 0
+(skipped, sum b, sum a, sum b, a, b)",
+    );
+    for _ in 0..2 {
+        assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(0, 34, 18, 34, 3, 7)"]);
+        s.words = None;
+    }
+}

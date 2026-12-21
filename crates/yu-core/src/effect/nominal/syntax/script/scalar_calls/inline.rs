@@ -46,6 +46,10 @@ impl Template {
                     }
                     call.result = slot(call.result);
                 }
+                Step::Set { to, from } => {
+                    *to = slot(*to);
+                    *from = slot(*from);
+                }
                 Step::Jump(to) => *to = target(*to),
                 Step::Unless { test, target: to } => {
                     *test = slot(*test);
@@ -55,7 +59,7 @@ impl Template {
             }
             d.steps.push(step);
         }
-        Data::Scalar(body.output, Expr::Read(slot(body.result - 1) + 1))
+        body.output.data(Expr::Read(slot(body.result - 1) + 1))
     }
 }
 
