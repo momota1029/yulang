@@ -21,6 +21,7 @@ use control::Control;
 mod conversion;
 mod effects;
 mod errors;
+mod exits;
 mod expr;
 mod library;
 mod members;
@@ -96,7 +97,7 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
             *perm = Permission::Glob;
         }
     }
-    tail_calls(&mut c.p.code);
+    exits::propagate(&mut c.p);
     linear::select(&mut c.p);
     columns::select(&mut c.p, c.loops);
     consume::mark(&mut c.p);
@@ -329,30 +330,5 @@ impl Compiler<'_> {
                 tail: false,
             },
         )
-    }
-}
-
-// Backward through copies and forward jumps only. Leave and Send are
-// barriers, even when the next instruction is a syntactic return.
-fn tail_calls(code: &mut [Instr]) {
-    let mut result = vec![None; code.len() + 1];
-    for i in (0..code.len()).rev() {
-        result[i] = match code[i] {
-            Instr::Return(x) => Some(x),
-            Instr::Jump(to) if to > i => result[to],
-            Instr::Copy(dst, x) if result[i + 1] == Some(Src::Local(dst)) => Some(x),
-            Instr::Call {
-                dest, ref mut tail, ..
-            } => {
-                *tail = result[i + 1] == Some(Src::Local(dest));
-                None
-            }
-            _ => None,
-        };
-        // Neither an unconditional branch nor a forwarding copy has an
-        // observable effect on the way to a return.
-        if let Some(x) = result[i] {
-            code[i] = Instr::Return(x);
-        }
     }
 }

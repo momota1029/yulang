@@ -153,3 +153,35 @@ fn a_catch_inside_a_for_can_intercept_last() {
 fn again_accepts_the_operator_spelling() {
     check(r##"say: case 'n 10: 0 -> 3, x -> again 'n (x-1)"##, "3\n");
 }
+
+#[test]
+fn a_dead_constructor_still_evaluates_its_arguments_across_a_cut() {
+    check(
+        r##"act ask:
+    our get: () -> int
+our count (x: [ask] _) = catch x:
+    ask::get(), k -> count (k 1) + count (k 2)
+    n -> n
+say: count:
+    for i in 1..2:
+        if i == 2: [{say "before"; ask::get()}, {say "after"; i}]
+    10"##,
+        "before\nafter\nafter\n20\n",
+    );
+}
+
+#[test]
+fn each_exit_can_still_observe_a_live_constructor() {
+    check(
+        r##"act ask:
+    our get: () -> int
+my collect (x:[ask] _) = catch x:
+    ask::get(), k -> {say: k 2; k 1}
+    v -> v
+say: collect:
+    for i in 1..2:
+        if i == 1: say "enter"
+    if ask::get() == 1: 7"##,
+        "enter\nnil\njust 7\n",
+    );
+}
