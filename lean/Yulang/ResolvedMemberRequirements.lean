@@ -70,6 +70,26 @@ structure Built (n : Nat) (Key Atom : Type) where
   members : Bundle.Bodies n Key Atom
   body : Program n Key Atom
 
+/-- Keep the declared dictionary order, then add each newly discovered
+direct key in first-occurrence order. Both the source elaborator and
+the replay checker use this same ordering. -/
+def sharedRequirements [BEq A] (written : List A) (members : List (List A)) : List A :=
+  (written ++ members.flatten).eraseDups
+
+/-- Replay the sequence recorded before merging, and the actual lists
+installed in the table and every member. The replay covers direct
+requirements; indirect helper propagation and output bounds are not
+erased into this key check. -/
+def checkDirect (written : List Nat) (members : List (List Nat))
+    (table : List Nat) (bodies : List (List Nat)) : Bool :=
+  decide (table = sharedRequirements written members ∧ bodies = members.map (fun _ => table))
+
+theorem checkDirect_exact (written : List Nat) (members : List (List Nat))
+    (table : List Nat) (bodies : List (List Nat)) :
+    checkDirect written members table bodies = true ↔
+      table = sharedRequirements written members ∧ bodies = members.map (fun _ => table) := by
+  simp [checkDirect]
+
 /-- The checked body is the ordinary bundled program, not a separate
 oracle for used members. Paterson decrease is checked on the generated
 requirements, including explicit trailing requirements. -/
@@ -78,7 +98,7 @@ def build (δ : Decls n Key Atom) (binders : Tables) (whereBinders : Binders)
   let bundle ← δ.bundle h.role
   let roots ← (uses members).mapM (child δ binders)
   let declared ← written.mapM (requirement δ whereBinders)
-  let qs := (roots ++ declared).eraseDups
+  let qs := sharedRequirements declared [roots]
   let impl : Impl := ⟨h.role,h.head,qs,h.key⟩
   if CheckedRoles.checkImpl impl then
     let fields := definitions roots qs 0 members
@@ -95,7 +115,7 @@ theorem built (ok : build δ binders whereBinders h written members = some out) 
     ∃ bundle roots declared,
       δ.bundle h.role = some bundle ∧ (uses members).mapM (child δ binders) = some roots ∧
       written.mapM (requirement δ whereBinders) = some declared ∧
-      out.impl = ⟨h.role,h.head,(roots ++ declared).eraseDups,h.key⟩ ∧
+      out.impl = ⟨h.role,h.head,sharedRequirements declared [roots],h.key⟩ ∧
       out.members = definitions roots out.impl.constraints 0 members ∧
       bundle.assemble δ.core out.members = some out.body ∧
       out.impl.WellFormed := by
@@ -129,8 +149,10 @@ theorem constraints_exact (ok : build δ binders whereBinders h written members 
       (∃ site ∈ uses members, child δ binders site = some q) ∨
       ∃ d ∈ written, requirement δ whereBinders d = some q := by
   obtain ⟨_, roots, declared, _, hr, hd, impl, _, _, _⟩ := built ok
-  rw [congrArg Impl.constraints impl, List.mem_eraseDups, List.mem_append]
-  exact or_congr (mappedMem hr q) (mappedMem hd q)
+  rw [congrArg Impl.constraints impl]
+  simp only [sharedRequirements, List.flatten_cons, List.flatten_nil, List.append_nil,
+    List.mem_eraseDups, List.mem_append]
+  exact or_comm.trans (or_congr (mappedMem hr q) (mappedMem hd q))
 
 private theorem member_index (ok : build δ binders whereBinders h written members = some out)
     {before after : Members Atom} {label : Nat} {t : Client Atom}
@@ -151,8 +173,10 @@ private theorem member_index (ok : build δ binders whereBinders h written membe
   obtain ⟨q, hg, inRoots⟩ := mappedAt hr sourceHit
   have constraints := congrArg Impl.constraints impl
   have kept : q ∈ out.impl.constraints := by
-    rw [constraints, List.mem_eraseDups]
-    exact List.mem_append_left _ (List.mem_of_getElem? inRoots)
+    rw [constraints]
+    simp only [sharedRequirements, List.flatten_cons, List.flatten_nil, List.append_nil,
+      List.mem_eraseDups, List.mem_append]
+    exact Or.inr (List.mem_of_getElem? inRoots)
   have indexBound := List.idxOf_lt_length_of_mem kept
   have atIndex : out.impl.constraints[out.impl.constraints.idxOf q]? = some q :=
     List.getElem?_eq_some_iff.mpr ⟨indexBound,List.getElem_idxOf indexBound⟩

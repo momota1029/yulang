@@ -2761,6 +2761,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.ResolvedMemberRequirements.built
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.ResolvedMemberRequirements.installed
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.ResolvedMemberRequirements.constraints_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.ResolvedMemberRequirements.checkDirect_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.ResolvedMemberRequirements.member_slot
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.ResolvedMemberRequirements.linked_member
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InheritedRoles.exact

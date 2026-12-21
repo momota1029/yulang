@@ -3,6 +3,8 @@
 use super::*;
 use conditions::{merge, normalize};
 use std::collections::VecDeque;
+#[cfg(test)]
+mod replay;
 
 // A nested call names its dictionary by ordinary inputs. Only arguments
 // which are themselves admissible §6.3 inputs can be propagated. The
@@ -153,6 +155,8 @@ impl Driver<'_> {
             (0..groups.len()).map(|_| Vec::new()).collect();
         let mut pending = VecDeque::new();
         let mut updates = Vec::new();
+        #[cfg(test)]
+        let mut observations = replay::active().then(Vec::new);
         for (i, (ids, _, _)) in groups.iter().enumerate() {
             let mut needs = self.attached.bodies[ids[0]].needs.to_vec();
             // A where clause may precede scalar instances of its role.
@@ -163,11 +167,26 @@ impl Driver<'_> {
                 }
             }
             let mut dependencies = Vec::new();
+            #[cfg(test)]
+            let mut direct = observations.as_ref().map(|_| replay::Direct::new(&needs));
             for &id in ids {
                 let body = &self.attached.bodies[id];
-                for need in self.method_premises(body, &preview, &mut dependencies)? {
+                let found = self.method_premises(body, &preview, &mut dependencies)?;
+                #[cfg(test)]
+                if let Some(trace) = &mut direct {
+                    trace.member(&found);
+                }
+                for need in found {
                     merge(&mut needs, need, &body.expr)?;
                 }
+            }
+            #[cfg(test)]
+            if let (Some(traces), Some(trace)) = (&mut observations, direct)
+                && dependencies
+                    .iter()
+                    .all(|edge| !indices.contains_key(&(edge.id, edge.key)))
+            {
+                traces.push((i, trace));
             }
             for edge in dependencies {
                 if let Some(&child) = indices.get(&(edge.id, edge.key)) {
@@ -215,6 +234,8 @@ impl Driver<'_> {
         }
 
         let mut changed = false;
+        #[cfg(test)]
+        let observed_groups = observations.as_ref().map(|_| groups.clone());
         for ((ids, owner, key), needs) in groups.into_iter().zip(updates) {
             if needs == self.attached.bodies[ids[0]].needs.as_ref() {
                 continue;
@@ -237,6 +258,21 @@ impl Driver<'_> {
         }
         if changed {
             self.attached.index_outputs();
+        }
+        #[cfg(test)]
+        if let (Some(traces), Some(groups)) = (observations, observed_groups) {
+            for (i, direct) in traces {
+                let (ids, owner, key) = &groups[i];
+                let table = &self.attached.layouts[owner].entries[key]
+                    .as_ref()
+                    .expect("a group has an impl")
+                    .needs;
+                direct.published(
+                    table,
+                    ids.iter()
+                        .map(|&id| self.attached.bodies[id].needs.as_ref()),
+                );
+            }
         }
         Ok(())
     }
