@@ -1781,6 +1781,9 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.rest
 #print axioms Yulang.RegisterCalls.inner_state
 #print axioms Yulang.RegisterCalls.outer_state
+#print axioms Yulang.RegisterCalls.column_map
+#print axioms Yulang.RegisterCalls.column_fold
+#print axioms Yulang.RegisterCalls.block_resume
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside

@@ -210,4 +210,31 @@ theorem outer_state (caller saved : List α) (i : Nat) (v : α)
   rw [List.set_append_left _ _ ok]
   simp
 
+-- Reorder a pure scalar calculation into columns. The reduction at
+-- the end is still left-to-right. No associativity assumption is made.
+section Blocks
+variable {β γ δ : Type}
+
+theorem column_map (f : α → β) (g : α → γ) (op : β → γ → δ)
+    (xs : List α) :
+    List.zipWith op (xs.map f) (xs.map g) = xs.map (fun x => op (f x) (g x)) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih => simp [ih]
+
+theorem column_fold (f : α → β) (step : γ → β → γ) (init : γ) (xs : List α) :
+    (xs.map f).foldl step init = xs.foldl (fun a x => step a (f x)) init := by
+  induction xs generalizing init with
+  | nil => rfl
+  | cons a xs ih => simp [ih]
+
+-- On failure only a complete prefix has been committed. Continue the
+-- scalar loop on the suffix, starting with the actual accumulator.
+theorem block_resume (step : β → α → β) (init acc : β) (xs : List α) (done : Nat)
+    (completed : (xs.take done).foldl step init = acc) :
+    (xs.drop done).foldl step acc = xs.foldl step init := by
+  rw [← completed, ← List.foldl_append, List.take_append_drop]
+
+end Blocks
+
 end Yulang.RegisterCalls
