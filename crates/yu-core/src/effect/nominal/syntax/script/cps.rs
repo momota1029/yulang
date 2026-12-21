@@ -11,6 +11,8 @@ use std::{collections::HashMap, sync::Arc};
 
 mod expression;
 mod handlers;
+#[doc(hidden)]
+pub mod visibility;
 
 pub struct Input {
     /// Checked expression graph. In this dialect every application is
