@@ -8,6 +8,7 @@ pub(super) struct Definition {
     pub(super) body: Node,
     pub(super) ty: Option<Shape>,
     pattern: Option<Node>,
+    aliases: Vec<String>,
 }
 
 pub(super) struct Param {
@@ -54,6 +55,10 @@ impl Param {
             _ => return Err(unsupported(&head)),
         };
         if let Some(ann) = ns.next() {
+            if ann.kind() == K::PatternAliasTail {
+                param.pattern = Some(pat.clone());
+                return Ok(param);
+            }
             if ann.kind() != K::PatternTypeAnnotation || ns.next().is_some() {
                 return Err(unsupported(&ann));
             }
@@ -98,6 +103,7 @@ impl Definition {
         };
         let mut ty = None;
         let mut params = Vec::new();
+        let mut aliases = Vec::new();
         if method {
             if pattern.is_some()
                 || !parts
@@ -122,13 +128,16 @@ impl Definition {
                         }
                     }
                 }
+                K::PatternAliasTail if pattern.is_none() && !name.starts_with(['$', '&']) => {
+                    aliases.push(identifier(&part)?)
+                }
                 K::PatternTypeAnnotation => {
                     ty = conversion::shape(facts, &one(&part, K::TypeExpression)?)
                 }
                 _ => return Err(unsupported(&part)),
             }
         }
-        if params.len() > 64 || (pattern.is_some() && !params.is_empty()) {
+        if params.len() > 64 || ((pattern.is_some() || !aliases.is_empty()) && !params.is_empty()) {
             return Err(unsupported(&header));
         }
         let body = rhs
@@ -141,6 +150,7 @@ impl Definition {
             body,
             ty,
             pattern,
+            aliases,
         })
     }
 }
@@ -219,6 +229,9 @@ impl Compiler<'_> {
                         continue;
                     }
                     *counts.entry(def.name.clone()).or_insert(0u32) += 1;
+                    for name in &def.aliases {
+                        *counts.entry(name.clone()).or_insert(0u32) += 1;
+                    }
                     if def.params.is_empty() {
                         let i = self.p.globals as u32;
                         self.p.globals += 1;
@@ -252,6 +265,15 @@ impl Compiler<'_> {
                     }
                     .unwrap_or(Src::Global(*slot));
                     self.bind(&def.name, src, false);
+                    for name in &def.aliases {
+                        if counts[name] != 1 {
+                            return Err(unsupported(&def.body));
+                        }
+                        self.bind(name, src, false);
+                    }
+                }
+                Item::Value(_, def) if !def.aliases.is_empty() => {
+                    return Err(unsupported(&def.body));
                 }
                 _ => (),
             }
@@ -553,6 +575,9 @@ impl Compiler<'_> {
                     self.destructure(&p, src, d + 1)?;
                 } else {
                     self.bind(&def.name, src, false);
+                    for name in def.aliases {
+                        self.bind(&name, src, false)
+                    }
                 }
                 fixed = self.top;
                 value = Src::Unit;

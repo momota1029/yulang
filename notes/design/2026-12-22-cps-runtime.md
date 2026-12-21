@@ -304,3 +304,21 @@ QR の行の順序は [BlockQR](../../lean/Yulang/BlockQR.lean) の
 [LineWalk](../../lean/Yulang/LineWalk.lean) の `length_eq` と
 `last_line` では行末の LF の後に空の行が残る。Unicode の分割器と
 Rust からの呼出しの対応、モジュールのリンク全体は未証明である。
+
+## パターン選択と継続
+
+[パターン](../../spec/03b-patterns.md) §3b.6–7 の選択肢の順序、
+`as` の範囲、型注釈には検査器と同じ分解を使う。
+[PatternChoice.commits](../../lean/Fresh/PatternChoice.lean) に従い、
+最初に合った枝から名前順に値を同時に移し、ガードと腕の本体を一度だけ置く。
+未選択の枝への辺はテストの失敗からだけ出る。
+ガードが継続を捕捉したときも、パケットに入るのは既に選択された束縛である。
+入れ子のタプルで選択肢を直積に展開する必要はない。
+
+[parser DSL](../../spec/09-parser-dsl.md) の純粋なパターンでは、
+語の解決と capture の割当てを終えた規則を構文位置に対応付ける。
+[Rule.committed と Rule.exact](../../lean/Fresh/Rule.lean) の
+`whole` と同じく、先に成功した選択肢で入力が余れば全体照合は失敗する。
+入力の途中まで合った時点で capture を公開しない。
+規則に含まれる一般の Yulang 関数の評価はこの全体照合の対象に含めない。
+ガードの再開、レジスタ転送、書記素の境界との対応は別の検証を要する。

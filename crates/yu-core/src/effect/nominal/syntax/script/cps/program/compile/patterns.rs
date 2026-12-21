@@ -2,7 +2,11 @@
 //! test branches directly to the next arm. Bindings and guards cannot
 //! leak across that branch.
 use super::*;
-use crate::effect::nominal::syntax::script::product;
+use crate::effect::nominal::syntax::{
+    branch::decision::pattern::{Atom, alternatives},
+    script::product,
+};
+mod choices;
 
 impl Compiler<'_> {
     pub(super) fn case(&mut self, n: &Node, d: usize) -> Check<Src> {
@@ -77,10 +81,30 @@ impl Compiler<'_> {
                 if self.variant_pattern(p, x, fail, d)? {
                     return Ok(());
                 }
+                if p.children()
+                    .any(|part| part.kind() == K::PatternAlternationTail)
+                {
+                    return self.choices(p, x, fail, d);
+                }
                 let mut parts = p.children();
                 let first = parts.next().ok_or_else(|| unsupported(p))?;
-                if parts.next().is_some() {
-                    return Err(unsupported(p));
+                if let Some(ty) = parts.next() {
+                    if ty.kind() == K::PatternAliasTail {
+                        self.pattern(&first, x, fail, d + 1)?;
+                        for alias in std::iter::once(ty).chain(parts) {
+                            if alias.kind() != K::PatternAliasTail {
+                                return Err(unsupported(&alias));
+                            }
+                            self.bind(&identifier(&alias)?, x, false);
+                        }
+                        return Ok(());
+                    }
+                    if ty.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
+                        return Err(unsupported(p));
+                    }
+                    let tag = conversion::shape(self.facts, &one(&ty, K::TypeExpression)?);
+                    let y = self.cast(x, tag);
+                    return self.pattern(&first, y, fail, d + 1);
                 }
                 self.pattern(&first, x, fail, d + 1)?;
             }
@@ -93,11 +117,8 @@ impl Compiler<'_> {
                     _ => self.bind(&name, x, false),
                 }
             }
-            K::IntegerPattern => {
-                let token = tokens(p).next().ok_or_else(|| unsupported(p))?;
-                let y = self.constant(Value::Num(expressions::integer_digits(token.text(), p)?));
-                self.test(x, Arithmetic::Eq, y, fail);
-            }
+            K::IntegerPattern | K::RangePattern => self.interval(p, x, fail)?,
+            K::RuleLiteral | K::RuleExpression => self.recognize(p, x, fail)?,
             K::StringLiteral => {
                 let y = self.interpolation(p, d)?;
                 self.test(x, Arithmetic::Eq, y, fail);
@@ -177,7 +198,9 @@ impl Compiler<'_> {
                     let v = self.project(dst, x, Projection::Named(key.clone()));
                     self.pattern(pat, v, fail, d + 1)?;
                 }
-                [default] if default.kind() == K::OperatorChain => {
+                [pattern @ .., default]
+                    if default.kind() == K::OperatorChain && pattern.len() <= 1 =>
+                {
                     let has = self.project(dst, x, Projection::Has(key.clone()));
                     let gate = self.emit(Instr::Unless(has, 0));
                     let v = self.project(dst, x, Projection::Named(key.clone()));
@@ -187,7 +210,11 @@ impl Compiler<'_> {
                     let init = self.expr(default, d + 1)?;
                     self.place(dst, init);
                     self.patch(join);
-                    self.bind(&name, v, false);
+                    if let [pat] = pattern {
+                        self.pattern(pat, v, fail, d + 1)?;
+                    } else {
+                        self.bind(&name, v, false);
+                    }
                 }
                 _ => return Err(unsupported(&field)),
             }

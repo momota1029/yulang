@@ -19,6 +19,7 @@ mod value;
 #[derive(Default)]
 pub struct Program {
     code: Vec<Instr>,
+    rules: Vec<Arc<crate::recursive::branch::recognizer::Rule>>,
     bytes: Option<Arc<Structure>>,
     conversions: Vec<Shape>,
     initial: Vec<Option<Shape>>,
@@ -272,6 +273,8 @@ enum Instr {
     Copy(u32, Src),
     Publish(u32, Src),
     Unless(Src, usize),
+    Gather(u32, Args),
+    Recognize(u32, Src, u32),
     Jump(usize),
     Binary(u32, Arithmetic, Src, Src),
     Not(u32, Src),

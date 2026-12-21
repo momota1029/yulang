@@ -682,3 +682,6 @@ mod dense;
 
 #[path = "cps_runtime/standard.rs"]
 mod standard;
+
+#[path = "cps_runtime/patterns.rs"]
+mod patterns;

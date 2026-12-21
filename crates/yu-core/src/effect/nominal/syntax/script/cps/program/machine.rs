@@ -228,6 +228,25 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     }
                 }
                 Jump(to) => self.pc = to,
+                Gather(dst, args) => {
+                    // All source locations remain live until the last read.
+                    let mut values = SmallVec::<[V; 4]>::new();
+                    for &src in args.slice(self.p) {
+                        values.push(self.read(src)?)
+                    }
+                    self.regs.truncate(self.base + dst as usize);
+                    self.regs.extend(values);
+                }
+                Recognize(dst, x, rule) => {
+                    let text = self.read(x)?;
+                    if let Some(captures) = self.p.rules[rule as usize].whole(text.text()?) {
+                        self.write(dst, V::Bit(true));
+                        self.regs
+                            .extend(captures.into_iter().map(|s| V::pack(Value::Text(s.into()))));
+                    } else {
+                        self.write(dst, V::Bit(false))
+                    }
+                }
                 Not(dst, x) => self.write(dst, V::Bit(!self.read(x)?.bit()?)),
                 Binary(dst, op, x, y) => {
                     let right = self.read(y)?;

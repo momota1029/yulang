@@ -24,6 +24,7 @@ pub(super) fn standard(n: &Node) -> bool {
         .map(|t| t.text().to_owned())
         .collect::<Vec<_>>();
     names == ["std"]
+        || names == ["std", "text", "parse"]
         || names == ["std", "control", "flow"]
         || names == ["std", "control", "nondet"]
         || names == ["std", "control", "junction"]

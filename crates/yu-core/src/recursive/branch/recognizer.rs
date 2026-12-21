@@ -5,17 +5,20 @@ use std::sync::Arc;
 
 use unicode_segmentation::{GraphemeIndices, UnicodeSegmentation};
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct Rule {
     pub names: Vec<String>,
     pub alternatives: Vec<Vec<Item>>,
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct Item {
     pub atom: Atom,
     pub save: Option<usize>,
     pub repeat: Repeat,
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) enum Atom {
     Token(Arc<str>),
     Word,
@@ -23,7 +26,7 @@ pub(crate) enum Atom {
     Rule(Arc<Rule>),
 }
 
-#[derive(Default, PartialEq)]
+#[derive(Default, PartialEq, Eq)]
 pub(crate) enum Repeat {
     #[default]
     One,
@@ -33,7 +36,7 @@ pub(crate) enum Repeat {
 }
 
 impl Rule {
-    pub(super) fn whole<'s>(&self, text: &'s str) -> Option<Vec<&'s str>> {
+    pub(crate) fn whole<'s>(&self, text: &'s str) -> Option<Vec<&'s str>> {
         let mut input = Input {
             text,
             graphemes: text.grapheme_indices(true),

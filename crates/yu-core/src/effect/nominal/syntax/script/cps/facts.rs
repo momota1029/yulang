@@ -4,8 +4,9 @@
 use super::super::super::aliases::Aliases;
 use super::super::{Data, Driver, Node, bindings, poly};
 use super::program::Shape;
-use crate::interval::Base;
+use crate::{interval::Base, recursive::branch::recognizer::Rule};
 use rustc_hash::FxHashMap;
+use std::sync::Arc;
 
 // During checking only. Discard type variables at the phase boundary.
 #[derive(Default)]
@@ -17,6 +18,7 @@ pub(in super::super) struct Capture {
 
 #[derive(Default)]
 pub(in super::super) struct Facts {
+    pub(super) rules: FxHashMap<Node, Option<Arc<Rule>>>,
     pub(super) modules: std::collections::HashMap<&'static str, Node>,
     pub(super) imports: super::super::super::modules::Imports,
     pub(super) representations: FxHashMap<Node, Option<Shape>>,
@@ -69,6 +71,22 @@ impl Capture {
             _ => return,
         };
         self.columns.push((node.clone(), id, kind))
+    }
+
+    pub(in super::super) fn rule(&mut self, site: &Node, parser: &Data) {
+        let target = if let Data::Parser(rule) = parser {
+            Some(rule.clone())
+        } else {
+            None
+        };
+        let old = self
+            .facts
+            .rules
+            .entry(site.clone())
+            .or_insert_with(|| target.clone());
+        if *old != target {
+            *old = None
+        }
     }
 
     pub(in super::super) fn select(&mut self, site: &Node, selection: Selection) {
