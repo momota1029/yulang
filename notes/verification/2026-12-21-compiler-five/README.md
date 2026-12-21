@@ -135,6 +135,9 @@ release、`syntax,pdf`。各プロセスで標準ライブラリを1度初期化
 各区間の切り替えに伴う計測負荷を含む。計測の直前と直後には `cargo` と `rustc` の
 実行中プロセスがないことを確認した。
 
+計測後に `1bfe6b1c7d` の上に変更を載せ直した。計測時の `2107644596` と同じ
+ソースを得るため、公開した `6a47b46d97` からこの1件の差分を一時的に外す。
+
 ```bash
 set -eu
 export OUT="$(mktemp -d)"
@@ -144,7 +147,8 @@ v="$PWD/notes/verification"
 d="$v/2026-12-21-width-inference"
 q="$v/2026-12-21-call-expansion"
 git worktree add --detach "$OUT/old" 41f232e27a
-git worktree add --detach "$OUT/tree" 2107644596
+git worktree add --detach "$OUT/tree" 6a47b46d97
+git diff --binary 1bfe6b1c7d 41f232e27a | git -C "$OUT/tree" apply
 cp "$v"/2026-12-21-compile-time/{probe.rs,link.sh} "$OUT/"
 patch "$OUT/probe.rs" < "$v/2026-12-21-short-calls/cpu.patch"
 cp "$v/2026-12-21-compiler-phases/run.sh" "$OUT/run.sh"
@@ -156,6 +160,7 @@ python3 "$OUT/build.py" base
 python3 "$OUT/build.py" timed
 bash "$OUT/run.sh"
 python3 "$OUT/analyze.py"
+git diff --binary 1bfe6b1c7d 41f232e27a | git -C "$OUT/tree" apply --reverse
 ```
 
 ## 検査

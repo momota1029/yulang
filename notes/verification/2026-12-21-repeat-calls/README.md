@@ -180,6 +180,10 @@ release、`syntax,pdf`。標準ライブラリの初期化と入力ファイル�
 区間の切り替えにかかる時間を含む。以下のコマンドは一時的なworktree内のファイルを書き換え、
 ビルド後に戻す。計測を再実行する場合も[計測枠](../../../rules/performance.md)に従う。
 
+計測後に `1bfe6b1c7d` の上に変更を載せ直した。公開した変更前、中間版、最終版は
+それぞれ `df54d6f47e`、`9b9a44bf88`、`a0ddfe7f8d`。以下では各版から
+`1bfe6b1c7d` の差分を一時的に外し、計測当時と同じソースを使う。
+
 ```bash
 set -eu
 export OUT="$(mktemp -d)"
@@ -189,8 +193,11 @@ v="$PWD/notes/verification"
 d="$v/2026-12-21-width-inference"
 q="$v/2026-12-21-call-expansion"
 p="$v/2026-12-21-repeat-calls"
-git worktree add --detach "$OUT/old" b4bb3b2748
-git worktree add --detach "$OUT/tree" 799bd327d9
+git worktree add --detach "$OUT/old" df54d6f47e
+git worktree add --detach "$OUT/tree" 9b9a44bf88
+git diff --binary 1bfe6b1c7d 41f232e27a > "$OUT/pre-publication.patch"
+git -C "$OUT/old" apply "$OUT/pre-publication.patch"
+git -C "$OUT/tree" apply "$OUT/pre-publication.patch"
 cp "$v"/2026-12-21-compile-time/{probe.rs,link.sh} "$OUT/"
 patch "$OUT/probe.rs" < "$v/2026-12-21-short-calls/cpu.patch"
 cp "$v/2026-12-21-compiler-phases/run.sh" "$OUT/run.sh"
@@ -203,6 +210,8 @@ python3 "$OUT/build.py" base
 python3 "$OUT/build.py" timed
 bash "$OUT/run.sh"
 python3 "$OUT/analyze.py"
+git -C "$OUT/old" apply --reverse "$OUT/pre-publication.patch"
+git -C "$OUT/tree" apply --reverse "$OUT/pre-publication.patch"
 ```
 
 追加計測は `b4bb3b2748` と `f5254dbbb5` を異なるメタデータでそれぞれビルドし、
@@ -215,13 +224,17 @@ python3 "$OUT/analyze.py"
 実行順、コード配置、キャッシュの影響は残り得る。
 
 ```bash
-git -C "$OUT/tree" switch --detach f5254dbbb5
+git -C "$OUT/tree" switch --detach a0ddfe7f8d
+git -C "$OUT/old" apply "$OUT/pre-publication.patch"
+git -C "$OUT/tree" apply "$OUT/pre-publication.patch"
 cp "$p"/{dual.py,link-dual.py,paired.sh,warm.sh} "$OUT/"
 python3 "$OUT/dual.py" base
 python3 "$OUT/dual.py" final
 python3 "$OUT/link-dual.py"
 bash "$OUT/paired.sh"
 bash "$OUT/warm.sh"
+git -C "$OUT/old" apply --reverse "$OUT/pre-publication.patch"
+git -C "$OUT/tree" apply --reverse "$OUT/pre-publication.patch"
 ```
 
 ## 検査
