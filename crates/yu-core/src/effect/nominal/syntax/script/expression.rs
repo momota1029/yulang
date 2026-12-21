@@ -54,6 +54,7 @@ impl Driver<'_> {
     ) -> Option<crate::effect::Mark> {
         const NAME: &str = "return";
         if site.kind() != K::IdentifierExpression
+            || usize::from(site.text_range().len()) < NAME.len()
             || plain_identifier(site) != Some(NAME)
             || shadowed(NAME)
         {
@@ -308,13 +309,15 @@ impl Driver<'_> {
                 ))
             }
             _ => {
-                if env.get(name).is_none()
-                    && let Some(link) = self.link
+                if let Some(value) = env.local_at(name, n) {
+                    return self.force_argument(env, value);
+                }
+                if let Some(link) = self.link
                     && let Some(owner) = link.local_structure(env.position, name, n)?
                 {
                     return self.construct_shape(env, owner.to_owned(), &mut &[][..], n);
                 }
-                if let Some(value) = self.lookup_value(env, name, n)? {
+                if let Some(value) = self.nonlocal_value(env, name, n)? {
                     return self.force_argument(env, value);
                 }
                 if self.shapes.get(name).is_some_and(|s| s.ordered.is_empty()) {
@@ -816,22 +819,34 @@ impl Driver<'_> {
         Ok(value)
     }
 
+    // A lone identifier has neither a receiver region nor an argument
+    // list. Its value, effect visibility and representation remain local
+    // to this invocation, even when the grouping came from the cache.
     fn apply(&mut self, env: &mut Env, nodes: &[Node], site: &Node) -> Check<Data> {
+        if let [first] = nodes
+            && first.kind() == K::IdentifierExpression
+        {
+            if let Some(mark) = self.bare_return(env.position, first, |name| {
+                env.get(name).is_some()
+                    || env.marker.as_ref().is_some_and(|(node, _)| node == first)
+            }) {
+                let id = env
+                    .visible
+                    .exit(&mark)
+                    .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
+                return self.return_to(id, &mark, Data::unit(), first);
+            }
+            let value = self.emit_name(env, first)?;
+            let value = self.at_representation(env, first, value);
+            return self.constructor_payload(env, value, &mut &[][..], site);
+        }
+        self.apply_chain(env, nodes, site)
+    }
+
+    fn apply_chain(&mut self, env: &mut Env, nodes: &[Node], site: &Node) -> Check<Data> {
         let Some((first, mut rest)) = nodes.split_first() else {
             return Err(unsupported(site));
         };
-        if rest.is_empty()
-            && let Some(mark) = self.bare_return(env.position, first, |name| {
-                env.get(name).is_some()
-                    || env.marker.as_ref().is_some_and(|(node, _)| node == first)
-            })
-        {
-            let id = env
-                .visible
-                .exit(&mark)
-                .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
-            return self.return_to(id, &mark, Data::unit(), first);
-        }
         if first.kind() == K::NullfixOperatorUse
             && let Some(op) = tokens(first).next()
             && env.get(op.text()).is_none()
@@ -957,7 +972,7 @@ impl Driver<'_> {
         mut rest: &'a [Node],
         site: &Node,
     ) -> Check<(Data, &'a [Node])> {
-        let mut v = if !self.attached.sums.is_empty()
+        let v = if !self.attached.sums.is_empty()
             && let Some(dot) = nodes.iter().position(|n| n.kind() == K::FieldTail)
             && let Some((tag, args)) =
                 self.derived_error(&nodes[..dot], &identifier(&nodes[dot]).unwrap_or_default())
@@ -1030,14 +1045,25 @@ impl Driver<'_> {
         } else {
             self.expr(env, first)?
         };
+        let value = self.constructor_payload(env, v, &mut rest, site)?;
+        Ok((value, rest))
+    }
+
+    fn constructor_payload(
+        &mut self,
+        env: &mut Env,
+        value: Data,
+        rest: &mut &[Node],
+        site: &Node,
+    ) -> Check<Data> {
         // Qualified and glob-imported names refer to the same checked
         // constructor. Collect a closed payload before ordinary application.
-        if let Data::Symbol(tag @ Tag::Enum(_), None) = &v
+        if let Data::Symbol(tag @ Tag::Enum(_), None) = &value
             && self.attached.variants.contains_key(tag)
         {
-            v = self.construct_variant(env, tag.clone(), &mut rest, site)?;
+            return self.construct_variant(env, tag.clone(), rest, site);
         }
-        Ok((v, rest))
+        Ok(value)
     }
 
     fn projection_product(&mut self, env: &mut Env, receiver: Data, tail: &Node) -> Check<Data> {

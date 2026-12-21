@@ -1401,6 +1401,10 @@ impl Driver<'_> {
         if let Some(value) = env.local_at(name, site) {
             return Ok(Some(value));
         }
+        self.nonlocal_value(env, name, site)
+    }
+
+    fn nonlocal_value(&self, env: &Env, name: &str, site: &Node) -> Check<Option<Data>> {
         let Some((original, key)) = self.global_entry(env.position, name, site)? else {
             return Ok(None);
         };
