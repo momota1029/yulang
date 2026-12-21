@@ -13,6 +13,7 @@ enum Op {
     Advance,
     ListLength,
     ListAlias(usize, usize),
+    ListPack(usize, Vec<usize>, &'static str),
     Select(usize),
     Jump(usize),
     Unless(usize),
@@ -32,6 +33,9 @@ impl Op {
             Step::Jump(to) if *to == usize::MAX => Self::Pending,
             Step::Jump(to) => Self::Jump(*to),
             Step::Unless { target, .. } => Self::Unless(*target),
+            step if let Some((to, from, kind)) = lists::pack_replay(step) => {
+                Self::ListPack(to, from, kind)
+            }
             step => lists::plain_alias(step)
                 .map_or(Self::Opaque, |(to, from)| Self::ListAlias(to, from)),
         }
@@ -41,6 +45,7 @@ impl Op {
         match self {
             Self::Advance => ".advance".into(),
             Self::ListLength => ".listLength".into(),
+            Self::ListPack(to, from, kind) => format!(".listPack {to} {from:?} .{kind}"),
             Self::ListAlias(to, from) => format!(".listAlias {to} {from}"),
             Self::Select(n) => format!(".select {n}"),
             Self::Jump(to) => format!(".jump {to}"),
@@ -106,6 +111,31 @@ impl Witness {
         )
         .unwrap();
     }
+}
+
+fn altered_pack(code: &Witness, live: impl Iterator<Item = usize>, kind: &str) -> Witness {
+    let (pc, to, inputs) = live
+        .filter_map(|pc| match &code.original[pc] {
+            Op::ListPack(to, inputs, "generic") => Some((pc, *to, inputs)),
+            _ => None,
+        })
+        .next()
+        .expect("a real flat list construction lies on the exit path");
+    assert!(matches!(&code.prepared[pc],
+        Op::ListPack(dst, sources, actual) if *dst == to && sources == inputs && *actual == kind));
+    let mut altered = code.clone();
+    let mut wrong = inputs.clone();
+    if wrong.len() > 1 {
+        assert_ne!(wrong[0], wrong[1]);
+        wrong.swap(0, 1);
+        altered.prepared[pc] = Op::ListPack(to, wrong, "generic");
+    } else if let Some(src) = wrong.first_mut() {
+        *src += 1;
+        altered.prepared[pc] = Op::ListPack(to, wrong, "generic");
+    } else {
+        altered.prepared[pc] = Op::ListPack(to + 1, wrong, "generic");
+    }
+    altered
 }
 
 #[test]
@@ -255,6 +285,44 @@ fn check_strict_exit_replay() {
     trace.emit(&mut proof, true);
     trace.prepared[pc] = Op::ListAlias(to, from + 1);
     trace.emit(&mut proof, false);
+    for (literal, kind) in [
+        ("[]", "generic"),
+        ("[1]", "generic"),
+        ("[1, 2]", "ints"),
+        ("[1.0, 2.0]", "floats"),
+    ] {
+        WITNESSES.set(Some(Vec::new()));
+        let script = prelude
+            .compile_script(
+                format!("sub:\n    say 8\n    (return {literal}, {{say 99; 9}})").into(),
+            )
+            .unwrap_or_else(|e| panic!("{literal}: {e:?}"));
+        let mut traces = WITNESSES.take().unwrap();
+        assert_eq!(traces.len(), 1);
+        let mut trace = traces.pop().unwrap();
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 128).unwrap(), [literal]);
+        assert_eq!(out, b"8\n");
+        trace.prepared = script
+            .steps
+            .iter()
+            .map(|op| Op::observe(op, true))
+            .collect();
+        let altered = altered_pack(&trace, trace.entry..trace.leave, kind);
+        trace.emit(&mut proof, true);
+        altered.emit(&mut proof, false);
+        if literal == "[]" || literal == "[1]" {
+            let (pc, to, sources) = (trace.entry..trace.leave)
+                .find_map(|pc| match &trace.original[pc] {
+                    Op::ListPack(to, slots, "generic") => Some((pc, *to, slots.clone())),
+                    _ => None,
+                })
+                .expect("the small pack is in the live prefix");
+            let mut specialized = trace.clone();
+            specialized.prepared[pc] = Op::ListPack(to, sources, "ints");
+            specialized.emit(&mut proof, false);
+        }
+    }
     check_owned_exit_cuts(&prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_STRICT_EXIT_REPORT") {
         std::fs::write(path, proof).unwrap();
@@ -371,6 +439,11 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
         "[4]",
         2,
     )];
+    let pack_case = [(
+        "my flag = 1 < 2\nmy xs = if flag: [] else: [4]\nsub:\n    say 8\n    ((case xs: [] -> return [1], ys -> return ys), {say 99; 9})".to_owned(),
+        "[1]",
+        2,
+    )];
     for (source, value, exits) in conditional
         .into_iter()
         .chain(cases)
@@ -379,6 +452,7 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
         .chain(list_cases)
         .chain(boolean_cases)
         .chain(alias_case)
+        .chain(pack_case)
     {
         CUTS.set(Some(Vec::new()));
         let script = prelude
@@ -424,6 +498,11 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
             let mut wrong = trace.clone();
             wrong.code.prepared[pc] = Op::ListAlias(to, from + 1);
             wrong.emit(proof, false);
+        }
+        if source.contains("return [1], ys") {
+            let mut altered = trace.clone();
+            altered.code = altered_pack(&trace.code, trace.live.iter().copied(), "generic");
+            altered.emit(proof, false);
         }
         if source.contains("case xs:") {
             let pc = *trace

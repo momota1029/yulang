@@ -406,6 +406,30 @@ fn tuple_case_returns_from_each_arm_inside_strict_products() {
 }
 
 #[test]
+fn return_literal_list_from_strict_product() {
+    let lib = Prelude::standard().unwrap();
+    for literal in ["[]", "[1]", "[1, 2]", "[1.0, 2.0]"] {
+        let script = lib
+            .compile_script(
+                format!("sub:\n    say 8\n    (return {literal}, {{say 99; 9}})").into(),
+            )
+            .unwrap();
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 128).unwrap(), [literal]);
+        assert_eq!(out, b"8\n");
+    }
+    let source = "pub pick(xs:list int) = sub:\n    ((case xs: [] -> return [1], ys -> return ys), {say 99; 9})\n(pick [], pick [4])";
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [("pick".into(), Some("list int -> [out] list int".into()))]
+    );
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 128).unwrap(), ["([1], [4])"]);
+    assert!(out.is_empty());
+}
+
+#[test]
 fn return_existing_list_from_strict_product() {
     let prelude = Prelude::standard().unwrap();
     let source = "pub pick(xs:list int) = sub:\n    say 8\n    (return xs, {say 99; 9})\nmy flag = 2 < 1\nmy xs = if flag: [] else: [4]\n(pick xs, pick [])";

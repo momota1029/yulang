@@ -9,10 +9,15 @@ machine inside an Eval or a proof of the Rust source-scope resolver.
 -/
 namespace Yulang.UnifiedInference.SubHandler.StrictExitPrefix
 
+inductive PackKind where
+  | generic | ints | floats
+  deriving DecidableEq
+
 inductive Op where
   | advance
   | listLength
   | listAlias (target source : Nat)
+  | listPack (target : Nat) (sources : List Nat) (kind : PackKind)
   | select (width : Nat)
   | jump (target : Nat)
   | unless (target : Nat)
@@ -22,7 +27,7 @@ inductive Op where
 
 def next (tape : List Op) (pc : Nat) : Option Nat :=
   match tape[pc]? with
-  | some .advance | some .listLength | some (.listAlias _ _) => some (pc + 1)
+  | some .advance | some .listLength | some (.listAlias _ _) | some (.listPack _ _ _) => some (pc + 1)
   | some (.select width) => some (pc + width)
   | some (.jump target) => some target
   | some (.unless _) => some (pc + 1)
@@ -53,9 +58,18 @@ def owns (w : Witness) : Bool :=
 
 def bounded (w : Witness) (pc : Nat) : Bool :=
   match w.prepared[pc]? with
-  | some .advance | some (.listAlias _ _) => decide (pc + 1 ≤ w.leave)
+  | some .advance | some (.listAlias _ _) | some (.listPack _ _ _) => decide (pc + 1 ≤ w.leave)
   | some (.select size) => decide (0 < size ∧ pc + size ≤ w.leave)
   | some (.jump target) | some (.unless target) => decide (pc < target ∧ target ≤ w.leave)
+  | _ => false
+
+/-- A pack never changes successor. The operands survive representation
+selection; the image validator, not this control certificate, checks masks. -/
+def packPreserved (target : Nat) (sources : List Nat) (prepared : Option Op) : Bool :=
+  match prepared with
+  | some (.listPack dst inputs kind) =>
+    target == dst && sources == inputs &&
+      (kind == .generic || decide (1 < sources.length))
   | _ => false
 
 /-- Preparation may batch straight instructions but does not rewrite the
@@ -66,6 +80,7 @@ def originalBounded (w : Witness) (pc : Nat) : Bool :=
     match w.prepared[pc]? with
     | some .advance | some (.select _) => true
     | _ => false
+  | some (.listPack target sources .generic) => packPreserved target sources w.prepared[pc]?
   | some (.listAlias target source) => w.prepared[pc]? == some (.listAlias target source)
   | some (.jump target) =>
     decide (pc < target ∧ target ≤ w.leave ∧ w.prepared[pc]? = some (.jump target))
@@ -98,6 +113,8 @@ theorem bounded_next {w : Witness} {pc : Nat} (ok : bounded w pc = true) :
     ∃ dest, next w.prepared pc = some dest ∧ pc < dest ∧ dest ≤ w.leave := by
   unfold bounded at ok
   split at ok <;> rename_i hint
+  · simp only [decide_eq_true_eq] at ok
+    exact ⟨pc+1, by simp [next, hint], by omega, ok⟩
   · simp only [decide_eq_true_eq] at ok
     exact ⟨pc+1, by simp [next, hint], by omega, ok⟩
   · simp only [decide_eq_true_eq] at ok
@@ -194,6 +211,7 @@ cannot batch across an owned exit even if it lands in the live cut. -/
 def preserves (w : Witness) (pc : Nat) : Bool :=
   match w.original[pc]?, w.prepared[pc]? with
   | some .advance, some .advance | some .listLength, some .listLength => true
+  | some (.listPack target sources .generic), after => packPreserved target sources after
   | some (.listAlias target source), some (.listAlias dst src) => target == dst && source == src
   | some .advance, some (.select width) =>
     decide (0 < width) &&

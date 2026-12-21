@@ -18,6 +18,27 @@ pub(super) fn plain_alias(step: &Step) -> Option<(usize, usize)> {
     inst.cast.is_none().then_some((inst.to, from))
 }
 
+// A flat pack only writes the constructed scalar list; unlike indexed
+// reads and selection batches, it has one continuing successor.
+pub(super) fn is_plain_pack(step: &Step) -> bool {
+    matches!(step, Step::List(inst) if inst.cast.is_none() && matches!(inst.op, ListOp::Pack(_)))
+}
+
+#[cfg(test)]
+pub(super) fn pack_replay(step: &Step) -> Option<(usize, Vec<usize>, &'static str)> {
+    let Step::List(inst) = step else { return None };
+    if inst.cast.is_some() {
+        return None;
+    }
+    let (inputs, kind) = match &inst.op {
+        ListOp::Pack(inputs) => (inputs, "generic"),
+        ListOp::PackInts(inputs) => (inputs, "ints"),
+        ListOp::PackFloats(inputs) => (inputs, "floats"),
+        _ => return None,
+    };
+    Some((inst.to, inputs.clone(), kind))
+}
+
 // This scalar length read has no alternate continuing outer successor
 // and cannot be batched as a list selection.
 pub(super) fn is_length_read(step: &Step) -> bool {
