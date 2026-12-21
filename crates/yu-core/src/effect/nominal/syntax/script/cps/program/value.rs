@@ -232,6 +232,17 @@ impl V {
                     Some(value.ok_or(Invalid)?.widen(Some(shape))?),
                 ))
             }
+            Some(Shape::Reference(run)) => {
+                if matches!(self, Self::Reference(_)) {
+                    return Ok(self);
+                }
+                let Self::Record(mut fields, _) = self else {
+                    return Err(Invalid);
+                };
+                let callback = Rc::make_mut(&mut fields).get_mut("run").ok_or(Invalid)?;
+                *callback = std::mem::replace(callback, Self::Unit).widen(Some(run))?;
+                Ok(Self::Record(fields, true))
+            }
             Some(Shape::Callback(id)) => {
                 if !self.mobile() {
                     return Err(Invalid);

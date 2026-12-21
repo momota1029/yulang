@@ -20,6 +20,9 @@ pub(in super::super) struct Capture {
 #[derive(Default)]
 pub(in super::super) struct Facts {
     pub(super) flow: bool,
+    pub(super) custom_reads: rustc_hash::FxHashSet<Node>,
+    pub(super) custom_writes: rustc_hash::FxHashSet<Node>,
+    pub(super) reference_args: rustc_hash::FxHashSet<Node>,
     pub(super) rules: FxHashMap<Node, Option<Arc<Rule>>>,
     pub(super) modules: std::collections::HashMap<&'static str, Node>,
     pub(super) imports: super::super::super::modules::Imports,
@@ -50,6 +53,8 @@ pub(in super::super) struct Facts {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(in super::super) enum Selection {
     Field,
+    ReadReference,
+    RunReference,
     Label,
     Effect(String),
     Default(String),
@@ -208,6 +213,18 @@ impl Capture {
                     _ => None,
                 },
             });
+    }
+
+    pub(in super::super) fn custom_read(&mut self, site: &Node) {
+        self.facts.custom_reads.insert(site.clone());
+    }
+
+    pub(in super::super) fn custom_write(&mut self, site: &Node) {
+        self.facts.custom_writes.insert(site.clone());
+    }
+
+    pub(in super::super) fn reference(&mut self, arg: &Node) {
+        self.facts.reference_args.insert(arg.clone());
     }
 
     pub(in super::super) fn select(&mut self, site: &Node, selection: Selection) {

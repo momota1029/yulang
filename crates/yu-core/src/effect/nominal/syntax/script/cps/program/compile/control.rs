@@ -257,6 +257,11 @@ impl Compiler<'_> {
             Some(Err(())) => return Err(unsupported(assign)),
             _ => val,
         };
+        if self.facts.custom_writes.contains(assign) {
+            self.reference_store(dst, r, val, steps)?;
+            self.top = dst;
+            return Ok(Src::Unit);
+        }
         let id = self.p.updates.len() as u32;
         self.p.updates.push(steps);
         self.emit(Instr::Store(r, val, id));

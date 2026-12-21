@@ -764,6 +764,12 @@ impl Driver<'_> {
         rest: &mut &[Node],
         site: &Node,
     ) -> Check<Data> {
+        #[cfg(feature = "cps-experiment")]
+        if let Some(c) = &mut self.cps
+            && let Some(arg) = rest.first()
+        {
+            c.reference(arg);
+        }
         let record = self.argument(env, rest, site)?;
         references::from_record(record, site)
     }
@@ -1207,6 +1213,10 @@ impl Driver<'_> {
         receiver: Option<effects::Receiver>,
     ) -> Check<Data> {
         if v.is_reference() && matches!(key.as_str(), "run" | "update") {
+            #[cfg(feature = "cps-experiment")]
+            if let Some(c) = &mut self.cps {
+                c.select(t, cps::Selection::RunReference);
+            }
             return Ok(Data::ReferenceRun(Rc::new(v)));
         }
         if v.is_reference()
@@ -1215,6 +1225,10 @@ impl Driver<'_> {
             && call.kind() == K::CallTail
             && call.first_child().is_none()
         {
+            #[cfg(feature = "cps-experiment")]
+            if let Some(c) = &mut self.cps {
+                c.select(t, cps::Selection::ReadReference);
+            }
             *rest = tail;
             return self.read_reference(env, &v, t);
         }

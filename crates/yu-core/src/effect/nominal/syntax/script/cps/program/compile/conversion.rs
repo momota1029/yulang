@@ -103,6 +103,16 @@ impl Compiler<'_> {
                 }
                 args.push(self.argument_shape(&one(&arg, K::TypeExpression)?, depth + 1)?);
             }
+            if name == "ref"
+                && !self.facts.reference_args.is_empty()
+                && !self.facts.shapes.contains_key(name)
+                && let [_, Some(center)] = args.as_slice()
+            {
+                let update = self.callback_view(Some(center.clone()), Some(center.clone()))?;
+                return Ok(self
+                    .callback_view(update, None)?
+                    .map(|run| Shape::Reference(Arc::new(run))));
+            }
             return Ok(self.applied(name, args));
         }
         if parts.next().is_some() {

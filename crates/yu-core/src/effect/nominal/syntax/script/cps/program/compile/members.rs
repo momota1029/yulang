@@ -296,6 +296,16 @@ impl Compiler<'_> {
         let mut x = x;
         let id = match self.facts.selections.get(site) {
             Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
+            Some(Selection::ReadReference) => {
+                if !args
+                    .first()
+                    .is_some_and(|n| n.kind() == K::CallTail && acts::empty_call(n).is_ok())
+                {
+                    return Err(unsupported(site));
+                }
+                return Ok(Some((self.reference_read(dst, x, site)?, 1)));
+            }
+            Some(Selection::RunReference) => self.reference_run()?,
             Some(Selection::Arithmetic(op)) => {
                 x = self.operand_width(x, site.text_range().start().into());
                 if let Some(id) = self.operator(site, site.text_range().start().into())? {

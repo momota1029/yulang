@@ -294,9 +294,28 @@ impl Compiler<'_> {
                 bindings::binding_name(head)?
             };
             let name = spelling.as_str();
+            if !self.facts.reference_args.is_empty()
+                && let Some((arg, remaining)) = tails
+                    [tails.iter().take_while(|t| t.kind() == K::PathTail).count()..]
+                    .split_first()
+                && self.facts.reference_args.contains(arg)
+            {
+                let args = arguments(arg)?;
+                let [record] = args.as_slice() else {
+                    return Err(unsupported(arg));
+                };
+                let x = if let Some(fields) =
+                    crate::effect::nominal::syntax::script::product::argument_record(record)
+                {
+                    self.record(&fields, d + 1)?
+                } else {
+                    self.expr(record, d + 1)?
+                };
+                return self.tails(dst, x, remaining, d);
+            }
             if let Some(key) = name.strip_prefix('$') {
                 let r = self.read(&format!("&{key}"), head)?;
-                self.produce(dst, Instr::Load(dst, r))
+                self.reference_read(dst, r, head)?
             } else if name.starts_with('&')
                 && tails.last().is_some_and(|t| t.kind() == K::AssignmentTail)
             {

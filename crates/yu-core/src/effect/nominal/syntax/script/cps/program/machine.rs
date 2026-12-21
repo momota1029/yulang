@@ -488,6 +488,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.write(dst, self.regs[i].clone());
                 }
                 Store(r, x, path) => self.store(r, x, path)?,
+                Patch(dst, old, x, path) => {
+                    let patched = self.patch(self.read(old)?, self.read(x)?, path)?;
+                    self.write(dst, patched);
+                }
                 Missing => return Err(Invalid),
                 End => return Ok(()),
             }

@@ -37,7 +37,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         // The path follows the value at the store, after RHS effects.
         // An earlier read or another branch can still own its old version.
-        let mut root = std::mem::replace(&mut self.regs[i], V::Unit);
+        let root = std::mem::replace(&mut self.regs[i], V::Unit);
+        self.regs[i] = self.patch(root, value, path)?;
+        Ok(())
+    }
+
+    pub(super) fn patch(&self, mut root: V, value: V, path: u32) -> Run<V> {
+        let steps = &self.p.updates[path as usize];
         let mut slot = &mut root;
         for (n, step) in steps.iter().enumerate() {
             slot = match step {
@@ -63,8 +69,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                             return Err(Invalid);
                         }
                         *slot = slot.splice(&span, &value)?;
-                        self.regs[i] = root;
-                        return Ok(());
+                        return Ok(root);
                     }
                     let idx = slot.checked_index(&p)?;
                     let old = std::mem::replace(slot, V::Unit);
@@ -82,7 +87,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             };
         }
         *slot = value;
-        self.regs[i] = root;
-        Ok(())
+        Ok(root)
     }
 }

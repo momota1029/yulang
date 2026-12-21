@@ -385,6 +385,12 @@ impl Driver<'_> {
         };
         let name = references::key(id).ok_or_else(|| unsupported(id))?;
         let target = self.lookup(env, &name, id)?;
+        #[cfg(feature = "cps-experiment")]
+        if let Some(c) = &mut self.cps
+            && !matches!(target, Data::Cell(_))
+        {
+            c.custom_write(tail);
+        }
         if !between.is_empty() && between.iter().all(|t| t.kind() == K::FieldTail) {
             let path = between.iter().map(identifier).collect::<Check<Vec<_>>>()?;
             let value = self.expr(env, &single(tail)?)?;

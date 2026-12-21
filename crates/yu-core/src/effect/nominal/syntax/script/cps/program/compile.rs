@@ -29,6 +29,7 @@ mod numbers;
 mod patterns;
 use patterns::Miss;
 mod products;
+mod references;
 mod variants;
 
 pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program> {
@@ -39,6 +40,7 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
         library: library::Imports::default(),
         p: Program::default(),
         members: members::Members::default(),
+        references: references::Methods::default(),
         names: FxHashMap::default(),
         bound: Vec::new(),
         scopes: vec![Scope::default()],
@@ -109,6 +111,7 @@ struct Compiler<'a> {
     facts: &'a Facts,
     marker: Option<(Node, Binding)>,
     members: members::Members,
+    references: references::Methods,
     library: library::Imports,
     p: Program,
     names: FxHashMap<String, Vec<Binding>>,
