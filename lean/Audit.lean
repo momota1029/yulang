@@ -1768,10 +1768,15 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.rebase
 #print axioms Yulang.RegisterCalls.recut
 #print axioms Yulang.RegisterCalls.caller_unchanged
+#print axioms Yulang.RegisterCalls.unread_prefix
+#print axioms Yulang.RegisterCalls.merge_guards
+#print axioms Yulang.RegisterCalls.merge_activations
+#print axioms Yulang.RegisterCalls.fuse_return
 #print axioms Yulang.RegisterCalls.tail_cost
 #print axioms Yulang.RegisterCalls.restore_depth
 #print axioms Yulang.RegisterCalls.remaining
 #print axioms Yulang.RegisterCalls.expand_window
+#print axioms Yulang.RegisterCalls.consume
 #print axioms Yulang.RegisterCalls.view
 #print axioms Yulang.RegisterCalls.rest
 #print axioms Yulang.RegisterCalls.inner_state

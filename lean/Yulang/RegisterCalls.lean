@@ -80,6 +80,37 @@ theorem caller_unchanged (caller saved : List α) (answer : α) :
     (caller ++ saved ++ [answer]).take caller.length = caller := by
   rw [List.append_assoc, List.take_left]
 
+-- A callee returning straight to Leave reads no values from the
+-- delimiter's frame. We may reuse an equally wide prefix at reentry.
+theorem unread_prefix (old new live : List α) (same : new.length = old.length)
+    (i : Nat) (outside : old.length ≤ i) :
+    (new ++ live)[i]? = (old ++ live)[i]? := by
+  rw [List.getElem?_append_right (by omega), List.getElem?_append_right outside, same]
+
+-- Guards with one permission run from the smallest live identifier
+-- to the largest in lookup order. Activations close in reverse order.
+-- These laws hold for an arbitrary stateful visitor, even if crossing
+-- a second time cancels the first crossing.
+theorem merge_guards (visit : α → Nat → α) (s : α) (first m n stride : Nat) :
+    (List.range' first (m + n) stride).foldl visit s =
+      (List.range' (first + stride * m) n stride).foldl visit
+        ((List.range' first m stride).foldl visit s) := by
+  rw [← List.range'_append, List.foldl_append]
+
+theorem merge_activations (visit : α → Nat → α) (s : α) (first m n : Nat) :
+    (List.range' first (m + n)).reverse.foldl visit s =
+      (List.range' first m).reverse.foldl visit
+        ((List.range' (first + m) n).reverse.foldl visit s) := by
+  rw [← List.range'_append_1, List.reverse_append, List.foldl_append]
+
+-- A tail resumption can attach its pending transports to the
+-- saved return when both returns go straight to the delimiter.
+theorem fuse_return {β : Type} (leave : α → β) (transport : α → Nat → α) (answer : α)
+    (saved current : List Nat) :
+    leave ((saved ++ current).foldl transport answer) =
+      leave (current.foldl transport (saved.foldl transport answer)) := by
+  rw [List.foldl_append]
+
 -- One logical call spends one unit. A tail chain can return to a
 -- single physical continuation. The caller's budget is restored intact.
 def descend (left : Nat) : Nat → Option Nat
@@ -142,6 +173,13 @@ theorem expand_window (expand : small → exact) (caller : List exact)
   rw [read_saved, List.getElem?_map]
 
 end Direct
+
+-- A register whose final direct use has been consumed can be cleared.
+-- Values already copied into another frame or a packet are separate.
+theorem consume (registers : List α) (slot read : Nat) (empty : α)
+    (other : slot ≠ read) :
+    (registers.set slot empty)[read]? = registers[read]? := by
+  simp [other]
 
 -- Immutable list views have an offset and a bound. Advancing past a
 -- matched head changes neither the backing list nor a sibling view.
