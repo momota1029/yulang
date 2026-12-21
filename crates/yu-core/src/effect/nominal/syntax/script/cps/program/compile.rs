@@ -195,7 +195,10 @@ impl Compiler<'_> {
     fn patch(&mut self, site: usize) {
         let pc = self.p.code.len();
         match &mut self.p.code[site] {
-            Instr::Jump(next) | Instr::Unless(_, next) | Instr::Step(_, _, _, next) => *next = pc,
+            Instr::Jump(next)
+            | Instr::Unless(_, next)
+            | Instr::Case(_, _, next)
+            | Instr::Step(_, _, _, next) => *next = pc,
             _ => unreachable!("not a branch"),
         }
     }

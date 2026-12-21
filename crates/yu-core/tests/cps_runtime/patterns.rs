@@ -224,3 +224,59 @@ say: catch total 1:
     assert_eq!(t.resumes, 2);
     assert_eq!(t.tuple_windows, 2);
 }
+
+#[test]
+fn a_private_result_can_skip_only_definitely_rejected_tags() {
+    let t = check(
+        r#"my make x = just(x+1)
+my run x = case make x:
+    nil -> 0
+    just y -> y*2
+say: run 2"#,
+        "6\n",
+    );
+    assert_eq!(t.tag_windows, 1);
+    let t = check(
+        r#"my wrap x = just x
+say: case wrap 4:
+    just n if {say n; n>4} -> n
+    just a -> a+10
+    nil -> 0"#,
+        "4\n14\n",
+    );
+    assert_eq!(t.tag_windows, 0);
+    let t = check(
+        r#"my wrap x = just x
+my answer n =
+    my a = wrap n
+    my b = case a:
+        just x -> x+1
+        nil -> 0
+    (a,b)
+say: answer 7"#,
+        "(just 7, 8)\n",
+    );
+    assert_eq!(t.tag_windows, 0);
+    check(
+        r#"my make x = if x == 0: nil else: just x
+say: case make 0:
+    just y -> y
+    nil -> 11"#,
+        "11\n",
+    );
+}
+
+#[test]
+fn a_resumed_arm_reads_the_same_tag_payload_twice() {
+    let t = check(
+        r#"act coin:
+    our flip: () -> bool
+my make n = just n
+my run n = case make n:
+    nil -> 0
+    just y -> if coin::flip(): y else: y+1
+say: catch run 4: coin::flip(), k -> k true + k false"#,
+        "9\n",
+    );
+    assert_eq!((t.tag_windows, t.resumes), (1, 2));
+}

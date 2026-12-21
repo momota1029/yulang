@@ -93,3 +93,70 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(true)
     }
 }
+
+impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(super) fn case(&mut self, src: Src, arm: &TagCase, miss: usize) -> Run<()> {
+        let value;
+        let subject = if let Src::Local(i) = src {
+            &self.regs[self.base + i as usize]
+        } else {
+            value = self.read(src)?;
+            &value
+        };
+        let V::Variant(tag, _) = subject else {
+            return Err(Invalid);
+        };
+        if tag.0.name != arm.name {
+            self.pc = miss;
+        } else if let Some(dst) = arm.payload {
+            self.write(dst, tag.1.clone().ok_or(Invalid)?);
+        }
+        Ok(())
+    }
+
+    // RegisterCalls.tag_window. Follow only tests on this particular
+    // subject. Stop at the first equal tag, even on a guarded arm.
+    fn tag_target(&self, mut pc: usize, slot: u32, tag: &Tag) -> Option<(usize, bool)> {
+        while let Some(&Instr::Case(Src::Local(x), index, miss)) = self.p.code.get(pc) {
+            if slot != x || miss <= pc {
+                break;
+            }
+            let arm = &self.p.cases[index as usize];
+            if arm.name == tag.name {
+                return (arm.private && arm.payload.is_none_or(|dst| dst == slot + 1))
+                    .then_some((pc + 1, arm.payload.is_some()));
+            }
+            pc = miss;
+        }
+        None
+    }
+
+    pub(super) fn tag_result(&mut self, dst: u32, key: u32, payload: Option<V>) -> Run<()> {
+        let tag = &self.p.tags[key as usize];
+        let (pc, bind) = if let Some(target) = self.tag_target(self.pc, dst, tag) {
+            self.regs.truncate(self.base + dst as usize);
+            target
+        } else if matches!(self.p.code.get(self.pc), Some(&Instr::Return(Src::Local(i))) if i == dst)
+            && let Some(&r) = self.calls.last()
+            && r.boundaries == 0
+            && let Some(target) = self.tag_target(r.pc, r.width, tag)
+        {
+            self.pop_return()?;
+            target
+        } else {
+            self.write(dst, V::tagged(tag.clone(), payload));
+            return Ok(());
+        };
+        // Keep the original numbering of every payload binding and
+        // of any local captured while running the selected arm.
+        self.regs.push(V::Unit);
+        if bind {
+            self.regs.push(payload.ok_or(Invalid)?);
+        }
+        self.pc = pc;
+        if TRACE {
+            self.report.tag_windows += 1;
+        }
+        Ok(())
+    }
+}

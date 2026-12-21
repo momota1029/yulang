@@ -41,6 +41,7 @@ pub struct Program {
     formats: Vec<Format>,
     products: Vec<Product>,
     tags: Vec<Arc<Tag>>,
+    cases: Vec<TagCase>,
     family_count: usize,
     updates: Vec<Vec<PathItem>>,
     projections: Vec<Projection>,
@@ -110,6 +111,8 @@ pub struct Report {
     pub strict_calls: usize,
     /// Tuples delivered directly to their destructuring continuations.
     pub tuple_windows: usize,
+    /// Private variant results sent straight to a matching arm.
+    pub tag_windows: usize,
     /// Pure scalar calls which completed in a copyable register window.
     pub numeric_calls: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
@@ -403,8 +406,12 @@ enum Projection {
     Named(Arc<str>),
     Has(Arc<str>),
     Length,
-    Tag(Arc<str>),
-    Payload,
+}
+
+struct TagCase {
+    name: Arc<str>,
+    payload: Option<u32>,
+    private: bool,
 }
 
 // An instruction either produces a value in its destination, transfers
@@ -414,6 +421,7 @@ enum Instr {
     Copy(u32, Src),
     Publish(u32, Src),
     Unless(Src, usize),
+    Case(Src, u32, usize),
     Gather(u32, Args),
     Recognize(u32, Src, u32),
     Jump(usize),

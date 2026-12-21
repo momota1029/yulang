@@ -237,10 +237,6 @@ impl Compiler<'_> {
             }
             _ => return Ok(false),
         };
-        let top = self.top;
-        let test = self.project(top, x, Projection::Tag(name.into()));
-        fail.sites.push(self.emit(Instr::Unless(test, 0)));
-        self.top = top;
         let mut patterns = Vec::new();
         for tail in parts {
             if !matches!(
@@ -256,8 +252,16 @@ impl Compiler<'_> {
                 patterns.push(pat);
             }
         }
+        let arm = self.p.cases.len();
+        self.p.cases.push(TagCase {
+            name: name.into(),
+            payload: (!patterns.is_empty()).then_some(self.top),
+            private: false,
+        });
+        fail.sites.push(self.emit(Instr::Case(x, arm as u32, 0)));
         if !patterns.is_empty() {
-            let payload = self.project(self.top, x, Projection::Payload);
+            let payload = Src::Local(self.top);
+            self.top += 1;
             for (i, pat) in patterns.iter().enumerate() {
                 let value = if patterns.len() == 1 {
                     payload
@@ -266,6 +270,11 @@ impl Compiler<'_> {
                 };
                 self.pattern(pat, value, fail, d + 1)?;
             }
+        }
+        // A failing subpattern must leave the original subject for
+        // later arms, even if their constructor has the same name.
+        if fail.private.as_ref() == Some(p) && fail.sites.len() == 1 {
+            self.p.cases[arm].private = true;
         }
         Ok(true)
     }

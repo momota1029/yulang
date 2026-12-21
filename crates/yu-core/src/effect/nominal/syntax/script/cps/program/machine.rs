@@ -271,6 +271,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         self.pc = to
                     }
                 }
+                Case(src, arm, miss) => self.case(src, &self.p.cases[arm as usize], miss)?,
                 Jump(to) => self.pc = to,
                 Gather(dst, args) => {
                     let values = self.gather::<[V; 4]>(args)?;
@@ -497,8 +498,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Tag(dst, key, x) => {
                     let v = x.map(|src| self.read(src)).transpose()?;
-                    let label = self.p.tags[key as usize].clone();
-                    self.write(dst, V::tagged(label, v));
+                    self.tag_result(dst, key, v)?;
                 }
                 Build(dst, shape) => {
                     let shape = &self.p.products[shape as usize];

@@ -12,6 +12,7 @@ mod choices;
 pub(super) struct Miss {
     pub(super) sites: Vec<usize>,
     irrefutable: bool,
+    pub(super) private: Option<Node>,
 }
 
 impl Compiler<'_> {
@@ -61,6 +62,11 @@ impl Compiler<'_> {
                 [p, g, rhs] if g.kind() == K::CaseGuard => (p, Some(g), rhs),
                 _ => return Err(unsupported(&arm)),
             };
+            // Only this outer pattern may consume the subject. Aliases
+            // or guards may still inspect it after a nested match.
+            if x == Src::Local(dst) && fixed == dst + 1 && guard.is_none() {
+                failures.private = Some(pat.clone());
+            }
             self.pattern(pat, x, &mut failures, d)?;
             if let Some(g) = guard {
                 let cond = self.predicate(d, |c| c.expr(&one(g, K::OperatorChain)?, d + 1))?;

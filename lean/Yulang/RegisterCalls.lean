@@ -755,6 +755,29 @@ theorem tuple_window (live fields : List α) (pack : List α → α) (openTuple 
       next (live ++ fields) := by
   rw [List.take_left, roundtrip]
 
+-- The first accepting tag continuation receives the payload. Later
+-- arms are unreachable only when that arm cannot reject the payload.
+section Tags
+variable {β : Type}
+
+def taggedCase (tag : κ) (value : α) : List (κ × (α → β)) → Option β
+  | [] => none
+  | (test, arm) :: rest =>
+    if test = tag then some (arm value) else taggedCase tag value rest
+
+theorem tag_window (tag : κ) (value : α) (arm : α → β)
+    (before after : List (κ × (α → β)))
+    (miss : ∀ entry ∈ before, entry.1 ≠ tag) :
+    taggedCase tag value (before ++ ((tag, arm) :: after)) = some (arm value) := by
+  induction before with
+  | nil => simp [taggedCase]
+  | cons entry rest ih =>
+    have h := miss entry (by simp)
+    rw [List.cons_append, taggedCase, ite_eq_right h]
+    exact ih (fun e member => miss e (by simp [member]))
+
+end Tags
+
 -- §2.1. A member of a recursive group is a code label and an
 -- environment. Appending free variables of later members preserves
 -- every earlier slot, even after changing labels and resuming it.
