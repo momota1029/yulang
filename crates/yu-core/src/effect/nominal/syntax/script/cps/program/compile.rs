@@ -166,6 +166,9 @@ struct Scope {
     siblings: Option<Vec<Src>>,
     function: Option<usize>,
     forces: usize,
+    // Binding depth, slot and entry. The same register can later be
+    // reused for a different closure in another arm.
+    functions: Vec<(usize, u32, usize)>,
     numbers: Option<Box<numbers::Numbers>>,
 }
 
@@ -261,7 +264,28 @@ impl Compiler<'_> {
             .push(Binding { src, level, access });
     }
 
+    fn bind_function(&mut self, name: &str, src: Src, id: u32) {
+        self.bind(name, src);
+        if let Src::Local(slot) = src
+            && name != "_"
+            && let f = &self.p.functions[id as usize]
+            && f.delayed | f.records == 0
+            && f.next.is_none()
+            && f.lists.is_empty()
+        {
+            self.scopes
+                .last_mut()
+                .unwrap()
+                .functions
+                .push((self.bound.len(), slot, id as usize));
+        }
+    }
+
     fn close(&mut self, old: usize) {
+        let functions = &mut self.scopes.last_mut().unwrap().functions;
+        while functions.last().is_some_and(|&(level, _, _)| level > old) {
+            functions.pop();
+        }
         while self.bound.len() > old {
             let name = self.bound.pop().unwrap();
             let entries = self.names.get_mut(&name).unwrap();

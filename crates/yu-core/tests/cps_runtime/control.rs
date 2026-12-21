@@ -367,3 +367,49 @@ say: catch test(): ask::get(), k -> k 3 + k 4"#,
     );
     assert_eq!((t.resumes, t.numeric_calls, t.tuple_windows), (2, 2, 2));
 }
+
+#[test]
+fn local_closures_keep_their_arity_only_in_the_defining_scope() {
+    let t = check(
+        r#"my outer n =
+    my add x y = x + y + n
+    my a = add 2 3
+    my once = add 4
+    my b = once 5
+    (a,b)
+say: outer 7"#,
+        "(12, 16)\n",
+    );
+    assert_eq!(t.numeric_calls, 1);
+    check(
+        r#"my outer n =
+    my f x y = x+y+n
+    my a = f {say 1; 2} {say 3; 4}
+    my f x = x+n
+    (a,f 3)
+say: outer 1"#,
+        "1\n3\n(7, 4)\n",
+    );
+    check(
+        r#"my outer n =
+    my c = if n == 42:
+        my f x y = n + x + y
+        f 1 3
+    else:
+        my f x = n+x
+        f 2
+    c
+say (outer 42,outer 1)"#,
+        "(46, 3)\n",
+    );
+    let t = check(
+        r#"act coin:
+    our toss: () -> bool
+my outer n =
+    my f x y = n+x+y
+    f {say 1; 1} (if coin::toss(): 2 else: 3)
+say: catch outer 4: coin::toss(), k -> k true + k false"#,
+        "1\n15\n",
+    );
+    assert_eq!((t.numeric_calls, t.resumes), (2, 2));
+}

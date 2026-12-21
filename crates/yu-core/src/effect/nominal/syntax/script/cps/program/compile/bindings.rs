@@ -629,7 +629,7 @@ impl Compiler<'_> {
                 let f = &defs[i];
                 let id = self.reserve(&f.params);
                 let x = self.function(id, &f.params, &f.body, Some(&f.name), f.ty.clone(), d)?;
-                self.bind(&f.name, x);
+                self.bind_function(&f.name, x, id);
                 continue;
             }
             let old = self.bound.len();
@@ -659,7 +659,7 @@ impl Compiler<'_> {
                 } else {
                     self.produce(dst, Instr::Sibling(dst, Src::Local(start), id))
                 };
-                self.bind(&f.name, x);
+                self.bind_function(&f.name, x, id);
             }
         }
         Ok(())
@@ -710,11 +710,13 @@ impl Compiler<'_> {
             };
             if item.kind() == K::BindingStatement {
                 let def = Definition::read(self, &item)?;
+                let mut entry = None;
                 let src = if def.params.is_empty() {
                     let x = self.expr(&def.body, d + 1)?;
                     self.cast(x, def.ty)
                 } else {
                     let id = self.reserve(&def.params);
+                    entry = Some(id);
                     self.function(id, &def.params, &def.body, Some(&def.name), def.ty, d + 1)?
                 };
                 if let Some(key) = def.name.strip_prefix('$') {
@@ -728,7 +730,11 @@ impl Compiler<'_> {
                 } else if let Some(p) = def.pattern {
                     self.bind_result(&p, src, fixed, d + 1)?;
                 } else {
-                    self.bind(&def.name, src);
+                    if let Some(id) = entry {
+                        self.bind_function(&def.name, src, id);
+                    } else {
+                        self.bind(&def.name, src);
+                    }
                     for name in def.aliases {
                         self.bind(&name, src)
                     }

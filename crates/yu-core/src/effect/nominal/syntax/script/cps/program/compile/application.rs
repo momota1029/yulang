@@ -65,6 +65,12 @@ impl Compiler<'_> {
         let known = match f {
             Src::Function(id) | Src::Peer(id) => Some(id as usize),
             Src::Local(0) => self.scopes.last().and_then(|s| s.function),
+            Src::Local(slot) => self.scopes.last().and_then(|s| {
+                s.functions
+                    .iter()
+                    .rev()
+                    .find_map(|&(_, i, id)| (slot == i).then_some(id))
+            }),
             _ => None,
         };
         let mut call = Call {
