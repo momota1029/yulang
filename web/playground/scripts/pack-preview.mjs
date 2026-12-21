@@ -8,6 +8,7 @@ import {romanFaces, scriptFace, scriptLicense} from "./yumark-fonts.mjs";
 const dir = process.argv[2];
 const read = (file, encoding = "utf8") => readFileSync(join(dir, file), encoding);
 const assets = {
+    "yumark_preview_bg.wasm": "application/wasm",
     "./roman-fonts.js": "text/javascript", "LatinModern-LICENSE.txt": "text/plain",
     "HaranoAji-LICENSE.txt": "text/plain", "LatinModernMath-LICENSE.txt": "text/plain",
     "./slides.js": "text/javascript", "./paper-motion.js": "text/javascript",
@@ -15,7 +16,7 @@ const assets = {
     "./yumark_editor_wasm.js": "text/javascript", "yumark_editor_wasm_bg.wasm": "application/wasm",
     "./paper-edit.js": "text/javascript", "./paper.js": "text/javascript", "preview.js": "text/javascript",
     "./display.js": "text/javascript", "./archive.js": "text/javascript", "./inspect.js": "text/javascript",
-    "./yumark_preview.js": "text/javascript", "yumark_preview_bg.wasm": "application/wasm",
+    "./yumark_preview.js": "text/javascript", "./worker.js": "text/javascript",
     "HaranoAjiMincho-Regular.otf": "font/otf", "HaranoAjiGothic-Medium.otf": "font/otf",
     "latinmodern-math.otf": "font/otf",
 };
@@ -29,17 +30,15 @@ if (existsSync(join(dir, scriptFace + ".otf"))) {
 for (const file of readdirSync(new URL("../../../examples/yumark_article/", import.meta.url))) {
     if (file.endsWith(".yu")) assets[file] = assets["en/" + file] = "text/plain";
 }
-const payload = Object.entries(assets).map(([name, type]) => {
-    const bytes = read(name, null);
-    const gzip = bytes.length >= 65536;
-    const packed = gzip ? gzipSync(bytes, {level: 9}) : bytes;
-    return [name, type, packed.toString("base64"), gzip];
-});
-
-async function openPreview(files, worker) {
+// Hand each asset to the browser as it arrives. In particular, the
+// compiler can start while the HTML parser is still reading the fonts.
+function loader() {
     const urls = globalThis.yumarkFiles = {};
     const blobs = globalThis.yumarkBlobs = {};
-    await Promise.all(files.map(async ([name, type, b64, gzip]) => {
+    const jobs = [];
+    let failure;
+
+    async function decode(name, type, b64, gzip) {
         let bytes;
         if (Uint8Array.fromBase64) bytes = Uint8Array.fromBase64(b64);
         else {
@@ -62,18 +61,40 @@ async function openPreview(files, worker) {
         }
         blobs[name] = blob;
         urls[name] = URL.createObjectURL(blob);
-    }));
-    urls["./worker.js"] = URL.createObjectURL(new Blob([worker], {type:"text/javascript"}));
-    await import(urls["preview.js"]);
+    }
+
+    return {
+        add(name, type, gzip) {
+            const data = document.currentScript.previousElementSibling;
+            // A failure can arrive before the parser reaches open().
+            jobs.push(decode(name, type, data.content.textContent, gzip).catch(e => { failure ??= e; }));
+            data.remove();
+        },
+        async open() {
+            await Promise.all(jobs);
+            if (failure) throw failure;
+            await import(urls["preview.js"]);
+        },
+    };
 }
 
-const args = JSON.stringify([payload, read("worker.js")]).replaceAll("<", "\\u003c");
+const scripts = ["<script>const previewAssets = (" + loader.toString() + ")();</script>"];
+for (const [name, type] of Object.entries(assets)) {
+    const bytes = read(name, null);
+    const gzip = bytes.length >= 65536;
+    const packed = gzip ? gzipSync(bytes, {level: 9}) : bytes;
+    // Base64 contains no markup. Keep the payload out of JavaScript source.
+    const args = JSON.stringify([name, type, gzip]).replaceAll("<", "\\u003c");
+    scripts.push("<template>" + packed.toString("base64") + "</template>",
+        "<script>previewAssets.add(..." + args + ");</script>");
+}
+scripts.push(`<script>previewAssets.open().catch(e => {
+    document.getElementById("state").textContent = "起動エラー";
+    document.getElementById("empty").textContent = String(e);
+});</script>`);
+
 const html = read("index.html")
     .replace(/<link rel="stylesheet" href="(editor|preview)\.css">/g,
         (_, name) => "<style>" + read(name + ".css") + "</style>")
-    .replace('<script type="module" src="preview.js"></script>',
-        () => "<script>(" + openPreview.toString() + ")(..." + args + `).catch(e => {
-            document.getElementById("state").textContent = "起動エラー";
-            document.getElementById("empty").textContent = String(e);
-        })</script>`);
+    .replace('<script type="module" src="preview.js"></script>', () => scripts.join("\n"));
 writeFileSync(dir + ".html", html);

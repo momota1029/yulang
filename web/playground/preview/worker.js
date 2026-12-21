@@ -7,7 +7,7 @@ let english = false;
 const t = (ja, en) => english ? en : ja;
 async function font(name) {
     const response = await fetch(asset(name + ".otf"));
-    if (!response.ok) throw Error(t(name + " を読み込めない", "Cannot load " + name));
+    if (!response.ok) throw Object.assign(Error("Cannot load " + name), {font: name});
     return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -296,16 +296,22 @@ function serve(session, region, body, heading, roman, editorVersion) {
 
 // A file:// worker needs object URLs in its own origin. A served build
 // loads the same resources relative to this script.
-self.onmessage = async ({data: {blobs, lang}}) => {
-    english = lang === "en";
+self.onmessage = async ({data: {blobs}}) => {
     try {
         for (const [name, data] of Object.entries(blobs ?? {})) {
             urls[name] = data instanceof WebAssembly.Module ? data : URL.createObjectURL(data);
         }
-        const {default: init, Preview, editor_version} = await import(asset("./yumark_preview.js"));
+        const wasm = asset("yumark_preview_bg.wasm");
+        const engine = Promise.all([
+            import(asset("./yumark_preview.js")),
+            wasm instanceof WebAssembly.Module ? wasm : fetch(wasm),
+        ]).then(async ([api, module]) => {
+            await api.default({module_or_path: module});
+            return api;
+        });
         const optional = import(asset("./roman-fonts.js"));
-        const [, math, body, heading, {region}, roman, script] = await Promise.all([
-            init({module_or_path: asset("yumark_preview_bg.wasm")}), font("latinmodern-math"),
+        const [{Preview, editor_version}, math, body, heading, {region}, roman, script] = await Promise.all([
+            engine, font("latinmodern-math"),
             font("HaranoAjiMincho-Regular"), font("HaranoAjiGothic-Medium"), import(asset("./paper.js")),
             optional.then(({default: faces}) => Promise.all(faces.map(font))).catch(() => []),
             optional.then(({script}) => script && font(script)).catch(() => null),
@@ -315,6 +321,6 @@ self.onmessage = async ({data: {blobs, lang}}) => {
         if (script) session.add_script(script);
         serve(session, region, body, heading, added ? roman : [], editor_version());
     } catch (e) {
-        self.postMessage({error: String(e), fatal: true});
+        self.postMessage({error: String(e), missingFont: e?.font, fatal: true});
     }
 };

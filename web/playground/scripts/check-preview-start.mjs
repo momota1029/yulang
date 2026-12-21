@@ -1,4 +1,4 @@
-// Compare two offline builds in isolated browser contexts. The candidate
+// Compare two offline or loopback builds in isolated browser contexts. The candidate
 // always has an article prepared by Wizer, the baseline optionally does.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -15,6 +15,22 @@ for (const name of ["main", "introduction", "method", "conclusion", "experiment"
     article[file] = readFileSync(new URL("../../../examples/yumark_article/" + file, import.meta.url),
         "utf8").replace(/\r\n?/g, "\n");
 }
+// A different standalone manuscript measures compilation from source.
+const draft = options.indexOf("--draft");
+let manuscript;
+if (draft >= 0) {
+    assert.ok(options.includes("--measure") && !editing, "--draft requires --measure");
+    manuscript = Object.fromEntries(Object.keys(article).map(name => [name, ""]));
+    manuscript["main.yu"] = readFileSync(options[draft + 1], "utf8").replace(/\r\n?/g, "\n");
+}
+
+function locationOf(html) {
+    if (!html.startsWith("http:")) return pathToFileURL(html);
+    const url = new URL(html);
+    assert.equal(url.hostname, "127.0.0.1");
+    return url;
+}
+
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
 
 async function open(html, files, reuse) {
@@ -23,7 +39,8 @@ async function open(html, files, reuse) {
         const errors = [];
         page.on("pageerror", e => errors.push(String(e)));
         page.setDefaultTimeout(20000);
-        await page.context().setOffline(true);
+        const url = locationOf(html);
+        if (url.protocol === "file:") await page.context().setOffline(true);
         await page.addInitScript(files => {
             if (files) localStorage.setItem("yumark:draft:1:" + location.pathname,
                 JSON.stringify({format: "yumark", version: 1, active: "main.yu", files}));
@@ -33,7 +50,8 @@ async function open(html, files, reuse) {
                     reused, pages, map, count};
             }, {once: true});
         }, files);
-        await page.goto(pathToFileURL(html).href + "?measure");
+        url.searchParams.set("measure", "");
+        await page.goto(url.href);
         await page.waitForFunction(() => window.first || !document.querySelector("#error").hidden);
         assert.deepEqual(errors, []);
         const error = await page.locator("#error").textContent();
@@ -50,8 +68,12 @@ async function open(html, files, reuse) {
         }
         const result = await page.evaluate(() => window.first);
         assert.equal(result.reused, reuse);
-        assert.equal(result.count, 2);
-        assert.equal(result.pages.length, 2);
+        if (manuscript) {
+            assert.ok(result.count > 0 && result.pages.length > 0);
+        } else {
+            assert.equal(result.count, 2);
+            assert.equal(result.pages.length, 2);
+        }
         if (editing) {
             await page.locator('nav button[title="method.yu"]').click();
             const edits = [];
@@ -90,6 +112,61 @@ async function open(html, files, reuse) {
     }
 }
 
+// Hold the samples until the worker has replied. On a version mismatch
+// no source may be sent, even if the worker starts before the editor.
+async function bootRace(html, files) {
+    const page = await browser.newPage({locale: "ja-JP"});
+    try {
+        const errors = [];
+        page.on("pageerror", e => errors.push(String(e)));
+        page.setDefaultTimeout(15000);
+        const url = locationOf(html);
+        if (url.protocol === "file:") await page.context().setOffline(true);
+        await page.addInitScript(files => {
+            localStorage.setItem("yumark:draft:1:" + location.pathname,
+                JSON.stringify({format: "yumark", version: 1, active: "main.yu", files}));
+            // Exercise the non-streaming decoder and transferable Blob path.
+            Uint8Array.fromBase64 = undefined;
+            WebAssembly.compileStreaming = undefined;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            const read = Response.prototype.text;
+            Response.prototype.text = async function() {
+                await gate;
+                return read.call(this);
+            };
+            window.submitted = [];
+            let first = true;
+            window.Worker = class extends Worker {
+                constructor(...args) {
+                    super(...args);
+                    this.addEventListener("message", ({data}) => {
+                        if (data.ready && first) {
+                            first = false;
+                            data.editorVersion += "-mismatch";
+                            release();
+                        }
+                    });
+                }
+                postMessage(message, ...args) {
+                    if (message.files) window.submitted.push(message.files);
+                    return super.postMessage(message, ...args);
+                }
+            };
+        }, files);
+        await page.goto(url.href);
+        await page.locator("#error").waitFor();
+        assert.match(await page.locator("#error").textContent(), /版が異なる/);
+        assert.deepEqual(await page.evaluate(() => window.submitted), []);
+        await page.locator("#run").click();
+        await page.locator("#pdf:enabled").waitFor();
+        assert.deepEqual(await page.evaluate(() => window.submitted), [files]);
+        assert.deepEqual(errors, []);
+    } finally {
+        await page.context().close();
+    }
+}
+
 async function pair(files, reuse, reverse) {
     const outcomes = {};
     for (const key of reverse ? ["after", "before"] : ["before", "after"]) {
@@ -97,6 +174,7 @@ async function pair(files, reuse, reverse) {
             key === "before" && !bothPrepared && reuse !== null ? false : reuse);
     }
     const {before, after} = outcomes;
+    assert.equal(after.count, before.count);
     assert.deepEqual(after.error, before.error);
     assert.deepEqual(after.pages, before.pages);
     assert.deepEqual(after.map, before.map);
@@ -108,7 +186,7 @@ try {
         const samples = [];
         const pairs = options.includes("--five") ? 5 : 3;
         for (let i = 0; i <= pairs; i++) {
-            const sample = await pair(null, true, i % 2);
+            const sample = await pair(manuscript ?? null, !manuscript, i % 2);
             if (i) samples.push(sample);
         }
         console.log(JSON.stringify(samples));
@@ -119,6 +197,7 @@ try {
             "method.yu": article["method.yu"].replace("1^2+", "1^3+")};
         for (const file of ["introduction.yu", "method.yu"]) assert.notEqual(edited[file], article[file]);
         await pair(edited, true);
+        if (options.includes("--boot")) await bootRace(candidate, edited);
         await pair({...edited, "experiment.yu": article["experiment.yu"] + "\nmy extra = 42\n"}, false);
         await pair({...edited, "experiment.yu": article["experiment.yu"] + '\nmy invalid:int = "文字"\n'}, null);
         console.log(browser.version(), "starter, edited draft, module change and diagnostic match");

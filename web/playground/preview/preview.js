@@ -1,13 +1,40 @@
 // A local single-file build supplies blob URLs for these same assets.
 const asset = name => globalThis.yumarkFiles?.[name] ?? name;
+
+// Before the first manuscript a worker produces just one message, either
+// ready or a boot error. Keep it until the selected draft has been restored.
+function prepare() {
+    const pending = {};
+    try {
+        const owner = pending.owner = new Worker(asset("./worker.js"));
+        owner.onmessage = e => { pending.first = e; };
+        owner.onerror = e => { pending.error = e; };
+        owner.postMessage({blobs: globalThis.yumarkBlobs});
+    } catch (e) {
+        pending.error = e;
+    }
+    return pending;
+}
+
+async function loadEditor() {
+    const moduleName = "yumark_editor_wasm_bg.wasm";
+    const module = globalThis.yumarkBlobs?.[moduleName];
+    const [editor, engine] = await Promise.all([
+        import(asset("./yumark_editor_wasm.js")),
+        module instanceof WebAssembly.Module ? module : fetch(asset(moduleName)),
+    ]);
+    await editor.default({module_or_path: engine});
+    return editor;
+}
+
+let initial = prepare();
 const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }, { paperEditor }, { navigation }, { paperMotion }, { paperSurface }, editor] = await Promise.all([
     import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")), import(asset("./display.js")),
-    import(asset("./paper-edit.js")), import(asset("./slides.js")), import(asset("./paper-motion.js")), import(asset("./paper-draft.js")), import(asset("./yumark_editor_wasm.js")),
-]);
-
-const moduleName = "yumark_editor_wasm_bg.wasm";
-const module = globalThis.yumarkBlobs?.[moduleName];
-await editor.default({module_or_path: module instanceof WebAssembly.Module ? module : asset(moduleName)});
+    import(asset("./paper-edit.js")), import(asset("./slides.js")), import(asset("./paper-motion.js")), import(asset("./paper-draft.js")), loadEditor(),
+]).catch(error => {
+    initial.owner?.terminate();
+    throw error;
+});
 
 const $ = id => document.getElementById(id);
 const source = $("source"), mirror = $("mirror"), desk = $("desk"), state = $("state");
@@ -304,15 +331,15 @@ function applyPatch(previous, {entries, pages, ...info}) {
     };
 }
 
-function start() {
+function start({owner, first, error} = prepare()) {
     ready = false;
     status(t("準備中", "Preparing"), "busy");
-    worker = new Worker(asset("./worker.js"));
-    worker.postMessage({blobs: globalThis.yumarkBlobs, lang: document.documentElement.lang});
-    const owner = worker;
-    worker.onerror = e => {
+    worker = owner;
+    const failed = e => {
         if (worker === owner) fail(e.message || t("Worker の起動に失敗", "Worker failed to start"), true);
     };
+    if (error) return failed(error);
+    worker.onerror = failed;
     worker.onmessage = ({data}) => {
         if (worker !== owner) return;
         if (data.query !== undefined) {
@@ -343,6 +370,11 @@ function start() {
                 fail(t("紙面編集と組版の版が異なるため、画面を再読み込みしてね", "Editor version mismatch. Reload the page."), true);
                 return;
             }
+            // The viewport depends on the desk, not the editor's font metrics.
+            // Overlap layout with synchronous FontFace validation. The worker's
+            // reply cannot run until this handler has installed the exact faces.
+            ready = true;
+            send();
             // Reuse the compositor's exact fonts for IME composition.
             // YuBody also supplies the source editor's Japanese fallback.
             if (!fallbackFont) {
@@ -353,14 +385,16 @@ function start() {
                     document.fonts.add(new FontFace("YuRoman" + (3 + i), bytes));
                 }
             }
-            ready = true;
-            send();
             return;
         }
         // Future frames from this worker may refer to an outline first
         // supplied with a frame superseded during the build.
         if (data.paths) remember(data.paths);
-        if (data.fatal) { fail(data.error, true); return; }
+        if (data.fatal) {
+            const font = data.missingFont;
+            fail(font ? t("Error: " + font + " を読み込めない", data.error) : data.error, true);
+            return;
+        }
         if (data.scroll) {
             if (data.revision !== displayed) return;
             scrolling = false;
@@ -411,6 +445,7 @@ function start() {
         else if (frame.draft) status(t("コマンド編集中", "Editing command"));
         else status(t("組版済み", "Ready"));
     };
+    if (first) worker.onmessage(first);
 }
 
 function update(local) {
@@ -606,7 +641,10 @@ try {
     });
     onEdit = drafts.edit;
     started = performance.now();
-    start();
+    start(initial);
 } catch (e) {
+    if (initial.owner !== worker) initial.owner?.terminate();
     fail(String(e), true);
+} finally {
+    initial = undefined;
 }
