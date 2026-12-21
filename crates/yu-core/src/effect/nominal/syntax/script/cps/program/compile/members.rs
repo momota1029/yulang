@@ -10,6 +10,7 @@ use rustc_hash::FxHashSet;
 #[derive(Default)]
 pub(super) struct Members {
     pub(super) entries: FxHashMap<Node, u32>,
+    pub(super) empty: FxHashMap<u32, Arc<Structure>>,
     arithmetic: FxHashMap<crate::effect::nominal::syntax::script::Arithmetic, u32>,
     keys: FxHashMap<String, u32>,
     applied: FxHashSet<Node>,
@@ -89,6 +90,9 @@ impl Compiler<'_> {
         // A single named field can also parse as a colon application.
         // The constructor's domain, like a record pattern, disambiguates.
         if !shape.positional {
+            if shape.ordered.is_empty() {
+                self.members.empty.insert(id, structure.clone());
+            }
             self.p.functions[id as usize].records = 1;
         }
         self.function_code(id, &params, None, None, 0, |c| {

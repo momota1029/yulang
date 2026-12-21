@@ -609,3 +609,14 @@ say: catch read 7: ask::get(), k -> k 9"##,
         "16\n",
     );
 }
+
+#[test]
+fn a_bare_empty_named_structure_is_a_value() {
+    check(
+        r#"struct marker {} derives Debug
+say marker.debug
+say: (marker {}).debug
+say: ({my x = marker; x.debug})"#,
+        "marker { }\nmarker { }\nmarker { }\n",
+    );
+}

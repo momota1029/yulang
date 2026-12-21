@@ -379,6 +379,16 @@ impl Compiler<'_> {
             self.atom(head, d)?
         };
 
+        // A bare empty named structure is already an instance. Keep
+        // the constructor if an explicit record still needs evaluation.
+        let f = if let Src::Function(id) = f
+            && let Some(layout) = self.members.empty.get(&id)
+            && application_length(tails) == 0
+        {
+            self.build(dst, Product::Struct(layout.clone(), Args::default()))
+        } else {
+            f
+        };
         self.tails(dst, f, tails, d)
     }
 
