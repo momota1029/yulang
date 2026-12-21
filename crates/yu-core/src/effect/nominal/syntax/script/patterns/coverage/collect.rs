@@ -68,6 +68,12 @@ pub(super) fn tests(
     }
     if let Ok(head) = single(pat) {
         match head.kind() {
+            K::ParenthesizedPattern if head.first_child().is_none() && !product::comma(&head) => {
+                // The pattern checker requires Unit at this port
+                // (rows::source::packets); its only inhabitant needs no
+                // discriminator. An enclosing record still tracks presence.
+                return Ok(true);
+            }
             K::ParenthesizedPattern if product::comma(&head) => {
                 for (i, child) in head.children().enumerate() {
                     path.push(Field::Index(i));

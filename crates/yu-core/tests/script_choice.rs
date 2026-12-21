@@ -363,6 +363,86 @@ fn boolean_list_coverage_requires_both_tests_on_one_position_without_guards() {
 }
 
 #[test]
+fn unit_leaves_preserve_complementary_product_coverage() {
+    let source = r#"pub choose(v:(unit,bool)) = case v:
+    ((), true) -> 7
+    ((), false) -> 8
+choose(((), true))
+choose(((), false))"#;
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(types, [("choose".into(), Some("((), bool) -> int".into()))]);
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["7", "8"]);
+    assert_eq!(
+        run("case {a:(), b:true}: {a: (), b: true} -> 7, {a: (), b: false} -> 8").0,
+        ["7"]
+    );
+
+    for source in [
+        "case ((), true): ((), true) -> 7",
+        "case ((), true): ((), true) if true -> 7, ((), false) -> 8",
+        "pub choose(v:{a?:unit,b:bool}) = case v: {a: (), b: true} -> 7, {a: (), b: false} -> 8\n0",
+    ] {
+        assert_eq!(
+            compile(source).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{source}"
+        );
+    }
+    for source in [
+        "case (1, true): ((), true) -> 7, ((), false) -> 8",
+        "case (1, true): ((), true) -> 7, _ -> 8",
+        "pub choose(v:(int,bool)) = case v: ((), true) -> 7, ((), false) -> 8\n0",
+        "pub choose(v:{a?:unit,b:bool}) = case v: {a: ()=1, b: true} -> 7, {a: ()=(), b: false} -> 8\n0",
+    ] {
+        assert_eq!(
+            compile(source).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn ordinary_unit_case_constrains_the_scrutinee_type() {
+    let source = r#"pub typed(x:unit) = case x: () -> 7
+pub inferred x = case x: () -> 8
+pub grouped(x:unit) = case x: (()) -> 9
+pub fallback(x:unit) = case x: () if false -> 10, _ -> 11
+typed(())
+inferred(())
+grouped(())
+fallback(())"#;
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(source.into()).unwrap();
+    assert_eq!(types.len(), 4);
+    for (name, displayed) in types {
+        assert_eq!(displayed.as_deref(), Some("() -> int"), "{name}");
+    }
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        ["7", "8", "9", "11"]
+    );
+
+    for source in [
+        "pub bad(x:int) = case x: () -> 7\n0",
+        "pub bad(x:int) = case x: _ -> 0, () -> 7\n0",
+        "pub bad(x:unit) = case x: () if false -> 1, 2 -> 3, _ -> 4\n0",
+    ] {
+        assert_eq!(
+            compile(source).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{source}"
+        );
+    }
+    let guarded = "pub bad(x:unit) = case x: () if true -> 7\n0";
+    assert_eq!(
+        compile(guarded).err().unwrap().cause,
+        Cause::NonExhaustiveCase
+    );
+}
+
+#[test]
 fn whole_list_aliases_cannot_rebind_an_item() {
     for source in [
         "pub f n = case n: [x,_] as x -> x, _ -> 0\n42",

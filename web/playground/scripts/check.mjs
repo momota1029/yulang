@@ -527,6 +527,36 @@ assert.equal(booleanListCoverage.error, null);
 assert.deepEqual(booleanListCoverage.roots, ["0", "1", "2"]);
 assert.equal(run("case [true,false]: [] -> 0, [true,..] -> 1, [..,false] -> 2").error.message, "NonExhaustiveCase");
 assert.equal(run("case [true]: [] -> 0, [true,..] if true -> 1, [false,..] -> 2").error.message, "NonExhaustiveCase");
+const unitProductCoverage = run(`pub choose(v:(unit,bool)) = case v:
+    ((), true) -> 7
+    ((), false) -> 8
+choose(((), true))
+choose(((), false))`);
+assert.equal(unitProductCoverage.error, null);
+assert.deepEqual(unitProductCoverage.roots, ["7", "8"]);
+assert.equal(run("case ((), true): ((), true) -> 7").error.message, "NonExhaustiveCase");
+assert.equal(run("case ((), true): ((), true) if true -> 7, ((), false) -> 8").error.message, "NonExhaustiveCase");
+assert.equal(run("case (1, true): ((), true) -> 7, ((), false) -> 8").error.message, "InconsistentTypes");
+const ordinaryUnitCase = run(`pub typed(x:unit) = case x: () -> 7
+pub inferred x = case x: () -> 8
+pub grouped(x:unit) = case x: (()) -> 9
+pub fallback(x:unit) = case x: () if false -> 10, _ -> 11
+typed(())
+inferred(())
+grouped(())
+fallback(())`);
+assert.equal(ordinaryUnitCase.error, null);
+assert.deepEqual(ordinaryUnitCase.types, [
+    ["typed", "() -> int"],
+    ["inferred", "() -> int"],
+    ["grouped", "() -> int"],
+    ["fallback", "() -> int"],
+]);
+assert.deepEqual(ordinaryUnitCase.roots, ["7", "8", "9", "11"]);
+assert.equal(run("pub bad(x:int) = case x: () -> 7\n0").error.message, "InconsistentTypes");
+assert.equal(run("pub bad(x:int) = case x: _ -> 0, () -> 7\n0").error.message, "InconsistentTypes");
+assert.equal(run("pub bad(x:unit) = case x: () if false -> 1, 2 -> 3, _ -> 4\n0").error.message, "InconsistentTypes");
+assert.equal(run("pub bad(x:unit) = case x: () if true -> 7\n0").error.message, "NonExhaustiveCase");
 const defaults = run(`act ask:
     our get: () -> int
 my outer(a: [ask] _) = catch a: ask::get(), k -> 99

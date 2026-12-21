@@ -458,6 +458,7 @@ impl<'lib> Source<'_, 'lib> {
             let tuple_alias = tuple_with_alias(node);
             if tuple_alias.is_some()
                 || structured_pattern(node)
+                || typed && unit_value_pattern(node)
                 || self.constructor_pattern(node)?.is_some()
             {
                 structured = true;
@@ -1490,6 +1491,13 @@ fn structured_pattern(node: &Node) -> bool {
             head.kind() == K::RecordPattern
                 || head.kind() == K::ParenthesizedPattern && syntax::comma(&head)
         })
+}
+
+// Ordinary value arms can require the singleton Unit type without adding a
+// discriminator. Catch value arms and constructor payloads keep their own routing.
+fn unit_value_pattern(node: &Node) -> bool {
+    one(&pattern::ungroup(node), K::ParenthesizedPattern)
+        .is_ok_and(|head| head.first_child().is_none() && !syntax::comma(&head))
 }
 
 fn tuple_with_alias(node: &Node) -> Option<(Node, Vec<String>)> {
