@@ -69,7 +69,7 @@ pub(in super::super) struct Facts {
     pub(super) casts: FxHashMap<Node, Option<Node>>,
     pub(super) types: declarations::Scope,
     pub(super) equal_tags: FxHashMap<String, Node>,
-    pub(super) error_values: rustc_hash::FxHashSet<Node>,
+    pub(super) error_values: FxHashMap<Node, ErrorValue>,
     pub(super) lifts: FxHashMap<Node, Vec<(String, String)>>,
     pub(super) numeric: FxHashMap<Node, Vec<super::super::rows::arithmetic::Demand>>,
     pub(super) float_cells: FxHashMap<Node, bool>,
@@ -94,6 +94,12 @@ pub(in super::super) enum Selection {
     Key(String),
     Other,
     Mixed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum ErrorValue {
+    Payload,
+    Fields,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -170,12 +176,12 @@ impl Capture {
         self.facts.equal_tags.insert(key.into(), body.clone());
     }
 
-    pub(in super::super) fn error_value(&mut self, parts: &[Node]) {
+    pub(in super::super) fn error_value(&mut self, parts: &[Node], shape: ErrorValue) {
         if let Some(head) = parts.first().and_then(|n| {
             n.descendants()
                 .find(|p| p.kind() == super::K::IdentifierExpression)
         }) {
-            self.facts.error_values.insert(head);
+            self.facts.error_values.insert(head, shape);
         }
     }
 

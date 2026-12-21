@@ -62,7 +62,8 @@ impl Compiler<'_> {
                         fields = vec![shape];
                     }
                     if fields.len() > 1 || fields.iter().any(Option::is_some) {
-                        self.product_constructor(key, tag, fields)?;
+                        let id = self.product_constructor(tag, fields)?;
+                        self.constructors.insert(key, id);
                     }
                     self.variants
                         .entry(owner.clone())
@@ -143,12 +144,11 @@ impl Compiler<'_> {
         id
     }
 
-    fn product_constructor(
+    pub(super) fn product_constructor(
         &mut self,
-        name: String,
         tag: u32,
         fields: Vec<Option<Shape>>,
-    ) -> Check<()> {
+    ) -> Check<u32> {
         let params = fields
             .iter()
             .map(|_| bindings::Param::transparent())
@@ -157,7 +157,6 @@ impl Compiler<'_> {
         if !self.p.tags[tag as usize].named.is_empty() {
             self.p.functions[id as usize].records = 1;
         }
-        self.constructors.insert(name, id);
         self.function_code(id, &params, None, None, 0, |c| {
             let dst = c.top;
             let xs = fields
@@ -173,7 +172,7 @@ impl Compiler<'_> {
             };
             Ok(c.produce(dst, Instr::Tag(dst, tag, Some(x))))
         })?;
-        Ok(())
+        Ok(id)
     }
 
     pub(super) fn constructor(&mut self, name: &str, unary: bool) -> Src {

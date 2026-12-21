@@ -16,6 +16,7 @@ pub(super) struct Errors {
     families: FxHashMap<String, Vec<Variant>>,
     links: FxHashMap<String, Vec<(String, Variant)>>,
     helpers: FxHashMap<(String, bool), u32>,
+    fields: FxHashMap<u32, u32>,
 }
 
 type Route = (Variant, Option<Variant>);
@@ -83,7 +84,26 @@ impl Compiler<'_> {
                 return Ok(None);
             };
             let field = tails.first().is_some_and(|n| n.kind() == K::FieldTail);
-            let value = self.facts.error_values.contains(head) || (!entry.payload && field);
+            let form = self.facts.error_values.get(head);
+            let value = form.is_some() || (!entry.payload && field);
+            // The derived operation consumes a constructor with separate
+            // fields. An ordinary request or bound value takes one tuple.
+            let arity = self.p.tags[entry.tag as usize].grants.len();
+            if arity > 1 && matches!(form, Some(super::super::super::ErrorValue::Fields)) {
+                let id = if let Some(&id) = self.errors.fields.get(&entry.tag) {
+                    id
+                } else {
+                    let shapes = match &self.p.ports[entry.operation].argument {
+                        Some(Shape::Tuple(fields)) => fields.to_vec(),
+                        None => vec![None; arity],
+                        _ => return Err(unsupported(head)),
+                    };
+                    let id = self.product_constructor(entry.tag, shapes)?;
+                    self.errors.fields.insert(entry.tag, id);
+                    id
+                };
+                return Ok(Some(Src::Function(id)));
+            }
             if !entry.payload {
                 if let Some((first, rest)) = tails.split_first()
                     && first.kind() == K::CallTail

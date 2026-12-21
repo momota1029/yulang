@@ -115,7 +115,7 @@ impl Driver<'_> {
         if let Some((id, nodes)) = self.effects.catalog.error_binding(body, expected)? {
             #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
-                c.error_value(&nodes);
+                c.error_value(&nodes, cps::ErrorValue::Payload);
             }
             return self.construct_error(env, body, id, Catalog::error_args(&nodes));
         }
@@ -133,7 +133,7 @@ impl Driver<'_> {
         };
         #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
-            c.error_value(&parts);
+            c.error_value(&parts, cps::ErrorValue::Payload);
         }
         self.construct_error(env, site, id, Catalog::error_args(&parts))
             .map(Some)

@@ -471,7 +471,7 @@ impl Driver<'_> {
                     {
                         #[cfg(feature = "cps-experiment")]
                         if let Some(c) = &mut d.cps {
-                            c.error_value(nodes.as_ref());
+                            c.error_value(nodes.as_ref(), cps::ErrorValue::Fields);
                         }
                         d.construct_variant(env, tag, &mut args.as_slice(), site)
                     } else {
@@ -1077,7 +1077,7 @@ impl Driver<'_> {
         {
             #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
-                c.error_value(&nodes[..dot]);
+                c.error_value(&nodes[..dot], cps::ErrorValue::Fields);
             }
             rest = &nodes[dot..];
             self.construct_variant(env, tag, &mut args.as_slice(), site)?

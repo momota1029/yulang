@@ -248,3 +248,23 @@ fn abort_does_not_enter_the_error_or_normal_arm() {
         assert_eq!(program.run(32), Err(RuntimeError::Abort(message.into())));
     }
 }
+
+#[test]
+fn derived_operations_take_the_declared_fields_and_requests_take_a_single_payload() {
+    check(
+        r#"error failure derives Debug:
+    tuple float str
+say: (failure::tuple 4 "five").debug
+my a = failure::tuple (4,"six")
+say: a.debug
+say: failure::wrap: failure::tuple (5,"x")"#,
+        "failure::tuple 4.0 \"five\"\nfailure::tuple 4.0 \"six\"\nerr(tuple 5.0 \"x\")\n",
+    );
+    check(
+        r#"error failure derives Eq:
+    tuple int str
+say: (failure::tuple 4 "a") == (failure::tuple 4 "a")
+say: (failure::tuple 4 "a") == (failure::tuple 4 "b")"#,
+        "true\nfalse\n",
+    );
+}
