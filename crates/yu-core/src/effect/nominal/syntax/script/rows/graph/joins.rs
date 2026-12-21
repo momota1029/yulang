@@ -23,10 +23,17 @@ impl Heads {
     }
 }
 
+fn is_enum(head: &Head) -> bool {
+    matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
+}
+
 impl Graph {
+    pub(super) fn has_enum_heads(&self) -> bool {
+        self.variants.values().any(|(head, _)| is_enum(head))
+    }
+
     pub(super) fn split_join_bounds(&mut self) {
-        let is_enum = |head: &Head| matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_));
-        if self.pending.len() < 2 || !self.variants.values().any(|(head, _)| is_enum(head)) {
+        if self.pending.len() < 2 || !self.has_enum_heads() {
             return;
         }
         // Edges and their representatives use the original dense port

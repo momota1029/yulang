@@ -858,16 +858,41 @@ impl Graph {
         snapshot
     }
 
+    // The cut graph and its continuation share only the original shape
+    // equations. include_default appends edges without changing the heads.
+    // Decline when either prepass can add ports or rewrite that prefix.
+    pub(super) fn default_prefix(&self) -> Option<shape::Prefix> {
+        if self.pending.is_empty()
+            || !self.indexed_writes.is_empty()
+            || self.casts.is_some()
+            || !self.operators.is_empty()
+            || self.has_enum_heads()
+            || self.has_dense_operations()
+        {
+            return None;
+        }
+        self.initial_shapes().prefix(&self.pending)
+    }
+
+    fn initial_shapes(&self) -> shape::Classes {
+        shape::Classes::new(
+            self.ports.iter().map(|p| p.arrow),
+            &self.products,
+            &self.lists,
+            &self.variants,
+        )
+    }
+
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
-    pub(super) fn solve_inner(&mut self) -> Option<bool> {
+    pub(super) fn solve_inner(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
         if !self.indexed_writes.is_empty() && !self.resolve_writes()? {
             return Some(false);
         }
         if self.casts.is_some() {
             self.resolve_casts();
         }
-        self.solve_constraints()
+        self.solve_constraints(prefix)
     }
 
     // Select the writable Index contract from independent evidence.
@@ -876,7 +901,7 @@ impl Graph {
     fn resolve_writes(&mut self) -> Option<bool> {
         let mut writes = std::mem::take(&mut self.indexed_writes);
         let mut evidence = self.probe();
-        if !evidence.prepare_shapes()? {
+        if !evidence.prepare_shapes(None)? {
             self.product_error = evidence.product_error;
             return Some(false);
         }
@@ -921,12 +946,12 @@ impl Graph {
         Some(true)
     }
 
-    fn solve_constraints(&mut self) -> Option<bool> {
+    fn solve_constraints(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
         // A family may transfer a list from a producer to an as yet
         // unshaped receiver. Only in this case can new value edges
         // require another structural closure.
         let original = self.family_shapes().then(|| self.snapshot());
-        if !self.prepare_shapes()? {
+        if !self.prepare_shapes(prefix)? {
             return Some(false);
         }
         if self.families.is_some() {
@@ -937,7 +962,7 @@ impl Graph {
                 for &(s, t) in &links {
                     self.flow(s, t);
                 }
-                if !self.prepare_shapes()? {
+                if !self.prepare_shapes(None)? {
                     return Some(false);
                 }
                 self.route_rows();
@@ -955,9 +980,9 @@ impl Graph {
         self.finish_values()
     }
 
-    fn prepare_shapes(&mut self) -> Option<bool> {
+    fn prepare_shapes(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
         let mut width = width::Width::new(self);
-        if !self.align_products(&mut width)? {
+        if !self.align_products(&mut width, prefix)? {
             return Some(false);
         }
         Some(width.finish(self))
@@ -973,7 +998,7 @@ impl Graph {
                 projections::Discharge::Conflict => return Some(false),
                 projections::Discharge::Changed => (),
             }
-            if !self.pending.is_empty() && !self.prepare_shapes()? {
+            if !self.pending.is_empty() && !self.prepare_shapes(None)? {
                 return Some(false);
             }
         }
@@ -1022,7 +1047,11 @@ impl Graph {
         Some(ok)
     }
 
-    fn align_products(&mut self, width: &mut width::Width) -> Option<bool> {
+    fn align_products(
+        &mut self,
+        width: &mut width::Width,
+        prefix: Option<&mut shape::Prefix>,
+    ) -> Option<bool> {
         // With no structural head or spread, unification can only
         // equate unknown shapes. Preserve the directional value edges
         // and run the ordinary width, operator and bound checks.
@@ -1045,23 +1074,23 @@ impl Graph {
             return Some(false);
         }
         self.split_operator_bounds()?;
-        let mut shapes = shape::Classes::new(
-            self.ports.iter().map(|p| p.arrow),
-            &self.products,
-            &self.lists,
-            &self.variants,
-        );
-        if shapes
-            .close_stream(self.pending.iter().copied(), &self.spreads)
-            .is_none()
-        {
+        let mut fresh;
+        let shapes = if let Some(prefix) = prefix {
+            prefix.resume(&self.pending, &self.spreads)
+        } else {
+            fresh = self.initial_shapes();
+            fresh
+                .close_stream(self.pending.iter().copied(), &self.spreads)
+                .map(|()| &mut fresh)
+        };
+        let Some(shapes) = shapes else {
             if self.local_conflict() {
                 return Some(false);
             }
             self.product_error = self.product_conflict(self.pending.iter().copied());
             return self.product_error.as_ref().map(|_| false);
-        }
-        self.resolve_elements(&mut shapes)?;
+        };
+        self.resolve_elements(shapes)?;
         // ListFlow.forced. Once an independent witness fixes + as
         // append, both transfers share the result's invariant center.
         self.operators.retain(|&(_, out, op)| {
@@ -1078,7 +1107,7 @@ impl Graph {
         debug_assert_eq!(self.ports.len(), shapes.len());
         let mut expanded = ExpandedPorts::new();
         if !self.spreads.is_empty() {
-            width.spreads(self, &shapes, &mut expanded)?;
+            width.spreads(self, shapes, &mut expanded)?;
         }
         let mut incoming = Incoming::new(self.ports.len());
         let mut centers = lists::Centers::default();
@@ -1414,7 +1443,8 @@ mod alignment_tests {
         let alias = g.port();
         g.flow(record, alias);
 
-        assert_eq!(g.prepare_shapes(), Some(true));
+        let mut prefix = g.default_prefix().unwrap();
+        assert_eq!(g.prepare_shapes(Some(&mut prefix)), Some(true));
         let actual = g.ports[g.products[&alias][&key]].arrow.unwrap();
         assert_ne!(actual.input, input);
         assert_eq!(g.lists[&actual.input], item);
@@ -1436,7 +1466,7 @@ mod alignment_tests {
         g.product(demand, Product::new(), false);
         g.flow(source, alias);
         g.flow(alias, demand);
-        assert_eq!(g.prepare_shapes(), Some(true));
+        assert_eq!(g.prepare_shapes(None), Some(true));
         assert_eq!(g.accepts_empty(source), Some(true));
         assert_eq!(g.accepts_empty(alias), Some(true));
         assert_eq!(g.accepts_empty(field), None);
@@ -1467,6 +1497,8 @@ mod alignment_tests {
         g.flow(alias, output);
         g.flow(scalar, output);
 
+        // An appended edge may change how earlier joins split.
+        assert!(g.default_prefix().is_none());
         // A declaration elsewhere in the graph does not affect the join.
         let mut unrelated = g.clone();
         unrelated.split_join_bounds();
@@ -1510,7 +1542,7 @@ mod alignment_tests {
         let mut conflict = graph.clone();
         conflict.require(t, Bound::scalar(Base::Int));
         assert_eq!(conflict.solve(), Some(false));
-        assert_eq!(graph.prepare_shapes(), Some(true));
+        assert_eq!(graph.prepare_shapes(None), Some(true));
         assert_eq!(graph.ports[t].before, [b, a]);
         assert!(graph.pending.is_empty());
     }

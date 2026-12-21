@@ -216,7 +216,10 @@ fn check_upper_passes() {
     g.require(c, Bound::scalar(Base::Rat).join(Bound::UNIT));
     g.propagate_upper_bounds();
     let d = g.forced_value(c);
-    assert_eq!(g.align_products(&mut width::Width::default()), Some(true));
+    assert_eq!(
+        g.align_products(&mut width::Width::default(), None),
+        Some(true)
+    );
     g.require(d, Bound::scalar(Base::Bool));
     g.propagate_upper_bounds();
     let mut hand = LOG.with_borrow_mut(|log| log.take().unwrap());

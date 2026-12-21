@@ -103,10 +103,14 @@ impl Graph {
             })
     }
 
+    pub(super) fn has_dense_operations(&self) -> bool {
+        !self.dense_ops.is_empty() && self.containers.values().any(|k| k.numeric())
+    }
+
     // Resolve the two input roles before lowering to scalar arithmetic.
     // Matrix × vector has different input heads. It must not unify them.
     pub(super) fn prepare_dense(&mut self) -> bool {
-        if self.dense_ops.is_empty() || !self.containers.values().any(|k| k.numeric()) {
+        if !self.has_dense_operations() {
             return true;
         }
         // Addition and subtraction preserve both heads. Multiplication

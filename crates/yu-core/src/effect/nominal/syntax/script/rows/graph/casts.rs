@@ -100,7 +100,7 @@ impl Graph {
             return;
         }
         let mut evidence = self.snapshot();
-        if evidence.solve_constraints() != Some(true) {
+        if evidence.solve_constraints(None) != Some(true) {
             for (value, target) in pending {
                 self.flow(value, target);
             }

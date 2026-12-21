@@ -291,12 +291,13 @@ impl Graph {
             }
         }
         if self.defaults.is_empty() {
-            return self.solve_inner();
+            return self.solve_inner(None);
         }
         // First project the constraints with the conditional edges cut.
         // Width computes the remaining sources of possible absence.
         let mut open = self.snapshot();
-        if !open.solve_inner()? {
+        let mut prefix = self.default_prefix();
+        if !open.solve_inner(prefix.clone().as_mut())? {
             self.product_error = open.product_error;
             self.failed_bound = open.failed_bound;
             return Some(false);
@@ -317,6 +318,6 @@ impl Graph {
         if open.defaults.iter().any(|d| d.missing.is_some()) {
             self.template = Some(Box::new(open));
         }
-        self.solve_inner()
+        self.solve_inner(prefix.as_mut())
     }
 }

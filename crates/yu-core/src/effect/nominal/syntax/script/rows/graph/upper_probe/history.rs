@@ -364,7 +364,10 @@ fn check_upper_history() {
     g.require(b, Bound::scalar(Base::Float));
     g.propagate_upper_bounds();
     let d = g.forced_value(a);
-    assert_eq!(g.align_products(&mut width::Width::default()), Some(true));
+    assert_eq!(
+        g.align_products(&mut width::Width::default(), None),
+        Some(true)
+    );
     // This pass can only recover the copied domain if the earlier
     // int/rat/float demand was already propagated along the old edge.
     REPORT.with_borrow_mut(|slot| slot.as_mut().unwrap().alter_pass = true);

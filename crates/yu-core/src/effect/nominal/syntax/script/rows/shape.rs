@@ -17,11 +17,35 @@ pub(super) enum Shape<P = usize, V = usize> {
     Conflict,
 }
 
+#[derive(Clone)]
 pub(super) struct Classes {
     parent: Vec<Id>,
     shape: Vec<Shape>,
     products: Vec<product::FieldPorts>,
     variants: Vec<(Head, Id)>,
+}
+
+// State after the common initial equations, before the first child
+// equation. Even a new default edge precedes every generated child.
+#[derive(Clone)]
+pub(super) struct Prefix {
+    classes: Classes,
+    consumed: usize,
+    children: VecDeque<(Id, Id)>,
+}
+
+impl Prefix {
+    pub fn resume(
+        &mut self,
+        pending: &VecDeque<(Id, Id)>,
+        spreads: &BTreeMap<Id, product::Spread<Id>>,
+    ) -> Option<&mut Classes> {
+        let rest = pending.range(self.consumed..).copied();
+        self.classes.extend_stream(rest, &mut self.children)?;
+        self.classes
+            .close(std::mem::take(&mut self.children), spreads)?;
+        Some(&mut self.classes)
+    }
 }
 
 impl Classes {
@@ -125,10 +149,29 @@ impl Classes {
         spreads: &BTreeMap<Id, product::Spread<Id>>,
     ) -> Option<()> {
         let mut generated = VecDeque::new();
-        for (x, y) in initial {
-            self.merge(x, y, &mut generated)?;
-        }
+        self.extend_stream(initial, &mut generated)?;
         self.close(generated, spreads)
+    }
+
+    pub fn prefix(mut self, edges: &VecDeque<(Id, Id)>) -> Option<Prefix> {
+        let mut children = VecDeque::new();
+        self.extend_stream(edges.iter().copied(), &mut children)?;
+        Some(Prefix {
+            classes: self,
+            consumed: edges.len(),
+            children,
+        })
+    }
+
+    fn extend_stream(
+        &mut self,
+        initial: impl Iterator<Item = (Id, Id)>,
+        generated: &mut VecDeque<(Id, Id)>,
+    ) -> Option<()> {
+        for (x, y) in initial {
+            self.merge(x, y, generated)?;
+        }
+        Some(())
     }
 
     pub fn close(
@@ -449,6 +492,17 @@ mod tests {
                 expected
             );
             assert_eq!(streamed.parent, queued.parent);
+            for split in 0..=input.len() {
+                let mut prefix = make().prefix(&input[..split].iter().copied().collect());
+                let resumed = prefix
+                    .as_mut()
+                    .and_then(|p| p.resume(&input.into(), &spreads));
+                assert_eq!(resumed.is_some(), success);
+                if let Some(classes) = resumed {
+                    assert_eq!(classes.parent, queued.parent);
+                    assert_eq!(classes.product(5), queued.product(5));
+                }
+            }
             if success {
                 assert_eq!(streamed.representative(2), 4);
                 assert_eq!(streamed.representative(8), streamed.representative(9));
