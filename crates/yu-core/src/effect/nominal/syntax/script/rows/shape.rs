@@ -268,8 +268,8 @@ impl Classes {
     fn acyclic(&self) -> Option<()> {
         // Non-roots were cleared during union. Count each occurrence
         // of a shared child, including repeated fields.
-        let mut degree = vec![0usize; self.len()];
-        let mut stack = Vec::new();
+        let mut degree = smallvec::SmallVec::<[usize; 32]>::from_elem(0, self.len());
+        let mut stack = smallvec::SmallVec::<[Id; 16]>::new();
         for (i, head) in self.shape.iter().enumerate() {
             match head {
                 Shape::Conflict => return None,
@@ -283,7 +283,12 @@ impl Classes {
         // Only structured representatives can lie on a cycle. Filter the
         // compact list of heads and count them as they leave the queue.
         let mut remaining = stack.len();
-        stack.retain(|&i| degree[i] == 0);
+        stack.retain(|i| degree[*i] == 0);
+        // No edge between structured representatives. Every child is a
+        // leaf, so visiting all those edges again cannot expose a cycle.
+        if stack.len() == remaining {
+            return Some(());
+        }
         while let Some(i) = stack.pop() {
             remaining -= 1;
             self.children(i, |k| {
@@ -466,6 +471,21 @@ mod tests {
             Some(())
         );
         assert_eq!(graph.close([(4, 5)].into(), &BTreeMap::new()), None);
+    }
+
+    #[test]
+    fn shared_leaves_and_cycles_across_inline_storage_boundaries() {
+        for n in [1, 16, 17, 32, 33] {
+            let mut graph = Classes::new(
+                (0..=n).map(|_| None),
+                &PortMap::default(),
+                &(0..n).map(|i| (i, n)).collect(),
+                &PortMap::default(),
+            );
+            assert_eq!(graph.acyclic(), Some(()));
+            // The same leaf now aliases a head, forming a self-loop.
+            assert_eq!(graph.close([(n, 0)].into(), &BTreeMap::new()), None);
+        }
     }
 
     #[test]
