@@ -108,6 +108,8 @@ pub struct Report {
     pub primitives: usize,
     /// Strict calls writing an unprotected window directly.
     pub strict_calls: usize,
+    /// Tuples delivered directly to their destructuring continuations.
+    pub tuple_windows: usize,
     /// Transfers at the first instruction requiring general values.
     pub expansions: usize,
     pub tails: usize,
@@ -438,6 +440,7 @@ enum Instr {
     Widen(u32, Src, Src),
     Build(u32, u32),
     Tag(u32, u32, Option<Src>),
+    Unpack(u32, Src, u32),
     Project(u32, Src, u32),
     Index(u32, Src, Src),
     Range(u32, Src, Src, bool),

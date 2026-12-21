@@ -1,0 +1,93 @@
+//! Multi-value continuations. Only a private tuple binding overwrites
+//! the source slot. Aliased products and live call boundaries retain
+//! the ordinary boxed representation.
+use super::*;
+
+impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(super) fn unpack(&mut self, dst: u32, x: Src, n: u32) -> Run<()> {
+        let value = self.read(x)?;
+        self.regs.truncate(self.base + dst as usize);
+        match value {
+            V::Tuple(items, _) if items.len() == n as usize => match Rc::try_unwrap(items) {
+                Ok(fields) => self.regs.extend(fields),
+                Err(shared) => self.regs.extend_from_slice(&shared),
+            },
+            value => {
+                for i in 0..n {
+                    self.regs.push(value.at(i as usize)?);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn receives(&self, pc: usize, dst: u32, n: u32) -> bool {
+        matches!(self.p.code.get(pc), Some(&Instr::Unpack(start, Src::Local(x), count))
+            if start == dst && x == dst && count == n)
+    }
+
+    pub(super) fn gather(&self, args: Args) -> Run<SmallVec<[V; 4]>> {
+        // All source locations remain live until the last read.
+        let mut values = SmallVec::new();
+        for &src in args.slice(self.p) {
+            values.push(self.read(src)?);
+        }
+        Ok(values)
+    }
+
+    // RegisterCalls.tuple_window. In particular, never skip the
+    // transport of a mobile component across a live guard.
+    pub(super) fn tuple_results(&mut self, dst: u32, args: Args) -> Run<bool> {
+        if self.receives(self.pc, dst, args.count) {
+            let values = self.gather(args)?;
+            self.regs.truncate(self.base + dst as usize);
+            self.pc += 1;
+            self.regs.extend(values);
+        } else if matches!(self.p.code.get(self.pc), Some(&Instr::Return(Src::Local(i))) if i == dst)
+            && let Some(&r) = self.calls.last()
+            && r.boundaries == 0
+            && self.receives(r.pc, r.width, args.count)
+        {
+            let values = self.gather(args)?;
+            self.pop_return()?;
+            self.pc += 1;
+            self.regs.extend(values);
+        } else {
+            return Ok(false);
+        }
+        if TRACE {
+            self.report.tuple_windows += 1;
+        }
+        Ok(true)
+    }
+
+    pub(super) fn native_results(&mut self, dst: u32, call: Builtin, args: Args) -> Run<bool> {
+        let Builtin::Native(op) = call else {
+            return Ok(false);
+        };
+        let width = op.signature().1.len();
+        if width < 2 || op.list_result() || !self.receives(self.pc, dst, width as u32) {
+            return Ok(false);
+        }
+        let inputs = self.gather(args)?;
+        let start = self.base + dst as usize;
+        self.regs.truncate(start);
+        self.regs.push(V::Unit);
+        let first = V::scalar_result(op, &inputs, |i, v| {
+            if start + i != self.regs.len() {
+                return None;
+            }
+            self.regs.push(V::pack(v));
+            Some(())
+        })?;
+        if self.regs.len() != start + width {
+            return Err(Invalid);
+        }
+        self.regs[start] = first;
+        self.pc += 1;
+        if TRACE {
+            self.report.tuple_windows += 1;
+        }
+        Ok(true)
+    }
+}

@@ -170,3 +170,57 @@ say: catch read(): ask::get(), k -> k 8"##,
         "8.0\n",
     );
 }
+
+#[test]
+fn tuple_continuations_receive_native_and_user_results_in_order() {
+    let t = check(
+        r#"my unpack s =
+    my (found,a,b) = builtin::str_partition s ","
+    my (valid,n) = builtin::str_decimal a
+    (found,valid,n,b)
+my (f,t,x,y) = unpack "42,猫"
+say (f,t,x,y)
+say (unpack "+")"#,
+        "(true, true, 42, 猫)\n(false, false, 0, )\n",
+    );
+    assert_eq!(t.tuple_windows, 5);
+    check(
+        r#"my test x =
+    my p = (x, x+1)
+    my (a,b) = p
+    my ((c,d), e) = (p, (a,b))
+    (p, c+d, e)
+say: test 9"#,
+        "((9, 10), 19, (9, 10))\n",
+    );
+    check(
+        r#"my f (x,y) = (y,x)
+my (a,b) = f (10,3)
+say ((a,b),f (a,b))"#,
+        "((3, 10), (10, 3))\n",
+    );
+}
+
+#[test]
+fn tuple_continuations_keep_protections_and_use_each_resumed_window() {
+    let t = check(
+        r#"my pair f = (f,f)
+my (l,r) = pair (\x -> x+1)
+say (l 1, r 2)"#,
+        "(2, 3)\n",
+    );
+    assert_eq!(t.tuple_windows, 0);
+    let t = check(
+        r#"act flip:
+    our next: () -> bool
+my pair x = if flip::next(): (x,x+1) else: (x+2,x+4)
+my total x =
+    my (a,b) = pair x
+    a+b
+say: catch total 1:
+    flip::next(), k -> k true + k false"#,
+        "11\n",
+    );
+    assert_eq!(t.resumes, 2);
+    assert_eq!(t.tuple_windows, 2);
+}

@@ -83,6 +83,19 @@ impl Compiler<'_> {
         Ok(Src::Local(dst))
     }
 
+    pub(super) fn bind_result(&mut self, p: &Node, x: Src, fixed: u32, d: usize) -> Check<()> {
+        // Only a fresh RHS temporary can be replaced by the fields.
+        // A parameter, scrutinee or alias may still refer to the tuple.
+        if let Src::Local(i) = x
+            && i >= fixed
+            && p.kind() == K::ParenthesizedPattern
+            && product::comma(p)
+        {
+            self.top = i;
+        }
+        self.destructure(p, x, d)
+    }
+
     pub(super) fn destructure(&mut self, p: &Node, x: Src, d: usize) -> Check<()> {
         let mut failures = Miss {
             irrefutable: true,
@@ -158,9 +171,12 @@ impl Compiler<'_> {
                 self.pattern(&one(p, K::Pattern)?, x, fail, d + 1)?
             }
             K::ParenthesizedPattern => {
+                let start = self.top;
+                let len = p.children().count() as u32;
+                self.emit(Instr::Unpack(start, x, len));
+                self.top += len;
                 for (i, part) in p.children().enumerate() {
-                    let v = self.project(self.top, x, Projection::Item(i));
-                    self.pattern(&part, v, fail, d + 1)?;
+                    self.pattern(&part, Src::Local(start + i as u32), fail, d + 1)?;
                 }
             }
             K::ListPattern => self.list_pattern(p, x, fail, d)?,

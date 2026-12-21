@@ -13,6 +13,7 @@ mod evidence;
 mod numbers;
 mod products;
 mod reply;
+mod results;
 mod state;
 mod transfer;
 
@@ -202,12 +203,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.used = at.used;
     }
 
-    fn returned(&mut self, v: V) -> Run<()> {
+    fn pop_return(&mut self) -> Run<Return> {
         let frame = self.calls.pop().ok_or(Invalid)?;
         self.regs.truncate(self.base);
         self.base -= frame.width as usize;
         self.used -= frame.cost;
         self.pc = frame.pc;
+        Ok(frame)
+    }
+
+    fn returned(&mut self, v: V) -> Run<()> {
+        let frame = self.pop_return()?;
         let v = self.unwind(v, frame.boundaries)?;
         self.regs.push(v);
         Ok(())
@@ -265,11 +271,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Jump(to) => self.pc = to,
                 Gather(dst, args) => {
-                    // All source locations remain live until the last read.
-                    let mut values = SmallVec::<[V; 4]>::new();
-                    for &src in args.slice(self.p) {
-                        values.push(self.read(src)?)
-                    }
+                    let values = self.gather(args)?;
                     self.regs.truncate(self.base + dst as usize);
                     self.regs.extend(values);
                 }
@@ -372,6 +374,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     if TRACE {
                         self.report.calls += 1;
                         self.report.primitives += 1;
+                    }
+                    if self.native_results(dst, op, args)? {
+                        continue;
                     }
                     let result = self.primitive(op, args)?;
                     self.write(dst, result);
@@ -492,9 +497,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.write(dst, V::tagged(label, v));
                 }
                 Build(dst, shape) => {
-                    let v = self.build(dst, &self.p.products[shape as usize])?;
+                    let shape = &self.p.products[shape as usize];
+                    if let Product::Tuple(args) = shape
+                        && self.tuple_results(dst, *args)?
+                    {
+                        continue;
+                    }
+                    let v = self.build(dst, shape)?;
                     self.write(dst, v);
                 }
+                Unpack(dst, x, n) => self.unpack(dst, x, n)?,
                 Project(dst, x, projection) => {
                     let v = self
                         .read(x)?

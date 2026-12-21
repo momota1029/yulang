@@ -112,39 +112,48 @@ impl V {
                 text(&String::from_utf8_lossy(&bytes))
             }
             _ => {
-                // Borrow shared strings and large numbers. Only materialize
-                // the immediate machine words for the scalar interface.
-                let mut words = [None, None, None];
-                for (k, x) in args.iter().enumerate() {
-                    if !matches!(x, Self::Scalar(_)) {
-                        *words.get_mut(k).ok_or(Invalid)? = Some(x.clone().scalar()?);
-                    }
-                }
                 let mut more = Vec::new();
-                let result = op
-                    .scalar(
-                        |k| match args.get(k)? {
-                            Self::Scalar(x) => Some(x.as_ref()),
-                            _ => words.get(k)?.as_ref(),
-                        },
-                        |i, v| {
-                            if i != more.len() + 1 {
-                                return None;
-                            }
-                            more.push(Self::pack(v));
-                            Some(())
-                        },
-                    )
-                    .ok_or(Invalid)?
-                    .map_err(|s| RuntimeError::Abort(s.into()))?;
+                let result = Self::scalar_result(op, args, |i, v| {
+                    if i != more.len() + 1 {
+                        return None;
+                    }
+                    more.push(Self::pack(v));
+                    Some(())
+                })?;
                 if more.is_empty() {
-                    Self::pack(result)
+                    result
                 } else {
-                    more.insert(0, Self::pack(result));
+                    more.insert(0, result);
                     Self::tuple(more)
                 }
             }
         })
+    }
+
+    pub(in super::super) fn scalar_result(
+        op: primitive::Op,
+        args: &[V],
+        put: impl FnMut(usize, Value) -> Option<()>,
+    ) -> Run<V> {
+        // Borrow shared strings and large numbers. Only materialize
+        // the immediate machine words for the scalar interface.
+        let mut words = [None, None, None];
+        for (k, x) in args.iter().enumerate() {
+            if !matches!(x, Self::Scalar(_)) {
+                *words.get_mut(k).ok_or(Invalid)? = Some(x.clone().scalar()?);
+            }
+        }
+        let result = op
+            .scalar(
+                |k| match args.get(k)? {
+                    Self::Scalar(x) => Some(x.as_ref()),
+                    _ => words.get(k)?.as_ref(),
+                },
+                put,
+            )
+            .ok_or(Invalid)?
+            .map_err(|s| RuntimeError::Abort(s.into()))?;
+        Ok(Self::pack(result))
     }
 
     pub(in super::super) fn text(&self) -> Run<&str> {

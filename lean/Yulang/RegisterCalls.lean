@@ -699,6 +699,14 @@ theorem through_windows (live args wrappers : List α) (run : List α → β) :
       rw [size, List.drop_left]
     rw [throughWindows, slot, ih]
 
+-- A tuple continuation observes all the components in order.
+-- A private result slot can instead receive the components directly.
+theorem tuple_window (live fields : List α) (pack : List α → α) (openTuple : α → List α)
+    (roundtrip : openTuple (pack fields) = fields) (next : List α → β) :
+    next (((live ++ [pack fields]).take live.length) ++ openTuple (pack fields)) =
+      next (live ++ fields) := by
+  rw [List.take_left, roundtrip]
+
 -- §2.1. A member of a recursive group is a code label and an
 -- environment. Appending free variables of later members preserves
 -- every earlier slot, even after changing labels and resuming it.

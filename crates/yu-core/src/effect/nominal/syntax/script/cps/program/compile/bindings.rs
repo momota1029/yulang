@@ -346,7 +346,7 @@ impl Compiler<'_> {
                 Item::Pattern(pattern, body) => {
                     let x = self.expr(&body, 0)?;
                     let old = self.bound.len();
-                    self.destructure(&pattern, x, 0)?;
+                    self.bind_result(&pattern, x, fixed, 0)?;
                     let mut globals = Vec::new();
                     for name in self.bound[old..].to_owned() {
                         let x = self.read(&name, &pattern)?;
@@ -725,7 +725,7 @@ impl Compiler<'_> {
                     self.top = fixed + 2;
                     opened += 1;
                 } else if let Some(p) = def.pattern {
-                    self.destructure(&p, src, d + 1)?;
+                    self.bind_result(&p, src, fixed, d + 1)?;
                 } else {
                     self.bind(&def.name, src);
                     for name in def.aliases {
