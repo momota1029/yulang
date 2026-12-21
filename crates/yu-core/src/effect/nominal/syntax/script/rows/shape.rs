@@ -7,13 +7,13 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 // Every port has at most one structural head. Store its tag at the
 // representative and keep variable-size payloads in compact side tables.
 #[derive(Clone, Copy)]
-enum Shape {
+pub(super) enum Shape<P = usize, V = usize> {
     Unknown,
     // Latent rows are directional and stay on the original ports.
     Arrow(Id, Id),
     List(Id),
-    Product(usize),
-    Variant(usize),
+    Product(P),
+    Variant(V),
     Conflict,
 }
 
@@ -77,10 +77,16 @@ impl Classes {
         self.parent[i]
     }
 
-    pub fn arrow(&self, i: Id) -> Option<(Id, Id)> {
+    // Expose the closed head with its borrowed payload, keeping the
+    // indices into the side tables private to this representation.
+    pub fn head(&self, i: Id) -> Shape<&Product<Id>, &(Head, Id)> {
         match self.shape[self.parent[i]] {
-            Shape::Arrow(input, output) => Some((input, output)),
-            _ => None,
+            Shape::Unknown => Shape::Unknown,
+            Shape::Conflict => Shape::Conflict,
+            Shape::Arrow(a, b) => Shape::Arrow(a, b),
+            Shape::List(k) => Shape::List(k),
+            Shape::Product(slot) => Shape::Product(&self.products[slot]),
+            Shape::Variant(slot) => Shape::Variant(&self.variants[slot]),
         }
     }
 

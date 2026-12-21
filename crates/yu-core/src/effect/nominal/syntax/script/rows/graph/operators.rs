@@ -176,9 +176,11 @@ impl Graph {
         }
         self.pending.retain(|&(s, t)| {
             if let Some(op) = carriers[t]
-                && (shapes.product(s).is_some()
-                    || shapes.variant(s).is_some()
-                    || ((op != Arithmetic::Add || mixed.contains(&t)) && shapes.list(s).is_some()))
+                && match shapes.head(s) {
+                    shape::Shape::Product(_) | shape::Shape::Variant(_) => true,
+                    shape::Shape::List(_) => op != Arithmetic::Add || mixed.contains(&t),
+                    _ => false,
+                }
             {
                 self.product_bounds.entry(t).or_default().push(s);
                 return false;

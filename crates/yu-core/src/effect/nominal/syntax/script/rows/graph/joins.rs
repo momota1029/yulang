@@ -115,12 +115,7 @@ impl Graph {
         // immediately. Keep it available to companion lookup. A
         // structured parameter can itself be the other alternative
         // (x | just x), so it needs a separate directed projection.
-        let atomic = |v| {
-            shapes.variant(v).is_none()
-                && shapes.arrow(v).is_none()
-                && shapes.product(v).is_none()
-                && shapes.list(v).is_none()
-        };
+        let atomic = |v| matches!(shapes.head(v), shape::Shape::Unknown);
         // Propagate the common head through nested and recursive
         // joins. A back edge by itself supplies no extra alternative.
         let mut lower = vec![Heads::Empty; self.ports.len()];

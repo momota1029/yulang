@@ -1084,66 +1084,72 @@ impl Graph {
             } else {
                 expanded[s - shapes.len()]
             };
-            if let Some((input, output)) = shapes.arrow(source) {
-                for v in [s, t] {
-                    if self.ports[v].arrow.is_none() {
-                        // A shared shape can expand exponentially. This is
-                        // an optional finite-tree projection, like exports.
-                        if expanded.len() > TREE_LIMIT {
+            use shape::Shape;
+            match shapes.head(source) {
+                Shape::Arrow(input, output) => {
+                    for v in [s, t] {
+                        if self.ports[v].arrow.is_none() {
+                            // A shared shape can expand exponentially. This is
+                            // an optional finite-tree projection, like exports.
+                            if expanded.len() > TREE_LIMIT {
+                                return None;
+                            }
+                            let fresh = self.materialize(v);
+                            expanded.extend([input, output]);
+                            // Keep the same invariant as variant() when an
+                            // alias acquires its reference shape through flow.
+                            if reference_payloads.remove(&v) {
+                                self.flow(fresh.input, fresh.output);
+                                self.flow(fresh.output, fresh.input);
+                            }
+                        }
+                    }
+                    let a = self.ports[s].arrow?;
+                    let b = self.ports[t].arrow?;
+                    self.flow(b.input, a.input);
+                    self.flow(a.output, b.output);
+                    self.forward(a.latent, b.latent);
+                }
+                Shape::List(element) => {
+                    sequence_edges.push((s, t));
+                    centers.align(self, s, t, element, &mut expanded)?;
+                }
+                Shape::Variant((head, item)) => {
+                    // A closed nominal payload can flow unchanged. The target
+                    // still has its own nominal site. Never copy an open
+                    // payload or share its directional bounds.
+                    if self.closed_nominals.contains(&s) && !self.variants.contains_key(&t) {
+                        self.variants.insert(t, self.variants[&s].clone());
+                        self.closed_nominals.insert(t);
+                    }
+                    let mut payload = |i| {
+                        if let Some(&(_, child)) = self.variants.get(&i) {
+                            return Some(child);
+                        }
+                        if expanded.len() >= TREE_LIMIT {
                             return None;
                         }
-                        let fresh = self.materialize(v);
-                        expanded.extend([input, output]);
-                        // Keep the same invariant as variant() when an
-                        // alias acquires its reference shape through flow.
-                        if reference_payloads.remove(&v) {
-                            self.flow(fresh.input, fresh.output);
-                            self.flow(fresh.output, fresh.input);
+                        let child = self.port();
+                        expanded.push(*item);
+                        if head.owner == Nominal::Reference {
+                            reference_payloads.insert(child);
                         }
+                        self.variants.insert(i, (head.clone(), child));
+                        Some(child)
+                    };
+                    let from = payload(s)?;
+                    let to = payload(t)?;
+                    // Only an undecided site can inherit a downstream demand.
+                    if !self.enum_sites.contains_key(&s) {
+                        enum_sources.entry(t).or_default().push(s);
                     }
+                    self.flow(from, to);
                 }
-                let a = self.ports[s].arrow?;
-                let b = self.ports[t].arrow?;
-                self.flow(b.input, a.input);
-                self.flow(a.output, b.output);
-                self.forward(a.latent, b.latent);
-            } else if let Some(element) = shapes.list(source) {
-                sequence_edges.push((s, t));
-                centers.align(self, s, t, element, &mut expanded)?;
-            } else if let Some((head, item)) = shapes.variant(source) {
-                // A closed nominal payload can flow unchanged. The target
-                // still has its own nominal site. Never copy an open
-                // payload or share its directional bounds.
-                if self.closed_nominals.contains(&s) && !self.variants.contains_key(&t) {
-                    self.variants.insert(t, self.variants[&s].clone());
-                    self.closed_nominals.insert(t);
+                Shape::Product(fields) => {
+                    width.align(self, s, t, fields, &mut expanded)?;
                 }
-                let mut payload = |i| {
-                    if let Some(&(_, child)) = self.variants.get(&i) {
-                        return Some(child);
-                    }
-                    if expanded.len() >= TREE_LIMIT {
-                        return None;
-                    }
-                    let child = self.port();
-                    expanded.push(*item);
-                    if head.owner == Nominal::Reference {
-                        reference_payloads.insert(child);
-                    }
-                    self.variants.insert(i, (head.clone(), child));
-                    Some(child)
-                };
-                let from = payload(s)?;
-                let to = payload(t)?;
-                // Only an undecided site can inherit a downstream demand.
-                if !self.enum_sites.contains_key(&s) {
-                    enum_sources.entry(t).or_default().push(s);
-                }
-                self.flow(from, to);
-            } else if let Some(fields) = shapes.product(source) {
-                width.align(self, s, t, fields, &mut expanded)?;
-            } else {
-                self.ports[t].before.push(s);
+                Shape::Unknown => self.ports[t].before.push(s),
+                Shape::Conflict => return None,
             }
         }
         debug_assert_eq!(self.ports.len(), shapes.len() + expanded.len());
