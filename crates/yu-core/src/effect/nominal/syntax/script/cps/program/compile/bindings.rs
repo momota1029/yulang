@@ -92,6 +92,7 @@ impl Definition {
         let id = parts.next().ok_or_else(|| unsupported(&pattern))?;
         let (name, pattern) = match id.kind() {
             K::IdentifierPattern => (binding_name(&id)?, None),
+            K::ParenthesizedPattern if let Ok(name) = binding_name(&id) => (name, None),
             K::ParenthesizedPattern | K::RecordPattern => ("_".to_string(), Some(id)),
             _ => return Err(unsupported(&id)),
         };
@@ -145,6 +146,10 @@ impl Definition {
 }
 
 pub(super) fn binding_name(node: &Node) -> Check<String> {
+    if node.kind() == K::ParenthesizedPattern && !tokens(node).any(|t| t.kind() == K::Comma) {
+        let pattern = one(node, K::Pattern)?;
+        return binding_name(&one(&pattern, K::IdentifierPattern)?);
+    }
     if let Some(n) = plain_identifier(node) {
         return Ok(n.into());
     }
@@ -228,7 +233,7 @@ impl Compiler<'_> {
                         items.push(Item::Function(id, def));
                     }
                 }
-                K::UseDeclaration if control::standard(&n) => (),
+                K::UseDeclaration if control::standard(&n) || library::standard_import(&n) => (),
                 K::OperatorChain | K::ForStatement => items.push(Item::Expr(n)),
                 _ => return Err(unsupported(&n)),
             }

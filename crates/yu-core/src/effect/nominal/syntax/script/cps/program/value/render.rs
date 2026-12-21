@@ -88,7 +88,7 @@ impl V {
             }
             Self::Struct(data, _) => {
                 let l = &data.layout;
-                out.push_str(&l.name);
+                out.push_str(l.name.rsplit("::").next().ok_or(Invalid)?);
                 out.push_str(if l.positional { "(" } else { " { " });
                 for (i, x) in data.fields.iter().enumerate() {
                     if i != 0 {
@@ -98,7 +98,7 @@ impl V {
                         out.push_str(&l.keys[i]);
                         out.push_str(": ");
                     }
-                    x.render(out, arg)?;
+                    x.render(out, mode)?;
                 }
                 out.push_str(if l.positional {
                     ")"

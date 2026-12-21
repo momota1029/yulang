@@ -209,7 +209,15 @@ impl Compiler<'_> {
             } else if let Some((path, rest)) =
                 tails.split_first().filter(|(p, _)| p.kind() == K::PathTail)
             {
-                tails = rest;
+                let count = rest.iter().take_while(|n| n.kind() == K::PathTail).count();
+                let (owner, leaf) = crate::effect::nominal::syntax::script::linked::member(
+                    name.into(),
+                    path.clone(),
+                    rest[..count].iter().cloned(),
+                )?;
+                let path = &leaf;
+                let name = owner.as_str();
+                tails = &rest[count..];
                 let path_name = identifier(path)?;
                 if name == "sub" && path_name == "sub" && !self.operations.contains_key(name) {
                     return self.control_call(name, tails, head, d);
@@ -217,14 +225,6 @@ impl Compiler<'_> {
                     self.library_function(&format!("{name}::{path_name}"), path)?
                 {
                     f
-                } else if name == "builtin"
-                    && identifier(path)? == "length"
-                    && !self.names.contains_key(name)
-                {
-                    let (arg, rest) = tails.split_first().ok_or_else(|| unsupported(path))?;
-                    tails = rest;
-                    let x = self.expr(&expressions::argument(arg)?, d)?;
-                    self.project(dst, x, Projection::Length)
                 } else if let Some(unary) = self.variant(Some(name), &identifier(path)?) {
                     self.constructor(&format!("{}::{}", name, identifier(path)?), unary)
                 } else {

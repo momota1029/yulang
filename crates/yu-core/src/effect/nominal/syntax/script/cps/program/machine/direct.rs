@@ -114,7 +114,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     tail,
                 } => {
                     let callee = &self.p.functions[id as usize];
-                    if args.count as usize != callee.arity || callee.delayed != 0 {
+                    if args.count as usize != callee.arity
+                        || callee.delayed != 0
+                        || matches!(callee.entry, Entry::Primitive(_))
+                    {
                         break;
                     }
                     let cost = if callee.poly.is_some() {

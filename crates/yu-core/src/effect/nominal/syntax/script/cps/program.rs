@@ -19,6 +19,7 @@ mod value;
 #[derive(Default)]
 pub struct Program {
     code: Vec<Instr>,
+    bytes: Option<Arc<Structure>>,
     conversions: Vec<Shape>,
     initial: Vec<Option<Shape>>,
     ports: Vec<Port>,
@@ -152,6 +153,7 @@ impl Args {
 #[derive(Clone, Copy, Debug)]
 enum Entry {
     Code,
+    Primitive(Builtin),
     /// First force of a suspended argument under this handler table.
     Handle(usize),
     /// If the only capture is a continuation, it accepts this constant.
@@ -272,7 +274,6 @@ enum Instr {
     Unless(Src, usize),
     Jump(usize),
     Binary(u32, Arithmetic, Src, Src),
-    Builtin(u32, Builtin),
     Not(u32, Src),
     Closure(u32, u32, Args),
     Argument(u32, Src, Src, bool),

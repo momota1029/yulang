@@ -17,6 +17,8 @@ pub(in super::super) struct Capture {
 
 #[derive(Default)]
 pub(in super::super) struct Facts {
+    pub(super) modules: std::collections::HashMap<&'static str, Node>,
+    pub(super) imports: super::super::super::modules::Imports,
     pub(super) representations: FxHashMap<Node, Option<Shape>>,
     pub(super) erased: FxHashMap<Node, u64>,
     pub(super) calls: FxHashMap<Node, bool>,
@@ -112,6 +114,8 @@ impl Capture {
         facts.calls = std::mem::take(&mut d.call_plans);
         facts.buffered = std::mem::take(&mut d.buffered_plans);
         facts.statements = std::mem::take(&mut d.statements);
+        facts.modules = std::mem::take(&mut d.bundled.loaded);
+        facts.imports = std::mem::take(&mut d.bundled.imports);
         facts.aliases = d.types.aliases.clone();
         facts.layouts = std::mem::take(&mut d.attached.layouts);
         facts.shapes = std::mem::take(&mut d.shapes);

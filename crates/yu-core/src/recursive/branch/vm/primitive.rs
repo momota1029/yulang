@@ -11,7 +11,7 @@ use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 mod fields;
 mod scalar;
 #[cfg(feature = "cps-experiment")]
-pub(crate) use fields::length;
+pub(crate) use fields::{length, parts};
 mod memo;
 #[cfg(feature = "syntax")]
 mod references;

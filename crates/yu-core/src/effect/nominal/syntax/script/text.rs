@@ -8,7 +8,7 @@ use crate::recursive::branch::primitive::{Call, Op as Primitive};
 #[derive(Default)]
 pub(super) struct Modules {
     pub imports: super::super::modules::Imports,
-    loaded: HashMap<&'static str, Node>,
+    pub(super) loaded: HashMap<&'static str, Node>,
     host_modules: Vec<&'static str>,
     enum_scopes: HashMap<&'static str, super::super::declarations::Scope>,
     console: Option<ConsoleScope>,

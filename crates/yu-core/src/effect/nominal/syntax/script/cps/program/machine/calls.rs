@@ -87,6 +87,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if count != fun.arity {
             return Err(Invalid);
         }
+        // All primitive arguments are strict and transparent. They
+        // already occupy consecutive slots, including after partial
+        // application. Honor crossings before returning the result.
+        if let Entry::Primitive(op) = fun.entry {
+            if TRACE {
+                self.report.calls += 1
+            }
+            let answer = op.run(self.p, &self.regs[start + 1..])?;
+            let answer = self.unwind(answer, self.boundaries - boundary)?;
+            self.write(dest, answer);
+            return Ok(());
+        }
         let caller = self.regs.get(self.base).and_then(V::function);
         let cost = fun.cost(self.p, caller, tail);
         if self.used > self.depth - cost {

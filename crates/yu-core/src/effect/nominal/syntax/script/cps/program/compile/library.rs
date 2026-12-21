@@ -3,6 +3,8 @@
 //! lowering routines, including closure conversion and shallow catch.
 use super::*;
 use crate::effect::nominal::syntax::prelude::Module;
+use crate::effect::nominal::syntax::script::text::BYTES;
+use crate::recursive::branch::primitive::Op;
 use bindings::Definition;
 
 #[derive(Default)]
@@ -26,9 +28,9 @@ impl Compiler<'_> {
             .collect::<Vec<_>>();
         let id = self.reserve(&params);
         self.library.builtins.insert(op, id);
-        self.function_code(id, &params, None, None, 0, |c| {
-            Ok(c.produce(c.top, Instr::Builtin(c.top, op)))
-        })
+        self.p.functions[id as usize].entry = Entry::Primitive(op);
+        self.dependency(id);
+        Ok(Src::Function(id))
     }
 
     pub(super) fn link_conditions(&mut self, root: &Node) -> Check<()> {
@@ -122,6 +124,38 @@ impl Compiler<'_> {
     }
 
     pub(super) fn library_function(&mut self, name: &str, site: &Node) -> Check<Option<Src>> {
+        if let Some(leaf) = name.strip_prefix("builtin::") {
+            let op = match leaf {
+                "length" => Builtin::Length,
+                "abort" => Builtin::Abort,
+                _ if let Some(op) = Op::resolve(leaf) => {
+                    if op == Op::Encode && self.p.bytes.is_none() {
+                        let layout = self.layout(site, BYTES)?;
+                        if layout.keys.len() != 1 || layout.keys[0].as_ref() != "data" {
+                            return Err(unsupported(site));
+                        }
+                        self.fields.insert("data".into());
+                        self.p.bytes = Some(layout);
+                    }
+                    Builtin::Native(op)
+                }
+                _ => return Ok(None),
+            };
+            return self.builtin(op).map(Some);
+        }
+        if !name.contains("::") {
+            if !self.library.compiling {
+                if let Some(key) = self.facts.imports.lookup(name, site)?
+                    && let Some(f) = self.standard_value(key, site)?
+                {
+                    return Ok(Some(f));
+                }
+            } else if let Some(owner) = &self.library.owner
+                && let Some(f) = self.standard_value(&format!("{owner}::{name}"), site)?
+            {
+                return Ok(Some(f));
+            }
+        }
         if matches!(
             name,
             "each" | "guard" | "once" | "nondet::once" | "nondet::list"
@@ -132,7 +166,72 @@ impl Compiler<'_> {
             self.dependency(id);
             return Ok(Some(Src::Function(id)));
         }
-        Ok(None)
+        self.standard_value(name, site)
+    }
+
+    // Only code in checked, bundled sources may be pulled in here.
+    // Enter the lexical scope of the defining module for a private helper.
+    fn standard_value(&mut self, name: &str, site: &Node) -> Check<Option<Src>> {
+        let Some((owner, leaf)) = name.rsplit_once("::") else {
+            return Ok(None);
+        };
+        let Some(root) = self.facts.modules.get(owner) else {
+            return Ok(None);
+        };
+        if !pure_module(owner) {
+            return Ok(None);
+        }
+        let id = if let Some(&id) = self.library.functions.get(name) {
+            id
+        } else if self.facts.shapes.contains_key(name) {
+            let id = self.structure(site, name)?;
+            self.library.functions.insert(name.to_string(), id);
+            id
+        } else {
+            let Some(n) = root.children().find(|n| {
+                n.kind() == K::BindingStatement
+                    && n.first_child()
+                        .and_then(|p| p.first_child())
+                        .and_then(|p| p.first_child())
+                        .is_some_and(|x| bindings::binding_name(&x).ok().as_deref() == Some(leaf))
+            }) else {
+                return Ok(None);
+            };
+            self.import_definition(Some(owner), &n)?;
+            *self
+                .library
+                .functions
+                .get(name)
+                .ok_or_else(|| unsupported(site))?
+        };
+        self.dependency(id);
+        Ok(Some(Src::Function(id)))
+    }
+
+    pub(super) fn bundled_method(&mut self, body: &Node) -> Check<Option<u32>> {
+        let root = body.ancestors().last().ok_or_else(|| unsupported(body))?;
+        let Some(&owner) = self
+            .facts
+            .modules
+            .iter()
+            .find_map(|(name, source)| (*source == root).then_some(name))
+        else {
+            return Ok(None);
+        };
+        if !pure_module(owner) {
+            return Ok(None);
+        }
+        let item = body
+            .parent()
+            .and_then(|n| n.parent())
+            .ok_or_else(|| unsupported(body))?;
+        let def = Definition::header(self.facts, &item, true)?;
+        if &def.body != body {
+            return Err(unsupported(body));
+        }
+        let id = self.reserve(&def.params);
+        self.library.definitions.push((Some(owner.into()), id, def));
+        Ok(Some(id))
     }
 
     pub(super) fn library_bodies(&mut self) -> Check<()> {
@@ -162,4 +261,37 @@ impl Compiler<'_> {
         }
         Ok(())
     }
+}
+
+pub(super) fn standard_import(site: &Node) -> bool {
+    let Ok(tree) = one(site, K::UseTree) else {
+        return false;
+    };
+    let Some(path) = tree.first_child().filter(|n| n.kind() == K::UsePath) else {
+        return false;
+    };
+    let name = tokens(&path)
+        .filter(|t| t.kind() == K::Identifier)
+        .map(|t| t.text().to_string())
+        .collect::<Vec<_>>()
+        .join("::");
+    pure_module(&name)
+        || name
+            .rsplit_once("::")
+            .is_some_and(|(prefix, _)| pure_module(prefix))
+}
+
+fn pure_module(path: &str) -> bool {
+    matches!(
+        path,
+        "std::text::str"
+            | "std::text::bytes"
+            | "std::text::config"
+            | "std::text::path"
+            | "std::int"
+            | "std::data::list"
+            | "std::data::opt"
+            | "std::data::result"
+            | "std::data::range"
+    )
 }

@@ -28,11 +28,17 @@ impl Members {
 impl Compiler<'_> {
     pub(super) fn declare_struct(&mut self, n: &Node) -> Check<()> {
         let name = identifier(n)?;
+        let id = self.structure(n, &name)?;
+        self.bind(&name, Src::Function(id), false);
+        Ok(())
+    }
+
+    pub(super) fn layout(&self, n: &Node, name: &str) -> Check<Arc<Structure>> {
         let facts = self.facts;
-        let shape = facts.shapes.get(&name).ok_or_else(|| unsupported(n))?;
-        let layout = facts.layouts.get(&name).ok_or_else(|| unsupported(n))?;
+        let shape = facts.shapes.get(name).ok_or_else(|| unsupported(n))?;
+        let layout = facts.layouts.get(name).ok_or_else(|| unsupported(n))?;
         let mut structure = Structure {
-            name: name.as_str().into(),
+            name: name.into(),
             keys: shape
                 .ordered
                 .iter()
@@ -51,6 +57,12 @@ impl Compiler<'_> {
             structure.debug_via = Some(index(key)?);
         }
         structure.equality = equality;
+        Ok(Arc::new(structure))
+    }
+    pub(super) fn structure(&mut self, n: &Node, name: &str) -> Check<u32> {
+        let facts = self.facts;
+        let shape = facts.shapes.get(name).ok_or_else(|| unsupported(n))?;
+        let structure = self.layout(n, name)?;
         let arity = if shape.positional {
             shape.ordered.len()
         } else {
@@ -66,7 +78,6 @@ impl Compiler<'_> {
         if !shape.positional {
             self.p.functions[id as usize].records = 1;
         }
-        self.bind(&name, Src::Function(id), false);
         self.function_code(id, &params, None, None, 0, |c| {
             let dst = c.top;
             let mut items = Vec::new();
@@ -89,9 +100,9 @@ impl Compiler<'_> {
                 }
             }
             let args = c.args(&items);
-            Ok(c.build(dst, Product::Struct(Arc::new(structure), args)))
+            Ok(c.build(dst, Product::Struct(structure, args)))
         })?;
-        Ok(())
+        Ok(id)
     }
 
     pub(super) fn member_bodies(&mut self, root: &Node) -> Check<()> {
@@ -191,10 +202,19 @@ impl Compiler<'_> {
                 .get(key)
                 .ok_or_else(|| unsupported(site))?,
             Some(Selection::Method(body)) => {
-                let Some(&id) = self.members.entries.get(body) else {
+                if !args.is_empty()
+                    && identifier(site).ok().as_deref() == Some("map")
+                    && body.ancestors().last().as_ref() == self.facts.modules.get("std::data::list")
+                {
                     return Ok(None);
-                };
-                id
+                } else if let Some(&id) = self.members.entries.get(body) {
+                    id
+                } else if let Some(id) = self.bundled_method(body)? {
+                    self.members.entries.insert(body.clone(), id);
+                    id
+                } else {
+                    return Ok(None);
+                }
             }
             _ => return Ok(None),
         };

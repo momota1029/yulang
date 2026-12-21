@@ -23,6 +23,84 @@ impl Interval {
 }
 
 impl V {
+    pub(in super::super) fn native(op: primitive::Op, args: &[V]) -> Run<Self> {
+        use primitive::Op;
+        let text = |s: &str| Self::pack(Value::Text(s.into()));
+        let array = |xs| Self::list(xs, Elements::Plain);
+        Ok(match (op, args) {
+            (Op::SliceRange, [s, Self::Range(span)]) => {
+                let s = s.text()?;
+                let (i, j) = span.bounds(s)?;
+                text(&s[i..j])
+            }
+            (Op::Lines, [x]) => {
+                let s = x.text()?;
+                let mut lines = s.split_inclusive('\n').map(text).collect::<VecDeque<_>>();
+                if s.is_empty() || s.ends_with('\n') {
+                    lines.push_back(text(""))
+                }
+                array(lines)
+            }
+            (Op::Split, [s, sep]) => {
+                let values = primitive::parts(s.text()?, sep.text()?).map_or_else(
+                    || VecDeque::from([s.clone()]),
+                    |xs| xs.into_iter().map(Self::pack).collect(),
+                );
+                array(values)
+            }
+            (Op::Join, [xs, sep]) => {
+                let sep = sep.text()?;
+                let mut s = String::new();
+                for i in 0..xs.len()? {
+                    if i > 0 {
+                        s.push_str(sep)
+                    }
+                    s.push_str(xs.at(i)?.text()?);
+                }
+                Self::pack(Value::Text(s.into()))
+            }
+            (Op::Encode, [s]) => array(s.text()?.bytes().map(|b| Self::Small(b.into())).collect()),
+            (Op::DecodeLossy, [xs]) => {
+                let mut bytes = Vec::with_capacity(xs.len()?);
+                for i in 0..xs.len()? {
+                    let n = xs.at(i)?.integer()?;
+                    bytes.push(
+                        u8::try_from(&n)
+                            .map_err(|_| RuntimeError::Abort("byte out of range".into()))?,
+                    );
+                }
+                text(&String::from_utf8_lossy(&bytes))
+            }
+            _ => {
+                // Machine words need no allocation outside the call.
+                let mut inputs = smallvec::SmallVec::<[Value; 3]>::new();
+                for a in args {
+                    inputs.push(a.clone().scalar()?)
+                }
+                let mut more = Vec::new();
+                let result = op
+                    .scalar(
+                        |k| inputs.get(k),
+                        |i, v| {
+                            if i != more.len() + 1 {
+                                return None;
+                            }
+                            more.push(Self::pack(v));
+                            Some(())
+                        },
+                    )
+                    .ok_or(Invalid)?
+                    .map_err(|s| RuntimeError::Abort(s.into()))?;
+                if more.is_empty() {
+                    Self::pack(result)
+                } else {
+                    more.insert(0, Self::pack(result));
+                    Self::tuple(more)
+                }
+            }
+        })
+    }
+
     pub(in super::super) fn text(&self) -> Run<&str> {
         if let V::Scalar(v) = self
             && let Value::Text(s) = v.as_ref()

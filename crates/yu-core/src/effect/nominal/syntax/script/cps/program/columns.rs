@@ -161,7 +161,11 @@ impl Builder<'_> {
     // Bounded across the entire inlined call graph, including wrappers.
     fn apply(&mut self, id: u32, slots: Slots) -> Option<Input> {
         let f = &self.p.functions[id as usize];
-        if f.charged || f.delayed != 0 || f.arity != slots.len() {
+        if f.charged
+            || f.delayed != 0
+            || f.arity != slots.len()
+            || matches!(f.entry, Entry::Primitive(_))
+        {
             return None;
         }
         self.calls += 1;
