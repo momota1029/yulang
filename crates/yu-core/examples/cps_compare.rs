@@ -1,0 +1,129 @@
+//! Compare two checked executions of the same script in the same process.
+//! Preview host only. The output of every iteration is checked. Neither
+//! the warm-up nor instrumented execution contributes to the samples.
+#[path = "../native/allocator.rs"]
+mod allocator;
+
+use std::{env, fs, hint::black_box, path::Path, sync::Arc, time::Instant};
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{Host, Script},
+};
+
+const DEPTH: usize = 65536;
+
+fn original(s: &Script) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    s.run_with_host(&mut bytes, DEPTH, Host::Preview).unwrap();
+    bytes
+}
+
+fn measure(reps: usize, run: &mut dyn FnMut() -> Vec<u8>, expected: &[u8]) -> f64 {
+    let start = Instant::now();
+    for _ in 0..reps {
+        assert_eq!(black_box(run()), expected);
+    }
+    start.elapsed().as_secs_f64() * 1e6 / reps as f64
+}
+
+fn paired(
+    label: &str,
+    samples: usize,
+    expected: &[u8],
+    mut normal: impl FnMut() -> Vec<u8>,
+    mut cps: impl FnMut() -> Vec<u8>,
+) {
+    // Pick one batch length for both implementations. Stay bounded on
+    // both sub-microsecond examples and expensive compiler inputs.
+    let a = measure(1, &mut normal, expected);
+    let b = measure(1, &mut cps, expected);
+    let reps = (20_000.0 / a.max(b)).round().clamp(1., 100_000.) as usize;
+    let mut results = [Vec::new(), Vec::new()];
+    let jobs: [&mut dyn FnMut() -> Vec<u8>; 2] = [&mut normal, &mut cps];
+    for round in 0..samples {
+        for i in [round % 2, 1 - round % 2] {
+            results[i].push(measure(reps, jobs[i], expected));
+        }
+    }
+    print!(" {label} reps={reps}");
+    for xs in &mut results {
+        xs.sort_by(f64::total_cmp);
+        print!(
+            " {:.3}[{:.3},{:.3}]",
+            xs[samples / 2],
+            xs[0],
+            xs[samples - 1]
+        );
+    }
+    println!(" {:.3}x", results[0][samples / 2] / results[1][samples / 2]);
+}
+
+fn compare(lib: &Prelude, file: &Path, samples: usize) {
+    let text: Arc<str> = fs::read_to_string(file).unwrap().into();
+    let s = lib.compile_at(text.clone(), Some(file), false).unwrap();
+    let (checked, p) = lib.compile_cps_at(text.clone(), Some(file)).unwrap();
+    let expected = original(&s);
+    assert_eq!(original(&checked), expected);
+    let (actual, t) = p.observe(DEPTH).unwrap();
+    assert_eq!(actual, expected);
+    println!(
+        "{} bytes={} code={} calls={} direct={} expansions={} tails={} returns={} slots={} closures={} requests={} indexed={} scanned={} captures={} saved={} resumes={} restored={} fused={} skipped={} marks={} reuse={} copies={} elements={} fallback={} inplace={}",
+        file.display(),
+        expected.len(),
+        p.instructions(),
+        t.calls,
+        t.direct,
+        t.expansions,
+        t.tails,
+        t.max_returns,
+        t.max_registers,
+        t.closures,
+        t.requests,
+        t.indexed,
+        t.scanned,
+        t.captures,
+        t.saved_registers,
+        t.resumes,
+        t.restored_registers,
+        t.tail_resumes,
+        t.skipped_registers,
+        t.max_marks,
+        t.reused_lists,
+        t.copied_items,
+        t.batch_elements,
+        t.batch_fallbacks,
+        t.in_place
+    );
+    paired(
+        "run",
+        samples,
+        &expected,
+        || original(&s),
+        || p.run(DEPTH).unwrap(),
+    );
+    paired(
+        "compile+run",
+        samples,
+        &expected,
+        || original(&lib.compile_at(text.clone(), Some(file), false).unwrap()),
+        || {
+            let (_, program) = lib.compile_cps_at(text.clone(), Some(file)).unwrap();
+            program.run(DEPTH).unwrap()
+        },
+    );
+}
+
+fn main() {
+    let mut args = env::args().skip(1);
+    let samples: usize = args
+        .next()
+        .expect("cps_compare SAMPLES FILE...")
+        .parse()
+        .unwrap();
+    assert!(samples > 0 && samples % 2 == 1 && args.len() > 0);
+    let lib = Prelude::standard().unwrap();
+    println!("samples={samples} microseconds/iteration median[min,max] standard CPS ratio");
+    for file in args {
+        compare(&lib, Path::new(&file), samples)
+    }
+}

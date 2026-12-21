@@ -100,3 +100,7 @@ required-features = ["pdf", "syntax"]
 name = "yumark_canvas"
 path = "examples/math_pdf/editor.rs"
 required-features = ["pdf", "syntax"]
+
+[[example]]
+name = "cps_compare"
+required-features = ["cps-experiment"]
