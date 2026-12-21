@@ -838,7 +838,12 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             });
             g.product(id, items, false);
         }
-    } else if let Some(bound) = linked_alias_bound(d, ty) {
+    } else if let Some(bound) = d
+        .types_at(ty)
+        .aliases
+        .ordinary_scalar_annotation_at(ty)
+        .and_then(scalar_alias_bound)
+    {
         // A nearer alias already resolved this annotation. Do not pick an
         // outer nominal layout merely because its spelling is identical.
         g.annotate(id, bound);
@@ -1109,7 +1114,11 @@ fn list_item(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
 }
 
 fn linked_alias_bound(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
-    match d.types_at(ty).aliases.linked_scalar_at(ty)? {
+    scalar_alias_bound(d.types_at(ty).aliases.linked_scalar_at(ty)?)
+}
+
+fn scalar_alias_bound(name: &str) -> Option<Bound> {
+    match name {
         "unit" => Some(Bound::UNIT),
         name => Base::from_name(name).map(Bound::scalar),
     }

@@ -62,6 +62,43 @@ fn run(src: &str) -> Vec<String> {
 }
 
 #[test]
+fn flat_scalar_range_alias_agrees_with_module_linking() {
+    let scalar = "type range=int
+pub keep(value:range):range=value";
+    for prefix in ["", "mod unused:\n    pub value=0\n"] {
+        let source = format!("{prefix}{scalar}\nkeep 42");
+        let (script, types) = Prelude::standard()
+            .unwrap()
+            .inspect_script(source.into())
+            .unwrap();
+        assert!(types.contains(&("keep".into(), Some("int -> int".into()))));
+        assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["42"]);
+        let negative = format!("{prefix}{scalar}\nkeep (1..3)");
+        assert_eq!(
+            compile(&negative).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+
+    let local = "type range=int\nmy value:range=42\nvalue";
+    assert_eq!(run(local), ["42"]);
+    let grouped = "type range=bool
+pub keep(value:(range,int)):(range,int)=value
+keep (true,42)";
+    assert_eq!(run(grouped), ["(true, 42)"]);
+
+    // Record columns deliberately keep the bundled Range contract.
+    let record = "type range=int
+type fields={span:range}
+pub keep(value:fields):fields=value
+(keep {span:1..3,}).span";
+    assert_eq!(
+        run(record),
+        ["range::within (bound::included 1, bound::included 3)"]
+    );
+}
+
+#[test]
 fn private_record_alias_fields_use_the_defining_scope() {
     let source = r#"type leaf = int
 type common = {value:leaf}

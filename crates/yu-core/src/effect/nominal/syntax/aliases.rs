@@ -463,6 +463,20 @@ impl Aliases {
         self.linked_scalar(site, &identifier(site).ok()?)
     }
 
+    // Preserve the same ordinary scalar annotation when a script can
+    // skip module linking. Structural and packet columns are read by
+    // their own parsers and retain the standard Range spelling there.
+    pub fn ordinary_scalar_annotation_at(&self, site: &Node) -> Option<&'static str> {
+        if self.0.scopes.is_empty()
+            && tokens(site)
+                .next()
+                .is_some_and(|t| t.kind() == K::Identifier && t.text() == "range")
+        {
+            return self.linked_scalar(site, "range");
+        }
+        self.linked_scalar_at(site)
+    }
+
     fn linked_scalar(&self, site: &Node, name: &str) -> Option<&'static str> {
         // Alias expansion supplies the resolved scalar to the existing
         // §6 checker; it is not a path resolver or a type application.

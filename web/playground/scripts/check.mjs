@@ -2293,6 +2293,24 @@ assert.ok(run(`mod child:
 my d: hidden = 42
 d`).error);
 
+const directScalarRangeAlias = `type range=int
+pub keep(value:range):range=value
+keep 42`;
+const scalarAlias = run(directScalarRangeAlias);
+assert.equal(scalarAlias.error, null);
+assert.deepEqual(scalarAlias.types, [["keep", "int -> int"]]);
+assert.deepEqual(scalarAlias.roots, ["42"]);
+assert.equal(
+    run(directScalarRangeAlias.replace("keep 42", "keep (1..3)")).error?.message,
+    "InconsistentTypes",
+);
+const builtinRangeColumn = run(`type range=int
+type fields={span:range}
+pub keep(value:fields):fields=value
+(keep {span:1..3,}).span`);
+assert.equal(builtinRangeColumn.error, null);
+assert.deepEqual(builtinRangeColumn.roots, ["range::within (bound::included 1, bound::included 3)"]);
+
 const aliasedOperation = run(`mod unused:
     pub k = 0
 type meters = int
