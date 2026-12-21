@@ -74,7 +74,10 @@ pub(super) struct Packet {
     marks: SmallVec<[Mark; 4]>,
 }
 
+type Writer<'a> = &'a mut dyn FnMut(&[u8]) -> bool;
+
 struct Machine<'a, const TRACE: bool> {
+    writer: Option<Writer<'a>>,
     p: &'a Program,
     report: &'a mut Report,
     globals: Vec<Option<V>>,
@@ -100,10 +103,11 @@ struct Machine<'a, const TRACE: bool> {
     boundaries: usize,
 }
 
-pub(super) fn execute<const TRACE: bool>(
-    p: &Program,
+pub(super) fn execute<'a, const TRACE: bool>(
+    p: &'a Program,
     depth: usize,
-    report: &mut Report,
+    report: &'a mut Report,
+    writer: Option<Writer<'a>>,
 ) -> Run<Vec<u8>> {
     if depth == 0 {
         return Err(RuntimeError::Depth);
@@ -114,6 +118,7 @@ pub(super) fn execute<const TRACE: bool>(
         globals: vec![None; p.globals],
         constants: p.constants.iter().cloned().map(V::pack).collect(),
         output: String::new(),
+        writer,
         pc: 0,
         regs: Vec::new(),
         spare: None,
@@ -408,6 +413,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.read(x)?.show(&mut self.output)?;
                     if newline {
                         self.output.push('\n')
+                    }
+                    if let Some(write) = &mut self.writer {
+                        if !write(self.output.as_bytes()) {
+                            // The caller owns the original io::Error.
+                            return Ok(());
+                        }
+                        self.output.clear();
                     }
                 }
                 Format(dst, x, fmt) => {

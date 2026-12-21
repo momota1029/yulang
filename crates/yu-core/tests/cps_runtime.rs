@@ -1,4 +1,4 @@
-#![cfg(feature = "cps-experiment")]
+#![cfg(feature = "syntax")]
 //! The reference script and both dispatch modes of the independent
 //! machine share a checked source tree, never state or output.
 use std::{fs, path::Path};

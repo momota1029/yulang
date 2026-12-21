@@ -16,7 +16,6 @@ pub(in super::super) enum Step {
 impl Plan {
     // Project the initializer schedule back to source. A mutually
     // recursive local group needs joint closure conversion.
-    #[cfg(feature = "cps-experiment")]
     pub(in super::super) fn source_order(&self, tail: &Node) -> Option<Vec<Node>> {
         let mut functions = HashMap::new();
         for entry in entries(tail).ok()? {

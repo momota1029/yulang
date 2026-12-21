@@ -10,7 +10,7 @@ use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 mod fields;
 mod scalar;
-#[cfg(feature = "cps-experiment")]
+#[cfg(feature = "syntax")]
 pub(crate) use fields::{length, parts};
 mod memo;
 #[cfg(feature = "syntax")]

@@ -58,7 +58,6 @@ impl Driver<'_> {
         bound_at: Option<usize>,
         site: &Node,
     ) -> Check<Data> {
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
             c.enter(&f.body, site, false);
         }
@@ -67,7 +66,6 @@ impl Driver<'_> {
         } else {
             self.recursive_body(Origin::Function(f), &mut local, bound_at, site)
         };
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
             c.leave();
         }
@@ -148,7 +146,6 @@ impl Driver<'_> {
             let tail = self.depth == frame.depth + 1
                 && frame.active == self.effects.active
                 && tail_position(site, body, member);
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 c.reenter(body, tail);
             }

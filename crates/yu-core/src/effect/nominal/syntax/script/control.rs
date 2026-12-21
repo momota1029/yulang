@@ -280,7 +280,6 @@ impl Driver<'_> {
                     return self.caller_case(env, subject, &case.block, covered);
                 }
             };
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 for (_, block) in &defs {
                     c.close_entry(block);
@@ -391,7 +390,6 @@ impl Driver<'_> {
         };
         let name = references::key(id).ok_or_else(|| unsupported(id))?;
         let target = self.lookup(env, &name, id)?;
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps
             && !matches!(target, Data::Cell(_))
         {
@@ -413,7 +411,6 @@ impl Driver<'_> {
                 .get(tail)
                 .copied()
                 .or_else(|| self.written_field_center(&target, between));
-            #[cfg(feature = "cps-experiment")]
             if let Some(capture) = &mut self.cps {
                 capture.assignment(tail, base);
             }

@@ -113,7 +113,6 @@ impl Driver<'_> {
 
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         let value = self.emit_expression(env, n)?;
-        #[cfg(feature = "cps-experiment")]
         if let Some(capture) = &mut self.cps {
             capture.expression(n, &value);
         }
@@ -469,7 +468,6 @@ impl Driver<'_> {
                         && let Tree::Operand(nodes) = g
                         && let Some((tag, args)) = d.derived_error(nodes.as_ref(), "eq")
                     {
-                        #[cfg(feature = "cps-experiment")]
                         if let Some(c) = &mut d.cps {
                             c.error_value(nodes.as_ref(), cps::ErrorValue::Fields);
                         }
@@ -488,21 +486,13 @@ impl Driver<'_> {
                         .filter(|f| f.visible_at(site))
                         .cloned()
                 {
-                    #[cfg(feature = "cps-experiment")]
                     if let Some(c) = &mut self.cps {
                         c.operator(site, b.start(), Some(f.body.clone()));
                     }
                     let method = self.receiver(env, f, l, site)?;
                     return self.supply(env, method, r, site);
                 }
-                self.source_binary(
-                    (l, r),
-                    *op,
-                    site,
-                    selected,
-                    #[cfg(feature = "cps-experiment")]
-                    (site, b.start()),
-                )
+                self.source_binary((l, r), *op, site, selected, (site, b.start()))
             }
             Tree::Projection(op, arg) => {
                 let op = op.borrow();
@@ -541,9 +531,8 @@ impl Driver<'_> {
         op: Infix,
         site: &Node,
         selected: Option<Base>,
-        #[cfg(feature = "cps-experiment")] origin: (&Node, u32),
+        origin: (&Node, u32),
     ) -> Check<Data> {
-        #[cfg(feature = "cps-experiment")]
         if op == Infix::Eq
             && let Some(c) = &mut self.cps
         {
@@ -608,7 +597,6 @@ impl Driver<'_> {
             && name == other
             && let Some(body) = self.attached.equalities.get(name).cloned()
         {
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 c.target = Some(body.expr.clone());
             }
@@ -764,7 +752,6 @@ impl Driver<'_> {
         rest: &mut &[Node],
         site: &Node,
     ) -> Check<Data> {
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps
             && let Some(arg) = rest.first()
         {
@@ -1075,7 +1062,6 @@ impl Driver<'_> {
             && let Some((tag, args)) =
                 self.derived_error(&nodes[..dot], &identifier(&nodes[dot]).unwrap_or_default())
         {
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 c.error_value(&nodes[..dot], cps::ErrorValue::Fields);
             }
@@ -1213,7 +1199,6 @@ impl Driver<'_> {
         receiver: Option<effects::Receiver>,
     ) -> Check<Data> {
         if v.is_reference() && matches!(key.as_str(), "run" | "update") {
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 c.select(t, cps::Selection::RunReference);
             }
@@ -1225,7 +1210,6 @@ impl Driver<'_> {
             && call.kind() == K::CallTail
             && call.first_child().is_none()
         {
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 c.select(t, cps::Selection::ReadReference);
             }
@@ -1338,7 +1322,6 @@ impl Driver<'_> {
                 return Ok(v);
             }
         }
-        #[cfg(feature = "cps-experiment")]
         if let Some(facts) = &mut self.cps {
             let target = match &member {
                 Some(Member::Field(_)) => Some(cps::Selection::Field),
@@ -1382,7 +1365,6 @@ impl Driver<'_> {
                 });
                 let evidence = ArithmeticEvidence {
                     selected,
-                    #[cfg(feature = "cps-experiment")]
                     origin: t.clone(),
                 };
                 Ok(Data::Arithmetic(op, Rc::new(v), evidence))

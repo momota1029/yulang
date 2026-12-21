@@ -1315,7 +1315,6 @@ impl Driver<'_> {
             .and_then(|rules| rules.get(from))
             .cloned()
             .ok_or_else(|| mismatch(site))?;
-        #[cfg(feature = "cps-experiment")]
         if let Some(facts) = &mut self.cps {
             facts.cast(site, &body);
         }

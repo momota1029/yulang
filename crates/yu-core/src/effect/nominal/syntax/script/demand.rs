@@ -15,6 +15,14 @@ pub enum ScriptError {
     Both(RunError, Diagnostic),
 }
 
+/// A single choice after validation. Only the script path can use a
+/// renderer or return the host's root values.
+#[doc(hidden)]
+pub enum RunTarget<'a> {
+    Registers(&'a cps::Program),
+    Script(&'a Script, Option<std::collections::BTreeSet<String>>),
+}
+
 impl Prelude {
     /// Execute once, then validate independent private declarations.
     /// A compile error may therefore follow externally visible effects.
@@ -46,6 +54,25 @@ impl Prelude {
             Option<std::collections::BTreeSet<String>>,
         ) -> Result<Vec<String>, RunError>,
     ) -> Result<Vec<String>, ScriptError> {
+        self.run_selected(text, file, render, false, |target| {
+            let RunTarget::Script(script, literals) = target else {
+                unreachable!("only the script was requested")
+            };
+            execute(script, literals)
+        })
+    }
+
+    /// Ordinary CLI execution. The caller decides which host features
+    /// it needs. The checker and source compiler decide eligibility.
+    #[doc(hidden)]
+    pub fn run_selected(
+        &self,
+        text: Arc<str>,
+        file: Option<&Path>,
+        render: bool,
+        prefer_registers: bool,
+        execute: impl FnOnce(RunTarget<'_>) -> Result<Vec<String>, RunError>,
+    ) -> Result<Vec<String>, ScriptError> {
         let surface = self.surface(text.clone()).map_err(ScriptError::Compile)?;
         let link = self
             .link_script(&surface, file, false, None, None)
@@ -65,23 +92,45 @@ impl Prelude {
             self
         };
         let split = Partition::read(&surface.root);
-        let compile = |items: Option<&[Node]>| {
-            lib.compile_linked(
+        let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
+            let entry = Entry::new(file, Some(&text));
+            lib.compile_body(
                 surface.clone(),
                 &link,
-                Entry::new(file, Some(&text)),
+                &entry,
                 false,
-                None,
+                inspection,
                 None,
                 items.map(Reuse::Items),
             )
+            .map_err(|e| entry.publish(e))
         };
-        let script =
-            compile(split.as_ref().map(|p| p.now.as_slice())).map_err(ScriptError::Compile)?;
-        let result = execute(&script, literals);
-        drop(script);
+        let result = {
+            let mut program = None;
+            // Skip source capture altogether when host services are
+            // already required. These flags belong to the shared surface.
+            let eligible = prefer_registers
+                && literals.is_none()
+                && !surface.args
+                && !surface.files
+                && !surface.time
+                && !surface.net
+                && !surface.float_rows
+                && !surface.math
+                && !surface.testing
+                && surface.sites.embeds.is_empty();
+            let inspection = eligible.then_some(Inspection::Cps(cps::Target::Prefer(&mut program)));
+            let script = compile(split.as_ref().map(|p| p.now.as_slice()), inspection)
+                .map_err(ScriptError::Compile)?;
+            let target = match (&program, &script) {
+                (Some(p), None) => RunTarget::Registers(p),
+                (None, Some(s)) => RunTarget::Script(s, literals),
+                _ => unreachable!("exactly one image is prepared"),
+            };
+            execute(target)
+        };
         // No fallback past the execution boundary, including on abort.
-        let check = split.and_then(|p| compile(Some(&p.later)).err());
+        let check = split.and_then(|p| compile(Some(&p.later), None).err());
         match (result, check) {
             (Ok(values), None) => Ok(values),
             (Ok(_), Some(e)) => Err(ScriptError::AfterRun(e)),

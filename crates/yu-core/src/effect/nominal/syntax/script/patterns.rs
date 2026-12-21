@@ -996,7 +996,6 @@ impl Driver<'_> {
                 let subject = self.scalar_input(subject.clone(), head);
                 let input = self.slot(subject.require(Base::Str, head)?);
                 let rule = self.rule(env, head)?;
-                #[cfg(feature = "cps-experiment")]
                 if let Some(capture) = &mut self.cps {
                     capture.rule(head, &rule);
                 }

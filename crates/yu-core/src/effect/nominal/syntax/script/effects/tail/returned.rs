@@ -65,14 +65,12 @@ impl Driver<'_> {
                 }
                 params.push((arg, first + 1));
             }
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 c.returned(site);
             }
             return self.invoke_recursive(index, scope.body, params, site);
         }
 
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
             c.dispatch(site);
         }

@@ -207,10 +207,17 @@ enum Item {
 }
 
 impl Compiler<'_> {
-    pub(super) fn module(&mut self, root: &Node) -> Check<()> {
+    pub(super) fn module(&mut self, root: &Node, partition: Option<&[Node]>) -> Check<()> {
         let mut items = Vec::new();
         let mut counts = FxHashMap::default();
-        for n in root.children() {
+        let declarations = partition.into_iter().flatten().cloned().chain(
+            partition
+                .is_none()
+                .then(|| root.children())
+                .into_iter()
+                .flatten(),
+        );
+        for n in declarations {
             match n.kind() {
                 K::ActDeclaration => self.declare(&n)?,
                 K::EnumDeclaration => self.declare_enum(&n)?,

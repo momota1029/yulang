@@ -344,7 +344,6 @@ impl Driver<'_> {
         let Step::List(writer) = &mut self.steps[pc] else {
             unreachable!("list writer")
         };
-        #[cfg(feature = "cps-experiment")]
         if let Some(capture) = &mut self.cps {
             capture.pins.insert(i, target);
         }
@@ -453,7 +452,6 @@ impl Driver<'_> {
                 .find(|(tag, _)| *tag == target)
                 .map(|(_, body)| body.clone())
                 .ok_or_else(|| mismatch(site))?;
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 c.target = Some(body.expr.clone());
             }

@@ -34,7 +34,12 @@ mod products;
 mod references;
 mod variants;
 
-pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program> {
+pub(super) fn script(
+    lib: &Prelude,
+    root: &Node,
+    items: Option<&[Node]>,
+    facts: &Facts,
+) -> Check<Program> {
     let mut c = Compiler {
         lib,
         facts,
@@ -62,7 +67,7 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
         views: conversion::Views::default(),
         top: 0,
     };
-    c.module(root)?;
+    c.module(root, items)?;
     c.emit(Instr::End);
     c.library_bodies()?;
     c.members.validate(root, facts)?;

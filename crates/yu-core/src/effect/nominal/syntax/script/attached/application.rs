@@ -67,10 +67,7 @@ impl Driver<'_> {
         let mut delegate: Option<Rc<Delegate>> = None;
         // Delegation elides a checker frame, but the selected source
         // call remains part of the enclosing method's environment.
-        #[cfg(feature = "cps-experiment")]
         let mut parent = self.cps.as_ref().and_then(|c| c.active);
-        #[cfg(feature = "cps-experiment")]
-        let mut parents = Vec::new();
         // Each pending pair is a strict binary operation on two verified
         // premises. Keep the right input until the left result is available.
         let mut pending = Vec::new();
@@ -84,7 +81,6 @@ impl Driver<'_> {
                 let tag = self.collection_element(&key);
                 let (entry, rule, role, base) =
                     self.attached.select_with(owner, label, &key, site, tag)?;
-                #[cfg(feature = "cps-experiment")]
                 let child = if let Some(facts) = &mut self.cps {
                     let site = delegate.as_ref().map_or(site, |d| &d.site);
                     let old = std::mem::replace(&mut facts.active, parent);
@@ -145,10 +141,7 @@ impl Driver<'_> {
                             .get(&plan.field)
                             .ok_or_else(|| unsupported(site))?
                             .clone();
-                        #[cfg(feature = "cps-experiment")]
-                        {
-                            parent = child;
-                        }
+                        parent = child;
                         delegate = Some(plan);
                         continue;
                     }
@@ -161,13 +154,9 @@ impl Driver<'_> {
                             .get(&plan.left.field)
                             .ok_or_else(|| unsupported(site))?
                             .clone();
-                        pending.push(Pending::Right(plan.clone(), right, key.clone()));
+                        pending.push(Pending::Right(plan.clone(), right, key.clone(), child));
                         current = left;
-                        #[cfg(feature = "cps-experiment")]
-                        {
-                            parents.push(child);
-                            parent = child;
-                        }
+                        parent = child;
                         delegate = Some(plan.left.clone());
                         continue;
                     }
@@ -196,14 +185,12 @@ impl Driver<'_> {
                 if body.argument != "_" {
                     local.insert(body.argument.clone(), key);
                 }
-                #[cfg(feature = "cps-experiment")]
                 let old = self
                     .cps
                     .as_mut()
                     .and_then(|c| std::mem::replace(&mut c.active, child));
                 let result =
                     self.run_member(&body, &mut local, reenter.then_some(height), site, call_end);
-                #[cfg(feature = "cps-experiment")]
                 if let Some(c) = &mut self.cps {
                     c.active = old;
                 }
@@ -211,14 +198,11 @@ impl Driver<'_> {
             };
             loop {
                 match pending.pop() {
-                    Some(Pending::Right(plan, right, saved)) => {
+                    Some(Pending::Right(plan, right, saved, owner)) => {
                         pending.push(Pending::Apply(plan.op, result));
                         current = right;
                         key = saved;
-                        #[cfg(feature = "cps-experiment")]
-                        {
-                            parent = parents.pop().expect("pending right branch");
-                        }
+                        parent = owner;
                         delegate = Some(plan.right.clone());
                         break;
                     }
@@ -284,7 +268,6 @@ impl Driver<'_> {
             .find(|(label, _)| label.name == method)
             .ok_or_else(|| unsupported(site))?;
         let body = self.attached.bodies[*id].clone();
-        #[cfg(feature = "cps-experiment")]
         if let Some(facts) = &mut self.cps {
             facts.method(site, &body);
         }
@@ -327,12 +310,10 @@ impl Driver<'_> {
             }
             _ => return Err(unsupported(site)),
         }
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
             c.enter(&body.expr, site, true);
         }
         let result = self.run_member(&body, &mut local, reenter.then_some(height), site, call_end);
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
             c.leave();
         }
@@ -382,7 +363,6 @@ impl Driver<'_> {
 // checked the invocation. Eliminate the forwarding frame only for a
 // direct projection of the child inputs and the same associated result.
 pub(in super::super) struct Delegate {
-    #[cfg(feature = "cps-experiment")]
     site: Node,
     pub field: String,
     pub method: String,
@@ -398,7 +378,7 @@ pub(in super::super) struct Combine {
 }
 
 enum Pending {
-    Right(Rc<Combine>, Data, Data),
+    Right(Rc<Combine>, Data, Data, Option<usize>),
     Apply(Infix, Data),
 }
 
@@ -515,7 +495,6 @@ impl Catalog {
             return None;
         }
         Some(Rc::new(Delegate {
-            #[cfg(feature = "cps-experiment")]
             site: site.clone(),
             field,
             method,

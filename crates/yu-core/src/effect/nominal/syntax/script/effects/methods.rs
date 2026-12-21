@@ -25,7 +25,6 @@ pub(super) struct Methods {
     // the correct visibility mask if that handler is subsequently chosen.
     watched: Vec<Rc<Vec<u64>>>,
     bodies: Vec<Rc<Template>>,
-    #[cfg(feature = "cps-experiment")]
     owners: Vec<String>,
 }
 
@@ -172,7 +171,6 @@ impl Catalog {
             m.scope
                 .effect_methods
                 .insert((parent, name), m.bodies.len() as u64);
-            #[cfg(feature = "cps-experiment")]
             m.owners.push(owner);
             m.bodies.push(Rc::new(spec));
         }
@@ -298,7 +296,6 @@ impl Driver<'_> {
         if self.depth >= 64 {
             return Err(unsupported(site));
         }
-        #[cfg(feature = "cps-experiment")]
         if let Some(facts) = &mut self.cps {
             facts.select(
                 site,

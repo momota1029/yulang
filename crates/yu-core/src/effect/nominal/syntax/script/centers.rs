@@ -103,7 +103,6 @@ impl Driver<'_> {
                 Head::Seen(old) if old == target => continue,
                 Head::Seen(_) => return Err(mismatch(site)),
             };
-            #[cfg(feature = "cps-experiment")]
             if let Some(capture) = &mut self.cps {
                 capture.pins.insert(i, target);
             }

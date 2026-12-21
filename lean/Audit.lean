@@ -1789,6 +1789,9 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.open_restore
 #print axioms Yulang.RegisterCalls.forward_primitive
 #print axioms Yulang.RegisterCalls.sibling_environment
+#print axioms Yulang.RegisterCalls.selected_once
+#print axioms Yulang.RegisterCalls.select_equivalent
+#print axioms Yulang.RegisterCalls.publish_stopped
 #print axioms Yulang.RegisterCalls.remaining
 #print axioms Yulang.RegisterCalls.expand_window
 #print axioms Yulang.RegisterCalls.consume

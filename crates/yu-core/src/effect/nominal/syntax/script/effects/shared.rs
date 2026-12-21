@@ -119,7 +119,6 @@ impl Driver<'_> {
             && self.depth == entry.depth
             && matches!(scheme.result, Slot::Live(_))
             && tail::result_position(site, &entry.body);
-        #[cfg(feature = "cps-experiment")]
         if tail && let Some(c) = &mut self.cps {
             c.shared_jump(&entry.body);
         }

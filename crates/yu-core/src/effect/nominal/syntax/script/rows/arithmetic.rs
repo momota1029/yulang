@@ -88,14 +88,12 @@ impl Scheme {
 
 // The independent backend receives the solved incidence relation.
 // No inference variable, argument value or runtime register escapes.
-#[cfg(feature = "cps-experiment")]
 #[derive(Clone, Copy, Debug)]
 pub(in super::super) enum Operand {
     Argument(usize),
     Quotient(usize),
 }
 
-#[cfg(feature = "cps-experiment")]
 #[derive(Debug)]
 pub(in super::super) struct Demand {
     pub inputs: Vec<Operand>,
@@ -103,7 +101,6 @@ pub(in super::super) struct Demand {
     pub sites: Vec<Site>,
 }
 
-#[cfg(feature = "cps-experiment")]
 impl Scheme {
     pub(in super::super) fn numeric_demands(&self, f: &Definition) -> Vec<Demand> {
         let mut names = HashMap::new();

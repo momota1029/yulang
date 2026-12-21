@@ -44,19 +44,47 @@ pub struct Program {
 }
 
 impl Program {
-    pub(super) fn compile(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Self> {
-        compile::script(lib, root, facts)
+    pub(super) fn compile(
+        lib: &Prelude,
+        root: &Node,
+        items: Option<&[Node]>,
+        facts: &Facts,
+    ) -> Check<Self> {
+        compile::script(lib, root, items, facts)
     }
 
     /// Execute from a fresh root without evaluating a reference Script.
     pub fn run(&self, depth: usize) -> Result<Vec<u8>, RuntimeError> {
-        machine::execute::<false>(self, depth, &mut Report::default())
+        machine::execute::<false>(self, depth, &mut Report::default(), None)
+    }
+
+    /// Commit individual writes for ordinary entry execution. A broken
+    /// pipe can leave a partial write, so stop at that exact instruction.
+    pub fn run_to(
+        &self,
+        out: &mut impl std::io::Write,
+        depth: usize,
+    ) -> Result<(), super::super::RunError> {
+        use super::super::RunError;
+        let mut status = Ok(());
+        let mut send = |bytes: &[u8]| {
+            status = out.write_all(bytes);
+            status.is_ok()
+        };
+        let answer =
+            machine::execute::<false>(self, depth, &mut Report::default(), Some(&mut send));
+        status.map_err(RunError::Io)?;
+        answer.map(|_| ()).map_err(|e| match e {
+            RuntimeError::Abort(s) => RunError::Abort(s),
+            RuntimeError::Depth => RunError::Timeout,
+            RuntimeError::Invalid | RuntimeError::Unhandled(_) => RunError::InvalidImage,
+        })
     }
 
     /// Collect counters separately so normal dispatch does not update them.
     pub fn observe(&self, depth: usize) -> Result<(Vec<u8>, Report), RuntimeError> {
         let mut report = Report::default();
-        let bytes = machine::execute::<true>(self, depth, &mut report)?;
+        let bytes = machine::execute::<true>(self, depth, &mut report, None)?;
         Ok((bytes, report))
     }
 

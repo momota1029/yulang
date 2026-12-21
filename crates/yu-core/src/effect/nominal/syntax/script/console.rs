@@ -4,7 +4,6 @@ use super::*;
 impl Prelude {
     fn empty_driver(&self) -> Driver<'_> {
         Driver {
-            #[cfg(feature = "cps-experiment")]
             cps: None,
             lib: self,
             #[cfg(test)]

@@ -42,7 +42,6 @@ impl Catalog {
         Some((plan.identity, plan.item.as_ref()?))
     }
 
-    #[cfg(feature = "cps-experiment")]
     pub(in super::super) fn traversal_fields(&self, name: &str) -> Option<Rc<[String]>> {
         Some(self.traversals.get(name)?.as_ref()?.fields.clone())
     }

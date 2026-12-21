@@ -389,7 +389,6 @@ impl Driver<'_> {
             return self.read_cell(cell, site);
         }
         let run = v.reference_run().ok_or_else(|| mismatch(site))?;
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
             c.custom_read(site);
         }

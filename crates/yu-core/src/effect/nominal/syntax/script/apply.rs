@@ -93,7 +93,6 @@ impl Driver<'_> {
             // when an alternative also accepts arbitrary first arguments.
             let plan = self.call_plans.get(tail).copied();
             let optional = plan.unwrap_or_else(|| callee.optional_head());
-            #[cfg(feature = "cps-experiment")]
             if plan.is_none()
                 && (!optional || args.len() == 0)
                 && let Some(capture) = &mut self.cps
@@ -118,7 +117,6 @@ impl Driver<'_> {
                 } else {
                     self.record_argument(env, &first)
                 };
-                #[cfg(feature = "cps-experiment")]
                 if plan.is_none()
                     && let Some(capture) = &mut self.cps
                 {
@@ -440,7 +438,6 @@ impl Driver<'_> {
                     op.infix(),
                     site,
                     evidence.selected,
-                    #[cfg(feature = "cps-experiment")]
                     (
                         &evidence.origin,
                         evidence.origin.text_range().start().into(),
@@ -570,7 +567,6 @@ impl Driver<'_> {
                 && f.inferred.get().is_some_and(|s| s.has_arithmetic_inputs()))
             && let Data::Scalar(_, e) | Data::Inferred(e, _) = &arg
         {
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 c.scalar(site);
             }
@@ -655,7 +651,6 @@ impl Driver<'_> {
         };
         if let Some(s) = f.inferred.get() {
             s.specialize_operators(f, &mut local);
-            #[cfg(feature = "cps-experiment")]
             if let Some(capture) = &mut self.cps
                 && local
                     .numeric
@@ -670,7 +665,6 @@ impl Driver<'_> {
         }
         let first = self.effects.pending();
         let v = if let Some(scheme) = f.inferred.get().filter(|s| !s.error_lifts.is_empty()) {
-            #[cfg(feature = "cps-experiment")]
             if let Some(capture) = &mut self.cps {
                 capture.lifts(
                     &f.body,

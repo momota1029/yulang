@@ -1,5 +1,6 @@
 #![cfg(feature = "syntax")]
-//! The experimental CLI is explicit at build time and per invocation.
+//! Ordinary execution selects an image before publishing output.
+//! The experimental option still requires the source compiler to succeed.
 use std::process::{Command, Output};
 
 fn cli(args: &[&str]) -> Output {
@@ -205,5 +206,140 @@ say: row {value:2} .sum 3"#;
                 "{out:?}"
             );
         }
+    }
+}
+
+mod ordinary {
+    use super::*;
+    use yu_core::effect::nominal::syntax::{
+        Prelude,
+        script::{Host, RunError, RunTarget, ScriptError},
+    };
+
+    #[test]
+    fn the_checked_partition_uses_registers_and_validates_unused_declarations_later() {
+        let lib = Prelude::standard().unwrap();
+        for (text, expected, late) in [
+            (
+                include_str!("../../../tools/continuations/cps/workloads/state.yu"),
+                "7\n",
+                false,
+            ),
+            (
+                "my fib n = if n < 2: n else: fib(n-1)+fib(n-2)\nsay (fib 10)",
+                "55\n",
+                false,
+            ),
+            ("say 41\nmy bad(x:int):int = x + false", "41\n", true),
+        ] {
+            let mut bytes = Vec::new();
+            let result = lib.run_selected(text.into(), None, false, true, |target| {
+                let RunTarget::Registers(program) = target else {
+                    panic!("a supported script should use registers: {text}")
+                };
+                program.run_to(&mut bytes, 65_536)?;
+                Ok(Vec::new())
+            });
+            assert_eq!(bytes, expected.as_bytes());
+            if late {
+                assert!(matches!(result, Err(ScriptError::AfterRun(_))));
+            } else {
+                result.unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn errors_keep_committed_output_and_do_not_retry() {
+        let source = "my f n = if n < 2: n else: f(n-1)+f(n-2)\nsay \"abc\"\nsay (f 4)";
+        let out = cli(&["run", "--depth", "4", "-e", source]);
+        assert!(!out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"abc\n");
+        assert_eq!(out.stderr, b"call depth exceeded (adjust with --depth N)\n");
+
+        let out = cli(&[
+            "run",
+            "-e",
+            "print \"a\"\nsay 41\nmy bad(x:int):int = x + false\nbuiltin::abort \"done\"",
+        ]);
+        assert!(!out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"a41\n");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.starts_with("done\ntype mismatch"), "{err}");
+        assert!(err.contains("<eval>.yu:"), "{err}");
+    }
+
+    #[test]
+    fn a_failed_write_precedes_the_next_instruction() {
+        let lib = Prelude::standard().unwrap();
+        let mut bytes = [0u8; 3];
+        let answer = lib.run_selected(
+            "print \"abcdef\"\nbuiltin::abort \"later\"".into(),
+            None,
+            false,
+            true,
+            |target| {
+                let RunTarget::Registers(program) = target else {
+                    panic!("expected registers")
+                };
+                program.run_to(&mut &mut bytes[..], 100)?;
+                Ok(Vec::new())
+            },
+        );
+        assert_eq!(&bytes, b"abc");
+        assert!(
+            matches!(answer, Err(ScriptError::Runtime(RunError::Io(e))) if e.kind() == std::io::ErrorKind::WriteZero)
+        );
+    }
+
+    #[test]
+    fn host_requests_keep_the_original_script() {
+        let lib = Prelude::standard().unwrap();
+        let mut output = Vec::new();
+        lib.run_selected(
+            "say 1\nsay (args::get())".into(),
+            None,
+            false,
+            true,
+            |target| {
+                let RunTarget::Script(script, None) = target else {
+                    panic!("expected a host script")
+                };
+                script.run_with_args(&mut output, 20, Host::Preview, &["--x".into()])
+            },
+        )
+        .unwrap();
+        assert_eq!(output, b"1\n[--x]\n");
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn host_file_effects_are_not_repeated_after_an_abort() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("例.txt");
+        std::fs::write(&file, "before").unwrap();
+        let source = format!(
+            r#"my path = std::text::path::of_bytes (std::text::str::to_bytes {file:?})
+my old = std::io::file::text_with path: \s -> (s, s + "!")
+say old
+builtin::abort "done""#
+        );
+        let out = cli(&["run", "-e", &source]);
+        assert!(!out.status.success());
+        assert_eq!(out.stdout, b"before\n");
+        assert_eq!(out.stderr, b"done\n");
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "before!");
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn linked_modules_execute_once_after_source_lowering_declines() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("main.yu");
+        std::fs::write(dir.path().join("helper.yu"), "pub x = 41").unwrap();
+        std::fs::write(&file, "mod helper;\nsay 1\nsay: helper::x + 1").unwrap();
+        let output = cli(&["run", file.to_str().unwrap()]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, b"1\n42\n");
     }
 }

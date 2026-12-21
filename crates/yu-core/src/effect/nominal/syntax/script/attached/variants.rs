@@ -241,7 +241,6 @@ impl Driver<'_> {
         if left != right {
             return Ok(Data::literal(Value::Bit(false)));
         }
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
             c.equal_tag(key, &body.expr);
         }

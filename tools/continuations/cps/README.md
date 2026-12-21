@@ -1,34 +1,63 @@
 # 選択的 CPS と継続の再開
 
-実験用の処理系。ソースを読み取って標準の Script と比較する入口と、検査済みの [Term](../../../crates/yu-core/src/effect/bytecode.rs)
-一つから入口と復帰ラベルを作り、[既存 VM](../../../crates/yu-core/src/effect/bytecode/machine.rs)
-と同じ入力で比較する入口がある。実験用にビルドした `yulang` からも選択できる。
+## 通常の CLI
 
-## CLI から実行する
-
-リポジトリのルートで次のコマンドを実行する。結果は順に `8182` と `42` になる。
+通常ビルドの `yulang run` は検査済みのソースを直接
+[レジスタ実行器](../../../crates/yu-core/src/effect/nominal/syntax/script/cps/program.rs)
+へ変換する。リポジトリのルートで実行すると、結果は順に `8182`、`42` になる。
 
 ```sh
-cargo build --locked --release -p yu-core --features cps-experiment --bin yulang
-target/release/yulang run --experimental-cps tools/continuations/cps/examples/multi-fold.yu
-target/release/yulang run --experimental-cps -e 'say (6 * 7)'
+cargo build --locked --release -p yu-core --features syntax --bin yulang
+target/release/yulang run tools/continuations/cps/examples/multi-fold.yu
+target/release/yulang run -e 'say (6 * 7)'
 ```
 
 `CARGO_TARGET_DIR` を設定している場合は `target` をそのディレクトリに置き換える。
-`-` で標準入力、`-e` または `--eval` で文字列を渡せる。
-オプションを外すと同じバイナリで標準の実行経路を使える。
-通常のビルドでは `--experimental-cps` に必要な feature を診断する。
+`-` で標準入力、`-e` または `--eval` で文字列を渡せる。`--depth N` は再帰の
+深さを指定する。省略時は 65,536。閉じたスカラー再帰では初期化の一段と、
+末尾呼出しを含む各再帰呼出しの一段を数える。
 
-[CLI](../../../crates/yu-core/src/bin/yulang.rs) はソース全体の検査後、
-[共有の実行器](engine.rs) で `Multi` と `Adaptive` を使い、一度だけ実行する。
-末尾の `say` の値は整数、真偽値、`()` に対応する。全出力を組み立ててから標準出力へ書く。
-対象外の構文は位置とともに報告する。失敗時に通常の実行経路で再実行することはない。
-`--depth`、`--host`、`--print-roots`、`-o`、スクリプト引数との併用はできない。
-試作の実行には 1,000,000 ステップの上限がある。
-[CLI の回帰テスト](../../../crates/yu-core/tests/cli_cps.rs)と
-[統合時の検査](../../../notes/verification/2026-12-21-cps-cli.md)を参照。
+[実行の入口](../../../crates/yu-core/src/effect/nominal/syntax/script/demand.rs)
+は構文解析、名前解決、型と効果の検査を共有する。再帰、リスト、文字列、数値、
+構造体、効果ハンドラなどに対応する。変換できない構文、ファイルや時刻などの
+ホスト機能、PDF 生成、`--print-roots`、スクリプト引数、ネイティブ以外のホストは
+従来の Script を使う。選択は最初の命令を実行する前に終わる。実行途中で
+エラーになっても、それまでの出力を保ち、再実行しない。
+独立な非公開関数の後続検査は両経路で共通である。
 
-## 比較ツールを実行する
+## 直接変換だけを検査する
+
+```sh
+cargo build --locked --release -p yu-core --features cps-experiment --bin yulang
+target/release/yulang run --experimental-cps --depth 5 -e 'say "abc"'
+cargo test --locked -p yu-core --features cps-experiment --test cps_runtime --test cli_cps
+```
+
+`--experimental-cps` はソース全体を検査し、対象外の構文を位置付きで報告する。
+出力は実行の成功時にまとめて書く。`--host`、`--print-roots`、`-o`、スクリプト引数と
+併用できない。この指定には `cps-experiment` が必要になる。
+[設計](../../../notes/design/2026-12-22-cps-runtime.md)、
+[CLI 回帰](../../../crates/yu-core/tests/cli_cps.rs)、
+[差分検査](../../../crates/yu-core/tests/cps_runtime.rs)を参照。
+
+## 実行時間を比較する
+
+```sh
+cargo run --release --locked -p yu-core --features cps-experiment --example cps_compare -- \
+  5 tools/continuations/cps/workloads/*.yu
+```
+
+[計測器](../../../crates/yu-core/examples/cps_compare.rs) は同じ入力で従来の
+Script と新しい実行器を交互に測る。引数の先頭は組数。各行は実行単体または
+コンパイル込みの 1 回当たりの時間（µs）と倍率を示す。倍率は従来版を
+新しい実行器で割った値。各回の出力を照合し、内部カウンターは別の実行で集める。
+
+## 初期の比較ツールを実行する
+
+以下は小さな式グラフ上で変換方式を比較する独立した実験である。
+ソースから作るグラフと、検査済みの [Term](../../../crates/yu-core/src/effect/bytecode.rs)
+から作るグラフを、それぞれの参照実装と比較できる。
+[既存 VM](../../../crates/yu-core/src/effect/bytecode/machine.rs) との比較も含む。
 
 リポジトリのルートで実行する。依存ライブラリを初めて取得する場合は
 `cargo fetch --locked` を先に実行する。`run.sh` はオフラインで `yu-core` をビルドし、
@@ -175,7 +204,7 @@ CPS の復帰先で表に一致した回数を数える。直接評価中の選�
 `shared_tails` は再捕捉で残りの列を共有した回数である。
 [差分検査](multi_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-multi.md)を参照。
 
-## 呼出規約
+## 比較ツールの呼出規約
 
 1. [変換器](lower.rs)がオペランドの評価を直接返せる区間と、中断し得る区間に分ける。
    後者の復帰先にラベルと必要な環境だけを渡す。通常の `Term` では関数の引数を未評価のまま残す。

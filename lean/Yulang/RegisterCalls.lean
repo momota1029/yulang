@@ -588,4 +588,48 @@ theorem sibling_environment (caller : List (Nat × List α))
   rw [List.getElem?_append_right (by omega), Nat.sub_self]
   simp [List.getElem?_append_left live]
 
+
+section Entry
+
+variable {Image State Chunk Result : Type}
+
+-- Select an image before running it. The observation includes the
+-- committed outputs, any runtime failure and a later diagnostic.
+def selectEntry (fallback : Unit → Result) (execute : Image → Result) :
+    Option Image → Result
+  | none => fallback ()
+  | some p => execute p
+
+theorem selected_once (execute : Image → Result) (p : Image)
+    (first second : Unit → Result) :
+    selectEntry first execute (some p) = selectEntry second execute (some p) := rfl
+
+theorem select_equivalent (fallback : Unit → Result) (execute : Image → Result)
+    (candidate : Option Image) (observe : Result → α)
+    (simulation : ∀ p, candidate = some p → observe (execute p) = observe (fallback ())) :
+    observe (selectEntry fallback execute candidate) = observe (fallback ()) := by
+  cases candidate with
+  | none => rfl
+  | some p => exact simulation p rfl
+
+-- A failed write can commit part of a chunk. No later instruction may
+-- emit output, and its error cannot cause an earlier chunk to be replayed.
+def publish (write : State → Chunk → State × Bool) (s : State) :
+    List Chunk → State × Bool
+  | [] => (s, true)
+  | x :: xs =>
+    let (next, ok) := write s x
+    if ok then publish write next xs else (next, false)
+
+theorem publish_stopped (write : State → Chunk → State × Bool) (s last : State)
+    (front suffix : List Chunk) (failed : publish write s front = (last, false)) :
+    publish write s (front ++ suffix) = (last, false) := by
+  induction front generalizing s with
+  | nil => simp [publish] at failed
+  | cons x xs ih =>
+    simp only [List.cons_append, publish] at failed ⊢
+    split at failed <;> simp_all
+
+end Entry
+
 end Yulang.RegisterCalls

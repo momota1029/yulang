@@ -160,7 +160,6 @@ impl Catalog {
         Ok(())
     }
 
-    #[cfg(feature = "cps-experiment")]
     pub(in super::super) fn error_names(&self, links: &[(usize, usize)]) -> Vec<(String, String)> {
         let name = |i| {
             let variant = &self.errors.variants[&i];

@@ -113,7 +113,6 @@ impl Driver<'_> {
         expected: Option<&Node>,
     ) -> Check<Data> {
         if let Some((id, nodes)) = self.effects.catalog.error_binding(body, expected)? {
-            #[cfg(feature = "cps-experiment")]
             if let Some(c) = &mut self.cps {
                 c.error_value(&nodes, cps::ErrorValue::Payload);
             }
@@ -131,7 +130,6 @@ impl Driver<'_> {
         let Some((id, parts)) = self.effects.catalog.projected_error(nodes)? else {
             return Ok(None);
         };
-        #[cfg(feature = "cps-experiment")]
         if let Some(c) = &mut self.cps {
             c.error_value(&parts, cps::ErrorValue::Payload);
         }

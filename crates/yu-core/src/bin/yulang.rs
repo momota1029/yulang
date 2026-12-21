@@ -15,7 +15,7 @@ use std::{
 };
 use yu_core::effect::nominal::syntax::{
     Cause, Prelude,
-    script::{Host, RunError, ScriptError},
+    script::{Host, RunError, RunTarget, ScriptError},
 };
 
 fn type_origins(
@@ -369,9 +369,17 @@ fn run() -> Result<ExitCode, String> {
     }
     let depth = depth.unwrap_or(65_536);
     let native_file = host == Host::Native && file.is_some();
+    let registers = host == Host::Native && !print && output.is_none() && script_args.is_empty();
     let result = prelude
-        .run_entry(text.clone(), file, native_file, |script, literals| {
+        .run_selected(text.clone(), file, native_file, registers, |target| {
             let mut out = io::stdout().lock();
+            let (script, literals) = match target {
+                RunTarget::Registers(program) => {
+                    program.run_to(&mut out, depth)?;
+                    return Ok(Vec::new());
+                }
+                RunTarget::Script(script, literals) => (script, literals),
+            };
             let Some(strings) = literals else {
                 return script.run_with_args(&mut out, depth, host, &script_args);
             };

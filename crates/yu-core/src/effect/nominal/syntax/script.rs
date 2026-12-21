@@ -25,14 +25,13 @@ mod bindings;
 mod centers;
 mod console;
 mod control;
-#[cfg(feature = "cps-experiment")]
 pub mod cps;
 mod deferred;
 mod demand;
 pub use deferred::DeferredBoxes;
 #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
 pub(crate) use deferred::FrozenBoxes;
-pub use demand::ScriptError;
+pub use demand::{RunTarget, ScriptError};
 pub mod editor;
 mod effects;
 mod host;
@@ -80,11 +79,7 @@ mod weak;
 mod word_tests;
 
 enum Inspection<'a> {
-    #[cfg(feature = "cps-experiment")]
-    Cps {
-        facts: &'a mut cps::Facts,
-        reference: bool,
-    },
+    Cps(cps::Target<'a>),
     Public(&'a mut Types),
     Editor(&'a mut editor::Analysis, &'a editor::Members),
     Completion(&'a editor::Members),
@@ -599,8 +594,7 @@ impl Prelude {
                 })
         };
         let mut d = self.script_driver(imports)?;
-        #[cfg(feature = "cps-experiment")]
-        if matches!(report, Some(Inspection::Cps { .. })) {
+        if matches!(report, Some(Inspection::Cps(_))) {
             d.cps = Some(Box::default());
         }
         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
@@ -1133,7 +1127,6 @@ impl Prelude {
             })
             .collect();
         d.stored.finish(&root, &public, &d.attached)?;
-        #[cfg(feature = "cps-experiment")]
         let mut captured = None;
         let report = match report {
             Some(Inspection::Completion(_)) => None,
@@ -1142,9 +1135,8 @@ impl Prelude {
                 index.inferred(&d);
                 None
             }
-            #[cfg(feature = "cps-experiment")]
-            Some(Inspection::Cps { facts, reference }) => {
-                captured = Some((facts, reference, cps::Capture::finish(&mut d)));
+            Some(Inspection::Cps(target)) => {
+                captured = Some((target, cps::Capture::finish(&mut d)));
                 None
             }
             Some(Inspection::Public(types)) => Some(types),
@@ -1193,12 +1185,10 @@ impl Prelude {
         if !code.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
         }
-        #[cfg(feature = "cps-experiment")]
-        if let Some((facts, reference, source)) = captured {
-            *facts = source.resolve(code.solved_types());
-            if !reference {
-                return Ok(None);
-            }
+        if let Some((target, source)) = captured
+            && !target.needs_script(self, &root, items, source.resolve(code.solved_types()))
+        {
+            return Ok(None);
         }
         if let (Some(plan), Some(link)) = (tests, link) {
             plan.finish(link);
@@ -1239,7 +1229,6 @@ type Fields = HashMap<String, Data>;
 #[derive(Clone)]
 struct ArithmeticEvidence {
     selected: Option<Base>,
-    #[cfg(feature = "cps-experiment")]
     origin: Node,
 }
 
@@ -1326,7 +1315,6 @@ enum Event {
 type Casts = HashMap<String, HashMap<String, (String, Node)>>;
 
 struct Driver<'a> {
-    #[cfg(feature = "cps-experiment")]
     cps: Option<Box<cps::Capture>>,
     #[cfg(test)]
     prerequisite_reports: Vec<String>,

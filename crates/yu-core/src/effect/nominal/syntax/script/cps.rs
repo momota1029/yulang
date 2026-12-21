@@ -59,7 +59,7 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<(Script, Input), Error> {
-        let (script, root, _) = self.cps_root(text, file, Goal::Graph)?;
+        let (script, root) = self.cps_root(text, file, None)?;
         let input = Builder::new(self)
             .script(&root)
             .map_err(Error::OutsideSubset)?;
@@ -73,8 +73,9 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<(Script, Program), Error> {
-        let (script, root, facts) = self.cps_root(text, file, Goal::Compare)?;
-        let program = Program::compile(self, &root, &facts).map_err(Error::OutsideSubset)?;
+        let mut facts = Facts::default();
+        let (script, root) = self.cps_root(text, file, Some(Target::Compare(&mut facts)))?;
+        let program = Program::compile(self, &root, None, &facts).map_err(Error::OutsideSubset)?;
         Ok((script.expect("comparison image"), program))
     }
 
@@ -85,41 +86,62 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<Program, Error> {
-        let (_, root, facts) = self.cps_root(text, file, Goal::Execute)?;
-        Program::compile(self, &root, &facts).map_err(Error::OutsideSubset)
+        let mut facts = Facts::default();
+        let (_, root) = self.cps_root(text, file, Some(Target::Execute(&mut facts)))?;
+        Program::compile(self, &root, None, &facts).map_err(Error::OutsideSubset)
     }
 
     fn cps_root(
         &self,
         text: Arc<str>,
         file: Option<&std::path::Path>,
-        goal: Goal,
-    ) -> Result<(Option<Script>, Node, Facts), Error> {
+        target: Option<Target<'_>>,
+    ) -> Result<(Option<Script>, Node), Error> {
         let surface = self.surface(text.clone()).map_err(Error::Script)?;
         let root = surface.root.clone();
-        let mut facts = Facts::default();
         let link = self
             .link_script(&surface, file, false, None, None)
             .map_err(Error::Script)?;
         let entry = Entry::new(file, Some(&text));
-        let inspection = match goal {
-            Goal::Graph => None,
-            Goal::Compare | Goal::Execute => Some(super::Inspection::Cps {
-                facts: &mut facts,
-                reference: matches!(goal, Goal::Compare),
-            }),
-        };
+        let inspection = target.map(super::Inspection::Cps);
         let script = self
             .compile_body(surface, &link, &entry, false, inspection, None, None)
             .map_err(|e| Error::Script(entry.publish(e)))?;
-        Ok((script, root, facts))
+        Ok((script, root))
     }
 }
 
-enum Goal {
-    Graph,
-    Compare,
-    Execute,
+// At the end of shared checking the ordinary image can still be
+// finalized. No source check, linking or prior execution is repeated.
+pub(super) enum Target<'a> {
+    Compare(&'a mut Facts),
+    Execute(&'a mut Facts),
+    Prefer(&'a mut Option<Program>),
+}
+
+impl Target<'_> {
+    pub(super) fn needs_script(
+        self,
+        lib: &Prelude,
+        root: &Node,
+        items: Option<&[Node]>,
+        facts: Facts,
+    ) -> bool {
+        match self {
+            Self::Compare(out) => {
+                *out = facts;
+                true
+            }
+            Self::Execute(out) => {
+                *out = facts;
+                false
+            }
+            Self::Prefer(out) => {
+                *out = Program::compile(lib, root, items, &facts).ok();
+                out.is_none()
+            }
+        }
+    }
 }
 
 type Check<T> = Result<T, Diagnostic>;
