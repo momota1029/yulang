@@ -2,7 +2,7 @@
 
 Algebraic Effects を備えた関数型の核に、LL らしい軽い構文を。
 
-**[ブラウザで試す](https://yulang.momota.pw/)** · [ガイド](https://yulang.momota.pw/ja/guide/) · English: [README.md](README.md)
+**[Yulang を試す](https://yulang.momota.pw/)** · **[Yumark を試す](https://yulang.momota.pw/yumark/)** · [ガイド](https://yulang.momota.pw/ja/guide/) · English: [README.md](README.md)
 
 Yulang では、早期 return、ループ、可変な変数、例外、非決定的な探索までが、普通のエフェクトとして書かれています。
 型は推論され、関数の型には、その関数が起こしうるエフェクトが現れます。
@@ -51,6 +51,50 @@ say paths
 all_paths: 'a [flip, 'r] -> ['r] list 'a
 ```
 
+## Yumark で論文を書く
+
+Yumark は Yulang で文書を書くためのマークアップ記法です。論文の本文も数式も、図を描くコードも一つの `.yu` ファイルに書けます。
+下のバラ曲線は、`for` ループで `k` を 3、4、5 と変えながら描きました。花びらの数は、両端では `k` と同じですが、真ん中では 8 枚になります。
+
+<img src="examples/yumark_graphics/roses.png" width="555" alt="式 r = cos(kθ) の下に、花びらが左から 3 枚、8 枚、5 枚のバラ曲線が並ぶ。">
+
+[ブラウザ版の Yumark](https://yulang.momota.pw/yumark/) で「紙面編集」をオンにすると、組み上がった紙面に直接書き込めます。
+仕上がったら「PDF」で書き出せます。
+
+<details>
+<summary>この花を自分で描いてみる</summary>
+
+見本の `main.yu` の中身を次のコードに置き換えます。
+`...` の後が原稿です。数式の下に `\roses;` と書くと、そこに図が入ります。
+
+```yulang
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::plot::*
+
+my teal = pen(width=70, fill=just:ink 211 244 238, ink 0 105 116)
+my roses = drawing 36000 11000:
+    for k in 3..5:
+        my point_at t = polar(5000*cos_deg(k*t), t)
+        scope translate(6000+12000*(k-3), 5500):
+            paint teal: polyline: samples 360 0 360 point_at
+
+write_article manuscript::get()
+
+...
+
+$$ r = cos(k theta) quad (k = 3, 4, 5) $$
+
+\roses;
+```
+
+`samples 360 0 360` を `samples 24 0 360` に変えると、花びらが角ばります。
+
+</details>
+
+[論文の見本](examples/yumark_article/main.yu) · [発表スライド](examples/yumark_slides/) · [数式を HTML に出力](examples/yumark_math.yu) · [その他の作例](examples/README.md#図形接続グラフを組版する) · [Yumark の仕様](spec/yumark.md)
+
 ## 現状
 
 これは **Yulang 0.2.0-preview** で、型推論と実行系を作り直したものです。
@@ -58,7 +102,6 @@ all_paths: 'a [flip, 'r] -> ['r] list 'a
 
 - 言語仕様は [`spec/`](spec/) にあります。言語の意味はこれが正本で、Rust の実装はそれに従います。
 - 型推論の核は Lean で形式化しています（[`lean/`](lean/)）。核の一部についての健全性定理は証明済みです。言語全体を一つの定理で覆う証明はまだありません。
-- Yulang で書くマークアップ記法 Yumark を、同じコンパイラの上で作っています。文書値を HTML に描画でき、標準の書き手を呼び出す原稿は `yulang` で PDF に組めます。[`examples/README.md`](examples/README.md) の Yumark の節と [`spec/yumark.md`](spec/yumark.md) を参照してください。
 - 前の実装（Yulang2）は tag [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final) で終わっています。Yulang2 のリリースは `v0.1.0-alpha.*` です。
 
 ## インストール

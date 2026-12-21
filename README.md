@@ -2,7 +2,7 @@
 
 A functional core with algebraic effects, shaped by lightweight scripting syntax.
 
-**[Try it in your browser](https://yulang.momota.pw/)** · [Guide](https://yulang.momota.pw/guide/) · Japanese: [README.ja.md](README.ja.md)
+**[Try Yulang](https://yulang.momota.pw/)** · **[Try Yumark](https://yulang.momota.pw/yumark/)** · [Guide](https://yulang.momota.pw/guide/) · Japanese: [README.ja.md](README.ja.md)
 
 In Yulang, early return, loops, mutable variables, exceptions, and even
 nondeterministic search are ordinary effects. Types are inferred, and a
@@ -55,6 +55,54 @@ that may raise `flip`, and leaves only the remaining effects `'r`:
 all_paths: 'a [flip, 'r] -> ['r] list 'a
 ```
 
+## Typeset a paper with Yumark
+
+Yumark is Yulang's markup notation. You can write the text of a paper, its
+equations and the code that draws its figures in a single `.yu` file.
+Here a `for` loop draws a rose for each value of `k`. The roses on either
+side have `k` petals each. The one in the middle has eight.
+
+<img src="examples/yumark_graphics/roses.png" width="555" alt="The equation r = cos(kθ) above three rose curves with 3, 8 and 5 petals.">
+
+[Open Yumark in your browser](https://yulang.momota.pw/yumark/). Turn on
+**Edit on page** to type directly on the typeset page, then choose **PDF**
+to export your work.
+
+<details>
+<summary>Draw the roses yourself</summary>
+
+Replace the contents of the sample `main.yu` with the code below.
+The manuscript starts after `...`. The command `\roses;` places the drawing
+below the equation.
+
+```yulang
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::plot::*
+
+my teal = pen(width=70, fill=just:ink 211 244 238, ink 0 105 116)
+my roses = drawing 36000 11000:
+    for k in 3..5:
+        my point_at t = polar(5000*cos_deg(k*t), t)
+        scope translate(6000+12000*(k-3), 5500):
+            paint teal: polyline: samples 360 0 360 point_at
+
+write_article manuscript::get()
+
+...
+
+$$ r = cos(k theta) quad (k = 3, 4, 5) $$
+
+\roses;
+```
+
+Change `samples 360 0 360` to `samples 24 0 360` and watch the petals turn angular.
+
+</details>
+
+[Sample paper](examples/yumark_article/en/main.yu) · [Slides](examples/yumark_slides/) · [Math in HTML](examples/yumark_math.yu) · [More examples](examples/README.md#図形接続グラフを組版する) · [Yumark specification](spec/yumark.md) (Japanese)
+
 ## Status
 
 This is **Yulang 0.2.0-preview**, a rewrite of the type inference and runtime.
@@ -66,11 +114,6 @@ the language do not work yet, and syntax and type display may still change.
 - The core of type inference is formalized in Lean ([`lean/`](lean/)). A
   soundness theorem for part of the core is proven; a single theorem that
   covers the whole language is not proven yet.
-- Yumark, a markup notation written in Yulang itself, is being built on the
-  same compiler. Documents can render to HTML. The `yulang` CLI can typeset
-  a manuscript to PDF when it calls a standard writer. See the Yumark sections of
-  [`examples/README.md`](examples/README.md) and
-  [`spec/yumark.md`](spec/yumark.md) (both in Japanese).
 - The previous implementation (Yulang2) ends at the tag
   [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final).
   Its releases are `v0.1.0-alpha.*`.
