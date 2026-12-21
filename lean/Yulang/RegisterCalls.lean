@@ -478,6 +478,28 @@ theorem block_resume (step : β → α → β) (init acc : β) (xs : List α) (d
     (xs.drop done).foldl step acc = xs.foldl step init := by
   rw [← completed, ← List.foldl_append, List.take_append_drop]
 
+-- A captured environment can be fixed for the whole fold. No
+-- associativity, commutativity or restriction on uses of the accumulator.
+def reduceChecked (tryStep : γ → α → Option γ) (step : β → α → β)
+    (expand : γ → β) (acc : γ) : List α → β
+  | [] => expand acc
+  | x :: xs =>
+    match tryStep acc x with
+    | some next => reduceChecked tryStep step expand next xs
+    | none => (x :: xs).foldl step (expand acc)
+
+theorem reduce_checked (tryStep : γ → α → Option γ) (step : β → α → β)
+    (expand : γ → β) (acc : γ) (xs : List α)
+    (valid : ∀ a x b, tryStep a x = some b → expand b = step (expand a) x) :
+    reduceChecked tryStep step expand acc xs = xs.foldl step (expand acc) := by
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [reduceChecked]
+    cases h : tryStep acc x with
+    | none => rfl
+    | some b => simp only [ih, valid _ _ _ h, List.foldl_cons]
+
 end Blocks
 
 section Callbacks

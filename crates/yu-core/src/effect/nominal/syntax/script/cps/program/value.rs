@@ -174,7 +174,7 @@ impl V {
     // All integers through ±2^53 are exactly representable. Larger
     // integers and rationals use the shared correctly rounded conversion.
     #[inline]
-    fn exact_real(&self) -> Option<f64> {
+    pub(super) fn exact_real(&self) -> Option<f64> {
         match *self {
             Self::Float(bits) => Some(f64::from_bits(bits)),
             Self::Small(n) if n.unsigned_abs() <= 1 << 53 => Some(n as f64),

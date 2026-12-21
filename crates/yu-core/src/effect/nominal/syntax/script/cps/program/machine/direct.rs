@@ -6,6 +6,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) enum Word {
     Int(i64),
+    Float(u64),
     Bit(bool),
     Unit,
     Function(u32),
@@ -13,7 +14,7 @@ pub(super) enum Word {
 
 impl Word {
     #[inline(always)]
-    fn get(regs: &[Self], base: usize, src: Src) -> Option<Self> {
+    pub(super) fn get(regs: &[Self], base: usize, src: Src) -> Option<Self> {
         Some(match src {
             Src::Local(i) | Src::Take(i) => regs[base + i as usize],
             Src::Small(i) => Self::Int(i.into()),
@@ -25,9 +26,18 @@ impl Word {
     }
 
     #[inline(always)]
-    fn binary(self, op: Arithmetic, other: Self) -> Option<Self> {
+    pub(super) fn binary(self, op: Arithmetic, other: Self) -> Option<Self> {
         use Arithmetic::*;
         let (Self::Int(x), Self::Int(y)) = (self, other) else {
+            if matches!(self, Self::Float(_)) || matches!(other, Self::Float(_)) {
+                let x = self.expand().exact_real()?;
+                let y = other.expand().exact_real()?;
+                return match op.real(x, y) {
+                    Value::Float(bits) => Some(Self::Float(bits)),
+                    Value::Bit(b) => Some(Self::Bit(b)),
+                    _ => None,
+                };
+            }
             if let (Self::Bit(a), Eq, Self::Bit(b)) = (self, op, other) {
                 return Some(Self::Bit(a == b));
             }
@@ -44,9 +54,19 @@ impl Word {
         })
     }
 
-    fn expand(self) -> V {
+    pub(super) fn number(v: &V) -> Option<Self> {
+        match *v {
+            V::Float(bits) => Some(Self::Float(bits)),
+            V::Small(n) => Some(Self::Int(n)),
+            V::Bit(b) => Some(Self::Bit(b)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn expand(self) -> V {
         match self {
             Self::Int(n) => V::Small(n),
+            Self::Float(bits) => V::Float(bits),
             Self::Bit(b) => V::Bit(b),
             Self::Unit => V::Unit,
             Self::Function(id) => V::Function(id),

@@ -31,6 +31,7 @@ pub(super) enum Input {
 
 pub(super) struct Op(pub Arithmetic, pub Input, pub Input);
 
+#[derive(Clone, Copy)]
 pub(super) enum Loop {
     For,
     Apply { fun: Src, acc: u32, mapping: bool },
@@ -42,6 +43,13 @@ pub(super) fn select(p: &mut Program, sites: Vec<(usize, Loop)>) {
             let id = p.plans.len() as u32;
             p.plans.push(plan);
             p.code[pc] = Instr::Batch(id);
+        } else if let Loop::Apply {
+            fun,
+            acc,
+            mapping: false,
+        } = kind
+        {
+            p.code[pc] = Instr::Reduce(fun, acc);
         }
     }
 }

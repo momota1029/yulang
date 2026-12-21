@@ -142,14 +142,14 @@ fn reduce(xs: &[i64], init: i64, op: impl Fn(i64, i64) -> Option<i64>) -> Option
     xs.iter().copied().try_fold(init, op)
 }
 
-enum Source<'a> {
+pub(super) enum Source<'a> {
     Flat(&'a VecDeque<V>, usize),
     Words(&'a [i64]),
     Range(i64),
 }
 
 impl<'a> Source<'a> {
-    fn from(v: &'a V) -> Option<(Self, usize)> {
+    pub(super) fn from(v: &'a V) -> Option<(Self, usize)> {
         match v {
             V::Empty => Some((Self::Words(&[]), 0)),
             V::List(offset, seq) => {
@@ -171,6 +171,15 @@ impl<'a> Source<'a> {
                 Some((Self::Range(start), usize::try_from(n).ok()?))
             }
             _ => None,
+        }
+    }
+
+    pub(super) fn word(&self, i: usize) -> Option<direct::Word> {
+        use direct::Word;
+        match self {
+            Self::Flat(xs, skip) => Word::number(&xs[skip + i]),
+            Self::Words(xs) => Some(Word::Int(xs[i])),
+            Self::Range(first) => Some(Word::Int(first.checked_add(i64::try_from(i).ok()?)?)),
         }
     }
 

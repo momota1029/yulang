@@ -255,3 +255,56 @@ say:both:[7].fold [1] step"#,
     );
     assert_eq!(t.resumes, 2);
 }
+
+#[test]
+fn a_numeric_recurrence_can_read_a_closure_and_reuse_the_accumulator() {
+    assert_eq!(
+        check(
+            r#"my eval start scale =
+    (0..<6).fold start (\a i -> scale*a - (i/2.0))
+say: eval 1.0 2.0"#,
+            "35.5\n"
+        )
+        .reduced,
+        6
+    );
+    assert_eq!(
+        check(
+            r#"my g s = (0..<5).fold 1 (\a i -> (a * 2 + i) * (a+s))
+say: g 1"#,
+            "2569127681320312\n"
+        )
+        .reduced,
+        5
+    );
+    assert_eq!(
+        check(
+            r#"my sum factor = [2.0, 4.0, 0.0, 7.0].fold 1.0 (\a i -> a*factor + 1.0/i)
+say: sum 3.0"#,
+            "inf\n"
+        )
+        .reduced,
+        4
+    );
+}
+
+#[test]
+fn a_checked_recurrence_commits_only_successful_steps() {
+    let t = check(
+        r#"my eval start factor =
+    [2,3,4,5].fold start (\a i -> factor*a*i)
+say: eval 10 3
+say: eval 100000000000000000 2"#,
+        "97200\n192000000000000000000\n",
+    );
+    assert_eq!(t.reduced, 6);
+    assert_eq!(
+        check(
+            r#"my f s = (0..<4).fold 1 (\a i -> {say i; a+s*i})
+say: f 3"#,
+            "0\n1\n2\n3\n19\n"
+        )
+        .reduced,
+        0
+    );
+}
