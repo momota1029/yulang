@@ -26,9 +26,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if start == dst && x == dst && count == n)
     }
 
-    pub(super) fn gather(&self, args: Args) -> Run<SmallVec<[V; 4]>> {
+    pub(super) fn gather<A: smallvec::Array<Item = V>>(&self, args: Args) -> Run<SmallVec<A>> {
         // All source locations remain live until the last read.
-        let mut values = SmallVec::new();
+        let mut values = SmallVec::with_capacity(args.count as usize);
         for &src in args.slice(self.p) {
             values.push(self.read(src)?);
         }
@@ -39,7 +39,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     // transport of a mobile component across a live guard.
     pub(super) fn tuple_results(&mut self, dst: u32, args: Args) -> Run<bool> {
         if self.receives(self.pc, dst, args.count) {
-            let values = self.gather(args)?;
+            let values = self.gather::<[V; 4]>(args)?;
             self.regs.truncate(self.base + dst as usize);
             self.pc += 1;
             self.regs.extend(values);
@@ -48,7 +48,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && r.boundaries == 0
             && self.receives(r.pc, r.width, args.count)
         {
-            let values = self.gather(args)?;
+            let values = self.gather::<[V; 4]>(args)?;
             self.pop_return()?;
             self.pc += 1;
             self.regs.extend(values);
@@ -69,7 +69,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if width < 2 || op.list_result() || !self.receives(self.pc, dst, width as u32) {
             return Ok(false);
         }
-        let inputs = self.gather(args)?;
+        let inputs = self.gather::<[V; 4]>(args)?;
         let start = self.base + dst as usize;
         self.regs.truncate(start);
         self.regs.push(V::Unit);

@@ -19,14 +19,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     mobile,
                 ))
             }
-            Product::Tuple(xs) => {
-                let items = xs
-                    .slice(self.p)
-                    .iter()
-                    .map(|&x| self.read(x))
-                    .collect::<Run<_>>()?;
-                Ok(V::tuple(items))
-            }
+            Product::Tuple(xs) => Ok(V::components(self.gather(*xs)?)),
             Product::Record(fields) => {
                 let mut map = BTreeMap::new();
                 for (label, src) in fields {

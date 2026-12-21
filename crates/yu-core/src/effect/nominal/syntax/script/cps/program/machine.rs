@@ -272,7 +272,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Jump(to) => self.pc = to,
                 Gather(dst, args) => {
-                    let values = self.gather(args)?;
+                    let values = self.gather::<[V; 4]>(args)?;
                     self.regs.truncate(self.base + dst as usize);
                     self.regs.extend(values);
                 }
@@ -332,11 +332,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     if TRACE {
                         self.report.closures += 1
                     }
-                    let captures = up
-                        .slice(self.p)
-                        .iter()
-                        .map(|&x| self.read(x))
-                        .collect::<Run<_>>()?;
+                    let captures = self.gather(up)?;
                     self.write(
                         dst,
                         V::Closure(
@@ -509,9 +505,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Unpack(dst, x, n) => self.unpack(dst, x, n)?,
                 Project(dst, x, projection) => {
-                    let v = self
-                        .read(x)?
-                        .project(&self.p.projections[projection as usize])?;
+                    let key = &self.p.projections[projection as usize];
+                    let v = if let Src::Local(i) = x {
+                        self.regs[self.base + i as usize].project(key)?
+                    } else {
+                        self.read(x)?.project(key)?
+                    };
                     self.write(dst, v);
                 }
                 Index(dst, x, i) => self.write(dst, self.read(x)?.index(&self.read(i)?)?),

@@ -78,7 +78,7 @@ impl V {
         }
     }
 
-    pub(in super::super) fn project(self, key: &Projection) -> Run<V> {
+    pub(in super::super) fn project(&self, key: &Projection) -> Run<V> {
         match (key, self) {
             (Projection::IsRecord, x) => Ok(Self::Bit(matches!(x, Self::Record(..)))),
             (Projection::Tag(key), Self::Variant(tag, _)) => Ok(Self::Bit(&tag.0.name == key)),
@@ -88,7 +88,7 @@ impl V {
             }
             (Projection::Item(i), x) => x.at(*i),
             (Projection::FromEnd(n), x) => x.at(x.len()?.checked_sub(*n).ok_or(Invalid)?),
-            (Projection::Rest(0, 0), x) if x.is_list() => Ok(x),
+            (Projection::Rest(0, 0), x) if x.is_list() => Ok(x.clone()),
             // In particular [k, ..rest] must not retain a hidden
             // reference to k inside a logically empty rest.
             (Projection::Rest(start, end), x)
@@ -97,7 +97,7 @@ impl V {
                 Ok(Self::Empty)
             }
             (Projection::Rest(start, end), Self::List(skip, xs)) => {
-                let start = (skip as usize).checked_add(*start).ok_or(Invalid)?;
+                let start = (*skip as usize).checked_add(*start).ok_or(Invalid)?;
                 let end = xs.len().checked_sub(*end).ok_or(Invalid)?;
                 if end < start {
                     return Err(Invalid);
@@ -105,7 +105,7 @@ impl V {
                 if end == xs.len()
                     && let Ok(offset) = u32::try_from(start)
                 {
-                    return Ok(Self::List(offset, xs));
+                    return Ok(Self::List(offset, xs.clone()));
                 }
                 let items = (start..end).map(|i| xs.get(i)).collect::<Run<_>>()?;
                 Ok(Self::flat(items))
@@ -114,7 +114,7 @@ impl V {
             (Projection::Named(name), Self::Variant(tag, _)) => {
                 let value = tag.1.as_ref().ok_or(Invalid)?;
                 if !tag.0.named.is_empty() {
-                    return value.clone().project(key);
+                    return value.project(key);
                 }
                 let columns = &tag.0.comparison.as_ref().ok_or(Invalid)?.fields;
                 let index = columns.iter().position(|k| k == name).ok_or(Invalid)?;

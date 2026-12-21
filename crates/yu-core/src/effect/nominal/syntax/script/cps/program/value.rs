@@ -14,6 +14,9 @@ mod render;
 use crate::effect::nominal::syntax::script::product::Rendering;
 mod text;
 
+// Keep the small product and its elements in one allocation.
+pub(super) type Components = smallvec::SmallVec<[V; 3]>;
+
 #[derive(Clone)]
 pub(super) enum V {
     Unit,
@@ -23,7 +26,7 @@ pub(super) enum V {
     Width(Union, Option<Base>),
     Scalar(Rc<Value>),
     Dense(Rc<dense::Array>),
-    Tuple(Rc<Vec<V>>, bool),
+    Tuple(Rc<Components>, bool),
     Struct(Rc<Instance>, bool),
     List(u32, Rc<Sequence>),
     Empty,
@@ -364,6 +367,10 @@ impl V {
     }
 
     pub fn tuple(items: Vec<V>) -> Self {
+        Self::components(Components::from_vec(items))
+    }
+
+    pub fn components(items: Components) -> Self {
         let has = items.iter().any(Self::mobile);
         Self::Tuple(Rc::new(items), has)
     }
