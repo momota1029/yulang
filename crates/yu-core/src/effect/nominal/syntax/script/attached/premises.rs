@@ -201,6 +201,8 @@ impl Driver<'_> {
             updates.push(needs);
         }
         drop(preview);
+        #[cfg(test)]
+        let mut propagation = replay::Worklist::capture(&callers, &updates);
 
         // One fact per role and pair of columns. A change adds one
         // such fact or narrows a finite scalar or operation ceiling.
@@ -226,6 +228,17 @@ impl Driver<'_> {
                     merge(&mut next, need, site)?;
                 }
                 normalize(&mut next).ok_or_else(|| mismatch(site))?;
+                #[cfg(test)]
+                if let Some(trace) = &mut propagation {
+                    trace.step(
+                        child,
+                        &callers[child],
+                        edge,
+                        &updates[child],
+                        &updates[*parent],
+                        &next,
+                    );
+                }
                 if next != updates[*parent] {
                     updates[*parent] = next;
                     pending.push_back(*parent);
@@ -235,7 +248,8 @@ impl Driver<'_> {
 
         let mut changed = false;
         #[cfg(test)]
-        let observed_groups = observations.as_ref().map(|_| groups.clone());
+        let observed_groups =
+            (observations.is_some() || propagation.is_some()).then(|| groups.clone());
         for ((ids, owner, key), needs) in groups.into_iter().zip(updates) {
             if needs == self.attached.bodies[ids[0]].needs.as_ref() {
                 continue;
@@ -258,6 +272,16 @@ impl Driver<'_> {
         }
         if changed {
             self.attached.index_outputs();
+        }
+        #[cfg(test)]
+        if let (Some(trace), Some(groups)) = (propagation, &observed_groups) {
+            trace.published(groups.iter().map(|(_, owner, key)| {
+                self.attached.layouts[owner].entries[key]
+                    .as_ref()
+                    .expect("a group has an impl")
+                    .needs
+                    .as_ref()
+            }));
         }
         #[cfg(test)]
         if let (Some(traces), Some(groups)) = (observations, observed_groups) {

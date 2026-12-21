@@ -90,6 +90,207 @@ theorem checkDirect_exact (written : List Nat) (members : List (List Nat))
       table = sharedRequirements written members ∧ bodies = members.map (fun _ => table) := by
   simp [checkDirect]
 
+namespace Propagation
+
+/-- The input keys carried by the Rust dependency graph. Scalar and
+nominal identities are opaque; only head parameters are substituted. -/
+inductive InputKey where
+  | unary
+  | fixed (tag : Nat)
+  | nominal (declaration : Nat)
+  | parameter (column : Nat)
+  deriving DecidableEq
+
+structure Need where
+  receiver : Nat
+  role : Nat
+  key : InputKey
+  deriving DecidableEq
+
+structure Fact where
+  group : Nat
+  need : Need
+  deriving DecidableEq
+
+structure Edge where
+  child : Nat
+  parent : Nat
+  arguments : List (Option InputKey)
+
+def Edge.lift (edge : Edge) (fact : Fact) : Option Fact := do
+  if fact.group != edge.child then none else
+    let .parameter receiver ← (edge.arguments[fact.need.receiver]?).join | none
+    let key ← match fact.need.key with
+      | .parameter column => (edge.arguments[column]?).join
+      | key => some key
+    if key == .parameter receiver then none else
+      some ⟨edge.parent, ⟨receiver, fact.need.role, key⟩⟩
+
+def atGroup (facts : List Fact) (group : Nat) : List Need :=
+  (facts.filter (·.group == group)).map (·.need)
+
+def advance (facts : List Fact) (edge : Edge) : List Fact :=
+  (facts ++ facts.filterMap edge.lift).eraseDups
+
+theorem mem_advance {facts : List Fact} {edge : Edge} {fact : Fact} :
+    fact ∈ advance facts edge ↔ fact ∈ facts ∨
+      ∃ source, source ∈ facts ∧ edge.lift source = some fact := by
+  simp [advance, List.mem_filterMap]
+
+/-- A step names the actual edge, and records the child and parent
+tables before the update and the parent table after it. -/
+structure Observation where
+  edge : Nat
+  child : List Need
+  beforeParent : List Need
+  afterParent : List Need
+
+def step (edges : List Edge) (facts : List Fact) (observed : Observation) :
+    Option (List Fact) := do
+  let edge ← edges[observed.edge]?
+  let next := advance facts edge
+  if atGroup facts edge.child = observed.child ∧
+      atGroup facts edge.parent = observed.beforeParent ∧
+      atGroup next edge.parent = observed.afterParent then
+    some next
+  else none
+
+theorem step_exact {edges : List Edge} {facts next : List Fact} {observed : Observation}
+    (ok : step edges facts observed = some next) :
+    ∃ edge, edges[observed.edge]? = some edge ∧ next = advance facts edge ∧
+      atGroup facts edge.child = observed.child ∧
+      atGroup facts edge.parent = observed.beforeParent ∧
+      atGroup next edge.parent = observed.afterParent := by
+  unfold step at ok
+  obtain ⟨edge, found, ok⟩ := Option.bind_eq_some_iff.mp ok
+  dsimp only at ok
+  split at ok
+  · rename_i agrees
+    have same := (Option.some.inj ok).symm
+    subst next
+    exact ⟨edge, found, rfl, agrees⟩
+  · contradiction
+
+def replay (edges : List Edge) (facts : List Fact) :
+    List Observation → Option (List Fact)
+  | [] => some facts
+  | observed :: tail => (step edges facts observed).bind (replay edges · tail)
+
+/-- A key can only start in a written/directly inferred table or travel
+along an actual recorded graph edge. Parallel edges remain distinct. -/
+inductive Reach (seed : List Fact) (edges : List Edge) : Fact → Prop where
+  | seed {fact} : fact ∈ seed → Reach seed edges fact
+  | transport {edge source target} :
+      edge ∈ edges → Reach seed edges source → edge.lift source = some target →
+      Reach seed edges target
+
+def checkClosed (edges : List Edge) (facts : List Fact) : Bool :=
+  edges.all (fun edge => facts.all (fun source =>
+    match edge.lift source with
+    | none => true
+    | some target => facts.contains target))
+
+theorem closed_exact {edges : List Edge} {facts : List Fact} (ok : checkClosed edges facts = true)
+    {edge source target} (registered : edge ∈ edges) (present : source ∈ facts)
+    (lifted : edge.lift source = some target) : target ∈ facts := by
+  have h := List.all_eq_true.mp (List.all_eq_true.mp ok edge registered) source present
+  simpa [lifted] using h
+
+/-- Compare each present group's exact sequence, not just its set. -/
+def sameGroups (left right : List Fact) : Bool :=
+  (left ++ right).all (fun fact =>
+    atGroup left fact.group == atGroup right fact.group)
+
+/-- The final table is checked independently for closure, including
+edges not present in the update trace. -/
+def check (seed : List Fact) (edges : List Edge) (history : List Observation)
+    (published : List Fact) : Bool :=
+  match replay edges seed history with
+  | none => false
+  | some computed =>
+    sameGroups computed published && checkClosed edges published
+
+private theorem group_mem {facts : List Fact} {fact : Fact} :
+    fact.need ∈ atGroup facts fact.group ↔ fact ∈ facts := by
+  rcases fact with ⟨group, need⟩
+  simp only [atGroup, List.mem_map, List.mem_filter, beq_iff_eq]
+  constructor
+  · rintro ⟨⟨g,n⟩, ⟨hx, hg⟩, hn⟩
+    simp only at hg hn
+    cases hg
+    cases hn
+    exact hx
+  · intro hx
+    exact ⟨⟨group, need⟩, ⟨hx, rfl⟩, rfl⟩
+
+private theorem replay_sound {seed computed facts : List Fact} {edges : List Edge}
+    {history : List Observation} (ok : replay edges facts history = some computed)
+    (sound : ∀ fact ∈ facts, Reach seed edges fact)
+    (initial : ∀ fact ∈ seed, fact ∈ facts) :
+    (∀ fact ∈ computed, Reach seed edges fact) ∧
+    (∀ fact ∈ seed, fact ∈ computed) := by
+  induction history generalizing facts with
+  | nil =>
+    have eq : facts = computed := Option.some.inj ok
+    subst computed
+    exact ⟨sound, initial⟩
+  | cons observed tail ih =>
+    obtain ⟨next, stepOk, rest⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨edge, found, eq, _⟩ := step_exact stepOk
+    subst next
+    apply ih rest
+    · intro fact mem
+      rcases mem_advance.mp mem with old | ⟨source, sourceMem, step⟩
+      · exact sound fact old
+      · exact .transport (List.mem_of_getElem? found) (sound source sourceMem) step
+    · intro fact mem
+      exact mem_advance.mpr (Or.inl (initial fact mem))
+
+/-- On the recorded graph, the installed key table is exactly the
+reachable closure. This is a claim about the projected input keys, not
+about the worklist's handling of output ceilings or finding the graph. -/
+theorem check_exact {seed published : List Fact} {edges : List Edge}
+    {history : List Observation} (ok : check seed edges history published = true)
+    (fact : Fact) : fact ∈ published ↔ Reach seed edges fact := by
+  unfold check at ok
+  split at ok
+  · contradiction
+  · rename_i computed replayOk
+    obtain ⟨tables, closed⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨sound, initial⟩ := replay_sound replayOk (fun _ h => .seed h) (fun _ h => h)
+    have agree (f : Fact) (mem : f ∈ computed ++ published) :
+        atGroup computed f.group = atGroup published f.group :=
+      beq_iff_eq.mp (List.all_eq_true.mp tables f mem)
+    constructor
+    · intro mem
+      apply sound fact (group_mem.mp ?_)
+      rw [agree fact (List.mem_append_right computed mem)]
+      exact group_mem.mpr mem
+    · intro reached
+      induction reached with
+      | @seed f mem =>
+        have c := initial f mem
+        apply group_mem.mp
+        rw [← agree f (List.mem_append_left published c)]
+        exact group_mem.mpr c
+      | transport registered _ lifted ih => exact closed_exact closed registered ih lifted
+
+/-- Every set that contains the recorded seeds and is closed on the
+same edges contains the certified published keys. -/
+theorem least {seed published : List Fact} {edges : List Edge}
+    {history : List Observation} (ok : check seed edges history published = true)
+    (other : Fact → Prop) (containsSeed : ∀ fact ∈ seed, other fact)
+    (closed : ∀ edge ∈ edges, ∀ source target,
+      other source → edge.lift source = some target → other target)
+    (fact : Fact) (installed : fact ∈ published) : other fact := by
+  have reaches := (check_exact ok fact).mp installed
+  clear installed
+  induction reaches with
+  | seed mem => exact containsSeed _ mem
+  | transport registered _ lifted ih => exact closed _ registered _ _ ih lifted
+
+end Propagation
+
 /-- The checked body is the ordinary bundled program, not a separate
 oracle for used members. Paterson decrease is checked on the generated
 requirements, including explicit trailing requirements. -/

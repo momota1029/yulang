@@ -150,3 +150,259 @@ my p = pair {x:inner {n:1},y:inner {n:40}}
         std::fs::write(path, proof).unwrap();
     }
 }
+
+// Record the actual key projection of a complete worklist update trace.
+// Ceilings and rows are not re-encoded as keys. The kernel separately
+// audits closure over every registered edge, not just visited edges.
+thread_local! {
+    static PROPAGATION: RefCell<Option<Vec<Certificate>>> = const { RefCell::new(None) };
+}
+
+type Edge = (usize, usize, Vec<Option<PremiseKey>>);
+type KeyTables = Vec<Vec<Key>>;
+type Callers = Vec<(usize, super::Dependency)>;
+
+#[derive(Clone)]
+struct Observation {
+    edge: usize,
+    child: Vec<Key>,
+    before: Vec<Key>,
+    after: Vec<Key>,
+}
+
+#[derive(Clone)]
+pub(super) struct Worklist {
+    seed: KeyTables,
+    edges: Vec<Edge>,
+    offsets: Vec<usize>,
+    history: Vec<Observation>,
+}
+
+struct Certificate {
+    worklist: Worklist,
+    installed: KeyTables,
+}
+
+impl Worklist {
+    pub(super) fn capture(callers: &[Callers], updates: &[Vec<Need>]) -> Option<Self> {
+        PROPAGATION.with_borrow(|report| {
+            report.as_ref()?;
+            let mut edges = Vec::new();
+            let mut offsets = Vec::new();
+            for (child, entries) in callers.iter().enumerate() {
+                offsets.push(edges.len());
+                edges.extend(
+                    entries
+                        .iter()
+                        .map(|(parent, edge)| (child, *parent, edge.arguments.clone())),
+                );
+            }
+            if edges.is_empty() {
+                return None;
+            }
+            Some(Self {
+                seed: updates.iter().map(|ns| keys(ns)).collect(),
+                edges,
+                offsets,
+                history: Vec::new(),
+            })
+        })
+    }
+
+    pub(super) fn step(
+        &mut self,
+        child: usize,
+        callers: &Callers,
+        edge: &super::Dependency,
+        source: &[Need],
+        before: &[Need],
+        after: &[Need],
+    ) {
+        let index = callers
+            .iter()
+            .position(|(_, actual)| std::ptr::eq(actual, edge))
+            .expect("the chosen edge belongs to the child");
+        self.history.push(Observation {
+            edge: self.offsets[child] + index,
+            child: keys(source),
+            before: keys(before),
+            after: keys(after),
+        });
+    }
+
+    pub(super) fn published<'a>(self, groups: impl Iterator<Item = &'a [Need]>) {
+        let installed = groups.map(keys).collect();
+        PROPAGATION.with_borrow_mut(|report| {
+            if let Some(log) = report {
+                log.push(Certificate {
+                    worklist: self,
+                    installed,
+                });
+            }
+        });
+    }
+
+    fn emit(&self, installed: &KeyTables, out: &mut String, accepted: bool, closure_only: bool) {
+        use std::fmt::Write;
+        fn key(input: PremiseKey) -> String {
+            match input {
+                PremiseKey::Unary => ".unary".into(),
+                PremiseKey::Fixed(base) => format!(".fixed {}", base as usize),
+                PremiseKey::Nominal(id) => format!(".nominal {id}"),
+                PremiseKey::Parameter(column) => format!(".parameter {column}"),
+            }
+        }
+        fn need((receiver, role, input): Key) -> String {
+            format!("⟨{receiver}, {role}, {}⟩", key(input))
+        }
+        fn list(values: impl Iterator<Item = String>) -> String {
+            format!("[{}]", values.collect::<Vec<_>>().join(", "))
+        }
+        fn table(facts: &KeyTables) -> String {
+            list(facts.iter().enumerate().flat_map(|(group, needs)| {
+                needs
+                    .iter()
+                    .map(move |&input| format!("⟨{group}, {}⟩", need(input)))
+            }))
+        }
+        let edges = list(self.edges.iter().map(|(child, parent, args)| {
+            let args = list(args.iter().map(|input| match *input {
+                None => "none".into(),
+                Some(input) => format!("some ({})", key(input)),
+            }));
+            format!("⟨{child}, {parent}, {args}⟩")
+        }));
+        let history = list(self.history.iter().map(|record| {
+            let child = list(record.child.iter().copied().map(need));
+            let before = list(record.before.iter().copied().map(need));
+            let after = list(record.after.iter().copied().map(need));
+            format!("⟨{}, {child}, {before}, {after}⟩", record.edge)
+        }));
+        let seed = table(&self.seed);
+        let installed = table(installed);
+        writeln!(
+            out,
+            "example : Propagation.check {seed} {edges} {history} {installed} = {accepted} := by decide +kernel",
+        )
+        .unwrap();
+        if closure_only {
+            writeln!(
+                out,
+                "example : (Propagation.replay {edges} {seed} {history}).map (fun state => Propagation.sameGroups state {installed}) = some true := by decide +kernel",
+            )
+            .unwrap();
+            writeln!(
+                out,
+                "example : Propagation.checkClosed {edges} {installed} = false := by decide +kernel",
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn check_transitive_member_requirements() {
+    use crate::effect::nominal::syntax::Prelude;
+    let source = "role Pick 'a 'k:
+    type output
+    our a.pickx:'k -> output
+struct leaf {n:int} with:
+    impl Pick bool:
+        type output=int
+        our x.pickx k=x.n
+struct box 'a 'b {item:'a, key:'b}
+impl Pick (box 'a 'b) int:
+    type output=int
+    our x.pickx n={x.item.pickx x.key; n}
+struct outer 'a 'b {key:'a, item:'b}
+impl Pick (outer 'a 'b) int:
+    type output=int
+    our x.pickx n=(box {item:x.item,key:x.key}).pickx n
+struct crown 'a 'b {item:'a, key:'b}
+impl Pick (crown 'a 'b) int:
+    type output=int
+    our x.pickx n=(outer {key:x.key,item:x.item}).pickx n
+my o = crown {item:leaf {n:7},key:false}
+o.pickx 42";
+    let prelude = Prelude::standard().unwrap();
+    PROPAGATION.set(Some(Vec::new()));
+    let script = prelude.compile_script(source.into()).unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["42"]);
+    let traces = PROPAGATION.take().unwrap();
+    let mut proof = String::from(
+        "import Yulang.ResolvedMemberRequirements\nopen Yulang.UnifiedInference.QualifiedExecution.ResolvedMethodUses.ResolvedMemberRequirements\n",
+    );
+    let mut reordered = false;
+    let mut depth = false;
+    let mut truncated = false;
+    for Certificate {
+        worklist,
+        installed,
+    } in traces
+    {
+        worklist.emit(&installed, &mut proof, true, false);
+        for (i, event) in worklist.history.iter().enumerate() {
+            let (child, parent, args) = &worklist.edges[event.edge];
+            if let [(0, role, PremiseKey::Parameter(1))] = event.child.as_slice()
+                && event.before.is_empty()
+                && event.after == [(1, *role, PremiseKey::Parameter(0))]
+            {
+                assert_eq!(
+                    args,
+                    &[
+                        Some(PremiseKey::Parameter(1)),
+                        Some(PremiseKey::Parameter(0))
+                    ]
+                );
+                assert_ne!(child, parent);
+                reordered = true;
+
+                let mut wrong_table = worklist.clone();
+                wrong_table.history[i].after = event.child.clone();
+                wrong_table.emit(&installed, &mut proof, false, false);
+
+                let mut wrong_arguments = worklist.clone();
+                wrong_arguments.edges[event.edge].2.swap(0, 1);
+                wrong_arguments.emit(&installed, &mut proof, false, false);
+            }
+            if i > 0
+                && event.before != event.after
+                && worklist.history[..i].iter().any(|earlier| {
+                    let (_, previous_parent, _) = worklist.edges[earlier.edge];
+                    previous_parent == *child
+                        && earlier.before != earlier.after
+                        && earlier.after == event.child
+                })
+            {
+                depth = true;
+            }
+        }
+        if let Some(i) = worklist
+            .history
+            .iter()
+            .rposition(|step| step.before != step.after)
+        {
+            let mut incomplete = worklist.clone();
+            let mut incomplete_tables = installed.clone();
+            let event = &worklist.history[i];
+            let (_, parent, _) = worklist.edges[event.edge];
+            incomplete.history.truncate(i);
+            incomplete_tables[parent].clone_from(&event.before);
+            incomplete.emit(&incomplete_tables, &mut proof, false, true);
+            truncated = true;
+        }
+    }
+    assert!(reordered, "actual edge permutes the receiver and key");
+    assert!(
+        depth,
+        "a transported key travels along a second actual edge"
+    );
+    assert!(
+        truncated,
+        "check closure after dropping an otherwise valid final update"
+    );
+
+    if let Some(path) = std::env::var_os("YULANG_TRANSITIVE_MEMBER_REPORT") {
+        std::fs::write(path, proof).unwrap();
+    }
+}
