@@ -15,6 +15,7 @@ rustfmt --edition 2024 --check tools/continuations/cps/main.rs
 tools/continuations/cps/run.sh test
 tools/continuations/cps/run.sh bench
 tools/continuations/cps/run.sh run tools/continuations/cps/examples/escape.yu
+tools/continuations/cps/run.sh run tools/continuations/cps/examples/reentry.yu
 tools/continuations/cps/run.sh source-bench
 ```
 
@@ -40,9 +41,15 @@ tools/continuations/cps/run.sh source-bench
   `Code::from_input` に渡す。グラフ単体を既存 VM に入力することはできない。
 - [保護の例](examples/protected.yu)では呼出側のコールバックの要求を内側の腕が捕捉できない。
   保護を付けた呼出しが現在の復帰経路に残っているかを探索中に判定する。
+- [呼び返し](examples/reentry.yu)では、関数を引数に渡すたびに境界を逆向きに渡り、
+  関数を結果に返すときに元の向きに渡る。[探索](crossing.rs)は呼出しごとに符号を数え、
+  対応する呼出しが残っている区間でのみ候補を除く。
+  [継続を別の関数に渡す例](examples/forward.yu)も同じ規則で処理する。
 - `source-bench` は検査と変換を先に済ませて両実行系を別々に計時する。
-  [ソースからの比較記録](../../../notes/verification/2026-12-21-cps-source.md)と
-  [差分テスト](source_tests.rs)に比較条件と対象範囲を示す。
+  六本をそれぞれ一回暖機し、五回の中央値と範囲を出す。
+  [初回の比較](../../../notes/verification/2026-12-21-cps-source.md)、
+  [呼び返しと継続の比較](../../../notes/verification/2026-12-21-cps-crossings.md)、
+  [ソースの検査](source_tests.rs)、[保護区間の検査](crossing_tests.rs)を参照。
 
 ## 呼出規約
 

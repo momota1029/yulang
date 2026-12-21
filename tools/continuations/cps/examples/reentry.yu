@@ -1,0 +1,5 @@
+act ask:
+    our get: () -> int
+our g h = catch (h (\j -> ask::get() * 10)):
+    ask::get(), k -> k 1000
+say (catch (g (\f -> f 0 + ask::get() * 10)): ask::get(), k2 -> k2 5)

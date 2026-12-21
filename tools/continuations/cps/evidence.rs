@@ -1,5 +1,6 @@
 //! The operation number picks a column. Merge that column with the
 //! protection boundaries, newest first. Positions belong to one caller.
+use super::crossing::{Crossing, Visibility};
 use super::route::Route;
 use super::slices::{Saved, Views};
 use super::{Boundary, Code, Frame, Job, Op, Permission, Stats, Stop, V};
@@ -59,7 +60,7 @@ impl Evidence<'_> {
                 let i = self.column(*slot)?;
                 Some(&mut self.handlers[i])
             }
-            Frame::Mask(_) | Frame::Shield(_) | Frame::Activation(_) => Some(&mut self.masks),
+            Frame::Mask(_) | Frame::Crossing(_) | Frame::Activation(_) => Some(&mut self.masks),
             _ => None,
         }
     }
@@ -172,19 +173,20 @@ impl<'a> Context<'a> {
 
     // Each source execution starts closed. A callable argument carries
     // its own dynamic activation, including when it is passed on again.
-    // Entering a resumption reinstalls the frames above the new shields.
+    // Entering a resumption reinstalls the frames above the new crossings.
     pub fn call(&mut self, mut f: V, mut arg: V, stats: &mut Stats) -> Result<Job, Stop> {
-        while let V::Protected(id, inner) = f {
-            self.push(Frame::Shield(id), stats);
+        while let V::Crossed(edge, inner) = f {
+            arg = arg.transported(edge.inverse());
+            self.push(Frame::Crossing(edge), stats);
             f = std::rc::Rc::unwrap_or_clone(inner);
         }
         match f {
             V::Closure(body, closure) => {
-                if matches!(arg, V::Closure(..) | V::Resume(..) | V::Protected(..)) {
+                if matches!(arg, V::Closure(..) | V::Resume(..) | V::Crossed(..)) {
                     let id = self.next_activation;
                     self.next_activation += 1;
                     self.push(Frame::Activation(id), stats);
-                    arg = V::Protected(id, std::rc::Rc::new(arg));
+                    arg = arg.transported(Crossing::Guard(id));
                 }
                 Ok(Job::Eval(body, closure.bind(Job::Ready(arg))))
             }
@@ -236,26 +238,19 @@ impl<'a> Context<'a> {
         end: usize,
     ) -> Result<usize, Weights> {
         let mut weights = Weights::new();
-        // Shields in an escaped continuation may have no matching
-        // activation here. Keep the nearest candidate provisionally.
-        // Discharge only intervals actually closed by an activation.
-        let mut shields = BTreeMap::new();
-        let mut best = None;
+        let mut visibility = Visibility::default();
         let mut visit = |i: usize, frame: &Frame| {
             stats.probes += 1;
             match frame {
                 Frame::Handler { slot: k, .. } if *k == slot && weights.is_empty() => {
-                    best.get_or_insert(i);
-                    shields.is_empty()
+                    visibility.offer(i)
                 }
-                Frame::Shield(id) => {
-                    shields.entry(*id).or_insert(i);
+                Frame::Crossing(edge) => {
+                    visibility.cross(*edge);
                     false
                 }
                 Frame::Activation(id) => {
-                    if let Some(upper) = shields.remove(id) {
-                        best = best.filter(|&pos| upper <= pos);
-                    }
+                    visibility.activate(*id);
                     false
                 }
                 Frame::Mask(pc) => {
@@ -312,6 +307,6 @@ impl<'a> Context<'a> {
                 visit(i, frame)
             });
         }
-        best.ok_or(weights)
+        visibility.select().ok_or(weights)
     }
 }

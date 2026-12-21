@@ -1,0 +1,9 @@
+act ask:
+    our get: () -> int
+our g h = catch (ask::get() + h 0):
+    ask::get(), k -> k
+    v -> \_ -> v
+our fire f = catch (f 1):
+    ask::get(), j -> j 1000
+my k = g (\i -> ask::get() * 100)
+say (catch (fire k): ask::get(), k2 -> k2 5)

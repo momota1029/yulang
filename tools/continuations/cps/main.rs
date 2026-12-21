@@ -1,5 +1,8 @@
 //! Selective CPS for checked bytecode and a restricted source dialect.
 //! The latter uses the standard Yulang front end and a separate Script oracle.
+mod crossing;
+#[cfg(test)]
+mod crossing_tests;
 #[cfg(test)]
 mod differential;
 mod evidence;
@@ -18,6 +21,7 @@ mod source_tests;
 #[cfg(test)]
 mod tests;
 
+use crossing::Crossing;
 use evidence::{Mode, Weights};
 use lower::{Code, Finish};
 use slices::Saved;
@@ -72,7 +76,7 @@ enum Job {
 #[derive(Clone)]
 enum V {
     Leaf(Word),
-    Protected(usize, Rc<V>),
+    Crossed(Crossing, Rc<V>),
     Closure(usize, Env),
     Resume(Saved),
     Pair(Rc<(V, V)>),
@@ -90,7 +94,7 @@ enum Frame {
     Restore(Saved),
     Mask(usize),
     Activation(usize),
-    Shield(usize),
+    Crossing(Crossing),
     Handler {
         slot: usize,
         ret: usize,

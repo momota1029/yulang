@@ -163,7 +163,11 @@ impl Code<'_> {
                 Ready(v) => match ctx.pop(stats) {
                     None => return Ok(v),
                     Some(Frame::Join(label, env)) => (label, env, v),
-                    Some(Frame::Mask(_) | Frame::Activation(_) | Frame::Shield(_)) => {
+                    Some(Frame::Crossing(edge)) => {
+                        focus = Ready(v.transported(edge));
+                        continue;
+                    }
+                    Some(Frame::Mask(_) | Frame::Activation(_)) => {
                         focus = Ready(v);
                         continue;
                     }

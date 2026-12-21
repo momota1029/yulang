@@ -91,4 +91,90 @@ theorem discharge_eq (upper : Nat) (seen : List Nat)
 theorem absent_eq (seen : List Nat) : discharge 0 seen.head? = seen.head? := by
   cases seen <;> simp [discharge]
 
+/-!
+For a re-entrant callback, the argument crosses each boundary in the
+opposite direction. The result crosses in the original direction.
+See also SignedCallback.call for the resolved higher-order semantics.
+Only the visibility computation for a given list of events is modeled here.
+-/
+namespace Signed
+
+def shift (state : Nat → Int) (i : Nat) (delta : Int) : Nat → Int :=
+  fun j => if i = j then state j + delta else state j
+
+theorem argument_result (state : Nat → Int) (i : Nat) (d : Int) :
+    shift (shift state i (-d)) i d = state := by
+  funext j
+  by_cases h : i = j <;> simp [shift, h] <;> omega
+
+theorem distinct (state : Nat → Int) {i j : Nat} (h : i ≠ j) (d : Int) :
+    shift (shift state i (-d)) j d i = state i - d := by
+  simp [shift, Ne.symm h]
+  omega
+
+-- Candidate numbers increase from the innermost handler outwards.
+-- A live activation confirms the half-open intervals during which its
+-- balance was nonzero. Absent activations contribute no intervals.
+abbrev Span := Nat × Nat
+
+def mark (s : Span) (ends : Nat → Nat) (i : Nat) : Nat :=
+  if s.1 = i then max s.2 (ends i) else ends i
+
+def marks (ss : List Span) : Nat → Nat :=
+  ss.foldr mark (fun _ => 0)
+
+def horizon (ends : Nat → Nat) : Nat → Nat
+  | 0 => ends 0
+  | j + 1 => max (horizon ends j) (ends (j + 1))
+
+private theorem lt_max (k a b : Nat) : k < max a b ↔ k < a ∨ k < b := by omega
+
+theorem marked (ss : List Span) (j k : Nat) :
+    k < marks ss j ↔ ∃ s ∈ ss, s.1 = j ∧ k < s.2 := by
+  induction ss with
+  | nil => simp [marks]
+  | cons s ss ih =>
+    change k < mark s (marks ss) j ↔ _
+    by_cases h : s.1 = j <;> simp [mark, h, lt_max, ih]
+
+theorem blocked (ss : List Span) (j k : Nat) :
+    k < horizon (marks ss) j ↔ ∃ s ∈ ss, s.1 ≤ j ∧ k < s.2 := by
+  induction j with
+  | zero => simp [horizon, marked]
+  | succ j ih =>
+    rw [horizon, lt_max, ih, marked]
+    constructor
+    · rintro (⟨s, hs, h, hk⟩ | ⟨s, hs, h, hk⟩) <;>
+        exact ⟨s, hs, by omega, hk⟩
+    · rintro ⟨s, hs, h, hk⟩
+      by_cases hl : s.1 ≤ j
+      · exact .inl ⟨s, hs, hl, hk⟩
+      · exact .inr ⟨s, hs, by omega, hk⟩
+
+theorem first_visible (ss : List Span) (candidates : List Nat) :
+    candidates.find? (fun i => decide (horizon (marks ss) i ≤ i)) =
+    candidates.find? (fun i => !(ss.any fun s => decide (s.1 ≤ i ∧ i < s.2))) := by
+  congr 1
+  funext i
+  apply Bool.eq_iff_iff.mpr
+  simp [← Nat.not_lt, blocked]
+
+-- Between two handlers only the end of a nonzero interval can improve
+-- visibility. If no such interval ends, deleting the second candidate
+-- preserves the first answer for every resolution of the live scopes.
+theorem dominated (ss : List Span) (i j : Nat) (tail : List Nat)
+    (order : i ≤ j)
+    (noEnd : ∀ s ∈ ss, i < s.2 → j < s.2) :
+    let accept := fun k => decide (horizon (marks ss) k ≤ k)
+    (i :: j :: tail).find? accept = (i :: tail).find? accept := by
+  dsimp
+  by_cases h : horizon (marks ss) i ≤ i
+  · simp [h]
+  · obtain ⟨s, hs, lo, hi⟩ := (blocked ss i i).mp (Nat.lt_of_not_ge h)
+    have hn : ¬horizon (marks ss) j ≤ j := Nat.not_le.mpr
+      ((blocked ss j j).mpr ⟨s, hs, Nat.le_trans lo order, noEnd s hs hi⟩)
+    simp [h, hn]
+
+end Signed
+
 end Yulang.SourceCalls

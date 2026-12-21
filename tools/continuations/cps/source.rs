@@ -97,20 +97,23 @@ pub fn bench() -> Result<(), String> {
     use std::{hint::black_box, time::Instant};
     use yu_core::effect::nominal::syntax::Prelude;
     const BATCH: usize = 2_000;
+    const SAMPLES: usize = 5;
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
     for (name, text, expected) in [
         ("escape", include_str!("examples/escape.yu"), "701\n802\n"),
         ("multishot", include_str!("examples/multishot.yu"), "27\n"),
         ("protected", include_str!("examples/protected.yu"), "501\n"),
+        ("forward", include_str!("examples/forward.yu"), "501\n"),
+        ("reentry", include_str!("examples/reentry.yu"), "10050\n"),
         ("payload", include_str!("examples/payload.yu"), "12\n"),
     ] {
         let (script, input) = lib
             .compile_cps_input(text.into())
             .map_err(|e| format!("{e:?}"))?;
         let code = Code::from_input(&input, true);
-        let mut samples = [[0.0; 3]; 2];
+        let mut samples = [[0.0; SAMPLES]; 2];
         println!("{name} cells={} batch={BATCH}", code.source.len());
-        for round in 0..=3 {
+        for round in 0..=SAMPLES {
             for i in [round % 2, 1 - round % 2] {
                 let start = Instant::now();
                 for _ in 0..BATCH {
@@ -132,7 +135,7 @@ pub fn bench() -> Result<(), String> {
         }
         for (label, mut times) in ["script", "adaptive"].into_iter().zip(samples) {
             times.sort_unstable_by(f64::total_cmp);
-            let [lo, mid, hi] = times;
+            let (lo, mid, hi) = (times[0], times[SAMPLES / 2], times[SAMPLES - 1]);
             println!("  {label} {mid:.1} [{lo:.1}, {hi:.1}] ns");
         }
     }

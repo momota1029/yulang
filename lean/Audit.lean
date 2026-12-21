@@ -1723,6 +1723,12 @@ run_cmd do
 #print axioms Yulang.SourceCalls.strict_call
 #print axioms Yulang.SourceCalls.discharge_eq
 #print axioms Yulang.SourceCalls.absent_eq
+#print axioms Yulang.SourceCalls.Signed.argument_result
+#print axioms Yulang.SourceCalls.Signed.distinct
+#print axioms Yulang.SourceCalls.Signed.marked
+#print axioms Yulang.SourceCalls.Signed.blocked
+#print axioms Yulang.SourceCalls.Signed.first_visible
+#print axioms Yulang.SourceCalls.Signed.dominated
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside

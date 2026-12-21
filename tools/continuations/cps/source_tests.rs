@@ -183,52 +183,110 @@ say (catch (catch (choose::first() * 10 + choose::second()): choose::second(), k
     );
 }
 
-// Independently mark every hidden interval on the logical stack. Include
-// stale shields, repeated activation identities and crossing intervals.
 #[test]
-fn provisional_choice_agrees_with_marking_complete_intervals() {
-    use super::{Env, Frame, Op, Saved, Term, V, Word, evidence::Context, route::Route};
-    let term = Term::new(vec![Op::Lit(Word::Unit), Op::Request((0, 0), 0)]).unwrap();
-    let code = Code::lower(&term, true);
-    for mut n in 0..5usize.pow(6) {
-        let frames: [Frame; 6] = std::array::from_fn(|_| {
-            let tag = n % 5;
-            n /= 5;
-            match tag {
-                0 => Frame::Handler {
-                    slot: 0,
-                    ret: 0,
-                    arm: 0,
-                    env: Env::default(),
-                },
-                1 | 2 => Frame::Shield(tag - 1),
-                _ => Frame::Activation(tag - 3),
-            }
-        });
-        let mut hidden = [false; 6];
-        for (top, frame) in frames.iter().enumerate() {
-            if let Frame::Shield(id) = frame
-                && let Some(base) = frames[..top]
-                    .iter()
-                    .rposition(|f| matches!(f, Frame::Activation(i) if i == id))
-            {
-                hidden[base..top].fill(true);
-            }
-        }
-        let expected = (0..frames.len())
-            .rev()
-            .find(|&i| !hidden[i] && matches!(frames[i], Frame::Handler { .. }));
-        let saved = Saved::Flat(frames.into());
-        for mode in [Mode::Scan, Mode::JumpIndex, Mode::Slices] {
-            let mut ctx = Context::new(&code, mode);
-            let mut stats = Stats::default();
-            ctx.invoke(&saved, V::Leaf(Word::Unit), &mut stats);
-            assert_eq!(
-                ctx.find(&code, 0, Route::Outer(0), &mut stats).ok(),
-                expected
-            );
-        }
-    }
+fn opposite_crossings_restore_the_callback_owner() {
+    check(include_str!("examples/reentry.yu"), b"10050\n", 2, 2);
+    check(
+        include_str!("examples/reentry.yu")
+            .replace("f 0 + ask::get() * 10", "ask::get() * 10 + f 0")
+            .as_str(),
+        b"10050\n",
+        2,
+        2,
+    );
+}
+
+#[test]
+fn a_resumer_passed_to_a_higher_order_function_keeps_its_caller() {
+    check(include_str!("examples/forward.yu"), b"501\n", 2, 2);
+}
+
+#[test]
+fn forwarding_before_the_initial_call_returns() {
+    check(
+        r"act ask:
+    our get: () -> int
+our fire f = catch (f 1):
+    ask::get(), j -> j 1000
+our g h = catch (ask::get() + h 0):
+    ask::get(), k -> fire k
+say (catch (g (\i -> ask::get() * 100)): ask::get(), k2 -> k2 5)",
+        b"501\n",
+        2,
+        2,
+    );
+}
+
+#[test]
+fn both_shots_reenter_the_original_owner() {
+    check(
+        r"act ask:
+    our get: () -> int
+our g h = catch (h (\j -> ask::get() * 10)):
+    ask::get(), k -> k 1000 + k 2
+say (catch (g (\f -> f 0)): ask::get(), k2 -> k2 5)",
+        b"10020\n",
+        1,
+        2,
+    );
+}
+
+#[test]
+fn an_inner_handler_answers_only_its_own_request() {
+    check(
+        r"act ask:
+    our get: () -> int
+our g h = catch (h (\j -> ask::get() * 10)):
+    ask::get(), k -> k 1000
+say (catch (g (\f -> (catch (ask::get() + f 0): ask::get(), k -> k 7) + ask::get() * 10)): ask::get(), k2 -> k2 5)",
+        b"10057\n",
+        3,
+        3,
+    );
+}
+
+#[test]
+fn a_callable_result_crosses_in_the_original_direction() {
+    check(
+        r"act ask:
+    our get: () -> int
+our g h = catch ((h 0) 0):
+    ask::get(), k -> k 1000
+say (catch (g (\x -> \j -> ask::get())): ask::get(), k2 -> k2 5)",
+        b"5\n",
+        1,
+        1,
+    );
+}
+
+#[test]
+fn returning_the_same_callback_cancels_the_inverse_crossing() {
+    check(
+        r"act ask:
+    our get: () -> int
+our g h = catch ((h (\j -> ask::get())) 0):
+    ask::get(), k -> k 1000
+say (catch (g (\x -> x)): ask::get(), k2 -> k2 5)",
+        b"1000\n",
+        1,
+        1,
+    );
+}
+
+#[test]
+fn another_higher_order_call_keeps_the_older_protection() {
+    check(
+        r"act ask:
+    our get: () -> int
+our g h = catch (h (\j -> ask::get() * 10)):
+    ask::get(), k -> k 1000
+our bounce f = catch (f 0):
+    ask::get(), k -> k 41
+say (catch (g (\f -> bounce f + ask::get() * 10)): ask::get(), k2 -> k2 5)",
+        b"10050\n",
+        2,
+        2,
+    );
 }
 
 #[test]
