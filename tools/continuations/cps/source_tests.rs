@@ -38,6 +38,16 @@ fn check(text: &str, expected: &[u8], captures: usize, resumes: usize) {
 }
 
 #[test]
+fn unit_as_output_is_distinct_from_the_end_of_the_output_sequence() {
+    check(
+        "my x = ()\nsay x\nsay (if true: () else: x)\nsay 4",
+        b"()\n()\n4\n",
+        0,
+        0,
+    );
+}
+
+#[test]
 fn escaped_continuation_returns_to_each_caller() {
     check(include_str!("examples/escape.yu"), b"701\n802\n", 3, 4);
 }

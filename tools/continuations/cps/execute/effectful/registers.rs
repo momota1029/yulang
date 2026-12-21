@@ -1,7 +1,6 @@
 //! Register returns contain no handlers. Store them in pop order and
 //! allocate only for the fresh prefix on recapture.
-use super::{Pending, Return, Scalar, Stats};
-use crate::elide::known::Path;
+use super::{Path, Pending, Return, Scalar, Stats};
 use std::rc::Rc;
 
 const WIDTH: usize = 4;
@@ -100,14 +99,14 @@ impl Registers {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
+    use super::super::super::super::{
         Code, Frame, Mode,
         Op::*,
         Saved, Stop, Term, V, Word,
         evidence::Context,
         fixtures::{A, B, num},
     };
+    use super::*;
     use yu_core::effect::nominal::syntax::script::cps::{Input, Primitive};
 
     fn registers(saved: &Saved) -> &Rc<Registers> {

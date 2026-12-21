@@ -1,6 +1,14 @@
 //! Execute a checked Yulang source file with the standard prelude.
 #[path = "../../native/allocator.rs"]
 mod allocator;
+#[cfg(feature = "cps-experiment")]
+// The harness tests and benchmarks the other lowering and dispatch modes.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only Adaptive + Multi in the CLI")
+)]
+#[path = "../../../../tools/continuations/cps/engine.rs"]
+mod cps;
 #[cfg(feature = "pdf")]
 #[path = "../../examples/math_pdf/cli.rs"]
 mod pdf;
@@ -157,6 +165,7 @@ fn run() -> Result<ExitCode, String> {
         println!("{count} items, source and draft match, review pending");
         return Ok(ExitCode::SUCCESS);
     }
+    let mut experimental_cps = false;
     let mut script_args = Vec::new();
     let mode = match args.as_slice().first().map(String::as_str) {
         Some("check" | "test" | "run") => args.next(),
@@ -179,6 +188,7 @@ fn run() -> Result<ExitCode, String> {
                         script_args.extend(args);
                         break;
                     }
+                    "--experimental-cps" if !experimental_cps => experimental_cps = true,
                     "--print-roots" if !print => print = true,
                     "-o" if output.is_none() => {
                         output = Some(
@@ -239,6 +249,20 @@ fn run() -> Result<ExitCode, String> {
             }
         }
         _ => return Err(usage.into()),
+    }
+    if experimental_cps {
+        if !cfg!(feature = "cps-experiment") {
+            return Err(
+                "--experimental-cps requires a yulang build with --features cps-experiment".into(),
+            );
+        }
+        if host.is_some() || depth.is_some() || output.is_some() || print || !script_args.is_empty()
+        {
+            return Err(
+                "usage: yulang run --experimental-cps [FILE | - | -e SOURCE | --eval SOURCE]"
+                    .into(),
+            );
+        }
     }
     let host = host.unwrap_or_default();
     if output.is_some() && (host != Host::Native || path.as_deref().is_none_or(|s| s == "-")) {
@@ -324,6 +348,27 @@ fn run() -> Result<ExitCode, String> {
         if abbreviated {
             eprintln!("hint: use `yulang check --types-full` to expand `...`");
         }
+        return Ok(ExitCode::SUCCESS);
+    }
+    #[cfg(feature = "cps-experiment")]
+    if experimental_cps {
+        use std::io::Write;
+        use yu_core::effect::nominal::syntax::script::cps::Error;
+
+        let (_, input) = prelude.compile_cps_input_at(text.clone(), file).map_err(|e| match e {
+            Error::Script(d) => diagnostic(d),
+            Error::OutsideSubset(d) => format!(
+                "{}:{:?}: outside the experimental CPS subset ({:?})\nhint: run without --experimental-cps",
+                source.display(), d.range, d.cause
+            ),
+        })?;
+        // Publish only a complete sequence of scalar outputs. Do not
+        // interpret a failed evaluation as permission to re-run a script.
+        let bytes = cps::evaluate(&input).map_err(|e| format!("{}: {e}", source.display()))?;
+        io::stdout()
+            .lock()
+            .write_all(&bytes)
+            .map_err(|e| format!("stdout: {e}"))?;
         return Ok(ExitCode::SUCCESS);
     }
     let depth = depth.unwrap_or(65_536);

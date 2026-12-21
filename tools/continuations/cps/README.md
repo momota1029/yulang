@@ -2,16 +2,40 @@
 
 実験用の処理系。ソースを読み取って標準の Script と比較する入口と、検査済みの [Term](../../../crates/yu-core/src/effect/bytecode.rs)
 一つから入口と復帰ラベルを作り、[既存 VM](../../../crates/yu-core/src/effect/bytecode/machine.rs)
-と同じ入力で比較する入口がある。通常の `yulang` コマンドからは呼び出さない。
+と同じ入力で比較する入口がある。実験用にビルドした `yulang` からも選択できる。
 
-## 実行
+## CLI から実行する
+
+リポジトリのルートで次のコマンドを実行する。結果は順に `8182` と `42` になる。
+
+```sh
+cargo build --locked --release -p yu-core --features cps-experiment --bin yulang
+target/release/yulang run --experimental-cps tools/continuations/cps/examples/multi-fold.yu
+target/release/yulang run --experimental-cps -e 'say (6 * 7)'
+```
+
+`CARGO_TARGET_DIR` を設定している場合は `target` をそのディレクトリに置き換える。
+`-` で標準入力、`-e` または `--eval` で文字列を渡せる。
+オプションを外すと同じバイナリで標準の実行経路を使える。
+通常のビルドでは `--experimental-cps` に必要な feature を診断する。
+
+[CLI](../../../crates/yu-core/src/bin/yulang.rs) はソース全体の検査後、
+[共有の実行器](engine.rs) で `Multi` と `Adaptive` を使い、一度だけ実行する。
+末尾の `say` の値は整数、真偽値、`()` に対応する。全出力を組み立ててから標準出力へ書く。
+対象外の構文は位置とともに報告する。失敗時に通常の実行経路で再実行することはない。
+`--depth`、`--host`、`--print-roots`、`-o`、スクリプト引数との併用はできない。
+試作の実行には 1,000,000 ステップの上限がある。
+[CLI の回帰テスト](../../../crates/yu-core/tests/cli_cps.rs)と
+[統合時の検査](../../../notes/verification/2026-12-21-cps-cli.md)を参照。
+
+## 比較ツールを実行する
 
 リポジトリのルートで実行する。依存ライブラリを初めて取得する場合は
 `cargo fetch --locked` を先に実行する。`run.sh` はオフラインで `yu-core` をビルドし、
 そのライブラリに対して試作をコンパイルする。生成物は `CARGO_TARGET_DIR` に置く。
 
 ```sh
-rustfmt --edition 2024 --check tools/continuations/cps/main.rs
+rustfmt --edition 2024 --check tools/continuations/cps/main.rs tools/continuations/cps/engine.rs
 tools/continuations/cps/run.sh test
 tools/continuations/cps/run.sh bench
 tools/continuations/cps/run.sh run tools/continuations/cps/examples/escape.yu
@@ -33,7 +57,7 @@ tools/continuations/cps/run.sh multi-bench
 
 ## ソースの検査と実行
 
-`run FILE.yu` は [標準のフロントエンド](../../../crates/yu-core/src/effect/nominal/syntax/script/cps.rs)
+`run.sh run FILE.yu` は [標準のフロントエンド](../../../crates/yu-core/src/effect/nominal/syntax/script/cps.rs)
 で検査し、同じ構文木から試作用の式のグラフを作る。`cps-experiment` feature を使う。
 [実行器](source.rs)は試作の結果と `Script` のメモリ内出力をバイト単位で照合し、
 一致したときだけ試作側の出力を返す。[escape.yu](examples/escape.yu) は `701`、`802` の二行になる。

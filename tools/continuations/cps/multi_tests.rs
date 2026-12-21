@@ -131,7 +131,7 @@ act b:
 our run f = f 1
 my ab n = a::get() * 10 + b::get() + n
 my ba n = b::get() * 10 + a::get() + n
-say (catch (catch (catch (catch (catch (run (if pick::flag(): ab else: ba)):
+say (catch (catch (catch (catch (catch run (if pick::flag(): ab else: ba):
     b::get(), j -> j 4): a::get(), j -> j 2):
     pick::flag(), k -> k true * 100 + k false):
     a::get(), unused -> 0): b::get(), unused -> 0)";

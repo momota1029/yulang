@@ -1,8 +1,8 @@
 //! Compile bounded scalar computations to a shared first-order graph. The key
 //! for a body is its lexical lambda and an optional known callback. No
 //! scalar value enters the key. Unresolved sites keep their original evaluator.
+use super::super::{Primitive, Value, Word, lower::Join};
 use super::{Binding, Block, Entry, Op, direct::Summary};
-use crate::{Primitive, Value, Word, lower::Join};
 
 mod selection;
 use selection::Table;
@@ -76,7 +76,7 @@ impl Plan {
         blocks: &[Block],
         refs: &[Binding],
         summaries: &[Option<Summary>],
-        choices: Option<(&mut [Join], crate::lower::Analysis)>,
+        choices: Option<(&mut [Join], super::super::lower::Analysis)>,
     ) -> Self {
         let n = source.len();
         let mut plan = Self {

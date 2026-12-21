@@ -2,15 +2,14 @@
 //! materializes return frames. Saved evidence names relative positions
 //! inside the retained prefix, never a handler from the old caller.
 mod registers;
+use super::super::{
+    Primitive,
+    elide::known::{Node, Operand, Path},
+    route::Route,
+};
 use super::{
     Action, Code, Context, Frame, Job, Stats, Stop, V,
     scalar::{Fault, Scalar},
-};
-use crate::elide::known::Path;
-use crate::{
-    Primitive,
-    elide::known::{Node, Operand},
-    route::Route,
 };
 use registers::Reader;
 pub(crate) use registers::Registers;

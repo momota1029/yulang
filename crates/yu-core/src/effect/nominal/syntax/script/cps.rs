@@ -43,12 +43,22 @@ impl Prelude {
     /// Run the standard front end once, then translate the very same tree.
     /// Keep the Script as an independent oracle for the experimental tool.
     pub fn compile_cps_input(&self, text: Arc<str>) -> Result<(Script, Input), Error> {
+        self.compile_cps_input_at(text, None)
+    }
+
+    /// Resolve imports and report diagnostics relative to the CLI entry.
+    /// Check the whole script before admitting any CPS execution.
+    pub fn compile_cps_input_at(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+    ) -> Result<(Script, Input), Error> {
         let surface = self.surface(text.clone()).map_err(Error::Script)?;
         let root = surface.root.clone();
         let script = self
             .compile_reporting(
                 surface,
-                Entry::new(None, Some(&text)),
+                Entry::new(file, Some(&text)),
                 false,
                 None,
                 None,

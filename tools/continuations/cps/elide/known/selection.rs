@@ -1,11 +1,11 @@
 //! Bound the possible lambda identities of a strict conditional. Only the
 //! finished operand values choose a row, including after a resumption.
-use super::{Compiler, Entry, Join, Op, Operand, Plan, Site, Summary, VERSIONS_PER_LAMBDA};
-use crate::{
+use super::super::super::{
     V,
     lower::{Action, Analysis, DIRECT_LIMIT, Finish},
     route::Route,
 };
+use super::{Compiler, Entry, Join, Op, Operand, Plan, Site, Summary, VERSIONS_PER_LAMBDA};
 
 pub(super) struct Table(Vec<Row>);
 

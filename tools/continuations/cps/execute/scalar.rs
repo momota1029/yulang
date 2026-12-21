@@ -1,7 +1,7 @@
 //! The direct evaluator and the pending frames of a sending body share
 //! scalar registers. Only the direct evaluator excludes suspension.
-use crate::{
-    Code, Op, Stop, V, Value, Word,
+use super::super::{
+    Code, Op, Primitive, Stop, V, Value, Word,
     elide::known::{Node, Operand},
     source,
 };
@@ -95,7 +95,7 @@ impl Code<'_> {
 
 impl Scalar {
     #[inline]
-    pub(super) fn binary(op: crate::Primitive, a: Self, b: Self) -> Result<Self, Fault> {
+    pub(super) fn binary(op: Primitive, a: Self, b: Self) -> Result<Self, Fault> {
         if let (Scalar::Small(x), Scalar::Small(y)) = (&a, &b)
             && let Some(result) = source::checked(op, *x, *y)
         {
@@ -109,7 +109,7 @@ impl Scalar {
     }
 
     #[cold]
-    fn general(op: crate::Primitive, a: Self, b: Self) -> Result<Self, Fault> {
+    fn general(op: Primitive, a: Self, b: Self) -> Result<Self, Fault> {
         let v = source::general(op, a.unpack(), b.unpack()).map_err(|_| Fault::Stuck)?;
         Scalar::pack(v).ok_or(Fault::Stuck)
     }

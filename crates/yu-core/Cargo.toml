@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [features]
-# Checked syntax input for the standalone continuation experiment.
+# Checked source adapter and opt-in CLI for selective CPS.
 cps-experiment = ["syntax"]
 syntax = ["dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc", "dep:tempfile"]
 pdf = ["dep:sha2", "dep:yumark-editor", "dep:hypher", "dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:png", "dep:zune-jpeg", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:zip"]
