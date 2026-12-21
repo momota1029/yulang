@@ -1,4 +1,5 @@
 import Yulang.MultiEvidence
+import Yulang.PartialEvaluation
 
 /-!
 Register calls and shallow handlers in the independent source machine.
@@ -276,5 +277,47 @@ theorem block_resume (step : β → α → β) (init acc : β) (xs : List α) (d
   rw [← completed, ← List.foldl_append, List.take_append_drop]
 
 end Blocks
+
+section Callbacks
+
+open UnifiedInference.PartialEvaluation (Trace thenDo done stop)
+
+variable {n : Nat} {Key Atom A B C : Type}
+
+-- Numeric views on a callback change only its ordinary result. In
+-- particular, applying the view never invokes a suspended callback.
+def onReturn (view : A → B) (body : Trace n Key Atom A) : Trace n Key Atom B :=
+  thenDo body (fun x => done (view x))
+
+theorem resume_view (view : A → B) (key : Directed.Occurrence n Key)
+    (v : Atom) (k : Atom → Trace n Key Atom A) :
+    onReturn view (.request key v k) =
+      .request key v (fun reply => onReturn view (k reply)) := by
+  rfl
+
+theorem cut_view (view : A → B) :
+    onReturn view (stop : Trace n Key Atom A) = stop := by
+  rfl
+
+theorem compose_view (f : A → B) (g : B → C) (body : Trace n Key Atom A) :
+    onReturn g (onReturn f body) = onReturn (g ∘ f) body := by
+  induction body with
+  | pure o => cases o <;> rfl
+  | request key v k ih =>
+    rw [resume_view, resume_view, resume_view]
+    exact congrArg (Directed.Computation.request key v) (funext ih)
+
+-- A strict argument travels contravariantly. Every resumed return
+-- travels covariantly, including a result that is itself a function.
+def adapt {D : Type} (arg : A → B) (result : C → D) (call : B → Trace n Key Atom C) :=
+  fun x => onReturn result (call (arg x))
+
+theorem compose_adapter {D E F : Type} (f : A → B) (g : B → C)
+    (h : D → E) (j : E → F) (call : C → Trace n Key Atom D) :
+    adapt f j (adapt g h call) = adapt (g ∘ f) (j ∘ h) call := by
+  funext x
+  exact compose_view h j (call (g (f x)))
+
+end Callbacks
 
 end Yulang.RegisterCalls
