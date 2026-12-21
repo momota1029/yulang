@@ -1,5 +1,5 @@
-//! A specialized call can only transfer a scalar or fail locally. Keep
-//! closures, saved continuations and requests out of its calling convention.
+//! The direct evaluator and the pending frames of a sending body share
+//! scalar registers. Only the direct evaluator excludes suspension.
 use crate::{
     Code, Op, Stop, V, Value, Word,
     elide::known::{Node, Operand},
@@ -8,47 +8,51 @@ use crate::{
 use std::rc::Rc;
 
 #[derive(Clone)]
-enum Scalar {
+pub(crate) enum Scalar {
     Small(i64),
     Bit(bool),
     Unit,
     Wide(Rc<Word>),
 }
 
-enum Fault {
+pub(super) enum Fault {
     Fuel,
     Stuck,
 }
 
-impl Code<'_> {
-    pub(super) fn selected(&self, entry: Operand, arg: V, fuel: &mut usize) -> Result<V, Stop> {
-        let value = match arg {
-            V::Closure(..) => V::Leaf(Word::Unit),
-            scalar => scalar,
-        };
-        self.specialized(entry, value, fuel)
+impl From<Fault> for Stop {
+    fn from(fault: Fault) -> Self {
+        match fault {
+            Fault::Fuel => Stop::Fuel,
+            Fault::Stuck => Stop::Stuck,
+        }
     }
+}
 
+impl Code<'_> {
     pub(super) fn specialized(&self, pc: Operand, value: V, fuel: &mut usize) -> Result<V, Stop> {
         let param = Scalar::pack(value).ok_or(Stop::Stuck)?;
         self.scalar(pc, &param, fuel)
             .map(Scalar::unpack)
-            .map_err(|e| match e {
-                Fault::Fuel => Stop::Fuel,
-                Fault::Stuck => Stop::Stuck,
-            })
+            .map_err(Stop::from)
     }
 
     // The direct depth bound includes nested bodies and forwarded calls.
     // Shared nodes still run on every invocation, with a fresh parameter.
     #[inline(always)]
-    fn scalar(&self, src: Operand, param: &Scalar, fuel: &mut usize) -> Result<Scalar, Fault> {
+    pub(super) fn scalar(
+        &self,
+        src: Operand,
+        param: &Scalar,
+        fuel: &mut usize,
+    ) -> Result<Scalar, Fault> {
         *fuel = fuel.checked_sub(1).ok_or(Fault::Fuel)?;
         match src {
             Operand::Small(n) => Ok(Scalar::Small(n)),
             Operand::Literal(i) => self.literal(i),
             Operand::Param => Ok(param.clone()),
             Operand::Expr(i) => self.instruction(i, param, fuel),
+            Operand::Suspend(_) => unreachable!("missing continuation"),
         }
     }
 
@@ -57,16 +61,7 @@ impl Code<'_> {
             Node::Binary(op, x, y) => {
                 let a = self.scalar(x, param, fuel)?;
                 let b = self.scalar(y, param, fuel)?;
-                if let (Scalar::Small(x), Scalar::Small(y)) = (&a, &b)
-                    && let Some(result) = source::checked(op, *x, *y)
-                {
-                    match result {
-                        source::Checked::Num(n) => Scalar::Small(n),
-                        source::Checked::Bit(b) => Scalar::Bit(b),
-                    }
-                } else {
-                    Scalar::general(op, a, b)?
-                }
+                Scalar::binary(op, a, b)?
             }
             Node::Branch(c, x, y) => {
                 let test = self.scalar(c, param, fuel)?;
@@ -85,6 +80,7 @@ impl Code<'_> {
                 self.scalar(body, &v, fuel)?
             }
             Node::Enter(body) => self.scalar(body, &Scalar::Unit, fuel)?,
+            Node::Send { .. } => unreachable!("send in a direct region"),
         })
     }
 
@@ -98,13 +94,27 @@ impl Code<'_> {
 }
 
 impl Scalar {
+    #[inline]
+    pub(super) fn binary(op: crate::Primitive, a: Self, b: Self) -> Result<Self, Fault> {
+        if let (Scalar::Small(x), Scalar::Small(y)) = (&a, &b)
+            && let Some(result) = source::checked(op, *x, *y)
+        {
+            Ok(match result {
+                source::Checked::Num(n) => Scalar::Small(n),
+                source::Checked::Bit(b) => Scalar::Bit(b),
+            })
+        } else {
+            Scalar::general(op, a, b)
+        }
+    }
+
     #[cold]
     fn general(op: crate::Primitive, a: Self, b: Self) -> Result<Self, Fault> {
         let v = source::general(op, a.unpack(), b.unpack()).map_err(|_| Fault::Stuck)?;
         Scalar::pack(v).ok_or(Fault::Stuck)
     }
 
-    fn pack(value: V) -> Option<Self> {
+    pub(super) fn pack(value: V) -> Option<Self> {
         Some(match value {
             V::Small(n) => Self::Small(n),
             V::Leaf(Word::Scalar(Value::Bit(b))) => Self::Bit(b),
@@ -114,7 +124,7 @@ impl Scalar {
         })
     }
 
-    fn unpack(self) -> V {
+    pub(super) fn unpack(self) -> V {
         match self {
             Self::Small(n) => V::Small(n),
             Self::Bit(b) => V::Leaf(Word::Scalar(Value::Bit(b))),

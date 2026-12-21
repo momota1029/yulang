@@ -4,6 +4,7 @@ use super::{Compiler, Entry, Join, Op, Operand, Plan, Site, Summary, VERSIONS_PE
 use crate::{
     V,
     lower::{Action, DIRECT_LIMIT, Finish},
+    route::Route,
 };
 
 pub(super) struct Table(Vec<Row>);
@@ -11,7 +12,17 @@ pub(super) struct Table(Vec<Row>);
 struct Row {
     function: usize,
     callback: Option<usize>,
-    entry: Operand,
+    entry: Target,
+}
+
+#[derive(Clone, Copy)]
+pub enum Target {
+    Direct(Operand),
+    Effectful {
+        body: Operand,
+        slot: usize,
+        route: Route,
+    },
 }
 
 impl Plan {
@@ -22,7 +33,17 @@ impl Plan {
         )
     }
 
-    pub fn selected(&self, table: usize, f: &V, x: &V) -> Option<Operand> {
+    // Link the first send at the call site. Different callers can share
+    // the instruction graph, but not the caller's evidence.
+    pub fn link(&mut self, table: usize, mut resolve: impl FnMut(usize) -> Route) {
+        for row in &mut self.tables[table].0 {
+            if let Target::Effectful { slot, route, .. } = &mut row.entry {
+                *route = resolve(*slot);
+            }
+        }
+    }
+
+    pub fn selected(&self, table: usize, f: &V, x: &V) -> Option<Target> {
         let V::Closure(function, _) = f else {
             return None;
         };
@@ -45,14 +66,16 @@ pub(super) struct Pending {
     ranges: Vec<std::ops::Range<usize>>,
     targets: Vec<usize>,
     calls: Vec<usize>,
+    effects: bool,
 }
 
 impl Pending {
-    pub(super) fn new(len: usize) -> Self {
+    pub(super) fn new(len: usize, effects: bool) -> Self {
         Self {
             ranges: vec![0..0; len],
             targets: Vec::new(),
             calls: Vec::new(),
+            effects,
         }
     }
 
@@ -73,7 +96,11 @@ impl Pending {
             }
             Op::App(f, x)
                 if !self.ranges[c.origins[f]].is_empty()
-                    || !self.ranges[c.origins[x]].is_empty() =>
+                    || !self.ranges[c.origins[x]].is_empty()
+                    || (self.effects
+                        && matches!(c.blocks[pc].entry, Entry::Then { .. })
+                        && c.lambda(f).is_some()
+                        && c.lambda(x).is_some()) =>
             {
                 self.calls.push(pc)
             }
@@ -116,6 +143,7 @@ impl Compiler<'_> {
             let Op::App(f, x) = self.source[pc] else {
                 unreachable!()
             };
+            let allow_send = pending.effects && matches!(self.blocks[pc].entry, Entry::Then { .. });
             let scalar = summaries[x].is_some_and(Summary::is_scalar);
             let mut rows = Vec::new();
             let mut attempts = 0;
@@ -126,7 +154,7 @@ impl Compiler<'_> {
                         break 'pairs;
                     }
                     attempts += 1;
-                    if let Some(row) = self.row(summaries, id, cb) {
+                    if let Some(row) = self.row(summaries, id, cb, allow_send) {
                         rows.push(row);
                     }
                 }
@@ -154,14 +182,35 @@ impl Compiler<'_> {
         }
     }
 
-    fn row(&mut self, summaries: &[Option<Summary>], id: usize, cb: Option<usize>) -> Option<Row> {
+    fn row(
+        &mut self,
+        summaries: &[Option<Summary>],
+        id: usize,
+        cb: Option<usize>,
+        allow_send: bool,
+    ) -> Option<Row> {
         let callback = match cb {
             Some(i) => Some(summaries[i]?),
             None => None,
         };
-        if summaries[id]?.selected_height(callback)? > DIRECT_LIMIT {
+        let (depth, sends) = summaries[id]?.selected_call(callback)?;
+        if depth > DIRECT_LIMIT {
             return None;
         }
+        let entry = if sends == 0 {
+            Target::Direct(self.body(id, cb)?)
+        } else {
+            // The last bit aliases all larger keys. It cannot name an operation.
+            let slot = sends.trailing_zeros() as usize;
+            if !allow_send || sends.count_ones() != 1 || slot >= super::super::OVERFLOW {
+                return None;
+            }
+            Target::Effectful {
+                body: self.body(id, cb)?,
+                slot,
+                route: Route::Outer(0),
+            }
+        };
         let body = |i: usize| match self.source[i] {
             Op::Lam(body) => body,
             _ => unreachable!(),
@@ -169,7 +218,7 @@ impl Compiler<'_> {
         Some(Row {
             function: body(id),
             callback: cb.map(body),
-            entry: self.body(id, cb)?,
+            entry,
         })
     }
 }

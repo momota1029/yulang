@@ -27,6 +27,7 @@ pub fn plan(
     let calls = selective && analysis != Analysis::Boundaries;
     let mut has_direct_call = false;
     let mut has_choice = false;
+    let mut has_sending_call = false;
     let refs = resolve(source, blocks);
     let mut facts = Vec::with_capacity(source.len());
     let mut summaries = calls.then(|| Vec::with_capacity(source.len()));
@@ -46,6 +47,9 @@ pub fn plan(
                 &mut kept,
                 summary.and_then(direct::Summary::direct_height),
             );
+            has_sending_call |= analysis == Analysis::Effectful
+                && matches!(*op, Op::App(_, arg) if matches!(facts[arg].value, Value::Function{..}))
+                && summary.is_some_and(direct::Summary::may_send);
             has_choice |=
                 matches!(op, Op::Branch(..)) && matches!(fact.value, Value::Function { .. });
             has_direct_call |=
@@ -55,10 +59,23 @@ pub fn plan(
     }
     if let Some(summaries) = summaries {
         joins.truncate(kept);
-        let choices = analysis == Analysis::Selected && has_choice;
-        if choices || (has_direct_call && matches!(analysis, Analysis::Known | Analysis::Selected))
+        let effects = analysis == Analysis::Effectful;
+        let choices =
+            has_sending_call || (has_choice && (effects || analysis == Analysis::Selected));
+        if choices
+            || (has_direct_call
+                && matches!(
+                    analysis,
+                    Analysis::Known | Analysis::Selected | Analysis::Effectful
+                ))
         {
-            return known::Plan::build(source, blocks, &refs, &summaries, choices.then_some(joins));
+            return known::Plan::build(
+                source,
+                blocks,
+                &refs,
+                &summaries,
+                choices.then_some((joins, effects)),
+            );
         }
     }
     known::Plan::default()

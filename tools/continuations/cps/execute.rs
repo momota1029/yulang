@@ -1,12 +1,26 @@
+mod effectful;
 mod scalar;
-use super::elide::known::Site;
+use super::elide::known::{Site, Target};
 use super::evidence::{Context, Mode};
 use super::lower::{Action, Entry, Finish};
+use super::route::Route;
 use super::{Code, Env, Frame, Job, Op, Stats, Stop, V, Value, Word};
 use Job::{Eval, Ready};
+use effectful::Region;
+pub(crate) use effectful::Return;
+pub(crate) use scalar::Scalar;
 use std::rc::Rc;
 
 impl V {
+    // The chosen body already embeds its callback. A scalar argument
+    // still occupies the parameter register on both entry paths.
+    fn specialized_arg(self) -> Self {
+        match self {
+            Self::Closure(..) => Self::Leaf(Word::Unit),
+            scalar => scalar,
+        }
+    }
+
     fn truth(&self) -> Result<bool, Stop> {
         match self {
             V::Small(_) => Ok(false),
@@ -54,9 +68,21 @@ impl Finish {
                     // A suspended argument saved the callee and table, not
                     // the winner. Resolve again for every returned value.
                     if let Some(entry) = code.known.selected(table, &x, &y) {
-                        stats.selected += 1;
                         stats.elided += usize::from(unprotected);
-                        return Ok(Ready(code.selected(entry, y, fuel)?));
+                        return match entry {
+                            Target::Direct(body) => {
+                                stats.selected += 1;
+                                Ok(Ready(code.specialized(body, y.specialized_arg(), fuel)?))
+                            }
+                            Target::Effectful { body, route, .. } => {
+                                stats.effectful += 1;
+                                Region::new(code, ctx, stats, fuel).enter(
+                                    body,
+                                    y.specialized_arg(),
+                                    route,
+                                )
+                            }
+                        };
                     }
                     if !unprotected {
                         return ctx.call(x, y, stats);
@@ -146,9 +172,10 @@ impl Code<'_> {
                 let function = self.direct(f, env, fuel)?;
                 let value = self.direct(arg, env, fuel)?;
                 if let Site::Select(table) = site
-                    && let Some(entry) = self.known.selected(table, &function, &value)
+                    && let Some(Target::Direct(entry)) =
+                        self.known.selected(table, &function, &value)
                 {
-                    return self.selected(entry, value, fuel);
+                    return self.specialized(entry, value.specialized_arg(), fuel);
                 }
                 let V::Closure(body, closure) = function else {
                     unreachable!("direct application of a certified bare closure")
@@ -284,6 +311,12 @@ impl Code<'_> {
                         focus = tag.apply(self, x, v, &mut fuel, &mut ctx, stats)?;
                         continue;
                     }
+                    Some(Frame::Scalar(ret, saved)) => {
+                        // The old caller's certificate expired at suspension.
+                        focus =
+                            Region::new(self, &mut ctx, stats, &mut fuel).resume(ret, saved, v)?;
+                        continue;
+                    }
                     Some(Frame::Restore(k)) => {
                         focus = ctx.invoke(&k, v, stats);
                         continue;
@@ -333,38 +366,47 @@ impl Code<'_> {
                 Action::Project(right) => Ready(value.project(right)?),
                 Action::Field(i) => Ready(value.field(i)?),
                 Action::Tag(i) => Ready(V::Variant(i, Rc::new(value))),
-                Action::Send { slot, route } => {
-                    stats.captures += 1;
-                    let at = match ctx.find(self, slot, route, stats) {
-                        Ok(i) => i,
-                        Err(weights) => {
-                            return Err(Stop::Request(
-                                self.keys[slot],
-                                value,
-                                weights,
-                                ctx.save_all(stats),
-                            ));
-                        }
-                    };
-                    let (
-                        Frame::Handler {
-                            arm,
-                            env,
-                            #[cfg(test)]
-                            installation,
-                            ..
-                        },
-                        inner,
-                    ) = ctx.split(at, stats)
-                    else {
-                        unreachable!("evidence selected a non-handler")
-                    };
-                    #[cfg(test)]
-                    stats.chosen.push((slot, arm, installation));
-                    let k = V::Resume(inner);
-                    Eval(arm, env.bind(Ready(k)).bind(Ready(value)))
-                }
+                Action::Send { slot, route } => self.send(&mut ctx, slot, route, value, stats)?,
             };
         }
+    }
+
+    fn send(
+        &self,
+        ctx: &mut Context<'_>,
+        slot: usize,
+        route: Route,
+        value: V,
+        stats: &mut Stats,
+    ) -> Result<Job, Stop> {
+        stats.captures += 1;
+        let at = match ctx.find(self, slot, route, stats) {
+            Ok(i) => i,
+            Err(weights) => {
+                return Err(Stop::Request(
+                    self.keys[slot],
+                    value,
+                    weights,
+                    ctx.take_all(stats),
+                ));
+            }
+        };
+        let (
+            Frame::Handler {
+                arm,
+                env,
+                #[cfg(test)]
+                installation,
+                ..
+            },
+            inner,
+        ) = ctx.split(at, stats)
+        else {
+            unreachable!("evidence selected a non-handler")
+        };
+        #[cfg(test)]
+        stats.chosen.push((slot, arm, installation));
+        let k = V::Resume(inner);
+        Ok(Eval(arm, env.bind(Ready(k)).bind(Ready(value))))
     }
 }

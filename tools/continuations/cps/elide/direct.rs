@@ -14,16 +14,16 @@ impl Summary {
         matches!(self.result, Shape::Scalar)
     }
 
+    pub(super) fn may_send(self) -> bool {
+        self.now.sends != 0
+    }
+
     // Both strict operands have already returned at a dynamic selection.
     // Check the concrete pair, excluding the cost and effects of choosing it.
-    pub(super) fn selected_height(self, callback: Option<Self>) -> Option<u8> {
+    pub(super) fn selected_call(self, callback: Option<Self>) -> Option<(u8, Keys)> {
         let arg = callback.map_or(Shape::Scalar, |s| s.result);
         let now = Self::read(self.result).call(Self::read(arg))?;
-        Self {
-            now,
-            result: Shape::Scalar,
-        }
-        .direct_height()
+        (now.need == Need::Either && now.invoke.is_none()).then_some((now.depth, now.sends))
     }
 
     // Only closed calls may replace an entry shared by all callers.

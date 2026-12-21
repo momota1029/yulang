@@ -62,6 +62,23 @@ pub fn choice() -> Result<(), String> {
     )
 }
 
+pub fn effectful() -> Result<(), String> {
+    run::<5, 2>(
+        [Selected, Effectful],
+        &[
+            ("partial", include_str!("examples/partial.yu")),
+            ("mixed", include_str!("examples/mixed.yu")),
+            ("rebind", include_str!("examples/rebind.yu")),
+            (
+                "conditional-send",
+                include_str!("examples/conditional-send.yu"),
+            ),
+            ("selected", include_str!("examples/selected.yu")),
+            ("protected", include_str!("examples/protected.yu")),
+        ],
+    )
+}
+
 fn run<const SAMPLES: usize, const N: usize>(
     passes: [Analysis; N],
     cases: &[(&str, &str)],
@@ -75,6 +92,7 @@ fn run<const SAMPLES: usize, const N: usize>(
         Packed => "packed",
         Known => "known",
         Selected => "selected",
+        Effectful => "effectful",
     });
     let with_script = passes.contains(&Packed) || passes.contains(&Selected);
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
@@ -95,12 +113,15 @@ fn run<const SAMPLES: usize, const N: usize>(
         if let Some(i) = passes.iter().position(|p| *p == Known) {
             println!("  known nodes={}", code[i].known.nodes.len());
         }
-        if let Some(i) = passes.iter().position(|p| *p == Selected) {
-            let (tables, rows) = code[i].known.choice_counts();
-            println!(
-                "  selected nodes={} tables={tables} rows={rows}",
-                code[i].known.nodes.len()
-            );
+        for (i, pass) in passes.iter().enumerate() {
+            if matches!(pass, Selected | Effectful) {
+                let (tables, rows) = code[i].known.choice_counts();
+                println!(
+                    "  {} nodes={} tables={tables} rows={rows}",
+                    names[i],
+                    code[i].known.nodes.len()
+                );
+            }
         }
         for round in 0..=SAMPLES {
             for j in 0..N {
@@ -126,7 +147,7 @@ fn run<const SAMPLES: usize, const N: usize>(
                     times[i][round - 1] = ns;
                 } else {
                     println!(
-                        "  {} activations={} crossings={} elided={} probes={} joins={} captures={} resumes={} cps_selections={}",
+                        "  {} activations={} crossings={} elided={} probes={} joins={} captures={} resumes={} cps_selections={} effect_entries={} effect_sends={} jumps={}",
                         names[i],
                         last.activations,
                         last.crossings,
@@ -135,7 +156,10 @@ fn run<const SAMPLES: usize, const N: usize>(
                         last.joins,
                         last.captures,
                         last.resumes,
-                        last.selected
+                        last.selected,
+                        last.effectful,
+                        last.effect_sends,
+                        last.jumps
                     );
                 }
             }

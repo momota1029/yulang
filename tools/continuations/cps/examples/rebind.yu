@@ -1,0 +1,9 @@
+act ask:
+    our get: () -> int
+our apply f = f 3 + 7
+my read n = ask::get() * 10 + ask::get() + n
+my saved = catch (apply read):
+    ask::get(), k -> k
+    v -> \_ -> v
+say (catch (saved 1): ask::get(), j -> j 2)
+say (catch (saved 3): ask::get(), j -> j 4)

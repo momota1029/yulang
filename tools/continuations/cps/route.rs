@@ -14,7 +14,22 @@ pub struct Directory {
     pub width: usize,
 }
 
-pub fn plan(blocks: &[Block], joins: &mut [Join], keys: usize, parents: &[u8]) -> Directory {
+impl Directory {
+    fn register(&mut self, slot: usize) {
+        if self.column[slot].is_none() {
+            self.column[slot] = Some(self.width);
+            self.width += 1;
+        }
+    }
+}
+
+pub fn plan(
+    blocks: &[Block],
+    joins: &mut [Join],
+    keys: usize,
+    parents: &[u8],
+    known: &mut super::elide::known::Plan,
+) -> Directory {
     let effects = summarize(blocks, joins);
     let mut head = vec![0; keys];
     let mut seen = vec![false; blocks.len()];
@@ -64,22 +79,27 @@ pub fn plan(blocks: &[Block], joins: &mut [Join], keys: usize, parents: &[u8]) -
                             todo.push(Task::Enter(*y, next));
                             todo.push(Task::Enter(*n, next));
                         }
-                        Action::Left(_, right) => {
+                        Action::Left(tag, right) => {
+                            if let Finish::Select { table, .. } = tag {
+                                // Finish has been popped. Either operand may
+                                // already have consumed a nearby handler.
+                                let ready = next.after(effects[*right], &head);
+                                known.link(*table, |slot| {
+                                    // Even a local first send may be followed
+                                    // by a dynamic send after shallow capture.
+                                    directory.register(slot);
+                                    ready.route(head[slot])
+                                });
+                            }
                             // A suspending right operand sees Finish.
                             if !matches!(blocks[*right].entry, Entry::Direct) {
                                 todo.push(Task::Enter(*right, next.push()));
                             }
                         }
                         Action::Send { slot, route } => {
-                            let h = head[*slot];
-                            if h > next.floor {
-                                *route = Route::Local(next.depth - h);
-                            } else {
-                                *route = Route::Outer(next.depth - next.floor);
-                                if directory.column[*slot].is_none() {
-                                    directory.column[*slot] = Some(directory.width);
-                                    directory.width += 1;
-                                }
+                            *route = next.route(head[*slot]);
+                            if matches!(*route, Route::Outer(_)) {
+                                directory.register(*slot);
                             }
                         }
                         Action::Apply(_)
@@ -108,6 +128,14 @@ struct Scope {
 }
 
 impl Scope {
+    fn route(self, height: usize) -> Route {
+        if height > self.floor {
+            Route::Local(self.depth - height)
+        } else {
+            Route::Outer(self.depth - self.floor)
+        }
+    }
+
     fn push(self) -> Self {
         Self {
             depth: self.depth + 1,

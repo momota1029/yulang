@@ -24,6 +24,7 @@ pub enum Analysis {
     Packed,
     Known,
     Selected,
+    Effectful,
 }
 
 pub struct Block {
@@ -129,7 +130,7 @@ impl<'a> Code<'a> {
     }
 
     pub fn from_input(input: &'a Input, selective: bool) -> Self {
-        Self::with_analysis(input, selective, Analysis::Selected)
+        Self::with_analysis(input, selective, Analysis::Effectful)
     }
 
     pub fn with_analysis(input: &'a Input, selective: bool, analysis: Analysis) -> Self {
@@ -244,7 +245,7 @@ impl<'a> Code<'a> {
             });
         }
         debug_assert!(binaries.next().is_none());
-        let known = super::elide::plan(
+        let mut known = super::elide::plan(
             source,
             &mut blocks,
             &mut joins,
@@ -252,14 +253,14 @@ impl<'a> Code<'a> {
             analysis,
             selective,
         );
-        let directory = route::plan(&blocks, &mut joins, keys.len(), &parents);
+        let directory = route::plan(&blocks, &mut joins, keys.len(), &parents, &mut known);
         Self {
             directory,
             known,
             small_ints: selective
                 && matches!(
                     analysis,
-                    Analysis::Packed | Analysis::Known | Analysis::Selected
+                    Analysis::Packed | Analysis::Known | Analysis::Selected | Analysis::Effectful
                 ),
             source,
             blocks,

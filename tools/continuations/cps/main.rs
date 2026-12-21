@@ -7,6 +7,8 @@ mod crossing_tests;
 mod differential;
 #[cfg(test)]
 mod direct_tests;
+#[cfg(test)]
+mod effectful_tests;
 mod elide;
 #[cfg(not(test))]
 mod elision_bench;
@@ -107,6 +109,7 @@ enum V {
 enum Frame {
     Join(usize, Env),
     Finish(Finish, V),
+    Scalar(execute::Return, execute::Scalar),
     Restore(Saved),
     Mask(usize),
     Activation(usize),
@@ -142,7 +145,9 @@ struct Stats {
     activations: usize,
     crossings: usize,
     elided: usize,
-    selected: usize, // post-operand selections on the CPS path
+    selected: usize, // pure selections on the CPS path
+    effectful: usize,
+    effect_sends: usize,
     captures: usize,
     resumes: usize,
     restored: usize,  // logical frames
@@ -162,10 +167,11 @@ fn main() {
         [mode] if mode == "boundary-bench" => elision_bench::boundaries(),
         [mode] if mode == "direct-bench" => elision_bench::direct(),
         [mode] if mode == "known-bench" => elision_bench::known(),
+        [mode] if mode == "effect-bench" => elision_bench::effectful(),
         [mode] if mode == "choice-bench" => elision_bench::choice(),
         [mode, file] if mode == "run" => source::run(file.as_ref()),
         _ => {
-            Err("expected bench, source-bench, boundary-bench, direct-bench, known-bench, choice-bench or run FILE.yu".into())
+            Err("expected bench, source-bench, boundary-bench, direct-bench, known-bench, choice-bench, effect-bench or run FILE.yu".into())
         }
     };
     if let Err(message) = result {

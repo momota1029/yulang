@@ -4,12 +4,18 @@ use super::{Code, Mode, Op, Stats, lower::Entry, source};
 use yu_core::effect::nominal::syntax::Prelude;
 
 fn compare(text: &str, expected: &[u8], direct_calls: usize) -> (Stats, Stats) {
+    let (before, _, after) = compare_stages(text, expected, direct_calls);
+    (before, after)
+}
+
+fn compare_stages(text: &str, expected: &[u8], direct_calls: usize) -> (Stats, Stats, Stats) {
     let lib = Prelude::standard().unwrap();
     let (script, input) = lib.compile_cps_input(text.into()).unwrap();
     assert_eq!(source::original(&script).unwrap(), expected);
     let previous = Code::with_analysis(&input, true, Analysis::Boundaries);
     let calls = Code::with_analysis(&input, true, Analysis::Calls);
     let packed = Code::with_analysis(&input, true, Analysis::Packed);
+    let selected = Code::with_analysis(&input, true, Analysis::Selected);
     let direct = Code::from_input(&input, true);
     let guarded = Code::with_analysis(&input, false, Analysis::Guarded);
     assert_eq!(
@@ -51,14 +57,15 @@ fn compare(text: &str, expected: &[u8], direct_calls: usize) -> (Stats, Stats) {
         let unpacked = run(&calls);
         let baseline = run(&packed);
         let after = run(&direct);
-        for s in [&before, &unpacked, &baseline, &after] {
+        let pure = run(&selected);
+        for s in [&before, &unpacked, &baseline, &after, &pure] {
             assert_eq!(s.chosen, reference.chosen);
             assert_eq!(
                 (s.captures, s.resumes),
                 (reference.captures, reference.resumes)
             );
         }
-        last = Some((before, after));
+        last = Some((before, pure, after));
     }
     last.unwrap()
 }
@@ -78,10 +85,12 @@ fn pure_calls_return_without_a_continuation() {
 
 #[test]
 fn one_receiver_can_run_direct_and_resume_twice() {
-    let (before, after) = compare(include_str!("examples/mixed.yu"), b"14\n116\n", 1);
+    let (before, after, integrated) =
+        compare_stages(include_str!("examples/mixed.yu"), b"14\n116\n", 1);
     assert_eq!((after.captures, after.resumes), (1, 2));
     assert!(before.activations > after.activations);
     assert_eq!(after.activations, 1);
+    assert_eq!(integrated.activations, 0);
 }
 
 #[test]

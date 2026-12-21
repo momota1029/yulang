@@ -21,6 +21,7 @@ tools/continuations/cps/run.sh boundary-bench
 tools/continuations/cps/run.sh direct-bench
 tools/continuations/cps/run.sh known-bench
 tools/continuations/cps/run.sh choice-bench
+tools/continuations/cps/run.sh effect-bench
 ```
 
 [差分検査](differential.rs)の比較対象には、未処理の要求が持つ符号付きの保護状態も含む。
@@ -98,8 +99,7 @@ tools/continuations/cps/run.sh choice-bench
 
 ## 再開ごとに呼出し先を決める
 
-選択的 CPS のソース変換 `Code::from_input(input, true)` は `known` に次の処理を加えた
-`selected` を使う。[候補表](elide/known/selection.rs)には条件式から到達できる関数と
+`known` に次の処理を加えた段階を `selected` と呼ぶ。[候補表](elide/known/selection.rs)には条件式から到達できる関数と
 コールバックの組、対応する命令の入口を適用ごとに最大四組だけ置く。
 関数、引数の順に評価し、両方が返った時点で表を一度引く。
 [例](examples/selected.yu)では同じ継続を `true` と `false` で再開すると、
@@ -107,12 +107,31 @@ tools/continuations/cps/run.sh choice-bench
 
 [関数と引数の両方が中断する例](examples/both.yu)では、引数を待つフレームに
 評価済みの関数と表の番号を残す。再開のたびに、今回返った値で入口を選び直す。
-[要求を送る候補](examples/partial.yu)、実行時の環境が必要な候補、保護境界を伴う値、
+この段階では[要求を送る候補](examples/partial.yu)、実行時の環境が必要な候補、保護境界を伴う値、
 継続や表にない組には、評価済みの値と従来の呼出規約を使う。
 
 `choice-bench` は `known`、`selected` と原版を比較する。`cps_selections` は
 CPS の復帰先で表に一致した回数を数える。直接評価中の選択は含めない。
 [差分検査](selection_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-selected.md)を参照。
+
+## 要求を送れる特殊化と evidence passing
+
+選択的 CPS のソース変換 `Code::from_input(input, true)` は `effectful` を使う。
+静的に決まるコールバックと条件式で選ぶ候補の両方を扱う。
+[候補表](elide/known/selection.rs)では、組ごとに送る可能性がある操作が一種類に定まり、
+ハンドラの設置がなく、環境を省ける深さ 32 以内の計算に専用の入口を付ける。
+[宛先の解析](route.rs)で、両方の値が戻った後でも分かるハンドラの相対位置か、
+探索で飛ばせるフレーム数を入口に渡す。
+
+[実行器](execute/effectful.rs)は要求が起きたときにだけ、保留した演算と必要な値を
+実行器のスタックへ移す。[条件付きで要求する例](examples/conditional-send.yu)では、
+八回の呼出しのうち三番目で中断し、二度の再開で残りの呼出しをそれぞれ実行する。
+[別の呼出側から再開する例](examples/rebind.yu)では、最初の宛先は使い切り、
+次の要求を再開した時点の呼出側で解決する。結果は 22 と 44 になる。
+
+`effect-bench` は `selected` と `effectful` の変換・実行時間、原版の実行時間を比較する。
+`effect_entries` は要求を送れる入口に入った回数、`effect_sends` はそこで実際に送った回数を数える。
+[差分検査](effectful_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-effectful.md)を参照。
 
 ## 呼出規約
 
@@ -153,6 +172,7 @@ CPS の復帰先で表に一致した回数を数える。直接評価中の選�
 - [DirectCalls](../../../lean/Yulang/DirectCalls.lean) はコールバックの効果と深さの合成、直接呼出しの判定条件、借用した束縛と保存する値の一致を扱う。
 - [KnownCalls](../../../lean/Yulang/KnownCalls.lean) はスカラー計算での呼出し先の特殊化と通常の入口との併用を扱う。
 - [SelectedCalls](../../../lean/Yulang/SelectedCalls.lean) は候補表の各行が妥当なとき、再開ごとに異なる値が返っても通常の呼出しと結果が一致することを扱う。
+- [EffectfulCalls](../../../lean/Yulang/EffectfulCalls.lean) は要求時の保存順序、呼出地点からの相対位置の補正、再開時に呼出側を入れ替えた探索を扱う。
 - [Fresh.WordScalar](../../../lean/Fresh/WordScalar.lean) は小さい整数の表現と桁あふれ時の演算を扱う。
 
 Rust の変換器が全ての入力で正しい形状を生成すること、参照カウントによる実装全体との対応は未証明。

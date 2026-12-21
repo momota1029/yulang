@@ -1,11 +1,12 @@
-//! Compile certified direct calls to a shared first-order graph. The key
+//! Compile bounded scalar computations to a shared first-order graph. The key
 //! for a body is its lexical lambda and an optional known callback. No
-//! scalar value enters the key. Unresolved sites keep the direct evaluator.
+//! scalar value enters the key. Unresolved sites keep their original evaluator.
 use super::{Binding, Block, Entry, Op, direct::Summary};
 use crate::{Primitive, Value, Word, lower::Join};
 
 mod selection;
 use selection::Table;
+pub use selection::Target;
 
 #[derive(Default)]
 pub struct Plan {
@@ -34,6 +35,13 @@ pub enum Operand {
     Literal(usize),
     Param,
     Expr(usize),
+    Suspend(usize),
+}
+
+impl Operand {
+    fn may_suspend(self) -> bool {
+        matches!(self, Self::Suspend(_))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -42,6 +50,19 @@ pub enum Node {
     Branch(Operand, Operand, Operand),
     Call { body: Operand, arg: Operand },
     Enter(Operand),
+    Send { join: usize, payload: Operand },
+}
+
+impl Node {
+    fn may_suspend(self) -> bool {
+        match self {
+            Self::Binary(_, x, y) => x.may_suspend() || y.may_suspend(),
+            Self::Branch(c, x, y) => c.may_suspend() || x.may_suspend() || y.may_suspend(),
+            Self::Call { body, arg } => body.may_suspend() || arg.may_suspend(),
+            Self::Enter(body) => body.may_suspend(),
+            Self::Send { .. } => true,
+        }
+    }
 }
 
 impl Plan {
@@ -54,7 +75,7 @@ impl Plan {
         blocks: &[Block],
         refs: &[Binding],
         summaries: &[Option<Summary>],
-        choices: Option<&mut [Join]>,
+        choices: Option<(&mut [Join], bool)>,
     ) -> Self {
         let n = source.len();
         let mut plan = Self {
@@ -71,7 +92,8 @@ impl Plan {
             nodes: &mut plan.nodes,
         };
         let mut closed = Vec::with_capacity(n);
-        let mut pending = choices.map(|joins| (selection::Pending::new(n), joins));
+        let mut pending =
+            choices.map(|(joins, effects)| (selection::Pending::new(n, effects), joins));
         for (pc, op) in source.iter().enumerate() {
             // Collapse chains of already evaluated aliases once. A branch
             // selecting a function is a dynamic value even if both arms are pure.
@@ -206,6 +228,15 @@ impl Compiler<'_> {
                 }
                 return Some(Operand::Literal(i));
             }
+            Op::Request(_, x) => {
+                let Entry::Then { join, .. } = self.blocks[pc].entry else {
+                    unreachable!()
+                };
+                Node::Send {
+                    join,
+                    payload: self.expr(x, key)?,
+                }
+            }
             Op::Pair(x, y) => Node::Binary(
                 self.blocks[pc].binary?,
                 self.expr(x, key)?,
@@ -230,6 +261,10 @@ impl Compiler<'_> {
         };
         let i = self.nodes.len();
         self.nodes.push(node);
-        Some(Operand::Expr(i))
+        Some(if node.may_suspend() {
+            Operand::Suspend(i)
+        } else {
+            Operand::Expr(i)
+        })
     }
 }

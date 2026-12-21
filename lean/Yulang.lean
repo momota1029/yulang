@@ -161,6 +161,7 @@ import Yulang.BoundaryElision
 import Yulang.DirectCalls
 import Yulang.KnownCalls
 import Yulang.SelectedCalls
+import Yulang.EffectfulCalls
 import Yulang.ResumerRegisters
 import Yulang.DeferredRegisters
 import Yulang.QualifiedJudgmentExecution

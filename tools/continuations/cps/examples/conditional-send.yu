@@ -1,0 +1,7 @@
+act ask:
+    our get: int -> int
+our fold f = f 1 + f 2 + f 3 + f 4 + f 5 + f 6 + f 7 + f 8
+our relay g = fold g + 10
+my read n = if n == 3: ask::get(n) else: n + 1
+say (catch (catch (relay read): ask::get(x), k -> k x * 100 + k (x + 1)):
+    ask::get(y), j -> 0)

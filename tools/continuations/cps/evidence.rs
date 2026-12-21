@@ -118,11 +118,13 @@ impl<'a> Context<'a> {
 
     // Saved frames contain no absolute evidence positions. Crossing a
     // handler on the way out preserves it in the next resumption.
-    pub fn save_all(mut self, stats: &mut Stats) -> Saved {
+    pub fn take_all(&mut self, stats: &mut Stats) -> Saved {
+        // An unhandled request drains the entire path, including its index.
+        self.index = None;
         if self.views.installed() {
             self.views.take(&mut self.stack, 0, stats).compact(stats)
         } else {
-            Saved::Flat(self.stack.into())
+            Saved::Flat(std::mem::take(&mut self.stack).into())
         }
     }
 

@@ -1750,6 +1750,12 @@ run_cmd do
 #print axioms Yulang.SelectedCalls.lookup_mem
 #print axioms Yulang.SelectedCalls.invoke_eq
 #print axioms Yulang.SelectedCalls.replay_eq
+#print axioms Yulang.EffectfulCalls.spill_eq
+#print axioms Yulang.EffectfulCalls.spill_pop_order
+#print axioms Yulang.EffectfulCalls.shift
+#print axioms Yulang.EffectfulCalls.initial_jump
+#print axioms Yulang.EffectfulCalls.initial_outer
+#print axioms Yulang.EffectfulCalls.resume_dispatch
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside
