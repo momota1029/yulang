@@ -2,7 +2,7 @@
 //! source for diagnostics and for callers that supply their own operators.
 #[path = "../src/effect/nominal/syntax/prelude/imports.rs"]
 mod imports;
-use std::{path::Path, sync::Arc};
+use std::{collections::HashMap, path::Path, sync::Arc};
 use yu_syntax::{SyntaxEnvironment, SyntaxNode, parse_file, scan_header};
 
 pub fn prepare(out: &Path, prelude: &str) {
@@ -53,31 +53,66 @@ fn pack(out: &Path, name: &str, path: &str, text: Arc<str>, env: Arc<SyntaxEnvir
     );
     let root = SyntaxNode::new_root(file.green().clone());
     assert_eq!(root.text(), text.as_ref(), "{path}");
-    let mut bytes = Vec::new();
-    encode(root, &mut bytes);
-    std::fs::write(out.join(format!("{name}.cst")), bytes).expect(path);
+    let mut image = Image::default();
+    image.node(&root, &text);
+    std::fs::write(out.join(format!("{name}.cst")), image.bytes).expect(path);
 }
 
-// The tree is lossless, so tokens need only their byte lengths. The two
-// ends of a node and each token share one stream of little-endian words.
-fn encode(node: SyntaxNode, bytes: &mut Vec<u8>) {
-    let kind = node.kind() as u16;
-    assert!(kind < 0x7fff);
-    bytes.extend((0x8000 | kind).to_le_bytes());
-    for child in node.children_with_tokens() {
-        if let Some(token) = child.as_token() {
-            let kind = token.kind() as u16;
-            // The low five bits hold short lengths. Longer tokens (usually
-            // comments) carry their full length in the next two words.
-            assert!(kind < 1024);
-            let len = u32::try_from(token.text().len()).unwrap();
-            bytes.extend(((kind << 5) | len.min(31) as u16).to_le_bytes());
-            if len >= 31 {
-                bytes.extend(len.to_le_bytes());
-            }
-        } else {
-            encode(child.into_node().unwrap(), bytes);
+// Intern exact immutable subtrees once at build time. Index by shallow
+// keys so even a chain of nested expressions takes one visit per edge.
+#[derive(Default)]
+struct Image<'a> {
+    bytes: Vec<u8>,
+    seen: HashMap<Part<'a>, u32>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+enum Part<'a> {
+    Token(u16, &'a str),
+    Node(u16, Vec<u32>),
+}
+
+impl<'a> Image<'a> {
+    fn node(&mut self, node: &SyntaxNode, source: &'a str) -> u32 {
+        let mark = self.bytes.len();
+        let mut children = Vec::new();
+        for child in node.children_with_tokens() {
+            let id = if let Some(token) = child.as_token() {
+                let text = &source[std::ops::Range::<usize>::from(token.text_range())];
+                self.intern(self.bytes.len(), Part::Token(token.kind() as u16, text))
+            } else {
+                self.node(child.as_node().unwrap(), source)
+            };
+            children.push(id);
+        }
+        self.intern(mark, Part::Node(node.kind() as u16, children))
+    }
+
+    fn intern(&mut self, mark: usize, part: Part<'a>) -> u32 {
+        if let Some(&id) = self.seen.get(&part) {
+            // All children of a repeated node were already defined before
+            // its first use. Only references can have been emitted since mark.
+            self.bytes.truncate(mark);
+            self.write(0, id, 0x7fff);
+            return id;
+        }
+        let (tag, kind, size) = match &part {
+            Part::Token(k, text) => (0x8000, *k, text.len()),
+            Part::Node(k, children) => (0xc000, *k, children.len()),
+        };
+        assert!(kind < 1024);
+        let id = u32::try_from(self.seen.len()).unwrap();
+        self.seen.insert(part, id);
+        self.write(tag | (kind << 4), u32::try_from(size).unwrap(), 15);
+        id
+    }
+
+    // The largest inline value escapes to a full little-endian u32.
+    fn write(&mut self, prefix: u16, n: u32, limit: u32) {
+        self.bytes
+            .extend((prefix | n.min(limit) as u16).to_le_bytes());
+        if n >= limit {
+            self.bytes.extend(n.to_le_bytes());
         }
     }
-    bytes.extend(u16::MAX.to_le_bytes());
 }

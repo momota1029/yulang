@@ -16,32 +16,41 @@ pub(super) fn bootstrap() -> (rowan::GreenNode, rowan::GreenNode) {
 // Only consumes the matching, build-generated tree in this binary. No file
 // lookup, platform-dependent layout or pointers from the build host.
 pub(super) fn restore(mut text: &str, image: &[u8]) -> rowan::GreenNode {
-    use rowan::{GreenNodeBuilder, SyntaxKind};
-    let mut builder = GreenNodeBuilder::new();
+    use rowan::{GreenNode, GreenToken, NodeOrToken, SyntaxKind};
+    // A definition consumes its children and leaves one completed element.
+    // A reference leaves the same element at a new position and consumes
+    // its full span in the source. See build/mark.rs for the inverse.
+    let mut table: Vec<NodeOrToken<GreenNode, GreenToken>> = Vec::new();
+    let mut stack = Vec::new();
     let mut words = image
         .chunks_exact(2)
         .map(|w| u16::from_le_bytes([w[0], w[1]]));
     while let Some(tag) = words.next() {
-        match tag {
-            u16::MAX => builder.finish_node(),
-            kind if kind & 0x8000 != 0 => builder.start_node(SyntaxKind(kind & 0x7fff)),
-            token => {
-                let kind = token >> 5;
-                let len = match token & 31 {
-                    31 => {
-                        usize::from(words.next().unwrap())
-                            | (usize::from(words.next().unwrap()) << 16)
-                    }
-                    short => usize::from(short),
-                };
-                let (token, rest) = text.split_at(len);
-                builder.token(SyntaxKind(kind), token);
-                text = rest;
-            }
+        let mask = if tag < 0x8000 { 0x7fff } else { 15 };
+        let n = if tag & mask == mask {
+            usize::from(words.next().unwrap()) | (usize::from(words.next().unwrap()) << 16)
+        } else {
+            usize::from(tag & mask)
+        };
+        if tag < 0x8000 {
+            text = &text[usize::from(table[n].text_len())..];
+            stack.push(n);
+            continue;
         }
+        let kind = SyntaxKind((tag >> 4) & 1023);
+        let element = if tag < 0xc000 {
+            let (token, rest) = text.split_at(n);
+            text = rest;
+            GreenToken::new(kind, token).into()
+        } else {
+            let children = stack.drain(stack.len() - n..).map(|id| table[id].clone());
+            GreenNode::new(kind, children).into()
+        };
+        stack.push(table.len());
+        table.push(element);
     }
-    assert!(text.is_empty());
-    builder.finish()
+    assert!(text.is_empty() && stack.len() == 1);
+    table.pop().unwrap().into_node().unwrap()
 }
 
 #[test]
