@@ -61,6 +61,23 @@ split "="
 }
 
 #[test]
+fn trimmed_methods_and_partial_splits_match_the_free_functions() {
+    let source = r#"my x = "　猫 🙂 "
+my split = x.trim.split
+(x.trim_start, std::text::str::trim_start x)
+(x.trim_end, std::text::str::trim_end x)
+(split " ", std::text::str::split (std::text::str::trim x) " ")"#;
+    assert_eq!(
+        run(source).0,
+        [
+            r#"("猫 🙂 ", "猫 🙂 ")"#,
+            r#"("\u{3000}猫 🙂", "\u{3000}猫 🙂")"#,
+            r#"(["猫", "🙂"], ["猫", "🙂"])"#,
+        ]
+    );
+}
+
+#[test]
 fn decimal_width_changes_neither_the_grammar_nor_the_range() {
     let source = r#"for s in ["+9223372036854775807", "-9223372036854775808", "9223372036854775808", "-9223372036854775809", "+00000000000000000001", "0000000000000000000_", "00000000000000000000_"]:
     say s.to_int"#;

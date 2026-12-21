@@ -7,16 +7,16 @@ pub type ref with:
 pub type str with:
     pub s.eq t = std::text::str::eq s t
     pub s.lines = std::text::str::str_line_view s
-    pub s.len = std::text::str::len s
-    pub s.trim = std::text::str::trim s
-    pub s.trim_start = std::text::str::trim_start s
-    pub s.trim_end = std::text::str::trim_end s
+    pub s.len = builtin::str_len s
+    pub s.trim = builtin::str_trim s
+    pub s.trim_start = builtin::str_trim_start s
+    pub s.trim_end = builtin::str_trim_end s
     pub s.find needle = std::text::str::find s needle
     pub s.contains needle = std::text::str::contains s needle
     pub s.repeat count = std::text::str::repeat s count
-    pub s.starts_with prefix = std::text::str::starts_with s prefix
-    pub s.ends_with suffix = std::text::str::ends_with s suffix
-    pub s.split sep = std::text::str::split s sep
+    pub s.starts_with prefix = builtin::str_starts_with s prefix
+    pub s.ends_with suffix = builtin::str_ends_with s suffix
+    pub s.split sep = builtin::str_split s sep
     pub s.split_once sep = std::text::str::split_once s sep
     pub s.replace_once pattern replacement = std::text::str::replace_once s pattern replacement
     pub s.to_int = std::text::str::to_int s
