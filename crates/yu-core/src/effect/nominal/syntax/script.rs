@@ -1230,6 +1230,13 @@ use flow::Env;
 type Fields = HashMap<String, Data>;
 
 #[derive(Clone)]
+struct ArithmeticEvidence {
+    selected: Option<Base>,
+    #[cfg(feature = "cps-experiment")]
+    origin: Node,
+}
+
+#[derive(Clone)]
 enum Data {
     Manuscript(usize),
     // An abstract parameter has no inspectable representation in its body.
@@ -1275,7 +1282,7 @@ enum Data {
     Fold(Rc<fold::Partial>),
     // The receiver can be supplied before the last argument.
     Keyed(Rc<Data>, attached::PendingInput),
-    Arithmetic(Arithmetic, Rc<Data>, Option<Base>),
+    Arithmetic(Arithmetic, Rc<Data>, ArithmeticEvidence),
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
     // Keep the endpoint expressions out of every recursive evaluator frame.

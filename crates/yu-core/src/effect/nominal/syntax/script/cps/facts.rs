@@ -12,6 +12,7 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(in super::super) struct Capture {
     facts: Facts,
+    pub(in super::super) target: Option<Node>,
     columns: Vec<(Node, usize, Container)>,
     pub(in super::super) pins: FxHashMap<usize, Base>,
 }
@@ -27,6 +28,7 @@ pub(in super::super) struct Facts {
     pub(super) buffered: FxHashMap<Node, bool>,
     pub(super) scopes: FxHashMap<Node, Vec<Node>>,
     pub(super) statements: FxHashMap<Node, bindings::LocalStep>,
+    pub(super) operators: FxHashMap<(Node, u32), Selection>,
     pub(super) signatures: FxHashMap<Node, Signature>,
     pub(super) selections: FxHashMap<Node, Selection>,
     pub(super) casts: FxHashMap<Node, Option<Node>>,
@@ -155,6 +157,18 @@ impl Capture {
             .or_insert_with(|| target.clone());
         if *old != target {
             *old = None
+        }
+    }
+
+    pub(in super::super) fn operator(&mut self, site: &Node, pos: u32, target: Option<Node>) {
+        let selection = target.map_or(Selection::Other, Selection::Method);
+        let old = self
+            .facts
+            .operators
+            .entry((site.clone(), pos))
+            .or_insert_with(|| selection.clone());
+        if *old != selection {
+            *old = Selection::Mixed;
         }
     }
 

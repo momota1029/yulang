@@ -484,10 +484,21 @@ impl Driver<'_> {
                         .filter(|f| f.visible_at(site))
                         .cloned()
                 {
+                    #[cfg(feature = "cps-experiment")]
+                    if let Some(c) = &mut self.cps {
+                        c.operator(site, b.start(), Some(f.body.clone()));
+                    }
                     let method = self.receiver(env, f, l, site)?;
                     return self.supply(env, method, r, site);
                 }
-                self.binary(l, *op, r, site, selected)
+                self.source_binary(
+                    (l, r),
+                    *op,
+                    site,
+                    selected,
+                    #[cfg(feature = "cps-experiment")]
+                    (site, b.start()),
+                )
             }
             Tree::Projection(op, arg) => {
                 let op = op.borrow();
@@ -516,6 +527,30 @@ impl Driver<'_> {
                 Ok(self.store(Base::Bool, expr))
             }
         }
+    }
+
+    // The site of a partially applied arithmetic member precedes the
+    // argument that resolves its dictionary. Keep it through saturation.
+    pub(super) fn source_binary(
+        &mut self,
+        (l, r): (Data, Data),
+        op: Infix,
+        site: &Node,
+        selected: Option<Base>,
+        #[cfg(feature = "cps-experiment")] origin: (&Node, u32),
+    ) -> Check<Data> {
+        #[cfg(feature = "cps-experiment")]
+        if op == Infix::Eq
+            && let Some(c) = &mut self.cps
+        {
+            let enclosing = c.target.take();
+            let value = self.binary(l, op, r, site, selected);
+            let c = self.cps.as_mut().unwrap();
+            let target = std::mem::replace(&mut c.target, enclosing);
+            c.operator(origin.0, origin.1, target);
+            return value;
+        }
+        self.binary(l, op, r, site, selected)
     }
 
     pub(super) fn binary(
@@ -569,6 +604,10 @@ impl Driver<'_> {
             && name == other
             && let Some(body) = self.attached.equalities.get(name).cloned()
         {
+            #[cfg(feature = "cps-experiment")]
+            if let Some(c) = &mut self.cps {
+                c.target = Some(body.expr.clone());
+            }
             return self.apply_equality(&body, l, r);
         }
         if matches!(op, Infix::Add) {
@@ -1318,7 +1357,12 @@ impl Driver<'_> {
                         .get(&u32::from(t.text_range().start()))
                         .copied()
                 });
-                Ok(Data::Arithmetic(op, Rc::new(v), selected))
+                let evidence = ArithmeticEvidence {
+                    selected,
+                    #[cfg(feature = "cps-experiment")]
+                    origin: t.clone(),
+                };
+                Ok(Data::Arithmetic(op, Rc::new(v), evidence))
             }
             Member::Index => Ok(Data::Keyed(Rc::new(v), attached::PendingInput::Index)),
             Member::Default(callee) => self.supply(env, callee, v, t),

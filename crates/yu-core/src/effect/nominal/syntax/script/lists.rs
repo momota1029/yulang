@@ -453,6 +453,10 @@ impl Driver<'_> {
                 .find(|(tag, _)| *tag == target)
                 .map(|(_, body)| body.clone())
                 .ok_or_else(|| mismatch(site))?;
+            #[cfg(feature = "cps-experiment")]
+            if let Some(c) = &mut self.cps {
+                c.target = Some(body.expr.clone());
+            }
             return self.apply_equality(&body, Data::Sequence(a), Data::Sequence(b));
         }
         let value = self.element(ListOp::EqualInts(a, b), Expr::Literal(Value::Bit(false)));

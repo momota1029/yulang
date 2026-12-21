@@ -177,6 +177,17 @@ impl Compiler<'_> {
             }
         }
         bodies.extend(facts.casts.values().flatten());
+        // Derived bodies are checked syntax trees with their own root.
+        // Their individual comparisons can select more Eq members.
+        let operators = facts
+            .operators
+            .values()
+            .filter_map(|s| match s {
+                Selection::Method(body) => Some(body),
+                _ => None,
+            })
+            .collect::<FxHashSet<_>>();
+        bodies.extend(operators.iter().copied());
         bodies.sort_by_key(|n| n.text_range().start());
         keys.sort_unstable();
         keys.dedup();
@@ -191,7 +202,7 @@ impl Compiler<'_> {
         let mut pending = Vec::new();
         for body in bodies {
             if self.members.entries.contains_key(body)
-                || body.ancestors().last().as_ref() != Some(root)
+                || !operators.contains(body) && body.ancestors().last().as_ref() != Some(root)
             {
                 continue;
             }
@@ -241,6 +252,20 @@ impl Compiler<'_> {
         Ok(self.call(dst, Src::Function(id), &[x]))
     }
 
+    pub(super) fn operator(&self, site: &Node, pos: u32) -> Check<Option<u32>> {
+        match self.facts.operators.get(&(site.clone(), pos)) {
+            Some(Selection::Method(body)) => self
+                .members
+                .entries
+                .get(body)
+                .copied()
+                .map(Some)
+                .ok_or_else(|| unsupported(site)),
+            None | Some(Selection::Other) => Ok(None),
+            _ => Err(unsupported(site)),
+        }
+    }
+
     pub(super) fn selected(
         &mut self,
         dst: u32,
@@ -254,7 +279,9 @@ impl Compiler<'_> {
             Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
             Some(Selection::Arithmetic(op)) => {
                 x = self.operand_width(x, site.text_range().start().into());
-                if let Some(&entry) = self.members.arithmetic.get(op) {
+                if let Some(id) = self.operator(site, site.text_range().start().into())? {
+                    id
+                } else if let Some(&entry) = self.members.arithmetic.get(op) {
                     entry
                 } else {
                     let params = [Param::transparent(), Param::transparent()];

@@ -361,3 +361,66 @@ say: 2.f (\x -> x)"##,
         "inf\n",
     );
 }
+
+#[test]
+fn derived_equality_calls_the_member_of_its_field() {
+    check(
+        r##"struct note {v:int}
+struct box {n:note} derives Eq
+impl Eq note:
+    our x.eq y = x.v == y.v
+say: box {n:note {v:3}} == box {n:note {v:3}}"##,
+        "true\n",
+    );
+}
+
+#[test]
+fn explicit_list_equality_also_applies_inside_a_derived_body() {
+    check(
+        r##"struct point {value:list str} derives Eq
+impl Eq (list str):
+    our x.eq y = x[0] == y[0]
+say: point {value:["a"]} == point {value:["b"]}
+say: point {value:["a"]} == point {value:["a","b"]}
+say: (["a"]+["b"]) == (["a"]+["c"])
+say: [1]==[2]"##,
+        "false\ntrue\ntrue\nfalse\n",
+    );
+}
+
+#[test]
+fn an_eq_receiver_and_its_argument_use_the_same_dictionary() {
+    check(
+        r##"struct point 'a {value:'a}
+impl Eq (point 't) where 't: Eq:
+    our x.eq y = x.value == y.value
+our same(x:point 'a,y:point 'a) = x.eq y
+say: same (point {value:1}) (point {value:2})
+say: same (point {value:true}) (point {value:true})"##,
+        "false\ntrue\n",
+    );
+}
+
+#[test]
+fn two_equalities_on_the_same_chain_can_call_different_members() {
+    check(
+        r##"struct note {v:int}
+impl Eq note:
+    our x.eq y = true
+my x=note {v:0}
+my y=note {v:2}
+say: x == y and 1 == 2
+say: x.eq y"##,
+        "false\ntrue\n",
+    );
+}
+
+#[test]
+fn derived_positional_projections_keep_their_declaration_order() {
+    check(
+        r##"struct point(int,int) derives Eq
+say: point(1,2) == point(1,2)
+say: point(1,2) == point(1,3)"##,
+        "true\nfalse\n",
+    );
+}
