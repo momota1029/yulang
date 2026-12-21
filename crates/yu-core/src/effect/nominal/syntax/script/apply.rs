@@ -1,10 +1,40 @@
 //! §3.3. Pack the named record in written order (Args.Eval.order).
 //! Supply positional arguments one stage at a time (Application.order).
-use super::super::branch::condition::Group;
+use super::super::branch::condition::{Group, SavedGroup, Tree};
 use super::{
     bindings::{Definition, Param},
     *,
 };
+
+// A pipe's left side can be either parsed or cached. Keep a borrow
+// through synchronous calls and handlers. Only suspending it needs a copy.
+pub(super) trait Pipe {
+    fn evaluate(&self, d: &mut Driver<'_>, env: &mut Env, site: &Node) -> Check<Data>;
+    fn operands(&self) -> Option<&[Node]>;
+    fn save(&self) -> SavedGroup;
+    fn view(&self) -> Group<'_>;
+}
+
+impl<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>> Pipe for Tree<N, P> {
+    fn evaluate(&self, d: &mut Driver<'_>, env: &mut Env, site: &Node) -> Check<Data> {
+        d.group(env, self, site)
+    }
+
+    fn operands(&self) -> Option<&[Node]> {
+        match self {
+            Tree::Operand(nodes) => Some(nodes.as_ref()),
+            _ => None,
+        }
+    }
+
+    fn save(&self) -> SavedGroup {
+        self.save()
+    }
+
+    fn view(&self) -> Group<'_> {
+        self.view()
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct Partial {
@@ -211,7 +241,7 @@ impl Driver<'_> {
         &mut self,
         env: &mut Env,
         f: Data,
-        left: Group<'_>,
+        left: &dyn Pipe,
         site: &Node,
     ) -> Check<Data> {
         if let Data::Handler(spec, bound) = f {
@@ -227,9 +257,9 @@ impl Driver<'_> {
             );
         }
         let arg = if let Some(ann) = f.computation(0) {
-            self.defer_pipe(env, left, site, &ann)?
+            self.defer_pipe(env, left.save(), site, &ann)?
         } else {
-            self.group(env, left, site)?.protected(env)
+            left.evaluate(self, env, site)?.protected(env)
         };
         self.supply(env, f, arg, site)
     }
@@ -401,7 +431,7 @@ impl Driver<'_> {
                 let release = local
                     .visible
                     .returning_to(&env.visible, self.effects.crossings);
-                return self.group(&mut local, group.view(), &origin).map(release);
+                return self.group(&mut local, group.as_ref(), &origin).map(release);
             }
             Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);

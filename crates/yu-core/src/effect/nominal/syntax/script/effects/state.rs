@@ -1,6 +1,6 @@
 //! §5.2–5.5, Fresh.ScriptHandlerState. Only the scrutinee runs inside
 //! the delimiter. All other parameters are arguments of the arms.
-use super::super::super::branch::condition::{self, Group, SavedGroup};
+use super::super::super::branch::condition::{self, SavedGroup};
 use super::*;
 use bindings::Param;
 mod context;
@@ -99,7 +99,7 @@ pub(super) enum Action<G> {
     Pipe(G, Node),
 }
 
-impl Action<Group<'_>> {
+impl Action<&dyn apply::Pipe> {
     // Both forms of §3.9 must recognize a direct call of the
     // continuation before opening another copy of the handler.
     fn call(&self) -> Option<(Node, Node)> {
@@ -121,11 +121,11 @@ impl Action<Group<'_>> {
     fn operands(&self) -> Option<(Node, Node)> {
         let mut chain = match self {
             Self::Argument(n) => strip(&condition::body(n.clone()).ok()?).ok()?,
-            Self::Pipe(Group::Operand([f, x]), _) => return Some((f.clone(), x.clone())),
-            Self::Pipe(Group::Operand([n]), _) if n.kind() == K::ParenthesizedExpression => {
-                strip(&single(n).ok()?).ok()?
-            }
-            _ => return None,
+            Self::Pipe(group, _) => match group.operands()? {
+                [f, x] => return Some((f.clone(), x.clone())),
+                [n] if n.kind() == K::ParenthesizedExpression => strip(&single(n).ok()?).ok()?,
+                _ => return None,
+            },
         };
         while let Some(block) = chain
             .first_child()
@@ -197,7 +197,7 @@ impl Driver<'_> {
         spec: Rc<Template>,
         bound: Option<Rc<Bound>>,
         site: &Node,
-        left: Group<'_>,
+        left: &dyn apply::Pipe,
     ) -> Check<Data> {
         self.handler_item(env, spec, bound, site, Action::Pipe(left, site.clone()))
     }
@@ -219,7 +219,7 @@ impl Driver<'_> {
         spec: Rc<Template>,
         bound: Option<Rc<Bound>>,
         site: &Node,
-        item: Action<Group<'_>>,
+        item: Action<&dyn apply::Pipe>,
     ) -> Check<Data> {
         let entry = spec.queue.is_some() && bound.is_none();
         let mut b = Bound::enter(bound, env);
@@ -238,7 +238,7 @@ impl Driver<'_> {
         }
         let value = match item {
             Action::Argument(n) => self.argument_value(env, n)?,
-            Action::Pipe(group, _) => self.group(env, group, site)?.protected(env),
+            Action::Pipe(group, _) => group.evaluate(self, env, site)?.protected(env),
         };
         self.state_argument(env, &spec, &mut b, value, site)?;
         if b.next <= spec.parameters.others.len() {
@@ -342,7 +342,7 @@ impl Driver<'_> {
         caller: &Env,
         spec: Rc<Template>,
         b: Bound,
-        action: Option<Action<Group<'_>>>,
+        action: Option<Action<&dyn apply::Pipe>>,
         site: &Node,
     ) -> Check<Data> {
         let mut local = b.local;
@@ -351,9 +351,10 @@ impl Driver<'_> {
             Some((Action::Argument(arg), ref saved)) => {
                 (Some(Action::Argument(arg)), saved.as_ref())
             }
-            Some((Action::Pipe(ref group, node), ref saved)) => {
-                (Some(Action::Pipe(group.view(), node)), saved.as_ref())
-            }
+            Some((Action::Pipe(ref group, node), ref saved)) => (
+                Some(Action::Pipe(group.as_ref() as &dyn apply::Pipe, node)),
+                saved.as_ref(),
+            ),
             None => (action, caller),
         };
         if let Some(call) = action
@@ -380,7 +381,7 @@ impl Driver<'_> {
         let value = self.enter_handler(env, local, spec, site, |d, e| {
             let v = match action {
                 Some(Action::Argument(arg)) => d.expr(e, &arg)?,
-                Some(Action::Pipe(group, node)) => d.group(e, group, &node)?,
+                Some(Action::Pipe(group, node)) => group.evaluate(d, e, &node)?,
                 None => Data::unit(),
             };
             d.weak_use(b.computation, true, v, site)

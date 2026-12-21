@@ -87,7 +87,7 @@ impl<N, P> Tree<N, P> {
     }
 }
 
-impl Group<'_> {
+impl<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>> Tree<N, P> {
     // The first operand on the right uniquely identifies a binary node
     // even when several operators belong to a single CST chain.
     pub(in super::super) fn start(&self) -> u32 {
@@ -96,21 +96,22 @@ impl Group<'_> {
 
     pub(in super::super) fn first_node(&self) -> &Node {
         match self {
-            Self::Operand(nodes) => &nodes[0],
+            Self::Operand(nodes) => &nodes.as_ref()[0],
             Self::Lazy(_, a, Some(_)) => a.first_node(),
-            Self::Negate(node, _) | Self::Lazy(node, _, None) | Self::Projection(node, _) => node,
+            Self::Negate(node, _) | Self::Lazy(node, _, None) | Self::Projection(node, _) => {
+                node.borrow()
+            }
             Self::Not(child) | Self::Binary(_, child, _) => child.first_node(),
         }
     }
 
     pub(in super::super) fn save(&self) -> SavedGroup {
-        self.map(|ns| (*ns).into(), |op| (*op).clone())
+        self.map(|ns| ns.as_ref().into(), |op| op.borrow().clone())
     }
-}
 
-impl SavedGroup {
+    // Only materialize a borrowed subtree at boundaries that take ownership.
     pub(in super::super) fn view(&self) -> Group<'_> {
-        self.map(|ns| ns, |op| op)
+        self.map(|ns| ns.as_ref(), |op| op.borrow())
     }
 }
 

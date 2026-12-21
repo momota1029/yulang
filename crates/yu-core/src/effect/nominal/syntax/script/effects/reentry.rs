@@ -110,7 +110,7 @@ impl Invocation {
             match self {
                 Self::C => d.c_call(&mut env.clone(), value, site),
                 Self::Single(arg) => d.single_argument(&mut env.clone(), value, arg.clone(), site),
-                Self::Pipe(arg) => d.pipe_call(&mut env.clone(), value, arg.view(), site),
+                Self::Pipe(arg) => d.pipe_call(&mut env.clone(), value, arg, site),
                 Self::Ready(argument, arg) => d.supply_in(
                     apply::CallScope {
                         body: env,

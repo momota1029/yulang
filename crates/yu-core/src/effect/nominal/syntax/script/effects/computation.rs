@@ -1,6 +1,6 @@
 //! §5.4–5.5c. An explicit computation argument retains its lexical
 //! bindings. Only permitted handlers at the use site can be added.
-use super::super::super::branch::condition::{Group, SavedGroup};
+use super::super::super::branch::condition::SavedGroup;
 use super::*;
 use state::Action;
 
@@ -46,11 +46,11 @@ impl Driver<'_> {
     pub(in super::super) fn defer_pipe(
         &self,
         env: &Env,
-        left: Group<'_>,
+        left: SavedGroup,
         site: &Node,
         ann: &Node,
     ) -> Check<Data> {
-        self.suspend(env, Action::Pipe(Rc::new(left.save()), site.clone()), ann)
+        self.suspend(env, Action::Pipe(Rc::new(left), site.clone()), ann)
     }
 
     // Preserve open tuple components until the computation is actually
@@ -111,7 +111,7 @@ impl Driver<'_> {
         local.visible.expose(&env.visible, &c.mask);
         let (value, site) = match &c.action {
             Action::Argument(n) => (self.argument_value(&mut local, n.clone())?, n),
-            Action::Pipe(group, n) => (self.group(&mut local, group.view(), n)?, n),
+            Action::Pipe(group, n) => (self.group(&mut local, group.as_ref(), n)?, n),
         };
         self.check_argument(value, &c.ty, site)
     }
@@ -132,8 +132,13 @@ impl Action<Rc<SavedGroup>> {
         let id = match self {
             Self::Argument(n) if n.kind() == K::IdentifierExpression => n.clone(),
             Self::Argument(n) => one(&strip(n).ok()?, K::IdentifierExpression).ok()?,
-            Self::Pipe(g, _) => match g.view() {
-                Group::Operand([n]) if n.kind() == K::IdentifierExpression => n.clone(),
+            Self::Pipe(g, _) => match g.as_ref() {
+                SavedGroup::Operand(nodes)
+                    if let [n] = nodes.as_ref()
+                        && n.kind() == K::IdentifierExpression =>
+                {
+                    n.clone()
+                }
                 _ => return None,
             },
         };

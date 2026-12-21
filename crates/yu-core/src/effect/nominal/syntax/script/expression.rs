@@ -1,5 +1,5 @@
 use super::super::{
-    branch::condition::{self, Group},
+    branch::condition::{self, Group, Tree},
     expressions::number,
     list,
     message::Part,
@@ -121,7 +121,7 @@ impl Driver<'_> {
                     if let condition::SavedGroup::Operand(nodes) = &*chain {
                         return self.apply(env, nodes, n);
                     }
-                    return self.group(env, chain.view(), n);
+                    return self.group(env, chain.as_ref(), n);
                 }
                 let mut nodes = n.children().collect::<Vec<_>>();
                 let mut reusable = self.depth != 0;
@@ -146,7 +146,7 @@ impl Driver<'_> {
                 };
                 if let Some(ty) = take_ascription(&mut nodes)? {
                     let group = condition::parse(self.lib, &nodes, n)?;
-                    let value = self.group(env, group, n)?;
+                    let value = self.group(env, &group, n)?;
                     return self.expect(value, &ty, n);
                 }
                 if let Some(name) = labels::retry(n, &nodes) {
@@ -189,7 +189,7 @@ impl Driver<'_> {
                         )
                     };
                     let g = condition::parse(self.lib, rest, n)?;
-                    let value = self.group(env, g, n)?;
+                    let value = self.group(env, &g, n)?;
                     return self.return_to(id, mark, value, op);
                 }
                 let group = condition::parse(self.lib, &nodes, n)?;
@@ -210,7 +210,7 @@ impl Driver<'_> {
                         self.chains.insert(n.clone(), Rc::new(group.save()));
                     }
                 }
-                self.group(env, group, n)
+                self.group(env, &group, n)
             }
             K::LambdaExpression => {
                 lambda::validate(n)?;
@@ -318,10 +318,19 @@ impl Driver<'_> {
         }
     }
 
-    pub(super) fn group(&mut self, env: &mut Env, g: Group<'_>, site: &Node) -> Check<Data> {
+    // Parsed and cached chains have the same shape. Walk either in place
+    // so a cache hit needs no temporary boxes for the operator nodes.
+    pub(super) fn group<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>>(
+        &mut self,
+        env: &mut Env,
+        g: &Tree<N, P>,
+        site: &Node,
+    ) -> Check<Data> {
         match g {
-            Group::Negate(op, arg) => {
-                if let Group::Operand([n]) = arg.as_ref() {
+            Tree::Negate(op, arg) => {
+                if let Tree::Operand(nodes) = arg.as_ref()
+                    && let [n] = nodes.as_ref()
+                {
                     match n.kind() {
                         K::IntegerLiteral => return Ok(Data::literal(Value::Num(-number(n)?))),
                         K::FloatLiteral => {
@@ -331,25 +340,27 @@ impl Driver<'_> {
                     }
                 }
                 // Multiplication by -1 also reverses the sign of floating zero.
-                let value = self.group(env, *arg, site)?;
+                let value = self.group(env, arg, site)?;
                 let minus_one = Data::literal(Value::Num((-1).into()));
-                self.binary(minus_one, Infix::Mul, value, op, None)
+                self.binary(minus_one, Infix::Mul, value, op.borrow(), None)
             }
-            Group::Operand(xs) => self.apply(env, xs, site),
-            Group::Lazy(op, first, second) => {
+            Tree::Operand(xs) => self.apply(env, xs.as_ref(), site),
+            Tree::Lazy(op, first, second) => {
+                let op = op.borrow();
                 let body = self.lib.lazy.body(op).ok_or_else(|| unsupported(op))?;
                 let mut callee = self.expr(&mut Env::default(), &body)?;
                 let origin = Rc::new(env.clone());
-                for operand in [Some(first), second].into_iter().flatten() {
+                for operand in [Some(first), second.as_ref()].into_iter().flatten() {
                     let thunk = Data::Thunk(origin.clone(), Rc::new(operand.save()), site.clone());
                     callee = self.supply(env, callee, thunk, op)?;
                 }
                 Ok(callee)
             }
-            Group::Binary(Infix::Pipe, arg, callee) => {
+            Tree::Binary(Infix::Pipe, arg, callee) => {
                 // The same order and callback boundary as ordinary application.
                 // A handler gets the unevaluated left operand.
-                if let Group::Operand([head]) = callee.as_ref()
+                if let Tree::Operand(nodes) = callee.as_ref()
+                    && let [head] = nodes.as_ref()
                     && head.kind() == K::IdentifierExpression
                     && let name = identifier(head)?
                     && let Some(mark) = self.lib.escapes.handlers.get(&name)
@@ -357,21 +368,18 @@ impl Driver<'_> {
                     && self.lookup_global(env, &name, head)?.is_none()
                 {
                     return self
-                        .handle(env, mark.clone(), None, site, |d, e| d.group(e, *arg, site));
+                        .handle(env, mark.clone(), None, site, |d, e| d.group(e, arg, site));
                 }
-                let f = self.group(env, *callee, site)?;
-                if let Data::Handler(spec, bound) = f {
-                    return self.pipe_handler(env, spec, bound, site, *arg);
-                }
-                self.pipe_call(env, f, *arg, site)
+                let f = self.group(env, callee, site)?;
+                self.pipe_call(env, f, arg.as_ref(), site)
             }
-            Group::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
-                let left = self.condition(env, site, |d, e| d.group(e, *a, site))?;
+            Tree::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
+                let left = self.condition(env, site, |d, e| d.group(e, a, site))?;
                 // A single conditional jump skips the entire right operand,
                 // including its side effects and nested handler.
                 let bit = left.require(Base::Bool, site)?;
                 let test = self.slot(bit);
-                let gate = if stop {
+                let gate = if *stop {
                     let inverted = Expr::Branch(
                         Box::new(Expr::Read(test + 1)),
                         Box::new(Expr::Literal(Value::Bit(false))),
@@ -382,31 +390,31 @@ impl Driver<'_> {
                     Data::Scalar(Base::Bool, Expr::Read(test + 1))
                 };
                 let skip = self.unless(gate, site)?;
-                let right = if close_right {
-                    self.condition(env, site, |d, e| d.group(e, *b, site))?
+                let right = if *close_right {
+                    self.condition(env, site, |d, e| d.group(e, b, site))?
                 } else {
-                    self.group(env, *b, site)?
+                    self.group(env, b, site)?
                 };
                 self.patch(skip);
-                self.merge(skip, right, Data::literal(Value::Bit(stop)), site)
+                self.merge(skip, right, Data::literal(Value::Bit(*stop)), site)
             }
-            Group::Binary(op, a, b) => {
+            Tree::Binary(op, a, b) => {
                 let selected = env
                     .numeric
                     .as_ref()
                     .and_then(|m| m.operations.get(&b.start()).copied());
-                let operand = |d: &mut Self, env: &mut Env, g: Group<'_>| {
-                    if op == Infix::Eq
-                        && let Group::Operand(nodes) = &g
-                        && let Some((tag, args)) = d.derived_error(nodes, "eq")
+                let operand = |d: &mut Self, env: &mut Env, g: &Tree<N, P>| {
+                    if *op == Infix::Eq
+                        && let Tree::Operand(nodes) = g
+                        && let Some((tag, args)) = d.derived_error(nodes.as_ref(), "eq")
                     {
                         d.construct_variant(env, tag, &mut args.as_slice(), site)
                     } else {
                         d.group(env, g, site)
                     }
                 };
-                let l = operand(self, env, *a)?;
-                let r = operand(self, env, *b)?;
+                let l = operand(self, env, a)?;
+                let r = operand(self, env, b)?;
                 if let Data::Record(Some(name), _) = &l
                     && let Some(key) = op.method()
                     && let Some(f) = self
@@ -418,26 +426,27 @@ impl Driver<'_> {
                     let method = self.receiver(env, f, l, site)?;
                     return self.supply(env, method, r, site);
                 }
-                self.binary(l, op, r, site, selected)
+                self.binary(l, *op, r, site, selected)
             }
-            Group::Projection(op, arg) => {
+            Tree::Projection(op, arg) => {
+                let op = op.borrow();
                 let word = tokens(op).next().ok_or_else(|| unsupported(op))?;
                 if let Some(f) = self.lookup_value(env, word.text(), op)? {
-                    let value = self.group(env, *arg, site)?;
+                    let value = self.group(env, arg, site)?;
                     return self.supply(env, f, value, op);
                 }
                 let method = self.lib.projections[word.text()].clone();
-                let value = if let Group::Operand(nodes) = &*arg
-                    && let Some(v) = self.error_operand(env, nodes, site)?
+                let value = if let Tree::Operand(nodes) = arg.as_ref()
+                    && let Some(v) = self.error_operand(env, nodes.as_ref(), site)?
                 {
                     v
                 } else {
-                    self.group(env, *arg, site)?
+                    self.group(env, arg, site)?
                 };
                 self.project(env, value, method, &mut &[][..], op, None)
             }
-            Group::Not(arg) => {
-                let bit = self.condition(env, site, |d, e| d.group(e, *arg, site))?;
+            Tree::Not(arg) => {
+                let bit = self.condition(env, site, |d, e| d.group(e, arg, site))?;
                 let expr = Expr::Branch(
                     Box::new(bit.require(Base::Bool, site)?),
                     Box::new(Expr::Literal(Value::Bit(false))),

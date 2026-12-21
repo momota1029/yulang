@@ -3,6 +3,7 @@
 //! Only immutable scalar leaves may move across that resumption.
 use super::*;
 use crate::effect::nominal::syntax::{expressions::number, operators::Infix};
+use condition::Group;
 
 pub(super) struct Call<'a> {
     pub k: &'a Resumption,
@@ -10,7 +11,7 @@ pub(super) struct Call<'a> {
     pub context: Option<Expr>,
 }
 
-impl Action<Group<'_>> {
+impl Action<&dyn apply::Pipe> {
     pub(super) fn reinstallation<'a>(
         &self,
         d: &Driver<'_>,
@@ -47,7 +48,7 @@ impl Action<Group<'_>> {
         };
         let expr = match self {
             Self::Argument(n) => reader.chain(&condition::body(n.clone()).ok()?)?,
-            Self::Pipe(g, _) => reader.expression(g)?,
+            Self::Pipe(g, _) => reader.expression(&g.view())?,
         };
         let (k, argument) = reader.hole?;
         if !Rc::ptr_eq(&k.spec, spec) || k.source.is_some() || !matches!(expr, Expr::Binary(..)) {
