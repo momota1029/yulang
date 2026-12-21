@@ -1,0 +1,81 @@
+--- a/build.py
++++ b/build.py
+@@ -14,5 +14,2 @@
+-probe.PHASES = 'Front Specialize Conditional Case Shapes Backend Emit Solve Link'.split()
+-src = root / 'crates/yu-core/src'
+-lib = src / 'lib.rs'
+-timer = src / 'census_probe.rs'
+-assert not timer.exists()
++probe.PHASES.extend(['Conditional','Case'])
++files = probe.instrument(root)
+@@ -20,11 +17,4 @@
+-files = {timer: probe.clock(root), runner: probe.runner(runner.read_text()),
+-         lib: probe.replace(lib.read_text(), 'pub mod effect;', 'pub mod effect;\npub mod census_probe;')}
+-for module, method, phase in [
+-    (probe.SCRIPT + '/apply', 'finish', 'Specialize'),
+-    (probe.SCRIPT + '/control', 'conditional', 'Conditional'),
+-    (probe.SCRIPT + '/control', 'case', 'Case'),
+-    (probe.SCRIPT + '/rows/shape', 'acyclic', 'Shapes'),
+-    (probe.BRANCH, 'compile', 'Backend'),
+-]:
+-    path = src / (module + '.rs')
+-    text = files.get(path) or path.read_text()
++files[runner] = probe.runner(runner.read_text())
++path = root / 'crates/yu-core/src' / probe.SCRIPT / 'control.rs'
++text = files.get(path) or path.read_text()
++for method, phase in [('conditional','Conditional'),('case','Case')]:
+@@ -33,8 +23,3 @@
+-    files[path] = probe.replace(text, signature, signature + enter)
+-for marker, phase in [
+-    ('let mut layouts = std::collections::BTreeMap::new();', 'Emit'),
+-    ('let mut signatures = graph.solve(', 'Solve'),
+-    ('let executable = specialize::link(', 'Link'),
+-]:
+-    enter = f'let _phase = crate::census_probe::enter(crate::census_probe::Phase::{phase});\n'
+-    files[path] = probe.replace(files[path], marker, enter + marker)
++    text = probe.replace(text, signature, signature + enter)
++files[path] = text
++print(probe.PHASES, flush=True)
+--- a/analyze.py
++++ b/analyze.py
+@@ -11,0 +12 @@
++    ('固定引数', 23, 24), ('毎回違う定数', 24, 25), ('レコード生成', 25, 26),
+@@ -13 +14 @@
+-header = 'bytes compile_ns vm_ns control_words total_ns compile_cpu_ns front specialize conditional case shapes backend emit solve link calls ifs cases'.split()
++header = 'bytes compile_ns vm_ns control_words total_ns compile_cpu_ns front surface dependencies headers schedule source resolve snapshot solve shapes values rows project statements shared manuscript dictionary member specialize ports layout centers complete exports cells shape emit closed link finish conditional case calls ifs cases'.split()
+@@ -18 +19 @@
+-    assert len(lines) == 46
++    assert len(lines) == 52
+@@ -24 +25 @@
+-        rows.append(times + phase['ns'] + phase['calls'][1:4])
++        rows.append(times + phase['ns'] + [phase['calls'][i] for i in (18, 30, 31)])
+@@ -55 +56,6 @@
+-for file, key in [('shape','shapes'),('emit','emit'),('backend','backend emit solve link'),('vm','vm_ns'),('total','total_ns'),('expand','specialize conditional case'),('cpu','compile_cpu_ns'),('wall','compile_ns')]:
++inference = 'schedule source resolve snapshot solve shapes values rows project'
++for file, key in [
++    ('inference', inference), ('source', 'source'), ('shape', 'shapes'), ('values', 'values'),
++    ('backend', 'shape emit closed link'), ('vm','vm_ns'), ('total','total_ns'),
++    ('expand','specialize conditional case'), ('cpu','compile_cpu_ns'), ('wall','compile_ns')
++]:
+@@ -56,0 +63,8 @@
++
++with (out / 'parts.md').open('w') as f:
++    for name, _, _ in groups:
++        series = [data['t'+str(i)][name] for i in (1,2,3)]
++        def share(group):
++            return median([100*sum(r[k] for k in group.split())/r['compile_ns'] for r in series])
++        parts = [inference, 'source', 'shapes', 'values', 'specialize conditional case', 'shape emit closed link']
++        print('|', name, '|', *(f'{share(k):.1f}% |' for k in parts), file=f)
+--- a/run.sh
++++ b/run.sh
+@@ -34,0 +35,5 @@
++for name in ['fixed','varying']:
++    calls = ''.join(f"curve ({i%10}.0+0.5) {2 if name == 'fixed' else i}.0\n" for i in range(256))
++    (out/f'{name}.yu').write_text('my curve (x: float) (y: float) =\n'+common+calls)
++(out/'entries.yu').write_text('my pair x y = {x:x, y:y, sum:x+y, delta:x-y}\n'
++                              + ''.join(f'pair {i} {i%7}\n' for i in range(256)))
+@@ -39,2 +44,2 @@
+-        "$OUT/squares.yu" "$OUT/strings.yu")
+-[[ ${#inputs[@]} == 23 ]]
++        "$OUT/squares.yu" "$OUT/strings.yu" "$OUT/fixed.yu" "$OUT/varying.yu" "$OUT/entries.yu")
++[[ ${#inputs[@]} == 26 ]]
