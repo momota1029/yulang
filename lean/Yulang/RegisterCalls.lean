@@ -179,6 +179,22 @@ theorem last_reference (saved : List α) (aliases : Nat) (requests : List (List 
     · rw [ih]
       cases xs <;> simp_all
 
+-- A return or a Leave observes the prefix and its chosen result.
+-- Once the arguments have run, dropping a pure constructor above
+-- that prefix cannot change any such continuation.
+theorem dead_result {β : Type} (live temps : List α) (value : α)
+    (read : List α → β) :
+    read ((live ++ [value]).take live.length) =
+      read ((live ++ temps).take live.length) := by
+  rw [List.take_left, List.take_left]
+
+theorem forward_result {β : Type} (live : List α) (value : α)
+    (exit : List α → Option α → β) :
+    exit ((live ++ [value]).take live.length) ((live ++ [value])[live.length]?) =
+      exit live (some value) := by
+  rw [List.take_left, List.getElem?_append_right (by omega)]
+  simp
+
 -- A callee returning straight to Leave reads no values from the
 -- delimiter's frame. We may reuse an equally wide prefix at reentry.
 theorem unread_prefix (old new live : List α) (same : new.length = old.length)
