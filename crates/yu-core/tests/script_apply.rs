@@ -149,6 +149,17 @@ f(x=({say 4; 5}), 3, x=({say 5; 6}))"#;
 }
 
 #[test]
+fn named_record_and_omitted_arguments_read_the_current_local() {
+    let src = r#"my x = 90
+my combine {x = 10} y = x + y
+my go x = (combine(x=x,1), combine({x:x},2), combine(x+3), x)
+go 4
+go 8
+x"#;
+    assert_eq!(run(src).0, ["(5, 6, 17, 4)", "(9, 10, 21, 8)", "90"]);
+}
+
+#[test]
 fn partial_application_runs_defaults_at_the_record_argument_once() {
     let src = r#"my f {x = ({say 1; 2}), y = x+1} z = y+z
 my g = f {}

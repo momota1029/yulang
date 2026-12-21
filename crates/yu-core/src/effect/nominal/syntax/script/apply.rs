@@ -1072,16 +1072,25 @@ fn named_argument(arg: &Node) -> Check<Option<(String, Node)>> {
     Ok(None)
 }
 
+// Most arguments are positional. Inspect the green children without
+// allocating cursors or constructing diagnostics for failed probes.
+// Like Node::children, ignore all tokens, including punctuation.
+pub(super) fn argument_shape<const N: usize>(arg: &Node, shape: [K; N]) -> bool {
+    arg.green()
+        .children()
+        .filter_map(|child| child.into_node())
+        .map(|node| node.kind())
+        .eq(shape.map(Into::into))
+}
+
 pub(super) fn named_parts(arg: &Node) -> Option<(Node, Node)> {
-    let mut nodes = arg.children();
-    if let (Some(id), Some(assign), None) = (nodes.next(), nodes.next(), nodes.next())
-        && id.kind() == K::IdentifierExpression
-        && assign.kind() == K::AssignmentTail
-        && tokens(&id)
-            .next()
-            .is_some_and(|t| t.kind() == K::Identifier)
-    {
-        return Some((id, assign));
+    if !argument_shape(arg, [K::IdentifierExpression, K::AssignmentTail]) {
+        return None;
     }
-    None
+    let id = arg.first_child()?;
+    if tokens(&id).next()?.kind() != K::Identifier {
+        return None;
+    }
+    let assign = id.next_sibling()?;
+    Some((id, assign))
 }

@@ -212,15 +212,15 @@ pub(super) fn argument_record(arg: &Node) -> Option<Node> {
     if arg.kind() == K::BracedStatementBlockExpression {
         return Some(arg.clone());
     }
-    let block = one(arg, K::BracedStatementBlockExpression).ok()?;
+    if !super::apply::argument_shape(arg, [K::BracedStatementBlockExpression]) {
+        return None;
+    }
+    let block = arg.first_child()?;
     // A colon can also end a call like `scope scale(2,3): ...`. Only
     // recognize the field shorthand when every head matches record_field.
     let fields = super::super::acts::statements(&block).all(|stmt| {
         one(&stmt, K::OperatorChain).is_ok_and(|chain| {
-            chain
-                .children()
-                .map(|n| n.kind())
-                .eq([K::IdentifierExpression, K::ColonApplicationTail])
+            super::apply::argument_shape(&chain, [K::IdentifierExpression, K::ColonApplicationTail])
         })
     });
     fields.then_some(block)
