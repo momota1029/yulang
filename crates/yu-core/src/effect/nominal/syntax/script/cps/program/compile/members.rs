@@ -117,6 +117,52 @@ impl Compiler<'_> {
         Ok(id)
     }
 
+    // A role fixes both ends of a callback independently of the
+    // implementation's source annotations. The grant belongs to the
+    // parameter receiving it, including when the method is partial.
+    fn method_view(&mut self, def: &mut Definition) -> Check<()> {
+        use crate::effect::nominal::syntax::script::{
+            effects::ArgumentShape,
+            rows::{Bound, Payload},
+        };
+        fn endpoint(payload: Payload) -> Option<Shape> {
+            [Base::Rat, Base::Float]
+                .into_iter()
+                .find_map(|b| match payload {
+                    Payload::Scalar(t) if t == Bound::scalar(b) => Some(Shape::Number(b)),
+                    Payload::List(t) if t == Bound::scalar(b) => {
+                        Some(Shape::List(Arc::new(Shape::Number(b))))
+                    }
+                    _ => None,
+                })
+        }
+        let Some(sig) = self.facts.signatures.get(&def.body) else {
+            return Ok(());
+        };
+        if let Some(b) = sig.output {
+            def.ty = Some(Shape::Number(b));
+            if sig.pair {
+                for p in def.params.iter_mut().skip(1) {
+                    p.ty = def.ty.clone();
+                }
+            }
+        }
+        if let Some(input) = &sig.ordinary {
+            let param = def
+                .params
+                .get_mut(1)
+                .ok_or_else(|| unsupported(&def.body))?;
+            if let Some(grant) = input.grant() {
+                param.visible = grant.names.clone();
+            }
+            param.ty = match input.shape() {
+                ArgumentShape::Value(p) => endpoint(p),
+                ArgumentShape::Function(x, y, _) => self.callback_view(endpoint(x), endpoint(y))?,
+            };
+        }
+        Ok(())
+    }
+
     pub(super) fn member_bodies(&mut self, root: &Node) -> Check<()> {
         let facts = self.facts;
         let mut keys = Vec::new();
@@ -155,7 +201,8 @@ impl Compiler<'_> {
                 .ok_or_else(|| unsupported(body))?;
             let (params, ty) = match item.kind() {
                 K::BindingStatement => {
-                    let def = Definition::header(self, &item, true)?;
+                    let mut def = Definition::header(self, &item, true)?;
+                    self.method_view(&mut def)?;
                     if &def.body != body {
                         return Err(unsupported(body));
                     }

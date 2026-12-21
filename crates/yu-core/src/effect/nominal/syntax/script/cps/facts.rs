@@ -27,6 +27,7 @@ pub(in super::super) struct Facts {
     pub(super) buffered: FxHashMap<Node, bool>,
     pub(super) scopes: FxHashMap<Node, Vec<Node>>,
     pub(super) statements: FxHashMap<Node, bindings::LocalStep>,
+    pub(super) signatures: FxHashMap<Node, Signature>,
     pub(super) selections: FxHashMap<Node, Selection>,
     pub(super) casts: FxHashMap<Node, Option<Node>>,
     pub(super) types: declarations::Scope,
@@ -50,6 +51,12 @@ pub(in super::super) enum Selection {
     Key(String),
     Other,
     Mixed,
+}
+
+pub(super) struct Signature {
+    pub(super) ordinary: Option<std::rc::Rc<super::super::effects::MethodArgument>>,
+    pub(super) pair: bool,
+    pub(super) output: Option<Base>,
 }
 
 enum Container {
@@ -118,6 +125,22 @@ impl Capture {
         if *old != target {
             *old = None
         }
+    }
+
+    pub(in super::super) fn method(&mut self, site: &Node, body: &super::super::attached::Body) {
+        use super::super::attached::{Column, Output};
+        self.select(site, Selection::Method(body.expr.clone()));
+        self.facts
+            .signatures
+            .entry(body.expr.clone())
+            .or_insert_with(|| Signature {
+                ordinary: body.ordinary.clone(),
+                pair: body.second.is_some(),
+                output: match body.output {
+                    Output::Direct(Column::Fixed(b @ (Base::Float | Base::Rat))) => Some(b),
+                    _ => None,
+                },
+            });
     }
 
     pub(in super::super) fn select(&mut self, site: &Node, selection: Selection) {

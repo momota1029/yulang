@@ -141,6 +141,17 @@ impl Compiler<'_> {
         {
             return Err(unsupported(ty));
         }
+        self.callback_view(input, output)
+    }
+
+    pub(super) fn callback_view(
+        &mut self,
+        input: Option<Shape>,
+        output: Option<Shape>,
+    ) -> Check<Option<Shape>> {
+        if input.is_none() && output.is_none() {
+            return Ok(None);
+        }
         let params = [bindings::Param::transparent()];
         let id = self.reserve(&params);
         self.function_code(id, &params, None, output, 0, |c| {

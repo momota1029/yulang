@@ -82,13 +82,12 @@ impl Driver<'_> {
                 if delegate.is_none()
                     && let Some(facts) = &mut self.cps
                 {
-                    let selection = match entry {
-                        Method::Field(field) => cps::Selection::Key(field.clone()),
-                        Method::Computed(id) => {
-                            cps::Selection::Method(self.attached.bodies[*id].expr.clone())
+                    match entry {
+                        Method::Field(field) => {
+                            facts.select(site, cps::Selection::Key(field.clone()))
                         }
-                    };
-                    facts.select(site, selection);
+                        Method::Computed(id) => facts.method(site, &self.attached.bodies[*id]),
+                    }
                 }
                 let has_needs = !rule.needs.is_empty();
                 // Validate every premise once at the root, even if the
@@ -256,7 +255,7 @@ impl Driver<'_> {
         let body = self.attached.bodies[*id].clone();
         #[cfg(feature = "cps-experiment")]
         if let Some(facts) = &mut self.cps {
-            facts.select(site, cps::Selection::Method(body.expr.clone()));
+            facts.method(site, &body);
         }
         let height = if body.needs.is_empty() {
             0

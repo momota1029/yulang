@@ -304,3 +304,60 @@ say: catch mixed 1 2.5:
         "(3.5, 4.0, 2.5)\n(3.5, 5.0, 2.5)\n",
     );
 }
+
+#[test]
+fn a_partial_method_keeps_the_callback_contract() {
+    check(
+        r##"role Map 'a:
+    our a.eval: (int -> float) -> float
+impl int: Map:
+    our n.eval f = f n + f (n+1)
+our eval n = n.eval
+my inc n = n + 1
+say: (eval 3 inc, eval 4 (\x -> x * 2))"##,
+        "(9.0, 18.0)\n",
+    );
+}
+
+#[test]
+fn method_callbacks_use_the_declared_grant() {
+    check(
+        r##"act ask:
+    our get: () -> int
+role Visit 'a:
+    our a.visit: (() -> [ask] int) -> int
+struct box {v:int}
+impl box: Visit:
+    our b.visit f = catch f(): ask::get(), k -> b.v
+our later b = b.visit
+our probe b (f: () -> [ask] int) = b.visit f
+my b = box {v:5}
+my get () = ask::get()
+say: (later b get, probe b get, b.visit (\_ -> 3))"##,
+        "(5, 5, 3)\n",
+    );
+}
+
+#[test]
+fn the_method_argument_is_converted() {
+    check(
+        r##"role To 'a:
+    our a.f: float -> float
+impl int: To:
+    our n.f x = x+1
+say: (2.f 4, 3.f 2.5)"##,
+        "(5.0, 3.5)\n",
+    );
+}
+
+#[test]
+fn the_callback_result_is_converted_before_its_next_use() {
+    check(
+        r##"role To 'a:
+    our a.f: (int -> float) -> float
+impl int: To:
+    our n.f g = g n / g 0
+say: 2.f (\x -> x)"##,
+        "inf\n",
+    );
+}

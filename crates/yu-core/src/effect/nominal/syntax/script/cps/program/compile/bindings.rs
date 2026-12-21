@@ -14,9 +14,9 @@ pub(super) struct Definition {
 pub(super) struct Param {
     name: String,
     delayed: bool,
-    visible: Vec<String>,
+    pub(super) visible: Vec<String>,
     pattern: Option<Node>,
-    ty: Option<Shape>,
+    pub(super) ty: Option<Shape>,
 }
 
 impl Param {
