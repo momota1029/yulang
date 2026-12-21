@@ -386,6 +386,18 @@ impl V {
                 let (tag, x) = Rc::unwrap_or_clone(pair);
                 let x = x.map(|v| match tag.grants.as_ref() {
                     [] => v.cross(t, entering),
+                    [_] if !tag.named.is_empty() => {
+                        let Self::Record(mut xs, mobile) = v else {
+                            unreachable!("named payload")
+                        };
+                        let fields = Rc::make_mut(&mut xs);
+                        for (name, grant) in &tag.named {
+                            if let Some(v) = fields.get_mut(name) {
+                                *v = enter(std::mem::replace(v, Self::Unit), *grant);
+                            }
+                        }
+                        Self::Record(xs, mobile)
+                    }
                     [grant] => enter(v, *grant),
                     grants => {
                         let Self::Tuple(mut xs, mobile) = v else {
@@ -422,6 +434,16 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
     match (&x, &y, op) {
         (V::Dense(a), V::Dense(b), _) => a.binary(op, b),
         (V::Bit(a), V::Bit(b), Eq) => Ok(V::Bit(a == b)),
+        (V::Variant(a, _), V::Variant(b, _), Eq) => {
+            if a.0.name != b.0.name {
+                return Ok(V::Bit(false));
+            }
+            match (&a.1, &b.1) {
+                (None, None) => Ok(V::Bit(true)),
+                (Some(x), Some(y)) => binary(Eq, x.clone(), y.clone()),
+                _ => Err(Invalid),
+            }
+        }
         (V::Unit, V::Unit, Eq) => Ok(V::Bit(true)),
         (V::List(..), V::List(..), Add) => x.append(y),
         (V::List(..), V::List(..), Eq)

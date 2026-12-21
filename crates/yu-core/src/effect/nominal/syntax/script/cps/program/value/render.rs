@@ -162,11 +162,19 @@ impl V {
         let mut names = SmallVec::<[&str; 4]>::new();
         let mut core = self;
         let mut columns = None;
+        let mut named = None;
         while let Self::Variant(tag, _) = core
             && let Some(x) = &tag.1
         {
             names.push(tag.0.spelling(mode));
             core = x.shown();
+            if !tag.0.named.is_empty() {
+                let Self::Record(fields, _) = core else {
+                    return Err(Invalid);
+                };
+                named = Some((&tag.0.named, fields));
+                break;
+            }
             if tag.0.grants.len() > 1 {
                 let Self::Tuple(fields, _) = core else {
                     return Err(Invalid);
@@ -187,7 +195,18 @@ impl V {
                 out.push(' ');
             }
         }
-        if let Some(fields) = columns {
+        if let Some((order, fields)) = named {
+            out.push('{');
+            for (i, (key, _)) in order.iter().enumerate() {
+                if i != 0 {
+                    out.push_str(", ")
+                }
+                out.push_str(key);
+                out.push_str(": ");
+                fields.get(key).ok_or(Invalid)?.render(out, mode)?;
+            }
+            out.push('}');
+        } else if let Some(fields) = columns {
             for (i, x) in fields.iter().enumerate() {
                 if i > 0 {
                     out.push_str(if grouped { ", " } else { " " });

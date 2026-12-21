@@ -113,6 +113,10 @@ impl Driver<'_> {
         expected: Option<&Node>,
     ) -> Check<Data> {
         if let Some((id, nodes)) = self.effects.catalog.error_binding(body, expected)? {
+            #[cfg(feature = "cps-experiment")]
+            if let Some(c) = &mut self.cps {
+                c.error_value(&nodes);
+            }
             return self.construct_error(env, body, id, Catalog::error_args(&nodes));
         }
         self.expr(env, body)
@@ -127,6 +131,10 @@ impl Driver<'_> {
         let Some((id, parts)) = self.effects.catalog.projected_error(nodes)? else {
             return Ok(None);
         };
+        #[cfg(feature = "cps-experiment")]
+        if let Some(c) = &mut self.cps {
+            c.error_value(&parts);
+        }
         self.construct_error(env, site, id, Catalog::error_args(&parts))
             .map(Some)
     }

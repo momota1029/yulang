@@ -186,6 +186,7 @@ impl Compiler<'_> {
                 Selection::Method(body) => Some(body),
                 _ => None,
             })
+            .chain(facts.equal_tags.values())
             .collect::<FxHashSet<_>>();
         bodies.extend(operators.iter().copied());
         bodies.sort_by_key(|n| n.text_range().start());
@@ -231,6 +232,24 @@ impl Compiler<'_> {
             let id = self.reserve(&params);
             self.members.entries.insert(body.clone(), id);
             pending.push((id, params, body, ty));
+        }
+        for (key, body) in &facts.equal_tags {
+            let Some(&tag) = self.labels.get(key) else {
+                continue;
+            };
+            let shape = facts.shapes.get(key).ok_or_else(|| unsupported(body))?;
+            let fields = shape
+                .ordered
+                .iter()
+                .map(|(name, _)| {
+                    self.fields.insert(name.clone());
+                    Arc::from(name.as_str())
+                })
+                .collect();
+            let function = self.members.entries[body];
+            let info =
+                Arc::get_mut(&mut self.p.tags[tag as usize]).ok_or_else(|| unsupported(body))?;
+            info.comparison = Some(Box::new(TagComparison { function, fields }));
         }
         for (id, params, body, ty) in pending {
             self.function(id, &params, body, None, ty, 0)?;

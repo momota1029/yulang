@@ -71,6 +71,7 @@ impl Compiler<'_> {
                 });
                 Ok(self.produce(dst, Instr::Format(dst, x, Some(idx))))
             }
+            "throw" => Ok(self.produce(dst, Instr::Throw(dst, x))),
             "show" => Ok(self.produce(dst, Instr::Format(dst, x, None))),
             "say" | "print" | "println" => {
                 self.emit(Instr::Write(x, name != "print"));

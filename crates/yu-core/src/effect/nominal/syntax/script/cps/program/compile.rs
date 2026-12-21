@@ -20,6 +20,7 @@ mod control;
 use control::Control;
 mod conversion;
 mod effects;
+mod errors;
 mod expr;
 mod library;
 mod members;
@@ -41,6 +42,7 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
         bound: Vec::new(),
         scopes: vec![Scope::default()],
         operations: FxHashMap::default(),
+        errors: errors::Errors::default(),
         families: FxHashMap::default(),
         labels: FxHashMap::default(),
         constructors: FxHashMap::default(),
@@ -110,6 +112,7 @@ struct Compiler<'a> {
     names: FxHashMap<String, Vec<Binding>>,
     bound: Vec<String>,
     scopes: Vec<Scope>,
+    errors: errors::Errors,
     operations: FxHashMap<String, FxHashMap<String, usize>>,
     families: FxHashMap<String, u64>,
     labels: FxHashMap<String, u32>,

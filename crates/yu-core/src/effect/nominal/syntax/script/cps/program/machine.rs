@@ -252,6 +252,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 Binary(dst, op, x, y) => {
                     let right = self.read(y)?;
                     let left = self.consume(x)?;
+                    if matches!(op, Arithmetic::Eq)
+                        && let (V::Variant(a, _), V::Variant(b, _)) = (&left, &right)
+                        && Arc::ptr_eq(&a.0, &b.0)
+                        && let Some(cmp) = &a.0.comparison
+                    {
+                        let id = cmp.function;
+                        let start = self.regs.len();
+                        self.regs.extend([V::Unit, left, right]);
+                        self.enter(dst, V::Function(id), id, start, self.boundaries, false)?;
+                        continue;
+                    }
                     if TRACE
                         && matches!(op, Arithmetic::Add)
                         && let V::List(_, items) = &left
@@ -322,6 +333,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 Leave(x) => self.leave(self.read(x)?)?,
                 Forward(width, table, key) => self.forward(width, table, key)?,
                 Send(dst, key, x) => self.send(dst, key, self.read(x)?, 0)?,
+                Throw(dst, x) => {
+                    let V::Variant(data, _) = self.read(x)? else {
+                        return Err(Invalid);
+                    };
+                    let (tag, payload) = Rc::unwrap_or_clone(data);
+                    self.send(
+                        dst,
+                        tag.error.ok_or(Invalid)?,
+                        payload.unwrap_or(V::Unit),
+                        0,
+                    )?;
+                }
                 Write(x, newline) => {
                     self.read(x)?.show(&mut self.output)?;
                     if newline {

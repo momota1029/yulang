@@ -66,7 +66,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
-    fn enter(
+    pub(super) fn enter(
         &mut self,
         dest: u32,
         callee: V,

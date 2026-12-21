@@ -160,6 +160,15 @@ impl Catalog {
         Ok(())
     }
 
+    #[cfg(feature = "cps-experiment")]
+    pub(in super::super) fn error_names(&self, links: &[(usize, usize)]) -> Vec<(String, String)> {
+        let name = |i| {
+            let variant = &self.errors.variants[&i];
+            format!("{}::{}", variant.owner, variant.label)
+        };
+        links.iter().map(|&(x, y)| (name(x), name(y))).collect()
+    }
+
     pub(in super::super) fn error_tag(&self, id: usize) -> (u64, usize, usize) {
         let mark = &self.ops[id].mark;
         let family = &self.errors.families[self.error_owner(id)];

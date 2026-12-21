@@ -241,6 +241,10 @@ impl Driver<'_> {
         if left != right {
             return Ok(Data::literal(Value::Bit(false)));
         }
+        #[cfg(feature = "cps-experiment")]
+        if let Some(c) = &mut self.cps {
+            c.equal_tag(key, &body.expr);
+        }
         let shape = &self.shapes[key];
         let packet = |value: Option<Rc<Data>>| -> Check<Data> {
             let fields = match value.as_deref() {

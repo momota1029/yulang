@@ -17,21 +17,26 @@ impl Compiler<'_> {
         let owner = identifier(n)?;
         for part in n.children() {
             match part.kind() {
-                K::DeclarationTypeParameterList => continue,
+                K::DeclarationTypeParameterList | K::DerivesClause => continue,
                 K::EnumVariant => {
                     let name = identifier(&part)?;
                     let mut fields = Vec::new();
                     let mut grants = Vec::new();
-                    for item in part.children() {
-                        let ty = match item.kind() {
-                            K::TypeExpression => item,
-                            K::StructField if tokens(&item).next().is_none() => {
-                                one(&item, K::TypeExpression)?
-                            }
-                            _ => return Err(unsupported(&item)),
-                        };
-                        fields.push(self.argument_shape(&ty, 0)?);
-                        grants.push(self.field_grant(Some(&ty))?);
+                    if self.named_variant(&part) {
+                        fields.push(self.tag_payload(&part)?);
+                        grants.push(None);
+                    } else {
+                        for item in part.children() {
+                            let ty = match item.kind() {
+                                K::TypeExpression => item,
+                                K::StructField if tokens(&item).next().is_none() => {
+                                    one(&item, K::TypeExpression)?
+                                }
+                                _ => return Err(unsupported(&item)),
+                            };
+                            fields.push(self.argument_shape(&ty, 0)?);
+                            grants.push(self.field_grant(Some(&ty))?);
+                        }
                     }
                     let unary = !fields.is_empty();
                     let key = qualified(Some(&owner), &name);
@@ -39,6 +44,23 @@ impl Compiler<'_> {
                         return Err(unsupported(&part));
                     }
                     let tag = self.tag(&key, grants);
+                    if self.named_variant(&part) {
+                        let mut named = Vec::new();
+                        for field in part.children() {
+                            let ty = one(&field, K::TypeExpression)?;
+                            named.push((identifier(&field)?.into(), self.field_grant(Some(&ty))?));
+                        }
+                        Arc::get_mut(&mut self.p.tags[tag as usize]).unwrap().named = named.into();
+                    }
+                    if n.kind() == K::ErrorDeclaration && fields.len() > 1 {
+                        // The operation consumes one tuple. Constructing
+                        // that error as a value has the same domain.
+                        let shape = fields
+                            .iter()
+                            .any(Option::is_some)
+                            .then(|| Shape::Tuple(fields.into()));
+                        fields = vec![shape];
+                    }
                     if fields.len() > 1 || fields.iter().any(Option::is_some) {
                         self.product_constructor(key, tag, fields)?;
                     }
@@ -51,6 +73,44 @@ impl Compiler<'_> {
             }
         }
         Ok(())
+    }
+
+    fn named_variant(&self, part: &Node) -> bool {
+        part.first_child()
+            .is_some_and(|n| n.kind() == K::StructField && tokens(&n).next().is_some())
+    }
+
+    pub(super) fn tag_payload(&mut self, part: &Node) -> Check<Option<Shape>> {
+        if self.named_variant(part) {
+            let mut fields = Vec::new();
+            for field in part.children() {
+                let name = identifier(&field)?;
+                self.fields.insert(name.clone());
+                fields.push(Field {
+                    name: name.into(),
+                    optional: false,
+                    shape: self.argument_shape(&one(&field, K::TypeExpression)?, 0)?,
+                });
+            }
+            return Ok(Some(Shape::Record(fields.into())));
+        }
+        let mut parts = Vec::new();
+        for field in part.children() {
+            let ty = if field.kind() == K::StructField {
+                one(&field, K::TypeExpression)?
+            } else {
+                field
+            };
+            parts.push(self.argument_shape(&ty, 0)?);
+        }
+        if parts.len() == 1 {
+            Ok(parts.pop().unwrap())
+        } else {
+            Ok(parts
+                .iter()
+                .any(Option::is_some)
+                .then(|| Shape::Tuple(parts.into())))
+        }
     }
 
     pub(super) fn variant(&self, owner: Option<&str>, name: &str) -> Option<bool> {
@@ -70,9 +130,12 @@ impl Compiler<'_> {
         }
     }
 
-    fn tag(&mut self, name: &str, grants: Vec<Option<usize>>) -> u32 {
+    pub(super) fn tag(&mut self, name: &str, grants: Vec<Option<usize>>) -> u32 {
         let id = self.p.tags.len() as u32;
         self.p.tags.push(Arc::new(Tag {
+            error: None,
+            comparison: None,
+            named: Box::default(),
             name: name.into(),
             grants: grants.into_boxed_slice(),
         }));
@@ -91,6 +154,9 @@ impl Compiler<'_> {
             .map(|_| bindings::Param::transparent())
             .collect::<Vec<_>>();
         let id = self.reserve(&params);
+        if !self.p.tags[tag as usize].named.is_empty() {
+            self.p.functions[id as usize].records = 1;
+        }
         self.constructors.insert(name, id);
         self.function_code(id, &params, None, None, 0, |c| {
             let dst = c.top;
@@ -149,7 +215,12 @@ impl Compiler<'_> {
                     } else {
                         (None, name.to_string())
                     };
-                if self.variant(owner, &name).is_none() {
+                // A bare binding under e.g. 'err err' can have the
+                // spelling of a unary prelude constructor.
+                if self
+                    .variant(owner, &name)
+                    .is_none_or(|unary| unary && owner.is_none() && parts.peek().is_none())
+                {
                     return Ok(false);
                 }
                 qualified(owner, &name)

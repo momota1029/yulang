@@ -146,6 +146,25 @@ impl Compiler<'_> {
                 self.patch(skip);
                 Ok(Src::Local(dst))
             }
+            Tree::Projection(op, arg) => {
+                let op: &Node = std::borrow::Borrow::borrow(op);
+                let token = tokens(op).next().ok_or_else(|| unsupported(op))?;
+                if self.names.contains_key(token.text()) {
+                    let f = self.read(token.text(), op)?;
+                    let x = self.group(arg, site, d + 1)?;
+                    Ok(self.call(dst, f, &[x]))
+                } else if self
+                    .lib
+                    .projections
+                    .get(token.text())
+                    .is_some_and(|name| name == "throw")
+                {
+                    let x = self.group(arg, site, d + 1)?;
+                    Ok(self.produce(dst, Instr::Throw(dst, x)))
+                } else {
+                    Err(unsupported(op))
+                }
+            }
             Tree::Binary(Infix::Pipe, arg, callee) => {
                 let f = self.group(callee, site, d + 1)?;
                 if let Src::Function(id) = f
@@ -240,7 +259,10 @@ impl Compiler<'_> {
                 let name = owner.as_str();
                 tails = &rest[count..];
                 let path_name = identifier(path)?;
-                if name == "sub" && path_name == "sub" && !self.operations.contains_key(name) {
+                if let Some(x) = self.error_member(name, &path_name, head, &mut tails, d)? {
+                    x
+                } else if name == "sub" && path_name == "sub" && !self.operations.contains_key(name)
+                {
                     return self.control_call(name, tails, head, d);
                 } else if let Some(f) =
                     self.library_function(&format!("{name}::{path_name}"), path)?

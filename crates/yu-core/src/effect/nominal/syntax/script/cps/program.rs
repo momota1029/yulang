@@ -213,7 +213,14 @@ struct Arm {
     transfer: Option<u32>,
 }
 
+struct TagComparison {
+    function: u32,
+    fields: Box<[Arc<str>]>,
+}
 struct Tag {
+    comparison: Option<Box<TagComparison>>,
+    named: Box<[(Arc<str>, Option<usize>)]>,
+    error: Option<usize>,
     name: Arc<str>,
     grants: Box<[Option<usize>]>,
 }
@@ -310,6 +317,7 @@ enum Instr {
     Enter(usize, u32),
     Leave(Src),
     Send(u32, usize, Src),
+    Throw(u32, Src),
     Forward(u32, usize, usize),
     Write(Src, bool),
     Format(u32, Src, Option<u32>),

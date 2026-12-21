@@ -469,6 +469,10 @@ impl Driver<'_> {
                         && let Tree::Operand(nodes) = g
                         && let Some((tag, args)) = d.derived_error(nodes.as_ref(), "eq")
                     {
+                        #[cfg(feature = "cps-experiment")]
+                        if let Some(c) = &mut d.cps {
+                            c.error_value(nodes.as_ref());
+                        }
                         d.construct_variant(env, tag, &mut args.as_slice(), site)
                     } else {
                         d.group(env, g, site)
@@ -1065,6 +1069,10 @@ impl Driver<'_> {
             && let Some((tag, args)) =
                 self.derived_error(&nodes[..dot], &identifier(&nodes[dot]).unwrap_or_default())
         {
+            #[cfg(feature = "cps-experiment")]
+            if let Some(c) = &mut self.cps {
+                c.error_value(&nodes[..dot]);
+            }
             rest = &nodes[dot..];
             self.construct_variant(env, tag, &mut args.as_slice(), site)?
         } else if first.kind() == K::IdentifierExpression

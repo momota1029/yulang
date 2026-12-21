@@ -95,6 +95,20 @@ impl V {
                 let items = (start..end).map(|i| xs.get(i)).collect::<Run<_>>()?;
                 Ok(Self::flat(items))
             }
+            // A derived Eq method sees a constructor's private columns.
+            (Projection::Named(name), Self::Variant(tag, _)) => {
+                let value = tag.1.as_ref().ok_or(Invalid)?;
+                if !tag.0.named.is_empty() {
+                    return value.clone().project(key);
+                }
+                let columns = &tag.0.comparison.as_ref().ok_or(Invalid)?.fields;
+                let index = columns.iter().position(|k| k == name).ok_or(Invalid)?;
+                if columns.len() == 1 {
+                    Ok(value.clone())
+                } else {
+                    value.at(index)
+                }
+            }
             (Projection::Named(name), Self::Struct(data, _)) => {
                 Ok(data.fields[data.layout.field(name)?].clone())
             }

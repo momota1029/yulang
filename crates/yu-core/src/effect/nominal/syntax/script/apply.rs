@@ -666,6 +666,13 @@ impl Driver<'_> {
         }
         let first = self.effects.pending();
         let v = if let Some(scheme) = f.inferred.get().filter(|s| !s.error_lifts.is_empty()) {
+            #[cfg(feature = "cps-experiment")]
+            if let Some(capture) = &mut self.cps {
+                capture.lifts(
+                    &f.body,
+                    self.effects.catalog.error_names(&scheme.error_lifts),
+                );
+            }
             let handler = effects::ErrorHandler {
                 wrap: None,
                 direct: &[],

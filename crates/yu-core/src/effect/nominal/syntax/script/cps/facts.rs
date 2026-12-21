@@ -33,6 +33,9 @@ pub(in super::super) struct Facts {
     pub(super) selections: FxHashMap<Node, Selection>,
     pub(super) casts: FxHashMap<Node, Option<Node>>,
     pub(super) types: declarations::Scope,
+    pub(super) equal_tags: FxHashMap<String, Node>,
+    pub(super) error_values: rustc_hash::FxHashSet<Node>,
+    pub(super) lifts: FxHashMap<Node, Vec<(String, String)>>,
     pub(super) numeric: FxHashMap<Node, Vec<super::super::rows::arithmetic::Demand>>,
     pub(super) float_cells: FxHashMap<Node, bool>,
     pub(super) assignments: FxHashMap<Node, Result<Option<Base>, ()>>,
@@ -77,6 +80,23 @@ enum Container {
 }
 
 impl Capture {
+    pub(in super::super) fn equal_tag(&mut self, key: &str, body: &Node) {
+        self.facts.equal_tags.insert(key.into(), body.clone());
+    }
+
+    pub(in super::super) fn error_value(&mut self, parts: &[Node]) {
+        if let Some(head) = parts.first().and_then(|n| {
+            n.descendants()
+                .find(|p| p.kind() == super::K::IdentifierExpression)
+        }) {
+            self.facts.error_values.insert(head);
+        }
+    }
+
+    pub(in super::super) fn lifts(&mut self, body: &Node, links: Vec<(String, String)>) {
+        self.facts.lifts.insert(body.clone(), links);
+    }
+
     pub(in super::super) fn expression(&mut self, node: &Node, value: &Data) {
         use super::super::lists::RowShape;
         let (id, kind) = match value {

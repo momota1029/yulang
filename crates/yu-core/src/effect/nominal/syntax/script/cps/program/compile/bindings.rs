@@ -13,7 +13,7 @@ pub(super) struct Definition {
 
 pub(super) struct Param {
     name: String,
-    delayed: bool,
+    pub(super) delayed: bool,
     pub(super) visible: Vec<String>,
     pattern: Option<Node>,
     pub(super) ty: Option<Shape>,
@@ -214,6 +214,7 @@ impl Compiler<'_> {
             match n.kind() {
                 K::ActDeclaration => self.declare(&n)?,
                 K::EnumDeclaration => self.declare_enum(&n)?,
+                K::ErrorDeclaration => self.declare_error(&n)?,
                 K::StructDeclaration => self.declare_struct(&n)?,
                 K::TypeDeclaration
                 | K::RoleDeclaration
@@ -441,7 +442,7 @@ impl Compiler<'_> {
         } else {
             self.function_code(id, params, local_name, ty, d, |c| {
                 c.numbers(body, params.len())?;
-                c.expr(body, d + 1)
+                c.lifted_body(body, d + 1)
             })
         }
     }
