@@ -11,6 +11,7 @@ namespace Yulang.UnifiedInference.SubHandler.StrictExitPrefix
 
 inductive Op where
   | advance
+  | listLength
   | select (width : Nat)
   | jump (target : Nat)
   | unless (target : Nat)
@@ -20,7 +21,7 @@ inductive Op where
 
 def next (tape : List Op) (pc : Nat) : Option Nat :=
   match tape[pc]? with
-  | some .advance => some (pc + 1)
+  | some .advance | some .listLength => some (pc + 1)
   | some (.select width) => some (pc + width)
   | some (.jump target) => some target
   | some (.unless _) => some (pc + 1)
@@ -188,7 +189,7 @@ def ownsAt (w : Witness) (pc : Nat) : Bool :=
 cannot batch across an owned exit even if it lands in the live cut. -/
 def preserves (w : Witness) (pc : Nat) : Bool :=
   match w.original[pc]?, w.prepared[pc]? with
-  | some .advance, some .advance => true
+  | some .advance, some .advance | some .listLength, some .listLength => true
   | some .advance, some (.select width) =>
     decide (0 < width) &&
     (List.range width).all (fun i => w.original[pc+i]? == some .advance)

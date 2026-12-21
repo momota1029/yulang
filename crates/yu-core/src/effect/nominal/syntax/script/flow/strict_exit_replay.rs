@@ -1,6 +1,6 @@
 //! Test-only observations of the original witness and prepared tape.
 //! Scope identity here is the actual label, not the shared return key.
-use super::{Driver, Step};
+use super::{Driver, Step, lists};
 use crate::effect::nominal::syntax::Prelude;
 use std::{cell::RefCell, fmt::Write};
 
@@ -11,6 +11,7 @@ thread_local! {
 #[derive(Clone)]
 enum Op {
     Advance,
+    ListLength,
     Select(usize),
     Jump(usize),
     Unless(usize),
@@ -24,6 +25,7 @@ impl Op {
             Step::Eval(_) | Step::EvalRange { .. } | Step::Set { .. } | Step::Primitive(_) => {
                 Self::Advance
             }
+            step if lists::is_length_read(step) => Self::ListLength,
             Step::Sum(_) if prepared => Self::Advance,
             Step::Select(batch) if prepared => Self::Select(batch.replay_width()),
             Step::Jump(to) if *to == usize::MAX => Self::Pending,
@@ -36,6 +38,7 @@ impl Op {
     fn lean(&self) -> String {
         match self {
             Self::Advance => ".advance".into(),
+            Self::ListLength => ".listLength".into(),
             Self::Select(n) => format!(".select {n}"),
             Self::Jump(to) => format!(".jump {to}"),
             Self::Unless(to) => format!(".unless {to}"),
@@ -308,7 +311,21 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
             2,
         )
     });
-    for (source, value, exits) in conditional.into_iter().chain(cases).chain(tuple_cases) {
+    let list_cases = [("1 < 2", "1"), ("2 < 1", "5")].map(|(test, value)| {
+        (
+            format!(
+                "my flag = {test}\nmy xs = if flag: [] else: [4]\nsub:\n    say 8\n    ((case xs: [] -> return 1, _ -> return 5), {{say 99; 9}})"
+            ),
+            value,
+            2,
+        )
+    });
+    for (source, value, exits) in conditional
+        .into_iter()
+        .chain(cases)
+        .chain(tuple_cases)
+        .chain(list_cases)
+    {
         CUTS.set(Some(Vec::new()));
         let script = prelude
             .compile_script(source.clone().into())
@@ -338,6 +355,17 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
             })
             .expect("the conditional edge is observed");
         trace.emit(proof, true);
+        if source.contains("case xs:") {
+            let pc = *trace
+                .live
+                .iter()
+                .find(|&&pc| matches!(trace.code.original[pc], Op::ListLength))
+                .expect("a real dynamic list length read lies in the cut");
+            assert!(matches!(trace.code.prepared[pc], Op::ListLength));
+            let mut replaced = trace.clone();
+            replaced.code.prepared[pc] = Op::Advance;
+            replaced.emit(proof, false);
+        }
 
         let mut missing = trace.clone();
         missing.live.retain(|&pc| pc != branch.1);

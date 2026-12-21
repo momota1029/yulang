@@ -404,3 +404,56 @@ fn tuple_case_returns_from_each_arm_inside_strict_products() {
         yu_core::effect::nominal::syntax::Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn list_case_returns_from_each_arm_inside_strict_products() {
+    let lib = Prelude::standard().unwrap();
+    let decision = "(case xs: [] -> return 1, _ -> return 5)";
+    for product in [
+        format!("({decision}, {{say 99; 9}})"),
+        format!("{{first: {decision}, second: {{say 99; 9}}}}"),
+        format!("[{decision}, {{say 99; 9}}]"),
+    ] {
+        let source =
+            format!("pub pick(xs:list int) = sub:\n    say 8\n    {product}\n(pick [], pick [4])");
+        let (script, types) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(
+            types,
+            [("pick".into(), Some("list int -> [out] int".into()))]
+        );
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 128).unwrap(), ["(1, 5)"]);
+        assert_eq!(out, b"8\n8\n");
+    }
+
+    let guarded = "pub pick(xs:list int) = sub:\n    ((case xs: [] if ({say 9; false}) -> return 1, [] -> return 2, _ -> return 5), 9)\n(pick [], pick [4])";
+    let script = lib.compile_script(guarded.into()).unwrap();
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 128).unwrap(), ["(2, 5)"]);
+    assert_eq!(out, b"9\n");
+
+    let whole = "pub pick(xs:list int) = sub:\n    ((case xs: [] -> return 1, ys -> return (builtin::length ys)), 9)\n(pick [], pick [4,5])";
+    let script = lib.compile_script(whole.into()).unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["(1, 2)"]);
+
+    let mixed = "pub pick(xs:list int) = sub:\n    ((case xs: [] -> return (1,9), _ -> 5), 9)\n(pick [], pick [4])";
+    let script = lib.compile_script(mixed.into()).unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["((1, 9), (5, 9))"]
+    );
+
+    for (source, cause) in [
+        (
+            "pub pick(xs:list int) = sub:\n    ((case xs: [] -> return 1, ys if false -> return 5), 9)\npick []".into(),
+            yu_core::effect::nominal::syntax::Cause::NonExhaustiveCase,
+        ),
+        (
+            format!("pub pick(xs:list int) = sub:\n    ({decision}, true+2)\npick []"),
+            yu_core::effect::nominal::syntax::Cause::InconsistentTypes,
+        ),
+    ] {
+        let got = lib.compile_script(source.into()).err().expect("invalid case accepted");
+        assert_eq!(got.cause, cause);
+    }
+}

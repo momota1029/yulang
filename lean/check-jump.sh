@@ -36,7 +36,7 @@ LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$script"
 echo "PASS 15 scalar images with checked resolved expressions, initialization, control flow and public signatures, $(grep -c '^example := @observed ' "$script") typed evaluations, 37 alterations rejected"
 test "$(grep -c ' = true := by decide +kernel' "$strict_exit")" -ge 4
 test "$(grep -c ' = false := by decide +kernel' "$strict_exit")" -ge 4
-test "$(grep -c '^example : Cut.check .* = true := by decide +kernel' "$strict_exit")" -eq 7
+test "$(grep -c '^example : Cut.check .* = true := by decide +kernel' "$strict_exit")" -eq 9
 test "$(grep -c '^example : Cut.check .* = false := by decide +kernel' "$strict_exit")" -ge 8
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$strict_exit"
 echo "PASS $(grep -c ' = true := by decide +kernel' "$strict_exit") lexical exit prefixes, $(grep -c ' = false := by decide +kernel' "$strict_exit") alterations rejected"

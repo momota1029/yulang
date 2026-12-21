@@ -451,6 +451,7 @@ impl Driver<'_> {
                     | Step::Primitive(_) => advances_to(pc + 1),
                     Step::Unless { target, .. } => advances_to(pc + 1) && advances_to(target),
                     Step::Jump(target) => advances_to(target),
+                    ref step if lists::is_length_read(step) => advances_to(pc + 1),
                     _ => false,
                 }
             };

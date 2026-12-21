@@ -466,6 +466,7 @@ impl Driver<'_> {
                 }
                 _ => None,
             };
+            let mut whole_list = false;
             let found = if let Some((mut p, base, ty)) = annotation {
                 let value = self.case_binding(subject.clone(), base, &ty)?;
                 Match {
@@ -484,25 +485,37 @@ impl Driver<'_> {
                 if plans.len() > 1 {
                     self.check_list_choices(&pat, &plans)?;
                 }
-                if view.is_none() && guard.is_none() {
-                    for plan in &plans {
-                        coverage.add_bit(self, plan);
-                    }
-                }
-                let (mut found, _) = self.first_choice(&pat, plans, |d, plan, _| {
-                    d.list_choice(
-                        env,
-                        &subject,
-                        &plan,
-                        &pat,
-                        guard.is_none(),
-                        &mut coverage.lengths,
+                whole_list = view.is_none()
+                    && arms.peek().is_none()
+                    && guard.is_none()
+                    && matches!(
+                        subject,
+                        Data::List(_) | Data::Packed(_) | Data::Sequence(_) | Data::Columns(_)
                     )
-                    .map(|m| (m, pat.clone()))
-                })?;
-                found.total = coverage.lengths.full();
-                covered |= found.total && guard.is_none();
-                found
+                    && matches!(plans.as_slice(), [plan] if plan.whole_binder(self));
+                if whole_list {
+                    self.match_pattern(env, &subject, &pat)?
+                } else {
+                    if view.is_none() && guard.is_none() {
+                        for plan in &plans {
+                            coverage.add_bit(self, plan);
+                        }
+                    }
+                    let (mut found, _) = self.first_choice(&pat, plans, |d, plan, _| {
+                        d.list_choice(
+                            env,
+                            &subject,
+                            &plan,
+                            &pat,
+                            guard.is_none(),
+                            &mut coverage.lengths,
+                        )
+                        .map(|m| (m, pat.clone()))
+                    })?;
+                    found.total = coverage.lengths.full();
+                    covered |= found.total && guard.is_none();
+                    found
+                }
             } else {
                 self.match_pattern(env, &subject, &pat)?
             };
@@ -536,7 +549,8 @@ impl Driver<'_> {
             if arms.peek().is_none()
                 && total
                 && guard.is_none()
-                && (matches!(subject, Data::Scalar(..) | Data::Inferred(..))
+                && (whole_list
+                    || matches!(subject, Data::Scalar(..) | Data::Inferred(..))
                     || matches!(subject, Data::Tuple(_))
                         && Pattern::read(self.types_at(&pat), &pat)
                             .is_ok_and(|p| matches!(p.choices.as_slice(), [Atom::Bind(_)])))

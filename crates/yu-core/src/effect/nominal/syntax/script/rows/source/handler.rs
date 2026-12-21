@@ -311,7 +311,9 @@ impl<'lib> Source<'_, 'lib> {
         }
         if lists::pattern::uses_list(&case.block) {
             let value = self.expr(&case.subject, now)?;
-            return self.list_arms(value, &case.block, now);
+            let (result, exit) = self.list_arms(value, &case.block, now)?;
+            self.note_strict_exit(result, n, exit);
+            return Some(result);
         }
         let arms = case
             .block
@@ -372,7 +374,7 @@ impl<'lib> Source<'_, 'lib> {
 
     // §3b.3. A single element center is shared by every length
     // alternative, including the rest bound to any spread.
-    fn list_arms(&mut self, value: Id, block: &Node, now: Id) -> Option<Id> {
+    fn list_arms(&mut self, value: Id, block: &Node, now: Id) -> Option<(Id, Option<Key>)> {
         use lists::pattern::{Coverage, Plan, Projection};
         let item = self.g.port();
         let demand = self.g.list(item, false);
@@ -380,11 +382,20 @@ impl<'lib> Source<'_, 'lib> {
         let mut coverage = Coverage::default();
         let mut result = None;
         let mut join = None;
-        for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
+        let mut exit = None;
+        let mut final_binder = false;
+        let mut arms = block
+            .children()
+            .filter(|n| n.kind() == K::CaseArm)
+            .peekable();
+        while let Some(arm) = arms.next() {
             let (pat, guard, body) = control::case_arm(&arm).ok()?;
             let plans = Plan::choices(self.d, &pat)
                 .map_err(|e| self.schedule.invalid = Some(self.d.locate(&pat, e)))
                 .ok()?;
+            final_binder = arms.peek().is_none()
+                && guard.is_none()
+                && matches!(plans.as_slice(), [plan] if plan.whole_binder(self.d));
             let mut joined = None;
             for plan in plans {
                 let mut frame = packets::Frame::new(
@@ -423,7 +434,12 @@ impl<'lib> Source<'_, 'lib> {
             if let Some(guard) = guard {
                 scoped.test_expression(now, &guard)?;
             }
-            let current = scoped.branch(&body, now, &mut join)?;
+            let (current, arm_exit) = scoped.branch_value(&body, now, &mut join, true)?;
+            if result.is_none() {
+                exit = arm_exit;
+            } else if exit != arm_exit {
+                exit = None;
+            }
             result = Some(match result {
                 None => current,
                 Some(previous) => self.g.join_values(previous, current),
@@ -434,7 +450,7 @@ impl<'lib> Source<'_, 'lib> {
                 Some(self.d.locate(block, error(block, Cause::NonExhaustiveCase)));
             return None;
         }
-        result
+        Some((result?, if final_binder { exit } else { None }))
     }
 
     fn value_arms(

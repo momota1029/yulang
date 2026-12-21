@@ -8,6 +8,12 @@ use crate::recursive::branch::{
 };
 
 pub(super) use crate::recursive::branch::lists::RowShape;
+// This scalar length read has no alternate continuing outer successor
+// and cannot be batched as a list selection.
+pub(super) fn is_length_read(step: &Step) -> bool {
+    matches!(step, Step::List(inst) if inst.cast.is_none() && matches!(inst.op, ListOp::Length(_)))
+}
+
 pub(super) const VIEW: &str = super::super::declarations::Scope::VIEW;
 mod columns;
 mod items;

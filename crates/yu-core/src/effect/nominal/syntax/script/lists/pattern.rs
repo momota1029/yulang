@@ -95,6 +95,20 @@ impl Plan {
             .collect()
     }
 
+    // A sole whole-value binder needs no length test. Cumulative
+    // coverage, a rest binder, and alternative aliases do not imply this.
+    pub fn whole_binder(&self, d: &Driver<'_>) -> bool {
+        let [(Projection::Whole, node)] = self.parts.as_slice() else {
+            return false;
+        };
+        let Ok(head) = one(&ungroup(node), K::IdentifierPattern) else {
+            return false;
+        };
+        self.aliases.is_empty()
+            && matches!((Atom::read(d.types_at(&head), &head), Atom::read(&d.lib.exports, &head)),
+                (Ok(Atom::Bind(source)), Ok(Atom::Bind(runtime))) if source == runtime)
+    }
+
     pub fn read(pat: &Node) -> Check<Self> {
         Self::read_with_aliases(pat, true)
     }
