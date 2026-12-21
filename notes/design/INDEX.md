@@ -2,6 +2,8 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [直接変換する実行器の呼出規約](2026-12-22-cps-runtime.md) — Draft。選択的 CPS、操作ごとの候補列、再帰、再開時のレジスタ位置を扱う。
+
 - [人間と AI が共同で作り、操作する Yulang アプリ](2026-12-19-yumark-app.md) — Draft。Yumark の画面、effect によるイベント、MCP、fuzukue と Toryo の分担。
 
 - [ML 風の適用と省略可能な先頭レコード](2026-12-19-optional-application.md) — Draft。適用の区切りと、設定レコードを中継する関数の型推論の未決点。

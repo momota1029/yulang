@@ -163,6 +163,7 @@ import Yulang.KnownCalls
 import Yulang.SelectedCalls
 import Yulang.EffectfulCalls
 import Yulang.MultiEvidence
+import Yulang.RegisterCalls
 import Yulang.ResumerRegisters
 import Yulang.DeferredRegisters
 import Yulang.QualifiedJudgmentExecution
